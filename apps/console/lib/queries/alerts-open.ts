@@ -150,7 +150,7 @@ function filterWhere(filter: OpenAlertsFilter): (SQL | undefined)[] {
 			? or(
 					ilike(alerts.title, like),
 					ilike(alerts.subject_key, like),
-					ilike(projects.name, like),
+					ilike(projects.project_name, like),
 					ilike(projectEnvironments.name, like),
 					sql`${alerts.context}->>'summary' ilike ${like}`,
 				)
@@ -183,7 +183,7 @@ export async function queryOpenAlertsPage(
 			first_at: alerts.first_at,
 			last_at: alerts.last_at,
 			project_id: alerts.project_id,
-			project_name: projects.name,
+			project_name: projects.project_name,
 			environment_id: alerts.environment_id,
 			environment_name: projectEnvironments.name,
 			// A join, not a correlated `sql` subquery: drizzle renders a raw subquery's columns
@@ -214,11 +214,11 @@ export async function queryOpenAlertsPage(
 		const [bySeverity, byProject, bySignal, [anyAlert]] = await Promise.all([
 			db.select({ v: alerts.severity, n: count() }).from(alerts).where(scope).groupBy(alerts.severity),
 			db
-				.select({ v: alerts.project_id, label: projects.name, n: count() })
+				.select({ v: alerts.project_id, label: projects.project_name, n: count() })
 				.from(alerts)
 				.leftJoin(projects, and(eq(projects.id, alerts.project_id), eq(projects.org_id, orgId)))
 				.where(scope)
-				.groupBy(alerts.project_id, projects.name),
+				.groupBy(alerts.project_id, projects.project_name),
 			db.select({ v: alerts.signal, n: count() }).from(alerts).where(scope).groupBy(alerts.signal),
 			db.select({ id: alerts.id }).from(alerts).where(eq(alerts.org_id, orgId)).limit(1),
 		]);
