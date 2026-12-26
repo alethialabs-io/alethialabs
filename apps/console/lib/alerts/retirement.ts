@@ -10,7 +10,7 @@
 //     retired by Microsoft in May 2026. The URL is inside the encrypted secret, which SQL cannot read,
 //     so {@link retireLegacyTeamsChannels} finds and disables them here.
 // A retired row is KEPT, not deleted: its delivery history and policy bindings stay readable, and
-// the console says why it is off (components/alerts/channels-panel.tsx).
+// the console says why it is off (components/alerts/destination-dialogs.tsx).
 //
 // {@link notifyRetiredChannelOwners} then emails each affected organization's active owners one
 // message listing its retired destinations. It is idempotent and at most once: a row is CLAIMED by

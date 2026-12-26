@@ -145,7 +145,7 @@ export const CHANNEL_STATUSES = ["verified", "unverified", "paused"] as const;
 
 export type ChannelStatus = (typeof CHANNEL_STATUSES)[number];
 
-/** The Channels panel's normalized query (the `normalizeChannelsQuery()` output). */
+/** The `alerts.channels` filter: sorted, deduped, empty fields absent (`{}` is the whole list). */
 export interface AlertChannelsQuery {
 	/** Contains-match over the channel name and its transport (slug or display name). */
 	search?: string;
@@ -177,7 +177,7 @@ export interface AlertChannelsPage {
 	};
 }
 
-/** The status bucket a channel row falls in — the mirror of the client's `channelStatusKey`. */
+/** The status bucket a channel row falls in: paused before verified, so a paused one never reads "verified". */
 function channelStatusOf(row: { enabled: boolean; is_verified: boolean }): ChannelStatus {
 	if (!row.enabled) return "paused";
 	return row.is_verified ? "verified" : "unverified";
@@ -299,7 +299,7 @@ const IS_SECURITY_POLICY = sql<boolean>`exists (
 	where pattern like 'authz.%'
 )`;
 
-/** The Policies panel's normalized query (the `normalizePoliciesQuery()` output). */
+/** The `alerts.policies` filter: sorted, deduped, empty fields absent (`{}` is the whole list). */
 export interface AlertPoliciesQuery {
 	/** Contains-match over the policy name and description. */
 	search?: string;
@@ -456,7 +456,7 @@ const DELIVERY_STATUS_ORDER: AlertDeliveryStatus[] = [
 	"dead",
 ];
 
-/** The Activity panel's normalized query (the `normalizeActivityQuery()` output). */
+/** The `alerts.deliveries` filter: sorted, deduped, empty fields absent (`{}` is every delivery). */
 export interface AlertDeliveriesQuery {
 	/** Contains-match over the rendered title and the event key. */
 	search?: string;

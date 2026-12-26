@@ -2,21 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 "use client";
 
-// The Alerts hub's reads (#6125, ADR 0005 D1): the `alerts.*` GET procedures, under the same keys
+// The Alerts page's reads (#6125, ADR 0005 D1): the `alerts.*` GET procedures, under the same keys
 // the route prefetches through `serverOrpc()`, so the first paint carries the data and the browser
 // asks for nothing on mount.
 //
-// The delivery ledger is not read here: it is a keyset list (`useKeysetList(orpc.alerts.deliveries, …)`
-// in components/alerts/alerts-filters.ts, #7489), because the list standard's guard reads the call
-// next to the filter store it pages for.
+// Open now is not read here: it is a keyset list (`useKeysetList(orpc.alerts.open, …)` in
+// components/alerts/open-now.tsx), because the list standard's guard reads the call next to the
+// filter store it pages for.
 //
-// The two configuration lists are step 5 of the console filter standard (./README.md → "Server-side filters"):
-// the normalized query IS the input, the read is the SERVER's filtered list (unpaged by a recorded
-// `bounded` decision — the org's channels and policies are capped at create), and previous rows are
-// kept — and visibly dimmed by the caller — while the next answer loads. Their PRISTINE pages
-// (`{}`) double as the universes the panels cross-reference against (which channel is open in the
-// master-detail, which policies route to the channel being deleted), so there is no second read of
-// the same rows.
+// The page reads the two configuration lists only PRISTINE (`{}`): the org's rules and destinations,
+// which the routing map draws and the dialogs cross-reference against (which rules route to the
+// destination being deleted). Both are capped at create, so the read is the whole list. The
+// procedures still take a filter, and the hooks pass one through, for any caller that filters.
 //
 // NO POLL, and no `router.refresh()`. A write invalidates {@link alertsKeys} from the acting tab;
 // every other tab and member hears an `alerts` hint on the org's change stream (the alert tables'
@@ -39,7 +36,7 @@ import type {
 import type { AlertsSettings } from "@/lib/rpc/procedures/alerts";
 import { orpc } from "@/lib/rpc/client";
 
-/** The hub's settings: the plan gate, `canManage`, the event catalog and the condition options. */
+/** The page's settings: the plan gate, `canManage`, the event catalog and the condition options. */
 export function useAlertsSettingsQuery(): UseQueryResult<AlertsSettings> {
 	return useQuery(orpc.alerts.settings.queryOptions());
 }
@@ -48,7 +45,7 @@ export function useAlertsSettingsQuery(): UseQueryResult<AlertsSettings> {
  * The org's alert channels for `query`, filtered SERVER-SIDE, with the transport and
  * verification-state facets counted over every channel in the org.
  *
- * @param query the `normalizeChannelsQuery()` output; `{}` is the pristine view (and the universe)
+ * @param query the `alerts.channels` filter; `{}` is the pristine list the Alerts page reads
  */
 export function useAlertChannelsPageQuery(
 	query: AlertChannelsQuery = {},
@@ -63,7 +60,7 @@ export function useAlertChannelsPageQuery(
  * The org's alert policies for `query`, filtered SERVER-SIDE, with the status, kind and
  * destination-channel facets counted over every policy in the org.
  *
- * @param query the `normalizePoliciesQuery()` output; `{}` is the pristine view (and the universe)
+ * @param query the `alerts.policies` filter; `{}` is the pristine list the Alerts page reads
  */
 export function useAlertPoliciesPageQuery(
 	query: AlertPoliciesQuery = {},
@@ -75,8 +72,8 @@ export function useAlertPoliciesPageQuery(
 }
 
 /**
- * Every key that shows alert data: the hub's reads and the overview's Alerts card. A write on the
- * hub invalidates all of them, so no screen keeps the old row (the `alerts` topic maps to the same).
+ * Every key that shows alert data: the Alerts page's reads and the overview's Alerts card. A write on
+ * the page invalidates all of them, so no screen keeps the old row (the `alerts` topic maps to the same).
  */
 export function alertsKeys(): QueryKey[] {
 	return [orpc.alerts.key(), orpc.overview.alerts.key()];

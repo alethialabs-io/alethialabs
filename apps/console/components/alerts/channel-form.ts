@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The ONE form shape of an alert channel, shared by the add sheet (channel-sheet.tsx) and the
-// inline editor (channels-panel.tsx). Both are react-hook-form over the same fields and the same
+// The ONE form shape of an alert channel, shared by the destination dialog's add and edit forms
+// (destination-dialogs.tsx). Both are react-hook-form over the same fields and the same
 // destination rules, said inline under the field they are about. The two differ in exactly one
-// rule, stated here rather than in either file: creating a channel needs a destination, and
+// rule, stated here rather than in the dialog: creating a channel needs a destination, and
 // editing one does not, because a blank credential on an edit keeps the stored one.
 
 import type { Path } from "react-hook-form";

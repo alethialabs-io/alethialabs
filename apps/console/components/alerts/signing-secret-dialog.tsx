@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // THE SHOW-ONCE DIALOG for a webhook's signing secret: the only time the secret exists in the browser.
-// It opens after a webhook destination is added (channel-sheet.tsx) and after its secret is rotated
-// (channels-panel.tsx). The secret lives in the caller's state only while this is open; closing drops
+// It opens after a webhook destination is added and after its secret is rotated (both in
+// destination-dialogs.tsx). The secret lives in the caller's state only while this is open; closing drops
 // it. A copy that does not happen says so and selects the value, because it cannot be read again.
 // Modelled on the SCIM credential dialog (components/settings/scim/scim-secret-dialog.tsx).
 

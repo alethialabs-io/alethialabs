@@ -12,19 +12,10 @@
 
 import { describe, expect, it } from "vitest";
 import {
-	ACTIVITY_URL_PARAMS,
 	alertsQueriesFromUrl,
-	CHANNEL_URL_PARAMS,
-	DEFAULT_ACTIVITY_FILTERS,
-	DEFAULT_CHANNEL_FILTERS,
 	DEFAULT_OPEN_FILTERS,
-	DEFAULT_POLICY_FILTERS,
-	normalizeActivityQuery,
-	normalizeChannelsQuery,
 	normalizeOpenQuery,
-	normalizePoliciesQuery,
 	OPEN_URL_PARAMS,
-	POLICY_URL_PARAMS,
 } from "@/components/alerts/alerts-query";
 import {
 	DEFAULT_RUNNER_FILTERS,
@@ -138,32 +129,19 @@ describe("the route's key is the key the client settles on", () => {
 		expect(runnersQueryFromUrl(new URLSearchParams(""))).toEqual({});
 	});
 
-	it("alerts: each prefixed param reaches its own panel through the SAME maps the hooks use", () => {
-		const params = new URLSearchParams("policyStatus=off&channelType=slack&activityStatus=failed&policy=db&severity=critical");
+	it("alerts: Open now's params reach its query through the SAME map the hook uses", () => {
+		// The old sections' prefixed params (`policyStatus`, `channelType`, `activityStatus`) are
+		// gone with them: a stale link carrying one decodes to Open now's query alone.
+		const params = new URLSearchParams("severity=critical,warning&search=%20db%20&policyStatus=off");
 		const client = {
 			open: normalizeOpenQuery(
 				{ ...DEFAULT_OPEN_FILTERS, ...filtersFromUrl(params, DEFAULT_OPEN_FILTERS, OPEN_URL_PARAMS) },
 				"open",
 			),
-			policies: normalizePoliciesQuery({
-				...DEFAULT_POLICY_FILTERS,
-				...filtersFromUrl(params, DEFAULT_POLICY_FILTERS, POLICY_URL_PARAMS),
-			}),
-			channels: normalizeChannelsQuery({
-				...DEFAULT_CHANNEL_FILTERS,
-				...filtersFromUrl(params, DEFAULT_CHANNEL_FILTERS, CHANNEL_URL_PARAMS),
-			}),
-			activity: normalizeActivityQuery({
-				...DEFAULT_ACTIVITY_FILTERS,
-				...filtersFromUrl(params, DEFAULT_ACTIVITY_FILTERS, ACTIVITY_URL_PARAMS),
-			}),
 		};
 		expect(alertsQueriesFromUrl(params)).toEqual(client);
 		expect(alertsQueriesFromUrl(params)).toEqual({
-			open: { view: "open", severity: ["critical"] },
-			policies: { search: "db", status: ["off"] },
-			channels: { types: ["slack"] },
-			activity: { status: ["failed"] },
+			open: { view: "open", search: "db", severity: ["critical", "warning"] },
 		});
 	});
 });

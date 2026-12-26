@@ -232,9 +232,9 @@ export async function readAlertsRouting(): Promise<AlertsRouting> {
 }
 
 /**
- * The alerts domain's reads (ADR 0005 D1, #6125). Each list takes its panel's NORMALIZED query
- * (`components/alerts/alerts-query.ts`), so the key the route prefetches and the key the panel asks
- * for are the same object. Every read authorizes `view_alerts` on the ADDRESSED org and scopes its
+ * The alerts domain's reads (ADR 0005 D1, #6125). Each list takes a NORMALIZED filter (Open now's
+ * is `components/alerts/alerts-query.ts`; the Alerts page reads rules and destinations pristine, as
+ * `{}`), so the key the route prefetches and the key the page asks for are the same object. Every read authorizes `view_alerts` on the ADDRESSED org and scopes its
  * SQL to that org — a reader without it is `FORBIDDEN` on the wire.
  */
 export const alertsRouter = {

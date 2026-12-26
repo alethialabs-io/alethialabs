@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// #6125 — the alerts route decides its gates on the server and paints the hub with its data.
+// #6125 — the alerts route decides its gates on the server and paints the page with its data.
 //
 //   · F021: an org without alerting gets the upsell, a member without `view_alerts` the no-access
 //     notice — and NEITHER is shown a hub skeleton first or has any read prefetched for it.
-//   · RUBRIC B1: past the gates, every key the hub asks for on first paint is prefetched in-process
-//     through the read router — the settings, each list's PRISTINE page (the hydration render and the
-//     panels' universes) and each list for the link's filters (#4980, the audit's F8) — under EXACTLY
-//     the keys the browser's hooks build, compared with the hooks rather than with a literal.
+//   · RUBRIC B1: past the gates, every key the page asks for on first paint is prefetched in-process
+//     through the read router — the settings, the PRISTINE rule and destination lists the routing map
+//     draws, the routing map's live facts, and Open now's first page, pristine and for the link's
+//     filters (#4980, the audit's F8) — under EXACTLY the keys the browser's hooks build, compared
+//     with the hooks rather than with a literal. The old sections' delivery ledger is not read.
 //   · Only this route's reads are serialized: the `[org]` layout shares the request's QueryClient.
 //
 // The route is called as a plain async function. Its `<Suspense>` child (the prefetching component)
@@ -69,7 +70,6 @@ function answerEverything() {
 		"alerts.settings": async () => ({ alerting: true }),
 		"alerts.policies": async (input) => ({ query: input, rows: [], total: 0 }),
 		"alerts.channels": async (input) => ({ query: input, rows: [], total: 0 }),
-		"alerts.deliveries": async (input) => ({ query: input, rows: [], nextCursor: null, facets: null, universeEmpty: true }),
 		"alerts.routing": async () => ({ openBySignal: [], failing: [], noisyRuleIds: [] }),
 		"alerts.ruleStats": async () => [],
 		"alerts.open": async (input) => ({ query: input, rows: [], nextCursor: null, facets: null, universeEmpty: true }),
@@ -86,13 +86,13 @@ function clientKey(procedure: string, input?: unknown): string {
 }
 
 /**
- * The browser's key for the delivery ledger, an INFINITE query since #7489 — built the way
- * `useKeysetList` builds it (the cursor is the page param, so the key is the filter alone).
+ * The browser's key for Open now, an INFINITE query — built the way `useKeysetList` builds it (the
+ * cursor is the page param, so the key is the filter alone).
  */
-function ledgerKey(input: Record<string, unknown>): string {
-	const node: unknown = Reflect.get(Reflect.get(Object(orpc), "alerts"), "deliveries");
+function openKey(input: Record<string, unknown>): string {
+	const node: unknown = Reflect.get(Reflect.get(Object(orpc), "alerts"), "open");
 	const infiniteOptions: unknown = Reflect.get(Object(node), "infiniteOptions");
-	if (typeof infiniteOptions !== "function") throw new Error("no deliveries");
+	if (typeof infiniteOptions !== "function") throw new Error("no open");
 	const options: unknown = infiniteOptions({
 		input: (cursor: string | null | undefined) => (cursor == null ? input : { ...input, cursor }),
 		initialPageParam: null,
@@ -156,42 +156,47 @@ describe("the gates are decided on the server (F021)", () => {
 	});
 });
 
-describe("the first paint carries the hub's reads (B1)", () => {
-	it("prefetches the settings and each list's pristine page under the browser's keys", async () => {
+describe("the first paint carries the page's reads (B1)", () => {
+	it("prefetches the settings, the pristine lists, the routing facts and Open now under the browser's keys", async () => {
 		const keys = keysOf(await dehydrated(await route({})));
 		expect(keys).toEqual(
 			expect.arrayContaining([
 				clientKey("settings"),
 				clientKey("policies", {}),
 				clientKey("channels", {}),
-				ledgerKey({}),
+				clientKey("routing"),
+				clientKey("ruleStats"),
+				openKey({ view: "open" }),
 			]),
 		);
+		// The old Activity section's ledger is gone, and so is its prefetch.
+		expect(h.calls.map((c) => c.path)).not.toContain("alerts.deliveries");
 	});
 
-	it("a filtered link also prefetches the FILTERED key each panel settles on, with that answer", async () => {
-		const state = await dehydrated(await route({ policyStatus: "off", channelType: "slack", activityStatus: "failed" }));
+	it("a filtered link also prefetches the FILTERED Open now key the list settles on, with that answer", async () => {
+		const state = await dehydrated(await route({ severity: "critical", search: "db" }));
 		const at = (key: string) => state.queries.find((q) => JSON.stringify(q.queryKey) === key)?.state.data;
-		expect(at(clientKey("policies", { status: ["off"] }))).toEqual({ query: { status: ["off"] }, rows: [], total: 0 });
-		expect(at(clientKey("channels", { types: ["slack"] }))).toBeDefined();
-		expect(at(ledgerKey({ status: ["failed"] }))).toBeDefined();
-		// Each prefixed param reaches ITS panel and no other.
-		expect(h.calls.filter((c) => c.path === "alerts.policies").map((c) => c.input)).toEqual(
-			expect.not.arrayContaining([expect.objectContaining({ types: expect.anything() })]),
-		);
-		// And the pristine pages beside them, for the hydration render.
-		expect(keysOf(state)).toContain(clientKey("policies", {}));
+		expect(at(openKey({ view: "open", search: "db", severity: ["critical"] }))).toBeDefined();
+		// And the pristine page beside it, for the hydration render.
+		expect(keysOf(state)).toContain(openKey({ view: "open" }));
+	});
+
+	it("a stale link to an old section's filters prefetches only the pristine lists", async () => {
+		await dehydrated(await route({ policyStatus: "off", channelType: "slack", activityStatus: "failed" }));
+		const inputs = (path: string) => h.calls.filter((c) => c.path === path).map((c) => c.input);
+		expect(inputs("alerts.policies")).toEqual([{}]);
+		expect(inputs("alerts.channels")).toEqual([{}]);
 	});
 
 	it("serializes only this route's answered reads — not the layout's, not a failed one", async () => {
 		// A shell read the [org] layout put in the shared request client.
 		await h.client?.prefetchQuery({ queryKey: [["workspace", "projects"], { type: "query" }], queryFn: async () => [] });
-		h.handlers["alerts.deliveries"] = async () => {
+		h.handlers["alerts.routing"] = async () => {
 			throw new Error("boom");
 		};
 		const keys = keysOf(await dehydrated(await route({})));
 		expect(keys.some((k) => k.includes("workspace"))).toBe(false);
-		expect(keys).not.toContain(ledgerKey({}));
+		expect(keys).not.toContain(clientKey("routing"));
 		expect(keys).toContain(clientKey("policies", {}));
 	});
 });

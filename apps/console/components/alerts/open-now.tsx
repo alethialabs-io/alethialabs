@@ -40,9 +40,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { acknowledgeAlerts, reopenAlerts, resolveAlerts, snoozeAlerts } from "@/app/server/actions/alerts";
-import { SEARCH_DEBOUNCE } from "@/components/alerts/alerts-filters";
 import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
-import { DEFAULT_OPEN_FILTERS, normalizeOpenQuery, OPEN_URL_PARAMS } from "@/components/alerts/alerts-query";
+import { DEFAULT_OPEN_FILTERS, normalizeOpenQuery, OPEN_URL_PARAMS, SEARCH_DEBOUNCE } from "@/components/alerts/alerts-query";
 import { SEVERITY_TIER } from "@/components/alerts/severity";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
@@ -59,7 +58,6 @@ import { orpc } from "@/lib/rpc/client";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useAlertOpenFilters } from "@/lib/stores/use-alerts-filters";
-import { useAlertsSection } from "@/lib/stores/use-alerts-section";
 
 /** The URL key of the resolved disclosure (§4). */
 const HISTORY_PARAM = "history";
@@ -93,8 +91,8 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 		router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
 	};
 	const resolved = useKeysetList(orpc.alerts.open, resolvedQuery, { enabled: historyOpen });
-	const inView = useAlertsSection((st) => st.active === "open");
-	const { inputRef, shortcut } = useListSearchShortcut({ enabled: inView });
+	// The page's only list, so its search owns the shortcut whenever the page is open.
+	const { inputRef, shortcut } = useListSearchShortcut();
 	const filtering = countActiveFilters(filters, DEFAULT_OPEN_FILTERS) > 0;
 	const [focus, setFocus] = useState(-1);
 	const [previewId, setPreviewId] = useState<string | null>(null);

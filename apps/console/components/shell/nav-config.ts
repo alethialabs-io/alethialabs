@@ -9,7 +9,6 @@
 
 import type { LucideIcon } from "lucide-react";
 import {
-	Activity,
 	Bell,
 	Blocks,
 	ClipboardList,
@@ -19,17 +18,15 @@ import {
 	LifeBuoy,
 	Server,
 	Settings,
-	ShieldAlert,
 	ShieldCheck,
 	Stamp,
 	Waypoints,
-	Webhook,
 	Workflow,
 } from "lucide-react";
 import { globalHref, orgHref, projectGlobalHref } from "@/lib/routing";
 
 /** A sidebar section that slides in as a nested sub-sidebar. */
-export type DrillId = "alerts" | "settings";
+export type DrillId = "settings";
 
 /** A small uppercase tag on a nav item. */
 export interface NavBadge {
@@ -49,8 +46,6 @@ export interface NavItem {
 	drill?: DrillId;
 	/** Route-owned drills navigate here on click, so the route itself opens the drill. */
 	anchor?: string;
-	/** In-page section anchor id (e.g. "channels"): scroll to it instead of route-navigating. */
-	scrollId?: string;
 	badge?: NavBadge;
 	/** A surface that does not exist yet — rendered visible but non-interactive. */
 	disabled?: boolean;
@@ -103,7 +98,7 @@ export function buildSidebarNav(
 		],
 		connect: [
 			{ label: "Connectors", icon: Blocks, sub: "connectors", href: globalHref(orgSlug, "connectors") },
-			{ label: "Alerts", icon: Bell, drill: "alerts", anchor: globalHref(orgSlug, "alerts") },
+			{ label: "Alerts", icon: Bell, sub: "alerts", href: globalHref(orgSlug, "alerts") },
 			// Runners is a self-operator surface only — appended when the org runs its own runners.
 			...(capabilities.selfRunners
 				? [
@@ -152,33 +147,6 @@ export function buildProjectSidebarNav(
 /** Builds the drill-in sub-view definitions for an org slug. */
 export function buildDrills(orgSlug: string): Record<DrillId, DrillDef> {
 	return {
-		alerts: {
-			id: "alerts",
-			title: "Alerts",
-			routeOwned: true,
-			// Single-page hub: each item anchor-scrolls to its stacked section. The href
-			// carries the hash so cross-page clicks land scrolled to the right section.
-			items: [
-				{
-					label: "Policies",
-					icon: ShieldAlert,
-					scrollId: "policies",
-					href: `${globalHref(orgSlug, "alerts")}#policies`,
-				},
-				{
-					label: "Channels",
-					icon: Webhook,
-					scrollId: "channels",
-					href: `${globalHref(orgSlug, "alerts")}#channels`,
-				},
-				{
-					label: "Activity",
-					icon: Activity,
-					scrollId: "activity",
-					href: `${globalHref(orgSlug, "alerts")}#activity`,
-				},
-			],
-		},
 		settings: {
 			id: "settings",
 			title: "Settings",
@@ -188,14 +156,12 @@ export function buildDrills(orgSlug: string): Record<DrillId, DrillDef> {
 }
 
 /** Builds the drill-in sub-views scoped to a single project. Settings reuses the scope-aware
- * `<SettingsNav/>`. Alerts is org-only, so it has no project variant. */
+ * `<SettingsNav/>`. */
 export function buildProjectDrills(
 	_orgSlug: string,
 	_projectSlug: string,
 ): Record<DrillId, DrillDef> {
 	return {
-		// Org-only — never rendered in project scope, but the map shape requires an entry.
-		alerts: { id: "alerts", title: "Alerts", routeOwned: true, items: [] },
 		settings: { id: "settings", title: "Settings", routeOwned: true },
 	};
 }
@@ -260,6 +226,5 @@ export function isNavItemActive(item: NavItem, pathname: string): boolean {
  * Settings is route-owned at BOTH scopes (org `~/settings` and project `{project}/settings`). */
 export function routeOwnedDrill(pathname: string): DrillId | null {
 	if (settingsScope(pathname)) return "settings";
-	if (globalSub(pathname) === "alerts") return "alerts";
 	return null;
 }

@@ -5,7 +5,7 @@
 // ship (no "Soon" stubs, no removed pages), and Runners is gated behind self-operator orgs.
 
 import { describe, expect, it } from "vitest";
-import { buildDrills, buildSidebarNav } from "@/components/shell/nav-config";
+import { buildDrills, buildSidebarNav, routeOwnedDrill } from "@/components/shell/nav-config";
 
 /** All nav labels across the three groups, for membership assertions. */
 function labels(orgSlug: string, opts?: { selfRunners?: boolean }): string[] {
@@ -54,6 +54,14 @@ describe("buildSidebarNav", () => {
 		expect(labels("acme", { selfRunners: true })).toContain("Runners");
 	});
 
+	it("makes Alerts a single page link — no drill, no sub-navigation", () => {
+		const alerts = buildSidebarNav("acme").connect.find((i) => i.label === "Alerts");
+		expect(alerts).toEqual(
+			expect.objectContaining({ sub: "alerts", href: "/acme/~/alerts" }),
+		);
+		expect(alerts?.drill).toBeUndefined();
+	});
+
 	it("has no disabled (Soon) items in the primary nav", () => {
 		const g = buildSidebarNav("acme", { selfRunners: true });
 		const disabled = [...g.top, ...g.connect, ...g.pinned].filter(
@@ -67,6 +75,11 @@ describe("buildDrills", () => {
 	it("no longer defines an observability drill", () => {
 		const drills = buildDrills("acme");
 		expect("observability" in drills).toBe(false);
-		expect(Object.keys(drills).sort()).toEqual(["alerts", "settings"]);
+		expect(Object.keys(drills).sort()).toEqual(["settings"]);
+	});
+
+	it("opens no drill on the Alerts route", () => {
+		expect(routeOwnedDrill("/acme/~/alerts")).toBeNull();
+		expect(routeOwnedDrill("/acme/~/settings/general")).toBe("settings");
 	});
 });
