@@ -3,6 +3,7 @@
 
 import { randomBytes } from "node:crypto";
 import { UnauthorizedError } from "@/lib/auth/errors";
+import { currentBuildId } from "@/lib/build-id";
 import { namesNoOrg } from "@/lib/authz/org-path";
 import { urlScopedOrgId } from "@/lib/authz/org-scope";
 import { currentActor } from "@/lib/authz/guard";
@@ -267,7 +268,7 @@ export async function GET(request: Request): Promise<Response> {
 				};
 
 				write(retryFrame(retryDelayMs()));
-				write(helloFrame(bootId(), `${streamTag}.0`));
+				write(helloFrame(bootId(), `${streamTag}.0`, currentBuildId()));
 				// A client that left before this point aborted before the listener below existed, and an
 				// abort listener never hears an abort that already happened. Stop here, before the
 				// subscription and the heartbeat exist; `closed` covers a `cancel()` in the same gap.

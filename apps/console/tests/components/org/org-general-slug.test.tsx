@@ -104,7 +104,7 @@ describe("OrgGeneral — a slug it refuses", () => {
 
 		await vi.waitFor(() => expect(saveOrgGeneral).toHaveBeenCalled());
 		expect(saveOrgGeneral).toHaveBeenCalledWith(expect.objectContaining({ slug: "acme" }));
-		expect(toastSuccess).toHaveBeenCalledWith("Organization updated.");
+		expect(toastSuccess).not.toHaveBeenCalled(); // the saved screen is the confirmation (#10094)
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 });

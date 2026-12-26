@@ -60,7 +60,7 @@ export function AiSpendLimits({
 		// The AI card shows the limits AND the budgets they tighten; the overview's usage card shows
 		// the same budgets (#6118) — `usage.ai` is the read both render from.
 		invalidates: [orpc.usage.ai.key()],
-		successMessage: t("saved"),
+		outcome: { on: "screen" },
 		form: { instance: form, fields: FORM_FIELDS, keys: SERVER_TO_FORM_FIELD },
 	});
 
