@@ -19,7 +19,7 @@ func TestMisc_AlertsCreateAndDelete(t *testing.T) {
 	hygCliConfirmClearYes(t, alertsDeleteCmd)
 
 	if err := run("alerts", "create", "job failures",
-		"--event", "system.job.failed", "--channel", "ch1", "--severity", "critical",
+		"--event", "system.deploy.failed", "--channel", "ch1", "--severity", "critical",
 		"--output", "json", "--no-input"); err != nil {
 		t.Fatalf("alerts create: %v", err)
 	}
