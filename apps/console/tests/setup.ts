@@ -120,8 +120,8 @@ vi.mock("@repo/ui/notify", async () => {
       undoable: (say: string) => {
         sonner.toast.success(say);
       },
-      problem: (say: string, options: { retry?: () => void; reference?: string }) => {
-        const text = options.reference ? `${say} Reference: ${options.reference}` : say;
+      problem: (say: string, options: { retry?: () => void; ref?: string }) => {
+        const text = options.ref ? `${say} Reference: ${options.ref}` : say;
         if (options.retry) sonner.toast.error(text, { action: { label: "Retry", onClick: options.retry } });
         else sonner.toast.error(text);
       },
