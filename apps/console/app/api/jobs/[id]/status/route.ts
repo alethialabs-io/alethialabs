@@ -343,12 +343,16 @@ export async function PUT(
 				// FAILED's alerts are raised by recordJobFailed below, with the rest of a failure's side
 				// effects — the same helper the claim-time refusals call.
 				if (status === "SUCCESS") {
-					// A notice (lib/alerts/signals.ts): told to the rules that ask, never an alert.
-					emitAlertEventSafe(job.org_id, "system.job.succeeded", {
-						title: `Job succeeded: ${job.job_type}`,
-						severity: "info",
-						...base,
-					});
+					// "Deploy succeeded" is a notice (lib/alerts/signals.ts): told to the rules that ask, never
+					// an alert. Only a DEPLOY tells it — the catalogue names it a deploy, and a probe, a drift
+					// scan or a plan succeeding every few minutes is not news to anyone.
+					if (job.job_type === "DEPLOY") {
+						emitAlertEventSafe(job.org_id, "system.job.succeeded", {
+							title: "Deploy succeeded",
+							severity: "info",
+							...base,
+						});
+					}
 					// The next success of a lifecycle job resolves its type's failure on the environment
 					// (and a deploy or destroy ends "Cluster missing"; a destroy, "Auto-teardown gave up").
 					resolveJobSuccess({
