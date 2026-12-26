@@ -79,6 +79,14 @@ var metaClouds = []cmdmeta.Meta{
 		},
 	},
 	{
+		Path: "alethia connector civo", Mutates: true, DryRun: cmdmeta.DryRunClient,
+		Clouds: []string{"civo"}, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia connector civo", Note: "Type the API key at a masked prompt"},
+			{Cmd: `echo "$CIVO_TOKEN" | alethia connector civo --no-input --token-stdin`, Note: "From a pipe, for scripts and CI"},
+		},
+	},
+	{
 		Path: "alethia connector alibaba", Mutates: true, DryRun: cmdmeta.DryRunClient,
 		Clouds: []string{"alibaba"}, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
