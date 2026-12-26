@@ -68,6 +68,11 @@ export const feature: TenancyFeature = {
 				"id" in out.sheet.approval &&
 				out.sheet.approval.id === (org === "x" ? s.approvalX : s.approvalY),
 		},
+		"jobs.related": {
+			kind: "by-id",
+			input: (s, org) => ({ id: jobOf(s, org) }),
+			reveals: (out) => typeof out === "object" && out !== null && "chain" in out && Array.isArray(out.chain),
+		},
 		"jobs.project": {
 			kind: "by-id",
 			input: (s, org) => ({ projectId: org === "x" ? s.projectX : s.projectY }),

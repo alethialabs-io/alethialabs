@@ -18,6 +18,7 @@ import { applyApprovals, jobLogs, jobs, projectCluster, projectEnvironments, pro
 import { buildJobChanges, type ChangeJobRef, type JobChanges } from "@/lib/jobs/changes";
 import { permissionToCancel, rerunRouteOf } from "@/lib/jobs/operation";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
+import { readJobRelated } from "@/lib/jobs/related";
 import {
 	findInJobLog,
 	LOG_FIND_MAX_CHARS,
@@ -636,6 +637,7 @@ export const jobsReaders = {
 	logFind: findInJobLog,
 	logWindow: readJobLogWindow,
 	approvalReview: readJobApprovalReview,
+	related: readJobRelated,
 	project: readProjectJobs,
 };
 
@@ -672,6 +674,8 @@ export const jobsRouter = {
 		.handler(({ input }) => jobsReaders.logWindow(input.id, input.from, input.limit)),
 	/** The request a job is about, as the Approval tab shows it, with who can decide it (Jobs S2, S5). */
 	approvalReview: query.input(byJob).handler(({ input }) => jobsReaders.approvalReview(input.id)),
+	/** A job's plan → deploy → drift chain, its re-run lineage and its kind's typical run time (Jobs S9, S11). */
+	related: query.input(byJob).handler(({ input }) => jobsReaders.related(input.id)),
 	/** One project's jobs. */
 	project: query
 		.input(z.object({ projectId: z.uuid() }))
