@@ -29,7 +29,7 @@ import (
 // Three sources, and they are three renderings of one spec:
 //
 //	the picker       alethia channels delete                a list to choose from, on a terminal
-//	a name           alethia channels delete "Ops Slack"    what the operator actually calls it
+//	a name           alethia channels delete "Ops on-call"    what the operator actually calls it
 //	an id or prefix  alethia channels delete 3f1c8a2b        the token a script already holds
 //
 // The flag contract stays COMPLETE: anything the picker can choose, the positional can name, so
@@ -80,7 +80,7 @@ const (
 // govMatches returns the records matching query at one tier.
 //
 // Case-insensitive at every tier. Ids are UUIDs and names are typed by hand, so a shell that
-// lower-cased a token, or an operator who typed `ops slack` for `Ops Slack`, is not a different
+// lower-cased a token, or an operator who typed `ops on-call` for `Ops on-call`, is not a different
 // record — and there is no naming scheme in this product where two records differ only by case.
 func govMatches(refs []govRef, query string, tier govMatchTier) []govRef {
 	var out []govRef

@@ -162,12 +162,12 @@ alethia
 │   └── get [promotion]               # id or id prefix — asks when omitted
 ├── channels                          # alias: channel
 │   ├── list
-│   ├── create [name] [--type <t>] [--recipient <e>] [--url <u>] [--signing-secret <s>] [--routing-key <k>]
+│   ├── create [name] [--type <t>] [--recipient <e>] [--url <u>] [--routing-key <k>]
 │   ├── verify [channel]              # name or id — asks when omitted
 │   └── delete [channel] [-y/--yes]
 ├── alerts                            # alias: alert
 │   ├── list
-│   ├── create [name] [--event <pat>] [--channel <name|id>] [--severity warning]
+│   ├── create [name] [--event <pat>] [--channel <name|id>] [--severity warning] [--throttle 300]
 │   └── delete [rule] [-y/--yes]      # name or id — asks when omitted
 ├── roles                             # alias: role
 │   ├── list                          # built-in templates + custom roles

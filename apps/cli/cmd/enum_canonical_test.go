@@ -24,22 +24,22 @@ import (
 // spelling is absent. The positive alone would still pass a body that carried both (a payload
 // built from two sources), and the negative alone would pass a request that never happened.
 
-// TestEnumCanonical_ChannelsCreateSendsTheCanonicalType drives `channels create --type SlAcK` and
-// requires `"type":"slack"` on the wire. `alert_channel_type` is a case-sensitive `z.enum` on
+// TestEnumCanonical_ChannelsCreateSendsTheCanonicalType drives `channels create --type TeAmS` and
+// requires `"type":"teams"` on the wire. `alert_channel_type` is a case-sensitive `z.enum` on
 // `POST /api/cli/channels`, so the caller's spelling is a 400.
 func TestEnumCanonical_ChannelsCreateSendsTheCanonicalType(t *testing.T) {
 	s, run := hygCliConfirmEnv(t)
 
-	if code := run("channels", "create", "ops", "--type", "SlAcK", "--url", "https://hooks.example.com/1"); code != 0 {
+	if code := run("channels", "create", "ops", "--type", "TeAmS", "--url", "https://hooks.example.com/1"); code != 0 {
 		t.Fatalf("exit code = %d, want 0 — the enum holds this value under another case", code)
 	}
 	if !s.saw(http.MethodPost, "/api/cli/channels") {
 		t.Fatalf("the create never reached the control plane; mutations = %v", s.mutations())
 	}
-	if !s.sentBody(`"type":"slack"`) {
+	if !s.sentBody(`"type":"teams"`) {
 		t.Error("the create did not send the enum's own spelling of --type")
 	}
-	if s.sentBody(`"type":"SlAcK"`) {
+	if s.sentBody(`"type":"TeAmS"`) {
 		t.Error("the create posted the caller's spelling of --type, which the server's z.enum refuses")
 	}
 }
@@ -103,7 +103,7 @@ func TestEnumCanonical_AlertsCreateSendsTheCanonicalSeverity(t *testing.T) {
 	s, run := hygCliConfirmEnv(t)
 
 	_ = run("alerts", "create", "Job failures",
-		"--event", "system.job.failed", "--channel", "ops", "--severity", "CrItIcAl")
+		"--event", "system.deploy.failed", "--channel", "ops", "--severity", "CrItIcAl")
 
 	if !s.saw(http.MethodPost, "/api/cli/alerts") {
 		t.Fatalf("the create never reached the control plane; mutations = %v", s.mutations())
