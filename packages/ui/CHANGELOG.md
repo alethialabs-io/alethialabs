@@ -1,5 +1,11 @@
 # @repo/ui
 
+## 0.10.0
+
+### Minor Changes
+
+- 7856c0a: Add `CommandLine`: one shell command with a `$` prompt and a copy button. The prompt is never copied. The line truncates, or wraps with `wrap`.
+
 ## 0.9.0
 
 ### Minor Changes
