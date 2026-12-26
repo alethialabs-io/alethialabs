@@ -25,6 +25,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/compat"
 	"github.com/alethialabs-io/alethialabs/packages/core/git"
 	"github.com/alethialabs-io/alethialabs/packages/core/infracost"
+	"github.com/alethialabs-io/alethialabs/packages/core/jobctl"
 	"github.com/alethialabs-io/alethialabs/packages/core/k8s"
 	"github.com/alethialabs-io/alethialabs/packages/core/manifests"
 	"github.com/alethialabs-io/alethialabs/packages/core/selfimage"
@@ -104,11 +105,17 @@ type DeployParams struct {
 	// (state-mutating) phase — i.e. whether orphaned cloud resources may exist. It lives
 	// under the per-job workdir so it is visible across the container-sandbox boundary
 	// (the child writes it into the RW-mounted workdir; the parent reads it after exit).
-	PhaseFile    string
-	Stdout       io.Writer
-	Stderr       io.Writer
-	ApiClient    *api.Client
-	DeploymentID string
+	PhaseFile string
+	// Phase, when set, is told each phase the work enters (jobctl.Note): the runner turns it into a
+	// phase marker on the job's log (Jobs S6).
+	Phase func(slug string)
+	// ApplyProgress, when set, receives the apply record (jobctl.ApplyResult as JSON) while the apply
+	// runs and once when it ends (Jobs S8); the runner merges it into execution_metadata.apply_result.
+	ApplyProgress func(doc []byte)
+	Stdout        io.Writer
+	Stderr        io.Writer
+	ApiClient     *api.Client
+	DeploymentID  string
 	// VerifyOverride, when set, waives specific failing verification controls so
 	// a fail-closed apply can proceed deliberately. Nil means no waiver (the
 	// default — any hard control failure blocks apply).
@@ -557,6 +564,7 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 			curSpan.End()
 		}
 		_, curSpan = telemetry.StartStage(ctx, name)
+		jobctl.Note(params.Phase, jobctl.StageSlug(name))
 	}
 	defer func() {
 		if curSpan != nil {
@@ -1036,7 +1044,9 @@ func RunDeployV2(ctx context.Context, params DeployParams) (_ *PlanResult, retEr
 
 	setStage("apply")
 	fmt.Fprintln(stdout, "Applying OpenTofu changes...")
-	if err := tf.Apply(ctx, planFile); err != nil {
+	// The apply runs with -json: its sentences still reach the log, and each resource's progress
+	// becomes the apply record the Changes tab reads (jobctl.TofuStream).
+	if err := applyRecorded(ctx, tf, planFile, stdout, jobctl.PlannedFromPlan(planJSON), params.ApplyProgress); err != nil {
 		// A FAILED apply can leave a real cloud resource OUTSIDE tofu state (issue #526): the cloud
 		// accepts the create, then fails it asynchronously (capacity/quota/policy), so tofu's create
 		// errors and NEVER records it. The environment is then PERMANENTLY WEDGED — every later apply
