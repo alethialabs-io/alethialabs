@@ -37,7 +37,6 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
 import { z } from "zod";
 import { updateSignInPolicy } from "@/app/server/actions/sign-in-policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
@@ -304,10 +303,8 @@ export function SignInRequirementsEditor({
 			setLifetimeIntent(null);
 			setRefusal({ message, code: null, plan: true });
 		},
-		onSuccess: () => {
-			setRefusal(null);
-			toast.success(t("saved"));
-		},
+		// No toast: the switch or the saved form shows the new policy (SPEC §2 row 1).
+		onSuccess: () => setRefusal(null),
 	});
 
 	// Who turning passkeys-only on steps up, counted under that setting (Q11). Read only while its

@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { useSupportCasesQuery } from "@/lib/query/use-support-cases-query";
 import { formatCaseNumber } from "@/components/support/cases/case-query";
 import type { CaseListItem } from "@/lib/queries/support";
@@ -65,15 +65,11 @@ export function useSupportToasts(): void {
 		/** Renders the toast for a fresh non-customer reply on a case. */
 		function emit(c: CaseListItem, ts: string): void {
 			const ref = formatCaseNumber(c.case_number);
-			toast(`New reply on ${ref}`, {
-				id: `support-${c.id}-${ts}`,
-				description: c.subject,
-				duration: 8000,
-				action: {
-					label: "View case",
-					onClick: () =>
-						router.push(`/${orgRef.current}/~/support/cases/${c.id}`),
-				},
+			// A reply elsewhere, with the way to it (SPEC §2 row 3). One message per case: a second
+			// reply replaces the first rather than stacking. Its lifetime is notify's, not a choice here.
+			notify.done(`New reply on ${ref}: ${c.subject}`, {
+				subject: `support-${c.id}`,
+				view: { onSelect: () => router.push(`/${orgRef.current}/~/support/cases/${c.id}`) },
 			});
 		}
 	}, [cases, router]);
