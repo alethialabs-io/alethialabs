@@ -621,7 +621,7 @@ func TestGovFamily_AControlPlaneRefusalKeepsItsClassAndItsWords(t *testing.T) {
 		{"a plan limit on alerts", "POST /api/cli/alerts", govFamRefusal{http.StatusPaymentRequired, "Alerts require a Pro plan or higher."},
 			[]string{"alerts", "create", "r", "--event", "e", "--channel", "Ops on-call"}, clierr.ExitLimited, []string{"Alerts require a Pro plan or higher.", "alethia billing"}},
 		{"a plan limit on channels", "POST /api/cli/channels", govFamRefusal{http.StatusPaymentRequired, "Alerts require a Pro plan or higher."},
-			[]string{"channels", "create", "Ops", "--type", "slack", "--url", "https://x.example"}, clierr.ExitLimited, []string{"Alerts require a Pro plan or higher.", "alethia billing"}},
+			[]string{"channels", "create", "Ops", "--type", "webhook", "--url", "https://x.example"}, clierr.ExitLimited, []string{"Alerts require a Pro plan or higher.", "alethia billing"}},
 		{"a plan limit on a list", "GET /api/cli/grants", govFamRefusal{http.StatusPaymentRequired, "Access management requires an Enterprise license."},
 			[]string{"grants", "list"}, clierr.ExitLimited, []string{"Access management requires an Enterprise license.", "alethia billing"}},
 		// Whatever the control plane says about creating a team is shown as it said it.

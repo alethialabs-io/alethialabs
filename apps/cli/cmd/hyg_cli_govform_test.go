@@ -253,6 +253,7 @@ func govFormCallSites() []govFormLookup {
 		{"alethia alerts create", fieldKeyAlertEvent},
 		{"alethia alerts create", fieldKeyAlertChannel},
 		{"alethia alerts create", fieldKeyAlertSeverity},
+		{"alethia alerts create", fieldKeyAlertThrottle},
 		{"alethia classification show", fieldKeyClassKind},
 		{"alethia classification show", fieldKeyClassID},
 		{"alethia classification assign", fieldKeyClassDimension},
