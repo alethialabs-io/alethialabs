@@ -17,7 +17,7 @@
 // well — the PDP's `manage_alerts` is a decision about the org, not about the row — and a write that
 // matched nothing is NOT_FOUND, the same answer for a row that never existed and one of another org.
 
-import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult, FieldRefusal } from "@/lib/actions/result";
@@ -49,7 +49,8 @@ import { authorize } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { isCredEncryptionConfigured } from "@/lib/crypto/secrets";
 import { getServiceDb, type Tx } from "@/lib/db";
-import { alertChannels, alertRuleChannels, alertRules } from "@/lib/db/schema";
+import { alertChannels, alertDeliveries, alertRuleChannels, alertRules } from "@/lib/db/schema";
+import { dispatchDeliveries } from "@/lib/alerts/dispatch";
 import { ALERT_CHANNELS_MAX, ALERT_POLICIES_MAX } from "@/lib/queries/alerts-lists";
 import type {
 	AlertChannelType,
@@ -518,6 +519,44 @@ export async function setChannelEnabled(
 		},
 	})(raw);
 }
+
+/**
+ * Sends a given-up delivery once more, now ("Retry now"). It goes back to pending with ONE more attempt
+ * allowed, not a fresh set, so a destination that is still down is given up again after one try.
+ * Org-bound, and only a `dead` delivery: a pending or sent one is not touched.
+ */
+export async function retryDelivery(raw: z.input<typeof idInput>): Promise<ActionResult<{ id: string }>> {
+	return defineAction({
+		input: idInput,
+		run: async ({ input }) => {
+			const actor = await managingActor();
+			const [row] = await getServiceDb()
+				.update(alertDeliveries)
+				.set({
+					status: "pending",
+					next_attempt_at: null,
+					max_attempts: sql`${alertDeliveries.attempts} + 1`,
+				})
+				.where(
+					and(
+						eq(alertDeliveries.id, input.id),
+						eq(alertDeliveries.org_id, actor.orgId),
+						eq(alertDeliveries.status, "dead"),
+						isNotNull(alertDeliveries.channel_id),
+					),
+				)
+				.returning();
+			if (!row) throw new ActionRefusal("conflict", DELIVERY_NOT_RETRYABLE);
+			// Sent now rather than at the next minute's sweep; deliverOne claims the row, so a sweep
+			// that reaches it at the same moment does not send it twice.
+			await dispatchDeliveries([row]);
+			return { id: row.id };
+		},
+	})(raw);
+}
+
+/** The refusal of a retry of a delivery that is not given up, or whose destination was deleted. */
+const DELIVERY_NOT_RETRYABLE = "Only a given-up delivery to a destination that still exists can be retried.";
 
 /** Sends a synthetic test event through the channel and records the result. */
 export async function verifyChannel(raw: z.input<typeof idInput>): Promise<ActionResult<VerifyChannelOutcome>> {

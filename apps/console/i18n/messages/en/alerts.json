@@ -415,7 +415,8 @@
 		"facetSignal": "Signal",
 		"noMatchTitle": "No alert matches these filters",
 		"noMatchBody": "Clear them to see every open alert.",
-		"clearFilters": "Clear filters"
+		"clearFilters": "Clear filters",
+		"details": "Details"
 	},
 	"map": {
 		"title": "How you get told",
@@ -687,5 +688,63 @@
 		"deleteConfirm": "Delete destination",
 		"pausedToast": "Destination paused",
 		"deleted": "Destination deleted"
+	},
+	"detail": {
+		"notFoundTitle": "Alert not found",
+		"notFoundBody": "It may have aged out. Alerts are kept for 90 days.",
+		"organization": "Organization",
+		"state": "State",
+		"open": "Open",
+		"resolved": "Resolved",
+		"resolvesItself": "resolves on its own",
+		"personResolves": "a person resolves it",
+		"environment": "Environment",
+		"rule": "Rule",
+		"builtinRule": "Problems with alerting",
+		"happened": "What happened",
+		"raised": "Raised",
+		"raisedBy": "by {rule}",
+		"raisedBuiltin": "by Alethia, built in",
+		"inapp": "Shown here and in the bell",
+		"grouped": "{n, plural, one {# more event grouped here} other {# more events grouped here}}",
+		"groupedSub": "counted, not sent again while it is open",
+		"nothingSent": "No destination was told.",
+		"kind": {
+			"opened": "Opened",
+			"reminder": "Reminder",
+			"acknowledged": "Acknowledged",
+			"resolved": "Resolved"
+		},
+		"readOnly": "Your role can see this alert but not act on it.",
+		"close": "Close",
+		"wake": "Wake it now",
+		"delivery": {
+			"notFoundTitle": "Delivery not found",
+			"notFoundBody": "Deliveries are kept for 90 days.",
+			"title": "Delivery to {name}",
+			"removed": "a deleted destination",
+			"givenUpTitle": "Given up after {n, plural, one {# attempt} other {# attempts}}",
+			"givenUpBody": "Retry now sends it once more; it does not start a new set of attempts.",
+			"alert": "Alert",
+			"notice": "Notice",
+			"noticeSub": "notices never open an alert",
+			"destination": "Destination",
+			"sent": "What was sent",
+			"id": "Delivery id",
+			"tries": "Attempts",
+			"try": "Attempt {n}",
+			"noTries": "Not tried yet.",
+			"request": "Request",
+			"openDestination": "Open destination",
+			"retry": "Retry now",
+			"retried": "Sent again",
+			"status": {
+				"pending": "Waiting to send",
+				"sent": "Sent",
+				"failed": "Failed, will retry",
+				"dead": "Given up"
+			},
+			"close": "Close"
+		}
 	}
 }

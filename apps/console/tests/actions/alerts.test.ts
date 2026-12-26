@@ -22,6 +22,7 @@ vi.mock("@/lib/crypto/secrets", () => ({
 }));
 vi.mock("@/lib/alerts/channels", () => ({ getChannelSender: vi.fn() }));
 vi.mock("@/lib/alerts/rule-cache", () => ({ invalidateOrgRules: vi.fn() }));
+vi.mock("@/lib/alerts/dispatch", () => ({ dispatchDeliveries: vi.fn(async () => undefined) }));
 vi.mock("@/lib/alerts/lifecycle", () => ({
 	resolveAlertsForRule: vi.fn(async () => []),
 	acknowledgeAlert: vi.fn(),
@@ -45,6 +46,7 @@ import {
 	addChannel,
 	createPolicy,
 	deleteChannel,
+	retryDelivery,
 	deletePolicy,
 	reopenAlerts,
 	resolveAlerts,
@@ -478,6 +480,22 @@ describe("endSigningOverlap", () => {
 		vi.mocked(authorize).mockRejectedValueOnce(new UnauthorizedError());
 		const res = await endSigningOverlap({ id: CH });
 		expect(res.ok).toBe(false);
+describe("retryDelivery", () => {
+	const D = "33333333-3333-4333-8333-333333333333";
+
+	it("sends a given-up delivery once more, now", async () => {
+		const { setSpy } = mockDb({ returningRows: [{ id: D }] });
+		expect(await retryDelivery({ id: D })).toEqual({ ok: true, data: { id: D } });
+		expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ status: "pending", next_attempt_at: null }));
+		const { dispatchDeliveries } = await import("@/lib/alerts/dispatch");
+		expect(dispatchDeliveries).toHaveBeenCalledWith([{ id: D }]);
+	});
+
+	it("refuses a delivery that is not given up (the guarded update matched nothing)", async () => {
+		mockDb({ returningRows: [] });
+		const res = await retryDelivery({ id: D });
+		expect(res.ok).toBe(false);
+		if (!res.ok) expect(res.error.kind).toBe("conflict");
 	});
 });
 

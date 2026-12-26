@@ -41,6 +41,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { acknowledgeAlerts, reopenAlerts, resolveAlerts, snoozeAlerts } from "@/app/server/actions/alerts";
 import { SEARCH_DEBOUNCE } from "@/components/alerts/alerts-filters";
+import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
 import { DEFAULT_OPEN_FILTERS, normalizeOpenQuery, OPEN_URL_PARAMS } from "@/components/alerts/alerts-query";
 import { SEVERITY_TIER } from "@/components/alerts/severity";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -97,6 +98,7 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 	const filtering = countActiveFilters(filters, DEFAULT_OPEN_FILTERS) > 0;
 	const [focus, setFocus] = useState(-1);
 	const [previewId, setPreviewId] = useState<string | null>(null);
+	const overlay = useAlertsOverlay();
 	const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 	const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -284,6 +286,7 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 							canManage={canManage}
 							onFocus={() => setFocus(i)}
 							onOpen={() => setPreviewId(previewId === a.id ? null : a.id)}
+							onDetails={() => overlay.go({ alert: a.id })}
 							onToggle={() => toggle(a.id)}
 							onAcknowledge={() => acknowledge([a.id])}
 							onSnooze={(until) => snoozeUntil([a.id], until)}
@@ -370,7 +373,7 @@ function isSeverityKey(v: string): v is "critical" | "warning" | "info" {
 
 /** Whether a person may resolve `alert`: the built-in Destination failing alert ends when the
  * destination delivers again, never by hand. */
-function resolvableByHand(alert: OpenAlertRow): boolean {
+export function resolvableByHand(alert: OpenAlertRow): boolean {
 	return alert.signal !== DESTINATION_FAILING_KEY;
 }
 
@@ -396,12 +399,15 @@ function OpenAlertItem({
 	onAcknowledge,
 	onSnooze,
 	onResolve,
+	onDetails,
 }: {
 	alert: OpenAlertRow;
 	ref: (el: HTMLDivElement | null) => void;
 	tabIndex: number;
 	focused: boolean;
 	previewing: boolean;
+	/** Opens the alert's detail (`?alert=`). */
+	onDetails: () => void;
 	selected: boolean;
 	canManage: boolean;
 	onFocus: () => void;
@@ -500,23 +506,24 @@ function OpenAlertItem({
 								.join(" · ")}
 						</p>
 					)}
-					{canManage && (
-						<div className="flex flex-wrap items-center gap-2">
-							{a.status === "open" && (
-								<Button size="sm" onClick={onAcknowledge}>
-									{t("acknowledge")}
-									<kbd className="ml-2 text-ui-xs text-muted-foreground">a</kbd>
-								</Button>
-							)}
-							<SnoozeMenu onSnooze={onSnooze} />
-							{resolvable && (
-								<Button size="sm" variant="ghost" onClick={onResolve}>
-									{t("resolve")}
-									<kbd className="ml-2 text-ui-xs text-muted-foreground">e</kbd>
-								</Button>
-							)}
-						</div>
-					)}
+					<div className="flex flex-wrap items-center gap-2">
+						{canManage && a.status === "open" && (
+							<Button size="sm" onClick={onAcknowledge}>
+								{t("acknowledge")}
+								<kbd className="ml-2 text-ui-xs text-muted-foreground">a</kbd>
+							</Button>
+						)}
+						{canManage && <SnoozeMenu onSnooze={onSnooze} />}
+						{canManage && resolvable && (
+							<Button size="sm" variant="ghost" onClick={onResolve}>
+								{t("resolve")}
+								<kbd className="ml-2 text-ui-xs text-muted-foreground">e</kbd>
+							</Button>
+						)}
+						<Button size="sm" variant="ghost" onClick={onDetails}>
+							{t("details")}
+						</Button>
+					</div>
 				</section>
 			)}
 		</div>
@@ -524,7 +531,7 @@ function OpenAlertItem({
 }
 
 /** The snooze menu: 1 hour, 4 hours, tomorrow morning, Monday morning. */
-function SnoozeMenu({ onSnooze, iconOnly = false }: { onSnooze: (until: Date) => void; iconOnly?: boolean }) {
+export function SnoozeMenu({ onSnooze, iconOnly = false }: { onSnooze: (until: Date) => void; iconOnly?: boolean }) {
 	const t = useTranslations("alerts.open");
 	const locale = dateLocaleFor(useLocale());
 	const [choices, setChoices] = useState(() => snoozeChoices(new Date()));

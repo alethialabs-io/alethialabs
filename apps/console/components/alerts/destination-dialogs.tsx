@@ -751,9 +751,11 @@ function RotateDialog({ channel, onClose }: { channel: ChannelDTO; onClose: () =
 		invalidates: alertsKeys(),
 		onSuccess: (out) => setSecret(out.signingSecret),
 	});
+	// Cancel waits while the new secret is being made; the confirm button carries the motion.
+	const busy = rotate.isPending;
 	if (secret) return <SigningSecretDialog secret={secret} rotated onClose={onClose} />;
 	return (
-		<Dialog open onOpenChange={(o) => !o && !rotate.isPending && onClose()}>
+		<Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>{t("rotateTitle")}</DialogTitle>
@@ -761,7 +763,7 @@ function RotateDialog({ channel, onClose }: { channel: ChannelDTO; onClose: () =
 				</DialogHeader>
 				<p className="text-ui-sm">{t("rotateBody")}</p>
 				<DialogFooter>
-					<Button variant="ghost" disabled={rotate.isPending} onClick={onClose}>
+					<Button variant="ghost" disabled={busy} onClick={onClose}>
 						{t("cancel")}
 					</Button>
 					<Button pending={rotate.isPending} onClick={() => rotate.submit({ id: channel.id })}>

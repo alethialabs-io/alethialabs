@@ -158,6 +158,96 @@ function filterWhere(filter: OpenAlertsFilter): (SQL | undefined)[] {
 	];
 }
 
+/** The columns of one row of the list (and of one alert's detail). */
+const ROW_COLUMNS = {
+	id: alerts.id,
+	signal: alerts.signal,
+	title: alerts.title,
+	severity: alerts.severity,
+	status: alerts.status,
+	subject_key: alerts.subject_key,
+	summary: sql<string | null>`${alerts.context}->>'summary'`,
+	events: alerts.events,
+	first_at: alerts.first_at,
+	last_at: alerts.last_at,
+	project_id: alerts.project_id,
+	project_name: projects.project_name,
+	environment_id: alerts.environment_id,
+	environment_name: projectEnvironments.name,
+	// A join, not a correlated `sql` subquery: drizzle renders a raw subquery's columns
+	// unqualified, which reads right only while no two tables share a column name.
+	acknowledged_by: user.name,
+	acknowledged_at: alerts.acknowledged_at,
+	snoozed_until: alerts.snoozed_until,
+	resolved_at: alerts.resolved_at,
+	resolved_reason: alerts.resolved_reason,
+	
+};
+
+/** A row as {@link ROW_COLUMNS} selects it. */
+interface SelectedRow {
+	id: string;
+	signal: string;
+	title: string;
+	severity: AlertSeverity;
+	status: AlertStatus;
+	subject_key: string;
+	summary: string | null;
+	events: number;
+	first_at: Date;
+	last_at: Date;
+	project_id: string | null;
+	project_name: string | null;
+	environment_id: string | null;
+	environment_name: string | null;
+	acknowledged_by: string | null;
+	acknowledged_at: Date | null;
+	snoozed_until: Date | null;
+	resolved_at: Date | null;
+	resolved_reason: OpenAlertRow["resolvedReason"];
+}
+
+/** A selected row with who was told, as the page reads it. */
+function toOpenAlertRow(r: SelectedRow, told: OpenAlertRow["told"]): OpenAlertRow {
+	return {
+		id: r.id,
+		signal: r.signal,
+		title: r.title,
+		severity: r.severity,
+		status: r.status,
+		subjectKey: r.subject_key,
+		summary: r.summary,
+		events: r.events,
+		firstAt: r.first_at.toISOString(),
+		lastAt: r.last_at.toISOString(),
+		projectId: r.project_id,
+		projectName: r.project_name,
+		environmentId: r.environment_id,
+		environmentName: r.environment_name,
+		acknowledgedBy: r.acknowledged_by,
+		acknowledgedAt: iso(r.acknowledged_at),
+		snoozedUntil: iso(r.snoozed_until),
+		resolvedAt: iso(r.resolved_at),
+		resolvedReason: r.resolved_reason,
+		told,
+	};
+}
+
+/** Alert `id` of org `orgId` as a row of the list, or null when the org has no such alert. */
+export async function queryOpenAlert(orgId: string, id: string): Promise<OpenAlertRow | null> {
+	const [row] = await getServiceDb()
+		.select(ROW_COLUMNS)
+		.from(alerts)
+		.leftJoin(projects, and(eq(projects.id, alerts.project_id), eq(projects.org_id, orgId)))
+		.leftJoin(projectEnvironments, eq(projectEnvironments.id, alerts.environment_id))
+		.leftJoin(user, eq(user.id, alerts.acknowledged_by))
+		.where(and(eq(alerts.org_id, orgId), eq(alerts.id, id)))
+		.limit(1);
+	if (!row) return null;
+	const told = await toldFor(orgId, [row.id]);
+	return toOpenAlertRow(row, told.get(row.id) ?? []);
+}
+
 /**
  * One keyset page of org `orgId`'s alerts for `filter`, latest activity first, each with who was
  * told. `universeEmpty` says whether the org has ever had an alert, so the page can tell "Nothing is
@@ -171,29 +261,7 @@ export async function queryOpenAlertsPage(
 	const db = getServiceDb();
 	const sortKey = keysetSortKey(alerts.last_at);
 	const fetched = await db
-		.select({
-			id: alerts.id,
-			signal: alerts.signal,
-			title: alerts.title,
-			severity: alerts.severity,
-			status: alerts.status,
-			subject_key: alerts.subject_key,
-			summary: sql<string | null>`${alerts.context}->>'summary'`,
-			events: alerts.events,
-			first_at: alerts.first_at,
-			last_at: alerts.last_at,
-			project_id: alerts.project_id,
-			project_name: projects.project_name,
-			environment_id: alerts.environment_id,
-			environment_name: projectEnvironments.name,
-			// A join, not a correlated `sql` subquery: drizzle renders a raw subquery's columns
-			// unqualified, which reads right only while no two tables share a column name.
-			acknowledged_by: user.name,
-			acknowledged_at: alerts.acknowledged_at,
-			snoozed_until: alerts.snoozed_until,
-			resolved_at: alerts.resolved_at,
-			resolved_reason: alerts.resolved_reason,
-		})
+		.select(ROW_COLUMNS)
 		.from(alerts)
 		.leftJoin(projects, and(eq(projects.id, alerts.project_id), eq(projects.org_id, orgId)))
 		.leftJoin(projectEnvironments, eq(projectEnvironments.id, alerts.environment_id))
@@ -234,28 +302,7 @@ export async function queryOpenAlertsPage(
 		universeEmpty = !anyAlert;
 	}
 	return {
-		rows: cut.rows.map((r) => ({
-			id: r.id,
-			signal: r.signal,
-			title: r.title,
-			severity: r.severity,
-			status: r.status,
-			subjectKey: r.subject_key,
-			summary: r.summary,
-			events: r.events,
-			firstAt: r.first_at.toISOString(),
-			lastAt: r.last_at.toISOString(),
-			projectId: r.project_id,
-			projectName: r.project_name,
-			environmentId: r.environment_id,
-			environmentName: r.environment_name,
-			acknowledgedBy: r.acknowledged_by,
-			acknowledgedAt: iso(r.acknowledged_at),
-			snoozedUntil: iso(r.snoozed_until),
-			resolvedAt: iso(r.resolved_at),
-			resolvedReason: r.resolved_reason,
-			told: told.get(r.id) ?? [],
-		})),
+		rows: cut.rows.map((r) => toOpenAlertRow(r, told.get(r.id) ?? [])),
 		nextCursor: cut.nextCursor,
 		facets,
 		universeEmpty,

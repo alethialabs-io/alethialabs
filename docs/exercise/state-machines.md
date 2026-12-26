@@ -25,7 +25,7 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-28 machines · 45 machine-typed columns · 293 write sites.
+28 machines · 45 machine-typed columns · 294 write sites.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
@@ -50,7 +50,7 @@ scripts, migrations, seed data or type declarations.
 | commerce order | `commerce_order_state` | 1 | 4 | 2 | 0 | implicit |
 | privacy case | `privacy_case_state` | 1 | 7 | 5 | 1 | implicit |
 | alert | `alert_status` | 1 | 9 | 1 | 1 | implicit |
-| alert delivery | `alert_delivery_status` | 1 | 7 | 4 | 3 | implicit |
+| alert delivery | `alert_delivery_status` | 1 | 8 | 4 | 3 | implicit |
 | signing key | `signing_key_status` | 1 | 2 | 1 | 0 | implicit |
 | stripe webhook event | `stripe_webhook_event_status` | 1 | 4 | 2 | 0 | implicit |
 | support case | `support_case_status` | 1 | 5 | 3 | 3 | `apps/console/lib/state-machines/support.ts (SUPPORT_CASE_EVENTS)` |
@@ -602,6 +602,7 @@ Declared table: none — implicit (the sites below are its table).
 
 | Site | Column | Kind | To | From | Guard |
 |---|---|---|---|---|---|
+| `apps/console/app/server/actions/alerts.ts › run` | `alert_deliveries.status` | update | `pending` | `dead` | `and( eq(alertDeliveries.id, input.id), eq(alertDeliveries.org_id, actor.orgId), eq(alertDeliveries.status, "dead"), isNotNull(alertDeliveries.channel_id), ),` |
 | `apps/console/lib/alerts/dispatch.ts › deliverOne` | `alert_deliveries.status` | update | `dead` | unguarded | `eq(alertDeliveries.id, claimed.id)` |
 | `apps/console/lib/alerts/dispatch.ts › deliverOne #2` | `alert_deliveries.status` | update | `dead` | unguarded | `eq(alertDeliveries.id, claimed.id)` |
 | `apps/console/lib/alerts/dispatch.ts › deliverOne #3` | `alert_deliveries.status` | update | `sent` | unguarded | `eq(alertDeliveries.id, claimed.id)` |

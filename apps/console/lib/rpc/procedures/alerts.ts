@@ -26,6 +26,7 @@ import {
 	queryAlertPoliciesPage,
 } from "@/lib/queries/alerts-lists";
 import { queryRuleStats, type RuleStats } from "@/lib/alerts/rule-stats";
+import { type AlertDetail, type DeliveryDetail, queryAlertDetail, queryDeliveryDetail } from "@/lib/queries/alert-detail";
 import { getServiceDb } from "@/lib/db";
 import { type AlertsFeed, queryAlertsFeed } from "@/lib/queries/alerts-feed";
 import {
@@ -187,6 +188,18 @@ export async function readAlertsFeed(): Promise<AlertsFeed> {
 	return queryAlertsFeed(actor.orgId);
 }
 
+/** One alert with its rule and messages (`?alert=`), org-scoped; null when the org has no such alert. */
+export async function readAlertDetail(id: string): Promise<AlertDetail | null> {
+	const actor = await authorize("view_alerts", { type: "alert" });
+	return queryAlertDetail(actor.orgId, id);
+}
+
+/** One delivery (`?delivery=`), org-scoped; null when the org has no such delivery. */
+export async function readDeliveryDetail(id: string): Promise<DeliveryDetail | null> {
+	const actor = await authorize("view_alerts", { type: "alert" });
+	return queryDeliveryDetail(actor.orgId, id);
+}
+
 /**
  * How much each rule of the addressed org sent (lib/alerts/rule-stats.ts): events and messages over
  * 7 days, today, and a 14-day daily series. A rule that sent nothing is absent. `view_alerts`.
@@ -250,4 +263,6 @@ export const alertsRouter = {
 	feed: query.handler(() => readAlertsFeed()),
 	ruleStats: query.handler(() => readRuleStats()),
 	routing: query.handler(() => readAlertsRouting()),
+	alert: query.input(z.object({ id: z.uuid() })).handler(({ input }) => readAlertDetail(input.id)),
+	delivery: query.input(z.object({ id: z.uuid() })).handler(({ input }) => readDeliveryDetail(input.id)),
 };

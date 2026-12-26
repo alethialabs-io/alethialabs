@@ -41,6 +41,7 @@ import { RoutingMap } from "@/components/alerts/routing-map";
 import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
 import { RuleDialogs } from "@/components/alerts/rule-dialog";
 import { DestinationDialogs } from "@/components/alerts/destination-dialogs";
+import { AlertDetailDialogs } from "@/components/alerts/alert-detail-dialogs";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { isForbidden } from "@/components/overview/overview-reads";
@@ -186,6 +187,7 @@ export function AlertsPage() {
 						document.getElementById("alerts-open-now")?.scrollIntoView({ behavior: "smooth", block: "start" }),
 				}}
 			/>
+			<AlertDetailDialogs canManage={hub.canManage} />
 			<RuleDialogs hub={hub} />
 			<DestinationDialogs hub={hub} />
 
