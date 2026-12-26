@@ -85,18 +85,13 @@ func TestApprovalsList_StatusDefaultsToWaitingAndEveryClearsIt(t *testing.T) {
 	if err != nil || !slices.Equal(got, []string{"pending"}) {
 		t.Fatalf("no --status: %v, %v; want the page's default view, pending", got, err)
 	}
-	if err := approvalsListCmd.Flags().Set("status", "every"); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := approvalsStatusFilter(approvalsListCmd, approvalsListStatus); err != nil || len(got) != 0 {
+	// The values are handed in as the flag parsed them, and only Changed is set on the flag: a
+	// string-slice flag APPENDS on every Set after its first, which the tree reset cannot undo.
+	approvalsListCmd.Flags().Lookup("status").Changed = true
+	if got, err := approvalsStatusFilter(approvalsListCmd, []string{"every"}); err != nil || len(got) != 0 {
 		t.Errorf("--status every: %v, %v; want no status filter", got, err)
 	}
-	// A string-slice flag APPENDS on a second Set, so start from the pristine tree.
-	resetAllFlags()
-	if err := approvalsListCmd.Flags().Set("status", "Approved,consumed"); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := approvalsStatusFilter(approvalsListCmd, approvalsListStatus); err != nil || !slices.Equal(got, []string{"approved", "consumed"}) {
+	if got, err := approvalsStatusFilter(approvalsListCmd, []string{"Approved", "consumed,approved"}); err != nil || !slices.Equal(got, []string{"approved", "consumed"}) {
 		t.Errorf("--status Approved,consumed: %v, %v", got, err)
 	}
 }
