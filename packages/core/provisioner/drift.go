@@ -14,6 +14,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/categories"
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
 	"github.com/alethialabs-io/alethialabs/packages/core/drift"
+	"github.com/alethialabs-io/alethialabs/packages/core/jobctl"
 	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 	tfjson "github.com/hashicorp/terraform-json"
@@ -28,8 +29,10 @@ type DriftParams struct {
 	// StateBackend reads project tofu state from the console's per-job http proxy
 	// (same backend RunDeployV2 writes). Required.
 	StateBackend *cloud.HTTPBackendConfig
-	Stdout       io.Writer
-	Stderr       io.Writer
+	// Phase, when set, is told each phase the work enters (jobctl.Note), as DeployParams.Phase.
+	Phase  func(slug string)
+	Stdout io.Writer
+	Stderr io.Writer
 	// GitAccessToken authorizes the BYO IaC clone (only used when ProjectConfig
 	// carries an IacSource; falls back to ProjectConfig.GitAccessToken when empty).
 	GitAccessToken string
@@ -134,6 +137,7 @@ func RunDriftDetection(ctx context.Context, params DriftParams) (*drift.Posture,
 	}
 
 	planFile := filepath.Join(tfDir, "drift.plan.out")
+	jobctl.Note(params.Phase, jobctl.PhasePlan)
 	if _, err := tf.PlanRefreshOnly(ctx, varFile, planFile); err != nil {
 		return nil, nil, fmt.Errorf("tofu plan -refresh-only failed: %w", err)
 	}
