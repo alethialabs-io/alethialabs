@@ -94,7 +94,12 @@ export function DetailsTab({
 			: via === "cli"
 				? t("viaCli")
 				: t("viaAgent", { name: agentAppFor(via.slice(4))?.name ?? via.slice(4) });
-	const iso = (v: Date | string | null): string | null => (v === null ? null : new Date(v).toISOString());
+	/** An instant as ISO text; null for none, or for a value that is not a time. */
+	const iso = (v: Date | string | null | undefined): string | null => {
+		if (v === null || v === undefined) return null;
+		const d = new Date(v);
+		return Number.isNaN(d.getTime()) ? null : d.toISOString();
+	};
 	const waited = between(iso(job.created_at), iso(job.started_at ?? job.claimed_at));
 	const ran = between(iso(job.started_at), iso(job.completed_at));
 	const timed = sections
