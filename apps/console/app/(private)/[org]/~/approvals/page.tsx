@@ -3,7 +3,7 @@
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { prefetchApprovalsRoute } from "@/components/approvals/approvals-prefetch";
-import { ApprovalsList } from "@/components/approvals/approvals-list";
+import { ApprovalsInbox } from "@/components/approvals/approvals-inbox";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { getTranslations } from "next-intl/server";
@@ -16,11 +16,12 @@ export async function generateMetadata() {
 }
 
 /**
- * The approvals route (AGT-L2 spec §1): the list of requests, and the decision sheet over it when the
- * URL names one (`?selected=<id>`). There is no separate approval page (maintainer ruling 1). The
- * server prefetches exactly the keys the first paint reads — the list's first keyset page for the
- * pristine view and for the link's filters, and the named approval's sheet — so a link an agent
- * printed opens straight onto the decision. `loading.tsx` covers the prefetch window.
+ * The approvals route: the triage inbox of the approved final design (2026-12-26) — the rail of
+ * requests (Waiting on you · On others · Decided) beside the open request, which the URL names
+ * (`?selected=<id>`, or `?change=<id>` for an access change). The server prefetches exactly the keys
+ * the first paint reads — the inbox's first keyset page for the pristine view and for the link's
+ * filters, and the named request's read — so a link an agent printed opens straight onto the decision.
+ * `loading.tsx` covers the prefetch window.
  */
 export default async function ApprovalsRoute({
 	searchParams,
@@ -32,7 +33,7 @@ export default async function ApprovalsRoute({
 	await prefetchApprovalsRoute(queryClient, paramReader(await searchParams));
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>
-			<ApprovalsList />
+			<ApprovalsInbox />
 		</HydrationBoundary>
 	);
 }
