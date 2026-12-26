@@ -160,6 +160,7 @@ function CodeProof({
 	});
 	const [locked, setLocked] = useState<string | null>(lockedAtFirst ? FACTOR_LOCKED_SENTENCE : null);
 	const verify = useActionMutation(verifySecondFactor, {
+		outcome: { on: "screen" },
 		invalidates: [],
 		onRefusal: (error) => {
 			if (error.code === FACTOR_LOCKED) {

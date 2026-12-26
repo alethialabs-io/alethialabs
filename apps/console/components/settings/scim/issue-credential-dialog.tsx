@@ -64,6 +64,7 @@ export function IssueCredentialDialog({ target, onClose, onIssued }: IssueCreden
 	const days = useWatch({ control: form.control, name: "expiresInDays" });
 
 	const issue = useActionMutation(issueScimCredential, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.scim.key()],
 		form: { instance: form, fields: ["expiresInDays", "scopes"] },
 		onRefusal: (error) => setRefusal(error.message),

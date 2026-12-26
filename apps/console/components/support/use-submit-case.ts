@@ -62,6 +62,7 @@ export function useSubmitCase(
 			return result;
 		},
 		{
+			outcome: { on: "screen" },
 			invalidates: supportCaseKeys(),
 			form: opts.form,
 			onSuccess: (created) => {
