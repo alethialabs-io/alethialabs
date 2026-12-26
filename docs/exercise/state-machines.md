@@ -25,7 +25,7 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-28 machines · 45 machine-typed columns · 291 write sites.
+28 machines · 45 machine-typed columns · 293 write sites.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
@@ -49,8 +49,8 @@ scripts, migrations, seed data or type declarations.
 | invoice | `invoice_status` | 3 | 8 | 2 | 7 | implicit |
 | commerce order | `commerce_order_state` | 1 | 4 | 2 | 0 | implicit |
 | privacy case | `privacy_case_state` | 1 | 7 | 5 | 1 | implicit |
-| alert | `alert_status` | 1 | 8 | 1 | 1 | implicit |
-| alert delivery | `alert_delivery_status` | 1 | 6 | 4 | 2 | implicit |
+| alert | `alert_status` | 1 | 9 | 1 | 1 | implicit |
+| alert delivery | `alert_delivery_status` | 1 | 7 | 4 | 3 | implicit |
 | signing key | `signing_key_status` | 1 | 2 | 1 | 0 | implicit |
 | stripe webhook event | `stripe_webhook_event_status` | 1 | 4 | 2 | 0 | implicit |
 | support case | `support_case_status` | 1 | 5 | 3 | 3 | `apps/console/lib/state-machines/support.ts (SUPPORT_CASE_EVENTS)` |
@@ -592,6 +592,7 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/alerts/lifecycle.ts › reopenAlert` | `alerts.status` | update | `open` | `open` `acknowledged` `snoozed` | `and(eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved"))` |
 | `apps/console/lib/alerts/lifecycle.ts › resolveAlertByPerson` | `alerts.status` | update | `resolved` | `open` `acknowledged` `snoozed` | `and(eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved"))` |
 | `apps/console/lib/alerts/lifecycle.ts › resolveAlertsForRule` | `alerts.status` | update | `resolved` | `open` `acknowledged` `snoozed` | `and(eq(alerts.org_id, orgId), inArray(alerts.id, ending), ne(alerts.status, "resolved"))` |
+| `apps/console/lib/alerts/reminders.ts › sweepSnoozeWakeups` | `alerts.status` | update | `open` | `snoozed` | `and(inArray(alerts.id, due), eq(alerts.status, "snoozed"))` |
 
 ## alert delivery
 
@@ -607,6 +608,7 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/alerts/dispatch.ts › deliverOne #4` | `alert_deliveries.status` | update | `dead` `failed` | unguarded | `eq(alertDeliveries.id, claimed.id)` |
 | `apps/console/lib/alerts/emit.ts › deliverAlertEvent` | `alert_deliveries.status` | insert | dynamic: ``rows` passed in (see via:<fn> sites)` | — | — |
 | `apps/console/lib/alerts/lifecycle.ts › tellResolved` | `alert_deliveries.status` | insert | dynamic: ``rows` passed in (see via:<fn> sites)` | — | — |
+| `apps/console/lib/alerts/reminders.ts › remindAlert` | `alert_deliveries.status` | insert | dynamic: ``rows` passed in (see via:<fn> sites)` | — | — |
 
 ## signing key
 
