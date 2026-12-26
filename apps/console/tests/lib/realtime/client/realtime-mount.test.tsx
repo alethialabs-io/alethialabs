@@ -6,6 +6,8 @@
 // 3 s, then speaks through a polite live region. (Kept under tests/lib/realtime/ — the unit's scope.)
 // #6756: a stream that reports `signed-out` ends the session state, and the mount shows the one
 // session-ended dialog instead of a line of text.
+// #10094: the "paused" condition is raised into the shell's one banner slot (SystemBannerSlot), and
+// the handshake's build id marks a version skew.
 
 import { onlineManager } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
@@ -16,7 +18,13 @@ interface Hoisted {
 	pathname: string;
 	viewerId: string | null;
 	refresh: ReturnType<typeof vi.fn>;
-	starts: Array<{ userId: string; tenant: string; queryClient: unknown; onRemoved: () => void }>;
+	starts: Array<{
+		userId: string;
+		tenant: string;
+		queryClient: unknown;
+		onRemoved: () => void;
+		onServerBuild?: (build: string | undefined) => void;
+	}>;
 	stops: ReturnType<typeof vi.fn>;
 }
 
@@ -39,13 +47,31 @@ vi.mock("@/lib/rpc/client", () => ({
 	tenantSegment: (p: string) => p.split("/")[1] || "~",
 }));
 vi.mock("@/lib/realtime/client/runtime", () => ({
-	startRealtime: (o: { userId: string; tenant: string; queryClient: unknown; onRemoved: () => void }) => {
+	startRealtime: (o: {
+		userId: string;
+		tenant: string;
+		queryClient: unknown;
+		onRemoved: () => void;
+		onServerBuild?: (build: string | undefined) => void;
+	}) => {
 		h.starts.push(o);
 		return h.stops;
 	},
 }));
 
-import { RealtimeMount } from "@/components/shell/realtime-mount";
+import { BANNER_PRIORITY, SystemBannerSlot, setSystemBanner } from "@repo/ui/system-banner";
+import { RealtimeMount as Mount } from "@/components/shell/realtime-mount";
+import { isVersionSkewed, markVersionSkew } from "@/lib/actions/version-skew";
+
+/** The mount with the shell's banner slot beside it, where its "paused" condition is shown. */
+function RealtimeMount() {
+	return (
+		<>
+			<SystemBannerSlot />
+			<Mount />
+		</>
+	);
+}
 import { getQueryClient } from "@/lib/query/client";
 import { connectionStore } from "@/lib/realtime/client/connection-state";
 import { endSession, useSessionState } from "@/lib/stores/use-session-state";
@@ -67,6 +93,10 @@ describe("RealtimeMount", () => {
 		// An ended session tells TanStack the browser is offline (lib/query/client.ts); undo it here.
 		useSessionState.setState({ status: "active", dismissed: false });
 		onlineManager.setOnline(true);
+		markVersionSkew(false);
+		act(() => {
+			for (const kind of BANNER_PRIORITY) setSystemBanner(kind, null);
+		});
 	});
 
 	it("starts with the org's own QueryClient and restarts only on an org switch", () => {
@@ -118,12 +148,13 @@ describe("RealtimeMount", () => {
 		vi.useFakeTimers();
 		render(<RealtimeMount />);
 		const region = screen.getByRole("status");
-		expect(region).toHaveAttribute("aria-live", "polite");
+		expect(region).toHaveAttribute("data-slot", "system-banner");
 		act(() => connectionStore.set("reconnecting"));
 		act(() => vi.advanceTimersByTime(2999));
 		expect(region).toHaveTextContent("");
 		act(() => vi.advanceTimersByTime(1));
-		expect(region).toHaveTextContent("Live updates paused — retrying");
+		expect(region).toHaveTextContent("Live updates paused. What you see may be out of date.");
+		expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
 		act(() => connectionStore.set("live"));
 		expect(region).toHaveTextContent("");
 	});
@@ -141,13 +172,37 @@ describe("RealtimeMount", () => {
 		expect(screen.getByRole("status")).toHaveTextContent("");
 	});
 
-	// S-10: toasts are bottom-centre, and the notice used to be fixed bottom-centre on the same rung,
-	// so the two drew over each other. It now hangs under the shell header instead.
-	it("the notice sits under the shell header, clear of the bottom-centre toasts", () => {
+	// S-10, then #10094: the notice used to be fixed on the toast rung and drew over toasts. It is now
+	// the banner slot's lowest condition, in the document flow: nothing fixed, nothing covered.
+	it("the paused condition is the banner slot's, in the flow, and waits behind a higher one", () => {
+		vi.useFakeTimers();
 		render(<RealtimeMount />);
+		act(() => connectionStore.set("reconnecting"));
+		act(() => vi.advanceTimersByTime(3000));
 		const region = screen.getByRole("status");
-		expect(region.className).toContain("top-[calc(var(--shell-header-h)+0.5rem)]");
-		expect(region.className).not.toMatch(/\bbottom-/);
+		expect(region.className).not.toMatch(/\bfixed\b/);
+		act(() => setSystemBanner("offline", { message: "You're offline." }));
+		expect(region).toHaveTextContent("You're offline.");
+		expect(region).not.toHaveTextContent("Live updates paused");
+	});
+
+	it("marks a version skew when the handshake names another build, and none for an unknown one", () => {
+		const previous = process.env.NEXT_PUBLIC_ALETHIA_BUILD_ID;
+		process.env.NEXT_PUBLIC_ALETHIA_BUILD_ID = "aaaaaaa";
+		try {
+			render(<RealtimeMount />);
+			const onServerBuild = h.starts[0]!.onServerBuild;
+			if (!onServerBuild) throw new Error("no onServerBuild");
+			act(() => onServerBuild("aaaaaaa"));
+			expect(isVersionSkewed()).toBe(false);
+			act(() => onServerBuild(undefined));
+			expect(isVersionSkewed()).toBe(false);
+			act(() => onServerBuild("bbbbbbb"));
+			expect(isVersionSkewed()).toBe(true);
+		} finally {
+			if (previous === undefined) delete process.env.NEXT_PUBLIC_ALETHIA_BUILD_ID;
+			else process.env.NEXT_PUBLIC_ALETHIA_BUILD_ID = previous;
+		}
 	});
 
 	it("a session ended by another source silences the paused notice behind the dialog", async () => {
@@ -155,7 +210,7 @@ describe("RealtimeMount", () => {
 		render(<RealtimeMount />);
 		act(() => connectionStore.set("reconnecting"));
 		act(() => vi.advanceTimersByTime(3000));
-		expect(screen.getByRole("status")).toHaveTextContent("Live updates paused — retrying");
+		expect(screen.getByRole("status")).toHaveTextContent("Live updates paused. What you see may be out of date.");
 		act(() => endSession());
 		expect(screen.getByRole("status")).toHaveTextContent("");
 		expect(useSessionState.getState().status).toBe("ended");
