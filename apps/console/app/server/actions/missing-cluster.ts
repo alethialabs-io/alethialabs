@@ -26,6 +26,7 @@
 //   · records an activity-log row naming the actor and the evidence it was decided on.
 
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { resolveEnvironmentDestroyed } from "@/lib/alerts/job-failure";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal } from "@/lib/actions/result";
@@ -198,6 +199,8 @@ async function markDestroyed(projectId: string, environmentId: string): Promise<
 	// The authz half of the record: an org's "Sensitive action allowed" rule sees this as the destroy
 	// permission it was decided on.
 	emitActionEvent(actor, "destroy", { type: "project", id: projectId }, true);
+	// DESTROYED: "Cluster missing", "Auto-teardown gave up" and every other condition of it resolve.
+	resolveEnvironmentDestroyed(actor.orgId, environmentId);
 	return { environmentId };
 }
 

@@ -218,6 +218,8 @@ describeIfDb("BYOC B2.3 probe dispatch + ingest + query — real Postgres", () =
 			probedAt: ago(30_000).toISOString(),
 		});
 		expect(r2.becameUnreachable).toBe(false);
+		// ...and it IS the recovery that resolves "Cluster unreachable".
+		expect(r2.becameReachable).toBe(true);
 
 		// true→true (healthy) → no alert.
 		const r3 = await recordProbeResult({
@@ -227,6 +229,7 @@ describeIfDb("BYOC B2.3 probe dispatch + ingest + query — real Postgres", () =
 			probedAt: ago(20_000).toISOString(),
 		});
 		expect(r3.becameUnreachable).toBe(false);
+		expect(r3.becameReachable).toBe(false);
 
 		// true→false (went dark) → ALERT.
 		const r4 = await recordProbeResult({

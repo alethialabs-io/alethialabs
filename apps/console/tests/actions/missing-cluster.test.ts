@@ -47,6 +47,7 @@ vi.mock("@/lib/clusters/missing", () => ({
 vi.mock("@/lib/db/env-status", () => ({ transitionEnv: m.transitionEnv }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: m.recordActivity }));
 vi.mock("@/lib/alerts/emit", () => ({ emitActionEvent: m.emitActionEvent }));
+vi.mock("@/lib/alerts/job-failure", () => ({ resolveEnvironmentDestroyed: vi.fn() }));
 vi.mock("@/lib/db", () => {
 	/** A read chain that resolves to `rows` whichever builder methods it is called through. */
 	const chain = (rows: () => unknown[]) => {
