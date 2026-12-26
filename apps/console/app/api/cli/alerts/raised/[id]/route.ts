@@ -10,7 +10,7 @@ import { z } from "zod";
 import { alertPath } from "@/lib/ai/mcp/read-deps";
 import { orgSlugOf } from "@/lib/approvals/http";
 import { authorizeCli } from "@/lib/authz/guard";
-import { readAlert } from "@/lib/queries/alerts-feed";
+import { alertWire, readAlert } from "@/lib/queries/alerts-feed";
 
 /** Answers alert `id` of the caller's organization, or 404. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -25,5 +25,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 	}
 	const alert = await readAlert(actor.orgId, id);
 	if (!alert) return NextResponse.json({ error: "Alert not found", code: "not_found" }, { status: 404 });
-	return NextResponse.json({ alert: { ...alert, console_path: alertPath(await orgSlugOf(actor.orgId), alert.id) } });
+	return NextResponse.json({ alert: alertWire(alert, alertPath(await orgSlugOf(actor.orgId), alert.id)) });
 }

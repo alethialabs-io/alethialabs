@@ -221,3 +221,31 @@ export async function readAlert(orgId: string, id: string): Promise<AlertRecord 
 		.limit(1);
 	return row ? toRecord(row) : null;
 }
+
+/**
+ * One alert on the CLI wire (GET /api/cli/alerts/raised): snake_case, the subject as `subject`, the
+ * summary included, and `console_path`, the page where a person acts on it.
+ */
+export function alertWire(a: AlertRecord, consolePath: string) {
+	return {
+		id: a.id,
+		signal: a.signal,
+		title: a.title,
+		severity: a.severity,
+		status: a.status,
+		subject: a.subjectKey,
+		events: a.events,
+		project_id: a.projectId,
+		project: a.projectName,
+		environment_id: a.environmentId,
+		environment: a.environmentName,
+		first_at: a.firstAt,
+		last_at: a.lastAt,
+		acknowledged_at: a.acknowledgedAt,
+		snoozed_until: a.snoozedUntil,
+		resolved_at: a.resolvedAt,
+		resolved_reason: a.resolvedReason,
+		summary: a.summary,
+		console_path: consolePath,
+	};
+}
