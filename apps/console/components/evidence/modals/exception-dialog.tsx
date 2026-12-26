@@ -16,11 +16,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatDate, formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
+import { copyText } from "@repo/ui/copy-text";
+import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Textarea } from "@repo/ui/textarea";
 import { ShieldEllipsis, ShieldOff } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -154,7 +157,13 @@ export function ExceptionDialog({
 	// A renewal belongs to this window only when it renews THIS exception.
 	const renewal = ctx.renewal && ctx.renewal.renewsJobId === w.jobId ? ctx.renewal : null;
 
-	if (mode === "renew" && renewable && expiry) {
+	// Granting, renewing and ending are deploy decisions. Without deploy on the project the actions stay
+	// visible but disabled, the reason said once, and the link is the one thing to do with it.
+	const readOnlyReason = ctx.canDeploy ? null : t("readOnlyReason", { project: row.projectName });
+	const copyLink = () =>
+		void copyText(window.location.href).then((ok) => (ok ? toast.success(t("linkCopied")) : toast.error(t("linkCopyFailed"))));
+
+	if (mode === "renew" && renewable && expiry && ctx.canDeploy) {
 		return (
 			<ExceptionRenew
 				provider={row.provider}
@@ -174,7 +183,7 @@ export function ExceptionDialog({
 		);
 	}
 
-	if (mode === "end") {
+	if (mode === "end" && ctx.canDeploy) {
 		const noteError = form.formState.errors.note?.message;
 		return (
 			<EvidenceDialog onClose={onClose} role="alertdialog">
@@ -302,19 +311,22 @@ export function ExceptionDialog({
 										})
 									: t("renewal.byUnknown", { when: formatRelative(renewal.createdAt, new Date(now), locale) })}
 							</span>
-							<Button
-								type="button"
-								variant="link"
-								size="sm"
-								className="mt-1 h-auto px-0"
-								pending={withdraw.isPending}
-								onClick={() => {
-									setRefusal(null);
-									withdraw.mutate({ renewalId: renewal.id });
-								}}
-							>
-								{t("renewal.withdraw")}
-							</Button>
+							<DisabledReason reason={readOnlyReason}>
+								<Button
+									type="button"
+									variant="link"
+									size="sm"
+									className="mt-1 h-auto px-0"
+									disabled={Boolean(readOnlyReason)}
+									pending={withdraw.isPending}
+									onClick={() => {
+										setRefusal(null);
+										withdraw.mutate({ renewalId: renewal.id });
+									}}
+								>
+									{t("renewal.withdraw")}
+								</Button>
+							</DisabledReason>
 						</Fact>
 					) : null}
 					{sealedHere ? (
@@ -337,17 +349,30 @@ export function ExceptionDialog({
 					</p>
 				) : null}
 			</EvidenceDialogBody>
-			<EvidenceDialogFooter>
+			<EvidenceDialogFooter aside={readOnlyReason}>
 				<Button variant="outline" onClick={onClose}>
 					{t("close")}
 				</Button>
-				<Button variant="outline" onClick={() => onMode("end")}>
-					{t("end")}
-				</Button>
-				{renewable ? (
-					<Button variant={ending ? "default" : "outline"} onClick={() => onMode("renew")}>
-						{t("renew")}
+				{readOnlyReason ? (
+					<Button variant="outline" onClick={copyLink}>
+						{t("copyLink")}
 					</Button>
+				) : null}
+				<DisabledReason reason={readOnlyReason}>
+					<Button variant="outline" disabled={Boolean(readOnlyReason)} onClick={() => onMode("end")}>
+						{t("end")}
+					</Button>
+				</DisabledReason>
+				{renewable ? (
+					<DisabledReason reason={readOnlyReason}>
+						<Button
+							variant={ending && !readOnlyReason ? "default" : "outline"}
+							disabled={Boolean(readOnlyReason)}
+							onClick={() => onMode("renew")}
+						>
+							{t("renew")}
+						</Button>
+					</DisabledReason>
 				) : null}
 			</EvidenceDialogFooter>
 		</EvidenceDialog>

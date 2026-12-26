@@ -57,7 +57,11 @@ import {
 	writePendingRenewal,
 } from "@/lib/evidence/pending-exception";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
+import { pgErrorCode } from "@/lib/db/pg-error";
 import { readJob } from "@/lib/rpc/procedures/jobs";
+
+/** Postgres's unique-violation SQLSTATE: the one-open-renewal index refused a second open row. */
+const UNIQUE_VIOLATION = "23505";
 
 /** The fail-closed apply backstop's control (Go `verify.ControlPlanUnavailable`): what a plan with no report fails. */
 const PLAN_UNAVAILABLE = "GATE-PLAN-UNAVAILABLE";
@@ -265,6 +269,8 @@ export async function renewExceptionAction(raw: z.input<typeof renewInput>) {
 			}
 			if (!Number.isFinite(currentEnd)) throw new ActionRefusal("conflict", "This exception has no end to renew from.");
 
+			// Two renewals at once: the second finds the first's row only after it commits, and the one-open
+			// index refuses its insert. That person is told someone else renewed it, not shown a failure.
 			const result = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
 				const capHours = await readExceptionCapHours(tx, actor.orgId);
 				const end = resolveExceptionEnd(input.hours !== undefined ? { hours: input.hours } : { endsAt: input.endsAt ?? "" }, {
@@ -284,6 +290,11 @@ export async function renewExceptionAction(raw: z.input<typeof renewInput>) {
 					renewsJobId: input.jobId,
 				});
 				return { renewalId: renewal.id, endsAt: renewal.expiry };
+			}).catch((err: unknown) => {
+				if (pgErrorCode(err) === UNIQUE_VIOLATION) {
+					throw new ActionRefusal("conflict", "Someone renewed this exception at the same time. Open it again to see theirs.");
+				}
+				throw err;
 			});
 
 			recordActivity(actor, "verify_exception.renewed", { type: "job", id: input.jobId }, { reason: input.reason });

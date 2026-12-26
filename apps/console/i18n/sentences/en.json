@@ -185,5 +185,6 @@
 	"exportRateLimited": "You have prepared 10 bundles in the last hour. Try again later.",
 	"exceptionNoEnd": "This exception has no end to renew from.",
 	"renewalNotFound": "Renewal not found.",
-	"renewalNotWaiting": "This renewal is no longer waiting."
+	"renewalNotWaiting": "This renewal is no longer waiting.",
+	"renewalRaced": "Someone renewed this exception at the same time. Open it again to see theirs."
 }

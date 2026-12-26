@@ -19,6 +19,7 @@ import { eq } from "drizzle-orm";
 import {
 	environmentVisible,
 	type EvidenceDriftCheck,
+	visibleEnvironmentProject,
 	type EvidenceHistoryPage,
 	queryEvidenceDriftChecks,
 	queryEvidenceHistoryPage,
@@ -195,6 +196,11 @@ export interface ExceptionContext {
 	environmentId: string | null;
 	/** The longest an exception may run in this organization, in hours (S4: the owner's setting, else 168). */
 	capHours: number;
+	/**
+	 * The reader holds `deploy` on the environment's project: granting, renewing and ending its
+	 * exceptions are theirs. Asked quietly; false when no environment was named or it is not visible.
+	 */
+	canDeploy: boolean;
 	/** The renewal the environment's next deploy will carry, with its author's name; null when none waits. */
 	renewal: (PendingRenewal & { byName: string | null }) | null;
 }
@@ -208,9 +214,11 @@ const exceptionContextInput = z.object({ environmentId: z.string().uuid().option
  */
 export async function readExceptionContext(input: z.infer<typeof exceptionContextInput>): Promise<ExceptionContext> {
 	const actor = await currentActor();
-	const visible = input.environmentId
-		? await environmentVisible(actor.orgId, await viewableProjectIds(actor), input.environmentId)
-		: false;
+	const projectId = input.environmentId
+		? await visibleEnvironmentProject(actor.orgId, await viewableProjectIds(actor), input.environmentId)
+		: null;
+	const visible = projectId !== null;
+	const canDeploy = projectId ? (await getPdp().can(actor, "deploy", { type: "project", id: projectId })).allowed : false;
 	const { policy, renewal } = await withActorScope(actor, async (tx) => ({
 		policy: await readExceptionPolicy(tx, actor.orgId),
 		renewal: visible && input.environmentId ? await readPendingRenewal(tx, input.environmentId) : null,
@@ -223,6 +231,7 @@ export async function readExceptionContext(input: z.infer<typeof exceptionContex
 	return {
 		environmentId: visible && input.environmentId ? input.environmentId : null,
 		capHours: policy.capHours,
+		canDeploy,
 		renewal: renewal ? { ...renewal, byName } : null,
 	};
 }

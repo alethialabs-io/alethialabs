@@ -537,7 +537,11 @@
 			"renewedToast": "Exception renewed for the next deploy",
 			"stillFails": "The latest check of this environment still fails on these checks.",
 			"nowPasses": "The latest check of this environment passes these checks. The next deploy may not need an exception."
-		}
+		},
+		"readOnlyReason": "Needs deploy access to {project}. Copy the link and send it to someone who has it.",
+		"copyLink": "Copy link",
+		"linkCopied": "Link copied",
+		"linkCopyFailed": "Couldn't copy the link"
 	},
 	"ticks": {
 		"sentence": "{count, plural, one {# drift check} other {# drift checks}}, oldest first: {matched} matched, {changed} found changes.",

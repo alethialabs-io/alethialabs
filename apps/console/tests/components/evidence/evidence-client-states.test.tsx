@@ -99,6 +99,7 @@ function context(over: Record<string, unknown> = {}) {
 	return {
 		environmentId: "00000000-0000-4000-8000-000000000001",
 		capHours: 168,
+		canDeploy: true,
 		renewal: null,
 		...over,
 	};
@@ -407,6 +408,20 @@ describe("EvidenceClient — the two panes", () => {
 		expect(screen.queryByRole("button", { name: "3 days" })).toBeNull();
 		expect(dialog).not.toHaveTextContent(/approval/i);
 		expect(screen.getByRole("button", { name: /^Renew until / })).toBeInTheDocument();
+	});
+
+	it("without deploy on the project the actions stay visible but disabled, the reason said once, and the link copyable", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		rpc.handlers["evidence.exceptionContext"] = () => Promise.resolve(context({ canDeploy: false }));
+		nav.search = `open=exception&job=${EXC_JOB}&mode=renew`;
+		renderPage(result(1, [withException(ENDS_SOON)]));
+		await settle();
+		const dialog = await screen.findByRole("dialog");
+		// `mode=renew` without the permission is the view, not a form that can only fail.
+		expect(await screen.findByRole("button", { name: "Renew…" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "End exception…" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Copy link" })).toBeEnabled();
+		expect(dialog).toHaveTextContent("Needs deploy access to payments");
 	});
 
 	it("a renewal waiting for the next deploy is shown in the view, with who renewed it and a way to withdraw it", async () => {

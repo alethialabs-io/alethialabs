@@ -80,6 +80,21 @@ function visibleEnvironment(orgId: string, projectIds: readonly string[], enviro
 	);
 }
 
+/** The project of `environmentId` when the environment is one the reader may see; otherwise null. */
+export async function visibleEnvironmentProject(
+	orgId: string,
+	projectIds: readonly string[],
+	environmentId: string,
+): Promise<string | null> {
+	const [env] = await getServiceDb()
+		.select({ projectId: projectEnvironments.project_id })
+		.from(projectEnvironments)
+		.innerJoin(projects, eq(projectEnvironments.project_id, projects.id))
+		.where(visibleEnvironment(orgId, projectIds, environmentId))
+		.limit(1);
+	return env?.projectId ?? null;
+}
+
 /** Whether `environmentId` is one the reader may see (see the header). */
 export async function environmentVisible(orgId: string, projectIds: readonly string[], environmentId: string): Promise<boolean> {
 	const [env] = await getServiceDb()

@@ -91,7 +91,7 @@ export function EnvChain({
 		...orpc.evidence.exceptionContext.queryOptions({ input: { environmentId: row.environmentId } }),
 		enabled: row.exceptions.some((e) => e.active),
 	});
-	const renewedUntil = exceptionContext.data?.renewal?.expiry ?? null;
+	const renewal = exceptionContext.data?.renewal ?? null;
 	const target = { projectId: row.projectId, environmentId: row.environmentId };
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],
@@ -184,7 +184,7 @@ export function EnvChain({
 							locale={locale}
 							onOpen={onOpen}
 							checks={checks}
-							renewedUntil={renewedUntil}
+							renewal={renewal}
 						/>
 					))}
 				</ol>
@@ -303,7 +303,7 @@ function StepView({
 	locale,
 	onOpen,
 	checks = [],
-	renewedUntil = null,
+	renewal = null,
 }: {
 	step: Step;
 	row: EvidenceListRow;
@@ -312,8 +312,8 @@ function StepView({
 	onOpen: OpenWindow;
 	/** The drift checks since the apply in force, oldest first (S7); empty while unread. */
 	checks?: readonly EvidenceDriftCheck[];
-	/** When a renewal waiting for the next deploy ends (S4), for the exception's tag. */
-	renewedUntil?: string | null;
+	/** The renewal waiting for the next deploy (S4), named on the tag of the exception it renews. */
+	renewal?: { renewsJobId: string | null; expiry: string } | null;
 }) {
 	const t = useTranslations("evidence.chain");
 	const checkName = useCheckName();
@@ -364,7 +364,9 @@ function StepView({
 							onClick={() => onOpen("exception", { job: step.exceptionJobId ?? "" })}
 							className="mt-2 flex w-fit items-center gap-2 rounded-md border border-dashed border-border-strong px-2.5 py-1 text-ui-sm text-text-primary transition-colors hover:bg-surface-sunken"
 						>
-							{renewedUntil ? t("exceptionTagRenewed", { when: time(renewedUntil) ?? "" }) : t("exceptionTag")}
+							{renewal && renewal.renewsJobId === step.exceptionJobId
+								? t("exceptionTagRenewed", { when: time(renewal.expiry) ?? "" })
+								: t("exceptionTag")}
 						</button>
 					) : null}
 				</ChainStep>
