@@ -24,6 +24,7 @@ import "server-only";
 // delete is refused with `DeleteBlockedError` and its list, never turned into an approval.
 
 import { and, eq, gt, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { raiseApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { getPdp } from "@/lib/authz";
 import { recordAllowed } from "@/lib/authz/activity";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
@@ -258,6 +259,14 @@ async function deleteUnderApproval(
 			})
 			.returning();
 		if (!created) throw new Error("apply_approvals: the project-delete request was not readable after insert");
+		raiseApprovalWaiting({
+			orgId: actor.orgId,
+			kind: "apply",
+			id: created.id,
+			title: `Approval needed to delete project ${subject.projectName}`,
+			summary: reason ?? undefined,
+			projectId: subject.projectId,
+		});
 		return { outcome: { status: "approval_required", approval: await viewOf(tx, created) }, stateKeys: [] };
 	});
 }

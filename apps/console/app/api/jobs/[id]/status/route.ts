@@ -38,6 +38,7 @@ import { destroyPlanFileDigest, receiptPlanDigest } from "@/lib/approvals/plan-b
 import { anchorReceipt } from "@/lib/evidence/receipt-anchor";
 import { gitopsStatusReportSchema } from "@/lib/gitops/deploy-status";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { resolveJobSuccess } from "@/lib/alerts/job-failure";
 import { reportJobUsageOnce } from "@/lib/billing/meter";
 import { getServiceDb } from "@/lib/db";
 import {
@@ -279,6 +280,7 @@ export async function PUT(
 					project_id: job.project_id ?? undefined,
 				});
 				if (orphanRisk) {
+					// Event only, one alert per interrupted job: a person reconciles it and resolves it.
 					emitAlertEventSafe(job.org_id, "system.project.orphan_risk", {
 						title: "Possible orphaned resources after cancel",
 						summary:
@@ -287,6 +289,8 @@ export async function PUT(
 						job_id: jobId,
 						job_type: job.job_type,
 						project_id: job.project_id ?? undefined,
+						environment_id: job.environment_id ?? undefined,
+						subject_key: `job:${jobId}`,
 					});
 				}
 			}
@@ -317,6 +321,7 @@ export async function PUT(
 					job_id: jobId,
 					job_type: job.job_type,
 					project_id: job.project_id ?? undefined,
+					environment_id: job.environment_id ?? undefined,
 				};
 				// Legacy terminal DEPLOY event hook. The server analytics boundary deliberately no-ops
 				// it because this callback cannot prove the browser user's analytics consent. The
@@ -332,10 +337,19 @@ export async function PUT(
 				// FAILED's alerts are raised by recordJobFailed below, with the rest of a failure's side
 				// effects — the same helper the claim-time refusals call.
 				if (status === "SUCCESS") {
+					// A notice (lib/alerts/signals.ts): told to the rules that ask, never an alert.
 					emitAlertEventSafe(job.org_id, "system.job.succeeded", {
 						title: `Job succeeded: ${job.job_type}`,
 						severity: "info",
 						...base,
+					});
+					// The next success of a lifecycle job resolves its type's failure on the environment
+					// (and a deploy or destroy ends "Cluster missing"; a destroy, "Auto-teardown gave up").
+					resolveJobSuccess({
+						orgId: job.org_id,
+						jobType: job.job_type,
+						environmentId: job.environment_id ?? null,
+						pullRequestPlan: isPullRequestPlanJob(job),
 					});
 					if (job.job_type === "DESTROY") {
 						emitAlertEventSafe(job.org_id, "system.project.destroyed", {
