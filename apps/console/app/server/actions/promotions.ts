@@ -21,6 +21,7 @@
 // the promote dialog's preview) are GET procedures in `lib/rpc/procedures/environments.ts`.
 
 import { and, eq, inArray } from "drizzle-orm";
+import { resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
@@ -287,6 +288,8 @@ async function reject(promotionId: string, comment?: string): Promise<null> {
 		completed_at: new Date(),
 	});
 	if (!moved) throw new ActionRefusal("conflict", "This promotion is no longer awaiting approval.");
+	// Rejected: nobody is waiting on a person for it any more.
+	resolveApprovalWaiting(orgId, "promotion", promotionId);
 	const [open] = await db
 		.select()
 		.from(promotionApprovals)
@@ -326,6 +329,7 @@ async function cancel(promotionId: string): Promise<null> {
 		completed_at: new Date(),
 	});
 	if (!moved) throw new ActionRefusal("conflict", "Only an in-flight promotion can be cancelled.");
+	if (promotion.org_id) resolveApprovalWaiting(promotion.org_id, "promotion", promotionId);
 	// A DEPLOYING promotion's DEPLOY that no runner has claimed yet is withdrawn with it, so a cancelled
 	// promotion deploys nothing (digest #9419). Read after the CAS: a gate evaluation may have set the
 	// DEPLOY between the read above and the cancel. One a runner already holds keeps running — stopping a

@@ -19,6 +19,7 @@
 // REJECTING OR EXPIRING CHANGES NOTHING: neither path reaches a family.
 
 import { and, eq, sql } from "drizzle-orm";
+import { resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { ActionRefusal, FieldRefusal } from "@/lib/actions/result";
 import { getPdp } from "@/lib/authz";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
@@ -97,6 +98,7 @@ export async function decideAccessChange(
 			.update(accessChangeRequests)
 			.set({ status: "expired", updated_at: sql`now()` })
 			.where(and(eq(accessChangeRequests.id, request.id), eq(accessChangeRequests.status, "pending")));
+		resolveApprovalWaiting(request.org_id, "access_change", request.id, "expired");
 		return { ok: false, error: new AccessChangeError("not_pending", "That access change expired before it was decided.") };
 	}
 
@@ -135,6 +137,7 @@ export async function decideAccessChange(
 		.where(and(eq(accessChangeRequests.id, request.id), eq(accessChangeRequests.status, "pending")))
 		.returning();
 	if (!decided) throw new AccessChangeError("not_pending", "That access change was decided by someone else first.");
+	resolveApprovalWaiting(decided.org_id, "access_change", decided.id);
 	return { ok: true, request: decided };
 }
 

@@ -6,6 +6,7 @@
 // person will be asked to approve.
 
 import { and, count, eq, lte, sql } from "drizzle-orm";
+import { raiseApprovalWaiting, resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import type { AccessFeature } from "@/lib/ai/mcp/identity/contract";
 import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
@@ -124,7 +125,7 @@ export async function requestAccessChange(
 	}
 
 	// A waiting request past its expiry no longer waits.
-	await db
+	const lapsed = await db
 		.update(accessChangeRequests)
 		.set({ status: "expired", updated_at: sql`now()` })
 		.where(
@@ -133,7 +134,9 @@ export async function requestAccessChange(
 				eq(accessChangeRequests.status, "pending"),
 				lte(accessChangeRequests.expires_at, sql`now()`),
 			),
-		);
+		)
+		.returning({ id: accessChangeRequests.id });
+	for (const row of lapsed) resolveApprovalWaiting(actor.orgId, "access_change", row.id, "expired");
 	const [waiting] = await db
 		.select({ n: count() })
 		.from(accessChangeRequests)
@@ -164,7 +167,17 @@ export async function requestAccessChange(
 		.onConflictDoNothing()
 		.returning();
 	const [created] = inserted;
-	if (created) return { request: created, created: true };
+	if (created) {
+		// "Waiting on a person" (lib/alerts/approval-alerts.ts): an agent asked to change who can enter.
+		raiseApprovalWaiting({
+			orgId: actor.orgId,
+			kind: "access_change",
+			id: created.id,
+			title: `Approval needed: ${created.summary}`,
+			summary: created.reason ?? undefined,
+		});
+		return { request: created, created: true };
+	}
 	// A concurrent call with the same key won the insert: answer with its request.
 	const raced = await findByKey(db, actor, input.idempotencyKey);
 	if (!raced) throw new Error("access_change_requests: the requested change was not readable after insert");

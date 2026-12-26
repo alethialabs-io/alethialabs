@@ -26,6 +26,9 @@
 // tests/lib/promotions/lifecycle-import.test.ts holds that line.
 
 import { desc, eq, sql } from "drizzle-orm";
+import { raiseApprovalWaiting, resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
+import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { resolveAlertSafe } from "@/lib/alerts/lifecycle";
 import { planDigestOf } from "@/lib/approvals/plan-binding";
 import { requireApplyAuthorization } from "@/lib/approvals/types";
 import { signedJob } from "@/lib/db/signed-job";
@@ -145,9 +148,11 @@ export async function finalizePromotionOnDeploy(jobId: string): Promise<void> {
 		.where(eq(environmentPromotions.deploy_job_id, jobId))
 		.limit(1);
 	if (!promotion) return;
-	await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "deploySucceeded", {
+	const succeeded = await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "deploySucceeded", {
 		completed_at: new Date(),
 	});
+	// A promotion to this target succeeded: an earlier one's "Promotion blocked" is over.
+	if (succeeded && promotion.org_id) resolvePromotionBlocked(promotion.org_id, promotion.target_environment_id);
 }
 
 /**
@@ -191,6 +196,34 @@ export async function applyPromotionApproval(
 }
 
 // --- internals ------------------------------------------------------------------------------------
+
+/** The key of "Promotion blocked" (alert catalogue #7). */
+export const PROMOTION_BLOCKED_KEY = "system.promotion.blocked";
+
+/**
+ * A promotion just went BLOCKED: it no longer waits on a person, and its target gets a "Promotion
+ * blocked" alert naming the gate that failed. One alert per target environment, so a second blocked
+ * promotion to the same target groups onto it; a later promotion that succeeds resolves it.
+ * Fire-and-forget.
+ */
+function onPromotionBlocked(promotion: PromotionRow, reason: string): void {
+	if (!promotion.org_id) return;
+	resolveApprovalWaiting(promotion.org_id, "promotion", promotion.id);
+	emitAlertEventSafe(promotion.org_id, PROMOTION_BLOCKED_KEY, {
+		title: "A promotion was blocked",
+		summary: reason,
+		severity: "warning",
+		promotion_id: promotion.id,
+		project_id: promotion.project_id,
+		environment_id: promotion.target_environment_id,
+		subject_key: `env:${promotion.target_environment_id}`,
+	});
+}
+
+/** Resolves "Promotion blocked" on target environment `targetEnvironmentId`. Fire-and-forget. */
+export function resolvePromotionBlocked(orgId: string, targetEnvironmentId: string): void {
+	resolveAlertSafe(orgId, PROMOTION_BLOCKED_KEY, `env:${targetEnvironmentId}`);
+}
 
 /** Assembles the gate context for a promotion from its plan job + predecessor state. */
 async function buildGateContext(
@@ -329,23 +362,26 @@ async function applyGateDecision(
 		// digest cannot be applied that way, so the promotion stops here and says how to continue.
 		const planSha256 = planDigestOf(planJob);
 		if (!planSha256) {
-			await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
+			const message =
+				"The candidate plan has no recorded plan digest, so it cannot be deployed as reviewed. Promote again to make a new plan.";
+			const blocked = await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
 				gate_evaluations: evaluation,
-				error_message:
-					"The candidate plan has no recorded plan digest, so it cannot be deployed as reviewed. Promote again to make a new plan.",
+				error_message: message,
 				updated_at: now,
 			});
+			if (blocked) onPromotionBlocked(promotion, message);
 			return;
 		}
 		// Nothing new is deployed onto a cloud this deployment does not offer (#6964). The plan was
 		// queued while it was offered; the promotion stops here, before the CAS, and says why.
 		const cloudRefusal = await projectCloudRefusal(db, promotion.project_id);
 		if (cloudRefusal) {
-			await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
+			const blocked = await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
 				gate_evaluations: evaluation,
 				error_message: cloudRefusal.message,
 				updated_at: now,
 			});
+			if (blocked) onPromotionBlocked(promotion, cloudRefusal.message);
 			return;
 		}
 		// Move the target env to QUEUED through the CAS FIRST (lib/db/env-status.ts). This runs on the
@@ -362,12 +398,14 @@ async function applyGateDecision(
 			{ orgId: promotion.org_id, projectId: promotion.project_id },
 		);
 		if (!moved) {
-			await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
+			const message =
+				"The target environment was busy with another change when the promotion was ready to deploy, so nothing was deployed. Promote again once it has settled.";
+			const blocked = await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
 				gate_evaluations: evaluation,
-				error_message:
-					"The target environment was busy with another change when the promotion was ready to deploy, so nothing was deployed. Promote again once it has settled.",
+				error_message: message,
 				updated_at: now,
 			});
+			if (blocked) onPromotionBlocked(promotion, message);
 			return;
 		}
 		await assertJobQuotaAllowed(promotion.org_id ?? promotion.user_id);
@@ -410,6 +448,8 @@ async function applyGateDecision(
 			await withdrawQueuedJob(db, job.id, PROMOTION_ENDED_BEFORE_DEPLOY);
 			return;
 		}
+		// Approved and deploying: nobody is waiting on a person for it any more.
+		if (promotion.org_id) resolveApprovalWaiting(promotion.org_id, "promotion", promotion.id);
 		notifyScaler();
 		return;
 	}
@@ -446,18 +486,34 @@ async function applyGateDecision(
 		// co-approver already advanced to DEPLOYING — flipping it back to PENDING_APPROVAL while a
 		// DEPLOY is enqueued. The from-set makes that a no-op (0 rows) so the deploy stands.
 		// PENDING_PLAN is the first-park predecessor; PENDING_APPROVAL is a benign re-eval self-write.
-		await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "park", {
+		const parked = await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "park", {
 			gate_evaluations: evaluation,
 			updated_at: now,
 		});
+		// The first park (from PENDING_PLAN) raises "Waiting on a person"; a re-evaluation after one of
+		// several approvals re-parks the same promotion and raises nothing new.
+		if (parked && approvalPending && promotion.status === "PENDING_PLAN" && promotion.org_id) {
+			raiseApprovalWaiting({
+				orgId: promotion.org_id,
+				kind: "promotion",
+				id: promotion.id,
+				promotionId: promotion.id,
+				title: "A promotion is waiting for approval",
+				summary: "Its plan is ready. It deploys once the required approvals are given.",
+				projectId: promotion.project_id,
+				environmentId: promotion.target_environment_id,
+			});
+		}
 		return;
 	}
 
 	// blocked
 	const failing = evaluation.results.find(isFailed);
-	await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
+	const message = failing?.detail ?? "A protection gate failed";
+	const blocked = await transitionPromotion(db, eq(environmentPromotions.id, promotion.id), "block", {
 		gate_evaluations: evaluation,
-		error_message: failing?.detail ?? "A protection gate failed",
+		error_message: message,
 		updated_at: now,
 	});
+	if (blocked) onPromotionBlocked(promotion, message);
 }
