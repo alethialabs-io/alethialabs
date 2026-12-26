@@ -237,7 +237,7 @@ export function PreviewSettings({
 	// was saved (it replaced a `router.refresh()` of the whole route).
 	const save = useActionMutation(savePreviewConfig, {
 		invalidates: [orpc.settings.preview.key()],
-		successMessage: t("saved"),
+		outcome: { on: "screen" },
 		// The server names fields under `config.`; each lands under its row, and a message about no
 		// row on this form lands in the form's root error rather than nowhere.
 		form: { instance: form, fields: PREVIEW_FIELDS, keys: previewField },

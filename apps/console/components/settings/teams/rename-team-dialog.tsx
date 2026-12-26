@@ -74,7 +74,7 @@ export function RenameTeamDialog({
 			viaAuth(() => authClient.organization.updateTeam({ teamId: id, data: { name } })),
 		{
 			invalidates: TEAM_READS,
-			successMessage: t("renamedToast"),
+			outcome: { on: "screen" },
 			closes: onOpenChange,
 			onRefusal: (error) => setRefusal(error.message),
 		},

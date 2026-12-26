@@ -90,7 +90,7 @@ export const PROTOCOL_VERSION = 1;
  * - `revoked` ends the stream: the session ended, the membership went, or the Terms changed.
  */
 export type ServerEvent =
-	| { type: "hello"; v: typeof PROTOCOL_VERSION; boot: string; cursor: string }
+	| { type: "hello"; v: typeof PROTOCOL_VERSION; boot: string; cursor: string; build?: string }
 	| { type: "hint"; cursor: string; hint: Hint }
 	| { type: "resync"; cursor: string; reason: ResyncReason }
 	| { type: "revoked"; reason: RevokedReason };

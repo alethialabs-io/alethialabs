@@ -96,6 +96,39 @@ vi.mock("next-intl/server", async () => {
     getRequestConfig: <T,>(factory: T) => factory,
   };
 });
+// ── `notify` reaches a test's sonner mock, while the console migrates (feedback system, #10094) ──
+//
+// `useActionMutation` raises its toasts through `@repo/ui/notify` now, and about thirty component
+// suites still assert those toasts on a mocked sonner `toast` (`toast.success("Project updated.")`).
+// Until each suite's screen is migrated in its batch, this forwards the three notify calls onto
+// whatever `sonner` resolves to in the running file — the file's own mock when it has one, the real
+// (and, with no Toaster mounted, silent) sonner when it does not — in the shapes those suites assert:
+// a success as `toast.success(say)`, a problem as `toast.error(say)` — followed by its reference line
+// when it has one, as the toast reads — with sonner's `{ action }` only when the problem offers Retry. A suite that tests notify directly mocks `@repo/ui/notify`
+// itself, which replaces this. DELETE THIS BLOCK when `pnpm check:feedback` F1 reaches zero: by then
+// no screen imports sonner and every suite asserts on notify.
+vi.mock("@repo/ui/notify", async () => {
+  const actual = await vi.importActual<typeof import("@repo/ui/notify")>("@repo/ui/notify");
+  const sonner = await import("sonner");
+  return {
+    ...actual,
+    notify: {
+      ...actual.notify,
+      done: (say: string) => {
+        sonner.toast.success(say);
+      },
+      undoable: (say: string) => {
+        sonner.toast.success(say);
+      },
+      problem: (say: string, options: { retry?: () => void; ref?: string }) => {
+        const text = options.ref ? `${say} Reference: ${options.ref}` : say;
+        if (options.retry) sonner.toast.error(text, { action: { label: "Retry", onClick: options.retry } });
+        else sonner.toast.error(text);
+      },
+    },
+  };
+});
+
 // The language switch refreshes the route through the App Router, which a component test does not
 // mount; it renders nothing here, and tests/components/i18n/language-switch.test.tsx unmocks it.
 vi.mock("@/components/i18n/language-switch", () => ({ LanguageSwitch: () => null }));

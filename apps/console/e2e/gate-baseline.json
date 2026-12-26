@@ -742,7 +742,7 @@
 				"roles.delete — declares alert-dialog (confirmed)": "passed",
 				"teams.delete — declares alert-dialog (confirmed)": "passed",
 				"teams.member.remove — declares confirm-dialog (confirmed)": "passed",
-				"sso.provider.remove — declares alert-dialog (confirmed)": "passed",
+				"sso.provider.remove — declares typed (confirmed)": "passed",
 				"access.grant.revoke — declares alert-dialog (confirmed)": "passed",
 				"members.remove — declares confirm-dialog (confirmed)": "passed",
 				"members.invitation.cancel — declares confirm-dialog (confirmed)": "passed",
