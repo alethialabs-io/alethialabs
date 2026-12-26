@@ -23,6 +23,13 @@ export const feature: TenancyFeature = {
 			input: {},
 			markers: (out, s) => ({ x: hasRow(out, s.approvalX), y: hasRow(out, s.approvalY) }),
 		},
+		// The inbox (approvals final design 2026-12-26): the seeded approvals are decided (rejected), so
+		// they are rows of the Decided tab — the addressed org's, never the other's.
+		"approvals.inbox": {
+			kind: "org-scoped",
+			input: { view: "decided" },
+			markers: (out, s) => ({ x: hasRow(out, s.approvalX), y: hasRow(out, s.approvalY) }),
+		},
 		"approvals.get": {
 			kind: "by-id",
 			input: (s, org) => ({ id: org === "x" ? s.approvalX : s.approvalY }),

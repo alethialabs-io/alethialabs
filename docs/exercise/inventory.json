@@ -13,8 +13,8 @@
     "state_machines": "every pgEnum whose name carries status/state in apps/console/lib/db/schema/*.ts, plus the package and client machines that declare a table (STATE_MACHINES in declarations.mjs); states always read from the code; explicit_table = the row's `declared` file still holds its marker, and every machine in the census's DECLARED must have one; model_based = a file in the row's `model_tests` that imports a value from one of the machine's table modules (its `declared` file, and the census DECLARED table file and tableModule) — credit is by that explicit link, never by a file name"
   },
   "counts": {
-    "console_pages": 62,
-    "console_private": 47,
+    "console_pages": 64,
+    "console_private": 49,
     "console_public": 15,
     "api_route_handlers": 249,
     "cli_reachable_commands": 239,
@@ -41,7 +41,7 @@
     "state_machines": 27,
     "state_machines_explicit_table": 9,
     "state_machines_model_tested": 7,
-    "private_routes_with_flow_spec": 38,
+    "private_routes_with_flow_spec": 39,
     "public_routes_with_flow_spec": 7
   },
   "console_routes": [
@@ -60,6 +60,8 @@
     {"route":"/[org]/[project]/usage","file":"apps/console/app/(private)/[org]/[project]/usage/page.tsx","surface":"private","covered_by":{"audit_leg_R1_R8_T5_T7_B1_B6":true,"flow_specs_heuristic":["e2e/activity.spec.ts","e2e/ai-live-agent.spec.ts","e2e/ai-live-api.spec.ts","e2e/elench-agent.spec.ts","e2e/elench-live.spec.ts","e2e/flows/_smoke.spec.ts","e2e/flows/agent-usage-activity.negative.spec.ts","e2e/flows/agent-usage-activity.spec.ts","e2e/flows/billing.negative.spec.ts","e2e/flows/billing.spec.ts","e2e/flows/cross-cutting.spec.ts","e2e/flows/deploy-jobs.negative.spec.ts","e2e/flows/navigation-shell.spec.ts","e2e/helpers/ai-tier.ts","e2e/helpers/capabilities.ts","e2e/helpers/seed-filters.ts","e2e/usage.spec.ts"],"web_vitals_budget":false,"visual_baseline":false}},
     {"route":"/[org]/~/alerts","file":"apps/console/app/(private)/[org]/~/alerts/page.tsx","surface":"private","covered_by":{"audit_leg_R1_R8_T5_T7_B1_B6":true,"flow_specs_heuristic":["e2e/flows/alerts.negative.spec.ts","e2e/flows/alerts.spec.ts","e2e/flows/cross-cutting.spec.ts","e2e/flows/navigation-shell.spec.ts","e2e/helpers/seed-filters.ts"],"web_vitals_budget":false,"visual_baseline":false}},
     {"route":"/[org]/~/approvals","file":"apps/console/app/(private)/[org]/~/approvals/page.tsx","surface":"private","covered_by":{"audit_leg_R1_R8_T5_T7_B1_B6":true,"flow_specs_heuristic":["e2e/helpers/seed-filters.ts"],"web_vitals_budget":false,"visual_baseline":false}},
+    {"route":"/[org]/~/approvals/[id]","file":"apps/console/app/(private)/[org]/~/approvals/[id]/page.tsx","surface":"private","covered_by":{"audit_leg_R1_R8_T5_T7_B1_B6":true,"flow_specs_heuristic":["e2e/helpers/seed-filters.ts"],"web_vitals_budget":false,"visual_baseline":false}},
+    {"route":"/[org]/~/approvals/changes/[id]","file":"apps/console/app/(private)/[org]/~/approvals/changes/[id]/page.tsx","surface":"private","covered_by":{"audit_leg_R1_R8_T5_T7_B1_B6":true,"flow_specs_heuristic":[],"web_vitals_budget":false,"visual_baseline":false}},
     {"route":"/[org]/~/clusters","file":"apps/console/app/(private)/[org]/~/clusters/page.tsx","surface":"private","covered_by":{"audit_leg_R1_R8_T5_T7_B1_B6":true,"flow_specs_heuristic":["e2e/flows/cross-cutting.negative.spec.ts","e2e/flows/cross-cutting.spec.ts","e2e/flows/deploy-jobs.spec.ts","e2e/flows/navigation-shell.spec.ts","e2e/helpers/seed-filters.ts","e2e/hero-happy-path.spec.ts"],"web_vitals_budget":false,"visual_baseline":false}},
     {"route":"/[org]/~/connectors","file":"apps/console/app/(private)/[org]/~/connectors/page.tsx","surface":"private","covered_by":{"audit_leg_R1_R8_T5_T7_B1_B6":true,"flow_specs_heuristic":["e2e/capture/shots.capture.ts","e2e/connectors.spec.ts","e2e/fixtures/qa.ts","e2e/flows/connectors.negative.spec.ts","e2e/flows/connectors.spec.ts","e2e/flows/cross-cutting.negative.spec.ts","e2e/flows/cross-cutting.spec.ts","e2e/flows/navigation-shell.spec.ts","e2e/flows/projects.negative.spec.ts","e2e/flows/projects.spec.ts","e2e/hero-happy-path.spec.ts"],"web_vitals_budget":false,"visual_baseline":false}},
     {"route":"/[org]/~/evidence","file":"apps/console/app/(private)/[org]/~/evidence/page.tsx","surface":"private","covered_by":{"audit_leg_R1_R8_T5_T7_B1_B6":true,"flow_specs_heuristic":["e2e/capture/shots.capture.ts","e2e/evidence.spec.ts","e2e/flows/cross-cutting.negative.spec.ts","e2e/flows/cross-cutting.spec.ts","e2e/flows/deploy-jobs.spec.ts","e2e/flows/navigation-shell.spec.ts","e2e/helpers/seed-filters.ts","e2e/hero-happy-path.spec.ts"],"web_vitals_budget":false,"visual_baseline":false}},

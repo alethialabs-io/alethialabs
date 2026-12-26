@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The small marks the approvals list and the decision sheet share. Seriousness without colour (spec
-// §0): Production is a filled ink pill, Destroy a filled ink tag; a status is a `StatusBadge` with an
-// explicit tier, because `expired`, `superseded` and `consumed` are not in `STATUS_TIER`.
+// The small marks the approvals inbox shares: what asked (the agent's mark, or a neutral glyph), and a
+// status as a `StatusBadge` with an explicit tier, because `expired`, `superseded` and `consumed` are
+// not in `STATUS_TIER`.
 
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 import { KeyRound, type LucideIcon, MessageSquare, MonitorSmartphone, SquareTerminal } from "lucide-react";
 import { AgentIcon } from "@/components/agents/agent-icon";
 import { agentAppFor } from "@/lib/agents/catalog";
-import type { ApprovalOperation, ApprovalStatus } from "@/lib/approvals/types";
+import type { ApprovalStatus } from "@/lib/approvals/types";
 import type { CredentialKind } from "@/lib/authz/types";
 import { useTranslations } from "next-intl";
 import { APPROVAL_STATUS } from "./approval-vocabulary";
@@ -20,32 +20,6 @@ export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
 	const t = useTranslations("approvals.words.status");
 	const { tier } = APPROVAL_STATUS[status];
 	return <StatusBadge status={status} tier={tier} label={t(status)} />;
-}
-
-/** The operation: Destroy and Release (both end what Alethia manages) are filled ink tags, Deploy an outlined one. */
-export function OperationTag({ operation }: { operation: ApprovalOperation }) {
-	const t = useTranslations("approvals.words.operation");
-	return (
-		<span
-			data-operation={operation}
-			className={cn(
-				"inline-flex shrink-0 items-center rounded border px-1.5 font-mono text-ui-2xs uppercase tracking-wide",
-				operation !== "deploy" ? "border-foreground bg-foreground text-background" : "border-border text-text-secondary",
-			)}
-		>
-			{t(operation)}
-		</span>
-	);
-}
-
-/** The Production stage pill: filled ink, the one stage that is marked. */
-export function ProductionPill() {
-	const t = useTranslations("approvals.marks");
-	return (
-		<span className="inline-flex shrink-0 items-center rounded-full bg-foreground px-2 font-mono text-ui-2xs uppercase tracking-wide text-background">
-			{t("production")}
-		</span>
-	);
 }
 
 /** The fields of an approval that say what asked, enough to draw its mark. */
