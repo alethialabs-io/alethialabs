@@ -228,13 +228,13 @@ has a column of its own for the same reason — it is a fact about the instrumen
 | **H7** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
 | **H8** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
 | **H9** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **F1** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
-| **F2** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
-| **F3** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
-| **F4** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
-| **F5** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
-| **F6** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
-| **F7** | F | `check-filter-standard` | 22 | 0 | 25 | 0 | 1.00 | `not-a-list-page` 25 |
+| **F1** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
+| **F2** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
+| **F3** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
+| **F4** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
+| **F5** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
+| **F6** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
+| **F7** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
 | **F8** | F | live — `interaction` | 16 | 0 | 24 | 7 | 1.00 | `not-a-list-page` 24 |
 | **F9** | F | live — `interaction` | 16 | 0 | 24 | 7 | 1.00 | `not-a-list-page` 24 |
 | **F10** | F | live — `interaction` | 15 | 0 | 25 | 7 | 1.00 | `no-search-field` 1, `not-a-list-page` 24 |
@@ -347,7 +347,7 @@ implied by a missing suffix, because a suffix that is usually absent is read as 
 | `/[org]/~/settings/billing` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
 | `/[org]/~/settings/billing/early-access` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
 | `/[org]/~/settings/billing/invoices` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 9/9 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
-| `/[org]/~/settings/classification` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
+| `/[org]/~/settings/classification` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
 | `/[org]/~/settings/connected` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
 | `/[org]/~/settings/general` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
 | `/[org]/~/settings/license` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
