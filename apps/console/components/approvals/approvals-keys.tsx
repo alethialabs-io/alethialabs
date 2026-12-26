@@ -15,6 +15,7 @@ import { useTranslations } from "next-intl";
 const KEYS = [
 	{ keys: ["J", "↓"], label: "next" },
 	{ keys: ["K", "↑"], label: "previous" },
+	{ keys: ["↵"], label: "review" },
 	{ keys: ["A"], label: "approve" },
 	{ keys: ["D"], label: "deny" },
 	{ keys: ["⌘", "↵"], label: "send" },

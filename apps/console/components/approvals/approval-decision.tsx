@@ -3,8 +3,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // THE DECISION (approvals final design 2026-12-26 §3–§5): one component for every host — the inbox
-// pane's footer now, the full review's readiness box later (`host`). The only difference between hosts
-// is layout: the buttons in a row, or stacked.
+// pane's footer and the full review's readiness box (`host`). The difference between hosts is layout
+// (the buttons in a row, or stacked) and one rule: a request `reviewKind` names (a destroy or project
+// delete, a plan over 25 resources, a production second-person review) is approved only in the full
+// review. In the pane its footer says why and offers Deny and "Open full review"; `A` flashes the
+// digest. The review route sends `fullReview` with its approve, and the server refuses an approve of
+// such a request without it (lib/approvals/decide.ts), so the missing button is not the control.
 //
 // THE SERVER DECIDES, THIS ONLY ASKS. `decideApplyApproval` re-checks everything at decision time —
 // the session's age (for Deny too), the verb, the status, the expiry, the plan binding and the org's
@@ -39,6 +43,7 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Textarea } from "@repo/ui/textarea";
 import { cn } from "@repo/ui/utils";
 import { Clock, Info, Lock, LogIn, Power } from "lucide-react";
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { type Ref, type RefObject, useId, useImperativeHandle, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -52,10 +57,12 @@ import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ApproveBlock } from "@/lib/approvals/decidable";
 import { approvalVerb } from "@/lib/approvals/policy";
 import { type ApprovalErrorCode, isApprovalErrorCode } from "@/lib/approvals/refusal";
+import { changedResources, FULL_REVIEW_RESOURCE_THRESHOLD } from "@/lib/approvals/review-kind";
 import { authClient } from "@/lib/auth/client";
 import { signInHref } from "@/lib/auth/sign-in-href";
 import { orpc } from "@/lib/rpc/client";
 import type { ApprovalSheet } from "@/lib/rpc/procedures/approvals";
+import { digestGroups } from "./approval-digest";
 import { remainingAt } from "./approval-remaining";
 import { approvalSubject, OPERATION_VERB, requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
@@ -88,6 +95,7 @@ const REFUSAL_COPY: Record<ApprovalErrorCode, { title: ApprovalErrorCode; icon: 
 	policy_refused: { icon: Lock, title: "policy_refused" },
 	not_pending: { icon: Info, title: "not_pending" },
 	confirmation_mismatch: { icon: Info, title: "confirmation_mismatch" },
+	full_review_required: { icon: Info, title: "full_review_required" },
 };
 
 /** The icon of an Approve block. */
@@ -148,6 +156,13 @@ export interface ApprovalDecisionProps {
 	onDecided?: (decision: "approve" | "reject") => void;
 	/** Go to the next request (after an expiry while open). */
 	onNext?: () => void;
+	/** The request's full review, for the pane's "Open full review". */
+	reviewHref?: string;
+	/**
+	 * The review host's typed destroy confirmation, held in the URL (`confirm=destroy`) so a reload
+	 * reopens it; it never submits on its own. Unset, the component holds it.
+	 */
+	confirm?: { open: boolean; onOpenChange: (open: boolean) => void };
 }
 
 /**
@@ -161,7 +176,18 @@ export function ApprovalDecision(props: ApprovalDecisionProps) {
 }
 
 /** The decision of a request that is still waiting. */
-function PendingDecision({ sheet, host = "pane", copyHref, handleRef, openedAt, onFlashDigest, onDecided, onNext }: ApprovalDecisionProps) {
+function PendingDecision({
+	sheet,
+	host = "pane",
+	copyHref,
+	handleRef,
+	openedAt,
+	onFlashDigest,
+	onDecided,
+	onNext,
+	reviewHref,
+	confirm,
+}: ApprovalDecisionProps) {
 	const { approval, canDecide, approveBlock } = sheet;
 	const t = useTranslations("approvals.decision");
 	const words = useApprovalWords();
@@ -182,7 +208,14 @@ function PendingDecision({ sheet, host = "pane", copyHref, handleRef, openedAt, 
 	const blockId = useId();
 
 	const [denying, setDenying] = useState(false);
-	const [confirming, setConfirming] = useState(false);
+	const [confirmingHere, setConfirmingHere] = useState(false);
+	const confirming = confirm ? confirm.open : confirmingHere;
+	const setConfirming = (open: boolean) => (confirm ? confirm.onOpenChange(open) : setConfirmingHere(open));
+	// Approved only in the full review, and this is not it: the pane offers the review instead.
+	const inReview = host === "review";
+	const reviewOnly = !inReview && sheet.reviewKind !== null;
+	// What the approve sends: the review's acknowledgement, from the review route only.
+	const approveInput = { approvalId: approval.id, decision: "approve" as const, ...(inReview ? { fullReview: true as const } : {}) };
 	const [releasing, setReleasing] = useState(false);
 	// The last refusal: the server's sentence, and its code when it carried an approval code.
 	const [refusal, setRefusal] = useState<{ message: string; code: ApprovalErrorCode | null } | null>(null);
@@ -210,9 +243,13 @@ function PendingDecision({ sheet, host = "pane", copyHref, handleRef, openedAt, 
 	/** Approve as the button would: a dialog for a destroy, a delete or a release; otherwise at once. */
 	const approve = () => {
 		if (!mayApprove || decide.isPending) return;
+		if (reviewOnly) {
+			onFlashDigest?.();
+			return;
+		}
 		if (confirms) setConfirming(true);
 		else if (isRelease) setReleasing(true);
-		else decide.submit({ approvalId: approval.id, decision: "approve" });
+		else decide.submit(approveInput);
 	};
 	useImperativeHandle(
 		handleRef,
@@ -296,6 +333,8 @@ function PendingDecision({ sheet, host = "pane", copyHref, handleRef, openedAt, 
 		code: (chunks: React.ReactNode) => <span className="font-mono text-text-primary">{chunks}</span>,
 	};
 	const subject = approvalSubject(approval);
+	// What the destroy removes, from the plan job's counts (a replace removes too).
+	const removes = isDestroy ? changedResources(approval.plan_counts) : null;
 	const lede = isProjectDelete
 		? t.rich("ledeDelete", { ...ledeTags, via, project: approval.project_name, until })
 		: isDestroy
@@ -331,6 +370,11 @@ function PendingDecision({ sheet, host = "pane", copyHref, handleRef, openedAt, 
 					) : null}
 				</Notice>
 			) : null}
+			{!block && reviewOnly && sheet.reviewKind ? (
+				<p className="text-ui-md text-text-primary" data-review-kind={sheet.reviewKind}>
+					{t(`reviewWhy.${sheet.reviewKind}`, { count: FULL_REVIEW_RESOURCE_THRESHOLD })}
+				</p>
+			) : null}
 			{!block ? <p className="text-ui-md text-text-secondary">{lede}</p> : null}
 			{isProjectDelete && !block ? (
 				<ul className="list-disc space-y-1 pl-5 text-ui-md text-text-secondary">
@@ -364,24 +408,30 @@ function PendingDecision({ sheet, host = "pane", copyHref, handleRef, openedAt, 
 				<Button variant="ghost" size="lg" aria-keyshortcuts="d" disabled={decide.isPending} onClick={() => setDenying(true)}>
 					{t("deny")} <KeyCap inButton>D</KeyCap>
 				</Button>
-				<Button
-					size="lg"
-					disabled={block !== null || decide.isPending}
-					aria-describedby={block ? blockId : undefined}
-					pending={decide.isPending && !confirming && !releasing}
-					aria-keyshortcuts="a"
-					onClick={approve}
-				>
-					{approveLabel} <KeyCap inButton>A</KeyCap>
-				</Button>
+				{reviewOnly && !block && reviewHref ? (
+					<Button size="lg" aria-keyshortcuts="Enter" nativeButton={false} render={<Link href={reviewHref} />}>
+						{t("openFullReview")} <KeyCap inButton>↵</KeyCap>
+					</Button>
+				) : (
+					<Button
+						size="lg"
+						disabled={block !== null || decide.isPending}
+						aria-describedby={block ? blockId : undefined}
+						pending={decide.isPending && !confirming && !releasing}
+						aria-keyshortcuts="a"
+						onClick={approve}
+					>
+						{approveLabel} <KeyCap inButton>A</KeyCap>
+					</Button>
+				)}
 			</div>
 			{block?.reason === "self_approval" ? <LinkCopy href={copyHref} variant="label" /> : null}
 			{isProjectDelete && typedName !== null ? (
 				<ConfirmAction
-					open={confirming}
+					open={confirming && mayApprove}
 					onOpenChange={setConfirming}
 					title={t("confirmDeleteTitle", { name: typedName })}
-					description={t("confirmDeleteDescription", { via, name: typedName, until })}
+					description={`${t("confirmDeleteDescription", { via, name: typedName, until })} ${t("confirmDigest", { digest: digestGroups(approval.digest_prefix) })}`}
 					confirmLabel={t("approveDelete")}
 					pendingLabel={t("approving")}
 					severity={{
@@ -390,24 +440,28 @@ function PendingDecision({ sheet, host = "pane", copyHref, handleRef, openedAt, 
 						consequences: [t("deleteConsequence1"), t("deleteConsequence2")],
 					}}
 					mutation={decide}
-					variables={{ approvalId: approval.id, decision: "approve", confirmEnvironmentName: typedName }}
+					variables={{ ...approveInput, confirmEnvironmentName: typedName }}
 				/>
 			) : null}
 			{isDestroy && typedName !== null ? (
 				<ConfirmAction
-					open={confirming}
+					open={confirming && mayApprove}
 					onOpenChange={setConfirming}
 					title={t("confirmDestroyTitle", { name: typedName })}
-					description={t("confirmDestroyDescription", { via, project: approval.project_name, name: typedName, until })}
+					description={`${t("confirmDestroyDescription", { via, project: approval.project_name, name: typedName, until })} ${t("confirmDigest", { digest: digestGroups(approval.digest_prefix) })}`}
 					confirmLabel={t("approveDestroy")}
 					pendingLabel={t("approving")}
 					severity={{
 						level: "destroy",
 						subject: typedName,
-						consequences: [t("destroyConsequence1"), t("destroyConsequence2")],
+						consequences: [
+							...(removes !== null ? [t("destroyRemovesCount", { count: removes })] : []),
+							t("destroyConsequence1"),
+							t("destroyConsequence2"),
+						],
 					}}
 					mutation={decide}
-					variables={{ approvalId: approval.id, decision: "approve", confirmEnvironmentName: typedName }}
+					variables={{ ...approveInput, confirmEnvironmentName: typedName }}
 				/>
 			) : null}
 			{isRelease ? (
@@ -423,7 +477,7 @@ function PendingDecision({ sheet, host = "pane", copyHref, handleRef, openedAt, 
 								autoFocus
 								pending={decide.isPending}
 								disabled={decide.isPending}
-								onClick={() => decide.submit({ approvalId: approval.id, decision: "approve" })}
+								onClick={() => decide.submit(approveInput)}
 							>
 								{decide.isPending ? t("approving") : t("approveRelease")}
 							</Button>

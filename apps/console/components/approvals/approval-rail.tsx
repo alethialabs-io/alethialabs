@@ -36,6 +36,8 @@ export interface ApprovalRailProps {
 	selectedId: string | null;
 	viewerId: string | null;
 	onOpen: (row: InboxRow) => void;
+	/** `↵` on the open request: its full review. */
+	onReview: (row: InboxRow) => void;
 	/** ↑ / ↓ inside the list. */
 	onStep: (delta: 1 | -1) => void;
 	/** The tab's own empty state, shown in place of the rows. */
@@ -45,7 +47,7 @@ export interface ApprovalRailProps {
 }
 
 /** The rail: tabs, rows, the footer. */
-export function ApprovalRail({ tab, decides, onTab, list, selectedId, viewerId, onOpen, onStep, empty, footer }: ApprovalRailProps) {
+export function ApprovalRail({ tab, decides, onTab, list, selectedId, viewerId, onOpen, onReview, onStep, empty, footer }: ApprovalRailProps) {
 	const t = useTranslations("approvals.rail");
 	const tabs: { value: InboxTab; label: string }[] = decides
 		? [
@@ -64,6 +66,12 @@ export function ApprovalRail({ tab, decides, onTab, list, selectedId, viewerId, 
 		} else if (event.key === "ArrowUp") {
 			event.preventDefault();
 			onStep(-1);
+		} else if (event.key === "Enter" && event.target === event.currentTarget) {
+			const open = list.rows.find((r) => r.id === selectedId);
+			if (open) {
+				event.preventDefault();
+				onReview(open);
+			}
 		}
 	};
 	return (
@@ -100,7 +108,14 @@ export function ApprovalRail({ tab, decides, onTab, list, selectedId, viewerId, 
 						className="divide-y divide-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						{list.rows.map((row) => (
-							<RailRow key={`${row.kind}:${row.id}`} row={row} selected={row.id === selectedId} viewerId={viewerId} onOpen={onOpen} />
+							<RailRow
+								key={`${row.kind}:${row.id}`}
+								row={row}
+								selected={row.id === selectedId}
+								viewerId={viewerId}
+								onOpen={onOpen}
+								onReview={onReview}
+							/>
 						))}
 					</ul>
 					<div className="border-t p-2">
@@ -113,7 +128,19 @@ export function ApprovalRail({ tab, decides, onTab, list, selectedId, viewerId, 
 }
 
 /** One row of the rail. */
-function RailRow({ row, selected, viewerId, onOpen }: { row: InboxRow; selected: boolean; viewerId: string | null; onOpen: (row: InboxRow) => void }) {
+function RailRow({
+	row,
+	selected,
+	viewerId,
+	onOpen,
+	onReview,
+}: {
+	row: InboxRow;
+	selected: boolean;
+	viewerId: string | null;
+	onOpen: (row: InboxRow) => void;
+	onReview: (row: InboxRow) => void;
+}) {
 	const t = useTranslations("approvals.rail");
 	const words = useApprovalWords();
 	const formatLocale = useFormatLocale();
@@ -134,9 +161,15 @@ function RailRow({ row, selected, viewerId, onOpen }: { row: InboxRow; selected:
 			)}
 			onClick={() => onOpen(row)}
 			onKeyDown={(event) => {
-				if (event.key === "Enter" || event.key === " ") {
+				// Space opens a row; Enter opens it, and on the open one, its full review (§7).
+				if (event.key === " " || (event.key === "Enter" && !selected)) {
 					event.preventDefault();
+					event.stopPropagation();
 					onOpen(row);
+				} else if (event.key === "Enter") {
+					event.preventDefault();
+					event.stopPropagation();
+					onReview(row);
 				}
 			}}
 		>

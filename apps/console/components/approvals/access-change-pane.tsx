@@ -48,7 +48,7 @@ import { Fact } from "./approval-sections";
 import { requestedThrough } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { KeyCap } from "./approvals-keys";
-import { LinkCopy, type LinkCopyHandle } from "./link-copy";
+import { FullReviewLink, LinkCopy, type LinkCopyHandle } from "./link-copy";
 
 /** An access change request's status as a badge. */
 function AccessChangeStatusBadge({ status }: { status: AccessChangeItem["status"] }) {
@@ -69,10 +69,12 @@ export interface AccessChangePaneProps {
 	onNext?: () => void;
 	/** A decision made elsewhere while this was open (live). */
 	raced: boolean;
+	/** Its full review, linked from the header; unset on the review page itself. */
+	reviewHref?: string;
 }
 
 /** The loaded access change in the pane: header, the change, who asked, the note, the decision. */
-export function AccessChangePane({ data, href, copyRef, decisionRef, openedAt, onDecided, onNext, raced }: AccessChangePaneProps) {
+export function AccessChangePane({ data, href, copyRef, decisionRef, openedAt, onDecided, onNext, raced, reviewHref }: AccessChangePaneProps) {
 	const { request } = data;
 	const t = useTranslations("approvals.access");
 	const ts = useTranslations("approvals.pane");
@@ -101,7 +103,10 @@ export function AccessChangePane({ data, href, copyRef, decisionRef, openedAt, o
 						{!pending ? <AccessChangeStatusBadge status={request.status} /> : null}
 					</p>
 				</div>
-				<LinkCopy href={href} handleRef={copyRef} />
+				<div className="flex shrink-0 items-center gap-1">
+					{reviewHref ? <FullReviewLink href={reviewHref} /> : null}
+					<LinkCopy href={href} handleRef={copyRef} />
+				</div>
 			</header>
 			{raced ? <RacedNotice approver={request.approver_name} at={request.decided_at} status={request.status} onNext={onNext} /> : null}
 			<div className="grid gap-6 p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">

@@ -255,6 +255,33 @@ describe("a waiting request", () => {
 		await waitFor(() => expect(decide).toHaveBeenCalledWith({ approvalId: ID, decision: "approve" }));
 	});
 
+	it("a plan over 25 resources: the pane offers Deny and the full review, never Approve, and A does nothing", async () => {
+		reads.get.mockResolvedValue(sheet({ plan_counts: { create: 30, update: 0, replace: 0, delete: 0 } }, { reviewKind: "big_plan" }));
+		const { decisionRef } = renderPane();
+		const open = await screen.findByRole("link", { name: "Open full review" });
+		expect(open).toHaveAttribute("href", `/acme/~/approvals/${ID}`);
+		expect(screen.queryByRole("button", { name: "Approve deploy" })).toBeNull();
+		expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
+		expect(screen.getByText(/changes more than 25 resources/)).toBeInTheDocument();
+		act(() => decisionRef.current?.approve());
+		expect(decide).not.toHaveBeenCalled();
+	});
+
+	it("a destroy is never approved in the pane: no typed field, the full review instead", async () => {
+		reads.get.mockResolvedValue(sheet({ operation: "destroy", environment_name: "perf" }, { reviewKind: "destroy" }));
+		const { decisionRef } = renderPane();
+		await screen.findByRole("link", { name: "Open full review" });
+		act(() => decisionRef.current?.approve());
+		expect(screen.queryByRole("alertdialog")).toBeNull();
+		expect(decide).not.toHaveBeenCalled();
+	});
+
+	it("every request links its full review from the header", async () => {
+		reads.get.mockResolvedValue(sheet());
+		renderPane();
+		expect(await screen.findByRole("link", { name: "Full review" })).toHaveAttribute("href", `/acme/~/approvals/${ID}`);
+	});
+
 	it("a viewer who cannot decide is told who can, by name, and offered a link for them", async () => {
 		reads.get.mockResolvedValue(sheet({}, { canDecide: false, deciders: { names: ["Ivo Marinov", "Dana Petrova"], more: 1, partial: false } }));
 		renderPane();

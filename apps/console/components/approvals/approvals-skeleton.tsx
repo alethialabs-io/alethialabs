@@ -37,3 +37,28 @@ export function ApprovalsSkeleton() {
 		</SkeletonRoot>
 	);
 }
+
+/**
+ * The loading form of a request's full review: the byline row, then the tabs and the changes beside the
+ * readiness box. Synchronous: it reads nothing.
+ */
+export function ApprovalReviewSkeleton() {
+	return (
+		<SkeletonRoot className="space-y-4" data-skeleton="approval-review" inert>
+			<Skeleton className="h-5 w-2/3" />
+			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+				<div className="space-y-4">
+					<Skeleton className="h-9 w-56" />
+					<Skeleton className="h-8 w-72" />
+					<Skeleton className="h-64 w-full" />
+				</div>
+				<div className="space-y-4 rounded-md border p-4">
+					<Skeleton className="h-4 w-full" />
+					<Skeleton className="h-4 w-5/6" />
+					<Skeleton className="h-20 w-full" />
+					<Skeleton className="h-10 w-full" />
+				</div>
+			</div>
+		</SkeletonRoot>
+	);
+}

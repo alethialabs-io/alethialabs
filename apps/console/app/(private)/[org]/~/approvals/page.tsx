@@ -22,6 +22,11 @@ export async function generateMetadata() {
  * the first paint reads — the inbox's first keyset page for the pristine view and for the link's
  * filters, and the named request's read — so a link an agent printed opens straight onto the decision.
  * `loading.tsx` covers the prefetch window.
+ *
+ * Each request also has its own page, its FULL REVIEW (`[id]/`, and `changes/[id]/` for an access
+ * change). Founder ruling 2026-12-26, which supersedes the earlier "no separate approval page"
+ * ruling: a destroy or project delete, a plan over 25 resources, or a production second-person review
+ * is approved only there, and the decision refuses it from anywhere else (lib/approvals/decide.ts).
  */
 export default async function ApprovalsRoute({
 	searchParams,
