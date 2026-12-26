@@ -114,7 +114,7 @@ export function EvidenceClient() {
 	const selected = selectedRow(rows, view.env);
 	const select = (row: EvidenceListRow) => writeUrl(selectPatch(envParam(row)), "push");
 	const open = (modal: ModalKey, extra: Record<string, string> = {}) => {
-		const env = selected ? { env: envParam(selected) } : {};
+		const env: ParamPatch = selected ? { env: envParam(selected) } : {};
 		writeUrl({ ...env, ...openPatch(modal, extra) }, "push");
 	};
 
