@@ -457,7 +457,8 @@
 			"usageThreshold": "Usage at 80% or 100%",
 			"auditStreamFailing": "Audit stream failing",
 			"destinationFailing": "Destination failing",
-			"ruleNoisy": "Rule sending too much"
+			"ruleNoisy": "Rule sending too much",
+			"alertingPaused": "Alerts paused by the plan"
 		},
 		"groupCount": "{routed, plural, other {{routed} of {total} signals}}",
 		"groupAll": "{total, plural, one {# signal} other {# signals}}",
@@ -508,7 +509,8 @@
 			"usageThreshold": "AI credits or runner minutes crossed 80% or 100%. At 100% with a hard cap, jobs stop.",
 			"auditStreamFailing": "An audit-log destination stopped accepting events.",
 			"destinationFailing": "Deliveries to one of your destinations keep failing. Always sent to owners and admins.",
-			"ruleNoisy": "A rule sent four times its usual volume, and at least 20 messages."
+			"ruleNoisy": "A rule sent four times its usual volume, and at least 20 messages.",
+			"alertingPaused": "The plan no longer includes alerting, so nothing is sent. Your rules are kept, and sending starts again when the plan does."
 		}
 	},
 	"rule": {

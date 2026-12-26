@@ -14,9 +14,11 @@ describe("the routing map's catalogue", () => {
 		expect(notices).toEqual([...NOTICE_KEYS]);
 	});
 
-	it("has 17 alert signals, 1 notice and 2 built-ins, each id once", () => {
+	// The approved catalogue (17 + 1 + 2) plus "Alerts paused by the plan", the built-in SPEC D5 needs to
+	// tell the owners once that a lapsed plan stopped sending.
+	it("has 17 alert signals, 1 notice and 3 built-ins, each id once", () => {
 		const count = (kind: string) => MAP_SIGNALS.filter((s) => s.kind === kind).length;
-		expect([count("alert"), count("notice"), count("builtin")]).toEqual([17, 1, 2]);
+		expect([count("alert"), count("notice"), count("builtin")]).toEqual([17, 1, 3]);
 		expect(new Set(MAP_SIGNALS.map((s) => s.id)).size).toBe(MAP_SIGNALS.length);
 	});
 

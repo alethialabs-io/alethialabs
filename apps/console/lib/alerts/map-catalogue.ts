@@ -11,7 +11,7 @@
 
 import type { AlertSeverity } from "@/lib/db/schema/enums";
 import { eventMatches, JOB_FAILURE_KEYS, USAGE_THRESHOLD_KEY } from "./catalog";
-import { DESTINATION_FAILING_KEY, RULE_NOISY_KEY } from "./signals";
+import { ALERTING_PAUSED_KEY, DESTINATION_FAILING_KEY, RULE_NOISY_KEY } from "./signals";
 
 /** What a signal does when it matches: opens an alert, sends a notice, or is a built-in alert. */
 export type MapSignalKind = "alert" | "notice" | "builtin";
@@ -48,6 +48,7 @@ const ORG_SCOPED: ReadonlySet<string> = new Set([
 	"auditStreamFailing",
 	"destinationFailing",
 	"ruleNoisy",
+	"alertingPaused",
 ]);
 
 const s = (
@@ -112,6 +113,7 @@ export const MAP_GROUPS: readonly MapGroup[] = [
 		signals: [
 			s("destinationFailing", DESTINATION_FAILING_KEY, "warning", "builtin"),
 			s("ruleNoisy", RULE_NOISY_KEY, "warning", "builtin"),
+			s("alertingPaused", ALERTING_PAUSED_KEY, "warning", "builtin"),
 		],
 	},
 ];
