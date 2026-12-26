@@ -103,5 +103,10 @@
 	"createOrgBeforeSubscribing": "Create an organization before subscribing to a plan.",
 	"releaseEmailsNotOffered": "Release emails are not offered on this instance.",
 	"exceptionNotFound": "Exception not found.",
-	"exceptionAlreadyEnded": "This exception has already ended."
+	"exceptionAlreadyEnded": "This exception has already ended.",
+	"exceptionLengthMissing": "Choose how long the exception lasts.",
+	"exceptionTooShort": "An exception lasts at least an hour.",
+	"exceptionOverCap": "That is longer than your organization allows for an exception.",
+	"exceptionNotFailed": "An exception can only cover checks this plan failed.",
+	"exceptionNeedsStoppedAttempt": "Only a stopped plan or deploy can be deployed with an exception."
 }

@@ -25,8 +25,8 @@ export type CheckPhase = "before" | "after" | "attempt";
 /** The drift window's step (`mode=`): the detail, or the redeploy explanation. */
 export type DriftMode = "detail" | "redeploy";
 
-/** The Exception window's step: the exception itself, or confirming its end (`mode=end`). */
-export type ExceptionMode = "view" | "end";
+/** The Exception window's step: the exception itself, granting one (`mode=new`), or ending it (`mode=end`). */
+export type ExceptionMode = "view" | "new" | "end";
 
 /** Everything the address says about the view. */
 export interface EvidenceView {
@@ -69,7 +69,7 @@ export function readView(params: ParamReader): EvidenceView {
 		check: isCheckKey(check) ? check : null,
 		exception: params.get("job"),
 		driftMode: params.get("mode") === "redeploy" ? "redeploy" : "detail",
-		exceptionMode: params.get("mode") === "end" ? "end" : "view",
+		exceptionMode: params.get("mode") === "end" ? "end" : params.get("mode") === "new" ? "new" : "view",
 		fromHistory: params.get("from") === "history",
 	};
 }

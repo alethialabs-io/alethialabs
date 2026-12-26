@@ -103,5 +103,10 @@
 	"createOrgBeforeSubscribing": "Създайте организация, преди да се абонирате за план.",
 	"releaseEmailsNotOffered": "Имейлите за нови версии не се предлагат на тази инсталация.",
 	"exceptionNotFound": "Изключението не е намерено.",
-	"exceptionAlreadyEnded": "Това изключение вече е прекратено."
+	"exceptionAlreadyEnded": "Това изключение вече е прекратено.",
+	"exceptionLengthMissing": "Изберете колко дълго да важи изключението.",
+	"exceptionTooShort": "Изключението важи поне един час.",
+	"exceptionOverCap": "Това е по-дълго, отколкото Вашата организация позволява за изключение.",
+	"exceptionNotFailed": "Изключението може да покрива само проверки, на които този план не е преминал.",
+	"exceptionNeedsStoppedAttempt": "Само спрян план или deploy може да бъде внедрен с изключение."
 }

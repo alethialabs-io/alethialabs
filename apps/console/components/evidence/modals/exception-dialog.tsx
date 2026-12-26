@@ -26,6 +26,7 @@ import { orpc } from "@/lib/rpc/client";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { inForceOf, isEnding } from "../evidence-derive";
 import type { ExceptionMode } from "../evidence-url";
+import { ExceptionNew } from "./exception-new";
 import {
 	EvidenceDialog,
 	EvidenceDialogBody,
@@ -47,6 +48,7 @@ export function ExceptionDialog({
 	scope,
 	jobId,
 	now,
+	capHours,
 	mode,
 	onMode,
 	onClose,
@@ -56,6 +58,8 @@ export function ExceptionDialog({
 	scope: string;
 	jobId: string | null;
 	now: number;
+	/** The longest an exception may run in this organization, in hours. */
+	capHours: number;
 	/** `end` is the second step: confirm ending it, with an optional note (`mode=end`). */
 	mode: ExceptionMode;
 	onMode: (mode: ExceptionMode) => void;
@@ -66,7 +70,7 @@ export function ExceptionDialog({
 	const locale = useFormatLocale();
 	const checkName = useCheckName();
 	const noteId = useId();
-	const w = row.exceptions.find((e) => e.jobId === jobId) ?? row.exceptions[0] ?? null;
+	const w = mode === "new" ? null : (row.exceptions.find((e) => e.jobId === jobId) ?? row.exceptions[0] ?? null);
 	// A refusal (not allowed, already ended) is said inside the window, beside the button pressed.
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const form = useForm<z.infer<typeof endSchema>>({ resolver: zodResolver(endSchema), defaultValues: { note: "" } });
@@ -77,6 +81,10 @@ export function ExceptionDialog({
 		// Ended: it is no longer in force, so there is nothing left to show in this window.
 		onSuccess: () => onClose(),
 	});
+
+	if (mode === "new") {
+		return <ExceptionNew row={row} scope={scope} capHours={capHours} now={now} onClose={onClose} onQueued={onClose} />;
+	}
 
 	if (!w) {
 		return (
@@ -100,7 +108,7 @@ export function ExceptionDialog({
 	if (mode === "end") {
 		const noteError = form.formState.errors.note?.message;
 		return (
-			<EvidenceDialog onClose={onClose}>
+			<EvidenceDialog onClose={onClose} role="alertdialog">
 				<EvidenceDialogHeader
 					provider={row.provider}
 					title={t("endTitle")}
@@ -138,8 +146,13 @@ export function ExceptionDialog({
 							/>
 							{noteError ? <p className="text-ui-sm text-destructive">{noteError}</p> : null}
 						</div>
+						{refusal ? (
+							<p role="alert" className="text-ui-md text-destructive">
+								{refusal}
+							</p>
+						) : null}
 					</EvidenceDialogBody>
-					<EvidenceDialogFooter aside={refusal}>
+					<EvidenceDialogFooter>
 						<Button type="button" variant="outline" onClick={() => onMode("view")}>
 							{t("back")}
 						</Button>

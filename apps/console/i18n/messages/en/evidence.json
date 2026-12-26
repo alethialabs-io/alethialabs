@@ -358,7 +358,8 @@
 			"high": "high severity",
 			"medium": "medium severity",
 			"low": "low severity"
-		}
+		},
+		"deployWithException": "Deploy with an exception…"
 	},
 	"driftWindow": {
 		"recheckQueued": "Drift check queued. This updates when it finishes.",
@@ -426,6 +427,57 @@
 		"noteLabel": "Note (optional)",
 		"notePlaceholder": "Why it ends now, for the activity log",
 		"endConfirm": "End exception",
-		"endedToast": "Exception ended"
+		"endedToast": "Exception ended",
+		"new": {
+			"title": "Deploy with an exception",
+			"badgeFailed": "Failed",
+			"nothingTitle": "Nothing to make an exception for",
+			"nothingDescription": "The latest attempt on this environment did not stop on a failed check.",
+			"whatLabel": "What you are excepting",
+			"controlsRequired": "Choose at least one check.",
+			"whyLabel": "Why it is acceptable",
+			"whyPlaceholder": "For example: the bucket is replaced next week, tracked in the migration plan",
+			"whyHelp": "Anyone who reads the receipt sees this.",
+			"reasonRequired": "Say why. Anyone who reads the receipt sees it.",
+			"reasonTooLong": "Keep it under 500 characters.",
+			"howLongLabel": "How long",
+			"preset": {
+				"24": "24 hours",
+				"72": "3 days",
+				"168": "7 days"
+			},
+			"presetCustom": "Custom",
+			"endsAtLabel": "Ends at (your time)",
+			"endRequired": "Choose when it ends.",
+			"capDays": "{count, plural, one {# day} other {# days}}",
+			"capHours": "{count, plural, one {# hour} other {# hours}}",
+			"endsLine": "Ends {when}. Your organization allows up to {cap}.",
+			"capLine": "Your organization allows up to {cap}.",
+			"lengthRefused": {
+				"invalid": "Choose when it ends.",
+				"too-short": "An exception lasts at least an hour.",
+				"over-cap": "That is past your organization's maximum of {cap}."
+			},
+			"happensLabel": "What happens",
+			"happens": {
+				"queued": {
+					"title": "A deploy is queued",
+					"body": "The same reviewed plan, with this exception."
+				},
+				"checked": {
+					"title": "The checks run again",
+					"body": "The checks you except are recorded as excepted, not passed."
+				},
+				"sealed": {
+					"title": "Sealed into the receipt",
+					"body": "The exception and your reason are signed with the deploy."
+				}
+			},
+			"recordedAsYou": "Recorded as you",
+			"cancel": "Cancel",
+			"submit": "Queue deploy",
+			"submitEnds": "Queue deploy · ends {when}",
+			"queuedToast": "Deploy queued with an exception"
+		}
 	}
 }

@@ -29,7 +29,7 @@ vi.mock("next/navigation", () => ({
 	useSearchParams: () => new URLSearchParams(nav.search),
 }));
 vi.mock("@/app/server/actions/canvas-writes", () => ({ detectDriftAction: vi.fn(), planEnvironmentAction: vi.fn() }));
-vi.mock("@/app/server/actions/evidence-exceptions", () => ({ endExceptionAction: vi.fn() }));
+vi.mock("@/app/server/actions/evidence-exceptions", () => ({ endExceptionAction: vi.fn(), deployWithExceptionAction: vi.fn() }));
 
 const { EvidenceClient } = await import("@/components/evidence/evidence-client");
 const { useEvidenceFilters } = await import("@/lib/stores/use-evidence-filters");
@@ -266,6 +266,49 @@ describe("EvidenceClient — the two panes", () => {
 		renderPage(result(1));
 		await settle();
 		expect(await screen.findByRole("dialog", undefined, { timeout: 5000 })).toHaveTextContent("No receipt yet");
+	});
+
+	it("`open=exception&mode=new` on a stopped attempt is the grant form: the failed check, why, how long, no approval promised", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		nav.search = "open=exception&mode=new";
+		const stopped = listRow({
+			attention: "stopped",
+			states: ["stopped"],
+			verify: {
+				jobId: "00000000-0000-4000-8000-0000000000aa",
+				jobType: "PLAN",
+				verdict: "fail",
+				evaluatedAt: "2026-12-26T10:00:00.000Z",
+				hasReceipt: false,
+				summary: { pass: 0, fail: 1, warn: 0, not_evaluable: 0 },
+				receipt: null,
+				report: {
+					verdict: "fail",
+					catalog_version: "1",
+					provider: "aws",
+					summary: { pass: 0, fail: 1, warn: 0, not_evaluable: 0 },
+					controls: [
+						{
+							id: "KEYLESS-001",
+							title: "Keyless",
+							severity: "high",
+							status: "fail",
+							provider: "aws",
+							findings: [{ address: "aws_iam_access_key.ci", message: "A long-lived access key" }],
+						},
+					],
+				},
+			},
+		});
+		renderPage(result(1, [stopped]));
+		await settle();
+		const dialog = await screen.findByRole("dialog");
+		expect(dialog).toHaveTextContent("Deploy with an exception");
+		expect(dialog).toHaveTextContent("aws_iam_access_key.ci");
+		expect(screen.getByLabelText("Why it is acceptable")).toBeInTheDocument();
+		expect(dialog).toHaveTextContent("Your organization allows up to 7 days");
+		expect(dialog).not.toHaveTextContent(/approval/i);
+		expect(screen.getByRole("button", { name: /Queue deploy · ends/ })).toBeInTheDocument();
 	});
 
 	it("an unknown `open=` value opens nothing", async () => {
