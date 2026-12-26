@@ -29,6 +29,7 @@ import type { AlertEventContext } from "@/types/jsonb.types";
 import { authzEventKey, eventMatches, isSecurityKey } from "./catalog";
 import { dispatchDeliveries } from "./dispatch";
 import { matchesRule, meetsSeverity } from "./events";
+import { alertsPageLink, enrichContext } from "./context";
 import { markNotified, raiseAlert, resolveAlert, ruleKeyOf } from "./lifecycle";
 import { getEnabledRules } from "./rule-cache";
 import { opensAlert, subjectKeyOf } from "./signals";
@@ -98,9 +99,11 @@ export async function emitAlertEvent(
 async function deliverAlertEvent(
 	orgId: string,
 	eventKey: string,
-	context: AlertEventContext,
+	emitted: AlertEventContext,
 	options: EmitOptions = {},
 ): Promise<number> {
+	// The environment's stage and project, which rules match on (./context.ts).
+	const context = await enrichContext(emitted);
 	const subject = subjectKeyOf(context);
 	// An emit that says its condition has ENDED resolves the condition's alerts instead of raising
 	// one (lib/alerts/lifecycle.ts) — whichever rules opened them, even one edited since.
@@ -135,6 +138,8 @@ async function deliverAlertEvent(
 			alertId = raised.alert.id;
 			fresh = raised.created;
 		}
+		// A message about an alert links to it in the console unless the site linked somewhere itself.
+		const link = context.link ?? (alertId ? await alertsPageLink(orgId, alertId) : undefined);
 		const channels = await db
 			.select({
 				channel_id: alertRuleChannels.channel_id,
@@ -159,7 +164,7 @@ async function deliverAlertEvent(
 				dedupe_key: dedupeKey,
 				latch_key: latchKey,
 				context: alertId
-					? { ...context, severity, subject_key: subject, alert_id: alertId }
+					? { ...context, severity, subject_key: subject, alert_id: alertId, ...(link ? { link } : {}) }
 					: { ...context, severity },
 				status: "pending",
 			});

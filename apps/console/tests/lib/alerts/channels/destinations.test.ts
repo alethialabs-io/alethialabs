@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/crypto/secrets", () => ({ decryptSecret: vi.fn() }));
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
+vi.mock("@/lib/alerts/context", () => ({ environmentFacts: vi.fn(async () => ({ stage: "staging", projectId: "p1" })) }));
+vi.mock("@/lib/alerts/lifecycle", () => ({ resolveAlertSafe: vi.fn() }));
 
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { pagerdutySender, dedupKey } from "@/lib/alerts/channels/pagerduty";
@@ -159,7 +161,7 @@ describe("job failure alerts", () => {
 		}
 	});
 
-	it("emits the failure under its own key with the environment", () => {
+	it("emits the failure under its own key with the environment", async () => {
 		emitJobFailureAlert({
 			jobId: "j1",
 			jobType: "DESTROY",
@@ -168,10 +170,19 @@ describe("job failure alerts", () => {
 			environmentId: "e1",
 			pullRequestPlan: false,
 		});
-		expect(emitAlertEventSafe).toHaveBeenCalledWith(
-			"org-1",
-			"system.destroy.failed",
-			expect.objectContaining({ title: "Destroy failed", severity: "critical", environment_id: "e1", job_id: "j1" }),
+		await vi.waitFor(() =>
+			expect(emitAlertEventSafe).toHaveBeenCalledWith(
+				"org-1",
+				"system.destroy.failed",
+				expect.objectContaining({
+					title: "Destroy failed",
+					severity: "critical",
+					environment_id: "e1",
+					environment_stage: "staging",
+					job_id: "j1",
+					subject_key: "env:e1",
+				}),
+			),
 		);
 		vi.mocked(emitAlertEventSafe).mockClear();
 		emitJobFailureAlert({

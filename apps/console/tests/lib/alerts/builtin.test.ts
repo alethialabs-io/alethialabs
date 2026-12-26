@@ -14,17 +14,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/db", () => ({
-	getServiceDb: () => {
-		const db: Record<string, unknown> = {};
-		Object.assign(db, {
-			select: () => db,
-			from: () => db,
-			where: () => db,
-			limit: () => Promise.resolve([{ slug: "acme" }]),
-		});
-		return db;
-	},
+vi.mock("@/lib/alerts/context", () => ({
+	alertsPageLink: async (_org: string, id: string) => `https://console.alethia.test/acme/~/alerts?alert=${id}`,
 }));
 vi.mock("@/lib/alerts/lifecycle", () => ({
 	builtinRuleKey: (name: string) => `builtin:${name}`,
@@ -44,7 +35,6 @@ vi.mock("@/lib/email/guard", () => ({
 		h.sent.push({ to, subject, context: react.context });
 	},
 }));
-vi.mock("@/lib/config/auth", () => ({ getAuthConfig: () => ({ baseURL: "https://console.alethia.test/" }) }));
 
 import {
 	DESTINATION_FAILING_KEY,

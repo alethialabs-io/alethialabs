@@ -11,6 +11,7 @@
 // resources, a production second-person review) is refused unless the review route sent the approve.
 
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
 import { applyApprovals, jobs } from "@/lib/db/schema";
@@ -104,10 +105,14 @@ export async function decideApproval(
 		throw new ApprovalError("not_pending", `That approval is ${approval.status}, not pending.`);
 	}
 	if (approval.expires_at.getTime() <= now.getTime()) {
+		resolveApprovalWaiting(approval.org_id, "apply", approval.id, "expired");
 		return { ok: false, error: await markVoid(db, approval.id, "expire", "That approval expired before it was decided.") };
 	}
 	const stale = await bindingStaleReason(db, approval);
-	if (stale) return { ok: false, error: await markVoid(db, approval.id, "supersede", staleMessage(stale, approval.operation)) };
+	if (stale) {
+		resolveApprovalWaiting(approval.org_id, "apply", approval.id);
+		return { ok: false, error: await markVoid(db, approval.id, "supersede", staleMessage(stale, approval.operation)) };
+	}
 
 	if (input.decision === "approve") {
 		// The org's policy, read again now (G14): a request that waited while agent access was turned
@@ -166,6 +171,8 @@ export async function decideApproval(
 		.where(and(eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "pending")))
 		.returning();
 	if (!decided) throw new ApprovalError("not_pending", "That approval was decided by someone else first.");
+	// Decided: nobody is waiting on a person any more (lib/alerts/approval-alerts.ts).
+	resolveApprovalWaiting(decided.org_id, "apply", decided.id);
 	return { ok: true, approval: decided };
 }
 
