@@ -274,7 +274,8 @@ function LoadedPane({
 	// would restore. Same landing as a re-plan: the new job is selected, and the toast names it.
 	const planEnv = useActionMutation(planEnvironmentAction, {
 		invalidates,
-		successMessage: tDetail("toastRerun"),
+		// The new plan opens in the pane, so the screen is the message.
+		outcome: { on: "screen" },
 		onSuccess: (created) => {
 			onConfirm(null);
 			onQueued(created.jobId);
