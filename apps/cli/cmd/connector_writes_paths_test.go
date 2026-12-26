@@ -121,7 +121,7 @@ func TestConnectorConnect_MoreRefusals(t *testing.T) {
 		{"stdin names a field that is not secret", "datadog", connectOptions{SecretStdin: true, Stdin: strings.NewReader("site=eu\n")}, "not a secret field"},
 		{"stdin line not key=value", "datadog", connectOptions{SecretStdin: true, Stdin: strings.NewReader("api_key\n")}, "is not key=value"},
 		{"a field that is not secret, headless", "ghcr", connectOptions{FromEnv: []string{"password=CONNECT_TEST_TOKEN"}}, "--field username="},
-		{"a cloud with no command", "civo", connectOptions{}, ""},
+		{"a cloud with no command", "digitalocean", connectOptions{}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -364,8 +364,8 @@ func TestAgentConnectionsList_Refused(t *testing.T) {
 // TestConnectorConnect_OfferedCloudWithoutACommand sends an offered cloud with no connector command
 // to the console rather than doing nothing.
 func TestConnectorConnect_OfferedCloudWithoutACommand(t *testing.T) {
-	cloudsOffer(t, "civo")
-	_, err := connectWith(t, &fakeConnectorWriter{}, "civo", connectOptions{})
+	cloudsOffer(t, "digitalocean")
+	_, err := connectWith(t, &fakeConnectorWriter{}, "digitalocean", connectOptions{})
 	if err == nil || !strings.Contains(err.Error(), "no connector command") {
 		t.Errorf("err = %v", err)
 	}
