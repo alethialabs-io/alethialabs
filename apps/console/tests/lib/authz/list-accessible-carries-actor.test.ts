@@ -20,7 +20,11 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { withScopeCeiling } from "@/lib/authz/scope-ceiling";
+import type { Pdp, ResolvedScope } from "@/lib/authz/types";
+
+vi.mock("server-only", () => ({}));
 
 const CONSOLE = resolve(__dirname, "../../..");
 const REPO = resolve(CONSOLE, "../..");
@@ -45,6 +49,19 @@ function sources(dir: string): string[] {
 }
 
 describe("listAccessible is handed the actor itself, so the credential limit reaches the PDP", () => {
+	it("the premise: the wrapper narrows by the limit the actor carries, and a rebuilt actor carries none", async () => {
+		const engine: Pdp = {
+			can: async () => ({ allowed: true }),
+			enforce: async () => undefined,
+			bulkCheck: async (_actor, checks) => checks.map(() => ({ allowed: true })),
+			listAccessible: async () => ["p-1", "p-2"],
+		};
+		const pdp = withScopeCeiling(engine);
+		const actor: ResolvedScope = { userId: "u-1", orgId: "o-1", ceiling: { scopes: ["read"], projectIds: ["p-1"] } };
+		expect(await pdp.listAccessible(actor, "view", "project")).toEqual(["p-1"]);
+		expect(await pdp.listAccessible({ userId: actor.userId, orgId: actor.orgId }, "view", "project")).toEqual(["p-1", "p-2"]);
+	});
+
 	it("the walk reads the tree (the PDP wrapper's own listAccessible is found)", () => {
 		const files = ROOTS.flatMap(sources).map((p) => relative(REPO, p));
 		expect(files).toContain("apps/console/lib/authz/scope-ceiling.ts");
