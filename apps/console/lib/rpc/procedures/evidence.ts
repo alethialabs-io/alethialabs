@@ -14,7 +14,6 @@ import { type EvidenceFindings, queryEnvironmentFindings } from "@/lib/queries/e
 import { getPdp } from "@/lib/authz";
 import { getServiceDb, withActorScope } from "@/lib/db";
 import { user } from "@/lib/db/schema";
-import { presetsWithin } from "@/lib/evidence/exception-policy";
 import { type PendingRenewal, readExceptionPolicy, readPendingRenewal } from "@/lib/evidence/pending-exception";
 import { eq } from "drizzle-orm";
 import {
@@ -196,8 +195,6 @@ export interface ExceptionContext {
 	environmentId: string | null;
 	/** The longest an exception may run in this organization, in hours (S4: the owner's setting, else 168). */
 	capHours: number;
-	/** The preset lengths within that limit, in hours. */
-	presets: number[];
 	/** The renewal the environment's next deploy will carry, with its author's name; null when none waits. */
 	renewal: (PendingRenewal & { byName: string | null }) | null;
 }
@@ -226,7 +223,6 @@ export async function readExceptionContext(input: z.infer<typeof exceptionContex
 	return {
 		environmentId: visible && input.environmentId ? input.environmentId : null,
 		capHours: policy.capHours,
-		presets: presetsWithin(policy.capHours),
 		renewal: renewal ? { ...renewal, byName } : null,
 	};
 }

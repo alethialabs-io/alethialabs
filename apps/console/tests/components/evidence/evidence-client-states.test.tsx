@@ -99,7 +99,6 @@ function context(over: Record<string, unknown> = {}) {
 	return {
 		environmentId: "00000000-0000-4000-8000-000000000001",
 		capHours: 168,
-		presets: [24, 72, 168],
 		renewal: null,
 		...over,
 	};

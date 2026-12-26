@@ -47,9 +47,8 @@ import {
 import { WindowEmpty, WindowError } from "./window-states";
 
 /** The window's own read, as the modal host hands it over. */
-export interface ExceptionContextRead {
+interface ExceptionContextRead {
 	data: ExceptionContext | undefined;
-	isPending: boolean;
 	isError: boolean;
 	refetch: () => void;
 }

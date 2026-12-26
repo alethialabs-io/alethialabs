@@ -122,7 +122,6 @@ export function EvidenceModals({
 					now={now}
 					context={{
 						data: exceptionContext.data,
-						isPending: exceptionContext.isPending,
 						isError: exceptionContext.isError,
 						refetch: () => void exceptionContext.refetch(),
 					}}
