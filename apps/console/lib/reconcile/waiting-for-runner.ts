@@ -35,8 +35,11 @@ const SCAN_LIMIT = 500;
 
 const wlog = log.child({ component: "reconcile", reconciler: "waiting-for-runner" });
 
-/** A lifecycle job waiting with no live runner that could claim it. */
-interface WaitingJob {
+/**
+ * A lifecycle job waiting with no live runner that could claim it. A `type` so `db.execute<T>`
+ * accepts it as a row (`Record<string, unknown>`), which an `interface` is not implicitly.
+ */
+type WaitingJob = {
 	job_id: string;
 	job_type: string;
 	org_id: string;
@@ -45,7 +48,7 @@ interface WaitingJob {
 	cloud_identity_id: string | null;
 	provider: string | null;
 	queued_minutes: number;
-}
+};
 
 /** The pool a waiting job's condition groups by: its cloud identity, else its provider, else the org. */
 export function waitingPoolSubject(job: Pick<WaitingJob, "cloud_identity_id" | "provider">): string {

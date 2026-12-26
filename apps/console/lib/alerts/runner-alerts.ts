@@ -25,12 +25,15 @@ export function runnerSubject(runnerId: string): string {
 	return `runner:${runnerId}`;
 }
 
-/** A runner the offline sweep just flipped. */
-export interface SweptRunner {
+/**
+ * A runner the offline sweep just flipped. A `type`, not an `interface`: `db.execute<T>` wants a row
+ * type that is a `Record<string, unknown>`, which only a type alias satisfies implicitly.
+ */
+export type SweptRunner = {
 	runner_id: string;
 	org_id: string | null;
 	runner_name: string;
-}
+};
 
 /** Raises "Runner offline" for each self-hosted runner the sweep flipped. Returns how many it raised. */
 export async function raiseRunnersOffline(db: ServiceDb, swept: readonly SweptRunner[]): Promise<number> {
