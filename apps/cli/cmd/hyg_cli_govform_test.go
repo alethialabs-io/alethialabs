@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -252,6 +253,7 @@ func govFormCallSites() []govFormLookup {
 		{"alethia alerts create", fieldKeyAlertEvent},
 		{"alethia alerts create", fieldKeyAlertChannel},
 		{"alethia alerts create", fieldKeyAlertSeverity},
+		{"alethia alerts create", fieldKeyAlertThrottle},
 		{"alethia classification show", fieldKeyClassKind},
 		{"alethia classification show", fieldKeyClassID},
 		{"alethia classification assign", fieldKeyClassDimension},
@@ -300,12 +302,12 @@ func TestHygCliGovForm_LookupsCoverEveryCallSite(t *testing.T) {
 
 // ── the closed sets ───────────────────────────────────────────────────────────────────────────
 
-// TestHygCliGovForm_ClosedSetsComeFromTheSchema pins that the channel types, the severities and
-// the providers the CLI offers are the GENERATED sets, not a subset typed here.
+// TestHygCliGovForm_ClosedSetsComeFromTheSchema pins that the severities and the providers the CLI
+// offers are the GENERATED sets, and that the channel types are the creatable subset of the
+// generated enum, in the console's order.
 //
-// The defect this replaces was visible in --help: `--type` advertised "webhook, email, slack,
-// pagerduty, …", four of nine, and the ellipsis was the only hint that five chat integrations
-// existed. The assertion is on the CONTENT rather than on a count, because a count floor passes
+// The defect this replaces was visible in --help: `--type` advertised a few types and an
+// ellipsis. The assertion is on the CONTENT rather than on a count, because a count floor passes
 // with every protected value replaced by a duplicate.
 func TestHygCliGovForm_ClosedSetsComeFromTheSchema(t *testing.T) {
 	cases := []struct {
@@ -313,7 +315,11 @@ func TestHygCliGovForm_ClosedSetsComeFromTheSchema(t *testing.T) {
 		got  []string
 		want []string
 	}{
-		{"channel types", channelTypeNames(), stringsOf(types.AllAlertChannelTypes)},
+		{"channel types", channelTypeNames(), []string{
+			string(types.AlertChannelTypeEmail), string(types.AlertChannelTypeWebhook),
+			string(types.AlertChannelTypePagerduty), string(types.AlertChannelTypeTeams),
+			string(types.AlertChannelTypeGooglechat), string(types.AlertChannelTypeMattermost),
+		}},
 		{"severities", alertSeverityNames(), stringsOf(types.AllAlertSeveritys)},
 		// The providers are the OFFERED clouds, not the whole enum: a picker that listed every
 		// cloud_provider value offered clouds the product does not.
@@ -337,10 +343,26 @@ func TestHygCliGovForm_ClosedSetsComeFromTheSchema(t *testing.T) {
 	for _, want := range []string{
 		string(types.AlertChannelTypePagerduty),
 		string(types.AlertChannelTypeGooglechat),
-		string(types.AlertChannelTypeRocketchat),
+		string(types.AlertChannelTypeTeams),
 	} {
 		if !containsFold(channelTypeNames(), want) {
 			t.Errorf("channelTypeNames() does not offer %q", want)
+		}
+	}
+	// The retired types stay in the enum (existing channels are still listed) and must not be
+	// offered for a new channel.
+	for _, retired := range retiredChannelTypes {
+		if containsFold(channelTypeNames(), string(retired)) {
+			t.Errorf("channelTypeNames() offers %q, which the control plane no longer creates", retired)
+		}
+		if !containsFold(stringsOf(types.AllAlertChannelTypes), string(retired)) {
+			t.Errorf("%q is not in the generated enum; retiredChannelTypes is stale", retired)
+		}
+	}
+	// Every enum value is either creatable or retired: a new type must be decided.
+	for _, v := range types.AllAlertChannelTypes {
+		if !containsFold(channelTypeNames(), string(v)) && !slices.Contains(retiredChannelTypes, v) {
+			t.Errorf("alert_channel_type %q is neither creatable nor retired", v)
 		}
 	}
 	if !containsFold(alertSeverityNames(), string(types.AlertSeverityCritical)) {

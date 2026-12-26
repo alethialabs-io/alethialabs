@@ -44,23 +44,44 @@ func TestCreateChannel_Success(t *testing.T) {
 		}
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
-		if body["name"] != "ops" || body["type"] != "slack" {
+		if body["name"] != "ops" || body["type"] != "webhook" {
 			t.Errorf("unexpected body: %+v", body)
 		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"channel": map[string]any{
-				"id": "c2", "type": "slack", "name": "ops", "enabled": true,
+				"id": "c2", "type": "webhook", "name": "ops", "enabled": true,
 				"is_verified": true, "recipients": []string{}, "has_secret": true,
 				"last_verified_at": "2026-01-01T00:00:00.000Z", "created_at": "2026-01-01T00:00:00.000Z",
 			},
+			"signing_secret": "whsec_generated",
 		})
 	}))
-	ch, err := client.CreateChannel("ops", "slack", map[string]interface{}{"url": "https://hooks.example.com"})
+	created, err := client.CreateChannel("ops", "webhook", map[string]interface{}{"url": "https://hooks.example.com"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if ch.ID != "c2" || !ch.IsVerified {
-		t.Errorf("unexpected channel: %+v", ch)
+	if created.Channel == nil || created.Channel.ID != "c2" || !created.Channel.IsVerified {
+		t.Errorf("unexpected channel: %+v", created.Channel)
+	}
+	if created.SigningSecret != "whsec_generated" {
+		t.Errorf("the generated signing secret was not returned: %q", created.SigningSecret)
+	}
+}
+
+// TestCreateChannel_NoSigningSecret pins that a channel type the server generates no secret for
+// decodes with an empty SigningSecret rather than failing.
+func TestCreateChannel_NoSigningSecret(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"channel": map[string]any{"id": "c3", "type": "email", "name": "oncall", "enabled": true, "is_verified": true},
+		})
+	}))
+	created, err := client.CreateChannel("oncall", "email", map[string]interface{}{"recipients": []string{"a@example.com"}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if created.Channel == nil || created.Channel.ID != "c3" || created.SigningSecret != "" {
+		t.Errorf("unexpected result: %+v", created)
 	}
 }
 
@@ -113,7 +134,7 @@ func TestListAlertRules_Success(t *testing.T) {
 			"alert_rules": []map[string]any{
 				{
 					"id": "a1", "name": "failures", "description": nil,
-					"event_patterns": []string{"system.job.failed"}, "severity": "critical",
+					"event_patterns": []string{"system.deploy.failed"}, "severity": "critical",
 					"throttle_seconds": 0, "enabled": true, "channel_ids": []string{"c1"},
 					"created_at": "2026-01-01T00:00:00.000Z",
 				},
@@ -140,16 +161,19 @@ func TestCreateAlertRule_Success(t *testing.T) {
 		if body["name"] != "failures" || body["severity"] != "critical" {
 			t.Errorf("unexpected body: %+v", body)
 		}
+		if body["throttle_seconds"] != float64(600) {
+			t.Errorf("throttle_seconds not sent: %+v", body)
+		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"alert_rule": map[string]any{
 				"id": "a2", "name": "failures", "description": nil,
-				"event_patterns": []string{"system.job.failed"}, "severity": "critical",
+				"event_patterns": []string{"system.deploy.failed"}, "severity": "critical",
 				"throttle_seconds": 0, "enabled": true, "channel_ids": []string{"c1"},
 				"created_at": "2026-01-01T00:00:00.000Z",
 			},
 		})
 	}))
-	rule, err := client.CreateAlertRule("failures", []string{"system.job.failed"}, []string{"c1"}, "critical")
+	rule, err := client.CreateAlertRule("failures", []string{"system.deploy.failed"}, []string{"c1"}, "critical", 600)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
