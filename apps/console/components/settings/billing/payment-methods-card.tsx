@@ -145,6 +145,7 @@ export function PaymentMethodsCard() {
 	const invalidates = [orpc.billing.paymentMethods.key()];
 	const addIntent = useActionMutation(startAddCard, {
 		invalidates: [],
+		outcome: { on: "screen" }, // the card form opens
 		onSuccess: ({ clientSecret: cs }) => {
 			setClientSecret(cs);
 			setAddOpen(true);
@@ -152,15 +153,15 @@ export function PaymentMethodsCard() {
 	});
 	const setDefault = useActionMutation(makeDefaultCard, {
 		invalidates,
-		successMessage: t("defaultUpdated"),
+		outcome: { on: "screen" },
 	});
 	const setBackups = useActionMutation(saveBackupCards, {
 		invalidates,
-		successMessage: t("backupsUpdated"),
+		outcome: { on: "screen" },
 	});
 	const remove = useActionMutation(removeCardAction, {
 		invalidates,
-		successMessage: t("removed"),
+		outcome: { on: "screen" },
 	});
 	// While ANY card action is in flight, every row's actions are disabled: the backup order is one
 	// list, so two reorders racing from two rows would each persist an order built from a stale one.
