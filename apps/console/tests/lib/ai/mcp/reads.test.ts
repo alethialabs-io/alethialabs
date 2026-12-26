@@ -207,7 +207,7 @@ describe("list_resources", () => {
 		expect((await call(d, "list_resources", { kind: "cluster", filter: { project_id: "p1" } })).items).toEqual([cluster]);
 		expect((await call(d, "list_resources", { kind: "cluster" })).items).toHaveLength(2);
 		expect((await call(d, "list_resources", { kind: "connector" })).items).toEqual([
-			{ slug: "github", name: "GitHub", category: "git", status: "active", connected: true, token_health: null },
+			{ slug: "github", name: "GitHub", category: "git", status: "active", connected: true, token_health: null, health: null },
 		]);
 		expect((await call(d, "list_resources", { kind: "cloud_identity" })).items).toEqual([
 			{ id: "ci1", name: "prod", display_id: "1234", provider: "aws" },

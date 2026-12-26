@@ -513,6 +513,7 @@ describe("external tool contract — schemas", () => {
 				status: "available",
 				connected: false,
 				token_health: null,
+				health: null,
 			},
 			cloud_identity: { id: "ci1", name: "prod", display_id: "1234", provider: "aws" },
 		} satisfies Record<keyof typeof LIST_ITEM_SCHEMAS, object>;

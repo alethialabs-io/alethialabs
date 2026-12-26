@@ -341,7 +341,7 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					return {
 						kind,
 						...pageOf(
-							connectors.map((c) => ({ ...c, token_health: c.token_health ?? null })),
+							connectors.map((c) => ({ ...c, token_health: c.token_health ?? null, health: c.health ?? null })),
 							(c) => c.slug,
 						),
 					};

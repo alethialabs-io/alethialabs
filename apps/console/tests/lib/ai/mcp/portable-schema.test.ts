@@ -285,7 +285,7 @@ const LIST_ITEMS = {
 		caches: [{ name: "cache", engine: "redis" }],
 		dns: { domain: "shop.example", enabled: true },
 	},
-	connector: { slug: "github", name: "GitHub", category: "git", status: "connected", connected: true, token_health: null },
+	connector: { slug: "github", name: "GitHub", category: "git", status: "connected", connected: true, token_health: null, health: "connected" },
 	cloud_identity: { id: "i1", name: "prod", display_id: "123456789012", provider: "aws" },
 } satisfies { [K in keyof typeof LIST_ITEM_SCHEMAS]: z.input<(typeof LIST_ITEM_SCHEMAS)[K]> };
 
