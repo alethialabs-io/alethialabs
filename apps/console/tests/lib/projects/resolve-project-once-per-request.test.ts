@@ -93,6 +93,8 @@ vi.mock("@/lib/rpc/server", () => ({
 				}),
 			},
 			detail: { queryOptions: () => ({ queryKey: [["clusters", "detail"]], queryFn: async () => null }) },
+			// A project route also prefetches its path to a first cluster (the empty state's read).
+			firstRun: { queryOptions: () => ({ queryKey: [["clusters", "firstRun"]], queryFn: async () => null }) },
 		},
 	}),
 }));

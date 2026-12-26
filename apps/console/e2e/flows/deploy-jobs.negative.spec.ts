@@ -77,15 +77,15 @@ test.describe("Deploy jobs — negative & empty states", () => {
 
 	test("an undeployed project shows the clusters empty state", async ({ owner }) => {
 		await visit(owner.page, `/${owner.orgSlug}/${singleEnvProject.slug}/clusters`);
-		await expect(owner.page.getByText("This project has no clusters yet")).toBeVisible({
-			timeout: 25_000,
-		});
+		// The project page's empty state is that project's next step (design 2026-12-26, variant B):
+		// a verified cloud and a project that was never previewed is "preview it first".
 		await expect(
-			owner.page.getByText(/A cluster appears here once an environment's first deploy succeeds/i),
-		).toBeVisible();
+			owner.page.getByRole("heading", { name: `Preview ${singleEnvProject.name} before you deploy it` }),
+		).toBeVisible({ timeout: 25_000 });
+		await expect(owner.page.getByText(`alethia project preview --project ${singleEnvProject.name}`)).toBeVisible();
 		// Its one action stays IN the project (#6819): every new project is here before its first
 		// deploy, and "Back to projects" was the only thing it used to be offered.
-		await expect(owner.page.getByRole("link", { name: "Open Architecture" })).toHaveAttribute(
+		await expect(owner.page.getByRole("link", { name: `Preview ${singleEnvProject.name}` })).toHaveAttribute(
 			"href",
 			`/${owner.orgSlug}/${singleEnvProject.slug}/architecture`,
 		);
