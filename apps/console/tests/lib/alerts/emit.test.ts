@@ -21,6 +21,12 @@ vi.mock("@/lib/enterprise", () => ({ getAdvancedAlertingPort: () => getAdvancedA
 vi.mock("@/lib/billing/queries", () => ({ getOrgPlanStanding: vi.fn() }));
 vi.mock("@/lib/alerts/dispatch", () => ({ dispatchDeliveries: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
+vi.mock("@/lib/alerts/lifecycle", () => ({
+	raiseAlert: vi.fn(),
+	resolveAlert: vi.fn(),
+	markNotified: vi.fn(),
+	ruleKeyOf: (id: string) => id,
+}));
 
 import type {
 	AdvancedAlertingPort,
@@ -32,6 +38,7 @@ import type {
 import { emitActionEvent, emitAlertEvent, emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getEnabledRules } from "@/lib/alerts/rule-cache";
 import { dispatchDeliveries } from "@/lib/alerts/dispatch";
+import { markNotified, raiseAlert, resolveAlert } from "@/lib/alerts/lifecycle";
 import { getServiceDb } from "@/lib/db";
 
 function mockDb(opts: {
@@ -113,6 +120,8 @@ beforeEach(() => {
 	port = standInPort();
 	getAdvancedAlertingPort.mockReturnValue(port);
 	entitled.mockResolvedValue(true);
+	vi.mocked(raiseAlert).mockResolvedValue({ alert: { id: "a1" }, created: true, notify: true } as never);
+	vi.mocked(resolveAlert).mockResolvedValue({ resolved: [], deliveries: 2 });
 });
 
 describe("emitAlertEvent — matching", () => {
@@ -219,7 +228,7 @@ describe("emitAlertEvent — fan-out + throttle", () => {
 			event_key: "system.job.succeeded",
 			status: "pending",
 		});
-		expect(rows[0].dedupe_key).toBe("r1:c1:system.job.succeeded:");
+		expect(rows[0].dedupe_key).toBe("r1:c1:system.job.succeeded:org");
 		expect(dispatchDeliveries).toHaveBeenCalledWith([{ id: "d1" }, { id: "d2" }]);
 	});
 
@@ -231,12 +240,12 @@ describe("emitAlertEvent — fan-out + throttle", () => {
 		expect(dispatchDeliveries).not.toHaveBeenCalled();
 	});
 
-	it("uses resource_id as the throttle subject in the dedupe key", async () => {
+	it("uses the resource as the throttle subject in the dedupe key", async () => {
 		vi.mocked(getEnabledRules).mockResolvedValue([rule()] as never);
 		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
 		await emitAlertEvent("org-1", "system.job.succeeded", { title: "x", resource_id: "res-9" } as never);
 		const rows = valuesSpy.mock.calls[0][0] as Array<Record<string, unknown>>;
-		expect(rows[0].dedupe_key).toBe("r1:c1:system.job.succeeded:res-9");
+		expect(rows[0].dedupe_key).toBe("r1:c1:system.job.succeeded:resource:res-9");
 	});
 
 	it("falls through the subject precedence (job_id, then connector_slug)", async () => {
@@ -244,12 +253,12 @@ describe("emitAlertEvent — fan-out + throttle", () => {
 		const a = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
 		await emitAlertEvent("org-1", "system.job.succeeded", { title: "x", job_id: "job-1" } as never);
 		expect((a.valuesSpy.mock.calls[0][0] as Record<string, unknown>[])[0].dedupe_key).toBe(
-			"r1:c1:system.job.succeeded:job-1",
+			"r1:c1:system.job.succeeded:job:job-1",
 		);
 		const b = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
 		await emitAlertEvent("org-1", "system.job.succeeded", { title: "x", connector_slug: "gh" } as never);
 		expect((b.valuesSpy.mock.calls[0][0] as Record<string, unknown>[])[0].dedupe_key).toBe(
-			"r1:c1:system.job.succeeded:gh",
+			"r1:c1:system.job.succeeded:connector:gh",
 		);
 	});
 
@@ -354,5 +363,72 @@ describe("emitAlertEvent — once per latch", () => {
 		const n = await emitAlertEvent("org-1", "system.usage.threshold", { title: "x" } as never, { once: "k" });
 		expect(n).toBe(0);
 		expect(dispatchDeliveries).not.toHaveBeenCalled();
+	});
+});
+
+describe("emitAlertEvent — the alert lifecycle", () => {
+	const failed = (over: Record<string, unknown> = {}) =>
+		rule({ event_patterns: ["system.deploy.failed"], throttle_seconds: 300, ...over });
+
+	it("a catalogue signal raises the rule's alert for the condition and stamps it on the delivery", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([failed()] as never);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1", alert_id: "a1" }] });
+		const n = await emitAlertEvent("org-1", "system.deploy.failed", { title: "x", environment_id: "e1" } as never);
+		expect(n).toBe(1);
+		expect(raiseAlert).toHaveBeenCalledWith(
+			expect.objectContaining({ orgId: "org-1", ruleId: "r1", ruleKey: "r1", signal: "system.deploy.failed", subjectKey: "env:e1" }),
+		);
+		expect(valuesSpy.mock.calls[0][0]).toEqual([
+			expect.objectContaining({
+				alert_id: "a1",
+				context: expect.objectContaining({ alert_id: "a1", subject_key: "env:e1" }),
+			}),
+		]);
+		expect(markNotified).toHaveBeenCalledWith(["a1"]);
+	});
+
+	it("a NEW alert is told even inside the throttle window", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([failed()] as never);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], throttleHit: true, inserted: [{ id: "d1" }] });
+		expect(await emitAlertEvent("org-1", "system.deploy.failed", { title: "x" } as never)).toBe(1);
+		expect(valuesSpy).toHaveBeenCalled();
+	});
+
+	it("a repeat of an open alert is still throttled", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([failed()] as never);
+		vi.mocked(raiseAlert).mockResolvedValue({ alert: { id: "a1" }, created: false, notify: true } as never);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], throttleHit: true });
+		expect(await emitAlertEvent("org-1", "system.deploy.failed", { title: "x" } as never)).toBe(0);
+		expect(valuesSpy).not.toHaveBeenCalled();
+	});
+
+	it("a repeat of an acknowledged or snoozed alert is counted and told to nobody", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([failed()] as never);
+		vi.mocked(raiseAlert).mockResolvedValue({ alert: { id: "a1" }, created: false, notify: false } as never);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }] });
+		expect(await emitAlertEvent("org-1", "system.deploy.failed", { title: "x" } as never)).toBe(0);
+		expect(raiseAlert).toHaveBeenCalled();
+		expect(valuesSpy).not.toHaveBeenCalled();
+	});
+
+	it("an emit that reports its condition ended resolves the alert instead of raising one", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([failed()] as never);
+		const n = await emitAlertEvent("org-1", "system.deploy.failed", {
+			title: "back",
+			environment_id: "e1",
+			resolved: true,
+		} as never);
+		expect(n).toBe(2);
+		expect(resolveAlert).toHaveBeenCalledWith("org-1", "system.deploy.failed", "env:e1", "auto", expect.anything());
+		expect(raiseAlert).not.toHaveBeenCalled();
+	});
+
+	it("a notice and an event outside the catalogue open no alert", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ event_patterns: ["system.*"] })] as never);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		await emitAlertEvent("org-1", "system.job.succeeded", { title: "ok" } as never);
+		expect(raiseAlert).not.toHaveBeenCalled();
+		expect(valuesSpy.mock.calls[0][0]).toEqual([expect.objectContaining({ alert_id: null })]);
+		expect(markNotified).not.toHaveBeenCalled();
 	});
 });

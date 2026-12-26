@@ -57,6 +57,10 @@ export const ruleMatchSchema = z
 		resource_types: z.array(z.string()).optional(),
 		actions: z.array(z.string()).optional(),
 		min_severity: severityEnum.optional(),
+		environment_ids: z.array(z.string().uuid()).optional(),
+		stages: z.array(z.enum(["production", "nonprod"])).optional(),
+		repeat: z.enum(["once", "1h", "4h"]).optional(),
+		notify_on_resolve: z.boolean().optional(),
 	})
 	.default({});
 

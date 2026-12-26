@@ -29,20 +29,11 @@ import type { AlertEventContext } from "@/types/jsonb.types";
 import { authzEventKey, eventMatches, isSecurityKey } from "./catalog";
 import { dispatchDeliveries } from "./dispatch";
 import { matchesRule, meetsSeverity } from "./events";
+import { markNotified, raiseAlert, resolveAlert, ruleKeyOf } from "./lifecycle";
 import { getEnabledRules } from "./rule-cache";
+import { opensAlert, subjectKeyOf } from "./signals";
 import { type AlertPipeline, emitDecisionAlert, emitSecurityEvent } from "./security-events";
 import { log } from "@/lib/observability/log";
-
-/** The event "subject" — distinguishes throttle buckets within one rule+channel. */
-function subjectOf(context: AlertEventContext): string {
-	return (
-		context.resource_id ??
-		context.job_id ??
-		context.project_id ??
-		context.connector_slug ??
-		""
-	);
-}
 
 /** The org's enabled rules that an event with this key and context matches (cached rules). */
 async function matchedRules(
@@ -110,15 +101,40 @@ async function deliverAlertEvent(
 	context: AlertEventContext,
 	options: EmitOptions = {},
 ): Promise<number> {
+	const subject = subjectKeyOf(context);
+	// An emit that says its condition has ENDED resolves the condition's alerts instead of raising
+	// one (lib/alerts/lifecycle.ts) — whichever rules opened them, even one edited since.
+	if (context.resolved && opensAlert(eventKey)) {
+		return (await resolveAlert(orgId, eventKey, subject, "auto", context)).deliveries;
+	}
+
 	const matched = await matchedRules(orgId, eventKey, context);
 	if (matched.length === 0) return 0;
 
 	const db = getServiceDb();
-	const subject = subjectOf(context);
 	const rows: NewAlertDelivery[] = [];
 
 	for (const rule of matched) {
 		const severity = context.severity ?? rule.severity;
+		// A signal in the alert catalogue opens (or bumps) this rule's alert for the condition. A repeat
+		// of an acknowledged or snoozed alert is counted and told to nobody; a NEW alert is always told,
+		// whatever the throttle. A notice, and an event outside the catalogue, opens none.
+		let alertId: string | null = null;
+		let fresh = false;
+		if (opensAlert(eventKey)) {
+			const raised = await raiseAlert({
+				orgId,
+				ruleId: rule.id,
+				ruleKey: ruleKeyOf(rule.id),
+				signal: eventKey,
+				subjectKey: subject,
+				severity,
+				context: { ...context, severity, subject_key: subject },
+			});
+			if (!raised.notify) continue;
+			alertId = raised.alert.id;
+			fresh = raised.created;
+		}
 		const channels = await db
 			.select({
 				channel_id: alertRuleChannels.channel_id,
@@ -133,15 +149,18 @@ async function deliverAlertEvent(
 			const dedupeKey = `${rule.id}:${channel_id}:${eventKey}:${subject}`;
 			// A once-only event is held back by its latch (the insert below), not by the throttle.
 			const latchKey = options.once ? `${rule.id}:${channel_id}:${options.once}` : null;
-			if (!latchKey && (await isThrottled(rule, dedupeKey))) continue;
+			if (!latchKey && !fresh && (await isThrottled(rule, dedupeKey))) continue;
 			rows.push({
 				org_id: orgId,
 				rule_id: rule.id,
 				channel_id,
+				alert_id: alertId,
 				event_key: eventKey,
 				dedupe_key: dedupeKey,
 				latch_key: latchKey,
-				context: { ...context, severity },
+				context: alertId
+					? { ...context, severity, subject_key: subject, alert_id: alertId }
+					: { ...context, severity },
 				status: "pending",
 			});
 		}
@@ -155,6 +174,8 @@ async function deliverAlertEvent(
 		? await insert.onConflictDoNothing().returning()
 		: await insert.returning();
 	if (inserted.length === 0) return 0;
+	const told = [...new Set(inserted.flatMap((d) => (d.alert_id ? [d.alert_id] : [])))];
+	if (told.length > 0) await markNotified(told);
 	void dispatchDeliveries(inserted);
 	return inserted.length;
 }
