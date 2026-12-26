@@ -211,7 +211,7 @@ export function ConnectedAgentsPage({ orgSlug }: { orgSlug: string }) {
 				}}
 				title={`Disconnect ${disconnecting?.name ?? "this app"}?`}
 				description={`${disconnecting?.name ?? "The app"} loses access to ${org} right away. Its requests waiting for approval can't be used. Jobs it already started keep running. To use it again, connect it again from the app.`}
-				confirmLabel="Disconnect"
+				confirmLabel="Disconnect app"
 				pendingLabel="Disconnecting…"
 				severity={{ level: "confirm" }}
 				mutation={disconnect}

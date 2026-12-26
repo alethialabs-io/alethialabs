@@ -136,11 +136,16 @@ describe("SsoManager (CON-PB2)", () => {
 		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 	});
 
-	it("does not block removal while another verified provider remains", async () => {
+	it("does not block removal while another verified provider remains; the name is typed first (#10094)", async () => {
 		rpc.handlers["ssoEnforcement.state"] = enforcement(true, 2);
 		renderPage(true);
-		await userEvent.setup().click(screen.getByRole("button", { name: "Remove provider" }));
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Remove provider" }));
 		const dialog = await screen.findByRole("alertdialog");
+		// Rung 2: members who sign in through it lose their way in, so the name is typed.
+		await waitFor(() => expect(within(dialog).getByRole("textbox")).toBeEnabled());
+		expect(within(dialog).getByRole("button", { name: "Remove provider" })).toBeDisabled();
+		await user.type(within(dialog).getByRole("textbox"), "okta");
 		await waitFor(() => expect(within(dialog).getByRole("button", { name: "Remove provider" })).toBeEnabled());
 		expect(within(dialog).queryByText("Can't remove it yet")).toBeNull();
 	});
