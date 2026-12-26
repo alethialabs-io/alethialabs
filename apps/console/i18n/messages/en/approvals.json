@@ -285,7 +285,8 @@
 		"racedApproved": "{name} approved this at {at}, while you had it open.",
 		"racedDenied": "{name} denied this at {at}, while you had it open.",
 		"racedEnded": "This request ended at {at}, while you had it open.",
-		"fullReview": "Full review"
+		"fullReview": "Full review",
+		"goToApprovals": "Go to approvals"
 	},
 	"rail": {
 		"mine": "Waiting on you",

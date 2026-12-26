@@ -25,6 +25,8 @@ const (
 	RouteOrgProjectUsage               = "/[org]/[project]/usage"
 	RouteOrg                           = "/[org]"
 	RouteOrgAlerts                     = "/[org]/~/alerts"
+	RouteOrgApprovalsID                = "/[org]/~/approvals/[id]"
+	RouteOrgApprovalsChangesID         = "/[org]/~/approvals/changes/[id]"
 	RouteOrgApprovals                  = "/[org]/~/approvals"
 	RouteOrgClusters                   = "/[org]/~/clusters"
 	RouteOrgConnectors                 = "/[org]/~/connectors"
@@ -60,7 +62,7 @@ const (
 	RouteCliLogin                      = "/cli/login"
 )
 
-// Routes is every pattern above, in manifest order — 46 routes.
+// Routes is every pattern above, in manifest order — 48 routes.
 var Routes = []string{
 	RouteOrgProjectArchitecture,
 	RouteOrgProjectClusters,
@@ -75,6 +77,8 @@ var Routes = []string{
 	RouteOrgProjectUsage,
 	RouteOrg,
 	RouteOrgAlerts,
+	RouteOrgApprovalsID,
+	RouteOrgApprovalsChangesID,
 	RouteOrgApprovals,
 	RouteOrgClusters,
 	RouteOrgConnectors,
