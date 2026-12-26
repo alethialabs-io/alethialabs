@@ -349,15 +349,11 @@ func askAlertDraft(draft alertDraft, refs []govRef, askThrottle bool) (alertDraf
 	}
 
 	if askThrottle {
-		if strings.TrimSpace(throttle) == "" {
-			draft.ThrottleSeconds = defaultAlertThrottleSeconds
-		} else {
-			n, err := strconv.Atoi(strings.TrimSpace(throttle))
-			if err != nil || n < 0 {
-				return draft, refusal(clierr.CodeInvalidFlag, "", "throttle %q is not a number of seconds, 0 or more", throttle)
-			}
-			draft.ThrottleSeconds = n
+		n, err := parseThrottleAnswer(throttle)
+		if err != nil {
+			return draft, err
 		}
+		draft.ThrottleSeconds = n
 	}
 	if events != "" {
 		draft.Events = splitList(events)
@@ -375,6 +371,21 @@ func askAlertDraft(draft alertDraft, refs []govRef, askThrottle bool) (alertDraf
 		return draft, draft.missingErr()
 	}
 	return draft, nil
+}
+
+// parseThrottleAnswer turns the form's throttle answer into seconds: blank is the default, and
+// anything that is not a whole number of seconds, 0 or more, is refused. The form validates the
+// same rule first (validThrottle), so the refusal guards an answer that bypassed it.
+func parseThrottleAnswer(answer string) (int, error) {
+	answer = strings.TrimSpace(answer)
+	if answer == "" {
+		return defaultAlertThrottleSeconds, nil
+	}
+	if validThrottle(answer) != nil {
+		return 0, refusal(clierr.CodeInvalidFlag, "", "throttle %q is not a number of seconds, 0 or more", answer)
+	}
+	n, _ := strconv.Atoi(answer)
+	return n, nil
 }
 
 // validThrottle accepts a whole number of seconds, 0 or more, or nothing (the default).
