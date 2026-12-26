@@ -116,7 +116,7 @@ export const connectionConnectBody = z
 		slug: z.string().trim().min(1).max(100),
 		fields: z
 			.record(z.string().min(1).max(64), z.string().max(16_384))
-			.refine((f) => Object.keys(f).length <= MAX_CREDENTIAL_FIELDS, "Too many fields."),
+			.refine((f) => Object.keys(f).length <= MAX_CREDENTIAL_FIELDS),
 	})
 	.strict();
 

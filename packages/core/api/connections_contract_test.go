@@ -151,3 +151,30 @@ func TestConnections_WritesCallTheirRoutes(t *testing.T) {
 		t.Errorf("rename body = %s", got[1].body)
 	}
 }
+
+// TestConnections_EveryCallReportsAFailure holds each call to returning the control plane's refusal
+// rather than an empty answer.
+func TestConnections_EveryCallReportsAFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"down"}`))
+	}))
+	defer srv.Close()
+	c := &Client{baseURL: srv.URL + "/api", httpClient: srv.Client()}
+
+	calls := map[string]func() error{
+		"ListConnections":       func() error { _, err := c.ListConnections(); return err },
+		"GetConnection":         func() error { _, err := c.GetConnection("c1"); return err },
+		"ConnectConnector":      func() error { _, err := c.ConnectConnector("cloudflare", map[string]string{}); return err },
+		"RenameCloudAccount":    func() error { _, err := c.RenameCloudAccount("ci-1", "prod"); return err },
+		"DisconnectConnector":   func() error { _, err := c.DisconnectConnector("cred-1"); return err },
+		"ListAgentConnections":  func() error { _, err := c.ListAgentConnections(); return err },
+		"RevokeAgentConnection": func() error { return c.RevokeAgentConnection("grant-1") },
+	}
+	for name, call := range calls {
+		var apiErr *APIError
+		if err := call(); !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusInternalServerError {
+			t.Errorf("%s: err = %v, want the 500", name, err)
+		}
+	}
+}

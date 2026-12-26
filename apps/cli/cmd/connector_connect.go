@@ -125,7 +125,11 @@ func runConnectorConnect(p *Printer, client connectorWriter, slug string, opts c
 			return refusal(clierr.CodeInvalidUsage, "run `alethia connector "+meta.Slug+"`",
 				"%s is a cloud: it is connected with its own command", meta.Name)
 		}
-		return requireCloudOffered(meta.Slug)
+		if err := requireCloudOffered(meta.Slug); err != nil {
+			return err
+		}
+		return refusal(clierr.CodeInvalidUsage, "connect it in the console's Connectors page",
+			"%s has no connector command in this release", meta.Name)
 	case meta.Category == "git":
 		return handOffToConsole(p, client, meta)
 	case meta.AuthMethod != "api_key" || len(meta.Fields()) == 0:
@@ -200,9 +204,7 @@ func pickCatalogConnector() (string, error) {
 	)); err != nil {
 		return "", formError(err)
 	}
-	if chosen == "" {
-		return "", invalidInputError("no connector selected")
-	}
+	// The select starts on its first option, so an answered form always names a connector.
 	return chosen, nil
 }
 
@@ -402,10 +404,8 @@ func askCredentialFields(meta categories.CatalogConnector, missing []categories.
 	answers := make([]string, len(missing))
 	inputs := make([]huh.Field, len(missing))
 	for i, f := range missing {
+		// Every catalogue field has a label (TestConnectorCatalog_ReadsEveryConnectorAndItsFields).
 		title := f.Label
-		if title == "" {
-			title = f.Key
-		}
 		in := huh.NewInput().Title(title).Description(f.Help).Value(&answers[i]).
 			Validate(func(s string) error {
 				if strings.TrimSpace(s) == "" {

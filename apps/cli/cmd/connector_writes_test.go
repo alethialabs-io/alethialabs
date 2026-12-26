@@ -35,6 +35,11 @@ type fakeConnectorWriter struct {
 	calls   int
 	list    *api.ConnectionList
 	listErr error
+	// res and err, when set, are the write's answer; the default is a verified credential.
+	res *api.ConnectionConnected
+	err error
+	// noRecord makes the write answer with nothing.
+	noRecord bool
 }
 
 // ListConnectionsPage answers the list.
@@ -49,6 +54,12 @@ func (f *fakeConnectorWriter) ListConnectionsPage() (*api.ConnectionList, error)
 func (f *fakeConnectorWriter) ConnectConnector(slug string, fields map[string]string) (*api.ConnectionConnected, error) {
 	f.calls++
 	f.slug, f.fields = slug, fields
+	if f.err != nil || f.noRecord {
+		return nil, f.err
+	}
+	if f.res != nil {
+		return f.res, nil
+	}
 	return &api.ConnectionConnected{Provider: slug, Verified: true}, nil
 }
 

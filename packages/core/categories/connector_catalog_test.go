@@ -17,6 +17,11 @@ func TestConnectorCatalog_ReadsEveryConnectorAndItsFields(t *testing.T) {
 			t.Errorf("slug %q appears twice; `alethia connector connect <slug>` could not tell them apart", c.Slug)
 		}
 		seen[c.Slug] = true
+		for _, f := range c.Fields() {
+			if f.Key == "" || f.Label == "" {
+				t.Errorf("%s has a credential field with no key or label: %+v", c.Slug, f)
+			}
+		}
 		if c.AuthMethod == "api_key" && c.Category != "cloud" && len(c.Fields()) == 0 {
 			t.Errorf("API-key connector %q has no credential fields", c.Slug)
 		}

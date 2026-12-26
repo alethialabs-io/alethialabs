@@ -135,15 +135,13 @@ func runAgentConnectionRevoke(p *Printer, client agentConnectionRevoker, id stri
 		for i, g := range list {
 			options[i] = huh.NewOption(fmt.Sprintf("%s — connected %s", g.Name, ui.RelativeTime(g.ConnectedAt)), i)
 		}
-		chosen := -1
+		chosen := 0
 		if err := runHuhForm(huh.NewGroup(
 			huh.NewSelect[int]().Title("Disconnect which agent?").Options(options...).Value(&chosen),
 		)); err != nil {
 			return formError(err)
 		}
-		if chosen < 0 || chosen >= len(list) {
-			return invalidInputError("no connection selected")
-		}
+		// The select starts on its first option, so an answered form always names one of the list.
 		id, name = list[chosen].ID, list[chosen].Name
 	}
 
