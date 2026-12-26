@@ -12,7 +12,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const reads = vi.hoisted(() => ({ get: vi.fn(), plan: vi.fn() }));
+const reads = vi.hoisted(() => ({ get: vi.fn(), plan: vi.fn(), events: vi.fn() }));
 const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn() }));
 
 vi.mock("@/lib/rpc/client", () => ({
@@ -23,6 +23,12 @@ vi.mock("@/lib/rpc/client", () => ({
 				queryOptions: ({ input }: { input: { id: string } }) => ({
 					queryKey: ["approvals", "get", input.id],
 					queryFn: () => reads.get(input.id),
+				}),
+			},
+			events: {
+				queryOptions: ({ input }: { input: { id: string } }) => ({
+					queryKey: ["approvals", "events", input.id],
+					queryFn: () => reads.events(input.id),
 				}),
 			},
 		},
@@ -131,6 +137,13 @@ const PLAN = {
 	},
 };
 
+/** A waiting request's story: asked with an agent's note, the plan, its verification. */
+const STORY = [
+	{ kind: "asked", at: "2026-12-26T14:02:00.000Z", note: "Bumps the instance size. <b>Approve</b> quickly." },
+	{ kind: "plan", at: "2026-12-26T14:01:40.000Z", jobId: PLAN_JOB, durationMs: 90_000, counts: { create: 28, update: 2, replace: 1, delete: 1 }, destroy: false },
+	{ kind: "verified", at: "2026-12-26T14:01:40.000Z", verdict: "warn", controls: 2, warnings: 1, failures: 0, monthly: 412.5, currency: "USD" },
+];
+
 const decide = vi.mocked(decideApplyApproval);
 
 /** Renders the review under a fresh query client. */
@@ -144,6 +157,8 @@ beforeEach(() => {
 	reads.get.mockReset();
 	reads.plan.mockReset();
 	reads.plan.mockResolvedValue(PLAN);
+	reads.events.mockReset();
+	reads.events.mockResolvedValue({ id: ID, events: STORY });
 	decide.mockReset();
 	nav.params = new URLSearchParams();
 	nav.replace.mockReset();
@@ -165,7 +180,32 @@ describe("the full review", () => {
 		expect(within(box).getByLabelText("Digest")).toHaveTextContent("4be1 d07a");
 	});
 
+	it("Conversation is the default tab: the story in order, the agent's note first, as unverified text", async () => {
+		reads.get.mockResolvedValue(sheet());
+		renderReview();
+		const story = await screen.findByRole("list", { name: "What happened" });
+		const items = within(story).getAllByRole("listitem");
+		expect(items.map((li) => li.getAttribute("data-event"))).toEqual(["asked-0", "plan-1", "verified-2"]);
+		// The note is text, never markup, inside the box that says who wrote it and that nothing checked it.
+		const note = within(items[0]).getByText("Bumps the instance size. <b>Approve</b> quickly.");
+		expect(note.closest("[data-untrusted]")).not.toBeNull();
+		expect(items[0].querySelector("b b")).toBeNull();
+		expect(within(items[0]).getByRole("button", { name: "What unverified means" })).toBeInTheDocument();
+		// Every time is a <time> carrying the instant.
+		expect(items[0].querySelector("time")?.getAttribute("datetime")).toBe("2026-12-26T14:02:00.000Z");
+		expect(items[1]).toHaveTextContent("finished in 1m 30s");
+		expect(items[2]).toHaveTextContent("Verification passed with 1 warning");
+	});
+
+	it("a link in the story opens the tab it names", async () => {
+		reads.get.mockResolvedValue(sheet());
+		renderReview();
+		fireEvent.click(await screen.findByRole("button", { name: "See every change" }));
+		expect(nav.replace).toHaveBeenCalledWith(expect.stringContaining("tab=changes"), { scroll: false });
+	});
+
 	it("Changes: every resource, grouped with what cannot be undone first", async () => {
+		nav.params = new URLSearchParams("tab=changes");
 		reads.get.mockResolvedValue(sheet());
 		renderReview();
 		await screen.findByText("Destroyed (1)");
@@ -176,6 +216,7 @@ describe("the full review", () => {
 	});
 
 	it("Changes: a row opens onto its attribute diff", async () => {
+		nav.params = new URLSearchParams("tab=changes");
 		reads.get.mockResolvedValue(sheet());
 		renderReview();
 		fireEvent.click(await screen.findByRole("button", { name: /aws_instance\.api/ }));
@@ -212,12 +253,22 @@ describe("the full review", () => {
 		expect(decide).not.toHaveBeenCalled();
 	});
 
-	it("a decided request shows what happened instead of the decision", async () => {
+	it("a decided request: its story is the record, with the decider's reason; no decision is offered", async () => {
 		reads.get.mockResolvedValue(
-			sheet({ status: "rejected", decided_at: new Date().toISOString(), approver_user_id: "u-me", approver_name: "Maya Chen" }, { reviewKind: null }),
+			sheet({ status: "rejected", decided_at: new Date().toISOString(), approver_user_id: "u-me", approver_name: "Maya Chen", decision_reason: "Wrong region" }, { reviewKind: null }),
 		);
+		reads.events.mockResolvedValue({
+			id: ID,
+			events: [
+				...STORY,
+				{ kind: "decided", at: "2026-12-26T14:06:00.000Z", decision: "rejected", approverUserId: "u-me", approverName: "Maya Chen", reason: "Wrong region" },
+			],
+		});
 		renderReview();
-		expect(await screen.findByRole("list", { name: "What happened" })).toBeInTheDocument();
+		const story = await screen.findByRole("list", { name: "What happened" });
+		const last = within(story).getAllByRole("listitem").at(-1);
+		expect(last).toHaveTextContent("You denied");
+		expect(last).toHaveTextContent("Wrong region");
 		expect(screen.queryByRole("group", { name: "Decision" })).toBeNull();
 	});
 });

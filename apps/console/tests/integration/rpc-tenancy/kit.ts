@@ -255,6 +255,12 @@ export function isApprovalSheet(out: unknown, id: string): boolean {
 	return typeof approval === "object" && approval !== null && "id" in approval && approval.id === id;
 }
 
+/** Whether a request's story (`{ id, events: [...] }`) is the one of the approval with this id, and tells something. */
+export function isApprovalStory(out: unknown, id: string): boolean {
+	if (typeof out !== "object" || out === null || !("id" in out) || !("events" in out)) return false;
+	return out.id === id && Array.isArray(out.events) && out.events.length > 0;
+}
+
 /** The request TTL in an agent-policy read (`{ settings: { approvalTtlMinutes } }`), or null. */
 export function policyTtl(out: unknown): number | null {
 	if (typeof out !== "object" || out === null || !("settings" in out)) return null;

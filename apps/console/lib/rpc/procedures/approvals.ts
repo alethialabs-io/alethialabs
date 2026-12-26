@@ -22,6 +22,7 @@ import { readAgentPolicy, readProjectTarget } from "@/lib/approvals/context";
 import { readApproveBlock, type ApproveBlock } from "@/lib/approvals/decidable";
 import { type Deciders, decidersFor, policyChangedAt } from "@/lib/approvals/deciders";
 import { enterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
+import { type ApprovalEvent, assembleApprovalEvents, readApprovalEventFacts } from "@/lib/approvals/events";
 import { approvalVerb } from "@/lib/approvals/policy";
 import { changedResources, type ReviewKind, reviewKind } from "@/lib/approvals/review-kind";
 import { sessionFreshUntil } from "@/lib/approvals/session-freshness";
@@ -157,6 +158,26 @@ async function readApprovalSheet(id: string): Promise<ApprovalSheet | null> {
 	};
 }
 
+/** One request's story: its id, and what happened to it in order. */
+export interface ApprovalStory {
+	id: string;
+	events: ApprovalEvent[];
+}
+
+/**
+ * What happened to approval `id`, in order (the full review's Conversation tab), or null when the viewer
+ * cannot see it. Visibility is the request's own read: the same projects, the same org.
+ */
+async function readApprovalEvents(id: string): Promise<ApprovalStory | null> {
+	const actor = await authorizeQuiet("view", { type: "org" });
+	const projectIds = await viewableProjectIds(actor);
+	return withActorScope(actor, async (tx) => {
+		const approval = await readApprovalDetail(tx, actor.orgId, projectIds, id);
+		if (!approval) return null;
+		return { id: approval.id, events: assembleApprovalEvents(approval, await readApprovalEventFacts(tx, actor.orgId, approval)) };
+	});
+}
+
 /**
  * A raw inbox cursor decoded in the order of `view`: ascending for the waiting tabs, descending for
  * Decided. Null when it is not a cursor of that order — the procedure answers that as BAD_REQUEST.
@@ -245,5 +266,11 @@ export const approvalsRouter = {
 		const sheet = await readApprovalSheet(input.id);
 		if (!sheet) throw errors.NOT_FOUND({ message: "This approval isn't available to you." });
 		return sheet;
+	}),
+	/** What happened to one request, in order: asked, replaced, planned, verified, decided, run. */
+	events: query.input(z.object({ id: z.string().uuid() })).handler(async ({ input, errors }) => {
+		const events = await readApprovalEvents(input.id);
+		if (!events) throw errors.NOT_FOUND({ message: "This approval isn't available to you." });
+		return events;
 	}),
 };

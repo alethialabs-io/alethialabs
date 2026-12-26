@@ -7,13 +7,14 @@
 // over 25 resources and a production second-person review are approved, and it opens every other
 // request too. The breadcrumb names the request, so the page has no title (CLAUDE.md §6).
 //
-// The same pieces as the inbox pane, in their complete form: the Changes tab (every resource and its
-// attribute diff) and the Checks tab (every control, the cost, the organization's rules) on the left;
-// the readiness box (what to know before approving, the digest, and `ApprovalDecision host="review"`)
-// on the right. Its approve carries the review's acknowledgement (`fullReview`), which the server
+// The same pieces as the inbox pane, in their complete form, on the left: the Conversation tab (what
+// happened, in order, with the agent's note as its first event — for a decided request it IS the
+// record), the Changes tab (every resource and its attribute diff) and the Checks tab (every control,
+// the cost, the organization's rules). On the right, in view on every tab: the readiness box (what to
+// know before approving, the digest, and `ApprovalDecision host="review"`), or the digest once decided. Its approve carries the review's acknowledgement (`fullReview`), which the server
 // requires for the requests above (lib/approvals/decide.ts).
 //
-// URL state: `?tab=changes|checks`, and `?confirm=destroy` while the typed destroy confirmation is open
+// URL state: `?tab=changes|checks` (Conversation is the default), and `?confirm=destroy` while the typed destroy confirmation is open
 // (a reload reopens it; it never submits on its own).
 
 import { formatRelative } from "@repo/format";
@@ -45,21 +46,20 @@ import { ApprovalChecks } from "./approval-checks";
 import { ApprovalDecision, type DecisionHandle } from "./approval-decision";
 import { ApprovalDigest } from "./approval-digest";
 import { ApprovalStatusBadge, RequesterMark } from "./approval-marks";
-import { ApprovalNote } from "./approval-note";
-import { ApprovalOutcome } from "./approval-outcome";
 import { bandOf, ReadStates, UUID, useExpiryReread, useRaced } from "./approval-pane";
+import { ApprovalTimeline } from "./approval-timeline";
 import { requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { ApprovalsKeys } from "./approvals-keys";
 import { LinkCopy, type LinkCopyHandle } from "./link-copy";
 
 /** The review's tabs; the first is the default and is left out of the URL. */
-const REVIEW_TABS = ["changes", "checks"] as const;
+const REVIEW_TABS = ["conversation", "changes", "checks"] as const;
 type ReviewTab = (typeof REVIEW_TABS)[number];
 
 /** The URL's tab, or the default. */
 function tabOf(value: string | null): ReviewTab {
-	return REVIEW_TABS.find((t) => t === value) ?? "changes";
+	return REVIEW_TABS.find((t) => t === value) ?? "conversation";
 }
 
 /** The full review of approval `approvalId`. */
@@ -83,6 +83,7 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 	const { approval } = data;
 	const t = useTranslations("approvals.review");
 	const tp = useTranslations("approvals.pane");
+	const tl = useTranslations("approvals.timeline");
 	const words = useApprovalWords();
 	const formatLocale = useFormatLocale();
 	const { viewer } = useViewer();
@@ -90,7 +91,10 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 	const router = useRouter();
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
-	const tab = tabOf(searchParams.get("tab"));
+	// A release changes nothing in the cloud, so it has nothing to check.
+	const checkable = approval.operation !== "release";
+	const urlTab = tabOf(searchParams.get("tab"));
+	const tab = urlTab === "checks" && !checkable ? "conversation" : urlTab;
 	const confirmOpen = searchParams.get("confirm") === "destroy";
 	const pending = approval.status === "pending";
 	const via = requesterName(approval, words);
@@ -116,6 +120,8 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 	/** Writes view params, leaving every other param alone. */
 	const patchUrl = (patch: Record<string, string | null>) =>
 		router.replace(hrefWithParamPatch(pathname, searchParams.toString(), patch), { scroll: false });
+	/** Opens a tab; the default one leaves the URL. */
+	const openTab = (next: ReviewTab) => patchUrl({ tab: next === "conversation" ? null : next });
 
 	useShortcut(SHORTCUT_APPROVALS_APPROVE, () => decisionRef.current?.approve());
 	useShortcut(SHORTCUT_APPROVALS_DENY, () => decisionRef.current?.deny());
@@ -146,17 +152,23 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 			</div>
 			{raced ? <RacedNotice approver={approval.approver_name} at={approval.decided_at} status={approval.status} /> : null}
 			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-				<Tabs value={tab} onValueChange={(next) => patchUrl({ tab: tabOf(String(next)) === "changes" ? null : tabOf(String(next)) })}>
+				<Tabs value={tab} onValueChange={(next) => openTab(tabOf(String(next)))}>
 					<TabsList aria-label={t("tabsLabel")}>
+						<TabsTrigger value="conversation">{tl("tab")}</TabsTrigger>
 						<TabsTrigger value="changes">{t("tabChanges")}</TabsTrigger>
-						<TabsTrigger value="checks">{t("tabChecks")}</TabsTrigger>
+						{checkable ? <TabsTrigger value="checks">{t("tabChecks")}</TabsTrigger> : null}
 					</TabsList>
+					<TabsContent value="conversation" className="pt-4">
+						<ApprovalTimeline approval={approval} orgSlug={orgSlug} viewerId={viewerId} fresh={raced} onTab={openTab} />
+					</TabsContent>
 					<TabsContent value="changes" className="pt-4">
 						<ApprovalChangesFull approval={approval} orgSlug={orgSlug} />
 					</TabsContent>
-					<TabsContent value="checks" className="pt-4">
-						<ApprovalChecks sheet={data} />
-					</TabsContent>
+					{checkable ? (
+						<TabsContent value="checks" className="pt-4">
+							<ApprovalChecks sheet={data} />
+						</TabsContent>
+					) : null}
 				</Tabs>
 				<aside className="space-y-4" aria-label={t("sideLabel")}>
 					{pending ? (
@@ -171,7 +183,6 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 								secondPerson={data.reviewKind === "second_person"}
 								flash={flash}
 							/>
-							<ApprovalNote note={approval.note} via={via} />
 							<div role="group" aria-label={tp("decision")} data-slot="approval-decision">
 								<ApprovalDecision
 									sheet={data}
@@ -186,16 +197,9 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 							</div>
 						</section>
 					) : (
+						// Decided: the Conversation tab is the record (who, when, the reason, the run); the side keeps
+						// the digest the request was bound to.
 						<>
-							<ApprovalOutcome approval={approval} orgSlug={orgSlug} viewerId={viewerId} />
-							{approval.decision_reason ? (
-								<figure className="rounded-md border border-dashed p-3">
-									<figcaption className="font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
-										{tp("reasonFrom", { name: approval.approver_user_id === viewerId ? tp("you") : (approval.approver_name ?? tp("aTeammate")) })}
-									</figcaption>
-									<blockquote className="mt-1 whitespace-pre-wrap break-words text-ui-md text-text-primary">{approval.decision_reason}</blockquote>
-								</figure>
-							) : null}
 							<ApprovalDigest
 								prefix={approval.digest_prefix}
 								via={via}
