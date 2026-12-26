@@ -33,6 +33,7 @@ const provider: ConnectorProviderMeta = {
 	organization: "Acme",
 	icon_url: null,
 	status: "active",
+	listed: true,
 	sort_order: 0,
 	modulePath: "",
 	credentialFields: [
