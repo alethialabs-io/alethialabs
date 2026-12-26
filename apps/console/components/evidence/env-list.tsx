@@ -113,8 +113,8 @@ function EnvRow({
 					selected ? "border-l-foreground bg-surface-sunken" : "border-l-transparent hover:bg-surface-sunken",
 				)}
 			>
-				<span className="mt-0.5 shrink-0">
-					<ProviderIcon provider={row.provider} size={16} decorative />
+				<span className="mt-0.5 size-4 shrink-0">
+					{row.provider ? <ProviderIcon provider={row.provider} size={16} decorative /> : null}
 				</span>
 				<span className="min-w-0 flex-1">
 					<span className="flex items-center gap-2">

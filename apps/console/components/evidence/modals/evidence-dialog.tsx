@@ -58,7 +58,7 @@ export function CloudMark({ provider, size = 36 }: { provider: string | null; si
 			style={{ width: size, height: size }}
 			className="flex shrink-0 items-center justify-center rounded-sm border border-border bg-background"
 		>
-			<ProviderIcon provider={provider} size={Math.round(size * 0.55)} decorative />
+			{provider ? <ProviderIcon provider={provider} size={Math.round(size * 0.55)} decorative /> : null}
 		</span>
 	);
 }
