@@ -81,7 +81,7 @@ function visibleEnvironment(orgId: string, projectIds: readonly string[], enviro
 }
 
 /** Whether `environmentId` is one the reader may see (see the header). */
-async function environmentVisible(orgId: string, projectIds: readonly string[], environmentId: string): Promise<boolean> {
+export async function environmentVisible(orgId: string, projectIds: readonly string[], environmentId: string): Promise<boolean> {
 	const [env] = await getServiceDb()
 		.select({ id: projectEnvironments.id })
 		.from(projectEnvironments)

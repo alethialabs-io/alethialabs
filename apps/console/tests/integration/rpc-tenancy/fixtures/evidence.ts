@@ -5,7 +5,7 @@
 // lane adding a read edits only its own feature's file (#8859); ../registry.ts composes them, and
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
-import { type TenancyFeature, hasRow, listsEnvironment } from "../kit";
+import { type TenancyFeature, envOf, field, hasRow, listsEnvironment } from "../kit";
 
 /** The `evidence.*` procedures' fixtures. */
 export const feature: TenancyFeature = {
@@ -24,6 +24,22 @@ export const feature: TenancyFeature = {
 			kind: "org-scoped",
 			input: {},
 			markers: (out, s) => ({ x: hasRow(out, s.jobX), y: hasRow(out, s.jobY) }),
+		},
+		// One environment's earlier applies (S8), addressed by the environment. No seeded environment has
+		// a signed apply, so every answer is an empty walk and carries no marker of whose org it is; the
+		// claim is the outcome — the address, not the session, decides it. The visibility rule itself is
+		// driven with real applies in tests/integration/evidence-query.test.ts.
+		"evidence.history": {
+			kind: "gated",
+			reason: "no seeded environment has a signed apply, so the walk carries no org marker",
+			input: { environmentId: "00000000-0000-4000-8000-000000000000" },
+			enterprise: { x: "ok", y: "ok" },
+		},
+		// One environment's drift checks (S7): the same address and the same reveal.
+		"evidence.driftChecks": {
+			kind: "by-id",
+			input: (s, org) => ({ environmentId: envOf(s, org) }),
+			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
 		},
 	},
 };
