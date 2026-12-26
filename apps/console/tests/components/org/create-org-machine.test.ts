@@ -210,6 +210,12 @@ const EVENTS: { readonly [K in CreateOrgEvent["type"]]: Row } = {
 		expect: { refusal: "Not permitted." },
 		screen: "declare",
 	},
+	"problem-set": {
+		from: at({}),
+		event: { type: "problem-set", message: "Couldn't switch the currency." },
+		expect: { problem: "Couldn't switch the currency." },
+		screen: "name",
+	},
 	"name-accepted": {
 		from: at({ refusal: "old" }),
 		event: { type: "name-accepted", name: "Acme", trial: false },
