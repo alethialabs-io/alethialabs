@@ -10,7 +10,7 @@ import { cn } from "./utils";
 import { useUiWords } from "./ui-words";
 
 /** What a copy control says when the copy did not happen (no clipboard access, or a refusal). */
-export const COPY_FAILED_MESSAGE = "Couldn't copy — select and copy manually";
+export const COPY_FAILED_MESSAGE = "Couldn't copy. Select the text and copy it yourself.";
 
 /**
  * An icon button that copies `text`. It shows a check only once the copy really happened, and

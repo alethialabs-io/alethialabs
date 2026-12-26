@@ -121,7 +121,7 @@
 	},
 	"statusNotice": {
 		"forbidden": "You don't have permission to see this environment's live status.",
-		"failed": "Couldn't load this environment's live status — cards show their design only.",
+		"failed": "Couldn't load this environment's live status. Cards show their design only.",
 		"tryAgain": "Try again"
 	},
 	"seed": {
