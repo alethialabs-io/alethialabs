@@ -27,6 +27,7 @@ import { assertUsageAllowed, UsageLimitError } from "@/lib/billing/usage-guard";
 import { cancelJobAs } from "@/lib/jobs/cancel";
 import { rerunRouteOf } from "@/lib/jobs/operation";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
+import { DEFAULT_EXCEPTION_CAP_HOURS, resolveExceptionEnd } from "@/lib/evidence/exception-policy";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { snapshotWithoutRunnerToken } from "@/lib/runners/lifecycle-token";
 import { newTraceparent } from "@/lib/observability/trace";
@@ -296,7 +297,7 @@ async function apply(planJobId: string, runnerId: string | null): Promise<{ jobI
  * fail-closed gate so a deliberate, accountable waiver can let an apply proceed
  * despite a failing control — disabling the gate wholesale is never an option.
  * `by` is stamped server-side to the authorizing actor; the waiver expires after
- * `ttlHours` (default 24). Requires edit authority on the job, and only a job of the addressed
+ * `ttlHours` (default 24), bounded by the exception policy (lib/evidence/exception-policy.ts). Requires edit authority on the job, and only a job of the addressed
  * org that the actor can see is written.
  */
 export async function recordVerifyOverride(
@@ -313,7 +314,10 @@ export async function recordVerifyOverride(
 	}
 	const actor = await authorize("edit", { type: "job", id: jobId });
 	const owner = actor.userId;
-	const expiry = new Date(Date.now() + ttlHours * 3_600_000).toISOString();
+	// The same length policy as the console's exceptions: at least an hour, at most the org's maximum.
+	const end = resolveExceptionEnd({ hours: ttlHours }, { now: new Date(), capHours: DEFAULT_EXCEPTION_CAP_HOURS });
+	if (!end.ok) throw new Error(`A verification override's length is out of bounds (${end.reason})`);
+	const expiry = end.endsAt.toISOString();
 	// Bound to the addressed org explicitly (RLS also admits the caller's own personal org) and to
 	// job visibility, as cancel and re-run are: a job outside either is "not found".
 	const target = and(eq(jobs.id, jobId), eq(jobs.org_id, actor.orgId), await jobVisibleTo(actor));
