@@ -14,6 +14,11 @@ vi.mock("@/lib/auth/onboarding", () => ({
 }));
 vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
+// The setup guide's facts have their own suite (tests/lib/onboarding/first-run.test.ts); here the
+// action's composition is under test: whose facts, which projects, the plan's entitlement.
+vi.mock("@/lib/onboarding/first-run", () => ({ readOrgSetupFacts: vi.fn() }));
+vi.mock("@/lib/cli/project-access", () => ({ cliViewableProjectIds: vi.fn() }));
+vi.mock("@/lib/cloud-providers/availability", () => ({ offeredClouds: () => ["aws", "hetzner"] }));
 // The module also holds `finishOnboarding`, which calls into billing, legal and the workspace scope.
 // Those have their own suites (tests/lib/auth/onboarding-finish.test.ts drives finishOnboarding);
 // here they are stubbed so loading the module does not load them.
@@ -33,7 +38,9 @@ import {
 import { getOwner } from "@/lib/auth/owner";
 import { completeOnboarding, getPrimaryOrg } from "@/lib/auth/onboarding";
 import { currentActor } from "@/lib/authz/guard";
+import { cliViewableProjectIds } from "@/lib/cli/project-access";
 import { getServiceDb } from "@/lib/db";
+import { readOrgSetupFacts } from "@/lib/onboarding/first-run";
 
 /** A drizzle-ish chain that awaits to `rows`. */
 function mockDb(rows: unknown[]) {
@@ -171,46 +178,68 @@ describe("markOnboardingComplete", () => {
 });
 
 describe("getGettingStartedState", () => {
+	/** The org facts the reader returns, with everything not done. */
+	const FACTS = {
+		cloud: "none" as const,
+		cloudAccount: null,
+		hasProject: false,
+		hasPreviewed: false,
+		hasProvisioned: false,
+		focus: null,
+		git: "none" as const,
+		terminal: false,
+		memberCount: 1,
+		pendingInvites: 0,
+	};
+
 	beforeEach(() => {
 		vi.mocked(currentActor).mockResolvedValue({ orgId: "org-1", userId: "user-1", entitlements: undefined } as never);
+		vi.mocked(cliViewableProjectIds).mockResolvedValue(["p-visible"]);
+		vi.mocked(readOrgSetupFacts).mockResolvedValue(FACTS);
 	});
 
-	it("is all-false with an empty org", async () => {
-		mockDb([{ n: 0 }]);
+	it("reads the addressed org's facts, naming only projects the viewer may see", async () => {
+		await getGettingStartedState();
+		expect(readOrgSetupFacts).toHaveBeenCalledWith(expect.anything(), "org-1", ["p-visible"]);
+	});
+
+	it("is all-false with an empty org, and community cannot invite", async () => {
 		const s = await getGettingStartedState();
-		expect(s).toMatchObject({ hasCloud: false, hasProject: false, hasProvisioned: false });
-		expect(s.canInvite).toBe(false); // community entitlements
+		expect(s).toMatchObject({ hasCloud: false, cloud: "none", hasProject: false, hasProvisioned: false, terminal: false });
+		expect(s.canInvite).toBe(false);
 	});
 
-	it("counts only verified clouds for hasCloud — a pending/failed placeholder doesn't tick it", async () => {
-		// The four counts resolve FIFO in query order [clouds, projects, deploys, members]. Zero
-		// *verified* clouds → hasCloud false even though projects/deploys exist (a pending placeholder
-		// identity, which the query now filters out via is_verified=true, must not tick the step).
-		const results: unknown[][] = [[{ n: 0 }], [{ n: 3 }], [{ n: 1 }], [{ n: 1 }]];
-		const db: Record<string, unknown> = {};
-		Object.assign(db, {
-			select: () => db,
-			from: () => db,
-			where: () => db,
-			then: (resolve: (v: unknown) => void) => resolve(results.shift() ?? [{ n: 0 }]),
+	it("hasCloud is a VERIFIED cloud only — an account still being checked does not tick it", async () => {
+		vi.mocked(readOrgSetupFacts).mockResolvedValue({
+			...FACTS,
+			cloud: "verifying",
+			cloudAccount: { provider: "aws", accountId: null },
 		});
-		vi.mocked(getServiceDb).mockReturnValue(db as never);
 		const s = await getGettingStartedState();
 		expect(s.hasCloud).toBe(false);
-		expect(s.hasProject).toBe(true);
-		expect(s.hasProvisioned).toBe(true);
+		expect(s.cloud).toBe("verifying");
 	});
 
-	it("ticks the checklist when resources exist, and gates invite on the plan", async () => {
-		mockDb([{ n: 2 }]);
+	it("passes the facts through, gates invite on the plan, and lists the clouds this deployment offers", async () => {
+		vi.mocked(readOrgSetupFacts).mockResolvedValue({
+			...FACTS,
+			cloud: "verified",
+			hasProject: true,
+			hasPreviewed: true,
+			hasProvisioned: true,
+			git: "active",
+			terminal: true,
+			memberCount: 2,
+		});
 		vi.mocked(currentActor).mockResolvedValue({
 			orgId: "org-1",
 			userId: "user-1",
 			entitlements: { organizations: true },
 		} as never);
 		const s = await getGettingStartedState();
-		expect(s).toMatchObject({ hasCloud: true, hasProject: true, hasProvisioned: true });
+		expect(s).toMatchObject({ hasCloud: true, hasProject: true, hasPreviewed: true, hasProvisioned: true, git: "active", terminal: true });
 		expect(s.canInvite).toBe(true);
 		expect(s.memberCount).toBe(2);
+		expect(s.offeredClouds).toEqual(["aws", "hetzner"]);
 	});
 });
