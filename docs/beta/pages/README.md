@@ -33,14 +33,14 @@ A page moves through these stages in order. Each move is a dated line in the pag
 
 Beta ready: **no**. 0 of 33 pages frozen; 15 open parity gaps.
 
-By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measuring 0 · frozen 0 · tutorial-done 0.
+By stage: audited 30 · designing 2 · design-approved 0 · building 1 · measuring 0 · frozen 0 · tutorial-done 0.
 
 | Page | Route | Plan | Stage | List standard | CLI | MCP | Open gaps |
 |---|---|---|---|---|---|---|---|
 | [Overview](#overview) | `/[org]` | free | `audited` | n/a | 3 | 3 | 0 |
 | [Clusters](#clusters) | `/[org]/~/clusters` | free | `designing` | compliant | 4 | 4 | 1 |
 | [Jobs](#jobs) | `/[org]/~/jobs` | free | `audited` | compliant | 4 | 7 | 0 |
-| [Approvals](#approvals) | `/[org]/~/approvals` | free | `audited` | compliant | 3 | 6 | 0 |
+| [Approvals](#approvals) | `/[org]/~/approvals` | free | `building` | compliant | 3 | 6 | 0 |
 | [Evidence](#evidence) | `/[org]/~/evidence` | free | `audited` | compliant | 2 | 3 | 1 |
 | [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 16 | 7 | 1 |
 | [Alerts](#alerts) | `/[org]/~/alerts` | pro | `audited` | bounded | 7 | 2 | 2 |
@@ -136,14 +136,14 @@ Log:
 ### Approvals
 
 - Route: `/[org]/~/approvals`
-- Section: org · Plan: free · Stage: `audited`
+- Section: org · Plan: free · Stage: `building`
 - Web: list standard compliant (`useApprovalsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
 - Overlays: sheet
 - CLI: `approve`, `approvals list`, `approvals get`
 - MCP (remote): `request_apply`, `wait_for_job`, `list_resources`, `get_resource`
 - MCP (local): `approvals_list`, `approvals_get`
-- Design: none yet · Measurements: not measured · Tutorial: not written
-- Issues: #10061 · PRs: #10066
+- Design: management/design/approvals-final-2026-12-26 (SPEC.md + mockup): the triage inbox, the four-step outcome for decided requests, the full review route /{org}/~/approvals/<id>, the one-line reason · Measurements: not measured · Tutorial: not written
+- Issues: #10061, #10098 · PRs: #10066
 
 Parity gaps:
 
@@ -153,6 +153,8 @@ Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
 - 2026-12-26 · parity — CLI `alethia approvals list|get` and MCP `list_resources`/`get_resource` kind `approval` read the page's requests through its own query (#10066). Deciding stays in the console.
+- 2026-12-26 · design-approved — Founder approved the final design (A as the page, C's four-step outcome and one-line reason, B's Changes and Checks as the full review). Supersedes 'no separate approval page'.
+- 2026-12-26 · building — Build started (#10098): server reads first, then the inbox, the full review, step-up, the timeline and approve_url.
 
 <a id="evidence"></a>
 
