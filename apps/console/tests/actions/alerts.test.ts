@@ -42,6 +42,7 @@ import {
 	rotateChannelSecret,
 	setChannelEnabled,
 	togglePolicy,
+	turnOnRecommendedRules,
 	updateChannel,
 	updatePolicy,
 	verifyChannel,
@@ -684,5 +685,53 @@ describe("updatePolicy / togglePolicy / deletePolicy", () => {
 			error: { kind: "not-found", message: "Alert policy not found." },
 		});
 		expect(invalidateOrgRules).not.toHaveBeenCalled();
+	});
+});
+
+describe("turnOnRecommendedRules", () => {
+	it("creates the Owners and admins destination and the six rules bound to it, in one click", async () => {
+		const { valuesSpy } = mockDb({ selectRows: [], returningRows: [{ id: CH, name: "Production deploys failing" }] });
+		const result = await turnOnRecommendedRules();
+		expect(result).toMatchObject({ ok: true, data: { destinationId: CH } });
+		const [destination, rules, bindings] = valuesSpy.mock.calls.map((c) => c[0]);
+		expect(destination).toMatchObject({
+			org_id: "org-1",
+			type: "email",
+			name: "Owners and admins",
+			config: { audience: "owners_and_admins" },
+		});
+		expect((rules as Array<{ name: string }>).map((r) => r.name)).toEqual([
+			"Production deploys failing",
+			"Waiting on a person",
+			"Drift in production",
+			"Clusters down",
+			"Access to clouds and repos",
+			"Usage limits",
+		]);
+		expect(bindings).toEqual([{ rule_id: CH, channel_id: CH }]);
+		expect(invalidateOrgRules).toHaveBeenCalledWith("org-1");
+	});
+
+	it("leaves a recommended rule the org already has alone, and reuses its Owners and admins destination", async () => {
+		// Every select answers with this row: the rule names (all six present) and the destination.
+		const names = [
+			"Production deploys failing",
+			"Waiting on a person",
+			"Drift in production",
+			"Clusters down",
+			"Access to clouds and repos",
+			"Usage limits",
+		].map((name) => ({ name, id: CH }));
+		const { valuesSpy } = mockDb({ selectRows: names });
+		const result = await turnOnRecommendedRules();
+		expect(result).toMatchObject({ ok: true, data: { created: [], destinationId: CH } });
+		expect(valuesSpy).not.toHaveBeenCalled();
+	});
+
+	it("is refused without manage_alerts", async () => {
+		vi.mocked(authorize).mockRejectedValue(new UnauthorizedError());
+		mockDb();
+		const result = await turnOnRecommendedRules();
+		expect(result.ok).toBe(false);
 	});
 });

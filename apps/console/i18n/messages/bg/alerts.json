@@ -86,6 +86,7 @@
 		"deleteConfirm": "Изтрийте канала",
 		"deleting": "Изтриване…",
 		"noRecipients": "Няма получатели",
+		"ownersAndAdmins": "Собственици и администратори",
 		"endpointConfigured": "Endpoint-ът е настроен",
 		"notConfigured": "Не е настроено",
 		"name": "Име на канала",
