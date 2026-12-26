@@ -6,8 +6,7 @@
 // wait as its "duration" although the job never started. A job with no `started_at` has no run
 // time, so the header says it never started and how long it waited.
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
@@ -20,8 +19,7 @@ vi.mock("@/hooks/use-job-log-stream", () => ({
 }));
 vi.mock("@/components/runners/runner-select-popover", () => ({ RunnerSelectPopover: () => null }));
 
-import { JobDetail } from "@/app/(private)/[org]/~/jobs/[id]/job-detail";
-import { orpc } from "@/lib/rpc/client";
+import { paneJob, renderJobPane } from "./pane-harness";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
 const CREATED = "2026-07-19T10:00:00.000Z";
@@ -50,19 +48,12 @@ function job(fields: { status: string; started_at: string | null }) {
 	};
 }
 
-/** Renders the page over a cache already holding what the server prefetched. */
+/** Renders the pane over a cache already holding what the server prefetched. */
 function renderPage(row: ReturnType<typeof job>) {
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: JOB_ID } }), row as never);
-	client.setQueryData(orpc.jobs.logsHead.queryKey({ input: { id: JOB_ID } }), { lines: [], lastId: 0, final: true });
-	render(
-		<QueryClientProvider client={client}>
-			<JobDetail jobId={JOB_ID} column="mx-auto max-w-4xl" />
-		</QueryClientProvider>,
-	);
+	renderJobPane(paneJob(row));
 }
 
-describe("Job detail — duration", () => {
+describe("Job pane — duration", () => {
 	it("says a job that never started waited, in days, rather than calling the wait its duration", () => {
 		renderPage(job({ status: "CANCELLED", started_at: null }));
 		expect(screen.getByText("Never started · waited 120d 0h")).toBeInTheDocument();

@@ -378,7 +378,10 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 		const row = jobRows(owner.page).filter({ hasText: "Deploy" }).first();
 		await expect(row).toBeVisible({ timeout: 25_000 });
 		await row.click();
-		await owner.page.waitForURL(new RegExp(`/~/jobs/${UUID_RE.source}`), { timeout: 20_000 });
+		// The job opens in the pane beside the list (Jobs final design §1): the selection is the
+		// link's `?job=`, and the pane's tabs appear.
+		await owner.page.waitForURL(new RegExp(`[?&]job=${UUID_RE.source}`), { timeout: 20_000 });
+		await expect(owner.page.getByRole("tablist", { name: "Job" })).toBeVisible({ timeout: 20_000 });
 	});
 });
 
@@ -386,9 +389,9 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 // 3 · The job detail page renders.
 //
 // There is NO page title here and asserting one is what the old file did: the breadcrumb already
-// resolves the job's uuid to its type label, so `PageToolbar` carries only the live state and the
-// actions. What the page owes a reader is the outcome, the facts, the log, and the one action its
-// status makes available — those are what is measured.
+// resolves the job's uuid to its type label. The job as a page is the pane beside the list's rail
+// (Jobs final design §1): its header carries the live state and at most one action, and its tabs —
+// Changes, Log, Details — carry the outcome, the log and the facts. Those are what is measured.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 test.describe("Deploy jobs — the job detail page", () => {
@@ -405,11 +408,10 @@ test.describe("Deploy jobs — the job detail page", () => {
 
 	test("the Job details disclosure reveals the full job id", async ({ owner }) => {
 		await visit(owner.page, `/${owner.orgSlug}/~/jobs/${successJobId}`);
-		// The trigger lives INSIDE the `SectionHeading`, so the page has both a heading in the
-		// outline and a control that says whether it is open.
-		const trigger = owner.page.getByRole("button", { name: /Job details/i });
-		await expect(trigger).toBeVisible({ timeout: 25_000 });
-		await trigger.click();
+		// The facts moved into the Details tab; the title is this test's gate-baseline key.
+		const tab = owner.page.getByRole("tab", { name: "Details" });
+		await expect(tab).toBeVisible({ timeout: 25_000 });
+		await tab.click();
 		await expect(owner.page.getByText(successJobId, { exact: true })).toBeVisible();
 	});
 
@@ -425,16 +427,20 @@ test.describe("Deploy jobs — the job detail page", () => {
 		// Presence only. The reason is the live runner, NOT #4288 — see this file's header: `rerunJob`
 		// inserts a real QUEUED job that the QA runner claims within seconds, so the post-click state
 		// cannot be asserted without racing it.
+		// A succeeded deploy's header has no primary action (pane-model.ts `primaryAction`), so
+		// running it again — as a re-plan, from the project's current configuration — is in the menu.
 		await visit(owner.page, `/${owner.orgSlug}/~/jobs/${successJobId}`);
-		await expect(owner.page.getByRole("button", { name: /re-?run/i })).toBeEnabled({
-			timeout: 25_000,
-		});
+		await owner.page.getByRole("button", { name: "More actions" }).click({ timeout: 25_000 });
+		await expect(owner.page.getByRole("menuitem", { name: "Re-plan…" })).toBeEnabled();
+		await owner.page.keyboard.press("Escape");
 		// A finished job has nothing to cancel.
 		await expect(owner.page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
 	});
 
 	test("a job with no log chunks renders the logs empty state", async ({ owner }) => {
+		// A succeeded deploy opens on Changes; the log is its own tab.
 		await visit(owner.page, `/${owner.orgSlug}/~/jobs/${successJobId}`);
+		await owner.page.getByRole("tab", { name: "Log" }).click({ timeout: 25_000 });
 		await expect(owner.page.getByText("No logs recorded for this job.")).toBeVisible({
 			timeout: 25_000,
 		});

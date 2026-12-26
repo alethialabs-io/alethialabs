@@ -48,6 +48,11 @@ function oneOf<T extends string>(allowed: readonly T[], value: string | null): T
 	return allowed.find((a) => a === value) ?? null;
 }
 
+/** A tab name from an untyped source (a tab control's value), or null. */
+export function asWorkspaceTab(value: unknown): WorkspaceTab | null {
+	return WORKSPACE_TABS.find((tab) => tab === value) ?? null;
+}
+
 /** Parses the view state from a query string. Pure; exported for tests. */
 export function parseWorkspaceParams(search: URLSearchParams): WorkspaceParams {
 	const job = search.get("job");

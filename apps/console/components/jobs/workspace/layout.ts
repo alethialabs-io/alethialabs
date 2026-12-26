@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The jobs workspace's frame measurements, shared by the workspace (jobs-client.tsx), the log
+// (job-log.tsx) and the route skeletons, so a skeleton is the page's shape by construction rather
+// than by a copy that drifts the moment the page moves (RUBRIC S3).
+//
+// THE WORKSPACE HAS ONE WIDTH. The job used to be a hybrid page — the log edge to edge, everything
+// else in a narrower centred column — recorded as an S2 decision. In the split workspace the pane is
+// the space beside the list and every tab fills it, so there is no second column any more.
+
+/**
+ * The height of the job view's frame — one screen, less the topbar.
+ *
+ * DERIVED, not guessed. `AppShell`'s root is `h-dvh` and `Topbar` is `h-[53px]`, so `<main>` is
+ * exactly this tall. The string this replaces was `h-[calc(100vh-3.5rem)]`, which was wrong twice
+ * and quietly: 3.5rem is 56px against a 53px topbar, and `100vh` against an `h-dvh` shell means the
+ * pane keeps counting a mobile URL bar that the shell above it already stopped counting. Neither
+ * shows as a scrollbar — the frame comes out SHORTER than its parent, so it just leaves a strip.
+ *
+ * Exported because the route skeletons need the identical value, and two copies of a viewport
+ * calculation drift the moment the topbar does.
+ */
+export const JOB_VIEWPORT_HEIGHT = "h-[calc(100dvh-53px)]";
+
+/**
+ * The strip above the log: the line count on the left, the stream's state on the right.
+ *
+ * Its HEIGHT is the part that matters, and it is fixed: the strip is drawn for every job in every
+ * stream state — connecting, live, disconnected, complete — so the log under it starts at the same
+ * place whatever the stream is doing.
+ */
+export const JOB_LOG_STRIP = "flex h-9 shrink-0 items-center justify-between gap-4 border-b border-border/40 px-5";

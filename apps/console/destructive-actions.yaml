@@ -1205,7 +1205,7 @@ controls:
   # ── jobs ───────────────────────────────────────────────────────────────────────────────────
   - id: jobs.cancel
     route: /[org]/~/jobs/[id]
-    surface: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
+    surface: apps/console/components/jobs/workspace/job-pane.tsx
     mutation: cancelJob
     control: { role: button, name: "Cancel" }
     confirm: confirm-dialog
@@ -1217,18 +1217,19 @@ controls:
     prod-qa: skip
     reason: needs an active job, which needs a running deploy
 
-  # A re-run starts a new plan or deploy against the job's environment with the project's CURRENT
-  # configuration, or re-queues an org-level audit. The button exists only for a job `rerunRouteOf`
-  # (lib/jobs/operation.ts) does not refuse: a DESTROY job, a scan and a runner's lifecycle job
-  # render no Re-run at all, and `rerunJob` refuses them on the server as well (#6749).
+  # A re-plan starts a new plan or deploy against the job's environment with the project's CURRENT
+  # configuration, or re-queues an org-level audit. It is the pane's header action for a failed or
+  # cancelled plan or deploy (and a menu item for a finished one), and exists only for a job
+  # `rerunRouteOf` (lib/jobs/operation.ts) does not refuse: a DESTROY job, a scan and a runner's
+  # lifecycle job offer no Re-plan at all, and `rerunJob` refuses them on the server too (#6749).
   - id: jobs.rerun
     route: /[org]/~/jobs/[id]
-    surface: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
+    surface: apps/console/components/jobs/workspace/job-pane.tsx
     mutation: rerunJob
-    control: { role: button, name: "Re-run" }
+    control: { role: button, name: "Re-plan" }
     confirm: confirm-dialog
-    confirm_action: "Re-run job"
-    dialog_title: "Re-run this job?"
+    confirm_action: "Re-plan"
+    dialog_title: "Re-plan this job?"
     fixture: terminal-job
     persona: owner
     status: confirmed

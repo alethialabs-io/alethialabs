@@ -14,7 +14,12 @@
 // The two expanders ("N more need attention", "6 scheduled checks, all passed") are options too:
 // a listbox may own only options and groups, and an expander that is a plain button inside it is
 // invalid content that assistive tech reports as a stray control. As options they sit in the arrow
-// walk, and Enter or Space opens them.
+// walk, and Enter or Space opens them. In the rail (the job as a page) the expanders are not drawn,
+// so the walk skips them.
+//
+// THE KEYS. The arrows step while the listbox has the focus. J and K step from anywhere on the page
+// (registry rows `jobs.next` / `jobs.previous`, workspace/shortcuts.ts) except inside the pane's body
+// and the log, where the reader is reading and the letters must not move the selection.
 
 import { ClockSlot, JOB_TYPES, useSecondsClock } from "@/components/jobs/columns";
 import { jobStatusLabel, jobTypeLabel } from "@/components/jobs/jobs-facets";
@@ -28,7 +33,9 @@ import { cn } from "@repo/ui/utils";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
+import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { buildListModel, type ListModel, localDayKey, stepSelection } from "./list-model";
+import { SHORTCUT_JOBS_NEXT, SHORTCUT_JOBS_PREVIOUS, inReadingRegion } from "./shortcuts";
 
 /** The id of a row's option element — what `aria-activedescendant` names. */
 export function jobOptionId(jobId: string): string {
@@ -46,14 +53,14 @@ const CLOCK_SIZER = "00:00:00";
 type Entry = { kind: "job"; id: string } | { kind: "toggle"; key: string };
 
 /** The walk order of a model: every drawn row and expander, top to bottom. */
-function walkOrder(model: ListModel<JobListRow>, checksOpen: boolean): Entry[] {
+function walkOrder(model: ListModel<JobListRow>, checksOpen: boolean, rail: boolean): Entry[] {
 	const out: Entry[] = model.attention.map((a) => ({ kind: "job", id: a.row.id }));
-	if (model.attentionMore > 0) out.push({ kind: "toggle", key: TOGGLE_ATTENTION });
+	if (model.attentionMore > 0 && !rail) out.push({ kind: "toggle", key: TOGGLE_ATTENTION });
 	for (const r of model.running) out.push({ kind: "job", id: r.id });
 	for (const day of model.days) {
 		for (const r of day.rows) out.push({ kind: "job", id: r.id });
 		if (day.checks.length > 0) {
-			out.push({ kind: "toggle", key: toggleChecks(day.key) });
+			if (!rail) out.push({ kind: "toggle", key: toggleChecks(day.key) });
 			if (checksOpen) for (const r of day.checks) out.push({ kind: "job", id: r.id });
 		}
 	}
@@ -101,7 +108,7 @@ export function JobList({ list, selectedId, onSelect, authorLabel, showProject, 
 			}),
 		[list.rows, list.pinned, hydrated, showAllAttention],
 	);
-	const order = useMemo(() => walkOrder(model, checksOpen), [model, checksOpen]);
+	const order = useMemo(() => walkOrder(model, checksOpen, rail), [model, checksOpen, rail]);
 	const activeKey = activeToggle ?? selectedId;
 
 	/** Opens an expander. */
@@ -110,21 +117,30 @@ export function JobList({ list, selectedId, onSelect, authorLabel, showProject, 
 		else onToggleChecks();
 	};
 
+	/** Moves the walk one entry down (1) or up (-1): a job is selected, an expander is only marked. */
+	const step = (delta: 1 | -1) => {
+		const keys = order.map(entryKey);
+		const next = stepSelection(keys, activeKey, delta);
+		const entry = order.find((e) => entryKey(e) === next);
+		if (!entry) return;
+		if (entry.kind === "job") {
+			setActiveToggle(null);
+			onSelect(entry.id, "key");
+		} else setActiveToggle(entry.key);
+		document.getElementById(entry.kind === "job" ? jobOptionId(entry.id) : entry.key)?.scrollIntoView({ block: "nearest" });
+	};
+	useShortcut(SHORTCUT_JOBS_NEXT, (e) => {
+		if (!inReadingRegion(e.target)) step(1);
+	});
+	useShortcut(SHORTCUT_JOBS_PREVIOUS, (e) => {
+		if (!inReadingRegion(e.target)) step(-1);
+	});
+
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
-		const down = event.key === "j" || event.key === "ArrowDown";
-		const up = event.key === "k" || event.key === "ArrowUp";
-		if (down || up) {
+		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 			event.preventDefault();
-			const keys = order.map(entryKey);
-			const next = stepSelection(keys, activeKey, down ? 1 : -1);
-			const entry = order.find((e) => entryKey(e) === next);
-			if (!entry) return;
-			if (entry.kind === "job") {
-				setActiveToggle(null);
-				onSelect(entry.id, "key");
-			} else setActiveToggle(entry.key);
-			document.getElementById(entry.kind === "job" ? jobOptionId(entry.id) : entry.key)?.scrollIntoView({ block: "nearest" });
+			step(event.key === "ArrowDown" ? 1 : -1);
 			return;
 		}
 		if ((event.key === "Enter" || event.key === " ") && activeToggle) {

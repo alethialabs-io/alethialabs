@@ -1,0 +1,139 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// #6350 — the job's skeleton must be the page's shape (RUBRIC B2). Since the Jobs final design the
+// job is a pane: beside the list on `/~/jobs?job=`, and on its own page (`/~/jobs/<id>`) beside the
+// list's 56px rail. What is pinned here, jsdom having no layout, is the STRUCTURE:
+//
+// 1. A navigation to a job paints the job's skeleton, not the list's: `~/jobs/loading.tsx` once
+//    wrapped every segment under `~/jobs`, `[id]` included; the list now lives in the `(list)` group.
+// 2. The page skeleton is the rail beside the pane's own loading form, inside the workspace's frame.
+// 3. The pane's header draws the same two lines and the same tab row as its skeleton, and the
+//    pane's payloads are buttons that open a dialog — or one line saying the job recorded none.
+
+import fs from "node:fs";
+import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
+vi.mock("next/navigation", () => ({
+	useParams: () => ({ org: "acme", id: JOB_ID }),
+	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+	notFound: () => {
+		throw new Error("notFound");
+	},
+}));
+vi.mock("@/hooks/use-job-log-stream", () => ({
+	useJobLogStream: () => ({ logs: [], state: null, reconnect: () => {}, complete: true }),
+}));
+vi.mock("@/components/runners/runner-select-popover", () => ({ RunnerSelectPopover: () => null }));
+
+import JobDetailLoading from "@/app/(private)/[org]/~/jobs/[id]/loading";
+import { JobPane } from "@/components/jobs/workspace/job-pane";
+import { orpc } from "@/lib/rpc/client";
+
+const JOB_ID = "11111111-1111-4111-8111-111111111111";
+
+/** A finished plan with NEITHER payload. */
+const BARE_JOB = {
+	id: JOB_ID,
+	job_type: "PLAN",
+	status: "SUCCESS",
+	project_id: "proj-1",
+	environment_id: "env-1",
+	project_name: "payments",
+	project_slug: "payments",
+	environment_name: "staging",
+	environment_stage: "staging",
+	cluster_id: null,
+	cloud_identity_id: null,
+	plan_job_id: null,
+	destroy_plan: false,
+	initiated_by: "user",
+	user_id: "user-1",
+	runner: null,
+	runner_id: null,
+	created_at: null,
+	started_at: null,
+	completed_at: null,
+	error_message: null,
+	config_snapshot: null,
+	execution_metadata: null,
+	approval: null,
+	can: { cancel: true, rerun: true, deploy: true },
+};
+
+/** Renders the pane on its Details tab over a cache already holding what the server prefetched. */
+function renderDetails(job: Record<string, unknown>) {
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: JOB_ID } }), job as never);
+	client.setQueryData(orpc.jobs.logsHead.queryKey({ input: { id: JOB_ID } }), { lines: [], lastId: 0, final: true });
+	return render(
+		<QueryClientProvider client={client}>
+			<JobPane
+				jobId={JOB_ID}
+				org="acme"
+				focus
+				tab="details"
+				onTab={() => {}}
+				confirm={null}
+				onConfirm={() => {}}
+				onToggleFocus={() => {}}
+				onClose={() => {}}
+				onQueued={() => {}}
+				authorLabel={(id) => id}
+			/>
+		</QueryClientProvider>,
+	);
+}
+
+describe("the job page's skeleton", () => {
+	it("is the rail beside the pane's loading form, busy and inert", () => {
+		const { container } = render(<JobDetailLoading />);
+		const root = container.querySelector('[data-slot="job-detail-skeleton"]');
+		expect(root?.getAttribute("aria-busy")).toBe("true");
+		expect(root?.hasAttribute("inert")).toBe(true);
+		expect(container.querySelector('[data-slot="jobs-rail-skeleton"]')).not.toBeNull();
+		expect(container.querySelector('[data-slot="job-pane-skeleton"]')).not.toBeNull();
+	});
+
+	it("is never a spinner", () => {
+		const { container } = render(<JobDetailLoading />);
+		expect(container.querySelector(".animate-spin")).toBeNull();
+	});
+});
+
+describe("the pane's payloads", () => {
+	it("a job with no payloads says so, rather than offering an empty dialog", () => {
+		renderDetails(BARE_JOB);
+		expect(screen.getByText("No configuration snapshot was recorded for this job.")).toBeInTheDocument();
+		expect(screen.getByText("No execution metadata was recorded for this job.")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "View all inputs" })).toBeNull();
+	});
+
+	it("a recorded payload opens in a dialog with Copy, Download and Close", async () => {
+		const user = userEvent.setup();
+		renderDetails({ ...BARE_JOB, config_snapshot: { region: "eu-west-1" } });
+		await user.click(screen.getByRole("button", { name: "View all inputs" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(dialog).toHaveTextContent('"region": "eu-west-1"');
+		for (const name of ["Copy", "Download", "Close"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+	});
+});
+
+describe("which skeleton a navigation paints", () => {
+	const JOBS = path.resolve(__dirname, "../../../app/(private)/[org]/~/jobs");
+
+	it("no loading boundary sits directly in ~/jobs, where it would wrap the job route too", () => {
+		expect(fs.existsSync(path.join(JOBS, "loading.tsx"))).toBe(false);
+	});
+
+	it("the list's skeleton and page share the (list) group, and the job route has its own", () => {
+		expect(fs.existsSync(path.join(JOBS, "(list)", "loading.tsx"))).toBe(true);
+		expect(fs.existsSync(path.join(JOBS, "(list)", "page.tsx"))).toBe(true);
+		expect(fs.existsSync(path.join(JOBS, "[id]", "loading.tsx"))).toBe(true);
+	});
+});
