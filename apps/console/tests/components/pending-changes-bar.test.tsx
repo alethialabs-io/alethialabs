@@ -306,7 +306,7 @@ describe("PendingChangesBar: discard", () => {
 
 		await user.click(within(bar()).getByRole("button", { name: "Discard" }));
 		await user.click(
-			within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }),
+			within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard changes" }),
 		);
 		await vi.waitFor(() => expect(bar()).toHaveAttribute("data-state", "never"));
 		expect(bar()).toHaveAttribute("data-testid", "changeset-bar");

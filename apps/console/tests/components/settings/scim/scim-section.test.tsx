@@ -321,7 +321,7 @@ describe("a connection's sheet", () => {
 		await userEvent.click(within(sheet).getByRole("button", { name: "Disconnect" }));
 		const confirm = await screen.findByRole("alertdialog", { name: "Disconnect Okta?" });
 		expect(within(confirm).getByText("The 214 members Okta added stay in acme. You manage them by hand from now on.")).toBeTruthy();
-		expect(within(confirm).getByRole("button", { name: "Disconnect" })).toBeDisabled();
+		expect(within(confirm).getByRole("button", { name: "Disconnect connection" })).toBeDisabled();
 	});
 
 	it("a lapsed plan keeps Revoke and Disconnect, and disables Issue with the plan's sentence", () => {
