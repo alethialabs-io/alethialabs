@@ -217,7 +217,10 @@
       "id": "approvals",
       "title": "Approvals",
       "route": "/[org]/~/approvals",
-      "covers": [],
+      "covers": [
+        "/[org]/~/approvals/[id]",
+        "/[org]/~/approvals/changes/[id]"
+      ],
       "section": "org",
       "plan": "free",
       "stage": "building",
@@ -269,7 +272,8 @@
       "prs": [
         10066,
         10105,
-        10113
+        10113,
+        10118
       ],
       "measurements": null,
       "tutorial": null,
