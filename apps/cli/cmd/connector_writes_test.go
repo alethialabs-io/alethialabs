@@ -64,7 +64,7 @@ func (f *fakeConnectorWriter) ConnectConnector(slug string, fields map[string]st
 }
 
 // connectWith runs runConnectorConnect headless and returns its error and everything it printed.
-func connectWith(t *testing.T, f *fakeConnectorWriter, slug string, opts connectOptions) (error, string) {
+func connectWith(t *testing.T, f *fakeConnectorWriter, slug string, opts connectOptions) (string, error) {
 	t.Helper()
 	prev := noInputMode
 	noInputMode = true
@@ -75,14 +75,14 @@ func connectWith(t *testing.T, f *fakeConnectorWriter, slug string, opts connect
 	stdout, stderr := captureStreams(t, func() {
 		err = runConnectorConnect(p, f, slug, opts)
 	})
-	return err, buf.String() + stdout + stderr
+	return buf.String() + stdout + stderr, err
 }
 
 // TestConnectorConnect_SecretNeverFromAFlag refuses a secret field given with --field, before any
 // request, and the refusal does not repeat the value.
 func TestConnectorConnect_SecretNeverFromAFlag(t *testing.T) {
 	f := &fakeConnectorWriter{}
-	err, out := connectWith(t, f, "cloudflare", connectOptions{Fields: []string{"api_token=" + plantedSecret}})
+	out, err := connectWith(t, f, "cloudflare", connectOptions{Fields: []string{"api_token=" + plantedSecret}})
 	if err == nil || f.calls != 0 {
 		t.Fatalf("a secret in --field was accepted: err=%v calls=%d", err, f.calls)
 	}
@@ -100,7 +100,7 @@ func TestConnectorConnect_FromEnvAndStdin(t *testing.T) {
 	t.Run("from-env", func(t *testing.T) {
 		t.Setenv("CONNECT_TEST_TOKEN", plantedSecret)
 		f := &fakeConnectorWriter{}
-		err, out := connectWith(t, f, "ghcr", connectOptions{
+		out, err := connectWith(t, f, "ghcr", connectOptions{
 			Fields: []string{"username=octocat"}, FromEnv: []string{"password=CONNECT_TEST_TOKEN"},
 		})
 		if err != nil {
@@ -115,7 +115,7 @@ func TestConnectorConnect_FromEnvAndStdin(t *testing.T) {
 	})
 	t.Run("one secret on stdin", func(t *testing.T) {
 		f := &fakeConnectorWriter{}
-		err, out := connectWith(t, f, "cloudflare", connectOptions{SecretStdin: true, Stdin: strings.NewReader(plantedSecret + "\n")})
+		out, err := connectWith(t, f, "cloudflare", connectOptions{SecretStdin: true, Stdin: strings.NewReader(plantedSecret + "\n")})
 		if err != nil || f.fields["api_token"] != plantedSecret {
 			t.Fatalf("connect: %v, %v", err, f.fields)
 		}
@@ -125,7 +125,7 @@ func TestConnectorConnect_FromEnvAndStdin(t *testing.T) {
 	})
 	t.Run("two secrets on stdin", func(t *testing.T) {
 		f := &fakeConnectorWriter{}
-		err, _ := connectWith(t, f, "datadog", connectOptions{SecretStdin: true, Stdin: strings.NewReader("api_key=a\napp_key=b\n")})
+		_, err := connectWith(t, f, "datadog", connectOptions{SecretStdin: true, Stdin: strings.NewReader("api_key=a\napp_key=b\n")})
 		if err != nil || f.fields["api_key"] != "a" || f.fields["app_key"] != "b" {
 			t.Fatalf("connect: %v, %v", err, f.fields)
 		}
@@ -153,7 +153,7 @@ func TestConnectorConnect_Refusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("CONNECT_TEST_UNSET_VAR", "")
 			f := &fakeConnectorWriter{}
-			err, _ := connectWith(t, f, tc.slug, tc.opts)
+			_, err := connectWith(t, f, tc.slug, tc.opts)
 			if err == nil || f.calls != 0 {
 				t.Fatalf("err=%v calls=%d", err, f.calls)
 			}
@@ -169,7 +169,7 @@ func TestConnectorConnect_Refusals(t *testing.T) {
 // writes nothing; an older control plane is refused with where to go.
 func TestConnectorConnect_GitHandsOff(t *testing.T) {
 	f := &fakeConnectorWriter{list: &api.ConnectionList{ConnectorsURL: "https://console.example/acme/~/connectors"}}
-	err, out := connectWith(t, f, "gitlab", connectOptions{})
+	out, err := connectWith(t, f, "gitlab", connectOptions{})
 	if err != nil || f.calls != 0 {
 		t.Fatalf("err=%v calls=%d", err, f.calls)
 	}
@@ -178,7 +178,7 @@ func TestConnectorConnect_GitHandsOff(t *testing.T) {
 	}
 
 	f = &fakeConnectorWriter{listErr: &api.APIError{StatusCode: http.StatusNotFound}}
-	err, _ = connectWith(t, f, "github", connectOptions{})
+	_, err = connectWith(t, f, "github", connectOptions{})
 	var ce *clierr.Error
 	if !errors.As(err, &ce) || ce.Code != clierr.CodeConflict {
 		t.Errorf("older control plane: %v", err)

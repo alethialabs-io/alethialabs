@@ -34,12 +34,12 @@ func jsonPrinter() (*Printer, *bytes.Buffer) {
 }
 
 // connectInteractive runs runConnectorConnect with prompting enabled.
-func connectInteractive(t *testing.T, f *fakeConnectorWriter, slug string, opts connectOptions) (error, string) {
+func connectInteractive(t *testing.T, f *fakeConnectorWriter, slug string, opts connectOptions) (string, error) {
 	t.Helper()
 	p, buf := jsonPrinter()
 	var err error
 	stdout, stderr := captureStreams(t, func() { err = runConnectorConnect(p, f, slug, opts) })
-	return err, buf.String() + stdout + stderr
+	return buf.String() + stdout + stderr, err
 }
 
 // TestConnectorConnect_PickerAndForm picks the first connector the picker offers and asks for its
@@ -48,28 +48,28 @@ func TestConnectorConnect_PickerAndForm(t *testing.T) {
 	t.Run("picked and answered", func(t *testing.T) {
 		stubForm(t, nil)
 		f := &fakeConnectorWriter{}
-		if err, _ := connectInteractive(t, f, "", connectOptions{}); err != nil || f.calls != 1 || f.slug == "" {
+		if _, err := connectInteractive(t, f, "", connectOptions{}); err != nil || f.calls != 1 || f.slug == "" {
 			t.Fatalf("err=%v calls=%d slug=%q", err, f.calls, f.slug)
 		}
 	})
 	t.Run("picker aborted", func(t *testing.T) {
 		stubForm(t, huh.ErrUserAborted)
 		f := &fakeConnectorWriter{}
-		if err, _ := connectInteractive(t, f, "", connectOptions{}); err == nil || f.calls != 0 {
+		if _, err := connectInteractive(t, f, "", connectOptions{}); err == nil || f.calls != 0 {
 			t.Errorf("err=%v calls=%d", err, f.calls)
 		}
 	})
 	t.Run("fields form aborted", func(t *testing.T) {
 		stubForm(t, huh.ErrUserAborted)
 		f := &fakeConnectorWriter{}
-		if err, _ := connectInteractive(t, f, "ghcr", connectOptions{}); err == nil || f.calls != 0 {
+		if _, err := connectInteractive(t, f, "ghcr", connectOptions{}); err == nil || f.calls != 0 {
 			t.Errorf("err=%v calls=%d", err, f.calls)
 		}
 	})
 	t.Run("fields typed", func(t *testing.T) {
 		connStubFormTyping(t, "octocat", plantedSecret)
 		f := &fakeConnectorWriter{}
-		err, out := connectInteractive(t, f, "ghcr", connectOptions{})
+		out, err := connectInteractive(t, f, "ghcr", connectOptions{})
 		if err != nil || f.fields["username"] != "octocat" || f.fields["password"] != plantedSecret {
 			t.Fatalf("err=%v fields=%v", err, f.fields)
 		}
@@ -96,10 +96,10 @@ func TestConnectorConnect_Verdicts(t *testing.T) {
 		t.Error("the output contains the secret")
 	}
 
-	if err, _ := connectWith(t, &fakeConnectorWriter{err: errors.New("down")}, "cloudflare", opts); err == nil {
+	if _, err := connectWith(t, &fakeConnectorWriter{err: errors.New("down")}, "cloudflare", opts); err == nil {
 		t.Error("a failed write was not reported")
 	}
-	if err, _ := connectWith(t, &fakeConnectorWriter{noRecord: true}, "cloudflare", opts); err == nil {
+	if _, err := connectWith(t, &fakeConnectorWriter{noRecord: true}, "cloudflare", opts); err == nil {
 		t.Error("an empty answer was not reported")
 	}
 }
@@ -126,7 +126,7 @@ func TestConnectorConnect_MoreRefusals(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fakeConnectorWriter{}
-			err, _ := connectWith(t, f, tc.slug, tc.opts)
+			_, err := connectWith(t, f, tc.slug, tc.opts)
 			if err == nil || f.calls != 0 {
 				t.Fatalf("err=%v calls=%d", err, f.calls)
 			}
@@ -139,7 +139,7 @@ func TestConnectorConnect_MoreRefusals(t *testing.T) {
 
 // TestConnectorConnect_HandOffFailure reports a Connectors page that could not be read.
 func TestConnectorConnect_HandOffFailure(t *testing.T) {
-	if err, _ := connectWith(t, &fakeConnectorWriter{listErr: errors.New("down")}, "github", connectOptions{}); err == nil {
+	if _, err := connectWith(t, &fakeConnectorWriter{listErr: errors.New("down")}, "github", connectOptions{}); err == nil {
 		t.Error("a failed read was not reported")
 	}
 }
@@ -365,7 +365,7 @@ func TestAgentConnectionsList_Refused(t *testing.T) {
 // to the console rather than doing nothing.
 func TestConnectorConnect_OfferedCloudWithoutACommand(t *testing.T) {
 	cloudsOffer(t, "civo")
-	err, _ := connectWith(t, &fakeConnectorWriter{}, "civo", connectOptions{})
+	_, err := connectWith(t, &fakeConnectorWriter{}, "civo", connectOptions{})
 	if err == nil || !strings.Contains(err.Error(), "no connector command") {
 		t.Errorf("err = %v", err)
 	}
