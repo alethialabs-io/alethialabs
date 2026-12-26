@@ -21,7 +21,9 @@ import {
 	type DimensionWithValues,
 	listAssignmentsFor,
 	listDimensionsWithValues,
+	queryClassificationDimensionsPage,
 } from "@/lib/queries/classification";
+import { type KeysetListPage, type KeysetTextPageRequest, keysetTextPageInput } from "@/lib/queries/keyset";
 import { query } from "@/lib/rpc/base";
 import { resourceKindSchema } from "@/lib/validations/classification";
 
@@ -90,6 +92,27 @@ export async function readDimensions(search?: string): Promise<DimensionDTO[]> {
 		}),
 	);
 	return dims.map((d) => toDimensionDTO(d, byValue, byDimension));
+}
+
+/**
+ * Settings · Classification's rail: one keyset page of the taxonomy, searched server-side
+ * (`queryClassificationDimensionsPage`), with the same org-wide usage counts merged as
+ * {@link readDimensions}. `org:view`.
+ */
+export async function readDimensionsPage(
+	search: string | undefined,
+	page: KeysetTextPageRequest,
+): Promise<KeysetListPage<DimensionDTO, null>> {
+	const actor = await authorize("view", { type: "org" });
+	const { cut, byValue, byDimension } = await withScope(
+		{ ownerId: actor.userId, orgId: actor.orgId },
+		async (tx) => ({
+			cut: await queryClassificationDimensionsPage(tx, search, page),
+			byValue: await countAssignmentsByValue(tx),
+			byDimension: await countResourcesByDimension(tx),
+		}),
+	);
+	return { ...cut, rows: cut.rows.map((d) => toDimensionDTO(d, byValue, byDimension)) };
 }
 
 /**
@@ -167,6 +190,11 @@ export const classificationRouter = {
 	dimensions: query
 		.input(z.object({ search: z.string().max(200).optional() }))
 		.handler(({ input }) => readDimensions(input.search?.trim() || undefined)),
+	dimensionsPage: query
+		.input(z.object({ search: z.string().max(200).optional(), ...keysetTextPageInput("uuid") }))
+		.handler(({ input }) =>
+			readDimensionsPage(input.search?.trim() || undefined, { cursor: input.cursor, limit: input.limit }),
+		),
 	canEdit: query.handler(() => readCanEditClassification()),
 	assignments: query
 		.input(z.object({ kind: resourceKindSchema, resourceId: rowId }))

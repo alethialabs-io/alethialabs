@@ -16,6 +16,7 @@ import {
 	unassignClassification,
 } from "@/app/server/actions/classification/assignments";
 import type { DimensionDTO } from "@/app/server/actions/classification/dimensions";
+import type { NormalizedClassificationQuery } from "@/components/classification/classification-filters";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ResourceKind } from "@/lib/db/schema/enums";
 import type { AssignedValue } from "@/lib/queries/classification";
@@ -31,6 +32,18 @@ export function classificationReadKeys(): QueryKey[] {
 export function dimensionsInput(search?: string): { search?: string } {
 	const q = search?.trim();
 	return q ? { search: q } : {};
+}
+
+/**
+ * The query key of Settings · Classification's rail for `query` — the infinite key `useKeysetList`
+ * reads `classification.dimensionsPage` under, so a write can patch the rail optimistically.
+ */
+export function classificationPageKey(query: NormalizedClassificationQuery): QueryKey {
+	return orpc.classification.dimensionsPage.infiniteOptions({
+		input: (cursor: string | null) => (cursor === null ? query : { ...query, cursor }),
+		initialPageParam: null,
+		getNextPageParam: (last) => last.nextCursor,
+	}).queryKey;
 }
 
 /**
