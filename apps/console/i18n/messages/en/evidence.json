@@ -438,7 +438,7 @@
 		"sealed": "Sealed into",
 		"sealedValue": "The receipt of this deploy.",
 		"openReceipt": "Open receipt",
-		"whenEnds": "When it ends, nothing changes in the running environment. The next deploy stops on this check unless the design is fixed.",
+		"whenEnds": "When it ends, nothing changes in the running environment. The next deploy stops on this check unless the design is fixed or the exception is renewed.",
 		"close": "Close",
 		"end": "End exception…",
 		"endTitle": "End this exception",
