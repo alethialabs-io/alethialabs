@@ -199,9 +199,11 @@
         "empty": "unmeasured",
         "error": "ok",
         "overlays": [
-          "sheet"
+          "alert-dialog (approve a destroy, a delete or a release; keyboard help)"
         ],
-        "notes": []
+        "notes": [
+          "The inbox: the rail beside the open request, keyset paging per tab, selection in the URL (?selected=, ?change=). No side sheet."
+        ]
       },
       "cli": [
         "approve",
@@ -232,7 +234,9 @@
         10098
       ],
       "prs": [
-        10066
+        10066,
+        10105,
+        10113
       ],
       "measurements": null,
       "tutorial": null,
