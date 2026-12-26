@@ -212,6 +212,9 @@ describe("turning it on and off", () => {
 		expect(within(list).getByText("No name")).toBeTruthy();
 		expect(within(list).getAllByRole("row").filter((r) => r.hasAttribute("data-list-item"))).toHaveLength(3);
 		expect(within(list).getByText(/Members outside the verified domains never can/)).toBeTruthy();
+		// Rung 3 (#10094): the organization's name is typed before it can be confirmed.
+		expect(within(dialog).getByRole("button", { name: "Require single sign-on" })).toBeDisabled();
+		await user.type(within(dialog).getByRole("textbox"), "acme");
 		await user.click(within(dialog).getByRole("button", { name: "Require single sign-on" }));
 		await waitFor(() => expect(h.setSsoEnforcement).toHaveBeenCalledWith({ enforced: true }));
 		await waitFor(() =>
@@ -245,7 +248,9 @@ describe("turning it on and off", () => {
 		renderCard(state());
 		const user = userEvent.setup();
 		await user.click(screen.getByRole("button", { name: "Turn on…" }));
-		await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Require single sign-on" }));
+		const dialog = await screen.findByRole("alertdialog");
+		await user.type(within(dialog).getByRole("textbox"), "acme");
+		await user.click(within(dialog).getByRole("button", { name: "Require single sign-on" }));
 		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 		expect(h.toast.success).not.toHaveBeenCalled();
 	});
