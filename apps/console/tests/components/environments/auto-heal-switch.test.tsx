@@ -108,7 +108,9 @@ describe("AutoHealSwitch", () => {
 		expect(cached(client).find((r) => r.environmentId === "env-prod")?.autoHeal).toBe(true);
 		expect(cached(client).find((r) => r.environmentId === "env-dev")?.autoHeal).toBe(false);
 		settle();
-		await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Auto-heal on for production"));
+		// The switch is the confirmation: no toast (#10094).
+		await waitFor(() => expect(screen.getByRole("switch", { name: "Toggle auto-heal for production" })).toBeEnabled());
+		expect(h.toast.success).not.toHaveBeenCalled();
 	});
 
 	it("pending is per environment: one row's write in flight disables that row only, and the other still writes", async () => {

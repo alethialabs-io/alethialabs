@@ -60,8 +60,8 @@ export function DestroyEnvironmentFromList({
 			orpc.environments.key(),
 			orpc.workspace.environments.key(),
 		],
-		successMessage: (data) =>
-			data.queued > 1 ? t("queuedMany", { count: data.queued }) : t("queued"),
+		// The destroy runs as a job, which is not on this list.
+		outcome: { on: "elsewhere", say: (data) => (data.queued > 1 ? t("queuedMany", { count: data.queued }) : t("queued")) },
 	});
 	const targetId = target?.id ?? null;
 

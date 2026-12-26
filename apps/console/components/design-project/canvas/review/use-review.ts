@@ -164,7 +164,7 @@ function useCommit(
 	return useActionMutation((input: CommitInput) => sink.commit(input), {
 		invalidates: reviewKeys(),
 		onRefusal: (error) => onRefused(error.message),
-		successMessage: t("queued"),
+		outcome: { on: "elsewhere", say: () => t("queued") },
 		onSuccess: onQueued,
 	});
 }
@@ -260,6 +260,7 @@ export function useReview(scope: ReviewScope): ReviewController {
 	const requested = useRef<string | null>(null);
 
 	const plan = useActionMutation((input: ChangesetInput) => sink.plan(input), {
+		outcome: { on: "screen" },
 		invalidates: reviewKeys(),
 		onRefusal: (error) => setPlanRefusal(error.message),
 		onSuccess: (data, variables) => {
