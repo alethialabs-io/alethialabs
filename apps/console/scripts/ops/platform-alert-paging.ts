@@ -14,7 +14,7 @@
 //   2. the channel the operator names (`--channel-type`, `--channel-name`): reused by name, or created
 //      the way the Alerts page creates one — the same zod validator, the same encryption, and a real
 //      test delivery through the channel's sender BEFORE the row is saved, so it never exists
-//      unverified. A secret destination (webhook/Slack/… URL, PagerDuty routing key) is read from
+//      unverified. A secret destination (a webhook or chat URL, a PagerDuty routing key) is read from
 //      ALETHIA_PAGING_CHANNEL_SECRET, which the `platform-alert-paging` creds profile supplies; it is
 //      never an argument and never printed;
 //   3. one rule per event of the catalog's "Platform health" group, bound to that channel, validated
@@ -35,7 +35,7 @@
 //   pnpm creds prod-env,platform-alert-paging -- env NODE_PATH=scripts/e2e/node-stubs \
 //     pnpm -C apps/console exec tsx scripts/ops/platform-alert-paging.ts \
 //     --org-slug alethia-ops [--org-name "Alethia Operations" --owner-email ops@…] \
-//     --channel-type slack --channel-name "Platform on-call" \
+//     --channel-type pagerduty --channel-name "Platform on-call" \
 //     [--recipients a@…,b@…] [--dry-run] [--write-vault] [--skip-test-alert]
 //
 //   … platform-alert-paging.ts --vault-only --org-id <uuid> [--dry-run]
@@ -53,7 +53,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { alertChannelType } from "@/lib/db/schema/enums";
+import { CREATABLE_CHANNEL_TYPES } from "@/lib/alerts/destination-types";
 import type * as SsrfModule from "@/lib/net/ssrf-guard";
 import type * as ProvisionModule from "@/lib/platform/provision";
 import {
@@ -82,7 +82,7 @@ const TEST_WAIT_MS = 45_000;
 
 const USAGE = `Usage:
   platform-alert-paging.ts (--org-id <uuid> | --org-slug <slug> [--org-name <name> --owner-email <email>])
-                           --channel-type <${alertChannelType.enumValues.join("|")}> --channel-name <name>
+                           --channel-type <${CREATABLE_CHANNEL_TYPES.join("|")}> --channel-name <name>
                            [--recipients a@x,b@y] [--dry-run] [--write-vault] [--skip-test-alert]
   platform-alert-paging.ts --vault-only --org-id <uuid> [--dry-run]
 
@@ -144,8 +144,8 @@ export function parseCli(argv: string[], env: Readonly<Partial<Record<string, st
 		org = { by: "slug", slug: slug ?? "", ...(name && ownerEmail ? { create: { name, ownerEmail } } : {}) };
 	}
 
-	const type = z.enum(alertChannelType.enumValues).safeParse(values["channel-type"]);
-	if (!type.success) throw new UsageError(`--channel-type must be one of ${alertChannelType.enumValues.join(", ")}.`);
+	const type = z.enum(CREATABLE_CHANNEL_TYPES).safeParse(values["channel-type"]);
+	if (!type.success) throw new UsageError(`--channel-type must be one of ${CREATABLE_CHANNEL_TYPES.join(", ")}.`);
 	const channelName = values["channel-name"]?.trim();
 	if (!channelName) throw new UsageError("--channel-name is required.");
 	const recipients = (values.recipients ?? "")
@@ -386,6 +386,9 @@ async function databaseStore(): Promise<PagingStore> {
 				enabled: true,
 				is_verified: false,
 				last_verified_at: null,
+				retired_reason: null,
+				retired_at: null,
+				owners_notified_at: null,
 				created_by: createdBy,
 				created_at: now,
 				updated_at: now,

@@ -73,6 +73,7 @@ const channel: ChannelDTO = {
 	recipients: ["ops@e2e.test"],
 	has_secret: false,
 	last_verified_at: null,
+	retired_reason: null,
 };
 
 const policy: PolicyDTO = {

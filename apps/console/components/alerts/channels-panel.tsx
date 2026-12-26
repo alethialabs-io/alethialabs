@@ -21,7 +21,7 @@
 // "No channels yet" only once the org's channels were read and there are none.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Send, Trash2 } from "lucide-react";
+import { AlertCircle, KeyRound, Plus, Send, Trash2 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAlertsLabels, useChannelFormMessages } from "@/components/alerts/alerts-labels";
@@ -35,9 +35,11 @@ import {
 	type ChannelDTO,
 	deleteChannel,
 	type PolicyDTO,
+	rotateChannelSecret,
 	setChannelEnabled,
 	updateChannel,
 } from "@/app/server/actions/alerts";
+import { SigningSecretDialog } from "@/components/alerts/signing-secret-dialog";
 import type { AlertsHub } from "@/components/alerts/alerts-hub";
 import { AlertsPanelSkeleton } from "@/components/alerts/alerts-skeleton";
 import {
@@ -406,12 +408,16 @@ function ChannelDetail({
 	const t = useTranslations("alerts.channels");
 	const tt = useTranslations("alerts.types");
 	const labels = useAlertsLabels();
+	// A destination Alethia switched off. One of a retired type is read-only (it can only be deleted);
+	// a Teams one on a retired connector URL stays editable, so a Workflows URL can bring it back.
+	const retired = channel.retired_reason;
 	// Editable only once the form holds this channel's values; until then the saved ones show.
-	const editable = canManage && formReady;
+	const editable = canManage && formReady && retired !== "type_removed";
+	// A rotated webhook secret, held only while the show-once dialog is open.
+	const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
 	// Each field's `id`, paired with its `<Label htmlFor>` so the label names it.
 	const routingKeyId = useId();
 	const urlId = useId();
-	const secretId = useId();
 	const nameErrorId = useId();
 	const [disableConfirm, setDisableConfirm] = useState(false);
 	const [watchedRecipients] = useWatch({ control: form.control, name: ["recipients"] });
@@ -424,9 +430,12 @@ function ChannelDetail({
 		successMessage: t("saved"),
 		// The saved values are what the form now holds; the credential fields go back to blank
 		// ("keep the stored one"), so nothing reads as unsaved after a save.
-		onSuccess: () =>
-			form.reset({ ...form.getValues(), url: "", signingSecret: "", routingKey: "" }),
+		onSuccess: () => form.reset({ ...form.getValues(), url: "", routingKey: "" }),
 		form: { instance: form, fields: CHANNEL_SERVER_FIELDS },
+	});
+	const rotate = useActionMutation(rotateChannelSecret, {
+		invalidates: alertsKeys(),
+		onSuccess: (out) => setRotatedSecret(out.signingSecret),
 	});
 	const toggle = useActionMutation(setChannelEnabled, {
 		invalidates: alertsKeys(),
@@ -593,27 +602,46 @@ function ChannelDetail({
 								<p className="text-destructive text-xs">{errors.url.message}</p>
 							)}
 						</div>
-						{channel.type === "webhook" && editable && (
+						{channel.type === "webhook" && (
 							<div className="space-y-2">
 								<div className="flex items-center gap-1.5">
-									<Label htmlFor={secretId}>{t("signingSecret")}</Label>
+									<Label>{t("signingSecret")}</Label>
 									<FieldHelp title={t("signingSecret")}>
 										{t.rich("signingSecretHelp", {
 											code: (chunks) => <code className="font-mono">{chunks}</code>,
 										})}
 									</FieldHelp>
 								</div>
-								<Input
-									id={secretId}
-									placeholder={t("keepCurrent")}
-									className="font-mono text-xs"
-									{...form.register("signingSecret")}
+								{editable && (
+									<Button
+										variant="outline"
+										size="sm"
+										onClick={() => rotate.mutate({ id: channel.id })}
+										pending={rotate.isPending}
+									>
+										<KeyRound className="size-3.5" />
+										{t("rotateSecret")}
+									</Button>
+								)}
+								<SigningSecretDialog
+									secret={rotatedSecret}
+									rotated
+									onClose={() => setRotatedSecret(null)}
 								/>
 							</div>
 						)}
 					</div>
 				)}
 			</div>
+
+			{retired && (
+				<div className="flex items-start gap-2.5 border-b border-border/60 bg-muted/20 p-5 text-ui-xs text-muted-foreground">
+					<AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+					<p className="leading-relaxed">
+						{retired === "type_removed" ? t("retiredType", { name: meta.name }) : t("retiredTeamsUrl")}
+					</p>
+				</div>
+			)}
 
 			{/* enable — standalone, confirm on disable; shown to every viewer, usable by a manager */}
 			<div className="flex items-center justify-between gap-4 border-b border-border/60 p-5">
@@ -638,7 +666,7 @@ function ChannelDetail({
 					<Switch
 						aria-label={t("enabled")}
 						checked={channel.enabled}
-						disabled={togglePending}
+						disabled={togglePending || (retired !== null && !channel.enabled)}
 						onCheckedChange={onToggle}
 					/>
 				</DisabledReason>

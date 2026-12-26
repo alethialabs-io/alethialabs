@@ -65,6 +65,7 @@ const channel: ChannelDTO = {
 	recipients: ["ops@e2e.test"],
 	has_secret: false,
 	last_verified_at: null,
+	retired_reason: null,
 };
 
 const hub: AlertsHub = {
@@ -244,7 +245,7 @@ describe("the inline policy editor tracks dirty state", () => {
 		id: "33333333-3333-4333-8333-333333333333",
 		name: "Deploy failures",
 		description: null,
-		event_patterns: ["system.job.failed"],
+		event_patterns: ["system.deploy.failed"],
 		is_security: false,
 		severity: "warning",
 		match: {},

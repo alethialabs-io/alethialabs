@@ -111,12 +111,12 @@ async function main() {
 	invalidateOrgRules(ORG);
 
 	// ── Test 1: ops emit → delivery → signed webhook ───────────────────────────
-	const n1 = await emitAlertEvent(ORG, "system.job.failed", {
+	const n1 = await emitAlertEvent(ORG, "system.deploy.failed", {
 		title: "Deploy failed: DEPLOY",
 		severity: "critical",
 		job_id: "job-test-1",
 	});
-	check("emit(system.job.failed) creates 1 delivery", n1 === 1, `got ${n1}`);
+	check("emit(system.deploy.failed) creates 1 delivery", n1 === 1, `got ${n1}`);
 
 	// Wait for the fire-and-forget dispatch to deliver.
 	let sent: typeof alertDeliveries.$inferSelect | undefined;
@@ -143,13 +143,13 @@ async function main() {
 	}
 
 	// ── Test 2: throttle collapses a repeat of the same subject ────────────────
-	const n2 = await emitAlertEvent(ORG, "system.job.failed", {
+	const n2 = await emitAlertEvent(ORG, "system.deploy.failed", {
 		title: "Deploy failed again",
 		severity: "critical",
 		job_id: "job-test-1", // same subject → throttled
 	});
 	check("throttle: repeat of same subject → 0 deliveries", n2 === 0, `got ${n2}`);
-	const n2b = await emitAlertEvent(ORG, "system.job.failed", {
+	const n2b = await emitAlertEvent(ORG, "system.deploy.failed", {
 		title: "Different job",
 		severity: "critical",
 		job_id: "job-test-2", // different subject → fires
@@ -186,7 +186,7 @@ async function main() {
 			org_id: ORG,
 			rule_id: policy.id,
 			channel_id: channel.id,
-			event_key: "system.job.failed",
+			event_key: "system.deploy.failed",
 			dedupe_key: "verify-claim",
 			context: { title: "claim test" },
 			status: "pending",
