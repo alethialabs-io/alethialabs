@@ -745,9 +745,6 @@
 			"fix": "Fix settings",
 			"retry": "Retry now",
 			"gaps": "Possible gaps are recorded in the activity log. <link>View gaps</link>",
-			"pauseTitle": "Pause streaming to “{name}”?",
-			"pauseConfirm": "Pause streaming",
-			"pausing": "Pausing…",
 			"deleteTitle": "Delete destination “{name}”?",
 			"deleteConfirm": "Delete destination",
 			"deleting": "Deleting…"
