@@ -236,7 +236,7 @@ describe("setting up", () => {
 		expect(within(dialog).getAllByText("ba_scim_credential_Vn7cT1mQe4Rb.secret-value")).toHaveLength(1);
 		await userEvent.click(within(dialog).getByRole("button", { name: "I've copied it" }));
 		await waitFor(() => expect(screen.queryByText("ba_scim_credential_Vn7cT1mQe4Rb.secret-value")).toBeNull());
-		expect(h.toast.success).toHaveBeenCalledWith("Entra ID is connected", expect.anything());
+		expect(h.toast.success).toHaveBeenCalledWith(expect.stringMatching(/^Entra ID is connected\. It starts provisioning when you turn it on in /));
 	});
 
 	it("refuses an empty name in the form, and says the server's refusal inside the sheet", async () => {

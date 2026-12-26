@@ -218,9 +218,9 @@ describe("turning it on and off", () => {
 		await user.click(within(dialog).getByRole("button", { name: "Require single sign-on" }));
 		await waitFor(() => expect(h.setSsoEnforcement).toHaveBeenCalledWith({ enforced: true }));
 		await waitFor(() =>
-			expect(h.toast.success).toHaveBeenCalledWith("Single sign-on enforced", {
-				description: "Members must now sign in through okta.",
-			}),
+			expect(h.toast.success).toHaveBeenCalledWith(
+				"Single sign-on enforced. Members must now sign in through okta.",
+			),
 		);
 	});
 
@@ -266,9 +266,9 @@ describe("turning it on and off", () => {
 		await user.click(within(dialog).getByRole("button", { name: "Stop requiring it" }));
 		await waitFor(() => expect(h.setSsoEnforcement).toHaveBeenCalledWith({ enforced: false }));
 		await waitFor(() =>
-			expect(h.toast.success).toHaveBeenCalledWith("Single sign-on no longer enforced", {
-				description: "Members can again enter acme however they signed in.",
-			}),
+			expect(h.toast.success).toHaveBeenCalledWith(
+				"Single sign-on no longer enforced. Members can again enter acme however they signed in.",
+			),
 		);
 	});
 });

@@ -41,7 +41,7 @@ import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { createContext, useContext, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import {
 	deleteClaimGroup,
 	deleteGroupMapping,
@@ -172,8 +172,9 @@ function GroupMappingBody({ bootstrap, mappings, mode, orgName, orgSlug }: BodyP
 	const apply = useActionMutation(reconcileGroupMappingsNow, {
 		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
+		// What it changed lands on Members (row 3).
 		onSuccess: (result) =>
-			toast.success(t("applied"), { description: reconcileSummary(result.reconciled, locale) }),
+			notify.done(t("applied", { summary: reconcileSummary(result.reconciled, locale) }), { subject: "group-mapping:apply" }),
 	});
 
 	return (
@@ -325,12 +326,12 @@ function ClaimGroupsBlock({
 	const remove = useActionMutation(deleteClaimGroup, {
 		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
-		onSuccess: (result) =>
-			toast.success(
-				result.mappingsRemoved > 0
-					? t("claimDeletedWith", { count: result.mappingsRemoved })
-					: t("claimDeleted"),
-			),
+		// The row goes; only the mappings it took with it are news (row 3), so only they are said.
+		onSuccess: (result) => {
+			if (result.mappingsRemoved > 0) {
+				notify.done(t("claimDeletedWith", { count: result.mappingsRemoved }), { subject: "group-mapping:claim" });
+			}
+		},
 	});
 	const cells = useMemo<ClaimCells>(
 		() => ({ rename: (g) => setDialog({ renaming: g }), remove: (g) => setDeleting(g) }),
@@ -518,7 +519,11 @@ function MappingsBlock({
 	const remove = useActionMutation(deleteGroupMapping, {
 		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
-		onSuccess: (result) => toast.success(t("mappingRemoved"), { description: reconcileSummary(result.undone, locale) }),
+		// What it undid lands on Members (row 3).
+		onSuccess: (result) =>
+			notify.done(t("mappingRemoved", { summary: reconcileSummary(result.undone, locale) }), {
+				subject: "group-mapping:remove",
+			}),
 	});
 	const cells = useMemo<MappingCells>(
 		() => ({ source: bootstrap.groupSource, mode, remove: (m) => setRemoving(m) }),

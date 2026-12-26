@@ -8,7 +8,7 @@ import { ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { cn } from "@repo/ui/utils";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { useStore } from "zustand";
 import {
 	destroyEnvironmentAction,
@@ -391,7 +391,7 @@ function CanvasInner({
 		const nodes = actions.nodes();
 		const parsed = designSaveSchema.safeParse(graphToForm(nodes));
 		if (!parsed.success) {
-			toast.error(saveRefusalMessage(schemaIssues(nodes, parsed.error.issues)));
+			notify.problem(saveRefusalMessage(schemaIssues(nodes, parsed.error.issues)), { subject: "design:save" });
 			return;
 		}
 		// The revision is the hash of the design as the server will READ it back, and the read
