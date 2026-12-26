@@ -31,7 +31,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import type { SsoProviderRow } from "@/app/server/actions/sso";
 import { setSsoEnforcement } from "@/app/server/actions/sso-enforcement";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
@@ -139,14 +139,12 @@ export function EnforcementCard({ state, providers, orgName, orgSlug }: Enforcem
 		// shows the true state.
 		onSuccess: (result) => {
 			if (!result.changed) return;
+			// The badge shows the state; what it means for every member's next sign-in is not on
+			// screen, so it is said once (row 3).
 			if (result.enforced) {
-				toast.success(t("enforcedToast"), {
-					description: t("enforcedToastDescription", { provider: providerLabel }),
-				});
+				notify.done(t("enforcedToast", { provider: providerLabel }), { subject: "sso:enforcement" });
 			} else {
-				toast.success(t("relaxedToast"), {
-					description: t("relaxedToastDescription", { org: orgName }),
-				});
+				notify.done(t("relaxedToast", { org: orgName }), { subject: "sso:enforcement" });
 			}
 		},
 	});

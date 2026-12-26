@@ -827,8 +827,10 @@ describe("onTurnRefused", () => {
 		await waitFor(() => expect(reloads).toHaveBeenCalledWith(THREAD));
 		expect(await screen.findByText("Another message in this conversation is being answered")).toBeTruthy();
 		await waitFor(() =>
+			// It stays until read, with a Retry that runs the reload again.
 			expect(toastError).toHaveBeenCalledWith(
 				"The conversation could not be reloaded. Reopen it to see its latest messages.",
+				expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }),
 			),
 		);
 	});

@@ -24,7 +24,7 @@ import { formatRelative } from "@repo/format";
 import { ArrowUpCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 
 const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
 
@@ -74,15 +74,19 @@ export function VersionsPanel() {
 
 	// "Update all" queues one job per runner, so it is confirmed first, naming the runners it will
 	// touch. The confirmation runs the batch itself and closes only once it has been sent; the
-	// outcome (all queued, or which runners were not) is one toast.
+	// outcome is one message: all queued (the jobs are elsewhere, row 3), or which runners were not
+	// (a problem that stays until read, row 9).
 	const confirmable = {
 		isPending: updateAll.isPending,
 		mutate: (batch: RunnerRef[], options?: { onSuccess?: () => void; onSettled?: () => void }) => {
 			updateAll.mutate(batch, {
 				onSuccess: ({ queued, failed }) => {
 					if (failed.length === 0)
-						toast.success(t("queued", { count: queued.length }));
-					else toast.warning(updateAllPartialMessage(tAll, queued.length, failed.map((r) => r.name)));
+						notify.done(t("queued", { count: queued.length }), { subject: "runners:update-all" });
+					else
+						notify.problem(updateAllPartialMessage(tAll, queued.length, failed.map((r) => r.name)), {
+							subject: "runners:update-all",
+						});
 					options?.onSuccess?.();
 				},
 				onSettled: options?.onSettled,
