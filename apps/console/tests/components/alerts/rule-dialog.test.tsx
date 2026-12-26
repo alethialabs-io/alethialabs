@@ -98,8 +98,8 @@ beforeEach(() => {
 	h.replace.mockReset();
 	for (const fn of Object.values(actions)) fn.mockReset();
 	for (const fn of Object.values(toasts)) fn.mockReset();
-	h.handlers["alerts.ruleStats"] = () => [{ ruleId: "r1", fired7d: 3, sent7d: 5, today: 0, daily: [] }];
-	h.handlers["alerts.routing"] = () => ({ openBySignal: [], failing: [], noisyRuleIds: [] });
+	h.handlers["alerts.ruleStats"] = async () => [{ ruleId: "r1", fired7d: 3, sent7d: 5, today: 0, daily: [] }];
+	h.handlers["alerts.routing"] = async () => ({ openBySignal: [], failing: [], noisyRuleIds: [] });
 });
 
 describe("rule dialogs", () => {

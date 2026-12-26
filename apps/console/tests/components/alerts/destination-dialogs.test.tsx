@@ -102,8 +102,8 @@ beforeEach(() => {
 	h.push.mockReset();
 	h.replace.mockReset();
 	for (const fn of Object.values(actions)) fn.mockReset();
-	h.handlers["alerts.routing"] = () => ({ openBySignal: [], failing: [], noisyRuleIds: [] });
-	h.handlers["alerts.deliveries"] = () => ({
+	h.handlers["alerts.routing"] = async () => ({ openBySignal: [], failing: [], noisyRuleIds: [] });
+	h.handlers["alerts.deliveries"] = async () => ({
 		rows: [
 			{
 				id: "d1",

@@ -25,7 +25,7 @@ export const CREATABLE_CHANNEL_TYPES = [
 export type CreatableChannelType = (typeof CREATABLE_CHANNEL_TYPES)[number];
 
 /** Whether `type` is one a person can create. */
-export function isCreatableChannelType(type: AlertChannelType): type is CreatableChannelType {
+export function isCreatableChannelType(type: string): type is CreatableChannelType {
 	return CREATABLE_CHANNEL_TYPES.some((t) => t === type);
 }
 

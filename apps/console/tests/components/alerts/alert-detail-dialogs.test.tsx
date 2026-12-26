@@ -104,8 +104,8 @@ function renderAt(query: string, canManage = true, canRespond = canManage) {
 beforeEach(() => {
 	h.push.mockReset();
 	for (const fn of Object.values(actions)) fn.mockReset();
-	h.handlers["alerts.alert"] = () => DETAIL;
-	h.handlers["alerts.delivery"] = () => DELIVERY;
+	h.handlers["alerts.alert"] = async () => DETAIL;
+	h.handlers["alerts.delivery"] = async () => DELIVERY;
 });
 
 describe("alert and delivery dialogs", () => {
@@ -132,7 +132,7 @@ describe("alert and delivery dialogs", () => {
 	});
 
 	it("a link to an alert that aged out says so", async () => {
-		h.handlers["alerts.alert"] = () => null;
+		h.handlers["alerts.alert"] = async () => null;
 		renderAt(`alert=${DETAIL.alert.id}`);
 		expect(await screen.findByText("Alert not found")).toBeInTheDocument();
 	});

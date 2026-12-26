@@ -185,9 +185,8 @@ function SignalPicker({
 	const groups = MAP_GROUPS.filter((g) => g.id !== "alerting")
 		.map((g) => ({
 			g,
-			items: MAP_SIGNALS.filter(
+			items: g.signals.filter(
 				(s) =>
-					s.group === g.id &&
 					s.kind !== "builtin" &&
 					!exclude.includes(s.key) &&
 					(!q || `${tm(`signal.${s.id}`)} ${tm(`desc.${s.id}`)} ${tm(`group.${g.id}`)}`.toLowerCase().includes(q)),
@@ -388,8 +387,8 @@ function RuleFormDialog({
 			shouldValidate: true,
 		});
 	};
-	const set = <K extends "projectMode" | "stageMode" | "repeat" | "notifyOnResolve">(k: K, v: RuleFormValues[K]) =>
-		form.setValue(k, v, { shouldDirty: true, shouldValidate: true });
+	/** How a choice in the form is written: it dirties the form and re-checks it. */
+	const CHANGE = { shouldDirty: true, shouldValidate: true } as const;
 
 	return (
 		<>
@@ -488,7 +487,7 @@ function RuleFormDialog({
 													<SegmentedControl
 														label={t("projects")}
 														value={values.projectMode}
-														onChange={(v) => !readOnly && set("projectMode", v)}
+														onChange={(v) => !readOnly && form.setValue("projectMode", v, CHANGE)}
 														options={[
 															{ value: "all", label: t("allProjects") },
 															{ value: "some", label: t("choose") },
@@ -508,7 +507,7 @@ function RuleFormDialog({
 													<SegmentedControl
 														label={t("environments")}
 														value={values.stageMode}
-														onChange={(v) => !readOnly && set("stageMode", v)}
+														onChange={(v) => !readOnly && form.setValue("stageMode", v, CHANGE)}
 														options={[
 															{ value: "any", label: t("anyStage") },
 															{ value: "production", label: t("production") },
@@ -583,7 +582,7 @@ function RuleFormDialog({
 											<SegmentedControl
 												label={t("whileOpen")}
 												value={values.repeat}
-												onChange={(v) => !readOnly && set("repeat", v)}
+												onChange={(v) => !readOnly && form.setValue("repeat", v, CHANGE)}
 												options={[
 													{ value: "once", label: t("tellOnce") },
 													{ value: "1h", label: t("remindHour") },
@@ -600,7 +599,7 @@ function RuleFormDialog({
 													id="rule-on-resolve"
 													disabled={readOnly}
 													checked={values.notifyOnResolve}
-													onCheckedChange={(c) => set("notifyOnResolve", c === true)}
+													onCheckedChange={(c) => form.setValue("notifyOnResolve", c === true, CHANGE)}
 												/>
 												<label htmlFor="rule-on-resolve" className="text-ui-sm">
 													{t("notifyOnResolve")}
