@@ -49,6 +49,8 @@ export function ExportDialog({
 	const groupId = useId();
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const prepare = useActionMutation(prepareEvidenceExportAction, {
+		// Preparing a bundle changes nothing any list shows; the result is this window's ready state.
+		invalidates: [],
 		onRefusal: (error) => setRefusal(error.message),
 	});
 	const ready = prepare.data ?? null;
