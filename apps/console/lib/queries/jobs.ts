@@ -276,9 +276,10 @@ function attentionPass(tx: Tx, scope: JobsScope, query: JobsFilterQuery, now: Da
 	// window (it reads completed_at); the rule then drops whatever this slack let through.
 	const candidateSince = new Date(now.getTime() - 2 * ATTENTION_WINDOW_MS);
 	const queuedBefore = new Date(now.getTime() - ATTENTION_QUEUED_MS);
+	// A raw template takes text, not a Date: postgres-js refuses a Date parameter outside a typed column.
 	const waiting = sql`exists (
 		select 1 from apply_approvals pending
-		where pending.plan_job_id = "jobs"."id" and pending.status = 'pending' and pending.expires_at > ${now}
+		where pending.plan_job_id = "jobs"."id" and pending.status = 'pending' and pending.expires_at > ${now.toISOString()}::timestamptz
 	)`;
 	return listRead(tx)
 		.where(
