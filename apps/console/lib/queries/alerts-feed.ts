@@ -64,7 +64,7 @@ export async function queryAlertsFeed(orgId: string): Promise<AlertsFeed> {
 				severity: alerts.severity,
 				events: alerts.events,
 				last_at: alerts.last_at,
-				project_name: projects.name,
+				project_name: projects.project_name,
 				environment_name: projectEnvironments.name,
 			})
 			.from(alerts)
@@ -122,7 +122,7 @@ const RECORD_COLUMNS = {
 	context: alerts.context,
 	project_id: alerts.project_id,
 	environment_id: alerts.environment_id,
-	project_name: projects.name,
+	project_name: projects.project_name,
 	environment_name: projectEnvironments.name,
 };
 
