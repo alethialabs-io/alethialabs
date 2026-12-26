@@ -54,7 +54,9 @@ test.describe("Hero happy-path", () => {
 		//    connection.
 		await page.goto(`/${orgSlug}/~/connectors`);
 		await expect(page.getByRole("heading", { name: "Connect your first cloud account", exact: true })).toBeVisible();
-		await expect(page.getByRole("button", { name: "Connect Amazon Web Services", exact: true })).toBeVisible();
+		// Hetzner, a token cloud, is offered on every instance; the keyless clouds need the OIDC
+		// issuer, which this job does not configure, so Start here leaves them out.
+		await expect(page.getByRole("button", { name: "Connect Hetzner Cloud", exact: true })).toBeVisible();
 
 		// 4. Design a project. `~/new` is one screen: pick the "Blank" starting point, name it,
 		//    create. Blank needs no cloud identity (an empty project, cloud chosen later on the

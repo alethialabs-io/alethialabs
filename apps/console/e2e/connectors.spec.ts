@@ -27,7 +27,9 @@ test.describe("Connectors page", () => {
 	test("a brand-new org lands on Start here, with each step's providers", async ({ authedPage: page, orgSlug }) => {
 		await page.goto(`/${orgSlug}/~/connectors`);
 		await expect(startHere(page)).toBeVisible();
-		await expect(page.getByRole("button", { name: "Connect Amazon Web Services", exact: true })).toBeVisible();
+		// Hetzner is a token cloud: offered whether or not this instance has an OIDC issuer (the
+		// release-gate job has none, so the keyless clouds are left out of Start here there).
+		await expect(page.getByRole("button", { name: "Connect Hetzner Cloud", exact: true })).toBeVisible();
 		await expect(page.getByRole("table")).toHaveCount(0);
 		// No view toggle: there is one view.
 		await expect(page.getByRole("button", { name: /^(Table|Card) view$/ })).toHaveCount(0);
