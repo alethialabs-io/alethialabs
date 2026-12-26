@@ -52,18 +52,6 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F1
-    file: apps/console/components/billing/credit-pack-dialog.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/billing/upgrade-ai-sheet.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/billing/withdrawal-section.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
     file: apps/console/components/connectors/connectors-page.tsx
     count: 1
     lifts: "#10094"
@@ -102,19 +90,7 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F1
-    file: apps/console/components/org/create-org-sheet.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
     file: apps/console/components/org/org-logo-upload.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/org/pending-paid-setup.ts
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/org/upgrade-org-sheet.tsx
     count: 1
     lifts: "#10094"
   - rule: F1
@@ -151,10 +127,6 @@ entries:
     lifts: "#10094"
   - rule: F1
     file: apps/console/components/settings/audit-stream/destination-sheet.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F1
-    file: apps/console/components/settings/billing/payment-methods-card.tsx
     count: 1
     lifts: "#10094"
   - rule: F1
@@ -281,14 +253,6 @@ entries:
   - rule: F3
     file: apps/console/hooks/use-support-toasts.ts
     count: 1
-    lifts: "#10094"
-  - rule: F4
-    file: apps/console/components/org/create-org-sheet.tsx
-    count: 1
-    lifts: "#10094"
-  - rule: F4
-    file: apps/console/components/org/pending-paid-setup.ts
-    count: 2
     lifts: "#10094"
   - rule: F4
     file: apps/console/hooks/use-job-toasts.ts
