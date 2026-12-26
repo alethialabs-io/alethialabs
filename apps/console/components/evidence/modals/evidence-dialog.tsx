@@ -43,7 +43,8 @@ export function EvidenceDialog({
 }) {
 	return (
 		<Dialog open onOpenChange={(open) => !open && onClose()}>
-			<DialogContent size={size} aria-labelledby={labelledBy} role={role} data-evidence-dialog="">
+			{/* `role` only when asked: an explicit undefined would erase the popup's own role="dialog". */}
+			<DialogContent size={size} aria-labelledby={labelledBy} {...(role ? { role } : {})} data-evidence-dialog="">
 				{children}
 			</DialogContent>
 		</Dialog>
