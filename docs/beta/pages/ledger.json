@@ -459,7 +459,10 @@
         "channels verify"
       ],
       "mcp": {
-        "remote": [],
+        "remote": [
+          "list_resources",
+          "get_resource"
+        ],
         "local": [
           "alerts_list",
           "channels_list"
@@ -468,7 +471,8 @@
       "parity_gaps": [
         {
           "gap": "No remote MCP tool for alerts (the local MCP server exposes only alerts_list and channels_list, read-only).",
-          "status": "open"
+          "status": "closed",
+          "note": "Remote MCP reads alerts through list_resources and get_resource, kind alert; acknowledging, snoozing and resolving stay in the console."
         },
         {
           "gap": "No alert activity in the CLI.",

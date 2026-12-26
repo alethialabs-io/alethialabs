@@ -31,7 +31,7 @@ A page moves through these stages in order. Each move is a dated line in the pag
 
 ## Status
 
-Beta ready: **no**. 0 of 33 pages frozen; 15 open parity gaps.
+Beta ready: **no**. 0 of 33 pages frozen; 14 open parity gaps.
 
 By stage: audited 30 · designing 2 · design-approved 0 · building 1 · measuring 0 · frozen 0 · tutorial-done 0.
 
@@ -43,7 +43,7 @@ By stage: audited 30 · designing 2 · design-approved 0 · building 1 · measur
 | [Approvals](#approvals) | `/[org]/~/approvals` | free | `audited` | compliant | 3 | 6 | 0 |
 | [Evidence](#evidence) | `/[org]/~/evidence` | free | `audited` | compliant | 2 | 3 | 1 |
 | [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 16 | 7 | 1 |
-| [Alerts](#alerts) | `/[org]/~/alerts` | pro | `building` | bounded | 7 | 2 | 2 |
+| [Alerts](#alerts) | `/[org]/~/alerts` | pro | `building` | bounded | 7 | 4 | 1 |
 | [Runners](#runners) | `/[org]/~/runners` | pro | `audited` | compliant | 5 | 5 | 0 |
 | [Usage](#usage) | `/[org]/~/usage` | free | `audited` | n/a | 2 | 3 | 0 |
 | [Support](#support) | `/[org]/~/support` | free | `audited` | compliant | none | none | 1 |
@@ -217,14 +217,14 @@ Log:
 - Overlays: sheet
 - Note: Policies and channels are bounded decisions; activity is a keyset list.
 - CLI: `alerts list`, `alerts create`, `alerts delete`, `channels list`, `channels create`, `channels delete`, `channels verify`
-- MCP (remote): none
+- MCP (remote): `list_resources`, `get_resource`
 - MCP (local): `alerts_list`, `channels_list`
 - Design: Alerts design 2026-12-26: mockup A with C and B (private design repo, management/design/alerts-2026-12-26) · Measurements: not measured · Tutorial: not written
 - Issues: #10087 · PRs: none
 
 Parity gaps:
 
-- [ ] No remote MCP tool for alerts (the local MCP server exposes only alerts_list and channels_list, read-only).
+- [x] No remote MCP tool for alerts (the local MCP server exposes only alerts_list and channels_list, read-only). (closed)
 - [ ] No alert activity in the CLI.
 
 Log:
