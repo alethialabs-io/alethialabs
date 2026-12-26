@@ -17,6 +17,13 @@ import { applyApprovals, jobLogs, jobs, projectCluster, projectEnvironments, pro
 import { buildJobChanges, type ChangeJobRef, type JobChanges } from "@/lib/jobs/changes";
 import { permissionToCancel, rerunRouteOf } from "@/lib/jobs/operation";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
+import {
+	findInJobLog,
+	LOG_FIND_MAX_CHARS,
+	LOG_FIND_MIN_CHARS,
+	LOG_WINDOW_MAX_LINES,
+	readJobLogWindow,
+} from "@/lib/jobs/log-reads";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { type JobsFilterQuery, queryJobsPage } from "@/lib/queries/jobs";
 import {
@@ -563,6 +570,8 @@ export const jobsReaders = {
 	planResult: readPlanResult,
 	changes: readJobChanges,
 	logsHead: readJobLogsHead,
+	logFind: findInJobLog,
+	logWindow: readJobLogWindow,
 	project: readProjectJobs,
 };
 
@@ -589,6 +598,14 @@ export const jobsRouter = {
 	changes: query.input(byJob).handler(({ input }) => jobsReaders.changes(input.id)),
 	/** The head of a job's log, for first paint. */
 	logsHead: query.input(byJob).handler(({ input }) => jobsReaders.logsHead(input.id)),
+	/** The numbers of the log lines that contain a text, over the whole log (Jobs S7). */
+	logFind: query
+		.input(byJob.extend({ text: z.string().trim().min(LOG_FIND_MIN_CHARS).max(LOG_FIND_MAX_CHARS) }))
+		.handler(({ input }) => jobsReaders.logFind(input.id, input.text)),
+	/** Up to 2,000 log lines from a line number on (Jobs S7). */
+	logWindow: query
+		.input(byJob.extend({ from: z.number().int().min(1), limit: z.number().int().min(1).max(LOG_WINDOW_MAX_LINES).default(LOG_WINDOW_MAX_LINES) }))
+		.handler(({ input }) => jobsReaders.logWindow(input.id, input.from, input.limit)),
 	/** One project's jobs. */
 	project: query
 		.input(z.object({ projectId: z.uuid() }))

@@ -192,7 +192,8 @@
 			"self": "Your runner",
 			"managed": "Alethia-hosted",
 			"unknown": "Runner"
-		}
+		},
+		"goToLine": "Go to line {line}"
 	},
 	"approval": {
 		"waitingTitle": "Waiting for approval",
@@ -279,7 +280,40 @@
 		"label": "Job log",
 		"showEarlier": "Show earlier lines",
 		"earlierHidden": "{count, plural, one {# earlier line is not drawn} other {# earlier lines are not drawn}}",
-		"jumpToLatest": "Jump to latest"
+		"jumpToLatest": "Jump to latest",
+		"findPlaceholder": "Find in log",
+		"findLabel": "Find in the whole log",
+		"findNone": "No matches",
+		"findPosition": "{position} of {total}",
+		"findPositionCut": "{position} of {total} (first {shown} listed)",
+		"findPrevious": "Previous match",
+		"findNext": "Next match",
+		"findClear": "Clear the search",
+		"pause": "Pause",
+		"follow": "Follow",
+		"wrap": "Wrap",
+		"download": "Download",
+		"detached": "Lines {from}–{to}, read from the server",
+		"backToLog": "Back to the log",
+		"goToFirst": "Go to line 1",
+		"newLines": "{count, plural, one {# new line} other {# new lines}} · Jump to latest",
+		"phaseLines": "lines {from}–{to}",
+		"phaseNoLines": "no output",
+		"phaseRunning": "Running",
+		"phaseMatches": "{count, plural, one {# match} other {# matches}}",
+		"runnerOnline": "online",
+		"runnerOffline": "offline",
+		"runnerOfflineSince": "offline · last heartbeat {time}",
+		"neverExpires": "A queued job never expires: it runs as soon as a runner takes it.",
+		"phases": {
+			"start": "Starting",
+			"prepare": "Preparing",
+			"plan": "Planning",
+			"verify": "Checking the plan",
+			"apply": "Applying",
+			"configure": "Configuring the cluster"
+		},
+		"findTotal": "{total, plural, one {# match} other {# matches}}"
 	},
 	"failureSummary": {
 		"tryRegions": "Regions this account can use instead: {regions}.",

@@ -39,6 +39,8 @@ import { Fact, FactList } from "@/components/settings/usage/usage-primitives";
 import { useJobLogStream } from "@/hooks/use-job-log-stream";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { approvalsPath } from "@/lib/approvals/paths";
+import { expandLogLines } from "@/lib/jobs/log-lines";
+import { buildLogSections, type LogPhase, type LogSection, tickKindOf } from "@/lib/jobs/log-phases";
 import { RERUN_DESTROY, type RerunRoute, rerunRouteOf } from "@/lib/jobs/operation";
 import { qk } from "@/lib/query/keys";
 import { evidenceReceiptHref, projectHref } from "@/lib/routing";
@@ -46,7 +48,7 @@ import { orpc } from "@/lib/rpc/client";
 import type { JobDetail as JobDetailRow } from "@/lib/rpc/procedures/jobs";
 import { readRefusalOf } from "@/lib/rpc/refusal";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
-import { formatDate } from "@repo/format";
+import { formatDate, formatDuration } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { copyText } from "@repo/ui/copy-text";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -83,7 +85,7 @@ import {
 import Link from "next/link";
 import { notFound, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ChangesTab } from "./changes-tab";
 import { JsonDialog } from "./json-dialog";
@@ -242,6 +244,9 @@ function LoadedPane({
 	const isActive = job.status === "QUEUED" || job.status === "CLAIMED" || job.status === "PROCESSING";
 	const isTerminal = job.status === "SUCCESS" || job.status === "FAILED" || job.status === "CANCELLED";
 	const log = useJobLogStream(job.id, head.data, !head.isPending, { finished: isTerminal });
+	// The verdict's "Go to line N", handed to the log; `seq` makes a second click on one line count.
+	const [goTo, setGoTo] = useState<{ line: number; seq: number } | null>(null);
+	const logFacts = useMemo(() => verdictFacts(log.logs), [log.logs]);
 	const [json, setJson] = useState<"inputs" | "metadata" | null>(null);
 
 	// Before the clock is read (server render, hydration) a pending request reads as waiting, the
@@ -556,8 +561,16 @@ function LoadedPane({
 					/>
 				</TabsContent>
 				<TabsContent value="log" className="flex min-h-0 flex-col" data-jobs-reading="">
-					<Verdict job={job} org={org} logs={log.logs} />
+					<Verdict
+						job={job}
+						org={org}
+						logs={log.logs}
+						facts={logFacts}
+						active={isActive}
+						onGoToLine={(line) => setGoTo((was) => ({ line, seq: (was?.seq ?? 0) + 1 }))}
+					/>
 					<JobLog
+						goTo={goTo}
 						logs={log.logs}
 						status={job.status}
 						active={isActive}
@@ -639,9 +652,24 @@ function LoadedPane({
  * The verdict over the log (§3.2): a failure names its cause and the first thing a person can act
  * on (`JobFailureSummary`), a cancel says so, and a deploy names what it went on without.
  */
-function Verdict({ job, org, logs }: { job: JobDetailRow; org: string; logs: Parameters<typeof JobFailureSummary>[0]["logs"] }) {
+function Verdict({
+	job,
+	org,
+	logs,
+	facts,
+	active,
+	onGoToLine,
+}: {
+	job: JobDetailRow;
+	org: string;
+	logs: Parameters<typeof JobFailureSummary>[0]["logs"];
+	facts: VerdictFacts;
+	active: boolean;
+	onGoToLine: (line: number) => void;
+}) {
 	const t = useTranslations("jobs.detail");
 	const failed = job.status === "FAILED";
+	if (active && facts.live !== null) return <LiveVerdict live={facts.live} />;
 	if (!failed && job.status !== "CANCELLED") {
 		return (
 			<div className="shrink-0 px-5 empty:hidden [&>*]:mb-3">
@@ -669,7 +697,52 @@ function Verdict({ job, org, logs }: { job: JobDetailRow; org: string; logs: Par
 				configSnapshot={job.config_snapshot}
 				moveTarget={job.project_slug ? { org, projectSlug: job.project_slug, environmentId: job.environment_id } : null}
 			/>
+			{failed && facts.firstError !== null && (
+				<Button variant="outline" size="xs" className="mt-2" onClick={() => onGoToLine(facts.firstError ?? 1)}>
+					{t("goToLine", { line: facts.firstError })}
+				</Button>
+			)}
 			{failed && <DeployWarnings job={{ job_type: job.job_type, execution_metadata: job.execution_metadata }} />}
+		</div>
+	);
+}
+
+/** What the verdict reads off the log: the first error line, and the phase a running job is in. */
+interface VerdictFacts {
+	/** The number of the first error line; null when there is none. */
+	firstError: number | null;
+	/** The phase a running job is in and when it began (Jobs S6); null without markers. */
+	live: { section: LogSection; label: LogPhase } | null;
+}
+
+/** The facts the verdict reads off a job's log rows. */
+function verdictFacts(logs: Parameters<typeof expandLogLines>[0]): VerdictFacts {
+	const lines = expandLogLines(logs);
+	const { sections, outcome } = buildLogSections(lines);
+	const errorAt = lines.findIndex((line) => tickKindOf(line) === "error");
+	const last = sections.at(-1);
+	return {
+		firstError: errorAt < 0 ? null : errorAt + 1,
+		live: outcome === null && last?.phase ? { section: last, label: last.phase } : null,
+	};
+}
+
+/**
+ * A running job's verdict: the phase it is in and how long that has taken, ticking. "Of about N"
+ * and the progress bar need the typical duration (Jobs S9), which lands with the Details tab.
+ */
+function LiveVerdict({ live }: { live: NonNullable<VerdictFacts["live"]> }) {
+	const t = useTranslations("jobs.log.phases");
+	const now = useSecondsClock();
+	const started = live.section.startedAt ? Date.parse(live.section.startedAt) : null;
+	return (
+		<div className="mx-5 mt-4 mb-3 shrink-0 rounded-md border px-3 py-2" data-slot="job-verdict" data-state="live">
+			<p className="flex items-center gap-2 text-ui-md font-medium text-text-primary">
+				{t(live.label)}
+				{started !== null && now !== null && (
+					<span className="font-normal tabular-nums text-text-tertiary">· {formatDuration(now - started)}</span>
+				)}
+			</p>
 		</div>
 	);
 }

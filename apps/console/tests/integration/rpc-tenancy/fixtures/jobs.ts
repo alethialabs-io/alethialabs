@@ -43,6 +43,16 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ id: jobOf(s, org) }),
 			reveals: (out) => isLogHead(out),
 		},
+		"jobs.logFind": {
+			kind: "by-id",
+			input: (s, org) => ({ id: jobOf(s, org), text: "the" }),
+			reveals: (out) => typeof out === "object" && out !== null && "lines" in out && Array.isArray(out.lines),
+		},
+		"jobs.logWindow": {
+			kind: "by-id",
+			input: (s, org) => ({ id: jobOf(s, org), from: 1, limit: 10 }),
+			reveals: (out) => typeof out === "object" && out !== null && "lines" in out && Array.isArray(out.lines),
+		},
 		"jobs.project": {
 			kind: "by-id",
 			input: (s, org) => ({ projectId: org === "x" ? s.projectX : s.projectY }),
