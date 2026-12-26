@@ -230,6 +230,7 @@ describe("readJobDetail — the job as its page reads it", () => {
 			environment_id: "e-1",
 			config_snapshot: {},
 			...ROW,
+			environment_stage: null,
 			cluster_id: null,
 			runner: null,
 			approval: null,

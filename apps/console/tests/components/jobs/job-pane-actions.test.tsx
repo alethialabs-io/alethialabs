@@ -54,6 +54,7 @@ vi.mock("@/components/runners/runner-select-popover", () => ({
 	),
 }));
 
+import { projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import { PANE_JOB_ID as JOB_ID, paneJob, renderJobPane } from "./pane-harness";
 const NO_ACCOUNT = "Connect a cloud account for this project before deploying.";
@@ -160,7 +161,7 @@ describe("Job pane — project context", () => {
 	it("links the job's project and environment in the header", () => {
 		renderPage();
 
-		expect(screen.getByRole("link", { name: "payments" })).toHaveAttribute("href", "/acme/payments");
+		expect(screen.getByRole("link", { name: "payments" })).toHaveAttribute("href", projectHref("acme", "payments"));
 		expect(screen.getByRole("link", { name: "staging" })).toHaveAttribute("href", "/acme/payments/environments");
 	});
 });

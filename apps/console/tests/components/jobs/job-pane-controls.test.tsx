@@ -40,6 +40,7 @@ vi.mock("@/components/runners/runner-select-popover", () => ({
 
 import { JobPane } from "@/components/jobs/workspace/job-pane";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
+import type { WorkspaceTab } from "@/components/jobs/workspace/use-workspace-params";
 import { orpc } from "@/lib/rpc/client";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
@@ -86,14 +87,14 @@ function newClient(): QueryClient {
 	return client;
 }
 
-/** The pane beside the list, with no tab or dialog in the link. */
-function pane(): ReactNode {
+/** The pane beside the list, with no dialog in the link and `tab` (none: the job's default). */
+function pane(tab: WorkspaceTab | null = null): ReactNode {
 	return (
 		<JobPane
 			jobId={JOB_ID}
 			org="acme"
 			focus={false}
-			tab={null}
+			tab={tab}
 			onTab={() => {}}
 			confirm={null}
 			onConfirm={() => {}}
@@ -106,10 +107,10 @@ function pane(): ReactNode {
 }
 
 /** Renders the pane over a cache already holding the job, as the server's prefetch leaves it. */
-function renderPage({ data }: { data: ReturnType<typeof job> }) {
+function renderPage({ data, tab = null }: { data: ReturnType<typeof job>; tab?: WorkspaceTab | null }) {
 	const client = newClient();
 	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: JOB_ID } }), data as never);
-	return render(<QueryClientProvider client={client}>{pane()}</QueryClientProvider>);
+	return render(<QueryClientProvider client={client}>{pane(tab)}</QueryClientProvider>);
 }
 
 /** Renders the page over a cache in which the job's read has already ended in `error`. */
@@ -255,7 +256,9 @@ describe("what a job's page says beyond its status", () => {
 	});
 
 	it("a deploy that succeeded with warnings shows them", () => {
+		// Over the log, where the deploy's verdict is (Jobs final design §3.2).
 		renderPage({
+			tab: "log",
 			data: job({
 				job_type: "DEPLOY",
 				execution_metadata: {

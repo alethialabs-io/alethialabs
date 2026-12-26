@@ -52,7 +52,8 @@ export function JsonDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="max-w-3xl">
+			{/* The footer's Close is the one way out; a second corner X would be a duplicate control. */}
+			<DialogContent className="max-w-3xl" showCloseButton={false}>
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>
