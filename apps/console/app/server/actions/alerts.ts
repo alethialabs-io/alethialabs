@@ -445,16 +445,36 @@ async function storedWebhook(orgId: string, id: string): Promise<typeof alertCha
 }
 
 /** Deletes a channel (its policy bindings cascade; deliveries keep history via SET NULL). */
+/** The refusal of a delete of the built-in "Owners and admins" destination. */
+const BUILTIN_DESTINATION_MESSAGE = "Owners and admins is built in and cannot be deleted. Pause it instead.";
+
 export async function deleteChannel(raw: z.input<typeof idInput>): Promise<ActionResult<{ id: string }>> {
 	return defineAction({
 		input: idInput,
 		run: async ({ input }) => {
 			const actor = await managingActor();
-			const [row] = await getServiceDb()
+			const db = getServiceDb();
+			// "Owners and admins" is built in: the built-in rule and the recommended rules send to it,
+			// so it is never deleted (the console offers no Delete for it; this holds for any caller).
+			const [row] = await db
 				.delete(alertChannels)
-				.where(and(eq(alertChannels.id, input.id), eq(alertChannels.org_id, actor.orgId)))
+				.where(
+					and(
+						eq(alertChannels.id, input.id),
+						eq(alertChannels.org_id, actor.orgId),
+						sql`${alertChannels.config}->>'audience' is null`,
+					),
+				)
 				.returning({ id: alertChannels.id });
-			if (!row) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+			if (!row) {
+				const [kept] = await db
+					.select({ id: alertChannels.id })
+					.from(alertChannels)
+					.where(and(eq(alertChannels.id, input.id), eq(alertChannels.org_id, actor.orgId)))
+					.limit(1);
+				if (kept) throw new ActionRefusal("conflict", BUILTIN_DESTINATION_MESSAGE);
+				throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+			}
 			// A deleted channel can leave a policy with no destination; the emit cache holds rules.
 			invalidateOrgRules(actor.orgId);
 			return row;

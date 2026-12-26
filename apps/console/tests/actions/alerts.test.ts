@@ -496,6 +496,13 @@ describe("channel toggles", () => {
 		});
 	});
 
+	it("deleteChannel refuses the built-in Owners and admins destination, which the delete skips", async () => {
+		mockDb({ returningRows: [], selectRows: [{ id: CH }] });
+		const res = await deleteChannel({ id: CH });
+		expect(res.ok).toBe(false);
+		if (!res.ok) expect(res.error.kind).toBe("conflict");
+	});
+
 	it("a non-uuid id is a validation result, and nothing is written", async () => {
 		const { whereSpy } = mockDb({ returningRows: [{ id: CH }] });
 		const res = await deleteChannel({ id: "ch-1" });

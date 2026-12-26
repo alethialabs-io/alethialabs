@@ -233,7 +233,7 @@ export const alertsRouter = {
 		.input(z.object({ search, types: values, status: values }))
 		.handler(({ input }) => readAlertChannelsPage(input)),
 	deliveries: query
-		.input(z.object({ search, status: values, ...keysetPageInput() }))
+		.input(z.object({ search, status: values, channel: z.uuid().optional(), ...keysetPageInput() }))
 		.handler(({ input }) => readAlertDeliveriesPage(input)),
 	open: query
 		.input(

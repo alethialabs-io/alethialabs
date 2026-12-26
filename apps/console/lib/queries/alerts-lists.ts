@@ -462,6 +462,11 @@ export interface AlertDeliveriesQuery {
 	search?: string;
 	/** Restrict to these delivery statuses; empty/unknown = all. */
 	status?: string[];
+	/**
+	 * One destination's own ledger (its detail dialog). A SCOPE, not a filter: the facets count that
+	 * destination's deliveries only, because the dialog offers no way to leave it.
+	 */
+	channel?: string;
 }
 
 /** The facet options behind the Activity filter bar. */
@@ -497,7 +502,9 @@ export async function queryAlertDeliveriesPage(
 	const like = search ? likeTerm(search) : undefined;
 	const statuses = narrowTo(alertDeliveryStatus.enumValues, query.status);
 	const sortKey = keysetSortKey(alertDeliveries.created_at);
-	const scope = eq(alertDeliveries.org_id, orgId);
+	const scope = query.channel
+		? and(eq(alertDeliveries.org_id, orgId), eq(alertDeliveries.channel_id, query.channel))
+		: eq(alertDeliveries.org_id, orgId);
 
 	const filterConditions = [
 		statuses ? inArray(alertDeliveries.status, statuses) : undefined,

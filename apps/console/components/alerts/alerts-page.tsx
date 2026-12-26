@@ -24,7 +24,7 @@ import {
 	ShieldAlert,
 	Webhook,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { ActivityPanel } from "@/components/alerts/activity-panel";
 import { useActivityView } from "@/components/alerts/activity-view";
@@ -40,7 +40,7 @@ import { PoliciesPanel } from "@/components/alerts/policies-panel";
 import { RoutingMap } from "@/components/alerts/routing-map";
 import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
 import { RuleDialogs } from "@/components/alerts/rule-dialog";
-import { ChannelSheet } from "@/components/alerts/channel-sheet";
+import { DestinationDialogs } from "@/components/alerts/destination-dialogs";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { isForbidden } from "@/components/overview/overview-reads";
@@ -77,7 +77,6 @@ export function AlertsPage() {
 	const visible = useRef<Map<string, boolean>>(new Map());
 	// The routing map's entry points: a new rule (for a signal, or to a destination), a new destination.
 	const overlay = useAlertsOverlay();
-	const [addingDestination, setAddingDestination] = useState(false);
 
 	// The console filter standard, resolved once for the whole hub (see alerts-filters.ts).
 	const policiesView = usePoliciesView();
@@ -179,24 +178,16 @@ export function AlertsPage() {
 				enterprise={hub.advancedAlerting}
 				actions={{
 					onOpenRule: (id) => overlay.go({ rule: id }),
-					onOpenDestination: (id) => openChannel(id),
+					onOpenDestination: (id) => overlay.go({ open: id }),
 					onNewRule: ({ signalKey, channelId }) =>
 						overlay.go({ new: "1", with: signalKey ?? null, to: channelId ?? null }),
-					onAddDestination: () => setAddingDestination(true),
+					onAddDestination: () => overlay.go({ add: "1" }),
 					onShowOpen: () =>
 						document.getElementById("alerts-open-now")?.scrollIntoView({ behavior: "smooth", block: "start" }),
 				}}
 			/>
 			<RuleDialogs hub={hub} />
-			{hub.canManage && (
-				<>
-					<ChannelSheet
-						open={addingDestination}
-						onOpenChange={setAddingDestination}
-						encryptionConfigured={hub.encryptionConfigured}
-					/>
-				</>
-			)}
+			<DestinationDialogs hub={hub} />
 
 			<section id="policies" className="scroll-mt-4" aria-busy={policiesView.busy}>
 				<SectionHeading
