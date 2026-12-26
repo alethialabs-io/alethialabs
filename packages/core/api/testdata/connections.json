@@ -16,5 +16,6 @@
 			"scope": "org",
 			"created_at": "string"
 		}
-	]
+	],
+	"connectors_url": "string"
 }

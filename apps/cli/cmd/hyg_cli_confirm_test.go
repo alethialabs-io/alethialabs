@@ -389,6 +389,16 @@ func hygCliConfirmEnv(t *testing.T) (*hygCliConfirmServer, func(args ...string) 
 			_ = enc.Encode(map[string]interface{}{"cloud_identities": []map[string]interface{}{
 				{"id": "ci1", "provider": "aws", "label": "prod-account", "created_at": "2026-01-01T00:00:00Z"},
 			}})
+		// `connector disconnect` resolves its argument against every connection before it asks,
+		// and reads back what it removed.
+		case p == "/api/cli/connections" && r.Method == http.MethodGet:
+			_ = enc.Encode(map[string]interface{}{"connectors_url": "https://console.example/acme/~/connectors", "connections": []map[string]interface{}{{
+				"id": "cred-1", "kind": "dns", "method": "api_key", "provider": "cloudflare", "provider_name": "Cloudflare",
+				"label": "Cloudflare", "name": nil, "state": "connected", "detail": nil, "missing_permissions": []string{},
+				"scope": "org", "created_at": nil,
+			}}})
+		case strings.HasPrefix(p, "/api/cli/connections/") && r.Method == http.MethodDelete:
+			_ = enc.Encode(map[string]interface{}{"disconnected": map[string]interface{}{"id": "cred-1", "provider": "cloudflare"}})
 		// `alerts delete` and `channels delete` RESOLVE their argument against the org's list
 		// before they confirm, so the confirmation can name what it is about to remove. The
 		// default `{"ok": true}` below decodes to an empty list, which the resolver correctly
@@ -525,6 +535,8 @@ var hygCliConfirmDestructive = []struct {
 	{"alerts_delete", []string{"alerts", "delete", "ar1"}},
 	{"channels_delete", []string{"channels", "delete", "ch1"}},
 	{"connector_remove", []string{"connector", "remove", "aws"}},
+	{"connector_disconnect", []string{"connector", "disconnect", "cloudflare"}},
+	{"agent_connections_revoke", []string{"agent", "connections", "revoke", "g1"}},
 	{"fleet_set_disable", []string{"fleet", "set", "aws", "--enabled=false"}},
 	{"grants_remove", []string{"grants", "remove", "g1"}},
 	{"members_remove", []string{"members", "remove", "m1"}},
@@ -820,6 +832,9 @@ var alsoDestructive = func() map[string]bool {
 	m := map[string]bool{
 		"alethia fleet set":    true,
 		"alethia token revoke": true,
+		// Removes a stored credential, or disconnects a cloud account, under a verb the set
+		// above does not read.
+		"alethia connector disconnect": true,
 		// `apply` is not a destructive verb and this command is not destructive in general — an
 		// apply that only adds or updates runs unprompted, which is the workflow it exists for.
 		// But a design document that OMITS a component removes it, so this command can destroy,
