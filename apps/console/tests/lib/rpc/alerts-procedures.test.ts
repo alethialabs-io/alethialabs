@@ -19,12 +19,17 @@ vi.mock("@/lib/queries/alerts-lists", () => ({
 	queryAlertPoliciesPage: vi.fn(),
 	queryAlertDeliveriesPage: vi.fn(),
 }));
+vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsFeed: vi.fn() }));
+vi.mock("@/lib/alerts/rule-stats", () => ({ queryRuleStats: vi.fn() }));
+vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => ({})) }));
 
 import { getProjects } from "@/app/server/actions/projects";
 import { catalogFor } from "@/lib/alerts/catalog";
 import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
+import { queryRuleStats } from "@/lib/alerts/rule-stats";
+import { queryAlertsFeed } from "@/lib/queries/alerts-feed";
 import { queryAlertDeliveriesPage } from "@/lib/queries/alerts-lists";
 import { encodeKeysetCursor } from "@/lib/queries/keyset";
 import { alertsRouter, readAlertsSettings } from "@/lib/rpc/procedures/alerts";
@@ -125,5 +130,29 @@ describe("alerts.deliveries — the keyset paging contract at the boundary", () 
 	it("a limit above 100 is refused, not clamped — the old 200-row ask is gone", async () => {
 		await expect(client().deliveries({ limit: 200 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(queryAlertDeliveriesPage).not.toHaveBeenCalled();
+	});
+});
+
+describe("alerts.feed and alerts.ruleStats — the bell and the rules map", () => {
+	const client = () =>
+		createRouterClient(alertsRouter, { context: { actor: { credential: "session", userId: "u", orgId: "o" } } });
+
+	it("each asks for view_alerts and reads the actor's own org", async () => {
+		vi.mocked(authorize).mockResolvedValue(actor(true) as never);
+		vi.mocked(queryAlertsFeed).mockResolvedValue({ items: [], openCount: 0 });
+		vi.mocked(queryRuleStats).mockResolvedValue(
+			new Map([["r1", { ruleId: "r1", fired7d: 2, sent7d: 4, today: 1, daily: [] }]]),
+		);
+		expect(await client().feed()).toEqual({ items: [], openCount: 0 });
+		expect(await client().ruleStats()).toEqual([{ ruleId: "r1", fired7d: 2, sent7d: 4, today: 1, daily: [] }]);
+		expect(authorize).toHaveBeenCalledWith("view_alerts", { type: "alert" });
+		expect(queryAlertsFeed).toHaveBeenCalledWith("org-1");
+		expect(queryRuleStats).toHaveBeenCalledWith(expect.anything(), "org-1");
+	});
+
+	it("a reader without view_alerts is refused before anything is read", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("view_alerts", { type: "alert" }));
+		await expect(client().feed()).rejects.toBeInstanceOf(ORPCError);
+		expect(queryAlertsFeed).not.toHaveBeenCalled();
 	});
 });

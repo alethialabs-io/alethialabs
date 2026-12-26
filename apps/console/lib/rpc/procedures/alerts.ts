@@ -25,6 +25,8 @@ import {
 	queryAlertDeliveriesPage,
 	queryAlertPoliciesPage,
 } from "@/lib/queries/alerts-lists";
+import { queryRuleStats, type RuleStats } from "@/lib/alerts/rule-stats";
+import { getServiceDb } from "@/lib/db";
 import { type AlertsFeed, queryAlertsFeed } from "@/lib/queries/alerts-feed";
 import { KEYSET_DEFAULT_LIMIT, type KeysetPageRequest, keysetPageInput } from "@/lib/queries/keyset";
 import { query } from "@/lib/rpc/base";
@@ -164,6 +166,15 @@ export async function readAlertsFeed(): Promise<AlertsFeed> {
 }
 
 /**
+ * How much each rule of the addressed org sent (lib/alerts/rule-stats.ts): events and messages over
+ * 7 days, today, and a 14-day daily series. A rule that sent nothing is absent. `view_alerts`.
+ */
+export async function readRuleStats(): Promise<RuleStats[]> {
+	const actor = await authorize("view_alerts", { type: "alert" });
+	return [...(await queryRuleStats(getServiceDb(), actor.orgId)).values()];
+}
+
+/**
  * The alerts domain's reads (ADR 0005 D1, #6125). Each list takes its panel's NORMALIZED query
  * (`components/alerts/alerts-query.ts`), so the key the route prefetches and the key the panel asks
  * for are the same object. Every read authorizes `view_alerts` on the ADDRESSED org and scopes its
@@ -181,4 +192,5 @@ export const alertsRouter = {
 		.input(z.object({ search, status: values, ...keysetPageInput() }))
 		.handler(({ input }) => readAlertDeliveriesPage(input)),
 	feed: query.handler(() => readAlertsFeed()),
+	ruleStats: query.handler(() => readRuleStats()),
 };

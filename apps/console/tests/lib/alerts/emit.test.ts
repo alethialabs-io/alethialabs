@@ -244,6 +244,20 @@ describe("emitAlertEvent — fan-out + throttle", () => {
 		expect(dispatchDeliveries).not.toHaveBeenCalled();
 	});
 
+	it("a notice is sent at most once a minute per environment, even under a rule with no throttle", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule({ throttle_seconds: 0 })] as never);
+		const quiet = mockDb({ channels: [{ channel_id: "c1" }], throttleHit: true });
+		expect(
+			await emitAlertEvent("org-1", "system.job.succeeded", { title: "x", environment_id: "e1", job_id: "j2" } as never),
+		).toBe(0);
+		expect(quiet.valuesSpy).not.toHaveBeenCalled();
+
+		const sent = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		await emitAlertEvent("org-1", "system.job.succeeded", { title: "x", environment_id: "e1", job_id: "j3" } as never);
+		const rows = sent.valuesSpy.mock.calls[0][0] as Array<Record<string, unknown>>;
+		expect(rows[0].dedupe_key).toBe("r1:c1:system.job.succeeded:env:e1");
+	});
+
 	it("uses the resource as the throttle subject in the dedupe key", async () => {
 		vi.mocked(getEnabledRules).mockResolvedValue([rule()] as never);
 		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
@@ -402,12 +416,48 @@ describe("emitAlertEvent — the alert lifecycle", () => {
 		expect(valuesSpy).toHaveBeenCalled();
 	});
 
-	it("a repeat of an open alert is still throttled", async () => {
+	it("a repeat of an open alert already told is not told again when the rule does not repeat", async () => {
 		vi.mocked(getEnabledRules).mockResolvedValue([failed()] as never);
-		vi.mocked(raiseAlert).mockResolvedValue({ alert: { id: "a1" }, created: false, notify: true } as never);
-		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], throttleHit: true });
+		vi.mocked(raiseAlert).mockResolvedValue({
+			alert: { id: "a1", last_notified_at: new Date() },
+			created: false,
+			notify: true,
+		} as never);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }] });
 		expect(await emitAlertEvent("org-1", "system.deploy.failed", { title: "x" } as never)).toBe(0);
 		expect(valuesSpy).not.toHaveBeenCalled();
+	});
+
+	it("a repeat of an open alert is told once its rule's reminder interval has passed", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([failed({ match: { repeat: "1h" } })] as never);
+		vi.mocked(raiseAlert).mockResolvedValue({
+			alert: { id: "a1", last_notified_at: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+			created: false,
+			notify: true,
+		} as never);
+		const { valuesSpy } = mockDb({
+			channels: [{ channel_id: "c1" }],
+			throttleHit: true,
+			inserted: [{ id: "d1", alert_id: "a1" }],
+		});
+		expect(await emitAlertEvent("org-1", "system.deploy.failed", { title: "x" } as never)).toBe(1);
+		expect(valuesSpy).toHaveBeenCalled();
+	});
+
+	it("a repeat of an open alert nobody was told about (it woke from a snooze) is told", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([failed()] as never);
+		vi.mocked(raiseAlert).mockResolvedValue({
+			alert: { id: "a1", last_notified_at: null },
+			created: false,
+			notify: true,
+		} as never);
+		const { valuesSpy } = mockDb({
+			channels: [{ channel_id: "c1" }],
+			throttleHit: true,
+			inserted: [{ id: "d1", alert_id: "a1" }],
+		});
+		expect(await emitAlertEvent("org-1", "system.deploy.failed", { title: "x" } as never)).toBe(1);
+		expect(valuesSpy).toHaveBeenCalled();
 	});
 
 	it("a repeat of an acknowledged or snoozed alert is counted and told to nobody", async () => {

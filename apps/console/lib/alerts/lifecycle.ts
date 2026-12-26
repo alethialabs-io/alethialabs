@@ -73,7 +73,8 @@ export interface RaisedAlert {
 	/**
 	 * Whether the rule's destinations may be told about this event: the alert is open (new, still
 	 * open, or a snooze that just ran out). An acknowledged or snoozed alert counts the repeat and
-	 * tells nobody. The rule's throttle still applies on top.
+	 * tells nobody. Whether an open alert's repeat is told is the rule's `repeat`
+	 * (lib/alerts/reminders.ts, reminderDue).
 	 */
 	notify: boolean;
 }
@@ -117,6 +118,10 @@ export async function raiseAlert(input: RaiseInput): Promise<RaisedAlert> {
 					THEN 'open'::alert_status ELSE ${alerts.status} END`,
 				snoozed_until: sql`CASE WHEN ${alerts.status} = 'snoozed' AND ${alerts.snoozed_until} <= now()
 					THEN NULL ELSE ${alerts.snoozed_until} END`,
+				// A snooze that ran out is told again (lib/alerts/reminders.ts reads a null as "nobody
+				// told since it came back").
+				last_notified_at: sql`CASE WHEN ${alerts.status} = 'snoozed' AND ${alerts.snoozed_until} <= now()
+					THEN NULL ELSE ${alerts.last_notified_at} END`,
 				updated_at: now,
 			},
 		})

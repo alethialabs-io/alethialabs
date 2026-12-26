@@ -62,6 +62,7 @@ vi.mock("@/lib/kubeconfig-mint/sweep", () => ({
 	sweepExpiredKubeconfigMints: vi.fn(async () => ({ expired: 0, cancelledJobs: 0, deleted: 0 })),
 }));
 vi.mock("@/lib/alerts/gitops-credential-alerts", () => ({ sweepSilentRefreshers: vi.fn(async () => 0) }));
+vi.mock("@/lib/alerts/rule-stats", () => ({ checkNoisyRules: vi.fn(async () => 0) }));
 vi.mock("@/lib/cloud-providers/reverify-sweep", () => ({ sweepCloudReverify: vi.fn(async () => ({ reverified: 0, failing: 0 })) }));
 vi.mock("@/lib/connectors/pairing-sweep", () => ({
 	sweepExpiredPairings: vi.fn(async () => ({ deleted: 0 })),
@@ -284,6 +285,7 @@ describe("tick — fan-out", () => {
 		// Each ran under a heartbeat.
 		const tasks = getHeartbeats().map((h) => h.task).sort();
 		expect(tasks).toEqual([
+			"alerts-noisy-rules",
 			"cloud-reverify",
 			"connector-pairing-sweep",
 			"credit-notice-send",
