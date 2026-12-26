@@ -76,7 +76,7 @@ export const APPLY_APPROVAL_MACHINE: StateMachine<ApplyApprovalStatus, ApplyAppr
 export const APPLY_APPROVAL_EVENT_WRITERS = {
 	approve: ["decideApproval", "requestMergeApproval"],
 	reject: ["decideApproval"],
-	expire: ["requestApproval", "markVoid", "deleteUnderApproval", "releaseUnderApproval"],
+	expire: ["requestApproval", "markVoid", "deleteUnderApproval", "releaseUnderApproval", "voidRequestsOfDisconnectedAgent"],
 	supersede: ["requestApproval", "markVoid", "deleteUnderApproval", "releaseUnderApproval", "voidMergeApproval"],
 	consume: ["consumeApproval", "consumeAndDelete", "consumeAndRelease"],
 } as const satisfies { readonly [K in ApplyApprovalEvent]: readonly string[] };
