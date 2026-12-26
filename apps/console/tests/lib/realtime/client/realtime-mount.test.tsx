@@ -169,7 +169,8 @@ describe("RealtimeMount", () => {
 		expect(within(dialog).getByText("Sign in").closest("a")?.getAttribute("href")).toBe(
 			"/login?next=%2Facme%2F~%2Fjobs%3Fstatus%3Dfailed",
 		);
-		expect(screen.getByRole("status")).toHaveTextContent("");
+		// The modal dialog hides the page behind it from the accessibility tree, the banner slot included.
+		expect(screen.getByRole("status", { hidden: true })).toHaveTextContent("");
 	});
 
 	// S-10, then #10094: the notice used to be fixed on the toast rung and drew over toasts. It is now
@@ -212,7 +213,8 @@ describe("RealtimeMount", () => {
 		act(() => vi.advanceTimersByTime(3000));
 		expect(screen.getByRole("status")).toHaveTextContent("Live updates paused. What you see may be out of date.");
 		act(() => endSession());
-		expect(screen.getByRole("status")).toHaveTextContent("");
+		// The modal dialog hides the page behind it from the accessibility tree, the banner slot included.
+		expect(screen.getByRole("status", { hidden: true })).toHaveTextContent("");
 		expect(useSessionState.getState().status).toBe("ended");
 	});
 });
