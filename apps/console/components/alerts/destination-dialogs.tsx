@@ -34,6 +34,7 @@ import {
 	type ChannelDTO,
 	deleteChannel,
 	type PolicyDTO,
+	endSigningOverlap,
 	rotateChannelSecret,
 	setChannelEnabled,
 	updateChannel,
@@ -85,6 +86,7 @@ import {
 import { EmptyState } from "@repo/ui/empty";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
+import { SegmentedControl } from "@repo/ui/segmented-control";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
@@ -297,7 +299,7 @@ function TransportHelp({ type }: { type: CreatableChannelType }) {
 /** The fields a server message can be placed under. */
 const CHANNEL_FIELDS = ["name", "recipients", "url", "routingKey"] as const;
 /** The fields the form re-renders on. */
-const WATCHED = ["name", "recipients", "url", "routingKey"] as const;
+const WATCHED = ["name", "recipients", "url", "routingKey", "format"] as const;
 
 /**
  * The add form (`channel` null) or the edit form. Adding sends a test and saves only when it gets
@@ -333,7 +335,7 @@ function DestinationForm({
 			: { ...NEW_CHANNEL_FORM, type: type ?? "email", name: type ? CHANNEL_TYPE_META[type].name : "" },
 		mode: "onChange",
 	});
-	const [name, recipients, url, routingKey] = useWatch({ control: form.control, name: WATCHED });
+	const [name, recipients, url, routingKey, format] = useWatch({ control: form.control, name: WATCHED });
 	const [failure, setFailure] = useState<string | null>(null);
 	const unsaved = useUnsavedGuard(form);
 	const target = { instance: form, fields: CHANNEL_FIELDS, keys: (path: string) => channelFieldOf(path) ?? undefined };
@@ -461,6 +463,23 @@ function DestinationForm({
 											{tc.rich("signingSecretGenerated", { code: (chunks) => <code className="font-mono">{chunks}</code> })}
 										</p>
 									)}
+								</div>
+							)}
+							{type === "webhook" && (
+								<div className="space-y-2">
+									<Label>{t("format")}</Label>
+									<SegmentedControl
+										label={t("format")}
+										value={format}
+										onChange={(v) => form.setValue("format", v, { shouldDirty: true })}
+										options={[
+											{ value: "standard", label: t("formatStandard") },
+											{ value: "alertmanager", label: t("formatAlertmanager") },
+										]}
+									/>
+									<p className="text-ui-sm text-muted-foreground">
+										{format === "alertmanager" ? t("formatAlertmanagerHelp") : t("formatStandardHelp")}
+									</p>
 								</div>
 							)}
 							{meta.credential === "routingKey" && (
@@ -611,8 +630,15 @@ function DestinationDetail({ hub, channel, onClose }: { hub: AlertsHub; channel:
 						)}
 						{channel.type === "webhook" && (
 							<>
+								<dt className="text-muted-foreground">{t("format")}</dt>
+								<dd>{channel.format === "alertmanager" ? t("formatAlertmanager") : t("formatStandard")}</dd>
 								<dt className="text-muted-foreground">{t("signing")}</dt>
-								<dd>{t("signingFact")}</dd>
+								<dd>
+									{t("signingFact")}
+									{channel.signing_overlap_until && (
+										<OverlapNote channel={channel} until={channel.signing_overlap_until} canEnd={hub.canManage} />
+									)}
+								</dd>
 							</>
 						)}
 						<dt className="text-muted-foreground">{t("usedBy")}</dt>
@@ -750,18 +776,34 @@ function DestinationDetail({ hub, channel, onClose }: { hub: AlertsHub; channel:
 	);
 }
 
-/** Rotate a webhook's signing secret: a confirm, then the show-once secret. */
+/** The rotation windows, in the order the dialog offers them. */
+const ROTATION_WINDOW_CHOICES = ["1h", "24h", "7d"] as const;
+
+/**
+ * Rotate a webhook's signing secret: choose how long both secrets sign, then the show-once secret,
+ * which names when the old one stops.
+ */
 function RotateDialog({ channel, onClose }: { channel: ChannelDTO; onClose: () => void }) {
 	const t = useTranslations("alerts.dest");
-	const [secret, setSecret] = useState<string | null>(null);
+	const locale = dateLocaleFor(useLocale());
+	const [window, setWindow] = useState<(typeof ROTATION_WINDOW_CHOICES)[number]>("24h");
+	const [rotated, setRotated] = useState<{ secret: string; until: string | null } | null>(null);
 	const rotate = useActionMutation(rotateChannelSecret, {
 		invalidates: alertsKeys(),
 		outcome: { on: "screen" },
-		onSuccess: (out) => setSecret(out.signingSecret),
+		onSuccess: (out) => setRotated({ secret: out.signingSecret, until: out.overlapUntil }),
 	});
 	// Cancel waits while the new secret is being made; the confirm button carries the motion.
 	const busy = rotate.isPending;
-	if (secret) return <SigningSecretDialog secret={secret} rotated onClose={onClose} />;
+	if (rotated)
+		return (
+			<SigningSecretDialog
+				secret={rotated.secret}
+				rotated
+				overlapUntil={rotated.until ? formatDate(rotated.until, "datetime", undefined, locale) : null}
+				onClose={onClose}
+			/>
+		);
 	return (
 		<Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
 			<DialogContent>
@@ -769,18 +811,72 @@ function RotateDialog({ channel, onClose }: { channel: ChannelDTO; onClose: () =
 					<DialogTitle>{t("rotateTitle")}</DialogTitle>
 					<DialogDescription>{channel.name}</DialogDescription>
 				</DialogHeader>
-				<p className="text-ui-sm">{t("rotateBody")}</p>
+				<DialogBody className="space-y-4">
+					<p className="text-ui-sm">{t("rotateBody")}</p>
+					<div className="space-y-2">
+						<Label>{t("rotateWindow")}</Label>
+						<SegmentedControl
+							label={t("rotateWindow")}
+							value={window}
+							onChange={setWindow}
+							options={ROTATION_WINDOW_CHOICES.map((w) => ({ value: w, label: t(`rotateWindowOption.${w}`) }))}
+						/>
+						<p className="text-ui-sm text-muted-foreground">{t("rotateWindowHelp")}</p>
+					</div>
+				</DialogBody>
 				<DialogFooter>
 					<Button variant="ghost" disabled={busy} onClick={onClose}>
 						{t("cancel")}
 					</Button>
-					<Button pending={rotate.isPending} onClick={() => rotate.submit({ id: channel.id })}>
+					<Button pending={rotate.isPending} onClick={() => rotate.submit({ id: channel.id, window })}>
 						<KeyRound className="size-4" aria-hidden />
 						{t("rotateConfirm")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/**
+ * While a rotation's overlap runs: when the previous secret stops signing, and — for a manager —
+ * "End now". Ending cannot be undone (the previous secret is deleted), so it asks once, inline, and
+ * says what a receiver still checking the old secret will do.
+ */
+function OverlapNote({ channel, until, canEnd }: { channel: ChannelDTO; until: string; canEnd: boolean }) {
+	const t = useTranslations("alerts.dest");
+	const locale = dateLocaleFor(useLocale());
+	const [asking, setAsking] = useState(false);
+	const end = useActionMutation(endSigningOverlap, {
+		invalidates: alertsKeys(),
+		// The overlap line goes away.
+		outcome: { on: "screen" },
+		onSuccess: () => setAsking(false),
+	});
+	// Keep waits while the old secret is being dropped; Stop it carries the motion.
+	const busy = end.isPending;
+	return (
+		<div className="mt-1 space-y-1 text-muted-foreground">
+			<div className="flex flex-wrap items-center gap-x-2">
+				<span>{t("overlapUntil", { at: formatDate(until, "datetime", undefined, locale) })}</span>
+				{canEnd && !asking && (
+					<Button variant="link" size="xs" className="h-auto px-0" onClick={() => setAsking(true)}>
+						{t("overlapEnd")}
+					</Button>
+				)}
+			</div>
+			{asking && (
+				<div role="group" aria-label={t("overlapEnd")} className="flex flex-wrap items-center gap-2">
+					<span className="text-foreground">{t("overlapEndAsk")}</span>
+					<Button size="xs" variant="destructive" pending={end.isPending} onClick={() => end.submit({ id: channel.id })}>
+						{t("overlapEndConfirm")}
+					</Button>
+					<Button size="xs" variant="ghost" disabled={busy} onClick={() => setAsking(false)}>
+						{t("overlapKeep")}
+					</Button>
+				</div>
+			)}
+		</div>
 	);
 }
 

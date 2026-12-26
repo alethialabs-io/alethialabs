@@ -351,11 +351,12 @@
 	"signingSecret": {
 		"title": "Signing secret",
 		"description": "Copy this secret now. It is shown only once and cannot be read again.",
-		"rotatedDescription": "Copy the new secret now; it is shown only once. The previous secret keeps signing for 24 hours, so update your receiver before then.",
 		"label": "Webhook signing secret",
 		"copy": "Copy secret",
 		"verify": "Your receiver verifies <code>webhook-signature</code> with it, as Standard Webhooks describes, and refuses a <code>webhook-timestamp</code> older than a few minutes.",
-		"done": "I've copied it"
+		"done": "I've copied it",
+		"rotatedUntil": "Copy the new secret now; it is shown only once. The previous secret keeps signing until {at}, so update your receiver before then.",
+		"rotatedAlone": "Copy the new secret now; it is shown only once. Only this secret signs from now on."
 	},
 	"open": {
 		"title": "Open now",
@@ -674,7 +675,7 @@
 		"edit": "Edit",
 		"fixUrl": "Fix the URL",
 		"rotateTitle": "Rotate signing secret",
-		"rotateBody": "Alethia makes a new secret. For 24 hours every request carries two signatures, one per secret, so your receiver keeps working while you switch it over. Then the old secret stops.",
+		"rotateBody": "Alethia makes a new secret. For a while every request carries two signatures, one per secret, so your receiver keeps working while you switch it over. Then the old secret stops.",
 		"rotateConfirm": "Make a new secret",
 		"pauseTitle": "Pause {name}?",
 		"deleteTitle": "Delete {name}?",
@@ -691,7 +692,24 @@
 		"pauseConfirm": "Pause",
 		"deleteConfirm": "Delete destination",
 		"pausedToast": "Destination paused",
-		"deleted": "Destination deleted"
+		"deleted": "Destination deleted",
+		"rotateWindow": "Both secrets sign for",
+		"rotateWindowOption": {
+			"1h": "1 hour",
+			"24h": "24 hours",
+			"7d": "7 days"
+		},
+		"rotateWindowHelp": "You can end it early from the destination once your receiver uses the new secret.",
+		"format": "Body",
+		"formatStandard": "Standard",
+		"formatAlertmanager": "Alertmanager",
+		"formatStandardHelp": "Alethia's own JSON body: the event's type, id, time and data.",
+		"formatAlertmanagerHelp": "The body Prometheus Alertmanager sends (version 4), for a receiver already written for it. Signed the same way.",
+		"overlapUntil": "The previous secret also signs until {at}.",
+		"overlapEnd": "End now",
+		"overlapEndAsk": "Stop the previous secret now? A receiver that still checks it will refuse every delivery.",
+		"overlapEndConfirm": "Stop it",
+		"overlapKeep": "Keep it"
 	},
 	"detail": {
 		"notFoundTitle": "Alert not found",

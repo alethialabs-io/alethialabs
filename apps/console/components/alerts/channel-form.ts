@@ -32,6 +32,7 @@ function channelFields(m: ChannelFormMessages) {
 		recipients: z.array(z.string().email()),
 		url: z.string(),
 		routingKey: z.string(),
+		format: z.enum(["standard", "alertmanager"]),
 	});
 }
 
@@ -99,6 +100,7 @@ export const NEW_CHANNEL_FORM: ChannelFormValues = {
 	recipients: [],
 	url: "",
 	routingKey: "",
+	format: "standard",
 };
 
 /** The form field a server validation path is about (`secret.url` → `url`), or null. */
@@ -121,6 +123,7 @@ export function channelFormFrom(c: ChannelDTO): ChannelFormValues {
 		recipients: c.recipients,
 		url: "",
 		routingKey: "",
+		format: c.format ?? "standard",
 	};
 }
 
@@ -144,5 +147,6 @@ export function toChannelInput(values: ChannelFormValues, enabled: boolean): Cha
 				: cred === "routingKey"
 					? { routingKey: values.routingKey.trim() || undefined }
 					: undefined,
+		...(type === "webhook" ? { format: values.format } : {}),
 	};
 }

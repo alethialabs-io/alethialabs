@@ -25,6 +25,7 @@ const actions = vi.hoisted(() => ({
 	updateChannel: vi.fn(),
 	deleteChannel: vi.fn(),
 	rotateChannelSecret: vi.fn(),
+	endSigningOverlap: vi.fn(),
 	setChannelEnabled: vi.fn(),
 	verifyChannel: vi.fn(),
 }));
@@ -174,6 +175,51 @@ describe("destination dialogs", () => {
 		renderAt("confirm=dest-pause:c1");
 		await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
 		expect(actions.setChannelEnabled).toHaveBeenCalledWith({ id: "c1", enabled: false });
+	});
+
+	it("a rotation lets the person choose how long both secrets sign, and names when the old one stops", async () => {
+		actions.rotateChannelSecret.mockResolvedValue({
+			ok: true,
+			data: { id: "c1", signingSecret: "whsec_new", overlapUntil: "2027-01-02T12:00:00.000Z" },
+		});
+		renderAt("open=c1&rotate=1");
+		await userEvent.click(await screen.findByRole("button", { name: "7 days" }));
+		await userEvent.click(screen.getByRole("button", { name: "Make a new secret" }));
+		expect(actions.rotateChannelSecret).toHaveBeenCalledWith({ id: "c1", window: "7d" });
+		expect(await screen.findByText(/keeps signing until/)).toBeInTheDocument();
+		expect(screen.getByText("whsec_new")).toBeInTheDocument();
+	});
+
+	it("a webhook's body format is chosen on the form and sent with it", async () => {
+		actions.addChannel.mockResolvedValue({ ok: true, data: { added: true, id: "c9", signingSecret: "whsec_x" } });
+		renderAt("add=1&type=webhook");
+		await userEvent.type(await screen.findByLabelText(/URL/), "https://hooks.example.com/a");
+		await userEvent.click(screen.getByRole("button", { name: "Alertmanager" }));
+		expect(screen.getByText(/Prometheus Alertmanager sends/)).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Add destination" }));
+		expect(actions.addChannel).toHaveBeenCalledWith(expect.objectContaining({ type: "webhook", format: "alertmanager" }));
+	});
+
+	it("while a rotation overlaps, the destination says until when, and End now asks once before it stops the old secret", async () => {
+		actions.endSigningOverlap.mockResolvedValue({ ok: true, data: { id: "c1" } });
+		renderAt("open=c1", {
+			channels: [channel({ format: "standard", signing_overlap_until: "2027-01-02T12:00:00.000Z" }), OWNERS],
+		});
+		expect(await screen.findByText(/previous secret also signs until/)).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "End now" }));
+		expect(actions.endSigningOverlap).not.toHaveBeenCalled();
+		expect(screen.getByText(/will refuse every delivery/)).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Stop it" }));
+		expect(actions.endSigningOverlap).toHaveBeenCalledWith({ id: "c1" });
+	});
+
+	it("someone who may not manage alerting sees when the old secret stops, but no End now", async () => {
+		renderAt("open=c1", {
+			canManage: false,
+			channels: [channel({ signing_overlap_until: "2027-01-02T12:00:00.000Z" }), OWNERS],
+		});
+		expect(await screen.findByText(/previous secret also signs until/)).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "End now" })).toBeNull();
 	});
 
 	it("someone who may not manage alerting gets no writing layer from a pasted link", async () => {
