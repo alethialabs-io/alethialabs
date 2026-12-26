@@ -22,11 +22,11 @@ import (
 
 // TestSplitWords_QuotesPipesAndEscapes groups quoted words, splits a pipe off and keeps an escaped space.
 func TestSplitWords_QuotesPipesAndEscapes(t *testing.T) {
-	got, err := splitWords(`printf %s "$KEY" | alethia gadgets create "Ops Slack" --url 'https://x/y z' a\ b`)
+	got, err := splitWords(`printf %s "$KEY" | alethia gadgets create "Ops on-call" --url 'https://x/y z' a\ b`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"printf", "%s", "$KEY", "|", "alethia", "gadgets", "create", "Ops Slack", "--url", "https://x/y z", "a b"}
+	want := []string{"printf", "%s", "$KEY", "|", "alethia", "gadgets", "create", "Ops on-call", "--url", "https://x/y z", "a b"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("splitWords = %q, want %q", got, want)
 	}
@@ -51,7 +51,7 @@ var exampleGlobals = []Flag{{Name: "output", Shorthand: "o", Type: "string", Tak
 // TestParseExample_GroupsFlagsWithTheirValues takes the last pipeline stage, drops env assignments and pairs each value flag with its value.
 func TestParseExample_GroupsFlagsWithTheirValues(t *testing.T) {
 	ex, err := ParseExample("alethia", exampleCmd, exampleGlobals,
-		`echo "$T" | ALETHIA_X=1 alethia gadgets create "Ops Slack" --url https://h -y -t slack -o json --unknown`)
+		`echo "$T" | ALETHIA_X=1 alethia gadgets create "Ops on-call" --url https://h -y -t webhook -o json --unknown`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestParseExample_GroupsFlagsWithTheirValues(t *testing.T) {
 	for _, it := range ex.Items {
 		got = append(got, it.Flag+"="+strings.Join(it.Words, " "))
 	}
-	want := []string{"=Ops Slack", "url=--url https://h", "yes=-y", "type=-t slack", "output=-o json", "unknown=--unknown"}
+	want := []string{"=Ops on-call", "url=--url https://h", "yes=-y", "type=-t webhook", "output=-o json", "unknown=--unknown"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("items = %q, want %q", got, want)
 	}
@@ -72,7 +72,7 @@ func TestParseExample_GroupsFlagsWithTheirValues(t *testing.T) {
 	if w := ex.WithoutFlag("yes"); slices.Contains(w, "-y") {
 		t.Errorf("WithoutFlag(yes) kept -y: %q", w)
 	}
-	if w := ex.Without(0); slices.Contains(w, "Ops Slack") {
+	if w := ex.Without(0); slices.Contains(w, "Ops on-call") {
 		t.Errorf("Without(0) kept the positional: %q", w)
 	}
 }
