@@ -598,7 +598,6 @@
 		"replanDriftDescription": "Queues a plan of {environment} from the project's current configuration. It shows exactly what a deploy would restore; nothing changes until you deploy it.",
 		"thisEnvironment": "this environment",
 		"deployEllipsis": "Deploy…",
-		"backTo": "Back to {id}",
 		"replanFactsLabel": "What the new plan uses",
 		"replanDesign": "Design",
 		"replanDesignSame": "Unchanged since this job, so the new plan uses the same design.",
