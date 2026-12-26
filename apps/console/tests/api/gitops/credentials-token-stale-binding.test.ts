@@ -85,11 +85,12 @@ vi.mock("@/lib/db", () => ({
 			set: (values: Record<string, unknown>) => {
 				updates.push(values);
 				if ("jwks" in values) row = { ...row, jwks: values.jwks };
-				return { where: () => Promise.resolve() };
+				return { where: () => Object.assign(Promise.resolve(), { returning: () => Promise.resolve([]) }) };
 			},
 		}),
 	}),
 }));
+vi.mock("@/lib/alerts/gitops-credential-alerts", () => ({ applyRefreshOutcome: vi.fn() }));
 
 type Signer = Awaited<ReturnType<typeof generateKeyPair>>["privateKey"];
 let eksSigner: Signer;

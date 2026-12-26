@@ -26,6 +26,7 @@ import { sweepDriftSchedule } from "@/lib/drift/dispatch";
 import { runEnterpriseSweep } from "@/lib/enterprise-plan/sweep";
 import { sweepElenchDrafts } from "@/lib/elench/drafts-sweep";
 import { sweepExpiredKubeconfigMints } from "@/lib/kubeconfig-mint/sweep";
+import { sweepSilentRefreshers } from "@/lib/alerts/gitops-credential-alerts";
 import { sweepCloudReverify } from "@/lib/cloud-providers/reverify-sweep";
 import { sweepExpiredPairings } from "@/lib/connectors/pairing-sweep";
 import { sweepProbeSchedule } from "@/lib/probes/dispatch";
@@ -119,6 +120,9 @@ const INTERVALS = {
 	// the database says were last tested over a day ago, a bounded batch at a time
 	// (lib/cloud-providers/reverify-sweep.ts). Hourly so a large fleet spreads across the day.
 	"cloud-reverify": 60 * 60_000,
+	// 5m — a GitOps credential refresher that never renewed is past waiting for 15 minutes after its
+	// keys were recorded, so a 5-minute pass raises it within 20 (lib/alerts/gitops-credential-alerts.ts).
+	"gitops-refresher-silence": 5 * 60_000,
 } as const;
 
 declare global {
@@ -211,6 +215,10 @@ export async function tick(now: Date = new Date()): Promise<void> {
 		// Daily cloud re-verify: a role or trust changed in the cloud raises "Cloud account failing".
 		if (isDue("cloud-reverify", INTERVALS["cloud-reverify"], now)) {
 			await runTask("cloud-reverify", () => sweepCloudReverify(db));
+		}
+		// A GitOps credential refresher that never renewed raises "GitOps credential needs attention".
+		if (isDue("gitops-refresher-silence", INTERVALS["gitops-refresher-silence"], now)) {
+			await runTask("gitops-refresher-silence", async () => ({ raised: await sweepSilentRefreshers(db) }));
 		}
 		// Connector pairing expiry: delete pairings an hour past their redeem window.
 		if (isDue("connector-pairing-sweep", INTERVALS["connector-pairing-sweep"], now)) {

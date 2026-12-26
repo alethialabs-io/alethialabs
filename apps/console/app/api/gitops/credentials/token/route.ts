@@ -32,7 +32,8 @@
 //
 // Nothing here logs the token or the JWT.
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { applyRefreshOutcome } from "@/lib/alerts/gitops-credential-alerts";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getServiceDb } from "@/lib/db";
@@ -123,16 +124,30 @@ function bearer(req: Request): string | null {
 	return match?.[1] ?? null;
 }
 
-/** Records the outcome of a refresh on the binding: success clears the error, a refusal records it. */
+/**
+ * Records the outcome of a refresh on the binding: success clears the error, a refusal records it.
+ * "GitOps credential needs attention" follows the record (lib/alerts/gitops-credential-alerts.ts): a
+ * success resolves it, and a refusal raises it only when it CHANGES the recorded error — the write is
+ * conditional on that, so a refresher repeating one refusal every few minutes raises once.
+ */
 async function recordRefresh(bindingId: string, error: string | null): Promise<void> {
-	await getServiceDb()
+	const changed = await getServiceDb()
 		.update(gitopsCredentialBindings)
 		.set(
 			error === null
 				? { last_refresh_at: sql`now()`, last_refresh_error: null }
 				: { last_refresh_error: error },
 		)
-		.where(eq(gitopsCredentialBindings.id, bindingId));
+		.where(
+			error === null
+				? eq(gitopsCredentialBindings.id, bindingId)
+				: and(
+						eq(gitopsCredentialBindings.id, bindingId),
+						sql`${gitopsCredentialBindings.last_refresh_error} IS DISTINCT FROM ${error}`,
+					),
+		)
+		.returning({ org_id: gitopsCredentialBindings.org_id, environment_id: gitopsCredentialBindings.environment_id });
+	for (const row of changed) applyRefreshOutcome({ orgId: row.org_id, environmentId: row.environment_id, error });
 }
 
 /**

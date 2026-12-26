@@ -11,10 +11,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
+vi.mock("@/lib/alerts/lifecycle", () => ({ resolveAlertSafe: vi.fn() }));
 
 import { markFailed, markHealthy } from "@/lib/connectors/health";
 import { getServiceDb } from "@/lib/db";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { resolveAlertSafe } from "@/lib/alerts/lifecycle";
 import { log } from "@/lib/observability/log";
 
 /**
@@ -95,6 +97,7 @@ describe("markFailed", () => {
 				severity: "warning",
 				actor_id: "user-1",
 				connector_slug: "aws",
+				subject_key: "connector:aws:user-1",
 			},
 		);
 	});
@@ -152,6 +155,14 @@ describe("markHealthy", () => {
 			alerted_at: null,
 		});
 		expect(emitAlertEventSafe).not.toHaveBeenCalled();
+		// Nothing was failed, so nothing resolves.
+		expect(resolveAlertSafe).not.toHaveBeenCalled();
+	});
+
+	it("resolves the credential's alert on the edge out of failed", async () => {
+		makeDb([{ id: "h1" }]);
+		await markHealthy(scope, "cloud_credential" as never, "github");
+		expect(resolveAlertSafe).toHaveBeenCalledWith("org-1", "system.connector.token_failed", "connector:github:user-1");
 	});
 
 	it("swallows DB errors (best-effort)", async () => {

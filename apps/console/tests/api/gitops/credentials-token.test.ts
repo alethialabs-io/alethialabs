@@ -66,11 +66,15 @@ const fakeDb = {
 	update: () => ({
 		set: (values: unknown) => {
 			updates.push(values);
-			return { where: () => Promise.resolve() };
+			// Awaited bare, or with `.returning()` (recordRefresh): the binding it changed.
+			return { where: () => Object.assign(Promise.resolve(), { returning: () => Promise.resolve(changedRows) }) };
 		},
 	}),
 };
+/** The rows recordRefresh's conditional UPDATE reports it changed. */
+let changedRows: unknown[] = [];
 vi.mock("@/lib/db", () => ({ getServiceDb: () => fakeDb }));
+vi.mock("@/lib/alerts/gitops-credential-alerts", () => ({ applyRefreshOutcome: vi.fn() }));
 
 /** A registered binding with recorded keys, bound to REPO. */
 function seedBinding(overrides: Record<string, unknown> = {}) {
@@ -102,6 +106,7 @@ async function post(body: unknown = { binding_id: BINDING, repo: REPO }, auth: s
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	changedRows = [];
 	logCalls.length = 0;
 	updates.length = 0;
 	seedBinding();
@@ -220,6 +225,17 @@ describe("POST /api/gitops/credentials/token", () => {
 		expect(res.status).toBe(403);
 		expect(await res.json()).toMatchObject({ code: "repo_not_bound", retryable: false });
 		expect(githubReadTokenForOrg).not.toHaveBeenCalled();
+	});
+
+	it("a refusal that changes the recorded error raises the credential alert; a repeat raises nothing", async () => {
+		const { applyRefreshOutcome } = await import("@/lib/alerts/gitops-credential-alerts");
+		changedRows = [{ org_id: "org-1", environment_id: "env-1" }];
+		await post({ binding_id: BINDING, repo: "https://github.com/acme/other" });
+		expect(applyRefreshOutcome).toHaveBeenCalledWith({ orgId: "org-1", environmentId: "env-1", error: "repo_not_bound" });
+		vi.mocked(applyRefreshOutcome).mockClear();
+		changedRows = [];
+		await post({ binding_id: BINDING, repo: "https://github.com/acme/other" });
+		expect(applyRefreshOutcome).not.toHaveBeenCalled();
 	});
 
 	it("answers 429 when the binding's mint budget is spent", async () => {
