@@ -124,6 +124,7 @@ export function NewEnvironmentDialog({
 				return { ok: true, value: res.environment.name };
 			}, "name"),
 		{
+			outcome: { on: "screen" },
 			invalidates: [orpc.workspace.environments.key(), orpc.environments.key()],
 			form: { instance: form, fields: ["name"] },
 			closes: onOpenChange,

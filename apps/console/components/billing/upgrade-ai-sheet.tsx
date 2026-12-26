@@ -28,7 +28,7 @@ import { Check } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import {
 	type AiUsageSummary,
 	createAiSubscriptionIntent,
@@ -323,7 +323,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	async function handlePaid() {
 		onUpgraded?.();
 		router.refresh();
-		toast.success(t("toastPaid", { name: localizeAiPlan(aiPlanMeta(tier ?? "ai_plus"), locale).name }));
+		notify.done(t("toastPaid", { name: localizeAiPlan(aiPlanMeta(tier ?? "ai_plus"), locale).name }), { subject: "ai-plan:purchase" });
 		handleOpenChange(false);
 	}
 

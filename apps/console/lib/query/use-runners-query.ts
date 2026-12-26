@@ -48,6 +48,7 @@ function runnerAndJobKeys() {
 /** Sets (or clears, with `null`) the default runner. */
 export function useSetDefaultRunner() {
 	return useActionMutation((runnerId: string | null) => setDefaultRunnerAction({ runnerId }), {
+		outcome: { on: "screen" },
 		invalidates: runnerKeys(),
 	});
 }
@@ -57,7 +58,7 @@ export function useSetDefaultRunner() {
  * the root error for a message no field takes — as for every `useActionMutation` form.
  */
 export function useDeployRunner<F extends FieldValues = FieldValues>(form?: ValidationTarget<F>) {
-	return useActionMutation(deployRunnerAction, { invalidates: runnerAndJobKeys(), form });
+	return useActionMutation(deployRunnerAction, { outcome: { on: "screen" }, invalidates: runnerAndJobKeys(), form });
 }
 
 /**
@@ -65,12 +66,13 @@ export function useDeployRunner<F extends FieldValues = FieldValues>(form?: Vali
  * error for a message no field takes — as for every `useActionMutation` form.
  */
 export function useRegisterRunner<F extends FieldValues = FieldValues>(form?: ValidationTarget<F>) {
-	return useActionMutation(registerRunnerAction, { invalidates: runnerKeys(), form });
+	return useActionMutation(registerRunnerAction, { outcome: { on: "screen" }, invalidates: runnerKeys(), form });
 }
 
 /** Queues a version update for a single runner. */
 export function useUpdateRunner() {
 	return useActionMutation((runnerId: string) => updateRunnerAction({ runnerId }), {
+		outcome: { on: "screen" },
 		invalidates: runnerAndJobKeys(),
 	});
 }
@@ -106,7 +108,7 @@ export async function updateEach(batch: RunnerRef[]): Promise<ActionResult<Updat
 
 /** Queues updates for every outdated runner, reporting which were queued and which were not. */
 export function useUpdateAllOutdated() {
-	return useActionMutation(updateEach, { invalidates: runnerAndJobKeys() });
+	return useActionMutation(updateEach, { outcome: { on: "screen" }, invalidates: runnerAndJobKeys() });
 }
 
 /**
@@ -125,13 +127,14 @@ export function useDeployableAccountsQuery(open: boolean) {
 export function useDestroyRunner() {
 	return useActionMutation(
 		(v: { runnerId: string; assignedRunnerId?: string | null }) => destroyRunnerAction(v),
-		{ invalidates: runnerAndJobKeys() },
+		{ outcome: { on: "screen" }, invalidates: runnerAndJobKeys() },
 	);
 }
 
 /** Removes a runner record (after its resources are gone). */
 export function useDeleteRunner() {
 	return useActionMutation((runnerId: string) => removeRunnerAction({ runnerId }), {
+		outcome: { on: "screen" },
 		invalidates: runnerKeys(),
 	});
 }

@@ -32,7 +32,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
-import { toast } from "sonner";
 import { formatDate, formatMoney } from "@repo/format";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
 import { WITHDRAWAL_PERIOD_DAYS } from "@repo/legal/commerce";
@@ -46,6 +45,7 @@ import {
 	withdrawFromContract,
 } from "@/app/server/actions/consumer-rights";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { RegionNotice, useRegionNotice } from "@/lib/actions/region-notice";
 import { dateLocaleFor } from "@/i18n/locales";
 import { SettingsSection } from "@/components/settings/settings-ui";
 import { legalUrl } from "@/lib/legal";
@@ -184,12 +184,15 @@ function AvailableRight({
 	const queryClient = useQueryClient();
 	const fetchWorkspace = useWorkspaceStore((s) => s.fetchWorkspace);
 	const [confirmOpen, setConfirmOpen] = useState(false);
+	// A failed withdrawal is said inside the confirmation, which stays open (SPEC §2 row 6).
+	const region = useRegionNotice();
 
 	const refund = formatMoney(quote.refundMinorUnits, quote.currency, dateLocaleFor(locale));
 	const retained = formatMoney(quote.retainedMinorUnits, quote.currency, dateLocaleFor(locale));
 
 	/** Exercises the right; on success records the outcome and refreshes everything it changed. */
 	const withdraw = async (): Promise<void> => {
+		region.clear();
 		try {
 			const outcome = await withdrawFromContract({ reason: null });
 			onWithdrawn(outcome);
@@ -205,8 +208,8 @@ function AvailableRight({
 		} catch (error) {
 			// The server's reason does not survive a production server-action boundary, so this does
 			// not guess at it, and it does not claim nothing changed — it names the other way to withdraw.
-			toast.error(t("failedTitle"), {
-				description: t("failedDescription", { email: LEGAL_ENTITY.contactEmail }),
+			region.show({
+				say: `${t("failedTitle")} ${t("failedDescription", { email: LEGAL_ENTITY.contactEmail })}`,
 			});
 			throw error;
 		}
@@ -251,7 +254,11 @@ function AvailableRight({
 			</Card>
 			<ConfirmAction
 				open={confirmOpen}
-				onOpenChange={setConfirmOpen}
+				onOpenChange={(next) => {
+					if (!next) region.clear();
+					setConfirmOpen(next);
+				}}
+				notice={<RegionNotice handle={region} />}
 				title={t("confirmTitle")}
 				description={t("confirmDescription", { refund, retained })}
 				confirmLabel={t("confirmLabel")}
