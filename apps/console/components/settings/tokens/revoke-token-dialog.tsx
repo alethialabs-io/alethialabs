@@ -18,7 +18,7 @@ export function RevokeTokenDialog({ token, onClose }: { token: ServiceTokenListI
 	const t = useTranslations("settings.tokens");
 	const revoke = useActionMutation(revokeConsoleServiceToken, {
 		invalidates: SERVICE_TOKEN_READS,
-		successMessage: t("revokedToast"),
+		outcome: { on: "screen" },
 	});
 	return (
 		<ConfirmAction
