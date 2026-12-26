@@ -27,6 +27,7 @@ import { type Ref, type RefObject, useEffect, useState } from "react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { orpc } from "@/lib/rpc/client";
+import { accessChangeReviewPath, approvalReviewPath } from "@/lib/approvals/paths";
 import type { ApprovalSheet } from "@/lib/rpc/procedures/approvals";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { AccessChangePane, RacedNotice } from "./access-change-pane";
@@ -38,10 +39,10 @@ import { ApprovalOutcome } from "./approval-outcome";
 import { ApprovalChanges } from "./approval-sections";
 import { approvalTitle, requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
-import { LinkCopy, type LinkCopyHandle } from "./link-copy";
+import { FullReviewLink, LinkCopy, type LinkCopyHandle } from "./link-copy";
 
 /** The only id shape the reads accept; anything else is "not available" without a request. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Which request the URL names. */
 export type PaneSelection = { kind: "approval" | "access"; id: string };
@@ -69,7 +70,7 @@ export interface ApprovalPaneProps {
  * so a request that stops waiting for any other reason reads as decided elsewhere. Derived in render
  * (the stored-previous-value pattern), not in an effect.
  */
-function useRaced(id: string, status: string | undefined) {
+export function useRaced(id: string, status: string | undefined) {
 	const [seen, setSeen] = useState<{ id: string; sawPending: boolean; decidedHere: boolean }>({ id, sawPending: false, decidedHere: false });
 	if (seen.id !== id) setSeen({ id, sawPending: status === "pending", decidedHere: false });
 	else if (status === "pending" && !seen.sawPending) setSeen({ ...seen, sawPending: true });
@@ -105,7 +106,7 @@ function BackButton({ onBack }: { onBack: () => void }) {
 }
 
 /** The shared not-available, failed and loading states. */
-function ReadStates({ valid, error, refetch, onBack }: { valid: boolean; error: unknown; refetch: () => void; onBack?: () => void }) {
+export function ReadStates({ valid, error, refetch, onBack }: { valid: boolean; error: unknown; refetch: () => void; onBack?: () => void }) {
 	const t = useTranslations("approvals.pane");
 	const refusal = readRefusalOf(error);
 	if (!valid || refusal === "not-found" || refusal === "forbidden") {
@@ -136,7 +137,7 @@ function ReadStates({ valid, error, refetch, onBack }: { valid: boolean; error: 
 }
 
 /** Re-reads the inbox once when a waiting request's window closes (expiry fires no change hint). */
-function useExpiryReread(expiresAt: string | null) {
+export function useExpiryReread(expiresAt: string | null) {
 	const queryClient = useQueryClient();
 	useEffect(() => {
 		if (!expiresAt) return;
@@ -148,7 +149,7 @@ function useExpiryReread(expiresAt: string | null) {
 }
 
 /** The access change host. */
-function AccessPaneHost({ selection, href, decisionRef, copyRef, openedAt, onDecided, onNext, onBack }: ApprovalPaneProps) {
+function AccessPaneHost({ selection, orgSlug, href, decisionRef, copyRef, openedAt, onDecided, onNext, onBack }: ApprovalPaneProps) {
 	const valid = UUID.test(selection.id);
 	const read = useQuery({
 		...orpc.approvals.accessChanges.get.queryOptions({ input: { id: selection.id } }),
@@ -166,6 +167,7 @@ function AccessPaneHost({ selection, href, decisionRef, copyRef, openedAt, onDec
 			<AccessChangePane
 				data={data}
 				href={href}
+				reviewHref={accessChangeReviewPath(orgSlug, selection.id)}
 				copyRef={copyRef}
 				decisionRef={decisionRef}
 				openedAt={openedAt}
@@ -215,7 +217,7 @@ function PlanPaneHost({ selection, orgSlug, href, decisionRef, copyRef, openedAt
 }
 
 /** The band a serious waiting request carries: a destroy (or delete) above a production one. */
-function bandOf(data: ApprovalSheet): "destroy" | "production" | null {
+export function bandOf(data: ApprovalSheet): "destroy" | "production" | null {
 	const { approval } = data;
 	if (approval.status !== "pending") return null;
 	if (approval.operation === "destroy" || approval.operation === "delete_project") return "destroy";
@@ -283,7 +285,10 @@ function PlanPane({
 						{t("requestedBy", { when: formatRelative(approval.created_at, undefined, formatLocale), who, through: via })}
 					</p>
 				</div>
-				<LinkCopy href={href} handleRef={copyRef} />
+				<div className="flex shrink-0 items-center gap-1">
+					<FullReviewLink href={approvalReviewPath(orgSlug, approval.id)} />
+					<LinkCopy href={href} handleRef={copyRef} />
+				</div>
 			</header>
 			{raced ? <RacedNotice approver={approval.approver_name} at={approval.decided_at} status={approval.status} onNext={onNext} /> : null}
 			{pending ? (
@@ -336,6 +341,7 @@ function PlanPane({
 						sheet={data}
 						orgSlug={orgSlug}
 						copyHref={href}
+						reviewHref={approvalReviewPath(orgSlug, approval.id)}
 						handleRef={decisionRef}
 						openedAt={openedAt}
 						onFlashDigest={flashDigest}

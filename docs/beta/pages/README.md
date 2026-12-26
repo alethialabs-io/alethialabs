@@ -101,7 +101,7 @@ Log:
 
 ### Approvals
 
-- Route: `/[org]/~/approvals`
+- Route: `/[org]/~/approvals`; also `/[org]/~/approvals/[id]`, `/[org]/~/approvals/changes/[id]`
 - Section: org · Plan: free · Stage: `building`
 - Web: list standard compliant (`useApprovalsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
 - Overlays: alert-dialog (approve a destroy, a delete or a release; keyboard help)
@@ -110,7 +110,7 @@ Log:
 - MCP (remote): `request_apply`, `wait_for_job`, `list_resources`, `get_resource`
 - MCP (local): `approvals_list`, `approvals_get`
 - Design: management/design/approvals-final-2026-12-26 (SPEC.md + mockup): the triage inbox, the four-step outcome for decided requests, the full review route /{org}/~/approvals/<id>, the one-line reason · Measurements: not measured · Tutorial: not written
-- Issues: #10061, #10098 · PRs: #10066, #10105, #10113
+- Issues: #10061, #10098 · PRs: #10066, #10105, #10113, #10118
 
 Parity gaps:
 

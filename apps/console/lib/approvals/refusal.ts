@@ -60,6 +60,12 @@ const APPROVAL_ERROR_CODES = {
 	not_pending: 409,
 	/** The typed environment name for a destroy does not match. */
 	confirmation_mismatch: 400,
+	/**
+	 * This request is approved only in the full review (a destroy or project delete, a plan over 25
+	 * resources, or a production second-person review; lib/approvals/review-kind.ts), and the decision
+	 * did not come from it. Denying is never refused this way.
+	 */
+	full_review_required: 409,
 } as const;
 
 /** One of the keys of {@link APPROVAL_ERROR_CODES}. */

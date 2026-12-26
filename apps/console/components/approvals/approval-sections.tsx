@@ -81,7 +81,7 @@ function teardownOf(planResult: Record<string, unknown>): string[] {
 }
 
 /** The facts of a plan job's execution metadata; empty where the runner reported nothing readable. */
-function planFactsOf(meta: ExecutionMetadata | null | undefined): PlanFacts {
+export function planFactsOf(meta: ExecutionMetadata | null | undefined): PlanFacts {
 	const cost = meta?.cost_breakdown ? parseCostBreakdown(meta.cost_breakdown) : null;
 	return {
 		resources: meta?.plan_result ? parsePlanJSON(meta.plan_result).resources.filter((r) => r.action !== "no-op") : [],
@@ -93,7 +93,7 @@ function planFactsOf(meta: ExecutionMetadata | null | undefined): PlanFacts {
 }
 
 /** The sign each action is written with in the counts and the resource list. */
-const ACTION_SIGN: Record<PlanResource["action"], string> = { create: "+", update: "~", replace: "±", delete: "−", "no-op": "" };
+export const ACTION_SIGN: Record<PlanResource["action"], string> = { create: "+", update: "~", replace: "±", delete: "−", "no-op": "" };
 
 /** The four counts as chips, a zero dimmed. */
 export function CountChips({ counts, compact = false }: { counts: PlanCounts; compact?: boolean }) {
