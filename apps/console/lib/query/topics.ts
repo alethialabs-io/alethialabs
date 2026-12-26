@@ -130,6 +130,7 @@ export const TOPIC_KEYS = {
 		orpc.jobs.changes.key(),
 		orpc.jobs.logFind.key(),
 		orpc.jobs.logWindow.key(),
+		orpc.jobs.approvalReview.key(),
 		orpc.jobs.project.key(),
 		["jobs"],
 		orpc.workspace.recentJobs.key(),
@@ -207,8 +208,10 @@ export const TOPIC_KEYS = {
 		orpc.overview.projects.key(),
 		// The in-conversation approval card: an agent's apply approval was decided, used or replaced.
 		[...IN_APP_APPROVAL_KEY],
-		// The approvals list and its decision sheet (AGT-L2): the same apply_approvals triggers.
+		// The approvals list and its decision sheet (AGT-L2): the same apply_approvals triggers. The
+		// Jobs page's Approval tab reads the same sheet.
 		orpc.approvals.key(),
+		orpc.jobs.approvalReview.key(),
 	],
 	// A project's name/slug/region changed, or one was created or deleted (#6128): the shell's list
 	// (switcher, breadcrumbs, palette), the setup guide, usage, and the project's Settings → General.

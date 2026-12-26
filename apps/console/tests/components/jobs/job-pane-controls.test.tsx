@@ -180,6 +180,8 @@ describe("a control the reader may not use is disabled with its reason", () => {
 			data: job({
 				approval: {
 					id: "33333333-3333-4333-8333-333333333333",
+					plan_job_id: "11111111-1111-4111-8111-111111111111",
+					plan_sha256: "4e2d9b10".padEnd(64, "0"),
 					operation: "deploy",
 					status: "pending",
 					requested_at: "2026-11-20T10:00:00.000Z",
@@ -240,6 +242,8 @@ describe("what a job's page says beyond its status", () => {
 			data: job({
 				approval: {
 					id: "33333333-3333-4333-8333-333333333333",
+					plan_job_id: "11111111-1111-4111-8111-111111111111",
+					plan_sha256: "4e2d9b10".padEnd(64, "0"),
 					operation: "deploy",
 					status: "pending",
 					requested_at: "2026-11-20T10:00:00.000Z",
