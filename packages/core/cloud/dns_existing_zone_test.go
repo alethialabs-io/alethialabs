@@ -25,6 +25,7 @@ var dnsCreateGate = map[string]string{
 	"azure":   "azure_dns_enabled",
 	"alibaba": "alidns_enabled",
 	"hetzner": "cloud_dns_enabled",
+	"civo":    "cloud_dns_enabled",
 }
 
 // The tfvar each cloud uses to CARRY the zone you brought. Suppressing creation is only half the
@@ -37,6 +38,7 @@ var dnsCarryVar = map[string]string{
 	"azure":   "azure_dns_zone_name",
 	"alibaba": "alidns_zone_name",
 	"hetzner": "dns_hosted_zone",
+	"civo":    "dns_hosted_zone",
 }
 
 func dnsConfig(zoneID string) *types.ProjectConfig {

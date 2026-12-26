@@ -53,6 +53,7 @@
     "alethia connector alibaba",
     "alethia connector aws",
     "alethia connector azure",
+    "alethia connector civo",
     "alethia connector connect",
     "alethia connector disconnect",
     "alethia connector gcp",

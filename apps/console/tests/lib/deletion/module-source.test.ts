@@ -21,8 +21,14 @@ describe("templateModule", () => {
 		expect(lock?.path).toBe(".terraform.lock.hcl");
 	});
 
+	it("reads the civo template, which ships its own lock file", () => {
+		const { module, lock } = templateModule("civo");
+		expect(module.some((f) => f.path === "module/cluster.tf")).toBe(true);
+		expect(lock?.path).toBe(".terraform.lock.hcl");
+	});
+
 	it("gives nothing for a cloud with no template, or a slug that would leave the templates", () => {
-		expect(templateModule("civo")).toEqual({ module: [], lock: null });
+		expect(templateModule("digitalocean")).toEqual({ module: [], lock: null });
 		expect(templateModule("../../../etc")).toEqual({ module: [], lock: null });
 	});
 });

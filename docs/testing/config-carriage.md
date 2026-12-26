@@ -35,141 +35,141 @@ For a modelled field: does the cloud's provider turn it into a tfvars key (hop 2
 
 ### `caches`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `allowed_cidr_blocks` | 🟡 | 🟡 | — | — | · |
-| `engine` | — | 🟡 | — | 🟡 | · |
-| `engine_version` | 🟡 | 🟡 | — | 🟡 | · |
-| `memory_gb` | ⚙️ | 🟡 | ⚙️ | 🟡 | · |
-| `multi_az` | 🟡 | 🟡 | 🟡 | ⚠️ | · |
-| `node_type` | · | · | · | · | · |
-| `num_cache_nodes` | 🟡 | 🟡 | — | 🟡 | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `allowed_cidr_blocks` | 🟡 | 🟡 | — | · | — | · |
+| `engine` | — | 🟡 | — | · | 🟡 | · |
+| `engine_version` | 🟡 | 🟡 | — | · | 🟡 | · |
+| `memory_gb` | ⚙️ | 🟡 | ⚙️ | · | 🟡 | · |
+| `multi_az` | 🟡 | 🟡 | 🟡 | · | ⚠️ | · |
+| `node_type` | · | · | · | · | · | · |
+| `num_cache_nodes` | 🟡 | 🟡 | — | · | 🟡 | · |
 
 ### `cluster`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `capacity_type` | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `cluster_name` | · | · | · | · | · |
-| `cluster_version` | 🟡 | 🟡 | 🟡 | 🟡 | — |
-| `instance_types` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `node_desired_size` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `node_disk_size_gb` | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `node_max_size` | 🟡 | 🟡 | 🟡 | 🟡 | — |
-| `node_min_size` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `node_size` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `capacity_type` | 🟡 | 🟡 | 🟡 | — | 🟡 | · |
+| `cluster_name` | · | · | · | · | · | · |
+| `cluster_version` | 🟡 | 🟡 | 🟡 | — | 🟡 | — |
+| `instance_types` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| `node_desired_size` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| `node_disk_size_gb` | 🟡 | 🟡 | 🟡 | — | 🟡 | · |
+| `node_max_size` | 🟡 | 🟡 | 🟡 | 🚫 #10057 | 🟡 | — |
+| `node_min_size` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| `node_size` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
 
 ### `container_registries`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `immutable_tags` | 🟡 | 🟡 | · | 🟡 | · |
-| `provider` | · | · | · | · | · |
-| `vulnerability_scanning` | 🟡 | 🟡 | · | 🟡 | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `immutable_tags` | 🟡 | 🟡 | · | · | 🟡 | · |
+| `provider` | · | · | · | · | · | · |
+| `vulnerability_scanning` | 🟡 | 🟡 | · | · | 🟡 | · |
 
 ### `databases`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `backup_retention_days` | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `engine` | 🟡 | ⚙️ | 🟡 | 🟡 | · |
-| `engine_family` | 🟡 | ⚙️ | 🟡 | 🟡 | · |
-| `engine_version` | · | · | · | · | · |
-| `iam_auth` | — | 🟡 | 🟡 | 🟡 | · |
-| `instance_class` | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `max_capacity` | 🟡 | 🟡 | — | — | · |
-| `min_capacity` | 🟡 | 🟡 | — | — | · |
-| `port` | 🟡 | 🟡 | 🟡 | 🟡 | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `backup_retention_days` | 🟡 | 🟡 | 🟡 | · | 🟡 | · |
+| `engine` | 🟡 | ⚙️ | 🟡 | · | 🟡 | · |
+| `engine_family` | 🟡 | ⚙️ | 🟡 | · | 🟡 | · |
+| `engine_version` | · | · | · | · | · | · |
+| `iam_auth` | — | 🟡 | 🟡 | · | 🟡 | · |
+| `instance_class` | 🟡 | 🟡 | 🟡 | · | 🟡 | · |
+| `max_capacity` | 🟡 | 🟡 | — | · | — | · |
+| `min_capacity` | 🟡 | 🟡 | — | · | — | · |
+| `port` | 🟡 | 🟡 | 🟡 | · | 🟡 | · |
 
 ### `dns`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `domain_name` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `enabled` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `managed_certificate` | — | 🟡 | ☸️ | ☸️ | — |
-| `provider` | · | · | · | · | · |
-| `waf_enabled` | — | 🟡 | 🟡 | 🟡 | — |
-| `zone_id` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `domain_name` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| `enabled` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| `managed_certificate` | — | 🟡 | ☸️ | — | ☸️ | — |
+| `provider` | · | · | · | · | · | · |
+| `waf_enabled` | — | 🟡 | 🟡 | — | 🟡 | — |
+| `zone_id` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
 
 ### `helm_registries`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `provider` | · | · | · | · | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `provider` | · | · | · | · | · | · |
 
 ### `network`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `allowed_cidr_blocks` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `cidr_block` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `network_id` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `provision_network` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `single_nat_gateway` | 🟡 | 🟡 | 🟡 | 🟡 | — |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `allowed_cidr_blocks` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| `cidr_block` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| `network_id` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| `provision_network` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| `single_nat_gateway` | 🟡 | 🟡 | 🟡 | — | 🟡 | — |
 
 ### `nosql_tables`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `capacity_mode` | — | 🟡 | — | — | · |
-| `global_replicas` | — | 🟡 | 🟡 | — | · |
-| `partition_key` | 🟡 | 🟡 | 🟡 | — | · |
-| `partition_key_type` | 🟡 | 🟡 | — | — | · |
-| `point_in_time_recovery` | — | 🟡 | 🟡 | 🟡 | · |
-| `table_type` | · | · | · | · | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `capacity_mode` | — | 🟡 | — | · | — | · |
+| `global_replicas` | — | 🟡 | 🟡 | · | — | · |
+| `partition_key` | 🟡 | 🟡 | 🟡 | · | — | · |
+| `partition_key_type` | 🟡 | 🟡 | — | · | — | · |
+| `point_in_time_recovery` | — | 🟡 | 🟡 | · | 🟡 | · |
+| `table_type` | · | · | · | · | · | · |
 
 ### `observability`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `enabled` | · | · | · | · | · |
-| `provider` | · | · | · | · | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `enabled` | · | · | · | · | · | · |
+| `provider` | · | · | · | · | · | · |
 
 ### `queues`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `message_retention` | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `ordered` | — | 🟡 | 🟡 | 🟡 | · |
-| `visibility_timeout` | 🟡 | 🟡 | 🟡 | 🟡 | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `message_retention` | 🟡 | 🟡 | 🟡 | · | 🟡 | · |
+| `ordered` | — | 🟡 | 🟡 | · | 🟡 | · |
+| `visibility_timeout` | 🟡 | 🟡 | 🟡 | · | 🟡 | · |
 
 ### `repositories`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `apps_destination_repo` | · | · | · | · | · |
-| `apps_path` | · | · | · | · | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `apps_destination_repo` | · | · | · | · | · | · |
+| `apps_path` | · | · | · | · | · | · |
 
 ### `secrets`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `generate` | 🟡 | ⚠️ | 🟡 | 🟡 | · |
-| `length` | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `provider` | · | · | · | · | · |
-| `special_chars` | 🟡 | 🟡 | 🟡 | 🟡 | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `generate` | 🟡 | ⚠️ | 🟡 | · | 🟡 | · |
+| `length` | 🟡 | 🟡 | 🟡 | · | 🟡 | · |
+| `provider` | · | · | · | · | · | · |
+| `special_chars` | 🟡 | 🟡 | 🟡 | · | 🟡 | · |
 
 ### `services`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `build` | · | · | · | · | · |
-| `env` | · | · | · | · | · |
-| `ports` | · | · | · | · | · |
-| `probe` | · | · | · | · | · |
-| `replicas` | · | · | · | · | · |
-| `source` | · | · | · | · | · |
-| `type` | · | · | · | · | · |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `build` | · | · | · | · | · | · |
+| `env` | · | · | · | · | · | · |
+| `ports` | · | · | · | · | · | · |
+| `probe` | · | · | · | · | · | · |
+| `replicas` | · | · | · | · | · | · |
+| `source` | · | · | · | · | · | · |
+| `type` | · | · | · | · | · | · |
 
 ### `storage_buckets`
 
-| Field | alibaba | aws | azure | gcp | hetzner |
-|---|:---:|:---:|:---:|:---:|:---:|
-| `cors_origins` | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `encryption_enabled` | 🟡 | — | — | — | · |
-| `public_access` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
-| `versioning` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 |
+| Field | alibaba | aws | azure | civo | gcp | hetzner |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `cors_origins` | 🟡 | 🟡 | 🟡 | · | 🟡 | · |
+| `encryption_enabled` | 🟡 | — | — | · | — | · |
+| `public_access` | 🟡 | 🟡 | 🟡 | · | 🟡 | 🟡 |
+| `versioning` | 🟡 | 🟡 | 🟡 | · | 🟡 | 🟡 |
 
 ## Fields held to hop 1 only
 
@@ -203,6 +203,12 @@ Decisions, not silence: this cloud will not honor the setting, and here is what 
 
 | Field | Cloud | Why |
 |---|---|---|
+| `network.single_nat_gateway` | civo | Civo has no managed NAT gateway — nodes reach the internet directly, so there is nothing to have one of or one per zone. |
+| `dns.managed_certificate` | civo | Civo sells no managed certificate a cluster could present; certificates are issued in-cluster by cert-manager. |
+| `dns.waf_enabled` | civo | Civo sells no web application firewall — the product does not exist. |
+| `cluster.capacity_type` | civo | Civo sells no spot or interruptible nodes, so every node is on-demand; a spot request is refused before the plan rather than ignored. |
+| `cluster.node_disk_size_gb` | civo | A Civo node's disk comes with its node size and cannot be sized separately — choose a larger node size to get a larger disk. |
+| `cluster.cluster_version` | civo | Civo names its Kubernetes releases with its own labels (for example 1.30.5-k3s1), so a bare version cannot be installed and is refused before the plan; set the label through provider_config.kubernetes_version. |
 | `network.single_nat_gateway` | hetzner | Hetzner Cloud has no managed NAT gateway — egress routes through the cluster's own nodes, so there is nothing to have one of or one per zone. |
 | `dns.managed_certificate` | hetzner | Hetzner's managed certificate can only be presented by a Hetzner load balancer, and an Alethia Hetzner cluster takes traffic at the nodes instead — so there is no listener to attach one to, and cert-manager ships no Hetzner DNS01 solver to issue one in-cluster either. |
 | `dns.waf_enabled` | hetzner | Hetzner sells no web application firewall — the product does not exist. |
@@ -245,6 +251,14 @@ Decisions, not silence: this cloud will not honor the setting, and here is what 
 | `caches.multi_az` | gcp | Choosing multi-AZ puts the cache on Memorystore's replicated STANDARD_HA tier, which is how zone redundancy is bought on Google Cloud. |
 | `secrets.generate` | aws | Asking Alethia to generate a secret sends the length and special-character rules to AWS; supplying your own sends it as a manual value instead. |
 
+## Known gaps on the baseline
+
+Real debt, boarded. Each row shows the state THIS RUN measured, with the state it was boarded in beside it.
+
+| Field | Cloud | Now | Boarded as | Issue | What a user gets |
+|---|---|:---:|---|---|---|
+| `cluster.node_max_size` | civo | 🚫 | no-carrier (boarded as no-carrier) | #10057 | A Civo cluster runs a fixed pool today, so the node count you ask for is the node count you get; autoscaling between a minimum and a maximum is not built yet. |
+
 ---
 
-Measured this run: 397 schema columns examined, 74 of them user-settable, 177 cloud verdicts. Regenerate with `pnpm -C apps/console run gen:config-carriage`. CI runs the guard on every PR.
+Measured this run: 397 schema columns examined, 74 of them user-settable, 189 cloud verdicts. Regenerate with `pnpm -C apps/console run gen:config-carriage`. CI runs the guard on every PR.
