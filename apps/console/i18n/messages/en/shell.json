@@ -303,7 +303,8 @@
 		"tryAgain": "Try again",
 		"end": "End of list",
 		"loadMore": "Load more",
-		"staleRefresh": "Couldn't refresh — showing earlier data",
+		"staleRefresh": "Couldn't refresh. Showing earlier data.",
+		"staleRefreshAt": "Couldn't refresh. Showing data from {time}.",
 		"noResults": "No results."
 	},
 	"ui": {

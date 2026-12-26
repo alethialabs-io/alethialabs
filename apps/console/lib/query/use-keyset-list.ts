@@ -161,6 +161,8 @@ export function useKeysetList<
 			data,
 			error: result.error,
 			errorUpdateCount: result.errorUpdateCount,
+			// When the rows on screen were answered: what a failed refresh says it is still showing.
+			dataUpdatedAt: result.dataUpdatedAt,
 			refetch,
 		},
 		isPending: result.isPending,
