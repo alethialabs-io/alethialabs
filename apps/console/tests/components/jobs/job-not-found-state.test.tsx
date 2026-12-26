@@ -30,7 +30,6 @@ vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.
 vi.mock("@/hooks/use-job-log-stream", () => ({
 	useJobLogStream: () => ({ logs: [], state: null, reconnect: () => {}, complete: true }),
 }));
-vi.mock("@/components/runners/runner-select-popover", () => ({ RunnerSelectPopover: () => null }));
 
 import JobNotFound from "@/app/(private)/[org]/~/jobs/[id]/not-found";
 import { JobPane } from "@/components/jobs/workspace/job-pane";

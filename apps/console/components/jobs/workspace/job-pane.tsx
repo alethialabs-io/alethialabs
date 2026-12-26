@@ -31,7 +31,6 @@ import { ClockSlot, JOB_TYPES, JobDuration, RelativeTime, useSecondsClock } from
 import { EngineVersion } from "@/components/jobs/engine-version";
 import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
 import { type JobsT, jobTypeLabel } from "@/components/jobs/jobs-facets";
-import { RunnerSelectPopover } from "@/components/runners/runner-select-popover";
 // `FactList`/`Fact` are the console's ONE label-and-value list (their promotion to `@repo/ui` is
 // #3628's decision, not this file's).
 import { Fact, FactList } from "@/components/settings/usage/usage-primitives";
@@ -47,9 +46,10 @@ import { orpc } from "@/lib/rpc/client";
 import type { JobDetail as JobDetailRow } from "@/lib/rpc/procedures/jobs";
 import { readRefusalOf } from "@/lib/rpc/refusal";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
-import { formatDate, formatDuration } from "@repo/format";
+import { formatDate, formatDuration, formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { notify } from "@repo/ui/notify";
+import { Checkbox } from "@repo/ui/checkbox";
 import { copyText } from "@repo/ui/copy-text";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import {
@@ -88,10 +88,11 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
 import { ApprovalTab } from "./approval-tab";
 import { ChangesTab } from "./changes-tab";
+import { DeployDialog } from "./deploy-dialog";
 import { DetailsTab } from "./details-tab";
 import { JsonDialog } from "./json-dialog";
 import { PaneSkeleton } from "./pane-skeleton";
-import { currentTab, defaultTab, hasReceipt, isWaiting, type PaneJob, primaryAction, tabsFor } from "./pane-model";
+import { applyProgressOf, runStageOf, currentTab, defaultTab, hasReceipt, isWaiting, type PaneJob, primaryAction, tabsFor } from "./pane-model";
 import {
 	SHORTCUT_JOBS_PAGE_VIEW,
 	SHORTCUT_JOBS_TAB_1,
@@ -242,6 +243,9 @@ function LoadedPane({
 	// Related jobs, re-run lineage and the typical run time (Jobs S9, S11).
 	const related = useQuery(orpc.jobs.related.queryOptions({ input: { id: job.id } }));
 	const [json, setJson] = useState<"inputs" | "metadata" | null>(null);
+	// The production acknowledgement a mid-apply cancel asks for (§4).
+	const [acknowledged, setAcknowledged] = useState(false);
+	const cancelKind = runStageOf(job.status, logFacts.live?.label ?? null);
 
 	// Before the clock is read (server render, hydration) a pending request reads as waiting, the
 	// same rule `approvalStanding` follows.
@@ -267,10 +271,13 @@ function LoadedPane({
 		invalidates,
 		// The deploy job opens in the pane, so the screen is the message.
 		outcome: { on: "screen" },
-		onSuccess: (created) => onQueued(created.jobId),
+		onSuccess: (created) => {
+			onConfirm(null);
+			onQueued(created.jobId);
+		},
 	});
 	// A drift check's "put it back" queues a plan of its environment: the plan shows what a deploy
-	// would restore. Same landing as a re-plan: the new job is selected, and the toast names it.
+	// would restore. Same landing as a re-plan: the new job is selected.
 	const planEnv = useActionMutation(planEnvironmentAction, {
 		invalidates,
 		// The new plan opens in the pane, so the screen is the message.
@@ -348,15 +355,9 @@ function LoadedPane({
 				) : null;
 			case "deploy":
 				return job.can.deploy ? (
-					<RunnerSelectPopover
-						trigger={
-							<Button size="sm" className="h-8" disabled={actionLoading} pending={apply.isPending}>
-								{apply.isPending ? tDetail("deploying") : t("deploy")}
-							</Button>
-						}
-						onConfirm={(runnerId) => apply.submit({ planJobId: job.id, runnerId })}
-						disabled={actionLoading}
-					/>
+					<Button size="sm" className="h-8" disabled={actionLoading} pending={apply.isPending} onClick={() => onConfirm("deploy")}>
+						{apply.isPending ? tDetail("deploying") : t("deployEllipsis")}
+					</Button>
 				) : (
 					<DisabledReason reason={MANAGE_DENIED_REASON}>
 						<Button size="sm" className="h-8">
@@ -605,15 +606,33 @@ function LoadedPane({
 			    `confirmLabel` is NOT "Cancel": the dialog's own way out is already called that. */}
 			<ConfirmAction
 				open={confirm === "cancel"}
-				onOpenChange={(open) => onConfirm(open ? "cancel" : null)}
-				title={tDetail("cancelTitle")}
-				description={job.status !== "QUEUED" ? tDetail("cancelStarted") : tDetail("cancelQueued")}
-				confirmLabel={tDetail("cancelConfirm")}
+				onOpenChange={(open) => {
+					onConfirm(open ? "cancel" : null);
+					if (!open) setAcknowledged(false);
+				}}
+				title={tDetail(cancelKind === "applying" ? "cancelApplyTitle" : "cancelTitle")}
+				description={tDetail(cancelKind === "queued" ? "cancelQueued" : cancelKind === "reading" ? "cancelReading" : "cancelApplying")}
+				confirmLabel={tDetail(cancelKind === "applying" ? "cancelApplyConfirm" : "cancelConfirm")}
 				pendingLabel={tDetail("cancelling")}
+				cancelLabel={tDetail(cancelKind === "queued" ? "keepQueued" : "keepRunning")}
 				severity={{ level: "confirm" }}
+				gate={cancelKind === "applying" ? <CancelApplyFacts job={job} acknowledged={acknowledged} onAcknowledge={setAcknowledged} /> : undefined}
+				gateLabel={tDetail("cancelFactsLabel")}
+				blocked={cancelKind === "applying" && job.environment_stage === "production" && !acknowledged}
 				mutation={cancel}
 				variables={{ jobId: job.id }}
 			/>
+			{/* Mounted only while asked for: it reads the plan's changes and the org's runners. */}
+			{primary === "deploy" && job.can.deploy && confirm === "deploy" && (
+				<DeployDialog
+					open
+					onOpenChange={(open) => onConfirm(open ? "deploy" : null)}
+					planId={job.id}
+					digest={job.execution_metadata?.verify_receipt?.receipt.plan_sha256 ?? null}
+					pending={apply.isPending}
+					onDeploy={(runnerId) => apply.submit({ planJobId: job.id, runnerId })}
+				/>
+			)}
 			{driftPlan && (
 				<ConfirmAction
 					open={confirm === "replan"}
@@ -623,6 +642,8 @@ function LoadedPane({
 					confirmLabel={t("replan")}
 					pendingLabel={t("replanning")}
 					severity={{ level: "confirm" }}
+					gate={<ReplanFacts job={job} designSince={related.data?.design_since ?? null} />}
+					gateLabel={t("replanFactsLabel")}
 					mutation={planEnv}
 					variables={driftPlan}
 				/>
@@ -636,6 +657,8 @@ function LoadedPane({
 					confirmLabel={t("replan")}
 					pendingLabel={t("replanning")}
 					severity={{ level: "confirm" }}
+					gate={<ReplanFacts job={job} designSince={related.data?.design_since ?? null} />}
+					gateLabel={t("replanFactsLabel")}
 					mutation={rerun}
 					variables={{ jobId: job.id }}
 				/>
@@ -800,3 +823,80 @@ function DeployProduced({ job, org }: { job: JobDetailRow; org: string }) {
 	);
 }
 
+/** What a mid-apply cancel leaves behind, and — in production — the acknowledgement it asks for. */
+function CancelApplyFacts({
+	job,
+	acknowledged,
+	onAcknowledge,
+}: {
+	job: JobDetailRow;
+	acknowledged: boolean;
+	onAcknowledge: (value: boolean) => void;
+}) {
+	const t = useTranslations("jobs.detail");
+	const progress = applyProgressOf(job.execution_metadata);
+	return (
+		<div className="space-y-2 text-ui-sm">
+			<dl className="space-y-1 rounded-md border border-border px-3 py-2">
+				<div className="flex gap-3">
+					<dt className="w-32 shrink-0 text-text-tertiary">{t("cancelFactApplied")}</dt>
+					<dd className="text-text-primary">
+						{progress ? t("cancelFactAppliedValue", { applied: progress.applied, total: progress.total }) : t("cancelFactUnknown")}
+					</dd>
+				</div>
+				{progress?.applying && (
+					<div className="flex gap-3">
+						<dt className="w-32 shrink-0 text-text-tertiary">{t("cancelFactInProgress")}</dt>
+						<dd className="break-all font-mono text-text-primary">{progress.applying}</dd>
+					</div>
+				)}
+				<div className="flex gap-3">
+					<dt className="w-32 shrink-0 text-text-tertiary">{t("cancelFactRolledBack")}</dt>
+					<dd className="text-text-primary">{t("cancelFactNothing")}</dd>
+				</div>
+				<div className="flex gap-3">
+					<dt className="w-32 shrink-0 text-text-tertiary">{t("cancelFactAfter")}</dt>
+					<dd className="text-text-primary">{t("cancelFactReplan")}</dd>
+				</div>
+			</dl>
+			{job.environment_stage === "production" && (
+				<label className="flex items-start gap-2">
+					<Checkbox checked={acknowledged} onCheckedChange={(v) => onAcknowledge(v === true)} className="mt-0.5" />
+					<span className="text-text-primary">{t("cancelAcknowledge", { environment: job.environment_name ?? "production" })}</span>
+				</label>
+			)}
+		</div>
+	);
+}
+
+/** What a re-plan will use (§4): the design as it is now, whether it moved, where it runs. */
+function ReplanFacts({ job, designSince }: { job: JobDetailRow; designSince: { writes: number; last_at: string | null } | null }) {
+	const t = useTranslations("jobs.pane");
+	return (
+		<dl className="space-y-1 rounded-md border border-border px-3 py-2 text-ui-sm" data-slot="replan-facts">
+			{designSince && (
+				<div className="flex gap-3">
+					<dt className="w-28 shrink-0 text-text-tertiary">{t("replanDesign")}</dt>
+					<dd className="text-text-primary">
+						{designSince.writes === 0
+							? t("replanDesignSame")
+							: t("replanDesignChanged", {
+									count: designSince.writes,
+									when: designSince.last_at ? formatRelative(designSince.last_at) : "",
+								})}
+					</dd>
+				</div>
+			)}
+			<div className="flex gap-3">
+				<dt className="w-28 shrink-0 text-text-tertiary">{t("replanRunner")}</dt>
+				<dd className="text-text-primary">{t("replanRunnerAny")}</dd>
+			</div>
+			{job.environment_stage === "production" && (
+				<div className="flex gap-3">
+					<dt className="w-28 shrink-0 text-text-tertiary">{t("replanAfter")}</dt>
+					<dd className="text-text-primary">{t("replanAfterProduction")}</dd>
+				</div>
+			)}
+		</dl>
+	);
+}
