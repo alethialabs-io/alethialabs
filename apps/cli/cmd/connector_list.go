@@ -162,10 +162,7 @@ func runConnectorList(cmd *cobra.Command, p *Printer, client connectionLister, f
 			return err
 		}
 		if interactiveTable(cmd) && len(identities) > 0 {
-			if err := showCloudIdentities(identities); err != nil {
-				return fmt.Errorf("could not draw the table: %w", err)
-			}
-			return nil
+			return tableDrawError(showCloudIdentities(identities))
 		}
 		return renderCloudIdentities(p, identities)
 	}
@@ -180,12 +177,18 @@ func runConnectorList(cmd *cobra.Command, p *Printer, client connectionLister, f
 		}
 	}
 	if interactiveTable(cmd) && len(shown) > 0 {
-		if err := showConnections(shown); err != nil {
-			return fmt.Errorf("could not draw the table: %w", err)
-		}
-		return nil
+		return tableDrawError(showConnections(shown))
 	}
 	return renderConnections(p, shown, filter)
+}
+
+// tableDrawError is what drawing the navigable table came to: nothing, or the reason it could not be
+// drawn.
+func tableDrawError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("could not draw the table: %w", err)
 }
 
 // routeMissing reports whether err is the 404 of a control plane that does not have the route.
