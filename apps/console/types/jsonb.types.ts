@@ -2581,9 +2581,28 @@ export interface GitopsBindingJwk {
 	y?: string;
 }
 
-/** A cluster's public ServiceAccount key set (`gitops_credential_bindings.jwks`, #9423). */
+/** A public ServiceAccount key set, as a cluster or a managed issuer publishes it (#9423). */
 export interface GitopsBindingJwks {
 	keys: GitopsBindingJwk[];
+}
+
+/**
+ * What `gitops_credential_bindings.jwks` stores (#9423, #10045): two key sets, kept apart so each is
+ * replaced only by its own source. A token verifies against their union.
+ */
+export interface GitopsBindingKeySet {
+	/**
+	 * The keys the deploy read from inside the cluster. Only the next deploy replaces them; a re-read of
+	 * the issuer never touches them. A row registered before #10045 may hold issuer keys here too, which
+	 * then stay until that next deploy.
+	 */
+	keys: GitopsBindingJwk[];
+	/**
+	 * The managed issuer's published keys as last read — at registration or by the token route's
+	 * re-read. Each read replaces them whole, so a key the issuer stops publishing stops verifying after
+	 * the next read. Absent: never read (an unmanaged issuer, or a row from before #10045).
+	 */
+	issuer_keys?: GitopsBindingJwk[];
 }
 
 /**

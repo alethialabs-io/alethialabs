@@ -42,9 +42,9 @@ import { githubReadTokenForOrg } from "@/lib/git/runtime-token";
 import { GITHUB_TOKEN_USERNAME } from "@/lib/gitops/credential-binding";
 import {
 	type IssuerJwksFetcher,
-	JWKS_REFETCH_MIN_INTERVAL_MS,
+	JWKS_REREAD_WINDOW_MS,
 	type SaJwtBinding,
-	fetchIssuerJwks,
+	readIssuerJwks,
 	verifyServiceAccountJwt,
 } from "@/lib/gitops/sa-jwt";
 import { log } from "@/lib/observability/log";
@@ -84,7 +84,6 @@ const DECOY_BINDING: SaJwtBinding = {
 			},
 		],
 	},
-	jwksFetchedAt: new Date(0),
 };
 
 /** The one answer for every refusal before the caller is authenticated. See the file header. */
@@ -199,8 +198,6 @@ export async function POST(req: Request) {
 				subject: gitopsCredentialBindings.subject,
 				audience: gitopsCredentialBindings.audience,
 				jwks: gitopsCredentialBindings.jwks,
-				jwks_fetched_at: gitopsCredentialBindings.jwks_fetched_at,
-				updated_at: gitopsCredentialBindings.updated_at,
 				repos: gitopsCredentialBindings.repos,
 			})
 			.from(gitopsCredentialBindings)
@@ -220,13 +217,27 @@ export async function POST(req: Request) {
 		}
 
 		// A discovery re-read is an outbound request an unauthenticated caller can trigger (a token with an
-		// unknown `kid`), so it is limited per binding independently of whether the re-read succeeds.
+		// unknown `kid`), so it is limited per binding independently of whether the re-read succeeds. The
+		// limit is the ONLY thing that holds a re-read back (#10045): a binding whose recorded keys miss
+		// the token's `kid` — whenever and however they were recorded — re-reads on the next call the limit
+		// admits. Each outcome is logged with the binding id only, so a refusal that keeps recurring says
+		// which step it is stuck at.
 		const fetchJwks: IssuerJwksFetcher = async (issuer) => {
-			const allowed = await checkRateLimit(`gitops-jwks:${binding.id}`, 1, JWKS_REFETCH_MIN_INTERVAL_MS);
-			if (!allowed.ok) return null;
-			const keys = await fetchIssuerJwks(issuer);
-			if (keys === null) log.warn("gitops-token: the issuer's keys could not be re-read", { binding_id: binding.id });
-			return keys;
+			const allowed = await checkRateLimit(`gitops-jwks:${binding.id}`, 1, JWKS_REREAD_WINDOW_MS);
+			if (!allowed.ok) {
+				log.info("gitops-token: an issuer re-read was held back by the per-binding limit", { binding_id: binding.id });
+				return null;
+			}
+			const read = await readIssuerJwks(issuer);
+			if (!read.ok) {
+				log.warn("gitops-token: the issuer's keys could not be re-read", {
+					binding_id: binding.id,
+					reason: read.reason,
+					status: read.status,
+				});
+				return null;
+			}
+			return read.jwks;
 		};
 		const verdict = await verifyServiceAccountJwt(
 			jwt,
@@ -235,15 +246,17 @@ export async function POST(req: Request) {
 				audience: binding.audience,
 				subject: binding.subject,
 				jwks: binding.jwks,
-				jwksFetchedAt: binding.jwks_fetched_at,
-				// The binding route records the deploy's keys with the same now() as updated_at; a re-read
-				// moves jwks_fetched_at alone.
-				keysFromDeploy:
-					binding.jwks_fetched_at !== null && binding.jwks_fetched_at.getTime() === binding.updated_at.getTime(),
 			},
 			fetchJwks,
 		);
+		// The deploy's keys unchanged and the issuer's set replaced whole by the one just read: a key the
+		// issuer no longer publishes stops verifying, and no deploy key is ever removed here.
 		if (verdict.refreshedJwks !== null) {
+			log.info("gitops-token: recorded the issuer's re-read keys", {
+				binding_id: binding.id,
+				issuer_keys: verdict.refreshedJwks.issuer_keys?.length ?? 0,
+				verified: verdict.ok,
+			});
 			await db
 				.update(gitopsCredentialBindings)
 				.set({ jwks: verdict.refreshedJwks, jwks_fetched_at: sql`now()` })

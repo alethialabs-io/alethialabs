@@ -27,7 +27,7 @@
 
 import { sql } from "drizzle-orm";
 import { check, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import type { GitopsBindingJwks } from "@/types/jsonb.types";
+import type { GitopsBindingKeySet } from "@/types/jsonb.types";
 import { projectEnvironments } from "./project-environments";
 
 /** Most repos one binding may carry: the apps repo plus BYO git chart repos. */
@@ -50,8 +50,9 @@ export const gitopsCredentialBindings = pgTable(
 		subject: text().notNull(),
 		// The `aud` the refresher's projected token carries: `<console origin>/api/gitops`.
 		audience: text().notNull(),
-		// The cluster's public ServiceAccount signing keys. NULL until step two.
-		jwks: jsonb().$type<GitopsBindingJwks>(),
+		// The cluster's public ServiceAccount signing keys: the deploy's in-cluster read and, apart from
+		// it, the managed issuer's last-read keys (GitopsBindingKeySet, #10045). NULL until step two.
+		jwks: jsonb().$type<GitopsBindingKeySet>(),
 		jwks_fetched_at: timestamp({ withTimezone: true }),
 		// The repos this environment's ArgoCD reads with a renewable token: GitHub App repos, and GitLab or
 		// Bitbucket repos one of the org's bot credentials covers (#9434).
