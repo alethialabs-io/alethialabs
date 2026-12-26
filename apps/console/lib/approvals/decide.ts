@@ -13,14 +13,14 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
-import { applyApprovals, jobs } from "@/lib/db/schema";
+import { applyApprovals } from "@/lib/db/schema";
 import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
 import { APPLY_APPROVAL_EVENTS } from "@/lib/state-machines/apply-approval";
 import { bindingStaleReason, type Executor, staleMessage } from "./binding";
 import { readAgentPolicy, readApprovalTarget } from "./context";
 import { DECISION_REASON_MAX, resolveApproveBlock } from "./decidable";
 import { enterpriseAgentPolicy } from "./enterprise-policy";
-import { type PlanSummary, parsePlanJSON } from "@/lib/plan/parse-plan";
+import { readPlanCounts } from "./full-review";
 import { approvalVerb } from "./policy";
 import { ApprovalError } from "./refusal";
 import { DECIDER_SESSION_MAX_AGE_MS } from "./session-age";
@@ -175,17 +175,6 @@ const FULL_REVIEW_MESSAGE: Record<ReviewKind, string> = {
 	big_plan: `A plan that changes more than ${FULL_REVIEW_RESOURCE_THRESHOLD} resources is approved in its full review, where every change is listed.`,
 	second_person: "A production request under the second-approver rule is approved in its full review.",
 };
-
-/**
- * The counts of plan job `planJobId` (create, update, replace, delete), by the same action ladder the
- * lists use (lib/plan/parse-plan.ts `resolveAction`); null when the job has no readable plan.
- */
-async function readPlanCounts(db: Executor, planJobId: string | null): Promise<PlanSummary["counts"] | null> {
-	if (!planJobId) return null;
-	const [row] = await db.select({ execution_metadata: jobs.execution_metadata }).from(jobs).where(eq(jobs.id, planJobId)).limit(1);
-	const plan = row?.execution_metadata?.plan_result;
-	return plan ? parsePlanJSON(plan).counts : null;
-}
 
 /**
  * Voids the approval `id` by the machine's `expire` or `supersede` (lib/state-machines/apply-approval.ts)
