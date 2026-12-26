@@ -3653,6 +3653,16 @@ jobs:
       - name: A bundle that measured nothing cannot promote a cell (#3281)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash demos/proofs/check-proof-integrity.sh --self-test
+      # The same gate, run by a bot: e2e-proof-pr.yml commits a green nightly's bundle with no human
+      # reading commit-proof.sh's output first. These pin that a red, cancelled, unreviewed-branch,
+      # non-CLEAN-teardown or tripwire-flagged leg never reaches the tree, that a re-run changes
+      # nothing, that an open proof PR's bundles are carried rather than dropped, and the 14-day
+      # refresh rule and ledger-baseline pruning. Hermetic — `gh` is a stub, no cloud, no network.
+      - name: A green nightly's proof PR commits only what it should
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          node scripts/e2e/proof-pr.mjs --self-test
+          bash scripts/e2e/auto-commit-proofs-test.sh
       # PROGRAMME.md is the one file a session reads to know where the MVP programme stands, so its
       # status half is DERIVED and diff-gated — the numbers cannot be typed. This is the guard's own
       # guard (fixtures for RETRACTED supersession, an expiring CI run tag masquerading as a proof,
