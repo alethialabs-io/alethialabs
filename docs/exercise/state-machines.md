@@ -25,7 +25,7 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-27 machines · 44 machine-typed columns · 278 write sites.
+27 machines · 44 machine-typed columns · 280 write sites.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
@@ -33,9 +33,9 @@ scripts, migrations, seed data or type declarations.
 | job (jobs.status) | `provision_job_status` | 1 | 49 | 2 | 3 | `apps/console/lib/state-machines/job.ts (JOB_EVENTS)` |
 | component (project components) | `component_status` | 16 | 42 | 24 | 16 | `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)` |
 | promotion | `promotion_status` | 1 | 14 | 0 | 1 | `apps/console/lib/state-machines/promotion.ts (PROMOTION_EVENTS)` |
-| apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 19 | 0 | 2 | `apps/console/lib/state-machines/apply-approval.ts (APPLY_APPROVAL_EVENTS)` |
+| apply approval (agent/CLI deploy, destroy, release, delete) | `apply_approval_status` | 2 | 20 | 0 | 2 | `apps/console/lib/state-machines/apply-approval.ts (APPLY_APPROVAL_EVENTS)` |
 | approval (approval_status) | `approval_status` | 1 | 3 | 1 | 0 | implicit |
-| access change request | `access_change_status` | 1 | 5 | 0 | 0 | implicit |
+| access change request | `access_change_status` | 1 | 6 | 0 | 0 | implicit |
 | runner | `runner_status` | 1 | 19 | 4 | 0 | implicit |
 | cloud identity (connector) | `cloud_identity_status` | 1 | 13 | 11 | 2 | implicit |
 | connector catalog status | `connector_status` | 1 | 0 | 0 | 0 | implicit |
@@ -311,6 +311,7 @@ Declared table: `apps/console/lib/state-machines/apply-approval.ts (APPLY_APPROV
 | Site | Column | Kind | To | From | Guard | Verdict |
 |---|---|---|---|---|---|---|
 | `apps/console/lib/agents/cli-agent.ts › record` | `agent_tool_calls.approval_status` | insert | dynamic: `no value and no default` | — | — | other column |
+| `apps/console/lib/agents/grants.ts › voidRequestsOfDisconnectedAgent` | `apply_approvals.status` | update | event `expire` | `approved` `pending` | `and( inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]), eq(applyApprovals.org_id, orgId), eq(applyApprovals.requester_user_id, userId), eq(applyApprovals.requ…` | event expire |
 | `apps/console/lib/ai/mcp/call-log.ts › recordToolCall` | `agent_tool_calls.approval_status` | insert | dynamic: `isApprovalStatus(call.approvalStatus) ? call.approvalStatus : null` | — | — | other column |
 | `apps/console/lib/approvals/decide.ts › decideApproval` | `apply_approvals.status` | update | `approved` `rejected` | `pending` | `and(eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "pending"))` | event approve\|reject |
 | `apps/console/lib/approvals/decide.ts › markVoid` | `apply_approvals.status` | update | event `expire` | `approved` `pending` | `and(eq(applyApprovals.id, id), inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]))` | event expire |
@@ -350,6 +351,7 @@ Declared table: none — implicit (the sites below are its table).
 
 | Site | Column | Kind | To | From | Guard |
 |---|---|---|---|---|---|
+| `apps/console/lib/agents/grants.ts › voidRequestsOfDisconnectedAgent` | `access_change_requests.status` | update | `expired` | `pending` | `and( eq(accessChangeRequests.status, "pending"), eq(accessChangeRequests.org_id, orgId), eq(accessChangeRequests.requester_user_id, userId), eq(accessChangeRequests.requester_cred…` |
 | `apps/console/lib/approvals/access-change/decide.ts › decideAccessChange` | `access_change_requests.status` | update | `expired` | `pending` | `and(eq(accessChangeRequests.id, request.id), eq(accessChangeRequests.status, "pending"))` |
 | `apps/console/lib/approvals/access-change/decide.ts › decideAccessChange #2` | `access_change_requests.status` | update | `approved` `rejected` | `pending` | `and(eq(accessChangeRequests.id, request.id), eq(accessChangeRequests.status, "pending"))` |
 | `apps/console/lib/approvals/access-change/request.ts › requestAccessChange` | `access_change_requests.status` | update | `expired` | `pending` | `and( eq(accessChangeRequests.org_id, actor.orgId), eq(accessChangeRequests.status, "pending"), lte(accessChangeRequests.expires_at, sql`now()`), ),` |
