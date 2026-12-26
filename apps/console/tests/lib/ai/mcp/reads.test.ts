@@ -49,6 +49,8 @@ function deps(over: Partial<Record<keyof ReadDeps, unknown>> = {}): ReadDeps {
 		listJobsPage: unexpected("listJobsPage"),
 		listApprovalsPage: unexpected("listApprovalsPage"),
 		getApproval: unexpected("getApproval"),
+		listAlertsPage: unexpected("listAlertsPage"),
+		getAlert: unexpected("getAlert"),
 		listRunners: unexpected("listRunners"),
 		listClusters: unexpected("listClusters"),
 		listConnectors: unexpected("listConnectors"),
@@ -936,5 +938,104 @@ describe("approval requests — read-only, the approvals page's own read", () =>
 		const d = deps({ getApproval: vi.fn() });
 		await expect(call(d, "get_resource", { kind: "approval", id: "not-a-uuid" })).rejects.toMatchObject({ code: "not_found" });
 		expect(d.getApproval).not.toHaveBeenCalled();
+	});
+});
+
+describe("alerts — read-only, the Alerts page's own read", () => {
+	const AL = "88888888-8888-4888-8888-888888888888";
+	const P = "44444444-4444-4444-8444-444444444444";
+	const E = "66666666-6666-4666-8666-666666666666";
+	const ROW = {
+		id: AL,
+		signal: "system.deploy.failed",
+		title: "Deploy failed",
+		severity: "critical" as const,
+		status: "open" as const,
+		subjectKey: `env:${E}`,
+		events: 3,
+		projectId: P,
+		projectName: "web",
+		environmentId: E,
+		environmentName: "production",
+		firstAt: "2026-12-26T10:00:00.000Z",
+		lastAt: "2026-12-26T10:30:00.000Z",
+		acknowledgedAt: null,
+		snoozedUntil: null,
+		resolvedAt: null,
+		resolvedReason: null,
+		summary: "The deploy failed at apply.",
+		alert_path: `/acme/~/alerts?alert=${AL}`,
+	};
+	const ITEM = {
+		id: AL,
+		signal: "system.deploy.failed",
+		title: "Deploy failed",
+		severity: "critical",
+		status: "open",
+		subject: `env:${E}`,
+		events: 3,
+		project_id: P,
+		project: "web",
+		environment_id: E,
+		environment: "production",
+		first_at: "2026-12-26T10:00:00.000Z",
+		last_at: "2026-12-26T10:30:00.000Z",
+		acknowledged_at: null,
+		snoozed_until: null,
+		resolved_at: null,
+		resolved_reason: null,
+		console_url: `https://console.example/acme/~/alerts?alert=${AL}`,
+	};
+
+	it("lists a page through the alerts read, with the filters and the console's keyset cursor", async () => {
+		const keyset = encodeKeysetCursor({ at: "2026-12-26T10:30:00.000Z", id: AL });
+		const listAlertsPage = vi.fn<ReadDeps["listAlertsPage"]>(async () => ({ items: [ROW], nextCursor: keyset }));
+		const first = await call(deps({ listAlertsPage }), "list_resources", {
+			kind: "alert",
+			filter: { project_id: P, environment_id: E, status: ["open", "pending"], limit: 1 },
+		});
+		expect(first).toEqual({ kind: "alert", items: [ITEM], truncated: true, next_cursor: encodeListCursor("alert", keyset) });
+		// An approval status names no alert and is dropped beside an alert status.
+		expect(listAlertsPage).toHaveBeenLastCalledWith({ projectId: P, environmentId: E, status: ["open"], cursor: undefined, limit: 1 });
+
+		listAlertsPage.mockResolvedValueOnce({ items: [], nextCursor: null });
+		expect(await call(deps({ listAlertsPage }), "list_resources", { kind: "alert", cursor: first.next_cursor })).toEqual({
+			kind: "alert",
+			items: [],
+			truncated: false,
+			next_cursor: null,
+		});
+		expect(listAlertsPage).toHaveBeenLastCalledWith({
+			projectId: undefined,
+			environmentId: undefined,
+			status: undefined,
+			cursor: { at: "2026-12-26T10:30:00.000Z", id: AL },
+			limit: 20,
+		});
+	});
+
+	it("lists nothing for only approval statuses, or a project or environment that is not an id; refuses a bad cursor", async () => {
+		const d = deps({ listAlertsPage: vi.fn() });
+		const empty = { kind: "alert", items: [], truncated: false, next_cursor: null };
+		expect(await call(d, "list_resources", { kind: "alert", filter: { status: ["pending"] } })).toEqual(empty);
+		expect(await call(d, "list_resources", { kind: "alert", filter: { project_id: "web" } })).toEqual(empty);
+		expect(await call(d, "list_resources", { kind: "alert", filter: { environment_id: "production" } })).toEqual(empty);
+		await expect(call(d, "list_resources", { kind: "alert", cursor: encodeListCursor("alert", "garbage") })).rejects.toBeInstanceOf(
+			McpToolRefusal,
+		);
+		expect(d.listAlertsPage).not.toHaveBeenCalled();
+	});
+
+	it("reads one alert in full, and answers an unseen one or a non-id as not found", async () => {
+		const getAlert = vi.fn<ReadDeps["getAlert"]>(async () => ROW);
+		expect(await call(deps({ getAlert }), "get_resource", { kind: "alert", id: AL })).toEqual({
+			kind: "alert",
+			resource: { ...ITEM, summary: "The deploy failed at apply." },
+		});
+		getAlert.mockResolvedValueOnce(null);
+		await expect(call(deps({ getAlert }), "get_resource", { kind: "alert", id: AL })).rejects.toMatchObject({ code: "not_found" });
+		const d = deps({ getAlert: vi.fn() });
+		await expect(call(d, "get_resource", { kind: "alert", id: "not-a-uuid" })).rejects.toMatchObject({ code: "not_found" });
+		expect(d.getAlert).not.toHaveBeenCalled();
 	});
 });

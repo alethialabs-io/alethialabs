@@ -28,6 +28,7 @@ import type { PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
 import { type VouchedKey, verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import type { SignedReceipt } from "@/types/jsonb.types";
+import type { AlertRecord } from "@/lib/queries/alerts-feed";
 import type { ApprovalDetail, ApprovalListItem } from "@/lib/queries/approvals";
 import { decodeKeysetCursor, type KeysetPosition } from "@/lib/queries/keyset";
 import { decodeListCursor, encodeListCursor, seekPage } from "./list-cursor";
@@ -84,6 +85,20 @@ export type ApprovalSummary = ApprovalListItem & { approve_path: string };
 /** One approval request as the decision sheet reads it, with the same path. */
 export type ApprovalRecord = ApprovalDetail & { approve_path: string };
 
+/** One alert, with the console path where a person acknowledges, snoozes or resolves it. */
+export type AlertSummary = AlertRecord & { alert_path: string };
+
+/** The alert statuses `filter.status` may name for kind alert. */
+const ALERT_STATUSES = ["open", "acknowledged", "snoozed", "resolved"] as const;
+
+/** One of {@link ALERT_STATUSES}. */
+type AlertStatusName = (typeof ALERT_STATUSES)[number];
+
+/** Whether `value` is an alert status. */
+function isAlertStatus(value: string): value is AlertStatusName {
+	return (ALERT_STATUSES as readonly string[]).includes(value);
+}
+
 /** A console page a capped document points to for the whole of it. */
 export type ConsolePage = { kind: "job"; id: string } | { kind: "evidence" } | { kind: "connectors" };
 
@@ -125,6 +140,20 @@ export interface ReadDeps {
 	}): Promise<{ items: ApprovalSummary[]; nextCursor: string | null }>;
 	/** Approval request `id` as the decision sheet reads it, or null when the caller cannot see it. */
 	getApproval(id: string): Promise<ApprovalRecord | null>;
+	/**
+	 * One page of the caller's organization's alerts, latest activity first (`queryAlertsPage`),
+	 * narrowed to a project, an environment (both UUIDs) and statuses. READ-ONLY: nothing reachable
+	 * from here acknowledges, snoozes or resolves one.
+	 */
+	listAlertsPage(query: {
+		projectId: string | undefined;
+		environmentId: string | undefined;
+		status: AlertStatusName[] | undefined;
+		cursor: KeysetPosition | undefined;
+		limit: number;
+	}): Promise<{ items: AlertSummary[]; nextCursor: string | null }>;
+	/** Alert `id` of the caller's organization, or null when it has none by that id. */
+	getAlert(id: string): Promise<AlertSummary | null>;
 	listRunners(): Promise<ReadOut<"list_runners">>;
 	listClusters(): Promise<ReadOut<"list_clusters">>;
 	listConnectors(): Promise<ReadOut<"list_connectors">>;
@@ -333,6 +362,30 @@ function approvalSummary(a: ApprovalSummary, ctx: HandlerContext) {
 	};
 }
 
+/** An alert under the contract's names, with the absolute console page where a person acts on it. */
+function alertSummary(a: AlertSummary, ctx: HandlerContext) {
+	return {
+		id: a.id,
+		signal: a.signal,
+		title: a.title,
+		severity: a.severity,
+		status: a.status,
+		subject: a.subjectKey,
+		events: a.events,
+		project_id: a.projectId,
+		project: a.projectName,
+		environment_id: a.environmentId,
+		environment: a.environmentName,
+		first_at: a.firstAt,
+		last_at: a.lastAt,
+		acknowledged_at: a.acknowledgedAt,
+		snoozed_until: a.snoozedUntil,
+		resolved_at: a.resolvedAt,
+		resolved_reason: a.resolvedReason,
+		console_url: new URL(a.alert_path, ctx.appOrigin).toString(),
+	};
+}
+
 /** The declared read handlers, over `deps`. */
 export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, HandledTool> {
 	return {
@@ -396,6 +449,33 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					return {
 						kind,
 						items: page.items.map((a) => approvalSummary(a, ctx)),
+						truncated: next !== null,
+						next_cursor: next,
+					};
+				}
+				case "alert": {
+					const environmentId = filter?.environment_id;
+					// A status that is not an alert status (an approval's) matches no alert.
+					const status = filter?.status?.filter(isAlertStatus);
+					const unmatched = filter?.status !== undefined && status?.length === 0;
+					// An id that is not a UUID names no project or environment: no alert matches it.
+					if (
+						unmatched ||
+						(projectId && !uuid.safeParse(projectId).success) ||
+						(environmentId && !uuid.safeParse(environmentId).success)
+					) {
+						return { kind, items: [], truncated: false, next_cursor: null };
+					}
+					let after: KeysetPosition | undefined;
+					if (position !== undefined) {
+						after = decodeKeysetCursor(position, "uuid") ?? undefined;
+						if (after === undefined) throw badCursor();
+					}
+					const page = await deps.listAlertsPage({ projectId, environmentId, status, cursor: after, limit });
+					const next = page.nextCursor === null ? null : encodeListCursor(kind, page.nextCursor);
+					return {
+						kind,
+						items: page.items.map((a) => alertSummary(a, ctx)),
 						truncated: next !== null,
 						next_cursor: next,
 					};
@@ -525,6 +605,13 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 							decision_reason: approval.decision_reason,
 						},
 					};
+				}
+				case "alert": {
+					// An id that is not a UUID names no alert, exactly like another organization's.
+					if (!uuid.safeParse(id).success) throw notFound("alert");
+					const alert = await deps.getAlert(id);
+					if (!alert) throw notFound("alert");
+					return { kind, resource: { ...alertSummary(alert, ctx), summary: alert.summary } };
 				}
 				case "scan": {
 					const scan = await deps.getScan(id);
