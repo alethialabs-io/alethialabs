@@ -55,6 +55,7 @@ import {
 	projects,
 } from "@/lib/db/schema";
 import type { CloudProvider, ComponentStatus } from "@/lib/db/schema/enums";
+import { sentence } from "@/i18n/sentences";
 
 /** The activity-log action a "Mark as destroyed" records. */
 const MARK_DESTROYED_ACTION = "mark_destroyed";
@@ -103,7 +104,7 @@ async function markDestroyed(projectId: string, environmentId: string): Promise<
 	// Re-derived server-side, inside the actor's org; an environment of another project is not found.
 	const observed = await readEnvironmentObservation(actor.orgId, environmentId);
 	if (!observed || observed.projectId !== projectId) {
-		throw new ActionRefusal("not-found", "Environment not found.");
+		throw new ActionRefusal("not-found", sentence("environmentNotFound"));
 	}
 	if (observed.observation.kind !== "missing") throw new ActionRefusal("conflict", NOT_MISSING_REFUSAL);
 	const evidence = missingEvidence(observed.observation);

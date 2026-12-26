@@ -19,6 +19,7 @@ import type { BillingPlan } from "@/lib/db/schema/enums";
 import { getServiceDb } from "@/lib/db";
 import { invitation, member } from "@/lib/db/schema";
 import type { InviteRoleOption } from "@/lib/members/roles";
+import { sentence } from "@/i18n/sentences";
 
 export interface MemberRow {
 	/** member-row id (or the user id when synthesizing the personal owner). */
@@ -92,9 +93,9 @@ async function suspendOrReactivate(memberId: string, suspended: boolean): Promis
 		.where(eq(member.id, memberId))
 		.limit(1);
 	// A member of another org reads exactly like one that does not exist.
-	if (!m || m.orgId !== actor.orgId) throw new ActionRefusal("not-found", "Member not found.");
+	if (!m || m.orgId !== actor.orgId) throw new ActionRefusal("not-found", sentence("memberNotFound"));
 	if (suspended && toPdpRole(m.role) === "owner") {
-		throw new ActionRefusal("conflict", "The owner can't be suspended.");
+		throw new ActionRefusal("conflict", sentence("ownerCannotBeSuspended"));
 	}
 
 	await db

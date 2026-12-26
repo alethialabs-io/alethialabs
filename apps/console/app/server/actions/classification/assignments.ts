@@ -31,6 +31,7 @@ import {
 	type UnassignInput,
 	unassignInputSchema,
 } from "@/lib/validations/classification";
+import { sentence } from "@/i18n/sentences";
 
 /** One resource-kind's share of the resources carrying a value (drill-down breakdown). */
 export interface ValueKindCount {
@@ -65,7 +66,7 @@ async function writeAssignment(data: AssignInput): Promise<void> {
 		!(await classifiableResourceInOrg(data.resource_kind, data.resource_id, actor)) ||
 		!(await mayClassifyResource(actor, data.resource_kind, data.resource_id, "edit"))
 	)
-		throw new ActionRefusal("not-found", "Resource not found");
+		throw new ActionRefusal("not-found", sentence("resourceNotFound"));
 
 	await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
 		// Resolve the value → its dimension (+ multi flag) in one join; RLS scopes this
@@ -83,7 +84,7 @@ async function writeAssignment(data: AssignInput): Promise<void> {
 			)
 			.where(eq(classificationValue.id, data.value_id))
 			.limit(1);
-		if (!value) throw new ActionRefusal("not-found", "Value not found");
+		if (!value) throw new ActionRefusal("not-found", sentence("valueNotFound"));
 
 		// Single-valued: clear any prior value of this dimension on the resource first.
 		if (!value.multi) {
