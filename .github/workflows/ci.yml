@@ -2971,6 +2971,17 @@ jobs:
       - name: Docs describe a repo that exists (paths · scripts · blocked commands)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-docs-contract.mjs
+      # The beta page ledger (founder ruling 2026-12-26): one entry per console page, its stage and
+      # its CLI/MCP parity. docs/beta/pages/README.md is rendered from ledger.json, so this fails on a
+      # stale README, on a schema break (a frozen page with open gaps or no measurements, a tutorial
+      # before freeze), and on a console route, CLI command, MCP tool or filter store the ledger names
+      # wrongly or misses. Pure Node over committed files, under a second. Do NOT pipe it.
+      - name: The beta page ledger covers every console page and its README is current
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:page-ledger
+      - name: ...and that ledger check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/gen-page-ledger.mjs --self-test
       # The GCP template page named `cloudsql.tf` and `vpn.tf`, which never existed (#5560). This
       # fails when an infrastructure-template docs page names a `.tf` file or a `modules/<name>/`
       # directory that is not in the template directory the page describes.

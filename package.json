@@ -52,6 +52,8 @@
     "gen:connector-permissions": "node scripts/gen-connector-permissions.mjs",
     "gen:exercise-inventory": "node scripts/exercise/inventory.mjs --write",
     "check:exercise-inventory": "node scripts/exercise/inventory.mjs --check",
+    "gen:page-ledger": "node scripts/gen-page-ledger.mjs",
+    "check:page-ledger": "node scripts/gen-page-ledger.mjs --check",
     "check:exercise-budgets": "node scripts/exercise/lib/perf-budgets.mjs --check",
     "check:exercise-findings": "node scripts/exercise/file-findings.mjs --validate",
     "exercise:file-findings": "node scripts/exercise/file-findings.mjs --ledger",

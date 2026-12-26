@@ -1,0 +1,2016 @@
+{
+  "schema": "beta-page-ledger/v1",
+  "generator": "scripts/gen-page-ledger.mjs",
+  "regenerate": "pnpm gen:page-ledger",
+  "pages": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "route": "/[org]",
+      "covers": [],
+      "section": "org",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "none",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [],
+        "notes": []
+      },
+      "cli": [
+        "project list",
+        "org list",
+        "org switch"
+      ],
+      "mcp": {
+        "remote": [
+          "list_resources"
+        ],
+        "local": [
+          "project_list",
+          "org_list"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit. Loading and error boundaries pass the route-state gate (T1/T2); the empty state is not yet measured."
+        }
+      ]
+    },
+    {
+      "id": "clusters",
+      "title": "Clusters",
+      "route": "/[org]/~/clusters",
+      "covers": [
+        "/[org]/[project]/clusters"
+      ],
+      "section": "org",
+      "plan": "free",
+      "stage": "designing",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useClustersFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "needs-work",
+        "error": "ok",
+        "overlays": [
+          "confirm dialog (mark as destroyed)"
+        ],
+        "notes": [
+          "The empty state does not lead the reader to a first action; the redesign adds a setup guide."
+        ]
+      },
+      "cli": [
+        "cluster list",
+        "cluster get",
+        "cluster kubeconfig",
+        "cluster token"
+      ],
+      "mcp": {
+        "remote": [
+          "list_resources",
+          "get_resource"
+        ],
+        "local": [
+          "cluster_list",
+          "cluster_get"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "\"Mark as destroyed\" (a cluster missing from its cloud) has no CLI command.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "designing",
+          "stage": "designing",
+          "note": "Founder: the empty state does not invite a first action. Redesign of the empty state plus a setup guide (modelled on the TOVR onboarding guide); mockups pending founder sign-off."
+        }
+      ]
+    },
+    {
+      "id": "jobs",
+      "title": "Jobs",
+      "route": "/[org]/~/jobs",
+      "covers": [
+        "/[org]/~/jobs/[id]",
+        "/[org]/[project]/jobs"
+      ],
+      "section": "org",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useJobsFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [],
+        "notes": [
+          "/[org]/~/jobs/[id] fails S2 in apps/console/route-states-baseline.yaml, as a recorded decision (the log runs edge to edge, the rest sits in a narrower column)."
+        ]
+      },
+      "cli": [
+        "jobs list",
+        "jobs get",
+        "jobs logs",
+        "jobs cancel"
+      ],
+      "mcp": {
+        "remote": [
+          "get_job_logs",
+          "cancel_job",
+          "wait_for_job"
+        ],
+        "local": [
+          "jobs_list",
+          "jobs_get",
+          "jobs_logs",
+          "jobs_cancel"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "approvals",
+      "title": "Approvals",
+      "route": "/[org]/~/approvals",
+      "covers": [],
+      "section": "org",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useApprovalsFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet"
+        ],
+        "notes": []
+      },
+      "cli": [
+        "approve"
+      ],
+      "mcp": {
+        "remote": [
+          "request_apply",
+          "wait_for_job"
+        ],
+        "local": []
+      },
+      "parity_gaps": [
+        {
+          "gap": "No list of approval requests in the CLI or in MCP; `alethia approve` only opens the console page.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "evidence",
+      "title": "Evidence",
+      "route": "/[org]/~/evidence",
+      "covers": [],
+      "section": "org",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useEvidenceFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet"
+        ],
+        "notes": []
+      },
+      "cli": [
+        "verify show",
+        "verify receipt"
+      ],
+      "mcp": {
+        "remote": [
+          "get_evidence"
+        ],
+        "local": [
+          "verify_show",
+          "verify_receipt"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "No posture list and no waivers in the CLI.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "connectors",
+      "title": "Connectors",
+      "route": "/[org]/~/connectors",
+      "covers": [],
+      "section": "org",
+      "plan": "free",
+      "stage": "designing",
+      "web": {
+        "list_standard": "bounded",
+        "filter_stores": [
+          "useConnectorFilters"
+        ],
+        "list_decisions": [
+          "apps/console/list-standard/connectors.json"
+        ],
+        "url_state": "filters and the card/table view in the URL; the manage sheet's open state is NOT (useState)",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "api-key Sheet",
+          "cloud-connect Sheet",
+          "ConnectorDetailSheet (manage)",
+          "disconnect dialog"
+        ],
+        "notes": [
+          "Card/table ViewToggle: the founder wants one view only.",
+          "42 catalogue rows (packages/core/categories/catalog.json: 32 providers + 10 built-in), 11 of them coming_soon stubs.",
+          "Row badges (\"1 account\", \"Connected\") are to go: no unneeded information."
+        ]
+      },
+      "cli": [
+        "connector list",
+        "connector aws",
+        "connector azure",
+        "connector gcp",
+        "connector hetzner",
+        "connector alibaba",
+        "connector remove",
+        "cloud inventory",
+        "github app status",
+        "repo list",
+        "provider status",
+        "provider verify"
+      ],
+      "mcp": {
+        "remote": [
+          "list_resources"
+        ],
+        "local": [
+          "connector_list",
+          "cloud_inventory",
+          "repo_list",
+          "provider_status",
+          "provider_verify"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "CLI connects clouds only: no CLI or MCP to connect a git provider.",
+          "status": "open"
+        },
+        {
+          "gap": "No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors.",
+          "status": "open"
+        },
+        {
+          "gap": "No CLI to rename a cloud account.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "designing",
+          "stage": "designing",
+          "note": "Founder: reinvent the view. Three mockup directions in progress; one view (no card/table toggle), a modal or drawer instead of sheets, no status badges, a decided cloud list and a decided source list. Settings › Connected agents is being folded into this page. Founder sign-off pending."
+        }
+      ]
+    },
+    {
+      "id": "alerts",
+      "title": "Alerts",
+      "route": "/[org]/~/alerts",
+      "covers": [],
+      "section": "org",
+      "plan": "pro",
+      "stage": "audited",
+      "web": {
+        "list_standard": "bounded",
+        "filter_stores": [
+          "useAlertPolicyFilters",
+          "useAlertChannelFilters",
+          "useAlertActivityFilters"
+        ],
+        "list_decisions": [
+          "apps/console/list-standard/alert-policies.json",
+          "apps/console/list-standard/alert-channels.json"
+        ],
+        "url_state": "filters in the URL through createFilterStore (one store per panel)",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet"
+        ],
+        "notes": [
+          "Policies and channels are bounded decisions; activity is a keyset list."
+        ]
+      },
+      "cli": [
+        "alerts list",
+        "alerts create",
+        "alerts delete",
+        "channels list",
+        "channels create",
+        "channels delete",
+        "channels verify"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "alerts_list",
+          "channels_list"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "No remote MCP tool for alerts (the local MCP server exposes only alerts_list and channels_list, read-only).",
+          "status": "open"
+        },
+        {
+          "gap": "No alert activity in the CLI.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "runners",
+      "title": "Runners",
+      "route": "/[org]/~/runners",
+      "covers": [],
+      "section": "org",
+      "plan": "pro",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useRunnerFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet"
+        ],
+        "notes": [
+          "In the sidebar only when the org runs its own runners (NavCapabilities.selfRunners)."
+        ]
+      },
+      "cli": [
+        "runner list",
+        "runner register",
+        "runner deploy",
+        "runner destroy",
+        "runner remove"
+      ],
+      "mcp": {
+        "remote": [
+          "list_resources"
+        ],
+        "local": [
+          "runner_list",
+          "runner_deploy",
+          "runner_destroy",
+          "runner_remove"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "usage",
+      "title": "Usage",
+      "route": "/[org]/~/usage",
+      "covers": [
+        "/[org]/[project]/usage"
+      ],
+      "section": "org",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "date range in the URL (use-usage-range)",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [],
+        "notes": []
+      },
+      "cli": [
+        "usage",
+        "cost show"
+      ],
+      "mcp": {
+        "remote": [
+          "get_usage"
+        ],
+        "local": [
+          "usage",
+          "cost_show"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "support",
+      "title": "Support",
+      "route": "/[org]/~/support",
+      "covers": [
+        "/[org]/~/support/abuse",
+        "/[org]/~/support/ask",
+        "/[org]/~/support/cases/[id]",
+        "/[org]/~/support/my-cases",
+        "/[org]/~/support/submit"
+      ],
+      "section": "org",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useSupportFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "case filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [],
+        "notes": []
+      },
+      "cli": [],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "parity_gaps": [
+        {
+          "gap": "No CLI and no MCP for support cases.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "new-project",
+      "title": "New project",
+      "route": "/[org]/~/new",
+      "covers": [],
+      "section": "org",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "wizard step",
+        "loading": "ok",
+        "empty": "n/a",
+        "error": "ok",
+        "overlays": [],
+        "notes": []
+      },
+      "cli": [
+        "init",
+        "project create",
+        "up"
+      ],
+      "mcp": {
+        "remote": [
+          "create_project",
+          "scan_repo",
+          "compare_providers"
+        ],
+        "local": [
+          "project_create"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "architecture",
+      "title": "Project › Architecture",
+      "route": "/[org]/[project]/architecture",
+      "covers": [
+        "/[org]/[project]"
+      ],
+      "section": "project",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "bounded",
+        "filter_stores": [],
+        "list_decisions": [
+          "apps/console/list-standard/elench-suggestions.json"
+        ],
+        "url_state": "canvas selection",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "dialog",
+          "alert-dialog"
+        ],
+        "notes": [
+          "The agent panel's elench suggestion carousel is a bounded list. /[org]/[project] redirects here."
+        ]
+      },
+      "cli": [
+        "project design apply",
+        "project component add",
+        "project component list",
+        "project component remove",
+        "project component kinds",
+        "addon list",
+        "addon enable",
+        "addon disable",
+        "addon bump",
+        "iac attach",
+        "iac detach",
+        "iac scan",
+        "iac show",
+        "chart attach",
+        "chart detach",
+        "chart list",
+        "chart scan",
+        "staged list",
+        "changes open-pr",
+        "plan",
+        "apply",
+        "project preview",
+        "proposal show",
+        "proposal accept",
+        "proposal reject",
+        "proposal place",
+        "project get",
+        "project deploy",
+        "project retry-sync"
+      ],
+      "mcp": {
+        "remote": [
+          "apply_design_patch",
+          "validate_design",
+          "plan",
+          "get_plan_result",
+          "request_apply",
+          "read_proposal",
+          "decide_proposal_change",
+          "place_proposal",
+          "open_change_pull_request",
+          "catalog",
+          "cidr_for_hosts"
+        ],
+        "local": [
+          "project_design_apply",
+          "project_component_add",
+          "project_component_list",
+          "project_component_remove",
+          "addon_list",
+          "iac_show",
+          "chart_list",
+          "staged_list",
+          "plan",
+          "apply",
+          "proposal_show",
+          "project_get",
+          "project_deploy",
+          "project_retry-sync"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "environments",
+      "title": "Project › Environments",
+      "route": "/[org]/[project]/environments",
+      "covers": [],
+      "section": "project",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useEnvironmentsFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet",
+          "dialog"
+        ],
+        "notes": []
+      },
+      "cli": [
+        "project env add",
+        "project env list",
+        "project env release",
+        "protection list",
+        "promotion list",
+        "promotion get",
+        "drift show",
+        "project destroy"
+      ],
+      "mcp": {
+        "remote": [
+          "create_environment",
+          "request_release",
+          "request_destroy",
+          "list_delete_blockers"
+        ],
+        "local": [
+          "project_env_add",
+          "project_env_list",
+          "project_env_release",
+          "protection_list",
+          "promotion_list",
+          "drift_show"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "Protection rules are read-only in the CLI (`protection list`).",
+          "status": "open"
+        },
+        {
+          "gap": "No CLI for bring-your-own admission.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-general",
+      "title": "Settings › General",
+      "route": "/[org]/~/settings/general",
+      "covers": [
+        "/[org]/~/settings",
+        "/[org]/[project]/settings",
+        "/[org]/[project]/settings/general"
+      ],
+      "section": "settings",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "none",
+        "loading": "ok",
+        "empty": "n/a",
+        "error": "ok",
+        "overlays": [],
+        "notes": [
+          "Covers the org and the project General pages; /settings at both scopes redirects here."
+        ]
+      },
+      "cli": [
+        "org settings",
+        "project update",
+        "project delete"
+      ],
+      "mcp": {
+        "remote": [
+          "request_project_delete"
+        ],
+        "local": [
+          "org_settings",
+          "project_update",
+          "project_delete"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "Organization settings are read-only in the CLI (`org settings`).",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-preview",
+      "title": "Project › Settings › Preview environments",
+      "route": "/[org]/[project]/settings/preview",
+      "covers": [],
+      "section": "project",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "none",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [],
+        "notes": []
+      },
+      "cli": [
+        "project update"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "project_update"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "CLI coverage not yet audited: `project update` sets the plan-on-pull-request switch; whether it covers every field on this page is unchecked.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-billing",
+      "title": "Settings › Billing",
+      "route": "/[org]/~/settings/billing",
+      "covers": [
+        "/[org]/~/settings/billing/invoices",
+        "/[org]/~/settings/billing/early-access"
+      ],
+      "section": "settings",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "bounded",
+        "filter_stores": [
+          "useInvoiceFilters"
+        ],
+        "list_decisions": [
+          "apps/console/list-standard/guest-passes.json"
+        ],
+        "url_state": "invoice filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "dialog"
+        ],
+        "notes": [
+          "Guest passes are a bounded list; invoices are a keyset list. Hidden on a self-managed instance (License takes the slot)."
+        ]
+      },
+      "cli": [
+        "billing"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "billing"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "No invoices in the CLI.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-license",
+      "title": "Settings › License",
+      "route": "/[org]/~/settings/license",
+      "covers": [],
+      "section": "settings",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "none",
+        "loading": "ok",
+        "empty": "n/a",
+        "error": "ok",
+        "overlays": [],
+        "notes": [
+          "Self-managed instances only, in Billing's slot."
+        ]
+      },
+      "cli": [
+        "license status",
+        "license check"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "license_status",
+          "license_check"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-members",
+      "title": "Settings › Members",
+      "route": "/[org]/~/settings/members",
+      "covers": [],
+      "section": "settings",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useMembersFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "dialog"
+        ],
+        "notes": []
+      },
+      "cli": [
+        "members list",
+        "members add",
+        "members remove"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "members_list"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-teams",
+      "title": "Settings › Teams",
+      "route": "/[org]/~/settings/teams",
+      "covers": [],
+      "section": "settings",
+      "plan": "enterprise",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useTeamsFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "dialog"
+        ],
+        "notes": []
+      },
+      "cli": [
+        "teams list",
+        "teams create",
+        "teams delete",
+        "teams members list",
+        "teams members add",
+        "teams members remove"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "teams_list",
+          "teams_members_list"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-roles",
+      "title": "Settings › Roles",
+      "route": "/[org]/~/settings/roles",
+      "covers": [],
+      "section": "settings",
+      "plan": "enterprise",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useRolesFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet"
+        ],
+        "notes": []
+      },
+      "cli": [
+        "roles list",
+        "roles create",
+        "roles update",
+        "roles delete"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "roles_list"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-access",
+      "title": "Settings › Access",
+      "route": "/[org]/~/settings/access",
+      "covers": [
+        "/[org]/[project]/settings/access"
+      ],
+      "section": "settings",
+      "plan": "enterprise",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useAccessFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet"
+        ],
+        "notes": [
+          "Org and project scope; gated on the customRoles entitlement."
+        ]
+      },
+      "cli": [
+        "grants list",
+        "grants add",
+        "grants remove"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "grants_list"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-agents",
+      "title": "Settings › Agents",
+      "route": "/[org]/~/settings/agents",
+      "covers": [],
+      "section": "settings",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "none",
+        "loading": "ok",
+        "empty": "n/a",
+        "error": "ok",
+        "overlays": [],
+        "notes": [
+          "The organization's agent policy."
+        ]
+      },
+      "cli": [],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "parity_gaps": [
+        {
+          "gap": "No CLI and no MCP for the agent policy.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-tokens",
+      "title": "Settings › Service tokens",
+      "route": "/[org]/~/settings/tokens",
+      "covers": [],
+      "section": "settings",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useServiceTokenFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "dialog"
+        ],
+        "notes": []
+      },
+      "cli": [
+        "token list",
+        "token create",
+        "token revoke"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "token_list"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-connected",
+      "title": "Settings › Connected agents",
+      "route": "/[org]/~/settings/connected",
+      "covers": [],
+      "section": "settings",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "non-compliant",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "hand-rolled ?q / ?status / selection via history.replaceState, outside createFilterStore and the list-standard ledger",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet (ManageAgentSheet)"
+        ],
+        "notes": [
+          "Being folded into Connectors (the founder: no duplicate pages)."
+        ]
+      },
+      "cli": [],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "parity_gaps": [
+        {
+          "gap": "No CLI and no MCP to list or revoke connected-agent grants.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit. To move into Connectors as part of that page's redesign."
+        }
+      ]
+    },
+    {
+      "id": "settings-sso",
+      "title": "Settings › Single Sign-On",
+      "route": "/[org]/~/settings/sso",
+      "covers": [],
+      "section": "settings",
+      "plan": "enterprise",
+      "stage": "audited",
+      "web": {
+        "list_standard": "bounded",
+        "filter_stores": [
+          "useSsoFilters"
+        ],
+        "list_decisions": [
+          "apps/console/list-standard/sso.json",
+          "apps/console/list-standard/scim.json",
+          "apps/console/list-standard/sso-group-mapping.json"
+        ],
+        "url_state": "provider filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet",
+          "dialog"
+        ],
+        "notes": [
+          "Carries the sign-in requirements (every plan), SSO providers, group mapping and SCIM."
+        ]
+      },
+      "cli": [
+        "sso list",
+        "sso get",
+        "sso create",
+        "sso update",
+        "sso delete",
+        "sso policy get",
+        "sso policy on",
+        "sso policy off",
+        "sso groups list",
+        "sso groups mappings list",
+        "scim list",
+        "scim show",
+        "scim connect",
+        "scim disconnect",
+        "scim rotate",
+        "scim revoke",
+        "scim events",
+        "scim status",
+        "sign-in-policy get",
+        "sign-in-policy set",
+        "sso groups create",
+        "sso groups delete",
+        "sso groups rename",
+        "sso groups reconcile",
+        "sso groups seen",
+        "sso groups settings",
+        "sso groups set-source",
+        "sso groups scim-groups",
+        "sso groups mappings add-role",
+        "sso groups mappings link-team",
+        "sso groups mappings delete"
+      ],
+      "mcp": {
+        "remote": [
+          "get_sso_policy",
+          "request_sso_policy_change",
+          "list_group_mappings",
+          "request_group_mapping_change",
+          "get_group_mapping_settings",
+          "list_scim_connections",
+          "get_scim_status",
+          "request_scim_change",
+          "get_sign_in_policy",
+          "request_sign_in_policy_change"
+        ],
+        "local": [
+          "sso_list",
+          "sso_get",
+          "sso_policy_get",
+          "sso_groups_list",
+          "scim_list",
+          "scim_status",
+          "sign-in-policy_get",
+          "sso_groups_mappings_list",
+          "sso_groups_seen",
+          "sso_groups_settings",
+          "sso_groups_scim-groups"
+        ]
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-classification",
+      "title": "Settings › Classification",
+      "route": "/[org]/~/settings/classification",
+      "covers": [],
+      "section": "settings",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "non-compliant",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "hand-rolled ?search / ?selected around useState and history.replaceState, outside createFilterStore and the list-standard ledger",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet",
+          "dialog",
+          "alert-dialog"
+        ],
+        "notes": []
+      },
+      "cli": [
+        "classification show",
+        "classification dimensions",
+        "classification assign",
+        "classification unassign"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "classification_show",
+          "classification_dimensions"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "No taxonomy authoring (dimensions and values) in the CLI.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "settings-activity",
+      "title": "Settings › Activity",
+      "route": "/[org]/~/settings/activity",
+      "covers": [
+        "/[org]/[project]/settings/activity"
+      ],
+      "section": "settings",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "compliant",
+        "filter_stores": [
+          "useActivityFilters"
+        ],
+        "list_decisions": [],
+        "url_state": "filters in the URL through createFilterStore",
+        "loading": "ok",
+        "empty": "unmeasured",
+        "error": "ok",
+        "overlays": [
+          "sheet (audit stream)"
+        ],
+        "notes": [
+          "Viewable on every plan; export and audit-log streaming need Enterprise."
+        ]
+      },
+      "cli": [
+        "activity",
+        "audit-stream list",
+        "audit-stream show",
+        "audit-stream status",
+        "audit-stream create",
+        "audit-stream update",
+        "audit-stream delete",
+        "audit-stream pause",
+        "audit-stream resume",
+        "audit-stream revalidate"
+      ],
+      "mcp": {
+        "remote": [
+          "list_audit_stream_destinations",
+          "get_audit_stream_status",
+          "request_audit_stream_change"
+        ],
+        "local": [
+          "activity",
+          "audit-stream_list",
+          "audit-stream_show",
+          "audit-stream_status"
+        ]
+      },
+      "parity_gaps": [
+        {
+          "gap": "No activity export in the CLI.",
+          "status": "open"
+        }
+      ],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "sign-in",
+      "title": "Sign-in and step-up",
+      "route": "/login",
+      "covers": [
+        "/signup",
+        "/step-up/enrol",
+        "/step-up/reauthenticate",
+        "/step-up/second-factor",
+        "/step-up/sso"
+      ],
+      "section": "public",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "return path",
+        "loading": "unmeasured",
+        "empty": "n/a",
+        "error": "unmeasured",
+        "overlays": [],
+        "notes": [
+          "Outside the shell: the private route-state gate does not score these."
+        ]
+      },
+      "cli": [
+        "login",
+        "logout",
+        "auth status",
+        "whoami"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "onboarding",
+      "title": "Onboarding and invites",
+      "route": "/onboarding",
+      "covers": [
+        "/start",
+        "/accept-terms",
+        "/invites/accept"
+      ],
+      "section": "public",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "wizard step",
+        "loading": "unmeasured",
+        "empty": "n/a",
+        "error": "unmeasured",
+        "overlays": [],
+        "notes": []
+      },
+      "cli": [
+        "init"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "agent-handoff",
+      "title": "CLI and agent hand-off",
+      "route": "/cli/login",
+      "covers": [
+        "/auth/oauth/consent"
+      ],
+      "section": "public",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "device code / OAuth request",
+        "loading": "unmeasured",
+        "empty": "n/a",
+        "error": "unmeasured",
+        "overlays": [],
+        "notes": []
+      },
+      "cli": [
+        "login",
+        "agent setup",
+        "mcp"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "checkout-return",
+      "title": "Checkout return",
+      "route": "/checkout/return",
+      "covers": [],
+      "section": "public",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "checkout session",
+        "loading": "unmeasured",
+        "empty": "n/a",
+        "error": "unmeasured",
+        "overlays": [],
+        "notes": []
+      },
+      "cli": [],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit. Buying a plan is a browser flow by design; no CLI counterpart is expected."
+        }
+      ]
+    },
+    {
+      "id": "gifts",
+      "title": "Gifts, guest passes and redeem",
+      "route": "/redeem",
+      "covers": [
+        "/gift/[code]",
+        "/pass/[code]"
+      ],
+      "section": "public",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "code in the path",
+        "loading": "missing",
+        "empty": "n/a",
+        "error": "unmeasured",
+        "overlays": [
+          "dialog"
+        ],
+        "notes": [
+          "(public)/gift/[code], (public)/pass/[code] and (public)/redeem have no loading.tsx."
+        ]
+      },
+      "cli": [],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    },
+    {
+      "id": "entry-redirects",
+      "title": "Entry redirects",
+      "route": "/",
+      "covers": [
+        "/dashboard/[[...rest]]"
+      ],
+      "section": "public",
+      "plan": "free",
+      "stage": "audited",
+      "web": {
+        "list_standard": "n/a",
+        "filter_stores": [],
+        "list_decisions": [],
+        "url_state": "none",
+        "loading": "n/a",
+        "empty": "n/a",
+        "error": "n/a",
+        "overlays": [],
+        "notes": [
+          "Redirect-only: / sends a signed-in visitor to the active organization; /dashboard/* is a legacy redirect."
+        ]
+      },
+      "cli": [
+        "open"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "parity_gaps": [],
+      "design": null,
+      "issues": [],
+      "prs": [],
+      "measurements": null,
+      "tutorial": null,
+      "log": [
+        {
+          "date": "2026-12-26",
+          "event": "audited",
+          "stage": "audited",
+          "note": "Seeded from the 2026-12-26 audit."
+        }
+      ]
+    }
+  ],
+  "cli_only": [
+    {
+      "id": "agent-identities",
+      "title": "Agent identities",
+      "cli": [
+        "agent list",
+        "agent get"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "agent_list",
+          "agent_get"
+        ]
+      },
+      "console": null,
+      "note": "No console page lists agent identities or shows one's persona, mission and tool scope."
+    },
+    {
+      "id": "ops",
+      "title": "Operator break-glass",
+      "cli": [
+        "ops approve",
+        "ops cancel-job",
+        "ops drain-runner",
+        "ops force-release-lock",
+        "ops inspect-job",
+        "ops orphan-clean",
+        "ops orphan-detect",
+        "ops replay-webhook",
+        "ops restart-runner",
+        "ops retry-job",
+        "ops session",
+        "ops state-surgery",
+        "ops unstick-env"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "console": null,
+      "note": "Operator commands; whether any needs a console surface is undecided."
+    },
+    {
+      "id": "export",
+      "title": "Export a project as alethia.yaml",
+      "cli": [
+        "export"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "export"
+        ]
+      },
+      "console": null,
+      "note": "No console action writes a project or environment as alethia.yaml."
+    },
+    {
+      "id": "config",
+      "title": "CLI configuration and self-management",
+      "cli": [
+        "config get",
+        "config set",
+        "config clear-context",
+        "update",
+        "version"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": []
+      },
+      "console": null,
+      "note": "Local CLI state and the binary itself; no console counterpart is expected."
+    },
+    {
+      "id": "probes",
+      "title": "Cluster-alive probes",
+      "cli": [
+        "probes list"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "probes_list"
+        ]
+      },
+      "console": null,
+      "note": "The per-environment probe results have no console list."
+    },
+    {
+      "id": "fleet",
+      "title": "Managed fleet warm pools",
+      "cli": [
+        "fleet list",
+        "fleet set"
+      ],
+      "mcp": {
+        "remote": [],
+        "local": [
+          "fleet_list"
+        ]
+      },
+      "console": null,
+      "note": "Managed warm pools are internal (support-admin); the Runners page is for self-operated runners only."
+    }
+  ]
+}
