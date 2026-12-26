@@ -1,0 +1,10 @@
+{
+  "provider": "aws",
+  "mode": "enforce",
+  "measured": false,
+  "drifted": null,
+  "planned": null,
+  "new": null,
+  "cleared": null,
+  "verdict": "idempotency: not measured"
+}
