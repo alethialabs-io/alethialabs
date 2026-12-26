@@ -88,6 +88,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ApprovalTab } from "./approval-tab";
 import { ChangesTab } from "./changes-tab";
+import { DetailsTab } from "./details-tab";
 import { JsonDialog } from "./json-dialog";
 import { PaneSkeleton } from "./pane-skeleton";
 import { currentTab, defaultTab, hasReceipt, isWaiting, type PaneJob, primaryAction, tabsFor } from "./pane-model";
@@ -99,16 +100,6 @@ import {
 	SHORTCUT_JOBS_TAB_4,
 } from "./shortcuts";
 import { asWorkspaceTab, useWorkspaceParams, type WorkspaceConfirm, type WorkspaceTab } from "./use-workspace-params";
-
-/** Widest text {@link LocalDateTime} prints, so its slot is that wide before hydration. */
-const DATETIME_SIZER = "Sep 30, 2026, 12:00 PM";
-
-/** A timestamp in the browser's timezone — read only after hydration, in a width-reserving slot. */
-function LocalDateTime({ at }: { at: Date | string | null }) {
-	const hydrated = useHydrated();
-	if (at === null) return formatDate(null, "datetime");
-	return <ClockSlot sizer={DATETIME_SIZER}>{hydrated ? formatDate(at, "datetime") : null}</ClockSlot>;
-}
 
 /**
  * Every query key that shows a job this pane changes: the jobs reads, the shell's job list, and —
@@ -247,6 +238,9 @@ function LoadedPane({
 	// The verdict's "Go to line N", handed to the log; `seq` makes a second click on one line count.
 	const [goTo, setGoTo] = useState<{ line: number; seq: number } | null>(null);
 	const logFacts = useMemo(() => verdictFacts(log.logs), [log.logs]);
+	const logStructure = useMemo(() => buildLogSections(expandLogLines(log.logs)), [log.logs]);
+	// Related jobs, re-run lineage and the typical run time (Jobs S9, S11).
+	const related = useQuery(orpc.jobs.related.queryOptions({ input: { id: job.id } }));
 	const [json, setJson] = useState<"inputs" | "metadata" | null>(null);
 
 	// Before the clock is read (server render, hydration) a pending request reads as waiting, the
@@ -255,7 +249,7 @@ function LoadedPane({
 	const pane = paneJobOf(job);
 	const tabs = tabsFor(pane);
 	const tab = currentTab(pane, askedTab, at);
-	const primary = primaryAction(pane, at);
+	const primary = primaryAction(pane, at, related.data?.rerun_as ?? null);
 
 	const invalidates = () => jobKeys(org, job);
 	const rerun = useActionMutation(rerunJob, {
@@ -566,6 +560,7 @@ function LoadedPane({
 						org={org}
 						logs={log.logs}
 						facts={logFacts}
+						typicalSeconds={related.data?.typical_seconds ?? null}
 						active={isActive}
 						onGoToLine={(line) => setGoTo((was) => ({ line, seq: (was?.seq ?? 0) + 1 }))}
 					/>
@@ -592,7 +587,14 @@ function LoadedPane({
 					)}
 				</TabsContent>
 				<TabsContent value="details" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
-					<DetailsInterim job={job} org={org} onJson={setJson} />
+					<DetailsTab
+						job={job}
+						org={org}
+						sections={logStructure.sections}
+						related={related.data ?? null}
+						authorLabel={authorLabel}
+						onJson={setJson}
+					/>
 				</TabsContent>
 
 			{/* Mounted whatever the status: a job that finishes while the dialog is open keeps its
@@ -664,6 +666,7 @@ function Verdict({
 	org,
 	logs,
 	facts,
+	typicalSeconds,
 	active,
 	onGoToLine,
 }: {
@@ -671,12 +674,14 @@ function Verdict({
 	org: string;
 	logs: Parameters<typeof JobFailureSummary>[0]["logs"];
 	facts: VerdictFacts;
+	/** How long runs like this one usually take (S9), or null. */
+	typicalSeconds: number | null;
 	active: boolean;
 	onGoToLine: (line: number) => void;
 }) {
 	const t = useTranslations("jobs.detail");
 	const failed = job.status === "FAILED";
-	if (active && facts.live !== null) return <LiveVerdict live={facts.live} />;
+	if (active && facts.live !== null) return <LiveVerdict live={facts.live} startedAt={job.started_at} typicalSeconds={typicalSeconds} />;
 	if (!failed && job.status !== "CANCELLED") {
 		return (
 			<div className="shrink-0 px-5 empty:hidden [&>*]:mb-3">
@@ -738,10 +743,23 @@ function verdictFacts(logs: Parameters<typeof expandLogLines>[0]): VerdictFacts 
  * A running job's verdict: the phase it is in and how long that has taken, ticking. "Of about N"
  * and the progress bar need the typical duration (Jobs S9), which lands with the Details tab.
  */
-function LiveVerdict({ live }: { live: NonNullable<VerdictFacts["live"]> }) {
+function LiveVerdict({
+	live,
+	startedAt,
+	typicalSeconds,
+}: {
+	live: NonNullable<VerdictFacts["live"]>;
+	/** When the job started running, for the whole run's elapsed time. */
+	startedAt: string | Date | null;
+	typicalSeconds: number | null;
+}) {
 	const t = useTranslations("jobs.log.phases");
+	const tLog = useTranslations("jobs.log");
 	const now = useSecondsClock();
 	const started = live.section.startedAt ? Date.parse(live.section.startedAt) : null;
+	const runStart = startedAt === null ? null : new Date(startedAt).getTime();
+	const elapsed = runStart !== null && now !== null ? now - runStart : null;
+	const typical = typicalSeconds === null ? null : typicalSeconds * 1000;
 	return (
 		<div className="mx-5 mt-4 mb-3 shrink-0 rounded-md border px-3 py-2" data-slot="job-verdict" data-state="live">
 			<p className="flex items-center gap-2 text-ui-md font-medium text-text-primary">
@@ -750,6 +768,20 @@ function LiveVerdict({ live }: { live: NonNullable<VerdictFacts["live"]> }) {
 					<span className="font-normal tabular-nums text-text-tertiary">· {formatDuration(now - started)}</span>
 				)}
 			</p>
+			{elapsed !== null && typical !== null && (
+				<>
+					<p className="mt-1 text-ui-sm tabular-nums text-text-secondary">
+						{tLog(elapsed > typical ? "typicalOver" : "typicalOf", {
+							elapsed: formatDuration(elapsed),
+							typical: formatDuration(typical),
+						})}
+					</p>
+					{/* Drawn from the sentence above, which carries it for a screen reader. */}
+					<div className="mt-2 h-1 overflow-hidden rounded-full bg-muted" aria-hidden data-slot="verdict-progress">
+						<div className="h-full bg-text-secondary" style={{ width: `${Math.min(100, (elapsed / typical) * 100)}%` }} />
+					</div>
+				</>
+			)}
 		</div>
 	);
 }
@@ -765,90 +797,3 @@ function DeployProduced({ job, org }: { job: JobDetailRow; org: string }) {
 	);
 }
 
-/** The kinds whose Details tab opens with what they found. */
-const FINDING_KINDS: ReadonlySet<string> = new Set(["PROBE_CLUSTER", "IAC_SCAN", "CHART_SCAN", "ANALYZE_REPO"]);
-
-/** The Details tab until its full form lands (build step 7): run facts, versions, inputs, ids. */
-function DetailsInterim({
-	job,
-	org,
-	onJson,
-}: {
-	job: JobDetailRow;
-	org: string;
-	onJson: (which: "inputs" | "metadata") => void;
-}) {
-	const tJobs = useTranslations("jobs");
-	const t = useTranslations("jobs.detail");
-	const tPane = useTranslations("jobs.pane");
-	return (
-		<div className="space-y-6">
-			{FINDING_KINDS.has(job.job_type) && job.status === "SUCCESS" && (
-				<section>
-					<SectionHeading level={3} title={tPane("details.found")} />
-					<JobOutcome
-						job={{ job_type: job.job_type, status: job.status, execution_metadata: job.execution_metadata }}
-						target={{ org, projectSlug: job.project_slug, environmentId: job.environment_id, clusterId: job.cluster_id }}
-					/>
-				</section>
-			)}
-			<section className="space-y-2">
-				<SectionHeading level={3} title={tPane("details.run")} />
-				<div className="overflow-hidden rounded-md border border-border">
-					<FactList>
-						<Fact label={t("facts.id")} value={job.id} />
-						<Fact label={t("facts.type")} value={jobTypeLabel(tJobs, job.job_type)} />
-						<Fact
-							label={t("facts.runner")}
-							value={job.runner?.name && job.runner_id ? `${job.runner.name} (${job.runner_id})` : (job.runner_id ?? "—")}
-						/>
-						<Fact label={t("facts.created")} value={<LocalDateTime at={job.created_at} />} />
-						<Fact label={t("facts.started")} value={<LocalDateTime at={job.started_at} />} />
-						<Fact label={t("facts.completed")} value={<LocalDateTime at={job.completed_at} />} />
-						{job.project_id && (
-							<Fact label={t("facts.project")} value={job.project_name ? `${job.project_name} (${job.project_id})` : job.project_id} />
-						)}
-					</FactList>
-				</div>
-				<EngineVersion metadata={job.execution_metadata} />
-			</section>
-			<section className="space-y-2">
-				<SectionHeading level={3} title={tPane("details.inputs")} />
-				<PayloadButton value={job.config_snapshot} absent={t("noConfig")} label={tPane("details.viewInputs")} onOpen={() => onJson("inputs")} icon={<Braces className="size-3.5" />} />
-				<PayloadButton
-					value={job.execution_metadata}
-					absent={t("noMetadata")}
-					label={tPane("details.viewMetadata")}
-					onOpen={() => onJson("metadata")}
-					icon={<Braces className="size-3.5" />}
-				/>
-			</section>
-		</div>
-	);
-}
-
-/** A button that opens a payload's dialog — or, when the job recorded none, one line saying so. */
-function PayloadButton({
-	value,
-	absent,
-	label,
-	onOpen,
-	icon,
-}: {
-	value: unknown;
-	absent: string;
-	label: string;
-	onOpen: () => void;
-	icon: ReactNode;
-}) {
-	const empty = typeof value !== "object" || value === null || Object.keys(value).length === 0;
-	if (empty) return <p className="text-ui-sm text-text-tertiary">{absent}</p>;
-	return (
-		<div>
-			<Button variant="outline" size="sm" onClick={onOpen}>
-				{icon}
-				{label}
-			</Button>
-		</div>
-	);
-}

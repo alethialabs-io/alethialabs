@@ -753,6 +753,17 @@ export interface AuditChanges {
 }
 
 /**
+ * `audit_log.changes` for a re-run (Jobs S11, lib/jobs/related.ts). Written when a person re-plans a
+ * project's job from the Jobs page, on the NEW job's row (`component_type` "job", `component_id` the
+ * new job), so the old job can say "re-planned as" and the new one "re-run of".
+ */
+export interface JobRerunAuditChanges extends AuditChanges {
+	event: "job.rerun";
+	/** The job that was re-run. */
+	rerun_of: string;
+}
+
+/**
  * `audit_log.changes` for a kubeconfig mint (#5281; lib/kubeconfig-mint/audit.ts). One row when the
  * mint is REQUESTED (written in the same transaction as the job, so before any credential exists)
  * and one when its sealed result is DELIVERED (written in the same transaction as the read-once

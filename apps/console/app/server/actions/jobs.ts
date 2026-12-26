@@ -7,6 +7,7 @@
 // what stays here is the unfiltered list the shell reads, and the writes.
 
 import { z } from "zod";
+import type { JobRerunAuditChanges } from "@/types/jsonb.types";
 import { tryPlanProject, tryProvisionProject } from "@/app/server/actions/projects";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
@@ -16,6 +17,7 @@ import { projectOrgRefusal } from "@/lib/projects/project-org";
 import { withScope } from "@/lib/db";
 import { ENV_TRANSITIONS, EnvStateConflictError } from "@/lib/db/env-status";
 import {
+	auditLog,
 	cloudIdentities,
 	jobs,
 	projectEnvironments,
@@ -26,9 +28,11 @@ import { assertJobQuotaAllowed } from "@/lib/billing/job-quota";
 import { assertUsageAllowed, UsageLimitError } from "@/lib/billing/usage-guard";
 import { cancelJobAs } from "@/lib/jobs/cancel";
 import { rerunRouteOf } from "@/lib/jobs/operation";
+import { JOB_RERUN_COMPONENT } from "@/lib/jobs/related";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { snapshotWithoutRunnerToken } from "@/lib/runners/lifecycle-token";
+import { log } from "@/lib/observability/log";
 import { newTraceparent } from "@/lib/observability/trace";
 import { readJob } from "@/lib/rpc/procedures/jobs";
 import { notifyScaler } from "@/lib/scaler";
@@ -186,6 +190,8 @@ async function rerun(jobId: string): Promise<{ id: string }> {
 		}
 		const result = await tryPlanProject(route.projectId, null, route.environmentId);
 		if (!result.ok) throw new ActionRefusal("conflict", result.error);
+		// The lineage row (Jobs S11): the new plan is a re-run of this job.
+		await recordRerun(actor, route.projectId, result.jobId, jobId);
 		return { id: result.jobId };
 	}
 
@@ -210,6 +216,36 @@ async function rerun(jobId: string): Promise<{ id: string }> {
 	);
 	notifyScaler();
 	return copy;
+}
+
+/**
+ * Records that `newJobId` re-runs `originalId`, on `projectId`'s audit trail (Jobs S11). Best effort
+ * AFTER the job is queued: a lineage row that cannot be written loses the "re-planned as" link, never
+ * the re-run itself.
+ */
+async function recordRerun(
+	actor: { userId: string; orgId: string },
+	projectId: string,
+	newJobId: string,
+	originalId: string,
+): Promise<void> {
+	const changes: JobRerunAuditChanges = { event: "job.rerun", rerun_of: originalId };
+	try {
+		await withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) =>
+			tx.insert(auditLog).values({
+				project_id: projectId,
+				user_id: actor.userId,
+				// PROVISIONED, as every queued job's row is: CREATED and UPDATED are design writes, and
+				// would move the environment's design revision (lib/projects/design-revision.ts).
+				action: "PROVISIONED",
+				component_type: JOB_RERUN_COMPONENT,
+				component_id: newJobId,
+				changes,
+			}),
+		);
+	} catch (error) {
+		log.warn("jobs: could not record the re-run's lineage", { newJobId, originalId, err: error });
+	}
 }
 
 /** A job addressed by id, as the client sends it. */

@@ -34,6 +34,7 @@ vi.mock("@/lib/rpc/client", () => ({
 			logFind: { key: () => ["jobs-orpc", "logFind"] },
 			logWindow: { key: () => ["jobs-orpc", "logWindow"] },
 			approvalReview: { key: () => ["jobs-orpc", "approvalReview"] },
+			related: { key: () => ["jobs-orpc", "related"] },
 			project: { key: () => ["jobs-orpc", "project"] },
 		},
 		// The overview's reads ride the jobs, usage and alerts topics (#6118).
