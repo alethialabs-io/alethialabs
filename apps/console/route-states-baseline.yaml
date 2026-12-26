@@ -17,14 +17,15 @@
 # a rubber stamp — read the diff and only accept lines your change actually moved.
 version: 1
 routes: 47
-redirectOnly: 4
-real: 43
+redirectOnly: 5
+real: 42
 predicates:
   S1:
     fail: []
     na:
       - /[org]/[project]/settings: redirect-only
       - /[org]/[project]: redirect-only
+      - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   S2:
@@ -57,6 +58,7 @@ predicates:
     na:
       - /[org]/[project]/settings: redirect-only
       - /[org]/[project]: redirect-only
+      - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   S3:
@@ -64,6 +66,7 @@ predicates:
     na:
       - /[org]/[project]/settings: redirect-only
       - /[org]/[project]: redirect-only
+      - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   S4:
@@ -71,6 +74,7 @@ predicates:
     na:
       - /[org]/[project]/settings: redirect-only
       - /[org]/[project]: redirect-only
+      - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   T1:
@@ -78,6 +82,7 @@ predicates:
     na:
       - /[org]/[project]/settings: redirect-only
       - /[org]/[project]: redirect-only
+      - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   T2:

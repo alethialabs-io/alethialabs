@@ -7,7 +7,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/
 import { Input } from "@repo/ui/input";
 import { FieldHelp } from "@repo/ui/field-help";
 import { WizardDisclosure } from "@repo/ui/wizard";
-import { ConnectSheetShell, Step, StoredNote } from "@/components/connectors/connection-ui";
+import { ConnectDialogShell, Step, StoredNote } from "@/components/connectors/connection-ui";
 import { ConnectForm } from "@/components/cloud-connect/connect-form";
 import { type HetznerConnectValues, hetznerConnectWizard } from "@/components/cloud-connect/cloud-connect.wizard";
 import { type ConnectSession, useConnectWizard } from "@/components/cloud-connect/use-connect-wizard";
@@ -51,8 +51,7 @@ export function HetznerConnection({ session }: { session: ConnectSession }) {
 	const s3Error = errors.s3AccessKey !== undefined || errors.s3SecretKey !== undefined;
 
 	return (
-		<ConnectSheetShell
-			badgeLabel="Encrypted"
+		<ConnectDialogShell
 			intro="Hetzner Cloud has no role federation, so Alethia connects with a project-scoped API token you create. It's encrypted at rest (AES-GCM), decrypted only to check the connection and on the runner at provision time, and never written into a project snapshot. Alethia uses it to provision a self-managed Talos Linux Kubernetes cluster on Hetzner's cheap VMs."
 			howItWorks={
 				<>
@@ -179,6 +178,6 @@ export function HetznerConnection({ session }: { session: ConnectSession }) {
 					</div>
 				</Step>
 			</ConnectForm>
-		</ConnectSheetShell>
+		</ConnectDialogShell>
 	);
 }

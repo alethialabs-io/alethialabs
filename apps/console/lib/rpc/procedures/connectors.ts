@@ -3,7 +3,7 @@
 
 import "server-only";
 
-import { asc, desc, eq, isNotNull } from "drizzle-orm";
+import { asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import type {
 	CloudAccount,
@@ -16,11 +16,18 @@ import type {
 } from "@/app/server/actions/connectors";
 import { getValidProviderToken } from "@/app/server/actions/identities";
 import {
-	buildConnectorsView,
-	CONNECTOR_SEARCH_MAX,
-	type ConnectorsView,
-	type NormalizedConnectorQuery,
-} from "@/components/connectors/connectors-query";
+	buildConnectionRows,
+	CONNECTION_SEARCH_MAX,
+	type ConnectionAdded,
+	type ConnectionFacets,
+	type ConnectionRow,
+	connectionFacets,
+	connectionSortText,
+	type NormalizedConnectionQuery,
+	selectConnections,
+} from "@/components/connectors/connections";
+import { listConnectedAgents } from "@/lib/agents/grants";
+import { readAgentPolicy } from "@/lib/approvals/context";
 import { getPdp } from "@/lib/authz";
 import { authorizeRead, currentActor } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
@@ -42,16 +49,23 @@ import {
 	readLiveInstallations,
 } from "@/lib/git/github-app/connector-state";
 import { type GitHubInstallRequestView, readPendingInstallRequest } from "@/lib/git/github-app/install-requests";
-import { getServiceDb, withScope } from "@/lib/db";
+import { getServiceDb, withActorScope, withScope } from "@/lib/db";
 import {
 	account,
 	cloudIdentities,
 	connectorCredentials,
 	connectors as connectorsTable,
+	profiles,
 } from "@/lib/db/schema";
 import { query } from "@/lib/rpc/base";
 import { getRegionAvailability } from "@/lib/queries/capabilities";
-import { keysetTextPageInput } from "@/lib/queries/keyset";
+import {
+	type KeysetListPage,
+	type KeysetTextPageRequest,
+	keysetListPage,
+	keysetTextPageInMemory,
+	keysetTextPageInput,
+} from "@/lib/queries/keyset";
 import { queryGitHubAppRepositoriesPage } from "@/lib/queries/github-app-repositories";
 
 /** Maps a catalog category to its presentation group on the connectors page (1:1, exhaustive). */
@@ -163,6 +177,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 						last_error: cloudIdentities.last_error,
 						missing_permissions: cloudIdentities.missing_permissions,
 						created_at: cloudIdentities.created_at,
+						user_id: cloudIdentities.user_id,
 					})
 					.from(cloudIdentities)
 					// Bound to the addressed org: a personal account the caller created in ANOTHER org is
@@ -190,14 +205,38 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 						slug: connectorsTable.slug,
 						is_verified: connectorCredentials.is_verified,
 						scope: connectorCredentials.scope,
+						user_id: connectorCredentials.user_id,
+						created_at: connectorCredentials.created_at,
 					})
 					.from(connectorCredentials)
 					.innerJoin(connectorsTable, eq(connectorsTable.id, connectorCredentials.connector_id)),
 			)
 		: [];
 	const credentialBySlug = new Map(
-		credentialRows.map((c) => [c.slug, { id: c.id, verified: c.is_verified ?? false, scope: c.scope }]),
+		credentialRows.map((c) => [
+			c.slug,
+			{ id: c.id, verified: c.is_verified ?? false, scope: c.scope, userId: c.user_id, createdAt: c.created_at },
+		]),
 	);
+
+	// Who added each account and credential, by the name on their profile. Members of one org read
+	// each other's names on the members page already; nothing else about the person is selected.
+	const adderIds = [
+		...new Set([...configuredCloudRows.map((r) => r.user_id), ...credentialRows.map((c) => c.user_id)]),
+	];
+	const adderRows =
+		actor && adderIds.length > 0
+			? await getServiceDb()
+					.select({ id: profiles.id, full_name: profiles.full_name, email: profiles.email })
+					.from(profiles)
+					.where(inArray(profiles.id, adderIds))
+			: [];
+	const adderName = new Map(adderRows.map((p) => [p.id, p.full_name || p.email || null]));
+	/** Who added a row and when, for the connections list. */
+	const addedBy = (userId: string, at: Date): ConnectionAdded => ({
+		by: { self: actor !== null && userId === actor.userId, name: adderName.get(userId) ?? null },
+		at: at instanceof Date ? at.toISOString() : null,
+	});
 
 	const tokens = new Set<string>(tokenRows.map((t) => t.provider));
 
@@ -299,6 +338,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 				lastError: ci.last_error ?? undefined,
 				needsResetup: (ci.status === "disconnected" || ci.status === "failed") && needsTrustUpgrade(ci),
 				setup: accountSetup(ci.provider, ci.credentials),
+				added: addedBy(ci.user_id, ci.created_at),
 				scope: ci.scope,
 				createdAt: ci.created_at instanceof Date ? ci.created_at.toISOString() : undefined,
 			}));
@@ -370,6 +410,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 				credential_id: cred.id,
 				connection_details: null,
 				token_health: cred.verified ? "healthy" : "refresh_failed",
+				added: addedBy(cred.userId, cred.createdAt),
 			};
 		}
 
@@ -396,10 +437,12 @@ export async function readConnectedCloudProviders(): Promise<string[]> {
 	return connectors.filter((c) => c.category === "cloud" && c.connected).map((c) => c.slug);
 }
 
-/** What the connectors board renders, in one read. */
+/**
+ * What the connectors page needs besides its rows, in one read: the catalogue (the Add connection
+ * picker, the connect flows and the manage window look a connector up here), what the viewer may do,
+ * and what this deployment offers. The rows themselves are `connectors.connections`, a keyset list.
+ */
 export interface ConnectorsBoard {
-	/** The rows matching the filter, the facet counts over the UNFILTERED catalog, and its size. */
-	view: ConnectorsView;
 	/**
 	 * The whole catalog with the actor's connection status per connector — the manage sheet, the
 	 * connect sheets and the `?connect=` deep link look a connector up here whatever the filter.
@@ -501,10 +544,7 @@ function boardConnectorSubject(orgId: string): string | null {
  * does not say "expired" about a link its next use renews anyway — the same refresh-on-read the
  * page did before it moved here.
  */
-export async function readConnectorsBoard(
-	actor: Actor,
-	filter: NormalizedConnectorQuery = {},
-): Promise<ConnectorsBoard> {
+export async function readConnectorsBoard(actor: Actor): Promise<ConnectorsBoard> {
 	const [first, canManage, githubAppInstallRequest, installations, appConfigured, gitBots] = await Promise.all([
 		readConnectorsFor(actor),
 		readCanManage(actor),
@@ -530,7 +570,6 @@ export async function readConnectorsBoard(
 	integrations = withGitBots(withGitHubApp(integrations, githubApp), gitBots);
 	const platformConfigured = computePlatformConfigured();
 	return {
-		view: buildConnectorsView(integrations, filter, platformConfigured),
 		integrations,
 		canManage,
 		platformConfigured,
@@ -541,29 +580,76 @@ export async function readConnectorsBoard(
 	};
 }
 
-/** A selection on the wire: the board's normalized filter (`normalizeConnectorQuery`). */
+/** The board takes no filter: the catalogue and the capabilities are the same for every view. */
+const connectorsBoardInput = z.object({}).strict();
+
+/** A selection on the wire: the list's normalized filter (`normalizeConnectionQuery`). */
 const selection = z.array(z.string().max(100)).max(50).optional();
 
-/** The board's input — the normalized filter query, which is also its query key (filter standard F3). */
-const connectorsBoardInput = z
+/** The connections list's input — the normalized filter (its query key) and the keyset page. */
+const connectionsInput = z
 	.object({
-		search: z.string().max(CONNECTOR_SEARCH_MAX).optional(),
-		groups: selection,
-		health: selection,
-		vendors: selection,
+		search: z.string().max(CONNECTION_SEARCH_MAX).optional(),
+		kind: selection,
+		state: selection,
+		...keysetTextPageInput("text"),
 	})
 	.strict();
 
 /**
- * The connectors domain's reads (ADR 0005 D1, #6124). `board` is everything the connectors page
- * shows for one normalized filter: the selection and the facet tally (over the unfiltered catalog)
- * run here, and the filter is the input — so it is the key, and two filter states never share a
- * cache entry (lib/query/README.md → "Server-side filters").
+ * One keyset page of the organization's connections (`/{org}/~/connectors`): the rows the filter
+ * leaves, in list order (kind, attention first, provider, account), and on the first page the Kind
+ * and State facets over the UNFILTERED rows plus whether there is no connection at all.
+ *
+ * The universe is composed in memory from the board's read and the viewer's own agent grants, then
+ * paged through the console's text keyset contract (`keysetTextPageInMemory`), so the browser holds
+ * one page whatever an organization has connected. Agent rows are the viewer's alone: their grants
+ * are read in the viewer's own scope, which row security limits to their user AND this org.
+ */
+export async function readConnectionsPage(
+	actor: Actor,
+	filter: NormalizedConnectionQuery,
+	page: KeysetTextPageRequest,
+): Promise<KeysetListPage<ConnectionRow, ConnectionFacets>> {
+	const [board, agents] = await Promise.all([
+		readConnectorsBoard(actor),
+		withActorScope(actor, async (tx) => ({
+			connected: await listConnectedAgents(tx, actor.orgId, actor.userId),
+			enabled: (await readAgentPolicy(tx, actor.orgId)).agentAccessEnabled,
+		})),
+	]);
+	const universe = buildConnectionRows({
+		integrations: board.integrations,
+		agents: agents.connected,
+		agentAccessEnabled: agents.enabled,
+	});
+	const cut = keysetTextPageInMemory(
+		selectConnections(universe, filter),
+		page,
+		(row) => ({ text: connectionSortText(row), id: row.id }),
+		"text",
+	);
+	return keysetListPage(
+		cut,
+		page.cursor === undefined ? { facets: connectionFacets(universe), universeEmpty: universe.length === 0 } : null,
+	);
+}
+
+/**
+ * The connectors domain's reads (ADR 0005 D1, #6124). `board` is the catalogue and what the viewer may
+ * do; `connections` is the page's list, whose filter is its input — so it is the key, and two filter
+ * states never share a cache entry (lib/query/README.md → "Server-side filters").
  */
 export const connectorsRouter = {
-	board: query
-		.input(connectorsBoardInput)
-		.handler(({ context, input }) => readConnectorsBoard(context.actor, input)),
+	board: query.input(connectorsBoardInput).handler(({ context }) => readConnectorsBoard(context.actor)),
+	/**
+	 * The connections list: one keyset page of what this organization has connected, with the Kind
+	 * and State facets over the unfiltered rows (`readConnectionsPage`).
+	 */
+	connections: query.input(connectionsInput).handler(({ context, input }) => {
+		const { cursor, limit, ...filter } = input;
+		return readConnectionsPage(context.actor, filter, { cursor, limit });
+	}),
 	/**
 	 * What the create screen's region picker needs about one cloud account: its home region (the
 	 * location of the resource group an Azure connection is scoped to) and the regions its capability

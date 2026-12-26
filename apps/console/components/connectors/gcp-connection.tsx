@@ -9,7 +9,7 @@ import { FieldHelp } from "@repo/ui/field-help";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
 import { Textarea } from "@repo/ui/textarea";
-import { ConnectSheetShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
+import { ConnectDialogShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
 import {
 	connectorModuleCommand,
 	connectorSetupCommand,
@@ -195,8 +195,7 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 	);
 
 	return (
-		<ConnectSheetShell
-			badgeLabel="Keyless"
+		<ConnectDialogShell
 			intro="You create a Workload Identity Pool in your own GCP project that trusts Alethia's issuer. Alethia signs in with a short-lived, minted token — no service account keys are ever created, shared, or stored."
 			howItWorks={
 				<>
@@ -340,6 +339,6 @@ export function GcpConnection({ session }: { session: ConnectSession }) {
 					{mode === "config" ? "Use the project ID and number instead" : "Paste a credential config instead"}
 				</button>
 			</ConnectForm>
-		</ConnectSheetShell>
+		</ConnectDialogShell>
 	);
 }

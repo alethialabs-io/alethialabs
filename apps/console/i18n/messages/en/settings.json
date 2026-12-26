@@ -855,12 +855,5 @@
 			"noLimit": "No limit",
 			"upTo": "Up to {max} a week"
 		}
-	},
-	"connected": {
-		"card": {
-			"notConnected": "Not connected",
-			"paused": "Paused · agent access off",
-			"connected": "Connected {when}"
-		}
 	}
 }

@@ -9,141 +9,198 @@
 		"title": "Connectors",
 		"description": "Свържете {clouds} акаунти с Alethia."
 	},
+	"page": {
+		"noun": "връзки",
+		"failedTitle": "Връзките не се заредиха",
+		"failedDescription": "Списъкът не се зареди. Връзките Ви не са променени.",
+		"readOnly": "Виждате връзките, но не можете да добавяте или променяте.",
+		"searchPlaceholder": "Търсете връзки",
+		"searchLabel": "Търсете връзки",
+		"searchTruncated": "Търсенето ползва първите {max} знака.",
+		"staleSession": "Сесията Ви изтече — показваме по-стари данни",
+		"staleAccess": "Достъпът Ви до връзките се промени — показваме по-стари данни",
+		"staleFailed": "Не успяхме да обновим — показваме по-стари данни",
+		"retry": "Опитайте пак",
+		"add": "Добавете връзка",
+		"verified": "Cloud акаунтът е проверен.",
+		"verifyFailed": "Проверката не мина. Отворете Управление, за да видите причината.",
+		"disconnected": "{name} е изключен."
+	},
 	"facets": {
-		"status": "Статус",
-		"group": "Група",
-		"searchGroups": "Търсете група…",
-		"noGroups": "Няма групи.",
-		"vendor": "Доставчик",
-		"searchVendors": "Търсете доставчик…",
-		"noVendors": "Няма доставчици."
+		"kind": "Вид",
+		"state": "Състояние"
+	},
+	"kinds": {
+		"clouds": "Clouds",
+		"source": "Код",
+		"agents": "Агенти",
+		"registries": "Registries",
+		"secrets": "Secrets",
+		"observability": "Observability",
+		"dns": "DNS"
 	},
 	"health": {
-		"connected": "Свързан",
-		"attention": "Иска внимание",
-		"disconnected": "Не е свързан",
-		"unavailable": "Не е наличен тук",
-		"coming_soon": "Очаквайте скоро"
+		"healthy": "Наред",
+		"attention": "Иска внимание"
 	},
 	"groups": {
-		"clouds": {
-			"label": "Cloud-ове",
-			"description": "Акаунти при доставчици, в които Alethia създава ресурси чрез краткотрайни federated credentials.",
-			"learn": "Научете повече за cloud connectors"
+		"clouds": "Clouds",
+		"source": "Код",
+		"agents": "Агенти",
+		"agentsNote": "Лични: само Вие виждате и изключвате своите",
+		"optional": "Допълнителни"
+	},
+	"columns": {
+		"connection": "Връзка",
+		"identifier": "Идентификатор",
+		"added": "Добавена",
+		"state": "Състояние",
+		"actions": "Действия"
+	},
+	"added": {
+		"you": "Вие",
+		"byWhen": "{who} · {when}"
+	},
+	"state": {
+		"verifying": "Проверяваме…",
+		"failed": "Проверката не мина",
+		"limited": "Ограничени права",
+		"expired": "Трябва да се свърже пак",
+		"not_installed": "App-ът не е инсталиран",
+		"pending_owner": "Чака собственик в GitHub",
+		"suspended": "Спрян в GitHub",
+		"paused": "На пауза: достъпът за агенти е спрян"
+	},
+	"row": {
+		"menu": "Действия за {name}",
+		"manage": "Управление",
+		"reverify": "Проверете пак",
+		"reconnect": "Свържете пак",
+		"install": "Инсталирайте app-а",
+		"disconnect": "Изключете",
+		"yourLink": "Вашата връзка"
+	},
+	"filtered": {
+		"requestHint": "{name} още не е наличен.",
+		"requestAction": "Поискайте {name}"
+	},
+	"start": {
+		"title": "Свържете първия си cloud акаунт",
+		"description": "Alethia прави plan и deploy в акаунтите, които свържете. Отнема около пет минути.",
+		"step": "Стъпка {n}",
+		"cloudTitle": "Свържете cloud акаунт",
+		"cloudBody": "Alethia създава clusters и услуги в него. Създавате роля в собствения си акаунт, която има доверие на Alethia; не се споделят и не се пазят ключове за достъп.",
+		"gitTitle": "Свържете git доставчика си",
+		"gitBody": "Alethia чете хранилищата Ви, за да ги превърне в дизайн, и прави deploy чрез GitOps, щом проектът тръгне.",
+		"agentTitle": "Свържете агента си (по желание)",
+		"agentBody": "Нека агентът Ви чете проекти и пуска plans. Всеки deploy пак чака човек да го одобри. Връзките с агенти са само Ваши.",
+		"connectNamed": "Свържете {name}",
+		"other": "Registries, secret managers, DNS и мониторинг идват с cloud акаунта Ви.",
+		"otherAction": "Ползвайте друг доставчик"
+	},
+	"picker": {
+		"title": "Добавете връзка",
+		"description": "Връзките са общи за всички в {org}, освен агентите, които са Ваши.",
+		"searchPlaceholder": "Търсете clouds, git доставчици, агенти, registries…",
+		"searchLabel": "Търсете в каталога",
+		"agentsAside": "Лични за Вас",
+		"optional": "Допълнителни доставчици · registries, secrets, observability, DNS. Cloud акаунтът Ви вече дава свои.",
+		"hideOptional": "Скрийте допълнителните доставчици",
+		"empty": "Нищо в каталога не отговаря на „{query}“.",
+		"addAnother": "Добавете още един акаунт",
+		"connected": "Свързан",
+		"needCloud": "Трябва Ви друг cloud? OVHcloud, Civo, DigitalOcean, Scaleway",
+		"requestCloud": "Поискайте cloud"
+	},
+	"dialog": {
+		"back": "Назад",
+		"docs": "Документация",
+		"close": "Затворете",
+		"done": "Готово",
+		"cancel": "Отказ"
+	},
+	"api": {
+		"title": "Свържете {name}",
+		"description": "Въведете API достъп. Пази се криптиран и е общ за организацията Ви.",
+		"noFormTitle": "{name} не може да се свърже оттук",
+		"noFormDescription": "Този connector няма форма за свързване в тази версия. Нищо не е променено."
+	},
+	"git": {
+		"title": "Свържете {name}",
+		"intro": "Alethia чете хранилищата Ви, за да ги превърне в дизайн, и прави deploy чрез GitOps, щом проектът тръгне.",
+		"personal": "Тази връзка е Ваша: влиза като Вас, а колегите свързват своите.",
+		"continue": "Продължете към {name}",
+		"opening": "Отваряме {name}…",
+		"githubIntro": "Инсталирайте Alethia app в GitHub акаунт или организация и изберете кои хранилища може да чете. Достъпът идва от app-а, а не от Вашия акаунт.",
+		"install": "Инсталирайте в GitHub",
+		"failedTitle": "{name} не беше свързан",
+		"again": "Свържете отново"
+	},
+	"agent": {
+		"title": "Свържете {name}",
+		"cli": "Пуснете това в терминала. Добавя Alethia към {name} и отваря браузъра за вход.",
+		"web": "Добавете Alethia като custom connector в {name}. Ръководството показва как.",
+		"guide": "Ръководство",
+		"after": "Щом го одобрите в браузъра, връзката се появява под Агенти. Тя е само Ваша."
+	},
+	"manage": {
+		"agentGone": "Тази връзка вече я няма.",
+		"can": "Може",
+		"projects": "Проекти",
+		"allProjects": "Всички проекти, включително новите",
+		"unknownProject": "Проект, който не виждате",
+		"connected": "Свързан",
+		"identity": "Идентичност на app-а",
+		"verified": "Потвърдена от metadata документа си",
+		"notVerified": "Непотвърдена",
+		"change": "За да промените какво може {name}, свържете го отново от app-а. Ще видите какво се променя, преди да позволите.",
+		"paused": "Достъпът за агенти е спрян в {org}.",
+		"pausedBody": "Връзките Ви се пазят, но не могат да правят нищо, докато някой, който управлява агентите, не включи достъпа отново.",
+		"agentSettings": "Настройки на агентите",
+		"disconnect": "Изключете"
+	},
+	"scopes": {
+		"read": {
+			"label": "Вижда проектите Ви",
+			"detail": "Среди, jobs, plans, разходи и логове."
 		},
-		"source": {
-			"label": "Код",
-			"description": "Git доставчици, от които Alethia чете хранилища и през които свързва GitOps деплойменти.",
-			"learn": "Научете повече за connectors за код"
+		"design": {
+			"label": "Променя дизайни",
+			"detail": "Редактира проекти. Нищо не се създава в cloud-а Ви."
 		},
-		"registries": {
-			"label": "Регистри",
-			"description": "Container регистри, от които cluster-ите теглят. Данните за достъп се подават и ротират автоматично.",
-			"learn": "Научете повече за connectors за регистри"
+		"plan": {
+			"label": "Пуска plans",
+			"detail": "Plans и сканиране на хранилища, които ползват runners-ите Ви."
 		},
-		"chart_repos": {
-			"label": "Chart хранилища",
-			"description": "Частни Helm chart хранилища (OCI или HTTPS), от които ArgoCD тегли add-on и BYO charts. Данните за достъп се задават автоматично при deploy.",
-			"learn": "Научете повече за connectors за chart хранилища"
+		"apply": {
+			"label": "Иска deploy",
+			"detail": "Всеки deploy чака човек да го одобри в Alethia."
 		},
-		"secrets": {
-			"label": "Тайни",
-			"description": "Външни хранилища за тайни, от които проектите четат при deploy — взимат се точно навреме и никога не се записват в state.",
-			"learn": "Научете повече за connectors за тайни"
-		},
-		"observability": {
-			"label": "Наблюдаемост",
-			"description": "Външни дестинации, към които Alethia праща метрики, логове и traces от cluster-ите.",
-			"learn": "Научете повече за connectors за наблюдаемост"
-		},
-		"dns": {
-			"label": "DNS",
-			"description": "DNS доставчици, през които Alethia управлява записи и сертификати.",
-			"learn": "Научете повече за DNS connectors"
+		"destroy": {
+			"label": "Иска destroy",
+			"detail": "Всеки destroy чака човек, който въвежда името на средата."
 		}
+	},
+	"agentDisconnect": {
+		"title": "Да изключим ли {name}?",
+		"description": "{name} губи достъп до {org} веднага. Заявките му, чакащи одобрение, не могат да се ползват. Вече пуснатите jobs продължават. За да го ползвате пак, свържете го отново от app-а.",
+		"done": "{name} е изключен."
+	},
+	"request": {
+		"title": "Поискайте cloud",
+		"description": "Четем всяка заявка; най-търсеният cloud се прави следващ.",
+		"cloud": "Cloud",
+		"note": "Друг cloud или за какво Ви трябва",
+		"send": "Изпратете заявката",
+		"sending": "Изпращаме…",
+		"sent": "Заявката за {name} е изпратена. Ще Ви пишем, когато е наличен.",
+		"another": "друг cloud"
 	},
 	"link": {
 		"unknown": "Този линк сочи към connector, който не е наличен тук.",
 		"notOffered": "{name} не е наличен за нови проекти в тази версия.",
 		"comingSoon": "{name} още не е наличен.",
 		"unavailable": "{name} не е включен на тази инсталация."
-	},
-	"page": {
-		"verified": "Cloud акаунтът е проверен.",
-		"verifyFailed": "Проверката се провали. Отворете „Управление“, за да видите причината при акаунта.",
-		"disconnected": "{name} е изключен.",
-		"retry": "Опитайте отново",
-		"noun": "connectors",
-		"failedTitle": "Connectors не се заредиха",
-		"failedDescription": "Списъкът с connectors не се зареди. Вашите връзки не са променени.",
-		"readOnly": "Виждате connectors, но не можете да свързвате или променяте.",
-		"searchPlaceholder": "Филтрирайте connectors…",
-		"searchLabel": "Търсете в connectors",
-		"whatAre": "Какво са connectors?",
-		"searchTruncated": "Търсенето ползва първите {max} знака.",
-		"staleSession": "Вашата сесия изтече — показваме по-стари данни",
-		"staleAccess": "Вашият достъп до connectors се промени — показваме по-стари данни",
-		"staleFailed": "Не успяхме да опресним — показваме по-стари данни",
-		"connectedCount": "{count} свързани",
-		"columns": {
-			"connector": "Connector",
-			"status": "Статус",
-			"details": "Детайли",
-			"action": "Действие"
-		},
-		"emptyTitle": "Няма налични connectors",
-		"emptyDescription": "Connector е достъп, през който действа Alethia: cloud акаунт, git доставчик, регистър. Каталогът на тази инсталация няма такива, така че още няма какво да свържете.",
-		"reload": "Презаредете",
-		"connectorFallback": "connector",
-		"connectTitle": "Свържете {name}",
-		"apiKeyDescription": "Въведете API ключ. Пази се криптиран и е споделен с Вашата организация.",
-		"noFormTitle": "{name} не може да се свърже оттук",
-		"noFormDescription": "Този connector няма форма за свързване в тази версия. Нищо не е променено."
-	},
-	"state": {
-		"connected": "Свързан",
-		"attention": "Иска внимание",
-		"disconnected": "Не е свързан",
-		"unavailable": "Не е наличен тук",
-		"comingSoon": "Очаквайте скоро",
-		"notEnabled": "Не е включен на тази инсталация",
-		"needsReconnection": "Трябва да се свърже наново",
-		"limited": "Ограничени права",
-		"verifyFailed": "Проверката се провали",
-		"verifying": "Проверяваме…",
-		"linkedNotInstalled": "Акаунтът е свързан · App-ът не е инсталиран",
-		"pendingOwner": "Чака GitHub собственик",
-		"suspended": "Спрян в GitHub"
-	},
-	"card": {
-		"select": "Изберете {name}",
-		"notOffered": "Не е наличен за нови проекти в тази версия.",
-		"accounts": "{count, plural, one {# акаунт} other {# акаунта}}",
-		"org": "Орг."
-	},
-	"action": {
-		"manageLabel": "Управлявайте {name}",
-		"manage": "Управление",
-		"unavailableGithub": "Тази инсталация още няма GitHub app. Админ на инсталацията създава такъв от тази карта.",
-		"unavailableGit": "Този git доставчик няма настроен OAuth app на тази инсталация. Вижте документацията, за да го включите.",
-		"unavailableCloud": "Този cloud изисква платформени данни за достъп на Alethia, които не са настроени на тази инсталация. Вижте документацията, за да включите managed cloud връзки.",
-		"unavailable": "Не е наличен",
-		"installingLabel": "Инсталираме app в {name}…",
-		"installLabel": "Инсталирайте app в {name}",
-		"installing": "Инсталираме…",
-		"install": "Инсталирайте app",
-		"reconnectingLabel": "Свързваме наново {name}…",
-		"reconnectLabel": "Свържете наново {name}",
-		"reconnecting": "Свързваме наново…",
-		"reconnect": "Свържете наново",
-		"reverifyingLabel": "Проверяваме пак {name}…",
-		"reverifyLabel": "Проверете пак {name}",
-		"reverifying": "Проверяваме пак…",
-		"reverify": "Проверете пак",
-		"connectingLabel": "Свързваме {name}…",
-		"connectLabel": "Свържете {name}",
-		"connecting": "Свързваме…",
-		"connect": "Свържете"
 	},
 	"disconnect": {
 		"opening": "Това изключва cloud акаунта {account} и маха запазената му конфигурация.",
@@ -168,20 +225,20 @@
 		"saveName": "Запазете името",
 		"renaming": "Преименуваме…",
 		"cancelRename": "Откажете преименуването",
-		"addAccount": "Добавете още един акаунт",
 		"resetup": "Пуснете настройката отново",
 		"resetupTitle": "Пуснете отново настройката за {name}: показва командата за тази организация и проверява отново",
 		"resetupLabel": "Пуснете отново настройката за {name}",
 		"disconnect": "Изключете {name}",
 		"notOffered": "{name} не е наличен за нови проекти в тази версия. Вече свързаните акаунти още могат да се проверяват пак, преименуват и изключват.",
 		"readOnly": "Виждате тази връзка, но не можете да я променяте.",
-		"orgWide": "За цялата организация",
 		"accounts": "Cloud акаунти",
 		"missing": "Липсват:",
 		"reverifyTitle": "Проверете пак {name} със запазената конфигурация",
 		"rename": "Преименувайте {name}",
-		"docs": "Документация",
-		"classification": "Класификация"
+		"classification": "Класификация",
+		"addAccount": "Добавете още един акаунт",
+		"reverifyLabel": "Проверете пак {name}",
+		"reverifyingLabel": "Проверяваме пак {name}…"
 	},
 	"repositorySelector": {
 		"tryAgain": "Опитайте отново",

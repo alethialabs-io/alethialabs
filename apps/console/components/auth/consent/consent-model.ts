@@ -172,7 +172,8 @@ export function isAllowBlocked(b: AllowBlockers): boolean {
 }
 
 /**
- * Where "Manage connections" goes once `org` is granted: that org's own connected-apps page, never
+ * Where "Manage connections" goes once `org` is granted: that org's Connectors page on its Agents
+ * group (`?kind=agents`; Settings › Connected agents moved there in the 2026-12-26 redesign), never
  * the active org's (#7866, item 7). Arriving at `/{org}/~/…` is the console's org switch — the
  * `[org]` layout resolves the scope the URL names and makes it the active org, exactly as the org
  * switcher does — so an org that is not the active one is switched to first. An org with no slug
@@ -180,8 +181,8 @@ export function isAllowBlocked(b: AllowBlockers): boolean {
  * and the screen offers no link rather than one to some other organization.
  */
 export function connectedAppsHref(org: Pick<ConsentOrg, "slug" | "personal">): string | null {
-	if (org.personal) return globalHref(PERSONAL_ORG_SLUG, "settings/connected");
-	return org.slug ? globalHref(org.slug, "settings/connected") : null;
+	if (org.personal) return `${globalHref(PERSONAL_ORG_SLUG, "connectors")}?kind=agents`;
+	return org.slug ? `${globalHref(org.slug, "connectors")}?kind=agents` : null;
 }
 
 /** Which of the Allow button's words to show (the screen's catalogue, `auth.consent.allow.*`, words it). */

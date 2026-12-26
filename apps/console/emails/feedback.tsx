@@ -12,6 +12,8 @@ import {
 import {
 	type FeedbackTopic,
 	FEEDBACK_TOPIC_LABELS,
+	type RequestableCloud,
+	REQUESTABLE_CLOUD_NAMES,
 } from "@/lib/validations/feedback";
 
 interface FeedbackEmailProps {
@@ -69,6 +71,57 @@ export function FeedbackEmail({
 				</Text>
 			</Section>
 
+			<Text
+				style={{
+					...text.body,
+					margin: 0,
+					fontFamily: fonts.mono,
+					fontSize: "12.5px",
+					color: colors.textTertiary,
+				}}
+			>
+				from: {fromEmail}
+			</Text>
+		</EmailLayout>
+	);
+}
+
+/** The email subject for a cloud request, e.g. "Cloud request: Civo". */
+export function cloudRequestSubject(cloud: RequestableCloud | null): string {
+	return `Cloud request: ${cloud ? REQUESTABLE_CLOUD_NAMES[cloud] : "another cloud"}`;
+}
+
+/**
+ * Internal notification email for a Connectors "Request a cloud" (hosted-only): which cloud, the
+ * requester's note, and their email for follow-up when it is available.
+ */
+export function CloudRequestEmail({
+	cloud,
+	note,
+	fromEmail,
+}: {
+	cloud: RequestableCloud | null;
+	note: string;
+	fromEmail: string;
+}) {
+	const name = cloud ? REQUESTABLE_CLOUD_NAMES[cloud] : "Another cloud";
+	return (
+		<EmailLayout preview={`Cloud request — ${name}`} legal="Internal: a user requested a cloud from the Alethia console.">
+			<Text style={text.eyebrow}>Cloud request</Text>
+			<Heading style={text.heading}>{name}</Heading>
+			{note ? (
+				<Section
+					style={{
+						backgroundColor: colors.surfaceSunken,
+						border: `1px solid ${colors.border}`,
+						borderRadius: radii.md,
+						padding: "16px 18px",
+						margin: "8px 0 24px",
+					}}
+				>
+					<Text style={{ ...text.body, margin: 0, whiteSpace: "pre-wrap" }}>{note}</Text>
+				</Section>
+			) : null}
 			<Text
 				style={{
 					...text.body,

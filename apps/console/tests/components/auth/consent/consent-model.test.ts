@@ -159,11 +159,11 @@ describe("signedOAuthQuery", () => {
 
 describe("Manage connections", () => {
 	it("goes to the granted org's own connected apps, whose [org] route makes it the active org", () => {
-		expect(connectedAppsHref(org({ slug: "globex" }))).toBe("/globex/~/settings/connected");
+		expect(connectedAppsHref(org({ slug: "globex" }))).toBe("/globex/~/connectors?kind=agents");
 	});
 
 	it("goes to the personal workspace's connected apps for the personal workspace", () => {
-		expect(connectedAppsHref(org({ slug: null, personal: true }))).toBe("/~/~/settings/connected");
+		expect(connectedAppsHref(org({ slug: null, personal: true }))).toBe("/~/~/connectors?kind=agents");
 	});
 
 	it("has nowhere to go for an org with no slug", () => {

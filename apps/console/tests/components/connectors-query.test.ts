@@ -1,19 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The board's pure rules for clouds a deployment does not offer (#6816): which connectors are
-// listed, which take a new connection, and that an account already on a card outranks "this
-// instance cannot connect one".
+// The page's pure catalogue rules for clouds a deployment does not offer (#6816): which connectors
+// are listed, which take a new connection, and which the Add connection picker offers at all.
 
 import { describe, expect, it } from "vitest";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
-import {
-	acceptsNewConnections,
-	buildConnectorsView,
-	connectorState,
-	listedConnectors,
-	notOfferedSentence,
-} from "@/components/connectors/connectors-query";
+import { acceptsNewConnections, listedConnectors, notPickable } from "@/components/connectors/connectors-query";
 
 /** A catalog row with nothing connected; `over` makes it the connector a test needs. */
 function connector(over: Partial<ConnectorWithConnection>): ConnectorWithConnection {
@@ -59,10 +52,6 @@ describe("acceptsNewConnections", () => {
 		expect(acceptsNewConnections(farKeyless, [])).toBe(true);
 		expect(acceptsNewConnections(github, [])).toBe(true);
 	});
-
-	it("names the cloud in the sentence it gives", () => {
-		expect(notOfferedSentence("Far Cloud")).toContain("Far Cloud is not available for new projects");
-	});
 });
 
 describe("listedConnectors", () => {
@@ -94,37 +83,27 @@ describe("listedConnectors", () => {
 	it("never drops a cloud card: the read decides those", () => {
 		expect(slugs(listedConnectors([far], []))).toEqual(["farcloud"]);
 	});
-
-	it("gives counts that leave the dropped row out, with facets over the listed universe", () => {
-		const listed = listedConnectors([aws, awsKeyless, farKeyless, github], ["aws"]);
-		const view = buildConnectorsView(listed, { groups: ["clouds"] }, {});
-		expect(view.total).toBe(3);
-		expect(slugs(view.rows)).toEqual(["aws"]);
-		expect(view.facets.groups.map((g) => [g.value, g.count])).toEqual([
-			["clouds", 1],
-			["source", 1],
-			["registries", 1],
-		]);
-	});
 });
 
-describe("connectorState — an account already on the card", () => {
-	const failedAccount = { identityId: "id-1", name: "Old", status: "failed" as const };
-
-	it("is unavailable when the instance cannot connect the cloud and there is no account", () => {
-		expect(connectorState(far, false).health).toBe("unavailable");
+describe("notPickable — the picker never lists a dead entry", () => {
+	it("leaves out an entry that is not active", () => {
+		expect(notPickable(connector({ status: "coming_soon" }), ["aws"], true)).toBe("coming_soon");
 	});
 
-	it("reads the account's own state when there is one, so it can still be managed", () => {
-		const state = connectorState({ ...far, cloud_health: "failed", accounts: [failedAccount] }, false);
-		expect(state).toEqual({ health: "attention", label: "Verification failed", destructive: true });
+	it("leaves out a cloud this deployment does not offer", () => {
+		expect(notPickable(far, ["aws"], true)).toBe("not_offered");
+		expect(notPickable(aws, ["aws"], true)).toBeNull();
 	});
 
-	it("is unchanged for a connected cloud", () => {
-		const state = connectorState(
-			{ ...far, connected: true, accounts: [{ ...failedAccount, status: "connected" }] },
-			false,
+	it("leaves out a cloud or git flow this instance cannot run, but keeps GitHub's App setup", () => {
+		expect(notPickable(aws, ["aws"], false)).toBe("not_configured");
+		expect(notPickable(connector({ slug: "gitlab", category: "git", auth_method: "oauth", group: "source" }), [], false)).toBe(
+			"not_configured",
 		);
-		expect(state.health).toBe("connected");
+		expect(notPickable({ ...github, github_app: { kind: "not_configured" } }, [], false)).toBeNull();
+	});
+
+	it("keeps a connector that takes its own credential", () => {
+		expect(notPickable(tokenRegistry, [], false)).toBeNull();
 	});
 });

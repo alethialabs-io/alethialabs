@@ -49,10 +49,6 @@
 				"Billing — owned invoices › mirrored invoices render on the dedicated page with a working PDF route": "passed"
 			},
 			"connectors.spec.ts": {
-				"Connectors page › loads the board on the shared filter grammar": "passed",
-				"Connectors page › search filters the board by name": "passed",
-				"Connectors page › the Group facet narrows the board to one section": "passed",
-				"Connectors page › toggles between card and table view": "passed",
 				"Connectors page › a fresh org shows no phantom 'Verification failed' / 'Re-verify'": "passed",
 				"Connectors page › visiting connectors does not falsely complete 'Connect a cloud'": "passed"
 			},
@@ -243,44 +239,6 @@
 				"Usage — Pro trial (team) › usage page has no serious accessibility violations": "passed",
 				"Usage — Hobby (owner) › community org shows the Hobby standing and an inline upgrade CTA": "passed",
 				"Usage — Hobby (owner) › the inline usage upgrade CTA opens the Pro sheet (stop before payment)": "passed"
-			},
-			"flows/connectors.negative.spec.ts": {
-				"Connectors — a cloud this instance cannot connect › a managed cloud with no platform credentials says so in words": "passed",
-				"Connectors — a cloud this instance cannot connect › …and offers an Unavailable pill instead of a doomed connect": "passed",
-				"Connectors — a cloud this instance cannot connect › a coming-soon connector offers no action at all": "passed",
-				"Connectors — connect-sheet validation › the token-cloud sheet refuses a token that is too short": "passed",
-				"Connectors — connect-sheet validation › the api-key sheet reports the SECOND missing field once the first is filled": "passed",
-				"Connectors — member permissions (read-only) › the member's board renders (it is a permission denial, not an org 404)": "passed",
-				"Connectors — member permissions (read-only) › a member without manage rights sees no connect action the owner does see": "passed"
-			},
-			"flows/connectors.spec.ts": {
-				"Connectors — the board and its filter bar › loads the board authenticated, on the shared filter grammar": "passed",
-				"Connectors — the board and its filter bar › the page toolbar carries the description and no count, and the page carries no title": "passed",
-				"Connectors — the board and its filter bar › every catalog group renders as its own section": "passed",
-				"Connectors — the board and its filter bar › each group header reports how many of its connectors are connected": "passed",
-				"Connectors — the board and its filter bar › search narrows the board to the matching connector's section": "passed",
-				"Connectors — the board and its filter bar › search matches the vendor organization, not only the name": "passed",
-				"Connectors — the board and its filter bar › a search that matches nothing renders the shared EmptyState": "passed",
-				"Connectors — the board and its filter bar › Reset filters from the empty state restores the whole board": "passed",
-				"Connectors — the board and its filter bar › the filter state is mirrored into the URL, so a filtered view is shareable": "passed",
-				"Connectors — the board and its filter bar › a pasted filtered URL wins over the pristine board": "passed",
-				"Connectors — the board and its filter bar › the Group facet narrows the board and writes itself into the URL": "passed",
-				"Connectors — the board and its filter bar › a facet's counts come from the UNFILTERED universe": "passed",
-				"Connectors — the board and its filter bar › the Status chips filter the board by health bucket": "passed",
-				"Connectors — the board and its filter bar › the vendor combobox narrows the board to one organization": "passed",
-				"Connectors — the board and its filter bar › the Reset affordance appears with an active filter and clears it": "passed",
-				"Connectors — the board and its filter bar › toggles from card view to table view and back": "passed",
-				"Connectors — the board and its filter bar › the table view is a real table with a labelled header row": "passed",
-				"Connectors — the board and its filter bar › board has no serious/critical a11y violations (soft)": "passed",
-				"Connectors — connect sheets (open + validate, no submit) › every connect action is addressable by the connector it connects": "passed",
-				"Connectors — connect sheets (open + validate, no submit) › an api_key connector opens the pluggable credential sheet": "passed",
-				"Connectors — connect sheets (open + validate, no submit) › the api-key sheet blocks an empty submit and names the missing field": "passed",
-				"Connectors — connect sheets (open + validate, no submit) › a token cloud opens its OWN connect sheet, not the pluggable one": "passed",
-				"Connectors — a connected cloud and its manage sheet (seeded) › a seeded cloud account reads Connected and offers Manage": "passed",
-				"Connectors — a connected cloud and its manage sheet (seeded) › Manage opens the detail sheet listing that account, org-wide": "passed",
-				"Connectors — a connected cloud and its manage sheet (seeded) › the detail sheet offers 'Add another account' to a manager": "passed",
-				"Connectors — a connected cloud and its manage sheet (seeded) › renaming a connected account persists the new name": "passed",
-				"Connectors — a connected cloud and its manage sheet (seeded) › disconnecting an account asks for one cloud-specific confirmation": "passed"
 			},
 			"flows/cross-cutting.negative.spec.ts": {
 				"Cross-cutting — unauthenticated access is bounced to /login › anon visitor to org overview lands on /login (no 500, no authed shell)": "passed",

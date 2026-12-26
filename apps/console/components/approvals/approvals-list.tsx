@@ -169,8 +169,8 @@ export function ApprovalsList() {
 					description={t("emptyDescription")}
 					action={
 						<span className="flex flex-wrap items-center justify-center gap-3">
-							{/* Settings → Connected agents (#7625): every app Alethia knows, with its setup guide. */}
-							<Button size="sm" nativeButton={false} render={<Link href={`/${orgSlug}/~/settings/connected`} />}>
+							{/* Connectors' Add connection picker, on its agents (#7625): every app Alethia knows, with its setup. */}
+							<Button size="sm" nativeButton={false} render={<Link href={`/${orgSlug}/~/connectors?kind=agents&add=1`} />}>
 								{t("connectAgent")}
 							</Button>
 							<code className="rounded border px-2 py-1 font-mono text-ui-sm text-text-primary">alethia agent setup</code>

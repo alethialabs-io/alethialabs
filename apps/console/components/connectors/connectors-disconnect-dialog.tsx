@@ -14,7 +14,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import type { ConnectorsT } from "@/components/connectors/connectors-facets";
+import type { ConnectorsT } from "@/components/connectors/connections-copy";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import {
 	ConfirmAction,

@@ -1,0 +1,199 @@
+"use client";
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The Add connection picker (redesign 2026-12-26, direction A): one searchable catalogue grouped by
+// kind — Clouds, Source, Agents — with the optional kinds (registries, secrets, observability, DNS)
+// behind one line, and a line for the clouds Alethia does not connect yet. Picking an entry continues
+// to its connect steps in the SAME window; the window's Back returns here.
+//
+// THE CATALOGUE IS DATA. The entries are the board's catalogue, less what `notPickable` leaves out
+// (not `active`, not offered on this deployment, or not configured on this instance), plus the agent
+// catalogue. Nothing here keeps a list of connectors of its own, so hiding a kind or a provider is a
+// change to the catalogue, never to this file.
+
+import { Button } from "@repo/ui/button";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@repo/ui/command";
+import { groupResults, useCommandSearch } from "@repo/ui/command-search";
+import { useTranslations } from "next-intl";
+import { useMemo, useState } from "react";
+import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
+import { AgentIcon } from "@/components/agents/agent-icon";
+import {
+	ConnectDialogBody,
+	ConnectDialogFooter,
+	ConnectDialogHeader,
+} from "@/components/connectors/connect-dialog-parts";
+import { ConnectorIcon } from "@/components/connectors/connector-icon";
+import { type ConnectorsT, kindLabel, stateBadge } from "@/components/connectors/connections-copy";
+import {
+	CONNECTION_KINDS,
+	type ConnectionKind,
+	type ConnectionRow,
+	OPTIONAL_KINDS,
+	connectionKindOf,
+} from "@/components/connectors/connections";
+import { notPickable } from "@/components/connectors/connectors-query";
+import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
+import { AGENT_APPS, type AgentApp } from "@/lib/agents/catalog";
+
+/** One entry of the picker: a catalogue connector or an agent app. */
+export type PickerEntry =
+	| { key: string; kind: ConnectionKind; type: "connector"; name: string; integration: ConnectorWithConnection }
+	| { key: string; kind: "agents"; type: "agent"; name: string; app: AgentApp };
+
+/** The picker's entries, in kind order then catalogue order. */
+export function pickerEntries(
+	integrations: readonly ConnectorWithConnection[],
+	offeredClouds: readonly string[],
+	platformConfigured: Readonly<Record<string, boolean>>,
+): PickerEntry[] {
+	const connectors: PickerEntry[] = integrations
+		.filter((i) => notPickable(i, offeredClouds, platformConfigured[i.slug] ?? true) === null)
+		.map((i) => ({ key: i.slug, kind: connectionKindOf(i.group), type: "connector", name: i.name, integration: i }));
+	const agents: PickerEntry[] = AGENT_APPS.map((app) => ({
+		key: `agent:${app.slug}`,
+		kind: "agents",
+		type: "agent",
+		name: app.name,
+		app,
+	}));
+	const all = [...connectors, ...agents];
+	return CONNECTION_KINDS.flatMap((kind) => all.filter((e) => e.kind === kind));
+}
+
+/** What an entry says at its end: the state of what is already connected, or nothing for a new one. */
+function entryAside(t: ConnectorsT, entry: PickerEntry, rows: readonly ConnectionRow[]): string | null {
+	if (entry.type === "agent") {
+		return rows.some((r) => r.kind === "agents" && r.agentMark === entry.app.mark) ? t("picker.connected") : null;
+	}
+	const mine = rows.filter((r) => r.slug === entry.integration.slug);
+	if (entry.integration.category === "cloud") return mine.length > 0 ? t("picker.addAnother") : null;
+	if (mine.length === 0) return null;
+	const attention = mine.find((r) => r.state !== "ok");
+	return attention ? (stateBadge(t, attention.state)?.label ?? null) : t("picker.connected");
+}
+
+/** An entry's mark. */
+function EntryMark({ entry }: { entry: PickerEntry }) {
+	if (entry.type === "agent") return <AgentIcon mark={entry.app.mark} icon={null} name={entry.name} size={18} decorative />;
+	if (entry.integration.category === "git") return <GitProviderIcon provider={entry.integration.slug} size={18} />;
+	return <ConnectorIcon src={entry.integration.icon_url} name={entry.name} size={18} />;
+}
+
+interface ConnectorPickerProps {
+	entries: readonly PickerEntry[];
+	/** The connections already made (the first page is enough to say "Connected" / "Add another account"). */
+	rows: readonly ConnectionRow[];
+	orgName: string;
+	onPick: (entry: PickerEntry) => void;
+	/** Opens "Request a cloud"; absent where there is no vendor to send it to (self-managed). */
+	onRequestCloud?: () => void;
+	/**
+	 * Why the viewer cannot connect an organization's connector, or null when they can. Agents are
+	 * personal, so their entries stay live whatever this says.
+	 */
+	deniedReason: string | null;
+}
+
+/** The Add connection picker. */
+export function ConnectorPicker({ entries, rows, orgName, onPick, onRequestCloud, deniedReason }: ConnectorPickerProps) {
+	const t = useTranslations("connectors");
+	const [showOptional, setShowOptional] = useState(false);
+	const hasOptional = entries.some((e) => OPTIONAL_KINDS.has(e.kind));
+	const toSearchText = useMemo(
+		() => (entry: PickerEntry) =>
+			`${entry.name} ${entry.type === "connector" ? entry.integration.slug : entry.app.slug} ${kindLabel(t, entry.kind)}`,
+		[t],
+	);
+	const isDenied = useMemo(
+		() => (entry: PickerEntry) => entry.type === "connector" && deniedReason !== null,
+		[deniedReason],
+	);
+	const search = useCommandSearch(entries, toSearchText, { isDisabled: isDenied });
+	const typing = search.search.trim() !== "";
+	// A search reaches every kind; with nothing typed the optional kinds wait behind their line.
+	const shown = typing || showOptional ? search.results : search.results.filter((e) => !OPTIONAL_KINDS.has(e.kind));
+	const groups = groupResults(shown, (e) => e.kind);
+
+	return (
+		<>
+			<ConnectDialogHeader title={t("picker.title")} description={t("picker.description", { org: orgName })} />
+			<Command
+				label={t("picker.searchLabel")}
+				filteredItems={shown}
+				search={search.search}
+				onSearchChange={search.onSearchChange}
+				className="min-h-0 flex-1 rounded-none border-0"
+			>
+				<CommandInput placeholder={t("picker.searchPlaceholder")} autoFocus />
+				<ConnectDialogBody className="px-2 py-2">
+					<CommandList className="max-h-none">
+						<CommandEmpty>{t("picker.empty", { query: search.search.trim() })}</CommandEmpty>
+						{groups.map(({ group, items }) => (
+							<CommandGroup
+								key={group}
+								heading={
+									<span className="flex items-baseline justify-between gap-2">
+										<span>{kindLabel(t, group)}</span>
+										{group === "agents" ? (
+											<span className="font-normal normal-case text-text-tertiary">{t("picker.agentsAside")}</span>
+										) : null}
+									</span>
+								}
+							>
+								{items.map((entry) => {
+									const aside = entryAside(t, entry, rows);
+									return (
+										<CommandItem
+											key={entry.key}
+											onSelect={() => onPick(entry)}
+											disabledReason={isDenied(entry) ? deniedReason : null}
+											className="gap-3 py-2"
+										>
+											<span
+												aria-hidden
+												className="flex size-7 shrink-0 items-center justify-center rounded-sm border border-border bg-background"
+											>
+												<EntryMark entry={entry} />
+											</span>
+											<span className="min-w-0 flex-1 truncate text-ui-md text-text-primary">{entry.name}</span>
+											{aside ? <span className="shrink-0 text-ui-sm text-text-tertiary">{aside}</span> : null}
+										</CommandItem>
+									);
+								})}
+							</CommandGroup>
+						))}
+					</CommandList>
+				</ConnectDialogBody>
+			</Command>
+			<ConnectDialogFooter
+				start={
+					hasOptional && !typing ? (
+						<Button
+							variant="link"
+							size="sm"
+							className="h-auto max-w-[60%] whitespace-normal px-0 text-left text-ui-sm text-text-secondary"
+							aria-expanded={showOptional}
+							onClick={() => setShowOptional((v) => !v)}
+						>
+							{showOptional ? t("picker.hideOptional") : t("picker.optional")}
+						</Button>
+					) : undefined
+				}
+			>
+				<span className="text-right text-ui-sm text-text-tertiary">
+					{t("picker.needCloud")}
+					{onRequestCloud ? (
+						<>
+							{" · "}
+							<Button variant="link" size="sm" className="h-auto px-0 text-ui-sm" onClick={onRequestCloud}>
+								{t("picker.requestCloud")}
+							</Button>
+						</>
+					) : null}
+				</span>
+			</ConnectDialogFooter>
+		</>
+	);
+}
