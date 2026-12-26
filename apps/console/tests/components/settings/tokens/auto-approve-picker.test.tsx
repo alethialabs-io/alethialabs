@@ -132,6 +132,6 @@ describe("AutoApprovePicker", () => {
 		render(<Harness />);
 		expect(screen.getByText("Production environments always need a person.")).toBeInTheDocument();
 		expect(screen.getByText("Destroys always need a person, everywhere.")).toBeInTheDocument();
-		expect(screen.getByText("Every automatic deploy is recorded in Activity with this token's name.")).toBeInTheDocument();
+		expect(screen.getByText("Every automatic deploy is written to the activity log with this token's name.")).toBeInTheDocument();
 	});
 });

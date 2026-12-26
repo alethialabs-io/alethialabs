@@ -289,7 +289,7 @@ describe("the section's read", () => {
 		h.handlers["sso.providers"] = async () => [];
 		render(<EnforcementSection orgId="org-acme" orgSlug="acme" />, { wrapper });
 		expect(await screen.findByText("Couldn't load the sign-in policy")).toBeTruthy();
-		expect(screen.getByText("Something went wrong reading whether acme enforces single sign-on.")).toBeTruthy();
+		expect(screen.getByText("Couldn't read whether acme enforces single sign-on.")).toBeTruthy();
 		expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 		expect(screen.queryByText("Not enforced")).toBeNull();
 	});
