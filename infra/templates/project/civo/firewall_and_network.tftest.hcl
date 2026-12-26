@@ -4,7 +4,23 @@
 # The Civo template's switches, proven against mocked providers (no credentials, nothing created).
 # Each fact is asserted with its switch on AND off, so a template that ignored the variable would fail.
 
-mock_provider "civo" {}
+# The civo provider validates every id it takes as a UUID, and a generated mock id is not one, so the
+# ids that are referenced onward are pinned. The existing network's id is configuration (var.network_id),
+# so it is a UUID literal below rather than a mock default.
+mock_provider "civo" {
+  mock_resource "civo_network" {
+    defaults = { id = "11111111-1111-4111-8111-111111111111" }
+  }
+  mock_resource "civo_firewall" {
+    defaults = { id = "22222222-2222-4222-8222-222222222222" }
+  }
+  mock_resource "civo_object_store_credential" {
+    defaults = { id = "33333333-3333-4333-8333-333333333333", access_key_id = "AKMOCK" }
+  }
+  mock_resource "civo_kubernetes_cluster" {
+    defaults = { id = "44444444-4444-4444-8444-444444444444" }
+  }
+}
 
 variables {
   project_name = "demo"
@@ -40,7 +56,7 @@ run "attaching_an_existing_network_creates_none" {
 
   variables {
     provision_network = false
-    network_id        = "existing-network"
+    network_id        = "55555555-5555-4555-8555-555555555555"
   }
 
   assert {
