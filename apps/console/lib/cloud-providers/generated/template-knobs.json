@@ -4,6 +4,7 @@
 		"alibaba",
 		"aws",
 		"azure",
+		"civo",
 		"gcp",
 		"hetzner"
 	],
@@ -25,6 +26,12 @@
 			"reachable": 74,
 			"settable": 33,
 			"dead": 1
+		},
+		"civo": {
+			"declared": 17,
+			"reachable": 15,
+			"settable": 2,
+			"dead": 0
 		},
 		"gcp": {
 			"declared": 110,
@@ -7032,6 +7039,345 @@
 			"ownedByProvider": true,
 			"typed": true,
 			"default": {}
+		},
+		{
+			"cloud": "civo",
+			"component": "bucket",
+			"name": "buckets",
+			"kind": "list",
+			"typeExpr": "list(object({\n    name        = string\n    max_size_gb = optional(number, 500)\n  }))",
+			"required": false,
+			"description": "",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:100",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": []
+		},
+		{
+			"cloud": "civo",
+			"component": "bucket",
+			"name": "max_size_gb",
+			"kind": "number",
+			"typeExpr": "number",
+			"required": false,
+			"description": "",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:100",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"itemScope": "buckets",
+			"default": 500
+		},
+		{
+			"cloud": "civo",
+			"component": "bucket",
+			"name": "name",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": true,
+			"description": "",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:100",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"itemScope": "buckets"
+		},
+		{
+			"cloud": "civo",
+			"component": "cluster",
+			"name": "civo_node_size",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "Civo Kubernetes node size for the default pool (for example g4s.kube.medium: 2 vCPU, 4 GB).",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:48",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": "g4s.kube.medium"
+		},
+		{
+			"cloud": "civo",
+			"component": "cluster",
+			"name": "classification_tags",
+			"kind": "map",
+			"typeExpr": "map(string)",
+			"required": false,
+			"description": "Classification + sweep-handle labels. Stamped on every node as Kubernetes labels and on the cluster as key=value tags. Platform base labels override on conflict.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:14",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": {}
+		},
+		{
+			"cloud": "civo",
+			"component": "cluster",
+			"name": "environment",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": true,
+			"description": "Environment name (e.g. dev, staging, prod).",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:9",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true
+		},
+		{
+			"cloud": "civo",
+			"component": "cluster",
+			"name": "kubernetes_version",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "Civo Kubernetes version label (for example 1.30.5-k3s1, as `civo kubernetes versions` lists it). Empty lets Civo install its current default.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:31",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": ""
+		},
+		{
+			"cloud": "civo",
+			"component": "cluster",
+			"name": "project_name",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": true,
+			"description": "Project name; combined with environment to form the cluster name.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:4",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true
+		},
+		{
+			"cloud": "civo",
+			"component": "cluster",
+			"name": "worker_count",
+			"kind": "number",
+			"typeExpr": "number",
+			"required": false,
+			"description": "Number of nodes in the cluster's default pool. Civo runs the control plane itself, so every node is a worker.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:37",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": 2
+		},
+		{
+			"cloud": "civo",
+			"component": "dns",
+			"name": "cloud_dns_enabled",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Create the Civo DNS domain for dns_main_domain in-template. Records are published in-cluster by external-dns, never here.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:88",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": false
+		},
+		{
+			"cloud": "civo",
+			"component": "dns",
+			"name": "dns_main_domain",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "Apex domain of the zone (e.g. example.com). Required when cloud_dns_enabled is true.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:94",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": ""
+		},
+		{
+			"cloud": "civo",
+			"component": "dns",
+			"name": "dns_provider",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "DNS provider slug; \"native\" uses the Civo DNS domain in dns.tf.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/connector-providers.tf:9",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": "native"
+		},
+		{
+			"cloud": "civo",
+			"component": "network",
+			"name": "network_allowed_cidr_blocks",
+			"kind": "list",
+			"typeExpr": "list(string)",
+			"required": false,
+			"description": "Extra source CIDRs permitted inbound to the cluster's nodes, on top of the template's own rules. Empty (the default) adds nothing.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:77",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": []
+		},
+		{
+			"cloud": "civo",
+			"component": "network",
+			"name": "network_cidr",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "IPv4 range of the network this template creates. Used only when provision_network is true.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:66",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": "10.0.0.0/16"
+		},
+		{
+			"cloud": "civo",
+			"component": "network",
+			"name": "network_id",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "Existing Civo network id to attach to when provision_network is false.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:60",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": true,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": ""
+		},
+		{
+			"cloud": "civo",
+			"component": "network",
+			"name": "provision_network",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Create a dedicated Civo network for the cluster. When false, the existing network named by network_id is used.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:54",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": true
+		},
+		{
+			"cloud": "civo",
+			"component": "platform",
+			"name": "region",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "Civo region code (LON1, FRA1, NYC1, MUM1, JKT1).",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/civo/variables.tf:20",
+			"readBy": [
+				"civo"
+			],
+			"reportedByOutput": true,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": true,
+			"typed": true,
+			"default": "FRA1"
 		},
 		{
 			"cloud": "gcp",
