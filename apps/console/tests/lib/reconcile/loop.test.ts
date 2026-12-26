@@ -61,6 +61,7 @@ vi.mock("@/lib/reconcile/ai-holds", () => ({ releaseStrandedAiHolds: vi.fn(async
 vi.mock("@/lib/kubeconfig-mint/sweep", () => ({
 	sweepExpiredKubeconfigMints: vi.fn(async () => ({ expired: 0, cancelledJobs: 0, deleted: 0 })),
 }));
+vi.mock("@/lib/alerts/gitops-credential-alerts", () => ({ sweepSilentRefreshers: vi.fn(async () => 0) }));
 vi.mock("@/lib/cloud-providers/reverify-sweep", () => ({ sweepCloudReverify: vi.fn(async () => ({ reverified: 0, failing: 0 })) }));
 vi.mock("@/lib/connectors/pairing-sweep", () => ({
 	sweepExpiredPairings: vi.fn(async () => ({ deleted: 0 })),
@@ -296,6 +297,7 @@ describe("tick — fan-out", () => {
 			"gc-fleet-actions",
 			"gc-job-logs",
 			"gc-support-cases",
+			"gitops-refresher-silence",
 			"kubeconfig-mint-sweep",
 			"probe-schedule",
 			"rate-limit-sweep",

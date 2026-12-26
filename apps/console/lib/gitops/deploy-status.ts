@@ -249,7 +249,7 @@ export function gitopsCredentialStatus(
  * Why a binding that has never renewed is past waiting for, or null while it may still be on its way.
  * See {@link REFRESHER_FIRST_RENEWAL_GRACE_MS} and {@link REFRESHER_KEYS_GRACE_MS}.
  */
-function refresherSilence(
+export function refresherSilence(
 	binding: GitopsCredentialBindingFacts,
 	now: Date,
 ): "refresher_silent" | "cluster_keys_missing" | null {
