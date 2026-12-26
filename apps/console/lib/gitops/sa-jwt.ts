@@ -16,12 +16,16 @@
 //     every 7 days) — the keys are re-read from the RECORDED issuer's discovery document, and only
 //     when that issuer's host is a managed cloud's OIDC host. The read goes through the SSRF guard,
 //     and its `jwks_uri` must be on the issuer's own host. Any other cluster (Talos, vcluster, a
-//     private endpoint) gets `jwks_stale` until its next deploy records the new keys. A re-read waits
-//     JWKS_REFETCH_MIN_INTERVAL_MS after the last one, except when the recorded keys are the deploy's
-//     own in-cluster read (`keysFromDeploy`): an EKS API server publishes its keys under other ids than
-//     the managed issuer signs with, so that miss says nothing about the issuer (#9434).
+//     private endpoint) gets `jwks_stale` until its next deploy records the new keys.
+//   - A miss is re-read on the call that sees it. Nothing about the binding's own timestamps holds the
+//     re-read back: the only limit is the caller's per-binding rate limit (JWKS_REREAD_WINDOW_MS), which
+//     is what bounds the outbound requests an unauthenticated caller can cause (#10045).
+//   - A binding keeps two key sets apart (GitopsBindingKeySet): the deploy's in-cluster read, which
+//     only the next deploy replaces, and the issuer's last-read keys, which each read replaces WHOLE.
+//     A token verifies against their union, so a key the issuer stops publishing stops verifying after
+//     the next read, and a re-read never removes a deploy key.
 //   - At registration the binding route records a managed issuer's published keys beside the deploy's
-//     read (`mergeJwks`), so such a token verifies without any re-read at all.
+//     read, so such a token verifies without any re-read at all (#9434).
 //
 // Nothing here logs the token.
 
@@ -34,7 +38,7 @@ import {
 } from "jose";
 import { z } from "zod";
 import { safeFetch } from "@/lib/net/ssrf-guard";
-import type { GitopsBindingJwk, GitopsBindingJwks } from "@/types/jsonb.types";
+import type { GitopsBindingJwk, GitopsBindingJwks, GitopsBindingKeySet } from "@/types/jsonb.types";
 
 /** The signature algorithms a ServiceAccount token may use. */
 export const SA_JWT_ALGORITHMS = ["RS256", "ES256"] as const;
@@ -42,8 +46,11 @@ export const SA_JWT_ALGORITHMS = ["RS256", "ES256"] as const;
 /** The longest lifetime (`exp - iat`) a refresher token may have, in seconds. */
 export const SA_JWT_MAX_TTL_SECONDS = 3600;
 
-/** The fewest seconds between two discovery re-reads for one binding. */
-export const JWKS_REFETCH_MIN_INTERVAL_MS = 5 * 60 * 1000;
+/**
+ * The window of the token route's per-binding limit on discovery re-reads: at most one per window.
+ * Shorter than the refresher's 300 s wait after a refusal, so each of its retries can re-read (#10045).
+ */
+export const JWKS_REREAD_WINDOW_MS = 60 * 1000;
 
 /** A JWK member that only a PRIVATE or symmetric key carries. */
 const PRIVATE_JWK_MEMBERS = ["d", "p", "q", "dp", "dq", "qi", "k", "oth"] as const;
@@ -54,7 +61,7 @@ const DISCOVERY_MAX_BYTES = 64 * 1024;
 /** Time budget for each discovery request. */
 const DISCOVERY_TIMEOUT_MS = 5_000;
 
-/** The most keys a recorded key set holds ({@link gitopsJwksSchema}). */
+/** The most keys one key set holds — the deploy's read or one issuer read ({@link gitopsJwksSchema}). */
 export const GITOPS_JWKS_MAX_KEYS = 16;
 
 /** One public JWK: the public members are kept, a private member refuses the whole key. */
@@ -88,31 +95,34 @@ const publicJwkSchema = z
 
 /**
  * A cluster's ServiceAccount key set as the deploy reports it or a managed issuer serves it: 1 to 16
- * keys, public members only. What it parses to is what `gitops_credential_bindings.jwks` stores.
+ * keys, public members only. A binding stores one such set from each source ({@link GitopsBindingKeySet}).
  */
 export const gitopsJwksSchema = z.object({
 	keys: z.array(publicJwkSchema).min(1).max(GITOPS_JWKS_MAX_KEYS),
 });
 
+/** The identity of one key for de-duplication: its id AND its material, so no key is ever dropped. */
+function keyIdentity(key: GitopsBindingJwk): string {
+	return [key.kid ?? "", key.kty, key.n ?? "", key.e ?? "", key.crv ?? "", key.x ?? "", key.y ?? ""].join("|");
+}
+
 /**
- * The union of the key set a deploy read from inside the cluster and the one its managed issuer
- * publishes, for a binding to record (#9434). A managed cluster's API server answers
- * `/openid/v1/jwks` from its own key material, which need not carry the key ids the managed issuer
- * signs ServiceAccount tokens with; recording both means a token verifies against the recorded keys
- * without depending on a re-read from the console. The issuer's keys come first and a key id already
- * present is not added twice; the result is capped at {@link GITOPS_JWKS_MAX_KEYS}.
+ * The keys a binding's token is verified against: the deploy's in-cluster read and the managed issuer's
+ * last-read keys, each identical key once (#9434, #10045). A managed cluster's API server answers
+ * `/openid/v1/jwks` from its own key material, which need not carry the key ids the managed issuer signs
+ * ServiceAccount tokens with, so neither set alone is enough. Each set is at most
+ * {@link GITOPS_JWKS_MAX_KEYS} keys, so the union is at most twice that; nothing is evicted here.
  */
-export function mergeJwks(reported: GitopsBindingJwks, issuer: GitopsBindingJwks | null): GitopsBindingJwks {
-	if (issuer === null) return reported;
+export function verificationKeys(stored: GitopsBindingKeySet): GitopsBindingJwks {
 	const out: GitopsBindingJwk[] = [];
 	const seen = new Set<string>();
-	for (const key of [...issuer.keys, ...reported.keys]) {
-		const id = key.kid ?? `${key.kty}:${key.n ?? ""}:${key.x ?? ""}:${key.y ?? ""}`;
+	for (const key of [...(stored.issuer_keys ?? []), ...stored.keys]) {
+		const id = keyIdentity(key);
 		if (seen.has(id)) continue;
 		seen.add(id);
 		out.push(key);
 	}
-	return { keys: out.slice(0, GITOPS_JWKS_MAX_KEYS) };
+	return { keys: out };
 }
 
 /**
@@ -144,28 +154,26 @@ export interface SaJwtBinding {
 	issuer: string;
 	audience: string;
 	subject: string;
-	jwks: GitopsBindingJwks;
-	/** When the key set was last read; a re-read is refused inside {@link JWKS_REFETCH_MIN_INTERVAL_MS}. */
-	jwksFetchedAt: Date | null;
-	/**
-	 * True when the recorded keys are the ones the DEPLOY read from inside the cluster, not a re-read of
-	 * the issuer. A managed cluster's API server may publish its keys under other ids than the managed
-	 * issuer signs with, so a miss against the deploy's read is no evidence that a re-read is pointless:
-	 * the re-read is then made without waiting {@link JWKS_REFETCH_MIN_INTERVAL_MS}. The caller still
-	 * rate-limits it. Absent: false.
-	 */
-	keysFromDeploy?: boolean;
+	/** The stored key sets; the token verifies against {@link verificationKeys} of them. */
+	jwks: GitopsBindingKeySet;
 }
 
 /** Why a token was refused. `jwks_stale`: no recorded key matches and none could be re-read. */
 export type SaJwtFailureCode = "jwt_invalid" | "jwks_stale";
 
-/** The verdict on one token. `refreshedJwks` is set when the verdict needed a discovery re-read. */
+/**
+ * The verdict on one token. `refreshedJwks` is set when a discovery re-read returned keys: the deploy's
+ * keys unchanged, and the issuer keys REPLACED by the ones just read, for the caller to store — whether
+ * or not the token then verified, since the issuer's current keys are worth recording either way.
+ */
 export type SaJwtVerdict =
-	| { ok: true; refreshedJwks: GitopsBindingJwks | null }
-	| { ok: false; code: SaJwtFailureCode; message: string; refreshedJwks: GitopsBindingJwks | null };
+	| { ok: true; refreshedJwks: GitopsBindingKeySet | null }
+	| { ok: false; code: SaJwtFailureCode; message: string; refreshedJwks: GitopsBindingKeySet | null };
 
-/** Re-reads an issuer's key set; injected so tests need no network. Null when it could not. */
+/**
+ * Re-reads an issuer's key set; injected so tests need no network. Null when it could not, or when the
+ * caller's rate limit held the re-read back.
+ */
 export type IssuerJwksFetcher = (issuer: string) => Promise<GitopsBindingJwks | null>;
 
 /** The JOSE error code of `err`, or null when it is not a JOSE error. */
@@ -212,15 +220,14 @@ async function verifyWith(
 
 /**
  * Verifies a refresher's projected ServiceAccount token against its binding (see the file header for
- * every rule). `fetchJwks` re-reads a managed issuer's keys; it is called at most once, only for an
- * issuer {@link issuerAllowsDiscovery} admits, and only when the recorded keys are older than
- * {@link JWKS_REFETCH_MIN_INTERVAL_MS}. The caller stores `refreshedJwks` when it is set.
+ * every rule). `fetchJwks` re-reads a managed issuer's keys; it is called at most once, only when no
+ * recorded key carries the token's `kid`, and only for an issuer {@link issuerAllowsDiscovery} admits.
+ * Rate-limiting it is the caller's job. The caller stores `refreshedJwks` when it is set.
  */
 export async function verifyServiceAccountJwt(
 	token: string,
 	binding: SaJwtBinding,
-	fetchJwks: IssuerJwksFetcher = fetchIssuerJwks,
-	now: Date = new Date(),
+	fetchJwks: IssuerJwksFetcher,
 ): Promise<SaJwtVerdict> {
 	let alg: string | undefined;
 	try {
@@ -232,24 +239,21 @@ export async function verifyServiceAccountJwt(
 		return { ok: false, code: "jwt_invalid", message: "the token's algorithm is not allowed", refreshedJwks: null };
 	}
 
-	const first = await verifyWith(token, binding, binding.jwks);
+	const first = await verifyWith(token, binding, verificationKeys(binding.jwks));
 	if (first === null) return { ok: true, refreshedJwks: null };
 	if (!first.noMatchingKey) {
 		return { ok: false, code: "jwt_invalid", message: first.message, refreshedJwks: null };
 	}
 
-	const fresh =
-		binding.keysFromDeploy === true ||
-		binding.jwksFetchedAt === null ||
-		now.getTime() - binding.jwksFetchedAt.getTime() >= JWKS_REFETCH_MIN_INTERVAL_MS;
-	if (!issuerAllowsDiscovery(binding.issuer) || !fresh) {
+	if (!issuerAllowsDiscovery(binding.issuer)) {
 		return { ok: false, code: "jwks_stale", message: first.message, refreshedJwks: null };
 	}
-	const refreshed = await fetchJwks(binding.issuer);
-	if (refreshed === null) {
+	const read = await fetchJwks(binding.issuer);
+	if (read === null) {
 		return { ok: false, code: "jwks_stale", message: "the issuer's keys could not be re-read", refreshedJwks: null };
 	}
-	const second = await verifyWith(token, binding, refreshed);
+	const refreshed: GitopsBindingKeySet = { keys: binding.jwks.keys, issuer_keys: read.keys };
+	const second = await verifyWith(token, binding, verificationKeys(refreshed));
 	if (second === null) return { ok: true, refreshedJwks: refreshed };
 	return {
 		ok: false,
@@ -318,29 +322,45 @@ export async function readCappedText(
 	return new TextDecoder().decode(joined);
 }
 
+/** Why one GET of {@link getJson} produced no JSON. */
+type JsonFailure = "unreachable" | "http" | "unreadable" | "not_json";
+
+/** What one GET of {@link getJson} produced: the parsed JSON, or why there is none. */
+type JsonRead = { ok: true; value: unknown } | { ok: false; failure: JsonFailure; status?: number };
+
 /**
- * GETs `url` through the SSRF guard and parses at most {@link DISCOVERY_MAX_BYTES} of JSON, or null.
- * A redirect is refused (the discovery document and the key set must be answered where they are
- * named), the body is capped while it streams, and the whole exchange — headers and body — shares
- * one {@link DISCOVERY_TIMEOUT_MS} deadline.
+ * GETs `url` through the SSRF guard and parses at most {@link DISCOVERY_MAX_BYTES} of JSON. A redirect
+ * is refused (the discovery document and the key set must be answered where they are named), the body
+ * is capped while it streams, and the whole exchange — headers and body — shares one
+ * {@link DISCOVERY_TIMEOUT_MS} deadline. A failure says which of those it was, for the log.
  */
-async function getJson(url: string): Promise<unknown> {
+async function getJson(url: string): Promise<JsonRead> {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
 	try {
-		const response = await safeFetch(
-			url,
-			{ method: "GET", headers: { accept: "application/json" }, signal: controller.signal },
-			{ refuseRedirects: true },
-		);
+		let response: Awaited<ReturnType<typeof safeFetch>>;
+		try {
+			response = await safeFetch(
+				url,
+				{ method: "GET", headers: { accept: "application/json" }, signal: controller.signal },
+				{ refuseRedirects: true },
+			);
+		} catch {
+			return { ok: false, failure: "unreachable" };
+		}
 		if (response.status < 200 || response.status >= 300) {
 			await response.body?.cancel().catch(() => {});
-			return null;
+			return { ok: false, failure: "http", status: response.status };
 		}
 		const text = await readCappedText(response, DISCOVERY_MAX_BYTES, controller.signal);
-		return text === null ? null : JSON.parse(text);
+		if (text === null) return { ok: false, failure: "unreadable" };
+		try {
+			return { ok: true, value: JSON.parse(text) };
+		} catch {
+			return { ok: false, failure: "not_json" };
+		}
 	} catch {
-		return null;
+		return { ok: false, failure: "unreachable" };
 	} finally {
 		clearTimeout(timer);
 	}
@@ -350,21 +370,44 @@ async function getJson(url: string): Promise<unknown> {
 const discoverySchema = z.object({ jwks_uri: z.string().url() });
 
 /**
- * Re-reads a managed issuer's public keys: its discovery document, then the `jwks_uri` it names, which
- * must be https on the issuer's own host. Null on any refusal or failure; never throws.
+ * Why a managed issuer's keys could not be read: the issuer is not a managed cloud's, the discovery
+ * document's `jwks_uri` leaves the issuer's host, or one of the two GETs (`discovery_*`, `keys_*`) was
+ * unreachable, answered a non-2xx status, was over the size cap or the deadline, was not JSON, or was
+ * JSON of the wrong shape (`invalid`). Logged by the callers; never shown to a refresher.
  */
-export async function fetchIssuerJwks(issuer: string): Promise<GitopsBindingJwks | null> {
-	if (!issuerAllowsDiscovery(issuer)) return null;
+export type IssuerJwksFailure =
+	| "not_managed"
+	| "jwks_uri_off_host"
+	| `${"discovery" | "keys"}_${JsonFailure | "invalid"}`;
+
+/** What {@link readIssuerJwks} produced: the issuer's keys, or why there are none. */
+export type IssuerJwksRead =
+	| { ok: true; jwks: GitopsBindingJwks }
+	| { ok: false; reason: IssuerJwksFailure; status?: number };
+
+/**
+ * Re-reads a managed issuer's public keys: its discovery document, then the `jwks_uri` it names, which
+ * must be https on the issuer's own host. Never throws; a failure names its reason (and the HTTP status
+ * when there was one) so the log says which step failed (#10045).
+ */
+export async function readIssuerJwks(issuer: string): Promise<IssuerJwksRead> {
+	if (!issuerAllowsDiscovery(issuer)) return { ok: false, reason: "not_managed" };
 	const base = issuer.replace(/\/+$/, "");
-	const discovery = discoverySchema.safeParse(await getJson(`${base}/.well-known/openid-configuration`));
-	if (!discovery.success) return null;
+	const doc = await getJson(`${base}/.well-known/openid-configuration`);
+	if (!doc.ok) return { ok: false, reason: `discovery_${doc.failure}`, status: doc.status };
+	const discovery = discoverySchema.safeParse(doc.value);
+	if (!discovery.success) return { ok: false, reason: "discovery_invalid" };
 	let jwksUrl: URL;
 	try {
 		jwksUrl = new URL(discovery.data.jwks_uri);
 	} catch {
-		return null;
+		return { ok: false, reason: "discovery_invalid" };
 	}
-	if (jwksUrl.protocol !== "https:" || jwksUrl.host !== new URL(issuer).host) return null;
-	const keys = gitopsJwksSchema.safeParse(await getJson(jwksUrl.toString()));
-	return keys.success ? keys.data : null;
+	if (jwksUrl.protocol !== "https:" || jwksUrl.host !== new URL(issuer).host) {
+		return { ok: false, reason: "jwks_uri_off_host" };
+	}
+	const body = await getJson(jwksUrl.toString());
+	if (!body.ok) return { ok: false, reason: `keys_${body.failure}`, status: body.status };
+	const keys = gitopsJwksSchema.safeParse(body.value);
+	return keys.success ? { ok: true, jwks: keys.data } : { ok: false, reason: "keys_invalid" };
 }
