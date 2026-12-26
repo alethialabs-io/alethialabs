@@ -73,6 +73,7 @@ function seeded(): QueryClient {
 	c.setQueryData(orpc.workspace.recentJobs.queryKey(), [
 		{
 			id: "job-1",
+			user_id: "user-1",
 			job_type: "DEPLOY",
 			status: "SUCCESS",
 			created_at: NOW,
