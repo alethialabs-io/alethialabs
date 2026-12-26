@@ -92,14 +92,14 @@ func miscEnvelope(mode miscMode) map[string]any {
 		"alert_rules": []any{
 			map[string]any{
 				"id": "ar1", "name": "job failures", "severity": "critical",
-				"event_patterns": []string{"system.job.failed"}, "channel_ids": []string{"ch1"},
+				"event_patterns": []string{"system.deploy.failed"}, "channel_ids": []string{"ch1"},
 				"enabled": true, "created_at": ts,
 			},
 		},
 		"alert_rule": map[string]any{"id": "ar2", "name": "new rule", "severity": "warning"},
 		// The single-record envelopes the mutating channel/fleet commands read back. Their absence
 		// is itself a case — see TestGovCmd_ARecordlessSuccessIsReportedNotDereferenced.
-		"channel": map[string]any{"id": "ch1", "name": "ops", "type": "slack", "is_verified": true, "enabled": true},
+		"channel": map[string]any{"id": "ch1", "name": "ops", "type": "webhook", "is_verified": true, "enabled": true},
 		"pool": map[string]any{
 			"provider": "aws", "warm_min": 2, "max": 10, "slots_per_runner": 1, "enabled": true,
 		},
