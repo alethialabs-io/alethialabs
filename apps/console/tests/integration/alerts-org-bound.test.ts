@@ -35,6 +35,13 @@ vi.mock("@/lib/alerts/channels", () => ({
 	}),
 }));
 
+// Who an email destination may name is not what this file tests (destination-lifecycle.test.ts
+// covers it): every recipient here counts as a member, so the update's control reaches its write.
+vi.mock("@/lib/alerts/recipients", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/alerts/recipients")>()),
+	nonMemberRecipients: async () => [],
+}));
+
 import {
 	createPolicy,
 	deleteChannel,
