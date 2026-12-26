@@ -51,10 +51,11 @@ const EXPECTED_DRAFT_KEYS: Record<string, readonly string[] | null> = {
 	alibaba: ["roleArn"],
 	digitalocean: null,
 	civo: null,
+	ovh: ["projectId", "endpoint"],
 };
 
 /** The fields that carry a credential or a pasted config: never in a draft. */
-const NEVER_DRAFTED = ["token", "s3AccessKey", "s3SecretKey", "wifConfigJson"];
+const NEVER_DRAFTED = ["token", "s3AccessKey", "s3SecretKey", "wifConfigJson", "clientSecret"];
 
 /** The messages a step schema gives `values`, keyed by field. */
 function messages(schema: z.ZodType, values: unknown): Record<string, string[]> {

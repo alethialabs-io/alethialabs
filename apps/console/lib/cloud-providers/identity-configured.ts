@@ -38,6 +38,8 @@ export function identityWasConfigured(
 			return !!c.project_id || !!c.service_account_email;
 		case "azure":
 			return !!c.subscription_id || !!c.tenant_id;
+		case "ovh":
+			return !!c.ovh_project_id && (!!c.client_id || !!c.self_managed);
 		default:
 			return false;
 	}
