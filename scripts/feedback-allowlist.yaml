@@ -26,10 +26,10 @@
 #
 # The rows were measured on dev 312009095 (2026-12-26), when the guard landed.
 totals:
-  F1: 5
+  F1: 4
   F2: 21
   F3: 9
-  F4: 3
+  F4: 0
   F5: 190
   F6: 36
 entries:
@@ -53,10 +53,6 @@ entries:
     count: 1
     lifts: "#10094"
     lane: evidence
-  - rule: F1
-    file: apps/console/hooks/use-job-toasts.ts
-    count: 1
-    lifts: "#10094"
   - rule: F2
     file: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
     count: 3
@@ -146,10 +142,6 @@ entries:
   - rule: F3
     file: apps/console/hooks/use-support-toasts.ts
     count: 1
-    lifts: "#10094"
-  - rule: F4
-    file: apps/console/hooks/use-job-toasts.ts
-    count: 3
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/access.json
