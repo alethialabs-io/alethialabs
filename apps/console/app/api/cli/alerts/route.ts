@@ -119,6 +119,7 @@ async function handlePost(req: Request) {
 				name: body.name,
 				event_patterns: body.event_patterns,
 				severity: body.severity,
+				throttle_seconds: body.throttle_seconds,
 				enabled: true,
 				created_by: actor.userId,
 			})

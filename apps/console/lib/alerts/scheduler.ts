@@ -8,6 +8,7 @@
 // retries the ones that failed or were left pending. See dataroom/spec/mvp/25-alerting-notifications.md.
 
 import { sweepDueDeliveries } from "@/lib/alerts/dispatch";
+import { sweepRetiredChannels } from "@/lib/alerts/retirement";
 import {
 	registerLoop,
 	superviseLoop,
@@ -30,6 +31,11 @@ export function startAlertScheduler(): void {
 
 	registerLoop(ALERT_SCHEDULER_LOOP_ID, { intervalMs: SWEEP_INTERVAL_MS });
 	globalThis.__alethiaAlertSweep = setInterval(() => {
-		void superviseLoop(ALERT_SCHEDULER_LOOP_ID, sweepDueDeliveries);
+		void superviseLoop(ALERT_SCHEDULER_LOOP_ID, async () => {
+			// Retired destinations are switched off and their owners told once (lib/alerts/retirement.ts);
+			// it never throws, so it cannot fail the delivery sweep it rides on.
+			await sweepRetiredChannels();
+			return sweepDueDeliveries();
+		});
 	}, SWEEP_INTERVAL_MS);
 }

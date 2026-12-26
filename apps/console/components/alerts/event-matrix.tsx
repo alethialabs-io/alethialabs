@@ -77,11 +77,6 @@ export function EventMatrix({
                           <span className="rounded-full border border-border/60 px-1.5 py-0 font-mono text-ui-3xs uppercase tracking-wide text-muted-foreground">
                             {e.severity}
                           </span>
-                          {!e.live && (
-                            <span className="font-mono text-ui-3xs text-text-tertiary">
-                              {t("soon")}
-                            </span>
-                          )}
                         </div>
                         <div className="truncate font-mono text-ui-2xs text-text-tertiary">
                           {e.key}

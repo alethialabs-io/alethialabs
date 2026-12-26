@@ -74,7 +74,7 @@ export async function seedRule(
 			org_id: owner.orgId,
 			name: opts.name ?? `e2e-policy-${Date.now()}`,
 			description: opts.description ?? null,
-			event_patterns: opts.eventPatterns ?? ["system.job.failed"],
+			event_patterns: opts.eventPatterns ?? ["system.deploy.failed"],
 			match: sql.json({}),
 			severity: "warning",
 			throttle_seconds: opts.throttle ?? 300,
@@ -113,7 +113,7 @@ export async function seedDelivery(
 			org_id: owner.orgId,
 			rule_id: opts.ruleId ?? null,
 			channel_id: opts.channelId ?? null,
-			event_key: opts.eventKey ?? "system.job.failed",
+			event_key: opts.eventKey ?? "system.deploy.failed",
 			context: sql.json({
 				title: opts.title ?? "Deploy failed",
 				severity: "critical",

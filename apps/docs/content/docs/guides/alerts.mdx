@@ -1,6 +1,6 @@
 ---
 title: Set up alerts
-description: Send platform events to Slack, Microsoft Teams, Discord, Google Chat, Mattermost, Rocket.Chat, PagerDuty, a webhook or email, with policies that choose what fires.
+description: Send platform events to email, a webhook, PagerDuty, Microsoft Teams, Google Chat or Mattermost, with policies that choose what fires.
 ---
 
 Get notified when a deploy fails, a runner goes offline, or someone changes a role. A **channel** is
@@ -29,26 +29,76 @@ Add the channels first, so that a policy has somewhere to send.
 
 | Transport | You paste | Where it comes from |
 | --- | --- | --- |
-| Slack | Payload URL | Slack: Apps → Incoming Webhooks → Add to a channel |
-| Microsoft Teams | Payload URL | The channel's Workflows or Incoming Webhook connector |
-| Discord | Payload URL | Channel → Edit → Integrations → Webhooks → New Webhook |
+| Email | Recipients, separated by commas | Members of your organization only |
+| Webhook | Payload URL | Any HTTPS endpoint you run |
+| PagerDuty | Routing key | The Integration Key of an Events API v2 integration |
+| Microsoft Teams | Payload URL | A workflow from the template **Send webhook alerts to a channel** |
 | Google Chat | Payload URL | The space's Apps & integrations → Webhooks |
 | Mattermost | Payload URL | Integrations → Incoming Webhooks → Add |
-| Rocket.Chat | Payload URL | Admin → Integrations → New → Incoming Webhook |
-| Webhook | Payload URL, and an optional signing secret | Any HTTPS endpoint you run |
-| PagerDuty | Routing key | The Integration Key of an Events API v2 integration |
-| Email | Recipients, separated by commas | — |
 
-There is no Alethia app to install in Slack or Teams, and no OAuth. A payload URL or routing key
-is a secret: anyone who has it can post to your channel. Alethia encrypts it. If one leaks, replace
-it in the service.
+There is no Alethia app to install in Teams, and no OAuth. A payload URL or routing key is a secret:
+anyone who has it can post to your channel. Alethia encrypts it. If one leaks, replace it in the
+service.
 
-**Webhook.** Alethia POSTs JSON `{ channel, event, sent_at }`. With a signing secret, each request
-carries `X-Alethia-Signature: sha256=<HMAC-SHA256 of the body>`. Compute the HMAC over the raw body
-and compare. A webhook needs no third-party account, so it is the quickest way to test alerting.
+**Email** goes only to members of your organization. The sheet refuses an address that is not a
+member, and a member who leaves stops getting the email. It needs no secret and no encryption key. It
+is sent through Amazon SES (see [Email](/self-host/email)). Without SES, the email is written to the
+server log instead.
 
-**Email** needs no secret and no encryption key. It is sent through Amazon SES (see
-[Email](/self-host/email)). Without SES, the email is written to the server log instead.
+**Microsoft Teams.** In Teams, create a workflow from the template **Send webhook alerts to a
+channel** (trigger: *When a Teams webhook request is received*), pick the channel, and paste the
+workflow's URL. Each alert arrives as an Adaptive Card. Microsoft retired Office 365 connector URLs
+(`https://….webhook.office.com/…`), so the sheet refuses them. Alethia turned off any channel that
+still had one and emailed the organization's owners: open the channel, paste a workflow URL, and turn
+it back on.
+
+**PagerDuty.** Repeats of one condition share a dedup key, so they collapse into one incident. When
+Alethia knows the condition ended, it sends a resolve with the same key and the incident closes. Today
+that happens for an audit-log stream that recovers. Other incidents you resolve in PagerDuty.
+
+### Webhook payload and signature
+
+Alethia POSTs this JSON to a webhook:
+
+```json
+{
+  "type": "system.deploy.failed",
+  "id": "4f1c…",
+  "timestamp": "2026-12-26T10:00:00.000Z",
+  "data": { "title": "Deploy failed", "severity": "critical", "project_id": "…" }
+}
+```
+
+`type` is the event, `id` is the delivery, and `timestamp` is when the event happened. The body also
+carries `channel`, `event` and `sent_at`, from the earlier format. They are deprecated: read `data`.
+
+Requests are signed with [Standard Webhooks](https://www.standardwebhooks.com/). Alethia makes the
+signing secret when you add the webhook, and shows it once. Copy it then. Each request carries:
+
+| Header | Value |
+| --- | --- |
+| `webhook-id` | The delivery's id. A retry sends the same id, so you can drop repeats. |
+| `webhook-timestamp` | When this attempt was signed, in seconds since the epoch. |
+| `webhook-signature` | `v1,` and the base64 HMAC-SHA256 of `<id>.<timestamp>.<body>`. |
+
+Verify with a Standard Webhooks library, which also refuses an old timestamp. To check by hand, take
+the secret without its `whsec_` prefix, base64-decode it, and use the bytes as the HMAC key.
+
+To change the secret, select **Rotate signing secret** on the channel. The new secret is shown once.
+For 24 hours the old secret signs too, so `webhook-signature` carries two values, and you can switch
+without a failed delivery.
+
+A webhook added before Alethia made the secrets keeps the secret you typed, and keeps getting
+`X-Alethia-Signature: sha256=<HMAC-SHA256 of the body>`. That header is deprecated. Rotate the secret
+to move the webhook to Standard Webhooks; the old header is sent for 24 more hours.
+
+A webhook needs no third-party account, so it is the quickest way to test alerting.
+
+### Channels that are no longer offered
+
+Slack, Rocket.Chat and Discord channels can no longer be added. Alethia turned off the existing ones,
+kept them with their delivery history, and emailed the organization's owners once. Such a channel
+says why it is off. Replace it with one of the transports above, then delete it.
 
 To check a channel later, select **Verify** (or **Re-verify**) on it. A check writes no delivery to
 **Activity**. Deleting a channel keeps its delivery history.
@@ -62,7 +112,7 @@ To check a channel later, select **Verify** (or **Re-verify**) on it. A check wr
    - **Minimum severity**: drop events below `info`, `warning` or `critical`.
    - **Scope filters**: limit to some **Projects**, **Job types**, **Resource types** or **Actions**.
    - **Throttle & grouping**: **Notify at most once per** a time window, so repeats of the same
-     event become one notification.
+     event become one notification. A new policy starts at 5 minutes.
 5. Under **Routing**, turn on the channels to notify. A policy can notify several channels, and a
    channel can serve several policies.
 6. Select **Create policy**.
@@ -72,23 +122,28 @@ A disabled policy keeps its settings and sends nothing.
 ### Events
 
 Events come from the platform as things happen. You do not wire them up. Every event has a severity,
-which the message shows, for example as a Slack emoji, or as a field that a webhook can route on.
+which the message shows, for example as the colour of a Teams card, or as a field that a webhook can
+route on. The list shows only events that fire.
 
-| Category | Events that fire today | Listed as soon |
-| --- | --- | --- |
-| Deploy & drift | Deploy started, succeeded or failed; job cancelled; destroy requested or completed; possible orphaned resources; auto-teardown gave up; cluster missing; environment status conflict | Drift detected |
-| Policy (PDP) | Action denied, sensitive action allowed, role permissions changed | Policy overridden |
-| Access & roles (RBAC) | Grant added or revoked; role created, changed or deleted; SSO provider updated or removed | — |
-| Members | Member invited, joined or removed | Member suspended |
-| Cloud identities | Identity connected or revoked; credential expiring or failed | Credentials rotated |
-| Cost | Budget threshold crossed | Spend spike, overage started |
-| Workers & runners | Worker unhealthy (a runner went offline) | Worker stalled, runner minutes exhausted |
-| Authentication | — | SSO sign-in failed, new-device sign-in, sign-in blocked |
-| Platform health | Background loop degraded or recovered, and other platform warnings | — |
-| Support | Case opened, replied, resolved, reopened or closed | Case assigned |
+| Category | Events |
+| --- | --- |
+| Deploy & drift | Deploy failed, destroy failed, plan failed; deploy started or succeeded; job cancelled; destroy requested or completed; possible orphaned resources; auto-teardown gave up; cluster missing or unreachable; environment status conflict |
+| Policy (PDP) | Action denied, sensitive action allowed, role permissions changed |
+| Access & roles (RBAC) | Grant added or revoked; role created, changed or deleted; SSO provider updated or removed; SSO domain verified |
+| Members | Member invited, joined or removed |
+| Cloud identities | Identity connected or revoked; Git credential rejected |
+| Usage | Included AI credits threshold crossed |
+| Workers & runners | Runner offline |
+| Authentication | Single sign-on enforced or no longer enforced; owner entered without single sign-on |
+| Audit-log streaming | Audit-log stream state changed |
 
-Events marked soon can be chosen now, and start to fire when they ship. The **Policy (PDP)** and
-**Access & roles** events need the Enterprise plan: on Pro you can pick them, but nothing is sent.
+**Deploy failed**, **destroy failed** and **plan failed** each fire for their own job type. A failed
+cluster probe, drift check or scan, and a pull request's plan, raise no alert: they stay in job
+history. **Included AI credits threshold crossed** fires once per threshold per week, whatever the
+policy's throttle.
+
+The **Policy (PDP)** and **Access & roles** events need the Enterprise plan: on Pro you can pick them,
+but nothing is sent.
 
 ## Activity
 

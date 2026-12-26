@@ -99,7 +99,7 @@ async function main() {
 
 		// ── 3. Create a webhook channel (proves the key is live) ──────────────
 		await page.getByRole("button", { name: /New channel/i }).click();
-		await page.getByPlaceholder("#ops Slack").fill(CHANNEL_NAME);
+		await page.getByLabel("Channel name").fill(CHANNEL_NAME);
 		await page.getByPlaceholder("https://…").fill(`http://localhost:${CATCHER_PORT}/hook`);
 		await shot(page, "04-channel-dialog");
 		await page.getByRole("button", { name: /^Create$/ }).click();
@@ -136,11 +136,11 @@ async function main() {
 			.insert(alertRuleChannels)
 			.values({ rule_id: rule.id, channel_id: ch.id });
 		invalidateOrgRules(ch.org_id);
-		const n = await emitAlertEvent(ch.org_id, "system.job.failed", {
+		const n = await emitAlertEvent(ch.org_id, "system.deploy.failed", {
 			title: "Smoke: job failed",
 			severity: "critical",
 		});
-		check("emit(system.job.failed) created a delivery", n >= 1, `deliveries ${n}`);
+		check("emit(system.deploy.failed) created a delivery", n >= 1, `deliveries ${n}`);
 
 		await page.goto(`${BASE}/dashboard/alerts`);
 		await page.getByRole("tab", { name: "Activity" }).click();
