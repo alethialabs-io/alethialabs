@@ -62,7 +62,7 @@ By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measur
 | [Settings › Service tokens](#settings-tokens) | `/[org]/~/settings/tokens` | free | `audited` | compliant | 3 | 1 | 0 |
 | [Settings › Connected agents](#settings-connected) | `/[org]/~/settings/connected` | free | `audited` | non-compliant | none | none | 1 |
 | [Settings › Single Sign-On](#settings-sso) | `/[org]/~/settings/sso` | enterprise | `audited` | bounded | 31 | 21 | 0 |
-| [Settings › Classification](#settings-classification) | `/[org]/~/settings/classification` | free | `audited` | non-compliant | 4 | 2 | 1 |
+| [Settings › Classification](#settings-classification) | `/[org]/~/settings/classification` | free | `audited` | compliant | 4 | 2 | 1 |
 | [Settings › Activity](#settings-activity) | `/[org]/~/settings/activity` | free | `audited` | compliant | 10 | 7 | 1 |
 | [Sign-in and step-up](#sign-in) | `/login` | free | `audited` | n/a | 4 | none | 0 |
 | [Onboarding and invites](#onboarding) | `/onboarding` | free | `audited` | n/a | 1 | none | 0 |
@@ -571,12 +571,13 @@ Log:
 
 - Route: `/[org]/~/settings/classification`
 - Section: settings · Plan: free · Stage: `audited`
-- Web: list standard non-compliant; URL state: hand-rolled ?search / ?selected around useState and history.replaceState, outside createFilterStore and the list-standard ledger; loading ok, empty unmeasured, error ok
+- Web: list standard compliant (`useClassificationFilters`); URL state: search and the selected dimension in the URL through createFilterStore; loading ok, empty unmeasured, error ok
 - Overlays: sheet, dialog, alert-dialog
 - CLI: `classification show`, `classification dimensions`, `classification assign`, `classification unassign`
 - MCP (remote): none
 - MCP (local): `classification_show`, `classification_dimensions`
 - Design: none yet · Measurements: not measured · Tutorial: not written
+- Issues: none · PRs: #10053
 
 Parity gaps:
 
@@ -679,13 +680,13 @@ Log:
 
 - Route: `/redeem`; also `/gift/[code]`, `/pass/[code]`
 - Section: public · Plan: free · Stage: `audited`
-- Web: list standard n/a; URL state: code in the path; loading missing, empty n/a, error unmeasured
+- Web: list standard n/a; URL state: code in the path; loading ok, empty n/a, error unmeasured
 - Overlays: dialog
-- Note: (public)/gift/[code], (public)/pass/[code] and (public)/redeem have no loading.tsx.
 - CLI: none
 - MCP (remote): none
 - MCP (local): none
 - Design: none yet · Measurements: not measured · Tutorial: not written
+- Issues: none · PRs: #10053
 
 Log:
 
