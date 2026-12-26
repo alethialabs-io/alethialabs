@@ -192,7 +192,8 @@
 			"self": "Вашият runner",
 			"managed": "Хостван от Alethia",
 			"unknown": "Runner"
-		}
+		},
+		"goToLine": "Към ред {line}"
 	},
 	"approval": {
 		"waitingTitle": "Чака одобрение",
@@ -279,7 +280,40 @@
 		"label": "Лог на job-а",
 		"showEarlier": "Покажете по-ранните редове",
 		"earlierHidden": "{count, plural, one {# по-ранен ред не е показан} other {# по-ранни реда не са показани}}",
-		"jumpToLatest": "Към най-новото"
+		"jumpToLatest": "Към най-новото",
+		"findPlaceholder": "Търсене в лога",
+		"findLabel": "Търсене в целия лог",
+		"findNone": "Няма съвпадения",
+		"findPosition": "{position} от {total}",
+		"findPositionCut": "{position} от {total} (показани първите {shown})",
+		"findPrevious": "Предишно съвпадение",
+		"findNext": "Следващо съвпадение",
+		"findClear": "Изчистване на търсенето",
+		"pause": "Пауза",
+		"follow": "Следване",
+		"wrap": "Пренасяне",
+		"download": "Изтегляне",
+		"detached": "Редове {from}–{to}, прочетени от сървъра",
+		"backToLog": "Обратно към лога",
+		"goToFirst": "Към ред 1",
+		"newLines": "{count, plural, one {# нов ред} other {# нови реда}} · Към последния",
+		"phaseLines": "редове {from}–{to}",
+		"phaseNoLines": "без изход",
+		"phaseRunning": "Изпълнява се",
+		"phaseMatches": "{count, plural, one {# съвпадение} other {# съвпадения}}",
+		"runnerOnline": "онлайн",
+		"runnerOffline": "офлайн",
+		"runnerOfflineSince": "офлайн · последен сигнал {time}",
+		"neverExpires": "Job в опашката не изтича: изпълнява се, щом runner го поеме.",
+		"phases": {
+			"start": "Начало",
+			"prepare": "Подготовка",
+			"plan": "Планиране",
+			"verify": "Проверка на плана",
+			"apply": "Прилагане",
+			"configure": "Настройка на клъстера"
+		},
+		"findTotal": "{total, plural, one {# съвпадение} other {# съвпадения}}"
 	},
 	"failureSummary": {
 		"tryRegions": "Региони, които този акаунт може да използва вместо това: {regions}.",
