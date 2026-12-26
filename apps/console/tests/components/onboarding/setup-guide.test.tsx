@@ -1,92 +1,285 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The setup guide's steps (#6817). The deploy step used to link to the organization's overview,
-// which is usually the page the guide is open on and has no way to deploy anything. It now leads
-// to where a deploy is started: the first project's Architecture page.
+// The setup guide's seven steps and the Clusters empty state's stage (design signed off
+// 2026-12-26), both derived from the one server read `workspace.setupGuide`. Every step ticks off
+// from a server fact, never a click; an in-progress or failed state changes its own step's sentence,
+// button and command and never adds a step. Every command shown is a real `alethia` command.
 
-import { describe, expect, it, vi } from "vitest";
-
-// The guide's stores read the query cache and the workspace; the step builder under test is pure.
-vi.mock("@/lib/rpc/client", () => ({ orpc: {} }));
-vi.mock("@/lib/stores/use-workspace-store", () => ({ useActiveOrgSlug: () => "acme" }));
-
+import { describe, expect, it } from "vitest";
 import type { GettingStartedState } from "@/app/server/actions/onboarding";
 import { useTranslations as translatorFor } from "next-intl";
-import { getSetupSteps as stepsWith } from "@/components/onboarding/setup-guide";
+import {
+	clustersStage,
+	commandClouds,
+	currentStep,
+	getSetupSteps as stepsWith,
+	type SetupStep,
+	shellWord,
+	stateForProject,
+} from "@/components/onboarding/setup-steps";
+import type { ProjectFirstRun } from "@/lib/onboarding/first-run";
 
 /** The steps in English: tests/setup.ts makes the translator the real English catalogue's. */
 const t = translatorFor("onboarding.setupGuide");
 
-/** `getSetupSteps` with the English translator. */
-function getSetupSteps(orgSlug: string, state: GettingStartedState | null, firstProjectSlug: string | null) {
-	return stepsWith(orgSlug, state, firstProjectSlug, t);
+/** A fixed clock for the "started … ago" sentence. */
+const NOW = new Date("2026-12-26T12:00:00Z");
+
+/** `getSetupSteps` with the English translator and the fixed clock. */
+function getSetupSteps(state: GettingStartedState | null, picked: Parameters<typeof stepsWith>[3] = null) {
+	return stepsWith("acme", state, t, picked, NOW);
 }
+
+/** A project that has never been previewed or deployed. */
+const BOUTIQUE: ProjectFirstRun = {
+	project: { id: "p1", slug: "boutique", name: "boutique" },
+	provider: "aws",
+	environments: [
+		{ id: "e-staging", name: "staging", region: "eu-west-1" },
+		{ id: "e-prod", name: "prod", region: "eu-west-1" },
+	],
+	preview: { state: "none", jobId: null, environmentId: null, environmentName: null, creates: null, totalMonthly: null, currency: null },
+	deploy: { state: "none", jobId: null, environmentName: null, at: null },
+};
 
 /** An organization that has done nothing yet, on a plan that can invite. */
 const FRESH: GettingStartedState = {
 	hasCloud: false,
+	cloud: "none",
+	cloudAccount: null,
+	offeredClouds: ["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner"],
 	hasProject: false,
+	hasPreviewed: false,
 	hasProvisioned: false,
+	focus: null,
+	git: "none",
+	terminal: false,
 	canInvite: true,
 	memberCount: 1,
+	pendingInvites: 0,
+};
+
+/** FRESH with a verified AWS account and the boutique project. */
+const WITH_PROJECT: GettingStartedState = {
+	...FRESH,
+	hasCloud: true,
+	cloud: "verified",
+	cloudAccount: { provider: "aws", accountId: "123456789012" },
+	hasProject: true,
+	focus: BOUTIQUE,
 };
 
 /** The step with this key, or a failure naming the keys there are. */
-function step(steps: ReturnType<typeof getSetupSteps>, key: string) {
+function step(steps: SetupStep[], key: SetupStep["key"]): SetupStep {
 	const found = steps.find((s) => s.key === key);
 	if (!found) throw new Error(`no "${key}" step among ${steps.map((s) => s.key).join(", ")}`);
 	return found;
 }
 
-describe("getSetupSteps", () => {
+/** The href of a step's link action. */
+function href(s: SetupStep): string {
+	if (s.action.kind !== "link") throw new Error(`${s.key} has no link`);
+	return s.action.href;
+}
+
+describe("getSetupSteps — the seven steps", () => {
 	it("has no steps until the organization's state has loaded", () => {
-		expect(getSetupSteps("acme", null, null)).toEqual([]);
+		expect(getSetupSteps(null)).toEqual([]);
 	});
 
-	it("the deploy step leads to the first project's Architecture page", () => {
-		const steps = getSetupSteps("acme", { ...FRESH, hasCloud: true, hasProject: true }, "shop");
-		expect(step(steps, "provision").href).toBe("/acme/shop/architecture");
+	it("is seven steps on a plan that can invite — four core, three for later — and six on one that cannot", () => {
+		const steps = getSetupSteps(FRESH);
+		expect(steps.map((s) => [s.key, s.group])).toEqual([
+			["cloud", "core"],
+			["project", "core"],
+			["preview", "core"],
+			["deploy", "core"],
+			["git", "later"],
+			["terminal", "later"],
+			["invite", "later"],
+		]);
+		expect(getSetupSteps({ ...FRESH, canInvite: false }).map((s) => s.key)).not.toContain("invite");
 	});
 
-	it("with no project yet, the deploy step leads to creating one — never to the overview", () => {
-		const steps = getSetupSteps("acme", FRESH, null);
-		expect(step(steps, "provision").href).toBe("/acme/~/new");
-		expect(steps.map((s) => s.href)).not.toContain("/acme");
+	it("ticks each step from its server fact", () => {
+		const all: GettingStartedState = {
+			...WITH_PROJECT,
+			hasPreviewed: true,
+			hasProvisioned: true,
+			git: "active",
+			terminal: true,
+			memberCount: 2,
+		};
+		expect(getSetupSteps(all).every((s) => s.done)).toBe(true);
+		expect(currentStep(getSetupSteps(all))).toBeNull();
+		expect(getSetupSteps(FRESH).filter((s) => s.done)).toEqual([]);
+		expect(currentStep(getSetupSteps(FRESH))?.key).toBe("cloud");
+		expect(currentStep(getSetupSteps(WITH_PROJECT))?.key).toBe("preview");
 	});
 
-	it("the first step opens the connectors page on its cloud connectors", () => {
-		expect(step(getSetupSteps("acme", FRESH, null), "cloud").href).toBe("/acme/~/connectors?type=cloud");
+	it("a cloud being checked is the cloud step in progress, naming the account — not a new step", () => {
+		const steps = getSetupSteps({ ...FRESH, cloud: "verifying", cloudAccount: { provider: "aws", accountId: "123456789012" } });
+		const cloud = step(steps, "cloud");
+		expect(cloud.done).toBe(false);
+		expect(cloud.phase).toBe("running");
+		expect(cloud.description).toBe("Checking access to AWS account 123456789012. This updates by itself when the check finishes.");
+		expect(cloud.action).toEqual({ kind: "link", label: "Open Connectors", href: "/acme/~/connectors?type=cloud", emphasis: "secondary" });
+		expect(cloud.command).toBe("alethia connector aws");
+		expect(steps).toHaveLength(7);
 	});
 
-	it("names no cloud: which clouds are offered is the server's answer, not this list's", () => {
-		const copy = getSetupSteps("acme", FRESH, null)
-			.map((s) => `${s.title} ${s.desc}`)
-			.join(" ");
-		const named = ["AWS", "GCP", "Azure", "Alibaba", "Hetzner", "DigitalOcean", "Civo"].filter((cloud) =>
-			copy.includes(cloud),
+	it("the connect command names the picked cloud, only among those offered here AND connectable from the CLI", () => {
+		expect(commandClouds(FRESH)).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
+		expect(step(getSetupSteps(FRESH), "cloud").command).toBe("alethia connector aws");
+		expect(step(getSetupSteps(FRESH, "hetzner"), "cloud").command).toBe("alethia connector hetzner");
+		// DigitalOcean has no `alethia connector` subcommand, so it is never put in a command.
+		expect(step(getSetupSteps(FRESH, "digitalocean"), "cloud").command).toBe("alethia connector aws");
+		expect(step(getSetupSteps({ ...FRESH, offeredClouds: ["digitalocean"] }), "cloud").command).toBe("alethia connector list");
+	});
+
+	it("links each step to where it is taken", () => {
+		const steps = getSetupSteps(WITH_PROJECT);
+		expect(href(step(steps, "cloud"))).toBe("/acme/~/connectors?type=cloud");
+		expect(href(step(steps, "project"))).toBe("/acme/~/new");
+		expect(href(step(steps, "preview"))).toBe("/acme/boutique/architecture");
+		expect(href(step(steps, "deploy"))).toBe("/acme/boutique/architecture?environment_id=e-staging");
+		expect(href(step(steps, "git"))).toBe("/acme/~/connectors?type=git");
+		expect(step(steps, "terminal").action).toEqual({ kind: "install-cli", label: "Install the CLI" });
+		expect(href(step(steps, "invite"))).toBe("/acme/~/settings/members");
+	});
+
+	it("every command is a real alethia command with nothing to fill in", () => {
+		const steps = getSetupSteps(WITH_PROJECT);
+		expect(steps.map((s) => s.command)).toEqual([
+			"alethia connector aws",
+			"alethia project create",
+			"alethia project preview --project boutique",
+			"alethia project deploy --project boutique --latest-plan",
+			"alethia repo list",
+			"alethia agent setup",
+			"alethia members add",
+		]);
+		for (const s of steps) expect(s.command).not.toMatch(/[<>]/);
+	});
+
+	it("a project name the shell would split is quoted as one word", () => {
+		expect(shellWord("boutique")).toBe("boutique");
+		expect(shellWord("my shop")).toBe("'my shop'");
+		expect(shellWord("it's")).toBe(`'it'\\''s'`);
+		const steps = getSetupSteps({ ...WITH_PROJECT, focus: { ...BOUTIQUE, project: { ...BOUTIQUE.project, name: "my shop" } } });
+		expect(step(steps, "preview").command).toBe("alethia project preview --project 'my shop'");
+	});
+
+	it("a running preview links to its job and follows its log", () => {
+		const focus = { ...BOUTIQUE, preview: { ...BOUTIQUE.preview, state: "running" as const, jobId: "job-plan" } };
+		const preview = step(getSetupSteps({ ...WITH_PROJECT, focus }), "preview");
+		expect(preview.phase).toBe("running");
+		expect(preview.action).toMatchObject({ href: "/acme/~/jobs/job-plan", emphasis: "secondary" });
+		expect(preview.command).toBe("alethia jobs logs --latest --follow");
+	});
+
+	it("the deploy step says what the preview found — only what the plan really stated", () => {
+		const done = (over: Partial<ProjectFirstRun["preview"]>): GettingStartedState => ({
+			...WITH_PROJECT,
+			hasPreviewed: true,
+			focus: {
+				...BOUTIQUE,
+				preview: { ...BOUTIQUE.preview, state: "done", environmentId: "e-staging", environmentName: "staging", ...over },
+			},
+		});
+		const tail = "Deploying builds it in your cloud account.";
+		expect(step(getSetupSteps(done({ creates: 23, totalMonthly: 212, currency: "EUR" })), "deploy").description).toBe(
+			`The preview of staging adds 23 resources, estimated at €212.00/mo. ${tail}`,
 		);
+		expect(step(getSetupSteps(done({ creates: 1 })), "deploy").description).toBe(`The preview of staging adds 1 resource. ${tail}`);
+		expect(step(getSetupSteps(done({ totalMonthly: 40, currency: "USD" })), "deploy").description).toBe(
+			`The preview of staging is estimated at $40.00/mo. ${tail}`,
+		);
+		// Neither stated: no figure is invented.
+		const bare = step(getSetupSteps(done({})), "deploy").description;
+		expect(bare).toBe(`staging has a preview ready. ${tail}`);
+		expect(bare).not.toMatch(/\d/);
+	});
+
+	it("a running deploy opens its job and follows its log; a failed one opens the job with its log", () => {
+		const running = step(
+			getSetupSteps({
+				...WITH_PROJECT,
+				hasPreviewed: true,
+				focus: { ...BOUTIQUE, deploy: { state: "running", jobId: "job-deploy", environmentName: "staging", at: "2026-12-26T11:54:00Z" } },
+			}),
+			"deploy",
+		);
+		expect(running.phase).toBe("running");
+		expect(running.description).toBe("Deploying boutique / staging, started 6 minutes ago. Your cluster is listed once it succeeds.");
+		expect(running.action).toMatchObject({ label: "Open job", href: "/acme/~/jobs/job-deploy", emphasis: "secondary" });
+		expect(running.command).toBe("alethia jobs logs --latest --follow");
+
+		const failed = step(
+			getSetupSteps({
+				...WITH_PROJECT,
+				hasPreviewed: true,
+				focus: { ...BOUTIQUE, deploy: { state: "failed", jobId: "job-deploy", environmentName: "staging", at: "2026-12-26T11:58:00Z" } },
+			}),
+			"deploy",
+		);
+		expect(failed.phase).toBe("failed");
+		expect(failed.action).toMatchObject({ label: "Open job", emphasis: "primary" });
+		expect(failed.command).toBe("alethia jobs logs --latest");
+	});
+
+	it("a GitHub install waiting for an owner and a pending invitation are their steps in progress", () => {
+		const steps = getSetupSteps({ ...FRESH, git: "pending", pendingInvites: 1 });
+		expect(step(steps, "git")).toMatchObject({ done: false, phase: "running", description: "Waiting for a GitHub owner to approve the installation." });
+		expect(step(steps, "invite")).toMatchObject({ done: false, phase: "running" });
+	});
+
+	it("names no cloud in its fixed copy: which clouds are offered is the server's answer", () => {
+		const copy = getSetupSteps(FRESH)
+			.map((s) => `${s.title} ${s.description}`)
+			.join(" ");
+		const named = ["AWS", "GCP", "Azure", "Alibaba", "Hetzner", "DigitalOcean", "Civo"].filter((cloud) => copy.includes(cloud));
 		expect(named).toEqual([]);
 	});
+});
 
-	it("uses the console's words: a cloud account is connected, an environment is deployed", () => {
-		const steps = getSetupSteps("acme", FRESH, null);
-		expect(step(steps, "cloud").title).toBe("Connect a cloud account");
-		expect(step(steps, "provision").title).toBe("Deploy your first environment");
+describe("clustersStage — the Clusters empty state's stage", () => {
+	const previewDone = { ...BOUTIQUE.preview, state: "done" as const };
+	const cases: [string, GettingStartedState, ReturnType<typeof clustersStage>][] = [
+		["no cloud", FRESH, "no-cloud"],
+		["a cloud a check is running on", { ...FRESH, cloud: "verifying" }, "cloud-verifying"],
+		["a cloud, no project", { ...FRESH, cloud: "verified", hasCloud: true }, "no-project"],
+		["a project never previewed", WITH_PROJECT, "never-previewed"],
+		["a preview running", { ...WITH_PROJECT, focus: { ...BOUTIQUE, preview: { ...BOUTIQUE.preview, state: "running", jobId: "j" } } }, "previewing"],
+		["a preview ready", { ...WITH_PROJECT, focus: { ...BOUTIQUE, preview: previewDone } }, "preview-ready"],
+		[
+			"a first deploy running",
+			{ ...WITH_PROJECT, focus: { ...BOUTIQUE, preview: previewDone, deploy: { state: "running", jobId: "j", environmentName: "staging", at: null } } },
+			"deploying",
+		],
+		[
+			"a first deploy failed",
+			{ ...WITH_PROJECT, focus: { ...BOUTIQUE, preview: previewDone, deploy: { state: "failed", jobId: "j", environmentName: "staging", at: null } } },
+			"deploy-failed",
+		],
+	];
+	for (const [name, state, stage] of cases) {
+		it(`${name} → ${stage}`, () => {
+			expect(clustersStage(state, state.focus)).toBe(stage);
+		});
+	}
+
+	it("a project the viewer cannot see names no project, and still asks for a preview", () => {
+		expect(clustersStage({ ...WITH_PROJECT, focus: null }, null)).toBe("never-previewed");
 	});
 
-	it("ticks each step from the organization's real state", () => {
-		const steps = getSetupSteps("acme", { ...FRESH, hasCloud: true, hasProject: true, memberCount: 2 }, "shop");
-		expect(steps.map((s) => [s.key, s.done])).toEqual([
-			["cloud", true],
-			["project", true],
-			["provision", false],
-			["invite", true],
-		]);
-	});
-
-	it("leaves the invite step out on a plan that cannot invite", () => {
-		const steps = getSetupSteps("acme", { ...FRESH, canInvite: false }, null);
-		expect(steps.map((s) => s.key)).toEqual(["cloud", "project", "provision"]);
+	it("a project's own page reads THAT project's preview and deploy", () => {
+		const other = { ...BOUTIQUE, project: { id: "p2", slug: "ledger", name: "ledger" }, preview: previewDone };
+		const scoped = stateForProject({ ...WITH_PROJECT, hasPreviewed: false }, other);
+		expect(scoped.focus?.project.slug).toBe("ledger");
+		expect(scoped.hasPreviewed).toBe(true);
+		expect(clustersStage(scoped, scoped.focus)).toBe("preview-ready");
+		expect(stateForProject(WITH_PROJECT, null)).toBe(WITH_PROJECT);
 	});
 });

@@ -142,7 +142,7 @@ test.describe("Connectors page", () => {
 
 	// Regression: visiting the connectors page pre-creates pending placeholder cloud identities.
 	// Those must NOT count as a connected cloud, so the setup guide's "Connect a cloud" stays
-	// unticked (the header still reads "0 of N done") until a cloud is actually verified.
+	// unticked (the guide's progress still reads 0) until a cloud is actually verified.
 	test("visiting connectors does not falsely complete 'Connect a cloud'", async ({
 		authedPage: page,
 		orgSlug,
@@ -157,8 +157,8 @@ test.describe("Connectors page", () => {
 		// Scoped to the guide: the overview's first-run empty state also says "Connect a cloud account"
 		// (#6817), and this asserts the guide's step, not that sentence.
 		const guide = page.getByRole("region", { name: "Setup guide" });
-		await expect(guide.getByText(/connect a cloud/i)).toBeVisible();
+		await expect(guide.getByText("Connect a cloud account", { exact: true })).toBeVisible();
 		// Nothing is done on a brand-new org (pre-fix, the phantom cloud made this "1 of …").
-		await expect(guide.getByText(/\b0 of \d+ done/i)).toBeVisible();
+		await expect(guide.getByRole("progressbar", { name: "Setup guide" })).toHaveAttribute("aria-valuenow", "0");
 	});
 });
