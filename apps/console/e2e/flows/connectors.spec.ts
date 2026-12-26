@@ -20,7 +20,7 @@
 // 42 connectors and every connectable one renders a button whose visible word is "Connect", so
 // that locator resolves to a couple of dozen elements and fails Playwright strict mode. Each
 // action button now carries `aria-label="<Verb> <connector name>"` (#4268), so ask for the one you
-// mean — `{ name: "Connect Datadog", exact: true }`. `exact` is load-bearing: "Connect GitHub" is
+// mean — `{ name: "Connect Docker Hub", exact: true }`. `exact` is load-bearing: "Connect GitHub" is
 // a prefix of "Connect GitHub Container Registry".
 //
 // Isolation note: the QA harness forbids cleanupOrg during the parallel run, so every
@@ -146,20 +146,16 @@ test.describe("Connectors — the board and its filter bar", () => {
 
 	test("every catalog group renders as its own section", async ({ owner }) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
-		// The seven `GROUP_META` groups. The July spec looked for "Apps", which never existed
-		// after the 1:1 category→group split.
-		for (const label of [
-			"Clouds",
-			"Source",
-			"Registries",
-			"Chart Repos",
-			"Secrets",
-			"Observability",
-			"DNS",
-		]) {
+		// The five groups the catalog offers rows in. The July spec looked for "Apps", which never
+		// existed after the 1:1 category→group split. Secrets and Observability have no listed row
+		// (`listed: false` in packages/core/categories/catalog.json), so an organization with none of
+		// them connected has no such section.
+		for (const label of ["Clouds", "Source", "Registries", "Chart Repos", "DNS"]) {
 			await expect(groupHeading(owner.page, label)).toBeVisible();
 		}
-		await expect(groupHeading(owner.page, "Apps")).toHaveCount(0);
+		for (const gone of ["Apps", "Secrets", "Observability"]) {
+			await expect(groupHeading(owner.page, gone)).toHaveCount(0);
+		}
 	});
 
 	test("each group header reports how many of its connectors are connected", async ({ owner }) => {
@@ -169,21 +165,19 @@ test.describe("Connectors — the board and its filter bar", () => {
 
 	test("search narrows the board to the matching connector's section", async ({ owner }) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
-		await search(owner.page).fill("Datadog");
+		await search(owner.page).fill("Cloudflare");
 		await expect(
-			owner.page.getByRole("button", { name: "Connect Datadog", exact: true }),
+			owner.page.getByRole("button", { name: "Connect Cloudflare", exact: true }),
 		).toBeVisible();
-		await expect(groupHeading(owner.page, "Observability")).toBeVisible();
+		await expect(groupHeading(owner.page, "DNS")).toBeVisible();
 		await expect(groupHeading(owner.page, "Registries")).toHaveCount(0);
 	});
 
 	test("search matches the vendor organization, not only the name", async ({ owner }) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
-		// "HashiCorp" is the ORGANIZATION behind Vault; it is not in the connector's own name.
-		await search(owner.page).fill("HashiCorp");
-		await expect(
-			owner.page.getByRole("button", { name: "Connect HashiCorp Vault", exact: true }),
-		).toBeVisible();
+		// "Atlassian" is the ORGANIZATION behind Bitbucket; it is not in the connector's own name.
+		await search(owner.page).fill("Atlassian");
+		await expect(owner.page.getByText("Bitbucket", { exact: true }).first()).toBeVisible();
 		await expect(groupHeading(owner.page, "Clouds")).toHaveCount(0);
 	});
 
@@ -211,8 +205,8 @@ test.describe("Connectors — the board and its filter bar", () => {
 		owner,
 	}) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
-		await search(owner.page).fill("Datadog");
-		await expect(owner.page).toHaveURL(/[?&]search=Datadog\b/);
+		await search(owner.page).fill("Cloudflare");
+		await expect(owner.page).toHaveURL(/[?&]search=Cloudflare\b/);
 	});
 
 	test("a pasted filtered URL wins over the pristine board", async ({ owner }) => {
@@ -232,7 +226,7 @@ test.describe("Connectors — the board and its filter bar", () => {
 		await owner.page.getByRole("option", { name: /^Clouds/ }).click();
 		await owner.page.keyboard.press("Escape");
 		await expect(groupHeading(owner.page, "Clouds")).toBeVisible();
-		await expect(groupHeading(owner.page, "Secrets")).toHaveCount(0);
+		await expect(groupHeading(owner.page, "Registries")).toHaveCount(0);
 		await expect(owner.page).toHaveURL(/[?&]groups=clouds\b/);
 	});
 
@@ -256,26 +250,23 @@ test.describe("Connectors — the board and its filter bar", () => {
 
 	test("the Status chips filter the board by health bucket", async ({ owner }) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
-		// The option's accessible name is its label plus its facet count ("Coming soon, 11").
+		// The option's accessible name is its label plus its facet count ("Not connected, 9").
 		await openFacet(owner.page, "Status");
-		await owner.page.getByRole("option", { name: /^Coming soon\b/ }).click();
+		await owner.page.getByRole("option", { name: /^Not connected\b/ }).click();
 		await owner.page.keyboard.press("Escape");
-		await expect(owner.page.getByRole("button", { name: "Status: Coming soon", exact: true })).toBeVisible();
+		await expect(owner.page.getByRole("button", { name: "Status: Not connected", exact: true })).toBeVisible();
 		await expect(owner.page.getByRole("button", { name: "Clear Status", exact: true })).toBeVisible();
-		// Every remaining row is coming-soon, so nothing on the board offers a connect action.
-		await expect(owner.page.getByRole("button", { name: /^Connect / })).toHaveCount(0);
-		// A coming-soon row that is not a cloud: a cloud this deployment does not offer has no card
-		// at all (#6811), so DigitalOcean, which this used to name, is no longer on the board.
-		await expect(owner.page.getByText("Amazon ECR (cross-account)").first()).toBeVisible();
+		// A row that is not connected offers its connect action.
+		await expect(owner.page.getByRole("button", { name: "Connect Cloudflare", exact: true })).toBeVisible();
 	});
 
 	test("the vendor combobox narrows the board to one organization", async ({ owner }) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
 		await openFacet(owner.page, "Vendor");
-		await owner.page.getByRole("option", { name: /^Datadog, Inc\./ }).click();
+		await owner.page.getByRole("option", { name: /^Cloudflare, Inc\./ }).click();
 		await owner.page.keyboard.press("Escape");
 		await expect(
-			owner.page.getByRole("button", { name: "Connect Datadog", exact: true }),
+			owner.page.getByRole("button", { name: "Connect Cloudflare", exact: true }),
 		).toBeVisible();
 		await expect(groupHeading(owner.page, "Clouds")).toHaveCount(0);
 	});
@@ -283,7 +274,7 @@ test.describe("Connectors — the board and its filter bar", () => {
 	test("the Reset affordance appears with an active filter and clears it", async ({ owner }) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
 		await expect(owner.page.getByRole("button", { name: /^Reset ·/ })).toHaveCount(0);
-		await search(owner.page).fill("Datadog");
+		await search(owner.page).fill("Cloudflare");
 		await owner.page.getByRole("button", { name: /^Reset ·/ }).click();
 		await expect(search(owner.page)).toHaveValue("");
 		await expect(groupHeading(owner.page, "Clouds")).toBeVisible();
@@ -326,7 +317,7 @@ test.describe("Connectors — connect sheets (open + validate, no submit)", () =
 			await owner.page.getByRole("button", { name: /^Connect / }).count(),
 		).toBeGreaterThan(1);
 		await expect(
-			owner.page.getByRole("button", { name: "Connect Datadog", exact: true }),
+			owner.page.getByRole("button", { name: "Connect Docker Hub", exact: true }),
 		).toHaveCount(1);
 		await expect(
 			owner.page.getByRole("button", { name: "Connect Cloudflare", exact: true }),
@@ -335,22 +326,22 @@ test.describe("Connectors — connect sheets (open + validate, no submit)", () =
 
 	test("an api_key connector opens the pluggable credential sheet", async ({ owner }) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
-		await owner.page.getByRole("button", { name: "Connect Datadog", exact: true }).click();
+		await owner.page.getByRole("button", { name: "Connect Docker Hub", exact: true }).click();
 		const sheet = owner.page.getByRole("dialog");
-		await expect(sheet.locator('[data-slot="sheet-title"]')).toHaveText("Connect Datadog");
+		await expect(sheet.locator('[data-slot="sheet-title"]')).toHaveText("Connect Docker Hub");
 		// Fields are rendered from the registry's credential project, not hand-written.
-		await expect(sheet.getByLabel(/^API Key/)).toBeVisible();
-		await expect(sheet.getByLabel(/^Application Key/)).toBeVisible();
+		await expect(sheet.getByLabel(/^Username/)).toBeVisible();
+		await expect(sheet.getByLabel(/^Access Token/)).toBeVisible();
 	});
 
 	test("the api-key sheet blocks an empty submit and names the missing field", async ({
 		owner,
 	}) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
-		await owner.page.getByRole("button", { name: "Connect Datadog", exact: true }).click();
+		await owner.page.getByRole("button", { name: "Connect Docker Hub", exact: true }).click();
 		const sheet = owner.page.getByRole("dialog");
 		await sheet.getByRole("button", { name: "Connect", exact: true }).click();
-		await expect(sheet.getByText("API Key is required.")).toBeVisible();
+		await expect(sheet.getByText("Username is required.")).toBeVisible();
 	});
 
 	test("a token cloud opens its OWN connect sheet, not the pluggable one", async ({ owner }) => {

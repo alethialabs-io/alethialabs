@@ -77,10 +77,10 @@ test.describe("Connectors — a cloud this instance cannot connect", () => {
 	// is the shape that makes fixing the bug look like breaking the test. The seeder now writes a
 	// provider-shaped credential, and this describe depends on nothing it does.
 	//
-	// "Microsoft Azure" matches three catalog rows — the cloud itself by name, and the ACR and Key
-	// Vault cross-account connectors by vendor. Only the cloud is `active`; the other two are
-	// coming-soon, so exactly one row can carry the unavailable wording.
-	const AZURE_MATCHES = 3;
+	// "Microsoft Azure" matches one card: the cloud itself. The ACR and Key Vault cross-account
+	// connectors share the vendor, but they are `coming_soon` stubs, and the board lists no stub an
+	// organization has not connected (lib/connectors/listing.ts).
+	const AZURE_MATCHES = 1;
 	const AZURE = "Microsoft Azure";
 
 	/**
@@ -122,39 +122,27 @@ test.describe("Connectors — a cloud this instance cannot connect", () => {
 		).toHaveCount(0);
 	});
 
-	test("a coming-soon connector offers no action at all", async ({ owner }) => {
-		// The cross-account ECR registry is `status: coming_soon` in the catalog, so its card
-		// states that and renders neither Connect nor Manage — connecting it would be a dead end
-		// rather than a slow one. The term is the connector's whole name, which no other row's
-		// name, description, vendor or slug contains, so one row matches.
-		//
-		// This used to be asked of DigitalOcean. A cloud this deployment does not offer has no
-		// card at all now (#6811), which is the test below.
-		const COMING_SOON = "Amazon ECR (cross-account)";
+	test("a coming-soon stub is not on the board at all", async ({ owner }) => {
+		// The cross-account ECR registry is `status: coming_soon` in the catalog. The board used to
+		// show its card with a "Coming soon" pill; it now lists no stub an organization has not
+		// connected (lib/connectors/listing.ts), so the term — the connector's whole name, which no
+		// other row contains — matches nothing, and the board says so in its one empty wording.
 		await gotoConnectors(owner.page, owner.orgSlug);
-		await filterTo(owner.page, COMING_SOON, 1);
-		// `exact` is load-bearing: without it `getByText` also reaches the "Coming soon" filter
-		// chip, whose text is "Coming soon <count>".
-		await expect(owner.page.getByText("Coming soon", { exact: true })).toHaveCount(1);
-		await expect(
-			owner.page.getByRole("button", { name: `Connect ${COMING_SOON}`, exact: true }),
-		).toHaveCount(0);
-		await expect(
-			owner.page.getByRole("button", { name: `Manage ${COMING_SOON}`, exact: true }),
-		).toHaveCount(0);
+		await filterTo(owner.page, "Amazon ECR (cross-account)", 0);
+		await expect(owner.page.getByText("No connectors match these filters.", { exact: true })).toBeVisible();
 	});
 
 	test("a cloud this deployment does not offer has no card", async ({ owner }) => {
 		// DigitalOcean is in the connector catalog and is not offered, so the board leaves its
-		// cloud card out for an org with no account on it. One row still matches the term: the
-		// DigitalOcean container registry, which is a registry connector and not the cloud.
+		// cloud card out for an org with no account on it. The DigitalOcean container registry — a
+		// registry connector, not the cloud — is not listed either (`listed: false`), so no row
+		// matches the term at all.
 		//
 		// The row count is the precondition as well as the claim. An org that held a DigitalOcean
 		// account would keep the card, so that account could be re-verified and removed, and this
-		// would then read 2 and fail here rather than pass for a reason it never stated.
+		// would then read 1 and fail here rather than pass for a reason it never stated.
 		await gotoConnectors(owner.page, owner.orgSlug);
-		await filterTo(owner.page, "DigitalOcean", 1);
-		await expect(owner.page.getByText("DigitalOcean Container Registry").first()).toBeVisible();
+		await filterTo(owner.page, "DigitalOcean", 0);
 		await expect(
 			owner.page.getByRole("button", { name: "Connect DigitalOcean", exact: true }),
 		).toHaveCount(0);
@@ -181,12 +169,12 @@ test.describe("Connectors — connect-sheet validation", () => {
 		owner,
 	}) => {
 		await gotoConnectors(owner.page, owner.orgSlug);
-		await owner.page.getByRole("button", { name: "Connect Datadog", exact: true }).click();
+		await owner.page.getByRole("button", { name: "Connect Docker Hub", exact: true }).click();
 		const sheet = owner.page.getByRole("dialog");
-		// Fill only the API Key; the registry marks the Application Key required too.
-		await sheet.getByLabel(/^API Key/).fill("dd-fake-api-key");
+		// Fill only the Username; the registry marks the Access Token required too.
+		await sheet.getByLabel(/^Username/).fill("e2e-fake-user");
 		await sheet.getByRole("button", { name: "Connect", exact: true }).click();
-		await expect(sheet.getByText("Application Key is required.")).toBeVisible();
+		await expect(sheet.getByText("Access Token is required.")).toBeVisible();
 	});
 });
 
@@ -202,7 +190,7 @@ test.describe("Connectors — member permissions (read-only)", () => {
 		await gotoConnectors(member.page, member.orgSlug);
 		await expect(member.page).not.toHaveURL(/\/login/);
 		await expect(member.page.getByRole("heading", { name: "Clouds", exact: true })).toBeVisible();
-		await expect(member.page.getByText("Datadog").first()).toBeVisible();
+		await expect(member.page.getByText("Docker Hub").first()).toBeVisible();
 	});
 
 	test("a member without manage rights sees no connect action the owner does see", async ({
@@ -212,14 +200,14 @@ test.describe("Connectors — member permissions (read-only)", () => {
 		// `member` is an invited member of `team`'s org, so both sessions read the same board.
 		await gotoConnectors(team.page, team.orgSlug);
 		await expect(
-			team.page.getByRole("button", { name: "Connect Datadog", exact: true }),
+			team.page.getByRole("button", { name: "Connect Docker Hub", exact: true }),
 		).toBeVisible();
 
 		// The member's control is DRAWN and cannot be used (#6816): disabled, with the reason as its
 		// description. It used to be absent, which told the member nothing about why. The comparison
 		// with the owner above is what makes this a permission denial and not a broken button.
 		await gotoConnectors(member.page, member.orgSlug);
-		const denied = member.page.getByRole("button", { name: "Connect Datadog", exact: true });
+		const denied = member.page.getByRole("button", { name: "Connect Docker Hub", exact: true });
 		await expect(denied).toBeDisabled();
 		await expect(denied).toHaveAccessibleDescription(/doesn't allow this/);
 		await expect(member.page.locator('[data-slot="connectors-read-only"]')).toBeVisible();
