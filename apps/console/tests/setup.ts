@@ -103,8 +103,8 @@ vi.mock("next-intl/server", async () => {
 // Until each suite's screen is migrated in its batch, this forwards the three notify calls onto
 // whatever `sonner` resolves to in the running file — the file's own mock when it has one, the real
 // (and, with no Toaster mounted, silent) sonner when it does not — in the shapes those suites assert:
-// a success as `toast.success(say)`, a problem as `toast.error(say)`, with sonner's `{ action }`
-// only when the problem offers Retry. A suite that tests notify directly mocks `@repo/ui/notify`
+// a success as `toast.success(say)`, a problem as `toast.error(say)` — followed by its reference line
+// when it has one, as the toast reads — with sonner's `{ action }` only when the problem offers Retry. A suite that tests notify directly mocks `@repo/ui/notify`
 // itself, which replaces this. DELETE THIS BLOCK when `pnpm check:feedback` F1 reaches zero: by then
 // no screen imports sonner and every suite asserts on notify.
 vi.mock("@repo/ui/notify", async () => {
@@ -120,9 +120,10 @@ vi.mock("@repo/ui/notify", async () => {
       undoable: (say: string) => {
         sonner.toast.success(say);
       },
-      problem: (say: string, options: { retry?: () => void }) => {
-        if (options.retry) sonner.toast.error(say, { action: { label: "Retry", onClick: options.retry } });
-        else sonner.toast.error(say);
+      problem: (say: string, options: { retry?: () => void; reference?: string }) => {
+        const text = options.reference ? `${say} Reference: ${options.reference}` : say;
+        if (options.retry) sonner.toast.error(text, { action: { label: "Retry", onClick: options.retry } });
+        else sonner.toast.error(text);
       },
     },
   };
