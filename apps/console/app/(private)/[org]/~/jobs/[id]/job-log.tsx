@@ -375,7 +375,7 @@ function MatchStrip({
 	window: { from: number; to: number } | null;
 	onJump: (line: number) => void;
 }) {
-	const t = useTranslations("jobs.log");
+	const t = useTranslations("jobs.detail");
 	return (
 		<div className="pointer-events-none absolute inset-y-0 right-0 w-2" aria-hidden data-slot="job-log-strip-marks">
 			{window && (
