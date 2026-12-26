@@ -14,7 +14,7 @@ import { type CheckKey, isCheckKey } from "@/lib/evidence/check-names";
 import type { ParamPatch } from "@/lib/query/view-url-params";
 
 /** The windows the page opens (`open=`). */
-export const MODALS = ["receipt", "controls", "drift", "exception", "history"] as const;
+export const MODALS = ["receipt", "controls", "drift", "exception", "history", "export"] as const;
 
 /** One window. */
 export type ModalKey = (typeof MODALS)[number];
@@ -24,6 +24,9 @@ export type CheckPhase = "before" | "after" | "attempt";
 
 /** The drift window's step (`mode=`): the detail, or the redeploy explanation. */
 export type DriftMode = "detail" | "redeploy";
+
+/** What the Export window bundles: this environment, every production one, or everything visible. */
+export type ExportScope = "env" | "prod" | "all";
 
 /** The Exception window's step: the exception itself, granting one (`mode=new`), or ending it (`mode=end`). */
 export type ExceptionMode = "view" | "new" | "end";
@@ -40,12 +43,14 @@ export interface EvidenceView {
 	driftMode: DriftMode;
 	/** For the exception window: which step (`mode=new|end`; the exception itself otherwise). */
 	exceptionMode: ExceptionMode;
+	/** For the Export window: what to include (`scope=`). */
+	exportScope: ExportScope;
 	/** History → Receipt: the window was reached from History, so it shows "‹ History". */
 	fromHistory: boolean;
 }
 
 /** The params this module owns — cleared together when a window closes. */
-const MODAL_PARAMS = ["open", "phase", "check", "mode", "apply", "job", "from"] as const;
+const MODAL_PARAMS = ["open", "phase", "check", "mode", "apply", "job", "from", "scope"] as const;
 
 /** A reader over search params (`URLSearchParams` or Next's `ReadonlyURLSearchParams`). */
 interface ParamReader {
@@ -70,6 +75,7 @@ export function readView(params: ParamReader): EvidenceView {
 		exception: params.get("job"),
 		driftMode: params.get("mode") === "redeploy" ? "redeploy" : "detail",
 		exceptionMode: params.get("mode") === "end" ? "end" : params.get("mode") === "new" ? "new" : "view",
+		exportScope: params.get("scope") === "prod" ? "prod" : params.get("scope") === "all" ? "all" : "env",
 		fromHistory: params.get("from") === "history",
 	};
 }

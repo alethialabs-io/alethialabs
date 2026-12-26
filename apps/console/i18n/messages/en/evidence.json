@@ -197,7 +197,8 @@
 		"approvedSomeone": "Approved; the approver's name is not on record.",
 		"stillRuns": "Still runs what was applied on {day}",
 		"stillRunsWhy": "The stopped deploy changed nothing, so this chain still holds.",
-		"history": "History"
+		"history": "History",
+		"exportProof": "Export proof…"
 	},
 	"truth": {
 		"stopped": {
@@ -515,5 +516,67 @@
 		"altered": "signature does not match",
 		"notSigned": "not signed",
 		"receipt": "Receipt"
+	},
+	"exportWindow": {
+		"title": "Export proof",
+		"subtitle": "A bundle you can hand to an auditor.",
+		"includeLabel": "What to include",
+		"scope": {
+			"env": {
+				"title": "{env}",
+				"body": "This environment's receipts, drift checks and exceptions."
+			},
+			"prod": {
+				"title": "All production environments",
+				"body": "Every production environment you can see."
+			},
+			"all": {
+				"title": "Every environment",
+				"body": "Every environment you can see, up to 100."
+			}
+		},
+		"filesLabel": "Files in the bundle",
+		"holdsLabel": "What each file holds",
+		"file": {
+			"receipts": {
+				"name": "receipts/",
+				"body": "Each signed receipt exactly as stored, so its signature can be checked as it is."
+			},
+			"environments": {
+				"name": "environments.json",
+				"body": "The environments in the bundle, and which receipts belong to each."
+			},
+			"drift": {
+				"name": "drift-checks.json",
+				"body": "Recent drift checks: matched, or how many changes were found. Names only, never values."
+			},
+			"exceptions": {
+				"name": "exceptions.json",
+				"body": "The exceptions recorded, with who ended any early and why."
+			},
+			"keys": {
+				"name": "keys/",
+				"body": "The public keys receipts are checked against. No private key is ever included."
+			},
+			"sums": {
+				"name": "SHA256SUMS",
+				"body": "A checksum for every file, so the auditor can tell nothing changed after export."
+			}
+		},
+		"checkLabel": "How an auditor checks a receipt",
+		"check": {
+			"one": "Find the receipt's key in keys/, or use the public key the receipt carries.",
+			"two": "Verify the ed25519 signature over the receipt's body. The README in the bundle shows how.",
+			"three": "Where a receipt has a transparency-log entry, look its index up in the public log."
+		},
+		"recorded": "Recorded in the activity log.",
+		"cancel": "Cancel",
+		"prepare": "Prepare bundle",
+		"preparing": "Preparing…",
+		"readyTitle": "Your bundle is ready",
+		"readyCounts": "{environments, plural, one {# environment} other {# environments}}, {receipts, plural, one {# receipt} other {# receipts}}",
+		"readyExpires": "The link works until {when}.",
+		"close": "Close",
+		"download": "Download"
 	}
 }

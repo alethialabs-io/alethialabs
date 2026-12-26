@@ -18,6 +18,7 @@ import { ChecksDialog } from "./checks-dialog";
 import { DriftDialog } from "./drift-dialog";
 import { ExceptionDialog } from "./exception-dialog";
 import { EvidenceDialog, EvidenceDialogBody, EvidenceDialogHeader } from "./evidence-dialog";
+import { ExportDialog } from "./export-dialog";
 import { HistoryDialog } from "./history-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { WindowEmpty } from "./window-states";
@@ -123,6 +124,16 @@ export function EvidenceModals({
 					}
 					onClose={onClose}
 					onOpenReceipt={() => onOpen("receipt")}
+				/>
+			);
+		case "export":
+			return (
+				<ExportDialog
+					row={row}
+					org={org}
+					scope={view.exportScope}
+					onScope={(scope) => onPatch({ scope: scope === "env" ? null : scope })}
+					onClose={onClose}
 				/>
 			);
 		case "history":

@@ -108,5 +108,9 @@
 	"exceptionTooShort": "An exception lasts at least an hour.",
 	"exceptionOverCap": "That is longer than your organization allows for an exception.",
 	"exceptionNotFailed": "An exception can only cover checks this plan failed.",
-	"exceptionNeedsStoppedAttempt": "Only a stopped plan or deploy can be deployed with an exception."
+	"exceptionNeedsStoppedAttempt": "Only a stopped plan or deploy can be deployed with an exception.",
+	"exportNothing": "There is nothing to export in this scope.",
+	"exportTooManyEnvs": "That is more than 100 environments. Export one environment, or production only.",
+	"exportTooManyReceipts": "That is more than 500 receipts. Export one environment, or production only.",
+	"exportTooBig": "That bundle would be over 64 MiB. Export one environment, or production only."
 }
