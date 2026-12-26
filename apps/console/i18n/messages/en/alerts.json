@@ -592,6 +592,7 @@
 		"deleteNobody": "{count, plural, one {After this, {signals} reaches nobody.} other {After this, {signals} reach nobody.}}",
 		"deleteOpen": "Its open alerts are resolved as ended by a rule change. Its history is kept for 90 days.",
 		"turnOffInstead": "Turn it off instead",
+		"turnedOff": "{name} is off",
 		"deleteConfirm": "Delete rule",
 		"deleted": "Rule deleted",
 		"anywhere": "anywhere",

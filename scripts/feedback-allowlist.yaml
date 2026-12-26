@@ -68,7 +68,7 @@ entries:
     lane: alerts
   - rule: F2
     file: apps/console/components/alerts/rule-dialog.tsx
-    count: 5
+    count: 6
     lifts: "#10094"
     lane: alerts
   - rule: F2

@@ -52,6 +52,7 @@ import { EmptyState } from "@repo/ui/empty";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { SegmentedControl } from "@repo/ui/segmented-control";
+import { notify } from "@repo/ui/notify";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 
@@ -356,6 +357,7 @@ function RuleFormDialog({
 		form: { instance: form, fields: ["name", "channelIds"], keys: { channels: "channelIds", event_patterns: "signals" } },
 	});
 	const toggle = useActionMutation(togglePolicy, { invalidates: alertsKeys() });
+	const turnOff = useTurnOffRule(existing?.name ?? "");
 	const saving = create.isPending || update.isPending;
 
 	const requestClose = () => {
@@ -622,7 +624,11 @@ function RuleFormDialog({
 										/>
 										<DropdownMenuContent align="start">
 											<DropdownMenuItem
-												onSelect={() => toggle.submit({ id: existing.id, enabled: !existing.enabled })}
+												onSelect={() =>
+													existing.enabled
+														? turnOff.submit({ id: existing.id, enabled: false })
+														: toggle.submit({ id: existing.id, enabled: true })
+												}
 											>
 												<Power className="size-4" aria-hidden />
 												{existing.enabled ? t("turnOff") : t("turnOn")}
@@ -750,6 +756,28 @@ function BuiltinRuleDialog({ onClose }: { onClose: () => void }) {
 	);
 }
 
+
+/**
+ * Turns a rule off in one click and offers Undo, which turns it back on at the server. Off is the
+ * softer action the delete confirm offers (SPEC §1), so it is not itself asked about; the toast is
+ * the way back. `after` runs once the rule is off (the delete confirm closes itself with it).
+ */
+function useTurnOffRule(name: string, after?: () => void) {
+	const t = useTranslations("alerts.rule");
+	const invalidates = alertsKeys();
+	const turnOn = useActionMutation(togglePolicy, { invalidates });
+	return useActionMutation(togglePolicy, {
+		invalidates,
+		onSuccess: (_r, v) => {
+			notify.undoable(t("turnedOff", { name }), {
+				subject: `rule-off:${v.id}`,
+				undo: () => turnOn.mutateAsync({ id: v.id, enabled: true }),
+			});
+			after?.();
+		},
+	});
+}
+
 /** "Delete <rule>?": what stops arriving, which signals then reach nobody, and "Turn it off instead". */
 function DeleteRuleDialog({
 	rule,
@@ -769,7 +797,7 @@ function DeleteRuleDialog({
 		successMessage: t("deleted"),
 		onSuccess: onDeleted,
 	});
-	const off = useActionMutation(togglePolicy, { invalidates: alertsKeys(), onSuccess: onDeleted });
+	const off = useTurnOffRule(rule?.name ?? "", onDeleted);
 	if (!rule) {
 		return (
 			<Dialog open onOpenChange={(o) => !o && onClose()}>

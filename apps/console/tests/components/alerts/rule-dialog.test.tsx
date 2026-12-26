@@ -31,6 +31,8 @@ vi.mock("@/lib/rpc/client", async () => {
 	return { orpc: fakeOrpc(h.handlers, h.calls).orpc };
 });
 vi.mock("@/app/server/actions/alerts", () => actions);
+const toasts = vi.hoisted(() => ({ undoable: vi.fn(), done: vi.fn(), problem: vi.fn() }));
+vi.mock("@repo/ui/notify", async (orig) => ({ ...(await orig<typeof import("@repo/ui/notify")>()), notify: toasts }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: h.push, replace: h.replace }),
 	usePathname: () => "/acme/~/alerts",
@@ -94,6 +96,7 @@ beforeEach(() => {
 	h.push.mockReset();
 	h.replace.mockReset();
 	for (const fn of Object.values(actions)) fn.mockReset();
+	for (const fn of Object.values(toasts)) fn.mockReset();
 	h.handlers["alerts.ruleStats"] = () => [{ ruleId: "r1", fired7d: 3, sent7d: 5, today: 0, daily: [] }];
 	h.handlers["alerts.routing"] = () => ({ openBySignal: [], failing: [], noisyRuleIds: [] });
 });
@@ -181,5 +184,17 @@ describe("rule dialogs", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Turn it off instead" }));
 		expect(actions.togglePolicy).toHaveBeenCalledWith({ id: "r1", enabled: false });
 		expect(actions.deletePolicy).not.toHaveBeenCalled();
+	});
+
+	it("turning a rule off asks nothing and offers Undo, which turns it back on", async () => {
+		actions.togglePolicy.mockResolvedValue({ ok: true, data: { id: "r1" } });
+		renderAt("confirm=rule-delete:r1");
+		await userEvent.click(await screen.findByRole("button", { name: "Turn it off instead" }));
+		await vi.waitFor(() => expect(toasts.undoable).toHaveBeenCalledTimes(1));
+		const [say, opts] = toasts.undoable.mock.calls[0];
+		expect(say).toBe("Production deploys is off");
+		expect(opts.subject).toBe("rule-off:r1");
+		await opts.undo();
+		expect(actions.togglePolicy).toHaveBeenLastCalledWith({ id: "r1", enabled: true });
 	});
 });
