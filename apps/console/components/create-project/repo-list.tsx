@@ -174,6 +174,7 @@ export function RepoList({
 	// The scan through the mutation contract: pending state, a double-submit guard, and a refusal the
 	// row can say (an AI budget, a job quota, a repository too large) instead of a toast.
 	const add = useActionMutation(startRepoScan, {
+		outcome: { on: "screen" },
 		invalidates: scanChangedKeys(),
 		form: refusalTarget,
 		onEntitlement: (_feature, message) => setRefusal(message),
@@ -187,6 +188,7 @@ export function RepoList({
 	const rescanAction = ({ repo }: RescanVariables): Promise<ActionResult<{ jobId: string }>> =>
 		startRepoScan({ repoUrl: repo.repoUrl, ...(repo.ref ? { ref: repo.ref } : {}) });
 	const rescan = useActionMutation(rescanAction, {
+		outcome: { on: "screen" },
 		invalidates: scanChangedKeys(),
 		form: refusalTarget,
 		onEntitlement: (_feature, message) => setRefusal(message),

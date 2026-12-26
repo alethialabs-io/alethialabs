@@ -245,6 +245,7 @@ export function AgentPolicyPage() {
 	const [confirmingOff, setConfirmingOff] = useState(false);
 
 	const save = useActionMutation(updateAgentPolicy, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.agents.key()],
 		optimistic: [{ key: options.queryKey, update: (current, patch) => withPolicyPatch(current, patch) }],
 		onSuccess: (_settings, patch) => toast.success(savedMessage(patch, t)),

@@ -146,9 +146,7 @@ describe("ByoIacDialog", () => {
 				varValues: { region: "us-east-1" },
 			}),
 		);
-		await waitFor(() =>
-			expect(toast.success).toHaveBeenCalledWith("IaC source attached — scanning the module now."),
-		);
+		expect(toast.success).not.toHaveBeenCalled(); // the screen is the confirmation (#10094)
 	});
 
 	it("says a refusal inside the dialog, toasts nothing, and stays on Review", async () => {
