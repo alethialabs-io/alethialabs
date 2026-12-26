@@ -15,6 +15,7 @@ import { inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { getServiceDb } from "@/lib/db";
 import {
+	applyApprovals,
 	cloudIdentities,
 	environmentDrift,
 	environmentSecurity,
@@ -38,6 +39,9 @@ const ENV1_ID = randomUUID(); // verified + drifted + scanned (production, own r
 const ENV2_ID = randomUUID(); // untouched (inherits the project region)
 const PLAN_JOB_ID = randomUUID(); // carries verify_result + verify_receipt
 const WAIVER_JOB_ID = randomUUID(); // carries verify_override
+const APPLIED_JOB_ID = randomUUID(); // an older SUCCESSFUL deploy that sealed a receipt: the apply in force
+const FAILED_DEPLOY_ID = randomUUID(); // a newer deploy that FAILED: never the apply in force
+const APPROVAL_ID = randomUUID(); // the approval that admitted the applied deploy
 
 const PROJECT_REGION = "us-east-1";
 const ENV1_REGION = "eu-west-1";
@@ -138,6 +142,48 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 				// region null → inherits the project's region
 			},
 		]);
+		await db.insert(applyApprovals).values({
+			id: APPROVAL_ID,
+			org_id: ORG_ID,
+			project_id: PROJECT_ID,
+			environment_id: ENV1_ID,
+			operation: "deploy",
+			plan_sha256: "a".repeat(64),
+			requester_user_id: USER_ID,
+			requester_credential: "agent_oauth",
+			status: "approved",
+			approver_user_id: randomUUID(),
+			decided_at: new Date("2026-12-01T09:00:00.000Z"),
+			expires_at: new Date("2026-12-02T09:00:00.000Z"),
+		});
+		await db.insert(jobs).values([
+			{
+				id: APPLIED_JOB_ID,
+				user_id: USER_ID,
+				org_id: ORG_ID,
+				project_id: PROJECT_ID,
+				environment_id: ENV1_ID,
+				job_type: "DEPLOY",
+				status: "SUCCESS",
+				approval_id: APPROVAL_ID,
+				config_snapshot: {},
+				execution_metadata: { verify_result: REPORT, verify_receipt: RECEIPT },
+				created_at: new Date("2026-12-01T10:00:00.000Z"),
+				completed_at: new Date("2026-12-01T10:07:00.000Z"),
+			},
+			{
+				id: FAILED_DEPLOY_ID,
+				user_id: USER_ID,
+				org_id: ORG_ID,
+				project_id: PROJECT_ID,
+				environment_id: ENV1_ID,
+				job_type: "DEPLOY",
+				status: "FAILED",
+				config_snapshot: {},
+				execution_metadata: { verify_result: REPORT, verify_receipt: RECEIPT },
+				created_at: new Date("2026-12-02T10:00:00.000Z"),
+			},
+		]);
 		await db.insert(jobs).values([
 			{
 				id: PLAN_JOB_ID,
@@ -186,7 +232,8 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 		const db = getServiceDb();
 		// jobs FK the project with onDelete:set-null, so remove them explicitly; deleting the
 		// project cascades environments + drift + security.
-		await db.delete(jobs).where(inArray(jobs.id, [PLAN_JOB_ID, WAIVER_JOB_ID]));
+		await db.delete(jobs).where(inArray(jobs.id, [PLAN_JOB_ID, WAIVER_JOB_ID, APPLIED_JOB_ID, FAILED_DEPLOY_ID]));
+		await db.delete(applyApprovals).where(inArray(applyApprovals.id, [APPROVAL_ID]));
 		await db.delete(projects).where(inArray(projects.id, [PROJECT_ID]));
 		await db
 			.delete(cloudIdentities)
@@ -216,6 +263,21 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 		expect(env1?.verify?.receipt?.receipt.exception?.controls).toContain(
 			"KEYLESS-001",
 		);
+	});
+
+	it("carries the apply in force: the latest SUCCESSFUL deploy with a receipt, and the approval that admitted it (S1, S5)", async () => {
+		const { rows } = await queryOrgEvidence(ORG_ID, [PROJECT_ID]);
+		const env1 = rows.find((r) => r.environmentId === ENV1_ID);
+		const env2 = rows.find((r) => r.environmentId === ENV2_ID);
+		// The latest verdict is the newer PLAN; the apply in force is the older successful deploy, not
+		// the newer one that failed.
+		expect(env1?.verify?.jobId).toBe(PLAN_JOB_ID);
+		expect(env1?.applied?.jobId).toBe(APPLIED_JOB_ID);
+		expect(env1?.applied?.appliedAt).toBe("2026-12-01T10:07:00.000Z");
+		expect(env1?.applied?.receipt.algorithm).toBe("ed25519");
+		// The approver id names no user here, so the approval is recorded without a name.
+		expect(env1?.applied?.approval).toEqual({ approvedBy: null, decidedAt: "2026-12-01T09:00:00.000Z" });
+		expect(env2?.applied).toBeNull();
 	});
 
 	it("carries drift details and security report_count", async () => {

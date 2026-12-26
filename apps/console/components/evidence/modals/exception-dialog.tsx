@@ -16,7 +16,7 @@ import { ShieldEllipsis } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
-import { isEnding } from "../evidence-derive";
+import { inForceOf, isEnding } from "../evidence-derive";
 import {
 	EvidenceDialog,
 	EvidenceDialogBody,
@@ -62,8 +62,12 @@ export function ExceptionDialog({
 	}
 
 	const ending = isEnding(w, now);
-	const sealedHere = row.verify?.jobId === w.jobId && Boolean(row.verify.receipt?.receipt.exception);
-	const findings = (row.verify?.receipt?.receipt.report.controls ?? [])
+	// The deploy that recorded the exception sealed it into its receipt: the apply in force, or the
+	// latest verdict when that is the same job.
+	const live = inForceOf(row);
+	const sealing = live?.jobId === w.jobId ? live.receipt : row.verify?.jobId === w.jobId ? row.verify.receipt : null;
+	const sealedHere = Boolean(sealing?.receipt.exception);
+	const findings = (sealing?.receipt.report.controls ?? [])
 		.filter((c) => w.controls.includes(c.id))
 		.flatMap((c) => c.findings ?? []);
 
