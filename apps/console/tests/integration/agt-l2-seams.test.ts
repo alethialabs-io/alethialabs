@@ -267,6 +267,18 @@ describeIfDb("AGT-L2 seams", () => {
 		expect(tokens).toEqual([]);
 		const [consent] = await getServiceDb().select({ scopes: oauthConsent.scopes }).from(oauthConsent).where(eq(oauthConsent.id, consentId));
 		expect(consent?.scopes).toEqual([]);
+		// The app's waiting request for this person is voided with the disconnect (approvals final design
+		// §9 item 9): read back expired, with its window closed, so it can be neither approved nor spent.
+		// The person's other requests (a CLI login's, a service token's) are untouched.
+		const after = await getServiceDb()
+			.select({ id: applyApprovals.id, status: applyApprovals.status, expires_at: applyApprovals.expires_at, credential: applyApprovals.requester_credential })
+			.from(applyApprovals)
+			.where(inArray(applyApprovals.id, approvalIds));
+		const agentRequest = after.find((r) => r.id === approvalIds[0]);
+		expect(agentRequest?.status).toBe("expired");
+		expect(agentRequest?.expires_at.getTime()).toBeLessThanOrEqual(Date.now());
+		const serviceTokenRequest = after.find((r) => r.credential === "service_token");
+		expect(serviceTokenRequest?.status).toBe("approved");
 		// A second disconnect finds nothing live.
 		expect(await withScope({ ownerId: PERSON, orgId: ORG }, (tx) => revokeAgentGrant(tx, ORG, PERSON, grantId ?? ""))).toBeNull();
 	});
