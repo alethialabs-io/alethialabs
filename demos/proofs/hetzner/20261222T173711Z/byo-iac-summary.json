@@ -1,0 +1,31 @@
+{
+  "enabled": true,
+  "provider": "hetzner",
+  "repo": "https://github.com/alethialabs-io/alethia-examples",
+  "ref": "main",
+  "path": "iac/drift/hetzner",
+  "pinned_commit_sha": "d47365763d0003a62765df1a7e2b8541e075780c",
+  "gate_blocked_non_allowlisted": true,
+  "clone_at_pinned_commit_logged": true,
+  "gate_passed_logged": true,
+  "deploy_status": "SUCCESS",
+  "receipt_plan_sha256": "1e524fb4c85165cfffa209de041a2b26a9cd495701dc447a5cdd66a8375719a6",
+  "state_on_proxy": true,
+  "state_resources": 1,
+  "no_cluster_name_output": true,
+  "alethia_context": "alethia-nl/51115692602-1",
+  "drift_target": "alethia-byo-e2e51115",
+  "baseline_in_sync": true,
+  "mutation_applied": true,
+  "drifted_count": 1,
+  "drifted_types": [
+    "hcloud_placement_group"
+  ],
+  "drifted_is_probe_resource": true,
+  "heal_status": "SUCCESS",
+  "healed_in_sync": true,
+  "destroy_status": "SUCCESS",
+  "state_cleared": true,
+  "state_cleared_by": "delete",
+  "verdict": "✅ byo-iac on hetzner: iac/drift/hetzner@d47365763d00… https://github.com/alethialabs-io/alethia-examples · gate-blocks-bad=true · pinned-clone-logged=true · receipt=1e524fb4c851… · state-on-proxy=true(1 res) · no-cluster-output=true · ctx=alethia-nl/51115692602-1 · drift baseline-in-sync=true → induced(alethia-byo-e2e51115)=1[hcloud_placement_group] → healed-in-sync=true · destroy=SUCCESS state-cleared=true"
+}
