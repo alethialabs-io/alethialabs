@@ -322,12 +322,14 @@ export function OpenNow({ canManage }: { canManage: boolean }) {
 
 			{!open.isPending && !open.universeEmpty && (
 				<Collapsible open={historyOpen} onOpenChange={setHistoryOpen}>
-					<CollapsibleTrigger asChild>
-						<Button variant="ghost" size="sm" aria-expanded={historyOpen}>
-							<ChevronRight className={cn("size-3.5 transition-transform", historyOpen && "rotate-90")} aria-hidden />
-							{t("resolvedTitle")}
-						</Button>
-					</CollapsibleTrigger>
+					<CollapsibleTrigger
+						render={
+							<Button variant="ghost" size="sm">
+								<ChevronRight className={cn("size-3.5 transition-transform", historyOpen && "rotate-90")} aria-hidden />
+								{t("resolvedTitle")}
+							</Button>
+						}
+					/>
 					<CollapsibleContent className="space-y-2 pt-2">
 						{resolved.isPending ? (
 							<Skeleton className="h-10 w-full" />
@@ -528,18 +530,20 @@ function SnoozeMenu({ onSnooze, iconOnly = false }: { onSnooze: (until: Date) =>
 	const [choices, setChoices] = useState(() => snoozeChoices(new Date()));
 	return (
 		<DropdownMenu onOpenChange={(o) => o && setChoices(snoozeChoices(new Date()))}>
-			<DropdownMenuTrigger asChild>
-				{iconOnly ? (
-					<Button size="icon-xs" variant="ghost" aria-label={t("snooze")}>
-						<Clock className="size-3.5" aria-hidden />
-					</Button>
-				) : (
-					<Button size="sm" variant="ghost">
-						{t("snooze")}
-						<kbd className="ml-2 text-ui-xs text-muted-foreground">s</kbd>
-					</Button>
-				)}
-			</DropdownMenuTrigger>
+			<DropdownMenuTrigger
+				render={
+					iconOnly ? (
+						<Button size="icon-xs" variant="ghost" aria-label={t("snooze")}>
+							<Clock className="size-3.5" aria-hidden />
+						</Button>
+					) : (
+						<Button size="sm" variant="ghost">
+							{t("snooze")}
+							<kbd className="ml-2 text-ui-xs text-muted-foreground">s</kbd>
+						</Button>
+					)
+				}
+			/>
 			<DropdownMenuContent align="end">
 				{choices.map((c) => (
 					<DropdownMenuItem key={c.id} onSelect={() => onSnooze(c.until)}>
