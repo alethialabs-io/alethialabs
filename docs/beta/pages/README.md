@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # The beta page ledger
 
-Beta is reached page by page (founder ruling, 2026-12-26). This file records where every console page stands and what happened to it. It is rendered from `docs/beta/pages/ledger.json`; edit that file and run `pnpm gen:page-ledger`. `pnpm check:page-ledger` fails CI when this file is stale or the ledger breaks its rules.
+Beta is reached page by page (founder ruling, 2026-12-26). This file records where every console page stands and what happened to it. It is rendered from `docs/beta/pages/ledger.json`; edit that file and run `pnpm gen:page-ledger`. `pnpm check:page-ledger` fails CI when this file is stale or the ledger breaks its rules. The status across all pages (how many are frozen, the one-row-per-page table, the CLI commands no page names) is not kept here, because it changed with every page's PR and made two PRs on two different pages conflict: run `pnpm page-ledger:status`, or read the job summary of CI's `Authz / open-core guards` job.
 
 ## The stages
 
@@ -25,52 +25,9 @@ A page moves through these stages in order. Each move is a dated line in the pag
 
 **Measured** means every state works and the evidence is recorded in the entry's `measurements`: loading, empty, error, every filter and its URL state (a reload and a shared link restore the same view), and the page's performance figures.
 
-**Frozen** means measured, with every parity gap closed or waived. A waiver is the founder's decision that the gap is a deliberate exception (for example, console-only by design): the gap carries `waived_on` and a `reason`, and the log has a `waived` line on that date. A waived gap is not an open gap; the status line counts waivers separately.
+**Frozen** means measured, with every parity gap closed or waived. A waiver is the founder's decision that the gap is a deliberate exception (for example, console-only by design): the gap carries `waived_on` and a `reason`, and the log has a `waived` line on that date. A waived gap is not an open gap; the status (`pnpm page-ledger:status`) counts waivers separately.
 
 **Beta is ready** when every page is frozen and every parity gap is closed or waived. The back end alone is not enough: each page's CLI and MCP counterpart is part of done.
-
-## Status
-
-Beta ready: **no**. 0 of 32 pages frozen; 14 open parity gaps; 1 waived by founder ruling (deliberate exceptions, not gaps).
-
-By stage: audited 29 · designing 1 · design-approved 0 · building 2 · measuring 0 · frozen 0 · tutorial-done 0.
-
-| Page | Route | Plan | Stage | List standard | CLI | MCP | Open gaps |
-|---|---|---|---|---|---|---|---|
-| [Overview](#overview) | `/[org]` | free | `audited` | n/a | 3 | 3 | 0 |
-| [Clusters](#clusters) | `/[org]/~/clusters` | free | `designing` | compliant | 4 | 4 | 1 |
-| [Jobs](#jobs) | `/[org]/~/jobs` | free | `audited` | compliant | 4 | 7 | 0 |
-| [Approvals](#approvals) | `/[org]/~/approvals` | free | `building` | compliant | 3 | 6 | 0 |
-| [Evidence](#evidence) | `/[org]/~/evidence` | free | `audited` | compliant | 2 | 3 | 1 |
-| [Connectors](#connectors) | `/[org]/~/connectors` | free | `building` | compliant | 18 | 8 | 1 |
-| [Alerts](#alerts) | `/[org]/~/alerts` | pro | `audited` | bounded | 7 | 2 | 2 |
-| [Runners](#runners) | `/[org]/~/runners` | pro | `audited` | compliant | 5 | 5 | 0 |
-| [Usage](#usage) | `/[org]/~/usage` | free | `audited` | n/a | 2 | 3 | 0 |
-| [Support](#support) | `/[org]/~/support` | free | `audited` | compliant | none | none | 1 |
-| [New project](#new-project) | `/[org]/~/new` | free | `audited` | n/a | 3 | 4 | 0 |
-| [Project › Architecture](#architecture) | `/[org]/[project]/architecture` | free | `audited` | bounded | 29 | 25 | 0 |
-| [Project › Environments](#environments) | `/[org]/[project]/environments` | free | `audited` | compliant | 8 | 10 | 2 |
-| [Settings › General](#settings-general) | `/[org]/~/settings/general` | free | `audited` | n/a | 3 | 4 | 1 |
-| [Project › Settings › Preview environments](#settings-preview) | `/[org]/[project]/settings/preview` | free | `audited` | n/a | 1 | 1 | 1 |
-| [Settings › Billing](#settings-billing) | `/[org]/~/settings/billing` | free | `audited` | bounded | 1 | 1 | 1 |
-| [Settings › License](#settings-license) | `/[org]/~/settings/license` | free | `audited` | n/a | 2 | 2 | 0 |
-| [Settings › Members](#settings-members) | `/[org]/~/settings/members` | free | `audited` | compliant | 3 | 1 | 0 |
-| [Settings › Teams](#settings-teams) | `/[org]/~/settings/teams` | enterprise | `audited` | compliant | 6 | 2 | 0 |
-| [Settings › Roles](#settings-roles) | `/[org]/~/settings/roles` | enterprise | `audited` | compliant | 4 | 1 | 0 |
-| [Settings › Access](#settings-access) | `/[org]/~/settings/access` | enterprise | `audited` | compliant | 3 | 1 | 0 |
-| [Settings › Agents](#settings-agents) | `/[org]/~/settings/agents` | free | `audited` | n/a | none | none | 1 |
-| [Settings › Service tokens](#settings-tokens) | `/[org]/~/settings/tokens` | free | `audited` | compliant | 3 | 1 | 0 |
-| [Settings › Single Sign-On](#settings-sso) | `/[org]/~/settings/sso` | enterprise | `audited` | bounded | 31 | 21 | 0 |
-| [Settings › Classification](#settings-classification) | `/[org]/~/settings/classification` | free | `audited` | compliant | 4 | 2 | 1 |
-| [Settings › Activity](#settings-activity) | `/[org]/~/settings/activity` | free | `audited` | compliant | 10 | 7 | 1 |
-| [Sign-in and step-up](#sign-in) | `/login` | free | `audited` | n/a | 4 | none | 0 |
-| [Onboarding and invites](#onboarding) | `/onboarding` | free | `audited` | n/a | 1 | none | 0 |
-| [CLI and agent hand-off](#agent-handoff) | `/cli/login` | free | `audited` | n/a | 3 | none | 0 |
-| [Checkout return](#checkout-return) | `/checkout/return` | free | `audited` | n/a | none | none | 0 |
-| [Gifts, guest passes and redeem](#gifts) | `/redeem` | free | `audited` | n/a | none | none | 0 |
-| [Entry redirects](#entry-redirects) | `/` | free | `audited` | n/a | 1 | none | 0 |
-
-CLI and MCP give the number of commands and tools (remote plus local) that cover the page.
 
 ## Pages
 
@@ -710,9 +667,3 @@ Parity is tracked in both directions. These CLI commands have no console counter
 | CLI configuration and self-management | `config get`, `config set`, `config clear-context`, `update`, `version` | none | Local CLI state and the binary itself; no console counterpart is expected. |
 | Cluster-alive probes | `probes list` | `probes_list` | The per-environment probe results have no console list. |
 | Managed fleet warm pools | `fleet list`, `fleet set` | `fleet_list` | Managed warm pools are internal (support-admin); the Runners page is for self-operated runners only. |
-
-## CLI commands not yet placed
-
-Runnable or parent CLI commands in `docs/exercise/inventory.json` that no page and no CLI-only surface names (0). This list is for information; it does not fail the check.
-
-None.
