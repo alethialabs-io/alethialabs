@@ -7,6 +7,7 @@
 // fetch the status is visible, and a stream that closes is followed by `?probe=1`, which answers
 // with the status a new stream would get.
 
+import { type MaintenanceNotice, parseMaintenanceNotice } from "@/lib/maintenance";
 import {
 	type Hint,
 	isTopic,
@@ -115,10 +116,19 @@ export function readServerEvent(e: SseEvent): ServerEvent | null {
 	if (!body) return null;
 	switch (e.event) {
 		case "hello": {
-			const { v, boot, cursor, build } = body;
+			const { v, boot, cursor, build, maintenance } = body;
 			if (v !== 1 || typeof boot !== "string" || typeof cursor !== "string") return null;
-			// The server's build id is optional and never fatal: an odd value is dropped, not refused.
-			return typeof build === "string" ? { type: "hello", v, boot, cursor, build } : { type: "hello", v, boot, cursor };
+			// The build id and the maintenance window are optional and never fatal: an odd value is
+			// dropped, not refused.
+			const notice = parseMaintenanceNotice(maintenance);
+			return {
+				type: "hello",
+				v,
+				boot,
+				cursor,
+				...(typeof build === "string" ? { build } : {}),
+				...(notice ? { maintenance: notice } : {}),
+			};
 		}
 		case "hint": {
 			const { t, id } = body;
@@ -192,6 +202,8 @@ export interface StreamPosition {
 	cursor: string;
 	/** The server build id the hello carried, when it carried one. Not part of the resync question. */
 	build?: string;
+	/** The maintenance window the hello announced, when there is one. Not part of the resync question. */
+	maintenance?: MaintenanceNotice;
 }
 
 /**
@@ -339,10 +351,12 @@ export async function runStream(options: StreamOptions): Promise<void> {
 					if (!event) continue;
 					if (event.type === "revoked") return { kind: "revoked", reason: event.reason };
 					if (event.type === "hello") {
-						const hello: StreamPosition =
-							event.build === undefined
-								? { boot: event.boot, cursor: event.cursor }
-								: { boot: event.boot, cursor: event.cursor, build: event.build };
+						const hello: StreamPosition = {
+							boot: event.boot,
+							cursor: event.cursor,
+							...(event.build === undefined ? {} : { build: event.build }),
+							...(event.maintenance === undefined ? {} : { maintenance: event.maintenance }),
+						};
 						const resync = helloNeedsResync(position, hello);
 						position = hello;
 						options.onPosition(hello);

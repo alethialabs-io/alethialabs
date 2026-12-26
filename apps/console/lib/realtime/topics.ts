@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The real-time bus's WIRE vocabulary (#6115, ADR 0005 D3). Isomorphic on purpose — no imports, no
+// The real-time bus's WIRE vocabulary (#6115, ADR 0005 D3). Isomorphic on purpose — no runtime imports
+// (the one type import below is erased), no
 // "server-only" — because both halves read it: the server routes and frames hints with it, and the
 // browser client (PR B) maps each topic to the query keys it invalidates. `lib/query/topics.ts` is a
 // client module, so it cannot be the server's source; this is the one list both import.
+
+import type { MaintenanceNotice } from "@/lib/maintenance";
 
 /**
  * Every topic the bus can carry. A topic names a family of rows the console renders; a hint on it
@@ -90,7 +93,14 @@ export const PROTOCOL_VERSION = 1;
  * - `revoked` ends the stream: the session ended, the membership went, or the Terms changed.
  */
 export type ServerEvent =
-	| { type: "hello"; v: typeof PROTOCOL_VERSION; boot: string; cursor: string; build?: string }
+	| {
+			type: "hello";
+			v: typeof PROTOCOL_VERSION;
+			boot: string;
+			cursor: string;
+			build?: string;
+			maintenance?: MaintenanceNotice;
+	  }
 	| { type: "hint"; cursor: string; hint: Hint }
 	| { type: "resync"; cursor: string; reason: ResyncReason }
 	| { type: "revoked"; reason: RevokedReason };

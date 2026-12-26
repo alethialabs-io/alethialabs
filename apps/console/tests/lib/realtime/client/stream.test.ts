@@ -100,6 +100,17 @@ describe("readServerEvent", () => {
 		expect(readServerEvent({ event: "revoked", data: '{"reason":"bored"}' })).toBeNull();
 	});
 
+	it("reads an announced maintenance window from hello, and drops one that does not parse (#10094)", () => {
+		const [event] = new SseParser().push(helloFrame("b", "c", null, { state: "active" })).events;
+		expect(event && readServerEvent(event)).toEqual({ type: "hello", v: 1, boot: "b", cursor: "c", maintenance: { state: "active" } });
+		expect(readServerEvent({ event: "hello", data: '{"v":1,"boot":"b","cursor":"c","maintenance":{"state":"soon"}}' })).toEqual({
+			type: "hello",
+			v: 1,
+			boot: "b",
+			cursor: "c",
+		});
+	});
+
 	it("reads the server's build id from hello when it carries one, and drops an odd one (#10094)", () => {
 		const [withBuild] = new SseParser().push(helloFrame("boot-1", "tag.0", "abc1234")).events;
 		const [without] = new SseParser().push(helloFrame("boot-1", "tag.0", null)).events;
