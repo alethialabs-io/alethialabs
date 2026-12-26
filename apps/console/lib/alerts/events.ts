@@ -8,6 +8,7 @@
 import type {
 	AlertEventContext,
 	AlertRuleMatch,
+	AlertRuleStage,
 } from "@/types/jsonb.types";
 import type { AlertSeverity } from "@/lib/db/schema/enums";
 
@@ -47,7 +48,19 @@ export function matchesRule(
 	return (
 		passesSet(match.job_types, context.job_type) &&
 		passesSet(match.project_ids, context.project_id) &&
+		passesSet(match.environment_ids, context.environment_id) &&
+		passesSet(match.stages, stageOf(context)) &&
 		passesSet(match.resource_types, context.resource_type) &&
 		passesSet(match.actions, context.action)
 	);
+}
+
+/**
+ * The rule-stage an event is about: `production` for the production stage, `nonprod` for any other
+ * stage, and nothing for an event that names no environment stage (so a rule narrowed to a stage
+ * does not match org-level signals such as a runner going offline).
+ */
+export function stageOf(context: AlertEventContext): AlertRuleStage | undefined {
+	if (!context.environment_stage) return undefined;
+	return context.environment_stage === "production" ? "production" : "nonprod";
 }

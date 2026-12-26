@@ -8,7 +8,9 @@
 // retries the ones that failed or were left pending. See dataroom/spec/mvp/25-alerting-notifications.md.
 
 import { sweepDueDeliveries } from "@/lib/alerts/dispatch";
+import { sweepAlertRetention } from "@/lib/alerts/lifecycle";
 import { sweepRetiredChannels } from "@/lib/alerts/retirement";
+import { log } from "@/lib/observability/log";
 import {
 	registerLoop,
 	superviseLoop,
@@ -35,6 +37,11 @@ export function startAlertScheduler(): void {
 			// Retired destinations are switched off and their owners told once (lib/alerts/retirement.ts);
 			// it never throws, so it cannot fail the delivery sweep it rides on.
 			await sweepRetiredChannels();
+			// Resolved alerts older than the retention window go, a bounded batch per tick. A failure is
+			// logged and never fails the delivery sweep.
+			await sweepAlertRetention().catch((err: unknown) =>
+				log.warn("[alerts] retention sweep failed", { err }),
+			);
 			return sweepDueDeliveries();
 		});
 	}, SWEEP_INTERVAL_MS);

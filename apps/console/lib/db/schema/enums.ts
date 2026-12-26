@@ -460,6 +460,15 @@ export const alertSeverity = pgEnum("alert_severity", [
 	"warning",
 	"critical",
 ]);
+// The lifecycle of one alert (alerts.status): a condition opens it, repeats bump it, a person
+// acknowledges or snoozes it, and the condition ending (or a person, or a rule change) resolves it.
+// A snoozed alert whose time is up returns to `open` (lib/alerts/lifecycle.ts).
+export const alertStatus = pgEnum("alert_status", [
+	"open",
+	"acknowledged",
+	"snoozed",
+	"resolved",
+]);
 export const alertDeliveryStatus = pgEnum("alert_delivery_status", [
 	"pending",
 	"sent",
@@ -668,6 +677,7 @@ export type BillingStatus = (typeof billingStatus.enumValues)[number];
 export type InvoiceStatus = (typeof invoiceStatus.enumValues)[number];
 export type AlertChannelType = (typeof alertChannelType.enumValues)[number];
 export type AlertSeverity = (typeof alertSeverity.enumValues)[number];
+export type AlertStatus = (typeof alertStatus.enumValues)[number];
 export type CredentialScope = (typeof credentialScope.enumValues)[number];
 export type CloudIdentityStatus =
 	(typeof cloudIdentityStatus.enumValues)[number];

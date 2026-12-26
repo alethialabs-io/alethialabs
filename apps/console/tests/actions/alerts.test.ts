@@ -22,6 +22,7 @@ vi.mock("@/lib/crypto/secrets", () => ({
 }));
 vi.mock("@/lib/alerts/channels", () => ({ getChannelSender: vi.fn() }));
 vi.mock("@/lib/alerts/rule-cache", () => ({ invalidateOrgRules: vi.fn() }));
+vi.mock("@/lib/alerts/lifecycle", () => ({ resolveAlertsForRule: vi.fn(async () => []) }));
 // An email destination may only name org members; the fixtures' addresses are members.
 vi.mock("@/lib/alerts/recipients", async (importOriginal) => {
 	const real = await importOriginal<typeof import("@/lib/alerts/recipients")>();
@@ -49,6 +50,7 @@ import { UnauthorizedError } from "@/lib/auth/errors";
 import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import { getChannelSender } from "@/lib/alerts/channels";
+import { resolveAlertsForRule } from "@/lib/alerts/lifecycle";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
 import { decryptSecret, encryptSecret, isCredEncryptionConfigured } from "@/lib/crypto/secrets";
 import { getServiceDb } from "@/lib/db";
@@ -620,6 +622,18 @@ describe("updatePolicy / togglePolicy / deletePolicy", () => {
 		expect(setSpy.mock.calls[0][0]).toMatchObject({ name: "P", event_patterns: ["system.deploy.failed"] });
 		expect(valuesSpy.mock.calls[0][0]).toEqual([{ rule_id: "rule-1", channel_id: UUID, min_severity: null }]);
 		expect(invalidateOrgRules).toHaveBeenCalledWith("org-1");
+		// The alerts of signals the edited rule stops watching end first; the ones it still watches stay.
+		const [org, rule, stillWatched] = vi.mocked(resolveAlertsForRule).mock.calls[0];
+		expect([org, rule]).toEqual(["org-1", RULE]);
+		expect(stillWatched?.("system.deploy.failed")).toBe(true);
+		expect(stillWatched?.("system.plan.failed")).toBe(false);
+	});
+
+	it("updatePolicy saved disabled keeps none of the rule's alerts open", async () => {
+		mockDb({ selectRows: [{ id: UUID }], returningRows: [{ id: "rule-1" }] });
+		await updatePolicy({ ...base, enabled: false, id: RULE } as never);
+		const stillWatched = vi.mocked(resolveAlertsForRule).mock.calls[0][2];
+		expect(stillWatched?.("system.deploy.failed")).toBe(false);
 	});
 
 	it("updatePolicy refuses a policy the org-bound update did not match, binding nothing", async () => {
@@ -637,6 +651,13 @@ describe("updatePolicy / togglePolicy / deletePolicy", () => {
 		expect(await togglePolicy({ id: RULE, enabled: false })).toEqual({ ok: true, data: { id: RULE } });
 		expect(setSpy.mock.calls[0][0].enabled).toBe(false);
 		expect(invalidateOrgRules).toHaveBeenCalledWith("org-1");
+		expect(resolveAlertsForRule).toHaveBeenCalledWith("org-1", RULE);
+	});
+
+	it("togglePolicy turning a rule ON resolves nothing", async () => {
+		mockDb({ returningRows: [{ id: RULE }] });
+		await togglePolicy({ id: RULE, enabled: true });
+		expect(resolveAlertsForRule).not.toHaveBeenCalled();
 	});
 
 	it("togglePolicy is NOT_FOUND when the org-bound update matched no row", async () => {
@@ -653,6 +674,7 @@ describe("updatePolicy / togglePolicy / deletePolicy", () => {
 		expect(await deletePolicy({ id: RULE })).toEqual({ ok: true, data: { id: RULE } });
 		expect(whereSpy).toHaveBeenCalled();
 		expect(invalidateOrgRules).toHaveBeenCalledWith("org-1");
+		expect(resolveAlertsForRule).toHaveBeenCalledWith("org-1", RULE);
 	});
 
 	it("deletePolicy is NOT_FOUND when the org-bound delete matched no row", async () => {

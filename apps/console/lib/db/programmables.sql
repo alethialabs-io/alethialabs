@@ -3257,6 +3257,24 @@ CREATE TRIGGER alert_deliveries_notify_change_insdel
   AFTER INSERT OR DELETE ON public.alert_deliveries
   FOR EACH ROW EXECUTE FUNCTION public.notify_alert_change();
 
+-- Alerts (lib/alerts/lifecycle.ts): the Open now list and the bell render status, severity, the
+-- event count, the latest time and the snooze. A bump moves events/last_at; a person's change moves
+-- status; each is one notice. The context and the notified-at bookkeeping are not listed.
+DROP TRIGGER IF EXISTS alerts_notify_change_upd ON public.alerts;
+CREATE TRIGGER alerts_notify_change_upd
+  AFTER UPDATE ON public.alerts
+  FOR EACH ROW WHEN (
+    (OLD.status, OLD.severity, OLD.title, OLD.events, OLD.last_at, OLD.snoozed_until)
+    IS DISTINCT FROM
+    (NEW.status, NEW.severity, NEW.title, NEW.events, NEW.last_at, NEW.snoozed_until)
+  )
+  EXECUTE FUNCTION public.notify_alert_change();
+
+DROP TRIGGER IF EXISTS alerts_notify_change_insdel ON public.alerts;
+CREATE TRIGGER alerts_notify_change_insdel
+  AFTER INSERT OR DELETE ON public.alerts
+  FOR EACH ROW EXECUTE FUNCTION public.notify_alert_change();
+
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS audit_select ON public.audit_log;
 CREATE POLICY audit_select ON public.audit_log FOR SELECT

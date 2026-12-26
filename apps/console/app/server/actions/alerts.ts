@@ -22,7 +22,8 @@ import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult, FieldRefusal } from "@/lib/actions/result";
 import { getChannelSender } from "@/lib/alerts/channels";
-import { isSecurityKey } from "@/lib/alerts/catalog";
+import { eventMatches, isSecurityKey } from "@/lib/alerts/catalog";
+import { resolveAlertsForRule } from "@/lib/alerts/lifecycle";
 import { isRetiredChannelType, RETIRED_TYPE_MESSAGE } from "@/lib/alerts/destination-types";
 import {
 	destinationRefusal,
@@ -608,6 +609,12 @@ export async function updatePolicy(raw: z.input<typeof updatePolicyInput>): Prom
 				data.channels.map((c) => c.id),
 			);
 
+			// The alerts of signals the edited rule no longer watches end (reason `rule_changed`) before the
+			// edit, while the old bindings still exist; a rule saved disabled keeps none open.
+			await resolveAlertsForRule(actor.orgId, id, (signal) =>
+				data.enabled && data.event_patterns.some((p) => eventMatches(p, signal)),
+			);
+
 			// One transaction, and the channel rewrite keys on the rule the ORG-BOUND update matched — never
 			// on the caller's `id`. A policy of another organization matches no row here, so it is refused
 			// as not found before any binding is touched.
@@ -654,6 +661,8 @@ export async function togglePolicy(raw: z.input<typeof policyEnabledInput>): Pro
 		input: policyEnabledInput,
 		run: async ({ input }) => {
 			const actor = await managingActor();
+			// A rule turned off stops watching: its open alerts end with it.
+			if (!input.enabled) await resolveAlertsForRule(actor.orgId, input.id);
 			const [row] = await getServiceDb()
 				.update(alertRules)
 				.set({ enabled: input.enabled, updated_at: new Date() })
@@ -672,6 +681,9 @@ export async function deletePolicy(raw: z.input<typeof idInput>): Promise<Action
 		input: idInput,
 		run: async ({ input }) => {
 			const actor = await managingActor();
+			// Its open alerts end first, while its bindings still exist, so on-call destinations hear the
+			// resolve (lib/alerts/lifecycle.ts). Org-bound: another org's id resolves nothing.
+			await resolveAlertsForRule(actor.orgId, input.id);
 			const [row] = await getServiceDb()
 				.delete(alertRules)
 				.where(and(eq(alertRules.id, input.id), eq(alertRules.org_id, actor.orgId)))
