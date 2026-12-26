@@ -18,8 +18,10 @@
 //
 // HOW A REFUSAL IS SHOWN. The action answers with the server's sentence AND its `ApprovalErrorCode`
 // (lib/approvals/refusal.ts), so the footer names the refusal from the code ({@link REFUSAL_COPY}) and
-// shows the sentence under it verbatim. An old sign-in (`reauthentication_required`) offers "Sign in
-// again" at once.
+// shows the sentence under it verbatim. An old sign-in is known before the click (`sessionFreshUntil`)
+// and the footer becomes one "Sign in again" button; refused at the click instead
+// (`reauthentication_required`), a dialog says nothing was decided. Either way a typed denial reason is
+// kept and back in the field after signing in (approval-reauth.tsx).
 //
 // THE KEYS. `A` and `D` reach this through {@link DecisionHandle}. `A` never completes a destroy, a
 // project delete or a release: each opens its dialog. `A` within 700 ms of a request opening is ignored
@@ -45,7 +47,7 @@ import { cn } from "@repo/ui/utils";
 import { Clock, Info, Lock, LogIn, Power } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { type Ref, type RefObject, useId, useImperativeHandle, useMemo, useState } from "react";
+import { type Ref, type RefObject, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { decideApplyApproval } from "@/app/server/actions/approvals";
@@ -58,11 +60,10 @@ import type { ApproveBlock } from "@/lib/approvals/decidable";
 import { approvalVerb } from "@/lib/approvals/policy";
 import { type ApprovalErrorCode, isApprovalErrorCode } from "@/lib/approvals/refusal";
 import { changedResources, FULL_REVIEW_RESOURCE_THRESHOLD } from "@/lib/approvals/review-kind";
-import { authClient } from "@/lib/auth/client";
-import { signInHref } from "@/lib/auth/sign-in-href";
 import { orpc } from "@/lib/rpc/client";
 import type { ApprovalSheet } from "@/lib/rpc/procedures/approvals";
 import { digestGroups } from "./approval-digest";
+import { ReauthCallout, ReauthRefusedDialog, signInAgain, useDenyDraft, useReauthReturn, useSignInAge } from "./approval-reauth";
 import { remainingAt } from "./approval-remaining";
 import { approvalSubject, OPERATION_VERB, requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
@@ -120,16 +121,6 @@ function Notice({ icon: Icon, title, children, id }: { icon: typeof Lock; title:
 			<AlertDescription>{children}</AlertDescription>
 		</Alert>
 	);
-}
-
-/** Signs the person out and sends them to sign in, coming back to this same request. */
-export async function signInAgain(): Promise<void> {
-	const here = `${window.location.pathname}${window.location.search}`;
-	try {
-		await authClient.signOut();
-	} finally {
-		window.location.assign(signInHref(here));
-	}
 }
 
 /** What the inbox's `A` and `D` call. */
@@ -207,7 +198,16 @@ function PendingDecision({
 	const until = formatDate(approval.expires_at, "datetime", undefined, dateLocale);
 	const blockId = useId();
 
-	const [denying, setDenying] = useState(false);
+	// Sign in again (§4–§5): known before the click from the read, flipping live; or refused at the click.
+	const signIn = useSignInAge(sheet.sessionFreshUntil);
+	useReauthReturn(approval.id, sheet.sessionFreshUntil);
+	const kept = useDenyDraft(approval.id);
+	// The denial reason being typed, kept across a sign-in. Written from the field's change handler.
+	const reasonRef = useRef("");
+	const [refusedAtClick, setRefusedAtClick] = useState(false);
+	const [denyingNow, setDenying] = useState(false);
+	// A reason kept from before signing in reopens the form with it.
+	const denying = denyingNow || kept.draft !== null;
 	const [confirmingHere, setConfirmingHere] = useState(false);
 	const confirming = confirm ? confirm.open : confirmingHere;
 	const setConfirming = (open: boolean) => (confirm ? confirm.onOpenChange(open) : setConfirmingHere(open));
@@ -223,22 +223,31 @@ function PendingDecision({
 	const decide = useActionMutation(decideApplyApproval, {
 		invalidates: [orpc.approvals.key()],
 		onRefusal: (error) => {
-			setRefusal({ message: error.message, code: isApprovalErrorCode(error.code) ? error.code : null });
+			const code = isApprovalErrorCode(error.code) ? error.code : null;
+			setRefusal({ message: error.message, code });
 			setConfirming(false);
 			setReleasing(false);
-			setDenying(false);
+			if (code === "reauthentication_required") setRefusedAtClick(true);
+			else {
+				setDenying(false);
+				kept.clear();
+			}
 		},
 		onSuccess: (_data, variables) => {
 			setConfirming(false);
 			setReleasing(false);
 			setDenying(false);
+			kept.clear();
 			onDecided?.(variables.decision);
 		},
 	});
 
 	const expired = left?.expired === true;
-	const mayApprove = canDecide && approveBlock === null && !expired && refusal?.code !== "reauthentication_required";
-	const mayDeny = canDecide && !expired && refusal?.code !== "reauthentication_required";
+	const needsReauth = signIn.stale || refusal?.code === "reauthentication_required";
+	const mayApprove = canDecide && approveBlock === null && !expired && !needsReauth;
+	const mayDeny = canDecide && !expired && !needsReauth;
+	/** Leaves to sign in, keeping a typed denial reason for when the person is back. */
+	const goSignIn = () => void signInAgain(approval.id, denying ? reasonRef.current : null);
 
 	/** Approve as the button would: a dialog for a destroy, a delete or a release; otherwise at once. */
 	const approve = () => {
@@ -299,18 +308,12 @@ function PendingDecision({
 		);
 	}
 
-	if (refusal?.code === "reauthentication_required") {
-		const copy = REFUSAL_COPY.reauthentication_required;
+	if (needsReauth) {
 		return (
-			<div className="space-y-3">
-				<Notice icon={copy.icon} title={t(`refusal.${copy.title}`)}>
-					{refusal.message} {t("reauthBody")}
-				</Notice>
-				<Button size="lg" className={cn(stacked && "w-full")} onClick={() => void signInAgain()}>
-					<LogIn aria-hidden />
-					{t("signInAgain")}
-				</Button>
-			</div>
+			<>
+				<ReauthCallout signedInAt={signIn.signedInAt} stacked={stacked} onSignIn={goSignIn} />
+				<ReauthRefusedDialog open={refusedAtClick} onOpenChange={setRefusedAtClick} onSignIn={goSignIn} />
+			</>
 		);
 	}
 
@@ -321,7 +324,14 @@ function PendingDecision({
 				via={via}
 				pending={decide.isPending}
 				stacked={stacked}
-				onBack={() => setDenying(false)}
+				defaultReason={kept.draft ?? ""}
+				onReasonChange={(reason) => {
+					reasonRef.current = reason;
+				}}
+				onBack={() => {
+					setDenying(false);
+					kept.clear();
+				}}
 				onSubmit={(reason) => decide.submit({ approvalId: approval.id, decision: "reject", reason })}
 			/>
 		);
@@ -499,6 +509,8 @@ export function DenyForm({
 	via,
 	pending,
 	stacked = false,
+	defaultReason = "",
+	onReasonChange,
 	onBack,
 	onSubmit,
 }: {
@@ -506,12 +518,16 @@ export function DenyForm({
 	via: string;
 	pending: boolean;
 	stacked?: boolean;
+	/** A reason to start from: one kept across a sign-in. */
+	defaultReason?: string;
+	/** Told each edit of the reason, so it can be kept if the person has to sign in again. */
+	onReasonChange?: (reason: string) => void;
 	onBack: () => void;
 	onSubmit: (reason: string | null) => void;
 }) {
 	const t = useTranslations("approvals.decision");
 	const schema = useMemo(() => denySchema(t("reasonTooLong", { max: REASON_MAX })), [t]);
-	const form = useForm<z.infer<ReturnType<typeof denySchema>>>({ resolver: zodResolver(schema), defaultValues: { reason: "" } });
+	const form = useForm<z.infer<ReturnType<typeof denySchema>>>({ resolver: zodResolver(schema), defaultValues: { reason: defaultReason.slice(0, REASON_MAX) } });
 	const reasonLength = useWatch({ control: form.control, name: "reason" }).length;
 	const submit = form.handleSubmit(({ reason }) => onSubmit(reason.trim() || null));
 	return (
@@ -539,7 +555,17 @@ export function DenyForm({
 								{t("reasonLabel")} <span className="font-normal text-text-tertiary">{t("optional")}</span>
 							</FormLabel>
 							<FormControl>
-								<Textarea {...field} autoFocus maxLength={REASON_MAX} rows={3} placeholder={t("reasonPlaceholder")} />
+								<Textarea
+									{...field}
+									onChange={(event) => {
+										field.onChange(event);
+										onReasonChange?.(event.target.value);
+									}}
+									autoFocus
+									maxLength={REASON_MAX}
+									rows={3}
+									placeholder={t("reasonPlaceholder")}
+								/>
 							</FormControl>
 							<FormDescription className="flex justify-between gap-3">
 								<span>{t("reasonShownTo", { requester: requester ?? t("theRequester"), via })}</span>

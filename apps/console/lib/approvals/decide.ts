@@ -23,13 +23,10 @@ import { enterpriseAgentPolicy } from "./enterprise-policy";
 import { type PlanSummary, parsePlanJSON } from "@/lib/plan/parse-plan";
 import { approvalVerb } from "./policy";
 import { ApprovalError } from "./refusal";
+import { DECIDER_SESSION_MAX_AGE_MS } from "./session-age";
 import { changedResources, FULL_REVIEW_RESOURCE_THRESHOLD, type ReviewKind, reviewKind } from "./review-kind";
 
-/**
- * How old a console sign-in may be and still decide: one day, Better Auth's own default for a "fresh"
- * session (the age its sensitive endpoints require).
- */
-export const DECIDER_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export { DECIDER_SESSION_MAX_AGE_MS } from "./session-age";
 
 /** The person deciding, as `decideApplyApproval` (app/server/actions/approvals.ts) reads them from the console session. */
 export interface Decider {
