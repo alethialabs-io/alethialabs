@@ -6,6 +6,8 @@
 // #6755: a call that gets no server answer is a `network` failure the person is told about, and
 // the declared keys are still invalidated.
 // #7741: the standard failure path — a failure that is safe to retry gets one toast with Retry.
+// #10094: the feedback system — every success states its outcome row, failures go through `notify`
+// (or the caller's region, or its inline status), in catalogue sentences.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -13,37 +15,44 @@ import type { ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { push, toast } = vi.hoisted(() => ({
+const { push, notify } = vi.hoisted(() => ({
 	push: vi.fn(),
-	toast: { success: vi.fn(), error: vi.fn() },
+	notify: { done: vi.fn(), undoable: vi.fn(), problem: vi.fn() },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-vi.mock("sonner", () => ({ toast }));
+vi.mock("@repo/ui/notify", () => ({ notify }));
 
+import { useInlineStatus } from "@repo/ui/inline-status";
+import { useRegionNotice } from "@/lib/actions/region-notice";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import { markVersionSkew } from "@/lib/actions/version-skew";
 import { endSession, useSessionState } from "@/lib/stores/use-session-state";
 
 const KEY = ["projects", "acme"];
 
-/** The options argument of a toast that offers Retry. */
-const RETRY = expect.objectContaining({
-	action: expect.objectContaining({ label: "Retry", onClick: expect.any(Function) }),
-});
+/** The options argument of a problem toast that offers Retry. */
+const RETRY = expect.objectContaining({ retry: expect.any(Function) });
 
-/** The Retry handler of the toast at call `index`; fails the test if that toast offered none. */
+/** The catalogue's sentences (tests/setup.ts serves the English catalogue). */
+const UNEXPECTED = "Couldn't complete that. The problem is on Alethia's side. Try again.";
+const UNCONFIRMED = "Couldn't confirm that the change was made. Check before trying again.";
+const OFFLINE = "Nothing was changed because you're offline. Nothing was sent.";
+const STALE = "Couldn't save. Alethia was updated. Reload, then try again.";
+
+/** The options of the problem toast at call `index`. */
+function problemOptions(index = 0): Record<string, unknown> {
+	const options: unknown = notify.problem.mock.calls[index]?.[1];
+	if (typeof options !== "object" || options === null) throw new Error(`problem ${index} has no options`);
+	return Object.fromEntries(Object.entries(options));
+}
+
+/** The Retry handler of the problem toast at call `index`; fails the test if it offered none. */
 function retryOf(index = 0): () => void {
-	const options: unknown = toast.error.mock.calls[index]?.[1];
-	if (typeof options !== "object" || options === null || !("action" in options)) {
-		throw new Error(`toast ${index} offered no Retry`);
-	}
-	const action: unknown = options.action;
-	if (typeof action !== "object" || action === null || !("onClick" in action) || typeof action.onClick !== "function") {
-		throw new Error(`toast ${index} has no Retry handler`);
-	}
-	const onClick: unknown = action.onClick;
+	const retry = problemOptions(index).retry;
+	if (typeof retry !== "function") throw new Error(`problem ${index} offered no Retry`);
 	return () => {
-		if (typeof onClick === "function") onClick();
+		retry();
 	};
 }
 
@@ -65,8 +74,10 @@ beforeEach(() => {
 	online = true;
 	useSessionState.setState({ status: "active", dismissed: false });
 	push.mockReset();
-	toast.success.mockReset();
-	toast.error.mockReset();
+	notify.done.mockReset();
+	notify.undoable.mockReset();
+	notify.problem.mockReset();
+	markVersionSkew(false);
 });
 
 describe("useActionMutation", () => {
@@ -86,7 +97,7 @@ describe("useActionMutation", () => {
 		await act(() => result.current.mutateAsync("beta"));
 		expect(client.getQueryData(KEY)).toEqual(["alpha", "beta"]);
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: KEY });
-		expect(toast.success).toHaveBeenCalledWith("Project created");
+		expect(notify.done).toHaveBeenCalledWith("Project created", expect.objectContaining({ subject: expect.any(String) }));
 	});
 
 	it("rolls the optimistic patch back when the action refuses, and toasts the server's message", async () => {
@@ -107,7 +118,7 @@ describe("useActionMutation", () => {
 			await result.current.mutateAsync(undefined).catch(() => {});
 		});
 		expect(client.getQueryData(KEY)).toEqual(["alpha"]);
-		expect(toast.error).toHaveBeenCalledWith("A project with that name already exists.");
+		expect(notify.problem).toHaveBeenCalledWith("A project with that name already exists.", expect.objectContaining({ subject: expect.any(String) }));
 	});
 
 	it("sends validation errors to the target, with the result's sentence, not a toast", async () => {
@@ -125,7 +136,7 @@ describe("useActionMutation", () => {
 			await result.current.mutateAsync(undefined).catch(() => {});
 		});
 		expect(applyFieldErrors).toHaveBeenCalledWith({ name: ["Name is required"] }, "Name is required");
-		expect(toast.error).not.toHaveBeenCalled();
+		expect(notify.problem).not.toHaveBeenCalled();
 	});
 
 	it("renames the server's keys through the target's key map before handing them on", async () => {
@@ -166,7 +177,7 @@ describe("useActionMutation", () => {
 		await act(async () => {
 			await result.current.mutateAsync(undefined).catch(() => {});
 		});
-		expect(toast.error).toHaveBeenCalledWith("Name is required");
+		expect(notify.problem).toHaveBeenCalledWith("Name is required", expect.anything());
 	});
 
 	it("routes an entitlement refusal to the caller's upgrade surface and a lost session to the session-ended state", async () => {
@@ -191,7 +202,7 @@ describe("useActionMutation", () => {
 		// #6756: the session-ended dialog, not a redirect — the page stays where it is.
 		expect(useSessionState.getState().status).toBe("ended");
 		expect(push).not.toHaveBeenCalled();
-		expect(toast.error).not.toHaveBeenCalled();
+		expect(notify.problem).not.toHaveBeenCalled();
 	});
 
 	it("after the session has ended, an attempt calls no action and brings the dialog back", async () => {
@@ -215,7 +226,7 @@ describe("useActionMutation", () => {
 		expect(onSuccess).not.toHaveBeenCalled();
 		expect(failure).toMatchObject({ error: { kind: "unauthenticated" } });
 		expect(useSessionState.getState()).toMatchObject({ status: "ended", dismissed: false });
-		expect(toast.error).not.toHaveBeenCalled();
+		expect(notify.problem).not.toHaveBeenCalled();
 		expect(push).not.toHaveBeenCalled();
 	});
 
@@ -248,7 +259,7 @@ describe("useActionMutation", () => {
 			kind: "conflict",
 			message: "A promotion into this environment is already in progress.",
 		});
-		expect(toast.error).not.toHaveBeenCalled();
+		expect(notify.problem).not.toHaveBeenCalled();
 	});
 
 	it("still toasts an unexpected failure when the caller renders refusals inline — that is not a refusal", async () => {
@@ -266,7 +277,7 @@ describe("useActionMutation", () => {
 			await result.current.mutateAsync(undefined).catch(() => {});
 		});
 		expect(onRefusal).not.toHaveBeenCalled();
-		expect(toast.error).toHaveBeenCalledWith("Something went wrong on our side. Reference: abc123", RETRY);
+		expect(notify.problem).toHaveBeenCalledWith(UNEXPECTED, expect.objectContaining({ retry: expect.any(Function), ref: "abc123" }));
 	});
 
 	it("tells the person when the call itself rejects, rolls back, and still invalidates (#6755)", async () => {
@@ -288,10 +299,9 @@ describe("useActionMutation", () => {
 		});
 		expect(action).toHaveBeenCalledTimes(1);
 		expect(client.getQueryData(KEY)).toEqual(["alpha"]);
-		expect(toast.error).toHaveBeenCalledTimes(1);
-		expect(toast.error).toHaveBeenCalledWith(
-			"We couldn't confirm that change. Check it before trying again.",
-		);
+		expect(notify.problem).toHaveBeenCalledTimes(1);
+		expect(notify.problem).toHaveBeenCalledWith(UNCONFIRMED, expect.objectContaining({ check: expect.any(Function) }));
+		expect(problemOptions().retry).toBeUndefined();
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: KEY });
 		await waitFor(() => expect(result.current.error?.error).toEqual({ kind: "network", sent: true }));
 	});
@@ -313,7 +323,9 @@ describe("useActionMutation", () => {
 		});
 		expect(action).not.toHaveBeenCalled();
 		expect(client.getQueryData(KEY)).toEqual(["alpha"]);
-		expect(toast.error).toHaveBeenCalledWith("You appear to be offline. Nothing was changed.", RETRY);
+		// The system banner owns "you're offline"; the click's sentence offers no Retry while it holds.
+		expect(notify.problem).toHaveBeenCalledWith(OFFLINE, expect.anything());
+		expect(problemOptions().retry).toBeUndefined();
 		await waitFor(() => expect(result.current.error?.error).toEqual({ kind: "network", sent: false }));
 		expect(result.current.isPaused).toBe(false);
 	});
@@ -334,7 +346,7 @@ describe("useActionMutation", () => {
 			});
 		});
 		expect(caught).toBe(redirect);
-		expect(toast.error).not.toHaveBeenCalled();
+		expect(notify.problem).not.toHaveBeenCalled();
 		expect(push).not.toHaveBeenCalled();
 	});
 
@@ -364,7 +376,7 @@ describe("useActionMutation", () => {
 		});
 		await waitFor(() => expect(result.current.errors.name?.message).toBe("That name is taken."));
 		expect(result.current.errors.root?.server?.message).toBe("Pick a region.");
-		expect(toast.error).not.toHaveBeenCalled();
+		expect(notify.problem).not.toHaveBeenCalled();
 	});
 
 	it("places a renamed server key under the form field its key map names (#8181)", async () => {
@@ -397,7 +409,7 @@ describe("useActionMutation", () => {
 		});
 		await waitFor(() => expect(result.current.errors.baseBranch?.message).toBe("No such branch."));
 		expect(result.current.errors.root?.server?.message).toBe("Pick a region.");
-		expect(toast.error).not.toHaveBeenCalled();
+		expect(notify.problem).not.toHaveBeenCalled();
 	});
 
 	it("puts the result's own sentence in the root error when it names no field", async () => {
@@ -443,7 +455,7 @@ describe("useActionMutation", () => {
 		await waitFor(() =>
 			expect(result.current.errors.root?.server?.message).toBe("Check the highlighted fields."),
 		);
-		expect(toast.error).not.toHaveBeenCalled();
+		expect(notify.problem).not.toHaveBeenCalled();
 	});
 
 	it("calls closes(false) on success and not on failure (#6755)", async () => {
@@ -491,15 +503,15 @@ describe("useActionMutation", () => {
 		const onSuccess = vi.fn();
 		const { result } = renderHook(() => useActionMutation(action, { invalidates: [], onSuccess }), { wrapper });
 		act(() => result.current.submit("beta"));
-		await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-		expect(toast.error).toHaveBeenCalledWith("Something went wrong on our side. Reference: r1", RETRY);
+		await waitFor(() => expect(notify.problem).toHaveBeenCalledTimes(1));
+		expect(notify.problem).toHaveBeenCalledWith(UNEXPECTED, RETRY);
 		await waitFor(() => expect(result.current.isPending).toBe(false));
 
 		act(() => retryOf(0)());
 		await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("beta", "beta"));
 		expect(action).toHaveBeenCalledTimes(2);
 		expect(action).toHaveBeenNthCalledWith(2, "beta");
-		expect(toast.error).toHaveBeenCalledTimes(1);
+		expect(notify.problem).toHaveBeenCalledTimes(1);
 	});
 
 	it("offers no Retry where trying again would be refused again or may double-apply (#7741)", async () => {
@@ -525,22 +537,183 @@ describe("useActionMutation", () => {
 		await act(async () => {
 			await result.current.mutateAsync(undefined).catch(() => {});
 		});
-		expect(toast.error).toHaveBeenCalledTimes(failures.length + 1);
-		for (const call of toast.error.mock.calls) expect(call).toHaveLength(1);
+		expect(notify.problem).toHaveBeenCalledTimes(failures.length + 1);
+		notify.problem.mock.calls.forEach((_, index) => expect(problemOptions(index).retry).toBeUndefined());
 	});
 
-	it("Retry after an offline failure calls the action once the browser is back online (#7741)", async () => {
+	it("offers no Retry while offline, and the next attempt once online calls the action (#7741, #10094)", async () => {
 		const { wrapper } = setup();
 		online = false;
 		const action = vi.fn(async (name: string): Promise<ActionResult<string>> => ({ ok: true, data: name }));
 		const { result } = renderHook(() => useActionMutation(action, { invalidates: [] }), { wrapper });
 		act(() => result.current.submit("alpha"));
-		await waitFor(() => expect(toast.error).toHaveBeenCalledWith("You appear to be offline. Nothing was changed.", RETRY));
+		await waitFor(() => expect(notify.problem).toHaveBeenCalledWith(OFFLINE, expect.anything()));
+		expect(problemOptions().retry).toBeUndefined();
 		await waitFor(() => expect(result.current.isPending).toBe(false));
 		expect(action).not.toHaveBeenCalled();
 
 		online = true;
-		act(() => retryOf(0)());
+		act(() => result.current.submit("alpha"));
 		await waitFor(() => expect(action).toHaveBeenCalledWith("alpha"));
+	});
+});
+
+describe("useActionMutation outcome (#10094)", () => {
+	it("shows nothing for a result the screen shows, and nothing without a declared outcome", async () => {
+		const { wrapper } = setup();
+		const good = async (): Promise<ActionResult<string>> => ({ ok: true, data: "x" });
+		const { result: a } = renderHook(
+			() => useActionMutation(good, { invalidates: [], outcome: { on: "screen" } }),
+			{ wrapper },
+		);
+		await act(() => a.current.mutateAsync(undefined));
+		const { result: b } = renderHook(() => useActionMutation(good, { invalidates: [] }), { wrapper });
+		await act(() => b.current.mutateAsync(undefined));
+		expect(notify.done).not.toHaveBeenCalled();
+		expect(notify.undoable).not.toHaveBeenCalled();
+	});
+
+	it("toasts an off-screen result with its subject and View", async () => {
+		const { wrapper } = setup();
+		const invite = async (email: string): Promise<ActionResult<{ id: string }>> => ({ ok: true, data: { id: email } });
+		const { result } = renderHook(
+			() =>
+				useActionMutation(invite, {
+					invalidates: [],
+					subject: (email) => `invite:${email}`,
+					outcome: {
+						on: "elsewhere",
+						say: (_data, email) => `${email} invited`,
+						view: (data) => ({ href: `/acme/settings/members?invite=${data.id}` }),
+					},
+				}),
+			{ wrapper },
+		);
+		await act(() => result.current.mutateAsync("maya@acme.dev"));
+		expect(notify.done).toHaveBeenCalledWith("maya@acme.dev invited", {
+			subject: "invite:maya@acme.dev",
+			view: { href: "/acme/settings/members?invite=maya@acme.dev" },
+		});
+	});
+
+	it("offers Undo for a removal, whose undo is the caller's server reversal", async () => {
+		const { wrapper } = setup();
+		const remove = async (id: string): Promise<ActionResult<{ id: string }>> => ({ ok: true, data: { id } });
+		const restore = vi.fn<(id: string) => Promise<ActionResult<null>>>().mockResolvedValue({ ok: true, data: null });
+		const { result } = renderHook(
+			() =>
+				useActionMutation(remove, {
+					invalidates: [],
+					subject: (id) => `recipient:${id}`,
+					outcome: { on: "undoable", say: () => "Recipient removed", undo: (data) => restore(data.id) },
+				}),
+			{ wrapper },
+		);
+		await act(() => result.current.mutateAsync("r1"));
+		expect(notify.undoable).toHaveBeenCalledWith("Recipient removed", { subject: "recipient:r1", undo: expect.any(Function) });
+		const options: unknown = notify.undoable.mock.calls[0]?.[1];
+		if (typeof options !== "object" || options === null || !("undo" in options) || typeof options.undo !== "function") {
+			throw new Error("no undo");
+		}
+		await act(async () => {
+			if (typeof options.undo === "function") await options.undo();
+		});
+		expect(restore).toHaveBeenCalledWith("r1");
+	});
+
+	it("drives an explicit-save form's inline status: Saving…, Saved, or the failure, and no toast", async () => {
+		const { wrapper } = setup();
+		let release: (v: ActionResult<string>) => void = () => {};
+		const save = () => new Promise<ActionResult<string>>((r) => (release = r));
+		const { result } = renderHook(
+			() => {
+				const status = useInlineStatus();
+				const mutation = useActionMutation(save, { invalidates: [], outcome: { on: "inline", status } });
+				return { status, mutation };
+			},
+			{ wrapper },
+		);
+		act(() => result.current.mutation.mutate(undefined));
+		await waitFor(() => expect(result.current.status.state).toBe("pending"));
+		await act(async () => release({ ok: true, data: "x" }));
+		await waitFor(() => expect(result.current.status.state).toBe("saved"));
+
+		act(() => result.current.mutation.mutate(undefined));
+		await act(async () => release({ ok: false, error: { kind: "unexpected", ref: "r9" } }));
+		await waitFor(() => expect(result.current.status).toMatchObject({ state: "failed", message: UNEXPECTED }));
+		expect(notify.problem).not.toHaveBeenCalled();
+		expect(notify.done).not.toHaveBeenCalled();
+	});
+
+	it("puts a failure in the dialog's region, with Retry and the reference, instead of a toast", async () => {
+		const { wrapper } = setup();
+		const bad = async (): Promise<ActionResult<string>> => ({ ok: false, error: { kind: "unexpected", ref: "R-7F3K9Q" } });
+		const { result } = renderHook(
+			() => {
+				const region = useRegionNotice();
+				const mutation = useActionMutation(bad, { invalidates: [], region, outcome: { on: "screen" } });
+				return { region, mutation };
+			},
+			{ wrapper },
+		);
+		await act(async () => {
+			await result.current.mutation.mutateAsync(undefined).catch(() => {});
+		});
+		await waitFor(() =>
+			expect(result.current.region.problem).toMatchObject({ say: UNEXPECTED, reference: "R-7F3K9Q", retry: expect.any(Function) }),
+		);
+		expect(notify.problem).not.toHaveBeenCalled();
+	});
+
+	it("names the reversal on screen when the caller says how (failureSay)", async () => {
+		const { client, wrapper } = setup();
+		const bad = async (): Promise<ActionResult<string>> => ({ ok: false, error: { kind: "unexpected", ref: "r" } });
+		const { result } = renderHook(
+			() =>
+				useActionMutation(bad, {
+					invalidates: [KEY],
+					optimistic: [{ key: KEY, update: () => ["on"] }],
+					outcome: { on: "screen" },
+					failureSay: () => "Couldn't turn on auto-heal for api-prod. It's off again.",
+				}),
+			{ wrapper },
+		);
+		await act(async () => {
+			await result.current.mutateAsync(undefined).catch(() => {});
+		});
+		expect(client.getQueryData(KEY)).toEqual(["alpha"]);
+		expect(notify.problem).toHaveBeenCalledWith("Couldn't turn on auto-heal for api-prod. It's off again.", RETRY);
+	});
+
+	it("calls a rejected call made while the server runs a newer build stale-client, not network", async () => {
+		const { wrapper } = setup();
+		markVersionSkew(true);
+		const action = async (): Promise<ActionResult<string>> => {
+			throw new TypeError("Failed to fetch");
+		};
+		const { result } = renderHook(() => useActionMutation(action, { invalidates: [], outcome: { on: "screen" } }), { wrapper });
+		await act(async () => {
+			await result.current.mutateAsync(undefined).catch(() => {});
+		});
+		await waitFor(() => expect(result.current.error?.error).toEqual({ kind: "stale-client" }));
+		expect(notify.problem).toHaveBeenCalledWith(STALE, expect.anything());
+		expect(problemOptions().retry).toBeUndefined();
+	});
+
+	it("re-raises a repeat failure on the same subject, so the toast is replaced rather than doubled", async () => {
+		const { wrapper } = setup();
+		const bad = async (): Promise<ActionResult<string>> => ({ ok: false, error: { kind: "unexpected", ref: "r" } });
+		const { result } = renderHook(
+			() => useActionMutation(bad, { invalidates: [], subject: (id: string) => `policy:${id}`, outcome: { on: "screen" } }),
+			{ wrapper },
+		);
+		await act(async () => {
+			await result.current.mutateAsync("p1").catch(() => {});
+		});
+		await act(async () => {
+			await result.current.mutateAsync("p1").catch(() => {});
+		});
+		expect(problemOptions(0).subject).toBe("policy:p1");
+		expect(problemOptions(1).subject).toBe("policy:p1");
 	});
 });
