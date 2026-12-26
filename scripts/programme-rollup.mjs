@@ -100,7 +100,12 @@ const SPINE = "test/e2e/generated/programme.json";
 // Named in the rendered note about retired clouds, and nowhere else: this file does not read the
 // catalog. The Go mirror does, and SPINE carries the answer as `clouds` and `retired_clouds`.
 const CATALOG = "packages/core/catalog/catalog.json";
-const WORKFLOW = ".github/workflows/e2e-nightly.yml";
+// The ONE place a cloud is parked out of the scored set (founder ruling 2026-12-26). The catalog
+// still offers a parked cloud — its connections, templates and dispatch-only leg keep working — so
+// parking is a scoring decision, not an availability one, and it is recorded here rather than in
+// the catalog. Absent means nothing is parked: deleting the file can only score MORE clouds.
+const PARKED = "docs/beta/parked-clouds.json";
+const WORKFLOW =".github/workflows/e2e-nightly.yml";
 // The fidelity table moved OUT of the workflow's inline `env:` and into the resolver (#2356), so a
 // gate is now "mentioned" if EITHER file mentions it. Reading only the workflow made two live gates
 // report `no_vehicle` — the detector mirroring an emitter that had moved.
@@ -1064,7 +1069,66 @@ export function deriveReaperObservation(observation, snapshotAt) {
 	return { state: "clean", why: `${run} ${incident}`, observation, integrityFailure: null };
 }
 
-export function derive({ ledgerText, spine, workflowText, resolverText = "", unsupportedText, bundleExists, readBundleSummary = () => null, exclusionCounts, snapshot, ledgerBaseline = {}, assertRequirements = {}, beta = null }) {
+/**
+ * Read and check the parked-cloud record (PARKED). Pure.
+ *
+ * A parked cloud is one the catalog still offers and the beta does not score. Each entry must say
+ * which cloud, since when (YYYY-MM-DD), why, and on whose ruling — a parked cloud with no recorded
+ * reason is indistinguishable from one that was quietly dropped because it was red. Only a cloud
+ * the mirror scores may be parked: a hidden cloud is already retired, and an unknown name is a typo
+ * that would otherwise park nothing and read as if it had.
+ *
+ * @param {unknown} doc the parsed file, or null when it is absent (nothing parked)
+ * @param {{clouds: string[], retired_clouds?: string[]}} spine
+ * @returns {{entries: {cloud: string, since: string, reason: string, ruling: string}[], failures: string[]}}
+ */
+export function deriveParked(doc, spine) {
+	const failures = [];
+	const entries = [];
+	if (doc === null || doc === undefined) return { entries, failures };
+	const list = typeof doc === "object" && !Array.isArray(doc) ? /** @type {{parked?: unknown}} */ (doc).parked : undefined;
+	if (!Array.isArray(list)) {
+		failures.push(`${PARKED}: carries no \`parked\` list — write \`"parked": []\` to park nothing, or delete the file`);
+		return { entries, failures };
+	}
+	const retired = Array.isArray(spine.retired_clouds) ? spine.retired_clouds : [];
+	for (const [i, e] of list.entries()) {
+		const at = `${PARKED}: parked[${i}]`;
+		const str = (k) => (e !== null && typeof e === "object" && typeof e[k] === "string" && e[k].trim() !== "" ? e[k] : null);
+		const cloud = str("cloud");
+		const since = str("since");
+		const reason = str("reason");
+		const ruling = str("ruling");
+		const missing = [["cloud", cloud], ["since", since], ["reason", reason], ["ruling", ruling]].filter(([, v]) => v === null).map(([k]) => k);
+		if (missing.length > 0) {
+			failures.push(`${at}: needs a non-empty ${missing.join(", ")} — a cloud leaves the scored set only with a recorded date, reason and ruling`);
+			continue;
+		}
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(since) || Number.isNaN(Date.parse(`${since}T00:00:00Z`))) {
+			failures.push(`${at}: \`since\` ${JSON.stringify(since)} is not a YYYY-MM-DD date`);
+			continue;
+		}
+		if (entries.some((p) => p.cloud === cloud)) {
+			failures.push(`${at}: ${JSON.stringify(cloud)} is parked twice`);
+			continue;
+		}
+		if (retired.includes(cloud)) {
+			failures.push(`${at}: ${JSON.stringify(cloud)} is already retired (the catalog marks it hidden) — a retired cloud is not scored anyway; drop the parked entry`);
+			continue;
+		}
+		if (!spine.clouds.includes(cloud)) {
+			failures.push(`${at}: ${JSON.stringify(cloud)} is not one of the scored clouds (${spine.clouds.join(", ")}) — parking it would remove nothing`);
+			continue;
+		}
+		entries.push({ cloud, since, reason, ruling });
+	}
+	if (entries.length > 0 && entries.length === spine.clouds.length) {
+		failures.push(`${PARKED}: parks every scored cloud — the beta would be scored on nothing`);
+	}
+	return { entries, failures };
+}
+
+export function derive({ ledgerText, spine, workflowText, resolverText = "", unsupportedText, bundleExists, readBundleSummary = () => null, exclusionCounts, snapshot, ledgerBaseline = {}, assertRequirements = {}, beta = null, parked = null }) {
 	const failures = [];
 	const notes = [];
 	/** Cells whose composite credit was refused for want of a MEASUREMENT, not for a verdict. */
@@ -1072,7 +1136,19 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	const { rows, errors } = parseLedger(ledgerText);
 	failures.push(...errors);
 	const claims = collapseLedger(rows);
-	const clouds = spine.clouds;
+
+	// ── PARKED CLOUDS: offered, read, checked, never scored. ──────────────────────────────────────
+	//
+	// The founder ruling of 2026-12-26 takes a cloud out of the scored set WITHOUT hiding it: the
+	// catalog still offers it, so the mirror still lists it under `clouds`. This is the only place the
+	// mirror's list is narrowed, and every count below — the grid, the tally, the CLI bar, the reaper,
+	// B1–B9 — reads the narrowed list. A parked cloud's history is handled exactly as a retired
+	// cloud's (accepted, never counted); what differs is only how it is rendered, so that four of
+	// four is never read as five of five.
+	const parkedView = deriveParked(parked, spine);
+	failures.push(...parkedView.failures);
+	const parkedClouds = parkedView.entries.map((p) => p.cloud);
+	const clouds = spine.clouds.filter((c) => !parkedClouds.includes(c));
 
 	// ── RETIRED CLOUDS: read, checked, never scored. ──────────────────────────────────────────────
 	//
@@ -1092,13 +1168,17 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	if (!Array.isArray(spine.retired_clouds)) {
 		failures.push(`${SPINE}: carries no \`retired_clouds\` list, so a retired cloud cannot be told from an undeclared one — regenerate the mirror (TestProgrammeExport)`);
 	}
-	for (const c of retiredClouds.filter((c) => clouds.includes(c))) {
+	for (const c of retiredClouds.filter((c) => spine.clouds.includes(c))) {
 		failures.push(`${SPINE}: cloud ${JSON.stringify(c)} is listed as both scored and retired — it would be counted and ignored at once`);
 	}
+	/** Every declared cloud that is not scored: retired (catalog-hidden) or parked. */
+	const unscored = [...retiredClouds, ...parkedClouds];
 	/** Ledger rows that name a retired cloud. Counted for the rendered note; never a claim. */
 	const retiredRows = [];
 	/** Demo steps scoped only to retired clouds. Left out of the CLI bar. */
 	const retiredSteps = [];
+	/** Demo steps scoped only to parked clouds. Left out of the CLI bar, rendered with the parked note. */
+	const parkedSteps = [];
 	/** Nightly REDs filed against a retired cloud. Reported as board hygiene; they contest nothing. */
 	const retiredReds = [];
 
@@ -1221,14 +1301,15 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 
 	// ── INTEGRITY: a ledger row naming a cloud or dimension nobody declares ──
 	for (const r of rows) {
-		if (retiredClouds.includes(r.cloud)) {
-			// Accepted and set aside. The checks below still run on it: a retired cloud's history is
-			// held to the same shape rules as any other row, it just proves nothing.
+		if (unscored.includes(r.cloud)) {
+			// Accepted and set aside. The checks below still run on it: a retired or parked cloud's
+			// history is held to the same shape rules as any other row, it just proves nothing.
 			retiredRows.push(r);
 		} else if (!clouds.includes(r.cloud)) {
 			failures.push(
 				`${LEDGER}:${r.line}: cloud ${JSON.stringify(r.cloud)} is not one of the declared clouds (${clouds.join(", ")})` +
-					(retiredClouds.length > 0 ? ` and not a retired one (${retiredClouds.join(", ")})` : ""),
+					(retiredClouds.length > 0 ? ` and not a retired one (${retiredClouds.join(", ")})` : "") +
+					(parkedClouds.length > 0 ? ` or a parked one (${parkedClouds.join(", ")})` : ""),
 			);
 		}
 		const rowDim = DIMENSIONS.find((d) => d.id === canonicalDimension(r.dimension));
@@ -1438,13 +1519,13 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 		// the scored clouds among them, and a step naming ONLY retired clouds is not part of the bar
 		// at all: counting it would hold the bar to a ceiling on a cloud nobody is scored on.
 		const named = s.clouds ?? [];
-		const undeclared = named.filter((c) => !clouds.includes(c) && !retiredClouds.includes(c));
+		const undeclared = named.filter((c) => !clouds.includes(c) && !unscored.includes(c));
 		if (undeclared.length > 0) {
-			failures.push(`${SPINE}: CLI step ${JSON.stringify(s.id)} names ${undeclared.join(", ")}, which is neither a scored cloud nor a retired one — the step would apply to nothing`);
+			failures.push(`${SPINE}: CLI step ${JSON.stringify(s.id)} names ${undeclared.join(", ")}, which is neither a scored cloud nor a retired or parked one — the step would apply to nothing`);
 		}
 		const scored = named.filter((c) => clouds.includes(c));
 		if (named.length > 0 && scored.length === 0) {
-			if (undeclared.length === 0) retiredSteps.push(s.id);
+			if (undeclared.length === 0) (named.every((c) => parkedClouds.includes(c)) ? parkedSteps : retiredSteps).push(s.id);
 			continue;
 		}
 		cli[s.reach] = (cli[s.reach] ?? 0) + 1;
@@ -1459,7 +1540,7 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	// ── the 19-kind canvas grid ──
 	// A retired cloud has no column in the parity sentence either. Only retired names are dropped: a
 	// name that is neither scored nor retired still renders, so a typo in that file stays visible.
-	const unsupported = Object.fromEntries(Object.entries(parseUnsupportedKinds(unsupportedText)).filter(([c]) => !retiredClouds.includes(c)));
+	const unsupported = Object.fromEntries(Object.entries(parseUnsupportedKinds(unsupportedText)).filter(([c]) => !unscored.includes(c)));
 
 	// The live board half runs HERE, before the tally and the ranking, because it RECLASSIFIES cells
 	// to `stale` — a tally computed above it would report 2 failing / 0 stale, and the ranking would
@@ -1652,7 +1733,7 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	for (const red of board.openRedIssues) {
 		// A red on a retired cloud is about a cell that no longer exists. It is reported below as
 		// board hygiene and takes no part in contesting or superseding.
-		if (retiredClouds.includes(red.cloud)) {
+		if (unscored.includes(red.cloud)) {
 			retiredReds.push({ cloud: red.cloud, dimension: red.dimension, issue: `#${red.number}`, redFiledOn: red.date, open: true });
 			continue;
 		}
@@ -1739,7 +1820,7 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	// EVERY window-closed red is reported, whatever happens to its cell — "leaves no trace" is the
 	// defect, and a red that contests nothing because its cell was never proven still happened.
 	for (const red of board.windowClosedRedIssues) {
-		if (retiredClouds.includes(red.cloud)) {
+		if (unscored.includes(red.cloud)) {
 			retiredReds.push({ cloud: red.cloud, dimension: red.dimension, issue: `#${red.number}`, redFiledOn: red.date, open: false });
 			continue;
 		}
@@ -1819,6 +1900,15 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	// A red on a retired cloud. An ADVISORY for the same reason the two above are: it is a board
 	// entry, not a cell, and `render()` prints only how many clouds are retired, never these.
 	for (const r of retiredReds) {
+		const park = parkedView.entries.find((p) => p.cloud === r.cloud);
+		if (park) {
+			// A parked cloud comes back, and its open REDs come back with it: keep them, just do not count them.
+			notes.push(
+				`${r.issue} (\`${r.cloud}/${r.dimension}\`, filed ${r.redFiledOn}) names \`${r.cloud}\`, which is parked out of the scored set since ${park.since} (${park.reason}), so it contests no cell. ` +
+					(r.open ? "Leave it open: it is the cloud's work again when it is unparked." : "It closed inside this derivation window and contests nothing."),
+			);
+			continue;
+		}
 		notes.push(
 			`${r.issue} (\`${r.cloud}/${r.dimension}\`, filed ${r.redFiledOn}) names \`${r.cloud}\`, which is retired from the exit criteria — the catalog marks it hidden, so it has no cell to contest. ` +
 				(r.open
@@ -1904,7 +1994,7 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	if (smokeStatus.integrityFailure !== null) {
 		console.error(`::notice::${smokeStatus.integrityFailure} — B7's public-hosts part is not measured until a later deploy's smoke replaces it.`);
 	}
-	const betaView = beta === null ? null : deriveBeta({ ...beta, spine, reaper, backup: backupStatus, smoke: smokeStatus, buildsOnMain: board.b2BuildsOnMain, nightly: { observations: board.nightlyObservations, observedAt: board.nightlyObservedAt }, at: board.derivedAt });
+	const betaView = beta === null ? null : deriveBeta({ ...beta, spine: { ...spine, clouds }, parked: parkedView.entries, reaper, backup: backupStatus, smoke: smokeStatus, buildsOnMain: board.b2BuildsOnMain, nightly: { observations: board.nightlyObservations, observedAt: board.nightlyObservedAt }, at: board.derivedAt });
 	if (betaView !== null) failures.push(...betaView.failures);
 
 	// Snapshot freshness. A broken cron produces NO signal, so staleness has to be an error eventually
@@ -2024,9 +2114,9 @@ export function derive({ ledgerText, spine, workflowText, resolverText = "", uns
 	}
 
 	// Surviving claims are counted for the scored clouds only. A retired cloud's claim is history.
-	const survivingClaims = [...claims.entries()].filter(([key, c]) => c !== null && !retiredClouds.includes(key.split("/")[0])).length;
+	const survivingClaims = [...claims.entries()].filter(([key, c]) => c !== null && !unscored.includes(key.split("/")[0])).length;
 
-	return { rows, claims, survivingClaims, retiredClouds, retiredRows, retiredSteps, retiredReds, clouds, notes, kindCount: spine.kinds.length, grid, carriage, deferredCells, ceilingCells, cli, cliBlockers, gates, unsupported, tally, next, failures, exclusionCounts, board, reds, staleCitations, contested, supersededReds, compositeReds, unmappedReds, costCells, gateReality, cloudGates, reaper, reaperClean, unreachedComposites, beta: betaView };
+	return { rows, claims, survivingClaims, retiredClouds, parked: parkedView.entries, parkedSteps, retiredRows, retiredSteps, retiredReds, clouds, notes, kindCount: spine.kinds.length, grid, carriage, deferredCells, ceilingCells, cli, cliBlockers, gates, unsupported, tally, next, failures, exclusionCounts, board, reds, staleCitations, contested, supersededReds, compositeReds, unmappedReds, costCells, gateReality, cloudGates, reaper, reaperClean, unreachedComposites, beta: betaView };
 }
 
 // ───────────────────────────── rendering ─────────────────────────────
@@ -2075,11 +2165,22 @@ export function render(v) {
 	L.push("");
 	// A row that leaves the grid says so. Without this line a reader comparing two versions of this
 	// file sees a cloud vanish and cannot tell a decision from a rendering fault.
+	if (v.parked.length > 0) {
+		const parkedNames = v.parked.map((p) => p.cloud);
+		L.push(
+			`**Parked, not scored:** ${v.parked.map((p) => `\`${p.cloud}\` — parked ${p.since}: ${p.reason} (${p.ruling})`).join("; ")}. ` +
+				`The catalog still offers a parked cloud, so its connections, templates and dispatch-only e2e leg keep working; \`${PARKED}\` only takes it out of the count. ` +
+				`It has no row above and no cell in any count below: every per-cloud figure in this file is out of ${v.clouds.length} scored clouds, not the ${v.clouds.length + v.parked.length} the catalog offers. ` +
+				`Ledger rows naming one: ${v.retiredRows.filter((r) => parkedNames.includes(r.cloud)).length} · demo steps scoped only to one: ${v.parkedSteps.length} — read and checked, never counted. ` +
+				"Deleting its line from that file and regenerating puts its row back.",
+		);
+		L.push("");
+	}
 	if (v.retiredClouds.length > 0) {
 		L.push(
 			`**Not scored:** ${v.retiredClouds.map((c) => `\`${c}\``).join(", ")}. The catalog (\`${CATALOG}\`) marks ` +
 				"a cloud listed here `hidden`, which takes it out of the exit criteria: it has no row above and no cell in any count below. " +
-				`Ledger rows naming one: ${v.retiredRows.length} · demo steps scoped only to one: ${v.retiredSteps.length} — read and checked, never counted. ` +
+				`Ledger rows naming one: ${v.retiredRows.filter((r) => v.retiredClouds.includes(r.cloud)).length} · demo steps scoped only to one: ${v.retiredSteps.length} — read and checked, never counted. ` +
 				"Marking the cloud `available` again and regenerating puts its row back.",
 		);
 		L.push("");
@@ -2539,7 +2640,7 @@ const PROOF_INTEGRITY = "demos/proofs/check-proof-integrity.sh";
 
 /** The nine predicates, in order. `--self-test` pins each title and per-cloud flag to the README's table. */
 export const BETA_PREDICATES = [
-	{ id: "B1", title: "Exactly five clouds are offered", perCloud: false },
+	{ id: "B1", title: "The offered clouds are exactly the scored set", perCloud: false },
 	{ id: "B2", title: "Golden path observed on production", perCloud: true },
 	{ id: "B3", title: "Same path from the CLI and through an outside agent", perCloud: true },
 	{ id: "B4", title: "A full-bar real-apply proof", perCloud: true },
@@ -3001,7 +3102,8 @@ export function deriveHostedEdition(b2, b7) {
  * Evaluate B1–B9. Pure: every input is passed in, so `--self-test` drives it with fixtures.
  *
  * @param {{
- *   spine: {clouds: string[], offered_clouds?: string[]},
+ *   spine: {clouds: string[], offered_clouds?: string[]},   (clouds: the SCORED set — parked clouds already removed)
+ *   parked?: {cloud: string, since: string, reason: string, ruling: string}[],
  *   schema: Record<string, any> | null,
  *   tsCatalogText: string | null,
  *   records: {file: string, text: string}[],
@@ -3014,7 +3116,7 @@ export function deriveHostedEdition(b2, b7) {
  *   at: string | null,
  * }} input
  */
-export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, paidMarketsText, launchText, legalSet, reaper, backup = null, smoke = null, buildsOnMain = null, nightly = null, at }) {
+export function deriveBeta({ spine, parked = [], schema, tsCatalogText, records, bundles, paidMarketsText, launchText, legalSet, reaper, backup = null, smoke = null, buildsOnMain = null, nightly = null, at }) {
 	const failures = [];
 	const clouds = spine.clouds;
 	const atMs = at === null ? null : instantMs(at);
@@ -3059,9 +3161,14 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 	const out = {};
 	const part = (label, r) => ({ label, ...r });
 
-	// ── B1: the offered set, Go and TypeScript, against the schema's five ──
+	// ── B1: the offered set, Go and TypeScript, against the schema's clouds less the parked ones ──
+	//
+	// A parked cloud is still offered by the catalog (its existing connections keep working), so it is
+	// taken out of BOTH sides of the comparison and of nothing else: an unparked sixth cloud, or a
+	// catalog whose Go and TypeScript halves disagree, still fails exactly as before.
 	{
-		const expected = (enumOf("cloud") ?? []).filter((c) => c !== "all");
+		const parkedNames = parked.map((p) => p.cloud);
+		const expected = (enumOf("cloud") ?? []).filter((c) => c !== "all" && !parkedNames.includes(c));
 		const go = Array.isArray(spine.offered_clouds) ? spine.offered_clouds : null;
 		const ts = tsCatalogText === null ? null : tsStringArray(tsCatalogText, "AVAILABLE_CLOUDS");
 		if (go === null) failures.push(`${SPINE}: carries no \`offered_clouds\` — regenerate the mirror (TestProgrammeExport); B1 cannot read the Go offered set`);
@@ -3072,9 +3179,13 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 		if (expected.length === 0) r = unmeasured(`${BETA_SCHEMA} names no cloud`);
 		else if (go === null || ts === null) r = unmeasured(`the ${go === null ? "Go" : "TypeScript"} offered set could not be read`);
 		else if (!same(go, ts)) r = unmet(`Go offers ${show(go)} and TypeScript offers ${show(ts)} — the two halves of the catalog disagree`);
-		else if (!same(go, expected)) r = unmet(`the catalog offers ${show(go)}; the beta is defined on ${show(expected)}`);
-		else r = met(`Go (\`Catalog.OfferedProviders\`, via the mirror) and TypeScript (\`AVAILABLE_CLOUDS\`) both offer exactly ${show(expected)}`);
-		out.B1 = { state: r.state, parts: [part("offered set", { ...r, evidence: [{ kind: "file", path: CATALOG }, { kind: "file", path: TS_CATALOG }] })] };
+		else {
+			const parkedNote = parkedNames.length === 0 ? "" : `, less ${show(parkedNames)} parked (${parked.map((p) => `${p.cloud} since ${p.since}`).join(", ")}, \`${PARKED}\`)`;
+			const offered = go.filter((c) => !parkedNames.includes(c));
+			if (!same(offered, expected)) r = unmet(`the catalog offers ${show(go)}${parkedNote}; the beta is defined on ${show(expected)}`);
+			else r = met(`Go (\`Catalog.OfferedProviders\`, via the mirror) and TypeScript (\`AVAILABLE_CLOUDS\`) both offer ${show(go)}${parkedNote}: exactly the scored set ${show(expected)}`);
+		}
+		out.B1 = { state: r.state, parts: [part("offered set", { ...r, evidence: [{ kind: "file", path: CATALOG }, { kind: "file", path: TS_CATALOG }, ...(parkedNames.length > 0 ? [{ kind: "file", path: PARKED }] : [])] })] };
 	}
 
 	// ── bundles: what B3's CLI half and B4 read ──
@@ -3290,7 +3401,7 @@ export function deriveBeta({ spine, schema, tsCatalogText, records, bundles, pai
 
 	const predicates = BETA_PREDICATES.map((p) => ({ ...p, ...out[p.id] }));
 	const count = (s) => predicates.filter((p) => p.state === s).length;
-	return { at, clouds, predicates, met: count("met"), unmet: count("unmet"), unmeasured: count("unmeasured"), recordCount: valid.length, failures };
+	return { at, clouds, parked, predicates, met: count("met"), unmet: count("unmet"), unmeasured: count("unmeasured"), recordCount: valid.length, failures };
 }
 
 const BETA_GLYPH = { met: "✅ met", unmet: "❌ not met", unmeasured: "? not measured" };
@@ -3304,6 +3415,14 @@ export function renderBeta(b) {
 		`**${b.met} of ${b.predicates.length} beta predicates are met.** ${b.unmet} not met · ${b.unmeasured} not measured. ` +
 			`Evaluated on this tree at the snapshot instant **${b.at ?? "(no snapshot — every age limit is unmeasured)"}**, over the ${b.clouds.length} scored clouds: ${b.clouds.map((c) => `\`${c}\``).join(", ")}.`,
 	);
+	if ((b.parked ?? []).length > 0) {
+		L.push("");
+		L.push(
+			`**Parked, not scored:** ${b.parked.map((p) => `\`${p.cloud}\` since ${p.since} — ${p.reason} (${p.ruling})`).join("; ")}. ` +
+				`The catalog still offers it, so the organizations using it keep working, but it has no cell in any predicate below: a per-cloud predicate met on all ${b.clouds.length} is not met on ${b.clouds.length + b.parked.length}. ` +
+				`It returns to the scored set when its line is deleted from \`${PARKED}\`.`,
+		);
+	}
 	L.push("");
 	L.push(
 		`The predicates are defined in \`${BETA_README}\`; this section only evaluates them. \`not measured\` is not met: ` +
@@ -3473,6 +3592,16 @@ function readInputs() {
 		snapshot,
 		ledgerText: need(LEDGER),
 		spine: JSON.parse(need(SPINE)),
+		// Absent parks nothing (more clouds scored, never fewer); present but unparseable refuses.
+		parked: (() => {
+			if (!fs.existsSync(PARKED)) return null;
+			try {
+				return JSON.parse(fs.readFileSync(PARKED, "utf8"));
+			} catch (e) {
+				console.error(`::error::programme-rollup: ${PARKED} is present but unparseable (${e.message}).`);
+				process.exit(3);
+			}
+		})(),
 		workflowText: need(WORKFLOW),
 		resolverText: need(RESOLVER),
 		unsupportedText: need(UNSUPPORTED_KINDS),
@@ -5080,6 +5209,53 @@ function runSelfTest() {
 		ok("...and it adds no cell and no open-red line to the rendered half", !render(retiredRed).includes("#7100"));
 	}
 
+	// ── A PARKED CLOUD: still offered, read, never scored, and SAID so. ──
+	//
+	// The fixture parks `hetzner`, not the cloud parked today, so a special case on that name would
+	// fail here. The mirror still lists the parked cloud under `clouds` — parking narrows it here only.
+	{
+		const park = (entries) => ({ _doc: "", parked: entries });
+		const hz = { cloud: "hetzner", since: "2026-12-26", reason: "account pending", ruling: "founder ruling 2026-12-26" };
+		const awsPass = row("2026-08-01", "aws", "floor", "PASS", "demos/proofs/aws/x");
+		const hzPass = row("2026-08-02", "hetzner", "floor", "PASS", "demos/proofs/hetzner/x");
+		const scored = derive({ ...base, ledgerText: hdr + awsPass + hzPass });
+		const p = derive({ ...base, parked: park([hz]), ledgerText: hdr + awsPass + hzPass });
+		ok("parked: a well-formed entry is no failure", p.failures.length === 0, JSON.stringify(p.failures));
+		ok("parked: the cloud leaves the scored set and the grid", JSON.stringify(p.clouds) === '["aws"]' && p.grid.hetzner === undefined, JSON.stringify(p.clouds));
+		ok("parked: its PASS row is read and not counted", p.retiredRows.length === 1 && p.tally.proven === 1 && scored.tally.proven === 2, `${p.retiredRows.length} ${JSON.stringify(p.tally)}`);
+		ok("parked: it is not a surviving claim", p.survivingClaims === 1, String(p.survivingClaims));
+		const stepSpine = { ...FIXTURE_SPINE, cli_steps: [...FIXTURE_SPINE.cli_steps, { id: "hz-only", title: "", reach: "cloud_manual", issue: "#4", why: "x", clouds: ["hetzner"] }] };
+		const ps = derive({ ...base, spine: stepSpine, parked: park([hz]), ledgerText: hdr + awsPass });
+		ok("parked: a demo step scoped only to it leaves the bar as PARKED, not retired", JSON.stringify(ps.parkedSteps) === '["hz-only"]' && ps.retiredSteps.length === 0 && !ps.cliBlockers.some((b) => b.id === "hz-only"), JSON.stringify([ps.parkedSteps, ps.retiredSteps]));
+		const text = render(p);
+		ok("parked: the grid says which cloud is parked, since when, why and on whose ruling", /\*\*Parked, not scored:\*\* `hetzner` — parked 2026-12-26: account pending \(founder ruling 2026-12-26\)/.test(text), text.split("\n").find((l) => l.includes("Parked")) ?? "(no line)");
+		ok("parked: ...and that the figures are out of the scored count, not the offered one", text.includes("out of 1 scored clouds, not the 2 the catalog offers"));
+		ok("parked: it is not rendered as retired", !text.includes("**Not scored:**"));
+		ok("parked: an absent file parks nothing", JSON.stringify(scored.clouds) === '["aws","hetzner"]' && !render(scored).includes("Parked"));
+		ok("parked: an empty list parks nothing", derive({ ...base, parked: park([]), ledgerText: hdr + awsPass }).failures.length === 0);
+		const fail = (doc, re, name) => {
+			const v = derive({ ...base, parked: doc, ledgerText: hdr + awsPass });
+			ok(`parked: ${name}`, v.failures.some((f) => re.test(f)) && JSON.stringify(v.clouds) === '["aws","hetzner"]', JSON.stringify(v.failures));
+		};
+		fail({ _doc: "" }, /carries no `parked` list/, "a file with no list is a failure, and parks nothing");
+		fail(park([{ cloud: "hetzner", since: "2026-12-26", ruling: "r" }]), /needs a non-empty reason/, "an entry with no reason is refused");
+		fail(park([{ cloud: "hetzner", reason: "x", ruling: "r" }]), /needs a non-empty since/, "an entry with no date is refused");
+		fail(park([{ cloud: "hetzner", since: "2026-12-26", reason: "x" }]), /needs a non-empty ruling/, "an entry with no ruling is refused");
+		fail(park([{ ...hz, since: "26.12.2026" }]), /is not a YYYY-MM-DD date/, "a date in another shape is refused");
+		fail(park([{ ...hz, cloud: "hetznr" }]), /"hetznr" is not one of the scored clouds/, "a typo parks nothing and says so");
+		const dup = derive({ ...base, parked: park([hz, hz]), ledgerText: hdr + awsPass });
+		ok("parked: a cloud parked twice is a failure", dup.failures.some((f) => /parked twice/.test(f)), JSON.stringify(dup.failures));
+		const all = derive({ ...base, parked: park([hz, { ...hz, cloud: "aws" }]), ledgerText: hdr + awsPass });
+		ok("parked: parking every scored cloud is a failure", all.failures.some((f) => /parks every scored cloud/.test(f)), JSON.stringify(all.failures));
+		const ret = derive({ ...base, spine: { ...FIXTURE_SPINE, clouds: ["aws"], retired_clouds: ["hetzner"] }, parked: park([hz]), ledgerText: hdr + awsPass });
+		ok("parked: a cloud already retired cannot also be parked", ret.failures.some((f) => /already retired/.test(f)), JSON.stringify(ret.failures));
+		const typoRow = derive({ ...base, parked: park([hz]), ledgerText: hdr + awsPass + row("2026-08-01", "hetznr", "floor", "PASS", "demos/proofs/hetznr/x") });
+		ok("parked: a ledger row naming no declared cloud still fails, and names the parked list", typoRow.failures.some((f) => /not one of the declared clouds \(aws\) or a parked one \(hetzner\)/.test(f)), JSON.stringify(typoRow.failures));
+		const redOn = (cloud) => ({ ...snap(), open_issues: [{ number: 7200, title: `e2e nightly: ${cloud} RED (floor)`, labels: [], createdAt: "2026-08-03T00:00:00Z" }] });
+		const pr = derive({ ...base, parked: park([hz]), ledgerText: hdr + awsPass, snapshot: redOn("hetzner") });
+		ok("parked: an open RED on it contests nothing and is kept, not closed", pr.contested.length === 0 && pr.notes.some((n) => /#7200 .*parked out of the scored set since 2026-12-26.*Leave it open/.test(n)), JSON.stringify(pr.notes));
+	}
+
 	// NO CLOCK IN THE RENDERED OUTPUT. An age is computed from Date.now(), so rendering one would make
 	// this diff-gated region go stale an hour after every refresh with no input change — redding CI for
 	// everybody. Rendering the same snapshot twice must be byte-identical regardless of when.
@@ -5173,6 +5349,17 @@ function runSelfTest() {
 		ok("beta fixture: B1 not met when the TypeScript catalog disagrees with Go", pick(tsDiffers, "B1").state === "unmet");
 		const fifth = deriveBeta(fx({ spine: { clouds: ["north", "south"], offered_clouds: ["north", "south", "east"] }, tsCatalogText: 'export const AVAILABLE_CLOUDS = ["north","south","east"];' }));
 		ok("beta fixture: B1 not met on a fifth offered cloud", pick(fifth, "B1").state === "unmet", pick(fifth, "B1").parts[0].why);
+		// Parking `south`: the catalog still offers it; the scored spine no longer lists it.
+		const southParked = [{ cloud: "south", since: "2026-12-26", reason: "account pending", ruling: "founder ruling 2026-12-26" }];
+		const parkedB = deriveBeta(fx({ spine: { clouds: ["north"], offered_clouds: ["north", "south"] }, parked: southParked }));
+		ok("beta fixture: B1 met with a parked cloud still offered, and the reason names it", pick(parkedB, "B1").state === "met" && /less \{south\} parked \(south since 2026-12-26/.test(pick(parkedB, "B1").parts[0].why), pick(parkedB, "B1").parts[0].why);
+		ok("beta fixture: a per-cloud predicate has no cell for the parked cloud", pick(parkedB, "B4").cells.south === undefined && pick(parkedB, "B4").cells.north !== undefined, JSON.stringify(Object.keys(pick(parkedB, "B4").cells)));
+		ok("beta fixture: the rendered section says the cloud is parked, why, and that it is not counted", /\*\*Parked, not scored:\*\* `south` since 2026-12-26 — account pending \(founder ruling 2026-12-26\)\. .*met on all 1 is not met on 2/.test(renderBeta(parkedB)), renderBeta(parkedB).split("\n").find((l) => l.includes("Parked")) ?? "(no line)");
+		ok("beta fixture: nothing parked renders no parked line", !renderBeta(clean).includes("Parked"));
+		const parkedSixth = deriveBeta(fx({ spine: { clouds: ["north"], offered_clouds: ["north", "south", "east"] }, tsCatalogText: 'export const AVAILABLE_CLOUDS = ["north","south","east"];', parked: southParked }));
+		ok("beta fixture: parking does not excuse an unparked extra offered cloud", pick(parkedSixth, "B1").state === "unmet", pick(parkedSixth, "B1").parts[0].why);
+		const parkedTsDiffers = deriveBeta(fx({ spine: { clouds: ["north"], offered_clouds: ["north", "south"] }, tsCatalogText: 'export const AVAILABLE_CLOUDS = ["north"];', parked: southParked }));
+		ok("beta fixture: parking does not excuse Go and TypeScript disagreeing", pick(parkedTsDiffers, "B1").state === "unmet", pick(parkedTsDiffers, "B1").parts[0].why);
 		const noMirror = deriveBeta(fx({ spine: { clouds: ["north", "south"] } }));
 		ok("beta fixture: a mirror without offered_clouds is an integrity failure and B1 is unmeasured", noMirror.failures.some((f) => /offered_clouds/.test(f)) && pick(noMirror, "B1").state === "unmeasured");
 
