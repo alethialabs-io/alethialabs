@@ -1,0 +1,56 @@
+    t2_provision_test.go:181: A0.6: ArgoCD-with-repos ENABLED — apps repo "https://github.com/alethialabs-io/alethia-e2e-apps" + BYO chart repo "https://github.com/alethialabs-io/alethia-e2e-chart" will be wired and asserted
+    t2_provision_test.go:201: #1268: cross-account keyless secrets SKIPPED — set ALETHIA_E2E_SECRETS_XACCT (+ its target vars) to enable.
+    t2_provision_test.go:222: #1773: ACM certificate NOT RUN on azure — not attempted on a max-config dimension. The two are mutually exclusive — this scenario brings a zone id, which makes cloud_dns_enabled false, so the max-config `dns` kind would report Missing — and e2e-nightly.yml withholds ALETHIA_E2E_ACM_CERT here for that reason. The certificate was NOT proven by this run; prove it on a floor night
+    t2_provision_test.go:257: #1511: keyless DB auth SKIPPED — set ALETHIA_E2E_KEYLESS_DB (+ its engine vars) to enable.
+    t2_provision_test.go:380: A0.5: seeded console graph (project=d0b91f3e-eea0-4978-b5ff-86e20ce8cb34 env=257c2ce8-d8ce-4270-9029-52625a0858f3) + loaded the azure fidelity fixture; enforce=false real_snapshot=false
+    t2_provision_test.go:469: A0.5: no divergence across the 2 key(s) this compares [addons provider] against the azure fixture — NOT a statement about the other 33 fixture key(s), which the seed does not carry; addons compared element-wise by id: 1 of 19 [reloader], NOT compared (absent from the canonical fixture, guarded instead by addon_catalog.azure.json): argo-rollouts external-dns falco goldilocks harbor ingress-nginx keda kube-prometheus-stack kyverno loki minio opentelemetry-collector sealed-secrets tempo traefik trivy-operator vault velero
+    t2_provision_test.go:844: asserting ArgoCD Applications reach Healthy+Synced: [addon-argo-rollouts addon-byo-e2e addon-falco addon-goldilocks addon-harbor addon-ingress-nginx addon-keda addon-kube-prometheus-stack addon-kyverno addon-loki addon-minio addon-opentelemetry-collector addon-reloader addon-sealed-secrets addon-tempo addon-traefik addon-trivy-operator addon-vault addon-velero apps external-dns external-secrets-operator]
+    t2_provision_test.go:879: A0.6: repo-apps (apps) + repo-byo (addon-byo-e2e) derived + credentialed; converging (BYO auto-syncs, unaided)...
+    t2_provision_test.go:899: A0.6: ArgoCD-with-repos proven — repo-apps + repo-byo Applications Healthy+Synced and managing real resources on real infra
+    t2_provision_test.go:912: all 22 asserted ArgoCD Applications are Healthy+Synced (1 withheld)
+    t2_provision_test.go:970: A0.5: replayed real finalizeDeployment; shim: finalizeDeployment(c3d5f1ef-d40c-4482-9891-2cdd5e9f857c) completed
+    t2_provision_test.go:970: A0.5: env 257c2ce8-d8ce-4270-9029-52625a0858f3 is ACTIVE (real finalizeDeployment)
+    t2_provision_test.go:970: A0.5: persisted reloader health row: health="Healthy" status="ACTIVE"
+    t2_provision_test.go:970: A0.5: persisted Trivy security-posture row present (bonus)
+    t2_provision_test.go:1048: A0.3 soak: ENABLED for 10m0s — day-2 window azure (deadline 2026-12-25T21:41:22Z)
+    t2_provision_test.go:1048: A0.3 drift: deploy state records 64 managed resource instances
+    t2_provision_test.go:1048: A0.3 drift: seeded DETECT_DRIFT job 6b0459c5-5712-48de-8a72-72def25bab4d (state aliased to deploy job c3d5f1ef-d40c-4482-9891-2cdd5e9f857c)
+    t2_provision_test.go:1048: A0.3 drift [baseline]: module.azure_dns[0].azurerm_dns_zone.this (modified) — attrs: tags.alethia:e2e-run, tags.alethia:environment-id, tags.alethia:project-id, tags.alethia_x003A_e2e-run, tags.alethia_x003A_environment-id, tags.alethia_x003A_project-id
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): azurerm_user_assigned_identity.app_db[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): azurerm_user_assigned_identity.db_admin[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.acr[0].azurerm_container_registry.this
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.aks[0].azurerm_kubernetes_cluster.this
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.azure_db[0].azurerm_private_dns_zone.postgres[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.cosmos_db[0].azurerm_cosmosdb_account.this
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_nat_gateway.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_public_ip.nat[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_subnet.application_gateway
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_subnet.database
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.vnet[0].azurerm_subnet.private
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_subnet.public
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.vnet[0].azurerm_virtual_network.this
+    t2_provision_test.go:1048: A0.3 drift [baseline]: DETECT_DRIFT SUCCESS — 1 drifted, 13 normalized, over 64 real resources, 4 non-empty state read(s)
+    t2_provision_test.go:1048: A0.3 pvc: cloud-side sweep-tag check is not wired for provider "azure" yet (deferred to BYOC A1.2/A2.x) — skipping the PVC phase
+    t2_provision_test.go:1048: A0.3 addon re-read: all 22 expected ArgoCD Applications still Healthy+Synced
+    t2_provision_test.go:1048: A0.3 soak: completed 10m0s window — 19 liveness checks, all OK
+    t2_provision_test.go:1048: A0.3 drift: deploy state records 64 managed resource instances
+    t2_provision_test.go:1048: A0.3 drift: seeded DETECT_DRIFT job 937097f0-a0e3-4828-ba20-7030f93e77b8 (state aliased to deploy job c3d5f1ef-d40c-4482-9891-2cdd5e9f857c)
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): azurerm_user_assigned_identity.app_db[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): azurerm_user_assigned_identity.db_admin[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.acr[0].azurerm_container_registry.this
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.aks[0].azurerm_kubernetes_cluster.this
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.azure_db[0].azurerm_private_dns_zone.postgres[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.cosmos_db[0].azurerm_cosmosdb_account.this
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_nat_gateway.this[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_public_ip.nat[0]
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_subnet.application_gateway
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_subnet.database
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (computed_attribute): module.vnet[0].azurerm_subnet.private
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (empty_collection): module.vnet[0].azurerm_subnet.public
+    t2_provision_test.go:1048: A0.3 drift: dismissed as representational (assignment_back_reference): module.vnet[0].azurerm_virtual_network.this
+    t2_provision_test.go:1048: A0.3 drift [final]: DETECT_DRIFT SUCCESS — 0 drifted, 13 normalized, over 64 real resources, 4 non-empty state read(s)
+    t2_provision_test.go:1048: A0.3 drift: nothing new drifted during the 10m0s window (baseline 1 entr(ies), final 0)
+    t2_soak_run_test.go:82: A0.3 soak summary: ✅ soak 600s: liveness 19/19 ok · drift SUCCESS baseline=1 final=0 NEW=0 (state=64 res, non-empty reads=4) · pvc: n/a (provider cloud-side check not wired) · addons re-read=true
+--- PASS: TestT2RealCloudProvisioning (3387.69s)
+PASS
+ok  	github.com/alethialabs-io/alethialabs/test/e2e	3387.708s

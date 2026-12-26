@@ -1,0 +1,32 @@
+Starting deployment for project: alethia-nl (provider: hetzner)
+Verification gate: verdict=warn (pass=1 fail=0 warn=1 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 8ebadbe429f5c414, plan sha256 e246323a3860…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
+Evidence receipt signed (key 8ebadbe429f5c414, plan sha256 e246323a3860…)
+Waiting for the cluster to become reachable (timeout 8m 0s)...
+Cluster API server is reachable.
+7/7 nodes Ready.
+ArgoCD installed.
+ArgoCD ready (no ingress on this cloud yet — access via port-forward; retrieve the admin password on-demand from argocd-initial-admin-secret).
+Deployment completed successfully.
+Starting deployment for project: alethia-nl (provider: hetzner)
+Starting deployment for project: alethia-nl (provider: hetzner)
+Verification gate: verdict=pass (pass=2 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 8ebadbe429f5c414, plan sha256 1e524fb4c851…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+Evidence receipt signed (key 8ebadbe429f5c414, plan sha256 1e524fb4c851…)
+Deployment completed successfully.
+Starting deployment for project: alethia-nl (provider: hetzner)
+Verification gate: verdict=pass (pass=2 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 8ebadbe429f5c414, plan sha256 72ca2d0b5cd7…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+Evidence receipt signed (key 8ebadbe429f5c414, plan sha256 72ca2d0b5cd7…)
+Deployment completed successfully.
+   Skipping load-balancer release: the cluster is not reachable (no kubeconfig in Talos outputs).
+Destroy complete! Resources: 1 destroyed.
