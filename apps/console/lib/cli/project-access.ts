@@ -99,6 +99,11 @@ export async function cliMayActOnProject(
  * The ids of the projects in `actor.orgId` that `actor` may view — the PDP's own deny-aware answer
  * (`listAccessible`). A CLI list of project-owned rows filters on it, so a project the caller may
  * not view is absent from the list as well as refused by id.
+ *
+ * The same set as `viewableProjectIds` (lib/jobs/visibility.ts): both are the engine's answer
+ * narrowed to the actor's credential limit by `filterToCeiling` — here through the PDP wrapper, there
+ * applied to a per-render memo. Pass the whole actor, never a rebuilt `{ userId, orgId }`, or the
+ * limit is lost.
  */
 export async function cliViewableProjectIds(actor: Actor): Promise<string[]> {
 	return getPdp().listAccessible(actor, "view", "project");
