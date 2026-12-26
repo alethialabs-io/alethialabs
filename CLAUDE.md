@@ -474,6 +474,7 @@ canonical `.claude/skills/` directories. Update the canonical skill and run
 | Topic | Source |
 |---|---|
 | **The MVP programme — what is proven, what is next, what is blocked on the maintainer** | **`PROGRAMME.md`** (read it first; its status half is generated, never typed) |
+| The beta page ledger — each console page's stage (audited → frozen → tutorial) and its CLI/MCP parity | `docs/beta/pages/README.md` (generated from `docs/beta/pages/ledger.json` by `pnpm gen:page-ledger`) |
 | Running the app, envs, the box | `.claude/skills/dev/SKILL.md`, `../harness/infra/sandbox/README.md` |
 | Claiming work, the board, the autonomous loop | `.claude/COORDINATION.md` |
 | DB pipeline, JSONB, drizzle-zod | `.claude/skills/db-pipeline/SKILL.md` |
