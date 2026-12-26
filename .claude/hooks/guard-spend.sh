@@ -243,7 +243,7 @@ wf_class() {
 	case "$1" in
 	ci.yml | release-gate.yml | release-gate-label.yml | codeql.yml | validate-runner.yml | workflow-health.yml | \
 		merge-signal-health.yml | addon-render-determinism.yml | catalog-drift.yml | compat-drift.yml | \
-		posthog-error-issues.yml | gate-fixme-currency.yml | template-proof-currency.yml | programme.yml | programme-live.yml | \
+		posthog-error-issues.yml | gate-fixme-currency.yml | template-proof-currency.yml | programme.yml | programme-live.yml | e2e-proof-pr.yml | \
 		go-floors-rerecord.yml | e2e-issuer-health.yml | e2e-orphan-reaper.yml | hcloud-zone-probe.yml | hcloud-image-cache-prune.yml | \
 		branch-flow-guard.yml | cla.yml | close-on-dev-merge.yml | byo-admission-kind.yml | platform-kind.yml | \
 		spend-report.yml | backup-status.yml | stripe-setup.yml | version-packages.yml | \
