@@ -11,6 +11,16 @@
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The alert lifecycle the route drives on a job's end (lib/alerts/*): stubbed, asserted elsewhere.
+vi.mock("@/lib/alerts/job-failure", () => ({
+	emitJobFailureAlert: vi.fn(),
+	resolveJobSuccess: vi.fn(),
+	resolveEnvironmentDestroyed: vi.fn(),
+}));
+vi.mock("@/lib/alerts/drift-alerts", () => ({ applyDriftScan: vi.fn() }));
+vi.mock("@/lib/alerts/lifecycle", () => ({ resolveAlertSafe: vi.fn() }));
+vi.mock("@/lib/billing/runner-minutes-alert", () => ({ checkRunnerMinutesThreshold: vi.fn(async () => undefined) }));
+
 /** Every JSON line the route's logger wrote, parsed. */
 const lines = vi.hoisted((): unknown[] => []);
 
