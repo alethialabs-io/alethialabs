@@ -28,10 +28,20 @@
 // not found, rather than guessed at with an org-wide permission. The job must also be visible to the
 // actor (the job visibility rule) and in the addressed org; anything else is "not found".
 //
+// RENEWING ONE (S4). An exception is read at a deploy's gate, from that deploy's own row, so the one
+// that already ran cannot be stretched. Renewing writes the exception the environment's NEXT deploy
+// carries — the same checks, a new reason, a new end counted from the current one (so it can never end
+// sooner than what it renews) and bounded from now by the organization's limit — and that deploy takes
+// it in its own insert (lib/evidence/pending-exception.ts). Only an exception still in force can be
+// renewed; renewing again replaces the waiting renewal, withdrawing it cancels it, and ending the
+// exception cancels it too, because an ended exception has nothing left to renew.
+//
 // RECORDED. Every end is an activity entry (`verify_exception.ended` on the job, with the note as its
-// reason), so the organization's activity log says who ended which exception and why.
+// reason), so the organization's activity log says who ended which exception and why. So is every
+// grant (`verify_exception.created`), renewal (`verify_exception.renewed`) and withdrawn renewal
+// (`verify_exception.renewal_withdrawn`), each with its reason.
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tryProvisionProject } from "@/app/server/actions/projects";
 import { defineAction } from "@/lib/actions/define-action";
@@ -39,12 +49,13 @@ import { ActionRefusal } from "@/lib/actions/result";
 import { recordActivity } from "@/lib/authz/activity";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import { withScope } from "@/lib/db";
-import { jobs } from "@/lib/db/schema";
+import { environmentPendingExceptions, jobs } from "@/lib/db/schema";
+import { EXCEPTION_REASON_MAX, resolveExceptionEnd } from "@/lib/evidence/exception-policy";
 import {
-	DEFAULT_EXCEPTION_CAP_HOURS,
-	EXCEPTION_REASON_MAX,
-	resolveExceptionEnd,
-} from "@/lib/evidence/exception-policy";
+	cancelPendingRenewal,
+	readExceptionCapHours,
+	writePendingRenewal,
+} from "@/lib/evidence/pending-exception";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { readJob } from "@/lib/rpc/procedures/jobs";
 
@@ -99,14 +110,17 @@ export async function deployWithExceptionAction(raw: z.input<typeof grantInput>)
 				throw new ActionRefusal("conflict", "An exception can only cover checks this plan failed.");
 			}
 
+			const actor = await currentActor();
+			const capHours = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) =>
+				readExceptionCapHours(tx, actor.orgId),
+			);
 			const now = new Date();
 			const end = resolveExceptionEnd(input.hours !== undefined ? { hours: input.hours } : { endsAt: input.endsAt ?? "" }, {
 				now,
-				capHours: DEFAULT_EXCEPTION_CAP_HOURS,
+				capHours,
 			});
 			if (!end.ok) throw new ActionRefusal("conflict", LENGTH_REFUSAL[end.reason]);
 
-			const actor = await currentActor();
 			const result = await tryProvisionProject(attempt.project_id, plan.id, null, plan.environment_id, null, null, {
 				controls,
 				reason: input.reason,
@@ -143,7 +157,7 @@ export async function endExceptionAction(raw: z.input<typeof endInput>) {
 
 			const [job] = await withScope({ ownerId: scope.userId, orgId: scope.orgId }, (tx) =>
 				tx
-					.select({ projectId: jobs.project_id, override: jobs.verify_override })
+					.select({ projectId: jobs.project_id, environmentId: jobs.environment_id, override: jobs.verify_override })
 					.from(jobs)
 					.where(visible)
 					.limit(1),
@@ -167,17 +181,152 @@ export async function endExceptionAction(raw: z.input<typeof endInput>) {
 			};
 			// Conditional on "not ended yet": two people ending it at once write it once, and the second
 			// is told so rather than overwriting the first's record.
-			const [written] = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) =>
-				tx
+			const environmentId = job.environmentId;
+			const [written] = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
+				const rows = await tx
 					.update(jobs)
 					.set({ verify_override: ended })
 					.where(and(visible, sql`coalesce(${jobs.verify_override} ->> 'ended_at', '') = ''`))
-					.returning({ id: jobs.id }),
-			);
+					.returning({ id: jobs.id });
+				// An ended exception has nothing left to renew: a renewal of it waiting for the next
+				// deploy is withdrawn in the same transaction.
+				if (rows.length > 0 && environmentId) {
+					await tx
+						.update(environmentPendingExceptions)
+						.set({ cancelled_at: sql`now()`, cancelled_by: actor.userId })
+						.where(
+							and(
+								eq(environmentPendingExceptions.environment_id, environmentId),
+								eq(environmentPendingExceptions.renews_job_id, input.jobId),
+								isNull(environmentPendingExceptions.consumed_at),
+								isNull(environmentPendingExceptions.cancelled_at),
+							),
+						);
+				}
+				return rows;
+			});
 			if (!written) throw new ActionRefusal("conflict", "This exception has already ended.");
 
 			recordActivity(actor, "verify_exception.ended", { type: "job", id: input.jobId }, note ? { reason: note } : undefined);
 			return { jobId: input.jobId, endedAt: ended.ended_at };
+		},
+	})(raw);
+}
+
+const renewInput = z
+	.object({
+		/** The deploy whose exception is renewed: the one in force on the environment. */
+		jobId: z.string().uuid(),
+		reason: z.string().trim().min(1).max(EXCEPTION_REASON_MAX),
+		hours: z.number().positive().max(24 * 366).optional(),
+		endsAt: z.string().datetime({ offset: true }).optional(),
+	})
+	.refine((v) => (v.hours === undefined) !== (v.endsAt === undefined), {
+		message: "Choose how long the exception lasts.",
+	});
+
+/**
+ * Renews the exception recorded on `jobId` for the environment's next deploy: the same checks, the new
+ * reason, an end counted from the current one and bounded by the organization's limit. Refuses as
+ * `not-found` when the job is not the actor's to see or carries no exception, and as `conflict` when
+ * the exception has ended or expired, has no end to count from, or the length is out of bounds.
+ */
+export async function renewExceptionAction(raw: z.input<typeof renewInput>) {
+	return defineAction({
+		input: renewInput,
+		run: async ({ input }) => {
+			const scope = await currentActor();
+			const visible = and(eq(jobs.id, input.jobId), eq(jobs.org_id, scope.orgId), await jobVisibleTo(scope));
+			if (!visible) throw new Error("no tenancy predicate");
+			const [job] = await withScope({ ownerId: scope.userId, orgId: scope.orgId }, (tx) =>
+				tx
+					.select({
+						projectId: jobs.project_id,
+						environmentId: jobs.environment_id,
+						jobType: jobs.job_type,
+						override: jobs.verify_override,
+					})
+					.from(jobs)
+					.where(visible)
+					.limit(1),
+			);
+			if (!job?.override || !job.projectId || !job.environmentId || job.jobType !== "DEPLOY") {
+				throw new ActionRefusal("not-found", "Exception not found.");
+			}
+			const { projectId, environmentId, override } = job;
+
+			// The gate: deploy on the project — renewing decides what the next deploy may let through.
+			const actor = await authorize("deploy", { type: "project", id: projectId });
+
+			const now = new Date();
+			const currentEnd = override.expiry ? Date.parse(override.expiry) : Number.NaN;
+			if (override.ended_at || (Number.isFinite(currentEnd) && !(currentEnd > now.getTime()))) {
+				throw new ActionRefusal("conflict", "This exception has already ended.");
+			}
+			if (!Number.isFinite(currentEnd)) throw new ActionRefusal("conflict", "This exception has no end to renew from.");
+
+			const result = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
+				const capHours = await readExceptionCapHours(tx, actor.orgId);
+				const end = resolveExceptionEnd(input.hours !== undefined ? { hours: input.hours } : { endsAt: input.endsAt ?? "" }, {
+					now,
+					from: new Date(currentEnd),
+					capHours,
+				});
+				if (!end.ok) throw new ActionRefusal("conflict", LENGTH_REFUSAL[end.reason]);
+				const renewal = await writePendingRenewal(tx, {
+					orgId: actor.orgId,
+					projectId,
+					environmentId,
+					controls: override.controls,
+					reason: input.reason,
+					by: actor.userId,
+					expiry: end.endsAt,
+					renewsJobId: input.jobId,
+				});
+				return { renewalId: renewal.id, endsAt: renewal.expiry };
+			});
+
+			recordActivity(actor, "verify_exception.renewed", { type: "job", id: input.jobId }, { reason: input.reason });
+			return result;
+		},
+	})(raw);
+}
+
+const withdrawInput = z.object({ renewalId: z.string().uuid() });
+
+/**
+ * Withdraws a renewal before a deploy carried it. Refuses as `not-found` when it is not the actor's to
+ * see, and as `conflict` when a deploy already carried it or it was replaced or withdrawn.
+ */
+export async function withdrawRenewalAction(raw: z.input<typeof withdrawInput>) {
+	return defineAction({
+		input: withdrawInput,
+		run: async ({ input }) => {
+			const scope = await currentActor();
+			// Row-level security bounds the read to the actor's organization.
+			const [row] = await withScope({ ownerId: scope.userId, orgId: scope.orgId }, (tx) =>
+				tx
+					.select({
+						projectId: environmentPendingExceptions.project_id,
+						environmentId: environmentPendingExceptions.environment_id,
+						renewsJobId: environmentPendingExceptions.renews_job_id,
+					})
+					.from(environmentPendingExceptions)
+					.where(and(eq(environmentPendingExceptions.id, input.renewalId), eq(environmentPendingExceptions.org_id, scope.orgId)))
+					.limit(1),
+			);
+			if (!row) throw new ActionRefusal("not-found", "Renewal not found.");
+			const actor = await authorize("deploy", { type: "project", id: row.projectId });
+			const withdrawn = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) =>
+				cancelPendingRenewal(tx, row.environmentId, actor.userId, input.renewalId),
+			);
+			if (!withdrawn) throw new ActionRefusal("conflict", "This renewal is no longer waiting.");
+			recordActivity(
+				actor,
+				"verify_exception.renewal_withdrawn",
+				row.renewsJobId ? { type: "job", id: row.renewsJobId } : { type: "project", id: row.projectId },
+			);
+			return { renewalId: input.renewalId };
 		},
 	})(raw);
 }

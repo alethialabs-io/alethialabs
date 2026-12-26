@@ -182,5 +182,8 @@
 	"exportTooManyEnvs": "That is more than 100 environments. Export one environment, or production only.",
 	"exportTooManyReceipts": "That is more than 500 receipts. Export one environment, or production only.",
 	"exportTooBig": "That bundle would be over 64 MiB. Export one environment, or production only.",
-	"exportRateLimited": "You have prepared 10 bundles in the last hour. Try again later."
+	"exportRateLimited": "You have prepared 10 bundles in the last hour. Try again later.",
+	"exceptionNoEnd": "This exception has no end to renew from.",
+	"renewalNotFound": "Renewal not found.",
+	"renewalNotWaiting": "This renewal is no longer waiting."
 }

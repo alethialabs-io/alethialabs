@@ -48,5 +48,20 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ environmentId: envOf(s, org) }),
 			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
 		},
+		// The Exception window's read (S4): the org's limit and the environment's waiting renewal,
+		// addressed by the environment. It names the environment only when the reader may see it.
+		"evidence.exceptionContext": {
+			kind: "by-id",
+			input: (s, org) => ({ environmentId: envOf(s, org) }),
+			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
+		},
+		// The settings card's read of the org's exception limit (S4). No org has set one, so both answer
+		// the default; the claim is the outcome — the address, not the session, decides it.
+		"evidence.exceptionPolicy": {
+			kind: "gated",
+			reason: "no seeded org sets a limit, so the answer carries no marker of whose org it is",
+			input: undefined,
+			enterprise: { x: "ok", y: "ok" },
+		},
 	},
 };

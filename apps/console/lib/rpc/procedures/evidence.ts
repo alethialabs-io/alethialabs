@@ -192,6 +192,8 @@ export async function readEnvironmentDriftChecks(input: z.infer<typeof driftChec
 
 /** What the exception windows need beyond the page row: the org's limit and a waiting renewal. */
 export interface ExceptionContext {
+	/** The environment this answered for: set only when it is the reader's to see. */
+	environmentId: string | null;
 	/** The longest an exception may run in this organization, in hours (S4: the owner's setting, else 168). */
 	capHours: number;
 	/** The preset lengths within that limit, in hours. */
@@ -222,6 +224,7 @@ export async function readExceptionContext(input: z.infer<typeof exceptionContex
 		byName = person?.name ?? null;
 	}
 	return {
+		environmentId: visible && input.environmentId ? input.environmentId : null,
 		capHours: policy.capHours,
 		presets: presetsWithin(policy.capHours),
 		renewal: renewal ? { ...renewal, byName } : null,

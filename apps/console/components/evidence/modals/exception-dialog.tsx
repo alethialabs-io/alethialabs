@@ -5,13 +5,18 @@
 // The Exception window (`open=exception&job=<deploy job>`; SPEC §2.4 "view", MODALS.md "Exception").
 // An exception is `jobs.verify_override` on ONE deploy: the controls it lets through, the reason, who
 // recorded it and when it ends, sealed into that deploy's receipt. Verdict first ("In force until …"),
-// then the facts, then the one line on what happens when it ends. Ending early (S3), renewing (S4) and
-// recording one from a stopped deploy (S2) are their own steps in this window once those server
-// actions ship; until then this window offers nothing it cannot do.
+// then the facts, then the one line on what happens when it ends. Ending early (S3, `mode=end`),
+// renewing (S4, `mode=renew`) and recording one from a stopped deploy (S2, `mode=new`) are its steps.
+//
+// The window reads its own context (`evidence.exceptionContext`): the organization's limit and a
+// renewal waiting for the next deploy. While that reads, the body is a skeleton; if it fails, the
+// window says so with a retry, and the exception itself is untouched. Renew leads the footer once the
+// exception ends within three days; before that, End and Renew are equal secondary actions.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatDate, formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
+import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Textarea } from "@repo/ui/textarea";
 import { ShieldEllipsis, ShieldOff } from "lucide-react";
@@ -19,14 +24,16 @@ import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { endExceptionAction } from "@/app/server/actions/evidence-exceptions";
+import { endExceptionAction, withdrawRenewalAction } from "@/app/server/actions/evidence-exceptions";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
+import type { ExceptionContext } from "@/lib/rpc/procedures/evidence";
 import { inForceOf, isEnding } from "../evidence-derive";
 import type { ExceptionMode } from "../evidence-url";
 import { ExceptionNew } from "./exception-new";
+import { ExceptionRenew } from "./exception-renew";
 import {
 	EvidenceDialog,
 	EvidenceDialogBody,
@@ -37,7 +44,15 @@ import {
 	VerdictBand,
 	useCheckName,
 } from "./evidence-dialog";
-import { WindowEmpty } from "./window-states";
+import { WindowEmpty, WindowError } from "./window-states";
+
+/** The window's own read, as the modal host hands it over. */
+export interface ExceptionContextRead {
+	data: ExceptionContext | undefined;
+	isPending: boolean;
+	isError: boolean;
+	refetch: () => void;
+}
 
 /** The end step's form: an optional note, bounded as the server bounds it. */
 const endSchema = z.object({ note: z.string().trim().max(500) });
@@ -48,7 +63,7 @@ export function ExceptionDialog({
 	scope,
 	jobId,
 	now,
-	capHours,
+	context,
 	mode,
 	onMode,
 	onClose,
@@ -58,9 +73,9 @@ export function ExceptionDialog({
 	scope: string;
 	jobId: string | null;
 	now: number;
-	/** The longest an exception may run in this organization, in hours. */
-	capHours: number;
-	/** `end` is the second step: confirm ending it, with an optional note (`mode=end`). */
+	/** The organization's limit and a waiting renewal (`evidence.exceptionContext`). */
+	context: ExceptionContextRead;
+	/** `end` confirms ending it, with an optional note; `renew` sets what the next deploy carries; `new` grants one. */
 	mode: ExceptionMode;
 	onMode: (mode: ExceptionMode) => void;
 	onClose: () => void;
@@ -75,16 +90,45 @@ export function ExceptionDialog({
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const form = useForm<z.infer<typeof endSchema>>({ resolver: zodResolver(endSchema), defaultValues: { note: "" } });
 	const end = useActionMutation(endExceptionAction, {
-		invalidates: [orpc.evidence.page.key()],
+		invalidates: [orpc.evidence.page.key(), orpc.evidence.exceptionContext.key()],
 		// The window closes onto the chain, which no longer shows the exception: that is the answer.
 		outcome: { on: "screen" },
 		onRefusal: (error) => setRefusal(error.message),
 		// Ended: it is no longer in force, so there is nothing left to show in this window.
 		onSuccess: () => onClose(),
 	});
+	const withdraw = useActionMutation(withdrawRenewalAction, {
+		invalidates: [orpc.evidence.exceptionContext.key()],
+		successMessage: t("renewal.withdrawnToast"),
+		onRefusal: (error) => setRefusal(error.message),
+	});
+
+	// The window's own read: a skeleton while it reads, a retry if it fails. The page behind is untouched.
+	if (!context.data) {
+		return (
+			<EvidenceDialog onClose={onClose}>
+				<EvidenceDialogHeader provider={row.provider} title={t("title")} scope={scope} />
+				<EvidenceDialogBody>
+					{context.isError ? (
+						<WindowError
+							title={t("contextErrorTitle")}
+							description={t("contextErrorDescription")}
+							onRetry={context.refetch}
+						/>
+					) : (
+						<div className="space-y-3" aria-busy="true">
+							<Skeleton className="h-16 w-full rounded-md" />
+							<Skeleton className="h-32 w-full rounded-md" />
+						</div>
+					)}
+				</EvidenceDialogBody>
+			</EvidenceDialog>
+		);
+	}
+	const ctx = context.data;
 
 	if (mode === "new") {
-		return <ExceptionNew row={row} scope={scope} capHours={capHours} now={now} onClose={onClose} onQueued={onClose} />;
+		return <ExceptionNew row={row} scope={scope} capHours={ctx.capHours} now={now} onClose={onClose} onQueued={onClose} />;
 	}
 
 	if (!w) {
@@ -105,6 +149,31 @@ export function ExceptionDialog({
 	const sealing = live?.jobId === w.jobId ? live.receipt : row.verify?.jobId === w.jobId ? row.verify.receipt : null;
 	const sealedHere = Boolean(sealing?.receipt.exception);
 	const exceptionJobId = w.jobId;
+	const expiry = w.expiry;
+	// Renewing needs an end to count from, and an exception still in force.
+	const renewable = w.active && expiry !== null;
+	// A renewal belongs to this window only when it renews THIS exception.
+	const renewal = ctx.renewal && ctx.renewal.renewsJobId === w.jobId ? ctx.renewal : null;
+
+	if (mode === "renew" && renewable && expiry) {
+		return (
+			<ExceptionRenew
+				provider={row.provider}
+				scope={scope}
+				waiver={{ ...w, expiry }}
+				context={ctx}
+				stillFails={
+					row.verify
+						? row.verify.report.controls.some((c) => w.controls.includes(c.id) && c.status === "fail")
+						: null
+				}
+				now={now}
+				onBack={() => onMode("view")}
+				onClose={onClose}
+				onRenewed={() => onMode("view")}
+			/>
+		);
+	}
 
 	if (mode === "end") {
 		const noteError = form.formState.errors.note?.message;
@@ -218,6 +287,37 @@ export function ExceptionDialog({
 						<q>{w.reason}</q>
 					</Fact>
 					<Fact term={t("recorded")}>{formatDate(w.createdAt, "datetime", undefined, locale)}</Fact>
+					{renewal ? (
+						<Fact term={t("renewal.label")}>
+							<span className="block">
+								{Date.parse(renewal.expiry) > now
+									? t("renewal.waiting", { when: formatDate(renewal.expiry, "datetime", undefined, locale) })
+									: t("renewal.expired", { when: formatDate(renewal.expiry, "datetime", undefined, locale) })}
+							</span>
+							<q className="mt-0.5 block text-text-secondary">{renewal.reason}</q>
+							<span className="mt-0.5 block text-ui-sm text-text-tertiary">
+								{renewal.byName
+									? t("renewal.by", {
+											name: renewal.byName,
+											when: formatRelative(renewal.createdAt, new Date(now), locale),
+										})
+									: t("renewal.byUnknown", { when: formatRelative(renewal.createdAt, new Date(now), locale) })}
+							</span>
+							<Button
+								type="button"
+								variant="link"
+								size="sm"
+								className="mt-1 h-auto px-0"
+								pending={withdraw.isPending}
+								onClick={() => {
+									setRefusal(null);
+									withdraw.mutate({ renewalId: renewal.id });
+								}}
+							>
+								{t("renewal.withdraw")}
+							</Button>
+						</Fact>
+					) : null}
 					{sealedHere ? (
 						<Fact term={t("sealed")}>
 							{t("sealedValue")}{" "}
@@ -232,6 +332,11 @@ export function ExceptionDialog({
 					) : null}
 				</FactGroup>
 				<p className="text-ui-md leading-relaxed text-text-secondary">{t("whenEnds")}</p>
+				{refusal ? (
+					<p role="alert" className="text-ui-md text-destructive">
+						{refusal}
+					</p>
+				) : null}
 			</EvidenceDialogBody>
 			<EvidenceDialogFooter>
 				<Button variant="outline" onClick={onClose}>
@@ -240,6 +345,11 @@ export function ExceptionDialog({
 				<Button variant="outline" onClick={() => onMode("end")}>
 					{t("end")}
 				</Button>
+				{renewable ? (
+					<Button variant={ending ? "default" : "outline"} onClick={() => onMode("renew")}>
+						{t("renew")}
+					</Button>
+				) : null}
 			</EvidenceDialogFooter>
 		</EvidenceDialog>
 	);
