@@ -16,7 +16,7 @@ import { alertPath } from "@/lib/ai/mcp/read-deps";
 import { orgSlugOf } from "@/lib/approvals/http";
 import { authorizeCli } from "@/lib/authz/guard";
 import { alertStatus } from "@/lib/db/schema/enums";
-import { queryAlertsPage } from "@/lib/queries/alerts-feed";
+import { alertWire, queryAlertsPage } from "@/lib/queries/alerts-feed";
 import { KEYSET_DEFAULT_LIMIT, KEYSET_MAX_LIMIT, keysetCursorSchema } from "@/lib/queries/keyset";
 
 /** The list's query, validated. */
@@ -76,6 +76,6 @@ export async function GET(req: Request) {
 	);
 	// One slug read for the page, not one per row: every row is in the caller's org.
 	const slug = page.rows.length ? await orgSlugOf(actor.orgId) : null;
-	const alerts = page.rows.map((row) => ({ ...row, console_path: alertPath(slug, row.id) }));
+	const alerts = page.rows.map((row) => alertWire(row, alertPath(slug, row.id)));
 	return NextResponse.json({ alerts, next_cursor: page.nextCursor });
 }
