@@ -4,10 +4,13 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { useTranslations } from "next-intl";
+import { useSystemBanner } from "@repo/ui/system-banner";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { useRealtimeConnection } from "@/hooks/use-realtime";
+import { markVersionSkew } from "@/lib/actions/version-skew";
+import { currentBuildId, isBuildSkew } from "@/lib/build-id";
 import { getQueryClient } from "@/lib/query/client";
 import { startRealtime } from "@/lib/realtime/client/runtime";
 import { tenantSegment } from "@/lib/rpc/client";
@@ -42,6 +45,9 @@ export function RealtimeMount() {
 			queryClient: getQueryClient(tenant),
 			// The address is no longer ours to read: let the server decide what to render instead.
 			onRemoved: () => router.refresh(),
+			// The handshake names the server's build: a different one from this page's means Alethia
+			// was updated under it (the new-version banner, and `stale-client` failures, #10094).
+			onServerBuild: (build) => markVersionSkew(isBuildSkew(currentBuildId(), build)),
 		});
 	}, [userId, tenant, router]);
 
@@ -54,48 +60,32 @@ export function RealtimeMount() {
 }
 
 /**
- * Where the notice sits: centred just under the shell header. Toasts are bottom-centre
- * (`app/layout.tsx`), and the notice used to be fixed bottom-centre on the same rung, so a toast and
- * "Live updates paused" drew over each other. The header's own centre is the breadcrumb, so the
- * notice hangs below it, offset by the header's height variable rather than a number of its own.
- */
-export const CONNECTION_NOTICE_POSITION =
-	"pointer-events-none fixed top-[calc(var(--shell-header-h)+0.5rem)] left-1/2 z-[var(--z-toast)] -translate-x-1/2";
-
-/**
- * A deliberately minimal "live updates paused" notice. Its visual design is the maintainer's call
- * (#6115); this is the smallest thing that meets R7: visible, announced politely, on the toast rung.
- * The live region is always in the DOM so a screen reader hears the text when it appears.
+ * "Live updates paused", raised into the shell's one banner slot at its lowest priority (SPEC §5.6,
+ * which closes the design question #6115 left open). It used to be a fixed pill under the header on
+ * the toast rung; the slot is in the document flow, so it covers nothing, and its status region is
+ * present from page load, so the sentence is announced politely when it appears. Reload is its action.
  *
- * A stream that reports `signed-out` ends the session state, and the notice then says nothing: the
+ * A stream that reports `signed-out` ends the session state, and the banner then says nothing: the
  * session-ended dialog is what the person is shown, whichever source ended the session, and a
- * "retrying" line behind it would be about a stream that cannot come back.
+ * "paused" line behind it would be about a stream that cannot come back.
  */
 function ConnectionIndicator() {
 	const { state, hasBeenLive, noticeable } = useRealtimeConnection();
 	const t = useTranslations("shell.realtime");
+	const words = useTranslations("shell.banner");
 	const sessionEnded = useSessionState((session) => session.status === "ended");
 	useEffect(() => {
 		if (state === "signed-out") endSession();
 	}, [state]);
-	const text =
-		!noticeable || sessionEnded || state === "signed-out"
-			? ""
+	const reload = useCallback(() => window.location.reload(), []);
+	const quiet = !noticeable || sessionEnded || state === "signed-out";
+	useSystemBanner(
+		"live-paused",
+		quiet
+			? null
 			: hasBeenLive
-				? t("paused")
-				: t("connecting"); // nothing was live yet, so nothing is "paused"
-	return (
-		<div
-			role="status"
-			aria-live="polite"
-			data-slot="realtime-notice"
-			className={CONNECTION_NOTICE_POSITION}
-		>
-			{text ? (
-				<span className="border border-border bg-background px-3 py-1.5 text-ui-sm text-text-secondary shadow-sm">
-					{text}
-				</span>
-			) : null}
-		</div>
+				? { message: t("paused"), action: { label: words("reload"), onSelect: reload } }
+				: { message: t("connecting") }, // nothing was live yet, so nothing is "paused"
 	);
+	return null;
 }

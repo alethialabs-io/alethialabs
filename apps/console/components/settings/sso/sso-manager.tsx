@@ -142,7 +142,7 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 
 	const removal = useActionMutation(deleteSsoProvider, {
 		invalidates: ssoReadKeys(),
-		successMessage: t("manager.removed"),
+		outcome: { on: "screen" },
 		onSuccess: () => {
 			setSelectedId(null);
 		},
@@ -326,7 +326,9 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				description={t("manager.removeDescription")}
 				confirmLabel={t("manager.removeConfirm")}
 				pendingLabel={t("manager.removing")}
-				severity={{ level: "confirm" }}
+				// Rung 2 of the confirmation ladder (#10094): members who sign in through this provider
+				// lose their way in, so its name is typed before the removal can be confirmed.
+				severity={{ level: "typed", subject: deletingName }}
 				gate={
 					lastVerified ? (
 						<div className="space-y-2 rounded-md border border-border bg-surface px-4 py-3" data-slot="sso-last-verified">
@@ -407,17 +409,19 @@ function ProviderDetail({
 
 	const testing = useActionMutation(testSsoProvider, {
 		invalidates: [],
+		outcome: { on: "screen" }, // the test's result renders in place
 		onSuccess: (result) => setTest(result),
 	});
 	const minting = useActionMutation(requestSsoDomainVerification, {
 		invalidates: [],
+		outcome: { on: "screen" },
 		onSuccess: (token) => setDns(token),
 	});
 	// The commonest answer here is a refusal — the TXT record is not visible yet — and it is the one
 	// sentence the admin needs; the mutation contract shows it verbatim (#5445).
 	const verifying = useActionMutation(verifySsoDomain, {
 		invalidates: ssoReadKeys(),
-		successMessage: t("domainVerifiedToast"),
+		outcome: { on: "screen" },
 	});
 	const busy = testing.isPending || minting.isPending || verifying.isPending || removing;
 
