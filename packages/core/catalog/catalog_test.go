@@ -219,7 +219,7 @@ func TestOfferedClouds(t *testing.T) {
 	for _, p := range c.Live.Providers {
 		all = append(all, p.Slug)
 	}
-	wantAll := []string{"aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo"}
+	wantAll := []string{"aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo", "ovh"}
 	if !slices.Equal(all, wantAll) {
 		t.Fatalf("connectable clouds = %v, want %v (catalog.json order)", all, wantAll)
 	}
@@ -233,7 +233,7 @@ func TestOfferedClouds(t *testing.T) {
 			t.Errorf("Offered(%q) = false, want true", slug)
 		}
 	}
-	for _, slug := range []string{"digitalocean", "civo"} {
+	for _, slug := range []string{"digitalocean", "civo", "ovh"} {
 		if c.Offered(slug) {
 			t.Errorf("Offered(%q) = true, want false", slug)
 		}

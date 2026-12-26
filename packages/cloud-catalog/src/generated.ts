@@ -6,7 +6,7 @@
 // Run `pnpm -C apps/console run gen:catalog` to regenerate.
 
 /** Every cloud an account can be connected for. */
-export type CloudSlug = "aws" | "gcp" | "azure" | "alibaba" | "digitalocean" | "hetzner" | "civo";
+export type CloudSlug = "aws" | "gcp" | "azure" | "alibaba" | "digitalocean" | "hetzner" | "civo" | "ovh";
 
 /** Whether the product offers a cloud: `available`, or `hidden` (code kept, not offered). */
 export type CloudAvailability = "available" | "hidden";
@@ -19,7 +19,8 @@ export const ALL_CLOUDS: readonly CloudSlug[] = [
 	"alibaba",
 	"digitalocean",
 	"hetzner",
-	"civo"
+	"civo",
+	"ovh"
 ];
 
 /** The clouds the product offers at build time. */
@@ -34,7 +35,8 @@ export const AVAILABLE_CLOUDS: readonly CloudSlug[] = [
 /** The clouds whose code is kept but which are not offered. */
 export const HIDDEN_CLOUDS: readonly CloudSlug[] = [
 	"digitalocean",
-	"civo"
+	"civo",
+	"ovh"
 ];
 
 /** The offered clouds a cluster can be provisioned on (the rest can only be connected). */
@@ -54,7 +56,8 @@ export const CLOUD_AVAILABILITY: Record<CloudSlug, CloudAvailability> = {
 	"alibaba": "available",
 	"digitalocean": "hidden",
 	"hetzner": "available",
-	"civo": "hidden"
+	"civo": "hidden",
+	"ovh": "hidden"
 };
 
 /** The short display name per cloud. */
@@ -65,5 +68,6 @@ export const CLOUD_LABELS: Record<CloudSlug, string> = {
 	"alibaba": "Alibaba",
 	"digitalocean": "DO",
 	"hetzner": "Hetzner",
-	"civo": "Civo"
+	"civo": "Civo",
+	"ovh": "OVHcloud"
 };

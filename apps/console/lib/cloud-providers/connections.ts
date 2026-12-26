@@ -68,6 +68,7 @@ const PENDING_NAME: Record<CloudProvider, string> = {
 	digitalocean: "DigitalOcean Connection (Pending)",
 	hetzner: "Hetzner Connection (Pending)",
 	civo: "Civo Connection (Pending)",
+	ovh: "OVHcloud Connection (Pending)",
 };
 
 export type InitResult = { identityId: string; externalId?: string };
