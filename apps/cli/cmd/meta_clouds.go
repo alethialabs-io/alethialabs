@@ -99,6 +99,39 @@ var metaClouds = []cmdmeta.Meta{
 			{Cmd: "alethia connector remove gcp --yes", Note: "Disconnect without the question, from a script"},
 		},
 	},
+	// Storing a credential runs the provider check and records its verdict each time, so a second run
+	// is a new write, not a repeat; a git connector is only handed off. Secret fields never come from
+	// a flag value (--from-env, --secret-stdin or a no-echo prompt).
+	{
+		Path: "alethia connector connect", Mutates: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia connector connect", Note: "Choose the connector from a picker and answer its fields"},
+			{Cmd: "alethia connector connect cloudflare", Note: "Connect Cloudflare; the API token is asked for without echo"},
+			{
+				Cmd:  "alethia connector connect ghcr --field username=octocat --from-env password=GHCR_TOKEN",
+				Note: "Connect the GitHub container registry from a script",
+			},
+			{Cmd: "printf %s \"$QUAY_TOKEN\" | alethia connector connect quay --field username=robot --secret-stdin", Note: "Connect Quay with the password on stdin"},
+			{Cmd: "alethia connector connect github", Note: "Print where GitHub is connected in the console"},
+		},
+	},
+	// The same name twice leaves the account as the first run did.
+	{
+		Path: "alethia connector rename", Mutates: true, Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia connector rename", Note: "Choose the account from a picker and type its name"},
+			{Cmd: "alethia connector rename aws production", Note: "Rename the AWS account"},
+		},
+	},
+	// A second run finds the connection already gone and refuses as not found; it removes nothing more.
+	{
+		Path: "alethia connector disconnect", Mutates: true, Destructive: true, Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia connector disconnect", Note: "Choose the connection from a picker"},
+			{Cmd: "alethia connector disconnect cloudflare", Note: "Remove the Cloudflare credential, after the question"},
+			{Cmd: "alethia connector disconnect cloudflare --yes", Note: "The same, from a script"},
+		},
+	},
 	{Path: "alethia provider", Group: groupInspect},
 	{
 		Path: "alethia provider status", Idempotent: true, Output: cmdmeta.OutputTable,

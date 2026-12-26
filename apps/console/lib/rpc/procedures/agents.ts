@@ -74,6 +74,18 @@ export async function readServiceTokenPermissions(): Promise<ServiceTokenPermiss
 	return { canManageTokens: tokens.allowed, canManageAgents: agents.allowed };
 }
 
+/**
+ * The connected-agents board's read for `actor`, who passed `org:view`: only their own live grants in
+ * the addressed org, in their row scope. `alethia agent connections list` reads the same function.
+ */
+export async function readConnectedAgents(actor: Actor): Promise<ConnectedAgentsRead> {
+	return withActorScope(actor, async (tx) => ({
+		connected: await listConnectedAgents(tx, actor.orgId, actor.userId),
+		catalog: AGENT_APPS,
+		agentAccessEnabled: (await readAgentPolicy(tx, actor.orgId)).agentAccessEnabled,
+	}));
+}
+
 /** A facet's selected values, as the URL carries them. */
 const facetValues = z.array(z.string().max(64)).max(20).optional();
 
@@ -102,10 +114,6 @@ export const agentsRouter = {
 		}),
 	connected: query.handler(async (): Promise<ConnectedAgentsRead> => {
 		const actor = await authorizeQuiet("view", { type: "org" });
-		return withActorScope(actor, async (tx) => ({
-			connected: await listConnectedAgents(tx, actor.orgId, actor.userId),
-			catalog: AGENT_APPS,
-			agentAccessEnabled: (await readAgentPolicy(tx, actor.orgId)).agentAccessEnabled,
-		}));
+		return readConnectedAgents(actor);
 	}),
 };
