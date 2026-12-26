@@ -60,7 +60,7 @@ alethia
 │       ├── list [--team <n>]
 │       ├── add [user_id] [--team <n>] [--email <e>]
 │       └── remove [user_id] [--team <n>] [--email <e>] [-y/--yes]
-├── connector                        # connect clouds; list and show every connection
+├── connector                        # connect clouds and connectors; list, show and disconnect every connection
 │   ├── gcp [--project <id>] [--manual] [--wif-config <f>]
 │   ├── aws [--region <r>] [--role-name <n>] [--manual] [--script] [--role-arn <arn>]
 │   ├── azure [--subscription <id>] [--manual] [--tenant-id <id>] [--client-id <id>]
@@ -68,7 +68,10 @@ alethia
 │   ├── hetzner [--token <t>] [--token-stdin] [--s3-access-key <k>] [--s3-secret-key <k>]
 │   ├── list [--kind <k>] [--state <s>]
 │   ├── remove [provider] [-y/--yes]
-│   └── show [connection-id|provider]
+│   ├── show [connection-id|provider]
+│   ├── connect [connector] [--field k=v] [--from-env k=VAR] [--secret-stdin]   # registries, charts, secrets, observability, DNS
+│   ├── rename [provider|id] [name]
+│   └── disconnect [connection-id|provider] [-y/--yes]
 ├── project
 │   ├── list
 │   ├── get [project_name] [--open]   # asks when omitted
@@ -115,6 +118,9 @@ alethia
 ├── agent                             # alias: agents — inspect agent identities, connect coding agents
 │   ├── list
 │   ├── get [agent_id]                # asks when omitted
+│   ├── connections                   # the agent apps you connected
+│   │   ├── list
+│   │   └── revoke [connection-id] [-y/--yes]
 │   └── setup [--client <c>…] [--project <p>] [--read-only]   # MCP config + AGENTS.md for Claude Code, Cursor, Codex, VS Code
 ├── addon                             # alias: addons — marketplace add-ons (-p/--project · -e/--env)
 │   ├── list
@@ -296,10 +302,13 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia connector alibaba` | Connect an Alibaba Cloud account | Changes, `--dry-run` |
 | `alethia connector aws` | Connect an AWS account | Changes, `--dry-run` |
 | `alethia connector azure` | Connect an Azure subscription | Changes, `--dry-run` |
+| `alethia connector connect` | Connect a registry, chart repository, secret store, observability or DNS connector | Changes |
+| `alethia connector disconnect` | Disconnect any connection | Removes |
 | `alethia connector gcp` | Connect a Google Cloud project | Changes, `--dry-run` |
 | `alethia connector hetzner` | Connect a Hetzner Cloud account | Changes, `--dry-run` |
 | `alethia connector list` | List the organization's connections | Reads only |
 | `alethia connector remove` | Disconnect a cloud account | Removes, `--dry-run` |
+| `alethia connector rename` | Rename a cloud account | Changes |
 | `alethia connector show` | Show one connection | Reads only |
 | `alethia export` | Write a project, or one environment of it, as alethia.yaml | Reads only |
 | `alethia fleet list` | List the managed fleet's warm pools | Reads only |
@@ -367,6 +376,8 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 
 | Command | What it does | Effect |
 | --- | --- | --- |
+| `alethia agent connections list` | List the agent apps you connected | Reads only |
+| `alethia agent connections revoke` | Disconnect an agent app you connected | Removes |
 | `alethia agent get` | Show an agent identity's persona, mission, and tool scope | Reads only |
 | `alethia agent list` | List the agent identities you can see | Reads only |
 | `alethia agent setup` | Connect Claude Code, Cursor, Codex or VS Code to this control plane | Changes, `--dry-run` |

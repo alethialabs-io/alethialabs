@@ -179,8 +179,24 @@ func connEnv(t *testing.T, cfg connFakeAPI) func(args ...string) error {
 			_ = enc.Encode(map[string]interface{}{
 				"networks": []map[string]interface{}{}, "subnets": []map[string]interface{}{}, "regions": []string{},
 			})
+		case p == "/api/cli/connections" && r.Method == http.MethodPost:
+			var body struct {
+				Slug string `json:"slug"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			w.WriteHeader(http.StatusCreated)
+			_ = enc.Encode(map[string]interface{}{"connected": map[string]interface{}{"provider": body.Slug, "verified": true, "message": nil}})
+		case strings.HasPrefix(p, "/api/cli/connections/") && r.Method == http.MethodPatch:
+			var body struct {
+				Name string `json:"name"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			_ = enc.Encode(map[string]interface{}{"renamed": map[string]interface{}{"id": strings.TrimPrefix(p, "/api/cli/connections/"), "name": body.Name}})
+		case strings.HasPrefix(p, "/api/cli/connections/") && r.Method == http.MethodDelete && cfg.connections != nil:
+			id := strings.TrimPrefix(p, "/api/cli/connections/")
+			_ = enc.Encode(map[string]interface{}{"disconnected": map[string]interface{}{"id": id, "provider": "cloudflare"}})
 		case p == "/api/cli/connections" && cfg.connections != nil:
-			_ = enc.Encode(map[string]interface{}{"connections": cfg.connections})
+			_ = enc.Encode(map[string]interface{}{"connections": cfg.connections, "connectors_url": "https://console.example/acme/~/connectors"})
 		case strings.HasPrefix(p, "/api/cli/connections/") && cfg.connections != nil:
 			id := strings.TrimPrefix(p, "/api/cli/connections/")
 			for _, c := range cfg.connections {
@@ -216,6 +232,8 @@ func connEnv(t *testing.T, cfg connFakeAPI) func(args ...string) error {
 
 	t.Setenv("ALETHIA_WEB_ORIGIN", srv.URL)
 	t.Setenv("ALETHIA_NO_UPDATE_CHECK", "1")
+	// The secret `connector connect`'s complete case reads with --from-env.
+	t.Setenv("CONN_TEST_SECRET", "not-a-real-secret")
 
 	return func(args ...string) error {
 		execRootArgs(args)
@@ -256,6 +274,10 @@ func connResetConnectorFlags(t *testing.T) {
 		connectorRemoveYes = false
 		connectorListKind = ""
 		connectorListState = ""
+		connectorConnectFields = nil
+		connectorConnectFromEnv = nil
+		connectorConnectSecretStdin = false
+		connectorDisconnectYes = false
 	}
 	reset()
 	t.Cleanup(reset)
@@ -1552,6 +1574,9 @@ var connCompleteCases = []struct {
 	{"connector hetzner", []string{"connector", "hetzner", "--token", "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh", "--s3-access-key", "AK", "--s3-secret-key", "SK"}},
 	{"connector list", []string{"connector", "list", "--output", "json"}},
 	{"connector show", []string{"connector", "show", "aws", "--output", "json"}},
+	{"connector connect", []string{"connector", "connect", "ghcr", "--field", "username=octocat", "--from-env", "password=CONN_TEST_SECRET"}},
+	{"connector rename", []string{"connector", "rename", "aws", "production"}},
+	{"connector disconnect", []string{"connector", "disconnect", "aws", "--yes"}},
 	{"connector remove", []string{"connector", "remove", "aws", "--yes"}},
 	{"cloud inventory", []string{"cloud", "inventory", "aws", "--output", "json"}},
 	{"provider status", []string{"provider", "status", "aws", "--output", "json"}},
@@ -1612,6 +1637,11 @@ var connRefusalCases = []struct {
 	{"connector hetzner · no token", []string{"connector", "hetzner"}, []string{"--token", "--token-stdin"}},
 	{"connector remove · no provider", []string{"connector", "remove"}, []string{"provider"}},
 	{"connector show · no connection", []string{"connector", "show"}, []string{"connection id", "provider"}},
+	{"connector connect · no connector", []string{"connector", "connect"}, []string{"connector slug"}},
+	{"connector connect · no secret", []string{"connector", "connect", "cloudflare"}, []string{"--from-env api_token=VAR", "--secret-stdin"}},
+	{"connector rename · no account", []string{"connector", "rename"}, []string{"provider", "cloud-identity id"}},
+	{"connector rename · no name", []string{"connector", "rename", "aws"}, []string{"second argument"}},
+	{"connector disconnect · no connection", []string{"connector", "disconnect"}, []string{"connection id", "provider"}},
 	{"cloud inventory · no account", []string{"cloud", "inventory"}, []string{"provider"}},
 	{"provider status · no provider", []string{"provider", "status"}, []string{"provider"}},
 	{"provider verify · no provider", []string{"provider", "verify"}, []string{"provider"}},
@@ -2142,7 +2172,9 @@ func TestConnField_ProviderSlugSetComesFromTheGeneratedEnum(t *testing.T) {
 // a Hetzner user it could not connect their cloud.
 // connectorFamilyVerbs are the `connector` subcommands that act on connections rather than connect a
 // cloud.
-var connectorFamilyVerbs = map[string]bool{"list": true, "remove": true, "show": true}
+var connectorFamilyVerbs = map[string]bool{
+	"list": true, "remove": true, "show": true, "connect": true, "rename": true, "disconnect": true,
+}
 
 func TestConnField_ProviderNamesAreDerivedFromTheSubcommands(t *testing.T) {
 	// Every cloud that has a connector is offered as the catalog ships (no hidden cloud has a
