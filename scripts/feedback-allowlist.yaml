@@ -52,6 +52,11 @@ entries:
     count: 1
     lifts: "#10094"
     lane: connectors
+  - rule: F2
+    file: apps/console/components/evidence/modals/export-dialog.tsx
+    count: 1
+    lifts: "#10094"
+    lane: evidence
   - rule: F3
     file: apps/console/components/account/security/sign-in-security.tsx
     count: 2
