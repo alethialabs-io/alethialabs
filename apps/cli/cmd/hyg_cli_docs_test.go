@@ -88,6 +88,8 @@ var docsGroups = map[string]string{
 	"proposal": "proposal",
 	// The instance license of a self-managed instance (#8937): status and check.
 	"license": "license",
+	// Approval requests, read-only (CLI/console parity, 2026-12-26): list and get.
+	"approvals": "approvals",
 }
 
 // docsRepoRoot is the repo root as seen from apps/cli/cmd.

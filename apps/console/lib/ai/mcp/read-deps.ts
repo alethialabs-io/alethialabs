@@ -12,10 +12,14 @@ import { catalogTools, offeredProvisioningClouds } from "@/lib/ai/tools/compose"
 import { docsTools } from "@/lib/ai/tools/docs";
 import { readTools } from "@/lib/ai/tools/read";
 import { scannerTools } from "@/lib/ai/tools/scanner";
-import { authorize, currentActor } from "@/lib/authz/guard";
+import { authorize, authorizeQuiet, currentActor } from "@/lib/authz/guard";
+import { cliViewableProjectIds } from "@/lib/cli/project-access";
+import { withActorScope } from "@/lib/db";
+import { queryApprovalsPage, readApprovalDetail } from "@/lib/queries/approvals";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { stripDesignCredentials } from "@/lib/cloud-providers/credential-knobs";
-import { orgSlugOf } from "@/lib/approvals/http";
+import { approvePath, approvePathForOrg, orgSlugOf } from "@/lib/approvals/http";
+import { approvalsPath } from "@/lib/approvals/paths";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
 import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
@@ -77,6 +81,35 @@ export const defaultReadDeps: ReadDeps = {
 			})),
 			nextCursor: page.nextCursor,
 		};
+	},
+	// The approvals page's own read (lib/rpc/procedures/approvals.ts `list`): `view` on the org, then
+	// the requests of the projects the caller may view, in SQL, one keyset page. The project set is the
+	// PDP's answer for the WHOLE actor (`cliViewableProjectIds`), so a connection limited to some
+	// projects lists only theirs. Nothing here decides a request.
+	listApprovalsPage: async ({ projectId, environmentId, status, cursor, limit }) => {
+		const actor = await authorizeQuiet("view", { type: "org" });
+		const viewable = await cliViewableProjectIds(actor);
+		const projectIds = projectId === undefined ? viewable : viewable.filter((id) => id === projectId);
+		const page = await withActorScope(actor, (tx) =>
+			queryApprovalsPage(
+				tx,
+				actor.orgId,
+				projectIds,
+				{ status, environment: environmentId === undefined ? undefined : [environmentId] },
+				{ cursor, limit },
+			),
+		);
+		const slug = page.rows.length ? await orgSlugOf(actor.orgId) : null;
+		return {
+			items: page.rows.map((row) => ({ ...row, approve_path: slug ? approvalsPath(slug, row.id) : approvePath(row.id) })),
+			nextCursor: page.nextCursor,
+		};
+	},
+	getApproval: async (id) => {
+		const actor = await authorizeQuiet("view", { type: "org" });
+		const projectIds = await cliViewableProjectIds(actor);
+		const approval = await withActorScope(actor, (tx) => readApprovalDetail(tx, actor.orgId, projectIds, id));
+		return approval ? { ...approval, approve_path: await approvePathForOrg(actor.orgId, approval.id) } : null;
 	},
 	listRunners: () => runInAppTool("list_runners", readTools().list_runners, {}),
 	listClusters: () => runInAppTool("list_clusters", readTools().list_clusters, {}),
