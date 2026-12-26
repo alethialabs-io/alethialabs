@@ -27,7 +27,7 @@
 // neither the value's consequence nor the upsell is shown.
 
 import { formatRelative } from "@repo/format";
-import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { EmptyState } from "@repo/ui/empty";
@@ -36,7 +36,7 @@ import { SectionHeading } from "@repo/ui/section-heading";
 import { Switch } from "@repo/ui/switch";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, Lock, Power } from "lucide-react";
+import { Bot, Power } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { updateAgentPolicy } from "@/app/server/actions/agents/policy";
@@ -282,13 +282,11 @@ export function AgentPolicyPage() {
 			{on ? null : <AccessOffBanner org={org} onTurnOn={canManage ? turnOn : null} busy={busy} />}
 
 			{canManage ? null : (
-				<Alert role="status">
-					<Lock aria-hidden />
-					<AlertTitle>{t("readOnlyTitle")}</AlertTitle>
-					<AlertDescription>
-						<p>{t("readOnlyBody", { org })}</p>
-					</AlertDescription>
-				</Alert>
+				// A read-only role on the whole page (SPEC §2 row 23): one notice at the top, not a reason per control.
+				<Notice tone="info">
+					<p className="font-medium">{t("readOnlyTitle")}</p>
+					<p className="text-text-secondary">{t("readOnlyBody", { org })}</p>
+				</Notice>
 			)}
 
 			<section aria-labelledby="agent-access-heading" className="space-y-3">
