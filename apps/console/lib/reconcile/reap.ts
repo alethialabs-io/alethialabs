@@ -183,6 +183,9 @@ export async function reapExpiredEphemeralEnvs(
 						resource_type: "project",
 						resource_id: env.id,
 						project_id: env.project_id ?? undefined,
+						environment_id: env.id,
+						// The environment is the condition: reaching DESTROYED resolves it (lib/alerts/job-failure.ts).
+						subject_key: `env:${env.id}`,
 					});
 				}
 			} catch (err) {
