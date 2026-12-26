@@ -60,8 +60,10 @@ import type { AlertChannelConfig, AlertChannelRetiredReason, AlertRuleMatch, Web
 import {
 	type ChannelInput,
 	channelInputSchema,
+	NOTICE_ONLY_NEEDS_DESTINATION,
 	policyInputSchema,
 } from "@/lib/validations/alerts";
+import { isNotice } from "@/lib/alerts/signals";
 import { log } from "@/lib/observability/log";
 
 // ── DTOs (client-safe; never carry the encrypted secret envelope) ───────────────
@@ -712,6 +714,17 @@ function assertPatternsAllowed(patterns: string[], advancedAlerting: boolean): v
 	}
 }
 
+/**
+ * Refuses a rule whose every pattern is a notice and that tells nobody: a notice never reaches
+ * in-app, so such a rule would send nothing. Any rule with an alert signal reaches in-app.
+ */
+function assertSendsSomewhere(patterns: readonly string[], channels: readonly unknown[]): void {
+	if (channels.length > 0) return;
+	if (patterns.length > 0 && patterns.every((p) => isNotice(p))) {
+		throw new FieldRefusal({ channels: [NOTICE_ONLY_NEEDS_DESTINATION] }, NOTICE_ONLY_NEEDS_DESTINATION);
+	}
+}
+
 /** Creates a policy and binds its channels. */
 export async function createPolicy(raw: z.input<typeof policyInputSchema>): Promise<ActionResult<{ id: string }>> {
 	return defineAction({
@@ -719,6 +732,7 @@ export async function createPolicy(raw: z.input<typeof policyInputSchema>): Prom
 		run: async ({ input: data }) => {
 			const actor = await managingActor();
 			assertPatternsAllowed(data.event_patterns, getEntitlements(actor).advancedAlerting);
+			assertSendsSomewhere(data.event_patterns, data.channels);
 
 			const db = getServiceDb();
 			await assertChannelsOwned(
@@ -745,7 +759,8 @@ export async function createPolicy(raw: z.input<typeof policyInputSchema>): Prom
 					})
 					.returning({ id: alertRules.id });
 
-				await tx.insert(alertRuleChannels).values(
+				if (data.channels.length > 0)
+					await tx.insert(alertRuleChannels).values(
 					data.channels.map((c) => ({
 						rule_id: created.id,
 						channel_id: c.id,
@@ -769,6 +784,7 @@ export async function updatePolicy(raw: z.input<typeof updatePolicyInput>): Prom
 		run: async ({ input: { id, ...data } }) => {
 			const actor = await managingActor();
 			assertPatternsAllowed(data.event_patterns, getEntitlements(actor).advancedAlerting);
+			assertSendsSomewhere(data.event_patterns, data.channels);
 
 			const db = getServiceDb();
 			await assertChannelsOwned(
@@ -805,7 +821,8 @@ export async function updatePolicy(raw: z.input<typeof updatePolicyInput>): Prom
 				if (!rule) throw new ActionRefusal("not-found", POLICY_NOT_FOUND);
 
 				await tx.delete(alertRuleChannels).where(eq(alertRuleChannels.rule_id, rule.id));
-				await tx.insert(alertRuleChannels).values(
+				if (data.channels.length > 0)
+					await tx.insert(alertRuleChannels).values(
 					data.channels.map((c) => ({
 						rule_id: rule.id,
 						channel_id: c.id,
@@ -864,6 +881,7 @@ export async function deletePolicy(raw: z.input<typeof idInput>): Promise<Action
 
 /** Guards that every bound channel belongs to the actor's org (no cross-org binding). */
 async function assertChannelsOwned(orgId: string, channelIds: string[]): Promise<void> {
+	if (channelIds.length === 0) return;
 	const owned = await getServiceDb()
 		.select({ id: alertChannels.id })
 		.from(alertChannels)

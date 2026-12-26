@@ -657,6 +657,20 @@ describe("createPolicy", () => {
 		expect(invalidateOrgRules).not.toHaveBeenCalled();
 	});
 
+	it("a rule with no destination is created: its alerts reach in-app, and nothing is bound", async () => {
+		const { valuesSpy } = mockDb({ selectRows: [], returningRows: [{ id: "rule-3" }] });
+		expect(await createPolicy({ ...base, channels: [] } as never)).toEqual({ ok: true, data: { id: "rule-3" } });
+		expect(valuesSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it("a notices-only rule with no destination is refused on its channels field", async () => {
+		const { valuesSpy } = mockDb({ selectRows: [], returningRows: [{ id: "rule-4" }] });
+		const result = await createPolicy({ ...base, event_patterns: ["system.job.succeeded"], channels: [] } as never);
+		expect(result).toMatchObject({ ok: false, error: { kind: "validation" } });
+		expect(JSON.stringify(result)).toContain("Notices never appear in-app");
+		expect(valuesSpy).not.toHaveBeenCalled();
+	});
+
 	it("allows authz.* patterns when advancedAlerting is enabled", async () => {
 		vi.mocked(authorize).mockResolvedValue(
 			actor({ entitlements: { alerting: true, advancedAlerting: true } }) as never,
