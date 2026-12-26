@@ -296,6 +296,21 @@ func TestCaptureIdentityIDTakesTheLabelAndRefusesWithoutOne(t *testing.T) {
 		}
 	})
 
+	t.Run("an account that cannot deploy is not a candidate", func(t *testing.T) {
+		// `connector list` lists every connection with its state, a failed account included; a
+		// stale failed account beside the live one must not make the label ambiguous.
+		run := &CLIDemoRun{Provider: "aws"}
+		out := `[{"id":"ci-old","label":"AWS (1)","provider":"aws","state":"failed","missing_permissions":[]},` +
+			`{"id":"ci-new","label":"AWS (2)","provider":"aws","state":"connected","missing_permissions":[]},` +
+			`{"id":"link:github","label":"GitHub","provider":"github","state":"connected","missing_permissions":[]}]`
+		if err := captureIdentityID(run, out); err != nil {
+			t.Fatalf("captureIdentityID: %v", err)
+		}
+		if run.IdentityID != "ci-new" {
+			t.Errorf("captured %q, want the connected account", run.IdentityID)
+		}
+	})
+
 	t.Run("an unlabelled connector is refused, naming what needs the label", func(t *testing.T) {
 		run := &CLIDemoRun{Provider: "aws"}
 		err := captureIdentityID(run, `[{"id":"ci-aws","label":"","provider":"aws"}]`)

@@ -1,0 +1,20 @@
+{
+	"connections": [
+		{
+			"id": "string",
+			"kind": "cloud",
+			"method": "cloud_account",
+			"provider": "string",
+			"provider_name": "string",
+			"label": "string",
+			"name": "string",
+			"state": "connected",
+			"detail": "string",
+			"missing_permissions": [
+				"string"
+			],
+			"scope": "org",
+			"created_at": "string"
+		}
+	]
+}

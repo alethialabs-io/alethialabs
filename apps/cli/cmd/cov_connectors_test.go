@@ -82,6 +82,9 @@ type connFakeAPI struct {
 	// asked for. It is what lets a test assert WHICH identity a provider name resolved to,
 	// rather than only that the command exited 0.
 	inventoryFor func(cloudIdentityID string)
+	// connections, when non-nil, is served by /api/cli/connections; nil answers 404, as a control
+	// plane that predates the route does.
+	connections []map[string]interface{}
 }
 
 // connRecorder records the requests the fake control plane received. The handler
@@ -176,6 +179,18 @@ func connEnv(t *testing.T, cfg connFakeAPI) func(args ...string) error {
 			_ = enc.Encode(map[string]interface{}{
 				"networks": []map[string]interface{}{}, "subnets": []map[string]interface{}{}, "regions": []string{},
 			})
+		case p == "/api/cli/connections" && cfg.connections != nil:
+			_ = enc.Encode(map[string]interface{}{"connections": cfg.connections})
+		case strings.HasPrefix(p, "/api/cli/connections/") && cfg.connections != nil:
+			id := strings.TrimPrefix(p, "/api/cli/connections/")
+			for _, c := range cfg.connections {
+				if c["id"] == id {
+					_ = enc.Encode(map[string]interface{}{"connection": c})
+					return
+				}
+			}
+			w.WriteHeader(http.StatusNotFound)
+			_ = enc.Encode(map[string]string{"error": "Connection not found.", "code": "not_found"})
 		case p == "/api/cli/cloud-identities":
 			if cfg.identitiesStatus != 0 {
 				w.WriteHeader(cfg.identitiesStatus)
@@ -239,6 +254,8 @@ func connResetConnectorFlags(t *testing.T) {
 		connectorHetznerS3AccessKey = ""
 		connectorHetznerS3SecretKey = ""
 		connectorRemoveYes = false
+		connectorListKind = ""
+		connectorListState = ""
 	}
 	reset()
 	t.Cleanup(reset)
@@ -1534,6 +1551,7 @@ var connCompleteCases = []struct {
 	{"connector alibaba", []string{"connector", "alibaba", "--role-arn", "acs:ram::123456789012:role/AlethiaProvisioner"}},
 	{"connector hetzner", []string{"connector", "hetzner", "--token", "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh", "--s3-access-key", "AK", "--s3-secret-key", "SK"}},
 	{"connector list", []string{"connector", "list", "--output", "json"}},
+	{"connector show", []string{"connector", "show", "aws", "--output", "json"}},
 	{"connector remove", []string{"connector", "remove", "aws", "--yes"}},
 	{"cloud inventory", []string{"cloud", "inventory", "aws", "--output", "json"}},
 	{"provider status", []string{"provider", "status", "aws", "--output", "json"}},
@@ -1593,6 +1611,7 @@ var connRefusalCases = []struct {
 	{"connector alibaba · manual with no role arn", []string{"connector", "alibaba", "--manual"}, []string{"--role-arn"}},
 	{"connector hetzner · no token", []string{"connector", "hetzner"}, []string{"--token", "--token-stdin"}},
 	{"connector remove · no provider", []string{"connector", "remove"}, []string{"provider"}},
+	{"connector show · no connection", []string{"connector", "show"}, []string{"connection id", "provider"}},
 	{"cloud inventory · no account", []string{"cloud", "inventory"}, []string{"provider"}},
 	{"provider status · no provider", []string{"provider", "status"}, []string{"provider"}},
 	{"provider verify · no provider", []string{"provider", "verify"}, []string{"provider"}},
@@ -2121,6 +2140,10 @@ func TestConnField_ProviderSlugSetComesFromTheGeneratedEnum(t *testing.T) {
 // "gcp|aws|azure" in the empty state and "aws, gcp, azure" in `connector remove`'s help —
 // were both written before Alibaba and Hetzner existed and never revisited, so the CLI told
 // a Hetzner user it could not connect their cloud.
+// connectorFamilyVerbs are the `connector` subcommands that act on connections rather than connect a
+// cloud.
+var connectorFamilyVerbs = map[string]bool{"list": true, "remove": true, "show": true}
+
 func TestConnField_ProviderNamesAreDerivedFromTheSubcommands(t *testing.T) {
 	// Every cloud that has a connector is offered as the catalog ships (no hidden cloud has a
 	// connector today), so the list is the registered set with nothing re-enabled.
@@ -2128,7 +2151,7 @@ func TestConnField_ProviderNamesAreDerivedFromTheSubcommands(t *testing.T) {
 	got := connectorProviderNames()
 	want := map[string]bool{}
 	for _, c := range connectorCmd.Commands() {
-		if c.Name() == "list" || c.Name() == "remove" {
+		if connectorFamilyVerbs[c.Name()] {
 			continue
 		}
 		want[c.Name()] = true

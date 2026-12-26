@@ -87,6 +87,10 @@ export type CloudAccount = {
 	 * filled in for THIS account. Identifiers only — never a token or a sealed credential.
 	 */
 	setup?: CloudAccountSetup;
+	/** Who the account is shared with: the organization, or only the person who connected it. */
+	scope?: CredentialScope;
+	/** When the account was connected (ISO 8601). */
+	createdAt?: string;
 };
 
 /** The connect-form values a keyless account was set up with (see `CloudAccount.setup`). */

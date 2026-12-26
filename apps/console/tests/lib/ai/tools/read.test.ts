@@ -465,6 +465,7 @@ describe("list_connectors", () => {
 				status: "connected",
 				connected: true,
 				token_health: "ok",
+				health: "connected",
 			},
 		]);
 	});
