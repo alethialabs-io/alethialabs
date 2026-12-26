@@ -1776,3 +1776,10 @@ uniform:
   # token; none has a container the template must be told to deploy into instead of creating.
   - variable: existing_resource_group_name
     reason: "Azure-only. A resource-group-scoped connection (infra/templates/project/azure/scope.tf) deploys into the customer's existing resource group instead of creating one. No other cloud has a mandatory per-resource container that a connection can be scoped to."
+
+  # ── Civo node size ─────────────────────────────────────────────────────────────────
+  # Single-cloud because the NAMING is: each cloud's node-size variable carries its own SKU
+  # vocabulary (eks_instance_types, gke_machine_type, aks_vm_size, ack_instance_types,
+  # worker_server_type). Civo's is a single size slug for its one default pool.
+  - variable: civo_node_size
+    reason: "Civo-only. The node size of the managed Civo Kubernetes default pool (a Civo size slug such as g4s.kube.medium). Every other cloud declares its own node-size variable under its own name and SKU vocabulary; the cross-cloud axis is node_size/instance_types in ProjectConfig, resolved per cloud in Go."

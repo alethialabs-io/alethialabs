@@ -43,7 +43,10 @@ func NewCloudProvider(provider string) (CloudProvider, error) {
 	case types.CloudProviderAlibaba:
 		// Full managed stack (ACK + ApsaraDB / Redis / MNS / Tablestore / OSS / KMS / DNS).
 		return &alibabaProvider{}, nil
-	case types.CloudProviderDigitalocean, types.CloudProviderCivo, types.CloudProviderOvh:
+	case types.CloudProviderCivo:
+		// Managed Civo Kubernetes (k3s). Hidden in the catalog until a floor proof passes.
+		return &civoProvider{}, nil
+	case types.CloudProviderDigitalocean, types.CloudProviderOvh:
 		// Connectable today (identity + connection test); OpenTofu provisioning
 		// templates land in a later pass.
 		return nil, fmt.Errorf("provisioning for %s is coming soon (the account can be connected, but clusters can't be provisioned on it yet)", provider)
@@ -60,7 +63,7 @@ func NewCloudProvider(provider string) (CloudProvider, error) {
 // silently skipped kubeconfig, reachability, ArgoCD and every add-on while the deploy still
 // reported success. Provider-prefixed keys stay FIRST so managed templates are unchanged.
 func ExtractClusterName(outputs map[string]interface{}) string {
-	keys := []string{"eks_cluster_name", "gke_cluster_name", "aks_cluster_name", "talos_cluster_name", "ack_cluster_name"}
+	keys := []string{"eks_cluster_name", "gke_cluster_name", "aks_cluster_name", "talos_cluster_name", "ack_cluster_name", "civo_cluster_name"}
 	for _, key := range keys {
 		if v := extractOutputString(outputs, key); v != "" {
 			return v
@@ -74,7 +77,7 @@ func ExtractClusterName(outputs map[string]interface{}) string {
 // ExtractClusterName it prefers the provider-prefixed keys and falls back to the generic
 // `cluster_endpoint` key that a BYO-IaC module emits.
 func ExtractClusterEndpoint(outputs map[string]interface{}) string {
-	keys := []string{"eks_cluster_endpoint", "gke_cluster_endpoint", "aks_cluster_endpoint", "talos_cluster_endpoint", "ack_cluster_endpoint"}
+	keys := []string{"eks_cluster_endpoint", "gke_cluster_endpoint", "aks_cluster_endpoint", "talos_cluster_endpoint", "ack_cluster_endpoint", "civo_cluster_endpoint"}
 	for _, key := range keys {
 		if v := extractOutputString(outputs, key); v != "" {
 			return v

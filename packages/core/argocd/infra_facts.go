@@ -581,8 +581,13 @@ func BuildFromOutputs(outputs map[string]interface{}, vc *types.ProjectConfig) *
 		f.NodeSecurityGroup = ExtractOutput(outputs, "node_security_group")
 		f.KarpenterQueueName = ExtractOutput(outputs, "karpenter_queue_name")
 		f.KarpenterRoleArn = ExtractOutput(outputs, "karpenter_sa_role")
+	case "civo":
+		// Managed Civo Kubernetes. No cloud IAM to federate in-cluster components to, so the
+		// cluster's identity is the only cloud fact.
+		f.ClusterName = ExtractOutput(outputs, "civo_cluster_name")
+		f.ClusterEndpoint = ExtractOutput(outputs, "civo_cluster_endpoint")
 	default:
-		// Unknown/connect-only clouds (digitalocean, civo): common facts only — never
+		// Unknown/connect-only clouds (digitalocean): common facts only — never
 		// fall through to another cloud's output keys.
 	}
 

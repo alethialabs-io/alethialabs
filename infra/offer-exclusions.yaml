@@ -449,6 +449,40 @@ exclusions:
 # Delete the entry in the same PR that fixes the gap.
 
 baseline:
+  # ── Civo — data kinds not built yet (#10057) ────────────────────────────────────────
+  # The civo template provisions the cluster, network, buckets and DNS. Managed Postgres/MySQL
+  # (civo_database) and an in-cluster cache are the next units on #10057; until then Civo stays hidden
+  # in the catalog, so no user is offered these.
+  - offer: database:postgres
+    cloud: civo
+    issue: "#10057"
+    state: no-carrier
+    reason: Not built on Civo yet; Civo is not offered until it is.
+  - offer: database:mysql
+    cloud: civo
+    issue: "#10057"
+    state: no-carrier
+    reason: Not built on Civo yet; Civo is not offered until it is.
+  - offer: cache:redis
+    cloud: civo
+    issue: "#10057"
+    state: no-carrier
+    reason: Not built on Civo yet; Civo is not offered until it is.
+  - offer: cache:valkey
+    cloud: civo
+    issue: "#10057"
+    state: no-carrier
+    reason: Not built on Civo yet; Civo is not offered until it is.
+  - offer: database:postgres:iam_auth
+    cloud: civo
+    issue: "#10057"
+    state: no-carrier
+    reason: Not built on Civo yet; Civo is not offered until it is.
+  - offer: database:mysql:iam_auth
+    cloud: civo
+    issue: "#10057"
+    state: no-carrier
+    reason: Not built on Civo yet; Civo is not offered until it is.
   # Everything below arrived in one pass, from the CARRIER check the guard gained when it learned to
   # measure `<kind>:<option>` cells and to walk variables.tf → resource argument. None of it is new
   # breakage; all of it was already shipping, and none of it was visible before, because a kind with

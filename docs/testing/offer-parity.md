@@ -22,17 +22,17 @@ nightly can promote a cell, and it does so in the e2e parity board.
 
 ## database engines
 
-| Offer | alibaba | aws | azure | gcp | hetzner | local |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| `postgres` | 🟡 | 🟡 | 🟡 | 🟡 | — | — |
-| `mysql` | 🟡 | 🟡 | 🟡 | 🟡 | · | — |
+| Offer | alibaba | aws | azure | civo | gcp | hetzner | local |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| `postgres` | 🟡 | 🟡 | 🟡 | 🚫 #10057 | 🟡 | — | — |
+| `mysql` | 🟡 | 🟡 | 🟡 | 🚫 #10057 | 🟡 | · | — |
 
 ## cache engines
 
-| Offer | alibaba | aws | azure | gcp | hetzner | local |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| `redis` | 🟡 | 🟡 | 🟡 | 🟡 | · | — |
-| `valkey` | · | 🟡 | · | 🟡 | — | — |
+| Offer | alibaba | aws | azure | civo | gcp | hetzner | local |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| `redis` | 🟡 | 🟡 | 🟡 | 🚫 #10057 | 🟡 | · | — |
+| `valkey` | · | 🟡 | · | 🚫 #10057 | 🟡 | — | — |
 
 ## Option-level offers — a switch inside an offer
 
@@ -51,10 +51,10 @@ canvas and the plan), or when the template gates it per engine and this engine h
 
 ### `database` · `iam_auth`
 
-| Offer | alibaba | aws | azure | gcp | hetzner | local |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| `postgres` | — | 🟡 | 🟡 | 🟡 | — | — |
-| `mysql` | — | 🟡 | 🟡 | 🟡 | · | — |
+| Offer | alibaba | aws | azure | civo | gcp | hetzner | local |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| `postgres` | — | 🟡 | 🟡 | 🚫 #10057 | 🟡 | — | — |
+| `mysql` | — | 🟡 | 🟡 | 🚫 #10057 | 🟡 | · | — |
 
 ## Carrier coverage — does the switch reach the plan?
 
@@ -82,23 +82,23 @@ switch's own value, which makes the wiring prove itself.
 This proves the WIRING is present. It does not prove the resource BEHAVES — that needs a real apply,
 which is the [e2e ledger](../../demos/proofs/provisioning-e2e-log.md)'s job, not this generator's.
 
-| Offer | alibaba | aws | azure | gcp | hetzner | local |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| `bucket:encryption_enabled` | 🟡 | — | — | — | · | · |
-| `bucket:public_access` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `bucket:versioning` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `cache:multi_az` | 🟡 | 🟡 | 🟡 | ⚠️ | · | · |
-| `dns:enabled` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `dns:managed_certificate` | — | 🟡 | ☸️ | ☸️ | — | · |
-| `dns:waf_enabled` | — | 🟡 | 🟡 | 🟡 | — | · |
-| `network:provision_network` | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | · |
-| `network:single_nat_gateway` | 🟡 | 🟡 | 🟡 | 🟡 | — | · |
-| `nosql:point_in_time_recovery` | — | 🟡 | 🟡 | 🟡 | — | · |
-| `queue:ordered` | — | 🟡 | 🟡 | 🟡 | · | · |
-| `registry:immutable_tags` | 🟡 | 🟡 | — | 🟡 | ☸️ | · |
-| `registry:vulnerability_scanning` | 🟡 | 🟡 | — | 🟡 | ☸️ | · |
-| `secret:generate` | 🟡 | ⚠️ | 🟡 | 🟡 | ☸️ | · |
-| `secret:special_chars` | 🟡 | 🟡 | 🟡 | 🟡 | ☸️ | · |
+| Offer | alibaba | aws | azure | civo | gcp | hetzner | local |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| `bucket:encryption_enabled` | 🟡 | — | — | · | — | · | · |
+| `bucket:public_access` | 🟡 | 🟡 | 🟡 | · | 🟡 | 🟡 | · |
+| `bucket:versioning` | 🟡 | 🟡 | 🟡 | · | 🟡 | 🟡 | · |
+| `cache:multi_az` | 🟡 | 🟡 | 🟡 | · | ⚠️ | · | · |
+| `dns:enabled` | 🟡 | 🟡 | 🟡 | · | 🟡 | 🟡 | · |
+| `dns:managed_certificate` | — | 🟡 | ☸️ | · | ☸️ | — | · |
+| `dns:waf_enabled` | — | 🟡 | 🟡 | · | 🟡 | — | · |
+| `network:provision_network` | 🟡 | 🟡 | 🟡 | · | 🟡 | 🟡 | · |
+| `network:single_nat_gateway` | 🟡 | 🟡 | 🟡 | · | 🟡 | — | · |
+| `nosql:point_in_time_recovery` | — | 🟡 | 🟡 | · | 🟡 | — | · |
+| `queue:ordered` | — | 🟡 | 🟡 | · | 🟡 | · | · |
+| `registry:immutable_tags` | 🟡 | 🟡 | — | · | 🟡 | ☸️ | · |
+| `registry:vulnerability_scanning` | 🟡 | 🟡 | — | · | 🟡 | ☸️ | · |
+| `secret:generate` | 🟡 | ⚠️ | 🟡 | · | 🟡 | ☸️ | · |
+| `secret:special_chars` | 🟡 | 🟡 | 🟡 | · | 🟡 | ☸️ | · |
 
 ### ⚠️ Carried only as a branch guard
 
@@ -140,12 +140,16 @@ generated half of [`PROGRAMME.md`](../../PROGRAMME.md).
 | `database:mysql` | aws | `cloudposse/rds-cluster/aws` | ? | the backing type is inside an external module — not visible in template text; the real-apply harness resolves it. |
 | `database:postgres` | azure | `azurerm_postgresql_flexible_server` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. Switching to `mysql` crosses backing resources — a delete + create, not an in-place change. |
 | `database:mysql` | azure | `azurerm_mysql_flexible_server` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. Switching to `postgres` crosses backing resources — a delete + create, not an in-place change. |
+| `database:postgres` | civo | — | ? | no data-bearing declaration found in the template — only a real plan can show one. |
+| `database:mysql` | civo | — | ? | no data-bearing declaration found in the template — only a real plan can show one. |
 | `database:postgres` | gcp | `google_sql_database_instance` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. |
 | `database:mysql` | gcp | `google_sql_database_instance` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. |
 | `cache:redis` | alibaba | `alicloud_kvstore_instance` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. |
 | `cache:redis` | aws | `cloudposse/elasticache-redis/aws` | ? | the backing type is inside an external module — not visible in template text; the real-apply harness resolves it. Switching to `valkey` crosses backing resources — a delete + create, not an in-place change. |
 | `cache:valkey` | aws | `terraform-aws-modules/elasticache/aws//modules/serverless-cache` | ? | the backing type is inside an external module — not visible in template text; the real-apply harness resolves it. Switching to `redis` crosses backing resources — a delete + create, not an in-place change. |
 | `cache:redis` | azure | `azurerm_managed_redis` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. |
+| `cache:redis` | civo | — | ? | no data-bearing declaration found in the template — only a real plan can show one. |
+| `cache:valkey` | civo | — | ? | no data-bearing declaration found in the template — only a real plan can show one. |
 | `cache:redis` | gcp | `google_redis_instance` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. Switching to `valkey` crosses backing resources — a delete + create, not an in-place change. |
 | `cache:valkey` | gcp | `google_memorystore_instance` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. Switching to `redis` crosses backing resources — a delete + create, not an in-place change. |
 
@@ -211,6 +215,34 @@ above with an issue; a ⚠️ cell in neither list fails the build.
 |---|---|---|
 | `cache:multi_az` | gcp | Choosing multi-AZ puts the cache on Memorystore's replicated STANDARD_HA tier, which is how zone redundancy is bought on Google Cloud. |
 | `secret:generate` | aws | Asking Alethia to generate a secret sends the length and special-character rules to AWS; supplying your own sends it as a manual value instead. |
+
+## Known gaps on the baseline
+
+Not exclusions. Each is an offer a cloud genuinely cannot honor today, already boarded, with the
+issue that tracks it. They do not fail the build; a NEW gap does. The list **ratchets**: when a cell
+is measured and comes out honored the guard fails until its entry is deleted, so it can only shrink.
+
+The **state** column is what this run MEASURED, not what the entry records — the two can disagree,
+and when they do the run is the current fact. Three readings are worth knowing:
+
+- a state on its own — the gap reproduced exactly as boarded;
+- a state with *(boarded as …)* — the gap **changed shape**. It was not fixed. 🚫 → ⚠️ is a change in
+  the wrong direction: the switch still is not shown to do what it says, and now the code does not
+  even show that the key it writes is this feature. The guard reports it and keeps the entry;
+- *not measured this run* — the guard produced no cell here, so it has **nothing to say** about
+  whether the gap is still there. Not a fix. Usually the cloud stopped being offered the switch, or
+  the generated offer surface is stale.
+
+Only a cell that was measured and came out honored is asked for its entry back.
+
+| Offer | Cloud | State (measured) | Issue | What a user gets today |
+|---|---|---|---|---|
+| `database:postgres` | civo | 🚫 `no-carrier` | #10057 | Not built on Civo yet; Civo is not offered until it is. |
+| `database:mysql` | civo | 🚫 `no-carrier` | #10057 | Not built on Civo yet; Civo is not offered until it is. |
+| `cache:redis` | civo | 🚫 `no-carrier` | #10057 | Not built on Civo yet; Civo is not offered until it is. |
+| `cache:valkey` | civo | 🚫 `no-carrier` | #10057 | Not built on Civo yet; Civo is not offered until it is. |
+| `database:postgres:iam_auth` | civo | 🚫 `no-carrier` | #10057 | Not built on Civo yet; Civo is not offered until it is. |
+| `database:mysql:iam_auth` | civo | 🚫 `no-carrier` | #10057 | Not built on Civo yet; Civo is not offered until it is. |
 
 ---
 
