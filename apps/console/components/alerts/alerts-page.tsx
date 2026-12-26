@@ -20,6 +20,7 @@ import { RuleDialogs } from "@/components/alerts/rule-dialog";
 import { DestinationDialogs } from "@/components/alerts/destination-dialogs";
 import { AlertDetailDialogs } from "@/components/alerts/alert-detail-dialogs";
 import { KeysDialog } from "@/components/alerts/keys-dialog";
+import { RecommendedDialog } from "@/components/alerts/recommended-dialog";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { isForbidden } from "@/components/overview/overview-reads";
@@ -29,8 +30,11 @@ import { ReadOnlyStrip } from "@/components/gifts/read-only-strip";
 import {
 	useAlertChannelsPageQuery,
 	useAlertPoliciesPageQuery,
+	alertsKeys,
 	useAlertsSettingsQuery,
 } from "@/lib/query/use-alerts-query";
+import { turnOnRecommendedRules } from "@/app/server/actions/alerts";
+import { useActionMutation } from "@/lib/actions/use-action-mutation";
 
 /** The Alerts page: Open now over the routing map, with the rule, destination and alert dialogs. */
 export function AlertsPage() {
@@ -45,6 +49,9 @@ export function AlertsPage() {
 	const alerting = (settings.data?.alerting ?? false) || lapse !== null;
 	// The routing map's entry points: a new rule (for a signal, or to a destination), a new destination.
 	const overlay = useAlertsOverlay();
+	// The fresh map's one click: all six recommended rules to Owners and admins. The rules appearing
+	// on the map is the confirmation, so it raises no toast.
+	const recommended = useActionMutation(turnOnRecommendedRules, { invalidates: alertsKeys() });
 
 	// The settings are what the whole page needs (`canManage`, the catalog); they are prefetched, so
 	// this is a client-side safety net — a permission revoked or a plan changed while the tab was
@@ -102,12 +109,16 @@ export function AlertsPage() {
 					onAddDestination: () => overlay.go({ add: "1" }),
 					onShowOpen: () =>
 						document.getElementById("alerts-open-now")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+					onChooseRecommended: () => overlay.go({ recommended: "1" }),
+					onTurnOnRecommended: () => recommended.submit({}),
+					turningOnRecommended: recommended.isPending,
 				}}
 			/>
 			<AlertDetailDialogs canManage={hub.canManage} canRespond={hub.canRespond} />
 			<RuleDialogs hub={hub} />
 			<DestinationDialogs hub={hub} />
 			<KeysDialog canRespond={hub.canRespond} />
+			<RecommendedDialog hub={hub} />
 		</div>
 	);
 }

@@ -39,6 +39,7 @@ vi.mock("@/app/server/actions/alerts", () =>
 			"setChannelEnabled",
 			"snoozeAlerts",
 			"togglePolicy",
+			"turnOnRecommendedRules",
 			"updateChannel",
 			"updatePolicy",
 			"verifyChannel",

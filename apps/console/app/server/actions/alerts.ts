@@ -39,7 +39,7 @@ import {
 	overlapEndedSecret,
 	rotatedDestinationSecret,
 } from "@/lib/alerts/destination-write";
-import { missingRecommendedRules, OWNERS_AND_ADMINS_DESTINATION } from "@/lib/alerts/recommended";
+import { missingRecommendedRules, OWNERS_AND_ADMINS_DESTINATION, RECOMMENDED_RULES } from "@/lib/alerts/recommended";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
 import { ALERT_SNOOZE_MAX_MS, ALERT_TRIAGE_MAX } from "@/lib/alerts/triage";
 import { SsrfError, UNREACHABLE_DESTINATION } from "@/lib/net/ssrf-guard";
@@ -676,6 +676,16 @@ function channelDestinationPresent(data: ChannelInput): boolean {
 
 // ── Recommended rules ───────────────────────────────────────────────────────────
 
+/** Which recommended rules to turn on, and where else they go. */
+const recommendedInput = z.object({
+	ids: z
+		.array(z.string().refine((id) => RECOMMENDED_RULES.some((r) => r.id === id), "Unknown recommended rule."))
+		.min(1)
+		.max(RECOMMENDED_RULES.length)
+		.optional(),
+	alsoTo: z.array(z.uuid()).max(ALERT_CHANNELS_MAX).optional(),
+});
+
 /** What turning on the recommended rules did. */
 export interface RecommendedRulesOutcome {
 	/** The rules created now (a recommended rule the org already has, by name, is left alone). */
@@ -689,18 +699,29 @@ export interface RecommendedRulesOutcome {
  * "Owners and admins" email destination, then creates each recommended rule the org does not have
  * yet, bound to it. All or nothing: when the org has no room for every missing rule, nothing is
  * created. Each rule is an ordinary rule afterwards.
+ *
+ * The dialog (`?recommended=1`) narrows it: `ids` picks which of the six (absent = all), and
+ * `alsoTo` adds the org's own destinations beside Owners and admins. Every `alsoTo` id must be the
+ * org's, as for any rule binding.
  */
-export async function turnOnRecommendedRules(): Promise<ActionResult<RecommendedRulesOutcome>> {
+export async function turnOnRecommendedRules(
+	raw: z.input<typeof recommendedInput> = {},
+): Promise<ActionResult<RecommendedRulesOutcome>> {
 	return defineAction({
-		input: z.object({}),
-		run: async () => {
+		input: recommendedInput,
+		run: async ({ input }) => {
 			const actor = await managingActor();
+			const alsoTo = [...new Set(input.alsoTo ?? [])];
+			await assertChannelsOwned(actor.orgId, alsoTo);
+			const picked = input.ids ? new Set(input.ids) : null;
 			const outcome = await getServiceDb().transaction(async (tx) => {
 				const existing = await tx
 					.select({ name: alertRules.name })
 					.from(alertRules)
 					.where(eq(alertRules.org_id, actor.orgId));
-				const missing = missingRecommendedRules(existing.map((r) => r.name));
+				const missing = missingRecommendedRules(existing.map((r) => r.name)).filter(
+					(r) => picked === null || picked.has(r.id),
+				);
 
 				const [found] = await tx
 					.select({ id: alertChannels.id })
@@ -753,15 +774,16 @@ export async function turnOnRecommendedRules(): Promise<ActionResult<Recommended
 						})),
 					)
 					.returning({ id: alertRules.id, name: alertRules.name });
+				const to = [destinationId, ...alsoTo.filter((id) => id !== destinationId)];
 				await tx
 					.insert(alertRuleChannels)
-					.values(rules.map((r) => ({ rule_id: r.id, channel_id: destinationId })));
+					.values(rules.flatMap((r) => to.map((channel_id) => ({ rule_id: r.id, channel_id }))));
 				return { created: rules.map((r) => r.name), destinationId };
 			});
 			invalidateOrgRules(actor.orgId);
 			return outcome;
 		},
-	})({});
+	})(raw);
 }
 
 // ── Policies ────────────────────────────────────────────────────────────────────

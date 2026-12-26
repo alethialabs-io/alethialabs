@@ -66,14 +66,17 @@ function spies(): RoutingMapActions {
 		onNewRule: vi.fn(),
 		onAddDestination: vi.fn(),
 		onShowOpen: vi.fn(),
+		onChooseRecommended: vi.fn(),
+		onTurnOnRecommended: vi.fn(),
+		turningOnRecommended: false,
 	};
 }
 
 /** Renders the map over `policies` and `channels`. */
-function renderMap(actions = spies(), { canManage = true, enterprise = false } = {}) {
+function renderMap(actions = spies(), { canManage = true, enterprise = false, policies = [rule] } = {}) {
 	render(
 		<RoutingMap
-			policies={[rule]}
+			policies={policies}
 			channels={[pager]}
 			known
 			canManage={canManage}
@@ -156,5 +159,28 @@ describe("RoutingMap", () => {
 		});
 		renderMap();
 		expect(await screen.findByText(/Refusing since/)).toBeInTheDocument();
+	});
+
+	// A new organization: the map offers the recommended rules instead of a blank rule.
+	it("with no rule of its own, the map offers to choose or turn on the recommended rules", async () => {
+		const actions = renderMap(spies(), { policies: [] });
+		await userEvent.click(await screen.findByRole("button", { name: "Turn on 6 rules" }));
+		expect(actions.onTurnOnRecommended).toHaveBeenCalled();
+		await userEvent.click(screen.getByRole("button", { name: "Choose rules" }));
+		expect(actions.onChooseRecommended).toHaveBeenCalled();
+		// A rule of its own stays one click away.
+		expect(screen.getByRole("button", { name: "Rule" })).toBeInTheDocument();
+	});
+
+	it("once the org has a rule, the recommended rules offer is gone", async () => {
+		renderMap();
+		expect(await screen.findByRole("button", { name: "Rule" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Turn on 6 rules" })).toBeNull();
+	});
+
+	it("a member sees no recommended rules offer", async () => {
+		renderMap(spies(), { policies: [], canManage: false });
+		expect(await screen.findByRole("heading", { name: "How you get told" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Turn on 6 rules" })).toBeNull();
 	});
 });

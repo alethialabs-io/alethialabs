@@ -773,5 +773,18 @@
 		"lede": "Find out before your users do",
 		"body": "On Pro, Alethia watches {n} things that need a person, from failed deploys and drift in production to a waiting approval or a cluster that stopped answering. It tells the right people, groups the repeats and records who was told. Below is what this page looks like with it on.",
 		"destinations": "Where alerts can go"
+	},
+	"recommended": {
+		"title": "Recommended rules",
+		"description": "What most platform teams turn on first. Each is an ordinary rule you can change.",
+		"rulesLegend": "Rules to turn on",
+		"alreadyOn": "Already on",
+		"goesTo": "Each goes to Owners and admins by email, and shows here.",
+		"alsoTo": "Also send to",
+		"leftOff": "Plan failures, promotions and deploy notices stay off: the person iterating already sees them.",
+		"cancel": "Cancel",
+		"turnOn": "{n, plural, =0 {Turn on rules} one {Turn on # rule} other {Turn on # rules}}",
+		"choose": "Choose rules",
+		"ordinary": "Each is an ordinary rule you can change or turn off later."
 	}
 }

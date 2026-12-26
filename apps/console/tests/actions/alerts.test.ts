@@ -116,8 +116,18 @@ beforeEach(() => {
  * `.set()`/`.values()`/`.where()` are captured.
  */
 function mockDb(
-	{ selectRows = [], returningRows = [] }: { selectRows?: unknown[]; returningRows?: unknown[] } = {},
+	{
+		selectRows = [],
+		returningRows = [],
+		selectQueue = [],
+	}: {
+		selectRows?: unknown[];
+		returningRows?: unknown[];
+		/** Answers for the first awaited reads, in order; `selectRows` answers every read after them. */
+		selectQueue?: unknown[][];
+	} = {},
 ) {
+	const queue = [...selectQueue];
 	const setSpy = vi.fn();
 	const valuesSpy = vi.fn();
 	const whereSpy = vi.fn();
@@ -151,7 +161,7 @@ function mockDb(
 			return Promise.resolve([]);
 		},
 		transaction: (fn: (tx: unknown) => unknown) => fn(db),
-		then: (resolve: (v: unknown) => void) => resolve(selectRows),
+		then: (resolve: (v: unknown) => void) => resolve(queue.shift() ?? selectRows),
 	});
 	vi.mocked(getServiceDb).mockReturnValue(db as never);
 	return { setSpy, valuesSpy, whereSpy, executeSpy };
@@ -829,6 +839,31 @@ describe("turnOnRecommendedRules", () => {
 		const { valuesSpy } = mockDb({ selectRows: names });
 		const result = await turnOnRecommendedRules();
 		expect(result).toMatchObject({ ok: true, data: { created: [], destinationId: CH } });
+		expect(valuesSpy).not.toHaveBeenCalled();
+	});
+
+	it("turns on only the picked rules, sent to Owners and admins and to the org's own destinations", async () => {
+		const OTHER = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+		// In order: the ownership check (one row per asked id), the org's rule names, its Owners and admins.
+		const { valuesSpy } = mockDb({
+			selectQueue: [[{ id: OTHER }], [], [{ id: CH }]],
+			returningRows: [{ id: CH, name: "Clusters down" }],
+		});
+		const result = await turnOnRecommendedRules({ ids: ["R4"], alsoTo: [OTHER, OTHER] });
+		expect(result.ok).toBe(true);
+		// The destination exists, so the writes are the rules, then their bindings.
+		const [rules, bindings] = valuesSpy.mock.calls.map((c) => c[0]);
+		expect(rules).toEqual([expect.objectContaining({ name: "Clusters down" })]);
+		expect(bindings).toEqual([
+			{ rule_id: CH, channel_id: CH },
+			{ rule_id: CH, channel_id: OTHER },
+		]);
+	});
+
+	it("refuses an unknown rule id and a destination outside the org, creating nothing", async () => {
+		const { valuesSpy } = mockDb({ selectRows: [] });
+		expect((await turnOnRecommendedRules({ ids: ["R9"] })).ok).toBe(false);
+		expect((await turnOnRecommendedRules({ alsoTo: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"] })).ok).toBe(false);
 		expect(valuesSpy).not.toHaveBeenCalled();
 	});
 

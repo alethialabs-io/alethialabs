@@ -20,6 +20,7 @@ import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
+import { RECOMMENDED_RULES } from "@/lib/alerts/recommended";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Switch } from "@repo/ui/switch";
@@ -82,6 +83,12 @@ export interface RoutingMapActions {
 	onAddDestination: () => void;
 	/** Show the open alerts (a firing signal's node). */
 	onShowOpen: () => void;
+	/** Open the recommended rules dialog (`?recommended=1`). */
+	onChooseRecommended: () => void;
+	/** Turn on every recommended rule at once, to Owners and admins. */
+	onTurnOnRecommended: () => void;
+	/** Whether that one click is in flight. */
+	turningOnRecommended: boolean;
 }
 
 /** How a rule's environment scope reads. */
@@ -208,6 +215,7 @@ export function RoutingMap({
 	actions: RoutingMapActions;
 }) {
 	const t = useTranslations("alerts.map");
+	const tr = useTranslations("alerts.recommended");
 	const locale = dateLocaleFor(useLocale());
 	const routing = useQuery(orpc.alerts.routing.queryOptions());
 	const statsRead = useQuery(orpc.alerts.ruleStats.queryOptions());
@@ -322,22 +330,40 @@ export function RoutingMap({
 		(s) => s.kind !== "builtin" && !routed.has(s.key),
 	).length;
 
+	// A new organization has no rule of its own yet: the recommended rules lead — turn on all six in
+	// one click, or choose — and a rule or destination of its own stays one click away beside them.
+	const fresh = known && policies.length === 0;
 	const aside = canManage ? (
-		<div className="flex items-center gap-2">
+		<div className="flex flex-wrap items-center gap-2">
 			<Button size="sm" variant="ghost" onClick={actions.onAddDestination}>
 				<Plus className="size-3.5" aria-hidden />
 				{t("newDestination")}
 			</Button>
-			<Button size="sm" variant="outline" onClick={() => actions.onNewRule({})}>
+			<Button size="sm" variant={fresh ? "ghost" : "outline"} onClick={() => actions.onNewRule({})}>
 				<Plus className="size-3.5" aria-hidden />
 				{t("newRule")}
 			</Button>
+			{fresh && (
+				<>
+					<Button size="sm" variant="outline" onClick={actions.onChooseRecommended}>
+						{tr("choose")}
+					</Button>
+					<Button size="sm" pending={actions.turningOnRecommended} onClick={actions.onTurnOnRecommended}>
+						{tr("turnOn", { n: RECOMMENDED_RULES.length })}
+					</Button>
+				</>
+			)}
 		</div>
 	) : undefined;
 
 	return (
 		<section aria-labelledby="alerts-routing" className="space-y-3">
-			<SectionHeading id="alerts-routing" title={t("title")} actions={aside} />
+			<SectionHeading
+				id="alerts-routing"
+				title={t("title")}
+				description={canManage && fresh ? tr("ordinary") : undefined}
+				actions={aside}
+			/>
 			{unroutedCount > 0 && known && (
 				<div className="flex w-fit items-center gap-2 text-ui-sm text-muted-foreground">
 					<Switch aria-labelledby={coverageId} checked={coverage} onCheckedChange={setCoverage} />

@@ -142,6 +142,22 @@ test.describe("Alerts — empty states", () => {
 		await expect(section.getByPlaceholder("Search alerts")).toHaveCount(0);
 	});
 
+	// A new org's map leads with the recommended rules. "Choose rules" opens `?recommended=1`, where all
+	// six start picked; the dialog is cancelled, so the org stays empty for the tests after it.
+	test("with no rule, the map offers the recommended rules, and Choose rules opens them all picked", async ({
+		team,
+	}) => {
+		await gotoAlerts(team.page, team.orgSlug!);
+		const map = routingMap(team.page);
+		await expect(map.getByRole("button", { name: "Turn on 6 rules", exact: true })).toBeVisible();
+		await map.getByRole("button", { name: "Choose rules", exact: true }).click();
+		await expect(team.page).toHaveURL(/[?&]recommended=1/);
+		const dialog = team.page.getByRole("dialog", { name: "Recommended rules" });
+		await expect(dialog.getByRole("button", { name: "Turn on 6 rules" })).toBeEnabled();
+		await dialog.getByRole("button", { name: "Cancel" }).click();
+		await expect(team.page).not.toHaveURL(/[?&]recommended=/);
+	});
+
 	test("with no rule, the map draws only the built-in one and offers the coverage toggle", async ({
 		team,
 	}) => {
