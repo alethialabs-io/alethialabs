@@ -121,9 +121,9 @@ tier_separation:
     reason: Every filter control renders a real Button; the date-range suite mounts it and its variant table in jsdom.
 
   - path: src/dialog.tsx
-    suite: [tests/country-select.test.tsx]
-    symbols: [Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle]
-    reason: The country-select and facet-filter suites open a real dialog, mounting the root, content, header, title and description.
+    suite: [tests/country-select.test.tsx, tests/dialog-sizes.test.tsx]
+    symbols: [Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle]
+    reason: The country-select and facet-filter suites open a real dialog, mounting the root, content, header, title and description; the sizes suite opens framed and unframed ones and asserts the scrolling body and the header and footer bars each size draws.
 
   - path: src/command.tsx
     suite: [tests/country-select.test.tsx, tests/command.test.tsx]
@@ -209,10 +209,10 @@ baseline:
     reason: The separator and shortcut hint of the command list are rendered by no suite.
 
   - path: src/dialog.tsx
-    symbols: [DialogClose, DialogFooter, DialogOverlay, DialogPortal, DialogTrigger]
+    symbols: [DialogClose, DialogOverlay, DialogPortal, DialogTrigger]
     issue: "#2649"
     state: untested-export
-    reason: The dialog's trigger, portal, overlay, footer and close are rendered by no suite — the filters open their dialogs programmatically.
+    reason: The dialog's trigger, portal, overlay and close are rendered by no suite — the filters open their dialogs programmatically.
 
   - path: src/sheet.tsx
     symbols: [SheetClose, SheetFooter]
