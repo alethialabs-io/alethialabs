@@ -14,6 +14,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
+vi.mock("@/lib/alerts/connection-alerts", () => ({ applyConnectionVerify: vi.fn() }));
 vi.mock("@/lib/crypto/secrets", () => ({
 	encryptSecret: vi.fn((v: unknown) => `ENC::${JSON.stringify(v)}`),
 }));
@@ -71,6 +72,7 @@ import { CloudNotOfferedError, withHiddenClouds } from "@/lib/cloud-providers/av
 import { hideCloudInCatalog } from "@/tests/support/hidden-provisionable-cloud";
 import { withHiddenConnectors } from "@/lib/connectors/listing";
 import { isTestOrganization } from "@/lib/test-org/is-test-org";
+import { applyConnectionVerify } from "@/lib/alerts/connection-alerts";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getServiceDb } from "@/lib/db";
 import { probeHealth } from "@/lib/cloud-providers/health";
@@ -605,6 +607,16 @@ describe("saveAwsIdentity", () => {
 		const r = await saveAwsIdentity(SCOPE, "ci-1", "arn:aws:iam::123456789012:role/R");
 		expect(r).toMatchObject({ verified: false, status: "disconnected", error: "AssumeRole denied" });
 		expect(db._values).toHaveLength(0);
+		// The verify's outcome is handed to "Cloud account failing"; a never-verified row was not connected.
+		expect(applyConnectionVerify).toHaveBeenCalledWith(
+			expect.objectContaining({
+				identityId: "ci-1",
+				provider: "aws",
+				status: "disconnected",
+				wasConnected: false,
+				error: "AssumeRole denied",
+			}),
+		);
 		// The failure is now observable: a structured error log carrying the provider + real cloud error,
 		// and a PostHog Error-tracking exception whose message includes both.
 		expect(log.error).toHaveBeenCalledWith(

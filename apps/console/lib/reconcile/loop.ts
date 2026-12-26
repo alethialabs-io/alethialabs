@@ -26,6 +26,7 @@ import { sweepDriftSchedule } from "@/lib/drift/dispatch";
 import { runEnterpriseSweep } from "@/lib/enterprise-plan/sweep";
 import { sweepElenchDrafts } from "@/lib/elench/drafts-sweep";
 import { sweepExpiredKubeconfigMints } from "@/lib/kubeconfig-mint/sweep";
+import { sweepCloudReverify } from "@/lib/cloud-providers/reverify-sweep";
 import { sweepExpiredPairings } from "@/lib/connectors/pairing-sweep";
 import { sweepProbeSchedule } from "@/lib/probes/dispatch";
 import { sweepExpiredRateLimitBuckets } from "@/lib/rate-limit";
@@ -114,6 +115,10 @@ const INTERVALS = {
 	// next job on that state object waits behind it: the wait is the drain window plus at most one
 	// gap between runs here (lib/reconcile/state-locks.ts).
 	"release-cancelled-state-locks": 60_000,
+	// 1h — the daily cloud re-verify (alert catalogue #12): each pass re-verifies the connected accounts
+	// the database says were last tested over a day ago, a bounded batch at a time
+	// (lib/cloud-providers/reverify-sweep.ts). Hourly so a large fleet spreads across the day.
+	"cloud-reverify": 60 * 60_000,
 } as const;
 
 declare global {
@@ -202,6 +207,10 @@ export async function tick(now: Date = new Date()): Promise<void> {
 		// Rate-limit bucket expiry (#5309): delete every lib/rate-limit.ts window that has ended.
 		if (isDue("rate-limit-sweep", INTERVALS["rate-limit-sweep"], now)) {
 			await runTask("rate-limit-sweep", () => sweepExpiredRateLimitBuckets(db));
+		}
+		// Daily cloud re-verify: a role or trust changed in the cloud raises "Cloud account failing".
+		if (isDue("cloud-reverify", INTERVALS["cloud-reverify"], now)) {
+			await runTask("cloud-reverify", () => sweepCloudReverify(db));
 		}
 		// Connector pairing expiry: delete pairings an hour past their redeem window.
 		if (isDue("connector-pairing-sweep", INTERVALS["connector-pairing-sweep"], now)) {
