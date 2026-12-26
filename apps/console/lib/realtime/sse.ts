@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import "server-only";
+import type { MaintenanceNotice } from "@/lib/maintenance";
 import {
 	type Hint,
 	PROTOCOL_VERSION,
@@ -43,8 +44,20 @@ export function retryFrame(ms: number): string {
  * tab compares it with the build that rendered it and, when they differ, says Alethia was updated
  * (#10094). Omitted when unknown, so the body is exactly what an older client parses.
  */
-export function helloFrame(boot: string, cursor: string, build?: string | null): string {
-	const body = build ? { v: PROTOCOL_VERSION, boot, cursor, build } : { v: PROTOCOL_VERSION, boot, cursor };
+export function helloFrame(
+	boot: string,
+	cursor: string,
+	build?: string | null,
+	maintenance?: MaintenanceNotice | null,
+): string {
+	const body = {
+		v: PROTOCOL_VERSION,
+		boot,
+		cursor,
+		...(build ? { build } : {}),
+		// An announced maintenance window (#10094): optional, and ignored by a tab that predates it.
+		...(maintenance ? { maintenance } : {}),
+	};
 	return `event: hello\ndata: ${JSON.stringify(body)}\n\n`;
 }
 
