@@ -4,7 +4,7 @@
 import "server-only";
 
 import { presetRange } from "@repo/ui/range";
-import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { JOB_FINISHED_STATUSES, JOB_LOG_SETTLE_MS } from "@/components/jobs/job-log-contract";
 import { ActionRefusal } from "@/lib/actions/result";
@@ -14,6 +14,7 @@ import type { Actor, BulkCheck } from "@/lib/authz/types";
 import { deploymentMode } from "@/lib/billing/config";
 import { getServiceDb, withScope } from "@/lib/db";
 import { applyApprovals, jobLogs, jobs, projectCluster, projectEnvironments, projects, runners } from "@/lib/db/schema";
+import { buildJobChanges, type ChangeJobRef, type JobChanges } from "@/lib/jobs/changes";
 import { permissionToCancel, rerunRouteOf } from "@/lib/jobs/operation";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
@@ -129,6 +130,8 @@ export interface JobControls {
 	rerun: boolean;
 	/** `applyPlan`: `deploy` on the plan's project. */
 	deploy: boolean;
+	/** `planEnvironmentAction` from a drift check ("to put it back, re-plan"): `plan` on its project. */
+	plan: boolean;
 }
 
 /**
@@ -162,18 +165,23 @@ async function readJobControls(
 			? [{ action: "deploy", resource: { type: "project", id: job.project_id } }]
 			: null;
 
-	const groups = [cancelChecks, rerunChecks, deployChecks];
+	const planChecks: BulkCheck[] | null =
+		job.job_type === "DETECT_DRIFT" && job.project_id !== null && job.environment_id !== null
+			? [{ action: "plan", resource: { type: "project", id: job.project_id } }]
+			: null;
+
+	const groups = [cancelChecks, rerunChecks, deployChecks, planChecks];
 	const checks = groups.flatMap((group) => group ?? []);
 	const decisions = checks.length === 0 ? [] : await getPdp().bulkCheck(actor, checks);
 	// The decisions come back in the order asked; each group takes as many as it asked.
 	let next = 0;
-	const [cancel, rerun, deploy] = groups.map((group) => {
+	const [cancel, rerun, deploy, plan] = groups.map((group) => {
 		if (group === null) return false;
 		const answers = decisions.slice(next, next + group.length);
 		next += group.length;
 		return answers.length === group.length && answers.every((decision) => decision.allowed);
 	});
-	return { cancel: cancel === true, rerun: rerun === true, deploy: deploy === true };
+	return { cancel: cancel === true, rerun: rerun === true, deploy: deploy === true, plan: plan === true };
 }
 
 /**
@@ -350,6 +358,91 @@ export async function readPlanResult(jobId: string) {
 	});
 }
 
+/** A job row as a link target: its id, status and when it was created. */
+function jobRef(row: { id: string; status: string; created_at: Date | null } | undefined): ChangeJobRef | null {
+	return row ? { id: row.id, status: row.status, created_at: row.created_at?.toISOString() ?? null } : null;
+}
+
+/**
+ * What a job's Changes tab shows (lib/jobs/changes.ts), built here so the client receives the
+ * answer and never the stored plan document. A deploy or destroy reads the plan it carried out; a
+ * plan reads the newest deploy or destroy that carried it out; a drift check reads the
+ * environment's last successful deploy before it. Each of those is read under the same
+ * visibility predicate as the job, so a linked job the reader may not see is simply absent.
+ * Refuses (not-found) a job the reader cannot see.
+ */
+export async function readJobChanges(jobId: string): Promise<JobChanges> {
+	const actor = await authorize("view", { type: "job", id: jobId });
+	const visible = await jobVisibleTo(actor);
+	return withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
+		const [job] = await tx
+			.select({
+				id: jobs.id,
+				job_type: jobs.job_type,
+				status: jobs.status,
+				destroy_plan: jobs.destroy_plan,
+				plan_job_id: jobs.plan_job_id,
+				environment_id: jobs.environment_id,
+				created_at: jobs.created_at,
+				execution_metadata: jobs.execution_metadata,
+			})
+			.from(jobs)
+			.where(and(eq(jobs.id, jobId), visible))
+			.limit(1);
+		if (!job) throw jobNotFound();
+		const ref = { id: jobs.id, status: jobs.status, created_at: jobs.created_at };
+
+		let plan: { id: string; status: string; created_at: string | null; execution_metadata: unknown } | null = null;
+		if ((job.job_type === "DEPLOY" || job.job_type === "DESTROY") && job.plan_job_id) {
+			const [row] = await tx
+				.select({ ...ref, execution_metadata: jobs.execution_metadata })
+				.from(jobs)
+				.where(and(eq(jobs.id, job.plan_job_id), visible))
+				.limit(1);
+			if (row) {
+				plan = {
+					id: row.id,
+					status: row.status,
+					created_at: row.created_at?.toISOString() ?? null,
+					execution_metadata: row.execution_metadata,
+				};
+			}
+		}
+
+		let appliedBy: ChangeJobRef | null = null;
+		if (job.job_type === "PLAN" && job.status === "SUCCESS") {
+			const [row] = await tx
+				.select(ref)
+				.from(jobs)
+				.where(and(eq(jobs.plan_job_id, job.id), inArray(jobs.job_type, ["DEPLOY", "DESTROY"]), visible))
+				.orderBy(desc(jobs.created_at))
+				.limit(1);
+			appliedBy = jobRef(row);
+		}
+
+		let baseline: ChangeJobRef | null = null;
+		if (job.job_type === "DETECT_DRIFT" && job.status === "SUCCESS" && job.environment_id && job.created_at) {
+			const [row] = await tx
+				.select(ref)
+				.from(jobs)
+				.where(
+					and(
+						eq(jobs.environment_id, job.environment_id),
+						eq(jobs.job_type, "DEPLOY"),
+						eq(jobs.status, "SUCCESS"),
+						lt(jobs.created_at, job.created_at),
+						visible,
+					),
+				)
+				.orderBy(desc(jobs.created_at))
+				.limit(1);
+			baseline = jobRef(row);
+		}
+
+		return buildJobChanges({ job, plan, appliedBy, baseline });
+	});
+}
+
 /** One project's jobs, newest first. Empty when the reader may not view the project's jobs. */
 export async function readProjectJobs(projectId: string) {
 	const actor = await authorize("view", { type: "project", id: projectId });
@@ -468,6 +561,7 @@ export const jobsReaders = {
 	detail: readJobDetail,
 	status: readJobStatus,
 	planResult: readPlanResult,
+	changes: readJobChanges,
 	logsHead: readJobLogsHead,
 	project: readProjectJobs,
 };
@@ -491,6 +585,8 @@ export const jobsRouter = {
 	status: query.input(byJob).handler(({ input }) => jobsReaders.status(input.id)),
 	/** A plan/deploy job's outcome. */
 	planResult: query.input(byJob).handler(({ input }) => jobsReaders.planResult(input.id)),
+	/** What a job's Changes tab shows: its resources, apply states, cost and checks, or its drift. */
+	changes: query.input(byJob).handler(({ input }) => jobsReaders.changes(input.id)),
 	/** The head of a job's log, for first paint. */
 	logsHead: query.input(byJob).handler(({ input }) => jobsReaders.logsHead(input.id)),
 	/** One project's jobs. */

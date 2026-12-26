@@ -29,6 +29,7 @@ vi.mock("@/lib/query/use-keyset-list", () => ({
 vi.mock("@/lib/query/use-activity-query", () => ({ useMembersQuery: () => ({ data: [], isPending: false }) }));
 // The workspace mounts the job pane, whose actions are server actions; none is called here.
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
+vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	useParams: () => route.params,
 	useRouter: () => ({ push: nav.push, replace: vi.fn() }),

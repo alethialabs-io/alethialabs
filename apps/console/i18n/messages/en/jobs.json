@@ -370,6 +370,137 @@
 			"copyFailed": "Couldn't copy",
 			"download": "Download",
 			"close": "Close"
-		}
+		},
+		"changes": {
+			"refusalSubject": "this job's changes",
+			"failedTitle": "The changes could not be loaded",
+			"failedDescription": "Try again. The log and details still show what the job did.",
+			"noneTitle": "No changes recorded",
+			"noneDescription": "This job did not record which resources it changes.",
+			"destroyPlanLede": "{count, plural, one {This plan removes the one resource OpenTofu manages here.} other {This plan removes all # resources OpenTofu manages here.}} A destroy plan records which resources, not their values.",
+			"appliedByLede": "Applied by deploy <job></job> ({status}).",
+			"refStatus": {
+				"succeeded": "succeeded",
+				"failed": "failed",
+				"cancelled": "cancelled",
+				"running": "running"
+			},
+			"fromPlan": "From plan <plan></plan>.",
+			"allDone": {
+				"applied": "{count, plural, =0 {The plan had nothing to change.} one {The one planned change was applied. Nothing else changed.} other {All # planned changes were applied. Nothing else changed.}}",
+				"destroyed": "{count, plural, =0 {The plan had nothing to destroy.} one {The one planned resource was destroyed.} other {All # planned resources were destroyed.}}"
+			},
+			"notRecordedLede": {
+				"running": "{count, plural, one {Applying the one planned change.} other {Applying # planned changes.}} This runner does not report progress per resource; the log shows it.",
+				"failed": "{count, plural, one {The apply stopped with an error.} other {The apply stopped with an error.}} This runner did not record which of the planned changes were made; the log and the environment's state do.",
+				"cancelled": "The apply was cancelled. This runner did not record which of the planned changes were made; the log and the environment's state do.",
+				"succeeded": "{count, plural, one {The one planned change was applied.} other {All # planned changes were applied.}}"
+			},
+			"partial": {
+				"soFar": "{n} of {m} planned changes {verb} so far.",
+				"beforeError": "{n} of {m} planned changes were {verb} before the error. They stay in place; state records them.",
+				"beforeCancel": "{n} of {m} planned changes were {verb} before the cancel. They stay in place."
+			},
+			"verb": {
+				"applied": "applied",
+				"destroyed": "destroyed"
+			},
+			"appliedCaption": "Applied",
+			"destroyedCaption": "Destroyed",
+			"notRecorded": "Not recorded",
+			"nOfM": "{n} of {m}",
+			"costCaption": "Monthly cost",
+			"notPriced": "Not priced.",
+			"verifyCaption": "Verification",
+			"verifyTeardown": "Not run. A teardown plans no values.",
+			"verifyNone": "Not run on this plan",
+			"checkedAfterCaption": "Checked after apply",
+			"checkedAfterNone": "Not reached. The checks run when an apply succeeds.",
+			"verifyPassed": "Passed",
+			"verifyFailed": "{count, plural, one {# failed} other {# failed}}",
+			"verifyWarnings": "{count, plural, one {# warning} other {# warnings}}",
+			"verifyNotChecked": "{count, plural, one {# not checked} other {# not checked}}",
+			"verifyAllPassed": "{count, plural, one {# passed} other {All # passed}}",
+			"planEmpty": "The plan this applied had no resource changes.",
+			"planUnavailable": "The plan this applied is not available to you, so its resources cannot be listed.",
+			"noResources": "The plan changes no resources.",
+			"resourcesLabel": "Resources",
+			"showLabel": "Show changes",
+			"showAll": "All",
+			"kindCount": {
+				"create": "{count} create",
+				"update": "{count} update",
+				"replace": "{count} replace",
+				"delete": "{count} destroy"
+			},
+			"kind": {
+				"create": "Create",
+				"update": "Update",
+				"replace": "Replace",
+				"delete": "Destroy"
+			},
+			"readFirst": "read these first",
+			"filterPlaceholder": "Filter resources",
+			"expandAll": "Expand all",
+			"collapseAll": "Collapse all",
+			"noMatch": "No resource matches “{query}”.",
+			"forcesReplacement": "{paths} forces replacement",
+			"attribute": "Attribute",
+			"before": "Before",
+			"after": "After",
+			"value": "Value",
+			"attributesTruncated": "Only the first 80 attributes are listed.",
+			"afterOnly": "This plan was recorded without its before values, so only the planned values are listed.",
+			"sensitiveNote": "Sensitive values never leave the runner. Only the attribute name is kept.",
+			"knownAfterApply": "known after apply",
+			"hiddenSensitive": "hidden · sensitive",
+			"applyState": {
+				"applied": "Applied",
+				"applying": "Applying",
+				"failed": "Failed here",
+				"stopped": "Stopped before it",
+				"not_reached": "Not reached",
+				"waiting": "Waiting"
+			},
+			"checksTitle": "What the verification checked",
+			"checksAfterTitle": "What was checked after the apply",
+			"checksAside": "{count, plural, one {catalogue {catalog} · # control} other {catalogue {catalog} · # controls}}",
+			"showPassed": "{count, plural, one {# passed — show it} other {# passed — show them}}",
+			"hidePassed": "{count, plural, one {Hide the one that passed} other {Hide the # that passed}}",
+			"controlStatus": {
+				"fail": "Failed",
+				"warn": "Warning",
+				"not_evaluable": "Could not check",
+				"pass": "Passed"
+			},
+			"driftNoneLede": "This environment matches what deploy <deploy></deploy> applied.",
+			"driftNoneLedeNoBaseline": "This environment matches its OpenTofu state.",
+			"driftLede": "{count, plural, one {# resource no longer matches what deploy <deploy></deploy> applied.} other {# resources no longer match what deploy <deploy></deploy> applied.}}",
+			"driftLedeNoBaseline": "{count, plural, one {# resource no longer matches its OpenTofu state.} other {# resources no longer match their OpenTofu state.}}",
+			"driftOutside": "Someone or something changed them outside Alethia.",
+			"drifted": "Drifted",
+			"driftPathsOnly": "only attribute names are stored, never values",
+			"driftDeleted": "Deleted outside OpenTofu",
+			"driftChanged": "Changed outside OpenTofu",
+			"driftDeletedNote": "The resource is gone from the cloud. A re-plan would create it again.",
+			"driftDiffers": "differs from the last deploy",
+			"putBackTitle": "To put it back, re-plan.",
+			"putBackBody": "The plan shows exactly what a deploy would restore, and you review it before anything changes.",
+			"replan": "Re-plan",
+			"dismissed": "{count, plural, one {# difference dismissed as representational} other {# differences dismissed as representational}}",
+			"dismissedOwned": "{count, plural, one {# owned by the cluster} other {# owned by the cluster}}",
+			"normalized": {
+				"empty_collection": "An empty list and a missing one mean the same thing.",
+				"undeclared_collection": "A collection the configuration never declared.",
+				"computed_attribute": "A value the provider computes; it differs in form, not in the cloud.",
+				"sensitivity_only": "Only the sensitivity marking changed, not the value.",
+				"assignment_back_reference": "The provider writes the assignment back from the other side.",
+				"inapplicable_field": "A field that does not apply to this resource's configuration.",
+				"kubernetes_owned": "Changed by the cluster itself, within its own bounds. A real change, owned by Kubernetes."
+			},
+			"unmanagedNotChecked": "Not checked: resources created in the cloud outside OpenTofu. A refresh-only plan cannot see them."
+		},
+		"replanDriftDescription": "Queues a plan of {environment} from the project's current configuration. It shows exactly what a deploy would restore; nothing changes until you deploy it.",
+		"thisEnvironment": "this environment"
 	}
 }

@@ -19,6 +19,7 @@
 //
 // A DIALOG IS IN THE URL (`confirm=cancel|replan`), so a link can open it and Back closes it.
 
+import { planEnvironmentAction } from "@/app/server/actions/canvas-writes";
 import { applyPlan, cancelJob, rerunJob } from "@/app/server/actions/jobs";
 import { JobApprovalNotice } from "@/app/(private)/[org]/~/jobs/[id]/job-approval";
 import { JobLog } from "@/app/(private)/[org]/~/jobs/[id]/job-log";
@@ -84,6 +85,7 @@ import { notFound, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
+import { ChangesTab } from "./changes-tab";
 import { JsonDialog } from "./json-dialog";
 import { PaneSkeleton } from "./pane-skeleton";
 import { currentTab, defaultTab, hasReceipt, isWaiting, type PaneJob, primaryAction, tabsFor } from "./pane-model";
@@ -94,7 +96,7 @@ import {
 	SHORTCUT_JOBS_TAB_3,
 	SHORTCUT_JOBS_TAB_4,
 } from "./shortcuts";
-import { asWorkspaceTab, type WorkspaceConfirm, type WorkspaceTab } from "./use-workspace-params";
+import { asWorkspaceTab, useWorkspaceParams, type WorkspaceConfirm, type WorkspaceTab } from "./use-workspace-params";
 
 /** Widest text {@link LocalDateTime} prints, so its slot is that wide before hydration. */
 const DATETIME_SIZER = "Sep 30, 2026, 12:00 PM";
@@ -266,7 +268,24 @@ function LoadedPane({
 		successMessage: tDetail("toastDeploy"),
 		onSuccess: (created) => onQueued(created.jobId),
 	});
-	const actionLoading = rerun.isPending || cancel.isPending || apply.isPending;
+	// A drift check's "put it back" queues a plan of its environment: the plan shows what a deploy
+	// would restore. Same landing as a re-plan: the new job is selected, and the toast names it.
+	const planEnv = useActionMutation(planEnvironmentAction, {
+		invalidates,
+		successMessage: tDetail("toastRerun"),
+		onSuccess: (created) => {
+			onConfirm(null);
+			onQueued(created.jobId);
+		},
+	});
+	const actionLoading = rerun.isPending || cancel.isPending || apply.isPending || planEnv.isPending;
+	// Another job, in this pane's own mode: beside the list (filters kept) or as a page.
+	const params = useWorkspaceParams();
+	const jobHref = (id: string) => (focus ? `/${org}/~/jobs/${id}` : params.hrefWith({ job: id }));
+	const driftPlan =
+		job.job_type === "DETECT_DRIFT" && job.project_id !== null && job.environment_id !== null && job.can.plan
+			? { projectId: job.project_id, environmentId: job.environment_id }
+			: null;
 
 	// How this job may be run again — the rule `rerunJob` applies on the server (lib/jobs/operation.ts).
 	const rerunRoute = rerunRouteOf({ job_type: job.job_type, project_id: job.project_id, environment_id: job.environment_id });
@@ -528,7 +547,13 @@ function LoadedPane({
 
 			{/* `data-jobs-reading` marks a reading region: J and K do not move the list from inside it. */}
 				<TabsContent value="changes" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
-					<ChangesInterim job={job} org={org} />
+					<ChangesTab
+						jobId={job.id}
+						jobHref={jobHref}
+						selfHostedRunner={job.runner?.operator === "self"}
+						onReplan={driftPlan ? () => onConfirm("replan") : undefined}
+						footer={job.job_type === "DEPLOY" && job.status === "SUCCESS" ? <DeployProduced job={job} org={org} /> : undefined}
+					/>
 				</TabsContent>
 				<TabsContent value="log" className="flex min-h-0 flex-col" data-jobs-reading="">
 					<Verdict job={job} org={org} logs={log.logs} />
@@ -564,6 +589,19 @@ function LoadedPane({
 				mutation={cancel}
 				variables={{ jobId: job.id }}
 			/>
+			{driftPlan && (
+				<ConfirmAction
+					open={confirm === "replan"}
+					onOpenChange={(open) => onConfirm(open ? "replan" : null)}
+					title={t("replanTitle")}
+					description={t("replanDriftDescription", { environment: job.environment_name ?? t("thisEnvironment") })}
+					confirmLabel={t("replan")}
+					pendingLabel={t("replanning")}
+					severity={{ level: "confirm" }}
+					mutation={planEnv}
+					variables={driftPlan}
+				/>
+			)}
 			{rerunnable && (
 				<ConfirmAction
 					open={confirm === "replan"}
@@ -636,8 +674,8 @@ function Verdict({ job, org, logs }: { job: JobDetailRow; org: string; logs: Par
 	);
 }
 
-/** The Changes tab until its resource view lands (build step 3): what the job found or did. */
-function ChangesInterim({ job, org }: { job: JobDetailRow; org: string }) {
+/** What a successful deploy produced: the cluster, the receipt, the board (under its changes). */
+function DeployProduced({ job, org }: { job: JobDetailRow; org: string }) {
 	return (
 		<JobOutcome
 			job={{ job_type: job.job_type, status: job.status, execution_metadata: job.execution_metadata }}

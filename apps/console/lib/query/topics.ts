@@ -127,6 +127,7 @@ export const TOPIC_KEYS = {
 		orpc.jobs.detail.key(),
 		orpc.jobs.status.key(),
 		orpc.jobs.planResult.key(),
+		orpc.jobs.changes.key(),
 		orpc.jobs.project.key(),
 		["jobs"],
 		orpc.workspace.recentJobs.key(),

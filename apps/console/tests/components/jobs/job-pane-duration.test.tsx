@@ -10,8 +10,11 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
+vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	useParams: () => ({ org: "acme", id: JOB_ID }),
+	usePathname: () => "/acme/~/jobs",
+	useSearchParams: () => new URLSearchParams(),
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/hooks/use-job-log-stream", () => ({
@@ -43,7 +46,7 @@ function job(fields: { status: string; started_at: string | null }) {
 		config_snapshot: null,
 		execution_metadata: null,
 		approval: null,
-		can: { cancel: true, rerun: true, deploy: true },
+		can: { cancel: true, rerun: true, deploy: true, plan: true },
 		...fields,
 	};
 }

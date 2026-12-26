@@ -386,8 +386,8 @@ entries:
     reason: "a job type's one-line description, moved unchanged from lib/jobs (outside the scan); the type's label beside it is Deploy"
   - file: apps/console/i18n/messages/en/jobs.json
     phrase: "configuration"
-    count: 5
-    reason: "the settings of a thing (a job snapshot, a job's inputs, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+    count: 8
+    reason: "the settings of a thing (a job snapshot, a job's inputs, an environment, a channel, a trust policy, a CLI, the IaC a drift check compares against, an attribute's field), not a name for the project record"
   - file: apps/console/i18n/messages/en/jobs.json
     phrase: "infrastructure"
     count: 5

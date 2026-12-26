@@ -27,8 +27,11 @@ vi.mock("@/app/server/actions/jobs", () => ({
 	cancelJob: vi.fn(),
 	rerunJob: (...a: unknown[]) => rerunJob(...a),
 }));
+vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	useParams: () => ({ org: "acme", id: JOB_ID }),
+	usePathname: () => "/acme/~/jobs",
+	useSearchParams: () => new URLSearchParams(),
 	useRouter: () => ({ push, refresh: vi.fn() }),
 }));
 vi.mock("sonner", () => ({
