@@ -130,10 +130,10 @@ entries:
     rule: cloud-list
     lists: 1
     reason: "capability: clouds whose connect federates off this instance's issuer"
-  - file: apps/console/components/cloud-connect/use-cloud-connect.tsx
+  - file: apps/console/components/connectors/connect-dialog-parts.tsx
     rule: cloud-list
     lists: 1
-    reason: "capability: clouds with a dedicated connect guide in the docs; which connect sheets are offered is decided by the offered set"
+    reason: "capability: clouds with a dedicated connect guide in the docs; which connect flows are offered is decided by the offered set"
   - file: apps/console/lib/validations/network.ts
     rule: cloud-list
     lists: 1

@@ -99,7 +99,7 @@ export function parseDisconnect(value: string | null): DisconnectRef | null {
 }
 
 /** The `?disconnect=` value for a manage key and, for a cloud account, its identity. */
-export function disconnectValue(manageKey: string, accountId: string | null): string {
+export function paramForDisconnect(manageKey: string, accountId: string | null): string {
 	return accountId ? `${manageKey}:${accountId}` : manageKey;
 }
 

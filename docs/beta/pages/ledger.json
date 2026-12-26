@@ -293,32 +293,32 @@
       "id": "connectors",
       "title": "Connectors",
       "route": "/[org]/~/connectors",
-      "covers": [],
+      "covers": [
+        "/[org]/~/settings/connected"
+      ],
       "section": "org",
       "plan": "free",
-      "stage": "designing",
+      "stage": "building",
       "web": {
-        "list_standard": "bounded",
+        "list_standard": "compliant",
         "filter_stores": [
           "useConnectorFilters"
         ],
-        "list_decisions": [
-          "apps/console/list-standard/connectors.json"
-        ],
-        "url_state": "filters and the card/table view in the URL; the manage sheet's open state is NOT (useState)",
+        "list_decisions": [],
+        "url_state": "search, Kind and State in the URL (createFilterStore); the picker (?add=1), a connect flow (?connect=, ?wizard=cloud-connect&step=), the manage window (?connector=) and the disconnect confirmation (?disconnect=) are URL state too",
         "loading": "ok",
-        "empty": "unmeasured",
+        "empty": "ok",
         "error": "ok",
         "overlays": [
-          "api-key Sheet",
-          "cloud-connect Sheet",
-          "ConnectorDetailSheet (manage)",
+          "Add connection picker (Dialog; connect flows continue inside it)",
+          "manage window (Dialog)",
           "disconnect dialog"
         ],
         "notes": [
-          "Card/table ViewToggle: the founder wants one view only.",
-          "42 catalogue rows (packages/core/categories/catalog.json: 32 providers + 10 built-in), 11 of them coming_soon stubs.",
-          "Row badges (\"1 account\", \"Connected\") are to go: no unneeded information."
+          "One view: the card grid and the view toggle are gone.",
+          "Rows carry no count pills, no \"Connected\" word and no Org pills; a healthy row's State cell is empty.",
+          "Coming-soon, unconfigured and not-offered connectors are left out of the picker; \"Request a cloud\" goes through the hosted feedback inbox.",
+          "Settings › Connected agents is folded in as the Agents group; the old route redirects to ?kind=agents."
         ]
       },
       "cli": [
@@ -359,11 +359,19 @@
         {
           "gap": "No CLI to rename a cloud account.",
           "status": "open"
+        },
+        {
+          "gap": "No CLI and no MCP to list or revoke connected-agent grants.",
+          "status": "open"
         }
       ],
-      "design": null,
-      "issues": [],
-      "prs": [],
+      "design": "Direction A, \"Your connections\" (founder sign-off 2026-12-26): one table of connections under quiet group rows, a centred Add connection picker, manage in the same modal",
+      "issues": [
+        10055
+      ],
+      "prs": [
+        10073
+      ],
       "measurements": null,
       "tutorial": null,
       "log": [
@@ -378,6 +386,18 @@
           "event": "designing",
           "stage": "designing",
           "note": "Founder: reinvent the view. Three mockup directions in progress; one view (no card/table toggle), a modal or drawer instead of sheets, no status badges, a decided cloud list and a decided source list. Settings › Connected agents is being folded into this page. Founder sign-off pending."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Founder approved Direction A (\"Your connections\"), including its picker."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "building",
+          "stage": "building",
+          "note": "Built in #10073 (issue #10055). Settings › Connected agents folded in; its route now redirects here and is covered by this entry."
         }
       ]
     },
@@ -1349,54 +1369,6 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
-        }
-      ]
-    },
-    {
-      "id": "settings-connected",
-      "title": "Settings › Connected agents",
-      "route": "/[org]/~/settings/connected",
-      "covers": [],
-      "section": "settings",
-      "plan": "free",
-      "stage": "audited",
-      "web": {
-        "list_standard": "non-compliant",
-        "filter_stores": [],
-        "list_decisions": [],
-        "url_state": "hand-rolled ?q / ?status / selection via history.replaceState, outside createFilterStore and the list-standard ledger",
-        "loading": "ok",
-        "empty": "unmeasured",
-        "error": "ok",
-        "overlays": [
-          "sheet (ManageAgentSheet)"
-        ],
-        "notes": [
-          "Being folded into Connectors (the founder: no duplicate pages)."
-        ]
-      },
-      "cli": [],
-      "mcp": {
-        "remote": [],
-        "local": []
-      },
-      "parity_gaps": [
-        {
-          "gap": "No CLI and no MCP to list or revoke connected-agent grants.",
-          "status": "open"
-        }
-      ],
-      "design": null,
-      "issues": [],
-      "prs": [],
-      "measurements": null,
-      "tutorial": null,
-      "log": [
-        {
-          "date": "2026-12-26",
-          "event": "audited",
-          "stage": "audited",
-          "note": "Seeded from the 2026-12-26 audit. To move into Connectors as part of that page's redesign."
         }
       ]
     },

@@ -18,7 +18,7 @@
 		"searchLabel": "Search connections",
 		"searchTruncated": "Search uses the first {max} characters.",
 		"staleSession": "Your session has ended — showing earlier data",
-		"staleAccess": "Your access to connectors changed — showing earlier data",
+		"staleAccess": "Your access to connections changed — showing earlier data",
 		"staleFailed": "Couldn't refresh — showing earlier data",
 		"retry": "Try again",
 		"add": "Add connection",

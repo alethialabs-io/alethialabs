@@ -12,7 +12,7 @@ import {
 	CONNECTOR_PARAM,
 	DISCONNECT_PARAM,
 	RETIRED_PARAMS,
-	disconnectValue,
+	paramForDisconnect,
 	legacyFilterPatch,
 	parseDisconnect,
 } from "@/components/connectors/connectors-url";
@@ -50,12 +50,12 @@ describe("legacyFilterPatch — an old link lands on the same filter", () => {
 describe("?disconnect=", () => {
 	it("splits a cloud account's value into the connector and the identity", () => {
 		expect(parseDisconnect("aws:id-1")).toEqual({ manageKey: "aws", accountId: "id-1" });
-		expect(parseDisconnect(disconnectValue("aws", "id-1"))).toEqual({ manageKey: "aws", accountId: "id-1" });
+		expect(parseDisconnect(paramForDisconnect("aws", "id-1"))).toEqual({ manageKey: "aws", accountId: "id-1" });
 	});
 
 	it("reads a connector-wide value with no identity", () => {
 		expect(parseDisconnect("datadog")).toEqual({ manageKey: "datadog", accountId: null });
-		expect(disconnectValue("datadog", null)).toBe("datadog");
+		expect(paramForDisconnect("datadog", null)).toBe("datadog");
 	});
 
 	it("never splits an agent's key", () => {

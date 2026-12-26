@@ -74,6 +74,7 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 	"Must be an https:// issuer URL": "Трябва да е https:// issuer URL",
 	"Name the claim or attribute that carries the groups": "Посочете claim-а или атрибута, който носи групите",
 	"Name your role": "Дайте име на ролята",
+	"Pick a cloud, or say which one you need": "Изберете облак или напишете кой Ви трябва",
 	"Pick a slug.": "Изберете slug.",
 	"Pick at least one event.": "Изберете поне едно събитие.",
 	"Project name is required": "Въведете име на проекта",

@@ -63,7 +63,7 @@ import {
 	CONNECTOR_PARAM,
 	DISCONNECT_PARAM,
 	RETIRED_PARAMS,
-	disconnectValue,
+	paramForDisconnect,
 	legacyFilterPatch,
 	parseDisconnect,
 } from "@/components/connectors/connectors-url";
@@ -433,7 +433,7 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 		// A GitHub installation is removed on GitHub, and a bot credential in its manage view's own
 		// section (it is not the personal link `disconnectConnector` removes); every other row here.
 		if (!row.id.startsWith("github:") && !row.id.startsWith("gitbot:")) {
-			actions.onDisconnect = (r) => navigate("push", { [DISCONNECT_PARAM]: disconnectValue(r.manageKey, r.accountId) });
+			actions.onDisconnect = (r) => navigate("push", { [DISCONNECT_PARAM]: paramForDisconnect(r.manageKey, r.accountId) });
 		}
 		return actions;
 	};
@@ -485,7 +485,7 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 						if (integration) startConnect(integration);
 					},
 					onInstallGitHub: () => window.location.assign(githubAppInstallHref(`/${orgSlug}/~/connectors`)),
-					onDisconnect: (accountId) => navigate("push", { [DISCONNECT_PARAM]: disconnectValue(connectorParam, accountId) }),
+					onDisconnect: (accountId) => navigate("push", { [DISCONNECT_PARAM]: paramForDisconnect(connectorParam, accountId) }),
 					onReverify: reverifyAccount,
 					onResetup: (account) => {
 						const integration = bySlug(connectorParam);

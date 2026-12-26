@@ -15,6 +15,7 @@ const { redirect } = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("next-intl/server", () => ({ getTranslations: vi.fn(async () => (key: string) => key) }));
 
 import ConnectedAgentsRedirect from "@/app/(private)/[org]/~/settings/connected/page";
 
