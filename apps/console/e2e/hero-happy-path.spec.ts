@@ -48,13 +48,13 @@ test.describe("Hero happy-path", () => {
 		await expect(page.getByText(/connect a cloud/i).first()).toBeVisible();
 		await page.keyboard.press("Escape");
 
-		// 3. The connect-a-cloud surface. We assert the connector browser renders and a real cloud
-		//    (AWS) is offered — the entry point to connecting an account. Actually verifying a cloud
-		//    needs real creds, so the hero path asserts the surface, not a live connection.
+		// 3. The connect-a-cloud surface. A brand-new org lands on Connectors' Start here, which offers
+		//    a real cloud (AWS) as its first step — the entry point to connecting an account. Actually
+		//    verifying a cloud needs real creds, so the hero path asserts the surface, not a live
+		//    connection.
 		await page.goto(`/${orgSlug}/~/connectors`);
-		await expect(page.getByRole("textbox", { name: "Search connectors", exact: true })).toBeVisible();
-		await page.getByRole("textbox", { name: "Search connectors", exact: true }).fill("AWS");
-		await expect(page.getByText("AWS").first()).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Connect your first cloud account", exact: true })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Connect Amazon Web Services", exact: true })).toBeVisible();
 
 		// 4. Design a project. `~/new` is one screen: pick the "Blank" starting point, name it,
 		//    create. Blank needs no cloud identity (an empty project, cloud chosen later on the

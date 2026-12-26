@@ -334,6 +334,19 @@ export const F7_UNDRIVEN = /** @type {const} */ ({
 			"tests/lib/queries/jobs-page.test.ts (the facet pass carries none of the filters, its predicate is " +
 			"identical with and without them, and only the first page issues it).",
 	},
+	readConnectionsPage: {
+		file: "apps/console/lib/rpc/procedures/connectors.ts",
+		owner: "#10055",
+		why:
+			"it composes its universe IN MEMORY (the connectors board's catalogue read, plus the viewer's agent " +
+			"grants) and pages it through `keysetTextPageInMemory`, so there is no SQL facet pass for the F7 test's " +
+			"harness to locate. Its facets are statically traced here to `connectionFacets(universe)`, handed the " +
+			"unfiltered rows and not the filter, and the behaviour is asserted by " +
+			"tests/components/connectors/connections.test.ts (the facet counts are identical with and without a " +
+			"filter, and a picked option keeps its count) and, through the read itself, by " +
+			"tests/lib/rpc/connectors-procedures.test.ts (`readConnectionsPage` answers the same facets with and " +
+			"without a filter).",
+	},
 	queryInvoicesPage: {
 		file: "apps/console/lib/queries/billing.ts",
 		owner: "#7533",

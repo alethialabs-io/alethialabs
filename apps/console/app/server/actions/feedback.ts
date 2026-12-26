@@ -19,8 +19,13 @@ import { UnauthorizedError } from "@/lib/auth/errors";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { deploymentMode } from "@/lib/billing/config";
-import { type FeedbackInput, feedbackSchema } from "@/lib/validations/feedback";
-import { FeedbackEmail, subject } from "@/emails/feedback";
+import {
+	type CloudRequestInput,
+	cloudRequestSchema,
+	type FeedbackInput,
+	feedbackSchema,
+} from "@/lib/validations/feedback";
+import { CloudRequestEmail, cloudRequestSubject, FeedbackEmail, subject } from "@/emails/feedback";
 import { getEmailConfig } from "@repo/email/config";
 import { sendEmail } from "@repo/email/send";
 
@@ -53,6 +58,33 @@ export async function submitFeedback(input: FeedbackInput): Promise<ActionResult
 				subject: subject(data.topic),
 				react: FeedbackEmail({ ...data, fromEmail: session.user.email }),
 				devLog: `${data.topic} ${data.rating}/5 from ${session.user.email}`,
+			});
+			return null;
+		},
+	})(input);
+}
+
+/**
+ * Emails a Connectors "Request a cloud" to the team inbox: the named cloud and the requester's note.
+ * Same contract as {@link submitFeedback}: hosted-only, a session required, nothing stored.
+ */
+export async function requestCloud(input: CloudRequestInput): Promise<ActionResult<null>> {
+	return defineAction({
+		input: cloudRequestSchema,
+		run: async ({ input: data }) => {
+			if (deploymentMode() !== "hosted") {
+				throw new ActionRefusal("not-found", NOT_HOSTED_MESSAGE);
+			}
+
+			const session = await auth.api.getSession({ headers: await headers() });
+			if (!session?.user) throw new UnauthorizedError();
+
+			await sendEmail({
+				from: getEmailConfig().from.general,
+				to: env("FEEDBACK_EMAIL") || DEFAULT_FEEDBACK_EMAIL,
+				subject: cloudRequestSubject(data.cloud),
+				react: CloudRequestEmail({ ...data, fromEmail: session.user.email }),
+				devLog: `cloud request ${data.cloud ?? "other"} from ${session.user.email}`,
 			});
 			return null;
 		},

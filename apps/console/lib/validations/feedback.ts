@@ -30,3 +30,31 @@ export const feedbackSchema = z.object({
 
 export type FeedbackInput = z.infer<typeof feedbackSchema>;
 export type FeedbackTopic = (typeof FEEDBACK_TOPICS)[number];
+
+/**
+ * The clouds the Connectors page's "Request a cloud" offers by name (redesign 2026-12-26). They are
+ * the ones people ask for that Alethia does not connect yet; anything else goes in `note`.
+ */
+export const REQUESTABLE_CLOUDS = ["ovhcloud", "civo", "digitalocean", "scaleway"] as const;
+
+/** Each requestable cloud's name, used by the dialog and the email. */
+export const REQUESTABLE_CLOUD_NAMES: Record<(typeof REQUESTABLE_CLOUDS)[number], string> = {
+	ovhcloud: "OVHcloud",
+	civo: "Civo",
+	digitalocean: "DigitalOcean",
+	scaleway: "Scaleway",
+};
+
+/** A request for a cloud Alethia does not connect yet: a named cloud, or a note saying which. */
+export const cloudRequestSchema = z
+	.object({
+		cloud: z.enum(REQUESTABLE_CLOUDS).nullable(),
+		note: z.string().trim().max(500),
+	})
+	.refine((value) => value.cloud !== null || value.note.length > 0, {
+		message: "Pick a cloud, or say which one you need",
+		path: ["note"],
+	});
+
+export type CloudRequestInput = z.infer<typeof cloudRequestSchema>;
+export type RequestableCloud = (typeof REQUESTABLE_CLOUDS)[number];

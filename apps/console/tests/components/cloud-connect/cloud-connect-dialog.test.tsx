@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The cloud connect sheet (#6842, B-03 B-04 B-05), driven through `useCloudConnect` as a host uses it.
+// The cloud connect window (#6842, B-03 B-04 B-05; a centred dialog since the 2026-12-26 redesign),
+// driven through `useCloudConnect` as a host uses it.
 //
-//   · One sheet serves every cloud, opened from the URL (`?wizard=cloud-connect&step=<cloud>`); a
+//   · One window serves every cloud, opened from the URL (`?wizard=cloud-connect&step=<cloud>`); a
 //     cloud the server does not offer is said, never shown as a form.
 //   · GCP is a form with a message per field: an empty Connect names both fields and sends nothing.
 //   · The project ID typed once is written into the command to copy; a pasted script output fills
@@ -130,7 +131,7 @@ function Host({
 					{`Open ${slug}`}
 				</button>
 			))}
-			{connect.sheets}
+			{connect.dialog}
 		</>
 	);
 }
@@ -169,13 +170,13 @@ beforeEach(() => {
 	h.keyless.readiness = { ready: true };
 });
 
-describe("one sheet, opened from the URL", () => {
+describe("one window, opened from the URL", () => {
 	it("opens on the cloud that was clicked, and names it in the URL", async () => {
 		renderHost();
 		await openGcp();
 		expect(testParam("wizard")).toBe("cloud-connect");
 		expect(testParam("step")).toBe("gcp");
-		expect(screen.getByText("Connect GCP Project")).toBeInTheDocument();
+		expect(screen.getByText("Connect Google Cloud")).toBeInTheDocument();
 		expect(h.start).not.toHaveBeenCalled();
 	});
 
@@ -313,7 +314,7 @@ describe("Connect ends on an outcome with Done (B-03)", () => {
 });
 
 describe("what survives a reload", () => {
-	it("the sheet, its cloud and the typed ids come back, with a way to start over", async () => {
+	it("the window, its cloud and the typed ids come back, with a way to start over", async () => {
 		const first = renderHost();
 		await openGcp();
 		typeGcpIds();

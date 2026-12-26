@@ -17,7 +17,11 @@ vi.mock("@/lib/authz/guard", () => ({
 vi.mock("@/lib/db", () => ({
 	getServiceDb: vi.fn(),
 	withScope: vi.fn(),
+	// The connections list reads the viewer's agent grants in their own scope; both reads are mocked below.
+	withActorScope: vi.fn(async (_actor: unknown, fn: (tx: unknown) => unknown) => fn({})),
 }));
+vi.mock("@/lib/agents/grants", () => ({ listConnectedAgents: vi.fn(async () => []) }));
+vi.mock("@/lib/approvals/context", () => ({ readAgentPolicy: vi.fn(async () => ({ agentAccessEnabled: true })) }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/authz", () => ({ getPdp: vi.fn() }));
 vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken: vi.fn() }));
@@ -44,6 +48,7 @@ import type { Actor } from "@/lib/authz/types";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
 import type { Connector } from "@/lib/db/schema";
 import {
+	readConnectionsPage,
 	readConnectorsBoard,
 	readConnectorsWithStatus,
 } from "@/lib/rpc/procedures/connectors";
@@ -635,15 +640,12 @@ describe("readConnectorsBoard", () => {
 		});
 	});
 
-	it("answers the filter it is given: matching rows, facets over the UNFILTERED catalog", async () => {
+	it("takes no filter: the catalogue is the same for every view of the page", async () => {
 		const git: Partial<Connector> = { id: "g", slug: "github", name: "GitHub", category: "git", auth_method: "oauth", status: "active", sort_order: 1 };
 		dbh.setQueue([[cloudCatalogRow, git], [], [configuredAws], []]);
-		const board = await readConnectorsBoard(actor, { groups: ["clouds"] });
-		expect(board.view.rows.map((r) => r.slug)).toEqual(["aws"]);
-		expect(board.view.total).toBe(2);
-		// The facet still offers the group the filter excluded — an option never disappears as it is picked.
-		expect(board.view.facets.groups.map((g) => g.value).sort()).toEqual(["clouds", "source"]);
-		expect(board.integrations).toHaveLength(2);
+		const board = await readConnectorsBoard(actor);
+		expect(board.integrations.map((i) => i.slug)).toEqual(["aws", "github"]);
+		expect(board).not.toHaveProperty("view");
 	});
 
 	it("reports canManage=false when the PDP grants neither manage action", async () => {
@@ -675,5 +677,27 @@ describe("readConnectorsBoard", () => {
 	it("a failed read is an error, never an empty board", async () => {
 		dbh.setQueue([new Error("db down")]);
 		await expect(readConnectorsBoard(actor)).rejects.toThrow("db down");
+	});
+
+	describe("readConnectionsPage — the Connectors page's keyset list", () => {
+		const git: Partial<Connector> = { id: "g", slug: "github", name: "GitHub", category: "git", auth_method: "oauth", status: "active", sort_order: 1 };
+
+		it("pages the rows the filter leaves, with facets over the UNFILTERED rows on the first page", async () => {
+			dbh.setQueue([[cloudCatalogRow, git], [], [configuredAws], []]);
+			const page = await readConnectionsPage(actor, { kind: ["source"] }, { limit: 50 });
+			// Nothing on GitHub is connected, so the filter leaves no row — and the Clouds option is still offered.
+			expect(page.rows).toEqual([]);
+			expect(page.facets?.kind).toEqual([{ value: "clouds", count: 1 }]);
+			expect(page.universeEmpty).toBe(false);
+		});
+
+		it("answers the same facets with and without a filter", async () => {
+			dbh.setQueue([[cloudCatalogRow, git], [], [configuredAws], []]);
+			const filtered = await readConnectionsPage(actor, { state: ["attention"] }, { limit: 50 });
+			dbh.setQueue([[cloudCatalogRow, git], [], [configuredAws], []]);
+			const all = await readConnectionsPage(actor, {}, { limit: 50 });
+			expect(filtered.facets).toEqual(all.facets);
+			expect(all.rows.map((r) => r.id)).toEqual([`cloud:${configuredAws.id}`]);
+		});
 	});
 });

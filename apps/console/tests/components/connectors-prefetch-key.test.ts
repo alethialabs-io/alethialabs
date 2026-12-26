@@ -1,43 +1,52 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// #6124 (RUBRIC B1): the route prefetches EXACTLY the key the board asks for on first paint, so the
-// first paint is a cache hit and nothing is fetched on mount. The route builds its input from the
-// URL (`filterStateFromUrl` → `normalizeConnectorQuery`); the board builds its input from the filter
-// store once `useFilterUrlSync` has read the same URL into it. Both must land on one key — for a
-// pristine link and for a filtered one. Per-provider availability is not a second input: both
-// answers carry the server's own `platformConfigured` from one read (`readConnectorsBoard`).
+// #6124 (RUBRIC B1), carried into the 2026-12-26 redesign: the route prefetches EXACTLY the key the
+// connections list asks for on first paint, so the first paint is a cache hit. The route builds its
+// input from the URL (`filterStateFromUrl` + `legacyFilterPatch` → `normalizeConnectionQuery`); the
+// page builds its input from the filter store once `useFilterUrlSync` has read the same URL into it
+// and the legacy patch has been applied. Both must land on one infinite key — for a pristine link, a
+// filtered one and an OLD link (`?type=cloud`, `?groups=`, `?health=`). The board is a second key
+// that takes no input, so it cannot drift.
 
 import { describe, expect, it } from "vitest";
-import {
-	DEFAULT_CONNECTOR_FILTERS,
-	normalizeConnectorQuery,
-} from "@/components/connectors/connectors-query";
+import { DEFAULT_CONNECTION_FILTERS, normalizeConnectionQuery } from "@/components/connectors/connections";
+import { legacyFilterPatch } from "@/components/connectors/connectors-url";
 import { filterStateFromUrl, filtersFromUrl, paramReader } from "@/lib/query/filter-url-codec";
 import { orpc } from "@/lib/rpc/client";
 
 /** The input the ROUTE prefetches for a link's query string. */
 function routeInput(qs: string) {
-	const params = Object.fromEntries(new URLSearchParams(qs));
-	return normalizeConnectorQuery(filterStateFromUrl(paramReader(params), DEFAULT_CONNECTOR_FILTERS));
+	const reader = paramReader(Object.fromEntries(new URLSearchParams(qs)));
+	return normalizeConnectionQuery({ ...filterStateFromUrl(reader, DEFAULT_CONNECTION_FILTERS), ...legacyFilterPatch(reader) });
 }
 
-/** The input the BOARD asks with once the URL is read into its store (useFilterUrlSync). */
-function boardInput(qs: string) {
-	const fromUrl = filtersFromUrl(new URLSearchParams(qs), DEFAULT_CONNECTOR_FILTERS);
-	return normalizeConnectorQuery({ ...DEFAULT_CONNECTOR_FILTERS, ...fromUrl });
+/** The input the PAGE asks with once the URL is read into its store and the legacy patch applied. */
+function pageInput(qs: string) {
+	const url = new URLSearchParams(qs);
+	const fromUrl = filtersFromUrl(url, DEFAULT_CONNECTION_FILTERS);
+	return normalizeConnectionQuery({ ...DEFAULT_CONNECTION_FILTERS, ...fromUrl, ...legacyFilterPatch(url) });
 }
 
-/** The query key a given input reads. */
+/** The infinite query key `useKeysetList` reads for a given filter (lib/query/use-keyset-list.ts). */
 function keyOf(input: ReturnType<typeof routeInput>) {
-	return orpc.connectors.board.queryOptions({ input }).queryKey;
+	return orpc.connectors.connections.infiniteOptions({
+		input: (cursor: string | null) => (cursor === null ? input : { ...input, cursor }),
+		initialPageParam: null,
+		getNextPageParam: (last) => last.nextCursor,
+	}).queryKey;
 }
 
-describe("connectors board — the prefetched key is the key the board reads", () => {
-	it.each(["", "search=HashiCorp", "groups=clouds", "health=connected&vendors=Datadog%2C%20Inc."])(
+describe("connections list — the prefetched key is the key the page reads", () => {
+	it.each(["", "search=prod", "kind=clouds", "kind=clouds,source&state=attention", "type=cloud", "groups=chart_repos&health=connected"])(
 		"link `?%s`",
 		(qs) => {
-			expect(keyOf(boardInput(qs))).toEqual(keyOf(routeInput(qs)));
+			expect(keyOf(pageInput(qs))).toEqual(keyOf(routeInput(qs)));
 		},
 	);
+
+	it("reads an old link as the new filter", () => {
+		expect(routeInput("type=cloud")).toEqual({ kind: ["clouds"] });
+		expect(routeInput("groups=chart_repos&health=connected")).toEqual({ kind: ["registries"], state: ["healthy"] });
+	});
 });

@@ -22,6 +22,7 @@ import { verifyConnectorCredential as pingConnector } from "@/lib/connectors/ver
 import type { ConnectorCredentials } from "@/types/jsonb.types";
 import type { GitHubAppState } from "@/lib/git/github-app/connector-state";
 import type { GitBotCredentialSummary } from "@/lib/git/bot-token/store";
+import type { ConnectionAdded } from "@/components/connectors/connections";
 
 export type ConnectorCategory = Connector["category"];
 export type ConnectorAuthMethod = Connector["auth_method"];
@@ -87,6 +88,8 @@ export type CloudAccount = {
 	 * filled in for THIS account. Identifiers only — never a token or a sealed credential.
 	 */
 	setup?: CloudAccountSetup;
+	/** Who connected this account and when (the connections list's Added column). */
+	added?: ConnectionAdded;
 };
 
 /** The connect-form values a keyless account was set up with (see `CloudAccount.setup`). */
@@ -138,6 +141,8 @@ export type ConnectorWithConnection = Connector & {
 	missing_permissions?: string[];
 	/** The cloud identity to re-verify (for a failed/testing/degraded cloud connector). */
 	reverify_identity_id?: string;
+	/** Who stored a connected api_key credential and when (the connections list's Added column). */
+	added?: ConnectionAdded;
 };
 
 /** What saving an api_key credential tells the connect form. */

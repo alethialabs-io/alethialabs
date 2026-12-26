@@ -2,28 +2,32 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Cloud connect for a host surface (the connectors board, the create-project form): one sheet for
-// every cloud, opened from the URL.
+// Cloud connect for a host surface (the Connectors page, the create-project form): one centred
+// window for every cloud, opened from the URL.
 //
 //   ?wizard=cloud-connect&step=<cloud>
 //
-// The URL is the sheet's open state, so a refresh, Back or a shared link reopens it on the same
+// The URL is the window's open state, so a refresh, Back or a shared link reopens it on the same
 // cloud, and the cloud's form comes back filled in from its draft (identifiers only — see
 // `cloud-connect.wizard.ts`). `openConnect` pushes that URL; closing removes it.
 //
-// WHICH CLOUDS. The sheets are a map over every connectable cloud — an exhaustive map the compiler
+// TWO WAYS TO HOST IT. A host with no window of its own (the create-project form) renders `dialog`,
+// a centred `Dialog` around the flow. A host that already holds one (the Connectors page, whose Add
+// connection picker continues into a cloud's steps in the SAME window) renders `content` inside it
+// and decides when its window is open from `open`.
+//
+// WHICH CLOUDS. The forms are a map over every connectable cloud — an exhaustive map the compiler
 // keeps complete. Which of them can be OPENED is the server's answer (`offeredClouds` on the
-// connectors board, derived from `lib/cloud-providers/availability.ts`): AWS, GCP, Azure and
-// Hetzner in this release, plus any cloud an operator re-enables. Until that answer arrives the
-// build-time list (`AVAILABLE_CLOUDS`) stands in. A link naming a cloud that is not offered opens
-// the sheet on a sentence saying so, never on a form the server would refuse.
+// connectors board, derived from `lib/cloud-providers/availability.ts`). Until that answer arrives
+// the build-time list (`AVAILABLE_CLOUDS`) stands in. A link naming a cloud that is not offered opens
+// the window on a sentence saying so, never on a form the server would refuse.
 //
 // KEYLESS READINESS (EDN-H6). AWS, GCP and Azure (and Alibaba when re-enabled) connect keylessly:
 // the customer's cloud fetches this instance's issuer keys over HTTPS from the public internet. When
 // the server says that cannot work here (`keylessReadiness` on the board — no signing key, or an app
-// URL that is not public HTTPS) the sheet shows "this instance is not publicly reachable" in place
+// URL that is not public HTTPS) the window shows "this instance is not publicly reachable" in place
 // of the form. A token cloud (Hetzner) is unaffected. Until the server answers, a keyless cloud's
-// sheet waits rather than flashing a form it may take away; if the read fails, the form is shown and
+// window waits rather than flashing a form it may take away; if the read fails, the form is shown and
 // the connect reports what the cloud says.
 //
 // WHAT THE HOST GETS BACK. `onConnected` receives a `ConnectedAccount` — the stored identity's id
@@ -32,9 +36,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { AVAILABLE_CLOUDS } from "@repo/cloud-catalog";
 import { Button } from "@repo/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@repo/ui/sheet";
+import { Dialog } from "@repo/ui/dialog";
 import { Skeleton } from "@repo/ui/skeleton";
-import { BookOpen, ExternalLink } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import type {
@@ -48,11 +51,16 @@ import type { ConnectSession } from "@/components/cloud-connect/use-connect-wiza
 import { KeylessNotReachable } from "@/components/cloud-connect/keyless-not-reachable";
 import { AwsConnection } from "@/components/connectors/aws-connection";
 import { AzureConnection } from "@/components/connectors/azure-connection";
-import { CONNECTOR_DOCS_BASE } from "@/components/connectors/connector-assets";
-import { ConnectorIcon } from "@/components/connectors/connector-icon";
+import {
+	ConnectDialogBody,
+	ConnectDialogContent,
+	ConnectDialogFooter,
+	ConnectDialogHeader,
+	ConnectorMark,
+	connectorDocsHref,
+} from "@/components/connectors/connect-dialog-parts";
 import { AlibabaConnection, TokenCloudConnection } from "@/components/connectors/extra-cloud-connection";
 import { GcpConnection } from "@/components/connectors/gcp-connection";
-import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
 import { HetznerConnection } from "@/components/connectors/hetzner-connection";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import type { ActionResult } from "@/lib/actions/result";
@@ -60,117 +68,52 @@ import { type ConnectableCloudSlug, PROVIDERS } from "@/lib/cloud-providers/gene
 import { isConnectableCloudSlug } from "@/lib/cloud-providers/provider-slug";
 import { cloudNeedsPublicIssuer, type KeylessReadiness } from "@/lib/oidc/keyless-readiness";
 import { type ConnectedAccount, connectedAccount } from "@/lib/projects/connected-account";
-import { hrefWithParamPatch, isWizardOpenInUrl, readViewParam, STEP_PARAM, WIZARD_PARAM } from "@/lib/query/view-url-params";
+import {
+	hrefWithParamPatch,
+	isWizardOpenInUrl,
+	type ParamPatch,
+	readViewParam,
+	STEP_PARAM,
+	WIZARD_PARAM,
+} from "@/lib/query/view-url-params";
 import { orpc } from "@/lib/rpc/client";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 
-/** The clouds with a dedicated connect guide in the docs. */
-const GUIDED_CLOUDS: readonly string[] = ["aws", "gcp", "azure", "alibaba", "hetzner"];
-
-/**
- * The connectors-docs page for a connector — the Alethia connect guide (mirrors the
- * board's per-category docs links). Cloud-native clouds with a dedicated guide get their own
- * page; pluggable api_key providers share the pluggable guide; the rest fall to the index.
- */
-function connectorDocsHref(integration: ConnectorWithConnection): string {
-	const { slug } = integration;
-	// Matched before the generic api_key → /pluggable fallback below: Hetzner is api_key-authed.
-	if (GUIDED_CLOUDS.includes(slug)) return `${CONNECTOR_DOCS_BASE}/${slug}`;
-	if (integration.category === "git") return `${CONNECTOR_DOCS_BASE}/git-providers`;
-	if (integration.auth_method === "api_key") return `${CONNECTOR_DOCS_BASE}/pluggable`;
-	return CONNECTOR_DOCS_BASE;
-}
-
-/**
- * Shared header for a connect-flow sheet — the provider's logo beside the title +
- * description, matching the manage sheet so connect and manage read as one family.
- */
-export function ConnectSheetHeader({
-	integration,
-	title,
-	description,
-}: {
-	integration?: ConnectorWithConnection;
-	title: string;
-	description: string;
-}) {
-	return (
-		<SheetHeader className="border-b border-border/40 px-6 pb-4 pt-6">
-			<div className="flex items-center gap-3.5">
-				{integration && (
-					<div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/50 bg-background p-2">
-						{integration.category === "git" ? (
-							<GitProviderIcon provider={integration.slug} size={26} />
-						) : (
-							<ConnectorIcon
-								src={integration.icon_url}
-								name={integration.name}
-								size={28}
-								canLink
-							/>
-						)}
-					</div>
-				)}
-				<div className="min-w-0">
-					<SheetTitle>{title}</SheetTitle>
-					<SheetDescription>{description}</SheetDescription>
-				</div>
-				{integration && (
-					<a
-						href={connectorDocsHref(integration)}
-						target="_blank"
-						rel="noopener noreferrer"
-						className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border/50 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-					>
-						<BookOpen className="size-3.5" />
-						Docs
-						<ExternalLink className="size-3" />
-					</a>
-				)}
-			</div>
-		</SheetHeader>
-	);
-}
-
-/** What one cloud's sheet header says. */
-interface ConnectSheetCopy {
+/** What one cloud's window header says. */
+interface ConnectCopy {
 	readonly title: string;
 	readonly description: string;
 }
 
-/** Every connectable cloud's sheet header. Which may be opened is decided by `offeredClouds`, not here. */
-const CONNECT_SHEETS: Record<ConnectableCloudSlug, ConnectSheetCopy> = {
+/** Every connectable cloud's window header. Which may be opened is decided by `offeredClouds`, not here. */
+const CONNECT_COPY: Record<ConnectableCloudSlug, ConnectCopy> = {
 	aws: {
-		title: "Connect AWS Account",
-		description:
-			"Create a keyless IAM role that trusts the Alethia issuer, so Alethia can provision infrastructure in your AWS account.",
+		title: "Connect Amazon Web Services",
+		description: "EKS and managed services, through an IAM role you create.",
 	},
 	gcp: {
-		title: "Connect GCP Project",
-		description:
-			"Set up Workload Identity Federation to allow Alethia to provision infrastructure in your GCP project.",
+		title: "Connect Google Cloud",
+		description: "GKE and managed services, through workload identity federation.",
 	},
 	azure: {
-		title: "Connect Azure Subscription",
-		description:
-			"Set up federated identity credentials to allow Alethia to provision infrastructure in your Azure subscription.",
+		title: "Connect Microsoft Azure",
+		description: "AKS and managed services, through a federated credential.",
 	},
 	hetzner: {
 		title: "Connect Hetzner Cloud",
-		description:
-			"Connect with a scoped API token (encrypted at rest) to provision a Talos Kubernetes cluster.",
+		description: "Hetzner has no keyless sign-in, so Alethia uses a project API token.",
 	},
 	alibaba: {
 		title: "Connect Alibaba Cloud",
-		description: "Connect via a RAM role — Alethia stores no Alibaba credentials.",
+		description: "ACK and managed services, through a RAM role.",
 	},
 	digitalocean: {
 		title: "Connect DigitalOcean",
-		description: "Connect with a scoped API token (encrypted at rest).",
+		description: "Connect with a scoped API token, encrypted at rest.",
 	},
 	civo: {
 		title: "Connect Civo",
-		description: "Connect with a scoped API token (encrypted at rest).",
+		description: "Connect with a scoped API token, encrypted at rest.",
 	},
 };
 
@@ -185,7 +128,7 @@ interface OfferedClouds {
 	readonly subject: string | null;
 }
 
-/** The offered clouds, read from the connectors board while a sheet is open. */
+/** The offered clouds, read from the connectors board while a window is open. */
 function useOfferedClouds(enabled: boolean): OfferedClouds {
 	const query = useQuery({
 		...orpc.connectors.board.queryOptions({ input: {} }),
@@ -203,7 +146,7 @@ function useOfferedClouds(enabled: boolean): OfferedClouds {
 	return { clouds: AVAILABLE_CLOUDS, settled: query.isError, keyless: undefined, subject: null };
 }
 
-/** What the sheet shows for an offered cloud: its form, a wait, or why a keyless connect cannot work. */
+/** What the window shows for an offered cloud: its form, a wait, or why a keyless connect cannot work. */
 type OfferedBody = { kind: "form" } | { kind: "pending" } | { kind: "not-reachable"; readiness: Extract<KeylessReadiness, { ready: false }> };
 
 /** Decides an offered cloud's body from the server's keyless readiness. Token clouds always get the form. */
@@ -221,44 +164,52 @@ interface UseCloudConnectArgs {
 	integrations: ConnectorWithConnection[];
 	/**
 	 * Pending identities the host already created. Optional: without one, the connect session is
-	 * started when the person presses Connect (`startCloudConnect`), never just by opening a sheet.
+	 * started when the person presses Connect (`startCloudConnect`), never just by opening a window.
 	 */
 	awsSetup?: Seed;
 	gcpSetup?: Seed;
 	azureSetup?: Seed;
 	extraSetup?: Record<string, { identityId: string; externalId?: string }>;
 	/**
-	 * Re-render the route when a sheet closes. Right for a host whose server component renders the
+	 * Re-render the route when the window closes. Right for a host whose server component renders the
 	 * connector list (the create-project form); a host that reads the list through a query (the
-	 * connectors board) passes `false` — a connect invalidates that query itself.
+	 * Connectors page) passes `false` — a connect invalidates that query itself.
 	 */
 	refreshRouteOnClose?: boolean;
 	/** A connect verified: the account, to select it. Called before the person presses Done. */
 	onConnected?: (account: ConnectedAccount) => void;
+	/**
+	 * The host's own params to clear with the window's (the Connectors page's `?add=`), so closing or
+	 * finishing a cloud's steps closes the picker they were reached from too.
+	 */
+	closePatch?: ParamPatch;
+	/** Back to the host's picker, drawn in the header; absent for a window opened on its own. */
+	onBack?: () => void;
 }
 
 /**
- * The cloud connect flow, shared by the connectors board and the create-project cloud picker.
- * Call {@link CloudConnectResult.openConnect} from a card's Connect action and render
- * {@link CloudConnectResult.sheets} once in the surface. Git/api-key/manage/disconnect are
- * intentionally NOT handled here — those stay on the connectors board.
+ * The cloud connect flow, shared by the Connectors page and the create-project cloud picker. Call
+ * {@link CloudConnectResult.openConnect} from a Connect action, then render either
+ * {@link CloudConnectResult.dialog} once (a host with no window of its own) or
+ * {@link CloudConnectResult.content} inside the host's own window while
+ * {@link CloudConnectResult.open} holds. Git, api-key, manage and disconnect are not handled here.
  */
 export interface CloudConnectResult {
-	/** Opens the connect sheet for a cloud connector, when the cloud is offered. */
-	openConnect: (integration: ConnectorWithConnection) => Promise<void>;
+	/** Opens the connect window for a cloud connector, when the cloud is offered. `patch` rides along. */
+	openConnect: (integration: ConnectorWithConnection, patch?: ParamPatch) => Promise<void>;
 	/**
-	 * Opens the connect sheet to re-run ONE existing account's setup: it saves into that account,
-	 * starts from the identifiers it was set up with, shows the organization's setup command, and
-	 * verifies again on Connect.
+	 * Opens the window to re-run ONE existing account's setup: it saves into that account, starts from
+	 * the identifiers it was set up with, shows the organization's setup command, and verifies again.
 	 */
-	openResetup: (integration: ConnectorWithConnection, account: CloudAccount) => void;
-	/**
-	 * A slug whose connect is starting. Opening is now immediate — the session starts on Connect —
-	 * so this is always `null`; it stays for the hosts that still read it.
-	 */
-	connectingSlug: string | null;
-	/** The connect sheet to render once in the host surface. */
-	sheets: React.ReactNode;
+	openResetup: (integration: ConnectorWithConnection, account: CloudAccount, patch?: ParamPatch) => void;
+	/** Whether a cloud's connect window is open in the URL. */
+	open: boolean;
+	/** The open window's header, body and footer, for a host that renders its own `Dialog`. */
+	content: React.ReactNode;
+	/** Closes the window (a press of Cancel, Esc or the scrim). */
+	close: () => void;
+	/** The whole centred window, for a host with no window of its own. */
+	dialog: React.ReactNode;
 }
 
 /** Runs cloud connect for a host surface. See the header. */
@@ -270,6 +221,8 @@ export function useCloudConnect({
 	extraSetup,
 	refreshRouteOnClose = true,
 	onConnected,
+	closePatch,
+	onBack,
 }: UseCloudConnectArgs): CloudConnectResult {
 	const router = useRouter();
 	const pathname = usePathname();
@@ -283,7 +236,7 @@ export function useCloudConnect({
 	// Seeds already connected: the next connect of that cloud starts a fresh session.
 	const [consumed, setConsumed] = useState<readonly ConnectableCloudSlug[]>([]);
 	const [verified, setVerified] = useState(false);
-	// The account a "Re-run setup" opened the sheet for, or null for an ordinary connect.
+	// The account a "Re-run setup" opened the window for, or null for an ordinary connect.
 	const [resetup, setResetup] = useState<{
 		cloud: ConnectableCloudSlug;
 		identityId: string;
@@ -291,13 +244,13 @@ export function useCloudConnect({
 	} | null>(null);
 
 	/** Applies a URL change: `push` for the person's open and close, `replace` after a finish. */
-	const navigate = (mode: "push" | "replace", patch: Readonly<Record<string, string | null>>) => {
+	const navigate = (mode: "push" | "replace", patch: ParamPatch) => {
 		const href = hrefWithParamPatch(pathname, search, patch);
 		if (mode === "push") router.push(href, { scroll: false });
 		else router.replace(href, { scroll: false });
 	};
 
-	/** Looks up a connector by slug — used to glyph the sheet header. */
+	/** Looks up a connector by slug — used for the window header's mark. */
 	const bySlug = (slug: string) => integrations.find((i) => i.slug === slug);
 
 	/** The seeded pending identity for `cloud`, unless it was used or this connect adds another account. */
@@ -311,28 +264,35 @@ export function useCloudConnect({
 		return extraSetup?.[cloud];
 	};
 
-	const openConnect = async (integration: ConnectorWithConnection): Promise<void> => {
+	const openConnect = async (integration: ConnectorWithConnection, patch: ParamPatch = {}): Promise<void> => {
 		const slug = integration.slug;
 		if (!isConnectableCloudSlug(slug) || !offered.clouds.includes(slug)) return;
 		setResetup(null);
 		setVerified(false);
-		navigate("push", { [WIZARD_PARAM]: CLOUD_CONNECT_WIZARD_ID, [STEP_PARAM]: slug });
+		navigate("push", { ...patch, [WIZARD_PARAM]: CLOUD_CONNECT_WIZARD_ID, [STEP_PARAM]: slug });
 	};
 
-	/** Opens the sheet to re-run one account's setup (see `CloudConnectResult.openResetup`). */
-	const openResetup = (integration: ConnectorWithConnection, account: CloudAccount): void => {
+	/** Opens the window to re-run one account's setup (see `CloudConnectResult.openResetup`). */
+	const openResetup = (integration: ConnectorWithConnection, account: CloudAccount, patch: ParamPatch = {}): void => {
 		const slug = integration.slug;
 		if (!isConnectableCloudSlug(slug)) return;
 		setResetup({ cloud: slug, identityId: account.identityId, setup: account.setup });
 		setVerified(false);
-		navigate("push", { [WIZARD_PARAM]: CLOUD_CONNECT_WIZARD_ID, [STEP_PARAM]: slug });
+		navigate("push", { ...patch, [WIZARD_PARAM]: CLOUD_CONNECT_WIZARD_ID, [STEP_PARAM]: slug });
 	};
 
-	/** Leaves the sheet. After a finish the URL is already clean; after a verify it is replaced. */
+	/**
+	 * Leaves the window. After a finish the wizard has already cleared its own params; the host's are
+	 * cleared here in the same patch, so the two replaces agree on the address they leave. After a
+	 * verify the close is a replace, so Back does not reopen a finished connect.
+	 */
 	const close = (finished: boolean) => {
 		setResetup(null);
-		if (!finished) {
-			navigate(verified ? "replace" : "push", { [WIZARD_PARAM]: null, [STEP_PARAM]: null });
+		const clear: ParamPatch = { ...closePatch, [WIZARD_PARAM]: null, [STEP_PARAM]: null };
+		if (finished) {
+			if (closePatch && Object.keys(closePatch).length > 0) navigate("replace", clear);
+		} else {
+			navigate(verified ? "replace" : "push", clear);
 		}
 		setVerified(false);
 		if (refreshRouteOnClose) router.refresh();
@@ -361,45 +321,48 @@ export function useCloudConnect({
 		close,
 	});
 
-	const sheets = (
-		<Sheet open={open} onOpenChange={(next) => (next ? undefined : close(false))}>
-			<SheetContent side="right" className="w-full overflow-y-auto p-0 sm:max-w-2xl">
-				{/* Nothing while closing: the panel slides out empty rather than flashing another state. */}
-				{!open ? null : provider !== null && offered.clouds.includes(provider) ? (
-					<OfferedCloudSheet
-						cloud={provider}
-						body={offeredBody(provider, offered)}
-						integration={bySlug(provider)}
-						sessionFor={sessionFor}
-						onUseHetzner={
-							offered.clouds.includes("hetzner")
-								? () => navigate("replace", { [WIZARD_PARAM]: CLOUD_CONNECT_WIZARD_ID, [STEP_PARAM]: "hetzner" })
-								: undefined
-						}
-						onClose={() => close(false)}
-					/>
-				) : provider !== null && !offered.settled ? (
-					<CloudConnectPending title={CONNECT_SHEETS[provider].title} />
-				) : (
-					<CloudNotOffered
-						cloud={provider}
-						offered={offered.clouds.filter(isConnectableCloudSlug)}
-						onClose={() => close(false)}
-					/>
-				)}
-			</SheetContent>
-		</Sheet>
+	// Nothing while closing: the window fades out empty rather than flashing another state.
+	const content = !open ? null : provider !== null && offered.clouds.includes(provider) ? (
+		<OfferedCloudWindow
+			cloud={provider}
+			body={offeredBody(provider, offered)}
+			integration={bySlug(provider)}
+			sessionFor={sessionFor}
+			onBack={onBack}
+			onUseHetzner={
+				offered.clouds.includes("hetzner")
+					? () => navigate("replace", { [WIZARD_PARAM]: CLOUD_CONNECT_WIZARD_ID, [STEP_PARAM]: "hetzner" })
+					: undefined
+			}
+			onClose={() => close(false)}
+		/>
+	) : provider !== null && !offered.settled ? (
+		<CloudConnectPending title={CONNECT_COPY[provider].title} />
+	) : (
+		<CloudNotOffered
+			cloud={provider}
+			offered={offered.clouds.filter(isConnectableCloudSlug)}
+			onBack={onBack}
+			onClose={() => close(false)}
+		/>
 	);
 
-	return { openConnect, openResetup, connectingSlug: null, sheets };
+	const dialog = (
+		<Dialog open={open} onOpenChange={(next) => (next ? undefined : close(false))}>
+			<ConnectDialogContent>{content}</ConnectDialogContent>
+		</Dialog>
+	);
+
+	return { openConnect, openResetup, open, content, close: () => close(false), dialog };
 }
 
-/** An offered cloud's sheet: its header over its form, the readiness wait, or the not-reachable state. */
-function OfferedCloudSheet({
+/** An offered cloud's window: its header over its form, the readiness wait, or the not-reachable state. */
+function OfferedCloudWindow({
 	cloud,
 	body,
 	integration,
 	sessionFor,
+	onBack,
 	onUseHetzner,
 	onClose,
 }: {
@@ -407,18 +370,21 @@ function OfferedCloudSheet({
 	body: OfferedBody;
 	integration: ConnectorWithConnection | undefined;
 	sessionFor: (cloud: ConnectableCloudSlug, scope: string) => ConnectSession;
+	onBack: (() => void) | undefined;
 	onUseHetzner: (() => void) | undefined;
 	onClose: () => void;
 }) {
-	if (body.kind === "pending") return <CloudConnectPending title={CONNECT_SHEETS[cloud].title} />;
+	if (body.kind === "pending") return <CloudConnectPending title={CONNECT_COPY[cloud].title} />;
 	return (
 		<>
-			<ConnectSheetHeader
-				integration={integration}
-				title={CONNECT_SHEETS[cloud].title}
-				description={CONNECT_SHEETS[cloud].description}
+			<ConnectDialogHeader
+				mark={integration ? <ConnectorMark integration={integration} /> : undefined}
+				title={CONNECT_COPY[cloud].title}
+				description={CONNECT_COPY[cloud].description}
+				docsHref={integration ? connectorDocsHref(integration) : undefined}
+				onBack={onBack}
 			/>
-			<div className="px-6 py-6">
+			<ConnectDialogBody>
 				{body.kind === "not-reachable" ? (
 					<KeylessNotReachable
 						cloudName={PROVIDERS[cloud].shortName}
@@ -429,7 +395,7 @@ function OfferedCloudSheet({
 				) : (
 					<CloudConnectBody key={cloud} cloud={cloud} sessionFor={sessionFor} />
 				)}
-			</div>
+			</ConnectDialogBody>
 		</>
 	);
 }
@@ -461,12 +427,12 @@ function CloudConnectBody({
 	}
 }
 
-/** The sheet while the server has not yet said whether a re-enabled cloud is offered. */
+/** The window while the server has not yet said whether a re-enabled cloud is offered. */
 function CloudConnectPending({ title }: { title: string }) {
 	return (
 		<>
-			<ConnectSheetHeader title={title} description="Checking what this deployment can connect." />
-			<SkeletonRoot className="space-y-4 px-6 py-6">
+			<ConnectDialogHeader title={title} description="Checking what this deployment can connect." />
+			<SkeletonRoot className="space-y-4 px-6 py-5">
 				<Skeleton className="h-4 w-48" />
 				<Skeleton className="h-9 w-full" />
 				<Skeleton className="h-9 w-full" />
@@ -475,14 +441,16 @@ function CloudConnectPending({ title }: { title: string }) {
 	);
 }
 
-/** The sheet opened on a cloud this deployment does not offer, or on no cloud at all. */
+/** The window opened on a cloud this deployment does not offer, or on no cloud at all. */
 function CloudNotOffered({
 	cloud,
 	offered,
+	onBack,
 	onClose,
 }: {
 	cloud: ConnectableCloudSlug | null;
 	offered: readonly ConnectableCloudSlug[];
+	onBack: (() => void) | undefined;
 	onClose: () => void;
 }) {
 	const sentence =
@@ -491,17 +459,17 @@ function CloudNotOffered({
 			: `${PROVIDERS[cloud].name} is not available in this release.`;
 	return (
 		<>
-			<ConnectSheetHeader title="Connect a cloud" description={sentence} />
-			<div className="space-y-4 px-6 py-6">
-				<p className="text-muted-foreground text-sm">
+			<ConnectDialogHeader title="Connect a cloud" description={sentence} onBack={onBack} />
+			<ConnectDialogBody>
+				<p className="text-ui-md text-text-secondary">
 					Connect one of the clouds offered here instead: {offered.map((slug) => PROVIDERS[slug].shortName).join(", ")}.
 				</p>
-				<div className="flex justify-end">
-					<Button type="button" variant="outline" onClick={onClose}>
-						Close
-					</Button>
-				</div>
-			</div>
+			</ConnectDialogBody>
+			<ConnectDialogFooter>
+				<Button type="button" variant="outline" onClick={onClose}>
+					Close
+				</Button>
+			</ConnectDialogFooter>
 		</>
 	);
 }

@@ -457,13 +457,12 @@ controls:
   # four per-cloud disconnect actions became one, which reads the provider from the stored row).
   # The dialog is `ConnectorsDisconnectDialog` (connectors-disconnect-dialog.tsx), on `ConfirmAction`.
   #
-  # REAL CONTROLS (#6830). These six used to reach for `{menu: "connector actions"}` and a
-  # `menuitem` named "Disconnect"; `components/connectors/` renders no menu at all, so every one was
-  # withheld on every gate run and the typed disconnect dialog #7070 shipped was never opened. The
-  # path a person takes: the connector's **Manage <connector>** button (connectors-action.tsx — on
-  # the card and on the table row alike) opens the detail sheet; there a cloud account carries its
-  # own icon button `Disconnect <account>` (connector-detail-sheet.tsx), and a git link or an api_key
-  # connector carries one footer button `Disconnect <connector>`.
+  # REAL CONTROLS (#6830; redesign 2026-12-26). The path a person takes: the connection's row in the
+  # connections table — its name button, named by the provider and the account (`Amazon Web Services
+  # Audit AWS account`) — opens the manage window (connector-manage.tsx); there a cloud account
+  # carries its own icon button `Disconnect <account>`, and a git link or an api_key connector one
+  # footer button `Disconnect <connector>`. The `open:` step names the ACCOUNT, which only that row's
+  # button carries.
   #
   # The control names are the FIXTURE's names, literally: `connected-cloud-identity` writes one
   # account per cloud named `Audit <PROVIDER> account` (e2e/audit/fixtures-destructive.ts), and the
@@ -478,7 +477,7 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: deleteProviderToken
-    reach: [{ open: "Manage GitHub" }]
+    reach: [{ open: "GitHub" }]
     control: { role: button, name: "Disconnect GitHub" }
     confirm: alert-dialog
     confirm_action: "Disconnect"
@@ -493,7 +492,7 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: disconnectCloudAccount
-    reach: [{ open: "Manage Amazon Web Services" }]
+    reach: [{ open: "Audit AWS account" }]
     control: { role: button, name: "Disconnect Audit AWS account" }
     confirm: alert-dialog
     confirm_action: "Disconnect"
@@ -508,7 +507,7 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: disconnectCloudAccount
-    reach: [{ open: "Manage Google Cloud" }]
+    reach: [{ open: "Audit GCP account" }]
     control: { role: button, name: "Disconnect Audit GCP account" }
     confirm: alert-dialog
     confirm_action: "Disconnect"
@@ -523,7 +522,7 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: disconnectCloudAccount
-    reach: [{ open: "Manage Microsoft Azure" }]
+    reach: [{ open: "Audit AZURE account" }]
     control: { role: button, name: "Disconnect Audit AZURE account" }
     confirm: alert-dialog
     confirm_action: "Disconnect"
@@ -541,7 +540,7 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/git-bot-credential-section.tsx
     mutation: deleteGitBotCredential
-    reach: [{ open: "Manage GitLab" }]
+    reach: [{ open: "GitLab" }]
     control: { role: button, name: "Remove the credential for audit/apps" }
     confirm: alert-dialog
     confirm_action: "Remove"
@@ -557,7 +556,7 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: disconnectCloudAccount
-    reach: [{ open: "Manage Hetzner Cloud" }]
+    reach: [{ open: "Audit HETZNER account" }]
     control: { role: button, name: "Disconnect Audit HETZNER account" }
     confirm: alert-dialog
     confirm_action: "Disconnect"
@@ -572,7 +571,7 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: deleteConnectorCredential
-    reach: [{ open: "Manage Cloudflare" }]
+    reach: [{ open: "Cloudflare" }]
     control: { role: button, name: "Disconnect Cloudflare" }
     confirm: alert-dialog
     confirm_action: "Disconnect"
@@ -885,11 +884,11 @@ controls:
     status: confirmed
     prod-qa: open-cancel
 
-  - id: settings.connected-agent.disconnect
-    route: /[org]/~/settings/connected
-    surface: apps/console/components/settings/connected/connected-agents-page.tsx
+  - id: connectors.agent.disconnect
+    route: /[org]/~/connectors
+    surface: apps/console/components/connectors/connectors-page.tsx
     mutation: disconnectAgent
-    reach: [{ open: "Manage <name>" }]
+    reach: [{ open: "<name>" }]
     control: { role: button, name: "Disconnect" }
     confirm: confirm-dialog
     confirm_action: "Disconnect"

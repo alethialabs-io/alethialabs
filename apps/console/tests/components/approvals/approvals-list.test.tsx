@@ -202,7 +202,7 @@ describe("the approvals list's states", () => {
 				"When an agent, the Alethia CLI or a service token asks to deploy or destroy, the request waits here for a person.",
 			),
 		).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Connect an agent" })).toHaveAttribute("href", "/acme/~/settings/connected");
+		expect(screen.getByRole("link", { name: "Connect an agent" })).toHaveAttribute("href", "/acme/~/connectors?kind=agents&add=1");
 		expect(screen.getByText("alethia agent setup")).toBeInTheDocument();
 	});
 

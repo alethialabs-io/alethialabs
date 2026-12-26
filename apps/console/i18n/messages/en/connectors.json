@@ -9,141 +9,198 @@
 		"title": "Connectors",
 		"description": "Connect {clouds} accounts to Alethia."
 	},
+	"page": {
+		"noun": "connections",
+		"failedTitle": "Couldn't load connections",
+		"failedDescription": "The list did not load. Your connections are unchanged.",
+		"readOnly": "You can see connections but not add or change them.",
+		"searchPlaceholder": "Search connections",
+		"searchLabel": "Search connections",
+		"searchTruncated": "Search uses the first {max} characters.",
+		"staleSession": "Your session has ended — showing earlier data",
+		"staleAccess": "Your access to connectors changed — showing earlier data",
+		"staleFailed": "Couldn't refresh — showing earlier data",
+		"retry": "Try again",
+		"add": "Add connection",
+		"verified": "Cloud account verified.",
+		"verifyFailed": "Verification failed. Open Manage to read the reason on the account.",
+		"disconnected": "Disconnected {name}."
+	},
 	"facets": {
-		"status": "Status",
-		"group": "Group",
-		"searchGroups": "Search groups…",
-		"noGroups": "No groups.",
-		"vendor": "Vendor",
-		"searchVendors": "Search vendors…",
-		"noVendors": "No vendors."
+		"kind": "Kind",
+		"state": "State"
+	},
+	"kinds": {
+		"clouds": "Clouds",
+		"source": "Source",
+		"agents": "Agents",
+		"registries": "Registries",
+		"secrets": "Secrets",
+		"observability": "Observability",
+		"dns": "DNS"
 	},
 	"health": {
-		"connected": "Connected",
-		"attention": "Needs attention",
-		"disconnected": "Not connected",
-		"unavailable": "Unavailable here",
-		"coming_soon": "Coming soon"
+		"healthy": "Healthy",
+		"attention": "Needs attention"
 	},
 	"groups": {
-		"clouds": {
-			"label": "Clouds",
-			"description": "Provider accounts Alethia provisions into, via short-lived federated credentials.",
-			"learn": "Learn about clouds connectors"
+		"clouds": "Clouds",
+		"source": "Source",
+		"agents": "Agents",
+		"agentsNote": "Personal: only you can see and disconnect yours",
+		"optional": "Optional"
+	},
+	"columns": {
+		"connection": "Connection",
+		"identifier": "Identifier",
+		"added": "Added",
+		"state": "State",
+		"actions": "Actions"
+	},
+	"added": {
+		"you": "You",
+		"byWhen": "{who} · {when}"
+	},
+	"state": {
+		"verifying": "Verifying…",
+		"failed": "Verification failed",
+		"limited": "Limited permissions",
+		"expired": "Needs reconnection",
+		"not_installed": "App not installed",
+		"pending_owner": "Waiting for a GitHub owner",
+		"suspended": "Suspended on GitHub",
+		"paused": "Paused: agent access is off"
+	},
+	"row": {
+		"menu": "Actions for {name}",
+		"manage": "Manage",
+		"reverify": "Re-verify",
+		"reconnect": "Reconnect",
+		"install": "Install the app",
+		"disconnect": "Disconnect",
+		"yourLink": "Your link"
+	},
+	"filtered": {
+		"requestHint": "{name} isn't available yet.",
+		"requestAction": "Request {name}"
+	},
+	"start": {
+		"title": "Connect your first cloud account",
+		"description": "Alethia plans and deploys into accounts you connect. It takes about five minutes.",
+		"step": "Step {n}",
+		"cloudTitle": "Connect a cloud account",
+		"cloudBody": "Alethia provisions clusters and services into it. You create a role in your own account that trusts Alethia; no access keys are shared or stored.",
+		"gitTitle": "Connect your git provider",
+		"gitBody": "Alethia reads your repositories to scan them into a design, and deploys through GitOps once a project is live.",
+		"agentTitle": "Connect your agent (optional)",
+		"agentBody": "Let your coding agent read projects and run plans. Every deploy still waits for a person to approve it. Agent connections are yours alone.",
+		"connectNamed": "Connect {name}",
+		"other": "Registries, secret managers, DNS and monitoring come with your cloud account.",
+		"otherAction": "Use another provider"
+	},
+	"picker": {
+		"title": "Add connection",
+		"description": "Connections are shared with everyone in {org}, except agents, which are yours.",
+		"searchPlaceholder": "Search clouds, git providers, agents, registries…",
+		"searchLabel": "Search the catalogue",
+		"agentsAside": "Personal to you",
+		"optional": "Optional providers · registries, secrets, observability, DNS. Your cloud account already gives you its own.",
+		"hideOptional": "Hide optional providers",
+		"empty": "Nothing in the catalogue matches “{query}”.",
+		"addAnother": "Add another account",
+		"connected": "Connected",
+		"needCloud": "Need another cloud? OVHcloud, Civo, DigitalOcean, Scaleway",
+		"requestCloud": "Request a cloud"
+	},
+	"dialog": {
+		"back": "Back",
+		"docs": "Docs",
+		"close": "Close",
+		"done": "Done",
+		"cancel": "Cancel"
+	},
+	"api": {
+		"title": "Connect {name}",
+		"description": "Provide an API credential. It is encrypted at rest and shared with your organization.",
+		"noFormTitle": "{name} can't be connected from here",
+		"noFormDescription": "This connector has no connect form in this release. Nothing was changed."
+	},
+	"git": {
+		"title": "Connect {name}",
+		"intro": "Alethia reads your repositories to scan them into a design, and deploys through GitOps once a project is live.",
+		"personal": "This link is yours: it signs in as you, and teammates link their own.",
+		"continue": "Continue to {name}",
+		"opening": "Opening {name}…",
+		"githubIntro": "Install the Alethia app on a GitHub account or organization and choose the repositories it may read. Access comes from the app, not from your own account.",
+		"install": "Install on GitHub",
+		"failedTitle": "{name} was not connected",
+		"again": "Connect again"
+	},
+	"agent": {
+		"title": "Connect {name}",
+		"cli": "Run this in your terminal. It adds Alethia to {name} and opens your browser to sign in.",
+		"web": "Add Alethia as a custom connector in {name}. The setup guide walks through it.",
+		"guide": "Setup guide",
+		"after": "Once you approve it in the browser, the connection shows under Agents. It is yours alone."
+	},
+	"manage": {
+		"agentGone": "This connection is no longer here.",
+		"can": "Can",
+		"projects": "Projects",
+		"allProjects": "All projects, including new ones",
+		"unknownProject": "A project you can't see",
+		"connected": "Connected",
+		"identity": "App identity",
+		"verified": "Verified by its metadata document",
+		"notVerified": "Not verified",
+		"change": "To change what {name} can do, connect it again from the app. You'll see what changes before you allow it.",
+		"paused": "Agent access is off in {org}.",
+		"pausedBody": "Your connections are kept but can't do anything until someone who manages agents turns access back on.",
+		"agentSettings": "Agent settings",
+		"disconnect": "Disconnect"
+	},
+	"scopes": {
+		"read": {
+			"label": "See your projects",
+			"detail": "Environments, jobs, plans, costs and logs."
 		},
-		"source": {
-			"label": "Source",
-			"description": "Git providers Alethia reads repositories from and wires GitOps deployments through.",
-			"learn": "Learn about source connectors"
+		"design": {
+			"label": "Change designs",
+			"detail": "Edit projects. Nothing is created in your cloud."
 		},
-		"registries": {
-			"label": "Registries",
-			"description": "Container registries clusters pull from. Pull credentials are injected & rotated automatically.",
-			"learn": "Learn about registries connectors"
+		"plan": {
+			"label": "Run plans",
+			"detail": "Plans and repository scans, which use your runners."
 		},
-		"chart_repos": {
-			"label": "Chart Repos",
-			"description": "Private Helm chart repositories (OCI or HTTPS) ArgoCD pulls add-on & BYO charts from. Repo credentials are seeded automatically at deploy.",
-			"learn": "Learn about chart repos connectors"
+		"apply": {
+			"label": "Ask to deploy",
+			"detail": "Every deploy waits for a person to approve it in Alethia."
 		},
-		"secrets": {
-			"label": "Secrets",
-			"description": "External secret stores Projects read secrets from at deploy time — fetched just-in-time, never written to state.",
-			"learn": "Learn about secrets connectors"
-		},
-		"observability": {
-			"label": "Observability",
-			"description": "External destinations Alethia ships cluster metrics, logs, and traces to.",
-			"learn": "Learn about observability connectors"
-		},
-		"dns": {
-			"label": "DNS",
-			"description": "DNS providers Alethia manages records and certificates through.",
-			"learn": "Learn about dns connectors"
+		"destroy": {
+			"label": "Ask to destroy",
+			"detail": "Every destroy waits for a person, who types the environment name."
 		}
+	},
+	"agentDisconnect": {
+		"title": "Disconnect {name}?",
+		"description": "{name} loses access to {org} right away. Its requests waiting for approval can't be used. Jobs it already started keep running. To use it again, connect it again from the app.",
+		"done": "{name} disconnected."
+	},
+	"request": {
+		"title": "Request a cloud",
+		"description": "We read every request; the most asked-for cloud is built next.",
+		"cloud": "Cloud",
+		"note": "Another cloud, or what you need it for",
+		"send": "Send request",
+		"sending": "Sending…",
+		"sent": "Request sent for {name}. We'll email you when it's available.",
+		"another": "another cloud"
 	},
 	"link": {
 		"unknown": "This link names a connector that is not available here.",
 		"notOffered": "{name} is not available for new projects in this release.",
 		"comingSoon": "{name} is not available yet.",
 		"unavailable": "{name} is not enabled on this instance."
-	},
-	"page": {
-		"verified": "Cloud account verified.",
-		"verifyFailed": "Verification failed. Open Manage to read the reason on the account.",
-		"disconnected": "Disconnected {name}.",
-		"retry": "Try again",
-		"noun": "connectors",
-		"failedTitle": "Couldn't load connectors",
-		"failedDescription": "The connector list did not load. Your connections are unchanged.",
-		"readOnly": "You can see connectors but not connect or change them.",
-		"searchPlaceholder": "Filter connectors…",
-		"searchLabel": "Search connectors",
-		"whatAre": "What are connectors?",
-		"searchTruncated": "Search uses the first {max} characters.",
-		"staleSession": "Your session has ended — showing earlier data",
-		"staleAccess": "Your access to connectors changed — showing earlier data",
-		"staleFailed": "Couldn't refresh — showing earlier data",
-		"connectedCount": "{count} connected",
-		"columns": {
-			"connector": "Connector",
-			"status": "Status",
-			"details": "Details",
-			"action": "Action"
-		},
-		"emptyTitle": "No connectors are available",
-		"emptyDescription": "A connector is a credential Alethia acts through: a cloud account, a git provider, a registry. This instance's catalog has none, so there is nothing to connect yet.",
-		"reload": "Reload",
-		"connectorFallback": "connector",
-		"connectTitle": "Connect {name}",
-		"apiKeyDescription": "Provide an API credential. It is encrypted at rest and shared with your organization.",
-		"noFormTitle": "{name} can't be connected from here",
-		"noFormDescription": "This connector has no connect form in this release. Nothing was changed."
-	},
-	"state": {
-		"connected": "Connected",
-		"attention": "Needs attention",
-		"disconnected": "Not connected",
-		"unavailable": "Unavailable here",
-		"comingSoon": "Coming soon",
-		"notEnabled": "Not enabled on this instance",
-		"needsReconnection": "Needs reconnection",
-		"limited": "Limited permissions",
-		"verifyFailed": "Verification failed",
-		"verifying": "Verifying…",
-		"linkedNotInstalled": "Account linked · App not installed",
-		"pendingOwner": "Waiting for a GitHub owner",
-		"suspended": "Suspended on GitHub"
-	},
-	"card": {
-		"select": "Select {name}",
-		"notOffered": "Not available for new projects in this release.",
-		"accounts": "{count, plural, one {# account} other {# accounts}}",
-		"org": "Org"
-	},
-	"action": {
-		"manageLabel": "Manage {name}",
-		"manage": "Manage",
-		"unavailableGithub": "This instance has no GitHub app yet. An instance admin creates one from this card.",
-		"unavailableGit": "This git provider has no OAuth app configured on this instance. See the docs to enable it.",
-		"unavailableCloud": "This cloud needs Alethia platform credentials, which aren't configured on this instance. See the docs to enable managed cloud connections.",
-		"unavailable": "Unavailable",
-		"installingLabel": "Installing app on {name}…",
-		"installLabel": "Install app on {name}",
-		"installing": "Installing…",
-		"install": "Install app",
-		"reconnectingLabel": "Reconnecting {name}…",
-		"reconnectLabel": "Reconnect {name}",
-		"reconnecting": "Reconnecting…",
-		"reconnect": "Reconnect",
-		"reverifyingLabel": "Re-verifying {name}…",
-		"reverifyLabel": "Re-verify {name}",
-		"reverifying": "Re-verifying…",
-		"reverify": "Re-verify",
-		"connectingLabel": "Connecting {name}…",
-		"connectLabel": "Connect {name}",
-		"connecting": "Connecting…",
-		"connect": "Connect"
 	},
 	"disconnect": {
 		"opening": "This disconnects the cloud account {account} and removes its stored configuration.",
@@ -168,20 +225,20 @@
 		"saveName": "Save name",
 		"renaming": "Renaming…",
 		"cancelRename": "Cancel rename",
-		"addAccount": "Add another account",
 		"resetup": "Re-run setup",
 		"resetupTitle": "Re-run the setup for {name}: shows this organization's setup command, then re-verifies",
 		"resetupLabel": "Re-run setup for {name}",
 		"disconnect": "Disconnect {name}",
 		"notOffered": "{name} is not available for new projects in this release. Accounts connected earlier can still be re-verified, renamed and disconnected.",
 		"readOnly": "You can see this connection but not change it.",
-		"orgWide": "Org-wide",
 		"accounts": "Cloud accounts",
 		"missing": "Missing:",
 		"reverifyTitle": "Re-verify {name} with the stored configuration",
 		"rename": "Rename {name}",
-		"docs": "Documentation",
-		"classification": "Classification"
+		"classification": "Classification",
+		"addAccount": "Add another account",
+		"reverifyLabel": "Re-verify {name}",
+		"reverifyingLabel": "Re-verifying {name}…"
 	},
 	"repositorySelector": {
 		"tryAgain": "Try again",

@@ -74,6 +74,6 @@ field_label:
     reason: Each field's label is runners/field-help.tsx's `FieldLabel`, given `htmlFor={xId}` here while the input carries `id={xId}` — a `<Label htmlFor>` rendered in ANOTHER file, which this check cannot follow. The pairs are useId() values declared in this file.
 
 overlay_title:
-  - path: apps/console/components/connectors/connectors-page.tsx
+  - path: apps/console/components/connectors/connect-dialog-parts.tsx
     hits: 1
-    reason: The api_key sheet's title is cloud-connect/use-cloud-connect.tsx's `ConnectSheetHeader`, which renders a real `<SheetTitle>{title}</SheetTitle>` — a title in ANOTHER file, which this check cannot follow.
+    reason: '`ConnectDialogContent` is the connector windows'' frame and takes its content as children; every window it frames (the picker, the connect flows, the manage views, the cloud connect) opens with `ConnectDialogHeader`, from the same file, which renders a real `<DialogTitle>` — a title passed in through `children`, which this check cannot follow.'

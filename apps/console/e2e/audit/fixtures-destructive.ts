@@ -1234,8 +1234,8 @@ export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 		"a connected agent is three rows better-auth's OAuth provider writes together — an `oauth_client` registered " +
 			"from a Client ID Metadata Document, the person's `oauth_consent`, and the `agent_oauth_grants` row bound to " +
 			"that consent — and the page reads the client's verified CIMD metadata. Writing those rows by hand would " +
-			"fixture a shape the provider never produces, so a pass would measure the fixture. `settings.connected-agent." +
-			"disconnect`'s confirmation is covered by the page's component tests (connected-agents-page.test.tsx) until " +
+			"fixture a shape the provider never produces, so a pass would measure the fixture. `connectors.agent." +
+			"disconnect`'s confirmation is covered by the page's component tests (tests/components/connectors/connectors-page.test.tsx) until " +
 			"the gate can complete a real OAuth consent.",
 	],
 	[
