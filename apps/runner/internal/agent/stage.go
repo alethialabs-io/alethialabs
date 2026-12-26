@@ -390,6 +390,8 @@ func runDeployStage(ctx context.Context, p stageDeployPayload, sec stageSecrets,
 		// interrupted apply (orphan risk) from a pre-apply cancel. Shared by the
 		// Passthrough (same process) and container child (RW-mounted workdir) paths.
 		PhaseFile:      deployPhaseFile(workDir),
+		Phase:          phaseHook(stdout),
+		ApplyProgress:  applyHook(stdout),
 		Stdout:         stdout,
 		Stderr:         stderr,
 		VerifyOverride: p.VerifyOverride,
@@ -427,6 +429,8 @@ func runDestroyStage(ctx context.Context, p stageDestroyPayload, sec stageSecret
 		TemplatesDir:  p.TemplatesDir,
 		CategoriesDir: p.CategoriesDir,
 		StateBackend:  &cloud.HTTPBackendConfig{ConsoleURL: p.StateConsoleURL, JobID: p.JobID, Token: sec.StateToken},
+		Phase:         phaseHook(stdout),
+		ApplyProgress: applyHook(stdout),
 		Stdout:        stdout,
 		Stderr:        stderr,
 		// Output-free host-conn resolver for a vcluster/namespace teardown (mirrors the deploy path);
@@ -459,6 +463,7 @@ func runDestroyPlanStage(ctx context.Context, p stageDestroyPayload, sec stageSe
 		TemplatesDir:  p.TemplatesDir,
 		CategoriesDir: p.CategoriesDir,
 		StateBackend:  &cloud.HTTPBackendConfig{ConsoleURL: p.StateConsoleURL, JobID: p.JobID, Token: sec.StateToken},
+		Phase:         phaseHook(stdout),
 		Stdout:        stdout,
 		Stderr:        stderr,
 	})
@@ -637,6 +642,7 @@ func runDriftStage(ctx context.Context, p stageDriftPayload, sec stageSecrets, w
 		CategoriesDir:  p.CategoriesDir,
 		StateBackend:   &cloud.HTTPBackendConfig{ConsoleURL: p.StateConsoleURL, JobID: p.JobID, Token: sec.StateToken},
 		GitAccessToken: sec.GitToken,
+		Phase:          phaseHook(stdout),
 		Stdout:         stdout,
 		Stderr:         stderr,
 	}
