@@ -61,7 +61,11 @@ describe("ReleaseEmailsSetting", () => {
 
 	it("is off until the person turns it on, and sends only `{ subscribed: true }`", async () => {
 		h.getReleaseEmails.mockResolvedValue({ available: true, subscribed: false });
-		h.setReleaseEmails.mockResolvedValue({ ok: true, data: { subscribed: true } });
+		h.setReleaseEmails.mockImplementation(async () => {
+			// The server now answers with the new state, so the refetch after the write agrees with the switch.
+			h.getReleaseEmails.mockResolvedValue({ available: true, subscribed: true });
+			return { ok: true, data: { subscribed: true } };
+		});
 		renderSetting();
 		const toggle = await screen.findByRole("switch", { name: "Release emails" });
 		expect(toggle).not.toBeChecked();
