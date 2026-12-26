@@ -447,7 +447,7 @@ export function AddonConfigForm({
   const [refusal, setRefusal] = useState<string | null>(null);
   const disable = useDisableAddon({
     onRefusal: (error) => setRefusal(error.message),
-    successMessage: t("removed", { name: item.name }),
+    outcome: { on: "screen" },
   });
   // The GitOps bump pull request (#6549): the last press's outcome, said in the notice.
   const [bumpResult, setBumpResult] = useState<GitopsBumpResult | null>(null);

@@ -67,7 +67,8 @@ describe("ReleaseEmailsSetting", () => {
 		expect(toggle).not.toBeChecked();
 		await userEvent.click(toggle);
 		await waitFor(() => expect(h.setReleaseEmails).toHaveBeenCalledWith({ subscribed: true }));
-		await waitFor(() => expect(h.toastSuccess).toHaveBeenCalled());
+		await waitFor(() => expect(toggle).toBeChecked());
+		expect(h.toastSuccess).not.toHaveBeenCalled(); // the switch is the confirmation (#10094)
 	});
 
 	it("shows on for a subscriber, and turning it off sends `{ subscribed: false }`", async () => {

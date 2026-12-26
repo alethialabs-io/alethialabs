@@ -84,7 +84,7 @@ export function ChartNode({ id, selected }: NodeProps<CanvasNode<"chart">>) {
 	// read settles, and until then a second press would detach a chart that is already gone.
 	const detachChart = useActionMutation(detachByoChartAction, {
 		invalidates: [orpc.canvas.byoCharts.key(), orpc.canvas.chartWorkloads.key()],
-		successMessage: (data) => `Chart "${data.id}" detached.`,
+		outcome: { on: "screen" },
 	});
 	const detaching = detachChart.isPending || detachChart.isSuccess;
 	const marks = useBoardMarks();

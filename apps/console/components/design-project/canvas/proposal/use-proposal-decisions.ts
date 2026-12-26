@@ -83,7 +83,7 @@ export function useProposalDecisions(projectId: string) {
 	const client = useQueryClient();
 	const [message, setMessage] = useState<string | null>(null);
 	const proposalKey = projectProposalQuery(projectId).queryKey;
-	const mutation = useActionMutation(decideProposalChangesAction, { invalidates: [proposalKey] });
+	const mutation = useActionMutation(decideProposalChangesAction, { outcome: { on: "screen" }, invalidates: [proposalKey] });
 
 	/** The changeset as the server holds it now, for a retry at its revision. */
 	const fresh = useCallback(async (): Promise<ProposalChangeset | null> => {

@@ -144,7 +144,7 @@ export function ValueEditor({
 
 	const save = useActionMutation(saveValue, {
 		invalidates: classificationReadKeys(),
-		successMessage: () => (isEdit ? "Value updated." : "Value added."),
+		outcome: { on: "screen" },
 		// The slug and the label show their own message; anything else the server says — the
 		// colour this grayscale dialog has no field for, the enforcement policy, the form as a
 		// whole — goes to the root error above the footer instead of being dropped (#6825, F-13).

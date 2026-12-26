@@ -266,10 +266,11 @@ function CanvasInner({
 	}, [board]);
 	const saveDesign = useActionMutation(saveDesignAction, {
 		invalidates: [orpc.canvas.environmentStatus.key()],
-		successMessage: "Design saved",
+		outcome: { on: "screen" },
 		onSuccess: commitSaved,
 	});
 	const discardStaged = useActionMutation(discardStagedDesignAction, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.canvas.environmentStatus.key()],
 	});
 	const destroyEnv = useActionMutation(destroyEnvironmentAction, {
@@ -279,8 +280,11 @@ function CanvasInner({
 			orpc.environments.key(),
 			orpc.workspace.environments.key(),
 		],
-		successMessage: (data) =>
-			data.queued > 1 ? `Destroy queued for ${data.queued} environments` : "Destroy queued",
+		// The destroy runs as a job, which is not on this board.
+		outcome: {
+			on: "elsewhere",
+			say: (data) => (data.queued > 1 ? `Destroy queued for ${data.queued} environments` : "Destroy queued"),
+		},
 	});
 	const saving = saveDesign.isPending;
 

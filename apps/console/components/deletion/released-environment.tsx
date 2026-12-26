@@ -40,6 +40,7 @@ export function releasedLine(releasedAt: string | null): string {
  */
 export function useHandoverDownload(): { download: (projectId: string, environmentId: string) => void; pending: boolean } {
 	const mutation = useActionMutation(downloadHandoverBundle, {
+		outcome: { on: "screen" },
 		invalidates: [],
 		onSuccess: (data) => saveBundle(data),
 	});

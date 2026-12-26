@@ -132,6 +132,7 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 	}
 
 	const save = useActionMutation(saveDestination, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.auditStream.key()],
 		// The server's sentence stays in the form, beside the values it is about.
 		onRefusal: (error) => form.setError("root.server", { message: error.message }),

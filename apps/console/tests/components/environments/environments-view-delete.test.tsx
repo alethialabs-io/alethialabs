@@ -201,8 +201,8 @@ describe("EnvironmentsView — deleting an environment (#6800)", () => {
 		const dialog = await openDelete(user);
 		await confirmDelete(user, dialog);
 
-		await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Deleted production"));
 		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+		expect(h.toast.success).not.toHaveBeenCalled(); // the screen is the confirmation (#10094)
 		expect(h.toast.error).not.toHaveBeenCalled();
 	});
 

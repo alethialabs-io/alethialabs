@@ -65,6 +65,7 @@ export function CaseComposer({ caseId }: { caseId: string }) {
 	} = form;
 
 	const send = useActionMutation(postCaseMessage, {
+		outcome: { on: "screen" },
 		invalidates: supportCaseKeys(),
 		optimistic: [
 			{

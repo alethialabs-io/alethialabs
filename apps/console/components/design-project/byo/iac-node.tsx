@@ -70,7 +70,7 @@ export function IacNode({ source }: { source: IacSourceState }) {
 	// settles, and until then a second press would detach a source that is already gone.
 	const detachSource = useActionMutation(detachIacSourceAction, {
 		invalidates: [orpc.canvas.iacSource.key(), orpc.canvas.environmentStatus.key()],
-		successMessage: "IaC source detached — this environment falls back to the built-in template.",
+		outcome: { on: "screen" },
 	});
 	const detaching = detachSource.isPending || detachSource.isSuccess;
 	// Detaching is not undoable from this card — the environment silently reverts to the built-in

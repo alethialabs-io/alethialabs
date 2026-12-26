@@ -310,12 +310,12 @@ function FleetPoolWizardBody({ pool, usedProviders, offered }: FleetPoolWizardBo
 	};
 	const create = useActionMutation(createFleetPoolAction, {
 		invalidates: TOPIC_KEYS.fleet(),
-		successMessage: t("created"),
+		outcome: { on: "screen" },
 		...routeRefusal,
 	});
 	const update = useActionMutation(updateFleetPoolAction, {
 		invalidates: TOPIC_KEYS.fleet(),
-		successMessage: t("updated"),
+		outcome: { on: "screen" },
 		...routeRefusal,
 	});
 

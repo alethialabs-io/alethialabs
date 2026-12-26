@@ -231,7 +231,7 @@ function ByoIacWizard({
 		invalidates: [orpc.canvas.iacSource.key(), orpc.canvas.environmentStatus.key()],
 		form: { target: wizard, keys: SERVER_FIELD },
 		onRefusal: (error) => wizard.applyFieldErrors({ [FORM_LEVEL_KEY]: [error.message] }),
-		successMessage: "IaC source attached — scanning the module now.",
+		outcome: { on: "screen" },
 		onSuccess: () => {
 			// The attach auto-queues the IAC_SCAN (best-effort) — no explicit scan call needed.
 			wizard.complete();
