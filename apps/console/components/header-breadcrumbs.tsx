@@ -83,6 +83,26 @@ function reviewOf(pathname: string): { id: string; kind: "approval" | "access" }
 	return { id: m[2], kind: m[1] ? "access" : "approval" };
 }
 
+/**
+ * The title of the request a full review is about, read from the same cache entry the page reads (so no
+ * second fetch); `fallback` until it is loaded or when it cannot be read. Mounted only on a review route.
+ */
+function ReviewCrumbName({ review, fallback }: { review: { id: string; kind: "approval" | "access" }; fallback: string }) {
+	const words = useApprovalWords();
+	const { data: approval } = useQuery({
+		...orpc.approvals.get.queryOptions({ input: { id: review.id } }),
+		enabled: review.kind === "approval",
+		retry: false,
+	});
+	const { data: change } = useQuery({
+		...orpc.approvals.accessChanges.get.queryOptions({ input: { id: review.id } }),
+		enabled: review.kind === "access",
+		retry: false,
+	});
+	if (review.kind === "approval") return approval?.approval.id === review.id ? approvalTitle(approval.approval, words) : fallback;
+	return change?.request.id === review.id ? change.request.feature_label : fallback;
+}
+
 /** Narrows a crumb label to one the catalogue translates. */
 function isCrumbLabel(label: string): label is CrumbLabel {
 	return Object.hasOwn(CRUMB_KEYS, label);
@@ -119,31 +139,13 @@ export function HeaderBreadcrumbs() {
 		[cases],
 	);
 
-	// A request's full review: its crumb is the request's title, read from the same cache entry the page
-	// reads (so no second fetch), never its id.
+	// A request's full review: its last crumb is the request's title ({@link ReviewCrumbName}), never its
+	// id. The trail itself carries the "Request" fallback.
 	const review = reviewOf(pathname);
-	const words = useApprovalWords();
-	const { data: approval } = useQuery({
-		...orpc.approvals.get.queryOptions({ input: { id: review?.id ?? "" } }),
-		enabled: review?.kind === "approval",
-		retry: false,
-	});
-	const { data: change } = useQuery({
-		...orpc.approvals.accessChanges.get.queryOptions({ input: { id: review?.id ?? "" } }),
-		enabled: review?.kind === "access",
-		retry: false,
-	});
-	const approvalLabel = useCallback(
-		(id: string, kind: "approval" | "access") => {
-			if (kind === "approval") return approval?.approval.id === id ? approvalTitle(approval.approval, words) : undefined;
-			return change?.request.id === id ? change.request.feature_label : undefined;
-		},
-		[approval, change, words],
-	);
 
 	const crumbs = useMemo(
-		() => buildCrumbs(pathname, jobLabel, caseLabel, approvalLabel),
-		[pathname, jobLabel, caseLabel, approvalLabel],
+		() => buildCrumbs(pathname, jobLabel, caseLabel),
+		[pathname, jobLabel, caseLabel],
 	);
 
 	// On /dashboard there are no route crumbs — the bar is just "[·] / Org".
@@ -177,7 +179,11 @@ export function HeaderBreadcrumbs() {
 								</BreadcrumbLink>
 							) : (
 								<BreadcrumbPage className="truncate max-w-[120px] sm:max-w-[180px]">
-									{text(crumb.label)}
+									{review && i === crumbs.length - 1 ? (
+										<ReviewCrumbName review={review} fallback={text(crumb.label)} />
+									) : (
+										text(crumb.label)
+									)}
 								</BreadcrumbPage>
 							)}
 						</BreadcrumbItem>
