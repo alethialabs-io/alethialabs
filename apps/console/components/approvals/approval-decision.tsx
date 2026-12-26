@@ -361,7 +361,14 @@ function PendingDecision({ sheet, host = "pane", copyHref, handleRef, openedAt, 
 				) : (
 					<span className="mr-auto" />
 				)}
-				<Button variant="ghost" size="lg" aria-keyshortcuts="d" disabled={decide.isPending} onClick={() => setDenying(true)}>
+				<Button
+					variant="ghost"
+					size="lg"
+					aria-keyshortcuts="d"
+					disabled={decide.isPending}
+					pending={decide.isPending && decide.variables?.decision === "reject"}
+					onClick={() => setDenying(true)}
+				>
 					{t("deny")} <KeyCap inButton>D</KeyCap>
 				</Button>
 				<Button
