@@ -61,6 +61,7 @@ vi.mock("@/lib/reconcile/ai-holds", () => ({ releaseStrandedAiHolds: vi.fn(async
 vi.mock("@/lib/kubeconfig-mint/sweep", () => ({
 	sweepExpiredKubeconfigMints: vi.fn(async () => ({ expired: 0, cancelledJobs: 0, deleted: 0 })),
 }));
+vi.mock("@/lib/cloud-providers/reverify-sweep", () => ({ sweepCloudReverify: vi.fn(async () => ({ reverified: 0, failing: 0 })) }));
 vi.mock("@/lib/connectors/pairing-sweep", () => ({
 	sweepExpiredPairings: vi.fn(async () => ({ deleted: 0 })),
 }));
@@ -84,6 +85,7 @@ import {
 	__resetLoopHeartbeats,
 	getLoopHeartbeats,
 } from "@/lib/observability/heartbeats";
+import { sweepCloudReverify } from "@/lib/cloud-providers/reverify-sweep";
 import { convergeEnvStatuses } from "@/lib/reconcile/converge";
 import { sweepDriftSchedule } from "@/lib/drift/dispatch";
 import { paddleTransactionBackfillEnabled, runPaddleTransactionBackfill } from "@/lib/billing/events/backfill";
@@ -277,9 +279,11 @@ describe("tick — fan-out", () => {
 		expect(runCreditNoticeSweep).toHaveBeenCalledTimes(1);
 		expect(runCreditNoticeSend).toHaveBeenCalledTimes(1);
 		expect(runEnterpriseSweep).toHaveBeenCalledTimes(1);
+		expect(sweepCloudReverify).toHaveBeenCalledTimes(1);
 		// Each ran under a heartbeat.
 		const tasks = getHeartbeats().map((h) => h.task).sort();
 		expect(tasks).toEqual([
+			"cloud-reverify",
 			"connector-pairing-sweep",
 			"credit-notice-send",
 			"credit-notice-sweep",

@@ -3,6 +3,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { assertNothingBlocks } from "@/lib/deletion/list";
+import { applyConnectionVerify } from "@/lib/alerts/connection-alerts";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { captureServerException } from "@/lib/analytics/server";
 import { log } from "@/lib/observability/log";
@@ -367,6 +368,21 @@ async function verifyConnectionInline(
 		log.warn("cloud connection verify degraded (missing permissions)", logFields);
 	} else {
 		log.info("cloud connection verify succeeded", logFields);
+	}
+
+	// "Cloud account failing" (lib/alerts/connection-alerts.ts): raised when an account that was
+	// connected verifies degraded or disconnected, resolved when it verifies connected again. A
+	// re-verify stamps the row `testing` first but leaves is_verified, which is what "was" reads.
+	if (scope.orgId) {
+		applyConnectionVerify({
+			orgId: scope.orgId,
+			identityId,
+			provider: identity.provider,
+			wasConnected: identity.is_verified === true,
+			status: result.status,
+			error: lastError,
+			missingPermissions: result.missingPermissions,
+		});
 	}
 
 	// Ops alert on the transition into a healthy (connected/degraded) state.
