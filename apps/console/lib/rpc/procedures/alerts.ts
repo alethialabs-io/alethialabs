@@ -25,6 +25,7 @@ import {
 	queryAlertDeliveriesPage,
 	queryAlertPoliciesPage,
 } from "@/lib/queries/alerts-lists";
+import { type AlertsFeed, queryAlertsFeed } from "@/lib/queries/alerts-feed";
 import { KEYSET_DEFAULT_LIMIT, type KeysetPageRequest, keysetPageInput } from "@/lib/queries/keyset";
 import { query } from "@/lib/rpc/base";
 
@@ -154,6 +155,15 @@ const search = z.string().max(200).optional();
 const values = z.array(z.string().max(120)).max(50).optional();
 
 /**
+ * The sidebar bell's alerts (the in-app destination, lib/queries/alerts-feed.ts): the latest open
+ * alerts of the addressed org and how many are open. `view_alerts`, like every alerts read.
+ */
+export async function readAlertsFeed(): Promise<AlertsFeed> {
+	const actor = await authorize("view_alerts", { type: "alert" });
+	return queryAlertsFeed(actor.orgId);
+}
+
+/**
  * The alerts domain's reads (ADR 0005 D1, #6125). Each list takes its panel's NORMALIZED query
  * (`components/alerts/alerts-query.ts`), so the key the route prefetches and the key the panel asks
  * for are the same object. Every read authorizes `view_alerts` on the ADDRESSED org and scopes its
@@ -170,4 +180,5 @@ export const alertsRouter = {
 	deliveries: query
 		.input(z.object({ search, status: values, ...keysetPageInput() }))
 		.handler(({ input }) => readAlertDeliveriesPage(input)),
+	feed: query.handler(() => readAlertsFeed()),
 };
