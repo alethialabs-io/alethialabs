@@ -18,7 +18,7 @@
 // so the walk skips them.
 //
 // THE KEYS. The arrows step while the listbox has the focus. J and K step from anywhere on the page
-// (registry rows `jobs.next` / `jobs.previous`, workspace/shortcuts.ts) except inside the pane's body
+// (the registry's shared `list.next` / `list.previous` rows) except inside the pane's body
 // and the log, where the reader is reading and the letters must not move the selection.
 
 import { ClockSlot, JOB_TYPES, useSecondsClock } from "@/components/jobs/columns";
@@ -33,9 +33,10 @@ import { cn } from "@repo/ui/utils";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
+import { SHORTCUT_LIST_NEXT, SHORTCUT_LIST_PREVIOUS } from "@/lib/shortcuts/registry";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { buildListModel, type ListModel, localDayKey, stepSelection } from "./list-model";
-import { SHORTCUT_JOBS_NEXT, SHORTCUT_JOBS_PREVIOUS, inReadingRegion } from "./shortcuts";
+import { inReadingRegion } from "./shortcuts";
 
 /** The id of a row's option element — what `aria-activedescendant` names. */
 export function jobOptionId(jobId: string): string {
@@ -129,10 +130,10 @@ export function JobList({ list, selectedId, onSelect, authorLabel, showProject, 
 		} else setActiveToggle(entry.key);
 		document.getElementById(entry.kind === "job" ? jobOptionId(entry.id) : entry.key)?.scrollIntoView({ block: "nearest" });
 	};
-	useShortcut(SHORTCUT_JOBS_NEXT, (e) => {
+	useShortcut(SHORTCUT_LIST_NEXT, (e) => {
 		if (!inReadingRegion(e.target)) step(1);
 	});
-	useShortcut(SHORTCUT_JOBS_PREVIOUS, (e) => {
+	useShortcut(SHORTCUT_LIST_PREVIOUS, (e) => {
 		if (!inReadingRegion(e.target)) step(-1);
 	});
 
