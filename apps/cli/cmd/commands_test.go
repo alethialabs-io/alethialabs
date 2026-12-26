@@ -282,6 +282,8 @@ func TestRunTeamsDelete(t *testing.T) {
 
 func TestRunChannelsList(t *testing.T) {
 	var buf bytes.Buffer
+	// A slack channel can no longer be created, but existing ones stay listed: the list prints
+	// whatever type a row carries.
 	channels := []api.Channel{
 		{ID: "c1", Name: "ops", Type: "slack", IsVerified: true, Enabled: true},
 		{ID: "c2", Name: "oncall", Type: "pagerduty", IsVerified: false, Enabled: false},
@@ -330,11 +332,11 @@ func TestRunChannelsListEmpty(t *testing.T) {
 func TestRunChannelsCreate(t *testing.T) {
 	var buf bytes.Buffer
 	f := &fakeClient{}
-	draft := channelDraft{Name: "ops", Type: "slack", URL: "https://hooks.example.com"}
+	draft := channelDraft{Name: "ops", Type: "teams", URL: "https://hooks.example.com"}
 	if err := runChannelsCreate(f, testPrinter(&buf, "table"), draft, false); err != nil {
 		t.Fatalf("runChannelsCreate: %v", err)
 	}
-	if f.createdName != "ops" || f.createdChType != "slack" {
+	if f.createdName != "ops" || f.createdChType != "teams" {
 		t.Errorf("create args not recorded: %q %q", f.createdName, f.createdChType)
 	}
 	if f.createdChCfg["url"] != "https://hooks.example.com" {
@@ -342,6 +344,73 @@ func TestRunChannelsCreate(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "ops") {
 		t.Errorf("expected confirmation: %s", buf.String())
+	}
+}
+
+// TestRunChannelsCreate_RetiredTypeRefused pins that slack, rocketchat and discord are refused
+// before anything is sent, with the control plane's own sentence.
+func TestRunChannelsCreate_RetiredTypeRefused(t *testing.T) {
+	for _, typ := range []string{"slack", "RocketChat", " discord "} {
+		f := &fakeClient{}
+		var buf bytes.Buffer
+		err := runChannelsCreate(f, testPrinter(&buf, "table"), channelDraft{Name: "ops", Type: typ, URL: "https://x.example"}, false)
+		if err == nil || !strings.Contains(err.Error(), "no longer offered") {
+			t.Errorf("--type %q: want the retired-type refusal, got %v", typ, err)
+		}
+		if f.createdName != "" {
+			t.Errorf("--type %q reached the API", typ)
+		}
+	}
+}
+
+// TestRunChannelsCreate_SigningSecretShownOnce pins that a server-generated signing secret is
+// printed with its once-only notice for a person, and carried as object.signing_secret in json.
+func TestRunChannelsCreate_SigningSecretShownOnce(t *testing.T) {
+	draft := channelDraft{Name: "hook", Type: "webhook", URL: "https://hooks.example.com"}
+
+	var table bytes.Buffer
+	if err := runChannelsCreate(&fakeClient{createdChanSecret: "whsec_abc"}, testPrinter(&table, "table"), draft, false); err != nil {
+		t.Fatalf("table: %v", err)
+	}
+	for _, want := range []string{"whsec_abc", "shown only once", "webhook-signature", "Standard Webhooks"} {
+		if !strings.Contains(table.String(), want) {
+			t.Errorf("table output missing %q:\n%s", want, table.String())
+		}
+	}
+
+	var js bytes.Buffer
+	if err := runChannelsCreate(&fakeClient{createdChanSecret: "whsec_abc"}, testPrinter(&js, "json"), draft, false); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	var got struct {
+		Object struct {
+			ID            string `json:"id"`
+			SigningSecret string `json:"signing_secret"`
+		} `json:"object"`
+	}
+	if err := json.Unmarshal(js.Bytes(), &got); err != nil {
+		t.Fatalf("invalid json: %v\n%s", err, js.String())
+	}
+	if got.Object.SigningSecret != "whsec_abc" || got.Object.ID != "ch1" {
+		t.Errorf("json result lacks the channel or its signing secret: %s", js.String())
+	}
+
+	// csv has no cell for it, so it is said on stderr and the row stays clean.
+	p, out, said := splitPrinter("csv")
+	if err := runChannelsCreate(&fakeClient{createdChanSecret: "whsec_abc"}, p, draft, false); err != nil {
+		t.Fatalf("csv: %v", err)
+	}
+	if strings.Contains(out.String(), "whsec_abc") || !strings.Contains(said.String(), "whsec_abc") {
+		t.Errorf("csv: secret should be on stderr only; out=%q err=%q", out.String(), said.String())
+	}
+
+	// No secret, no notice.
+	var plain bytes.Buffer
+	if err := runChannelsCreate(&fakeClient{}, testPrinter(&plain, "table"), channelDraft{Name: "mail", Type: "email", Recipients: []string{"a@example.com"}}, false); err != nil {
+		t.Fatalf("email: %v", err)
+	}
+	if strings.Contains(plain.String(), "shown only once") {
+		t.Errorf("a channel with no generated secret printed the notice: %s", plain.String())
 	}
 }
 
@@ -382,7 +451,7 @@ func TestRunChannelsListError(t *testing.T) {
 func TestRunAlertsList(t *testing.T) {
 	var buf bytes.Buffer
 	rules := []api.AlertRule{
-		{ID: "a1", Name: "failures", Severity: "critical", EventPatterns: []string{"system.job.failed", "system.job.started"}, ChannelIDs: []string{"c1"}, Enabled: true},
+		{ID: "a1", Name: "failures", Severity: "critical", EventPatterns: []string{"system.deploy.failed", "system.job.started"}, ChannelIDs: []string{"c1"}, Enabled: true},
 	}
 	if err := runAlertsList(&fakeClient{alertRules: rules}, &buf, "table"); err != nil {
 		t.Fatalf("runAlertsList: %v", err)
@@ -393,7 +462,7 @@ func TestRunAlertsList(t *testing.T) {
 			t.Errorf("alerts missing %q:\n%s", want, buf.String())
 		}
 	}
-	if strings.Contains(buf.String(), "system.job.failed") {
+	if strings.Contains(buf.String(), "system.deploy.failed") {
 		t.Errorf("Events column should be a count, not the joined patterns:\n%s", buf.String())
 	}
 }
@@ -417,14 +486,17 @@ func TestRunAlertsListEmpty(t *testing.T) {
 func TestRunAlertsCreate(t *testing.T) {
 	var buf bytes.Buffer
 	f := &fakeClient{}
-	if err := runAlertsCreate(f, testPrinter(&buf, "table"), alertDraft{Name: "failures", Events: []string{"system.job.failed"}, ChannelIDs: []string{"c1"}, Severity: "critical"}, false); err != nil {
+	if err := runAlertsCreate(f, testPrinter(&buf, "table"), alertDraft{Name: "failures", Events: []string{"system.deploy.failed"}, ChannelIDs: []string{"c1"}, Severity: "critical", ThrottleSeconds: 120}, false); err != nil {
 		t.Fatalf("runAlertsCreate: %v", err)
 	}
 	if f.createdRuleN != "failures" || f.createdRuleSev != "critical" {
 		t.Errorf("create args not recorded: %q %q", f.createdRuleN, f.createdRuleSev)
 	}
-	if len(f.createdRulePat) != 1 || f.createdRulePat[0] != "system.job.failed" {
+	if len(f.createdRulePat) != 1 || f.createdRulePat[0] != "system.deploy.failed" {
 		t.Errorf("patterns not forwarded: %+v", f.createdRulePat)
+	}
+	if f.createdRuleThrottle != 120 {
+		t.Errorf("throttle not forwarded: %d", f.createdRuleThrottle)
 	}
 	if len(f.createdRuleCh) != 1 || f.createdRuleCh[0] != "c1" {
 		t.Errorf("channels not forwarded: %+v", f.createdRuleCh)
