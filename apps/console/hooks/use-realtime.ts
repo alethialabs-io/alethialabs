@@ -10,8 +10,12 @@ import {
 	connectionStore,
 } from "@/lib/realtime/client/connection-state";
 
-/** How long the stream may be down before the shell says so: a reconnect is usually quicker. */
-const INDICATOR_DELAY_MS = 3000;
+/**
+ * How long the stream may be down before the shell says so (SPEC §2 row 17, #10094): a reconnect is
+ * usually quicker, and the fallback poll keeps the page current meanwhile, so a shorter wait only
+ * puts a banner up and takes it down again.
+ */
+export const INDICATOR_DELAY_MS = 10_000;
 
 /** What the shell shows about live updates. */
 export interface RealtimeConnection {
@@ -27,7 +31,7 @@ const SERVER_SNAPSHOT: ConnectionSnapshot = { state: "connecting", since: 0, has
 
 /**
  * The org stream's connection state for the shell's indicator (#6115, ADR 0005 §10 R7). A blip
- * shorter than three seconds is not reported; a terminal state (signed out) is reported at once.
+ * shorter than ten seconds is not reported; a terminal state (signed out) is reported at once.
  */
 export function useRealtimeConnection(store: ConnectionStore = connectionStore): RealtimeConnection {
 	const snapshot = useSyncExternalStore(store.subscribe, store.get, () => SERVER_SNAPSHOT);

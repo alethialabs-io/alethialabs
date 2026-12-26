@@ -8,8 +8,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BANNER_PRIORITY, SystemBannerSlot, setSystemBanner } from "@repo/ui/system-banner";
-import { NEW_VERSION_DISMISSED_KEY, SystemConditions } from "@/components/feedback/system-conditions";
+import { MAINTENANCE_DISMISSED_KEY, NEW_VERSION_DISMISSED_KEY, SystemConditions } from "@/components/feedback/system-conditions";
 import { markVersionSkew } from "@/lib/actions/version-skew";
+import { setMaintenanceNotice } from "@/lib/maintenance-store";
 
 let online = true;
 Object.defineProperty(window.navigator, "onLine", { configurable: true, get: () => online });
@@ -31,6 +32,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	markVersionSkew(false);
+	act(() => setMaintenanceNotice(null));
 	act(() => {
 		for (const kind of BANNER_PRIORITY) setSystemBanner(kind, null);
 	});
@@ -77,5 +79,28 @@ describe("SystemConditions", () => {
 			window.dispatchEvent(new Event("offline"));
 		});
 		expect(screen.getByRole("status")).toHaveTextContent("You're offline.");
+	});
+
+	it("announces a scheduled window with its time and length, set aside for the session on dismiss", () => {
+		render(<Shell />);
+		act(() => setMaintenanceNotice({ state: "scheduled", startsAt: "2099-01-03T22:00:00Z", minutes: 30 }));
+		const region = screen.getByRole("status");
+		expect(region).toHaveTextContent(/^Maintenance on .+, for about 30 min\. Alethia may be unavailable then\./);
+		fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+		expect(region).toBeEmptyDOMElement();
+		expect(window.sessionStorage.getItem(MAINTENANCE_DISMISSED_KEY)).toBe("2099-01-03T22:00:00Z");
+		act(() => setMaintenanceNotice({ state: "scheduled", startsAt: "2099-01-10T22:00:00Z" }));
+		expect(region).toHaveTextContent(/^Maintenance on .+\. Alethia may be unavailable then\./);
+	});
+
+	it("says maintenance is in progress above everything else, with no way to dismiss it", () => {
+		render(<Shell />);
+		act(() => {
+			online = false;
+			window.dispatchEvent(new Event("offline"));
+		});
+		act(() => setMaintenanceNotice({ state: "active" }));
+		expect(screen.getByRole("status")).toHaveTextContent("Alethia is under maintenance. Changes may not save until it ends.");
+		expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
 	});
 });
