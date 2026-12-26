@@ -64,13 +64,35 @@ func recordedPlanResult(t *testing.T, planJSON any) any {
 	return jsonShape(t, runApplyPlanJob(t, string(body))["plan_result"])
 }
 
+// withoutPaths is a recorded plan_result without what the Jobs page added to each change (S1:
+// `before` and the path lists, plan_paths.go). The console's backfill scrubs historical rows to the
+// shape before S1 and does not reconstruct those — a backfilled row reads as "before not known",
+// which the console handles — so the fixture compares the rest. That the S1 fields carry no
+// sensitive value is TestApplyPlanJob_PostsNoSensitiveOrUnknownValues's question.
+func withoutPaths(v any) any {
+	pr, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	changes, _ := pr["resource_changes"].([]any)
+	for _, rc := range changes {
+		m, _ := rc.(map[string]any)
+		change, _ := m["change"].(map[string]any)
+		for _, k := range []string{"before", "sensitive_paths", "changed_paths", "replace_paths", "paths_truncated"} {
+			delete(change, k)
+		}
+	}
+	return pr
+}
+
 // The runner records each fixture plan as the case's `want` — the same answer the console's backfill
-// must reach from the case's `stored` row — and recording a `want` again changes nothing.
+// must reach from the case's `stored` row, less the S1 additions — and recording a `want` again
+// changes nothing.
 func TestPlanMetadataFixture_RunnerRecordsWant(t *testing.T) {
 	for _, tc := range loadPlanMetadataCases(t) {
 		t.Run(tc.Name, func(t *testing.T) {
 			want := jsonShape(t, tc.Want)
-			if got := recordedPlanResult(t, tc.Stored); !reflect.DeepEqual(got, want) {
+			if got := withoutPaths(recordedPlanResult(t, tc.Stored)); !reflect.DeepEqual(got, want) {
 				t.Errorf("plan_result = %#v, want %#v", got, want)
 			}
 			if got := recordedPlanResult(t, want); !reflect.DeepEqual(got, want) {

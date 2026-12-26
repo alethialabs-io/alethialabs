@@ -187,8 +187,8 @@ func sensitiveSet(beforeSensitive, afterSensitive any) map[string]bool {
 	return set
 }
 
-// replacePaths renders OpenTofu's `replace_paths` (each a list of keys and indexes) as paths; empty
-// for anything else.
+// replacePaths renders OpenTofu's `replace_paths` (each a list of keys and indexes) as paths, and
+// keeps a path already rendered; empty for anything else.
 func replacePaths(raw any) []any {
 	list, ok := raw.([]any)
 	if !ok {
@@ -196,6 +196,11 @@ func replacePaths(raw any) []any {
 	}
 	out := []any{}
 	for _, p := range list {
+		if done, ok := p.(string); ok {
+			// Recorded already, by recordPaths.
+			out = append(out, done)
+			continue
+		}
 		steps, ok := p.([]any)
 		if !ok {
 			continue
@@ -214,20 +219,60 @@ func replacePaths(raw any) []any {
 // recordPaths adds the before-values and the three path lists to a reduced resource change (S1).
 // `before` is kept without any value EITHER sensitive mask marks (an attribute that becomes
 // sensitive keeps its old value hidden too); a mask whose shape does not fit drops the value.
+//
+// It is IDEMPOTENT: given a change it reduced before — no masks, the path lists already there — it
+// records the same thing again. A list already present is kept, because it cannot be computed again
+// from values whose sensitive members are gone. Only a change that carries `before` gets
+// changed_paths: without the prior values there is nothing to compare, and the console reads a
+// missing list as "not known", which is the truth.
 func recordPaths(change map[string]any, c map[string]any) {
 	beforeSensitive := c["before_sensitive"]
-	if v, keep := plannedValue(c["before"], beforeSensitive, c["after_sensitive"]); keep {
-		change["before"] = v
+	before, hasBefore := c["before"]
+	if hasBefore {
+		if v, keep := plannedValue(before, beforeSensitive, c["after_sensitive"]); keep {
+			change["before"] = v
+		}
 	}
 	set := sensitiveSet(beforeSensitive, c["after_sensitive"])
-	sensitive, cutS := sortedPaths(set)
-	changed, cutC := changedPaths(c["before"], c["after"], c["after_unknown"], set)
-	change["sensitive_paths"] = sensitive
-	change["changed_paths"] = changed
+	for _, p := range stringList(c["sensitive_paths"]) {
+		set[p] = true
+	}
+	sensitive, cut := sortedPaths(set)
+	if len(sensitive) > 0 {
+		change["sensitive_paths"] = sensitive
+	}
+	if kept, ok := c["changed_paths"].([]any); ok {
+		change["changed_paths"] = stringAnys(stringList(kept))
+	} else if hasBefore {
+		changed, cutC := changedPaths(before, c["after"], c["after_unknown"], set)
+		change["changed_paths"] = changed
+		cut = cut || cutC
+	}
 	if rp := replacePaths(c["replace_paths"]); len(rp) > 0 {
 		change["replace_paths"] = rp
 	}
-	if cutS || cutC {
+	if cut || c["paths_truncated"] == true {
 		change["paths_truncated"] = true
 	}
+}
+
+// stringList is the strings of a JSON list; anything else in it, or a non-list, is left out.
+func stringList(raw any) []string {
+	list, _ := raw.([]any)
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		if s, ok := v.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// stringAnys is a string list as a JSON list.
+func stringAnys(list []string) []any {
+	out := make([]any, len(list))
+	for i, s := range list {
+		out[i] = s
+	}
+	return out
 }

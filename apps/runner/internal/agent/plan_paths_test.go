@@ -95,7 +95,8 @@ func TestSensitiveSetAndCap(t *testing.T) {
 
 func TestReplacePaths(t *testing.T) {
 	got := replacePaths(decode(t, `[["engine"],["tags","kubernetes.io/role"],["rules",0,"port"],"not-a-path",[]]`))
-	want := []any{"engine", `tags["kubernetes.io/role"]`, "rules[0].port"}
+	// A path already rendered (by an earlier recordPaths) is kept as it is.
+	want := []any{"engine", `tags["kubernetes.io/role"]`, "rules[0].port", "not-a-path"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("replacePaths = %#v, want %#v", got, want)
 	}
@@ -127,6 +128,19 @@ func TestRecordPaths(t *testing.T) {
 	if !reflect.DeepEqual(change, want) {
 		t.Fatalf("recordPaths = %#v\nwant %#v", change, want)
 	}
+	// Recording its own output again changes nothing, though the sensitive values it would need to
+	// compute the lists again are gone.
+	again := map[string]any{}
+	recordPaths(again, decode(t, string(blob)).(map[string]any))
+	if !reflect.DeepEqual(again, want) {
+		t.Fatalf("recordPaths of its own output = %#v\nwant %#v", again, want)
+	}
+	// A change without prior values gets no changed_paths: nothing to compare.
+	none := map[string]any{}
+	recordPaths(none, map[string]any{"after": map[string]any{"a": 1}})
+	if _, ok := none["changed_paths"]; ok {
+		t.Errorf("a change without before got changed_paths: %#v", none)
+	}
 	// A mask whose shape does not fit drops the before value; a create's null before is kept out;
 	// a cut list says so.
 	many := map[string]any{}
@@ -145,5 +159,8 @@ func TestRecordPaths(t *testing.T) {
 	recordPaths(change, map[string]any{"before": nil, "after": map[string]any{"a": 1}})
 	if v, ok := change["before"]; ok && v != nil {
 		t.Errorf("a create's before = %#v", v)
+	}
+	if !reflect.DeepEqual(change["changed_paths"], []any{"a"}) {
+		t.Errorf("a create's changed_paths = %#v", change["changed_paths"])
 	}
 }
