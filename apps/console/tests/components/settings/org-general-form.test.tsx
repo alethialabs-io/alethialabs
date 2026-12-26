@@ -521,6 +521,9 @@ describe("the exception limit (#10095 S4)", () => {
 		expect(save).toBeEnabled();
 		await user.click(save);
 		await waitFor(() => expect(setExceptionPolicyAction).toHaveBeenCalledWith({ maxHours: 720 }));
+		// Said beside the button, not in a toast; what was saved is the new baseline, so Save goes quiet.
+		expect(await screen.findByText("Saved")).toBeInTheDocument();
+		expect(save).toBeDisabled();
 	});
 
 	it("a custom limit outside 1 to 2160 hours is refused before it is sent", async () => {
