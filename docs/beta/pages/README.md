@@ -31,7 +31,7 @@ A page moves through these stages in order. Each move is a dated line in the pag
 
 ## Status
 
-Beta ready: **no**. 0 of 33 pages frozen; 16 open parity gaps.
+Beta ready: **no**. 0 of 33 pages frozen; 17 open parity gaps.
 
 By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measuring 0 · frozen 0 · tutorial-done 0.
 
@@ -40,9 +40,9 @@ By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measur
 | [Overview](#overview) | `/[org]` | free | `audited` | n/a | 3 | 3 | 0 |
 | [Clusters](#clusters) | `/[org]/~/clusters` | free | `designing` | compliant | 4 | 4 | 1 |
 | [Jobs](#jobs) | `/[org]/~/jobs` | free | `audited` | compliant | 4 | 7 | 0 |
-| [Approvals](#approvals) | `/[org]/~/approvals` | free | `audited` | compliant | 1 | 2 | 1 |
+| [Approvals](#approvals) | `/[org]/~/approvals` | free | `audited` | compliant | 3 | 6 | 0 |
 | [Evidence](#evidence) | `/[org]/~/evidence` | free | `audited` | compliant | 2 | 3 | 1 |
-| [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 16 | 7 | 1 |
+| [Connectors](#connectors) | `/[org]/~/connectors` | free | `designing` | bounded | 12 | 6 | 3 |
 | [Alerts](#alerts) | `/[org]/~/alerts` | pro | `audited` | bounded | 7 | 2 | 2 |
 | [Runners](#runners) | `/[org]/~/runners` | pro | `audited` | compliant | 5 | 5 | 0 |
 | [Usage](#usage) | `/[org]/~/usage` | free | `audited` | n/a | 2 | 3 | 0 |
@@ -60,9 +60,9 @@ By stage: audited 31 · designing 2 · design-approved 0 · building 0 · measur
 | [Settings › Access](#settings-access) | `/[org]/~/settings/access` | enterprise | `audited` | compliant | 3 | 1 | 0 |
 | [Settings › Agents](#settings-agents) | `/[org]/~/settings/agents` | free | `audited` | n/a | none | none | 1 |
 | [Settings › Service tokens](#settings-tokens) | `/[org]/~/settings/tokens` | free | `audited` | compliant | 3 | 1 | 0 |
-| [Settings › Connected agents](#settings-connected) | `/[org]/~/settings/connected` | free | `audited` | non-compliant | 2 | 1 | 1 |
+| [Settings › Connected agents](#settings-connected) | `/[org]/~/settings/connected` | free | `audited` | non-compliant | none | none | 1 |
 | [Settings › Single Sign-On](#settings-sso) | `/[org]/~/settings/sso` | enterprise | `audited` | bounded | 31 | 21 | 0 |
-| [Settings › Classification](#settings-classification) | `/[org]/~/settings/classification` | free | `audited` | compliant | 4 | 2 | 1 |
+| [Settings › Classification](#settings-classification) | `/[org]/~/settings/classification` | free | `audited` | non-compliant | 4 | 2 | 1 |
 | [Settings › Activity](#settings-activity) | `/[org]/~/settings/activity` | free | `audited` | compliant | 10 | 7 | 1 |
 | [Sign-in and step-up](#sign-in) | `/login` | free | `audited` | n/a | 4 | none | 0 |
 | [Onboarding and invites](#onboarding) | `/onboarding` | free | `audited` | n/a | 1 | none | 0 |
@@ -139,18 +139,20 @@ Log:
 - Section: org · Plan: free · Stage: `audited`
 - Web: list standard compliant (`useApprovalsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
 - Overlays: sheet
-- CLI: `approve`
-- MCP (remote): `request_apply`, `wait_for_job`
-- MCP (local): none
+- CLI: `approve`, `approvals list`, `approvals get`
+- MCP (remote): `request_apply`, `wait_for_job`, `list_resources`, `get_resource`
+- MCP (local): `approvals_list`, `approvals_get`
 - Design: none yet · Measurements: not measured · Tutorial: not written
+- Issues: #10061 · PRs: #10066
 
 Parity gaps:
 
-- [ ] No list of approval requests in the CLI or in MCP; `alethia approve` only opens the console page.
+- [x] No list of approval requests in the CLI or in MCP; `alethia approve` only opens the console page. (closed)
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-26 · parity — CLI `alethia approvals list|get` and MCP `list_resources`/`get_resource` kind `approval` read the page's requests through its own query (#10066). Deciding stays in the console.
 
 <a id="evidence"></a>
 
@@ -185,23 +187,21 @@ Log:
 - Note: Card/table ViewToggle: the founder wants one view only.
 - Note: 42 catalogue rows (packages/core/categories/catalog.json: 32 providers + 10 built-in), 11 of them coming_soon stubs.
 - Note: Row badges ("1 account", "Connected") are to go: no unneeded information.
-- CLI: `connector list`, `connector show`, `connector connect`, `connector rename`, `connector disconnect`, `connector aws`, `connector azure`, `connector gcp`, `connector hetzner`, `connector alibaba`, `connector remove`, `cloud inventory`, `github app status`, `repo list`, `provider status`, `provider verify`
+- CLI: `connector list`, `connector aws`, `connector azure`, `connector gcp`, `connector hetzner`, `connector alibaba`, `connector remove`, `cloud inventory`, `github app status`, `repo list`, `provider status`, `provider verify`
 - MCP (remote): `list_resources`
-- MCP (local): `connector_list`, `connector_show`, `cloud_inventory`, `repo_list`, `provider_status`, `provider_verify`
+- MCP (local): `connector_list`, `cloud_inventory`, `repo_list`, `provider_status`, `provider_verify`
 - Design: none yet · Measurements: not measured · Tutorial: not written
-- Issues: #10064 · PRs: #10065, #10071
 
 Parity gaps:
 
 - [ ] CLI connects clouds only: no CLI or MCP to connect a git provider.
-- [x] No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors. (closed)
-- [x] No CLI to rename a cloud account. (closed)
+- [ ] No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors.
+- [ ] No CLI to rename a cloud account.
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
 - 2026-12-26 · designing — Founder: reinvent the view. Three mockup directions in progress; one view (no card/table toggle), a modal or drawer instead of sheets, no status badges, a decided cloud list and a decided source list. Settings › Connected agents is being folded into this page. Founder sign-off pending.
-- 2026-12-26 · parity — #10064 (PRs #10065 and #10071): `connector list` lists every connection with its state and `connector show` reads one; `connector connect` stores an API-key connector's credential (secret fields from a no-echo prompt, stdin or an environment variable, never a flag value); `connector rename` and `connector disconnect` do what the page does. The registry/charts/secrets/observability/DNS gap and the rename gap are closed. Connecting a git provider stays open: `connector connect github` prints the page, because its sign-in is a browser OAuth flow, and no MCP tool connects anything that takes a credential, by design. The remote MCP's connector items now carry their health.
 
 <a id="alerts"></a>
 
@@ -535,21 +535,18 @@ Log:
 - Web: list standard non-compliant; URL state: hand-rolled ?q / ?status / selection via history.replaceState, outside createFilterStore and the list-standard ledger; loading ok, empty unmeasured, error ok
 - Overlays: sheet (ManageAgentSheet)
 - Note: Being folded into Connectors (the founder: no duplicate pages).
-- CLI: `agent connections list`, `agent connections revoke`
+- CLI: none
 - MCP (remote): none
-- MCP (local): `agent_connections_list`
+- MCP (local): none
 - Design: none yet · Measurements: not measured · Tutorial: not written
-- Issues: #10064 · PRs: #10071
 
 Parity gaps:
 
-- [x] No CLI and no MCP to list or revoke connected-agent grants. (closed)
-- [ ] The remote MCP does not read the caller's connected-agent grants, and no MCP tool revokes one.
+- [ ] No CLI and no MCP to list or revoke connected-agent grants.
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit. To move into Connectors as part of that page's redesign.
-- 2026-12-26 · parity — #10064: `alethia agent connections list` and `revoke` read and disconnect the caller's own grants through the page's own read and action (session only; a service token is refused), and the local MCP offers the list. The original gap is closed; the remote-MCP read and an MCP revoke remain, recorded as a new gap.
 
 <a id="settings-sso"></a>
 
@@ -576,13 +573,12 @@ Log:
 
 - Route: `/[org]/~/settings/classification`
 - Section: settings · Plan: free · Stage: `audited`
-- Web: list standard compliant (`useClassificationFilters`); URL state: search and the selected dimension in the URL through createFilterStore; loading ok, empty unmeasured, error ok
+- Web: list standard non-compliant; URL state: hand-rolled ?search / ?selected around useState and history.replaceState, outside createFilterStore and the list-standard ledger; loading ok, empty unmeasured, error ok
 - Overlays: sheet, dialog, alert-dialog
 - CLI: `classification show`, `classification dimensions`, `classification assign`, `classification unassign`
 - MCP (remote): none
 - MCP (local): `classification_show`, `classification_dimensions`
 - Design: none yet · Measurements: not measured · Tutorial: not written
-- Issues: none · PRs: #10053
 
 Parity gaps:
 
@@ -685,13 +681,13 @@ Log:
 
 - Route: `/redeem`; also `/gift/[code]`, `/pass/[code]`
 - Section: public · Plan: free · Stage: `audited`
-- Web: list standard n/a; URL state: code in the path; loading ok, empty n/a, error unmeasured
+- Web: list standard n/a; URL state: code in the path; loading missing, empty n/a, error unmeasured
 - Overlays: dialog
+- Note: (public)/gift/[code], (public)/pass/[code] and (public)/redeem have no loading.tsx.
 - CLI: none
 - MCP (remote): none
 - MCP (local): none
 - Design: none yet · Measurements: not measured · Tutorial: not written
-- Issues: none · PRs: #10053
 
 Log:
 
@@ -729,6 +725,6 @@ Parity is tracked in both directions. These CLI commands have no console counter
 
 ## CLI commands not yet placed
 
-Runnable or parent CLI commands in `docs/exercise/inventory.json` that no page and no CLI-only surface names (0). This list is for information; it does not fail the check.
+Runnable or parent CLI commands in `docs/exercise/inventory.json` that no page and no CLI-only surface names (1). This list is for information; it does not fail the check.
 
-None.
+`connector show`

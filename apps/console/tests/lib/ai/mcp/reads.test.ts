@@ -909,9 +909,20 @@ describe("approval requests — read-only, the approvals page's own read", () =>
 			truncated: false,
 			next_cursor: null,
 		});
+		expect(await call(d, "list_resources", { kind: "approval", filter: { environment_id: "production" } })).toEqual({
+			kind: "approval",
+			items: [],
+			truncated: false,
+			next_cursor: null,
+		});
 		expect(d.listApprovalsPage).not.toHaveBeenCalled();
 		const jobCursor = encodeListCursor("job", encodeKeysetCursor({ at: "2026-12-26T10:00:00.000Z", id: A1 }));
 		await expect(call(d, "list_resources", { kind: "approval", cursor: jobCursor })).rejects.toBeInstanceOf(McpToolRefusal);
+		// A cursor minted for this kind whose position is not a keyset position is refused too.
+		await expect(call(d, "list_resources", { kind: "approval", cursor: encodeListCursor("approval", "garbage") })).rejects.toBeInstanceOf(
+			McpToolRefusal,
+		);
+		expect(d.listApprovalsPage).not.toHaveBeenCalled();
 	});
 
 	it("reads one request in full, its note as data, and answers an unseen one as not found", async () => {
