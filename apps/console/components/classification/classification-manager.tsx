@@ -4,16 +4,19 @@
 
 // Settings · Classification — author the org's classification taxonomy (dimensions = axes ×
 // their allowed values) and see how it is actually used. A master/detail: the dimension rail
-// selects, the detail edits values (drag- or arrow-reorder, usage drill). Search is server-side.
-// The search and the selected dimension are URL state (`?search=`, `?selected=`), so a link or a
-// refresh reproduces the view (F-28). Read-only without `org:edit`: the create button stays on
-// screen, disabled with its reason, and the blank slate says who sets the taxonomy up (F-27). The
-// section title lives in the settings sidebar, so this page
+// selects, the detail edits values (drag- or arrow-reorder, usage drill). The rail is on the
+// console list standard (lib/query/README.md): the search lives in a filter store mirrored to the
+// URL by `useFilterUrlSync` (`?search=`), and the rail is filtered AND paged server-side through
+// `useKeysetList(orpc.classification.dimensionsPage, …)` with a `ListFooter`. The selected dimension
+// is view state (`?selected=`), dropped when the search changes, and so is the value whose usage
+// drill is open (`?value=`), so a link or a refresh reproduces the view (F-28). Read-only without
+// `org:edit`: the create button stays on screen, disabled with its reason, and the blank slate says
+// who sets the taxonomy up (F-27). The section title lives in the settings sidebar, so this page
 // leads straight into a toolbar (no in-page header). Reads are the `classification.*` GET
-// procedures (the route prefetches the taxonomy, the edit decision and the first dimension's
-// coverage, so the page paints with them); every write goes through `useActionMutation` — pending
-// state, one toast policy, and every classification read invalidated (#6129). A change another
-// member makes arrives as a `classification` hint (lib/query/topics.ts) — no poll, no reload.
+// procedures (the route prefetches the rail's first page, the edit decision and the opened
+// dimension's coverage, so the page paints with them); every write goes through `useActionMutation`
+// — pending state, one toast policy, and every classification read invalidated (#6129). A change
+// another member makes arrives as a `classification` hint (lib/query/topics.ts) — no poll, no reload.
 
 import {
 	AlertDialog,
@@ -27,12 +30,14 @@ import {
 import { Button } from "@repo/ui/button";
 import { Spinner } from "@repo/ui/spinner";
 import { DisabledReason } from "@repo/ui/disabled-reason";
-import { EmptyState } from "@repo/ui/empty";
+import { FilterEmpty } from "@repo/ui/filter-bar";
+import { ListToolbar } from "@repo/ui/list-toolbar";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { TooltipProvider } from "@repo/ui/tooltip";
+import { cn } from "@repo/ui/utils";
 import { BookOpen, Plus } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type {
 	DimensionDTO,
 	ValueDTO,
@@ -47,16 +52,20 @@ import {
 } from "@/app/server/actions/classification/dimensions";
 import { MANAGE_DENIED_REASON, MANAGE_PENDING_REASON } from "@/components/errors/manage-gate";
 import { RegionError } from "@repo/ui/region-error";
-import { SettingsSearch } from "@/components/settings/settings-ui";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import { ListFooter } from "@/components/list/list-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
+import { countActiveFilters } from "@/lib/stores/create-filter-store";
+import { useClassificationFilters } from "@/lib/stores/use-classification-filters";
 import {
+	classificationPageKey,
 	classificationReadKeys,
-	dimensionsInput,
 	useCanEditClassification,
-	useDimensionsQuery,
 } from "@/lib/query/use-classification-query";
+import { useKeysetList } from "@/lib/query/use-keyset-list";
 import {
+	FILTER_DEPENDENT_PARAMS,
 	hrefWithParamPatch,
 	type ParamPatch,
 	selectionFromUrl,
@@ -64,6 +73,10 @@ import {
 } from "@/lib/query/view-url-params";
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf } from "@/lib/rpc/refusal";
+import {
+	DEFAULT_CLASSIFICATION_FILTERS,
+	normalizeClassificationQuery,
+} from "./classification-filters";
 import {
 	CLASSIFICATION_TEMPLATES,
 	type ClassificationTemplate,
@@ -85,16 +98,16 @@ type DeleteTarget =
 	| { kind: "dimension" | "value"; id: string; title: string; message: string }
 	| null;
 
-/** The param carrying the taxonomy search. */
-const SEARCH_PARAM = "search";
+/** The param carrying the value whose usage drill is open — view state, like `?selected=`. */
+const DRILL_PARAM = "value";
 
-/** Reorders a cached taxonomy by `ids` (an optimistic patch; `ids` is the full new order). */
-function reorderedDims(current: unknown, ids: string[]): unknown {
-	if (!isTaxonomy(current)) return current;
-	return [...current].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
-}
+/** The params a search change drops: the selected dimension, and the drill opened inside it. */
+const SEARCH_DEPENDENT_PARAMS: readonly string[] = [...FILTER_DEPENDENT_PARAMS, DRILL_PARAM];
 
-/** Narrows a cached value to the taxonomy the reorder patches read (every entry has an id). */
+/** The unsearched rail's normalized query: what a reorder patches (reordering is only offered unsearched). */
+const PRISTINE_QUERY = normalizeClassificationQuery("");
+
+/** Narrows a cached value to a taxonomy page's rows (every entry a dimension with its values). */
 function isTaxonomy(value: unknown): value is DimensionDTO[] {
 	return (
 		Array.isArray(value) &&
@@ -102,27 +115,81 @@ function isTaxonomy(value: unknown): value is DimensionDTO[] {
 	);
 }
 
+/** A cached keyset walk of the rail: the pages `useKeysetList` holds under its infinite key. */
+interface CachedRail {
+	pages: { rows: DimensionDTO[] }[];
+	pageParams: unknown[];
+}
+
+/** Narrows a cached value to the rail's infinite data. */
+function isCachedRail(value: unknown): value is CachedRail {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		"pages" in value &&
+		"pageParams" in value &&
+		Array.isArray(value.pages) &&
+		value.pages.every((p: unknown) => typeof p === "object" && p !== null && "rows" in p && isTaxonomy(p.rows))
+	);
+}
+
+/**
+ * Rewrites the rows of a cached rail walk (an optimistic patch): `rewrite` sees every loaded row in
+ * order and returns them rearranged; the result is split back over the pages at their old sizes.
+ */
+function patchRail(current: unknown, rewrite: (rows: DimensionDTO[]) => DimensionDTO[]): unknown {
+	if (!isCachedRail(current)) return current;
+	const next = rewrite(current.pages.flatMap((p) => p.rows));
+	let at = 0;
+	return {
+		...current,
+		pages: current.pages.map((p) => {
+			const rows = next.slice(at, at + p.rows.length);
+			at += p.rows.length;
+			return { ...p, rows };
+		}),
+	};
+}
+
+/** Reorders a cached rail by `ids` (an optimistic patch; `ids` is the full new order). */
+function reorderedDims(current: unknown, ids: string[]): unknown {
+	return patchRail(current, (rows) => [...rows].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)));
+}
+
 /** Reorders one dimension's cached values by `ids` (an optimistic patch). */
 function reorderedValues(current: unknown, dimId: string, ids: string[]): unknown {
-	if (!isTaxonomy(current)) return current;
-	return current.map((d) =>
-		d.id === dimId
-			? { ...d, values: [...d.values].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }
-			: d,
+	return patchRail(current, (rows) =>
+		rows.map((d) =>
+			d.id === dimId
+				? { ...d, values: [...d.values].sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) }
+				: d,
+		),
 	);
 }
 
 /** The Settings · Classification page body. */
 export function ClassificationManager() {
-	const searchParams = useSearchParams();
-	const urlSearch = (searchParams.get(SEARCH_PARAM) ?? "").trim();
-	const urlSelectedId = selectionFromUrl(searchParams);
+	// Filter state: the store is the source of truth, the URL mirrors it (`?search=`), and the free
+	// text is debounced before it can reach the key. A search change drops `?selected=` and `?value=`
+	// (`SEARCH_DEPENDENT_PARAMS`): a selected row only means something under the search it was chosen
+	// in.
+	const filters = useClassificationFilters((s) => s.filters);
+	const set = useClassificationFilters((s) => s.set);
+	const reset = useClassificationFilters((s) => s.reset);
+	const urlRead = useFilterUrlSync(useClassificationFilters, DEFAULT_CLASSIFICATION_FILTERS, undefined, {
+		resetParams: SEARCH_DEPENDENT_PARAMS,
+	});
+	// `urlRead`: a search the link carried lands at once; only typing is debounced (#5861).
+	const search = useDebouncedValue(filters.search.trim(), 250, { urlRead });
+	const query = useMemo(() => normalizeClassificationQuery(search), [search]);
+	const searching = Boolean(query.search);
 
-	/**
-	 * Applies a param patch to the address bar, in place. `history.replaceState`, not
-	 * `router.replace`: the router's version is a navigation that re-renders the server route for a
-	 * change only this component reads; Next keeps `useSearchParams` in step with the native call.
-	 */
+	// The selected dimension is view state (`?selected=`), written in place: picking a dimension is
+	// not a server navigation.
+	const searchParams = useSearchParams();
+	const urlSelectedId = selectionFromUrl(searchParams);
+	const urlDrillId = selectionFromUrl(searchParams, DRILL_PARAM);
+	/** Applies a param patch to the address bar, in place (`history.replaceState`). */
 	const patchUrl = (patch: ParamPatch) =>
 		window.history.replaceState(
 			null,
@@ -130,42 +197,12 @@ export function ClassificationManager() {
 			hrefWithParamPatch(window.location.pathname, window.location.search, patch),
 		);
 
-	// The box starts from the link's search, and a search the link carried lands at once; only
-	// typing is debounced (`urlRead`, #5861).
-	const [searchInput, setSearchInput] = useState(urlSearch);
-	const search = useDebouncedValue(searchInput.trim(), 250, { urlRead: true });
-	const searching = search.length > 0;
-
-	// A navigation moved the URL's search (a link to this page with another `?search=`): the box
-	// follows it (adjusted during render, React's "storing information from previous renders"). Our
-	// own write sets the URL to the settled search it just wrote, so that change is recognised and
-	// never overwrites what is being typed.
-	const [seenUrlSearch, setSeenUrlSearch] = useState(urlSearch);
-	if (urlSearch !== seenUrlSearch) {
-		setSeenUrlSearch(urlSearch);
-		if (urlSearch !== search) setSearchInput(urlSearch);
-	}
-
-	// The settled search is written to the URL, and a selection made under the old search is dropped
-	// with it (a selected row only means something under the search it was chosen in). Written only
-	// when the settled search CHANGES, so a URL that a navigation moved is never written over.
-	const writtenSearch = useRef(search);
-	useEffect(() => {
-		if (writtenSearch.current === search) return;
-		writtenSearch.current = search;
-		if (search === urlSearch) return;
-		window.history.replaceState(
-			null,
-			"",
-			hrefWithParamPatch(window.location.pathname, window.location.search, {
-				[SEARCH_PARAM]: search || null,
-				...selectionPatch(null),
-			}),
-		);
-	}, [search, urlSearch]);
-
-	const dimensionsQuery = useDimensionsQuery(search);
-	const { data: dimensions, isPending, isFetching } = dimensionsQuery;
+	// The rail is filtered AND paged server-side: the search is the key, a page arrives at a time in
+	// the editor's order. `isPlaceholderData` is the other half of the hook's `keepPreviousData`: the
+	// previous search's rail stays, dimmed, while the next one loads.
+	const list = useKeysetList(orpc.classification.dimensionsPage, query);
+	const { isPending, isPlaceholderData, universeEmpty } = list;
+	const isFetching = list.query.isFetching ?? false;
 	const canEditQuery = useCanEditClassification();
 	const canEdit = canEditQuery.data ?? false;
 	// Why the create button is disabled, or null when it is not: the edit decision has not answered
@@ -175,9 +212,9 @@ export function ClassificationManager() {
 		: canEdit
 			? null
 			: MANAGE_DENIED_REASON;
-	// The unsearched taxonomy's key: what a reorder patches optimistically (reordering is only
-	// offered while not searching).
-	const baseKey = orpc.classification.dimensions.queryKey({ input: dimensionsInput() });
+	// The unsearched rail's key: what a reorder patches optimistically (reordering is only offered
+	// while not searching).
+	const baseKey = classificationPageKey(PRISTINE_QUERY);
 
 	const [sheet, setSheet] = useState<Sheet>(null);
 	const [valueEditor, setValueEditor] = useState<{
@@ -185,15 +222,17 @@ export function ClassificationManager() {
 		dimensionLabel: string;
 		value?: ValueDTO;
 	} | null>(null);
-	const [drill, setDrill] = useState<{
-		value: ValueDTO;
-		dimensionLabel: string;
-	} | null>(null);
 	const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
 
-	const dims = dimensions ?? [];
+	const dims = list.rows;
 	const selectedDim = dims.find((d) => d.id === urlSelectedId) ?? dims[0] ?? null;
-	const reorderable = canEdit && !searching;
+	// The drilled value is read back from the selected dimension, so a link to a value that is gone
+	// (or not in this dimension) opens nothing rather than a drawer about nothing.
+	const drillValue = selectedDim?.values.find((v) => v.id === urlDrillId) ?? null;
+	// A reorder sends the FULL new order, so it is offered only over the whole rail: unsearched, and
+	// with no further page (the rail is capped at CLASSIFICATION_DIMENSIONS_MAX, one page's worth).
+	const reorderable = canEdit && !searching && !list.hasMore;
+	const activeFilters = countActiveFilters(filters, DEFAULT_CLASSIFICATION_FILTERS);
 
 	// Every write below goes through the mutation contract: pending while in flight, one toast
 	// policy (a refusal's sentence verbatim, never raw server text), a reorder's optimistic patch
@@ -271,84 +310,91 @@ export function ClassificationManager() {
 
 	// Refused (no `org:view` — a viewer whose access went away while the page was open): the
 	// no-access render, never the blank slate and never a failure (B4).
-	if (readRefusalOf(dimensionsQuery.error) === "forbidden") return <ClassificationNoAccess />;
+	if (readRefusalOf(list.query.error) === "forbidden") return <ClassificationNoAccess />;
 
 	return (
 		<TooltipProvider delayDuration={200}>
-			{/* toolbar */}
-			<div className="mb-4 flex items-center gap-2.5">
-				<SettingsSearch
-					value={searchInput}
-					onChange={setSearchInput}
-					placeholder="Search dimensions & values"
-					className="w-[240px]"
-				/>
-				{/* No count pill: the list standard draws none (#7481). The taxonomy is read whole and
-				    unpaged because it is bounded on the server: CLASSIFICATION_DIMENSIONS_MAX per org
-				    and CLASSIFICATION_VALUES_MAX per dimension, enforced by the create actions. */}
-				{/* A control fetching: the inline mark, which announces itself ("Loading"). */}
-				{searching && isFetching ? (
-					<span className="text-text-tertiary">
-						<Spinner size={13} />
-					</span>
-				) : null}
-				<div className="flex-1" />
-				<a
-					href="/docs/guides/classification"
-					target="_blank"
-					rel="noopener noreferrer"
-					title="What is classification?"
-					className="grid size-9 shrink-0 place-items-center rounded-sm border border-border-strong bg-surface-sunken text-text-tertiary transition-colors hover:text-text-primary"
-				>
-					<BookOpen className="size-4" />
-					<span className="sr-only">What is classification?</span>
-				</a>
-				{/* On screen for everyone; disabled WITH its reason for a viewer who cannot edit. */}
-				<DisabledReason reason={createReason}>
-					<Button
-						size="sm"
-						className="gap-1.5"
-						onClick={() => setSheet({ mode: "create" })}
-					>
-						<Plus className="size-3.5" />
-						New dimension
-					</Button>
-				</DisabledReason>
-			</div>
+			{/* No count pill: the list standard draws none (#7481). */}
+			<ListToolbar
+				search={{
+					value: filters.search,
+					onChange: (v) => set("search", v),
+					placeholder: "Search dimensions & values",
+				}}
+				extra={
+					// A search in flight: the inline mark, which announces itself ("Loading").
+					searching && isFetching ? (
+						<span className="text-text-tertiary">
+							<Spinner size={13} />
+						</span>
+					) : undefined
+				}
+				reset={{ count: activeFilters, onReset: reset }}
+				actions={
+					<>
+						<a
+							href="/docs/guides/classification"
+							target="_blank"
+							rel="noopener noreferrer"
+							title="What is classification?"
+							className="grid size-9 shrink-0 place-items-center rounded-sm border border-border-strong bg-surface-sunken text-text-tertiary transition-colors hover:text-text-primary"
+						>
+							<BookOpen className="size-4" />
+							<span className="sr-only">What is classification?</span>
+						</a>
+						{/* On screen for everyone; disabled WITH its reason for a viewer who cannot edit. */}
+						<DisabledReason reason={createReason}>
+							<Button size="sm" className="gap-1.5" onClick={() => setSheet({ mode: "create" })}>
+								<Plus className="size-3.5" />
+								New dimension
+							</Button>
+						</DisabledReason>
+					</>
+				}
+			/>
 
-			{dimensionsQuery.isError && dimensions === undefined ? (
+			{list.query.isError && list.query.data === undefined ? (
 				// A failed read is not an empty taxonomy (B4): the blank slate below is an ANSWER.
 				<RegionError
 					title="Couldn't load the classification taxonomy"
 					description="Something went wrong reading this organization's dimensions and values."
-					onRetry={() => void dimensionsQuery.refetch()}
+					onRetry={() => void list.query.refetch()}
 				/>
 			) : isPending ? (
 				// The route skeleton's body, so a read that was not prefetched draws the same shape.
 				<ClassificationBodySkeleton />
-			) : dims.length === 0 && !searching ? (
+			) : dims.length === 0 && (universeEmpty === true || !searching) ? (
 				<TaxonomyBlankSlate
 					canEdit={canEdit}
 					onTemplate={(t) => setSheet({ mode: "create", templateKey: t.key })}
 					onCreate={() => setSheet({ mode: "create" })}
 				/>
 			) : dims.length === 0 ? (
-				// `p-12`, not `py-12`, so the empty-state matcher never saw this one — it is the same
-				// hand-rolled centred nothing either way.
-				<EmptyState
-					className="border"
-					title="No matches"
-					description={`No dimensions or values match “${search}”.`}
+				// A search that matched nothing in a taxonomy that exists: the shared filtered empty.
+				<FilterEmpty
+					noun="dimensions"
+					title={`No dimensions or values match “${search}”.`}
+					onClear={reset}
 				/>
 			) : (
-				<div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[296px_1fr]">
-					<DimensionRail
-						dims={dims}
-						selectedId={selectedDim?.id ?? null}
-						onSelect={(id) => patchUrl(selectionPatch(id))}
-						reorderable={reorderable}
-						onReorder={onReorderDims}
-					/>
+				<div
+					className={cn(
+						"grid grid-cols-1 items-start gap-4 lg:grid-cols-[296px_1fr]",
+						isPlaceholderData && "opacity-60 transition-opacity",
+					)}
+				>
+					<div>
+						<DimensionRail
+							dims={dims}
+							selectedId={selectedDim?.id ?? null}
+							onSelect={(id) => patchUrl({ ...selectionPatch(id), ...selectionPatch(null, DRILL_PARAM) })}
+							reorderable={reorderable}
+							onReorder={onReorderDims}
+						/>
+						{/* The next page of the rail: a scroll sentinel plus an always-visible "Load more",
+						    and a retry line if a later page fails. */}
+						<ListFooter list={list} />
+					</div>
 					{selectedDim && (
 						<DimensionDetail
 							dim={selectedDim}
@@ -386,7 +432,7 @@ export function ClassificationManager() {
 								})
 							}
 							onDrill={(value) =>
-								setDrill({ value, dimensionLabel: selectedDim.label })
+								patchUrl({ ...selectionPatch(selectedDim.id), ...selectionPatch(value.id, DRILL_PARAM) })
 							}
 						/>
 					)}
@@ -410,9 +456,9 @@ export function ClassificationManager() {
 				/>
 			)}
 			<ValueDrillDrawer
-				value={drill?.value ?? null}
-				dimensionLabel={drill?.dimensionLabel ?? ""}
-				onClose={() => setDrill(null)}
+				value={drillValue}
+				dimensionLabel={selectedDim?.label ?? ""}
+				onClose={() => patchUrl(selectionPatch(null, DRILL_PARAM))}
 			/>
 			<AlertDialog
 				open={Boolean(deleteTarget)}
