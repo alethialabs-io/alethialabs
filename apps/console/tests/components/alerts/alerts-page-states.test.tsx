@@ -31,6 +31,7 @@ vi.mock("@/app/server/actions/alerts", () =>
 			"createPolicy",
 			"deleteChannel",
 			"deletePolicy",
+			"rotateChannelSecret",
 			"setChannelEnabled",
 			"togglePolicy",
 			"updateChannel",

@@ -28,6 +28,7 @@ vi.mock("@/app/server/actions/alerts", () => ({
 	togglePolicy: vi.fn(),
 	updateChannel: vi.fn(),
 	updatePolicy: vi.fn(),
+	rotateChannelSecret: vi.fn(),
 	verifyChannel: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
