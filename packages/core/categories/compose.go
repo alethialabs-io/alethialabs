@@ -147,8 +147,17 @@ func Compose(
 	// A pluggable registry has NO tofu module — its only artifact is a dockerconfigjson
 	// imagePullSecret the runner seeds POST-APPLY (categories.DominantRegistryPullSecretSpec →
 	// argocd.EnsureRegistryPullSecret), because the in-tofu kubernetes provider is host+CA-only
-	// on AWS and can't create it. So here we only validate the selection and set the native-guard
-	// var (which switches the cluster template's native ECR/AR/ACR off).
+	// on AWS and can't create it. So here we only validate the selection.
+	//
+	// A connected registry sits BESIDE the cloud's native registry, never in place of it: the native
+	// one (ECR/AR/ACR/CR, Harbor on Hetzner) is where Alethia pushes the images it builds, and the
+	// connector only adds pull credentials for images that live elsewhere. registry_provider therefore
+	// stays "native" for every selection. It used to be set to the connector's slug, which switched the
+	// native registry off, so a repo-built service failed with "no ECR repository provisioned" as soon
+	// as a Docker Hub registry was selected (#10068). Which native repositories exist is decided per
+	// component by each cloud's tfvars builder (a pluggable registry component never gets one), so
+	// keeping the guard native creates nothing for a project that builds nothing. The templates keep
+	// the registry_provider variable and its `== "native"` predicates; nothing sends another value.
 	if slug, items := dominantProvider(registryItems(vc), log, "registry"); IsPluggable(slug) {
 		p, err := Get("registry", slug)
 		if err != nil {
@@ -170,15 +179,14 @@ func Compose(
 			}
 			fmt.Fprintf(log, "Cross-account keyless registry %s: pull token refreshed in-cluster (native registry untouched)\n", slug)
 		} else {
-			// A credential-based registry (dockerhub/ghcr/…) REPLACES the native one: its dockerconfigjson
-			// pull secret is runner-seeded post-apply (no tofu module), and registry_provider switches the
-			// cluster template's native ECR/AR/ACR off.
+			// A credential-based registry (dockerhub/ghcr/generic-cr/…) ADDS a pull credential: its
+			// dockerconfigjson pull secret is runner-seeded post-apply (no tofu module). The native
+			// registry guard is left alone (see above).
 			ctx := ComponentContext{Project: vc, Credentials: vc.ConnectorCredentialFor("registry", slug), Items: items}
 			if err := p.Validate(ctx); err != nil {
 				return 0, fmt.Errorf("registry/%s validation failed: %w", slug, err)
 			}
-			tfvars["registry_provider"] = slug
-			fmt.Fprintf(log, "Registry provider %s: pull secret is runner-seeded post-apply (no tofu module)\n", slug)
+			fmt.Fprintf(log, "Registry provider %s: pull secret is runner-seeded post-apply (no tofu module; native registry untouched)\n", slug)
 		}
 	}
 
