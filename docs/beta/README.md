@@ -17,9 +17,10 @@ teaching `pnpm check:programme` to evaluate B1–B9, is board unit REL-L1. Until
 evaluates these predicates automatically. This file is the definition the evaluator is built against.
 
 Source: the release-and-billing spec for the 2027-01-31 beta (§4.2 and §5 S1), as amended by the
-maintainer decisions of 2026-11-17 and the founder ruling of 2026-12-10 that restored Alibaba Cloud to
-the beta (superseding decision D6 in `PROGRAMME.md`). Both live in the management repository. Where they
-differ, the decisions win; the places they change a predicate (B1, B3 and B5) are marked below.
+maintainer decisions of 2026-11-17, the founder ruling of 2026-12-10 that restored Alibaba Cloud to
+the beta (superseding decision D6 in `PROGRAMME.md`), and the founder ruling of 2026-12-26 that parks it
+out of the scored set (decision D8). They live in the management repository. Where they differ, the
+decisions win; the places they change a predicate (B1, B3 and B5) are marked below.
 
 ## How a predicate is evaluated
 
@@ -36,7 +37,7 @@ says which.
 
 | # | Predicate | Reads | Per cloud |
 |---|---|---|---|
-| B1 | Exactly five clouds are offered | the offered set | no |
+| B1 | The offered clouds are exactly the scored set | the offered set | no |
 | B2 | Golden path observed on production | evidence records | yes |
 | B3 | Same path from the CLI and through an outside agent | proof bundles and evidence records | yes |
 | B4 | A full-bar real-apply proof | proof bundles | yes |
@@ -46,21 +47,38 @@ says which.
 | B8 | Editions meet their own predicates | evidence records | no |
 | B9 | Nothing left standing; nightly green | CI run history | yes |
 
-"Per cloud" means the predicate is true only when it holds for each of the five offered clouds: `aws`,
-`gcp`, `azure`, `hetzner` and `alibaba`.
+"Per cloud" means the predicate is true only when it holds for each **scored** cloud: every cloud the
+schema's cloud list names, less the clouds parked in [`parked-clouds.json`](parked-clouds.json). The
+generated half of `PROGRAMME.md` prints the scored set and every parked cloud with its reason.
+
+### Parked clouds
+
+A **parked** cloud is offered by the catalog but not scored. Its templates, provider code, existing
+connections and dispatch-only e2e leg keep working; it simply has no cell in any predicate. Parking
+changes the denominator and nothing else: every other rule, window and record stays as written.
+
+- **Where:** [`parked-clouds.json`](parked-clouds.json) is the one place a cloud is parked. Each entry
+  names the cloud and carries `since` (a date), `reason` and `ruling`; `pnpm check:programme` refuses
+  an entry without them, a cloud that is not offered, and a file that parks every cloud.
+- **To bring a cloud back:** delete its line and run `pnpm gen:programme`.
+- **Today:** Alibaba Cloud is parked since 2026-12-26 (founder ruling): its provider account is not
+  yet approved. It returns to the scored set when the account is approved.
 
 ## The predicates
 
-### B1 — exactly five clouds are offered
+### B1 — the offered clouds are exactly the scored set
 
 - **Measured:** the set of clouds the product offers.
 - **Instrument:** the offered set from the capability switch. In Go that is
   `Catalog.OfferedProviders()` in `packages/core/catalog/catalog.go`. In TypeScript it is the generated
   catalog in `packages/cloud-catalog/src/generated.ts`, produced from the same source.
-- **Pass:** the offered set on commit *C* is exactly `{aws, gcp, azure, hetzner, alibaba}`. A sixth
-  cloud, a missing cloud, or the Go and TypeScript sets disagreeing is a fail.
+- **Pass:** the offered set on commit *C*, less the parked clouds, is exactly the schema's cloud list
+  less the parked clouds. A cloud offered without being in the schema, a missing cloud, or the Go and
+  TypeScript sets disagreeing is a fail. A parked cloud is taken out of both sides and of nothing else.
 - **Changed by the founder ruling of 2026-12-10:** the set was four clouds, with Alibaba Cloud hidden
   (decision D6, 2026-11-16). Alibaba Cloud is offered again, so the set is five.
+- **Changed by the founder ruling of 2026-12-26:** Alibaba Cloud is parked (see "Parked clouds"). The
+  catalog still offers five clouds; the scored set is `{aws, gcp, azure, hetzner}`.
 
 ### B2 — the golden path, observed on production
 
@@ -69,7 +87,7 @@ says which.
 - **Instrument:** a production QA run with jobs allowed, by `.claude/skills/console-prod-qa/SKILL.md`.
   Teaching the skill to write this record format is board unit REL-L13.
 - **Evidence:** one record per cloud, in `apps/console/docs/qa/prod-runs/`, with `predicate: B2`.
-- **Pass**, for each of the five clouds, from the newest B2 record for that cloud:
+- **Pass**, for each scored cloud, from the newest B2 record for that cloud:
   - `verdict: pass`, `freshAccount: true`, and `steps` lists all six steps;
   - `date` is no more than 31 days before *T*;
   - `buildSha` is on `main`.
@@ -90,7 +108,7 @@ The B2 run is also where the managed-runner records of board unit REL-L18 are ta
   `scripts/e2e/agent/b3-agent-path.mjs` (`pnpm b3:agent-path`): a scripted MCP client that drives
   the path through the public MCP endpoint while a person approves each apply and destroy in the
   console, and writes the record.
-- **Pass**, for each of the five clouds:
+- **Pass**, for each scored cloud:
   - **CLI:** a bundle whose `provision-summary.json` has `dimension` equal to `cli-demo` and
     `outcome` equal to `success`, which `demos/proofs/check-proof-integrity.sh` accepts.
   - **Agent:** the newest agent-path record for that cloud has `verdict: pass` and names who approved
@@ -114,7 +132,7 @@ the maintainer, not for the evaluator.
 - **Instrument:** a dispatch of `.github/workflows/e2e-nightly.yml` with `full_bar: true`, which
   resolves to the `full` dimension (`scripts/e2e/resolve-dimension.sh`) and writes a proof bundle under
   `demos/proofs/<cloud>/<stamp>/`. The full bar has no cron; a dispatch is the only way to run it.
-- **Pass**, for each of the five clouds: at least one bundle where
+- **Pass**, for each scored cloud: at least one bundle where
   - `provision-summary.json` has `dimension` equal to `full` and `outcome` equal to `success`;
   - `demos/proofs/check-proof-integrity.sh` accepts it;
   - `captured_at` is no more than 31 days before *T*.
@@ -187,7 +205,7 @@ B7 has three parts. All three must pass.
   copy here would go stale, and nothing would report it.
 - **Instrument:**
   - **`hosted`** has no B8 record. By the founder's ruling of 2026-12-15, the hosted edition's
-    predicates are this file's B2 and B7. These are the production golden path on all five clouds,
+    predicates are this file's B2 and B7. These are the production golden path on every scored cloud,
     the off-box backup, the restore drill and the public hosts. B8 reads their results and takes no
     record of its own. The schema refuses a B8 record with `edition: hosted`.
   - **`enterprise` and `self-hosted`** each have one evidence record, with `predicate: B8` and
@@ -207,12 +225,12 @@ B9 has two parts. Both must pass.
   - **Instrument:** the scheduled run of `.github/workflows/e2e-orphan-reaper.yml` (daily at 07:17
     UTC). A manual dispatch defaults to a dry run and does not count.
   - **Pass:** the newest scheduled run before *T* concluded `success`, and its summary reports nothing
-    left standing on each of the five clouds.
+    left standing on each scored cloud.
 - **Nightly green**
   - **Measured:** the scheduled floor nightly.
   - **Instrument:** the scheduled runs of `.github/workflows/e2e-nightly.yml` (daily at 03:17 UTC), with
     per-cloud verdicts derived by `scripts/e2e/nightly-rollup.sh`.
-  - **Pass:** of the last 7 scheduled runs before *T*, at least 6 are green on all five clouds. A
+  - **Pass:** of the last 7 scheduled runs before *T*, at least 6 are green on every scored cloud. A
     cancelled run counts as not green. A manual dispatch is not one of the 7.
   - **Carried legs:** a scheduled run provisions a cloud only when a path that can affect that cloud
     changed since its last green run, or when that green run is about a week old (the weekly canary;
@@ -263,8 +281,9 @@ The schema refuses each of these on any other predicate.
 | B7 | `durationSeconds` | whole seconds from an empty box to a serving console | required |
 | B8 | `edition` | `enterprise` or `self-hosted` (`hosted` is derived from B2 and B7) | always required |
 
-The cloud list in the schema is B1's offered set. If B1's set changes, the schema changes in the same
-pull request.
+The cloud list in the schema is B1's offered set, parked clouds included: a record may still name a
+parked cloud, and it is read and not counted. If B1's set changes, the schema changes in the same pull
+request. Parking or unparking a cloud does not change the schema.
 
 ### An example
 
