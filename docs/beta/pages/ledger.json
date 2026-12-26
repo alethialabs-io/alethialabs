@@ -204,24 +204,35 @@
         "notes": []
       },
       "cli": [
-        "approve"
+        "approve",
+        "approvals list",
+        "approvals get"
       ],
       "mcp": {
         "remote": [
           "request_apply",
-          "wait_for_job"
+          "wait_for_job",
+          "list_resources",
+          "get_resource"
         ],
-        "local": []
+        "local": [
+          "approvals_list",
+          "approvals_get"
+        ]
       },
       "parity_gaps": [
         {
           "gap": "No list of approval requests in the CLI or in MCP; `alethia approve` only opens the console page.",
-          "status": "open"
+          "status": "closed"
         }
       ],
       "design": null,
-      "issues": [],
-      "prs": [],
+      "issues": [
+        10061
+      ],
+      "prs": [
+        10066
+      ],
       "measurements": null,
       "tutorial": null,
       "log": [
@@ -230,6 +241,11 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "parity",
+          "note": "CLI `alethia approvals list|get` and MCP `list_resources`/`get_resource` kind `approval` read the page's requests through its own query (#10066). Deciding stays in the console."
         }
       ]
     },
