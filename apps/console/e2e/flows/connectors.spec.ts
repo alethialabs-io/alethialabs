@@ -131,7 +131,9 @@ test.describe("Connectors — the board and its filter bar", () => {
 		await expect(end.getByRole("link", { name: "What are connectors?" })).toBeVisible();
 		await expect(groupHeading(owner.page, "Clouds")).toBeVisible();
 		const cards = owner.page.locator('[data-slot="connector-card"]').filter({ visible: true });
-		await expect.poll(() => cards.count()).toBeGreaterThan(20);
+		// The beta catalogue offers about a dozen connectors (#10068), so "full" is more than ten:
+		// enough that a board which rendered only a group or two still fails.
+		await expect.poll(() => cards.count()).toBeGreaterThan(10);
 		await expect(owner.page.locator('[data-slot="page-toolbar"]')).toHaveCount(0);
 		await expect(owner.page.getByText("Credentials Alethia acts through")).toHaveCount(0);
 		await expect(owner.page.locator('main [data-slot="count-pill"]')).toHaveCount(0);
