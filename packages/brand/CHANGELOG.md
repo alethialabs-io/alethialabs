@@ -1,5 +1,12 @@
 # @repo/brand
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [7856c0a]
+  - @repo/ui@0.10.0
+
 ## 0.7.0
 
 ### Minor Changes
