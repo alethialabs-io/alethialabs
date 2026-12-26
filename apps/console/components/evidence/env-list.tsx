@@ -159,6 +159,12 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 	const checkName = useCheckName();
 	const v = row.verify;
 	if (row.destroyed) return <>{t("destroyed")}</>;
+	// Drift is said before "never verified": the marker already reads Drifted for such a row (the
+	// attention order ranks drift above never), and a sentence that contradicted it would hide the
+	// one fact the row was raised for.
+	if (row.drift && !row.drift.inSync && row.attention !== "stopped") {
+		return <>{t("drifted", { count: row.drift.drifted, when: formatRelative(row.drift.scannedAt, new Date(now), locale) })}</>;
+	}
 	if (!v) return <>{t("never")}</>;
 	if (row.attention === "stopped") {
 		const failed = firstFailure(planReport(row));
@@ -170,9 +176,6 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 				})}
 			</>
 		);
-	}
-	if (row.drift && !row.drift.inSync) {
-		return <>{t("drifted", { count: row.drift.drifted, when: formatRelative(row.drift.scannedAt, new Date(now), locale) })}</>;
 	}
 	const day = formatDate(v.evaluatedAt, "date", undefined, locale);
 	const parts: string[] = [];

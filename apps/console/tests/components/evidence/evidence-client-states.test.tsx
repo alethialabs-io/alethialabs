@@ -100,6 +100,21 @@ beforeEach(() => {
 });
 
 describe("EvidenceClient — four renders, never confused", () => {
+	it("a drifted environment with no verdict says what drifted, as its marker does (deploy-jobs e2e)", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		const drifted = listRow({
+			drift: { inSync: false, drifted: 2, scannedAt: "2026-12-20T10:00:00.000Z", details: [] },
+			attention: "drifted",
+			states: ["drift", "never"],
+		});
+		renderPage(result(1, [drifted]));
+		await settle();
+		const row = screen.getByRole("button", { name: /payments \/ prod/ });
+		expect(row).toHaveTextContent("Drifted");
+		expect(row).toHaveTextContent(/2 resources changed outside Alethia/);
+		expect(row).not.toHaveTextContent(/Never verified/);
+	});
+
 	it("first paint is the hydrated read: the rows, and no fetch on mount (B1)", async () => {
 		rpc.handlers["evidence.page"] = () => new Promise(() => {});
 		renderPage(result(1));
