@@ -27,7 +27,7 @@
 # The rows were measured on dev 312009095 (2026-12-26), when the guard landed.
 totals:
   F1: 49
-  F2: 166
+  F2: 167
   F3: 13
   F4: 7
   F5: 190
@@ -311,18 +311,23 @@ entries:
     lifts: "#10094"
     lane: connectors
   - rule: F2
-    file: apps/console/components/connectors/connector-detail-sheet.tsx
+    file: apps/console/components/connectors/connector-manage.tsx
     count: 1
     lifts: "#10094"
     lane: connectors
   - rule: F2
     file: apps/console/components/connectors/connectors-page.tsx
-    count: 2
+    count: 3
     lifts: "#10094"
     lane: connectors
   - rule: F2
     file: apps/console/components/connectors/git-bot-credential-section.tsx
     count: 2
+    lifts: "#10094"
+    lane: connectors
+  - rule: F2
+    file: apps/console/components/connectors/request-cloud.tsx
+    count: 1
     lifts: "#10094"
     lane: connectors
   - rule: F2
@@ -469,10 +474,6 @@ entries:
   - rule: F2
     file: apps/console/components/settings/billing/payment-methods-card.tsx
     count: 4
-    lifts: "#10094"
-  - rule: F2
-    file: apps/console/components/settings/connected/connected-agents-page.tsx
-    count: 1
     lifts: "#10094"
   - rule: F2
     file: apps/console/components/settings/general/design-source.tsx
@@ -802,9 +803,9 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F6
-    file: apps/console/components/connectors/connector-detail-sheet.tsx
+    file: apps/console/components/connectors/connector-manage.tsx
     count: 1
-    lifts: "#10094"
+    reason: "The rename's Cancel button is disabled while the save is in flight; the Save button beside it carries pending={rename.isPending}. A pending spinner on Cancel would show motion under the wrong verb."
     lane: connectors
   - rule: F6
     file: apps/console/components/environments/byo-admission-sheet.tsx
