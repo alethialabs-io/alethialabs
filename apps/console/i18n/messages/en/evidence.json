@@ -162,7 +162,7 @@
 		"showChecks": "Show checks",
 		"exceptionTag": "Passed with an exception · view",
 		"approvalSkipped": "Approval",
-		"applySkipped": "Apply",
+		"applySkipped": "Deploy",
 		"didNotHappen": "Did not happen.",
 		"appliedUnsigned": "Applied, not signed",
 		"appliedSigned": "Applied and signed",

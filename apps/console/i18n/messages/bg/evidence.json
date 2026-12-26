@@ -162,7 +162,7 @@
 		"showChecks": "Покажете проверките",
 		"exceptionTag": "Мина с изключение · вижте",
 		"approvalSkipped": "Одобрение",
-		"applySkipped": "Apply",
+		"applySkipped": "Deploy",
 		"didNotHappen": "Не се е случило.",
 		"appliedUnsigned": "Приложено, неподписано",
 		"appliedSigned": "Приложено и подписано",
