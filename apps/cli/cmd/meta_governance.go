@@ -223,19 +223,18 @@ var metaGovernance = []cmdmeta.Meta{
 			{Cmd: `alethia alerts delete "Deploy failures" --yes`, Note: "Delete a rule from a script"},
 		},
 	},
-	{Path: "alethia alerts raised"},
 	{
-		Path: "alethia alerts raised list", Idempotent: true, Output: cmdmeta.OutputTable,
+		Path: "alethia alerts open", Idempotent: true, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
-			{Cmd: "alethia alerts raised list", Note: "The alerts not yet resolved, latest activity first"},
-			{Cmd: "alethia alerts raised list --status every --all -o json", Note: "Every alert, resolved or not, as one JSON document"},
+			{Cmd: "alethia alerts open", Note: "The alerts not yet resolved, latest activity first"},
+			{Cmd: "alethia alerts open --status every --all -o json", Note: "Every alert, resolved or not, as one JSON document"},
 		},
 	},
 	{
-		Path: "alethia alerts raised get", Idempotent: true, Output: cmdmeta.OutputTable,
+		Path: "alethia alerts show", Idempotent: true, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
-			{Cmd: "alethia alerts raised get", Note: "Pick an open alert and show it in full"},
-			{Cmd: "alethia alerts raised get 0f6c2b1e-7d4a-4c39-8e5b-2a9d3f71c6e0 -o json", Note: "One alert, with the page to act on it"},
+			{Cmd: "alethia alerts show", Note: "Pick an open alert and show it in full"},
+			{Cmd: "alethia alerts show 0f6c2b1e-7d4a-4c39-8e5b-2a9d3f71c6e0 -o json", Note: "One alert, with the page to act on it"},
 		},
 	},
 	{Path: "alethia channels", Group: groupOrganization},

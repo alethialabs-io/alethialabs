@@ -533,8 +533,8 @@
         "alerts list",
         "alerts create",
         "alerts delete",
-        "alerts raised list",
-        "alerts raised get",
+        "alerts open",
+        "alerts show",
         "channels list",
         "channels create",
         "channels delete",
@@ -547,8 +547,8 @@
         ],
         "local": [
           "alerts_list",
-          "alerts_raised_list",
-          "alerts_raised_get",
+          "alerts_open",
+          "alerts_show",
           "channels_list"
         ]
       },

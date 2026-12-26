@@ -18,10 +18,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// `alethia alerts raised list|get` — the alerts the organization's rules raised, as the console's
-// Alerts page lists them (CLI/console parity, Alerts SPEC §8 P1-6). `alethia alerts list` is the
-// RULES; an alert is what a rule raised about one condition, and it stays open until the condition
-// clears or a person resolves it.
+// `alethia alerts open|show` — the alerts the organization's rules raised, as the console's Alerts
+// page lists them (CLI/console parity, Alerts SPEC §8 P1-6). An alert is what a rule raised about one
+// condition; it stays open until the condition clears or a person resolves it.
+//
+// NAMES. `alethia alerts list|create|delete` already mean the RULES and are shipped, so `list` is not
+// free: changing what it prints would break every script reading it. `open` is the page's own word
+// ("Open now") and lists the unresolved alerts by default; `show` reads one, as `classification show`
+// and `verify show` do. Nothing under `alerts` used either.
 //
 // READ-ONLY, AND THAT IS THE BOUNDARY. Acknowledging, snoozing and resolving are console actions a
 // person's browser session takes; these commands print where.
@@ -50,21 +54,11 @@ var (
 	raisedListAll         bool
 )
 
-var alertsRaisedCmd = &cobra.Command{
-	Use:   "raised",
-	Short: "Read the alerts your rules raised",
-	Long: `An alert rule raises an alert about one condition — a failed deploy on an environment, a
-destination that stopped delivering — and the alert stays until the condition clears or a person
-resolves it. These commands list and read those alerts, as the console's Alerts page shows them.
-They never acknowledge, snooze or resolve one: a person does that in the console, at the page each
-alert names.`,
-}
-
 var alertsRaisedListCmd = &cobra.Command{
-	Use:   "list",
-	Short: "List raised alerts, latest activity first",
+	Use:   "open",
+	Short: "List the open alerts, latest activity first",
 	Args:  cobra.NoArgs,
-	Long: `Lists the alerts your organization's rules raised, latest activity first: what each is about,
+	Long: `Lists the open alerts your organization's rules raised, latest activity first: what each is about,
 how severe it is, where it stands and how many times it fired.
 
 Like the console's Alerts page it opens on the alerts not yet resolved. Name statuses with --status,
@@ -81,8 +75,8 @@ result is the alerts and next_cursor, null on the last page.`,
 }
 
 var alertsRaisedGetCmd = &cobra.Command{
-	Use:   "get [alert_id]",
-	Short: "Show one raised alert in full",
+	Use:   "show [alert_id]",
+	Short: "Show one alert in full",
 	Args:  cobra.MaximumNArgs(1),
 	Long: `Shows one alert: what raised it, what it is about, where it stands and when it changed, the
 last thing it said, and the console page where a person acknowledges, snoozes or resolves it.
@@ -360,14 +354,14 @@ func resolveRaisedAlertID(c raisedAlertsClient, args []string) (string, error) {
 	}
 	if err := requireInteractiveForm(); err != nil {
 		// Exit 9, naming what to pass: the same invocation on a terminal would have asked.
-		return "", flagRequired(err, "the alert id (the first argument)", "alethia alerts raised list --output json")
+		return "", flagRequired(err, "the alert id (the first argument)", "alethia alerts open --output json")
 	}
 	page, err := c.ListRaisedAlerts(api.ListRaisedAlertsParams{Status: slicesClone(raisedAlertsActive), Limit: approvalsListMaxLimit})
 	if err != nil {
 		return "", err
 	}
 	if page == nil || len(page.Alerts) == 0 {
-		return "", refusal(clierr.CodeNotFound, "alethia alerts raised list --status every",
+		return "", refusal(clierr.CodeNotFound, "alethia alerts open --status every",
 			"no alerts are open; pass the id of a resolved one")
 	}
 	return pickRaisedAlert(page.Alerts)
@@ -411,7 +405,7 @@ func raisedAlertOptionLabel(a api.RaisedAlert) string {
 func runRaisedGet(c raisedAlertsClient, p *Printer, id string) error {
 	a, err := c.GetRaisedAlert(id)
 	if err != nil {
-		return notFoundHint(err, "alethia alerts raised list --status every")
+		return notFoundHint(err, "alethia alerts open --status every")
 	}
 	if a == nil {
 		return errNoRecord("alert read")
@@ -486,7 +480,6 @@ func init() {
 		"the next page: the cursor printed under the previous one (next_cursor in json)")
 	alertsRaisedListCmd.Flags().BoolVar(&raisedListAll, "all", false, "walk every page and print the whole list")
 
-	alertsRaisedCmd.AddCommand(alertsRaisedListCmd)
-	alertsRaisedCmd.AddCommand(alertsRaisedGetCmd)
-	alertsCmd.AddCommand(alertsRaisedCmd)
+	alertsCmd.AddCommand(alertsRaisedListCmd)
+	alertsCmd.AddCommand(alertsRaisedGetCmd)
 }
