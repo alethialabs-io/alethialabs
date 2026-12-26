@@ -122,7 +122,7 @@ test.describe("Connectors — a cloud this instance cannot connect", () => {
 		).toHaveCount(0);
 	});
 
-	test("a coming-soon stub is not on the board at all", async ({ owner }) => {
+	test("a coming-soon connector offers no action at all", async ({ owner }) => {
 		// The cross-account ECR registry is `status: coming_soon` in the catalog. The board used to
 		// show its card with a "Coming soon" pill; it now lists no stub an organization has not
 		// connected (lib/connectors/listing.ts), so the term — the connector's whole name, which no
