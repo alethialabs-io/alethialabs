@@ -68,8 +68,11 @@ var civoRootReserved = []string{
 }
 
 // ValidateConfig refuses a civo project config the template cannot provision: the shared node
-// sizing rules, another cloud's machine type, spot capacity, and a cluster_version (Civo versions
-// are labels like 1.30.5-k3s1, set through provider_config.kubernetes_version).
+// sizing rules, another cloud's machine type and spot capacity. cluster_version is NOT refused: the
+// console sends a bare minor (1.35) for every project, and Civo names its releases with its own
+// labels (1.30.5-k3s1), so the minor is not forwarded — like hetzner's, it is recorded as an
+// exclusion in infra/config-carriage-exclusions.yaml — and Civo installs its current default unless
+// provider_config.kubernetes_version pins a label.
 func (p *civoProvider) ValidateConfig(config *types.ProjectConfig) error {
 	if config == nil {
 		return fmt.Errorf("ProjectConfig is required")
@@ -85,12 +88,6 @@ func (p *civoProvider) ValidateConfig(config *types.ProjectConfig) error {
 	}
 	if err := validateCapacityType(config, civoSpotRefusal); err != nil {
 		return err
-	}
-	if v := strings.TrimSpace(config.Cluster.ClusterVersion); v != "" {
-		return configError("cluster.cluster_version", v,
-			"Civo names its Kubernetes releases with its own labels (for example 1.30.5-k3s1), so a "+
-				"bare version is not installable. Clear cluster_version, and set "+
-				"provider_config.kubernetes_version to a label `civo kubernetes versions` lists")
 	}
 	return nil
 }
