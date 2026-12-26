@@ -17,7 +17,7 @@ import { decryptSecret } from "@/lib/crypto/secrets";
 import type { AlertChannel } from "@/lib/db/schema";
 import type { AlertSeverity } from "@/lib/db/schema/enums";
 import type { ChannelSender } from "./types";
-import { TEST_CONTEXT } from "./types";
+import { DestinationHttpError, TEST_CONTEXT } from "./types";
 
 const ENDPOINT = "https://events.pagerduty.com/v2/enqueue";
 const TIMEOUT_MS = 10_000;
@@ -68,7 +68,7 @@ async function enqueue(
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	if (!res.ok) {
-		throw new Error(`PagerDuty responded ${res.status} ${res.statusText}`);
+		throw new DestinationHttpError("PagerDuty", res.status, res.statusText);
 	}
 }
 
