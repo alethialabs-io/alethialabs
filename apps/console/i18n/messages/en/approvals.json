@@ -5,7 +5,7 @@
 	},
 	"error": {
 		"title": "Approvals didn't load",
-		"description": "Couldn't read your approvals. Requests are safe, and nothing was decided.",
+		"description": "We couldn't read your approvals just now. Requests are safe, and nothing was decided.",
 		"retry": "Try again"
 	},
 	"facets": {

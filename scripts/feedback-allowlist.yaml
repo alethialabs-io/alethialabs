@@ -30,7 +30,7 @@ totals:
   F2: 166
   F3: 13
   F4: 7
-  F5: 182
+  F5: 183
   F6: 32
 entries:
   - rule: F1
@@ -687,6 +687,11 @@ entries:
     count: 5
     lifts: "#10094"
     lane: alerts
+  - rule: F5
+    file: apps/console/i18n/messages/en/approvals.json
+    count: 1
+    lifts: "#10094"
+    lane: approvals
   - rule: F5
     file: apps/console/i18n/messages/en/audit-stream-copy.json
     count: 1
