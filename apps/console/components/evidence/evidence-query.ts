@@ -16,6 +16,7 @@ export const CLOUD_FILTER_VALUES = [
 	"digitalocean",
 	"hetzner",
 	"civo",
+	"ovh",
 ] as const;
 
 export type CloudFilterValue = (typeof CLOUD_FILTER_VALUES)[number];

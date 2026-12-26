@@ -85,6 +85,7 @@ const (
 	CloudProviderDigitalocean CloudProvider = "digitalocean"
 	CloudProviderHetzner      CloudProvider = "hetzner"
 	CloudProviderCivo         CloudProvider = "civo"
+	CloudProviderOvh          CloudProvider = "ovh"
 )
 
 // AllCloudProviders is every cloud_provider value, in schema order.
@@ -96,6 +97,7 @@ var AllCloudProviders = []CloudProvider{
 	CloudProviderDigitalocean,
 	CloudProviderHetzner,
 	CloudProviderCivo,
+	CloudProviderOvh,
 }
 
 // EnvironmentStage mirrors the environment_stage enum (lib/db/schema/enums.ts).

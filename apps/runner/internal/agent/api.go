@@ -90,6 +90,11 @@ type CloudIdentity struct {
 	// HETZNER_S3_SECRET_KEY for the aminueza/minio provider. Empty when unused.
 	S3AccessKey string `json:"s3_access_key"`
 	S3SecretKey string `json:"s3_secret_key"`
+	// OVHcloud — an OAuth2 service account. ClientID above carries its client id, ProjectID the
+	// Public Cloud project; the secret (decrypted at claim) and the API endpoint (ovh-eu, ovh-ca or
+	// ovh-us) ride here. Empty for every other cloud.
+	ClientSecret string `json:"client_secret"`
+	OVHEndpoint  string `json:"ovh_endpoint"`
 	// Self-managed: no token was stored in Alethia; this (self-hosted) runner supplies
 	// it from its own environment (HCLOUD_TOKEN / CIVO_TOKEN / DIGITALOCEAN_ACCESS_TOKEN).
 	SelfManaged bool `json:"self_managed"`

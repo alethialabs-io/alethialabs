@@ -448,6 +448,21 @@ func (w *Runner) executeJob(ctx context.Context, claim *ClaimResponse) (retErr e
 				s3Cleanup := ActivateHetznerS3(claim.CloudIdentity.S3AccessKey, claim.CloudIdentity.S3SecretKey)
 				defer s3Cleanup()
 			}
+		case types.CloudProviderOvh:
+			fmt.Fprintf(stdoutLogger, "Activating OVHcloud service account for project %s...\n", claim.CloudIdentity.ProjectID)
+			cleanup, err := ActivateOVH(OVHCredentials{
+				ClientID:     claim.CloudIdentity.ClientID,
+				ClientSecret: claim.CloudIdentity.ClientSecret,
+				Endpoint:     claim.CloudIdentity.OVHEndpoint,
+				ProjectID:    claim.CloudIdentity.ProjectID,
+			}, claim.CloudIdentity.SelfManaged)
+			if err != nil {
+				errMsg := fmt.Sprintf("Failed to activate OVHcloud credentials: %v", err)
+				fmt.Fprintln(stderrLogger, errMsg)
+				_ = w.postTerminal(jlog, job.ID, "FAILED", errMsg, nil) // logged inside; this path already returns its error
+				return err
+			}
+			defer cleanup()
 		case types.CloudProviderAlibaba:
 			// Keyless: the alicloud provider runs an anonymous AssumeRoleWithOIDC from a token file — no
 			// AccessKey on the runner (the retired platform RAM key).

@@ -14,6 +14,7 @@ export const cloudProvider = pgEnum("cloud_provider", [
 	"digitalocean",
 	"hetzner",
 	"civo",
+	"ovh",
 ]);
 
 export const logStreamType = pgEnum("log_stream_type", [

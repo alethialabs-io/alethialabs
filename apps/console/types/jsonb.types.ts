@@ -113,6 +113,14 @@ export interface CloudCredentials {
 	// leave them null, so those connections keep working unchanged.
 	s3_access_key?: EncryptedSecret | null;
 	s3_secret_key?: EncryptedSecret | null;
+	// OVHcloud — an OAuth2 service account whose IAM policy is scoped to one Public Cloud project
+	// (#10062). Its client id is `client_id` above; the project it works in is `ovh_project_id` (its
+	// own key, because a GCP project id is a different identifier and `project_id` is how a GCP
+	// connection is recognised); `ovh_endpoint` is the API region (ovh-eu, ovh-ca or ovh-us). The
+	// client secret is stored ENCRYPTED at rest, like `token`. No save path writes these yet.
+	ovh_project_id?: string | null;
+	ovh_endpoint?: string | null;
+	ovh_client_secret?: EncryptedSecret | null;
 	// Self-managed mode (token clouds only): no token is stored in Alethia at all — the
 	// customer's self-hosted runner supplies it from its own environment (HCLOUD_TOKEN,
 	// CIVO_TOKEN, DIGITALOCEAN_ACCESS_TOKEN). The honest zero-trust path for clouds with

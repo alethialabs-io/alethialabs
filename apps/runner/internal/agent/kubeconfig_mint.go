@@ -344,7 +344,7 @@ func (w *Runner) mintCredential(ctx context.Context, job *Job, provider string, 
 		if spec.Shape == types.KubeconfigMintShapeExec {
 			return none, nil, failMint(mintReasonShape, "shape", nil)
 		}
-	case types.CloudProviderDigitalocean, types.CloudProviderCivo:
+	case types.CloudProviderDigitalocean, types.CloudProviderCivo, types.CloudProviderOvh:
 		return none, nil, failMint(mintReasonShape, "provider", nil)
 	default:
 		return none, nil, failMint(mintReasonShape, "provider", nil)
@@ -541,8 +541,8 @@ func (w *Runner) adminConnection(ctx context.Context, job *Job, provider string,
 		token, expiry, err = seams.aksToken(ctx)
 	case types.CloudProviderAlibaba:
 		return ackAdminConnection(ctx, vc, name, spec, seams)
-	case types.CloudProviderHetzner, types.CloudProviderDigitalocean, types.CloudProviderCivo:
-		// Hetzner returned above; mintCredential refuses the other two before this is reached.
+	case types.CloudProviderHetzner, types.CloudProviderDigitalocean, types.CloudProviderCivo, types.CloudProviderOvh:
+		// Hetzner returned above; mintCredential refuses the others before this is reached.
 		return adminConn{}, failMint(mintReasonShape, "provider", nil)
 	default:
 		return adminConn{}, failMint(mintReasonShape, "provider", nil)
