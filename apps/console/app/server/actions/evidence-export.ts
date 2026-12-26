@@ -11,6 +11,11 @@
 // LIMITS: synchronous, so bounded (`EXPORT_LIMITS`): over 100 environments, 500 receipts or 64 MiB it
 // refuses with a sentence that says to narrow the scope, rather than build something half-done.
 //
+// RATE: at most EXPORTS_PER_HOUR per person per organization (`checkRateLimit`, the shared bucket
+// table, fail-closed): each export reads up to 500 receipts and writes up to 64 MiB, synchronously.
+// Expired bundles are deleted when their link is opened; a bucket lifecycle rule that expires objects
+// after a day is the ops follow-up that removes the ones nobody opens.
+//
 // WHERE IT GOES: object storage for 24 hours under a key bound to the author's org and user
 // (lib/storage/evidence-export.ts); the download route rebuilds that key from the session.
 
@@ -23,6 +28,7 @@ import { authorize } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
 import { buildEvidenceBundle, EXPORT_LIMITS, type BundleEnvironment, type BundleReceipt } from "@/lib/evidence/export-bundle";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
 import {
 	queryExportDriftChecks,
@@ -39,6 +45,9 @@ import {
 	newExportToken,
 } from "@/lib/storage/evidence-export";
 
+/** How many bundles one person may prepare per organization in an hour. */
+const EXPORTS_PER_HOUR = 10;
+
 const exportInput = z
 	.object({
 		scope: z.enum(["env", "prod", "all"]),
@@ -52,6 +61,8 @@ export async function prepareEvidenceExportAction(raw: z.input<typeof exportInpu
 		input: exportInput,
 		run: async ({ input }) => {
 			const actor = await authorize("view", { type: "org" });
+			const rate = await checkRateLimit(`evidence-export:${actor.orgId}:${actor.userId}`, EXPORTS_PER_HOUR, 3_600_000);
+			if (!rate.ok) throw new ActionRefusal("conflict", "You have prepared 10 bundles in the last hour. Try again later.");
 			const projectIds = await viewableProjectIds(actor);
 			const envs = await queryExportEnvironments(actor.orgId, projectIds, input.scope, input.environmentId ?? null);
 			if (envs.length === 0) throw new ActionRefusal("not-found", "There is nothing to export in this scope.");
