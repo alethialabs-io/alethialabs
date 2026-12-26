@@ -86,6 +86,8 @@ export const SHORTCUT_PALETTE_TOGGLE = "palette.toggle";
 export const SHORTCUT_ENVIRONMENT_NEXT = "environment.next";
 /** Focus the list page's search (answered by `useListSearchShortcut`, #7737). */
 export const SHORTCUT_LIST_SEARCH = "list.search";
+/** Undo the newest removal a toast offers to undo (feedback system, #10094; SPEC §6 a11y 6). */
+export const SHORTCUT_TOAST_UNDO = "toast.undo";
 
 /** The scopes in which a binding may be a bare key, with no ⌘/Ctrl or ⌥/Alt held. */
 const BARE_KEY_SCOPES: readonly ShortcutScope[] = ["list", "canvas"];
@@ -252,6 +254,15 @@ registerShortcuts([
 		chord: { key: "e", code: "KeyE", alt: true, shift: false },
 		scope: "global",
 		label: "Next environment",
+	},
+	{
+		id: SHORTCUT_TOAST_UNDO,
+		// Answered only while an Undo toast is on screen (`ToastUndoShortcut` enables it then), and
+		// never in a field, where ⌘Z is the field's own. On the board the canvas's own ⌘Z outranks it,
+		// and that undo stack reverses the same removal.
+		chord: { key: "z", mod: true, shift: false },
+		scope: "global",
+		label: "Undo the last removal",
 	},
 	{
 		id: SHORTCUT_LIST_SEARCH,
