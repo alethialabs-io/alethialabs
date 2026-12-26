@@ -107,6 +107,47 @@ An agent cannot approve its own deploy: the approval is given in the console, an
 This version of `setup` does not install skills. Skills come with the Alethia agent plugin, which
 is not published yet.
 
+## `alethia agent connections list`
+
+List the agent apps you connected to the active organization: Claude, Cursor, or another MCP
+client you signed in to Alethia with. This is the list that **Settings → Connected agents** shows.
+It is not `alethia agent list`, which lists agent identities.
+
+```bash
+alethia agent connections list
+alethia agent connections list -o json
+```
+
+Columns: **Agent**, **Scopes** (what it may do), **Projects** (`All projects`, or how many it is
+limited to), **Connected**, **ID**. Add `-o json` for the full records, with the project ids. Only
+your own connections are listed. A service token is refused, because a connection belongs to a
+person. Backing call: `GET /cli/agent-connections`.
+
+## `alethia agent connections revoke`
+
+Disconnect one of the agent apps you connected. The command does the same as **Disconnect** in the
+console: the app's access ends now, and it has to be connected again to come back. The disconnect
+is recorded in Activity.
+
+```bash
+# Choose the agent from a picker, and confirm
+alethia agent connections revoke
+
+# From a script
+alethia agent connections revoke 6b21d8f4-0c5e-4a93-9f27-3d81b6e5c704 --yes
+```
+
+| Argument | Required | Description |
+|----------|----------|-------------|
+| `[connection-id]` | No | The connection's id, from `alethia agent connections list`. Omit for a picker. |
+
+| Flag | Required | Description |
+|------|----------|-------------|
+| `-y`, `--yes` | No | Skip the confirmation prompt. Required with `--no-input`. |
+
+Another person's connection, or one already disconnected, is answered as not found. Backing call:
+`DELETE /cli/agent-connections/<connection-id>`.
+
 ## See also
 
 - [Command Reference](/reference/cli) — the full command tree and global flags.

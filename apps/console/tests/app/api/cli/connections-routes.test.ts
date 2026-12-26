@@ -30,6 +30,11 @@ const SECRET = "sk-planted-secret-0123456789";
 const h = vi.hoisted(() => ({
 	authorizeCli: vi.fn(),
 	readConnectorsBoard: vi.fn(),
+	saveConnectorCredential: vi.fn(),
+	deleteConnectorCredential: vi.fn(),
+	renameCloudAccount: vi.fn(),
+	readConnectedAgents: vi.fn(),
+	disconnectAgent: vi.fn(),
 	injected: [] as unknown[],
 	logged: [] as unknown[],
 }));
@@ -44,12 +49,23 @@ vi.mock("@/lib/authz/actor-context", () => ({
 	},
 }));
 vi.mock("@/lib/rpc/procedures/connectors", () => ({ readConnectorsBoard: h.readConnectorsBoard }));
+vi.mock("@/lib/cli/github-app-refusal", () => ({ connectorsPageUrl: async () => "https://console.local/acme/~/connectors" }));
+vi.mock("@/lib/cli/idempotency", () => ({ withCliIdempotency: <T>(handler: T) => handler }));
+vi.mock("@/app/server/actions/connectors", () => ({
+	saveConnectorCredential: h.saveConnectorCredential,
+	deleteConnectorCredential: h.deleteConnectorCredential,
+}));
+vi.mock("@/app/server/actions/identities", () => ({ renameCloudAccount: h.renameCloudAccount }));
+vi.mock("@/lib/rpc/procedures/agents", () => ({ readConnectedAgents: h.readConnectedAgents }));
+vi.mock("@/app/server/actions/agents/connections", () => ({ disconnectAgent: h.disconnectAgent }));
 vi.mock("@/lib/observability/log", () => ({
 	log: { error: (...args: unknown[]) => h.logged.push(args), warn: () => {}, info: () => {} },
 }));
 
-import { GET as SHOW } from "@/app/api/cli/connections/[id]/route";
-import { GET as LIST } from "@/app/api/cli/connections/route";
+import { DELETE as REVOKE } from "@/app/api/cli/agent-connections/[id]/route";
+import { GET as AGENTS } from "@/app/api/cli/agent-connections/route";
+import { DELETE as DISCONNECT, PATCH as RENAME, GET as SHOW } from "@/app/api/cli/connections/[id]/route";
+import { GET as LIST, POST as CONNECT } from "@/app/api/cli/connections/route";
 
 /** The catalogue fields every board row carries. */
 function catalog(slug: string, name: string, category: string, auth_method: string) {
@@ -147,9 +163,27 @@ async function listIds(res: Response): Promise<string[]> {
 	return body.connections.map((c: { id: string }) => c.id);
 }
 
+/** A JSON request of `method` to `path` carrying `body`. */
+function send(method: string, path: string, body?: unknown): Request {
+	return new Request(`https://console.local${path}`, {
+		method,
+		headers: { "content-type": "application/json" },
+		body: body === undefined ? undefined : JSON.stringify(body),
+	});
+}
+
 beforeEach(() => {
-	h.authorizeCli.mockReset();
-	h.readConnectorsBoard.mockReset();
+	for (const fn of [
+		h.authorizeCli,
+		h.readConnectorsBoard,
+		h.saveConnectorCredential,
+		h.deleteConnectorCredential,
+		h.renameCloudAccount,
+		h.readConnectedAgents,
+		h.disconnectAgent,
+	]) {
+		fn.mockReset();
+	}
 	h.injected.length = 0;
 	h.logged.length = 0;
 	h.authorizeCli.mockResolvedValue({ actor: SESSION, credential: "session", orgScope: [ORG] });
@@ -169,6 +203,7 @@ describe("GET /api/cli/connections", () => {
 	it("reads the board as the token's actor and lists every connection, not the catalogue", async () => {
 		const res = await LIST(get("/api/cli/connections"));
 		expect(res.status).toBe(200);
+		expect((await res.clone().json()).connectors_url).toBe("https://console.local/acme/~/connectors");
 		expect(h.injected).toEqual([SESSION]);
 		expect(h.readConnectorsBoard.mock.calls[0]?.[0]).toEqual(SESSION);
 		expect(await listIds(res)).toEqual(["ci-org", "ci-mine", "link:github", "inst-1", "bot-1", "cred-1"]);
@@ -251,5 +286,153 @@ describe("GET /api/cli/connections/:id", () => {
 		h.authorizeCli.mockResolvedValue({ error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) });
 		expect((await show("cred-1")).status).toBe(403);
 		expect(h.readConnectorsBoard).not.toHaveBeenCalled();
+	});
+});
+
+describe("POST /api/cli/connections", () => {
+	const body = { slug: "cloudflare", fields: { api_token: SECRET } };
+
+	it("asks for manage_connectors, and a refusal neither parses the body nor writes", async () => {
+		h.authorizeCli.mockResolvedValue({ error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) });
+		const res = await CONNECT(send("POST", "/api/cli/connections", body));
+		expect(res.status).toBe(403);
+		expect(h.authorizeCli.mock.calls[0]?.[1]).toBe("manage_connectors");
+		expect(h.authorizeCli.mock.calls[0]?.[2]).toEqual({ type: "connector" });
+		expect(h.saveConnectorCredential).not.toHaveBeenCalled();
+	});
+
+	it("runs the connect form's own write as the token's actor and never repeats a value", async () => {
+		h.saveConnectorCredential.mockResolvedValue({ ok: true, data: { verified: false, message: "401 from Cloudflare" } });
+		const res = await CONNECT(send("POST", "/api/cli/connections", body));
+		expect(res.status).toBe(201);
+		expect(res.headers.get("cache-control")).toBe("no-store");
+		expect(h.injected).toEqual([SESSION]);
+		expect(h.saveConnectorCredential).toHaveBeenCalledWith(body);
+		const text = await res.text();
+		expect(JSON.parse(text)).toEqual({ connected: { provider: "cloudflare", verified: false, message: "401 from Cloudflare" } });
+		expect(text).not.toContain(SECRET);
+		expect(JSON.stringify(h.logged)).not.toContain(SECRET);
+	});
+
+	it("answers a bad body with its path, never a value", async () => {
+		const res = await CONNECT(send("POST", "/api/cli/connections", { slug: "cloudflare", fields: { api_token: SECRET }, extra: SECRET }));
+		expect(res.status).toBe(400);
+		expect(await res.text()).not.toContain(SECRET);
+		expect(h.saveConnectorCredential).not.toHaveBeenCalled();
+	});
+
+	it("passes the action's refusal on with the console's sentence", async () => {
+		h.saveConnectorCredential.mockResolvedValue({ ok: false, error: { kind: "validation", message: "API Token is required.", fields: {} } });
+		const res = await CONNECT(send("POST", "/api/cli/connections", body));
+		expect(res.status).toBe(400);
+		expect((await res.json()).error).toBe("API Token is required.");
+	});
+
+	it("is a bare 500 when the write throws, with nothing of the error", async () => {
+		h.saveConnectorCredential.mockRejectedValue(new Error(`ping failed with ${SECRET}`));
+		const res = await CONNECT(send("POST", "/api/cli/connections", body));
+		expect(res.status).toBe(500);
+		expect(await res.text()).not.toContain(SECRET);
+		expect(JSON.stringify(h.logged)).not.toContain(SECRET);
+	});
+});
+
+describe("PATCH /api/cli/connections/:id", () => {
+	it("asks for manage_identities on that identity and runs the console's rename", async () => {
+		h.renameCloudAccount.mockResolvedValue({ ok: true, data: { identityId: "ci-org", name: "production" } });
+		const res = await RENAME(send("PATCH", "/api/cli/connections/ci-org", { name: "production" }), { params: Promise.resolve({ id: "ci-org" }) });
+		expect(res.status).toBe(200);
+		expect(h.authorizeCli.mock.calls[0]?.[1]).toBe("manage_identities");
+		expect(h.authorizeCli.mock.calls[0]?.[2]).toEqual({ type: "cloud_identity", id: "ci-org" });
+		expect(h.renameCloudAccount).toHaveBeenCalledWith({ identityId: "ci-org", name: "production" });
+		expect(await res.json()).toEqual({ renamed: { id: "ci-org", name: "production" } });
+	});
+
+	it("answers the rename's not-found as a 404", async () => {
+		h.renameCloudAccount.mockResolvedValue({ ok: false, error: { kind: "not-found", message: "Cloud account not found." } });
+		const res = await RENAME(send("PATCH", "/api/cli/connections/x", { name: "n" }), { params: Promise.resolve({ id: "x" }) });
+		expect(res.status).toBe(404);
+	});
+});
+
+describe("DELETE /api/cli/connections/:id", () => {
+	/** The disconnect route for `id`. */
+	function disconnect(id: string) {
+		return DISCONNECT(send("DELETE", `/api/cli/connections/${id}`), { params: Promise.resolve({ id }) });
+	}
+
+	it("removes an API-key connector's credential through the console's own write", async () => {
+		h.deleteConnectorCredential.mockResolvedValue({ ok: true, data: { slug: "cloudflare" } });
+		const res = await disconnect("cred-1");
+		expect(res.status).toBe(200);
+		expect(h.authorizeCli.mock.calls[0]?.[1]).toBe("manage_connectors");
+		expect(h.deleteConnectorCredential).toHaveBeenCalledWith({ slug: "cloudflare" });
+		expect(await res.json()).toEqual({ disconnected: { id: "cred-1", provider: "cloudflare" } });
+	});
+
+	it("sends a cloud account to connector remove and a git connection to the console, removing nothing", async () => {
+		const cloud = await disconnect("ci-org");
+		const git = await disconnect("inst-1");
+		expect(cloud.status).toBe(409);
+		expect((await cloud.json()).code).toBe("use_connector_remove");
+		expect(git.status).toBe(409);
+		expect((await git.json()).code).toBe("console_only");
+		expect(h.deleteConnectorCredential).not.toHaveBeenCalled();
+	});
+
+	it("is a 404 for an id outside the caller's view", async () => {
+		h.authorizeCli.mockResolvedValue({ actor: TOKEN, credential: "service_token", serviceTokenId: "st", orgScope: [ORG] });
+		expect((await disconnect("ci-mine")).status).toBe(404);
+		expect(h.deleteConnectorCredential).not.toHaveBeenCalled();
+	});
+});
+
+describe("/api/cli/agent-connections", () => {
+	const grant = {
+		grantId: "g-1",
+		clientId: "client-1",
+		identity: { app: null, name: "Claude", icon: null, host: "claude.ai" },
+		verified: true,
+		scopes: ["read"],
+		projectIds: null,
+		connectedAt: "2026-04-01T00:00:00.000Z",
+		token: SECRET,
+	};
+
+	it("lists the caller's own grants from the Connected agents page's read, and no token", async () => {
+		h.readConnectedAgents.mockResolvedValue({ connected: [grant], catalog: [], agentAccessEnabled: true });
+		const res = await AGENTS(get("/api/cli/agent-connections"));
+		expect(res.status).toBe(200);
+		expect(h.readConnectedAgents).toHaveBeenCalledWith(SESSION);
+		const text = await res.text();
+		expect(JSON.parse(text)).toEqual({
+			agent_connections: [
+				{ id: "g-1", client_id: "client-1", name: "Claude", verified: true, scopes: ["read"], project_ids: null, connected_at: "2026-04-01T00:00:00.000Z" },
+			],
+		});
+		expect(text).not.toContain(SECRET);
+	});
+
+	it("refuses a service token before reading or revoking: a grant is a person's", async () => {
+		h.authorizeCli.mockResolvedValue({ actor: TOKEN, credential: "service_token", serviceTokenId: "st", orgScope: [ORG] });
+		expect((await AGENTS(get("/api/cli/agent-connections"))).status).toBe(403);
+		expect((await REVOKE(send("DELETE", "/api/cli/agent-connections/g-1"), { params: Promise.resolve({ id: "g-1" }) })).status).toBe(403);
+		expect(h.readConnectedAgents).not.toHaveBeenCalled();
+		expect(h.disconnectAgent).not.toHaveBeenCalled();
+	});
+
+	it("revokes through the page's own Disconnect, as the caller", async () => {
+		h.disconnectAgent.mockResolvedValue({ ok: true, data: { grantId: "g-1" } });
+		const res = await REVOKE(send("DELETE", "/api/cli/agent-connections/g-1"), { params: Promise.resolve({ id: "g-1" }) });
+		expect(res.status).toBe(200);
+		expect(h.injected).toEqual([SESSION]);
+		expect(h.disconnectAgent).toHaveBeenCalledWith({ grantId: "g-1" });
+		expect(await res.json()).toEqual({ revoked: { id: "g-1" } });
+	});
+
+	it("answers another person's grant as not found", async () => {
+		h.disconnectAgent.mockResolvedValue({ ok: false, error: { kind: "not-found", message: "That connection isn't active." } });
+		const res = await REVOKE(send("DELETE", "/api/cli/agent-connections/g-2"), { params: Promise.resolve({ id: "g-2" }) });
+		expect(res.status).toBe(404);
 	});
 });

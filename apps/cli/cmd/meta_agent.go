@@ -26,6 +26,22 @@ var metaAgent = []cmdmeta.Meta{
 			{Cmd: "alethia agent get", Note: "Pick an agent identity from a list and show it"},
 		},
 	},
+	{Path: "alethia agent connections"},
+	{
+		Path: "alethia agent connections list", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia agent connections list", Note: "The agent apps you connected to this organization"},
+			{Cmd: "alethia agent connections list -o json", Note: "The same, with each connection's id and project ids"},
+		},
+	},
+	// A second run finds the grant already revoked and refuses as not found; it revokes nothing more.
+	{
+		Path: "alethia agent connections revoke", Mutates: true, Destructive: true, Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia agent connections revoke", Note: "Choose the agent from a picker"},
+			{Cmd: "alethia agent connections revoke 6b21d8f4-0c5e-4a93-9f27-3d81b6e5c704 --yes", Note: "Disconnect one by its id, from a script"},
+		},
+	},
 	{
 		Path: "alethia agent setup", Mutates: true, Idempotent: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
