@@ -8,7 +8,7 @@
 // On an instance with no OIDC issuer the panel says so in the server's own words; the save would
 // refuse with the same sentence.
 
-import { Alert, AlertDescription } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { CopyButton } from "@repo/ui/copy-button";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -22,9 +22,8 @@ export function S3TrustPanel({ trust, bucket, prefix }: { trust: AuditStreamS3Tr
 	if (issuer === null) {
 		// The refusal an instance with no issuer gives an S3 save (lib/audit-stream/destinations.ts).
 		return (
-			<Alert variant="destructive">
-				<AlertDescription>{t("noIssuer")}</AlertDescription>
-			</Alert>
+			// A condition of this instance, not something the person just did: it holds until an issuer is set.
+			<Notice tone="condition">{t("noIssuer")}</Notice>
 		);
 	}
 	return (

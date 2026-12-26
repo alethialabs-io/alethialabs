@@ -3,14 +3,14 @@
 
 "use client";
 
-import { Alert, AlertDescription } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { type FieldValues, type UseFormReturn, useFormState } from "react-hook-form";
 
 /** Props for {@link FormRootError}. */
 export interface FormRootErrorProps<F extends FieldValues> {
 	/** The form whose `root.server` error is shown. */
 	form: UseFormReturn<F>;
-	/** Extra classes for the alert, for the spacing the surrounding form uses. */
+	/** Extra classes for the notice, for the spacing the surrounding form uses. */
 	className?: string;
 }
 
@@ -24,8 +24,9 @@ export function FormRootError<F extends FieldValues>({ form, className }: FormRo
 	const message = errors.root?.server?.message;
 	if (!message) return null;
 	return (
-		<Alert variant="destructive" className={className}>
-			<AlertDescription>{message}</AlertDescription>
-		</Alert>
+		// Raised by the submit that just failed, so it is announced (SPEC §6 a11y 2).
+		<Notice tone="problem" raised className={className}>
+			{message}
+		</Notice>
 	);
 }
