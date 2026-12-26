@@ -48,15 +48,19 @@
 //     `lane:` that owns the file (jobs, approvals, evidence, alerts, connectors), so a lane redesigning
 //     that page knows the debt is its to pay.
 // Every row's `count` is checked EXACTLY, in both directions: more matches fail (new drift), fewer fail
-// too (lower the count, delete the row at zero), and a row for a file with none is stale. The `totals:`
-// block at the top is DERIVED from the rows (`--write` rewrites it) and checked, so a diff shows each
-// rule's number falling. When every total reaches zero the ledger is `entries: []` and the guard has
-// no ledger left to spend.
+// too (lower the count, delete the row at zero), and a row for a file with none is stale. That per-row
+// exactness IS the ratchet: a new row and a count going up are each a visible line in the diff.
 //
-// Usage:  node scripts/check-feedback.mjs [--self-test | --write]
+// Each rule's total is DERIVED from the rows and printed, never stored. A stored total was merge skew by
+// construction: two PRs that each lowered a different row both had to edit the same total line, each was
+// green alone, and git merged the row edits cleanly while the stacked total was wrong (three queue
+// batches failed on it, 2026-12-26). A `totals:` block in the ledger is refused, so it cannot come back.
+// When every row is gone the ledger is `entries: []` and the guard has no ledger left to spend.
+//
+// Usage:  node scripts/check-feedback.mjs [--self-test]
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -438,11 +442,11 @@ export function deriveTotals(entries) {
 /**
  * Parses the ledger — exactly the shape the file documents. Throws on any unrecognised line, a row
  * missing `rule`/`file`/`count`, a row with neither or both of `reason` and `lifts`, a `lifts` that
- * names no issue, an unknown rule or lane, a duplicate (rule, file), and a missing or extra total.
+ * names no issue, an unknown rule or lane, a duplicate (rule, file), and a stored `totals:` block
+ * (totals are derived — see the header).
  */
 export function parseLedger(text) {
 	const entries = [];
-	const totals = {};
 	let section = null;
 	let inline = false;
 	let current = null;
@@ -474,25 +478,16 @@ export function parseLedger(text) {
 		if (line === "" || /^\s*#/.test(line)) return;
 		const where = `${LEDGER}:${n + 1}`;
 		if (line === "totals:") {
-			if (section !== null) throw new Error(`${where}: "totals:" must come first, once`);
-			section = "totals";
-			return;
+			throw new Error(`${where}: a stored "totals:" block — totals are derived from the rows and printed; delete the block`);
 		}
 		const top = /^entries:\s*(\[\])?$/.exec(line);
 		if (top) {
-			if (section !== "totals") throw new Error(`${where}: "entries:" must follow "totals:", once`);
+			if (section !== null) throw new Error(`${where}: "entries:" given twice`);
 			section = "entries";
 			inline = top[1] !== undefined;
 			return;
 		}
-		if (section === "totals") {
-			const t = /^ {2}(F[1-9]): (0|[1-9][0-9]*)$/.exec(line);
-			if (!t) throw new Error(`${where}: not a total — ${JSON.stringify(line)}`);
-			if (totals[t[1]] !== undefined) throw new Error(`${where}: total ${t[1]} given twice`);
-			totals[t[1]] = Number(t[2]);
-			return;
-		}
-		if (section !== "entries") throw new Error(`${where}: expected "totals:" — got ${JSON.stringify(line)}`);
+		if (section !== "entries") throw new Error(`${where}: expected "entries:" — got ${JSON.stringify(line)}`);
 		if (inline) throw new Error(`${where}: "entries: []" is empty, but a line follows it`);
 		const field = /^ {2}(- | {2})(rule|file|count|reason|lifts|lane):\s+(.+)$/.exec(line);
 		if (!field) throw new Error(`${where}: not a row field — ${JSON.stringify(line)}`);
@@ -504,28 +499,8 @@ export function parseLedger(text) {
 		current[field[2]] = field[3].replace(/^(["'])(.*)\1$/, "$2");
 	});
 	finish();
-	if (section !== "entries") throw new Error(`${LEDGER}: needs "totals:" then "entries:"`);
-	for (const rule of Object.keys(RULES)) {
-		if (totals[rule] === undefined) throw new Error(`${LEDGER}: no total for ${rule}`);
-	}
-	for (const rule of Object.keys(totals)) {
-		if (!(rule in RULES)) throw new Error(`${LEDGER}: a total for unknown rule ${rule}`);
-	}
-	return { totals, entries };
-}
-
-/** The ledger text with its `totals:` block rewritten from the rows. */
-export function writeTotals(text, entries) {
-	const totals = deriveTotals(entries);
-	return text.replace(/^totals:\n(?: {2}F[1-9]: \d+\n)*/m, `totals:\n${Object.entries(totals).map(([r, n]) => `  ${r}: ${n}\n`).join("")}`);
-}
-
-/** Totals that disagree with the rows: `[{ rule, typed, derived }]`. */
-export function totalsDrift(ledger) {
-	const derived = deriveTotals(ledger.entries);
-	return Object.keys(RULES)
-		.filter((r) => ledger.totals[r] !== derived[r])
-		.map((r) => ({ rule: r, typed: ledger.totals[r], derived: derived[r] }));
+	if (section !== "entries") throw new Error(`${LEDGER}: needs "entries:"`);
+	return { entries };
 }
 
 /** The tracked files this guard reads, with their contents. */
@@ -541,21 +516,20 @@ function trackedSources(root) {
 }
 
 /** Prints the result and returns the exit code. */
-function report({ violations, mismatches, stale }, drift, scanned, totals) {
+function report({ violations, mismatches, stale }, scanned, totals) {
 	for (const v of violations) console.error(`✗ ${v.rule} ${v.path}${v.line ? `:${v.line}` : ""}  ${v.text}\n    ${RULES[v.rule]}`);
 	for (const m of mismatches) {
 		const where = m.found.map((f) => (f.line ? f.line : f.text.split(":")[0])).join(", ");
 		const what =
 			m.got > m.want
 				? `has ${m.got} ${m.rule} finding(s), its ledger row allows ${m.want} — ${RULES[m.rule]}`
-				: `has ${m.got} ${m.rule} finding(s), its ledger row still says ${m.want} — lower the count in ${LEDGER} (then node scripts/check-feedback.mjs --write)`;
+				: `has ${m.got} ${m.rule} finding(s), its ledger row still says ${m.want} — lower the count in ${LEDGER}`;
 		console.error(`✗ ${m.path} (${where}) ${what}`);
 	}
 	for (const s of stale) console.error(`✗ stale ledger row: ${s.rule} ${s.file} has no finding any more — delete it from ${LEDGER}`);
-	for (const d of drift) console.error(`✗ ${LEDGER}: total ${d.rule} says ${d.typed}, its rows add up to ${d.derived} — run node scripts/check-feedback.mjs --write`);
-	if (violations.length || mismatches.length || stale.length || drift.length) {
+	if (violations.length || mismatches.length || stale.length) {
 		console.error(
-			`\ncheck-feedback: ${violations.length} new finding(s), ${mismatches.length} count mismatch(es), ${stale.length} stale row(s), ${drift.length} total(s) out of date.`,
+			`\ncheck-feedback: ${violations.length} new finding(s), ${mismatches.length} count mismatch(es), ${stale.length} stale row(s).`,
 		);
 		return 1;
 	}
@@ -668,9 +642,9 @@ function selfTest() {
 	}
 	// The ledger in both directions.
 	const two = 'toast.success("a");\ntoast.success("b");';
-	const ledger = { totals: { F1: 0, F2: 0, F3: 2, F4: 0, F5: 0, F6: 0 }, entries: [{ rule: "F3", file: C, count: 2, lifts: "#1" }] };
+	const ledger = { entries: [{ rule: "F3", file: C, count: 2, lifts: "#1" }] };
 	const exact = evaluate(new Map([[C, two]]), ledger);
-	if (exact.violations.length || exact.mismatches.length || exact.stale.length || totalsDrift(ledger).length) {
+	if (exact.violations.length || exact.mismatches.length || exact.stale.length) {
 		failed++;
 		console.error("✗ self-test: an exact ledger did not pass");
 	}
@@ -686,50 +660,71 @@ function selfTest() {
 		failed++;
 		console.error("✗ self-test: a row for a clean file was not stale");
 	}
-	if (evaluate(new Map([[C, two]]), { totals: ledger.totals, entries: [] }).violations.length !== 2) {
+	if (evaluate(new Map([[C, two]]), { entries: [] }).violations.length !== 2) {
 		failed++;
 		console.error("✗ self-test: an unrecorded file did not report each finding");
 	}
-	if (evaluate(new Map([[C, two]]), { totals: ledger.totals, entries: [{ ...ledger.entries[0], rule: "F1" }] }).violations.length !== 2) {
+	if (evaluate(new Map([[C, two]]), { entries: [{ ...ledger.entries[0], rule: "F1" }] }).violations.length !== 2) {
 		failed++;
 		console.error("✗ self-test: a row for another rule excused the finding");
 	}
-	if (totalsDrift({ ...ledger, totals: { ...ledger.totals, F3: 1 } }).length !== 1) {
-		failed++;
-		console.error("✗ self-test: a stale total was not reported");
-	}
 	// The parser.
-	const good = `totals:\n  F1: 0\n  F2: 0\n  F3: 2\n  F4: 0\n  F5: 0\n  F6: 0\nentries:\n  - rule: F3\n    file: ${C}\n    count: 2\n    lifts: "#1"\n    lane: jobs\n`;
+	const good = `entries:\n  - rule: F3\n    file: ${C}\n    count: 2\n    lifts: "#1"\n    lane: jobs\n`;
 	const parsed = parseLedger(good);
-	if (parsed.entries.length !== 1 || parsed.entries[0].count !== 2 || parsed.entries[0].lane !== "jobs" || parsed.totals.F3 !== 2) {
+	if (parsed.entries.length !== 1 || parsed.entries[0].count !== 2 || parsed.entries[0].lane !== "jobs") {
 		failed++;
 		console.error("✗ self-test: parseLedger misread a well-formed ledger");
 	}
-	const zero = "totals:\n  F1: 0\n  F2: 0\n  F3: 0\n  F4: 0\n  F5: 0\n  F6: 0\nentries: []\n";
-	if (parseLedger(zero).entries.length !== 0) {
+	if (parseLedger("entries: []\n").entries.length !== 0) {
 		failed++;
 		console.error("✗ self-test: the empty ledger did not parse");
 	}
-	const rewritten = writeTotals(good.replace("F3: 2", "F3: 9"), parsed.entries);
-	if (!rewritten.includes("  F3: 2\n") || rewritten.includes("F3: 9")) {
+	if (deriveTotals(parsed.entries).F3 !== 2 || deriveTotals(parsed.entries).F1 !== 0) {
 		failed++;
-		console.error("✗ self-test: --write did not derive the totals from the rows");
+		console.error("✗ self-test: the totals were not derived from the rows");
 	}
-	const T = "totals:\n  F1: 0\n  F2: 0\n  F3: 0\n  F4: 0\n  F5: 0\n  F6: 0\n";
+	// Merge skew: two branches each lower a DIFFERENT row of one base ledger; git merges both edits
+	// cleanly (they touch different lines). The merged ledger must parse and pass against the merged
+	// tree with no follow-up edit — the failure a stored total caused in three queue batches.
+	const D = "apps/console/components/__self_test__/d.tsx";
+	const row = (file, n) => `  - rule: F3\n    file: ${file}\n    count: ${n}\n    lifts: "#1"\n`;
+	const base = `entries:\n${row(C, 2)}${row(D, 2)}`;
+	const branchA = base.replace(row(C, 2), row(C, 1));
+	const branchB = base.replace(row(D, 2), "");
+	const mergedText = branchA.replace(row(D, 2), "");
+	if (branchB.replace(row(C, 2), row(C, 1)) !== mergedText) {
+		failed++;
+		console.error("✗ self-test: the two branch edits did not commute (the merge case is mis-built)");
+	}
+	try {
+		const merged = evaluate(new Map([[C, 'toast.success("a");'], [D, "const clean = 1;"]]), parseLedger(mergedText));
+		if (merged.violations.length || merged.mismatches.length || merged.stale.length) {
+			failed++;
+			console.error("✗ self-test: two independent row edits merged together did not pass");
+		}
+	} catch (err) {
+		failed++;
+		console.error(`✗ self-test: the merged ledger did not parse: ${err instanceof Error ? err.message : String(err)}`);
+	}
+	// The ratchet survives: the merged ledger still refuses a count going back up.
+	if (evaluate(new Map([[C, two]]), parseLedger(mergedText)).mismatches[0]?.got !== 2) {
+		failed++;
+		console.error("✗ self-test: a count above its row passed after the merge");
+	}
 	const malformed = [
-		["no totals", `entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n    reason: r\n`],
-		["a missing total", "totals:\n  F1: 0\nentries: []\n"],
-		["an unknown total", `${T}  F9: 0\nentries: []\n`],
-		["content after []", `${T}entries: []\n  - rule: F3\n`],
-		["a missing count", `${T}entries:\n  - rule: F3\n    file: ${C}\n    reason: r\n`],
-		["an unknown rule", `${T}entries:\n  - rule: F8\n    file: ${C}\n    count: 1\n    reason: r\n`],
-		["neither reason nor lifts", `${T}entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n`],
-		["both reason and lifts", `${T}entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n    reason: r\n    lifts: "#1"\n`],
-		["a lifts with no issue", `${T}entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n    lifts: later\n`],
-		["an unknown lane", `${T}entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n    lifts: "#1"\n    lane: billing\n`],
-		["a zero count", `${T}entries:\n  - rule: F3\n    file: ${C}\n    count: 0\n    reason: r\n`],
-		["a duplicate row", `${T}entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n    reason: r\n  - rule: F3\n    file: ${C}\n    count: 1\n    reason: s\n`],
-		["a mis-indented field", `${T}entries:\n  - rule: F3\n   file: ${C}\n    count: 1\n    reason: r\n`],
+		["a stored totals block", `totals:\n  F3: 2\n${good}`],
+		["no entries", `  - rule: F3\n    file: ${C}\n    count: 1\n    reason: r\n`],
+		["entries twice", "entries: []\nentries: []\n"],
+		["content after []", `entries: []\n  - rule: F3\n`],
+		["a missing count", `entries:\n  - rule: F3\n    file: ${C}\n    reason: r\n`],
+		["an unknown rule", `entries:\n  - rule: F8\n    file: ${C}\n    count: 1\n    reason: r\n`],
+		["neither reason nor lifts", `entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n`],
+		["both reason and lifts", `entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n    reason: r\n    lifts: "#1"\n`],
+		["a lifts with no issue", `entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n    lifts: later\n`],
+		["an unknown lane", `entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n    lifts: "#1"\n    lane: billing\n`],
+		["a zero count", `entries:\n  - rule: F3\n    file: ${C}\n    count: 0\n    reason: r\n`],
+		["a duplicate row", `entries:\n  - rule: F3\n    file: ${C}\n    count: 1\n    reason: r\n  - rule: F3\n    file: ${C}\n    count: 1\n    reason: s\n`],
+		["a mis-indented field", `entries:\n  - rule: F3\n   file: ${C}\n    count: 1\n    reason: r\n`],
 	];
 	for (const [name, text] of malformed) {
 		let threw = false;
@@ -743,7 +738,7 @@ function selfTest() {
 			console.error(`✗ self-test: parseLedger accepted ${name}`);
 		}
 	}
-	// The real ledger parses, its totals are derived, and every row names a file this guard reads.
+	// The real ledger parses and every row names a file this guard reads.
 	try {
 		const real = parseLedger(readFileSync(join(ROOT, LEDGER), "utf8"));
 		for (const e of real.entries) {
@@ -778,19 +773,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 	if (process.argv.includes("--self-test")) process.exit(selfTest());
 	const path = join(ROOT, LEDGER);
 	let ledger;
-	let text;
 	try {
-		text = readFileSync(path, "utf8");
-		ledger = parseLedger(text);
+		ledger = parseLedger(readFileSync(path, "utf8"));
 	} catch (err) {
 		console.error(`✗ check-feedback: ${err instanceof Error ? err.message : String(err)}`);
 		process.exit(1);
 	}
-	if (process.argv.includes("--write")) {
-		writeFileSync(path, writeTotals(text, ledger.entries));
-		console.log(`✓ check-feedback: totals rewritten from ${ledger.entries.length} rows`);
-		process.exit(0);
-	}
 	const files = new Map(trackedSources(ROOT));
-	process.exit(report(evaluate(files, ledger), totalsDrift(ledger), files.size, ledger.totals));
+	process.exit(report(evaluate(files, ledger), files.size, deriveTotals(ledger.entries)));
 }
