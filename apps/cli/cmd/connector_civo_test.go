@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/catalog"
+	"github.com/charmbracelet/huh"
 )
 
 // civoResetFlags clears the package-level flag state so one case cannot leak into the next.
@@ -153,5 +154,55 @@ func TestCivoConnectFlow_SendsOnlyTheKey(t *testing.T) {
 	}
 	if len(creds) != 1 || creds["api_token"] != connectorCivoToken {
 		t.Errorf("creds = %v keys, want only api_token", len(creds))
+	}
+}
+
+// TestResolveCivoToken_Prompt: with a TTY and no flag the key is asked for once; a form that fails
+// is reported, and a key typed blank is refused like any other wrong value.
+func TestResolveCivoToken_Prompt(t *testing.T) {
+	civoResetFlags()
+	defer civoResetFlags()
+	opened := connFormCounter(t)
+	if _, err := resolveCivoToken(strings.NewReader("")); err == nil || !strings.Contains(err.Error(), "required") {
+		t.Fatalf("a blank prompt answer must be refused as missing, got %v", err)
+	}
+	if *opened != 1 {
+		t.Errorf("opened %d form(s), want 1", *opened)
+	}
+	runHuhForm = func(...*huh.Group) error { return errBoom }
+	if _, err := resolveCivoToken(strings.NewReader("")); err == nil {
+		t.Fatal("a failed form must be reported, not read as an empty key")
+	}
+}
+
+// TestCivoConnectFlow_Modes: the flow's mode follows the flags, prompt mode passes Check only where
+// a form can open, and a malformed --token is refused by Check before anything exists server-side.
+func TestCivoConnectFlow_Modes(t *testing.T) {
+	civoResetFlags()
+	defer civoResetFlags()
+	connectorCivoTokenStdin = true
+	if m := civoConnectFlow(strings.NewReader("")).Mode; m != "token-stdin" {
+		t.Errorf("mode = %q, want token-stdin", m)
+	}
+	civoResetFlags()
+	connectorCivoToken = "short"
+	if err := civoConnectFlow(strings.NewReader("")).Check(); err == nil {
+		t.Error("Check accepted a malformed --token")
+	}
+	civoResetFlags()
+	prev := noInputMode
+	noInputMode = true
+	err := civoConnectFlow(strings.NewReader("")).Check()
+	noInputMode = prev
+	if err == nil || !strings.Contains(err.Error(), "--token-stdin") {
+		t.Errorf("prompt mode under --no-input: got %v, want the flags named", err)
+	}
+	connFormCounter(t)
+	flow := civoConnectFlow(strings.NewReader(""))
+	if err := flow.Check(); err != nil {
+		t.Errorf("prompt mode with a TTY: %v", err)
+	}
+	if got := flow.Connected(); got != "Civo account connected" {
+		t.Errorf("Connected() = %q", got)
 	}
 }
