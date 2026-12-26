@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The release-notes popover is imported by the jobs table, the job detail and the runners page,
+// The release-notes popover is imported by the runners page (the jobs table carried it too until
+// the Jobs final design dropped its runner column),
 // but its markdown renderer (streamdown and its unified pipeline, ~150 KB gzip) is needed only once
 // someone opens a popover. #5849 took streamdown out of first hydration because evaluating it lost
 // filter-bar clicks, so these routes must reach it only through a dynamic `import()`.
@@ -71,12 +72,10 @@ function walk(entries: string[]) {
 	return { seen, packages };
 }
 
+// The jobs routes left this list with the Jobs final design (2026-12-26): the jobs list no longer
+// draws a runner column, so no jobs route renders the popover any more — and "the popover is on each
+// route's static graph" below would be false for them, not a guard.
 const ROUTES = {
-	"/~/jobs": ["app/(private)/[org]/~/jobs/(list)/page.tsx", "app/(private)/[org]/~/jobs/jobs-client.tsx"],
-	"/~/jobs/[id]": [
-		"app/(private)/[org]/~/jobs/[id]/page.tsx",
-		"app/(private)/[org]/~/jobs/[id]/layout.tsx",
-	],
 	"/~/runners": [
 		"app/(private)/[org]/~/runners/page.tsx",
 		"app/(private)/[org]/~/runners/runners-client.tsx",
