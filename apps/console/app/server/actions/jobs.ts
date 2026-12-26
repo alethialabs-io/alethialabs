@@ -235,7 +235,9 @@ async function recordRerun(
 			tx.insert(auditLog).values({
 				project_id: projectId,
 				user_id: actor.userId,
-				action: "CREATED",
+				// PROVISIONED, as every queued job's row is: CREATED and UPDATED are design writes, and
+				// would move the environment's design revision (lib/projects/design-revision.ts).
+				action: "PROVISIONED",
 				component_type: JOB_RERUN_COMPONENT,
 				component_id: newJobId,
 				changes,
