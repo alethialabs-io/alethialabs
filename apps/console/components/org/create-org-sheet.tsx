@@ -47,7 +47,6 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { type UseFormReturn, useWatch } from "react-hook-form";
-import { toast } from "sonner";
 import {
 	createNewOrgSubscriptionIntent,
 	getProOffer,
@@ -154,6 +153,8 @@ import { type SupportedCurrency, localizePlan, planMeta } from "@repo/plan-catal
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
+import { Notice } from "@repo/ui/notice";
+import { notify } from "@repo/ui/notify";
 import { WizardRestoredNotice } from "@repo/ui/wizard";
 import {
 	Sheet,
@@ -402,6 +403,9 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		inviteEmail,
 		inviteRole,
 	} = state;
+	const problem = state.problem;
+	/** Says (or, with null, clears) a failure of the step just taken, inside the sheet. */
+	const sayProblem = (message: string | null) => dispatch({ type: "problem-set", message });
 	const screen = screenOf(state);
 	// The declaration the gate accepted, waiting for the billing address (and a consumer's
 	// immediate-start box) before the intent opens — both ride WITH the intent. Null on the declaration
@@ -410,6 +414,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	// The capacity and country as the payer is filling them in, before the declaration is submitted —
 	// enough to price the plan summary for this buyer (an EU consumer sees EUR) while they answer.
 	const [draft, setDraft] = useState<DeclarationDraft | null>(null);
+	// The invite field's own refusal (row 5): under the field, tied to it, cleared on the next edit.
+	const [inviteError, setInviteError] = useState<string | null>(null);
 	// A refusal is about the declaration that produced it; an edit to any declared fact drops it (F031).
 	const clearRefusal = useCallback(() => dispatch({ type: "refusal-set", message: null }), []);
 	// The declaration form's edit: drops the refusal, and hands over the capacity and country as they
@@ -581,7 +587,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	 * that charge, and the customer is told so rather than being asked to pay again.
 	 */
 	async function resumePaidPrior(found: NewOrgSetupState, next: PayerDeclaration) {
-		toast.info(t("earlierPaymentResumed", { name: found.name }));
+		notify.done(t("earlierPaymentResumed", { name: found.name }), { subject: `org-setup:${found.subscriptionId}` });
 		await runRecovered(found, next);
 	}
 
@@ -666,6 +672,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	 */
 	function leave() {
 		leaving.current = true;
+		sayProblem(null);
 		generation.current += 1;
 		// Unregistered NOW, not on the next render: a run ending in between must see no sheet
 		// watching, or its outcome would be dropped instead of toasted.
@@ -775,6 +782,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	 */
 	async function continueToCheckout(fromUrl = false) {
 		if (busy) return;
+		sayProblem(null);
 		dispatch({ type: "busy-set", busy: true });
 		let accepted = false;
 		try {
@@ -784,7 +792,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			dispatch({ type: "name-accepted", name: data.name, trial: offer?.kind === "trial" });
 			accepted = true;
 		} catch {
-			toast.error(t("slugCheckFailed"));
+			sayProblem(t("slugCheckFailed"));
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 			if (fromUrl && !accepted) env.location.replace(wizardStepPatch(CREATE_ORG_URL, "name"));
@@ -917,7 +925,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			...started.data,
 			onCompleted: () => {
 				void fetchWorkspace();
-				toast.success(t("proToast"));
+				notify.done(t("proToast"), { subject: "org-setup:pro" });
 				dispatch({ type: "provider-paid" });
 			},
 			onClosed: () =>
@@ -933,6 +941,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	 *  payer rides along: the new intent passes the same gate the first one did. */
 	async function changeCurrency(next: SupportedCurrency) {
 		if (next === currency || switchingCurrency || !checkoutOrgName || !declaration) return;
+		sayProblem(null);
 		dispatch({ type: "currency-switch-started" });
 		try {
 			const intent = await createNewOrgSubscriptionIntent("pro", {
@@ -949,7 +958,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				return;
 			}
 			if (intent.kind === "refused") {
-				toast.error(intent.message);
+				sayProblem(intent.message);
 				return;
 			}
 			dispatch({
@@ -965,7 +974,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				},
 			});
 		} catch {
-			toast.error(t("currencySwitchFailed"));
+			sayProblem(t("currencySwitchFailed"));
 		} finally {
 			dispatch({ type: "currency-switch-ended" });
 		}
@@ -976,6 +985,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	 *  (no billing) behind. */
 	async function startTrial() {
 		if (busy) return;
+		sayProblem(null);
 		dispatch({ type: "busy-set", busy: true });
 		try {
 			// A slug refused here (claimed since Continue, or at the create itself) is a field error on
@@ -1007,9 +1017,9 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			}
 			await fetchWorkspace();
 			dispatch({ type: "trial-started" });
-			toast.success(t("trialStarted"));
+			notify.done(t("trialStarted"), { subject: "org-setup:trial" });
 		} catch {
-			toast.error(t("trialFailed"));
+			sayProblem(t("trialFailed"));
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}
@@ -1026,14 +1036,16 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			// Unreachable from the UI: the declaration is what opened the intent, and the intent is
 			// what rendered the payment form. Said rather than skipped, because a skip here would be a
 			// charge with nothing tied to it.
-			toast.error(t("paidLostReference"));
+			sayProblem(t("paidLostReference"));
 			return;
 		}
 		if (!viewerId) {
 			// The record is keyed by the viewer; without one it would be written nowhere and the
 			// steps would run with no resumable copy. The server still knows the charge, and the sheet
 			// asks it on open (`recoverUnfinishedPaidSetup`) — so a reload is the way back.
-			toast.error(t("paidNoAccount"), { duration: Number.POSITIVE_INFINITY });
+			// A Notice, not a toast that never times out: it stays in the sheet beside the payment form
+			// until the customer reloads, and is not lost behind the next toast (SPEC §2 rule 3).
+			sayProblem(t("paidNoAccount"));
 			return;
 		}
 		const values = form.getValues();
@@ -1100,12 +1112,13 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	 */
 	async function retryWithNewSlug() {
 		if (busy || !pending) return;
+		sayProblem(null);
 		dispatch({ type: "busy-set", busy: true });
 		let data: CreateOrgValues | null = null;
 		try {
 			data = await validate();
 		} catch {
-			toast.error(t("slugCheckFailed"));
+			sayProblem(t("slugCheckFailed"));
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}
@@ -1115,14 +1128,15 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 	/** Send one invite into the created (paid) org. Trials are solo (see beforeCreate). */
 	async function addInvite() {
 		const email = inviteEmail.trim();
+		sayProblem(null);
 		if (!isValidInviteEmail(email)) {
-			toast.error(t("inviteInvalidEmail"));
+			setInviteError(t("inviteInvalidEmail"));
 			return;
 		}
 		if (!createdOrgId) {
 			// Never fall back to the session's active org: that is the team the customer was in
 			// before, not the one just made.
-			toast.error(t("inviteNoOrg"));
+			sayProblem(t("inviteNoOrg"));
 			return;
 		}
 		const sent = await viaAuth(() =>
@@ -1133,11 +1147,11 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			}),
 		);
 		if (!sent.ok) {
-			toast.error(describeActionError(sent.error));
+			sayProblem(describeActionError(sent.error));
 			return;
 		}
 		dispatch({ type: "invite-sent", invite: { email, role: inviteRole } });
-		toast.success(t("inviteSent", { email }));
+		notify.done(t("inviteSent", { email }), { subject: `invite:${email}` });
 	}
 
 	const heading =
@@ -1204,13 +1218,13 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			// Not "nothing to finish": the check failed, and it may be hiding a payment. Said, so
 			// a customer who just paid does not pay again.
 			const unavailable = t("recoveryUnavailable");
-			toast.error(unavailable);
+			notify.problem(unavailable, { subject: "org-setup:recovery" });
 			return { kind: "unknown", message: unavailable };
 		}
 		if (stored.kind === "unreadable") {
 			// Unreadable, and the server has nothing unfinished under it. Said, not dropped: the
 			// customer may still hold a receipt for it.
-			toast.error(t("unreadableSetup"));
+			notify.problem(t("unreadableSetup"), { subject: "org-setup:recovery" });
 		}
 		return { kind: "not-started" };
 	}
@@ -1298,6 +1312,13 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 						price={price}
 						heading={heading}
 						onClose={() => handleOpenChange(false)}
+						notice={
+							problem && (
+								<Notice tone="problem" raised onDismiss={() => sayProblem(null)}>
+									{problem}
+								</Notice>
+							)
+						}
 					>
 						{screen.kind === "name" && wizard.restored ? (
 							<div className="mb-4">
@@ -1351,7 +1372,18 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 						paidPlan={paidPlan}
 						ownerEmail={ownerEmail}
 						inviteEmail={inviteEmail}
-						setInviteEmail={(email) => dispatch({ type: "invite-email-changed", email })}
+						inviteError={inviteError}
+						problem={
+							problem && (
+								<Notice tone="problem" raised onDismiss={() => sayProblem(null)}>
+									{problem}
+								</Notice>
+							)
+						}
+						setInviteEmail={(email) => {
+							setInviteError(null);
+							dispatch({ type: "invite-email-changed", email });
+						}}
 						inviteRole={inviteRole}
 						setInviteRole={(role) => dispatch({ type: "invite-role-changed", role })}
 						sent={state.sent}

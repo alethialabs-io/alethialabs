@@ -80,7 +80,7 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
 	const send = useActionMutation(submitFeedback, {
 		invalidates: [],
 		form: { instance: form, fields: FEEDBACK_FIELDS },
-		successMessage: t("sent"),
+		outcome: { on: "elsewhere", say: () => t("sent") },
 		closes: onOpenChange,
 		onSuccess: () => reset(),
 	});

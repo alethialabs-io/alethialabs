@@ -84,6 +84,7 @@ export function TotpSetup({ email, onConfirmed, onNeedsProof, onCancel }: TotpSe
 	const started = useRef(false);
 
 	const start = useActionMutation(startTotpEnrolment, {
+		outcome: { on: "screen" },
 		invalidates: [],
 		onRefusal: (error) => {
 			if (error.code === SECOND_FACTOR_REQUIRED) {
@@ -103,6 +104,7 @@ export function TotpSetup({ email, onConfirmed, onNeedsProof, onCancel }: TotpSe
 		defaultValues: { code: "" },
 	});
 	const confirm = useActionMutation(confirmTotpEnrolment, {
+		outcome: { on: "screen" },
 		invalidates: [],
 		onRefusal: (error) => {
 			if (error.code === NO_PENDING_ENROLMENT) {

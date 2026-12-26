@@ -97,8 +97,10 @@ describe("WithdrawalSection — an available right", () => {
 		const user = renderSection();
 		await user.click(await screen.findByRole("button", { name: "Withdraw from contract here" }));
 		await user.click(screen.getByRole("button", { name: "Confirm withdrawal" }));
-		await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-		expect(String(toastError.mock.calls[0]?.[1]?.description)).toContain("legal@alethialabs.io");
+		// Said inside the confirmation, which stays open, not in a toast (#10094, SPEC §2 row 6).
+		const alert = await screen.findByRole("alert");
+		expect(alert).toHaveTextContent("legal@alethialabs.io");
+		expect(toastError).not.toHaveBeenCalled();
 		expect(screen.getByRole("button", { name: "Confirm withdrawal" })).toBeTruthy();
 		expect(screen.queryByTestId("withdrawal-recorded")).toBeNull();
 	});

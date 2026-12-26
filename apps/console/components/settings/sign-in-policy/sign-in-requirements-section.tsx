@@ -292,6 +292,7 @@ export function SignInRequirementsEditor({
 	const idleChoice = useWatch({ control: form.control, name: "idle" });
 
 	const save = useActionMutation(updateSignInPolicy, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.signInPolicy.key(), orpc.account.secondFactorRequirements.key()],
 		onRefusal: (error) => {
 			setIntent(null);
