@@ -5,8 +5,8 @@
 // be lazy: a pending row past `expires_at` read as expired (lib/queries/approvals.ts) but stayed
 // `pending` until someone touched it, so nothing could ever say "this request lapsed unanswered".
 //
-// Each alert-scheduler tick records every pending apply/release/delete approval and every pending
-// access-change request past its expiry as `expired` — the same transition the request and decide
+// Each alert-scheduler tick records every live (pending or approved-unused) apply/release/delete
+// approval and every pending access-change request past its expiry as `expired` — the same transition the request and decide
 // paths already make when they meet one (the machine's `expire` event) — and resolves its "Waiting on
 // a person" alert with reason `expired`, which is told like any resolve.
 
@@ -30,15 +30,27 @@ export interface ApprovalExpiryResult {
  * with reason `expired`. Service role: it spans every org.
  */
 export async function sweepExpiredApprovals(db = getServiceDb()): Promise<ApprovalExpiryResult> {
+	// The machine's `expire` from its whole from-set: an approved approval that ran out unused expires
+	// too (as the request path already makes it), and resolving its long-resolved alert is a no-op.
 	const dueApprovals = db
 		.select({ id: applyApprovals.id })
 		.from(applyApprovals)
-		.where(and(eq(applyApprovals.status, "pending"), lte(applyApprovals.expires_at, sql`now()`)))
+		.where(
+			and(
+				inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]),
+				lte(applyApprovals.expires_at, sql`now()`),
+			),
+		)
 		.limit(APPROVAL_EXPIRY_BATCH);
 	const approvals = await db
 		.update(applyApprovals)
 		.set({ status: APPLY_APPROVAL_EVENTS.expire.to, updated_at: sql`now()` })
-		.where(and(inArray(applyApprovals.id, dueApprovals), eq(applyApprovals.status, "pending")))
+		.where(
+			and(
+				inArray(applyApprovals.id, dueApprovals),
+				inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]),
+			),
+		)
 		.returning({ id: applyApprovals.id, org_id: applyApprovals.org_id });
 	for (const row of approvals) resolveApprovalWaiting(row.org_id, "apply", row.id, "expired");
 
