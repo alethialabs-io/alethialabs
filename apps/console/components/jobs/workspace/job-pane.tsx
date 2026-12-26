@@ -21,7 +21,6 @@
 
 import { planEnvironmentAction } from "@/app/server/actions/canvas-writes";
 import { applyPlan, cancelJob, rerunJob } from "@/app/server/actions/jobs";
-import { JobApprovalNotice } from "@/app/(private)/[org]/~/jobs/[id]/job-approval";
 import { JobLog } from "@/app/(private)/[org]/~/jobs/[id]/job-log";
 import { DeployWarnings, JobOutcome } from "@/app/(private)/[org]/~/jobs/[id]/job-outcome";
 import { JobRunnerLabel } from "@/app/(private)/[org]/~/jobs/[id]/job-runner";
@@ -87,6 +86,7 @@ import { notFound, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ApprovalTab } from "./approval-tab";
 import { ChangesTab } from "./changes-tab";
 import { JsonDialog } from "./json-dialog";
 import { PaneSkeleton } from "./pane-skeleton";
@@ -582,7 +582,14 @@ function LoadedPane({
 					/>
 				</TabsContent>
 				<TabsContent value="approval" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
-					{job.approval && <JobApprovalNotice approval={job.approval} org={org} />}
+					{job.approval && (
+						<ApprovalTab
+							jobId={job.id}
+							approval={job.approval}
+							org={org}
+							run={job.job_type === "PLAN" ? null : { id: job.id, status: job.status }}
+						/>
+					)}
 				</TabsContent>
 				<TabsContent value="details" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
 					<DetailsInterim job={job} org={org} onJson={setJson} />

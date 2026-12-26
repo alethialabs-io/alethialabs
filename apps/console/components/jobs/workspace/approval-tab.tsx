@@ -1,0 +1,415 @@
+"use client";
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// THE APPROVAL TAB (Jobs design §3.3). A plan's request to deploy or destroy — or, on the deploy it
+// started, the request it used — told as: one sentence of who asked through what; the requester's
+// note, marked as unverified; the four steps Request → Decision → Run → After; the digest the run is
+// bound to; and, while it waits, who can decide it and whether the reader is one of them.
+//
+// Deciding happens only in Approvals, beside the plan and its checks. This tab never repeats the
+// approve or deny controls: it links to them ("Review request" for someone who can decide, "Open in
+// Approvals" for someone who cannot). Who may decide is the decision sheet's own answer
+// (`jobs.approvalReview` reads `readApprovalSheet`), so the two pages cannot disagree.
+
+import { formatDate } from "@repo/format";
+import { Button } from "@repo/ui/button";
+import { CopyButton } from "@repo/ui/copy-button";
+import { SectionHeading } from "@repo/ui/section-heading";
+import { Skeleton } from "@repo/ui/skeleton";
+import { cn } from "@repo/ui/utils";
+import { useQuery } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import type { ReactNode } from "react";
+import { type ApprovalStanding, approvalStanding, JobApprovalNotice } from "@/app/(private)/[org]/~/jobs/[id]/job-approval";
+import { ApprovalCountdown } from "@/components/approvals/approval-countdown";
+import { Fact, NoteSection } from "@/components/approvals/approval-sections";
+import { requestedThrough, requesterName } from "@/components/approvals/approval-vocabulary";
+import { useApprovalWords } from "@/components/approvals/approval-words";
+import { jobHref, useSecondsClock } from "@/components/jobs/columns";
+import { dateLocaleFor } from "@/i18n/locales";
+import { approvalsPath } from "@/lib/approvals/paths";
+import type { ApprovalDeciders } from "@/lib/approvals/deciders";
+import type { ApprovalDetail } from "@/lib/queries/approvals";
+import { orpc } from "@/lib/rpc/client";
+import type { JobApproval } from "@/lib/rpc/procedures/jobs";
+
+/** The digest's leading characters, drawn large: what the agent shows where it asked. */
+const DIGEST_GLANCE = 8;
+
+/** A step of the four-step row. */
+interface Step {
+	key: "request" | "decision" | "run" | "after";
+	/** The step's dot, or none for a step not reached. */
+	tone: "done" | "waiting" | "failed" | "off" | null;
+	title: ReactNode;
+	detail: ReactNode;
+	current: boolean;
+}
+
+/** The run the request started, as the Run and After steps read it. */
+interface RunFacts {
+	id: string;
+	status: string;
+}
+
+/** The Approval tab for job `job`, whose request is `approval`. */
+export function ApprovalTab({
+	jobId,
+	approval,
+	org,
+	run,
+}: {
+	jobId: string;
+	approval: JobApproval;
+	org: string;
+	/** The run this request started, when the pane is showing it (a deploy or destroy); else null. */
+	run: RunFacts | null;
+}) {
+	const review = useQuery(orpc.jobs.approvalReview.queryOptions({ input: { id: jobId } }));
+	// The request's run, when the pane shows its plan: its status drives the Run and After steps.
+	const consumed = run === null ? approval.consumed_job_id : null;
+	const runStatus = useQuery({
+		...orpc.jobs.status.queryOptions({ input: { id: consumed ?? "" } }),
+		enabled: consumed !== null,
+	});
+	if (review.isPending) return <ApprovalTabSkeleton />;
+	// Without the review (an error, or a request the reader can no longer see), the standing alone.
+	if (!review.data) return <JobApprovalNotice approval={approval} org={org} />;
+	const runFacts = run ?? (consumed && runStatus.data ? { id: consumed, status: runStatus.data.status } : null);
+	return (
+		<ApprovalReview
+			approval={approval}
+			detail={review.data.sheet.approval}
+			canDecide={review.data.sheet.canDecide}
+			block={review.data.sheet.approveBlock?.message ?? null}
+			deciders={review.data.deciders}
+			windowMinutes={review.data.window_minutes}
+			org={org}
+			run={runFacts}
+		/>
+	);
+}
+
+/** The tab's layout while the review loads: the sentence, the steps, the digest. */
+function ApprovalTabSkeleton() {
+	return (
+		<div className="space-y-4" aria-hidden>
+			<Skeleton className="h-4 w-4/5" />
+			<div className="grid grid-cols-4 gap-2">
+				{[0, 1, 2, 3].map((i) => (
+					<Skeleton key={i} className="h-16" />
+				))}
+			</div>
+			<Skeleton className="h-14 w-full" />
+		</div>
+	);
+}
+
+/** The review itself; split from the query so a test can draw every standing. */
+export function ApprovalReview({
+	approval,
+	detail,
+	canDecide,
+	block,
+	deciders,
+	windowMinutes,
+	org,
+	run,
+}: {
+	approval: JobApproval;
+	detail: ApprovalDetail;
+	canDecide: boolean;
+	/** Why the reader cannot approve it (the decision sheet's `approveBlock`), or null. */
+	block: string | null;
+	deciders: ApprovalDeciders | null;
+	windowMinutes: number;
+	org: string;
+	run: RunFacts | null;
+}) {
+	const t = useTranslations("jobs.approvalTab");
+	const words = useApprovalWords();
+	const dateLocale = dateLocaleFor(useLocale());
+	const now = useSecondsClock();
+	const standing = approvalStanding(approval, now);
+	const operation = words.operation[detail.operation].toLowerCase();
+	const via = requesterName(detail, words);
+	const through = requestedThrough(detail, words);
+	const who = detail.requester_name ?? t("someone");
+	const target = detail.environment_name ? `${detail.project_name} / ${detail.environment_name}` : detail.project_name;
+	const at = (iso: string): string => formatDate(iso, "datetime", undefined, dateLocale);
+	const review = approvalsPath(org, detail.id);
+
+	const steps = fourSteps({ standing, detail, run, windowMinutes, at, t, org });
+
+	return (
+		<div className="space-y-5" data-slot="job-approval-tab" data-standing={standing}>
+			<p className="text-ui-md leading-relaxed text-text-primary">
+				{t.rich("lede", {
+					who,
+					via,
+					operation,
+					target,
+					plan: (chunks) =>
+						approval.plan_job_id ? (
+							<Link href={jobHref(org, approval.plan_job_id)} className="font-mono underline underline-offset-4">
+								{chunks}
+							</Link>
+						) : (
+							<span className="font-mono">{chunks}</span>
+						),
+					planId: (approval.plan_job_id ?? detail.digest_prefix).slice(0, 8),
+				})}{" "}
+				<span className="text-text-tertiary">{at(detail.created_at)}</span>
+			</p>
+
+			<NoteSection approval={detail} />
+
+			<ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={t("stepsLabel")}>
+				{steps.map((s) => (
+					<li
+						key={s.key}
+						aria-current={s.current ? "step" : undefined}
+						data-step={s.key}
+						className={cn(
+							"rounded-md border px-3 py-2",
+							s.current ? "border-text-primary" : "border-border",
+							s.tone === null && "border-dashed",
+						)}
+					>
+						<p className="flex items-center gap-1.5 font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
+							{s.tone !== null && <StepDot tone={s.tone} />}
+							{t(`steps.${s.key}`)}
+						</p>
+						<p className="mt-1 text-ui-sm font-medium text-text-primary">{s.title}</p>
+						<p className="mt-0.5 text-ui-sm text-text-tertiary">{s.detail}</p>
+					</li>
+				))}
+			</ol>
+
+			{standing === "rejected" && detail.decision_reason && (
+				<figure className="rounded-md border border-border px-3 py-2" data-slot="decision-reason">
+					<figcaption className="text-ui-sm font-medium text-text-primary">
+						{t("reasonOf", { name: detail.approver_name ?? t("someone") })}
+					</figcaption>
+					<blockquote className="mt-1 whitespace-pre-wrap break-words text-ui-md text-text-primary">
+						{detail.decision_reason}
+					</blockquote>
+					<p className="mt-1 text-ui-sm text-text-tertiary">{t("reasonTold", { via })}</p>
+				</figure>
+			)}
+
+			<section className="space-y-2">
+				<SectionHeading level={3} title={t("digest")} description={t("digestAside")} />
+				<div className="flex items-start gap-3 rounded-md border border-border px-3 py-2">
+					<div className="min-w-0 flex-1">
+						<p className="font-mono text-ui-xl tracking-wider text-text-primary" data-slot="digest-glance">
+							{approval.plan_sha256.slice(0, DIGEST_GLANCE / 2)} {approval.plan_sha256.slice(DIGEST_GLANCE / 2, DIGEST_GLANCE)}
+						</p>
+						<p className="mt-1 break-all font-mono text-ui-xs text-text-tertiary">{approval.plan_sha256}</p>
+					</div>
+					<CopyButton text={approval.plan_sha256} />
+				</div>
+				<p className="text-ui-sm text-text-secondary">{t("digestWhy", { operation, via })}</p>
+			</section>
+
+			{standing === "waiting" ? (
+				<WaitingDecision
+					deciders={deciders}
+					canDecide={canDecide}
+					block={block}
+					project={detail.project_name}
+					verb={operation}
+					review={review}
+				/>
+			) : (
+				<section className="space-y-3">
+					<SectionHeading level={3} title={t("factsTitle")} />
+					<dl className="divide-y">
+						<Fact term={t("factRequest")}>
+							<span className="flex items-center gap-1 font-mono">
+								{detail.id}
+								<CopyButton text={detail.id} />
+							</span>
+						</Fact>
+						<Fact term={t("factThrough")}>
+							{through.name}
+							{through.kind && <span className="text-text-tertiary"> · {through.kind}</span>}
+						</Fact>
+						{detail.decided_at && detail.approver_name && (
+							<Fact term={t("factDecidedBy")}>
+								{t("decidedByValue", { name: detail.approver_name, time: at(detail.decided_at) })}
+							</Fact>
+						)}
+						<Fact term={t("factWindow")}>{t("windowValue", { minutes: windowMinutes })}</Fact>
+					</dl>
+					<Button variant="ghost" size="sm" nativeButton={false} render={<Link href={review} />}>
+						<ExternalLink className="mr-1.5 size-3.5" aria-hidden />
+						{t("openFull")}
+					</Button>
+				</section>
+			)}
+		</div>
+	);
+}
+
+/** The four steps, from the request's standing and its run. */
+function fourSteps({
+	standing,
+	detail,
+	run,
+	windowMinutes,
+	at,
+	t,
+	org,
+}: {
+	standing: ApprovalStanding;
+	detail: ApprovalDetail;
+	run: RunFacts | null;
+	windowMinutes: number;
+	at: (iso: string) => string;
+	t: ReturnType<typeof useTranslations<"jobs.approvalTab">>;
+	org: string;
+}): Step[] {
+	const approver = detail.approver_name ?? t("someone");
+	const request: Step = {
+		key: "request",
+		tone: "done",
+		title: t("requestBy", { name: detail.requester_name ?? t("someone") }),
+		detail: at(detail.created_at),
+		current: false,
+	};
+	const decision: Step =
+		standing === "waiting"
+			? { key: "decision", tone: "waiting", title: t("decisionWaiting"), detail: <ApprovalCountdown expiresAt={detail.expires_at} />, current: true }
+			: standing === "rejected"
+				? { key: "decision", tone: "failed", title: t("decisionDenied", { name: approver }), detail: detail.decided_at ? at(detail.decided_at) : "", current: false }
+				: standing === "expired"
+					? { key: "decision", tone: "off", title: t("decisionExpired"), detail: t("decisionExpiredDetail", { minutes: windowMinutes }), current: false }
+					: standing === "superseded"
+						? { key: "decision", tone: "off", title: t("decisionSuperseded"), detail: t("decisionSupersededDetail"), current: false }
+						: { key: "decision", tone: "done", title: t("decisionApproved", { name: approver }), detail: detail.decided_at ? at(detail.decided_at) : "", current: false };
+	const live = run !== null && (run.status === "QUEUED" || run.status === "CLAIMED" || run.status === "PROCESSING");
+	const runStep: Step = run
+		? {
+				key: "run",
+				tone: live ? "waiting" : run.status === "SUCCESS" ? "done" : "failed",
+				title: (
+					<Link href={jobHref(org, run.id)} className="font-mono underline underline-offset-4">
+						{run.id.slice(0, 8)}
+					</Link>
+				),
+				detail: t(`runStatus.${runStatusKey(run.status)}`),
+				current: live,
+			}
+		: standing === "waiting" || standing === "approved"
+			? { key: "run", tone: null, title: t("runNotStarted"), detail: t("runStartsWhen"), current: standing === "approved" }
+			: { key: "run", tone: null, title: t("runDidNot"), detail: t("runDidNotDetail"), current: false };
+	const after: Step =
+		run?.status === "SUCCESS"
+			? {
+					key: "after",
+					tone: "done",
+					title: t(detail.operation === "destroy" ? "afterDestroyed" : "afterApplied"),
+					detail: t(detail.operation === "destroy" ? "afterDestroyedDetail" : "afterAppliedDetail"),
+					current: false,
+				}
+			: { key: "after", tone: null, title: t("afterPending"), detail: t(live ? "afterWhenEnds" : "afterNothing"), current: false };
+	return [request, decision, runStep, after];
+}
+
+/** The status words a run step uses. */
+function runStatusKey(status: string): "queued" | "running" | "succeeded" | "failed" | "cancelled" {
+	if (status === "QUEUED") return "queued";
+	if (status === "CLAIMED" || status === "PROCESSING") return "running";
+	if (status === "SUCCESS") return "succeeded";
+	if (status === "CANCELLED") return "cancelled";
+	return "failed";
+}
+
+/** A step's dot. Decorative: the step's title says the same in words. */
+function StepDot({ tone }: { tone: Exclude<Step["tone"], null> }) {
+	return (
+		<span
+			aria-hidden
+			data-tone={tone}
+			className={cn(
+				"inline-block size-1.5 rounded-full",
+				tone === "done" && "bg-text-primary",
+				tone === "waiting" && "bg-text-secondary",
+				tone === "failed" && "bg-destructive",
+				tone === "off" && "bg-text-disabled",
+			)}
+		/>
+	);
+}
+
+/** While the request waits: who can decide it, and whether the reader can. */
+function WaitingDecision({
+	deciders,
+	canDecide,
+	block,
+	project,
+	verb,
+	review,
+}: {
+	deciders: ApprovalDeciders | null;
+	canDecide: boolean;
+	block: string | null;
+	project: string;
+	verb: string;
+	review: string;
+}) {
+	const t = useTranslations("jobs.approvalTab");
+	const people = deciders?.people ?? [];
+	const others = people.filter((p) => !p.asked && !p.you).map((p) => p.name ?? t("someone"));
+	const can = canDecide && block === null;
+	const why = can ? null : (block ?? t("cannotNoAccess", { verb, project }));
+	return (
+		<section className="space-y-3">
+			<SectionHeading
+				level={3}
+				title={t("decidersTitle")}
+				description={t("decidersAside", { verb, project })}
+			/>
+			{deciders?.nobody ? (
+				<p className="text-ui-sm text-text-secondary">{deciders.nobody}</p>
+			) : people.length === 0 ? (
+				<p className="text-ui-sm text-text-secondary">{t("decidersNone")}</p>
+			) : (
+				<ul className="flex flex-wrap gap-2" aria-label={t("decidersTitle")}>
+					{people.map((p) => (
+						<li
+							key={p.user_id}
+							data-asked={p.asked ? "" : undefined}
+							title={p.asked ? t("deciderAskedTitle") : undefined}
+							className={cn(
+								"inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-ui-sm text-text-primary",
+								p.asked && "text-text-tertiary line-through",
+							)}
+						>
+							{p.name ?? t("someone")}
+							{p.you && <span className="text-text-tertiary">{t("deciderYou")}</span>}
+							{p.asked && <span className="sr-only">{t("deciderAskedTitle")}</span>}
+						</li>
+					))}
+				</ul>
+			)}
+			{deciders?.cut && <p className="text-ui-sm text-text-tertiary">{t("decidersCut")}</p>}
+			<div className="flex items-center gap-3 rounded-md border border-border px-3 py-2">
+				<p className="min-w-0 flex-1 text-ui-sm leading-relaxed">
+					<span className="font-medium text-text-primary">{can ? t("youCan") : t("youCannot")}</span>{" "}
+					<span className="text-text-secondary">
+						{can ? t("youCanDetail") : why}
+						{!can && others.length > 0 && ` ${t("othersCan", { names: others.join(", ") })}`}
+					</span>
+				</p>
+				<Button size="sm" variant={can ? "default" : "outline"} nativeButton={false} render={<Link href={review} />}>
+					{can ? t("review") : t("openInApprovals")}
+				</Button>
+			</div>
+		</section>
+	);
+}

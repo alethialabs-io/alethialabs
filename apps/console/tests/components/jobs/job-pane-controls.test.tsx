@@ -13,7 +13,7 @@
 
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -180,6 +180,8 @@ describe("a control the reader may not use is disabled with its reason", () => {
 			data: job({
 				approval: {
 					id: "33333333-3333-4333-8333-333333333333",
+					plan_job_id: "11111111-1111-4111-8111-111111111111",
+					plan_sha256: "4e2d9b10".padEnd(64, "0"),
 					operation: "deploy",
 					status: "pending",
 					requested_at: "2026-11-20T10:00:00.000Z",
@@ -235,11 +237,13 @@ describe("the log hook is told whether the job has finished", () => {
 });
 
 describe("what a job's page says beyond its status", () => {
-	it("a plan somebody asked to deploy from shows the request as a wait on a person", () => {
+	it("a plan somebody asked to deploy from shows the request as a wait on a person", async () => {
 		renderPage({
 			data: job({
 				approval: {
 					id: "33333333-3333-4333-8333-333333333333",
+					plan_job_id: "11111111-1111-4111-8111-111111111111",
+					plan_sha256: "4e2d9b10".padEnd(64, "0"),
 					operation: "deploy",
 					status: "pending",
 					requested_at: "2026-11-20T10:00:00.000Z",
@@ -249,6 +253,8 @@ describe("what a job's page says beyond its status", () => {
 				},
 			}),
 		});
+		// The tab asks for the full review first; with no review to read it falls back to the notice.
+		await waitFor(() => expect(document.querySelector('[data-slot="job-approval"]')).not.toBeNull());
 		const notice = document.querySelector('[data-slot="job-approval"]');
 		expect(notice).toHaveTextContent("Waiting for approval");
 		expect(notice).toHaveTextContent("waiting for a person to approve it");
