@@ -11,6 +11,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
+import { toPdpRole } from "@/lib/authz/org-access-control";
 import { member, user } from "@/lib/db/schema";
 
 /** Normalises an address for comparison (case-insensitive, trimmed). */
@@ -54,4 +55,22 @@ export function nonMemberMessage(outside: readonly string[]): string {
 	const list = outside.slice(0, 3).join(", ");
 	const more = outside.length > 3 ? ` and ${outside.length - 3} more` : "";
 	return `Alert email goes only to members of this organization. Not a member: ${list}${more}. Invite them first, or send to a webhook, PagerDuty or chat destination instead.`;
+}
+
+/**
+ * The built-in "Owners and admins" destination: the addresses of the organization's active owners
+ * and admins, read from membership at send time (a personal workspace: its one user).
+ */
+export async function ownerAndAdminEmails(orgId: string): Promise<string[]> {
+	const rows = await getServiceDb()
+		.select({ role: member.role, email: user.email })
+		.from(member)
+		.innerJoin(user, eq(member.userId, user.id))
+		.where(and(eq(member.organizationId, orgId), eq(member.status, "active")));
+	const leads = rows.filter((r) => {
+		const role = toPdpRole(r.role);
+		return role === "owner" || role === "admin";
+	});
+	if (leads.length > 0) return leads.map((r) => r.email);
+	return rows.length === 0 ? [...(await orgMemberEmails(orgId))] : [];
 }

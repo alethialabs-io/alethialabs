@@ -1474,6 +1474,9 @@ export type AlertRepeat = "once" | "1h" | "4h";
  */
 export type AlertResolvedReason = "auto" | "expired" | "person" | "rule_changed";
 
+/** How one delivery attempt ended (alert_delivery_attempts.outcome). */
+export type AlertDeliveryAttemptOutcome = "sent" | "failed";
+
 // alert_deliveries.context — the rendered event payload captured at emit time, so
 // a delivery is replayable and the Activity view is self-describing. Fields are
 // optional because they vary by source (authz vs jobs vs connector health).
