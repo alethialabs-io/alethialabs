@@ -200,7 +200,7 @@ export function ConnectionSheet({
 					name: confirmed ? connectionLabel(confirmed) : t("theIdp"),
 					org: orgName,
 				})}
-				confirmLabel={t("disconnect")}
+				confirmLabel={t("disconnectConfirm")}
 				pendingLabel={t("disconnecting")}
 				severity={{
 					level: "destroy",
