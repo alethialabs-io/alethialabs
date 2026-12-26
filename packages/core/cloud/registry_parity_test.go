@@ -50,6 +50,18 @@ func TestContainerRegistryParity(t *testing.T) {
 			if got := p.ProviderTfvars(base(regs))[c.key]; got != true {
 				t.Errorf("%s: %s with a registry = %v, want true", c.provider, c.key, got)
 			}
+			// Only a connected registry -> false: it is a pull credential beside the native registry,
+			// not a reason to create one (#10068). The registry_provider guard used to hide this,
+			// and it now stays native for every selection, so the flag itself must answer.
+			connected := []types.ProjectContainerRegistryConfig{{Name: "hub", Provider: "dockerhub"}}
+			if got := p.ProviderTfvars(base(connected))[c.key]; got != false {
+				t.Errorf("%s: %s with only a connected registry = %v, want false", c.provider, c.key, got)
+			}
+			// A native registry beside a connected one -> true.
+			mixed := []types.ProjectContainerRegistryConfig{{Name: "hub", Provider: "dockerhub"}, {Name: "app"}}
+			if got := p.ProviderTfvars(base(mixed))[c.key]; got != true {
+				t.Errorf("%s: %s with a native and a connected registry = %v, want true", c.provider, c.key, got)
+			}
 		})
 	}
 }

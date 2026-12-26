@@ -1849,9 +1849,10 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						key: "immutable_tags",
 						type: "switch",
 						label: "Immutable tags",
-						// ECR / Artifact Registry / ACR features. A pluggable connector REPLACES the
-						// cloud's registry, so these describe a registry this project no longer uses —
-						// hide them rather than imply we can set them on someone else's.
+						// ECR / Artifact Registry / ACR features. A row set to a connector gets no
+						// repository in the cloud's registry (the connector only adds pull credentials,
+						// beside the native registry), so these would describe nothing — hide them rather
+						// than imply we can set them on someone else's registry.
 						visibleWhen: (c) => !isPluggable(c.provider),
 						description: "Prevent pushed image tags from being overwritten.",
 						// Typed columns since #1811, not provider_config keys — and DEFAULT TRUE, which
@@ -1864,9 +1865,10 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						key: "vulnerability_scanning",
 						type: "switch",
 						label: "Vulnerability scanning",
-						// ECR / Artifact Registry / ACR features. A pluggable connector REPLACES the
-						// cloud's registry, so these describe a registry this project no longer uses —
-						// hide them rather than imply we can set them on someone else's.
+						// ECR / Artifact Registry / ACR features. A row set to a connector gets no
+						// repository in the cloud's registry (the connector only adds pull credentials,
+						// beside the native registry), so these would describe nothing — hide them rather
+						// than imply we can set them on someone else's registry.
 						visibleWhen: (c) => !isPluggable(c.provider),
 						description: "Scan pushed images for known CVEs.",
 						// Typed column since #1811. Default true — see immutable_tags above.
