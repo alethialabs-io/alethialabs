@@ -63,7 +63,18 @@ import { useAlertOpenFilters } from "@/lib/stores/use-alerts-filters";
 const HISTORY_PARAM = "history";
 
 /** The Open now section: the unresolved alerts, their preview and triage, and the resolved disclosure. */
-export function OpenNow({ canRespond }: { canRespond: boolean }) {
+export function OpenNow({
+	canRespond,
+	watching,
+}: {
+	canRespond: boolean;
+	/**
+	 * How many of the org's rules are on (the built-in one aside), or null while unknown. It, not
+	 * whether an alert ever existed, decides the empty state: rules that are on and have matched
+	 * nothing yet are the quiet state, not "nothing is watching".
+	 */
+	watching: number | null;
+}) {
 	const t = useTranslations("alerts.open");
 	const locale = dateLocaleFor(useLocale());
 	const tm = useTranslations("alerts.map");
@@ -265,10 +276,15 @@ export function OpenNow({ canRespond }: { canRespond: boolean }) {
 							</Button>
 						}
 					/>
-				) : open.universeEmpty ? (
+				) : watching === 0 ? (
 					<EmptyState className="border" icon={<Bell />} title={t("freshTitle")} description={t("freshBody")} />
 				) : (
-					<EmptyState className="border" icon={<Check />} title={t("quietTitle")} description={t("quietBody")} />
+					<EmptyState
+						className="border"
+						icon={<Check />}
+						title={t("quietTitle")}
+						description={watching === null ? t("quietBody") : t("quietWatching", { n: watching })}
+					/>
 				)
 			) : (
 				<div
