@@ -23,16 +23,16 @@ output "dlq_fifo" {
 
 output "iam_role_arn" {
   description = "ARN of the IAM role, or an empty string when no role is created."
-  value       = local.create_role ? aws_iam_role.sqsmq[0].arn : ""
+  value       = join("", aws_iam_role.sqsmq[*].arn)
 }
 
 output "access_key" {
   description = "Access key id of the IAM user, or an empty string when no user is created."
-  value       = local.create_user ? aws_iam_access_key.sqs[0].id : ""
+  value       = join("", aws_iam_access_key.sqs[*].id)
 }
 
 output "secret_key" {
   description = "Secret access key of the IAM user, or an empty string when no user is created."
-  value       = local.create_user ? aws_iam_access_key.sqs[0].secret : ""
+  value       = join("", aws_iam_access_key.sqs[*].secret)
   sensitive   = true
 }
