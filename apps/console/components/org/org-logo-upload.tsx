@@ -50,7 +50,7 @@ export function logoFailureMessage(request: LogoRequest, status: number): string
 export function logoNetworkMessage(request: LogoRequest): string {
 	return request === "upload"
 		? "Couldn't reach Alethia, so the logo wasn't changed. Check your connection and try again."
-		: "We couldn't confirm the logo was removed. Reload the page to check before trying again.";
+		: "Couldn't confirm that the logo was removed. Reload the page to check before trying again.";
 }
 
 /**
@@ -229,7 +229,7 @@ export function OrgLogoUpload({ name, logo, onChange, size = 56 }: OrgLogoUpload
 						)
 					}
 					title="Remove the organization logo?"
-					description={`${name} will fall back to its initials everywhere it is shown. This cannot be undone — you would need the original image file to put it back.`}
+					description={`${name} will fall back to its initials everywhere it is shown. This can't be undone. You would need the original image file to put it back.`}
 					confirmLabel="Remove logo"
 					pendingLabel="Removing…"
 					severity={{ level: "confirm" }}

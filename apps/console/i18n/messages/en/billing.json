@@ -53,7 +53,7 @@
 		"descriptionDeclare": "Tell us who this purchase is for, then add a payment method.",
 		"descriptionPay": "Add a payment method to raise your session and weekly limits.",
 		"descriptionChoose": "AI is billed separately from your organization's plan. A paid plan raises your session and weekly limits and deepens what Elench can do.",
-		"recordFailed": "Couldn't record who this purchase is for — try again.",
+		"recordFailed": "Couldn't record who this purchase is for. Try again.",
 		"continueToPayment": "Continue to payment",
 		"toastPaid": "You're on {name}.",
 		"billingNote": "Billed monthly, cancel any time. Included usage refills on a rolling 5-hour session and a weekly cycle; top-up credit packs never expire.",

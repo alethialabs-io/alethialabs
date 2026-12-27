@@ -58,8 +58,8 @@
 			"postalCode": "Enter your postal code.",
 			"tooLong": "Use at most {max} characters.",
 			"cardDetails": "Check your card details.",
-			"saveFailed": "Couldn't save your billing details. You have not been charged — try again.",
-			"cardNotCharged": "Your card couldn't be charged. You have not been charged — try again."
+			"saveFailed": "Couldn't save your billing details. You have not been charged. Try again.",
+			"cardNotCharged": "Your card couldn't be charged. You have not been charged. Try again."
 		}
 	},
 	"addressPlaceholders": {
@@ -95,8 +95,8 @@
 			"vatIdStatus": "Say whether the organization has a VAT number.",
 			"vatId": "Enter the VAT number.",
 			"billingState": "Select the US state this purchase is billed in.",
-			"authorityRequired": "State the role under which you can bind this organization — director, authorised signatory, procurement.",
-			"authorityConsumer": "An individual purchase binds nobody but you — clear this field, or choose the organization option.",
+			"authorityRequired": "State the role under which you can bind this organization: director, authorised signatory, procurement.",
+			"authorityConsumer": "An individual purchase binds nobody but you. Clear this field, or choose the organization option.",
 			"tooLong": "Use at most {max} characters."
 		}
 	},
@@ -108,7 +108,7 @@
 		"city": "City",
 		"postalCode": "Postal code",
 		"errors": {
-			"name": "Enter the name to bill — the organization's, or yours.",
+			"name": "Enter the name to bill: the organization's, or yours.",
 			"line1": "Enter the address.",
 			"city": "Enter the city.",
 			"postalCode": "Enter the postal code."
@@ -158,7 +158,7 @@
 			},
 			"unconfirmed": {
 				"label": "Unconfirmed",
-				"sentence": "We couldn't confirm the payment yet. Your organization is on the Hobby plan until we can; the Pro plan switches on once the payment is confirmed, and Billing will show it."
+				"sentence": "The payment isn't confirmed yet. Your organization is on the Hobby plan until it is; the Pro plan switches on once the payment is confirmed, and Billing will show it."
 			},
 			"action_needed": {
 				"label": "Action needed",
@@ -193,7 +193,7 @@
 		}
 	},
 	"intentError": {
-		"fallback": "Couldn't start the purchase. Billing may not be configured on this deployment — try again, or contact support if it persists.",
+		"fallback": "Couldn't start the purchase. Billing may not be configured on this deployment. Try again, or contact support if it persists.",
 		"checkoutClosed": "Checkout was closed before the payment went through. Nothing was charged."
 	}
 }

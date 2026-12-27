@@ -89,7 +89,7 @@
 	"raisedWithSupport": "We have raised this with support.",
 	"defaultCardNeedsTerms": "Accept the current Terms of Service before setting a default payment method — renewals charged against it need an agreement that covers them.",
 	"defaultCardNeedsAddress": "Add a billing address before setting a default payment method — without one we cannot determine the tax due on a renewal.",
-	"trialFailedWithReference": "We couldn't start your Pro trial. Your organization is saved — choose Hobby to continue, or try again. Reference: {ref}",
+	"trialFailedWithReference": "Couldn't start your Pro trial. Your organization is saved. Choose Hobby to continue, or try again. Reference: {ref}",
 	"trialUpgradeAfterDate": "You can upgrade or add seats after your trial ends on {date}.",
 	"trialUpgradeAfter": "You can upgrade or add seats after your trial ends.",
 	"giftUpgradeAfterDate": "You can upgrade or add seats after your gift ends on {date}.",

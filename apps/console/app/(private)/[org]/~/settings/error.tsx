@@ -39,7 +39,7 @@ export default function SettingsError({
 	return (
 		<ErrorState
 			title="Settings didn't load"
-			description="We couldn't read these settings just now. The rest of the console still works, and nothing was changed."
+			description="Couldn't read these settings just now. The rest of the console still works, and nothing was changed."
 			actions={
 				<>
 					<Button size="sm" pending={retrying} onClick={retry}>
