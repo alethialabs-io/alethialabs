@@ -85,13 +85,13 @@
 		"saving": "Saving…",
 		"save": "Save changes",
 		"profileUpdated": "Profile updated",
-		"profileUpdateFailed": "Couldn't update your profile. Please try again.",
+		"profileUpdateFailed": "Couldn't update your profile. Try again.",
 		"leave": "Leave",
 		"erasure": {
 			"alreadyOpen": "You already have an open erasure request ({reference}). Nothing has been deleted yet.",
 			"opened": "Erasure request {reference} opened. Nothing has been deleted yet — the request was sent to the privacy team.",
 			"noContact": "No request was opened: this deployment has no privacy contact configured. Ask your administrator to erase your account.",
-			"failed": "Couldn't open the erasure request. Please try again."
+			"failed": "Couldn't open the erasure request. Try again."
 		},
 		"delete": {
 			"title": "Delete account",
@@ -306,9 +306,9 @@
 		"more": "More",
 		"tryAgain": "Try again",
 		"regionErrorTitle": "Couldn't load this",
-		"regionErrorDescription": "Something went wrong while loading.",
+		"regionErrorDescription": "Couldn't load this part of the page.",
 		"copy": "Copy to clipboard",
-		"copyFailed": "Couldn't copy — select and copy manually",
+		"copyFailed": "Couldn't copy. Select the text and copy it yourself.",
 		"commandTitle": "Command Palette",
 		"commandDescription": "Search for a command to run...",
 		"noMatches": "No matches.",

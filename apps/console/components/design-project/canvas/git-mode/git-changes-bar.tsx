@@ -438,7 +438,7 @@ export function GitChangesBar({
 					discardAll();
 				}}
 				title="Discard staged changes?"
-				description={`This puts the board back to ${target.path} as it was last synced and drops ${countOf(changes.length, "staged change")}. It cannot be undone.`}
+				description={`This puts the board back to ${target.path} as it was last synced and drops ${countOf(changes.length, "staged change")}. This can't be undone.`}
 				confirmLabel="Discard"
 			/>
 		</div>

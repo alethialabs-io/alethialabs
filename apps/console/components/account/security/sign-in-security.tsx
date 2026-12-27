@@ -143,7 +143,7 @@ export function SignInSecuritySection({ userId, open, onStep }: SignInSecuritySe
 				{heading}
 				<RegionError
 					title="Couldn't load your second factors"
-					description="Something went wrong reading your passkeys and authenticator app."
+					description="Couldn't read your passkeys and authenticator app."
 					onRetry={() => void refreshFactors(client, userId)}
 				/>
 			</section>

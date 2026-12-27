@@ -88,30 +88,10 @@ entries:
     lifts: "#10094"
     lane: approvals
   - rule: F5
-    file: apps/console/i18n/messages/en/billing-settings.json
-    count: 6
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/billing.json
-    count: 1
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/checkout.json
-    count: 7
-    lifts: "#10094"
-  - rule: F5
     file: apps/console/i18n/messages/en/connectors.json
     count: 4
     lifts: "#10094"
     lane: connectors
-  - rule: F5
-    file: apps/console/i18n/messages/en/design.json
-    count: 1
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/environments.json
-    count: 7
-    lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/evidence.json
     count: 1
@@ -122,30 +102,6 @@ entries:
     count: 3
     lifts: "#10094"
     lane: jobs
-  - rule: F5
-    file: apps/console/i18n/messages/en/overview.json
-    count: 5
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/projects.json
-    count: 4
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/shell.json
-    count: 4
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/sso-policy-copy.json
-    count: 1
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/support.json
-    count: 4
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/sentences/en.json
-    count: 1
-    lifts: "#10094"
   - rule: F6
     file: apps/console/components/settings/sso-group-mapping/link-team-dialog.tsx
     count: 1

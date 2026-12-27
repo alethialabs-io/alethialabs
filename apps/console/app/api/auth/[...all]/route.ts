@@ -95,7 +95,7 @@ function sessionLookupFailed(): Response {
 	return Response.json(
 		{
 			code: "SESSION_LOOKUP_FAILED",
-			message: "We couldn't check your session. Try again in a moment.",
+			message: "Couldn't check your session. Try again in a moment.",
 		},
 		{ status: 500 },
 	);

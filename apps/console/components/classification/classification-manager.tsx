@@ -359,7 +359,7 @@ export function ClassificationManager() {
 				// A failed read is not an empty taxonomy (B4): the blank slate below is an ANSWER.
 				<RegionError
 					title="Couldn't load the classification taxonomy"
-					description="Something went wrong reading this organization's dimensions and values."
+					description="Couldn't read this organization's dimensions and values."
 					onRetry={() => void list.query.refetch()}
 				/>
 			) : isPending ? (
@@ -411,7 +411,7 @@ export function ClassificationManager() {
 									id: selectedDim.id,
 									title: `Delete “${selectedDim.label}”?`,
 									message:
-										"This removes the dimension, its values, and every assignment of those values across all resources. This cannot be undone.",
+										"This removes the dimension, its values, and every assignment of those values across all resources. This can't be undone.",
 								})
 							}
 							onToggleMulti={() => onToggleMulti(selectedDim)}

@@ -75,7 +75,7 @@ export function ClassificationControl({
 		return (
 			<RegionError
 				title="Couldn't load classification"
-				description="Something went wrong loading this resource's classification."
+				description="Couldn't load this resource's classification."
 				className={cn("p-3 md:p-3", className)}
 				onRetry={() => {
 					if (permissionFailed) void permission.refetch();
