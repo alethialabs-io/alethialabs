@@ -15,6 +15,7 @@ import { setStackHidden } from "@repo/ui/notify";
 import { Skeleton } from "@repo/ui/skeleton";
 import { RegionError } from "@repo/ui/region-error";
 import {
+  jobWantsAttention,
   useJobNotifications,
   type JobNotification,
   type NotificationFeed,
@@ -206,7 +207,8 @@ export function NotificationsPopover() {
           </Button>
         }
       />
-      <PopoverContent className="w-80 p-0" align="end" side="top">
+      {/* Wide enough that "project · environment" and the time fit on one line; never wider than a phone. */}
+      <PopoverContent className="w-[min(24rem,calc(100vw-2rem))] p-0" align="end" side="top">
         <div className="flex items-center justify-between border-b border-border/40 px-4 py-3">
           <div>
             <p className="text-sm font-semibold text-foreground">
@@ -341,7 +343,11 @@ export function NotificationsPopover() {
   );
 }
 
-/** One job notification row: type + status, its scope, and an unread dot for finished work. */
+/**
+ * One finished job: what happened as a sentence ("Deploy complete", "Plan failed"), its project and
+ * environment, and when. The time has its own slot and never truncates; only the scope does. Only a
+ * failed or cancelled job not yet read carries the unread dot (`jobWantsAttention`, SPEC §5.5).
+ */
 function JobRow({
   n,
   org,
@@ -353,15 +359,16 @@ function JobRow({
 }) {
   const t = useTranslations("shell.notifications");
   const formatLocale = useFormatLocale();
-  const label = JOB_TYPES[n.jobType]?.label ?? n.jobType;
-  const status = isEnumMember(n.status, JOB_STATUS_WORDS) ? t(`jobStatus.${n.status}`) : n.status.toLowerCase();
+  const job = JOB_TYPES[n.jobType]?.label ?? n.jobType;
+  const title = isEnumMember(n.status, JOB_OUTCOMES) ? t(`jobOutcome.${n.status}`, { job }) : job;
   const scope = [n.projectName, n.environmentName].filter(Boolean).join(" · ");
+  const attention = jobWantsAttention(n);
   return (
     <Link href={globalHref(org, `jobs/${n.jobId}`)} onClick={() => onRead(n.jobId)}>
       <div
         className={cn(
           "flex items-center gap-3 border-b border-border/20 px-4 py-2.5 transition-colors hover:bg-muted/50",
-          !n.read && "bg-muted/20",
+          attention && "bg-muted/20",
         )}
       >
         <div
@@ -382,15 +389,13 @@ function JobRow({
           />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium text-foreground">
-            {label} — {status}
-          </p>
-          <p className="mt-0.5 truncate text-ui-xs text-muted-foreground">
-            {scope ? `${scope} · ` : ""}
-            {formatRelative(n.createdAt, undefined, formatLocale)}
+          <p className="truncate text-xs font-medium text-foreground">{title}</p>
+          <p className="mt-0.5 flex gap-2 text-ui-xs text-muted-foreground">
+            {scope ? <span className="min-w-0 flex-1 truncate">{scope}</span> : <span className="flex-1" />}
+            <span className="shrink-0 whitespace-nowrap">{formatRelative(n.createdAt, undefined, formatLocale)}</span>
           </p>
         </div>
-        {!n.read && TERMINAL_BADGE.has(n.status) && (
+        {attention && (
           <span
             className={cn(
               "h-2 w-2 shrink-0 rounded-full",
@@ -543,8 +548,5 @@ function ApprovalRow({
   );
 }
 
-/** The job statuses the bell has a word for; any other is shown lower-cased, as it comes. */
-const JOB_STATUS_WORDS = ["PENDING", "QUEUED", "RUNNING", "SUCCESS", "FAILED", "CANCELLED"] as const;
-
-/** Statuses that earn an unread dot in the list (finished, unacknowledged work). */
-const TERMINAL_BADGE = new Set(["SUCCESS", "FAILED", "CANCELLED"]);
+/** The finished outcomes the bell has a sentence for (it lists only finished jobs). */
+const JOB_OUTCOMES = ["SUCCESS", "FAILED", "CANCELLED"] as const;
