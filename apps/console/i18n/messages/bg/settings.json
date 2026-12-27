@@ -337,7 +337,6 @@
 		},
 		"roleLabel": "Роля",
 		"selectLabel": "Изберете {name}",
-		"you": "Вие",
 		"expired": "изтекла {when}",
 		"expires": "изтича {when}",
 		"link": "Връзката е {state}",

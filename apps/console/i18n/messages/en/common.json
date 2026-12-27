@@ -2,6 +2,10 @@
 	"language": {
 		"label": "Language"
 	},
+	"person": {
+		"you": "You",
+		"youSpoken": ", you"
+	},
 	"countrySelect": {
 		"placeholder": "Select a country",
 		"search": "Search country",
