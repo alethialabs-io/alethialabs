@@ -107,6 +107,8 @@ describeIfDb("GET /api/cli/jobs/{id}/related", () => {
 				requester_user_id: PERSON,
 				requester_credential: "cli_session",
 				status: "approved",
+				// A decided request names who decided it (apply_approvals_decision_shape).
+				approver_user_id: PERSON,
 				decided_at: new Date(now - 20 * MINUTE),
 				created_at: new Date(now - 25 * MINUTE),
 				expires_at: new Date(now + 35 * MINUTE),
