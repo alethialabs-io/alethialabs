@@ -1572,6 +1572,7 @@ var connCompleteCases = []struct {
 	{"connector azure", []string{"connector", "azure", "--subscription", "s1", "--tenant-id", "t1", "--client-id", "c1"}},
 	{"connector alibaba", []string{"connector", "alibaba", "--role-arn", "acs:ram::123456789012:role/AlethiaProvisioner"}},
 	{"connector hetzner", []string{"connector", "hetzner", "--token", "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh", "--s3-access-key", "AK", "--s3-secret-key", "SK"}},
+	{"connector civo", []string{"connector", "civo", "--token", "cccccccccccccccccccccccccccccccc"}},
 	{"connector list", []string{"connector", "list", "--output", "json"}},
 	{"connector show", []string{"connector", "show", "aws", "--output", "json"}},
 	{"connector connect", []string{"connector", "connect", "ghcr", "--field", "username=octocat", "--from-env", "password=CONN_TEST_SECRET"}},
@@ -1587,7 +1588,7 @@ var connCompleteCases = []struct {
 // ENABLED and asserts nothing was asked and the command succeeded.
 func TestConnField_CompleteFlagsNeverPrompt(t *testing.T) {
 	cloudsRestoreHelp(t)
-	cloudsOffer(t, "alibaba")
+	cloudsOffer(t, "alibaba,civo")
 	for _, tc := range connCompleteCases {
 		t.Run(tc.name, func(t *testing.T) {
 			hygCliConfirmResetFlags()
@@ -1635,6 +1636,7 @@ var connRefusalCases = []struct {
 	{"connector azure · manual with no ids", []string{"connector", "azure", "--subscription", "s1", "--manual"}, []string{"--tenant-id", "--client-id"}},
 	{"connector alibaba · manual with no role arn", []string{"connector", "alibaba", "--manual"}, []string{"--role-arn"}},
 	{"connector hetzner · no token", []string{"connector", "hetzner"}, []string{"--token", "--token-stdin"}},
+	{"connector civo · no token", []string{"connector", "civo"}, []string{"--token", "--token-stdin"}},
 	{"connector remove · no provider", []string{"connector", "remove"}, []string{"provider"}},
 	{"connector show · no connection", []string{"connector", "show"}, []string{"connection id", "provider"}},
 	{"connector connect · no connector", []string{"connector", "connect"}, []string{"connector slug"}},
@@ -1650,7 +1652,7 @@ var connRefusalCases = []struct {
 // TestConnField_MissingFieldRefusalNamesTheFlag pins the other half of the contract.
 func TestConnField_MissingFieldRefusalNamesTheFlag(t *testing.T) {
 	cloudsRestoreHelp(t)
-	cloudsOffer(t, "alibaba")
+	cloudsOffer(t, "alibaba,civo")
 	for _, tc := range connRefusalCases {
 		t.Run(tc.name, func(t *testing.T) {
 			hygCliConfirmResetFlags()
@@ -2071,15 +2073,15 @@ func TestConnField_ProviderRefEdges(t *testing.T) {
 		},
 		{
 			// A cloud the `cloud_provider` enum carries but the CLI has no connector leaf for.
-			// The remediation must not name `alethia connector civo`, which exits with cobra's
-			// `unknown command "civo"` — a suggestion that cannot be followed is worse than none.
+			// The remediation must not name `alethia connector digitalocean`, which exits with cobra's
+			// `unknown command "digitalocean"` — a suggestion that cannot be followed is worse than none.
 			//
 			// The cloud is one the catalog hides, so the arm is reached only when an operator
 			// re-enabled it.
-			name: "provider with no connector leaf", ref: "civo", noInput: true, reEnabled: "civo",
+			name: "provider with no connector leaf", ref: "digitalocean", noInput: true, reEnabled: "digitalocean",
 			identities: []api.CloudIdentity{{ID: "ci-aws", Provider: "aws"}},
-			wantIn:     []string{"no connected civo account", "cannot connect one", "hetzner"},
-			wantNotIn:  []string{"alethia connector civo"},
+			wantIn:     []string{"no connected digitalocean account", "cannot connect one", "hetzner"},
+			wantNotIn:  []string{"alethia connector digitalocean"},
 		},
 		{
 			// The same cloud as the catalog ships it: not offered, so the answer is the one
@@ -2177,13 +2179,13 @@ var connectorFamilyVerbs = map[string]bool{
 }
 
 func TestConnField_ProviderNamesAreDerivedFromTheSubcommands(t *testing.T) {
-	// Every cloud that has a connector is offered as the catalog ships (no hidden cloud has a
-	// connector today), so the list is the registered set with nothing re-enabled.
+	// With nothing re-enabled the list is the registered set less the connectors of clouds the
+	// catalog hides (civo has a connector and is hidden until its floor proof).
 	t.Setenv(catalog.HiddenCloudsEnv, "")
 	got := connectorProviderNames()
 	want := map[string]bool{}
 	for _, c := range connectorCmd.Commands() {
-		if connectorFamilyVerbs[c.Name()] {
+		if connectorFamilyVerbs[c.Name()] || !CloudEnabled(c.Name()) {
 			continue
 		}
 		want[c.Name()] = true
