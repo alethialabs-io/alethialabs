@@ -155,7 +155,16 @@ describe("rerunJob — a project's operation runs again through its own entry po
 		expect(await rerunJob({ jobId: JOB })).toEqual({ ok: true, data: { id: "new-job" } });
 		expect(tryPlanProject).toHaveBeenCalledWith("proj-1", null, "env-1");
 		// Nothing is copied: the entry point builds the job from the project's current configuration.
-		expect(valuesSpy).not.toHaveBeenCalled();
+		// The one write is the lineage row (Jobs S11), which is not a design write.
+		expect(valuesSpy).toHaveBeenCalledTimes(1);
+		expect(valuesSpy).toHaveBeenCalledWith(
+			expect.objectContaining({
+				action: "PROVISIONED",
+				component_type: "job",
+				component_id: "new-job",
+				changes: { event: "job.rerun", rerun_of: JOB },
+			}),
+		);
 		// Its permission is the operation's on the project (inside the entry point), not `create` on job.
 		expect(authorize).toHaveBeenCalledWith("view", { type: "job", id: JOB });
 		expect(authorize).not.toHaveBeenCalledWith("create", { type: "job" });
