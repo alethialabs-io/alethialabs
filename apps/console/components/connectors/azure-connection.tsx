@@ -8,7 +8,7 @@ import { CopyButton } from "@repo/ui/copy-button";
 import { FieldHelp } from "@repo/ui/field-help";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
-import { ConnectSheetShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
+import { ConnectDialogShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
 import {
 	connectorModuleCommand,
 	connectorSetupCommand,
@@ -256,7 +256,7 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 	);
 
 	return (
-		<ConnectSheetShell
+		<ConnectDialogShell
 			intro="You create a managed identity in your own Azure subscription that trusts Alethia's issuer via a federated credential — no App Registration, no client secret. Alethia signs in with a short-lived, minted token; nothing is ever stored."
 			howItWorks={
 				<>
@@ -380,6 +380,6 @@ export function AzureConnection({ session }: { session: ConnectSession }) {
 					</div>
 				)}
 			</ConnectForm>
-		</ConnectSheetShell>
+		</ConnectDialogShell>
 	);
 }

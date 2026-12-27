@@ -42,7 +42,6 @@ describe("settingsNavItemsForScope", () => {
 			"access",
 			"agents",
 			"tokens",
-			"connected",
 			"sso",
 			"classification",
 			"activity",

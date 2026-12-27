@@ -232,8 +232,8 @@ export function ApprovalsInbox() {
 				title={t("emptyTitle")}
 				description={t("emptyDescription")}
 				action={
-					// Settings → Connected agents (#7625): every app Alethia knows, with its setup guide.
-					<Button size="sm" nativeButton={false} render={<Link href={`/${orgSlug}/~/settings/connected`} />}>
+					// Connectors' Add connection picker, on its agents (#7625): every app Alethia knows, with its setup.
+					<Button size="sm" nativeButton={false} render={<Link href={`/${orgSlug}/~/connectors?kind=agents&add=1`} />}>
 						{t("connectAgent")}
 					</Button>
 				}

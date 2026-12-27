@@ -14,8 +14,8 @@
 //
 // Each test renders the REAL surface on a link carrying `search=`, with fake timers that are never
 // advanced — so no debounce can elapse — and asserts the link's search already reached the surface's
-// data seam (the server action or query hook it is asked through) or, where the search is applied
-// on the client (connectors), that the non-matching row is not on screen. Support cases apply it on
+// data seam (the server action or query hook it is asked through) or, for connectors, that the
+// table drawn is the link's filtered first page (the non-matching row is not on screen). Support cases apply it on
 // the server since #7396: the list must already be reading the link's filtered key.
 //
 // Mutation check (done when this was written): dropping `{ urlRead }` from each surface's
@@ -116,14 +116,17 @@ vi.mock("@/app/server/actions/identities", () => ({
 	startCloudConnect: vi.fn(),
 }));
 vi.mock("@/lib/auth/client", () => ({ authClient: {} }));
+vi.mock("@/app/server/actions/agents/connections", () => ({ disconnectAgent: vi.fn() }));
+vi.mock("@/app/server/actions/feedback", () => ({ requestCloud: vi.fn() }));
 vi.mock("@/lib/analytics/track", () => ({ track: vi.fn(), captureException: vi.fn() }));
 
 // ── Page furniture that is not under test. ────────────────────────────────────────────────────
 vi.mock("@/lib/query/use-projects-query", () => ({ useProjectsQuery: () => ({ data: [] }) }));
 vi.mock("@/lib/stores/use-workspace-store", () => ({
 	useActiveOrgSlug: () => "acme",
+	useIsHosted: () => false,
 	useWorkspaceStore: (sel: (s: unknown) => unknown) =>
-		sel({ entitlements: { quotas: { activityRetentionDays: 7 } } }),
+		sel({ entitlements: { quotas: { activityRetentionDays: 7 } }, organizations: [], activeOrgId: null }),
 }));
 vi.mock("@/components/settings/enterprise-gate", () => ({ useEntitlement: () => false }));
 vi.mock("@/components/org/upgrade-org-sheet", () => ({ UpgradeOrgSheet: () => null }));
@@ -139,6 +142,7 @@ vi.mock("@/components/classification/classification-chips", () => ({ Classificat
 vi.mock("@/components/classification/classification-control", () => ({ ClassificationControl: () => null }));
 
 import { ConnectorsPage } from "@/components/connectors/connectors-page";
+import { buildConnectionRows, connectionFacets } from "@/components/connectors/connections";
 import { DEFAULT_EVIDENCE_FILTERS } from "@/components/evidence/evidence-query";
 import { ActivityLog } from "@/components/settings/activity/activity-log";
 import { RolesManager } from "@/components/settings/roles/roles-manager";
@@ -337,21 +341,18 @@ describe("ConnectorsPage — ~/connectors?search=…", () => {
 		group: "observability",
 	});
 
-	it("shows only the matching connector before any debounce has elapsed", async () => {
+	it("shows only the matching connection before any debounce has elapsed", async () => {
 		currentSearch = "search=Datadog";
-		// The route prefetches the board for the LINK's filter and hydrates it; the seed is that
-		// entry. Only a read keyed on `{ search: "Datadog" }` finds it: a debounce that started from
-		// the store's empty search would ask the unfiltered key, find nothing, and show no Datadog.
-		const datadog = connector("datadog", "Datadog", "Datadog, Inc.");
-		const grafana = connector("grafana", "Grafana", "Grafana Labs");
-		renderWithClient(<ConnectorsPage orgSlug="acme" />, (qc) =>
-			qc.setQueryData(orpc.connectors.board.queryOptions({ input: { search: "Datadog" } }).queryKey, {
-				view: {
-					query: { search: "Datadog" },
-					rows: [datadog],
-					facets: { groups: [], health: [], vendors: [] },
-					total: 2,
-				},
+		// The route prefetches the board and the connections list's first page for the LINK's filter
+		// and hydrates them; the seed is those entries. Only a read keyed on `{ search: "Datadog" }`
+		// finds the list: a debounce that started from the store's empty search would ask the
+		// unfiltered key, find nothing, and draw the skeleton.
+		const datadog = { ...connector("datadog", "Datadog", "Datadog, Inc."), connected: true };
+		const grafana = { ...connector("grafana", "Grafana", "Grafana Labs"), connected: true };
+		const universe = buildConnectionRows({ integrations: [datadog, grafana], agents: [], agentAccessEnabled: true });
+		const input = { search: "Datadog" };
+		renderWithClient(<ConnectorsPage orgSlug="acme" />, (qc) => {
+			qc.setQueryData(orpc.connectors.board.queryOptions({ input: {} }).queryKey, {
 				integrations: [datadog, grafana],
 				canManage: false,
 				platformConfigured: {},
@@ -359,11 +360,29 @@ describe("ConnectorsPage — ~/connectors?search=…", () => {
 				keylessReadiness: { ready: true },
 				connectorSubject: null,
 				githubAppInstallRequest: null,
-			}),
-		);
+			});
+			qc.setQueryData(
+				orpc.connectors.connections.infiniteOptions({
+					input: (cursor: string | null) => (cursor === null ? input : { ...input, cursor }),
+					initialPageParam: null,
+					getNextPageParam: (last) => last.nextCursor,
+				}).queryKey,
+				{
+					pages: [
+						{
+							rows: universe.filter((r) => r.slug === "datadog"),
+							nextCursor: null,
+							facets: connectionFacets(universe),
+							universeEmpty: false,
+						},
+					],
+					pageParams: [null],
+				},
+			);
+		});
 		await settleWithoutTime();
 
 		expect(screen.getAllByText("Datadog").length).toBeGreaterThan(0);
-		expect(screen.queryByText("Grafana"), "the unfiltered connector is not on the board").toBeNull();
+		expect(screen.queryByText("Grafana"), "the unfiltered connection is not in the table").toBeNull();
 	});
 });

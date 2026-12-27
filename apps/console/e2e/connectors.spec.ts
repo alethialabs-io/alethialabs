@@ -1,130 +1,93 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The connectors board (`/{org}/~/connectors`) against a BRAND-NEW org — this project drives a
+// The Connectors page (`/{org}/~/connectors`) against a BRAND-NEW org — this project drives a
 // full email-OTP signup per test, so every assertion here is about the pristine state that the
 // shared-persona `qa` suite (e2e/flows/connectors*.spec.ts) can never observe: nothing connected,
 // no accounts, no phantom verification, an untouched setup guide.
 //
-// It used to look for a Radix `<Select>` group filter (`getByRole("combobox")`). That control is
-// gone: the board is on the console filter standard, whose group axis is a `FacetFilter` popover in
-// the one-row `ListToolbar` (`components/connectors/connectors-facets.ts`).
+// Since the 2026-12-26 redesign (direction A "Your connections") the page lists what an organization
+// HAS connected; the catalogue lives in the Add connection picker. A brand-new org therefore lands on
+// Start here — three steps with their providers — and not on an empty table or a search box.
 //
-// Never `getByRole("button", { name: "Connect" })` — the catalog renders a couple of dozen buttons
-// whose visible word is "Connect", so that fails strict mode. Each carries
-// `aria-label="Connect <connector name>"` (#4268); ask for the one you mean, with `exact: true`.
-//
-// Ask for the filter bar's inputs BY ROLE, never `getByLabel`/`getByPlaceholder` (#5777). A
-// full-page load streams the board into a Suspense boundary, and a streamed segment waits in a
-// `<div hidden id="S:n">` until React's segment script moves it into place. `getByLabel` and
-// `getByPlaceholder` match nodes inside that hidden div; role queries leave `hidden` subtrees out,
-// which is also what a person and a screen reader get: one search box.
-//
-// That window used to be much wider. Until #5786 React threw the server's copy away and rendered
-// the board again on the client, so the hidden copy sat beside a live one: two search boxes on 19 of
-// 20 CI loads (release-gate run 37871585504). The cause was the consent decision changing a root
-// context value after mount; the test "the board the server streamed is the board that hydrates"
-// below holds that fixed. The role queries stay, because the brief segment window is real either way.
+// Ask for controls BY ROLE, never `getByLabel`/`getByPlaceholder` (#5777). A full-page load streams
+// the page into a Suspense boundary, and a streamed segment waits in a `<div hidden id="S:n">` until
+// React's segment script moves it into place. Role queries leave `hidden` subtrees out, which is also
+// what a person and a screen reader get.
 
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures/auth";
 
-/** The board's search box: the visible, accessible one, never a hidden streamed copy. */
-function searchBox(page: Page) {
-	return page.getByRole("textbox", { name: "Search connectors", exact: true });
+/** Start here's panel: the visible one, never a hidden streamed copy. */
+function startHere(page: Page) {
+	return page.getByRole("heading", { name: "Connect your first cloud account", exact: true });
 }
 
 test.describe("Connectors page", () => {
-	test("loads the board on the shared filter grammar", async ({ authedPage: page, orgSlug }) => {
+	test("a brand-new org lands on Start here, with each step's providers", async ({ authedPage: page, orgSlug }) => {
 		await page.goto(`/${orgSlug}/~/connectors`);
-		await expect(searchBox(page)).toBeVisible();
-		await expect(page.getByRole("button", { name: /^Group\b/ })).toBeVisible();
-		await expect(page.locator('[data-slot="facet-filter"]').getByRole("button", { name: "Vendor", exact: true })).toBeVisible();
-		await expect(page.getByRole("heading", { name: "Clouds", exact: true })).toBeVisible();
+		await expect(startHere(page)).toBeVisible();
+		// Hetzner is a token cloud: offered whether or not this instance has an OIDC issuer (the
+		// release-gate job has none, so the keyless clouds are left out of Start here there).
+		await expect(page.getByRole("button", { name: "Connect Hetzner Cloud", exact: true })).toBeVisible();
+		await expect(page.getByRole("table")).toHaveCount(0);
+		// No view toggle: there is one view.
+		await expect(page.getByRole("button", { name: /^(Table|Card) view$/ })).toHaveCount(0);
 	});
 
-	// The #5777 race, made deterministic: put a server-shaped copy of the search box in a hidden
-	// `S:` segment, exactly as React leaves one while a streamed segment waits to be removed, and the
-	// locator must still resolve to the one box a person can see. `getByLabel` fails this.
-	test("a hidden streamed copy of the board does not make the search box ambiguous", async ({
+	test("the picker opens from Start here, keeps the URL, and finds an optional provider by search", async ({
 		authedPage: page,
 		orgSlug,
 	}) => {
 		await page.goto(`/${orgSlug}/~/connectors`);
-		await expect(searchBox(page)).toBeVisible();
-		await page.evaluate(() => {
-			const segment = document.createElement("div");
-			segment.hidden = true;
-			segment.id = "S:5777";
-			const copy = document.createElement("input");
-			copy.setAttribute("aria-label", "Search connectors");
-			copy.placeholder = "Filter connectors…";
-			segment.appendChild(copy);
-			document.body.appendChild(segment);
-		});
-		await expect(searchBox(page)).toBeVisible();
-		await searchBox(page).fill("Datadog");
-		await expect(page.getByRole("button", { name: "Connect Datadog", exact: true })).toBeVisible();
+		await page.getByRole("button", { name: "Use another provider", exact: true }).click();
+		const picker = page.getByRole("dialog", { name: "Add connection" });
+		await expect(picker).toBeVisible();
+		await expect(page).toHaveURL(/[?&]add=1\b/);
+		// Optional kinds are behind one line until searched for.
+		await expect(picker.getByRole("option", { name: /Datadog/ })).toHaveCount(0);
+		await picker.getByRole("combobox", { name: "Search the catalogue" }).fill("Datadog");
+		await expect(picker.getByRole("option", { name: /Datadog/ })).toBeVisible();
+		// The window is the URL: a reload reopens it.
+		await page.reload();
+		await expect(page.getByRole("dialog", { name: "Add connection" })).toBeVisible();
 	});
 
-	// #5786: the streamed board must HYDRATE — the search box the server sent is the one left on the
-	// page — and at no point may two exist. A client render of the boundary replaces the server's node
-	// with a new one, so node identity catches it on every load, not only on the loads where the
-	// duplicate happens to be observed. Three loads, because the failure was a race the old code lost
-	// on almost every load but not all.
-	test("the board the server streamed is the board that hydrates", async ({
-		authedPage: page,
-		orgSlug,
-	}) => {
+	// #5786: the streamed page must HYDRATE — the panel the server sent is the one left on the page —
+	// and at no point may two exist. A client render of the boundary replaces the server's node with a
+	// new one, so node identity catches it on every load. Three loads, because the failure was a race.
+	test("the page the server streamed is the page that hydrates", async ({ authedPage: page, orgSlug }) => {
 		await page.addInitScript(() => {
-			const probe = window as unknown as { __firstSearchBox?: Element; __mostSearchBoxes?: number };
-			probe.__mostSearchBoxes = 0;
+			const probe = window as unknown as { __firstPanel?: Element; __mostPanels?: number };
+			probe.__mostPanels = 0;
 			new MutationObserver(() => {
-				const boxes = document.querySelectorAll('input[aria-label="Search connectors"]');
-				if (!probe.__firstSearchBox && boxes[0]) probe.__firstSearchBox = boxes[0];
-				probe.__mostSearchBoxes = Math.max(probe.__mostSearchBoxes ?? 0, boxes.length);
+				const panels = document.querySelectorAll('[data-slot="connectors-start"]');
+				if (!probe.__firstPanel && panels[0]) probe.__firstPanel = panels[0];
+				probe.__mostPanels = Math.max(probe.__mostPanels ?? 0, panels.length);
 			}).observe(document, { childList: true, subtree: true });
 		});
 		for (let load = 0; load < 3; load++) {
 			await page.goto(`/${orgSlug}/~/connectors`);
-			await expect(searchBox(page)).toBeVisible();
+			await expect(startHere(page)).toBeVisible();
 			const seen = await page.evaluate(() => {
-				const probe = window as unknown as { __firstSearchBox?: Element; __mostSearchBoxes?: number };
-				const live = document.querySelector('main input[aria-label="Search connectors"]');
+				const probe = window as unknown as { __firstPanel?: Element; __mostPanels?: number };
+				const live = document.querySelector('main [data-slot="connectors-start"]');
 				return {
-					mostAtOnce: probe.__mostSearchBoxes,
-					serverNodeIsLive: probe.__firstSearchBox !== undefined && probe.__firstSearchBox === live,
+					mostAtOnce: probe.__mostPanels,
+					serverNodeIsLive: probe.__firstPanel !== undefined && probe.__firstPanel === live,
 				};
 			});
 			expect(seen, `load ${load + 1}`).toEqual({ mostAtOnce: 1, serverNodeIsLive: true });
 		}
 	});
 
-	test("search filters the board by name", async ({ authedPage: page, orgSlug }) => {
-		await page.goto(`/${orgSlug}/~/connectors`);
-		await searchBox(page).fill("Datadog");
-		await expect(page.getByRole("button", { name: "Connect Datadog", exact: true })).toBeVisible();
-		await expect(page.getByRole("heading", { name: "Source", exact: true })).toHaveCount(0);
-	});
-
-	test("the Group facet narrows the board to one section", async ({
+	test("an older link's ?type=cloud still lands, and is rewritten as the Clouds kind", async ({
 		authedPage: page,
 		orgSlug,
 	}) => {
-		await page.goto(`/${orgSlug}/~/connectors`);
-		await page.getByRole("button", { name: /^Group\b/ }).click();
-		await page.getByRole("option", { name: /^Clouds/ }).click();
-		await page.keyboard.press("Escape");
-		await expect(page.getByRole("heading", { name: "Clouds", exact: true })).toBeVisible();
-		await expect(page.getByRole("heading", { name: "Registries", exact: true })).toHaveCount(0);
-	});
-
-	test("toggles between card and table view", async ({ authedPage: page, orgSlug }) => {
-		await page.goto(`/${orgSlug}/~/connectors`);
-		await page.getByRole("button", { name: "Table view" }).click();
-		await expect(page.getByRole("table").first()).toBeVisible();
-		await page.getByRole("button", { name: "Card view" }).click();
-		await expect(page.getByRole("table")).toHaveCount(0);
+		await page.goto(`/${orgSlug}/~/connectors?type=cloud`);
+		await expect(startHere(page)).toBeVisible();
+		await expect(page).not.toHaveURL(/[?&]type=/);
 	});
 
 	// Regression: a fresh org has never attempted any cloud connection. Viewing the page eagerly
@@ -135,7 +98,7 @@ test.describe("Connectors page", () => {
 		orgSlug,
 	}) => {
 		await page.goto(`/${orgSlug}/~/connectors`);
-		await expect(searchBox(page)).toBeVisible();
+		await expect(startHere(page)).toBeVisible();
 		await expect(page.getByText(/verification failed/i)).toHaveCount(0);
 		await expect(page.getByRole("button", { name: /^Re-verify/ })).toHaveCount(0);
 	});
@@ -149,7 +112,7 @@ test.describe("Connectors page", () => {
 	}) => {
 		// Trigger the eager placeholder creation.
 		await page.goto(`/${orgSlug}/~/connectors`);
-		await expect(searchBox(page)).toBeVisible();
+		await expect(startHere(page)).toBeVisible();
 
 		// Back on the overview, open the setup guide from the topbar.
 		await page.goto(`/${orgSlug}`);

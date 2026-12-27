@@ -12,7 +12,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/
 import { Input } from "@repo/ui/input";
 import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
-import { ConnectSheetShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
+import { ConnectDialogShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
 import {
 	connectorModuleCommand,
 	connectorSetupCommand,
@@ -64,8 +64,7 @@ export function TokenCloudConnection({ cloud, session }: { cloud: TokenOnlyCloud
 	const { form } = flow.wizard;
 
 	return (
-		<ConnectSheetShell
-			badgeLabel="Encrypted"
+		<ConnectDialogShell
 			intro={`${meta.name} has no role federation, so Alethia connects with a scoped API token you create. It's encrypted at rest, decrypted only to check the connection and on the runner at provision time, and never written into a project snapshot.`}
 			howItWorks={
 				<>
@@ -129,7 +128,7 @@ export function TokenCloudConnection({ cloud, session }: { cloud: TokenOnlyCloud
 					/>
 				</Step>
 			</ConnectForm>
-		</ConnectSheetShell>
+		</ConnectDialogShell>
 	);
 }
 
@@ -241,7 +240,7 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 	);
 
 	return (
-		<ConnectSheetShell
+		<ConnectDialogShell
 			intro="You create a RAM OIDC provider + role in your own Alibaba account that trusts Alethia. Alethia signs in with a short-lived, minted token — no Alibaba credentials are ever shared or stored."
 			howItWorks={
 				<>
@@ -363,6 +362,6 @@ export function AlibabaConnection({ session }: { session: ConnectSession }) {
 					</div>
 				)}
 			</ConnectForm>
-		</ConnectSheetShell>
+		</ConnectDialogShell>
 	);
 }

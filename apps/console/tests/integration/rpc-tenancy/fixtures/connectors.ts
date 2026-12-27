@@ -37,6 +37,17 @@ export const feature: TenancyFeature = {
 			input: {},
 			markers: (out, s) => ({ x: boardListsIdentity(out, s.identityX), y: boardListsIdentity(out, s.identityY) }),
 		},
+		// The connections list (the Connectors page's table) composes its rows from the same board read,
+		// so it lists exactly the cloud accounts the board does: each org's seeded identity, as its
+		// `cloud:<identity>` row, is the marker.
+		"connectors.connections": {
+			kind: "org-scoped",
+			input: {},
+			markers: (out, s) => ({
+				x: hasElement(rowsOf(out), "id", `cloud:${s.identityX}`),
+				y: hasElement(rowsOf(out), "id", `cloud:${s.identityY}`),
+			}),
+		},
 		// #8719: the repositories the addressed org's active GitHub App installation can see. Each org
 		// has one installation with one repository; that repository's row is the marker.
 		// The create screen's region picker for one cloud account: by the identity's id, which the answer

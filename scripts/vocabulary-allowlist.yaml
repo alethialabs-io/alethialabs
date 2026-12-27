@@ -54,12 +54,8 @@ entries:
     reason: "an owning team as a classification axis: the customer's own org chart"
   - file: apps/console/components/cloud-connect/use-cloud-connect.tsx
     phrase: "identity"
-    count: 2
+    count: 1
     reason: "the clouds' own terms (Workload Identity Federation, federated identity credentials)"
-  - file: apps/console/components/cloud-connect/use-cloud-connect.tsx
-    phrase: "infrastructure"
-    count: 3
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/connectors/aws-connection.tsx
     phrase: "Apply"
     count: 1
@@ -164,14 +160,6 @@ entries:
     phrase: "team"
     count: 1
     reason: "the Teams object (its breadcrumb, keyed by the trail's English label)"
-  - file: apps/console/components/settings/connected/connected-agents-board.ts
-    phrase: "identity"
-    count: 1
-    reason: "a connected agent's identity, not a cloud account"
-  - file: apps/console/components/settings/connected/manage-agent-sheet.tsx
-    phrase: "identity"
-    count: 1
-    reason: "a connected app's identity, not a cloud account"
   - file: apps/console/components/settings/members/members-table.tsx
     phrase: "team"
     count: 1
@@ -360,6 +348,10 @@ entries:
     phrase: "team"
     count: 42
     reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"
+  - file: apps/console/i18n/messages/en/connectors.json
+    phrase: "identity"
+    count: 1
+    reason: "a connected agent app's identity (its client metadata document), not a cloud account"
   - file: apps/console/i18n/messages/en/connectors.json
     phrase: "configuration"
     count: 2
