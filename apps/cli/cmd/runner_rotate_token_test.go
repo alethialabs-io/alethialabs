@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -154,4 +155,76 @@ func TestRotateRunnerToken(t *testing.T) {
 			t.Errorf("picked %d time(s), rotated %v", picked, f.rotated)
 		}
 	})
+
+	t.Run("a runner list failure is reported and nothing is sent", func(t *testing.T) {
+		runnerRotateRef = "my-box-1"
+		p, _, _ := splitPrinter(ui.FormatTable)
+		f := &rotateFakeListFails{}
+		if err := rotateRunnerToken(f, p, noRunnerPick(t), "", false); err == nil || !strings.Contains(err.Error(), "list runners") {
+			t.Fatalf("err = %v, want the list failure", err)
+		}
+		if f.rotated != nil {
+			t.Errorf("rotated %v after a failed list", f.rotated)
+		}
+	})
+
+	t.Run("a picker that fails is the answer, and nothing is sent", func(t *testing.T) {
+		runnerRotateRef = ""
+		p, _, _ := splitPrinter(ui.FormatTable)
+		f := &rotateFake{}
+		want := clierr.New(clierr.CodeInputRequired, "no runner")
+		if err := rotateRunnerToken(f, p, func() (string, error) { return "", want }, "", false); err != want {
+			t.Fatalf("err = %v, want the picker's", err)
+		}
+		if len(f.rotated) != 0 {
+			t.Errorf("rotated %v", f.rotated)
+		}
+	})
+
+	t.Run("a not-found refusal carries the list command as its hint", func(t *testing.T) {
+		runnerRotateRef = ""
+		p, _, _ := splitPrinter(ui.FormatTable)
+		f := &rotateFake{err: &api.APIError{StatusCode: 404, Message: "Runner not found"}}
+		err := rotateRunnerToken(f, p, noRunnerPick(t), "r-gone", false)
+		if got := clierr.From(err); got.Class != clierr.ClassNotFound || got.Hint != "alethia runner list" {
+			t.Errorf("refusal = %+v", got)
+		}
+	})
+
+	t.Run("an answer with no token is an internal error, not an empty credential", func(t *testing.T) {
+		runnerRotateRef = "my-box-1"
+		p, out, _ := splitPrinter(ui.FormatTable)
+		err := rotateRunnerToken(&rotateFakeNoToken{}, p, noRunnerPick(t), "", false)
+		if err == nil || out.Len() != 0 {
+			t.Fatalf("err = %v, stdout = %q", err, out.String())
+		}
+	})
+}
+
+// rotateFakeListFails cannot list runners.
+type rotateFakeListFails struct{ rotateFake }
+
+// GetRunners fails.
+func (f *rotateFakeListFails) GetRunners() ([]api.Runner, error) {
+	return nil, errors.New("boom")
+}
+
+// rotateFakeNoToken answers a rotation with no token in it.
+type rotateFakeNoToken struct{ rotateFake }
+
+// RotateRunnerToken answers the runner and an empty token.
+func (f *rotateFakeNoToken) RotateRunnerToken(runnerID string) (*api.RunnerRegistration, error) {
+	return &api.RunnerRegistration{Runner: api.Runner{ID: runnerID}}, nil
+}
+
+// TestRunnerRotateToken_ThePositionalIdReachesTheRoute drives the real cobra command with the id as
+// its argument, the form scripts that already hold an id pass.
+func TestRunnerRotateToken_ThePositionalIdReachesTheRoute(t *testing.T) {
+	s, run := runnerEnv(t)
+	if got := run("runner", "rotate-token", "r-eu", "--no-input"); got != 0 {
+		t.Fatalf("exit code = %d, want 0; requests = %v", got, s.seen())
+	}
+	if !s.saw("POST", "/api/cli/runners/r-eu/rotate-token") {
+		t.Fatalf("no rotation of r-eu; requests = %v", s.seen())
+	}
 }

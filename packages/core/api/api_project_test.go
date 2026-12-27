@@ -815,3 +815,39 @@ func TestRegisterRunner(t *testing.T) {
 		}
 	})
 }
+
+func TestRotateRunnerToken(t *testing.T) {
+	t.Run("posts to the runner's rotate-token route and returns the new token", func(t *testing.T) {
+		client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assertAuth(t, r)
+			if r.Method != "POST" || r.URL.Path != "/api/cli/runners/r1/rotate-token" {
+				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			}
+			json.NewEncoder(w).Encode(map[string]any{
+				"runner": map[string]any{
+					"id": "r1", "name": "box", "operator": "self", "provisioning": "registered",
+					"supported_providers": nil, "status": "ONLINE", "last_heartbeat": nil,
+					"version": "", "is_default": false, "created_at": "2026-01-01T00:00:00.000Z",
+				},
+				"runner_token": "tok-new",
+			})
+		}))
+		reg, err := client.RotateRunnerToken("r1")
+		if err != nil {
+			t.Fatalf("RotateRunnerToken: %v", err)
+		}
+		if reg.RunnerToken != "tok-new" || reg.Runner.ID != "r1" {
+			t.Errorf("unexpected answer: %+v", reg)
+		}
+	})
+
+	t.Run("surfaces a refusal", func(t *testing.T) {
+		client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]string{"error": "not registered"})
+		}))
+		if _, err := client.RotateRunnerToken("r1"); err == nil {
+			t.Fatal("expected an error")
+		}
+	})
+}
