@@ -94,6 +94,7 @@
     "check:templates-refresh-safe": "node scripts/check-templates-refresh-safe.mjs",
     "check:templates-single-owner": "node scripts/check-templates-single-owner.mjs",
     "check:open-core": "node scripts/check-open-core-boundary.mjs",
+    "check:sql-date-params": "node scripts/check-sql-date-params.mjs --self-test && node scripts/check-sql-date-params.mjs apps/console ee packages/support",
     "check:public-surface": "node scripts/check-public-surface.mjs && node scripts/check-public-surface.mjs --self-test",
     "legal:check-ip-activation": "node scripts/legal/activate-company-ip.mjs --check-markers",
     "legal:check-cla-gate": "node scripts/legal/cla-check-selftest.mjs",

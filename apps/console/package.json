@@ -7,7 +7,7 @@
     "build": "node ../../scripts/sync-public-assets.mjs && node scripts/gen-docs-index.mjs && next build",
     "start": "next start",
     "lint": "eslint .",
-    "check-types": "tsc --noEmit",
+    "check-types": "tsc --noEmit && node ../../scripts/check-sql-date-params.mjs --self-test && node ../../scripts/check-sql-date-params.mjs . ../../packages/support",
     "check:no-supabase": "node scripts/check-no-supabase-data.mjs",
     "check:read-transport": "node ../../scripts/check-read-transport.mjs",
     "check:no-polling": "node ../../scripts/check-no-polling.mjs",
