@@ -112,6 +112,13 @@ test.beforeAll(async ({ browser }, testInfo) => {
 		// provider and of this persona's storage, not of each route, so a systematic failure must
 		// publish NOT MEASURED once — not ~40 R5 FAILs that `--import-live` bakes into the live
 		// baseline and the ratchet then holds unrelated console PRs against.
+		//
+		// It reads the org page EXACTLY as every scored route is read — a fresh load, then `settle` —
+		// and not the instant `resolveOrgSlug`'s redirect landed. Asked that early, the theme was set
+		// before the provider had hydrated, nothing was listening for it, and the control failed on
+		// every run while each route's own scan, made after `settle`, applied both themes.
+		await page.goto(`/${ctx.orgSlug}`, { waitUntil: "domcontentloaded" });
+		await settle(page);
 		const darkBroken = await darkThemeControl(page);
 		if (darkBroken.length > 0) {
 			report.withhold(["R5"], `dark-theme positive control failed: ${darkBroken.join("; ")}`);
