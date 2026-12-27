@@ -37,10 +37,6 @@ entries:
     count: 1
     lifts: "#10094"
     lane: connectors
-  - rule: F1
-    file: apps/console/hooks/use-job-toasts.ts
-    count: 1
-    lifts: "#10094"
   - rule: F2
     file: apps/console/components/alerts/channel-sheet.tsx
     count: 1
@@ -105,10 +101,6 @@ entries:
   - rule: F3
     file: apps/console/hooks/use-support-toasts.ts
     count: 1
-    lifts: "#10094"
-  - rule: F4
-    file: apps/console/hooks/use-job-toasts.ts
-    count: 3
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/access.json
