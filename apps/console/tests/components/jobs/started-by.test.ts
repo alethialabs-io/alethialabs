@@ -12,9 +12,14 @@ describe("startedBy", () => {
 		expect(startedBy({ initiated_by: "user", user_id: "dana", job_type: "DEPLOY" })).toEqual({ kind: "person", userId: "dana" });
 	});
 
-	it("a probe or drift check with no person is a scheduled check", () => {
+	it("a scheduled probe or drift check is a scheduled check, even though the scheduler copied the last deployer's id onto it", () => {
 		expect(startedBy({ initiated_by: "system", user_id: null, job_type: "PROBE_CLUSTER" })).toEqual({ kind: "check" });
-		expect(startedBy({ initiated_by: "system", user_id: null, job_type: "DETECT_DRIFT" })).toEqual({ kind: "check" });
+		expect(startedBy({ initiated_by: "system", user_id: "dana", job_type: "PROBE_CLUSTER" })).toEqual({ kind: "check" });
+		expect(startedBy({ initiated_by: "system", user_id: "dana", job_type: "DETECT_DRIFT" })).toEqual({ kind: "check" });
+	});
+
+	it("a drift check a person ran by hand is theirs", () => {
+		expect(startedBy({ initiated_by: "user", user_id: "dana", job_type: "DETECT_DRIFT" })).toEqual({ kind: "person", userId: "dana" });
 	});
 
 	it("a deploy with no person is Alethia's own, never a 'scheduled check'", () => {
