@@ -68,3 +68,18 @@ func TestListEvidence_FailedReadsSayWhatTheyRead(t *testing.T) {
 		t.Errorf("exceptions: %v", err)
 	}
 }
+
+func TestListEvidence_AnEmptyAnswerIsAnEmptyListNeverNil(t *testing.T) {
+	var got capture
+	client := newCapturingClient(t, &got, `{"environments":null,"next_cursor":null}`)
+	page, err := client.ListEvidence(ListEvidenceParams{Project: []string{"p1"}, Cursor: "c9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.query != "cursor=c9&project=p1" {
+		t.Errorf("asked %q", got.query)
+	}
+	if page.Environments == nil || len(page.Environments) != 0 {
+		t.Errorf("got %+v", page)
+	}
+}
