@@ -120,3 +120,25 @@ func TestJobsCmd_RerunRunsThroughTheRealTree(t *testing.T) {
 		t.Error("a dry run posted the re-run")
 	}
 }
+
+func TestJobRerun_AJobItCannotFindPointsAtTheFailures(t *testing.T) {
+	f := &fakeReRunner{err: &api.APIError{StatusCode: 404, Message: "Job not found"}}
+	_, err := runJobRerun(f, "gone", false)
+	var e *clierr.Error
+	if !errors.As(err, &e) {
+		t.Fatalf("got %T %v", err, err)
+	}
+	if e.Hint != "alethia jobs list --status FAILED" {
+		t.Errorf("hint %q", e.Hint)
+	}
+}
+
+func TestJobsCmd_RerunRefusesAnIdWithLatestAndPostsNothing(t *testing.T) {
+	s, run := jobsCmdEnv(t)
+	if code := run("jobs", "rerun", "job-older", "--latest"); code == 0 {
+		t.Fatal("`jobs rerun <id> --latest` succeeded")
+	}
+	if s.saw("POST", "/api/cli/jobs/job-older/rerun") {
+		t.Error("a refused selection posted the re-run")
+	}
+}

@@ -604,6 +604,7 @@ describe("external tool contract — schemas", () => {
 				status: "FAILED",
 				error: "boom",
 				project_id: "p1",
+				environment_id: "e1",
 				created_at: "2026-11-17T10:00:00Z",
 				completed_at: "2026-11-17T10:02:00Z",
 			},
