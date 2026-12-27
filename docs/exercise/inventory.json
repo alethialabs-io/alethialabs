@@ -16,7 +16,7 @@
     "console_pages": 64,
     "console_private": 49,
     "console_public": 15,
-    "api_route_handlers": 252,
+    "api_route_handlers": 253,
     "cli_reachable_commands": 241,
     "cli_runnable": 193,
     "cli_groups_only": 48,
@@ -143,10 +143,11 @@
     "/api/stream": 2,
     "/api/support": 3,
     "/api/webhooks": 5,
-    "page-level": 6
+    "page-level": 7
   },
   "api_routes": [
     {"route":"/[org]/~/events","family":"page-level"},
+    {"route":"/[org]/~/evidence/export/[token]","family":"page-level"},
     {"route":"/[org]/~/rpc/[[...rest]]","family":"page-level"},
     {"route":"/[org]/~/settings/billing/invoices/[id]/pdf","family":"page-level"},
     {"route":"/api/agent","family":"/api/agent"},

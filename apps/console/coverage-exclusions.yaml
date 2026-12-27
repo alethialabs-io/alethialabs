@@ -114,6 +114,11 @@ tier_separation:
     symbols: [queryOrgEvidence, queryEvidenceWaiversPage]
     reason: The org evidence roll-up across drift, security and job rows, and the keyset waivers page, verified against real Postgres.
 
+  - path: lib/queries/evidence-export.ts
+    suite: [tests/integration/evidence-export-query.test.ts]
+    symbols: [queryExportEnvironments, queryExportReceipts, queryExportDriftChecks, queryExportExceptions]
+    reason: The export bundle's reads — scope and visibility over environments, receipts as stored text from successful deploys, drift checks and recorded exceptions, each bound to the addressed org — verified against real Postgres.
+
   - path: lib/queries/projects.ts
     suite:
       [
