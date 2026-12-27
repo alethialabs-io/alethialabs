@@ -5,12 +5,13 @@
 // ADR 0005 D1).
 //
 // Mocked boundary: the actor, the PDP and the roll-up query. Real: the procedure, the `query` base
-// (its refusal mapping and actor binding), oRPC's input validation, and the deriveGroups /
-// facet-count / provider-bucketing logic and the keyset page cut (lib/queries/evidence-posture.ts) —
-// so the result is shaped exactly as the client sees it.
+// (its refusal mapping and actor binding), oRPC's input validation, and the environment rows /
+// facet-count / cloud-bucketing logic and the keyset page cut (lib/queries/evidence-posture.ts) —
+// so the result is shaped exactly as the client sees it. The receipt verifier and the trusted-key
+// read are mocked too: what is pinned is that the page asks them once and carries their verdict.
 // Pinned: the roll-up is asked for the ADDRESSED org over exactly the projects the PDP says the
 // reader may view; the personal scope is read like any org (no "No environments yet" for a person
-// with environments); the facet shaping; untrusted provider strings cannot widen the filter;
+// with environments); the facet shaping; untrusted cloud and state strings cannot widen the filter;
 // malformed input — a bad cursor or an oversized limit included — never reaches the database; a
 // scope refusal is a typed FORBIDDEN.
 
@@ -19,12 +20,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { currentActor, listAccessible, queryOrgEvidence } = vi.hoisted(() => ({
-	currentActor: vi.fn(),
-	listAccessible: vi.fn(),
-	queryOrgEvidence: vi.fn(),
-}));
-vi.mock("@/lib/authz/guard", () => ({ currentActor }));
+const { currentActor, authorize, listAccessible, queryOrgEvidence, readTrustedSigningKeys, verifyReceiptSignature } =
+	vi.hoisted(() => ({
+		currentActor: vi.fn(),
+		authorize: vi.fn(),
+		listAccessible: vi.fn(),
+		queryOrgEvidence: vi.fn(),
+		readTrustedSigningKeys: vi.fn(),
+		verifyReceiptSignature: vi.fn(),
+	}));
+vi.mock("@/lib/authz/guard", () => ({ currentActor, authorize }));
+vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys }));
+vi.mock("@/lib/evidence/receipt-verify", () => ({ verifyReceiptSignature }));
 vi.mock("@/lib/jobs/visibility", () => ({
 	viewableProjectIds: (actor: unknown) => listAccessible(actor, "view", "project"),
 }));
@@ -33,6 +40,7 @@ vi.mock("@/lib/queries/evidence", () => ({ queryOrgEvidence }));
 import { CLOUD_FILTER_VALUES } from "@/components/evidence/evidence-query";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import type { EvidenceEnvRow, OrgEvidence } from "@/lib/queries/evidence";
+import type { VerifyReport } from "@/types/jsonb.types";
 import { evidenceRouter } from "@/lib/rpc/procedures/evidence";
 
 /** Minimal environment row for shaping tests. */
@@ -82,6 +90,8 @@ beforeEach(() => {
 	currentActor.mockResolvedValue(ACTOR);
 	listAccessible.mockResolvedValue(["p1", "p2"]);
 	queryOrgEvidence.mockResolvedValue(rollup([]));
+	authorize.mockResolvedValue(ACTOR);
+	readTrustedSigningKeys.mockResolvedValue([]);
 });
 
 describe("evidence.page — what it asks for", () => {
@@ -99,7 +109,7 @@ describe("evidence.page — what it asks for", () => {
 		const result = await client.page({});
 		expect(queryOrgEvidence).toHaveBeenCalledWith("user-1", ["p1", "p2"]);
 		expect(result.universeEmpty).toBe(false);
-		expect(result.rows.flatMap((g) => g.rows).map((r) => r.environmentId)).toEqual(["e1"]);
+		expect(result.rows.map((r) => r.environmentId)).toEqual(["e1"]);
 	});
 
 	it("a reader who may view no project gets an empty roll-up asked over no projects", async () => {
@@ -110,25 +120,25 @@ describe("evidence.page — what it asks for", () => {
 });
 
 describe("evidence.page — result shape", () => {
-	it("is a keyset page: project groups, an exact end, facets and universeEmpty on page one", async () => {
+	it("is a keyset page: environment rows, an exact end, facets and universeEmpty on page one", async () => {
 		queryOrgEvidence.mockResolvedValue(rollup([mkRow({ id: "e1" }), mkRow({ id: "e2", projectId: "p2", projectName: "other" })]));
 		const page = await client.page({});
-		expect(page.rows.map((g) => g.id)).toEqual(["p2", "p1"]);
+		expect(page.rows.map((r) => r.id)).toEqual(["e2", "e1"]);
 		expect(page.nextCursor).toBeNull();
 		expect(page.universeEmpty).toBe(false);
 		expect(page.facets).not.toBeNull();
 	});
 
 	it("a minted cursor goes back through the input schema and reads the next page", async () => {
-		const P1 = "00000000-0000-4000-8000-000000000001";
-		const P2 = "00000000-0000-4000-8000-000000000002";
+		const E1 = "00000000-0000-4000-8000-000000000001";
+		const E2 = "00000000-0000-4000-8000-000000000002";
 		queryOrgEvidence.mockResolvedValue(
-			rollup([mkRow({ id: "e1", projectId: P1, projectName: "a" }), mkRow({ id: "e2", projectId: P2, projectName: "b" })]),
+			rollup([mkRow({ id: E1, projectId: "p1", projectName: "a" }), mkRow({ id: E2, projectId: "p2", projectName: "b" })]),
 		);
 		const first = await client.page({ limit: 1 });
-		expect(first.rows.map((g) => g.id)).toEqual([P1]);
+		expect(first.rows.map((r) => r.id)).toEqual([E1]);
 		const second = await client.page({ limit: 1, cursor: first.nextCursor ?? undefined });
-		expect(second.rows.map((g) => g.id)).toEqual([P2]);
+		expect(second.rows.map((r) => r.id)).toEqual([E2]);
 		expect(second.nextCursor).toBeNull();
 		expect(second.facets).toBeNull();
 	});
@@ -137,7 +147,7 @@ describe("evidence.page — result shape", () => {
 		expect(await client.page({})).toMatchObject({ rows: [], nextCursor: null, universeEmpty: true });
 	});
 
-	it("lists every enum cloud as a provider option (zero counts included), no 'other' by default", async () => {
+	it("lists every enum cloud as a cloud option (zero counts included), no 'other' by default", async () => {
 		queryOrgEvidence.mockResolvedValue(
 			rollup([
 				mkRow({ id: "e1", provider: "aws" }),
@@ -145,9 +155,9 @@ describe("evidence.page — result shape", () => {
 				mkRow({ id: "e3", provider: "hetzner" }),
 			]),
 		);
-		const providerOptions = (await client.page({})).facets?.providerOptions ?? [];
-		expect(providerOptions.map((o) => o.value)).toEqual([...CLOUD_FILTER_VALUES]);
-		const byValue = new Map(providerOptions.map((o) => [o.value, o.count]));
+		const cloudOptions = (await client.page({})).facets?.cloudOptions ?? [];
+		expect(cloudOptions.map((o) => o.value)).toEqual([...CLOUD_FILTER_VALUES]);
+		const byValue = new Map(cloudOptions.map((o) => [o.value, o.count]));
 		expect(byValue.get("aws")).toBe(2);
 		expect(byValue.get("hetzner")).toBe(1);
 		expect(byValue.get("gcp")).toBe(0);
@@ -157,8 +167,8 @@ describe("evidence.page — result shape", () => {
 		queryOrgEvidence.mockResolvedValue(
 			rollup([mkRow({ id: "e1", provider: null }), mkRow({ id: "e2", provider: "mixed" })]),
 		);
-		const providerOptions = (await client.page({})).facets?.providerOptions ?? [];
-		expect(providerOptions.find((o) => o.value === "other")).toEqual({
+		const cloudOptions = (await client.page({})).facets?.cloudOptions ?? [];
+		expect(cloudOptions.find((o) => o.value === "other")).toEqual({
 			value: "other",
 			label: "Other",
 			count: 2,
@@ -175,29 +185,88 @@ describe("evidence.page — filtering", () => {
 
 	it("narrows rows to the selected clouds; facet counts stay over the unfiltered roll-up", async () => {
 		queryOrgEvidence.mockResolvedValue(rollup(rows));
-		const result = await client.page({ providers: ["aws"] });
-		expect(result.rows.flatMap((g) => g.rows).map((r) => r.environmentId)).toEqual(["e1"]);
-		expect(result.facets?.providerOptions.find((o) => o.value === "aws")?.count).toBe(1);
-		expect(result.facets?.providerOptions.find((o) => o.value === "gcp")?.count).toBe(1);
+		const result = await client.page({ cloud: ["aws"] });
+		expect(result.rows.map((r) => r.environmentId)).toEqual(["e1"]);
+		expect(result.facets?.cloudOptions.find((o) => o.value === "aws")?.count).toBe(1);
+		expect(result.facets?.cloudOptions.find((o) => o.value === "gcp")?.count).toBe(1);
 	});
 
 	it("selects the null/unknown-provider bucket via 'other'", async () => {
 		queryOrgEvidence.mockResolvedValue(rollup(rows));
-		const result = await client.page({ providers: ["other"] });
-		expect(result.rows.flatMap((g) => g.rows).map((r) => r.environmentId)).toEqual(["e3"]);
+		const result = await client.page({ cloud: ["other"] });
+		expect(result.rows.map((r) => r.environmentId)).toEqual(["e3"]);
 	});
 
-	it("ignores unknown provider and status strings (untrusted input cannot widen the filter)", async () => {
+	it("ignores unknown cloud and state strings (untrusted input cannot widen the filter)", async () => {
 		queryOrgEvidence.mockResolvedValue(rollup(rows));
-		const result = await client.page({ providers: ["not-a-cloud"], status: ["not-a-status"] });
-		expect(result.rows.flatMap((g) => g.rows)).toHaveLength(3);
+		const result = await client.page({ cloud: ["not-a-cloud"], state: ["not-a-state"] });
+		expect(result.rows).toHaveLength(3);
+	});
+});
+
+describe("evidence.page — receipt signatures are decided on the server (S6)", () => {
+	/** A row whose latest verify sealed a signed receipt. */
+	function signedRow(id: string): EvidenceEnvRow {
+		const report: VerifyReport = {
+			verdict: "pass",
+			catalog_version: "c",
+			provider: "aws",
+			controls: [],
+			summary: { pass: 0, fail: 0, warn: 0, not_evaluable: 0 },
+		};
+		return mkRow({
+			id,
+			verify: {
+				jobId: "job-1",
+				jobType: "DEPLOY",
+				verdict: "pass",
+				evaluatedAt: "2026-12-20T10:00:00.000Z",
+				hasReceipt: true,
+				summary: report.summary,
+				report,
+				receipt: {
+					receipt: { version: "1", plan_sha256: "a", catalog_version: "c", provider: "aws", verdict: "pass", report },
+					algorithm: "ed25519",
+					signature: "sig",
+					public_key: "key",
+				},
+			},
+		});
+	}
+
+	it("a page with no receipt reads no keys", async () => {
+		queryOrgEvidence.mockResolvedValue(rollup([mkRow({ id: "e1" })]));
+		const page = await client.page({});
+		expect(readTrustedSigningKeys).not.toHaveBeenCalled();
+		expect(page.rows[0]?.signature).toBeUndefined();
+	});
+
+	it("reads the trusted keys once per page and carries each receipt's verdict", async () => {
+		queryOrgEvidence.mockResolvedValue(rollup([signedRow("e1"), signedRow("e2")]));
+		verifyReceiptSignature.mockReturnValue({ ok: true, verified: true, trust: "platform", key_id: "k1" });
+		const page = await client.page({});
+		expect(authorize).toHaveBeenCalledWith("view", { type: "org" });
+		expect(readTrustedSigningKeys).toHaveBeenCalledTimes(1);
+		expect(page.rows.map((r) => r.signature)).toEqual([
+			{ ok: true, verified: true, trust: "platform", keyId: "k1" },
+			{ ok: true, verified: true, trust: "platform", keyId: "k1" },
+		]);
+	});
+
+	it("a key set that cannot be read is handed to the verifier as an error — never trusted, never a refusal", async () => {
+		queryOrgEvidence.mockResolvedValue(rollup([signedRow("e1")]));
+		readTrustedSigningKeys.mockRejectedValue(new Error("down"));
+		verifyReceiptSignature.mockReturnValue({ ok: true, verified: true, trust: "self", key_id: null });
+		const page = await client.page({});
+		expect(verifyReceiptSignature.mock.calls[0]?.[1]).toBeInstanceOf(Error);
+		expect(page.rows[0]?.signature?.trust).toBe("self");
 	});
 });
 
 describe("evidence.page — refusals and input", () => {
 	it("a malformed input never reaches the database", async () => {
 		await expect(client.page({ search: "x".repeat(201) })).rejects.toBeInstanceOf(ORPCError);
-		await expect(client.page({ stages: Array.from({ length: 33 }, () => "production") })).rejects.toBeInstanceOf(
+		await expect(client.page({ state: Array.from({ length: 33 }, () => "stopped") })).rejects.toBeInstanceOf(
 			ORPCError,
 		);
 		await expect(client.page({ cursor: "not-a-cursor" })).rejects.toBeInstanceOf(ORPCError);
