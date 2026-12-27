@@ -213,10 +213,6 @@ entries:
     file: apps/console/hooks/use-support-toasts.ts
     count: 1
     lifts: "#10094"
-  - rule: F1
-    file: apps/console/lib/actions/use-action-mutation.ts
-    count: 1
-    lifts: "#10094"
   - rule: F2
     file: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
     count: 3
