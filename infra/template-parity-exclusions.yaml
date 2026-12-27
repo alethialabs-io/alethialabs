@@ -1411,6 +1411,11 @@ baseline:
     off: "alibaba,azure,gcp,hetzner"
     state: unreviewed
     issue: "#2004"
+  - variable: sqs_iam_role_service_accounts
+    on: "aws"
+    off: "alibaba,azure,gcp,hetzner"
+    state: unreviewed
+    issue: "#2004"
   - variable: sqs_queues
     on: "aws"
     off: "alibaba,azure,gcp,hetzner"
