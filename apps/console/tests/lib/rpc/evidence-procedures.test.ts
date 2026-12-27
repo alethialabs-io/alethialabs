@@ -20,18 +20,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { currentActor, authorize, listAccessible, queryOrgEvidence, readTrustedSigningKeys, verifyReceiptSignature } =
-	vi.hoisted(() => ({
+const {
+	currentActor,
+	authorize,
+	listAccessible,
+	queryOrgEvidence,
+	readTrustedSigningKeys,
+	verifyReceiptSignature,
+	receiptAltered,
+} = vi.hoisted(() => ({
 		currentActor: vi.fn(),
 		authorize: vi.fn(),
 		listAccessible: vi.fn(),
 		queryOrgEvidence: vi.fn(),
 		readTrustedSigningKeys: vi.fn(),
 		verifyReceiptSignature: vi.fn(),
+		receiptAltered: vi.fn(),
 	}));
 vi.mock("@/lib/authz/guard", () => ({ currentActor, authorize }));
 vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys }));
-vi.mock("@/lib/evidence/receipt-verify", () => ({ verifyReceiptSignature }));
+vi.mock("@/lib/evidence/receipt-verify", () => ({ verifyReceiptSignature, receiptAltered }));
 vi.mock("@/lib/jobs/visibility", () => ({
 	viewableProjectIds: (actor: unknown) => listAccessible(actor, "view", "project"),
 }));
@@ -92,6 +100,7 @@ beforeEach(() => {
 	queryOrgEvidence.mockResolvedValue(rollup([]));
 	authorize.mockResolvedValue(ACTOR);
 	readTrustedSigningKeys.mockResolvedValue([]);
+	receiptAltered.mockReturnValue(false);
 });
 
 describe("evidence.page — what it asks for", () => {
@@ -251,6 +260,22 @@ describe("evidence.page — receipt signatures are decided on the server (S6)", 
 			{ ok: true, verified: true, trust: "platform", keyId: "k1" },
 			{ ok: true, verified: true, trust: "platform", keyId: "k1" },
 		]);
+	});
+
+	it("a receipt that doesn't match its signature ranks its row ahead of a drifted one, before the page is cut", async () => {
+		const drifted = mkRow({
+			id: "e-drift",
+			projectName: "aaa",
+			drift: { inSync: false, drifted: 2, scannedAt: "2026-12-25T10:00:00.000Z", details: [] },
+		});
+		const altered = { ...signedRow("e-altered"), projectName: "zzz" };
+		queryOrgEvidence.mockResolvedValue(rollup([drifted, altered]));
+		receiptAltered.mockImplementation((r: { signature?: string }) => r.signature === "sig");
+		verifyReceiptSignature.mockReturnValue({ ok: false, verified: false, trust: "none", key_id: null });
+		const page = await client.page({ limit: 1 });
+		expect(page.rows.map((r) => [r.environmentId, r.attention])).toEqual([["e-altered", "altered"]]);
+		expect(page.rows[0]?.states).toContain("altered");
+		expect(page.facets?.stateOptions.find((o) => o.value === "altered")?.count).toBe(1);
 	});
 
 	it("a key set that cannot be read is handed to the verifier as an error — never trusted, never a refusal", async () => {
