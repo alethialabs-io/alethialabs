@@ -612,7 +612,7 @@ var runnerNoInputCases = []struct {
 		leaf:   "remove",
 		args:   []string{"runner", "remove", "--runner", "eu-runner", "--yes"},
 		method: http.MethodDelete, path: "/api/cli/runners/r-eu",
-	},	{
+	}, {
 		leaf:   "rotate-token",
 		args:   []string{"runner", "rotate-token", "--runner", "eu-runner"},
 		method: http.MethodPost, path: "/api/cli/runners/r-eu/rotate-token",
