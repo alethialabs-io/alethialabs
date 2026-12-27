@@ -194,7 +194,23 @@
 		"delete": "Delete",
 		"deleteConfirmTitle": "Delete this organization?",
 		"leaveConfirmTitle": "Leave {name}?",
-		"refusalSubject": "these settings"
+		"refusalSubject": "these settings",
+		"exceptionLimit": {
+			"title": "Verification exceptions",
+			"label": "Longest an exception may last",
+			"hint": "An exception lets a deploy past checks that failed. Every one ends within this, counted from when it is granted or renewed. Lowering it ends nothing already granted.",
+			"days": "{count, plural, one {# day} other {# days}}",
+			"hours": "{count, plural, one {# hour} other {# hours}}",
+			"custom": "Custom",
+			"customLabel": "Longest an exception may last, in hours",
+			"hoursUnit": "hours",
+			"hoursRange": "Choose a whole number of hours from {min} to {max}.",
+			"defaultNote": "The default: {limit}.",
+			"changedNote": "Last changed {when}.",
+			"save": "Save limit",
+			"refused": "Changing it needs the Manage exceptions permission, which owners have.",
+			"loadFailed": "Couldn't read the exception limit"
+		}
 	},
 	"license": {
 		"today": "today",

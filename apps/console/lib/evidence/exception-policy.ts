@@ -69,3 +69,12 @@ export function presetsWithin(capHours: number): number[] {
 	const cap = effectiveCapHours(capHours);
 	return EXCEPTION_PRESET_HOURS.filter((h) => h <= cap);
 }
+
+/**
+ * The preset lengths a renewal of an exception ending at `from` is offered: those whose new end stays
+ * within the organization's limit measured from `now` (the rule `resolveExceptionEnd` applies).
+ */
+export function renewalPresetsWithin(capHours: number, from: Date, now: Date): number[] {
+	const limit = now.getTime() + effectiveCapHours(capHours) * 3_600_000;
+	return EXCEPTION_PRESET_HOURS.filter((h) => from.getTime() + h * 3_600_000 <= limit);
+}

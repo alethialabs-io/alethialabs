@@ -8,10 +8,11 @@
 // another REPLACES it (Receipt → Checks, Checks → Exception), through `onOpen`.
 
 import { Skeleton } from "@repo/ui/skeleton";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { DEFAULT_EXCEPTION_CAP_HOURS } from "@/lib/evidence/exception-policy";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { useEvidenceHistory } from "@/lib/query/use-evidence-history";
+import { orpc } from "@/lib/rpc/client";
 import { cloudLabel } from "../chain/env-chain";
 import type { DriftMode, EvidenceView, ModalKey } from "../evidence-url";
 import { ChecksDialog } from "./checks-dialog";
@@ -47,6 +48,11 @@ export function EvidenceModals({
 	// An earlier apply's receipt, opened from History: read from the same walk History drew (S8).
 	const historicalJob = view.open === "receipt" && view.fromHistory ? view.exception : null;
 	const history = useEvidenceHistory(row?.environmentId ?? "", Boolean(row && historicalJob));
+	// The Exception window's own read: the org's limit and a renewal waiting for the next deploy.
+	const exceptionContext = useQuery({
+		...orpc.evidence.exceptionContext.queryOptions({ input: { environmentId: row?.environmentId ?? undefined } }),
+		enabled: Boolean(row) && view.open === "exception",
+	});
 	if (!row || !view.open) return null;
 	const historical = historicalJob ? (history.rows.find((a) => a.jobId === historicalJob) ?? null) : null;
 	const scope = t("scope", {
@@ -114,7 +120,11 @@ export function EvidenceModals({
 					scope={scope}
 					jobId={view.exception}
 					now={now}
-					capHours={DEFAULT_EXCEPTION_CAP_HOURS}
+					context={{
+						data: exceptionContext.data,
+						isError: exceptionContext.isError,
+						refetch: () => void exceptionContext.refetch(),
+					}}
 					mode={view.exceptionMode}
 					onMode={(mode) =>
 						onOpen("exception", {

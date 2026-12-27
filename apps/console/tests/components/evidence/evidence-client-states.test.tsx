@@ -11,7 +11,7 @@
 
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FakeCall, FakeHandler } from "@/tests/helpers/fake-orpc";
@@ -29,7 +29,12 @@ vi.mock("next/navigation", () => ({
 	useSearchParams: () => new URLSearchParams(nav.search),
 }));
 vi.mock("@/app/server/actions/canvas-writes", () => ({ detectDriftAction: vi.fn(), planEnvironmentAction: vi.fn() }));
-vi.mock("@/app/server/actions/evidence-exceptions", () => ({ endExceptionAction: vi.fn(), deployWithExceptionAction: vi.fn() }));
+vi.mock("@/app/server/actions/evidence-exceptions", () => ({
+	endExceptionAction: vi.fn(),
+	deployWithExceptionAction: vi.fn(),
+	renewExceptionAction: vi.fn(),
+	withdrawRenewalAction: vi.fn(),
+}));
 
 const { EvidenceClient } = await import("@/components/evidence/evidence-client");
 const { useEvidenceFilters } = await import("@/lib/stores/use-evidence-filters");
@@ -57,6 +62,45 @@ function listRow(over: Partial<EvidenceListRow> = {}): EvidenceListRow {
 		states: ["never"],
 		exceptions: [],
 		sortText: "30 payments / prod",
+		...over,
+	};
+}
+
+/** The job carrying the exception in the Exception window tests. */
+const EXC_JOB = "00000000-0000-4000-8000-0000000000bb";
+
+/** About two days from now: inside the three-day "ending soon" window. */
+const ENDS_SOON = () => new Date(Date.now() + 2 * 86_400_000).toISOString();
+
+/** A row whose apply in force carries one exception, ending at `expiry()`. */
+function withException(expiry: () => string): EvidenceListRow {
+	return listRow({
+		attention: "ending",
+		states: ["exception"],
+		exceptions: [
+			{
+				jobId: EXC_JOB,
+				environmentId: "00000000-0000-4000-8000-000000000001",
+				projectName: "payments",
+				environmentName: "prod",
+				controls: ["KEYLESS-001"],
+				reason: "Bucket replaced next week",
+				by: "u1",
+				expiry: expiry(),
+				active: true,
+				createdAt: "2026-12-20T10:00:00.000Z",
+			},
+		],
+	});
+}
+
+/** The Exception window's context read: the default limit and no renewal, unless `over` says. */
+function context(over: Record<string, unknown> = {}) {
+	return {
+		environmentId: "00000000-0000-4000-8000-000000000001",
+		capHours: 168,
+		canDeploy: true,
+		renewal: null,
 		...over,
 	};
 }
@@ -286,6 +330,7 @@ describe("EvidenceClient — the two panes", () => {
 	it("`open=exception&mode=new` on a stopped attempt is the grant form: the failed check, why, how long, no approval promised", async () => {
 		rpc.handlers["evidence.page"] = () => new Promise(() => {});
 		nav.search = "open=exception&mode=new";
+		rpc.handlers["evidence.exceptionContext"] = () => Promise.resolve(context());
 		const stopped = listRow({
 			attention: "stopped",
 			states: ["stopped"],
@@ -317,13 +362,97 @@ describe("EvidenceClient — the two panes", () => {
 		});
 		renderPage(result(1, [stopped]));
 		await settle();
-		const dialog = await screen.findByRole("dialog");
-		expect(dialog).toHaveTextContent("Deploy with an exception");
+		// The window opens at once over its context read, then the form replaces it as a NEW dialog
+		// element: wait for that one, and read it, not the loading window found first.
+		await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Deploy with an exception"), { timeout: 5000 });
+		const dialog = screen.getByRole("dialog");
 		expect(dialog).toHaveTextContent("aws_iam_access_key.ci");
 		expect(screen.getByLabelText("Why it is acceptable")).toBeInTheDocument();
 		expect(dialog).toHaveTextContent("Your organization allows up to 7 days");
 		expect(dialog).not.toHaveTextContent(/approval/i);
 		expect(screen.getByRole("button", { name: /Queue deploy · ends/ })).toBeInTheDocument();
+	});
+
+	it("the Exception window reads its own context: a skeleton while it reads, a retry when it fails", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		rpc.handlers["evidence.exceptionContext"] = () => Promise.reject(new Error("boom"));
+		nav.search = `open=exception&job=${EXC_JOB}`;
+		renderPage(result(1, [withException(ENDS_SOON)]));
+		await settle();
+		const dialog = await screen.findByRole("dialog");
+		expect(await screen.findByText("Couldn't read your organization's exception settings")).toBeInTheDocument();
+		expect(dialog).not.toHaveTextContent("In force until");
+	});
+
+	it("an exception ending within three days leads with Renew, beside End", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		rpc.handlers["evidence.exceptionContext"] = () => Promise.resolve(context());
+		nav.search = `open=exception&job=${EXC_JOB}`;
+		renderPage(result(1, [withException(ENDS_SOON)]));
+		await settle();
+		const renew = await screen.findByRole("button", { name: "Renew…" });
+		expect(renew).toHaveAttribute("data-variant", "default");
+		expect(screen.getByRole("button", { name: "End exception…" })).toHaveAttribute("data-variant", "outline");
+	});
+
+	it("`mode=renew` counts from the current end: the reason is pre-filled, only lengths within the limit are offered", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		// A 4-day limit and an exception ending in about two days: 24 hours fits, 3 and 7 days do not.
+		rpc.handlers["evidence.exceptionContext"] = () => Promise.resolve(context({ capHours: 96 }));
+		nav.search = `open=exception&job=${EXC_JOB}&mode=renew`;
+		renderPage(result(1, [withException(ENDS_SOON)]));
+		await settle();
+		// The window opens at once over its context read, then the form replaces it as a NEW dialog
+		// element: wait for that one, and read it, not the loading window found first.
+		await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Renew this exception"), { timeout: 5000 });
+		const dialog = screen.getByRole("dialog");
+		expect(dialog).toHaveTextContent("Counted from the current end");
+		expect(screen.getByLabelText("Why it is still acceptable")).toHaveValue("Bucket replaced next week");
+		expect(screen.getByRole("button", { name: "24 hours" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "3 days" })).toBeNull();
+		expect(dialog).not.toHaveTextContent(/approval/i);
+		expect(screen.getByRole("button", { name: /^Renew until / })).toBeInTheDocument();
+	});
+
+	it("without deploy on the project the actions stay visible but disabled, the reason said once, and the link copyable", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		rpc.handlers["evidence.exceptionContext"] = () => Promise.resolve(context({ canDeploy: false }));
+		nav.search = `open=exception&job=${EXC_JOB}&mode=renew`;
+		renderPage(result(1, [withException(ENDS_SOON)]));
+		await settle();
+		const dialog = await screen.findByRole("dialog");
+		// `mode=renew` without the permission is the view, not a form that can only fail.
+		expect(await screen.findByRole("button", { name: "Renew…" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "End exception…" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Copy link" })).toBeEnabled();
+		expect(dialog).toHaveTextContent("Needs deploy access to payments");
+	});
+
+	it("a renewal waiting for the next deploy is shown in the view, with who renewed it and a way to withdraw it", async () => {
+		rpc.handlers["evidence.page"] = () => new Promise(() => {});
+		rpc.handlers["evidence.exceptionContext"] = () =>
+			Promise.resolve(
+				context({
+					renewal: {
+						id: "00000000-0000-4000-8000-0000000000cc",
+						controls: ["KEYLESS-001"],
+						reason: "Still waiting on the vendor",
+						by: "u1",
+						byName: "Ada",
+						expiry: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+						createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+						renewsJobId: EXC_JOB,
+					},
+				}),
+			);
+		nav.search = `open=exception&job=${EXC_JOB}`;
+		renderPage(result(1, [withException(ENDS_SOON)]));
+		await settle();
+		const dialog = await screen.findByRole("dialog");
+		expect(await screen.findByText(/The next deploy carries it until/)).toBeInTheDocument();
+		expect(dialog).toHaveTextContent("Still waiting on the vendor");
+		expect(dialog).toHaveTextContent(/Renewed by Ada/);
+		expect(screen.getByRole("button", { name: "Withdraw renewal" })).toBeInTheDocument();
 	});
 
 	it("an unknown `open=` value opens nothing", async () => {

@@ -39,6 +39,7 @@ import { OrgLogoUpload } from "@/components/org/org-logo-upload";
 import { GeneralRefusal } from "@/components/settings/general/general-states";
 import { viaAuth } from "@/components/settings/members/auth-action";
 import { OrgGeneralSkeleton } from "@/components/settings/general/org-general-skeleton";
+import { ExceptionLimitSection } from "@/components/settings/general/exception-limit";
 import {
   SettingsCardFoot,
   SettingsColumns,
@@ -421,6 +422,8 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
           </SettingsColumns>
         </fieldset>
       </form>
+
+      <ExceptionLimitSection />
 
       <SettingsSection title={t("sections.danger")} className="mb-0">
         <SettingsPanel danger>
