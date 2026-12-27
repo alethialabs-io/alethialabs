@@ -88,10 +88,14 @@ export const SHORTCUT_ENVIRONMENT_NEXT = "environment.next";
 export const SHORTCUT_LIST_SEARCH = "list.search";
 /** Undo the newest removal a toast offers to undo (feedback system, #10094; SPEC §6 a11y 6). */
 export const SHORTCUT_TOAST_UNDO = "toast.undo";
-/** Approvals inbox (approvals final design 2026-12-26 §7): the next request in the current tab. */
-export const SHORTCUT_APPROVALS_NEXT = "approvals.next";
-/** Approvals inbox: the previous request in the current tab. */
-export const SHORTCUT_APPROVALS_PREVIOUS = "approvals.previous";
+/**
+ * The next entry of the list page that is mounted: a request in the approvals inbox, a job in the
+ * jobs workspace. ONE row for every list page, because J and K mean the same thing on each, and two
+ * rows in the list scope may not answer the same chord.
+ */
+export const SHORTCUT_LIST_NEXT = "list.next";
+/** The previous entry of the mounted list page (see SHORTCUT_LIST_NEXT). */
+export const SHORTCUT_LIST_PREVIOUS = "list.previous";
 /** Approvals: approve the open request (never a destroy or a release on its own: each opens its dialog). */
 export const SHORTCUT_APPROVALS_APPROVE = "approvals.approve";
 /** Approvals: deny the open request (opens the reason field). */
@@ -283,10 +287,11 @@ registerShortcuts([
 		scope: "list",
 		label: "Search this list",
 	},
-	// The approvals inbox's keys. Bare keys, so the list scope; none acts while a field has focus, and
-	// none completes a destroy or a release — each opens its own dialog, which then owns the keyboard.
-	{ id: SHORTCUT_APPROVALS_NEXT, chord: { key: "j", mod: false, alt: false }, scope: "list", label: "Next request" },
-	{ id: SHORTCUT_APPROVALS_PREVIOUS, chord: { key: "k", mod: false, alt: false }, scope: "list", label: "Previous request" },
+	// Every list page's J and K: the approvals inbox and the jobs workspace answer them.
+	{ id: SHORTCUT_LIST_NEXT, chord: { key: "j", mod: false, alt: false }, scope: "list", label: "Next in the list" },
+	{ id: SHORTCUT_LIST_PREVIOUS, chord: { key: "k", mod: false, alt: false }, scope: "list", label: "Previous in the list" },
+	// The approvals inbox's own keys. Bare keys, so the list scope; none acts while a field has focus,
+	// and none completes a destroy or a release — each opens its own dialog, which then owns the keyboard.
 	{ id: SHORTCUT_APPROVALS_APPROVE, chord: { key: "a", mod: false, alt: false }, scope: "list", label: "Approve" },
 	{ id: SHORTCUT_APPROVALS_DENY, chord: { key: "d", mod: false, alt: false }, scope: "list", label: "Deny" },
 	{ id: SHORTCUT_APPROVALS_COPY, chord: { key: "c", mod: false, alt: false }, scope: "list", label: "Copy link" },

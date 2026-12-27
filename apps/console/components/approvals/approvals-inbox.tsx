@@ -44,8 +44,8 @@ import {
 	SHORTCUT_APPROVALS_COPY,
 	SHORTCUT_APPROVALS_DENY,
 	SHORTCUT_APPROVALS_HELP,
-	SHORTCUT_APPROVALS_NEXT,
-	SHORTCUT_APPROVALS_PREVIOUS,
+	SHORTCUT_LIST_NEXT,
+	SHORTCUT_LIST_PREVIOUS,
 } from "@/lib/shortcuts/registry";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
@@ -198,8 +198,8 @@ export function ApprovalsInbox() {
 		open(wide ? nextRow : null);
 	};
 
-	useShortcut(SHORTCUT_APPROVALS_NEXT, () => step(1));
-	useShortcut(SHORTCUT_APPROVALS_PREVIOUS, () => step(-1));
+	useShortcut(SHORTCUT_LIST_NEXT, () => step(1));
+	useShortcut(SHORTCUT_LIST_PREVIOUS, () => step(-1));
 	useShortcut(SHORTCUT_APPROVALS_APPROVE, () => decisionRef.current?.approve());
 	useShortcut(SHORTCUT_APPROVALS_DENY, () => decisionRef.current?.deny());
 	useShortcut(SHORTCUT_APPROVALS_COPY, () => copyRef.current?.copy());

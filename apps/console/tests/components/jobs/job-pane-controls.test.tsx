@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// #6818 — the job page around its log:
+// #6818, carried into the job pane (Jobs final design §4) — the pane around its log:
 //
 //   · a control the reader may not use is DISABLED WITH ITS REASON, never hidden and never left to
 //     be pressed and refused (components/errors/manage-gate.ts);
 //   · a read that was refused renders the shared refusal, a read that failed renders an error with
 //     a retry, and neither looks like the other (RUBRIC B4);
 //   · the log hook is told when the job has finished, which is what lets it open no stream;
-//   · a plan with a request to deploy from it shows the request, and a deploy shows its warnings.
+//   · a plan with a request to deploy from it shows the request, and a deploy shows its warnings;
+//   · the header holds AT MOST ONE primary action, chosen by the job's state (pane-model.ts).
 
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -23,6 +24,9 @@ vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.
 vi.mock("next/navigation", () => ({
 	useParams: () => ({ org: "acme", id: JOB_ID }),
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+	notFound: () => {
+		throw new Error("notFound");
+	},
 }));
 vi.mock("@/hooks/use-job-log-stream", () => ({
 	useJobLogStream: (jobId: string | null, _head: unknown, _settled: unknown, options?: { finished?: boolean }) => {
@@ -34,8 +38,9 @@ vi.mock("@/components/runners/runner-select-popover", () => ({
 	RunnerSelectPopover: ({ trigger }: { trigger: ReactNode }) => <>{trigger}</>,
 }));
 
-import { JobDetail } from "@/app/(private)/[org]/~/jobs/[id]/job-detail";
+import { JobPane } from "@/components/jobs/workspace/job-pane";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
+import type { WorkspaceTab } from "@/components/jobs/workspace/use-workspace-params";
 import { orpc } from "@/lib/rpc/client";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
@@ -52,6 +57,14 @@ function job(fields: Record<string, unknown> = {}) {
 		project_name: "payments",
 		project_slug: "payments",
 		environment_name: "staging",
+		environment_stage: "staging",
+		cluster_id: null,
+		cloud_identity_id: null,
+		plan_job_id: null,
+		destroy_plan: false,
+		initiated_by: "user",
+		user_id: "user-1",
+		runner: null,
 		runner_id: null,
 		created_at: null,
 		started_at: null,
@@ -74,15 +87,30 @@ function newClient(): QueryClient {
 	return client;
 }
 
-/** Renders the page over a cache already holding the job, as the server's prefetch leaves it. */
-function renderPage({ data }: { data: ReturnType<typeof job> }) {
+/** The pane beside the list, with no dialog in the link and `tab` (none: the job's default). */
+function pane(tab: WorkspaceTab | null = null): ReactNode {
+	return (
+		<JobPane
+			jobId={JOB_ID}
+			org="acme"
+			focus={false}
+			tab={tab}
+			onTab={() => {}}
+			confirm={null}
+			onConfirm={() => {}}
+			onToggleFocus={() => {}}
+			onClose={() => {}}
+			onQueued={() => {}}
+			authorLabel={(id) => id}
+		/>
+	);
+}
+
+/** Renders the pane over a cache already holding the job, as the server's prefetch leaves it. */
+function renderPage({ data, tab = null }: { data: ReturnType<typeof job>; tab?: WorkspaceTab | null }) {
 	const client = newClient();
 	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: JOB_ID } }), data as never);
-	return render(
-		<QueryClientProvider client={client}>
-			<JobDetail jobId={JOB_ID} column="mx-auto max-w-4xl" />
-		</QueryClientProvider>,
-	);
+	return render(<QueryClientProvider client={client}>{pane(tab)}</QueryClientProvider>);
 }
 
 /** Renders the page over a cache in which the job's read has already ended in `error`. */
@@ -92,11 +120,7 @@ async function renderFailed(error: Error) {
 		queryKey: orpc.jobs.detail.queryKey({ input: { id: JOB_ID } }),
 		queryFn: () => Promise.reject(error),
 	});
-	return render(
-		<QueryClientProvider client={client}>
-			<JobDetail jobId={JOB_ID} column="mx-auto max-w-4xl" />
-		</QueryClientProvider>,
-	);
+	return render(<QueryClientProvider client={client}>{pane()}</QueryClientProvider>);
 }
 
 beforeEach(() => {
@@ -113,36 +137,64 @@ describe("a control the reader may not use is disabled with its reason", () => {
 
 	it("Deploy on a succeeded plan", () => {
 		renderPage({ data: job({ can: { ...ALL, deploy: false } }) });
-		const deploy = screen.getByRole("button", { name: "Deploy" });
+		const deploy = screen.getByRole("button", { name: "Deploy…" });
 		expect(deploy).toBeDisabled();
 		expect(deploy).toHaveAccessibleDescription(MANAGE_DENIED_REASON);
 	});
 
-	it("Re-run on a finished job", () => {
-		renderPage({ data: job({ can: { ...ALL, rerun: false } }) });
-		const rerun = screen.getByRole("button", { name: "Re-run" });
+	it("Re-plan on a failed plan", () => {
+		renderPage({ data: job({ status: "FAILED", can: { ...ALL, rerun: false } }) });
+		const rerun = screen.getByRole("button", { name: "Re-plan" });
 		expect(rerun).toBeDisabled();
 		expect(rerun).toHaveAccessibleDescription(MANAGE_DENIED_REASON);
 	});
 
 	it("a reader who may use them gets live controls with nothing to explain", () => {
-		renderPage({ data: job() });
-		for (const name of ["Deploy", "Re-run"]) {
+		for (const [data, name] of [
+			[job(), "Deploy…"],
+			[job({ status: "FAILED" }), "Re-plan"],
+			[job({ job_type: "DEPLOY", status: "PROCESSING" }), "Cancel"],
+		] as const) {
+			const { unmount } = renderPage({ data });
 			const control = screen.getByRole("button", { name });
 			expect(control).toBeEnabled();
 			expect(control).not.toHaveAccessibleDescription();
+			unmount();
 		}
 	});
 
-	it("one denied control does not disable its neighbours", () => {
-		renderPage({ data: job({ can: { ...ALL, deploy: false } }) });
-		expect(screen.getByRole("button", { name: "Re-run" })).toBeEnabled();
+	it("the header holds one primary action: a succeeded plan offers Deploy, not Re-plan or Cancel", () => {
+		renderPage({ data: job() });
+		expect(screen.getByRole("button", { name: "Deploy…" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Re-plan" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
 	});
 
-	it("the action that queues a deploy is called Deploy", () => {
-		renderPage({ data: job() });
-		expect(screen.getByRole("button", { name: "Deploy" })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+	it("a waiting request hands off to Approvals: Review request is a link, never approve or reject here", () => {
+		renderPage({
+			data: job({
+				approval: {
+					id: "33333333-3333-4333-8333-333333333333",
+					operation: "deploy",
+					status: "pending",
+					requested_at: "2026-11-20T10:00:00.000Z",
+					expires_at: "2999-01-01T00:00:00.000Z",
+					decided_at: null,
+					consumed_job_id: null,
+				},
+			}),
+		});
+		expect(screen.getByRole("link", { name: "Review request" })).toHaveAttribute(
+			"href",
+			"/acme/~/approvals?selected=33333333-3333-4333-8333-333333333333",
+		);
+		expect(screen.queryByRole("button", { name: /approve|reject/i })).toBeNull();
+	});
+
+	it("a destroy offers no primary action", () => {
+		renderPage({ data: job({ job_type: "DESTROY", status: "FAILED" }) });
+		for (const name of ["Deploy…", "Re-plan", "Cancel"]) expect(screen.queryByRole("button", { name })).toBeNull();
 	});
 });
 
@@ -204,7 +256,9 @@ describe("what a job's page says beyond its status", () => {
 	});
 
 	it("a deploy that succeeded with warnings shows them", () => {
+		// Over the log, where the deploy's verdict is (Jobs final design §3.2).
 		renderPage({
+			tab: "log",
 			data: job({
 				job_type: "DEPLOY",
 				execution_metadata: {
