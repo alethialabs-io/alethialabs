@@ -31,6 +31,7 @@ import { RequesterMark } from "./approval-marks";
 import { ApprovalNote } from "./approval-note";
 import { approvalSubject, requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
+import { personInSentence } from "./approval-person";
 
 /** A link inside a sentence. */
 const linkClass = "font-medium text-text-primary underline underline-offset-2";
@@ -78,7 +79,7 @@ export function ApprovalTimeline({
 
 	const via = requesterName(approval, words);
 	/** A person by name, "you" for the viewer. */
-	const person = (userId: string | null, name: string | null) => (userId !== null && userId === viewerId ? t("you") : (name ?? t("aTeammate")));
+	const person = (userId: string | null, name: string | null) => personInSentence({ userId, name }, viewerId, { you: t("you"), fallback: t("aTeammate") });
 	const b = (chunks: ReactNode) => <b>{chunks}</b>;
 	const tabLink = (tab: "changes" | "checks", label: string) => (
 		<button type="button" className={linkClass} onClick={() => onTab(tab)}>
