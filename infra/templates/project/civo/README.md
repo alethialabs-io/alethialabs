@@ -65,10 +65,24 @@ measured both halves:
   until the volume was deleted by hand. With a volume left behind, a destroy fails at the
   network's 30-minute default timeout.
 
-So delete PersistentVolumeClaims before destroying, or sweep the cluster's volumes after the
-cluster and before the network. The `civo` provider 1.5.0 also drops a network from state when
-its list call fails without a response (`resourceNetworkRead`), and one proof destroy left the
-network behind that way. Sweep networks labelled with the cluster name after a destroy.
+The runner handles this case. During a civo destroy it deletes each of the cluster's volumes as soon
+as the volume detaches, so the provider's own retry of the network delete then succeeds
+(`packages/core/provisioner/destroy_civo_volumes.go`). A volume counts as the cluster's when one of
+these holds:
+- Civo reported it attached to the cluster before the destroy started.
+- It sits on a network that the state manages, which means this template created that network.
+
+It never touches a volume on an attached network that was not the cluster's. Any volume still
+present afterwards is named in the job log as still billing.
+
+The `civo` provider 1.5.0 has two more known problems:
+- It drops a network from state when its list call fails without a response
+  (`resourceNetworkRead`). One proof destroy left the network behind that way.
+- It can fail an apply after the cluster is built. After creating the cluster it re-applies the
+  pool labels and then checks them, and that check can time out ("failed to verify labels/taints
+  applied … TimeoutError: problem connecting to the API"). It happened once in six applies. The
+  labels were on the node, but the failed apply wrote no outputs, so the teardown reads its scope
+  from the state rather than from the outputs.
 
 ## Floor proof, 2026-12-27
 
