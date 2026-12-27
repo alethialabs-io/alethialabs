@@ -49,6 +49,8 @@ const toggleChecks = (day: string) => `toggle:checks:${day}`;
 
 /** Widest text the row's clock prints, so its slot is that wide before hydration. */
 const CLOCK_SIZER = "00:00:00";
+/** The widest date a Needs-attention row prints, so the slot does not grow when it hydrates. */
+const DATE_SIZER = "Sep 00, 0000";
 
 /** One entry of the walk: a job row or an expander, in drawn order. */
 type Entry = { kind: "job"; id: string } | { kind: "toggle"; key: string };
@@ -380,7 +382,7 @@ function JobRow({
 			) : (
 				<span className="flex min-w-0 flex-1 flex-col gap-1">
 					<span className="flex min-w-0 items-baseline gap-2 text-ui-md">
-						<span className="font-medium text-text-primary">{type}</span>
+						<span className="shrink-0 whitespace-nowrap font-medium text-text-primary">{type}</span>
 						{target && <span className="truncate text-text-secondary">{target}</span>}
 						{production && (
 							<span className="shrink-0 rounded-sm border border-border px-1 font-mono text-ui-3xs uppercase tracking-wider text-text-tertiary">
@@ -391,8 +393,17 @@ function JobRow({
 							dateTime={createdValid ? created.toISOString() : undefined}
 							className="ml-auto shrink-0 font-mono text-ui-xs tabular-nums text-text-tertiary"
 						>
-							{/* `formatDate` answers "—" for an instant it cannot read, rather than throwing. */}
-							<ClockSlot sizer={CLOCK_SIZER}>{hydrated ? formatDate(row.created_at, "time") : null}</ClockSlot>
+							{/* `formatDate` answers "—" for an instant it cannot read, rather than throwing. A row in a day
+							    group has its date in the group heading; a Needs-attention row has no heading, so a time
+							    alone would read as today — it carries its date unless it IS today. */}
+							<ClockSlot sizer={attention ? DATE_SIZER : CLOCK_SIZER}>
+								{hydrated
+									? formatDate(
+											row.created_at,
+											attention && createdValid && localDayKey(created) !== localDayKey(new Date()) ? "date" : "time",
+										)
+									: null}
+							</ClockSlot>
 						</time>
 					</span>
 					<span className="flex min-w-0 items-center gap-2 text-ui-sm text-text-secondary">

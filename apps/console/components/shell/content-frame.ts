@@ -19,3 +19,19 @@
  * its own min-content width and the frame stops constraining anything.
  */
 export const CONTENT_FRAME = "mx-auto w-full min-w-0 max-w-[1200px]";
+
+/**
+ * The org routes that are a WORKSPACE, not a document: a list beside the open item, each pane filling
+ * its share of the screen. Centring one inside CONTENT_FRAME left about 220px empty on each side of a
+ * 1568px screen while the list's rows wrapped their type names and truncated their targets (Jobs final
+ * design 2026-12-26 §1: the list is a fixed readable width and the pane takes the rest). These render
+ * full-bleed, as the project workspace does; every other org route keeps the one frame.
+ *
+ * Matched on the segment after `~` (`/{org}/~/jobs`, `/{org}/~/jobs/{id}`).
+ */
+export const FULL_BLEED_ORG_ROUTES: readonly string[] = ["jobs"];
+
+/** Whether the path's segments name a full-bleed org workspace (see {@link FULL_BLEED_ORG_ROUTES}). */
+export function isFullBleedOrgRoute(segments: readonly string[]): boolean {
+	return segments[1] === "~" && segments[2] !== undefined && FULL_BLEED_ORG_ROUTES.includes(segments[2]);
+}

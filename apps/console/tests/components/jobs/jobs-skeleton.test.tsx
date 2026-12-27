@@ -86,8 +86,8 @@ describe.each([
 		const drawn = skeletonToolbarOf(skeleton.container);
 		expect(drawn.querySelectorAll('[data-part="search"]')).toHaveLength(1);
 		expect(drawn.querySelectorAll('[data-part="facet"]')).toHaveLength(facets);
-		// `JobsRangeControls` renders two range controls: the quick range and the date range (#7876).
-		expect(drawn.querySelectorAll('[data-part="date-range"]')).toHaveLength(2);
+		// `JobsRangeControls` renders one range control: the quick range, which also takes a typed window.
+		expect(drawn.querySelectorAll('[data-part="date-range"]')).toHaveLength(1);
 		expect(drawn.querySelectorAll('[data-part="action"]')).toHaveLength(0);
 		expect(skeleton.container.querySelector('[data-slot="page-toolbar-skeleton"]')).toBeNull();
 		skeleton.unmount();
