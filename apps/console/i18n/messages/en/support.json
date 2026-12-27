@@ -26,7 +26,7 @@
 	},
 	"error": {
 		"title": "Support didn't load",
-		"description": "We couldn't load support just now. Your cases are unaffected, and you can still write to us by email.",
+		"description": "Couldn't load support just now. Your cases are unaffected, and you can still write to us by email.",
 		"retry": "Try again",
 		"ref": "ref {digest}"
 	},
@@ -148,7 +148,7 @@
 		"rejectType": "{name}: this file type can't be attached. Images, PDF, text, logs, CSV, JSON or archives, up to 10 MB each.",
 		"rejectEmpty": "{name}: the file is empty.",
 		"rejectSize": "{name}: exceeds the 10 MB limit.",
-		"uploadFailed": "Couldn't attach {fileName}. Your case was opened without it — describe what it showed in a reply.",
+		"uploadFailed": "Couldn't attach {fileName}. Your case was opened without it. Describe what it showed in a reply.",
 		"notKept": "Files are not kept in your draft: re-attach them after a reload."
 	},
 	"ask": {
@@ -177,7 +177,7 @@
 		"refusalSubject": "these support cases",
 		"loadErrorAll": "Couldn't load the cases",
 		"loadErrorMine": "Couldn't load your cases",
-		"loadErrorDescription": "Something went wrong fetching the support cases. Try again in a moment.",
+		"loadErrorDescription": "Couldn't load the support cases. Try again in a moment.",
 		"filterNoun": "cases",
 		"emptyTitle": "No cases yet",
 		"emptyDescription": "When you open a support case it will appear here.",
@@ -204,7 +204,7 @@
 		"notFoundRouteTitle": "Nothing here.",
 		"refusalSubject": "this support case",
 		"loadError": "Couldn't load this case",
-		"loadErrorDescription": "Something went wrong fetching the case. Try again in a moment.",
+		"loadErrorDescription": "Couldn't load the case. Try again in a moment.",
 		"opened": "Opened",
 		"attachments": "Attachments"
 	},

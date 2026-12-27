@@ -140,7 +140,7 @@ export const NEW_ORG_PLAN_COPY: Record<NewOrgPlanState, NewOrgPlanCopy> = {
 		label: "Unconfirmed",
 		tier: "pending",
 		sentence:
-			"We couldn't confirm the payment yet. Your organization is on the Hobby plan until we can; the Pro plan switches on once the payment is confirmed, and Billing will show it.",
+			"The payment isn't confirmed yet. Your organization is on the Hobby plan until it is; the Pro plan switches on once the payment is confirmed, and Billing will show it.",
 		toast:
 			"Your organization is ready, but we couldn't confirm its payment yet. The Pro plan switches on once it is confirmed.",
 	},
