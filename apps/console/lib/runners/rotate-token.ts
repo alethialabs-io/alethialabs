@@ -6,8 +6,10 @@
 // A runner authenticates with `X-Runner-ID` + `X-Runner-Token`, and `verifyRunnerToken`
 // (lib/runners/auth.ts) compares the token's SHA-256 with `runners.token_hash` on every request,
 // with nothing cached in between. So writing a new hash IS the cut-over: the next request carrying
-// the old token is refused, and there is no window in which both work. The runner keeps its id,
-// its name, its default flag and its history; only the credential changes.
+// the old token is refused, and there is no window in which both work. The one connection that
+// outlives a request, the wake stream, re-checks the hash on every heartbeat and is closed within
+// one (~10 s; app/api/runners/wake/route.ts). The runner keeps its id, its name, its default flag
+// and its history; only the credential changes.
 //
 // Only a REGISTERED runner (`operator: "self"`, `provisioning: "registered"`) is rotated here. Its
 // operator started it with the token `runner register` printed, so they are the one who can restart
