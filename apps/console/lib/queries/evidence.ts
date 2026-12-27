@@ -3,10 +3,12 @@
 
 import "server-only";
 import { and, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { getServiceDb } from "@/lib/db";
 import { ENV_ID_COLUMN, tornDownSql } from "@/lib/db/env-status";
 import type { EnvironmentStage } from "@/lib/db/schema/enums";
 import {
+	applyApprovals,
 	cloudIdentities,
 	environmentDrift,
 	environmentSecurity,
@@ -14,6 +16,7 @@ import {
 	projectAddons,
 	projectEnvironments,
 	projects,
+	user,
 } from "@/lib/db/schema";
 import {
 	type KeysetListPage,
@@ -71,6 +74,26 @@ export interface EvidenceVerify {
 	receipt: SignedReceipt | null;
 }
 
+/**
+ * The apply that is IN FORCE for an environment: its most recent successful DEPLOY that sealed a
+ * receipt (S1). It is what runs now, whatever has been tried since — a later plan that stopped on a
+ * failed check changed nothing, so the chain behind it still holds. Null when nothing has been applied
+ * with a receipt.
+ */
+export interface EvidenceApplied extends EvidenceVerify {
+	jobType: "DEPLOY";
+	receipt: SignedReceipt;
+	/** When the apply finished (else when it was created). */
+	appliedAt: string;
+	/** The name of the person whose deploy it was, when it was a person's. */
+	appliedBy: string | null;
+	/**
+	 * The approval that admitted the apply (S5), when one did. A console deploy needs none (deploy
+	 * permission is the gate), so `null` is the common case and says only that none was recorded.
+	 */
+	approval: { approvedBy: string | null; decidedAt: string | null } | null;
+}
+
 /** The current drift posture for an environment (latest DETECT_DRIFT scan). */
 export interface EvidenceDrift {
 	inSync: boolean;
@@ -108,6 +131,8 @@ export interface EvidenceEnvRow {
 	region: string;
 	/** Null when the env has never been verified (a PLAN/DEPLOY carrying a report). */
 	verify: EvidenceVerify | null;
+	/** The apply in force (S1); absent when it was not read, null when nothing was applied with a receipt. */
+	applied?: EvidenceApplied | null;
 	/** Null when the env has never been drift-scanned. */
 	drift: EvidenceDrift | null;
 	/** Null when the env has never had a security scan recorded. */
@@ -320,7 +345,9 @@ export async function queryOrgEvidence(
 		.innerJoin(projects, eq(projectEnvironments.project_id, projects.id))
 		.where(visibleProject);
 
-	const [envs, verifyRows, driftRows, securityRows, waiverRows, scannerRows] =
+	const approver = alias(user, "evidence_approver");
+	const deployer = alias(user, "evidence_deployer");
+	const [envs, verifyRows, driftRows, securityRows, waiverRows, scannerRows, appliedRows] =
 		await Promise.all([
 		// Every environment across the org's projects (+ the connected identity's
 		// provider for the row logo, and the effective region).
@@ -410,6 +437,35 @@ export async function queryOrgEvidence(
 			.from(projectAddons)
 			.innerJoin(projects, eq(projectAddons.project_id, projects.id))
 			.where(and(visibleProject, eq(projectAddons.addon_id, SECURITY_SCANNER_ADDON))),
+		// The apply in force per environment (S1): its latest SUCCESSFUL deploy that sealed a receipt,
+		// with the approval that admitted it, if one did (S5), and the names of who deployed and approved.
+		db
+			.selectDistinctOn([jobs.environment_id], {
+				environmentId: jobs.environment_id,
+				jobId: jobs.id,
+				meta: jobs.execution_metadata,
+				createdAt: jobs.created_at,
+				completedAt: jobs.completed_at,
+				deployerName: deployer.name,
+				approvalId: applyApprovals.id,
+				approverName: approver.name,
+				decidedAt: applyApprovals.decided_at,
+			})
+			.from(jobs)
+			.leftJoin(deployer, eq(jobs.user_id, deployer.id))
+			.leftJoin(applyApprovals, and(eq(jobs.approval_id, applyApprovals.id), eq(applyApprovals.org_id, orgId)))
+			.leftJoin(approver, eq(applyApprovals.approver_user_id, approver.id))
+			.where(
+				and(
+					eq(jobs.org_id, orgId),
+					eq(jobs.job_type, "DEPLOY"),
+					eq(jobs.status, "SUCCESS"),
+					inArray(jobs.environment_id, visibleEnvironments),
+					sql`${jobs.execution_metadata} -> 'verify_receipt' is not null`,
+					sql`${jobs.execution_metadata} -> 'verify_result' is not null`,
+				),
+			)
+			.orderBy(jobs.environment_id, desc(jobs.created_at)),
 	]);
 	const scannerEnvs = new Set(scannerRows.map((r) => r.environmentId));
 
@@ -421,6 +477,25 @@ export async function queryOrgEvidence(
 	const driftByEnv = new Map<string, (typeof driftRows)[number]>();
 	for (const r of driftRows) {
 		if (r.environmentId) driftByEnv.set(r.environmentId, r);
+	}
+	const appliedByEnv = new Map<string, EvidenceApplied>();
+	for (const r of appliedRows) {
+		const report = r.meta?.verify_result;
+		const receipt = r.meta?.verify_receipt;
+		if (!r.environmentId || !report || !receipt) continue;
+		appliedByEnv.set(r.environmentId, {
+			jobId: r.jobId,
+			jobType: "DEPLOY",
+			verdict: report.verdict,
+			evaluatedAt: r.createdAt.toISOString(),
+			hasReceipt: true,
+			summary: report.summary ?? null,
+			report,
+			receipt,
+			appliedAt: (r.completedAt ?? r.createdAt).toISOString(),
+			appliedBy: r.deployerName ?? null,
+			approval: r.approvalId ? { approvedBy: r.approverName ?? null, decidedAt: r.decidedAt?.toISOString() ?? null } : null,
+		});
 	}
 	const securityByEnv = new Map<string, (typeof securityRows)[number]>();
 	for (const r of securityRows) {
@@ -477,6 +552,7 @@ export async function queryOrgEvidence(
 			provider: env.provider ?? report?.provider ?? null,
 			region: env.envRegion ?? env.projectRegion,
 			verify,
+			applied: destroyed ? null : (appliedByEnv.get(env.environmentId) ?? null),
 			drift,
 			security,
 			securityScanner: scannerEnvs.has(env.environmentId) ? "installed" : "absent",
