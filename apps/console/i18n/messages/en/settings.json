@@ -17,7 +17,7 @@
 		"exporting": "Exporting…",
 		"exportCsv": "Export CSV",
 		"loadFailedTitle": "Couldn't load activity",
-		"loadFailedDescription": "Something went wrong fetching the activity log. Check your connection and try again.",
+		"loadFailedDescription": "Couldn't load the activity log. Check your connection and try again.",
 		"noMatchTitle": "No activity matches these filters.",
 		"noMatchDescription": "Clear the filters to see every event in this time range.",
 		"clearFilters": "Clear filters",
@@ -162,7 +162,7 @@
 			"leaveTitle": "Leave organization",
 			"leaveDescription": "Remove yourself from this organization. You lose access to its Projects until someone invites you again. Its only active owner cannot leave.",
 			"deleteTitle": "Delete organization",
-			"deleteDescription": "Permanently delete <name></name> and all its Projects. Deleting destroys no cloud resources, so it is refused while any environment is live or in flight — destroy those first. Cannot be undone."
+			"deleteDescription": "Permanently delete <name></name> and all its Projects. Deleting destroys no cloud resources, so it is refused while any environment is live or in flight. Destroy those first. This can't be undone."
 		},
 		"editRefused": "Only the organization's owner can change these settings",
 		"deleteRefused": "Only the organization's owner can delete it",
@@ -275,7 +275,7 @@
 		"endsBody1": "Nothing is deleted. For {count, plural, one {# day} other {# days}} after the end date everything keeps working.",
 		"endsBody2": "After that, teams, roles, access grants and SSO keep working as they are, but they can't be changed until a new license is installed. Owners can always sign in with an email code.",
 		"readFailedTitle": "Couldn't load the license",
-		"readFailedBody": "Something went wrong reading the license status. Enterprise features are not affected by this page.",
+		"readFailedBody": "Couldn't read the license status. Enterprise features are not affected by this page.",
 		"sheetTitle": "Check a license",
 		"sheetDescription": "Paste the license you received. It is checked on this instance and not saved.",
 		"field": "License",
@@ -541,7 +541,7 @@
 		"save": "Save changes",
 		"danger": "Danger zone",
 		"deleteTitle": "Delete project",
-		"deleteDescription": "Permanently delete <name></name>, its environments, design, and history. This destroys no cloud resources — <environments>destroy the environments first</environments>. Cannot be undone.",
+		"deleteDescription": "Permanently delete <name></name>, its environments, design, and history. This destroys no cloud resources: <environments>destroy the environments first</environments>. This can't be undone.",
 		"deleteLabel": "Delete project",
 		"deleting": "Deleting…",
 		"delete": "Delete",
@@ -611,7 +611,7 @@
 	"tokens": {
 		"noAccessTitle": "You can't manage service tokens",
 		"noAccessDescription": "Listing and creating them needs the Manage tokens permission, which your role doesn't include. Ask someone who manages roles if you need it.",
-		"revokedToast": "Token revoked. Recorded in Activity.",
+		"revokedToast": "Token revoked",
 		"revokeTitle": "Revoke {name}?",
 		"revokeTitleFallback": "Revoke this token?",
 		"revokeDescription": "Anything using this token stops working at once. This can't be undone; create a new token to replace it.",
@@ -653,7 +653,7 @@
 		"rules": {
 			"production": "Production environments always need a person.",
 			"destroy": "Destroys always need a person, everywhere.",
-			"recorded": "Every automatic deploy is recorded in Activity with this token's name."
+			"recorded": "Every automatic deploy is written to the activity log with this token's name."
 		},
 		"stage": {
 			"development": "Development",
@@ -686,7 +686,7 @@
 		"stackedLastUsed": "Last used: {when}",
 		"createButton": "Create token",
 		"loadFailedTitle": "Couldn't load service tokens",
-		"loadFailedDescription": "Something went wrong fetching this organization's tokens. Your tokens keep working; try again.",
+		"loadFailedDescription": "Couldn't load this organization's tokens. Your tokens keep working. Try again.",
 		"emptyTitle": "No service tokens",
 		"emptyDescription": "Create one for your CI pipeline. Use it as <code>ALETHIA_TOKEN</code> with the Alethia CLI.",
 		"noun": "tokens",
@@ -713,7 +713,7 @@
 			"projectsRequired": "Choose at least one project."
 		},
 		"editSheet": {
-			"savedToast": "Saved. Recorded in Activity.",
+			"savedToast": "Token saved",
 			"title": "Edit {name}",
 			"titleFallback": "Edit token",
 			"description": "The token itself doesn't change. Pipelines using it keep working.",
@@ -761,7 +761,7 @@
 	},
 	"usage": {
 		"loadFailedTitle": "Couldn't load usage",
-		"loadFailedDescription": "Something went wrong loading this organization's plan and usage.",
+		"loadFailedDescription": "Couldn't load this organization's plan and usage.",
 		"noOrgTitle": "No organization yet",
 		"noOrgDescription": "Usage is metered per organization. Create one to track seats, runner minutes, and AI against a plan.",
 		"createOrg": "Create organization",
@@ -771,7 +771,7 @@
 		"manageBilling": "Manage billing",
 		"planLimits": "Plan & limits",
 		"periodFailedTitle": "Couldn't load this period's usage",
-		"periodFailedDescription": "Something went wrong reading runner minutes and concurrency.",
+		"periodFailedDescription": "Couldn't read runner minutes and concurrency.",
 		"seats": "Seats",
 		"seatsAvailable": "{count} seats available",
 		"seatsMembers": "members in this organization",
@@ -786,7 +786,7 @@
 		"overTime": "Usage over time",
 		"resources": "Resources",
 		"resourcesFailedTitle": "Couldn't load resources",
-		"resourcesFailedDescription": "Something went wrong counting this organization's projects and clusters.",
+		"resourcesFailedDescription": "Couldn't count this organization's projects and clusters.",
 		"projects": "Projects",
 		"clusters": "Clusters",
 		"underManagement": "under management",
@@ -794,7 +794,7 @@
 		"billedSeparately": "Your cloud-resource spend is billed separately by your provider.",
 		"selfManagedTitle": "Self-managed deployment",
 		"selfManagedDescription": "This instance isn't connected to hosted billing, so usage isn't metered here.",
-		"projectLoadFailed": "Something went wrong fetching this project's usage. Check your connection and try again.",
+		"projectLoadFailed": "Couldn't load this project's usage. Check your connection and try again.",
 		"viewOrgUsage": "View organization usage",
 		"meteredThisPeriod": "Metered usage this period",
 		"runnerJobMinutes": "Runner job-minutes",
@@ -824,14 +824,14 @@
 			"aiCredits": "AI credits"
 		},
 		"overTimeUnavailable": "Usage over time is unavailable",
-		"windowFailed": "We couldn't load this window.",
-		"windowFailedPick": "We couldn't load this window. Pick the range again to retry.",
+		"windowFailed": "Couldn't load this window.",
+		"windowFailedPick": "Couldn't load this window. Pick the range again to retry.",
 		"noUsageTitle": "No usage in this range",
 		"noUsageDescription": "No {noun} in the window you picked.",
 		"ai": {
 			"title": "AI plan & usage",
 			"loadFailedTitle": "Couldn't load AI usage",
-			"loadFailedDescription": "Something went wrong reading this organization's AI plan and usage.",
+			"loadFailedDescription": "Couldn't read this organization's AI plan and usage.",
 			"atLimit": "At limit · ",
 			"buyCredits": "Buy credits",
 			"upgrade": "Upgrade AI plan",

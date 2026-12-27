@@ -99,7 +99,7 @@ export const SLUG_TAKEN = "That slug is taken — try another.";
 
 /** What a run that failed says when no sheet is open to show it: the payment is safe, and where to finish. */
 export const UNATTENDED_FAILURE =
-	"Your payment went through, but we couldn't finish setting up your organization. Open Create an organization to finish.";
+	"Your payment went through, but your organization isn't set up yet. Open Create an organization to finish.";
 
 /** What a slug refused after payment says when no sheet is open to show it. */
 export const UNATTENDED_SLUG_REFUSAL =
@@ -155,7 +155,7 @@ export const PAID_SETUP_COPY_EN: PaidSetupCopy = {
 	orgExistsNotMember:
 		"Your payment went through and an organization was already created for it, but this account isn't in it. Contact support with the time of the payment.",
 	retryableFailure:
-		"Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup.",
+		"Your payment went through, but the organization isn't set up yet. Retry to complete setup.",
 	taxIdNotSaved: "Couldn't save the tax id — add it later in billing.",
 	addressNotSaved: "Couldn't save the billing address as the organization's address — set it in settings.",
 	detailsNotKept: (fields, reason) =>
