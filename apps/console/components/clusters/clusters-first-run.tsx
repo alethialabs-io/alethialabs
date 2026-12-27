@@ -13,7 +13,6 @@
 // is refreshed by the realtime topics (jobs, projects, connectors), and the page gives way to the
 // list the moment the first cluster is under management.
 
-import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { CommandLine } from "@repo/ui/command-line";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@repo/ui/empty";
@@ -47,6 +46,7 @@ import { orpc } from "@/lib/rpc/client";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import { useSetupGuideQuery, useSetupGuideStore } from "@/lib/stores/use-setup-guide-store";
 import { CLUSTERS_REGION, ClustersSkeleton } from "./clusters-skeleton";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The empty state's translator (`environments.clusters.firstRun`). */
 type FirstRunTranslator = ReturnType<typeof useTranslations<"environments.clusters.firstRun">>;
@@ -227,6 +227,7 @@ function JobLine({
 	stage: ClustersStage;
 	t: FirstRunTranslator;
 }) {
+	const rel = useRelativeTime();
 	const previewing = stage === "previewing";
 	const jobId = previewing ? focus.preview.jobId : focus.deploy.jobId;
 	if (!jobId) return null;
@@ -250,7 +251,7 @@ function JobLine({
 					<span className="text-text-tertiary" aria-hidden>
 						·
 					</span>
-					<span>{stage === "deploy-failed" ? t("jobFailed", { ago: formatRelative(when) }) : t("jobStarted", { ago: formatRelative(when) })}</span>
+					<span>{stage === "deploy-failed" ? t("jobFailed", { ago: rel(when) }) : t("jobStarted", { ago: rel(when) })}</span>
 				</>
 			) : null}
 		</div>

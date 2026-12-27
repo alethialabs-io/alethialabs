@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
@@ -22,6 +21,7 @@ import { connectorKeys } from "@/components/connectors/connectors-board";
 import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { GitBotCredentialSummary } from "@/lib/git/bot-token/store";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The two providers a bot credential exists for. */
 type BotProvider = "gitlab" | "bitbucket";
@@ -99,6 +99,7 @@ function BotCredentialRow({
 	denied: string | null;
 	onRemove: () => void;
 }) {
+	const rel = useRelativeTime();
 	const revoked = credential.status === "revoked";
 	const needsAttention = revoked || credential.lastError !== null;
 	return (
@@ -120,8 +121,8 @@ function BotCredentialRow({
 							: credential.kind === "gitlab_personal_token"
 								? "Bot user's personal access token"
 								: `OAuth consumer ${credential.clientId ?? ""}`}
-					{credential.rotatedAt && ` · rotated ${formatRelative(credential.rotatedAt)}`}
-					{credential.lastUsedAt && ` · last used ${formatRelative(credential.lastUsedAt)}`}
+					{credential.rotatedAt && ` · rotated ${rel(credential.rotatedAt)}`}
+					{credential.lastUsedAt && ` · last used ${rel(credential.lastUsedAt)}`}
 				</p>
 				{credential.lastError && (
 					<p className="text-ui-2xs leading-relaxed text-destructive">{credential.lastError}</p>

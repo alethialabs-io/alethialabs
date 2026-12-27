@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { formatDate, formatRelative } from "@repo/format";
+import { formatDate } from "@repo/format";
 import { cn } from "@repo/ui/utils";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { useLocale } from "next-intl";
 import { dateLocaleFor } from "@/i18n/locales";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /**
  * A support timestamp that reads the clock or the browser's time zone — and therefore cannot be
@@ -27,12 +28,13 @@ export function CaseTime({
 	style: "relative" | "date" | "datetime";
 	className?: string;
 }) {
+	const rel = useRelativeTime();
 	const hydrated = useHydrated();
 	const locale = dateLocaleFor(useLocale());
 	const sizer = SIZERS[style];
 	// Both the relative and the absolute forms render in the interface language.
 	const text =
-		style === "relative" ? formatRelative(value, undefined, locale) : formatDate(value, style, undefined, locale);
+		style === "relative" ? rel(value) : formatDate(value, style, undefined, locale);
 	return (
 		<span className={cn("inline-grid whitespace-nowrap", className)}>
 			<span aria-hidden className="invisible col-start-1 row-start-1">

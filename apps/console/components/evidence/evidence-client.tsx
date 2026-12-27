@@ -30,7 +30,6 @@ import { cn } from "@repo/ui/utils";
 import { Activity, Cloud, FolderGit2 } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
 import { ListFooter } from "@/components/list/list-footer";
 import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { DEFAULT_EVIDENCE_FILTERS } from "@/components/evidence/evidence-query";
@@ -97,8 +96,11 @@ export function EvidenceClient() {
 	const { isError, error, refetch } = list.query;
 	const searchParams = useSearchParams();
 	const view = readView(searchParams);
-	// One clock per render pass of the page: "ends in 2 days" and the markers agree with each other.
-	const [now] = useState(() => Date.now());
+	// One clock for the page, so "ends in 2 days" and the markers agree with each other: the instant the
+	// list was read. It used to be read from `Date.now()` in a lazy state initialiser, once on the server and again in
+	// the browser, so every relative phrase under it could differ between the two renders (React #418,
+	// #10220). The read's `dataUpdatedAt` is dehydrated with the data, so both renders see the same one.
+	const now = list.query.dataUpdatedAt;
 
 	if (facets === null || universeEmpty === null) {
 		if (isError && isForbiddenRead(error)) return <EvidenceForbidden />;

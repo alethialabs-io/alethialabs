@@ -11,7 +11,7 @@
 // offers to "accept" a change: no model for that exists; the honest way to keep a change is to put it
 // in the design, and the redeploy step says so.
 
-import { formatDate, formatRelative } from "@repo/format";
+import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { GitCompareArrows, RefreshCw } from "lucide-react";
@@ -40,6 +40,7 @@ import {
 	WindowNote,
 } from "./evidence-dialog";
 import { WindowEmpty } from "./window-states";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The Drift window, on its detail or its redeploy step. */
 export function DriftDialog({
@@ -57,6 +58,7 @@ export function DriftDialog({
 	onClose: () => void;
 	onMode: (mode: DriftMode) => void;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("evidence.driftWindow");
 	const locale = useFormatLocale();
 	const router = useRouter();
@@ -167,7 +169,7 @@ export function DriftDialog({
 				<FactGroup>
 					<Fact term={t("lastCheck")}>
 						{formatDate(drift.scannedAt, "datetime", undefined, locale)} ·{" "}
-						{formatRelative(drift.scannedAt, undefined, locale)}
+						{rel(drift.scannedAt)}
 					</Fact>
 					{!drift.inSync && firstChanged ? (
 						<Fact term={t("firstDetected")}>{formatDate(firstChanged.at, "datetime", undefined, locale)}</Fact>

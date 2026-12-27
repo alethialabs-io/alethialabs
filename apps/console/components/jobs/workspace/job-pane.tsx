@@ -27,7 +27,7 @@ import { JobRunnerLabel } from "@/app/(private)/[org]/~/jobs/[id]/job-runner";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { RegionRefusal } from "@/components/errors/region-refusal";
-import { ClockSlot, JOB_TYPES, JobDuration, RelativeTime, useSecondsClock } from "@/components/jobs/columns";
+import { ClockSlot, JOB_TYPES, JobDuration, useSecondsClock } from "@/components/jobs/columns";
 import { EngineVersion } from "@/components/jobs/engine-version";
 import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
 import { type JobsT, jobTypeLabel } from "@/components/jobs/jobs-facets";
@@ -46,7 +46,7 @@ import { orpc } from "@/lib/rpc/client";
 import type { JobDetail as JobDetailRow } from "@/lib/rpc/procedures/jobs";
 import { readRefusalOf } from "@/lib/rpc/refusal";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
-import { formatDate, formatDuration, formatRelative } from "@repo/format";
+import { formatDate, formatDuration } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { notify } from "@repo/ui/notify";
 import { Checkbox } from "@repo/ui/checkbox";
@@ -105,6 +105,7 @@ import {
 /** The tabs' number keys in order, so the hint can name the last one the pane shows. */
 const TAB_SHORTCUTS = [SHORTCUT_JOBS_TAB_1, SHORTCUT_JOBS_TAB_2, SHORTCUT_JOBS_TAB_3, SHORTCUT_JOBS_TAB_4];
 import { asWorkspaceTab, useWorkspaceParams, type WorkspaceConfirm, type WorkspaceTab } from "./use-workspace-params";
+import { RelativeTime, useRelativeTime } from "@/components/time/relative-time";
 import { StartedByText } from "./job-list";
 
 /**
@@ -888,6 +889,7 @@ function CancelApplyFacts({
 
 /** What a re-plan will use (§4): the design as it is now, whether it moved, where it runs. */
 function ReplanFacts({ job, designSince }: { job: JobDetailRow; designSince: { writes: number; last_at: string | null } | null }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("jobs.pane");
 	// "an hour ago" reads the clock: the dialog can be open on the server render (`?confirm=replan`), so
 	// the relative time waits for hydration rather than disagreeing with the browser's clock.
@@ -903,7 +905,7 @@ function ReplanFacts({ job, designSince }: { job: JobDetailRow; designSince: { w
 							: hydrated
 								? t("replanDesignChanged", {
 										count: designSince.writes,
-										when: designSince.last_at ? formatRelative(designSince.last_at) : "",
+										when: designSince.last_at ? rel(designSince.last_at) : "",
 									})
 								: null}
 					</dd>
