@@ -34,6 +34,7 @@ import {
 import { structuralHash } from "@/lib/promotions/diff";
 import { topicSubscriptionsByTopic } from "@/lib/db/normalized-reads";
 import type { ProjectFormData } from "@/lib/validations/project-form.schema";
+import { securityReportSchema } from "@/lib/validations/security-report";
 import type { ProjectStatus } from "@/lib/db/schema/enums";
 import { componentEventForHealth, componentTarget } from "@/lib/state-machines/component";
 import type { ProviderOutputs } from "@/types/jsonb.types";
@@ -60,17 +61,7 @@ const deployMetaSchema = z.object({
 		.optional()
 		.catch(undefined),
 	// Cluster Trivy-Operator vulnerability posture (L9).
-	security_report: z
-		.object({
-			critical: z.number(),
-			high: z.number(),
-			medium: z.number(),
-			low: z.number(),
-			report_count: z.number(),
-			scanned: z.boolean(),
-		})
-		.optional()
-		.catch(undefined),
+	security_report: securityReportSchema.optional().catch(undefined),
 	// In-cluster data-service endpoints, keyed by add-on id ("db-primary" / "cache-main" /
 	// "queue-jobs"). Hetzner's database/cache/queue deploy as ArgoCD Applications, so they have no
 	// tofu outputs — the runner READS these back from the cluster (never derives them from a chart

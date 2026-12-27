@@ -1,0 +1,2 @@
+ALTER TABLE "environment_security" ADD COLUMN "findings" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "environment_security" ADD COLUMN "findings_total" integer DEFAULT 0 NOT NULL;
