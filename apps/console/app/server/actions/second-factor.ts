@@ -31,6 +31,7 @@ import {
 	type SecondFactorCodeInput,
 	secondFactorCodeSchema,
 } from "@/lib/validations/sign-in-policy";
+import { sentence } from "@/i18n/sentences";
 
 /** What starting to set up an authenticator app answers: the seed, once. */
 export interface TotpEnrolment {
@@ -78,7 +79,7 @@ function codesOf(value: unknown): RecoveryCodes {
  */
 async function requirePersonSession(): Promise<void> {
 	if (getInjectedActor()) {
-		throw new ActionRefusal("conflict", "Manage your second factor in the console.", undefined, "CONSOLE_ONLY");
+		throw new ActionRefusal("conflict", sentence("manageSecondFactorInConsole"), undefined, "CONSOLE_ONLY");
 	}
 	await getOwnerScope();
 }

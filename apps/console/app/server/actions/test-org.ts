@@ -25,6 +25,7 @@ import { ProvisionError } from "@/lib/platform/provision";
 import { type TestOrgSwitchResult, switchTestOrg, TestOrgRefusal } from "@/lib/test-org/operations";
 import { AI_TIER_IDS, PLAN_IDS } from "@/lib/test-org/options";
 import { sessionPlatformStaff } from "@/lib/test-org/staff";
+import { sentence } from "@/i18n/sentences";
 
 const switchInput = z.object({
 	plan: z.enum(PLAN_IDS),
@@ -44,7 +45,7 @@ export async function switchTestOrgPlan(
 			const actor = await currentActor();
 			// The personal scope is not an organization and is never a test organization.
 			if (actor.orgId === actor.userId) {
-				throw new ActionRefusal("not-found", "This is not a test organization.");
+				throw new ActionRefusal("not-found", sentence("notTestOrganization"));
 			}
 			try {
 				return await switchTestOrg(actor.orgId, input, {
