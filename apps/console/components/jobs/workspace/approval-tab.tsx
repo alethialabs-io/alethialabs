@@ -12,7 +12,7 @@
 // Approvals" for someone who cannot). Who may decide is the decision sheet's own answer
 // (`jobs.approvalReview` reads `readApprovalSheet`), so the two pages cannot disagree.
 
-import { formatDate } from "@repo/format";
+import { formatDate, formatMinutes } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { CopyButton } from "@repo/ui/copy-button";
 import { SectionHeading } from "@repo/ui/section-heading";
@@ -24,11 +24,13 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { type ApprovalStanding, approvalStanding, JobApprovalNotice } from "@/app/(private)/[org]/~/jobs/[id]/job-approval";
-import { ApprovalCountdown } from "@/components/approvals/approval-countdown";
-import { Fact, NoteSection } from "@/components/approvals/approval-sections";
+import { ApprovalNote } from "@/components/approvals/approval-note";
+import { remainingAt } from "@/components/approvals/approval-remaining";
+import { Fact } from "@/components/approvals/approval-sections";
 import { requestedThrough, requesterName } from "@/components/approvals/approval-vocabulary";
 import { useApprovalWords } from "@/components/approvals/approval-words";
 import { jobHref, useSecondsClock } from "@/components/jobs/columns";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { dateLocaleFor } from "@/i18n/locales";
 import { approvalsPath } from "@/lib/approvals/paths";
 import type { Deciders } from "@/lib/approvals/deciders";
@@ -165,7 +167,7 @@ export function ApprovalReview({
 				<span className="text-text-tertiary">{at(detail.created_at)}</span>
 			</p>
 
-			<NoteSection approval={detail} />
+			<ApprovalNote note={detail.note} via={via} />
 
 			<ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={t("stepsLabel")}>
 				{steps.map((s) => (
@@ -283,7 +285,7 @@ function fourSteps({
 	};
 	const decision: Step =
 		standing === "waiting"
-			? { key: "decision", tone: "waiting", title: t("decisionWaiting"), detail: <ApprovalCountdown expiresAt={detail.expires_at} />, current: true }
+			? { key: "decision", tone: "waiting", title: t("decisionWaiting"), detail: <TimeLeft expiresAt={detail.expires_at} fallback={at(detail.expires_at)} />, current: true }
 			: standing === "rejected"
 				? { key: "decision", tone: "failed", title: t("decisionDenied", { name: approver }), detail: detail.decided_at ? at(detail.decided_at) : "", current: false }
 				: standing === "expired"
@@ -408,5 +410,23 @@ function WaitingDecision({
 				</Button>
 			</div>
 		</section>
+	);
+}
+
+/**
+ * What is left of a waiting request's window, in the words the approvals decision bar uses ("52 min
+ * left"). Before hydration there is no clock, so it shows the absolute expiry instead: never a number
+ * the server and the browser would disagree about.
+ */
+function TimeLeft({ expiresAt, fallback }: { expiresAt: string; fallback: string }) {
+	const t = useTranslations("approvals.decision");
+	const formatLocale = useFormatLocale();
+	const now = useSecondsClock();
+	if (now === null) return <time dateTime={expiresAt}>{fallback}</time>;
+	const left = remainingAt(expiresAt, now);
+	return (
+		<span className={cn("font-mono", left.soon ? "text-text-primary" : "text-text-secondary")} data-soon={left.soon || undefined}>
+			{t("timeLeft", { time: formatMinutes(Math.max(1, Math.ceil(left.ms / 60_000)), formatLocale) })}
+		</span>
 	);
 }
