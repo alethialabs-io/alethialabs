@@ -54,10 +54,13 @@ export async function prefetchJobPane(queryClient: QueryClient, jobId: string) {
  */
 export async function readPaneOpening(queryClient: QueryClient, jobId: string): Promise<PaneOpening | null> {
 	if (!z.uuid().safeParse(jobId).success) return null;
-	const options = serverOrpc().jobs.detail.queryOptions({ input: { id: jobId } });
-	await queryClient.prefetchQuery(options);
-	const job = queryClient.getQueryData(options.queryKey);
-	return job ? paneOpeningOf(paneJobOf(job), Date.now()) : null;
+	try {
+		const job = await queryClient.fetchQuery(serverOrpc().jobs.detail.queryOptions({ input: { id: jobId } }));
+		return job ? paneOpeningOf(paneJobOf(job), Date.now()) : null;
+	} catch {
+		// The skeleton is a guess either way; the page's own read reports what went wrong.
+		return null;
+	}
 }
 
 /** The selected job of a list link (`?job=<uuid>`), or null — a malformed id prefetches nothing. */
