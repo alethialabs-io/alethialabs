@@ -26,7 +26,6 @@
 // than one that says it can't change yet. While the entitlement is unknown (`null`, the first paint)
 // neither the value's consequence nor the upsell is shown.
 
-import { formatRelative } from "@repo/format";
 import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -41,7 +40,6 @@ import { type ReactNode, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { updateAgentPolicy } from "@/app/server/actions/agents/policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { AgentPolicySkeleton } from "@/components/settings/agents/agent-policy-skeleton";
 import { useEntitlement } from "@/components/settings/enterprise-gate";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -51,6 +49,7 @@ import { orpc } from "@/lib/rpc/client";
 import type { AgentPolicyRead } from "@/lib/rpc/procedures/agents";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The policy page's translator. */
 type PolicyT = ReturnType<typeof useTranslations<"agent.policy">>;
@@ -226,8 +225,8 @@ function AccessOffBanner({ org, onTurnOn, busy }: { org: string; onTurnOn: (() =
 
 /** The agent policy page: the read's states, the banner, the three sections and the footer. */
 export function AgentPolicyPage() {
+	const rel = useRelativeTime();
 	const t = useTranslations("agent.policy");
-	const formatLocale = useFormatLocale();
 	const options = orpc.agents.policy.queryOptions({ input: undefined, retry: retryUnlessRefused });
 	const read = useQuery(options);
 	const entitled = useEntitlement("agentPolicy");
@@ -273,7 +272,7 @@ export function AgentPolicyPage() {
 	const allowed = settings.allowedOauthClientIds;
 	const changed = lastChangedLine(
 		settings.updatedBy?.name ?? null,
-		settings.updatedAt ? formatRelative(settings.updatedAt, undefined, formatLocale) : null,
+		settings.updatedAt ? rel(settings.updatedAt) : null,
 		t,
 	);
 

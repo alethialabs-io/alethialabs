@@ -6,10 +6,8 @@ import { useDraggable } from "@dnd-kit/core";
 import { GripVertical, RefreshCw, Snowflake, Trash2, Zap } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatRelative } from "@repo/format";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/tooltip";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { cn } from "@repo/ui/utils";
 import type { ThreadWidget } from "@/lib/db/schema";
 import { useWidgetGridStore } from "@/lib/stores/use-widget-grid-store";
@@ -24,6 +22,7 @@ import { SaveArtifactButton } from "./artifact-controls";
 import { DashboardBlockBody } from "./bodies/blocks";
 import { useWidgetData } from "./live-refresh";
 import { WIDGET_REGISTRY } from "./registry";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** Drag intent a card hands to the grid (which owns the pointer math). */
 export type DragMode = "move" | "resize";
@@ -82,8 +81,8 @@ export function WidgetCard({
   /** Re-run this widget's source now (the grid's refresher; hints do the same on their own). */
   onRefresh?: (id: string) => void;
 }) {
+	const rel = useRelativeTime();
   const t = useTranslations("agent.widgetCard");
-  const formatLocale = useFormatLocale();
   const place = useWidgetGridStore((s) => s.place);
   const remove = useWidgetGridStore((s) => s.remove);
   const setMode = useWidgetGridStore((s) => s.setMode);
@@ -258,7 +257,7 @@ export function WidgetCard({
                 ? t("liveHint")
                 : t("frozenHint")}
               {live.refreshed_at
-                ? t("updated", { when: formatRelative(live.refreshed_at, undefined, formatLocale) })
+                ? t("updated", { when: rel(live.refreshed_at) })
                 : ""}
             </TooltipContent>
           </Tooltip>

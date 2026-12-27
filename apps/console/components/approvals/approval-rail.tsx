@@ -8,7 +8,7 @@
 // decided row's short outcome, and who asked, when, and the time left. Waiting rows come soonest
 // expiry first; the server splits the tabs and pages the list (keyset; the inbox passes its `ListFooter`). No counts.
 
-import { formatMinutes, formatRelative } from "@repo/format";
+import { formatMinutes } from "@repo/format";
 import { Skeleton } from "@repo/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@repo/ui/tabs";
 import { cn } from "@repo/ui/utils";
@@ -26,6 +26,7 @@ import { approvalTitle } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import type { InboxTab } from "./approvals-query";
 import { personInSentence } from "./approval-person";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The props of {@link ApprovalRail}. */
 export interface ApprovalRailProps {
@@ -142,9 +143,9 @@ function RailRow({
 	onOpen: (row: InboxRow) => void;
 	onReview: (row: InboxRow) => void;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("approvals.rail");
 	const words = useApprovalWords();
-	const formatLocale = useFormatLocale();
 	const title = row.kind === "access" ? row.feature_label : approvalTitle(row, words);
 	const who = personInSentence({ userId: row.requester_user_id, name: row.requester_name }, viewerId, { you: t("you"), fallback: t("someone") });
 	const reason = reasonLine(row);
@@ -195,10 +196,10 @@ function RailRow({
 			) : null}
 			<p className="flex items-center justify-between gap-2 text-ui-sm text-text-secondary">
 				<span className="truncate">
-					{outcome ? who : `${who} · ${formatRelative(row.created_at, undefined, formatLocale)}`}
+					{outcome ? who : `${who} · ${rel(row.created_at)}`}
 				</span>
 				{outcome ? (
-					<span className="shrink-0">{formatRelative(row.decided_at ?? row.created_at, undefined, formatLocale)}</span>
+					<span className="shrink-0">{rel(row.decided_at ?? row.created_at)}</span>
 				) : (
 					<TimeLeft expiresAt={row.expires_at} />
 				)}

@@ -12,7 +12,6 @@ import { Card } from "@repo/ui/card";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { RegionError } from "@repo/ui/region-error";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import { RegionRefusal } from "@/components/errors/region-refusal";
@@ -20,11 +19,11 @@ import { isForbidden } from "@/components/overview/overview-reads";
 import { ClockSlot } from "@/components/overview/clock-slot";
 import { ReleaseNotesPopover } from "@/components/runners/release-notes-popover";
 import { type RunnerRef, useRunnersQuery, useUpdateAllOutdated } from "@/lib/query/use-runners-query";
-import { formatRelative } from "@repo/format";
 import { ArrowUpCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { notify } from "@repo/ui/notify";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
 
@@ -51,6 +50,7 @@ function VersionLink({ version }: { version: string }) {
  * mount (the changelog used to be fetched in an effect after the first paint).
  */
 export function VersionsPanel() {
+	const rel = useRelativeTime();
 	const { data: runnersData, isPending, isError, error, refetch } = useRunnersQuery();
 	const runners = runnersData?.runners;
 	const latestRelease = runnersData?.latestRelease ?? null;
@@ -60,7 +60,6 @@ export function VersionsPanel() {
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const tAll = useTranslations("runners");
 	const t = useTranslations("runners.versions");
-	const formatLocale = useFormatLocale();
 
 	// Runners not on the latest release, and the subset we can roll in place (deployed, i.e. have a
 	// deploy config). UPDATE re-mints a fresh token, so no stored token is needed. The rest need a
@@ -140,7 +139,7 @@ export function VersionsPanel() {
 						<span className="text-ui-xs text-muted-foreground">
 							{t.rich("released", {
 								when: () => (
-									<ClockSlot sizer={RELATIVE_SIZER} render={() => formatRelative(latestRelease.released_at, undefined, formatLocale)} />
+									<ClockSlot sizer={RELATIVE_SIZER} render={() => rel(latestRelease.released_at)} />
 								),
 							})}
 						</span>
@@ -206,7 +205,7 @@ export function VersionsPanel() {
 										<ClockSlot
 											sizer={RELATIVE_SIZER}
 											className="font-mono text-ui-2xs text-muted-foreground"
-											render={() => formatRelative(r.released_at, undefined, formatLocale)}
+											render={() => rel(r.released_at)}
 										/>
 									</div>
 								</li>

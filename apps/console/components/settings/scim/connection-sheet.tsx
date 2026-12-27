@@ -17,7 +17,7 @@
 // live, so a lapsed organization can still shut off what it set up (Q20, Q10). The seat note is
 // staff-only (Q7), so it is not drawn here.
 
-import { formatDate, formatRelative } from "@repo/format";
+import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { CopyButton } from "@repo/ui/copy-button";
 import { DetailSheet } from "@repo/ui/detail-sheet";
@@ -52,6 +52,7 @@ import {
 } from "./scim-copy";
 import { ScimEvents } from "./scim-events";
 import { ScimNotice } from "./scim-notice";
+import { RelativeTime } from "@/components/time/relative-time";
 
 /** What the sheet may do, decided by the section from the bootstrap. */
 export interface ScimPermissions {
@@ -386,7 +387,7 @@ function credentialColumns({
 			id: "lastUsed",
 			header: t("col.lastUsed"),
 			accessorFn: (row) => row.lastUsedAt ?? "",
-			cell: ({ row }) => (row.original.lastUsedAt ? formatRelative(row.original.lastUsedAt, undefined, dateLocaleFor(locale)) : t("never")),
+			cell: ({ row }) => (row.original.lastUsedAt ? <RelativeTime at={row.original.lastUsedAt} /> : t("never")),
 		},
 		{
 			id: "actions",

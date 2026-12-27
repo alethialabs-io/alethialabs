@@ -10,7 +10,7 @@
 // control id and severity in one quiet line last. After the apply, two rows that are not catalog
 // controls: the drift check and the image scan. One line at the end says what no check sees.
 
-import { formatDate, formatRelative } from "@repo/format";
+import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { SegmentedControl } from "@repo/ui/segmented-control";
 import { StatusBadge } from "@repo/ui/status-badge";
@@ -37,6 +37,7 @@ import {
 } from "./evidence-dialog";
 import { VulnFindings } from "./vuln-findings";
 import { WindowEmpty } from "./window-states";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** What a row's result word is. */
 export type CheckResult = "passed" | "failed" | "excepted" | "notJudged" | "warning";
@@ -119,6 +120,7 @@ export function ChecksDialog({
 	/** Opens the Exception window's `new` step for the stopped attempt. */
 	onDeployWithException: () => void;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("evidence.checksWindow");
 	const tc = useTranslations("evidence.checks");
 	const locale = useFormatLocale();
@@ -151,7 +153,7 @@ export function ChecksDialog({
 			note: !drift
 				? t("matchesNever")
 				: drift.inSync
-					? t("matchesYes", { when: formatRelative(drift.scannedAt, undefined, locale) })
+					? t("matchesYes", { when: rel(drift.scannedAt) })
 					: t("matchesNo", { count: drift.drifted }),
 		});
 		const sec = row.security;

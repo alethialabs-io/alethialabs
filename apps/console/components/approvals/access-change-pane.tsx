@@ -16,7 +16,7 @@
 // their permissions and entitlement; the answer is the request as it then stands — Applied, or Not
 // applied with the write's own reason.
 
-import { formatDate, formatMinutes, formatRelative } from "@repo/format";
+import { formatDate, formatMinutes } from "@repo/format";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { SectionHeading } from "@repo/ui/section-heading";
@@ -50,6 +50,7 @@ import { requestedThrough } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { KeyCap } from "./approvals-keys";
 import { FullReviewLink, LinkCopy, type LinkCopyHandle } from "./link-copy";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** An access change request's status as a badge. */
 function AccessChangeStatusBadge({ status }: { status: AccessChangeItem["status"] }) {
@@ -76,11 +77,11 @@ export interface AccessChangePaneProps {
 
 /** The loaded access change in the pane: header, the change, who asked, the note, the decision. */
 export function AccessChangePane({ data, href, copyRef, decisionRef, openedAt, onDecided, onNext, raced, reviewHref }: AccessChangePaneProps) {
+	const rel = useRelativeTime();
 	const { request } = data;
 	const t = useTranslations("approvals.access");
 	const ts = useTranslations("approvals.pane");
 	const words = useApprovalWords();
-	const formatLocale = useFormatLocale();
 	const through = requestedThrough(request, words);
 	const groupMappingChange = previewedGroupMappingChange(request.feature, request.change);
 	const [flash, setFlash] = useState(false);
@@ -101,7 +102,7 @@ export function AccessChangePane({ data, href, copyRef, decisionRef, openedAt, o
 					<p className="mt-1 flex flex-wrap items-center gap-2 text-ui-sm text-text-secondary">
 						<RequesterMark approval={request} />
 						{ts("requestedBy", {
-							when: formatRelative(request.created_at, undefined, formatLocale),
+							when: rel(request.created_at),
 							who: request.requester_name ?? t("aMember"),
 							through: through.name,
 						})}

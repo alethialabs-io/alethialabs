@@ -19,6 +19,7 @@ import {
 	stateForProject,
 } from "@/components/onboarding/setup-steps";
 import type { ProjectFirstRun } from "@/lib/onboarding/first-run";
+import { formatRelative } from "@repo/format";
 
 /** The steps in English: tests/setup.ts makes the translator the real English catalogue's. */
 const t = translatorFor("onboarding.setupGuide");
@@ -28,7 +29,7 @@ const NOW = new Date("2026-12-26T12:00:00Z");
 
 /** `getSetupSteps` with the English translator and the fixed clock. */
 function getSetupSteps(state: GettingStartedState | null, picked: Parameters<typeof stepsWith>[3] = null) {
-	return stepsWith("acme", state, t, picked, NOW);
+	return stepsWith("acme", state, t, picked, (at) => formatRelative(at, NOW));
 }
 
 /** A project that has never been previewed or deployed. */
