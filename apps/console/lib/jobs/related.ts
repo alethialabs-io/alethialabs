@@ -22,6 +22,7 @@ import "server-only";
 import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { ActionRefusal } from "@/lib/actions/result";
 import { authorize } from "@/lib/authz/guard";
+import type { Actor } from "@/lib/authz/types";
 import { type Tx, withScope } from "@/lib/db";
 import { auditLog, jobs } from "@/lib/db/schema";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
@@ -77,7 +78,14 @@ export function median(values: readonly number[]): number | null {
 
 /** The related-jobs read for job `jobId`; refuses a job the reader cannot see as not found. */
 export async function readJobRelated(jobId: string): Promise<JobRelated> {
-	const actor = await authorize("view", { type: "job", id: jobId });
+	return readJobRelatedAs(await authorize("view", { type: "job", id: jobId }), jobId);
+}
+
+/**
+ * {@link readJobRelated} for an actor the caller already authorized — the CLI route
+ * (`GET /api/cli/jobs/{id}/related`), whose credential is not a console session.
+ */
+export async function readJobRelatedAs(actor: Actor, jobId: string): Promise<JobRelated> {
 	const visible = await jobVisibleTo(actor);
 	return withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
 		const [job] = await tx

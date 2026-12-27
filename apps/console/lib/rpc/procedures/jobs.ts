@@ -12,12 +12,12 @@ import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import type { Actor, BulkCheck } from "@/lib/authz/types";
 import { deploymentMode } from "@/lib/billing/config";
-import { getServiceDb, withScope } from "@/lib/db";
+import { getServiceDb, type Tx, withScope } from "@/lib/db";
 import { applyApprovals, jobLogs, jobs, projectCluster, projectEnvironments, projects, runners } from "@/lib/db/schema";
 import { buildJobChanges, type ChangeJobRef, type JobChanges } from "@/lib/jobs/changes";
 import { permissionToCancel, rerunRouteOf } from "@/lib/jobs/operation";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
-import { readJobRelated } from "@/lib/jobs/related";
+import { type JobRelated, readJobRelated, readJobRelatedAs } from "@/lib/jobs/related";
 import {
 	findInJobLog,
 	LOG_FIND_MAX_CHARS,
@@ -286,47 +286,7 @@ export async function readJobDetail(jobId: string) {
 			.where(and(eq(jobs.id, jobId), visible))
 			.limit(1);
 		if (!row) return null;
-		let approval: JobApproval | null = null;
-		// A succeeded plan reads the newest request made from it; a deploy or destroy reads the request
-		// it consumed (Jobs S2). Reached only for a job the reader may see; the approval rows follow
-		// their plan (RLS).
-		const requestOf =
-			row.job.job_type === "PLAN" && row.job.status === "SUCCESS"
-				? eq(applyApprovals.plan_job_id, jobId)
-				: row.job.approval_id
-					? eq(applyApprovals.id, row.job.approval_id)
-					: null;
-		if (requestOf) {
-			const [request] = await tx
-				.select({
-					id: applyApprovals.id,
-					plan_job_id: applyApprovals.plan_job_id,
-					plan_sha256: applyApprovals.plan_sha256,
-					operation: applyApprovals.operation,
-					status: applyApprovals.status,
-					created_at: applyApprovals.created_at,
-					expires_at: applyApprovals.expires_at,
-					decided_at: applyApprovals.decided_at,
-					consumed_job_id: applyApprovals.consumed_job_id,
-				})
-				.from(applyApprovals)
-				.where(requestOf)
-				.orderBy(desc(applyApprovals.created_at))
-				.limit(1);
-			if (request) {
-				approval = {
-					id: request.id,
-					plan_job_id: request.plan_job_id,
-					plan_sha256: request.plan_sha256,
-					operation: request.operation,
-					status: request.status,
-					requested_at: request.created_at.toISOString(),
-					expires_at: request.expires_at.toISOString(),
-					decided_at: request.decided_at?.toISOString() ?? null,
-					consumed_job_id: request.consumed_job_id,
-				};
-			}
-		}
+		const approval = await readJobApprovalOf(tx, row.job);
 		return { row, approval };
 	});
 	if (found === null) return null;
@@ -344,6 +304,81 @@ export async function readJobDetail(jobId: string) {
 		approval: found.approval,
 		can,
 	};
+}
+
+/**
+ * The approval request a job carries (Jobs S2): a succeeded plan reads the newest request made from
+ * it; a deploy or destroy reads the request it consumed; every other job reads null without a query.
+ * Call it only for a job the reader may see; the approval rows follow their plan (RLS).
+ */
+export async function readJobApprovalOf(
+	tx: Tx,
+	job: { id: string; job_type: string; status: string; approval_id: string | null },
+): Promise<JobApproval | null> {
+	const requestOf =
+		job.job_type === "PLAN" && job.status === "SUCCESS"
+			? eq(applyApprovals.plan_job_id, job.id)
+			: job.approval_id
+				? eq(applyApprovals.id, job.approval_id)
+				: null;
+	if (!requestOf) return null;
+	const [request] = await tx
+		.select({
+			id: applyApprovals.id,
+			plan_job_id: applyApprovals.plan_job_id,
+			plan_sha256: applyApprovals.plan_sha256,
+			operation: applyApprovals.operation,
+			status: applyApprovals.status,
+			created_at: applyApprovals.created_at,
+			expires_at: applyApprovals.expires_at,
+			decided_at: applyApprovals.decided_at,
+			consumed_job_id: applyApprovals.consumed_job_id,
+		})
+		.from(applyApprovals)
+		.where(requestOf)
+		.orderBy(desc(applyApprovals.created_at))
+		.limit(1);
+	if (!request) return null;
+	return {
+		id: request.id,
+		plan_job_id: request.plan_job_id,
+		plan_sha256: request.plan_sha256,
+		operation: request.operation,
+		status: request.status,
+		requested_at: request.created_at.toISOString(),
+		expires_at: request.expires_at.toISOString(),
+		decided_at: request.decided_at?.toISOString() ?? null,
+		consumed_job_id: request.consumed_job_id,
+	};
+}
+
+/**
+ * What surrounds a job, for a reader outside the page (`alethia jobs get`, the remote MCP's
+ * `get_resource`): its related jobs (`readJobRelatedAs`: the plan → deploy → drift chain, the re-run
+ * lineage, the typical duration, design writes since) and its approval request
+ * ({@link readJobApprovalOf}). Null when the job is not visible to `actor`. Read-only: nothing here
+ * decides a request.
+ */
+export async function readJobConnectionsAs(
+	actor: Actor,
+	jobId: string,
+): Promise<{ related: JobRelated; approval: JobApproval | null } | null> {
+	const visible = await jobVisibleTo(actor);
+	const found = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
+		const [job] = await tx
+			.select({ id: jobs.id, job_type: jobs.job_type, status: jobs.status, approval_id: jobs.approval_id })
+			.from(jobs)
+			.where(and(eq(jobs.id, jobId), visible))
+			.limit(1);
+		return job ? { approval: await readJobApprovalOf(tx, job) } : null;
+	});
+	if (found === null) return null;
+	return { related: await readJobRelatedAs(actor, jobId), approval: found.approval };
+}
+
+/** {@link readJobConnectionsAs} for the console session's actor. */
+export async function readJobConnections(jobId: string) {
+	return readJobConnectionsAs(await authorize("view", { type: "job", id: jobId }), jobId);
 }
 
 /** A job as the detail page reads it (see {@link readJobDetail}). */
