@@ -15,7 +15,7 @@
 // of the route's budget. What it cannot test is the sharing, the atomicity or the fail mode; those
 // are tests/integration/rate-limit.test.ts's, against real Postgres.
 
-import type { RateLimitOptions, RateLimitResult } from "@/lib/rate-limit";
+import type { PeekRateLimitOptions, RateLimitOptions, RateLimitResult } from "@/lib/rate-limit";
 
 /** The limiter half of lib/rate-limit.ts (the routes never call the sweep), over one fresh map. */
 export function memoryRateLimitModule() {
@@ -38,5 +38,16 @@ export function memoryRateLimitModule() {
 		return { ok: true, remaining: limit - hits - 1 };
 	}
 
-	return { checkRateLimit };
+	/** The hits in one window, read without counting, mirroring the real limiter's peek. */
+	async function peekRateLimit(
+		key: string,
+		windowMs: number,
+		options: PeekRateLimitOptions = {},
+	): Promise<number | null> {
+		const now = (options.now ?? new Date()).getTime() - (options.windowsBack ?? 0) * windowMs;
+		const windowStart = Math.floor(now / windowMs) * windowMs;
+		return buckets.get(`${key}\u0000${windowStart}`) ?? 0;
+	}
+
+	return { checkRateLimit, peekRateLimit };
 }
