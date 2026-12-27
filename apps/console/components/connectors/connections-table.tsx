@@ -11,7 +11,7 @@
 // Org-wide pill, no description. A healthy row's State cell is empty; only a state that wants a person
 // says anything.
 
-import { type DateLocale, formatRelative } from "@repo/format";
+import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import {
 	DropdownMenu,
@@ -23,6 +23,7 @@ import {
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/table";
+import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
 import { MoreHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -51,12 +52,40 @@ function ConnectionMark({ row, size = 18 }: { row: ConnectionRow; size?: number 
 	return <ConnectorIcon src={row.iconUrl} name={row.title} size={size} />;
 }
 
+/** The widest relative time the Added cell prints, so its slot is that wide before the clock is read. */
+const RELATIVE_SIZER = "less than a minute ago";
+
 /** "You · 3 days ago", "Maria · 3 days ago", "3 days ago", or nothing when neither is known. */
-function addedText(t: ConnectorsT, row: ConnectionRow, locale: DateLocale): string {
-	const who = row.added.by ? (row.added.by.self ? t("added.you") : row.added.by.name) : null;
-	const when = row.added.at ? formatRelative(row.added.at, undefined, locale) : null;
+function addedText(t: ConnectorsT, who: string | null, when: string | null): string {
 	if (who && when) return t("added.byWhen", { who, when });
 	return who ?? when ?? "";
+}
+
+/**
+ * A row's Added cell. Who added it is the same on the server and in the browser, so it renders at
+ * once; how long ago is read against the browser's clock only after hydration. Read during the
+ * server render, a connection added seconds earlier crosses a boundary ("less than a minute ago" →
+ * "1 minute ago") before the browser hydrates, the texts disagree, and React throws the page's
+ * server HTML away (#418 — the release gate's org sweep caught it on /connectors). Until then an
+ * invisible sizer holds the width the text will take, so the column does not move when it arrives.
+ */
+function AddedCell({ row }: { row: ConnectionRow }) {
+	const t = useTranslations("connectors");
+	const locale = useFormatLocale();
+	const hydrated = useHydrated();
+	const who = row.added.by ? (row.added.by.self ? t("added.you") : row.added.by.name) : null;
+	if (!row.added.at) return <>{addedText(t, who, null)}</>;
+	const when = hydrated ? formatRelative(row.added.at, undefined, locale) : null;
+	return (
+		<span className="inline-grid whitespace-nowrap">
+			<span aria-hidden className="invisible col-start-1 row-start-1">
+				{addedText(t, who, RELATIVE_SIZER)}
+			</span>
+			<time dateTime={row.added.at} className="col-start-1 row-start-1">
+				{addedText(t, who, when)}
+			</time>
+		</span>
+	);
 }
 
 /** What a row's menu may offer; the page decides which apply to the viewer. */
@@ -140,7 +169,6 @@ interface ConnectionsTableProps {
 /** The connections table: grouped rows, each opening its manage window from its name button. */
 export function ConnectionsTable({ rows, actions, pendingIds, highlightId, footer }: ConnectionsTableProps) {
 	const t = useTranslations("connectors");
-	const locale = useFormatLocale();
 	return (
 		<div className="overflow-hidden rounded-md border border-border">
 			<Table>
@@ -205,7 +233,7 @@ export function ConnectionsTable({ rows, actions, pendingIds, highlightId, foote
 										) : null}
 									</TableCell>
 									<TableCell className={cn(ADDED_COLUMN, "py-2 text-ui-sm text-text-secondary")}>
-										{addedText(t, row, locale)}
+										<AddedCell row={row} />
 									</TableCell>
 									<TableCell className="py-2">
 										{badge ? <StatusBadge status={state} tier={badge.tier} label={badge.label} /> : null}
