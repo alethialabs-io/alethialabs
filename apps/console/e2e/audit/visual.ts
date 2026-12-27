@@ -110,6 +110,15 @@ async function diffPngs(page: Page, expected: Buffer, actual: Buffer): Promise<{
  */
 const RUN_NAME = /e2e-\d{3}/i;
 
+/** A millisecond timestamp, as a seeded name carries it. */
+const MILLIS = /\d{13}/;
+
+/** A UUID, whose first eight characters a page may print on their own. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** An elapsed or remaining time in the console's short form: `0s`, `13m 7s`, `23h 45m`, `2d 4h`. */
+const DURATION = /\b\d+[dhms](?: \d+[hms])?\b/;
+
 /** The regions that change between runs, as locators on `page`. */
 function masksFor(page: Page, runStrings: readonly string[]): Locator[] {
 	const masks: Locator[] = [page.locator("time"), page.locator("img"), page.locator('[data-slot="avatar"]')];
@@ -118,6 +127,13 @@ function masksFor(page: Page, runStrings: readonly string[]): Locator[] {
 	// org switcher prints the org's NAME ("E2E e2e-1798…"), which is not its slug, and the account
 	// chip prints the persona's. Neither is a value the caller holds, so they are matched by shape.
 	masks.push(page.getByText(RUN_NAME));
+	// A seeded row's name carries the moment it was written ("Audit 1798402790286"), and a job is
+	// shown by its id's first eight characters as well as in full.
+	masks.push(page.getByText(MILLIS));
+	for (const s of runStrings) if (UUID.test(s)) masks.push(page.getByText(s.slice(0, 8), { exact: false }));
+	// How long ago, how long left, how long it took: "23h 45m left", "Queued 13m 7s", "SUCCESS 0s".
+	// They move with the clock between any two runs, and none is a `<time>`.
+	masks.push(page.getByText(DURATION));
 	return masks;
 }
 
