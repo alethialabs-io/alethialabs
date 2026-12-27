@@ -118,7 +118,7 @@ func TestReadSecurityPosture(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			newKubectlStub(t, tc.exit, stubRule{Match: "get vulnerabilityreports", Stdout: tc.stdout, Exit: tc.exit})
 			got := ReadSecurityPosture(io.Discard, io.Discard)
-			if got != tc.want {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("ReadSecurityPosture() = %#v, want %#v", got, tc.want)
 			}
 		})

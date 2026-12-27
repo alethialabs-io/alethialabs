@@ -358,7 +358,22 @@
 			"medium": "medium severity",
 			"low": "low severity"
 		},
-		"deployWithException": "Deploy with an exception…"
+		"deployWithException": "Deploy with an exception…",
+		"findings": {
+			"found": "Found",
+			"severity": {
+				"CRITICAL": "Critical",
+				"HIGH": "High"
+			},
+			"fixedIn": "{package} {installed}. Fixed in {fixed}.",
+			"noFix": "{package} {installed}. No fixed version has been released yet.",
+			"runsIn": "Runs in {workload}",
+			"capped": "These are the {shown} most severe of {total}.",
+			"noList": "The scan recorded counts only. The list of findings arrives with the next scan.",
+			"loadFailed": "Couldn't load the findings.",
+			"retry": "Try again",
+			"todo": "Rebuild each image on a version with the fix, then deploy. A finding with no fix stays until its maintainers release one, or until the package is removed from the image."
+		}
 	},
 	"driftWindow": {
 		"recheckQueued": "Drift check queued. This updates when it finishes.",
