@@ -264,7 +264,7 @@ describeIfDb("the catch-up of a rule just turned on", () => {
 		const binding = (environmentId: string, error: string) =>
 			db()
 				.insert(gitopsCredentialBindings)
-				.values({ environment_id: environmentId, org_id: ORG, subject: `s-${environmentId}`, audience: "a", repos: [], last_refresh_error: error });
+				.values({ environment_id: environmentId, org_id: ORG, subject: `s-${environmentId}`, audience: "a", repos: ["https://github.com/acme/apps"], last_refresh_error: error });
 		await binding(refused, "repo_not_installed");
 		await binding(retrying, "mint_unavailable");
 		await db()
