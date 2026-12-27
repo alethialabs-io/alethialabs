@@ -50,13 +50,13 @@ import { writeFileSync } from "node:fs";
 
 import { and, eq } from "drizzle-orm";
 
-import { mintServiceToken } from "@/lib/cli/service-token";
 import { getServiceDb } from "@/lib/db";
 import { profiles } from "@/lib/db/schema/accounts";
 import { classificationDimension, classificationValue } from "@/lib/db/schema/classification";
 import { slugSchema } from "@/lib/validations/classification";
 import { resolveOwner, seedOrgAndPeople } from "@/lib/seed/builders";
 import { makeIds } from "@/lib/seed/ids";
+import { resolveServerOnlyOutsideNext } from "./lib/server-only";
 
 /** Reads `--flag value` from argv, or a default. */
 function arg(name: string, fallback: string): string {
@@ -159,6 +159,11 @@ async function main(): Promise<void> {
 
 	await seedE2ERunDimension(db, orgId, ownerId, e2eRun);
 
+	// Minting a token records it, and that record reaches the alert pipeline and its plan gate, which
+	// read billing — modules that `import "server-only"`. Loaded after the resolver, never statically
+	// (scripts/lib/server-only.ts says why).
+	resolveServerOnlyOutsideNext("seed-cli-demo-token");
+	const { mintServiceToken } = await import("@/lib/cli/service-token");
 	const { token, token_prefix } = await mintServiceToken({
 		organizationId: orgId,
 		// Named for the run, so a token left behind in a shared database is attributable rather
