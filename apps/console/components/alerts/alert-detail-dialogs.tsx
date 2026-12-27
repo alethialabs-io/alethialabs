@@ -206,9 +206,17 @@ function AlertDialog({ id, canRespond, onClose }: { id: string; canRespond: bool
 						<SectionHeading level={3} title={t("happened")} />
 						<ul className="divide-y divide-border/60 rounded-md border border-border/60">
 							<TimelineRow when={when(a.firstAt)} mark={<Bell className="size-3.5" aria-hidden />}>
-								{t("raised")}{" "}
+								{a.caughtUp ? t("caughtUp") : t("raised")}{" "}
 								<span className="text-muted-foreground">
-									{builtin ? t("raisedBuiltin") : detail.rule ? t("raisedBy", { rule: detail.rule.name }) : ""}
+									{a.caughtUp
+										? detail.rule
+											? t("caughtUpBy", { rule: detail.rule.name })
+											: t("caughtUpRule")
+										: builtin
+											? t("raisedBuiltin")
+											: detail.rule
+												? t("raisedBy", { rule: detail.rule.name })
+												: ""}
 								</span>
 							</TimelineRow>
 							{signal?.kind !== "notice" && (

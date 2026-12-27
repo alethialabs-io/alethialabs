@@ -23,6 +23,7 @@ import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult, FieldRefusal } from "@/lib/actions/result";
 import { getChannelSender } from "@/lib/alerts/channels";
 import { eventMatches, isSecurityKey } from "@/lib/alerts/catalog";
+import { catchUpRules } from "@/lib/alerts/catch-up";
 import {
 	acknowledgeAlert,
 	type AlertChange,
@@ -751,7 +752,7 @@ export async function turnOnRecommendedRules(
 						.returning({ id: alertChannels.id });
 					destinationId = made.id;
 				}
-				if (missing.length === 0) return { created: [], destinationId };
+				if (missing.length === 0) return { created: [], destinationId, rules: [] };
 
 				await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`alerts-cap:policies:${actor.orgId}`}, 0))`);
 				if (existing.length + missing.length > ALERT_POLICIES_MAX) {
@@ -773,15 +774,22 @@ export async function turnOnRecommendedRules(
 							created_by: actor.userId,
 						})),
 					)
-					.returning({ id: alertRules.id, name: alertRules.name });
+					.returning({
+						id: alertRules.id,
+						name: alertRules.name,
+						enabled: alertRules.enabled,
+						event_patterns: alertRules.event_patterns,
+					});
 				const to = [destinationId, ...alsoTo.filter((id) => id !== destinationId)];
 				await tx
 					.insert(alertRuleChannels)
 					.values(rules.flatMap((r) => to.map((channel_id) => ({ rule_id: r.id, channel_id }))));
-				return { created: rules.map((r) => r.name), destinationId };
+				return { created: rules.map((r) => r.name), destinationId, rules };
 			});
 			invalidateOrgRules(actor.orgId);
-			return outcome;
+			// What is already true opens now, not at its next event (lib/alerts/catch-up.ts).
+			await catchUpRules(actor.orgId, outcome.rules);
+			return { created: outcome.created, destinationId: outcome.destinationId };
 		},
 	})(raw);
 }
@@ -858,6 +866,7 @@ export async function createPolicy(raw: z.input<typeof policyInputSchema>): Prom
 				return created;
 			});
 			invalidateOrgRules(actor.orgId);
+			await catchUpRules(actor.orgId, [{ id: rule.id, enabled: data.enabled, event_patterns: data.event_patterns }]);
 			return rule;
 		},
 	})(raw);
@@ -920,6 +929,9 @@ export async function updatePolicy(raw: z.input<typeof updatePolicyInput>): Prom
 				return rule;
 			});
 			invalidateOrgRules(actor.orgId);
+			// An edit that adds a signal, or saves the rule on, catches up what is already true; a condition
+			// the rule already has open is left as it is.
+			await catchUpRules(actor.orgId, [{ id: updated.id, enabled: data.enabled, event_patterns: data.event_patterns }]);
 			return updated;
 		},
 	})(raw);
@@ -939,10 +951,11 @@ export async function togglePolicy(raw: z.input<typeof policyEnabledInput>): Pro
 				.update(alertRules)
 				.set({ enabled: input.enabled, updated_at: new Date() })
 				.where(and(eq(alertRules.id, input.id), eq(alertRules.org_id, actor.orgId)))
-				.returning({ id: alertRules.id });
+				.returning({ id: alertRules.id, enabled: alertRules.enabled, event_patterns: alertRules.event_patterns });
 			if (!row) throw new ActionRefusal("not-found", POLICY_NOT_FOUND);
 			invalidateOrgRules(actor.orgId);
-			return row;
+			await catchUpRules(actor.orgId, [row]);
+			return { id: row.id };
 		},
 	})(raw);
 }
