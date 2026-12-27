@@ -44,10 +44,12 @@ test.describe("Connectors page", () => {
 		const picker = page.getByRole("dialog", { name: "Add connection" });
 		await expect(picker).toBeVisible();
 		await expect(page).toHaveURL(/[?&]add=1\b/);
-		// Optional kinds are behind one line until searched for.
-		await expect(picker.getByRole("option", { name: /Datadog/ })).toHaveCount(0);
-		await picker.getByRole("combobox", { name: "Search the catalogue" }).fill("Datadog");
-		await expect(picker.getByRole("option", { name: /Datadog/ })).toBeVisible();
+		// Optional kinds are behind one line until searched for. Docker Hub is a registry the beta
+		// catalogue offers; Datadog, which this used to search for, is unlisted for beta (#10069), so a
+		// search for it rightly finds nothing.
+		await expect(picker.getByRole("option", { name: /Docker Hub/ })).toHaveCount(0);
+		await picker.getByRole("combobox", { name: "Search the catalogue" }).fill("Docker Hub");
+		await expect(picker.getByRole("option", { name: /Docker Hub/ })).toBeVisible();
 		// The window is the URL: a reload reopens it.
 		await page.reload();
 		await expect(page.getByRole("dialog", { name: "Add connection" })).toBeVisible();
