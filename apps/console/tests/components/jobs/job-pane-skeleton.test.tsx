@@ -19,8 +19,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
+vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	useParams: () => ({ org: "acme", id: JOB_ID }),
+	usePathname: () => "/acme/~/jobs",
+	useSearchParams: () => new URLSearchParams(),
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 	notFound: () => {
 		throw new Error("notFound");
@@ -63,7 +66,7 @@ const BARE_JOB = {
 	config_snapshot: null,
 	execution_metadata: null,
 	approval: null,
-	can: { cancel: true, rerun: true, deploy: true },
+	can: { cancel: true, rerun: true, deploy: true, plan: true },
 };
 
 /** Renders the pane on its Details tab over a cache already holding what the server prefetched. */
@@ -71,6 +74,7 @@ function renderDetails(job: Record<string, unknown>) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: JOB_ID } }), job as never);
 	client.setQueryData(orpc.jobs.logsHead.queryKey({ input: { id: JOB_ID } }), { lines: [], lastId: 0, final: true });
+	client.setQueryData(orpc.jobs.changes.queryKey({ input: { id: JOB_ID } }), null);
 	return render(
 		<QueryClientProvider client={client}>
 			<JobPane
