@@ -23,17 +23,30 @@ function approvalsBase(orgSlug: string): string {
 }
 
 /**
- * The inbox in org `orgSlug` with approval `id` open (`?selected=<id>`, the list standard's
- * selected-row param). With no `id`, the inbox itself.
+ * The inbox's param naming its tab, and the one tab a link may name: a request that is no longer
+ * waiting is a row of Decided, so a link to it opens there and the rail shows it beside its pane.
  */
-export function approvalsPath(orgSlug: string, id?: string): string {
-	const base = approvalsBase(orgSlug);
-	return id ? `${base}?${SELECTION_PARAM}=${encodeURIComponent(id)}` : base;
+const VIEW_PARAM = "view";
+/** The tab a link to a decided request opens on. */
+type InboxLinkTab = "decided";
+
+/** `?view=<tab>&` for a link that names a tab, or nothing (the inbox opens on Waiting on you). */
+function tabQuery(tab: InboxLinkTab | undefined): string {
+	return tab ? `${VIEW_PARAM}=${tab}&` : "";
 }
 
-/** The inbox in org `orgSlug` with access change `id` open (`?change=<id>`). */
-export function accessChangeInboxPath(orgSlug: string, id: string): string {
-	return `${approvalsBase(orgSlug)}?${ACCESS_CHANGE_PARAM}=${encodeURIComponent(id)}`;
+/**
+ * The inbox in org `orgSlug` with approval `id` open (`?selected=<id>`, the list standard's
+ * selected-row param), on tab `tab` when given. With no `id`, the inbox itself.
+ */
+export function approvalsPath(orgSlug: string, id?: string, tab?: InboxLinkTab): string {
+	const base = approvalsBase(orgSlug);
+	return id ? `${base}?${tabQuery(tab)}${SELECTION_PARAM}=${encodeURIComponent(id)}` : base;
+}
+
+/** The inbox in org `orgSlug` with access change `id` open (`?change=<id>`), on tab `tab` when given. */
+export function accessChangeInboxPath(orgSlug: string, id: string, tab?: InboxLinkTab): string {
+	return `${approvalsBase(orgSlug)}?${tabQuery(tab)}${ACCESS_CHANGE_PARAM}=${encodeURIComponent(id)}`;
 }
 
 /** The full review of approval `id` in org `orgSlug`. */
