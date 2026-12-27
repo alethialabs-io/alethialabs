@@ -39,7 +39,7 @@ import { dispatchDeliveries } from "./dispatch";
 import { DESTINATION_FAILING_KEY } from "./signals";
 
 /** The destination types told about every resolve, whatever the rule says: their incident must close. */
-export const ALWAYS_TOLD_ON_RESOLVE: ReadonlySet<AlertChannelType> = new Set<AlertChannelType>(["pagerduty"]);
+export const ALWAYS_TOLD_ON_RESOLVE: ReadonlySet<AlertChannelType> = new Set<AlertChannelType>(["pagerduty", "incident_io"]);
 
 /** How long a resolved alert is kept. */
 export const ALERT_RETENTION_DAYS = 90;

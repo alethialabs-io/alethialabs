@@ -33,8 +33,10 @@ import {
 } from "@/lib/alerts/lifecycle";
 import { isRetiredChannelType, RETIRED_TYPE_MESSAGE } from "@/lib/alerts/destination-types";
 import {
+	destinationPresent,
 	destinationRefusal,
 	editedDestinationSecret,
+	missingDestinationMessage,
 	newDestinationSecret,
 	overlapEndedSecret,
 	rotatedDestinationSecret,
@@ -216,14 +218,8 @@ async function createChannel(data: ChannelInput): Promise<AddChannelOutcome> {
 	if (data.type !== "email" && !isCredEncryptionConfigured()) {
 		return { added: false, error: ENCRYPTION_KEY_ERROR };
 	}
-	if (!channelDestinationPresent(data)) {
-		return {
-			added: false,
-			error:
-				data.type === "pagerduty"
-					? "PagerDuty needs an integration routing key."
-					: "Email needs a recipient; the others need a destination URL.",
-		};
+	if (!destinationPresent(draftOf(data))) {
+		return { added: false, error: missingDestinationMessage(draftOf(data)) };
 	}
 
 	// failOpen: this limit is a courtesy — it damps repeat test deliveries to an endpoint the org itself
@@ -319,7 +315,7 @@ export async function updateChannel(
 async function rewriteChannel({ id, ...data }: z.output<typeof updateChannelInput>): Promise<{ id: string }> {
 	const actor = await managingActor();
 	// Only blocks when new secret fields are supplied (a blank URL keeps the old one).
-	if (data.type !== "email" && Boolean(data.secret?.url || data.secret?.routingKey) && !isCredEncryptionConfigured()) {
+	if (data.type !== "email" && Boolean(data.secret?.url || data.secret?.routingKey || data.secret?.token) && !isCredEncryptionConfigured()) {
 		throw new ActionRefusal("conflict", ENCRYPTION_KEY_ERROR);
 	}
 	const db = getServiceDb();
@@ -650,6 +646,7 @@ function draftOf(data: ChannelInput) {
 		recipients: data.recipients,
 		url: data.secret?.url,
 		routingKey: data.secret?.routingKey,
+		token: data.secret?.token,
 	};
 }
 
@@ -665,13 +662,6 @@ async function channelIsRetired(orgId: string, id: string): Promise<boolean> {
 		.where(and(eq(alertChannels.id, id), eq(alertChannels.org_id, orgId)))
 		.limit(1);
 	return Boolean(row?.retired);
-}
-
-/** Whether the input carries a usable destination for its transport. */
-function channelDestinationPresent(data: ChannelInput): boolean {
-	if (data.type === "email") return (data.recipients?.length ?? 0) > 0;
-	if (data.type === "pagerduty") return Boolean(data.secret?.routingKey);
-	return Boolean(data.secret?.url);
 }
 
 // ── Recommended rules ───────────────────────────────────────────────────────────

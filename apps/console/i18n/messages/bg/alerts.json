@@ -16,7 +16,7 @@
 		"policies": "Правила",
 		"policiesDescription": "Правилото следи набор от събития и ги насочва към канали.",
 		"channels": "Канали",
-		"channelsDescription": "Каналите са накъдето отиват сигналите — имейл, webhooks, PagerDuty, Microsoft Teams, Google Chat или Mattermost.",
+		"channelsDescription": "Каналите са накъдето отиват сигналите — имейл, webhooks, PagerDuty, incident.io, Microsoft Teams, Google Chat или Mattermost.",
 		"activity": "Активност",
 		"activityDescription": "Дневникът на доставките — всяко изпратено известие, със статуса на повторните опити.",
 		"docs": "Документация"
@@ -61,6 +61,9 @@
 		"routingKey": "Поставете routing key-а на интеграцията.",
 		"urlRequired": "Нужен е URL адрес за доставка.",
 		"urlInvalid": "Въведете валиден URL адрес.",
+		"sourceRequired": "Поставете URL адреса на източника на сигнали.",
+		"sourceInvalid": "Това не е URL адрес на HTTP източник на сигнали в incident.io. Той е https://api.incident.io/v2/alert_events/http/, последван от идентификатора на конфигурацията на източника.",
+		"tokenRequired": "Поставете тайния token на източника на сигнали.",
 		"policyName": "Дайте име на правилото",
 		"event": "Изберете поне едно събитие.",
 		"channel": "Свържете поне един канал."
@@ -71,7 +74,7 @@
 		"add": "Добавете канал",
 		"loadFailed": "Каналите не се заредиха",
 		"emptyTitle": "Още нямате канали",
-		"emptyDescription": "Каналите са мястото, където се доставят сигналите — имейл, подписан webhook, PagerDuty или чат канал. Добавете един, за да започнете.",
+		"emptyDescription": "Каналите са мястото, където се доставят сигналите — имейл, подписан webhook, PagerDuty, incident.io или чат канал. Добавете един, за да започнете.",
 		"searchPlaceholder": "Филтрирайте каналите по име или транспорт…",
 		"configured": "Настроени канали",
 		"noun": "канали",
@@ -100,6 +103,10 @@
 		"configuration": "Настройка",
 		"needsKey": "Този транспорт пази тайна, а за нея е нужен ключ за криптиране. Задайте <code>ALETHIA_CRED_ENCRYPTION_KEY</code> и рестартирайте или използвайте имейл канал.",
 		"routingKey": "Routing key на интеграцията",
+		"alertSourceUrl": "URL адрес на източника на сигнали",
+		"alertSourceUrlHelp": "Може и само идентификаторът на конфигурацията.",
+		"alertSourceToken": "Таен token",
+		"alertSourceTokenPlaceholder": "Показва се до URL адреса в incident.io",
 		"keepCurrentMasked": "•••••• (оставете празно, за да запазите текущия)",
 		"keepCurrent": "Оставете празно, за да запазите текущия",
 		"storedEncrypted": "•••••• (запазен, криптиран)",
@@ -180,6 +187,12 @@
 			"desc": "Пуска и затваря инциденти в PagerDuty през routing key на интеграция.",
 			"placeholder": "Routing key на интеграцията",
 			"help": "В PagerDuty: Integrations → Events API v2 на услугата — поставете нейния Integration Key."
+		},
+		"incident_io": {
+			"transport": "HTTP източник на сигнали",
+			"desc": "Пускане и затваряне на сигнали в incident.io чрез HTTP източник на сигнали.",
+			"placeholder": "https://api.incident.io/v2/alert_events/http/…",
+			"help": "В incident.io: Alerts → Sources → Create source → HTTP — копирайте показаните URL адрес и таен token."
 		}
 	},
 	"sheet": {
@@ -202,7 +215,8 @@
 		"teams": "В Teams: създайте workflow от шаблона <ui>Send webhook alerts to a channel</ui> (тригер: <em>When a Teams webhook request is received</em>) и поставете неговия URL. <link>Ръководство на Microsoft</link>",
 		"mattermost": "В Mattermost: <ui>Integrations → Incoming Webhooks → Add</ui>, после поставете URL-а.",
 		"googlechat": "В Google Chat пространство: <ui>Apps & integrations → Webhooks</ui>, добавете един и копирайте URL-а му.",
-		"pagerduty": "В PagerDuty: интеграцията <ui>Integrations → Events API v2</ui> на услугата — копирайте нейния <em>Integration Key</em>. Това е ключ само за изпращане, който може да се отнеме (не е токен на акаунта), и се пази криптиран."
+		"pagerduty": "В PagerDuty: интеграцията <ui>Integrations → Events API v2</ui> на услугата — копирайте нейния <em>Integration Key</em>. Това е ключ само за изпращане, който може да се отнеме (не е токен на акаунта), и се пази криптиран.",
+		"incident_io": "В incident.io: <ui>Alerts → Sources → Create source → HTTP</ui>. Страницата за настройка показва <em>URL адреса</em> и <em>тайния token</em>; поставете и двете. Token-ът се изпраща в заглавката Authorization, никога в URL адреса, и се пази шифрован. Тестът пуска сигнал и веднага го затваря. <link>Ръководството на incident.io</link>"
 	},
 	"verify": {
 		"verifying": "Проверяваме…",
@@ -648,6 +662,8 @@
 		"whyRecipients": "Изберете поне един човек.",
 		"whyKey": "Попълнете ключа.",
 		"whyUrl": "Попълнете URL адреса.",
+		"whySource": "Попълнете URL адреса на източника на сигнали.",
+		"whyToken": "Попълнете тайния token.",
 		"whyEncryption": "Съхранението на тайни не е настроено на този сървър.",
 		"builtin": "Вградена. Не може да бъде изтрита или редактирана.",
 		"type": "Тип",
@@ -692,6 +708,7 @@
 		"loneBodyNotices": "Изпраща само тук, а съобщенията никога не се показват в приложението. Първо добавете друга дестинация, ако някой все пак трябва да бъде уведомен.",
 		"historyKept": "Историята на доставките се пази 90 дни.",
 		"pagerdutyOpen": "Вече отворените инциденти в PagerDuty остават отворени; приключете ги там.",
+		"incidentIoOpen": "Сигналите, които вече са пуснати в incident.io, остават отворени; затворете ги там.",
 		"pauseInstead": "Пауза вместо това",
 		"pauseConfirm": "Пауза",
 		"deleteConfirm": "Изтрийте дестинацията",

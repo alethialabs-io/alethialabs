@@ -16,7 +16,7 @@
 		"policies": "Policies",
 		"policiesDescription": "A policy watches a set of events and routes them to channels.",
 		"channels": "Channels",
-		"channelsDescription": "Channels are where alerts go — email, webhooks, PagerDuty, Microsoft Teams, Google Chat or Mattermost.",
+		"channelsDescription": "Channels are where alerts go — email, webhooks, PagerDuty, incident.io, Microsoft Teams, Google Chat or Mattermost.",
 		"activity": "Activity",
 		"activityDescription": "The delivery ledger — every notification routed, with retry status.",
 		"docs": "Docs"
@@ -61,6 +61,9 @@
 		"routingKey": "Paste the integration routing key.",
 		"urlRequired": "A destination URL is required.",
 		"urlInvalid": "Enter a valid URL.",
+		"sourceRequired": "Paste the alert source's URL.",
+		"sourceInvalid": "This is not an incident.io HTTP alert source URL. It is https://api.incident.io/v2/alert_events/http/ followed by the source's config ID.",
+		"tokenRequired": "Paste the alert source's secret token.",
 		"policyName": "Name your policy",
 		"event": "Pick at least one event.",
 		"channel": "Bind at least one channel."
@@ -71,7 +74,7 @@
 		"add": "Add channel",
 		"loadFailed": "Couldn't load channels",
 		"emptyTitle": "No channels yet",
-		"emptyDescription": "Channels are where alerts get delivered — email, a signed webhook, PagerDuty or a chat channel. Add one to start.",
+		"emptyDescription": "Channels are where alerts get delivered — email, a signed webhook, PagerDuty, incident.io or a chat channel. Add one to start.",
 		"searchPlaceholder": "Filter channels by name or transport…",
 		"configured": "Configured channels",
 		"noun": "channels",
@@ -100,6 +103,10 @@
 		"configuration": "Configuration",
 		"needsKey": "This transport stores a secret, which needs an encryption key. Set <code>ALETHIA_CRED_ENCRYPTION_KEY</code> and restart, or use an Email channel.",
 		"routingKey": "Integration routing key",
+		"alertSourceUrl": "Alert source URL",
+		"alertSourceUrlHelp": "The config ID on its own works too.",
+		"alertSourceToken": "Secret token",
+		"alertSourceTokenPlaceholder": "Shown beside the URL in incident.io",
 		"keepCurrentMasked": "•••••• (leave blank to keep current)",
 		"keepCurrent": "Leave blank to keep current",
 		"storedEncrypted": "•••••• (stored, encrypted)",
@@ -180,6 +187,12 @@
 			"desc": "Trigger and resolve PagerDuty incidents via an integration routing key.",
 			"placeholder": "Integration routing key",
 			"help": "In PagerDuty: a service's Integrations → Events API v2 integration — paste its Integration Key."
+		},
+		"incident_io": {
+			"transport": "HTTP alert source",
+			"desc": "Fire and resolve alerts in incident.io through an HTTP alert source.",
+			"placeholder": "https://api.incident.io/v2/alert_events/http/…",
+			"help": "In incident.io: Alerts → Sources → Create source → HTTP — copy the URL and the secret token it shows."
 		}
 	},
 	"sheet": {
@@ -202,7 +215,8 @@
 		"teams": "In Teams: create a workflow from the template <ui>Send webhook alerts to a channel</ui> (trigger: <em>When a Teams webhook request is received</em>) and paste its URL. <link>Microsoft's guide</link>",
 		"mattermost": "In Mattermost: <ui>Integrations → Incoming Webhooks → Add</ui>, then paste the URL.",
 		"googlechat": "In a Google Chat space: <ui>Apps & integrations → Webhooks</ui>, add one and copy its URL.",
-		"pagerduty": "In PagerDuty: a service's <ui>Integrations → Events API v2</ui> integration — copy its <em>Integration Key</em>. It's a send-only, revocable key (not an account token), encrypted at rest."
+		"pagerduty": "In PagerDuty: a service's <ui>Integrations → Events API v2</ui> integration — copy its <em>Integration Key</em>. It's a send-only, revocable key (not an account token), encrypted at rest.",
+		"incident_io": "In incident.io: <ui>Alerts → Sources → Create source → HTTP</ui>. Its setup page shows the <em>URL</em> and a <em>secret token</em>; paste both. The token is sent in the Authorization header, never in the URL, and is encrypted at rest. The test fires an alert and resolves it at once. <link>incident.io's guide</link>"
 	},
 	"verify": {
 		"verifying": "Verifying…",
@@ -648,6 +662,8 @@
 		"whyRecipients": "Choose at least one person.",
 		"whyKey": "Fill in the key.",
 		"whyUrl": "Fill in the URL.",
+		"whySource": "Fill in the alert source URL.",
+		"whyToken": "Fill in the secret token.",
 		"whyEncryption": "Secret storage is not set up on this server.",
 		"builtin": "Built in. It can't be deleted or edited.",
 		"type": "Type",
@@ -692,6 +708,7 @@
 		"loneBodyNotices": "It sends only here, and notices never appear in-app. Add another destination to it first if someone should still be told.",
 		"historyKept": "Its delivery history is kept for 90 days.",
 		"pagerdutyOpen": "Incidents already open in PagerDuty stay open; resolve them there.",
+		"incidentIoOpen": "Alerts already firing in incident.io stay open; resolve them there.",
 		"pauseInstead": "Pause instead",
 		"pauseConfirm": "Pause",
 		"deleteConfirm": "Delete destination",

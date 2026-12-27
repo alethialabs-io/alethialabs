@@ -19,6 +19,9 @@ export function useChannelFormMessages(): ChannelFormMessages {
 			routingKeyRequired: t("routingKey"),
 			urlRequired: t("urlRequired"),
 			urlInvalid: t("urlInvalid"),
+			sourceRequired: t("sourceRequired"),
+			sourceInvalid: t("sourceInvalid"),
+			tokenRequired: t("tokenRequired"),
 		}),
 		[t],
 	);

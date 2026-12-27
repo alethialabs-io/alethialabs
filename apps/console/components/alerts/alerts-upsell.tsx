@@ -22,7 +22,7 @@ import { SectionHeading } from "@repo/ui/section-heading";
 import { StatusBadge } from "@repo/ui/status-badge";
 
 /** The destinations the head names, in the order an on-call team reaches for them. */
-const SHOWN_DESTINATIONS: readonly AlertChannelType[] = ["pagerduty", "teams", "googlechat", "mattermost", "webhook", "email"];
+const SHOWN_DESTINATIONS: readonly AlertChannelType[] = ["pagerduty", "incident_io", "teams", "googlechat", "mattermost", "webhook", "email"];
 
 /** The example's open alerts: a signal from the catalogue, where it is, and how loud. */
 const EXAMPLE_OPEN: ReadonlyArray<{ signal: MapSignalId; where: string; severity: AlertSeverity }> = [
