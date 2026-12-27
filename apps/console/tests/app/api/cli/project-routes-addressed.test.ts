@@ -166,8 +166,9 @@ function hasUnreadableHandlerExport(source: string): boolean {
 
 /** The action of a handler's org-wide project authorization, or null if it makes none. */
 function orgWideProjectAction(body: string): string | null {
-	// Either CLI guard (the recording one or `authorizeCliQuiet`), whatever the request is named.
-	const m = body.match(/\bauthorizeCli(?:Quiet)?\(\s*\w+,\s*"(\w+)",\s*\{\s*type:\s*"project"\s*\}\s*\)/);
+	// Any CLI guard (the recording one, `authorizeCliQuiet` or `authorizeCliDeferred`), whatever the
+	// request is named.
+	const m = body.match(/\bauthorizeCli(?:Quiet|Deferred)?\(\s*\w+,\s*"(\w+)",\s*\{\s*type:\s*"project"\s*\}\s*\)/);
 	return m?.[1] ?? null;
 }
 

@@ -667,8 +667,29 @@ export async function authorizeCliQuiet(
 }
 
 /**
+ * {@link authorizeCli} whose ALLOW is recorded by the route, after the write succeeded — the CLI
+ * twin of {@link authorizeDeferred}. A denial is recorded and emitted here, exactly as
+ * {@link authorizeCli} records it; an allow writes nothing, and the route records the event under
+ * its own name once the thing has happened.
+ *
+ * For a write whose permission is borrowed from another action. Rotating a runner's token is
+ * authorized as `destroy` (whoever may remove a runner may cut off its credential), and the
+ * recording variant would write that allow as "deleted runner <name>" for a runner that still
+ * exists. A route that forgets to record writes NO row, so use this only where the record call
+ * sits beside the write.
+ */
+export async function authorizeCliDeferred(
+	req: Request,
+	action: Action,
+	resource: { type: Resource; id?: string },
+): Promise<CliAuthorization | { error: Response }> {
+	return authorizeCliWith(req, action, resource, deferredDecision);
+}
+
+/**
  * The permission step of a CLI authorization: true when `actor` may perform `action` on `ref`.
- * The ONLY thing that differs between {@link authorizeCli} and {@link authorizeCliQuiet}.
+ * The ONLY thing that differs between {@link authorizeCli}, {@link authorizeCliQuiet} and
+ * {@link authorizeCliDeferred}.
  */
 type CliDecision = (actor: Actor, action: Action, ref: ResourceRef) => Promise<boolean>;
 
@@ -686,6 +707,23 @@ const recordingDecision: CliDecision = async (actor, action, ref) => {
 /** The quiet decision: `can()`, the same question `enforce()` asks, with nothing recorded. */
 const quietDecision: CliDecision = async (actor, action, ref) =>
 	(await getPdp().can(actor, action, ref)).allowed;
+
+/**
+ * The deferred decision: `can()`, and on a deny the same record-and-emit `enforce()` performs
+ * (`enforceDecision`, which throws `ForbiddenError`); an allow is left to the route.
+ */
+const deferredDecision: CliDecision = async (actor, action, ref) => {
+	const decision = await getPdp().can(actor, action, ref);
+	if (decision.allowed) return true;
+	try {
+		enforceDecision(actor, action, ref, decision);
+	} catch (e) {
+		if (e instanceof ForbiddenError) return false;
+		throw e;
+	}
+	// enforceDecision always throws on a deny; refusing here keeps this fail-closed if it ever stops.
+	return false;
+};
 
 /**
  * The body {@link authorizeCli} and {@link authorizeCliQuiet} share: verify the token, resolve and

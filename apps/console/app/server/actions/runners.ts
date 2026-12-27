@@ -5,7 +5,8 @@
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal } from "@/lib/actions/result";
-import { authorize } from "@/lib/authz/guard";
+import { recordActivity } from "@/lib/authz/activity";
+import { authorize, authorizeDeferred } from "@/lib/authz/guard";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
 import { signedJob } from "@/lib/db/signed-job";
 import { assertRunnerInOrg } from "@/lib/authz/runner-org";
@@ -15,6 +16,10 @@ import { cloudIdentities, jobs, runnerReleases, runners } from "@/lib/db/schema"
 import { defaultInOrg, readOwnRunnerViews, type RunnerView } from "@/lib/rpc/procedures/runners";
 import { generateRunnerToken } from "@/lib/runners/auth";
 import { unheldRunnerTokenHash } from "@/lib/runners/lifecycle-token";
+import {
+	RUNNER_TOKEN_ROTATE_ACTIVITY,
+	rotateRegisteredRunnerToken,
+} from "@/lib/runners/rotate-token";
 import {
 	isRunnerDeployProvider,
 	runnerDeployUnsupportedMessage,
@@ -453,6 +458,27 @@ export async function removeRunner(runnerId: string) {
 	});
 }
 
+/**
+ * Rotates a registered runner's token and returns the new one, once. The old token stops working
+ * at once (lib/runners/rotate-token.ts); the runner keeps its id, name and history.
+ *
+ * Authorized as `destroy`, the permission that removes the runner: cutting off its credential is
+ * the same authority. The allow is recorded after the write, as a rotation rather than as the
+ * borrowed `destroy` (`authorizeDeferred`); a denial is recorded by the guard.
+ */
+export async function rotateRunnerToken(runnerId: string) {
+	const actor = await authorizeDeferred("destroy", { type: "runner", id: runnerId });
+	const rotation = await withActorScope(actor, (tx) => rotateRegisteredRunnerToken(tx, runnerId));
+	if (rotation.kind === "not-found") throw new ActionRefusal("not-found", sentence("runnerNotFound"));
+	if (rotation.kind === "not-registered") {
+		throw new ActionRefusal("conflict", sentence("runnerTokenRotateRegisteredOnly"));
+	}
+	recordActivity(actor, RUNNER_TOKEN_ROTATE_ACTIVITY, { type: "runner", id: runnerId }, {
+		resourceName: rotation.runner.name,
+	});
+	return { runnerId: rotation.runner.id, runner_token: rotation.token };
+}
+
 // ── The console's mutation contract (ADR 0005 D4, #6123) ────────────────────────────────────────
 //
 // The runners page calls these, through `useActionMutation`, never the functions above directly:
@@ -552,4 +578,9 @@ export async function removeRunnerAction(raw: z.input<typeof runnerInput>) {
 			return { runnerId: input.runnerId };
 		},
 	})(raw);
+}
+
+/** Rotates a registered runner's token; answers the new token, which the caller shows once. */
+export async function rotateRunnerTokenAction(raw: z.input<typeof runnerInput>) {
+	return defineAction({ input: runnerInput, run: ({ input }) => rotateRunnerToken(input.runnerId) })(raw);
 }

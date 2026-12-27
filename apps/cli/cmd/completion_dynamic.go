@@ -283,14 +283,15 @@ func completeOrgSlugs() []completionCandidate {
 // arguments that name an existing resource are here: `project create [name]` takes a new name, and
 // offering the existing ones would suggest the one value certain to be refused.
 var positionalCompletions = map[string]func() []completionCandidate{
-	"alethia project get":        completeProjects,
-	"alethia export":             completeProjects,
-	"alethia config export":      completeProjects,
-	"alethia cluster get":        completeClusterSelectors,
-	"alethia cluster kubeconfig": completeClusterSelectors,
-	"alethia cluster token":      completeClusterIDs,
-	"alethia runner remove":      completeRunnerIDs,
-	"alethia org switch":         completeOrgSlugs,
+	"alethia project get":         completeProjects,
+	"alethia export":              completeProjects,
+	"alethia config export":       completeProjects,
+	"alethia cluster get":         completeClusterSelectors,
+	"alethia cluster kubeconfig":  completeClusterSelectors,
+	"alethia cluster token":       completeClusterIDs,
+	"alethia runner remove":       completeRunnerIDs,
+	"alethia runner rotate-token": completeRunnerIDs,
+	"alethia org switch":          completeOrgSlugs,
 }
 
 // projectPositional reports whether a command's first positional argument is a project, so a
