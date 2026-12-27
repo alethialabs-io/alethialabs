@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import { environmentSecurity, projectEnvironments, projects } from "@/lib/db/schema";
-import { visibleProjectOf } from "@/lib/queries/evidence";
 import type { SecurityFinding } from "@/types/jsonb.types";
 
 // The vulnerability findings of ONE environment (#10095, S11), read when the checks window opens
@@ -40,7 +39,13 @@ export async function queryEnvironmentFindings(
 		.select({ id: projectEnvironments.id, projectId: projectEnvironments.project_id })
 		.from(projectEnvironments)
 		.innerJoin(projects, eq(projectEnvironments.project_id, projects.id))
-		.where(and(eq(projectEnvironments.id, environmentId), visibleProjectOf(orgId, projectIds)))
+		.where(
+			and(
+				eq(projectEnvironments.id, environmentId),
+				eq(projects.org_id, orgId),
+				projectIds.length > 0 ? inArray(projects.id, [...projectIds]) : sql`false`,
+			),
+		)
 		.limit(1);
 	if (!env) return null;
 	const [row] = await db
