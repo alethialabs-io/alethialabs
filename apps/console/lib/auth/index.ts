@@ -26,7 +26,7 @@ import { genericOAuthRedirectURI } from "@/lib/auth/generic-oauth-callback";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { provisionPrimaryOrg } from "@/lib/auth/onboarding";
 import { assertNewAccountAllowed, signupChallengePlugins } from "@/lib/auth/signup-guard";
-import { emailStepGuard, SIGN_IN_CODE_ATTEMPTS } from "@/lib/auth/email-step-guard";
+import { chargeNewCode, emailStepGuard, markNewCode, SIGN_IN_CODE_ATTEMPTS } from "@/lib/auth/email-step-guard";
 import { getServiceDb } from "@/lib/db";
 import {
 	account,
@@ -214,7 +214,13 @@ const plugins: BetterAuthOptions["plugins"] = [
 		resendStrategy: "reuse",
 		// The guard reads the same number to tell a live code from a used-up one.
 		allowedAttempts: SIGN_IN_CODE_ATTEMPTS,
+		// Called only when a NEW code is minted (never on a re-send): marks the request so the sender
+		// below charges it to the new-code budget. Returns undefined, so Better Auth makes the code.
+		generateOTP: ({ type }, ctx) => markNewCode(type, ctx),
 		async sendVerificationOTP({ email, otp, type }, ctx) {
+			// A new code over budget is voided here, before it is emailed; the guard's after-hook
+			// answers the request 429.
+			if (type === "sign-in" && !(await chargeNewCode(email, ctx))) return;
 			try {
 				await sendSignInCodeEmail(email, otp);
 			} catch (e) {
