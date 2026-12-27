@@ -1,5 +1,12 @@
 # @repo/legal
 
+## 0.13.4
+
+### Patch Changes
+
+- Updated dependencies [5954864]
+  - @repo/format@0.5.0
+
 ## 0.13.3
 
 ### Patch Changes
