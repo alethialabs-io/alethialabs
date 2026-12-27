@@ -175,16 +175,14 @@ describe("the rows", () => {
 		expect(await screen.findByRole("alert")).toHaveTextContent(/resolves to a private address/);
 	});
 
-	it("pausing asks first and sends enabled: false; resuming runs at once (Q4)", async () => {
+	it("the switch pauses and resumes at once, with no confirmation (rung 0, #10094)", async () => {
 		const active = dest({ name: "SOC webhook" });
 		h.setEnabled.mockResolvedValue({ ok: true, data: { ...active, enabled: false } });
 		renderSection(boot(), [active, dest({ name: "Datadog EU", enabled: false, kind: "datadog", config: { kind: "datadog", site: "datadoghq.eu" } })]);
 		const user = userEvent.setup();
 		await user.click(await screen.findByRole("switch", { name: "Streaming to SOC webhook" }));
-		expect(h.setEnabled).not.toHaveBeenCalled();
-		const dialog = await screen.findByRole("alertdialog", { name: "Pause streaming to “SOC webhook”?" });
-		await user.click(within(dialog).getByRole("button", { name: "Pause streaming" }));
 		await waitFor(() => expect(h.setEnabled).toHaveBeenCalledWith({ id: active.id, enabled: false }));
+		expect(screen.queryByRole("alertdialog")).toBeNull();
 
 		await user.click(screen.getByRole("switch", { name: "Streaming to Datadog EU" }));
 		await waitFor(() => expect(h.setEnabled).toHaveBeenCalledTimes(2));

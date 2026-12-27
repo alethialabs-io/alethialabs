@@ -1269,6 +1269,36 @@ async function observeUndo(page: Page, entry: ControlEntry): Promise<Observed> {
 	return restored ? "confirmed" : "missing";
 }
 
+/** How long a toggle is given to show its new state once the click has fired. */
+const TOGGLE_FLIP_MS = 10_000;
+
+/**
+ * Measure a `confirm: toggle` control (#10094, rung 0): a switch that runs at once and reverses in
+ * place. The click has already fired, and the switch's `aria-checked` was read before it.
+ *
+ * The switch is held to what makes "no dialog" safe: a dialog must NOT have opened (one that did is
+ * `confirmed` in the old sense, and the registry is stale); the state must flip, or the click did
+ * nothing; and a second click must flip it back, or the control is not its own undo. Afterwards the
+ * caller requires the org's row counts unchanged, so the round trip left nothing behind that it can
+ * see. What it cannot see is the bound every count has: an update in place, here the flag itself.
+ */
+async function observeToggle(trigger: Locator, checkedBefore: string | null, dialogAppeared: boolean, entry: ControlEntry): Promise<Observed> {
+	expect(dialogAppeared, `${entry.id}: the registry says this switch runs at once (\`confirm: toggle\`), and a dialog opened — flip the entry, or remove the dialog`).toBe(false);
+	expect(checkedBefore, `${entry.id}: a toggle is a switch, and the control has no aria-checked to read`).not.toBeNull();
+	const flipped = checkedBefore === "true" ? "false" : "true";
+	const moved = await expect(trigger)
+		.toHaveAttribute("aria-checked", flipped, { timeout: TOGGLE_FLIP_MS })
+		.then(() => true)
+		.catch(() => false);
+	if (!moved) return "missing";
+	await trigger.click();
+	const back = await expect(trigger)
+		.toHaveAttribute("aria-checked", String(checkedBefore), { timeout: TOGGLE_FLIP_MS })
+		.then(() => true)
+		.catch(() => false);
+	return back ? "confirmed" : "missing";
+}
+
 /**
  * Measure a `confirm: staged` control: the click has already fired, and all it may have done is
  * stage the change in an edit draft.
@@ -1677,6 +1707,8 @@ for (const entry of CONTROLS) {
 		// inside the assistant modal). The snapshot, the click and the lookup are ONE seam so the
 		// self-tests drive this exact sequence — see `clickForConfirmation`. There is no fallback
 		// locator: with nothing new, there is no dialog to read.
+		// A toggle's state is read BEFORE the click, so the flip and the flip back can be required.
+		const checkedBefore = entry.confirm === "toggle" ? await trigger.getAttribute("aria-checked") : null;
 		const opened = await clickForConfirmation(page, trigger);
 		const dialogAppeared = opened !== null;
 
@@ -1730,6 +1762,8 @@ for (const entry of CONTROLS) {
 			observed = await observeUndo(page, entry);
 		} else if (entry.confirm === "staged") {
 			observed = await observeStaged(page, entry, trigger);
+		} else if (entry.confirm === "toggle") {
+			observed = await observeToggle(trigger, checkedBefore, dialogAppeared, entry);
 		} else {
 			// `none` / `popover`: the registry records that a bare click fires. The spec asserts the
 			// RECORDED state — a dialog appearing here is stale evidence, and the lane that added it
@@ -1755,6 +1789,15 @@ for (const entry of CONTROLS) {
 		if (stagedTable) {
 			const stagedAfter = await stagedContent(stagedTable, ctx.owner.orgId);
 			expect(stagedAfter?.hash, `${entry.id}: Discard was pressed and the org's \`${stagedTable}\` rows still changed — the staged edit was persisted before Save`).toBe(stagedBefore?.hash);
+		}
+		// A toggle's round trip ends where it started, so it is held to the same "no row moved" as a
+		// cancelled dialog: the counts see an insert or a delete the pause or the resume left behind.
+		// The activity log is the exception the toggle is ALLOWED — each flip records itself through
+		// `recordActivity` (lib/audit-stream/destinations.ts) — so it is the one table not required to
+		// stand still for this shape.
+		if (entry.confirm === "toggle") {
+			const unexpected = moved.filter((m) => !m.startsWith("authz_activity_log "));
+			expect(unexpected, `${entry.id}: the switch was flipped and flipped back, and rows still moved: ${unexpected.join(", ")}`).toEqual([]);
 		}
 		if (expectsDialog || entry.confirm === "staged") {
 			// ── WHAT EACH OBSERVATION CAN AND CANNOT PROVE ──────────────────────────────────

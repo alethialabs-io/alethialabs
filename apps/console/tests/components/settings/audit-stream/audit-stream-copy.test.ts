@@ -13,7 +13,6 @@ import {
 	deliveryFacts,
 	gapsHref,
 	generateSigningSecret,
-	pauseDescription,
 	permissionPolicyJson,
 	targetOf,
 	trustPolicyJson,
@@ -148,11 +147,6 @@ describe("the confirmations", () => {
 		expect(deletionDescription(dest())).toContain("Its stored signing secret is erased.");
 		expect(deletionDescription(dest({ kind: "splunk_hec" }))).toContain("Events already delivered stay in Splunk");
 		expect(deletionDescription(dest({ kind: "s3" }))).toContain("No secret is stored for it");
-	});
-
-	it("pause adds the Datadog limit only for Datadog", () => {
-		expect(pauseDescription({ kind: "webhook" })).not.toContain("18 hours");
-		expect(pauseDescription({ kind: "datadog" })).toContain("18 hours");
 	});
 });
 

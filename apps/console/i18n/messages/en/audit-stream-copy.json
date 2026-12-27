@@ -52,9 +52,7 @@
 			"splunk_hec": "Its stored HEC token is erased.",
 			"datadog": "Its stored API key is erased."
 		},
-		"deletion": "Streaming to it stops now. Events already delivered stay in {where}; events not yet delivered are not sent anywhere. {secret} This cannot be undone. The deletion is recorded in the activity log and streamed to your other destinations.",
-		"pauseDatadog": " Datadog only accepts events from the last 18 hours; anything older at resume is skipped and recorded as a gap.",
-		"pause": "Nothing is sent while it is paused, so your SIEM sees no Alethia events. Turn it back on to continue from where it stopped. Events are kept for the activity log's retention.{datadog} The pause is recorded in the activity log."
+		"deletion": "Streaming to it stops now. Events already delivered stay in {where}; events not yet delivered are not sent anywhere. {secret} This cannot be undone. The deletion is recorded in the activity log and streamed to your other destinations."
 	},
 	"form": {
 		"enterName": "Enter a name.",
