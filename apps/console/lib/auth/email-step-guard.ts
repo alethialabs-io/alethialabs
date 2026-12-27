@@ -6,7 +6,8 @@
 //
 //   - `/email-otp/send-verification-otp` serves only the `sign-in` code — the one type the console's
 //     forms send — within the client network's and the address-on-network's limits, and, when it
-//     would mint a NEW code, the mailbox's and the address's new-code ceilings.
+//     would mint a NEW code, the mailbox's ceiling and the address's new-code budget — its own for
+//     networks that have signed in to the address before, a shared one for every other network.
 //   - `/sign-in/email-otp` is answered only for a network that asked for a code for that address
 //     recently, and only while that address-on-network has failed fewer than the limit. Only a FAILED
 //     check is counted, after the route answers.
@@ -25,6 +26,8 @@ import {
 	mailboxOf,
 	networkSubject,
 	normalizeAddress,
+	recordSignIn,
+	signedInBefore,
 } from "@/lib/auth/email-step-limits";
 import { trustedClientIp } from "@/lib/auth/trusted-ip";
 
@@ -109,7 +112,8 @@ export const emailStepGuard = {
 					// new-code ceilings do not apply and the owner always gets their code again.
 					if (await liveCodeExists(ctx.context.internalAdapter, address)) return;
 					if (!(await admitEmailStep("send-mailbox", mailboxOf(address)))) throw tooMany();
-					if (!(await admitEmailStep("new-code-address", normalizeAddress(address)))) throw tooMany();
+					const budget = (await signedInBefore(address, network)) ? "new-code-address-known" : "new-code-address";
+					if (!(await admitEmailStep(budget, normalizeAddress(address)))) throw tooMany();
 				}),
 			},
 			{
@@ -128,14 +132,16 @@ export const emailStepGuard = {
 			{
 				matcher: (ctx: { path?: string }) => ctx.path === VERIFY_CODE_PATH,
 				handler: createAuthMiddleware(async (ctx) => {
-					// Only a check the route refused is counted; a correct code costs nothing.
-					if (!(ctx.context.returned instanceof APIError)) return;
 					const address = bodyAddress(ctx.body);
 					if (address === null) return;
-					await admitEmailStep(
-						"verify-failed-address-network",
-						addressOnNetwork(address, requestNetwork(ctx.headers)),
-					);
+					const network = requestNetwork(ctx.headers);
+					// A correct code costs nothing; it marks the network as one the address signs in from.
+					if (!(ctx.context.returned instanceof APIError)) {
+						await recordSignIn(address, network);
+						return;
+					}
+					// Only a check the route refused is counted.
+					await admitEmailStep("verify-failed-address-network", addressOnNetwork(address, network));
 				}),
 			},
 		],

@@ -17,8 +17,12 @@
 //     MINT a new code: while a code is live, a request re-sends that same code (Better Auth's
 //     "reuse" strategy, lib/auth/index.ts) and is never refused by it, so requests from elsewhere
 //     cannot use up the owner's.
-//   - new codes per address per hour, from any network: one code allows three wrong guesses, so
-//     this bounds the guesses on an address however many networks ask.
+//   - new codes per address per hour: one code allows three wrong guesses, so this bounds the
+//     guesses on an address however many networks ask. Two budgets: networks that have completed
+//     a sign-in to the address before (a keyed-hash mark kept 30–60 days in the same bucket store, see recordSignIn)
+//     draw from their own, every other network from a shared one — so requests from unfamiliar
+//     networks cannot use up the owner's. Known limit: a first sign-in, or the owner on a network
+//     never used before, shares the unfamiliar budget and can be delayed while it is spent.
 //   - client network alone: how much one network can ask for, across addresses.
 //
 // Code checks count only FAILED checks, per address + network, and a check is admitted only from a
@@ -41,6 +45,13 @@ import { networkOf } from "@/lib/auth/signup-guard/network";
 import { getAuthConfig, getAuthRateLimit } from "@/lib/config/auth";
 import { checkRateLimit, peekRateLimit } from "@/lib/rate-limit";
 
+/**
+ * How long a completed sign-in marks a network as one the address is used from. A mark is written
+ * into the current 30-day window and the next one, and only the current window is read, so it
+ * lasts 30 to 60 days and then expires with its bucket (the sweep deletes ended windows).
+ */
+export const SIGNED_IN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
 /** One counting window: 15 minutes — longer than a code's 10-minute life. */
 export const EMAIL_STEP_WINDOW_MS = 15 * 60 * 1000;
 
@@ -56,8 +67,12 @@ export type EmailStepBucket =
 	| "send-address-network"
 	/** NEW codes minted (not re-sends of a live code), per mailbox, from any network. */
 	| "send-mailbox"
-	/** NEW codes minted, per address, from any network — bounds guesses per address per hour. */
+	/** NEW codes minted, per address, for networks that have never signed in to it. */
 	| "new-code-address"
+	/** NEW codes minted, per address, for networks that have signed in to it before. */
+	| "new-code-address-known"
+	/** Completed sign-ins, per address + network: marks a network the address is used from. */
+	| "signed-in-address-network"
 	/** Codes emailed, per client network. */
 	| "send-network"
 	/** Failed code checks, per address + client network. */
@@ -71,6 +86,9 @@ export const EMAIL_STEP_LIMITS: Readonly<Record<EmailStepBucket, number>> = {
 	"send-address-network": 5,
 	"send-mailbox": 30,
 	"new-code-address": 10,
+	"new-code-address-known": 10,
+	// A marker, not a limit: never full in practice.
+	"signed-in-address-network": 1_000_000,
 	"send-network": 30,
 	"verify-failed-address-network": 10,
 };
@@ -87,6 +105,8 @@ export const EMAIL_STEP_WINDOWS_MS: Readonly<Record<EmailStepBucket, number>> = 
 	"send-mailbox": EMAIL_STEP_WINDOW_MS,
 	"send-network": EMAIL_STEP_WINDOW_MS,
 	"new-code-address": 60 * 60 * 1000,
+	"new-code-address-known": 60 * 60 * 1000,
+	"signed-in-address-network": SIGNED_IN_RETENTION_MS,
 	"verify-failed-address-network": EMAIL_STEP_WINDOW_MS,
 };
 
@@ -185,4 +205,25 @@ export async function codeRequestedFrom(address: string, network: string | null)
 		if (hits > 0) return true;
 	}
 	return false;
+}
+
+/** Marks `network` as one `address` has completed a sign-in from, for 30 to 60 days. */
+export async function recordSignIn(address: string, network: string | null): Promise<void> {
+	if (!emailStepLimitsEnabled()) return;
+	const key = emailStepKey("signed-in-address-network", addressOnNetwork(address, network));
+	const limit = EMAIL_STEP_LIMITS["signed-in-address-network"];
+	await checkRateLimit(key, limit, SIGNED_IN_RETENTION_MS);
+	await checkRateLimit(key, limit, SIGNED_IN_RETENTION_MS, {
+		now: new Date(Date.now() + SIGNED_IN_RETENTION_MS),
+	});
+}
+
+/**
+ * Whether `address` has completed a sign-in from `network` within the retention. False when the
+ * store cannot answer: the request then draws from the shared budget.
+ */
+export async function signedInBefore(address: string, network: string | null): Promise<boolean> {
+	const key = emailStepKey("signed-in-address-network", addressOnNetwork(address, network));
+	const hits = await peekRateLimit(key, SIGNED_IN_RETENTION_MS);
+	return hits !== null && hits > 0;
 }

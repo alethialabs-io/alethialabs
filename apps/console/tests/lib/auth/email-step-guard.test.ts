@@ -220,6 +220,43 @@ describe("sending a sign-in code", () => {
 		expect(h.send).toHaveBeenCalledTimes(1);
 	});
 
+	it("still mints the owner a code on a network they signed in from, once unfamiliar networks spent theirs", async () => {
+		const perHour = EMAIL_STEP_LIMITS["new-code-address"];
+		// The owner has signed in from their network before.
+		await requestCode(KNOWN);
+		expect((await tryCode(KNOWN, OWNER_IP, lastCodeFor(KNOWN))).status).toBe(200);
+
+		// Unfamiliar networks mint and burn codes until their shared budget is spent.
+		for (let round = 0; round < perHour; round++) {
+			vi.setSystemTime(new Date(Date.now() + 1000));
+			const net = otherNetwork(600 + round);
+			expect((await requestCode(KNOWN, net)).status).toBe(200);
+			for (let g = 0; g < 3; g++) await tryCode(KNOWN, net);
+		}
+		vi.setSystemTime(new Date(Date.now() + 1000));
+		expect((await requestCode(KNOWN, otherNetwork(700))).status).toBe(429);
+
+		// The owner, on their own network, gets a fresh code and signs in with it.
+		h.send.mockClear();
+		expect((await requestCode(KNOWN)).status).toBe(200);
+		expect((await tryCode(KNOWN, OWNER_IP, lastCodeFor(KNOWN))).status).toBe(200);
+	});
+
+	it("remembers a network the owner signed in from for at least 30 days", async () => {
+		await requestCode(KNOWN);
+		expect((await tryCode(KNOWN, OWNER_IP, lastCodeFor(KNOWN))).status).toBe(200);
+		// Spend the unfamiliar budget 29 days later; the owner's network still has its own.
+		vi.setSystemTime(new Date(Date.now() + 29 * 24 * 60 * 60 * 1000));
+		for (let round = 0; round < EMAIL_STEP_LIMITS["new-code-address"]; round++) {
+			vi.setSystemTime(new Date(Date.now() + 1000));
+			const net = otherNetwork(800 + round);
+			await requestCode(KNOWN, net);
+			for (let g = 0; g < 3; g++) await tryCode(KNOWN, net);
+		}
+		vi.setSystemTime(new Date(Date.now() + 1000));
+		expect((await requestCode(KNOWN)).status).toBe(200);
+	});
+
 	it("bounds what one network can ask for across addresses", async () => {
 		const net = otherNetwork(7);
 		for (let i = 0; i < perNetwork; i++) expect((await requestCode(`a${i}@example.com`, net)).status).toBe(200);
