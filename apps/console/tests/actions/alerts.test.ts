@@ -490,6 +490,9 @@ describe("endSigningOverlap", () => {
 		vi.mocked(authorize).mockRejectedValueOnce(new UnauthorizedError());
 		const res = await endSigningOverlap({ id: CH });
 		expect(res.ok).toBe(false);
+	});
+});
+
 describe("retryDelivery", () => {
 	const D = "33333333-3333-4333-8333-333333333333";
 
