@@ -133,8 +133,9 @@
 		"saved": "Saved <file></file>. It expires {relative} ({at}).",
 		"privateEndpoint": "This cluster's API endpoint is private. The kubeconfig works only from a network that can reach it, such as over a VPN or through a bastion.",
 		"outcome": {
-			"unsupported": "This browser cannot create the X25519 key the download is sealed to. Use the CLI instead: alethia cluster kubeconfig.",
-			"insecure": "Downloading a kubeconfig in the browser needs HTTPS: browsers create the key the download is sealed to only on a secure page. Use the CLI instead: alethia cluster kubeconfig.",
+			"unsupported": "This browser cannot create the X25519 key the download is sealed to. Get the kubeconfig with the Alethia CLI instead.",
+			"insecure": "Downloading a kubeconfig in the browser needs HTTPS: browsers create the key the download is sealed to only on a secure page. Get it with the Alethia CLI instead.",
+			"cliGuide": "How to get a kubeconfig with the CLI",
 			"expired": "No runner finished the kubeconfig in time. Check that a runner is online, then try again.",
 			"unreadable": "The kubeconfig arrived but could not be opened in this browser. Nothing was saved. Try again.",
 			"lost": "The kubeconfig request is no longer available. Try again."

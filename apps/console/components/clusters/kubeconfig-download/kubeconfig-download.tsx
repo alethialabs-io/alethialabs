@@ -37,6 +37,9 @@ import { x25519Supported } from "./hpke";
 import { createMintWait, mintWaitKey } from "./mint-wait";
 import { useRelativeTime } from "@/components/time/relative-time";
 
+/** The docs page that shows how to get a kubeconfig from the CLI, for a browser that cannot. */
+const KUBECONFIG_GUIDE = "/docs/guides/get-a-kubeconfig";
+
 /** What the control shows. */
 type DownloadState =
 	| { phase: "idle" }
@@ -207,6 +210,19 @@ export function KubeconfigDownload({
 			{outcome && outcome.kind !== "saved" && outcome.kind !== "cancelled" && (
 				<p role="alert" className="text-ui-xs text-destructive">
 					{outcomeMessage(tAll, outcome)}
+					{outcome.kind === "unsupported" || outcome.kind === "insecure-context" ? (
+						<>
+							{" "}
+							<a
+								href={KUBECONFIG_GUIDE}
+								target="_blank"
+								rel="noopener noreferrer"
+								className="underline underline-offset-2"
+							>
+								{t("outcome.cliGuide")}
+							</a>
+						</>
+					) : null}
 				</p>
 			)}
 			{privateEndpoint && <p className="text-ui-xs text-text-secondary">{t("privateEndpoint")}</p>}

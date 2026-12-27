@@ -27,7 +27,7 @@ vi.mock("@/lib/rpc/client", async () => {
 
 import { CreateTokenSheet } from "@/components/settings/tokens/create-token-sheet";
 import { EditTokenSheet } from "@/components/settings/tokens/edit-token-sheet";
-import { pipelineLine, TokenCreatedDialog } from "@/components/settings/tokens/token-created-dialog";
+import { TokenCreatedDialog } from "@/components/settings/tokens/token-created-dialog";
 
 const WEB = ENVIRONMENTS[1];
 const WEB_STAGING = "bbbbbbbb-0000-4000-8000-0000000000b4";
@@ -183,7 +183,12 @@ describe("Copy your new token (shown once)", () => {
 		expect(dialog).toHaveTextContent("This is the only time it's shown. Alethia stores a fingerprint, never the token.");
 		expect(within(dialog).getByLabelText("Service token ci-deploy")).toHaveTextContent(created.token);
 		expect(within(dialog).getByRole("button", { name: "Copy to clipboard" })).toBeInTheDocument();
-		expect(dialog).toHaveTextContent("ALETHIA_TOKEN=… alethia project deploy --project web --env staging --yes");
+		expect(dialog).toHaveTextContent("Store it as a secret in your pipeline. How a service token is used");
+		expect(within(dialog).getByRole("link", { name: "How a service token is used" })).toHaveAttribute(
+			"href",
+			"/docs/reference/cli/authentication",
+		);
+		expect(dialog).not.toHaveTextContent(/alethia [a-z]/);
 		expect(dialog).toHaveTextContent("Deploys to web / staging go ahead without approval.");
 		expect(dialog).toHaveTextContent("Everything else this token asks to deploy waits for a person in Approvals.");
 		await userEvent.setup().click(within(dialog).getByRole("button", { name: "I've copied it" }));
@@ -193,7 +198,6 @@ describe("Copy your new token (shown once)", () => {
 	it("without auto-approve environments, says every deploy waits for a person", () => {
 		render(<TokenCreatedDialog token={{ ...created, autoApproveEnvironmentIds: [] }} autoApprove={[]} onClose={vi.fn()} />);
 		expect(screen.getByRole("dialog")).toHaveTextContent("Every deploy this token asks for waits for a person in Approvals.");
-		expect(pipelineLine([])).toBe("ALETHIA_TOKEN=… alethia project deploy --yes");
 	});
 });
 

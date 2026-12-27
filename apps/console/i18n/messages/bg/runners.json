@@ -184,7 +184,7 @@
 		"deployTitle": "Пуснете в cloud",
 		"deployDesc": "Пуснете runner в свой {providers} акаунт чрез съществуващ runner — Alethia пуска Terraform вместо Вас. За други cloud-ове трябва да регистрирате свой.",
 		"registerTitle": "Регистрирайте свой",
-		"registerDesc": "Ползвайте свой runner — пуснете `alethia runner start` (или свой Terraform) и го регистрирайте тук.",
+		"registerDesc": "Ползвайте свой runner: пуснете го на своя машина или със свой Terraform, после го регистрирайте тук.",
 		"title": "Добавете runner",
 		"credentialsDescription": "Запазете тези данни — токенът не може да се възстанови.",
 		"chooseDescription": "Runners изпълняват jobs. Изберете как да добавите един.",

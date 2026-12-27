@@ -184,7 +184,7 @@
 		"deployTitle": "Deploy to a cloud",
 		"deployDesc": "Provision a runner into your {providers} account through an existing runner — Alethia runs Terraform for you. Other clouds must register their own.",
 		"registerTitle": "Register your own",
-		"registerDesc": "Bring your own runner — run `alethia runner start` (or your Terraform) and register it here.",
+		"registerDesc": "Bring your own runner: start it on your own machine or with your Terraform, then register it here.",
 		"title": "Add a runner",
 		"credentialsDescription": "Save these credentials — the token cannot be recovered.",
 		"chooseDescription": "Runners execute provisioning jobs. Choose how to add one.",
