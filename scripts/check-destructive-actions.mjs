@@ -172,7 +172,7 @@ const STATUSES = new Set(["confirmed", "missing", "inert"]);
  * (#6830): a dialog whose destructive button stays disabled until the subject's name is typed —
  * `ConfirmAction` at `severity: destroy`, or a form that refines on the typed name.
  */
-export const CONFIRMS = new Set(["alert-dialog", "confirm-dialog", "popover", "undo", "staged", "typed", "none"]);
+export const CONFIRMS = new Set(["alert-dialog", "confirm-dialog", "popover", "undo", "staged", "typed", "toggle", "none"]);
 
 /** The classes an entry may be tagged with. One today; an unknown tag is refused, never ignored. */
 const CLASSES = new Set(["destroy"]);
@@ -208,7 +208,7 @@ export const RUNGS = new Set(["undo", "confirm", "typed", "typed-consequences", 
 
 /** Which `confirm` shapes stand for each rung: a rung and a confirm that disagree are a move owed. */
 export const RUNG_CONFIRMS = {
-	undo: new Set(["undo", "none"]),
+	undo: new Set(["undo", "toggle", "none"]),
 	confirm: new Set(["alert-dialog", "confirm-dialog", "popover"]),
 	typed: new Set(["typed"]),
 	"typed-consequences": new Set(["typed"]),
@@ -855,10 +855,13 @@ export function rungProblems(id, c) {
 	if (c.class === "destroy" && rung !== "typed-consequences") {
 		tag(`\`class: destroy\` is on rung "${rung}"; the destroy class is rung 3, \`typed-consequences\`.`);
 	}
-	if (c.reversible !== undefined && c.reversible !== true) {
+	// The registry's YAML reader yields scalars as strings, so `reversible: true` arrives as "true";
+	// a fixture passes the boolean. Both are the one value; anything else is refused.
+	const reversible = c.reversible === true || c.reversible === "true" ? true : c.reversible;
+	if (reversible !== undefined && reversible !== true) {
 		tag(`reversible "${String(c.reversible)}" — the only value is \`true\`; delete the line otherwise.`);
 	}
-	if (c.reversible === true && rung !== "undo") {
+	if (reversible === true && rung !== "undo") {
 		tag(`\`reversible: true\` on rung "${rung}". An action with an exact reversal runs at once and offers Undo; it may not sit behind a dialog.`);
 	}
 	const agrees = RUNG_CONFIRMS[rung]?.has(confirm) ?? false;
@@ -867,6 +870,14 @@ export function rungProblems(id, c) {
 	}
 	if (rungBy && !ISSUE_REF.test(rungBy)) tag(`rung_by "${rungBy}" is not a board reference (\`#<n>\`)`);
 	if (rungBy && agrees) tag("`rung_by` on an entry whose `confirm` already matches its rung — the move is done; delete the line.");
+	// A toggle reverses in place only if it IS a switch: the live spec flips it and flips it back by
+	// its `aria-checked`, which a button does not carry. And the reversal is what licenses no dialog.
+	if (confirm === "toggle") {
+		const role = c.control && typeof c.control === "object" ? String(c.control.role ?? "") : "";
+		if (role !== "switch") tag(`\`confirm: toggle\` on a control of role "${role}". A toggle is a switch that reverses in place; give it \`control: { role: switch, … }\` or another confirm.`);
+		if (reversible !== true) tag("`confirm: toggle` without `reversible: true`. Running with no dialog is licensed by the exact reversal; record it.");
+		if (c.confirm_action !== undefined || c.dialog_title !== undefined) tag("`confirm: toggle` names a dialog (`confirm_action`/`dialog_title`) it does not have; delete those lines.");
+	}
 	const bare = BARE_VERB.test(label);
 	if (bare && !labelBy) {
 		tag(`confirm button "${label}" is a bare verb. It repeats the title's verb and noun ("${label} channel"); or record the unit as \`label_by: "#<n>"\`.`);
@@ -1145,6 +1156,16 @@ function selfTest() {
 		check("a `label_by` on a button with its noun FAILS", ladder({ label_by: "#1" }).some((p) => p.includes("already has its noun")));
 		check("a `lane` with no debt FAILS", ladder({ lane: "jobs" }).some((p) => p.includes("no ladder debt")));
 		check("an unknown lane FAILS", ladder({ rung: "undo", rung_by: "#1", lane: "x" }).some((p) => p.includes("is not one of")));
+		/** A passing `confirm: toggle` row, as audit-stream.destination.pause declares it. */
+		const toggle = (c) =>
+			rungProblems("x", { confirm: "toggle", rung: "undo", reversible: true, control: { role: "switch", name: "Streaming to x" }, ...c });
+		check("a reversible switch on rung 0 declaring `toggle` passes", toggle({}).length === 0, toggle({}).join(" · "));
+		check("a toggle that is not a switch FAILS", toggle({ control: { role: "button", name: "Pause" } }).some((p) => p.includes("is a switch that reverses in place")));
+		check("`reversible: true` as the registry reader yields it (a string) passes", toggle({ reversible: "true" }).length === 0);
+		check("a reversible that is not true FAILS", toggle({ reversible: "yes" }).some((p) => p.includes("the only value is")));
+		check("a toggle not recorded reversible FAILS", toggle({ reversible: undefined }).some((p) => p.includes("without `reversible: true`")));
+		check("a toggle naming a dialog FAILS", toggle({ confirm_action: "Pause streaming" }).some((p) => p.includes("names a dialog")));
+		check("a toggle on a dialog rung FAILS", toggle({ rung: "confirm", reversible: undefined }).some((p) => p.includes("Move the control")));
 	}
 
 	// ── the destroy class and `confirm: typed` (#6830). Each case flips ONE field of a passing row.
