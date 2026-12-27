@@ -60,7 +60,9 @@ import {
 	DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
 import { EmptyState } from "@repo/ui/empty";
+import { Notice } from "@repo/ui/notice";
 import { RegionError } from "@repo/ui/region-error";
+import { useUiWords } from "@repo/ui/ui-words";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
@@ -93,7 +95,7 @@ import { DeployDialog } from "./deploy-dialog";
 import { DetailsTab } from "./details-tab";
 import { JsonDialog } from "./json-dialog";
 import { PaneSkeleton } from "./pane-skeleton";
-import { applyProgressOf, runStageOf, currentTab, defaultTab, hasReceipt, isWaiting, type PaneJob, primaryAction, tabsFor } from "./pane-model";
+import { applyProgressOf, runStageOf, currentTab, defaultTab, hasReceipt, isWaiting, paneJobOf, primaryAction, tabsFor } from "./pane-model";
 import {
 	SHORTCUT_JOBS_PAGE_VIEW,
 	SHORTCUT_JOBS_TAB_1,
@@ -138,20 +140,6 @@ function rerunDescription(
 	return t("detail.rerunOperation", { operation: route.operation, environment, project });
 }
 
-/** What the pane's rules read of the detail row. */
-function paneJobOf(job: JobDetailRow): PaneJob {
-	return {
-		job_type: job.job_type,
-		status: job.status,
-		project_id: job.project_id,
-		environment_id: job.environment_id,
-		plan_job_id: job.plan_job_id,
-		destroy_plan: job.destroy_plan,
-		execution_metadata: job.execution_metadata,
-		approval: job.approval,
-	};
-}
-
 /** The pane's props. */
 export interface JobPaneProps {
 	jobId: string;
@@ -173,6 +161,11 @@ export interface JobPaneProps {
 	onQueued: (jobId: string) => void;
 	/** Names a user id. */
 	authorLabel: (userId: string) => string;
+	/**
+	 * Present only while the organization's members could not be read: `authorLabel` then answers
+	 * with ids, so the pane says why and offers this retry (RUBRIC B4).
+	 */
+	onRetryAuthors?: () => void;
 }
 
 /** The pane. See the file header. */
@@ -232,6 +225,7 @@ function LoadedPane({
 	onClose,
 	onQueued,
 	authorLabel,
+	onRetryAuthors,
 }: JobPaneProps & { job: JobDetailRow }) {
 	const router = useRouter();
 	const tJobs = useTranslations("jobs");
@@ -248,6 +242,10 @@ function LoadedPane({
 	const logStructure = useMemo(() => buildLogSections(expandLogLines(log.logs)), [log.logs]);
 	// Related jobs, re-run lineage and the typical run time (Jobs S9, S11).
 	const related = useQuery(orpc.jobs.related.queryOptions({ input: { id: job.id } }));
+	// A failed related read is said where it would have shown (Details), with a retry; a refusal is not
+	// a failure. Everything else on the pane stays.
+	const retryRelated = related.isError && readRefusalOf(related.error) === null ? () => void related.refetch() : undefined;
+	const uiWords = useUiWords();
 	const [json, setJson] = useState<"inputs" | "metadata" | null>(null);
 	// The production acknowledgement a mid-apply cancel asks for (§4).
 	const [acknowledged, setAcknowledged] = useState(false);
@@ -538,6 +536,11 @@ function LoadedPane({
 					{/* The short id: the anchor that says this is THAT job, as the list's links do. */}
 					<span className="font-mono text-ui-xs text-text-tertiary">{job.id.slice(0, 8)}</span>
 				</div>
+				{onRetryAuthors && (
+					<Notice tone="problem" className="mt-2" action={{ label: uiWords.tryAgain, onSelect: onRetryAuthors }}>
+						{t("authorsFailed")}
+					</Notice>
+				)}
 
 				<div className="mt-2 flex items-end justify-between gap-3">
 						<TabsList variant="line" aria-label={t("tabsLabel")} className="h-9 -mb-px">
@@ -614,6 +617,7 @@ function LoadedPane({
 						org={org}
 						sections={logStructure.sections}
 						related={related.data ?? null}
+						onRetryRelated={retryRelated}
 						authorLabel={authorLabel}
 						onJson={setJson}
 					/>

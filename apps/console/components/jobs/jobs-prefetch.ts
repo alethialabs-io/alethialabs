@@ -5,6 +5,7 @@ import "server-only";
 
 import type { QueryClient } from "@tanstack/react-query";
 import { DEFAULT_JOBS_FILTERS, normalizeJobsQuery } from "@/components/jobs/jobs-query";
+import { type PaneOpening, paneJobOf, paneOpeningOf } from "@/components/jobs/workspace/pane-model";
 import { filterStateFromUrl, type ParamReader } from "@/lib/query/filter-url-codec";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import { serverOrpc } from "@/lib/rpc/server";
@@ -43,6 +44,20 @@ export async function prefetchJobPane(queryClient: QueryClient, jobId: string) {
 		// The Changes tab is the default for a finished plan, deploy or drift check.
 		queryClient.prefetchQuery(rpc.jobs.changes.queryOptions({ input: { id: jobId } })),
 	]);
+}
+
+/**
+ * How job `jobId` opens (its tabs, and the tab it opens on now), for the job page's route skeleton;
+ * null for an id that cannot be a job, or a job that could not be read — the skeleton then draws its
+ * generic body and the page answers for itself. It reads `jobs.detail` into `queryClient`, so the
+ * page's own prefetch of the same key in the same request is a cache hit, not a second read.
+ */
+export async function readPaneOpening(queryClient: QueryClient, jobId: string): Promise<PaneOpening | null> {
+	if (!z.uuid().safeParse(jobId).success) return null;
+	const options = serverOrpc().jobs.detail.queryOptions({ input: { id: jobId } });
+	await queryClient.prefetchQuery(options);
+	const job = queryClient.getQueryData(options.queryKey);
+	return job ? paneOpeningOf(paneJobOf(job), Date.now()) : null;
 }
 
 /** The selected job of a list link (`?job=<uuid>`), or null — a malformed id prefetches nothing. */

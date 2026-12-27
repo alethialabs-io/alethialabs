@@ -454,7 +454,8 @@
 			"jobId": "Job",
 			"planDigest": "Plan digest",
 			"appliedDigest": "Applied plan digest",
-			"traceId": "Trace"
+			"traceId": "Trace",
+			"relatedFailed": "Couldn't load the related jobs and the typical run time."
 		},
 		"json": {
 			"inputsTitle": "Inputs",
@@ -606,7 +607,8 @@
 		"replanRunner": "Runs on",
 		"replanRunnerAny": "Any available runner",
 		"replanAfter": "Afterwards",
-		"replanAfterProduction": "This is production: deploying the new plan may need an approval."
+		"replanAfterProduction": "This is production: deploying the new plan may need an approval.",
+		"authorsFailed": "Couldn't load your organization's members, so people show by their account id."
 	},
 	"approvalTab": {
 		"someone": "Someone",
@@ -670,7 +672,9 @@
 		"windowValue": "{minutes, plural, one {# minute} other {# minutes}} (organization setting)",
 		"openFull": "Open the full review in Approvals",
 		"decidersCount": "{count, plural, one {One person can decide this.} other {# people can decide this.}}",
-		"decidersMore": "and {count} more"
+		"decidersMore": "and {count} more",
+		"reviewFailedTitle": "Couldn't load this request's review",
+		"reviewFailedDescription": "Its standing above is current, and nothing was decided. Try again in a moment."
 	},
 	"deployDialog": {
 		"title": "Deploy this plan?",

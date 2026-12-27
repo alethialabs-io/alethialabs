@@ -50,7 +50,17 @@ export function paneJob(fields: Record<string, unknown> = {}) {
 }
 
 /** The pane with its tab and dialog in local state, as the workspace keeps them in the link. */
-function Harness({ tab, focus, onQueued }: { tab: WorkspaceTab | null; focus: boolean; onQueued: (id: string) => void }) {
+function Harness({
+	tab,
+	focus,
+	onQueued,
+	onRetryAuthors,
+}: {
+	tab: WorkspaceTab | null;
+	focus: boolean;
+	onQueued: (id: string) => void;
+	onRetryAuthors?: () => void;
+}) {
 	const [current, setTab] = useState<WorkspaceTab | null>(tab);
 	const [confirm, setConfirm] = useState<WorkspaceConfirm | null>(null);
 	return (
@@ -66,6 +76,7 @@ function Harness({ tab, focus, onQueued }: { tab: WorkspaceTab | null; focus: bo
 			onClose={() => {}}
 			onQueued={onQueued}
 			authorLabel={(id) => id}
+			onRetryAuthors={onRetryAuthors}
 		/>
 	);
 }
@@ -73,25 +84,36 @@ function Harness({ tab, focus, onQueued }: { tab: WorkspaceTab | null; focus: bo
 /** Renders the pane over `job` (a cache as the prefetch leaves it). */
 export function renderJobPane(
 	job: Record<string, unknown>,
-	options: { tab?: WorkspaceTab; focus?: boolean; changes?: JobChanges; designSince?: { writes: number; last_at: string | null } } = {},
+	options: {
+		tab?: WorkspaceTab;
+		focus?: boolean;
+		changes?: JobChanges;
+		designSince?: { writes: number; last_at: string | null };
+		/** Leaves `jobs.related` unseeded, so the pane reads it — and a test that fails reads sees it fail. */
+		relatedUnread?: boolean;
+		/** Stands for a failed members read: the workspace passes the pane this retry. */
+		onRetryAuthors?: () => void;
+	} = {},
 ) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: PANE_JOB_ID } }), job as never);
 	client.setQueryData(orpc.jobs.logsHead.queryKey({ input: { id: PANE_JOB_ID } }), { lines: [], lastId: 0, final: true });
 	client.setQueryData(orpc.jobs.changes.queryKey({ input: { id: PANE_JOB_ID } }), options.changes ?? null);
-	client.setQueryData(orpc.jobs.related.queryKey({ input: { id: PANE_JOB_ID } }), {
-		typical_seconds: null,
-		typical_runs: 0,
-		rerun_of: null,
-		rerun_as: null,
-		chain: [],
-		design_since: options.designSince ?? null,
-	});
+	if (!options.relatedUnread) {
+		client.setQueryData(orpc.jobs.related.queryKey({ input: { id: PANE_JOB_ID } }), {
+			typical_seconds: null,
+			typical_runs: 0,
+			rerun_of: null,
+			rerun_as: null,
+			chain: [],
+			design_since: options.designSince ?? null,
+		});
+	}
 	const invalidate = vi.spyOn(client, "invalidateQueries");
 	const onQueued = vi.fn();
 	const view = render(
 		<QueryClientProvider client={client}>
-			<Harness tab={options.tab ?? null} focus={options.focus ?? false} onQueued={onQueued} />
+			<Harness tab={options.tab ?? null} focus={options.focus ?? false} onQueued={onQueued} onRetryAuthors={options.onRetryAuthors} />
 		</QueryClientProvider>,
 	);
 	return { ...view, client, invalidate, onQueued };
