@@ -170,17 +170,19 @@ test.describe("Alerts — empty states", () => {
 		await expect(map.getByRole("switch", { name: "Show signals that reach nobody" })).toBeVisible();
 	});
 
-	// Seeds a RESOLVED alert, so it runs after the first-run test above.
+	// Seeds a rule that is on and a RESOLVED alert, so it runs after the first-run tests above. The quiet
+	// state follows the rules that are on (one here), not whether an alert ever existed.
 	test("with every alert resolved, it says nothing is wrong and keeps the history one click away", async ({
 		team,
 	}) => {
 		const title = `e2e-resolved-${Date.now()}`;
-		await seedAlert(ownerOf(team), { title, status: "resolved" });
+		const rule = await seedRule(ownerOf(team), { enabled: true });
+		await seedAlert(ownerOf(team), { title, status: "resolved", ruleId: rule.id });
 		await gotoAlerts(team.page, team.orgSlug!);
 		const section = openNow(team.page);
-		await expect(
-			section.locator("[data-slot='empty']").getByText("Nothing is wrong right now", { exact: true }),
-		).toBeVisible();
+		const empty = section.locator("[data-slot='empty']");
+		await expect(empty.getByText("Nothing is wrong right now", { exact: true })).toBeVisible();
+		await expect(empty).toContainText("1 rule is watching.");
 		await section.getByRole("button", { name: "Resolved in the last 7 days" }).click();
 		await expect(team.page).toHaveURL(/[?&]history=1/);
 		await expect(section.getByText(title, { exact: true })).toBeVisible({ timeout: 15_000 });
