@@ -252,8 +252,8 @@ describe("setting up", () => {
 		});
 		await userEvent.type(screen.getByLabelText("Name"), "Okta");
 		await userEvent.click(screen.getByRole("button", { name: "Create connection" }));
-		expect(await screen.findByText("The connection wasn't created")).toBeTruthy();
-		expect(screen.getByText(SCIM_UPSELL)).toBeTruthy();
+		// One sentence in one raised Notice: what did not happen, then the server's reason.
+		expect(await screen.findByText(`The connection wasn't created. ${SCIM_UPSELL}`)).toBeTruthy();
 	});
 
 	it("shows a bearer connection Okta's values, not OAuth's", async () => {
