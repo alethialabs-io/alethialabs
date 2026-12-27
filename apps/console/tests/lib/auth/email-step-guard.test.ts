@@ -9,8 +9,9 @@
 // through `auth.handler` with real Requests. Limits are counted in the in-memory stand-in for
 // lib/rate-limit.ts.
 //
-// Every request comes from its own client address, so Better Auth's per-address-and-path limiter
-// never fires here: what is measured is the per-email-address bound the guard adds.
+// Better Auth's own per-client-address limiter is set out of reach here, so what is measured is
+// only what the guard adds. Requests name their client address, because the guard's buckets are
+// keyed on it.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,7 +39,16 @@ vi.mock("@/lib/config/auth", () => ({
 	})),
 	getGitlabBaseUrl: vi.fn(() => "https://gitlab.example.com"),
 	// Read at call time by the guard; Better Auth's own limiter reads it once at construction.
-	getAuthRateLimit: vi.fn(() => ({ enabled: h.limitsOn, storage: "memory", window: 60, max: 1000 })),
+	getAuthRateLimit: vi.fn(() => ({
+		enabled: h.limitsOn,
+		storage: "memory",
+		window: 60,
+		max: 100_000,
+		customRules: {
+			"/sign-in/email-otp": { window: 60, max: 100_000 },
+			"/email-otp/send-verification-otp": { window: 60, max: 100_000 },
+		},
+	})),
 	getSignupChallengeConfig: vi.fn(() => null),
 }));
 vi.mock("@/lib/rate-limit", async () =>
@@ -58,33 +68,44 @@ import { EMAIL_STEP_LIMITS, EMAIL_STEP_RATE_LIMITED, EMAIL_STEP_WINDOW_MS } from
 
 const KNOWN = "known@example.com";
 const UNKNOWN = "nobody@example.com";
+/** The account owner's client address. */
+const OWNER_IP = "203.0.113.7";
 
-let clientCounter = 0;
-
-/** POSTs `body` to an auth route from a client address no earlier request used. */
-async function post(path: string, body: Record<string, string>): Promise<Response> {
-	clientCounter += 1;
+/** POSTs `body` to an auth route from client address `ip`. */
+async function post(path: string, body: Record<string, string>, ip: string): Promise<Response> {
 	return auth.handler(
 		new Request(`https://app.test/api/auth${path}`, {
 			method: "POST",
 			headers: {
 				"content-type": "application/json",
 				origin: "https://app.test",
-				"cf-connecting-ip": `10.${(clientCounter >> 16) & 255}.${(clientCounter >> 8) & 255}.${clientCounter & 255}`,
+				"cf-connecting-ip": ip,
 			},
 			body: JSON.stringify(body),
 		}),
 	);
 }
 
-/** Asks for a code for `email` of `type`, as the sign-in form does. */
-function requestCode(email: string, type = "sign-in"): Promise<Response> {
-	return post("/email-otp/send-verification-otp", { email, type });
+/** Asks for a code for `email` of `type` from `ip`, as the sign-in and step-up forms do. */
+function requestCode(email: string, ip = OWNER_IP, type = "sign-in"): Promise<Response> {
+	return post("/email-otp/send-verification-otp", { email, type }, ip);
 }
 
-/** Tries a (wrong) code for `email`. */
-function tryCode(email: string): Promise<Response> {
-	return post("/sign-in/email-otp", { email, otp: "000000" });
+/** Tries code `otp` for `email` from `ip`. */
+function tryCode(email: string, ip = OWNER_IP, otp = "000000"): Promise<Response> {
+	return post("/sign-in/email-otp", { email, otp }, ip);
+}
+
+/** The code most recently emailed to `email`. */
+function lastCodeFor(email: string): string {
+	const call = [...h.send.mock.calls].reverse().find(([to]) => to === email);
+	if (call === undefined) throw new Error(`no code was sent to ${email}`);
+	return call[1];
+}
+
+/** An IPv4 address on its own network, numbered `n`. */
+function otherNetwork(n: number): string {
+	return `198.51.${(n >> 8) & 255}.${n & 255}`;
 }
 
 /** A response's status and body, for comparing two answers whole. */
@@ -125,10 +146,12 @@ afterEach(() => {
 });
 
 describe("sending a sign-in code", () => {
-	const limit = EMAIL_STEP_LIMITS["send-address"];
+	const perAddressNetwork = EMAIL_STEP_LIMITS["send-address-network"];
+	const perMailbox = EMAIL_STEP_LIMITS["send-mailbox"];
+	const perNetwork = EMAIL_STEP_LIMITS["send-network"];
 
-	it("refuses an address over its limit, from any client address, and sends nothing", async () => {
-		for (let i = 0; i < limit; i++) expect((await requestCode(KNOWN)).status).toBe(200);
+	it("refuses an address over its limit on one network, and sends nothing", async () => {
+		for (let i = 0; i < perAddressNetwork; i++) expect((await requestCode(KNOWN)).status).toBe(200);
 		h.send.mockClear();
 
 		const res = await requestCode(KNOWN);
@@ -138,8 +161,32 @@ describe("sending a sign-in code", () => {
 		expect(h.send).not.toHaveBeenCalled();
 	});
 
+	it("still sends the owner a code while another network is over the limit for the address", async () => {
+		const attacker = otherNetwork(1);
+		for (let i = 0; i <= perAddressNetwork; i++) await requestCode(KNOWN, attacker);
+		expect((await requestCode(KNOWN, attacker)).status).toBe(429);
+
+		expect((await requestCode(KNOWN, OWNER_IP)).status).toBe(200);
+	});
+
+	it("bounds one mailbox across networks, +tags and Gmail dots at a higher ceiling", async () => {
+		for (let i = 0; i < perMailbox; i++) {
+			const variant = i % 2 === 0 ? `in.box+${i}@gmail.com` : `inbox+${i}@googlemail.com`;
+			expect((await requestCode(variant, otherNetwork(i + 1))).status).toBe(200);
+		}
+		expect((await requestCode("i.n.b.o.x@gmail.com", otherNetwork(500))).status).toBe(429);
+		expect((await requestCode("someone-else@gmail.com", otherNetwork(500))).status).toBe(200);
+	});
+
+	it("bounds what one network can ask for across addresses", async () => {
+		const net = otherNetwork(7);
+		for (let i = 0; i < perNetwork; i++) expect((await requestCode(`a${i}@example.com`, net)).status).toBe(200);
+		expect((await requestCode("fresh@example.com", net)).status).toBe(429);
+		expect((await requestCode("fresh@example.com", otherNetwork(8))).status).toBe(200);
+	});
+
 	it("answers a registered and an unregistered address the same, under and over the limit", async () => {
-		for (let i = 0; i < limit; i++) {
+		for (let i = 0; i < perAddressNetwork; i++) {
 			expect(await answer(await requestCode(UNKNOWN))).toEqual(await answer(await requestCode(KNOWN)));
 		}
 		const known = await answer(await requestCode(KNOWN));
@@ -149,15 +196,8 @@ describe("sending a sign-in code", () => {
 		expect(unknown).toEqual(known);
 	});
 
-	it("keeps one address's limit from touching another", async () => {
-		for (let i = 0; i < limit; i++) await requestCode(KNOWN);
-		expect((await requestCode(KNOWN)).status).toBe(429);
-
-		expect((await requestCode("other@example.com")).status).toBe(200);
-	});
-
 	it("admits the address again once the window has passed", async () => {
-		for (let i = 0; i < limit; i++) await requestCode(KNOWN);
+		for (let i = 0; i < perAddressNetwork; i++) await requestCode(KNOWN);
 		expect((await requestCode(KNOWN)).status).toBe(429);
 
 		vi.setSystemTime(new Date(Date.now() + EMAIL_STEP_WINDOW_MS));
@@ -165,15 +205,15 @@ describe("sending a sign-in code", () => {
 		expect((await requestCode(KNOWN)).status).toBe(200);
 	});
 
-	it("applies no per-address limit when the auth rate limit is switched off", async () => {
+	it("applies no limit when the auth rate limit is switched off", async () => {
 		h.limitsOn = false;
-		for (let i = 0; i < limit * 2; i++) expect((await requestCode(KNOWN)).status).toBe(200);
+		for (let i = 0; i < perAddressNetwork * 2; i++) expect((await requestCode(KNOWN)).status).toBe(200);
 	});
 
 	it("serves only the sign-in code, answering every other type the same for any address", async () => {
 		for (const type of ["email-verification", "forget-password"]) {
-			const known = await answer(await requestCode(KNOWN, type));
-			const unknown = await answer(await requestCode(UNKNOWN, type));
+			const known = await answer(await requestCode(KNOWN, OWNER_IP, type));
+			const unknown = await answer(await requestCode(UNKNOWN, OWNER_IP, type));
 
 			expect(known.status).toBe(400);
 			expect(unknown).toEqual(known);
@@ -182,11 +222,53 @@ describe("sending a sign-in code", () => {
 	});
 });
 
-describe("checking a sign-in code", () => {
-	const limit = EMAIL_STEP_LIMITS["verify-address"];
+describe("checking a sign-in code (the sign-in and step-up forms)", () => {
+	const failedLimit = EMAIL_STEP_LIMITS["verify-failed-address-network"];
 
-	it("refuses checks for an address over its limit, the same for any address", async () => {
-		for (let i = 0; i < limit; i++) {
+	it("signs the owner in with a correct code while others hammer the address with wrong ones", async () => {
+		expect((await requestCode(KNOWN)).status).toBe(200);
+		const code = lastCodeFor(KNOWN);
+
+		for (let i = 0; i < failedLimit * 5; i++) {
+			const res = await tryCode(KNOWN, otherNetwork(i % 25));
+			expect(res.status).not.toBe(200);
+		}
+
+		expect((await tryCode(KNOWN, OWNER_IP, code)).status).toBe(200);
+	});
+
+	it("answers a check from a network that asked for no code exactly as a wrong code", async () => {
+		await requestCode(KNOWN);
+		const wrong = await answer(await tryCode(KNOWN, OWNER_IP));
+		const elsewhere = await answer(await tryCode(KNOWN, otherNetwork(3)));
+
+		expect(wrong.status).toBe(400);
+		expect(elsewhere).toEqual(wrong);
+	});
+
+	it("does not count a correct code: failures below the limit, then the right code, signs in", async () => {
+		await requestCode(KNOWN);
+		const code = lastCodeFor(KNOWN);
+		for (let i = 0; i < 2; i++) expect((await tryCode(KNOWN)).status).toBe(400);
+
+		expect((await tryCode(KNOWN, OWNER_IP, code)).status).toBe(200);
+	});
+
+	it("counts a successful check toward nothing", async () => {
+		await requestCode(KNOWN);
+		for (let i = 0; i < failedLimit - 1; i++) expect((await tryCode(KNOWN)).status).not.toBe(429);
+		await requestCode(KNOWN);
+		expect((await tryCode(KNOWN, OWNER_IP, lastCodeFor(KNOWN))).status).toBe(200);
+
+		// One failure is still left: the sign-in above was not counted as one.
+		expect((await tryCode(KNOWN)).status).toBe(400);
+		expect((await tryCode(KNOWN)).status).toBe(429);
+	});
+
+	it("refuses checks once one network has failed the limit for the address, the same for any address", async () => {
+		await requestCode(KNOWN);
+		await requestCode(UNKNOWN);
+		for (let i = 0; i < failedLimit; i++) {
 			expect((await tryCode(KNOWN)).status).not.toBe(429);
 			expect((await tryCode(UNKNOWN)).status).not.toBe(429);
 		}
@@ -196,11 +278,11 @@ describe("checking a sign-in code", () => {
 		expect(known.status).toBe(429);
 		expect(known.body).toMatchObject({ code: EMAIL_STEP_RATE_LIMITED });
 		expect(unknown).toEqual(known);
-		expect((await tryCode("other@example.com")).status).not.toBe(429);
 	});
 
 	it("admits checks again once the window has passed", async () => {
-		for (let i = 0; i < limit; i++) await tryCode(KNOWN);
+		await requestCode(KNOWN);
+		for (let i = 0; i < failedLimit; i++) await tryCode(KNOWN);
 		expect((await tryCode(KNOWN)).status).toBe(429);
 
 		vi.setSystemTime(new Date(Date.now() + EMAIL_STEP_WINDOW_MS));
@@ -218,7 +300,11 @@ describe("email-code routes the console does not use", () => {
 		"/email-otp/request-email-change",
 		"/email-otp/change-email",
 	])("does not serve %s", async (path) => {
-		const res = await post(path, { email: KNOWN, otp: "000000", type: "sign-in", newEmail: "n@example.com", password: "x".repeat(12) });
+		const res = await post(
+			path,
+			{ email: KNOWN, otp: "000000", type: "sign-in", newEmail: "n@example.com", password: "x".repeat(12) },
+			OWNER_IP,
+		);
 
 		expect(res.status).toBe(404);
 		expect(h.send).not.toHaveBeenCalled();

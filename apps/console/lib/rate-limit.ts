@@ -26,7 +26,7 @@
 // EXPIRY. Old windows are deleted by `sweepExpiredRateLimitBuckets`, which the reconcile loop runs as
 // `rate-limit-sweep` (lib/reconcile/loop.ts).
 
-import { lte, sql } from "drizzle-orm";
+import { and, eq, lte, type SQL, sql } from "drizzle-orm";
 import { type Db, getServiceDb } from "@/lib/db";
 import { rateLimitBuckets } from "@/lib/db/schema";
 import { errorName } from "@/lib/errors";
@@ -54,6 +54,17 @@ export interface RateLimitOptions {
 }
 
 /**
+ * The start of the fixed `windowMs` window holding `now` (the database clock when absent), moved
+ * `windowsBack` whole windows into the past. Epoch milliseconds floored to the window — the same
+ * arithmetic on every replica, on one clock.
+ */
+function windowStartAt(windowMs: number, now: Date | undefined, windowsBack: number): SQL {
+	const at = now ? sql`${now.toISOString()}::timestamptz` : sql`now()`;
+	const shifted = sql`(extract(epoch from ${at}) * 1000 - ${windowsBack * windowMs}::numeric)`;
+	return sql`to_timestamp(floor(${shifted} / ${windowMs}::numeric) * ${windowMs}::numeric / 1000)`;
+}
+
+/**
  * Records a hit for `key` and reports whether it is within `limit` per fixed `windowMs` window.
  * One atomic statement against the shared bucket table, so concurrent callers on any replica cannot
  * together exceed the limit. A refused hit is not counted. On a database error, answers per
@@ -71,9 +82,7 @@ export async function checkRateLimit(
 		throw new Error(`checkRateLimit: windowMs must be a positive integer, got ${windowMs}`);
 	}
 
-	const at = options.now ? sql`${options.now.toISOString()}::timestamptz` : sql`now()`;
-	// Epoch milliseconds floored to the window — the same arithmetic on every replica, on one clock.
-	const windowStart = sql`to_timestamp(floor(extract(epoch from ${at}) * 1000 / ${windowMs}::numeric) * ${windowMs}::numeric / 1000)`;
+	const windowStart = windowStartAt(windowMs, options.now, 0);
 
 	try {
 		const db = options.db ?? getServiceDb();
@@ -100,6 +109,43 @@ export async function checkRateLimit(
 		// carry a client IP or a user id.
 		rlog.error("rate-limit store unavailable", { error: errorName(e), failOpen });
 		return failOpen ? { ok: true, remaining: 0 } : { ok: false, remaining: 0 };
+	}
+}
+
+/** How one {@link peekRateLimit} call reads. */
+export interface PeekRateLimitOptions {
+	/** Read the window this many whole windows before the current one. Default 0, the current one. */
+	windowsBack?: number;
+	/** The instant whose window is read. Defaults to the DATABASE clock; tests pin it. */
+	now?: Date;
+	/** The database to read. Defaults to the service connection; tests pass a second pool. */
+	db?: Db;
+}
+
+/**
+ * The hits counted for `key` in one fixed `windowMs` window, WITHOUT counting one — for a caller that
+ * must know whether a bucket is full before it decides to count, or whether a bucket was hit at all.
+ * Null when the store cannot answer: the caller decides what that means, at its call site.
+ */
+export async function peekRateLimit(
+	key: string,
+	windowMs: number,
+	options: PeekRateLimitOptions = {},
+): Promise<number | null> {
+	if (!Number.isInteger(windowMs) || windowMs <= 0) {
+		throw new Error(`peekRateLimit: windowMs must be a positive integer, got ${windowMs}`);
+	}
+	const windowStart = windowStartAt(windowMs, options.now, options.windowsBack ?? 0);
+	try {
+		const db = options.db ?? getServiceDb();
+		const rows = await db
+			.select({ hits: rateLimitBuckets.hits })
+			.from(rateLimitBuckets)
+			.where(and(eq(rateLimitBuckets.key, key), sql`${rateLimitBuckets.window_start} = ${windowStart}`));
+		return rows[0]?.hits ?? 0;
+	} catch (e) {
+		rlog.error("rate-limit store unavailable", { error: errorName(e), peek: true });
+		return null;
 	}
 }
 
