@@ -118,6 +118,13 @@ export interface ClusterListItem extends ClusterData {
 	last_job_id: string | null;
 }
 
+/** One cluster by its own id (`project_cluster.id`), optionally within one project. */
+export interface ClusterSelection {
+	clusterId: string;
+	/** The project a project route lists; the cluster must be one of its clusters. */
+	projectId?: string;
+}
+
 /**
  * Every cluster under management in the actor's org, newest project first and, within a project,
  * its default environment's cluster first.
@@ -138,8 +145,13 @@ export interface ClusterListItem extends ClusterData {
  *
  * The kubeconfig command per cluster comes from the same builder the CLI route serves; its reads run
  * concurrently inside this transaction rather than one after another per cluster.
+ *
+ * `only` narrows the read to one cluster IN THE QUERY — its own id, and the project a project route
+ * scopes to — after every predicate above, so it can only ever return fewer rows, never other ones.
+ * The data services, kubeconfig and evidence reads then run for that one cluster's environment
+ * instead of the whole org's.
  */
-export async function readClusters(actor: Actor): Promise<ClusterData[]> {
+export async function readClusters(actor: Actor, only?: ClusterSelection): Promise<ClusterData[]> {
 	await getPdp().enforce(actor, "view", { type: "project" });
 	const viewable = await cliViewableProjectIds(actor);
 
@@ -199,6 +211,8 @@ export async function readClusters(actor: Actor): Promise<ClusterData[]> {
 					eq(projectCluster.org_id, actor.orgId),
 					inArray(projectCluster.project_id, viewable),
 					managedClusterPredicate(),
+					only ? eq(projectCluster.id, only.clusterId) : undefined,
+					only?.projectId !== undefined ? eq(projectCluster.project_id, only.projectId) : undefined,
 				),
 			)
 			.orderBy(
@@ -385,10 +399,10 @@ async function lastRunJobs(actor: Actor, clusters: ClusterData[]): Promise<Map<s
 /**
  * The Clusters page's read: every cluster under management, plus — so a card paints complete with no
  * request of its own (RUBRIC B1) — whether the viewer may download its kubeconfig and its
- * classification chips.
+ * classification chips. With `only`, the same read for that one cluster ({@link readClusters}).
  */
-export async function readClusterList(actor: Actor): Promise<ClusterListItem[]> {
-	const clusters = await readClusters(actor);
+export async function readClusterList(actor: Actor, only?: ClusterSelection): Promise<ClusterListItem[]> {
+	const clusters = await readClusters(actor, only);
 	const [downloadable, chips, lastJobs] = await Promise.all([
 		downloadableClusters(actor, clusters),
 		clusterChips(actor, clusters),
@@ -464,20 +478,18 @@ const clusterDetailInput = z.object({
  * One cluster of the list, by its own id: what a `?selected=` link opens when that cluster's row
  * is not among the pages loaded so far (LST-3 #7485). The SAME composed read as the page
  * ({@link readClusterList}: `project:view`, the org predicate, the PDP's per-project visibility),
- * narrowed to one row, so a link can never open a cluster the page itself would not list. Null —
- * not a refusal — for a cluster the actor cannot see, of another project when `projectId` scopes
- * the read, or that no longer exists: the drawer then opens nothing, as it did for a stale link.
+ * narrowed IN THE QUERY to that cluster — and to `projectId` when a project route scopes it — so it
+ * reads one cluster rather than the org's whole list, and can never open a cluster the page itself
+ * would not list. Null — not a refusal — for a cluster the actor cannot see, of another project
+ * when `projectId` scopes the read, or that no longer exists: the drawer then opens nothing, as it
+ * did for a stale link.
  */
 async function readClusterDetail(
 	actor: Actor,
 	{ clusterId, projectId }: z.infer<typeof clusterDetailInput>,
 ): Promise<ClusterListItem | null> {
-	const all = await readClusterList(actor);
-	return (
-		all.find(
-			(c) => c.project_cluster.id === clusterId && (projectId === undefined || c.id === projectId),
-		) ?? null
-	);
+	const [one] = await readClusterList(actor, { clusterId, projectId });
+	return one ?? null;
 }
 
 /** {@link readProjectFirstRunFor}'s input: the project a project route lists. */
