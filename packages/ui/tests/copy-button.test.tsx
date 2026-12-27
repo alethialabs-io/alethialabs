@@ -127,6 +127,6 @@ describe("CopyButton", () => {
 
 		expect(isCopiedState()).toBe(false);
 		expect(screen.getByRole("button", { name: /couldn't copy\. select the text and copy it yourself\./i })).toBeInTheDocument();
-		expect(screen.getByRole("status")).toHaveTextContent(/select the text and copy it yourself/);
+		expect(screen.getByRole("status")).toHaveTextContent(/Select the text and copy it yourself/);
 	});
 });
