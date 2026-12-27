@@ -194,6 +194,8 @@
     "alethia up",
     "alethia update",
     "alethia usage",
+    "alethia verify exceptions",
+    "alethia verify list",
     "alethia verify receipt",
     "alethia verify show",
     "alethia version",

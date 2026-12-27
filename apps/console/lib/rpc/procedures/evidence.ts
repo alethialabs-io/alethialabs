@@ -7,7 +7,7 @@ import { z } from "zod";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import { shownReceipt } from "@/components/evidence/evidence-derive";
 import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
-import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
+import { readTrustedSigningKeys, type TrustedSigningKey } from "@/lib/evidence/trusted-keys";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
 import { type EvidenceWaiversPage, queryEvidenceWaiversPage } from "@/lib/queries/evidence";
 import { type EvidenceFindings, queryEnvironmentFindings } from "@/lib/queries/evidence-findings";
@@ -90,12 +90,18 @@ export async function readOrgEvidence(
  * Alethia's runner key … the signature matches" only when that is true. The set is read once per
  * page under the CLI route's own gate (`view` on the organization); a set that cannot be read is not
  * a refusal of the page — every verdict degrades to `self` and says why, never to "trusted".
+ *
+ * `readTrusted` reads that set. The default asks under the session's actor; the CLI route
+ * (app/api/cli/evidence) passes its own already-authorized actor's read.
  */
-async function withSignatureVerdicts(page: EvidencePosturePage): Promise<EvidencePosturePage> {
+export async function withSignatureVerdicts(
+	page: EvidencePosturePage,
+	readTrusted: () => Promise<TrustedSigningKey[]> = async () => readTrustedSigningKeys(await authorize("view", { type: "org" })),
+): Promise<EvidencePosturePage> {
 	if (!page.rows.some((r) => shownReceipt(r))) return page;
-	const trusted = await authorize("view", { type: "org" })
-		.then((actor) => readTrustedSigningKeys(actor))
-		.catch((err: unknown) => (err instanceof Error ? err : new Error("the trusted-key set could not be read")));
+	const trusted = await readTrusted().catch((err: unknown) =>
+		err instanceof Error ? err : new Error("the trusted-key set could not be read"),
+	);
 	return {
 		...page,
 		rows: page.rows.map((row) => {

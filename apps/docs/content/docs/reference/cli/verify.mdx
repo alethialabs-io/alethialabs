@@ -1,6 +1,6 @@
 ---
 title: Verify Commands
-description: Pull a job's signed evidence receipt, check its ed25519 signature against a key your control plane vouches for, and read the per-control report.
+description: List every environment's evidence and the recorded exceptions, pull a job's signed evidence receipt, check its ed25519 signature against a key your control plane vouches for, and read the per-control report.
 ---
 
 Every `PLAN` and `DEPLOY` job carries an **Elench evidence receipt**: the per-control verification
@@ -9,6 +9,8 @@ The `verify` group reads that receipt from the terminal.
 
 `alethia verify receipt` checks the signature and **exits non-zero when it cannot**, so you can gate
 a deployment pipeline on it. `alethia verify show` prints the report behind the verdict.
+`alethia verify list` and `alethia verify exceptions` show what the console's Evidence page shows,
+across every environment.
 
 <Callout type="info">
 The CLI is a client of the same Console API. Both commands call `/cli/jobs/<id>` with your
@@ -182,6 +184,64 @@ receipt exits `6`, and a job that has not finished yet exits `7`: its receipt is
 run completes, and the error names the command that follows the job to the end.
 
 Add `-o json` for the full report object; `-o csv` emits the control rows.
+
+## `alethia verify list`
+
+List every environment's evidence, as the console's Evidence page does.
+
+```bash
+alethia verify list
+alethia verify list --state stopped,altered,drift
+alethia verify list --project web --all -o json
+```
+
+Each row is one environment you can see. A row shows:
+
+- the latest verdict, and whether a plan or a deploy carried it;
+- whether the signature on the receipt of the apply in force matches a key that Alethia or your
+  organization vouches for;
+- drift, the security scan, and how many exceptions are in force.
+
+A row that needs attention carries the page's marker: **Deploy stopped**, **Signature doesn't
+match**, **Drifted**, **Exception ending** or **Never verified**.
+
+| Flag | What it does |
+|------|--------------|
+| `--state` | Only environments in these states: `stopped`, `altered`, `drift`, `exception`, `never`, `matches`. |
+| `--project` | Only these projects, by name or id. |
+| `--cloud` | Only these clouds: `aws`, `gcp`, `azure`, `hetzner`, `other`. |
+| `--search` | Free text over the project, environment, region and cloud. |
+| `--limit` | Page size, 1 to 100. |
+| `--cursor` | The next page's cursor, printed under the previous page. |
+| `--all` | Print every page. |
+
+`-o json` prints `environments` and `next_cursor`. `next_cursor` is `null` on the last page. Each
+environment carries the job ids that `verify show` and `verify receipt` take.
+
+## `alethia verify exceptions`
+
+List the verification exceptions recorded in your organization, newest first. These include the
+exceptions in force, the ones that expired and the ones ended early.
+
+```bash
+alethia verify exceptions
+alethia verify exceptions --all -o json
+```
+
+Each row shows:
+
+- the deploy the exception was recorded on;
+- the checks it lets pass;
+- the environment;
+- whether it is in force;
+- when it ends;
+- who recorded it, and why.
+
+The reason and the names are text someone typed. They are printed as data.
+
+This command only reads. You record, renew or end an exception in the console, on the Evidence page.
+
+`--limit`, `--cursor` and `--all` page the list as `verify list` does.
 
 ## See also
 
