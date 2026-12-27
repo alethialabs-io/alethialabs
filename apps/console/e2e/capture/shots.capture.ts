@@ -57,19 +57,28 @@ test("capture marketing stills", async ({ page }) => {
 		await shot("04-inspector", 1200);
 	});
 
-	// 05/06/07 — Evidence: table → drawer → receipt (the proof)
+	// 05/06/07 — Evidence: environments → chain of custody → receipt window (the proof)
 	await tryStep("evidence", async () => {
 		await page.goto(`/${ORG}/~/evidence`);
 		await expect(page.getByText(/evidence|environments/i).first()).toBeVisible({ timeout: 20_000 });
 		await shot("05-evidence", 1000);
 	});
 	await tryStep("evidence-drawer", async () => {
-		// Open the first environment row's drawer.
-		await page.locator("tbody tr, [role='row']").filter({ hasText: /production|prod|payments|storefront/i }).first().click({ timeout: 8_000 });
+		// Select a production environment: its chain of custody fills the right pane.
+		await page
+			.getByRole("navigation", { name: "Environments" })
+			.getByRole("button")
+			.filter({ hasText: /production|prod|payments|storefront/i })
+			.first()
+			.click({ timeout: 8_000 });
 		await shot("06-evidence-report", 900);
 	});
 	await tryStep("evidence-receipt", async () => {
-		await page.getByRole("tab", { name: /receipt/i }).click({ timeout: 6_000 });
+		// The Receipt window is addressed by the URL, as a link from a job opens it.
+		const url = new URL(page.url());
+		url.searchParams.set("open", "receipt");
+		await page.goto(url.toString());
+		await expect(page.getByRole("dialog")).toBeVisible({ timeout: 6_000 });
 		await shot("07-receipt", 900);
 	});
 
