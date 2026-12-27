@@ -266,7 +266,7 @@ describe("JobOutcome — a deploy", () => {
 		expect(screen.getByRole("link", { name: "Open the cluster" })).toHaveAttribute("href", "/acme/~/clusters?selected=cluster-1");
 		expect(screen.getByRole("link", { name: "See the Evidence receipt" })).toHaveAttribute(
 			"href",
-			"/acme/~/evidence?selected=env-1&tab=receipt",
+			"/acme/~/evidence?env=env-1&open=receipt",
 		);
 		expect(screen.getByRole("link", { name: "Open the project's board" })).toHaveAttribute(
 			"href",

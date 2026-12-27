@@ -164,7 +164,7 @@ type DataTableProps<TData extends { id?: string }, TValue> =
  *   them, so a table built on them directly inherits the same padding, borders, hover and
  *   selected states. Compose them directly only for the shapes TanStack's flat row model cannot
  *   express: interleaved group header rows, or server-side filtering that must not be re-run
- *   client-side. `components/evidence/evidence-table.tsx` is the worked example and says why.
+ *   client-side.
  * - **A `<div className="grid">` is not a table.** There is no third option.
  *
  * It renders four distinct bodies, and a page reaches every one of them by passing its query
