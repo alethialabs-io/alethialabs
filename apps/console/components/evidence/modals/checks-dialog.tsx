@@ -105,6 +105,7 @@ export function ChecksDialog({
 	onClose,
 	onPhase,
 	onViewException,
+	onDeployWithException,
 }: {
 	row: EvidenceListRow;
 	org: string;
@@ -114,6 +115,8 @@ export function ChecksDialog({
 	onClose: () => void;
 	onPhase: (phase: "before" | "after") => void;
 	onViewException: (jobId: string) => void;
+	/** Opens the Exception window's `new` step for the stopped attempt. */
+	onDeployWithException: () => void;
 }) {
 	const t = useTranslations("evidence.checksWindow");
 	const tc = useTranslations("evidence.checks");
@@ -223,6 +226,11 @@ export function ChecksDialog({
 			</EvidenceDialogBody>
 			{phase === "attempt" ? (
 				<EvidenceDialogFooter>
+					{failedCount > 0 && row.verify?.verdict === "fail" ? (
+						<Button variant="outline" onClick={onDeployWithException}>
+							{t("deployWithException")}
+						</Button>
+					) : null}
 					<Button render={<Link href={projectHref(org, row.projectSlug ?? row.projectId)} />}>{t("openDesign")}</Button>
 				</EvidenceDialogFooter>
 			) : null}

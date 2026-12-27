@@ -8,6 +8,7 @@
 // another REPLACES it (Receipt → Checks, Checks → Exception), through `onOpen`.
 
 import { useTranslations } from "next-intl";
+import { DEFAULT_EXCEPTION_CAP_HOURS } from "@/lib/evidence/exception-policy";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { cloudLabel } from "../chain/env-chain";
 import type { DriftMode, EvidenceView, ModalKey } from "../evidence-url";
@@ -67,6 +68,9 @@ export function EvidenceModals({
 					onClose={onClose}
 					onPhase={(phase) => onPatch({ phase: phase === "before" ? null : phase })}
 					onViewException={(job) => onOpen("exception", { job })}
+					onDeployWithException={() =>
+						onOpen("exception", { mode: "new", ...(row.verify ? { job: row.verify.jobId } : {}) })
+					}
 				/>
 			);
 		case "drift":
@@ -87,11 +91,12 @@ export function EvidenceModals({
 					scope={scope}
 					jobId={view.exception}
 					now={now}
+					capHours={DEFAULT_EXCEPTION_CAP_HOURS}
 					mode={view.exceptionMode}
 					onMode={(mode) =>
 						onOpen("exception", {
 							...(view.exception ? { job: view.exception } : {}),
-							...(mode === "end" ? { mode: "end" } : {}),
+							...(mode === "view" ? {} : { mode }),
 						})
 					}
 					onClose={onClose}
