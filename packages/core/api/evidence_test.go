@@ -4,7 +4,9 @@
 package api
 
 import (
+	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -51,5 +53,18 @@ func TestListEvidenceExceptions_PagesAndNeverReturnsANilList(t *testing.T) {
 	}
 	if page.Exceptions == nil || page.NextCursor != nil {
 		t.Errorf("got %+v", page)
+	}
+}
+
+func TestListEvidence_FailedReadsSayWhatTheyRead(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"Invalid query"}`))
+	}))
+	if _, err := client.ListEvidence(ListEvidenceParams{}); err == nil || !strings.Contains(err.Error(), "list evidence") {
+		t.Errorf("list: %v", err)
+	}
+	if _, err := client.ListEvidenceExceptions("", 0); err == nil || !strings.Contains(err.Error(), "verification exceptions") {
+		t.Errorf("exceptions: %v", err)
 	}
 }

@@ -5,11 +5,13 @@ package cmd
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
+	"github.com/charmbracelet/huh"
 )
 
 // fakeEvidence serves pages in order and records what it was asked.
@@ -131,5 +133,63 @@ func TestVerifyList_RefusesAnUnknownState(t *testing.T) {
 	}
 	if err := checkPageLimit(101); err == nil {
 		t.Error("--limit 101 was accepted")
+	}
+}
+
+// TestVerifyCmds_RunThroughTheRealTree drives both commands end to end against the jobs fake: each
+// reads its own route, and a bad flag is refused before anything is asked.
+func TestVerifyCmds_RunThroughTheRealTree(t *testing.T) {
+	s, run := jobsCmdEnv(t)
+	if code := run("verify", "list", "--state", "drift", "--output", "json"); code != 0 {
+		t.Fatalf("`verify list` exited %d", code)
+	}
+	if !s.saw("GET", "/api/cli/evidence") {
+		t.Errorf("verify list did not read the evidence route: %v", s.requests)
+	}
+
+	s2, run2 := jobsCmdEnv(t)
+	if code := run2("verify", "exceptions"); code != 0 {
+		t.Fatalf("`verify exceptions` exited %d", code)
+	}
+	if !s2.saw("GET", "/api/cli/evidence/exceptions") {
+		t.Errorf("verify exceptions did not read its route: %v", s2.requests)
+	}
+
+	for _, args := range [][]string{
+		{"verify", "list", "--state", "broken"},
+		{"verify", "list", "--limit", "500"},
+		{"verify", "exceptions", "--limit", "500"},
+	} {
+		s3, run3 := jobsCmdEnv(t)
+		if code := run3(args...); code == 0 {
+			t.Errorf("%v was accepted", args)
+		}
+		if s3.count() != 0 {
+			t.Errorf("%v made %d requests before refusing", args, s3.count())
+		}
+	}
+}
+
+func TestVerifyListStateFor_TheFlagWinsAndAHeadlessRunIsServed(t *testing.T) {
+	jobsCmdResetFlags()
+	t.Cleanup(jobsCmdResetFlags)
+	if err := verifyListCmd.Flags().Set("state", "drift"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := verifyListStateFor(verifyListCmd, []string{"drift"})
+	if err != nil || len(got) != 1 || got[0] != "drift" {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+func TestPromptEvidenceStates_AnUnshownPickerIsAnError(t *testing.T) {
+	prev := runHuhForm
+	runHuhForm = func(...*huh.Group) error { return errors.New("no terminal") }
+	t.Cleanup(func() { runHuhForm = prev })
+	if _, err := promptEvidenceStates(); err == nil {
+		t.Error("a picker that could not be shown answered")
+	}
+	if next, err := promptNextPage("More?"); err == nil || next != pageStop {
+		t.Errorf("got %q, %v", next, err)
 	}
 }
