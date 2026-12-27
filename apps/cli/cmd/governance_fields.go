@@ -190,7 +190,7 @@ var govFields = []govField{
 		Command:     "alethia channels create",
 		Key:         fieldKeyChannelURL,
 		Title:       "Webhook URL",
-		Description: "Where a webhook or chat channel posts; for Microsoft Teams, a Teams Workflows webhook URL. The endpoint is called before the channel is saved",
+		Description: "Where a webhook or chat channel posts; for Microsoft Teams, a Teams Workflows webhook URL; for incident.io, the HTTP alert source URL with its secret token appended as ?token=…. The endpoint is called before the channel is saved",
 		Flag:        "url",
 		Page:        docsNotificationsPage,
 	},
@@ -499,6 +499,7 @@ var creatableChannelTypes = []types.AlertChannelType{
 	types.AlertChannelTypeEmail,
 	types.AlertChannelTypeWebhook,
 	types.AlertChannelTypePagerduty,
+	types.AlertChannelTypeIncidentIo,
 	types.AlertChannelTypeTeams,
 	types.AlertChannelTypeGooglechat,
 	types.AlertChannelTypeMattermost,
@@ -515,7 +516,7 @@ var retiredChannelTypes = []types.AlertChannelType{
 // errRetiredChannelTypeText is the control plane's refusal for a retired channel type, repeated
 // here so a scripted caller reads the same sentence without a round trip.
 const errRetiredChannelTypeText = "Slack, Rocket.Chat and Discord destinations are no longer offered. " +
-	"Use email, a webhook, PagerDuty, Microsoft Teams, Google Chat or Mattermost."
+	"Use email, a webhook, PagerDuty, incident.io, Microsoft Teams, Google Chat or Mattermost."
 
 // channelTypeNames is every channel type `channels create` accepts, in the console's order.
 func channelTypeNames() []string {

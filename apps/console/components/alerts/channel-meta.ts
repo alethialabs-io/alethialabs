@@ -3,7 +3,8 @@
 
 // Display + input metadata for each alert-channel transport (the DB enum
 // `alert_channel_type`). `credential` tells the forms which input to render and how the
-// destination is stored: a URL secret, email recipients, or a PagerDuty routing key.
+// destination is stored: a URL secret, email recipients, a PagerDuty routing key, or an incident.io
+// alert source (its config ID or URL, and its secret token).
 //
 // The retired types (Slack, Rocket.Chat, Discord) keep a display entry so an existing, disabled row
 // still reads correctly; they are never offered (CREATABLE_CHANNEL_TYPES decides the gallery).
@@ -12,7 +13,7 @@ import { CREATABLE_CHANNEL_TYPES, type CreatableChannelType } from "@/lib/alerts
 import type { AlertChannelType } from "@/lib/db/schema/enums";
 
 /** How a transport's destination is supplied/stored. */
-export type ChannelCredential = "url" | "email" | "routingKey";
+export type ChannelCredential = "url" | "email" | "routingKey" | "alertSource";
 
 export interface ChannelTypeMeta {
 	/** 2–3 char mono fallback label. */
@@ -97,6 +98,14 @@ export const CHANNEL_TYPE_META: Record<AlertChannelType, ChannelTypeMeta> = {
 		desc: "Trigger and resolve PagerDuty incidents via an integration routing key.",
 		placeholder: "Integration routing key",
 		credential: "routingKey",
+	},
+	incident_io: {
+		mono: "IIO",
+		name: "incident.io",
+		transport: "HTTP alert source",
+		desc: "Fire and resolve alerts in incident.io through an HTTP alert source.",
+		placeholder: "https://api.incident.io/v2/alert_events/http/…",
+		credential: "alertSource",
 	},
 };
 

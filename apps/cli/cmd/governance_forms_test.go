@@ -40,6 +40,8 @@ func TestDestinationFor(t *testing.T) {
 		string(types.AlertChannelTypeMattermost): channelDestURL,
 		string(types.AlertChannelTypeGooglechat): channelDestURL,
 		string(types.AlertChannelTypeRocketchat): channelDestURL,
+		// The token rides in the URL (`?token=`) and the server splits it off, so one URL question.
+		string(types.AlertChannelTypeIncidentIo): channelDestURL,
 	}
 	// The whole enum, not only the creatable set: a retired type is still a value the enum holds,
 	// and the mapping must stay total over it.
