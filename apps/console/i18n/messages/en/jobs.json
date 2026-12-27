@@ -82,7 +82,7 @@
 	},
 	"error": {
 		"title": "Jobs didn't load",
-		"description": "We couldn't read your jobs just now. The rest of the console still works, and no job was started or cancelled.",
+		"description": "Couldn't read your jobs just now. The rest of the console still works, and no job was started or cancelled.",
 		"retry": "Try again",
 		"ref": "ref {digest}"
 	},
