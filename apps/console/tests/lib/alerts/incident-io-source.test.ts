@@ -19,18 +19,16 @@ describe("an incident.io HTTP alert source", () => {
 		expect(parseIncidentIoSource(`${URL_OF}?token=`)).toEqual({ url: URL_OF, token: null });
 	});
 
-	it("refuses another host, plain HTTP, a port, another path, and what is not a URL", () => {
-		for (const raw of [
-			`https://api.incident.io.evil.example/v2/alert_events/http/${ID}`,
-			`https://evil.example/v2/alert_events/http/${ID}`,
-			`http://api.incident.io/v2/alert_events/http/${ID}`,
-			`https://api.incident.io:8443/v2/alert_events/http/${ID}`,
-			`https://api.incident.io/v2/incidents/${ID}`,
-			`https://api.incident.io/v2/alert_events/http/${ID}/../x`,
-			"not a url",
-			"short",
-		]) {
-			expect(parseIncidentIoSource(raw), raw).toBeNull();
-		}
+	it.each([
+		`https://api.incident.io.evil.example/v2/alert_events/http/${ID}`,
+		`https://evil.example/v2/alert_events/http/${ID}`,
+		`http://api.incident.io/v2/alert_events/http/${ID}`,
+		`https://api.incident.io:8443/v2/alert_events/http/${ID}`,
+		`https://api.incident.io/v2/incidents/${ID}`,
+		`https://api.incident.io/v2/alert_events/http/${ID}/../x`,
+		"not a url",
+		"short",
+	])("refuses %s (another host, plain HTTP, a port, another path, not a URL)", (raw) => {
+		expect(parseIncidentIoSource(raw)).toBeNull();
 	});
 });
