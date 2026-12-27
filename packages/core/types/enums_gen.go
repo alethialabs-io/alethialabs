@@ -355,6 +355,7 @@ const (
 	AlertChannelTypeMattermost AlertChannelType = "mattermost"
 	AlertChannelTypeGooglechat AlertChannelType = "googlechat"
 	AlertChannelTypePagerduty  AlertChannelType = "pagerduty"
+	AlertChannelTypeIncidentIo AlertChannelType = "incident_io"
 )
 
 // AllAlertChannelTypes is every alert_channel_type value, in schema order.
@@ -368,6 +369,7 @@ var AllAlertChannelTypes = []AlertChannelType{
 	AlertChannelTypeMattermost,
 	AlertChannelTypeGooglechat,
 	AlertChannelTypePagerduty,
+	AlertChannelTypeIncidentIo,
 }
 
 // AlertSeverity mirrors the alert_severity enum (lib/db/schema/enums.ts).
