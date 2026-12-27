@@ -326,7 +326,9 @@ export function SsoManager({ bootstrap: initial }: { bootstrap: SsoBootstrap }) 
 				description={t("manager.removeDescription")}
 				confirmLabel={t("manager.removeConfirm")}
 				pendingLabel={t("manager.removing")}
-				severity={{ level: "confirm" }}
+				// Rung 2 of the confirmation ladder (#10094): members who sign in through this provider
+				// lose their way in, so its name is typed before the removal can be confirmed.
+				severity={{ level: "typed", subject: deletingName }}
 				gate={
 					lastVerified ? (
 						<div className="space-y-2 rounded-md border border-border bg-surface px-4 py-3" data-slot="sso-last-verified">
