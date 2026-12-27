@@ -246,10 +246,14 @@ describe("a FAILED tenant — called out", () => {
 		const c = control([DEV, FAILED_STAGING, owner([DEV, FAILED_STAGING])]);
 		renderCard(c);
 		const dialog = await openDialog(c);
-		const alert = await within(dialog).findByRole("alert");
-		expect(alert).toHaveTextContent("staging failed its last run");
-		expect(alert).toHaveTextContent(/retry the failed environment.s destroy/i);
-		expect(alert).toHaveTextContent(/cancel prod.s destroy job/i);
+		// A held destroy is a CONDITION the dialog opens onto, not a problem an action just raised, so its
+		// Notice is role="status" (SPEC §6 a11y 2): announcing it assertively on open would interrupt.
+		const notice = (await within(dialog).findAllByRole("status")).find((el) =>
+			el.textContent?.includes("staging failed its last run"),
+		);
+		expect(notice).toBeDefined();
+		expect(notice).toHaveTextContent(/retry the failed environment.s destroy/i);
+		expect(notice).toHaveTextContent(/cancel prod.s destroy job/i);
 	});
 
 	it("does not call out a tenant that has not failed", async () => {
@@ -257,7 +261,7 @@ describe("a FAILED tenant — called out", () => {
 		renderCard(c);
 		const dialog = await openDialog(c);
 		await within(dialog).findByText("Destroy 3 environments?");
-		expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+		expect(within(dialog).queryByText(/failed its last run/)).not.toBeInTheDocument();
 	});
 });
 

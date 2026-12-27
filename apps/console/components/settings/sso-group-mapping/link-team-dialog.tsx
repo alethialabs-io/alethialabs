@@ -17,6 +17,7 @@
 //     server's sentence and which group it follows.
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Notice } from "@repo/ui/notice";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
@@ -185,16 +186,14 @@ function LinkTeamForm({
 			</DialogHeader>
 
 			{stale ? (
-				<Alert variant="destructive">
-					<AlertDescription>
-						{t("stale", { message: stale.message })}
-					</AlertDescription>
-				</Alert>
+				<Notice tone="problem" raised>
+					{t("stale", { message: stale.message })}
+				</Notice>
 			) : null}
 			{refusal ? (
-				<Alert variant="destructive">
-					<AlertDescription>{refusal}</AlertDescription>
-				</Alert>
+				<Notice tone="problem" raised>
+					{refusal}
+				</Notice>
 			) : null}
 
 			<div className="grid gap-3 sm:grid-cols-2">
@@ -261,11 +260,9 @@ function LinkTeamForm({
 			{teamId !== "" && source !== null ? (
 				<section aria-label={t("whatChanges")} aria-live="polite" className="space-y-3">
 					{preview.isError && !data ? (
-						<Alert variant="destructive">
-							<AlertDescription>
-								{preview.error instanceof Error ? preview.error.message : t("previewFailed")}
-							</AlertDescription>
-						</Alert>
+						<Notice tone="problem">
+							{preview.error instanceof Error ? preview.error.message : t("previewFailed")}
+						</Notice>
 					) : !data || (preview.isFetching && !stale) ? (
 						<div className="space-y-2" data-state="loading">
 							<p className="text-ui-sm text-text-secondary">{t("working")}</p>

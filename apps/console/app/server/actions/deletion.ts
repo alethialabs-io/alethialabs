@@ -31,6 +31,7 @@ import {
 	runnerReleaseRefusal,
 } from "@/lib/deletion/runner-release";
 import { assertProjectInActorOrg } from "@/lib/promotions/org-binding";
+import { sentence } from "@/i18n/sentences";
 
 // ── Release (#6927) ──────────────────────────────────────────────────────────────────────────────
 
@@ -52,7 +53,7 @@ async function releasable(projectId: string, environmentId: string): Promise<{ a
 	// The service client, keyed on both ids: the subject joins the cloud account, which may be
 	// another member's connection.
 	const subject = await readReleaseSubject(getServiceDb(), projectId, environmentId);
-	if (!subject) throw new ActionRefusal("not-found", "Environment not found for this project.");
+	if (!subject) throw new ActionRefusal("not-found", sentence("environmentNotFoundInProjectPeriod"));
 	return { actor, subject };
 }
 
@@ -150,7 +151,7 @@ async function releasableRunner(runnerId: string): Promise<{ actor: Actor; subje
 	// The service client, keyed on the runner AND the caller's org: the subject joins the cloud
 	// account, which may be another member's connection.
 	const subject = await readRunnerReleaseSubject(getServiceDb(), caller.orgId, runnerId);
-	if (!subject) throw new ActionRefusal("not-found", "Runner not found in this organization.");
+	if (!subject) throw new ActionRefusal("not-found", sentence("runnerNotFoundInOrg"));
 	const actor = await authorizeDeferred("release", { type: "runner", id: runnerId });
 	if (actor.credential !== "session" || actor.ceiling) {
 		throw new ForbiddenError("release", { type: "runner", id: runnerId }, "approval_required");

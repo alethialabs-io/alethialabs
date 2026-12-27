@@ -197,6 +197,7 @@ import {
 } from "@/lib/validations/names";
 import { slugify } from "@/lib/utils/slugify";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { sentence } from "@/i18n/sentences";
 
 /**
  * A refusal to queue a job that the USER can act on — every one of them names its remedy ("link a
@@ -4196,9 +4197,9 @@ export async function deleteEnvironment(
 						),
 					)
 					.limit(1);
-				if (!env) throw new ActionRefusal("not-found", "Environment not found for this project.");
+				if (!env) throw new ActionRefusal("not-found", sentence("environmentNotFoundInProjectPeriod"));
 				if (env.is_default)
-					throw new ActionRefusal("conflict", "The project's default environment cannot be deleted.");
+					throw new ActionRefusal("conflict", sentence("defaultEnvironmentNotDeletable"));
 				const blockers = await listDeleteBlockers(tx, { kind: "environment", projectId, environmentId });
 				if (blockers.length > 0)
 					throw new ActionRefusal("conflict", deleteBlockedMessage("environment", blockers), undefined, DELETE_BLOCKED_CODE);

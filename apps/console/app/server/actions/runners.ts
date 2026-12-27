@@ -21,6 +21,7 @@ import {
 } from "@/lib/runners/deploy-providers";
 import { notifyScaler } from "@/lib/scaler";
 import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { sentence } from "@/i18n/sentences";
 
 /**
  * The org's own runners (no managed fleet), as the browser-safe view the read router serves — for
@@ -121,7 +122,7 @@ function runnerConsoleUrl(): string {
 	if (!origin)
 		throw new ActionRefusal(
 			"conflict",
-			"This instance has no public URL (NEXT_PUBLIC_APP_URL is unset), so a deployed runner would have no console to connect to. Set it and try again.",
+			sentence("runnerNoPublicUrl"),
 		);
 	return origin;
 }
@@ -159,7 +160,7 @@ export async function deployRunner(params: {
 			.where(eq(cloudIdentities.id, params.cloudIdentityId))
 			.limit(1);
 
-		if (!identity) throw new ActionRefusal("not-found", "Cloud identity not found");
+		if (!identity) throw new ActionRefusal("not-found", sentence("cloudIdentityNotFound"));
 		if (!isRunnerDeployProvider(identity.provider))
 			throw new ActionRefusal("conflict", runnerDeployUnsupportedMessage(identity.provider));
 
@@ -228,15 +229,15 @@ async function fetchDeployedRunner(
 
 		// Ownership: enforced by the caller's authorize() + the withActorScope RLS
 		// (a runner outside the actor's org is simply not returned above).
-		if (!runner) throw new ActionRefusal("not-found", "Runner not found");
+		if (!runner) throw new ActionRefusal("not-found", sentence("runnerNotFound"));
 		if (!runner.cloud_identity_id)
-			throw new ActionRefusal("conflict", "Runner has no cloud identity");
+			throw new ActionRefusal("conflict", sentence("runnerNoCloudIdentity"));
 
 		const deployConfig = runner.metadata?.deploy_config;
 		if (!deployConfig)
 			throw new ActionRefusal(
 				"conflict",
-				"Runner has no deploy config — it may not have been deployed successfully",
+				sentence("runnerNoDeployConfig"),
 			);
 
 		const [identity] = await tx
@@ -320,7 +321,7 @@ async function assertNoActiveLifecycleJob(
 	if (active.some((j) => j.config_snapshot?.runner_id === runnerId)) {
 		throw new ActionRefusal(
 			"conflict",
-			"A runner-lifecycle job is already in progress for this runner",
+			sentence("runnerLifecycleJobRunning"),
 		);
 	}
 }
@@ -400,7 +401,7 @@ export async function updateRunner(runnerId: string) {
 			.orderBy(desc(runnerReleases.released_at))
 			.limit(1);
 
-		if (!latestRelease) throw new ActionRefusal("conflict", "No runner releases found");
+		if (!latestRelease) throw new ActionRefusal("conflict", sentence("noRunnerReleases"));
 
 		await tx
 			.update(runners)
@@ -446,7 +447,7 @@ export async function removeRunner(runnerId: string) {
 			.limit(1);
 
 		// Ownership enforced by authorize() above + withActorScope RLS.
-		if (!runner) throw new ActionRefusal("not-found", "Runner not found");
+		if (!runner) throw new ActionRefusal("not-found", sentence("runnerNotFound"));
 
 		await tx.delete(runners).where(eq(runners.id, runnerId));
 	});

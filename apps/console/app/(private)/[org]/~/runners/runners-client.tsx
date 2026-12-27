@@ -203,7 +203,7 @@ export function RunnersClient({
 					   marked so they are not read as the current one. */
 					<div className={cn("space-y-4", list.isPlaceholderData && "opacity-60 transition-opacity")}>
 						{staleRefresh ? (
-							<StaleRefreshNotice slot="runners-stale" onRetry={() => void list.query.refetch()} />
+							<StaleRefreshNotice slot="runners-stale" updatedAt={list.query.dataUpdatedAt} onRetry={() => void list.query.refetch()} />
 						) : null}
 						<div className={RUNNERS_GRID}>
 							{rows.map((runner) => (

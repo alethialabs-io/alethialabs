@@ -112,7 +112,7 @@ describe("DataTable server mode", () => {
 		const notice = container.querySelector('[data-slot="data-table-stale"]');
 		expect(notice).not.toBeNull();
 		expect(notice).toHaveAttribute("role", "status");
-		expect(screen.getByText("Couldn't refresh — showing earlier data")).toBeInTheDocument();
+		expect(screen.getByText("Couldn't refresh. Showing earlier data.")).toBeInTheDocument();
 		screen.getByRole("button", { name: "Try again" }).click();
 		expect(refetch).toHaveBeenCalled();
 	});

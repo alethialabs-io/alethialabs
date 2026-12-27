@@ -25,6 +25,7 @@ import {
 	dimensionInputSchema,
 	valueInputSchema,
 } from "@/lib/validations/classification";
+import { sentence } from "@/i18n/sentences";
 
 /** Client-safe value DTO (no org_id). `assignmentCount` = resources carrying this value. */
 export interface ValueDTO {
@@ -188,7 +189,7 @@ export async function updateDimension(
 						.returning({ id: classificationDimension.id }),
 				),
 			);
-			if (rows.length === 0) throw new ActionRefusal("not-found", "That dimension no longer exists.");
+			if (rows.length === 0) throw new ActionRefusal("not-found", sentence("dimensionGone"));
 			return { updated: true as const };
 		},
 	})(raw);
@@ -226,7 +227,7 @@ export async function createValue(raw: z.input<typeof createValueInput>): Promis
 						.from(classificationDimension)
 						.where(eq(classificationDimension.id, data.dimensionId))
 						.limit(1);
-					if (!dim) throw new ActionRefusal("not-found", "That dimension no longer exists.");
+					if (!dim) throw new ActionRefusal("not-found", sentence("dimensionGone"));
 					await assertRoomForValue(tx, data.dimensionId);
 					const [row] = await tx
 						.insert(classificationValue)
@@ -272,7 +273,7 @@ export async function updateValue(raw: z.input<typeof updateValueInput>): Promis
 						.returning({ id: classificationValue.id }),
 				),
 			);
-			if (rows.length === 0) throw new ActionRefusal("not-found", "That value no longer exists.");
+			if (rows.length === 0) throw new ActionRefusal("not-found", sentence("dimensionValueGone"));
 			return { updated: true as const };
 		},
 	})(raw);

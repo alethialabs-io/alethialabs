@@ -23,7 +23,7 @@
 //
 // The server decides every rule; a control disabled here carries the reason, and the write re-checks.
 
-import { Alert, AlertDescription } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
@@ -418,20 +418,20 @@ export function SignInRequirementsEditor({
 	return (
 		<div className="space-y-3" data-slot="sign-in-requirements">
 			{refusal ? (
-				<Alert variant="destructive" data-slot="sign-in-policy-refusal">
-					<AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-						<span>{refusal.message}</span>
-						{ownerAction ? (
-							<Button size="sm" variant="outline" onClick={() => setAccountOpen(true)}>
-								{ownerAction}
-							</Button>
-						) : refusal.plan ? (
+				<div data-slot="sign-in-policy-refusal">
+					<Notice
+						tone="problem"
+						raised
+						action={ownerAction ? { label: ownerAction, onSelect: () => setAccountOpen(true) } : undefined}
+					>
+						{refusal.message}{" "}
+						{!ownerAction && refusal.plan ? (
 							<Link href={`/${orgSlug}/~/settings/billing`} className="underline underline-offset-2">
 								{t("upgrade")}
 							</Link>
 						) : null}
-					</AlertDescription>
-				</Alert>
+					</Notice>
+				</div>
 			) : null}
 
 			<div className="divide-y divide-border rounded-lg border border-border bg-surface shadow-sm">

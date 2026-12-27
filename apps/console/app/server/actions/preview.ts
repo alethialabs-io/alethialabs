@@ -22,6 +22,7 @@ import {
 	type PreviewConfigParsed,
 	previewConfigSchema,
 } from "@/lib/validations/preview";
+import { sentence } from "@/i18n/sentences";
 
 /** The save's input: the project and the settings the user edited, under the shared schema. */
 const savePreviewInput = z.object({ projectId: z.uuid(), config: previewConfigSchema });
@@ -51,7 +52,7 @@ async function writePreviewConfig(projectId: string, parsed: PreviewConfigParsed
 			.from(projects)
 			.where(eq(projects.id, projectId))
 			.limit(1);
-		if (!project) throw new ActionRefusal("not-found", "This project no longer exists.");
+		if (!project) throw new ActionRefusal("not-found", sentence("projectGone"));
 
 		// The prefix this save leaves the project with: the one sent, else the stored one, else the
 		// column's default for a new row. Only a CHANGE is checked against the attached charts (#6494),

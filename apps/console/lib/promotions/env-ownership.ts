@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { ActionRefusal } from "@/lib/actions/result";
 import type { Tx } from "@/lib/db";
 import { projectEnvironments } from "@/lib/db/schema";
+import { sentence } from "@/i18n/sentences";
 
 /**
  * Refuse an environment that does not belong to `projectId`.
@@ -58,5 +59,5 @@ export async function assertEnvInProject(
 			),
 		)
 		.limit(1);
-	if (!row) throw new ActionRefusal("not-found", "Unknown environment for this project");
+	if (!row) throw new ActionRefusal("not-found", sentence("unknownEnvironmentInProject"));
 }
