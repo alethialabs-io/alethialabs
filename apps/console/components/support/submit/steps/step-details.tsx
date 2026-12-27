@@ -17,12 +17,10 @@ interface StepDetailsProps {
 	files: File[];
 	/** Replaces the attachment list. */
 	onFilesChange: (files: File[]) => void;
-	/** Reports a rejected file so the parent can toast. */
-	onFileReject: (reason: string) => void;
 }
 
 /** Step 4 — subject, description, and optional attachments. */
-export function StepDetails({ files, onFilesChange, onFileReject }: StepDetailsProps) {
+export function StepDetails({ files, onFilesChange }: StepDetailsProps) {
 	const {
 		register,
 		formState: { errors },
@@ -65,7 +63,6 @@ export function StepDetails({ files, onFilesChange, onFileReject }: StepDetailsP
 				<AttachmentPicker
 					files={files}
 					onChange={onFilesChange}
-					onReject={onFileReject}
 				/>
 				{/* A file cannot be kept across a reload — the draft holds only what can be written
 				    down — so the person is told before it matters. */}

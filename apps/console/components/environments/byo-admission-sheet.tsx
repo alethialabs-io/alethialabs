@@ -171,7 +171,7 @@ export function ByoAdmissionSheet({
 		{
 			// The page's read (the card's mode and "Redeploy to apply"), and this drawer's own.
 			invalidates: [orpc.environments.key()],
-			successMessage: (on) => (on ? t("savedRefuse", { name: envName }) : t("savedReport", { name: envName })),
+			outcome: { on: "screen" },
 			onSuccess: () => onOpenChange(false),
 		},
 	);

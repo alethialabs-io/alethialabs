@@ -39,7 +39,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Bot, Lock, Power } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { updateAgentPolicy } from "@/app/server/actions/agents/policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
@@ -82,14 +81,6 @@ function noProdConsequence(on: boolean, t: PolicyT): Consequence {
 function differentApproverConsequence(entitled: boolean, on: boolean, t: PolicyT): Consequence {
 	if (!entitled) return { lead: t("availableOnEnterpriseLead"), text: t("differentApproverNotEntitled") };
 	return { lead: on ? t("on") : t("off"), text: on ? t("differentApproverOn") : t("differentApproverOff") };
-}
-
-/** The toast after each kind of change. */
-function savedMessage(change: { agentAccessEnabled?: boolean; approvalTtlMinutes?: number }, t: PolicyT): string {
-	if (change.agentAccessEnabled === true) return t("savedAccessOn");
-	if (change.agentAccessEnabled === false) return t("savedAccessOff");
-	if (change.approvalTtlMinutes !== undefined) return t("savedTtl");
-	return t("saved");
 }
 
 /**
@@ -245,9 +236,9 @@ export function AgentPolicyPage() {
 	const [confirmingOff, setConfirmingOff] = useState(false);
 
 	const save = useActionMutation(updateAgentPolicy, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.agents.key()],
 		optimistic: [{ key: options.queryKey, update: (current, patch) => withPolicyPatch(current, patch) }],
-		onSuccess: (_settings, patch) => toast.success(savedMessage(patch, t)),
 	});
 
 	if (readRefusalOf(read.error) === "forbidden") {
