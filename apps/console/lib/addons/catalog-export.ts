@@ -80,8 +80,13 @@ const EXTERNAL_DNS_NATIVE_PROVIDER: Record<CloudProvider, ExternalDnsProvider | 
 	ovh: null,
 };
 
-/** The clouds a fixture is generated for — the e2e nightly's provider matrix. */
-export const EXPORT_CLOUDS = ["aws", "gcp", "azure", "alibaba", "hetzner"] as const satisfies readonly CloudProvider[];
+/**
+ * The clouds a fixture is generated for — the e2e nightly's provider matrix, dispatch-only clouds
+ * included. civo is dispatch-only (hidden in the catalog) and proves the floor only (#10057), but a
+ * floor run still seeds its lean add-on from addon_catalog.civo.json and checks its snapshot against
+ * t2_config_snapshot.civo.json, so it is generated like the others.
+ */
+export const EXPORT_CLOUDS = ["aws", "gcp", "azure", "alibaba", "hetzner", "civo"] as const satisfies readonly CloudProvider[];
 
 /**
  * Knobs that depend on the TARGET CLOUD rather than on the add-on alone.

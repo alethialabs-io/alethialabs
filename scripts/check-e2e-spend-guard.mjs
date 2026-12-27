@@ -28,6 +28,7 @@
 //
 //     ALETHIA_SPEND_HCLOUD_SERVER_TYPES  hetzner  server-type allowlist
 //     ALETHIA_SPEND_REFUSE_PREPAID       alibaba  refuses Subscription / PrePaid purchases
+//     ALETHIA_SPEND_CIVO_NODE_SIZES      civo     node-size allowlist (#10057)
 //
 // ── The rules ──
 //
@@ -56,7 +57,8 @@
 //       priced against. The rules and the per-case cost assumption are stated at analyseAwsCapacity.
 //   R6  the scheduled set is the CATALOG's, held in both directions. It must equal the clouds
 //       packages/core/catalog/catalog.json can provision and marks `available`; a cloud the catalog
-//       marks `hidden` is RETIRED and may appear only as a dispatch option. So a retired cloud left
+//       marks `hidden` is RETIRED and may appear only as a dispatch option — also when the catalog
+//       does not list it as provisionable but a project template exists for it (civo, #10057). So a retired cloud left
 //       on the timer fails, an available cloud dropped from the timer fails, and a dispatch option
 //       the catalog does not list as retired fails. A dispatch-only cloud must also name itself in
 //       ALETHIA_ENABLE_HIDDEN_CLOUDS, because a hidden cloud is refused without it, and no scheduled
@@ -90,6 +92,7 @@ import path from "node:path";
 const WORKFLOW = ".github/workflows/e2e-nightly.yml";
 const RESOLVER = "scripts/e2e/resolve-dimension.sh";
 const CATALOG = "packages/core/catalog/catalog.json";
+const PROJECT_TEMPLATES = "infra/templates/project";
 const CEILING_ENV = "ALETHIA_COST_CEILING_MONTHLY_USD";
 /** The operator setting that re-enables a hidden cloud. R6 holds it to the dispatch-only set. */
 const HIDDEN_CLOUDS_ENV = "ALETHIA_ENABLE_HIDDEN_CLOUDS";
@@ -102,7 +105,7 @@ const GATE_STEP = "name: Gate on the provider secret";
  * code change. Both are the maintainer's decision (PROGRAMME.md D7).
  * @type {Record<string, string>}
  */
-export const SCHEDULE_ARMS = { alibaba: "E2E_ALIBABA_NIGHTLY_ARMED" };
+export const SCHEDULE_ARMS = { alibaba: "E2E_ALIBABA_NIGHTLY_ARMED", civo: "E2E_CIVO_NIGHTLY_ARMED" };
 
 /**
  * The pre-apply shape controls, keyed by the env var the runner reads. `cloud` is the ONE cloud
@@ -113,6 +116,7 @@ export const SCHEDULE_ARMS = { alibaba: "E2E_ALIBABA_NIGHTLY_ARMED" };
 export const SHAPE_CONTROLS = {
 	ALETHIA_SPEND_HCLOUD_SERVER_TYPES: { cloud: "hetzner", dispatchOnlyWaiver: false },
 	ALETHIA_SPEND_REFUSE_PREPAID: { cloud: "alibaba", dispatchOnlyWaiver: true },
+	ALETHIA_SPEND_CIVO_NODE_SIZES: { cloud: "civo", dispatchOnlyWaiver: false },
 };
 
 /**
@@ -215,10 +219,17 @@ export function dispatchProviders(workflowText) {
  * marks available, `retired` every one it can provision and marks hidden. Availability is read from
  * `live.providers`, the same place the Go and TypeScript readers take it from. A provisionable cloud
  * with any other availability is in neither list, and R6 then fails on it wherever it appears.
+ *
+ * A hidden cloud the catalog does NOT list as provisionable is still `retired` — a legitimate
+ * dispatch-only cloud — when the runner can provision it anyway, i.e. a project template exists for
+ * it under infra/templates/project/ (`templated`). That is civo (#10057): its template and provider
+ * are real and floor-proven, and the catalog keeps it out of the offer while it is hidden. A hidden
+ * cloud with no template stays in neither list: there is nothing a dispatch could apply.
  * @param {string} catalogText
+ * @param {string[]} [templated] slugs with a directory under infra/templates/project/
  * @returns {{available: string[], retired: string[]}}
  */
-export function catalogClouds(catalogText) {
+export function catalogClouds(catalogText, templated = []) {
 	const doc = JSON.parse(catalogText);
 	const provisionable = Array.isArray(doc?.providers) ? doc.providers.map((p) => p?.slug).filter((slug) => typeof slug === "string") : [];
 	if (provisionable.length === 0) {
@@ -227,8 +238,16 @@ export function catalogClouds(catalogText) {
 	const availabilityOf = (slug) => doc?.live?.providers?.[slug]?.availability;
 	return {
 		available: provisionable.filter((slug) => availabilityOf(slug) === "available"),
-		retired: provisionable.filter((slug) => availabilityOf(slug) === "hidden"),
+		retired: [...new Set([...provisionable, ...templated])].filter((slug) => availabilityOf(slug) === "hidden"),
 	};
+}
+
+/** @returns {string[]} the cloud slugs that have a project template directory. */
+function templatedClouds() {
+	return fs
+		.readdirSync(PROJECT_TEMPLATES, { withFileTypes: true })
+		.filter((d) => d.isDirectory())
+		.map((d) => d.name);
 }
 
 /**
@@ -942,6 +961,25 @@ function runSelfTest() {
 	);
 	assert("catalogClouds: provisionable + available is scheduled", parsedCatalog.available.join() === "north", JSON.stringify(parsedCatalog));
 	assert("catalogClouds: provisionable + hidden is retired; a hidden cloud that is only connectable is not", parsedCatalog.retired.join() === "south", JSON.stringify(parsedCatalog));
+	const templatedCatalog = catalogClouds(
+		JSON.stringify({
+			providers: [{ slug: "north" }],
+			live: {
+				providers: {
+					north: { slug: "north", availability: "available" },
+					"connect-only": { slug: "connect-only", availability: "hidden" },
+					templated: { slug: "templated", availability: "hidden" },
+					"templated-on": { slug: "templated-on", availability: "available" },
+				},
+			},
+		}),
+		["templated", "templated-on", "local"],
+	);
+	assert(
+		"catalogClouds: a hidden cloud with a project template is retired (dispatch-only) even when the catalog does not list it as provisionable; an available one is not scheduled by its template alone",
+		templatedCatalog.retired.join() === "templated" && templatedCatalog.available.join() === "north",
+		JSON.stringify(templatedCatalog),
+	);
 	let emptyCatalog = false;
 	try {
 		catalogClouds('{"providers":[],"live":{"providers":{}}}');
@@ -1059,7 +1097,7 @@ if (!executedDirectly) {
 		workflowText,
 		resolverText: fs.readFileSync(RESOLVER, "utf8"),
 		hetznerTypes: readHetznerTypes(),
-		catalog: catalogClouds(fs.readFileSync(CATALOG, "utf8")),
+		catalog: catalogClouds(fs.readFileSync(CATALOG, "utf8"), templatedClouds()),
 	});
 	const r5 = analyseAwsCapacity({ workflowText, cells: awsCells(workflowText, readAwsFixtures()) });
 	const failures = [...base.failures, ...r5.failures];
