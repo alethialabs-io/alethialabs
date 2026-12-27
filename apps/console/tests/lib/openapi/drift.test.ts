@@ -79,10 +79,11 @@ const QUERY_HELPERS: Readonly<Record<string, { readonly module: string; readonly
 
 /**
  * The calls that ask an operation's permission, each with the `(action, resource)` at arguments 1
- * and 2. `authorizeCliQuiet` is `authorizeCli` without the activity row; `enforceProviderPermission`
+ * and 2. `authorizeCliQuiet` is `authorizeCli` without the activity row, `authorizeCliDeferred` with the
+ * allow recorded by the route; `enforceProviderPermission`
  * is the cloud-account routes', which authenticate through `resolveCliProvider` first.
  */
-const PERMISSION_CALLS = ["authorizeCli", "authorizeCliQuiet", "enforceProviderPermission"];
+const PERMISSION_CALLS = ["authorizeCli", "authorizeCliQuiet", "authorizeCliDeferred", "enforceProviderPermission"];
 
 /**
  * The calls that check the organization a path names, with the `(action, resource)` at arguments 3

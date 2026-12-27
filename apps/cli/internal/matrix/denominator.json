@@ -149,6 +149,7 @@
     "alethia runner list",
     "alethia runner register",
     "alethia runner remove",
+    "alethia runner rotate-token",
     "alethia scim connect",
     "alethia scim disconnect",
     "alethia scim events",

@@ -463,6 +463,22 @@ export const PLATFORM_OPERATIONS: readonly OpenApiOperation[] = [
 		],
 	},
 	{
+		method: "post",
+		path: "/api/cli/runners/{id}/rotate-token",
+		operationId: "rotateRunnerToken",
+		tag: "Runners",
+		summary: "Rotate a registered runner's token",
+		description: "Replaces the token of a runner registered with `POST /api/cli/runners/register`. The old token stops working at once; the answer carries the new one, returned this once. Authorized as removing the runner is.",
+		permission: { action: "destroy", resource: "runner" },
+		pathParameters: { id: "The runner id." },
+		responses: [
+			ok(cliRunnerRegistrationResponse, "The runner and its new token."),
+			notFound,
+			{ status: 409, description: "The runner was not registered (it was deployed, or is managed), so its token is not rotated here." },
+			serverError,
+		],
+	},
+	{
 		method: "get",
 		path: "/api/cli/fleet",
 		operationId: "listFleetPools",

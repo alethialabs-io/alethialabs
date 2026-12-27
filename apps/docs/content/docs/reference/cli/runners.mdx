@@ -50,7 +50,7 @@ leave out is asked for.
 `id` is the runner. `action` is `queued` for `deploy` and `destroy`, and `deleted` for `remove`.
 `job` is `null` when the command queued nothing.
 
-**`--dry-run` sends nothing.** `deploy`, `register`, `destroy` and `remove` take it. The command
+**`--dry-run` sends nothing.** `deploy`, `register`, `destroy`, `remove` and `rotate-token` take it. The command
 resolves and checks every input, prints the result with `"dry_run": true` and the request under
 `object.request`, and makes no change. It does not ask for a confirmation.
 
@@ -61,7 +61,7 @@ is one `alethia.error/v1` object on stderr.
 | Exit | Meaning on this page |
 |------|----------------------|
 | `6` | The runner or cloud account that you named does not exist |
-| `7` | Nothing can run the job: no runner is online and there is no managed fleet, or the runner that you assigned is not online |
+| `7` | Nothing can run the job: no runner is online and there is no managed fleet, or the runner that you assigned is not online. For `rotate-token`: the runner was not registered, so its token cannot be rotated |
 | `8` | A flag or a value is not valid: one field named twice, an ambiguous name, or a cloud that a runner cannot be deployed into |
 | `9` | A confirmation or a value is needed and nothing can ask for it: pass `--yes`, or the flag that the message names |
 | `12` | `--wait` reached its `--timeout`. The job is still running |
@@ -263,3 +263,42 @@ command exits `9` and removes nothing.
   after the record is gone nothing is left to tear them down with. The command warns you when the
   runner was deployed by Alethia. Run `alethia runner destroy` first.
 </Callout>
+
+## `alethia runner rotate-token`
+
+Give a registered runner a new token. The old token stops working at once: the next request that
+carries it is refused, and there is no period in which both tokens work. The runner keeps its id,
+its name and its history.
+
+Use it when a runner's token may have been exposed, or on a schedule. Then restart the runner
+process with the new token. Until you do, the runner cannot claim jobs, and `alethia runner list`
+shows it go `OFFLINE`.
+
+```bash
+# Interactive: pick the runner from a list
+alethia runner rotate-token
+
+# By name
+alethia runner rotate-token --runner my-box-1
+
+# From a script: stdout is the two KEY=value lines and nothing else
+alethia runner rotate-token --runner my-box-1 --no-input
+```
+
+| Argument / Flag | Description |
+|------|-------------|
+| `[runner-id]` | Runner id (positional). Prefer `--runner`, which also takes the name |
+| `--runner` | Runner whose token is rotated, by **name** or id (picked from a list on a terminal when omitted) |
+| `--dry-run` | Check the input and print the request. Nothing is rotated |
+
+The output is the same as the output of `alethia runner register`: `ALETHIA_RUNNER_ID=…` and
+`ALETHIA_RUNNER_TOKEN=…` on stdout, or the `id` and `token` fields with `--output json`. The token
+is shown once. Only its SHA-256 is stored.
+
+The command does not ask for a confirmation. A rotation is what you run when a token may have
+leaked, and a prompt would stop the script that runs it. If you rotate the wrong runner, restart
+that runner with the token that the command printed.
+
+Only a runner that you registered with `alethia runner register` can be rotated. A runner that
+Alethia deployed gets a new token each time it is updated. For any other runner the command exits
+`7` and changes nothing. You need the same permission as for `alethia runner remove`.

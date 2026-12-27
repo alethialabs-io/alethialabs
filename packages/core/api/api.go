@@ -988,6 +988,18 @@ func (c *Client) RemoveRunner(runnerID string) error {
 	return nil
 }
 
+// RotateRunnerToken replaces the token of a runner registered with RegisterRunner and returns the
+// runner with its new token. The old token is refused from the next request on, and the new one is
+// returned ONCE — only its SHA-256 is stored. A deployed or managed runner is refused (409).
+func (c *Client) RotateRunnerToken(runnerID string) (*RunnerRegistration, error) {
+	endpoint := fmt.Sprintf("%s/cli/runners/%s/rotate-token", c.baseURL, url.PathEscape(runnerID))
+	var resp RunnerRegistration
+	if err := c.doPost(endpoint, map[string]string{}, &resp); err != nil {
+		return nil, fmt.Errorf("failed to rotate runner token: %w", err)
+	}
+	return &resp, nil
+}
+
 // RunnerRegistration is the response to RegisterRunner: the created runner plus its bearer token.
 // The token is returned ONCE — only its SHA-256 is stored — so a caller that discards it must
 // register a new runner.

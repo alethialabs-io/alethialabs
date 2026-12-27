@@ -167,6 +167,7 @@
 	"runnerNoPublicUrl": "Тази инсталация няма публичен адрес (NEXT_PUBLIC_APP_URL не е зададен), така че разгърнат runner няма да има конзола, към която да се свърже. Задайте го и опитайте отново.",
 	"cloudIdentityNotFound": "Облачната идентичност не е намерена",
 	"runnerNotFound": "Runner-ът не е намерен",
+	"runnerTokenRotateRegisteredOnly": "Токенът може да се смени само на runner, регистриран с `alethia runner register`.",
 	"runnerNoCloudIdentity": "Runner-ът няма облачна идентичност",
 	"runnerNoDeployConfig": "Runner-ът няма конфигурация за разгръщане — може да не е бил разгърнат успешно",
 	"runnerLifecycleJobRunning": "За този runner вече тече задача от жизнения му цикъл",

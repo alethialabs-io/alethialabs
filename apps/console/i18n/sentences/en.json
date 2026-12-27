@@ -167,6 +167,7 @@
 	"runnerNoPublicUrl": "This instance has no public URL (NEXT_PUBLIC_APP_URL is unset), so a deployed runner would have no console to connect to. Set it and try again.",
 	"cloudIdentityNotFound": "Cloud identity not found",
 	"runnerNotFound": "Runner not found",
+	"runnerTokenRotateRegisteredOnly": "Only a runner registered with `alethia runner register` can have its token rotated.",
 	"runnerNoCloudIdentity": "Runner has no cloud identity",
 	"runnerNoDeployConfig": "Runner has no deploy config — it may not have been deployed successfully",
 	"runnerLifecycleJobRunning": "A runner-lifecycle job is already in progress for this runner",

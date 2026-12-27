@@ -94,7 +94,8 @@ alethia
 │   ├── register [name] [--name <name>] [--cloud-account <label>]
 │   ├── list
 │   ├── destroy [--runner <name>] [--assigned-runner <name>] [-w/--wait] [-y/--yes]
-│   └── remove [runner-id] [--runner <name>] [-y/--yes]
+│   ├── remove [runner-id] [--runner <name>] [-y/--yes]
+│   └── rotate-token [runner-id] [--runner <name>]
 ├── jobs
 │   ├── list [--status <S>] [-n/--limit <N>]
 │   ├── get [job_id]                  # asks when omitted, or --latest
@@ -350,6 +351,7 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia runner list` | List the runners that can take your jobs | Reads only |
 | `alethia runner register` | Register a runner you run yourself, on any cloud | Changes, `--dry-run` |
 | `alethia runner remove` | Delete a runner's record (tears nothing down) | Removes, `--dry-run` |
+| `alethia runner rotate-token` | Give a registered runner a new token; the old one stops working at once | Changes, `--dry-run` |
 
 ### Inspect
 
