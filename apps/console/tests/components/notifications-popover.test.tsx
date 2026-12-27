@@ -6,6 +6,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationsPopover } from "@/components/shell/notifications-popover";
+import { jobWantsAttention } from "@/hooks/use-job-notifications";
 import type { ApprovalNotification } from "@/hooks/use-approval-notifications";
 import { useNotificationsStore } from "@/lib/stores/use-notifications-store";
 import { makeJob } from "../fixtures/jobs";
@@ -110,7 +111,8 @@ describe("NotificationsPopover — open alerts", () => {
 		const bell = screen.getByRole("button", { name: "Notifications, 1 open alert" });
 		await userEvent.click(bell);
 
-		expect(screen.getByText("1 open alert · 1 unread")).toBeInTheDocument();
+		// The successful job is listed but asks nothing of anyone, so only the alert is counted.
+		expect(screen.getByText("1 open alert")).toBeInTheDocument();
 		const link = screen.getByRole("link", { name: /Deploy failed/ });
 		expect(link).toHaveAttribute("href", expect.stringContaining("alerts?alert=a1"));
 		expect(link).toHaveTextContent("shop · production · 3 times");
@@ -144,8 +146,8 @@ describe("NotificationsPopover", () => {
 		});
 		render(<NotificationsPopover />);
 		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-		expect(screen.getByText(/Deploy — success/i)).toBeInTheDocument();
-		expect(screen.queryByText(/Destroy — failed/i)).not.toBeInTheDocument();
+		expect(screen.getByText("Deploy complete")).toBeInTheDocument();
+		expect(screen.queryByText("Destroy failed")).not.toBeInTheDocument();
 	});
 
 	it("renders a row per notifiable job and filters internal types", async () => {
@@ -158,7 +160,7 @@ describe("NotificationsPopover", () => {
 		render(<NotificationsPopover />);
 		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
 
-		expect(screen.getByText(/Deploy — success/i)).toBeInTheDocument();
+		expect(screen.getByText("Deploy complete")).toBeInTheDocument();
 		expect(screen.queryByText(/Connection Test/i)).not.toBeInTheDocument();
 	});
 
@@ -171,13 +173,33 @@ describe("NotificationsPopover", () => {
 		expect(screen.getByText("1 unread")).toBeInTheDocument();
 	});
 
-	it("does not count in-flight jobs as unread", async () => {
+	it("leaves a running job out of the bell: it lists jobs once they finish (SPEC §5.5)", async () => {
 		useRecentJobsQuery.mockReturnValue({
 			data: [makeJob({ id: "j1", status: "PROCESSING" })],
 		});
 		render(<NotificationsPopover />);
 		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+		expect(screen.queryByRole("link", { name: /Deploy/ })).not.toBeInTheDocument();
 		expect(screen.getByText("All caught up")).toBeInTheDocument();
+	});
+
+	// The badge rule (SPEC §5.5): a job you started that went fine is the durable record of its toast,
+	// so it is LISTED, but it asks nothing of you — no count, no dot. A badge that read 3 for three
+	// things that went fine would teach people to ignore it.
+	it("lists your successful jobs without counting them or marking them unread", async () => {
+		useRecentJobsQuery.mockReturnValue({
+			data: [
+				makeJob({ id: "j1", status: "SUCCESS" }),
+				makeJob({ id: "j2", job_type: "PLAN", status: "SUCCESS" }),
+				makeJob({ id: "j3", job_type: "DESTROY", status: "SUCCESS" }),
+			],
+		});
+		render(<NotificationsPopover />);
+		const bell = screen.getByRole("button", { name: "Notifications" });
+		await userEvent.click(bell);
+		expect(screen.getAllByRole("link", { name: /complete/ })).toHaveLength(3);
+		expect(screen.getByText("All caught up")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
 	});
 
 	it("links org-scoped and marks the job read on click", async () => {
@@ -196,7 +218,7 @@ describe("NotificationsPopover", () => {
 
 	it("clears the unread count when Mark all read is pressed", async () => {
 		useRecentJobsQuery.mockReturnValue({
-			data: [makeJob({ id: "j1", status: "SUCCESS" })],
+			data: [makeJob({ id: "j1", status: "FAILED" })],
 		});
 		render(<NotificationsPopover />);
 		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
@@ -213,7 +235,8 @@ describe("NotificationsPopover", () => {
 			],
 		});
 		const { unmount } = render(<NotificationsPopover />);
-		expect(screen.getByRole("button", { name: "Notifications, 2 unread" })).toBeInTheDocument();
+		// The failure counts; the success beside it does not.
+		expect(screen.getByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
 		unmount();
 		useRecentJobsQuery.mockReturnValue({ data: [] });
 		render(<NotificationsPopover />);
@@ -222,7 +245,7 @@ describe("NotificationsPopover", () => {
 
 	it("Mark all read is a plain button, not a submit", async () => {
 		useRecentJobsQuery.mockReturnValue({
-			data: [makeJob({ id: "j1", status: "SUCCESS" })],
+			data: [makeJob({ id: "j1", status: "CANCELLED" })],
 		});
 		render(<NotificationsPopover />);
 		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
@@ -311,7 +334,7 @@ describe("NotificationsPopover — the four read states", () => {
 			error: new Error("background refetch failed"),
 		});
 		await open();
-		expect(screen.getByText(/Deploy — success/i)).toBeInTheDocument();
+		expect(screen.getByText("Deploy complete")).toBeInTheDocument();
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 	});
 });
@@ -386,5 +409,18 @@ describe("NotificationsPopover — approvals", () => {
 		await openWith([approvalEntry()], { markAllRead });
 		await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
 		expect(markAllRead).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("jobWantsAttention — what a job adds to the bell's badge (SPEC §5.5)", () => {
+	it.each([
+		["SUCCESS", false, false],
+		["SUCCESS", true, false],
+		["FAILED", false, true],
+		["FAILED", true, false],
+		["CANCELLED", false, true],
+		["CANCELLED", true, false],
+	] as const)("%s, read=%s → %s", (status, read, wants) => {
+		expect(jobWantsAttention({ status, read })).toBe(wants);
 	});
 });

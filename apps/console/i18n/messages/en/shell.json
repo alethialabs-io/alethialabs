@@ -144,13 +144,10 @@
 		"failedSupport": "Your support replies didn't load.",
 		"emptyTitle": "You're all caught up",
 		"emptyDescription": "Open alerts, job outcomes, approvals waiting on you, decisions on your requests and support replies show up here.",
-		"jobStatus": {
-			"PENDING": "pending",
-			"QUEUED": "queued",
-			"RUNNING": "running",
-			"SUCCESS": "success",
-			"FAILED": "failed",
-			"CANCELLED": "cancelled"
+		"jobOutcome": {
+			"SUCCESS": "{job} complete",
+			"FAILED": "{job} failed",
+			"CANCELLED": "{job} cancelled"
 		},
 		"bellAlerts": "Notifications, {count, plural, one {# open alert} other {# open alerts}}",
 		"alertsOpen": "{count, plural, one {# open alert} other {# open alerts}}",
