@@ -74,6 +74,7 @@ async function main(): Promise<void> {
 	const { eq } = await import("drizzle-orm");
 	const b = await import("@/lib/seed/builders");
 	const { DEMO } = await import("@/lib/seed/catalog");
+	const { seedApprovals } = await import("@/lib/seed/approvals");
 
 	const slug = flag("fresh") ? `demo-${randomUUID().slice(0, 8)}` : opt("slug", "demo-acme");
 	const ownerEmail = opt("email", DEMO.ownerEmail);
@@ -104,7 +105,7 @@ async function main(): Promise<void> {
 
 	if ((isDemo && existingProjects.length > 0) || reset) {
 		console.log(`↺ Refreshing demo org (${slug}) — tearing down prior demo data…`);
-		await b.teardownOrg(db, orgId, id);
+		await b.teardownOrg(db, orgId, id, slug);
 		if (reset && flag("reset-only")) {
 			console.log("✓ Reset complete (--reset-only).");
 			process.exit(0);
@@ -120,6 +121,8 @@ async function main(): Promise<void> {
 	const seeded = await b.seedProjects(ctx, connectors);
 	await b.seedFleet(ctx); // runners must exist before jobs reference them
 	await b.seedJobsAndEvidence(ctx, seeded, connectors);
+	// After the deploys: a waiting request's plan must be newer than every run on its environment.
+	await seedApprovals(ctx, seeded, connectors);
 
 	const envCount = seeded.reduce((s, p) => s + p.envs.length, 0);
 	console.log("✓ Demo seed complete.");
