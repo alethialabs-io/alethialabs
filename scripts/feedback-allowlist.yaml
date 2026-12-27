@@ -415,21 +415,6 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F2
-    file: apps/console/components/evidence/chain/env-chain.tsx
-    count: 2
-    lifts: "#10094"
-    lane: evidence
-  - rule: F2
-    file: apps/console/components/evidence/modals/drift-dialog.tsx
-    count: 2
-    lifts: "#10094"
-    lane: evidence
-  - rule: F2
-    file: apps/console/components/evidence/modals/exception-dialog.tsx
-    count: 1
-    lifts: "#10094"
-    lane: evidence
-  - rule: F2
     file: apps/console/components/projects/duplicate-project-dialog.tsx
     count: 1
     lifts: "#10094"

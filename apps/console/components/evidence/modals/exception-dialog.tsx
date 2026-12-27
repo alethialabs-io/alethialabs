@@ -72,7 +72,8 @@ export function ExceptionDialog({
 	const form = useForm<z.infer<typeof endSchema>>({ resolver: zodResolver(endSchema), defaultValues: { note: "" } });
 	const end = useActionMutation(endExceptionAction, {
 		invalidates: [orpc.evidence.page.key()],
-		successMessage: t("endedToast"),
+		// The window closes onto the chain, which no longer shows the exception: that is the answer.
+		outcome: { on: "screen" },
 		onRefusal: (error) => setRefusal(error.message),
 		// Ended: it is no longer in force, so there is nothing left to show in this window.
 		onSuccess: () => onClose(),
