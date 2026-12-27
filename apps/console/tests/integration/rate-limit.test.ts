@@ -12,6 +12,8 @@
 //   4. A DB error does not fail open by default — and the kubeconfig mint's own gate refuses when the
 //      store cannot answer — while an explicit `failOpen: true` admits.
 //   5. The sweep deletes windows that have ended and keeps the current one.
+//   6. A peek reads a window's hits without counting one, in the current or an earlier window, and
+//      answers null when the store cannot.
 
 import { randomUUID } from "node:crypto";
 import { eq, like } from "drizzle-orm";
@@ -42,6 +44,7 @@ import { getServiceDb } from "@/lib/db";
 import { takeMintRateLimit } from "@/lib/kubeconfig-mint/gates";
 import {
 	checkRateLimit,
+	peekRateLimit,
 	type RateLimitResult,
 	sweepExpiredRateLimitBuckets,
 } from "@/lib/rate-limit";
@@ -149,6 +152,30 @@ describeIfDb("lib/rate-limit.ts — shared Postgres buckets (#5309)", () => {
 
 		const [row] = await a.db.select().from(rateLimitBuckets).where(eq(rateLimitBuckets.key, k));
 		expect(row?.hits).toBe(LIMIT);
+	});
+
+	it("peeks at a window's hits without counting one, now or a window back", async () => {
+		const k = key();
+		const start = Math.floor(Date.now() / WINDOW_MS) * WINDOW_MS;
+		const inWindow = new Date(start + 1);
+		const nextWindow = new Date(start + WINDOW_MS + 1);
+
+		expect(await peekRateLimit(k, WINDOW_MS, { now: inWindow })).toBe(0);
+		await checkRateLimit(k, 5, WINDOW_MS, { now: inWindow });
+		await checkRateLimit(k, 5, WINDOW_MS, { now: inWindow });
+		expect(await peekRateLimit(k, WINDOW_MS, { now: inWindow })).toBe(2);
+		// Peeking counted nothing.
+		expect(await peekRateLimit(k, WINDOW_MS, { now: inWindow })).toBe(2);
+		expect((await checkRateLimit(k, 3, WINDOW_MS, { now: inWindow })).remaining).toBe(0);
+
+		expect(await peekRateLimit(k, WINDOW_MS, { now: nextWindow })).toBe(0);
+		expect(await peekRateLimit(k, WINDOW_MS, { now: nextWindow, windowsBack: 1 })).toBe(3);
+	});
+
+	it("peeks null when the store cannot answer", async () => {
+		const dead = separatePool("postgres://nobody:nothing@127.0.0.1:1/none", 1);
+		pools.push(dead);
+		expect(await peekRateLimit(key(), WINDOW_MS, { db: dead.db })).toBeNull();
 	});
 
 	it("refuses on a database error by default, and admits only when the caller chose failOpen", async () => {
