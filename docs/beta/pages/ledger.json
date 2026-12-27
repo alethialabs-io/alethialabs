@@ -364,7 +364,9 @@
       },
       "cli": [
         "verify show",
-        "verify receipt"
+        "verify receipt",
+        "verify list",
+        "verify exceptions"
       ],
       "mcp": {
         "remote": [
@@ -372,13 +374,16 @@
         ],
         "local": [
           "verify_show",
-          "verify_receipt"
+          "verify_receipt",
+          "verify_list",
+          "verify_exceptions"
         ]
       },
       "parity_gaps": [
         {
           "gap": "No posture list and no waivers in the CLI.",
-          "status": "open"
+          "status": "closed",
+          "note": "`alethia verify list` lists each environment as the page does: verdict, signature of the apply in force, drift, security, exceptions in force and the Needs attention marker, with the page's state, project, cloud and search filters (GET /api/cli/evidence). `alethia verify exceptions` lists the exception log (GET /api/cli/evidence/exceptions). Both are read-only, by ruling: recording, renewing or ending an exception stays in the console. The local MCP serves them as verify_list and verify_exceptions."
         }
       ],
       "design": "management/design/evidence-final-2026-12-26 (B, chain of custody; modals raised per MODALS.md)",

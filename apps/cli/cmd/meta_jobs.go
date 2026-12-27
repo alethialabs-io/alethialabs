@@ -106,4 +106,20 @@ var metaJobs = []cmdmeta.Meta{
 			{Cmd: "alethia verify show --latest --type PLAN --project web -o json", Note: "The whole report as JSON."},
 		},
 	},
+	{
+		Path: "alethia verify list", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia verify list", Note: "Every environment's verdict, signature, drift and exceptions."},
+			{Cmd: "alethia verify list --state stopped,altered,drift", Note: "Only the environments that need attention for a stopped deploy, a signature or drift."},
+			{Cmd: "alethia verify list --project web --all -o json", Note: "Every environment of the project web, as one JSON document."},
+		},
+	},
+	// Reads only. Recording, renewing and ending an exception stay in the console.
+	{
+		Path: "alethia verify exceptions", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia verify exceptions", Note: "The newest verification exceptions, in force and ended."},
+			{Cmd: "alethia verify exceptions --all -o json", Note: "Every exception, as one JSON document."},
+		},
+	},
 }

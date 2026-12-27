@@ -305,6 +305,52 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 	},
 	{
 		method: "get",
+		path: "/api/cli/evidence",
+		operationId: "listEvidence",
+		tag: "Jobs",
+		summary: "List environments' evidence posture",
+		description:
+			"One page of the Evidence page's environment list: each environment's latest verification verdict, the apply in force and whether its receipt's signature matches a vouched key, drift, security, and the exceptions in force on it. Same filters and keyset cursor as the page. Environments of projects the caller may not view are absent. Read-only.",
+		permission: { action: "view", resource: "org" },
+		query: [
+			{
+				name: "state",
+				description: "Only environments in these states: `stopped`, `altered`, `drift`, `exception`, `never`, `matches`. Repeat it or separate values with commas.",
+				schema: z.string(),
+			},
+			{ name: "project", description: "Only these projects, by id.", schema: z.string() },
+			{ name: "cloud", description: "Only these clouds (`aws`, `gcp`, `azure`, `hetzner`, …, or `other`).", schema: z.string() },
+			{ name: "search", description: "Free text over the project, environment, region and cloud.", schema: z.string() },
+			{ name: "limit", description: "Page size, 1 to 100. Default 50.", schema: z.string().regex(/^\d+$/) },
+			{ name: "cursor", description: "The `next_cursor` of the previous page. Omitted: the first page.", schema: z.string() },
+		],
+		responses: [
+			uncontracted("`environments`, one page, and `next_cursor`, null on the last page."),
+			badRequest,
+			serverError,
+		],
+	},
+	{
+		method: "get",
+		path: "/api/cli/evidence/exceptions",
+		operationId: "listEvidenceExceptions",
+		tag: "Jobs",
+		summary: "List verification exceptions",
+		description:
+			"One page of every verification exception the caller may see, in force or not, newest first, as the Evidence page lists them. `reason`, `by` and an ending note are text a person typed. Read-only: recording, renewing or ending an exception happens in the console.",
+		permission: { action: "view", resource: "org" },
+		query: [
+			{ name: "limit", description: "Page size, 1 to 100. Default 50.", schema: z.string().regex(/^\d+$/) },
+			{ name: "cursor", description: "The `next_cursor` of the previous page. Omitted: the first page.", schema: z.string() },
+		],
+		responses: [
+			uncontracted("`exceptions`, one page, and `next_cursor`, null on the last page."),
+			badRequest,
+			serverError,
+		],
+	},
+	{
+		method: "get",
 		path: "/api/cli/approvals/{id}",
 		operationId: "getApprovalRequest",
 		tag: "Jobs",

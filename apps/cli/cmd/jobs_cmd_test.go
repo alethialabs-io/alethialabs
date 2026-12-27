@@ -32,6 +32,8 @@ type jobsCmdServer struct {
 	requests []string
 	// listQuery is the raw query string of the last GET /api/jobs.
 	listQuery string
+	// evidenceQueries are the raw query strings of the evidence reads, in order.
+	evidenceQueries []string
 }
 
 func (s *jobsCmdServer) record(r *http.Request) {
@@ -40,6 +42,9 @@ func (s *jobsCmdServer) record(r *http.Request) {
 	s.requests = append(s.requests, r.Method+" "+r.URL.Path)
 	if r.URL.Path == "/api/jobs" {
 		s.listQuery = r.URL.RawQuery
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/cli/evidence") {
+		s.evidenceQueries = append(s.evidenceQueries, r.URL.Path+"?"+r.URL.RawQuery)
 	}
 }
 
@@ -143,6 +148,26 @@ func jobsCmdEnv(t *testing.T) (*jobsCmdServer, func(args ...string) int) {
 			}})
 		case strings.HasSuffix(p, "/cancel"):
 			_ = enc.Encode(map[string]any{"ok": true})
+		case p == "/api/cli/configurations":
+			_ = enc.Encode(map[string]any{"configurations": []map[string]any{{"id": "p-web-0001", "project_name": "web"}}})
+		case p == "/api/cli/evidence", p == "/api/cli/evidence/exceptions":
+			// Two pages: the first names a next cursor, the second (asked with it) ends the list.
+			var next any = "c2"
+			if r.URL.Query().Get("cursor") != "" {
+				next = nil
+			}
+			if p == "/api/cli/evidence" {
+				_ = enc.Encode(map[string]any{"environments": []map[string]any{{
+					"environment_id": "e1", "environment_name": "prod", "project_id": "p-web-0001", "project_name": "web",
+					"states": []string{"drift"}, "attention": "drifted", "destroyed": false, "exceptions": []any{},
+					"drift": map[string]any{"in_sync": false, "drifted": 2},
+				}}, "next_cursor": next})
+			} else {
+				_ = enc.Encode(map[string]any{"exceptions": []map[string]any{{
+					"job_id": "job-older", "controls": []string{"CKV_AWS_1"}, "reason": "vendor fix", "by": "Maya",
+					"active": true, "created_at": "2026-03-09T12:00:00Z", "expiry": "2026-04-09T12:00:00Z",
+				}}, "next_cursor": next})
+			}
 		case strings.HasPrefix(p, "/api/cli/jobs/"):
 			_ = enc.Encode(jobsCmdJob("job-newest", string(types.JobTypeDeploy), "PROCESSING"))
 		default:

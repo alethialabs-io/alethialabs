@@ -30,7 +30,10 @@ control plane vouches for, exiting non-zero when it cannot — so a pipeline can
 ` + "`alethia verify show`" + ` prints the per-control report behind the verdict, including the
 controls that could not be evaluated and any recorded waiver.
 
-Both take the job id as an optional argument. Without one, ` + "`--latest`" + ` takes the most
+` + "`alethia verify list`" + ` lists every environment's evidence as the console's Evidence page does, and
+` + "`alethia verify exceptions`" + ` lists the recorded verification exceptions. Both only read.
+
+` + "`receipt`" + ` and ` + "`show`" + ` take the job id as an optional argument. Without one, ` + "`--latest`" + ` takes the most
 recent PLAN or DEPLOY job and a terminal gets a picker, so nothing has to be copied out of another
 command's output.`,
 }
