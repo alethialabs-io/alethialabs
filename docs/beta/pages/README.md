@@ -197,16 +197,16 @@ Log:
 - Web: list standard compliant (`useAlertOpenFilters`); URL state: Open now's filters in the URL through createFilterStore; each rule, destination, alert and delivery dialog is addressed in the URL; loading ok, empty unmeasured, error ok
 - Overlays: dialog (rule, destination, alert, delivery)
 - Note: One live page: Open now, a keyset list, over the routing map. The old Policies, Channels and Activity sections and their sub-navigation are gone.
-- CLI: `alerts list`, `alerts create`, `alerts delete`, `alerts open`, `alerts show`, `channels list`, `channels create`, `channels delete`, `channels verify`
+- CLI: `alerts list`, `alerts create`, `alerts delete`, `alerts activity`, `alerts open`, `alerts show`, `channels list`, `channels create`, `channels delete`, `channels verify`
 - MCP (remote): `list_resources`, `get_resource`
-- MCP (local): `alerts_list`, `alerts_open`, `alerts_show`, `channels_list`
+- MCP (local): `alerts_list`, `alerts_activity`, `alerts_open`, `alerts_show`, `channels_list`
 - Design: Alerts design 2026-12-26: mockup A with C and B (private design repo, management/design/alerts-2026-12-26) · Measurements: not measured · Tutorial: not written
 - Issues: #10087 · PRs: none
 
 Parity gaps:
 
 - [x] No remote MCP tool for alerts (the local MCP server exposes only alerts_list and channels_list, read-only). (closed)
-- [ ] No alert activity in the CLI.
+- [x] No alert activity in the CLI. (closed)
 
 Log:
 

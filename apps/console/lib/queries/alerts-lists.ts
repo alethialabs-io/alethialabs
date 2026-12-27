@@ -135,6 +135,7 @@ export function toDeliveryDTO(
 		last_error: row.last_error,
 		created_at: row.created_at.toISOString(),
 		sent_at: row.sent_at?.toISOString() ?? null,
+		channel_id: row.channel_id ?? null,
 	};
 }
 
