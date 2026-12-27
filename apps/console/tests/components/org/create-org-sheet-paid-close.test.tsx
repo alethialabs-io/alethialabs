@@ -400,7 +400,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 		expect(await screen.findByLabelText(/organization name/i)).toBeInTheDocument();
 		expect(screen.queryByText(/your payment went through/i)).not.toBeInTheDocument();
 		await vi.waitFor(() =>
-			expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/couldn.t read/i)),
+			expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/couldn.t be read/i)),
 		);
 	});
 
@@ -430,7 +430,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 
 		first.unmount();
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
-		expect(await screen.findByText(/couldn.t finish setting up/i)).toBeInTheDocument();
+		expect(await screen.findByText(/isn.t set up yet/i)).toBeInTheDocument();
 		createOrg.mockResolvedValue({ data: { id: "org-new", slug: "acme-cloud" }, error: null });
 		await user.click(screen.getByRole("button", { name: /complete setup/i }));
 
@@ -500,7 +500,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 		await act(async () => {
 			held.resolve({ data: { id: "org-made", slug: "acme-cloud" }, error: null });
 		});
-		expect(await screen.findByText(/couldn.t finish setting up/i)).toBeInTheDocument();
+		expect(await screen.findByText(/isn.t set up yet/i)).toBeInTheDocument();
 		expect(stored()).toMatchObject({ createdOrgId: "org-made", linked: false });
 
 		await user.click(screen.getByRole("button", { name: /complete setup/i }));
