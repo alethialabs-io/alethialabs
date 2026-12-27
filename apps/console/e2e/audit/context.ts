@@ -24,7 +24,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { db, orgIdBySlug } from "../helpers/db";
-import { seedJob, seedProject, type Owner } from "../helpers/seed";
+import { seedAccessChangeRequest, seedApprovalRequest, seedJob, seedProject, type Owner } from "../helpers/seed";
 import { seedSupportContact } from "../helpers/support-contact";
 import type { RouteParam, RouteRecord } from "./manifest";
 
@@ -35,6 +35,10 @@ export interface AuditContext {
 	projectSlug?: string;
 	jobId?: string;
 	supportCaseId?: string;
+	/** A waiting deploy approval, for `/[org]/~/approvals/[id]`. */
+	approvalId?: string;
+	/** A waiting access change request, for `/[org]/~/approvals/changes/[id]`. */
+	accessChangeId?: string;
 }
 
 /**
@@ -77,7 +81,8 @@ export async function resolveOwner(orgSlug: string): Promise<Owner> {
 
 /**
  * Writes the MINIMUM the parameterised routes need: one project (with its environment), one job,
- * one support case. Nothing else — every extra row is a page that can no longer answer T5.
+ * one support case, one waiting approval (with the plan it approves) and one waiting access change.
+ * Nothing else — every extra row is a page that can no longer answer T5.
  */
 export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 	const project = await seedProject(ctx.owner, { name: `Audit ${Date.now()}` });
@@ -103,9 +108,13 @@ export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 			author_id: ctx.owner.userId,
 			body: "Opened by the console UI audit so the case detail route has a page to render.",
 		})}`;
+	const approval = await seedApprovalRequest(ctx.owner, { projectId: project.projectId, envId: project.envId });
+	const accessChange = await seedAccessChangeRequest(ctx.owner);
 	ctx.projectSlug = project.slug;
 	ctx.jobId = job.id;
 	ctx.supportCaseId = supportCase.id;
+	ctx.approvalId = approval.id;
+	ctx.accessChangeId = accessChange.id;
 }
 
 /**
@@ -126,7 +135,14 @@ export function saveContext(ctx: AuditContext): void {
 	writeFileSync(
 		CONTEXT_FILE,
 		`${JSON.stringify(
-			{ orgSlug: ctx.orgSlug, projectSlug: ctx.projectSlug, jobId: ctx.jobId, supportCaseId: ctx.supportCaseId },
+			{
+				orgSlug: ctx.orgSlug,
+				projectSlug: ctx.projectSlug,
+				jobId: ctx.jobId,
+				supportCaseId: ctx.supportCaseId,
+				approvalId: ctx.approvalId,
+				accessChangeId: ctx.accessChangeId,
+			},
 			null,
 			2,
 		)}\n`,
@@ -142,6 +158,8 @@ export function restoreContext(ctx: AuditContext): void {
 	if ("projectSlug" in saved && typeof saved.projectSlug === "string") ctx.projectSlug = saved.projectSlug;
 	if ("jobId" in saved && typeof saved.jobId === "string") ctx.jobId = saved.jobId;
 	if ("supportCaseId" in saved && typeof saved.supportCaseId === "string") ctx.supportCaseId = saved.supportCaseId;
+	if ("approvalId" in saved && typeof saved.approvalId === "string") ctx.approvalId = saved.approvalId;
+	if ("accessChangeId" in saved && typeof saved.accessChangeId === "string") ctx.accessChangeId = saved.accessChangeId;
 }
 
 /**
@@ -160,6 +178,8 @@ function valueFor(param: RouteParam, route: string, ctx: AuditContext): string |
 	if (param.name === "id") {
 		if (route.startsWith("/[org]/~/jobs/")) return ctx.jobId ?? null;
 		if (route.startsWith("/[org]/~/support/cases/")) return ctx.supportCaseId ?? null;
+		if (route.startsWith("/[org]/~/approvals/changes/")) return ctx.accessChangeId ?? null;
+		if (route.startsWith("/[org]/~/approvals/")) return ctx.approvalId ?? null;
 		return null;
 	}
 	return null;
