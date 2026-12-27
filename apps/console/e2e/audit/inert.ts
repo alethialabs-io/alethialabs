@@ -33,9 +33,10 @@
 // is never read as "every control in the console does something". Closing it needs a STATIC
 // matcher over the handlers, which is a different instrument and a different unit.
 //
-// ITS ERRORS ARE BIASED TOWARD PASS, deliberately. Six of the seven effects are attributable to the
-// click (a navigation, a new overlay, an aria flip on the control itself, a toast, a download, a
-// request the route was quiet enough for). The seventh — a DOM mutation anywhere inside `<main>` —
+// ITS ERRORS ARE BIASED TOWARD PASS, deliberately. Seven of the eight effects are attributable to the
+// click (a navigation, a new overlay, an aria flip on the control itself, the control rewriting its
+// own label, a toast, a download, a request the route was quiet enough for). The eighth — a DOM
+// mutation anywhere inside `<main>` —
 // is not: an async re-render provoked by the PREVIOUS control can land inside this control's
 // window. It is therefore checked LAST, after every attributable signal, and the page is
 // re-navigated after any control that moved the DOM so that the contamination cannot accumulate. A
@@ -227,6 +228,7 @@ export type Effect =
 	| "navigation"
 	| "overlay"
 	| "aria-state"
+	| "own-label"
 	| "toast"
 	| "download"
 	| "new-tab"
@@ -737,6 +739,7 @@ export async function activate(page: Page, locator: Locator, options: ActivateOp
 		undefined,
 		{ timeout: READ_TIMEOUT_MS },
 	);
+	const labelBefore = await locator.evaluate((el) => (el.textContent ?? "").trim(), undefined, { timeout: READ_TIMEOUT_MS });
 	const selection = await locator.evaluate(
 		(el) => ({
 			role: el.getAttribute("role"),
@@ -860,14 +863,26 @@ export async function activate(page: Page, locator: Locator, options: ActivateOp
 						pressed: el.getAttribute("aria-pressed"),
 						selected: el.getAttribute("aria-selected"),
 						checked: el.getAttribute("aria-checked"),
+						label: (el.textContent ?? "").trim(),
 					}),
 					undefined,
 					{ timeout: Math.max(POLL_MS, Math.min(ARIA_READ_POLLS * POLL_MS, deadline - Date.now())) },
 				)
 				.catch(() => null);
-			if (ariaNow !== null && JSON.stringify(ariaNow) !== JSON.stringify(ariaBefore)) {
-				effect = "aria-state";
-				break;
+			if (ariaNow !== null) {
+				const { label, ...aria } = ariaNow;
+				if (JSON.stringify(aria) !== JSON.stringify(ariaBefore)) {
+					effect = "aria-state";
+					break;
+				}
+				// The control rewrote its own words ("Copy link" -> "Link copied"): attributable to this
+				// click exactly as an aria flip is, and the answer a person reads where they clicked. A
+				// menu item that confirms in place lives in the menu's portal, outside `main`, so the
+				// mutation observer cannot see it either.
+				if (label !== labelBefore) {
+					effect = "own-label";
+					break;
+				}
 			}
 			if (fileChooser) break;
 			// The read above can itself run the window out, so the deadline exit re-asks the two
