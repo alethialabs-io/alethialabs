@@ -168,7 +168,9 @@ alethia
 ├── alerts                            # alias: alert
 │   ├── list
 │   ├── create [name] [--event <pat>] [--channel <name|id>] [--severity warning] [--throttle 300]
-│   └── delete [rule] [-y/--yes]      # name or id — asks when omitted
+│   ├── delete [rule] [-y/--yes]      # name or id — asks when omitted
+│   ├── open [--status <s>] [--project <id>] [--environment <id>] [-n/--limit <N>] [--cursor <c>] [--all]   # the alerts rules raised; read-only
+│   └── show [alert_id]               # asks when omitted
 ├── roles                             # alias: role
 │   ├── list                          # built-in templates + custom roles
 │   ├── create [name] [--permission <key>…]   # offers the server's catalog
@@ -389,6 +391,8 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia alerts create` | Create an alert rule | Changes, `--dry-run` |
 | `alethia alerts delete` | Delete an alert rule | Removes, `--dry-run` |
 | `alethia alerts list` | List alert rules | Reads only |
+| `alethia alerts open` | List the open alerts, latest activity first | Reads only |
+| `alethia alerts show` | Show one alert in full | Reads only |
 | `alethia audit-stream create` | Create an audit-stream destination | Changes, `--dry-run` |
 | `alethia audit-stream delete` | Delete a destination | Removes, `--dry-run` |
 | `alethia audit-stream list` | List audit-stream destinations | Reads only |

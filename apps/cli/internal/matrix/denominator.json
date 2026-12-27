@@ -15,6 +15,8 @@
     "alethia alerts create",
     "alethia alerts delete",
     "alethia alerts list",
+    "alethia alerts open",
+    "alethia alerts show",
     "alethia apply",
     "alethia approvals get",
     "alethia approvals list",

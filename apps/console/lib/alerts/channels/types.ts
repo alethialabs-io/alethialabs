@@ -42,3 +42,17 @@ export const TEST_EVENT_KEY = "alethia.test";
 export function testMessage(): DeliveryMessage {
 	return { id: `msg_test_${randomUUID()}`, eventKey: TEST_EVENT_KEY, occurredAt: new Date() };
 }
+
+/**
+ * A destination answered with a non-2xx status. The message is the one the ledger shows (`Google
+ * Chat responded 502 Bad Gateway`); `status` is recorded on the delivery attempt.
+ */
+export class DestinationHttpError extends Error {
+	readonly status: number;
+
+	constructor(destination: string, status: number, statusText: string) {
+		super(`${destination} responded ${status} ${statusText}`.trim());
+		this.name = "DestinationHttpError";
+		this.status = status;
+	}
+}

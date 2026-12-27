@@ -19,6 +19,7 @@ vi.mock("@/lib/approvals/http", () => ({
 vi.mock("@/lib/cli/project-access", () => ({ cliViewableProjectIds: vi.fn() }));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(async (_actor: unknown, fn: (tx: string) => unknown) => fn("tx")) }));
 vi.mock("@/lib/queries/approvals", () => ({ queryApprovalsPage: vi.fn(), readApprovalDetail: vi.fn() }));
+vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsPage: vi.fn(), readAlert: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
 vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
@@ -58,10 +59,11 @@ vi.mock("@/lib/ai/tools/scanner", () => ({ scannerTools: named("get_scan_result"
 import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { readPlanFacts } from "@/lib/ai/mcp/plan-facts";
-import { defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
+import { alertPath, defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
 import { orgSlugOf } from "@/lib/approvals/http";
 import { authorize, authorizeQuiet, currentActor } from "@/lib/authz/guard";
 import { cliViewableProjectIds } from "@/lib/cli/project-access";
+import { queryAlertsPage, readAlert } from "@/lib/queries/alerts-feed";
 import { queryApprovalsPage, readApprovalDetail } from "@/lib/queries/approvals";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
@@ -248,5 +250,43 @@ describe("defaultReadDeps — the direct reads", () => {
 		expect(readApprovalDetail).toHaveBeenLastCalledWith("tx", "org-1", ["p1"], "a1");
 		vi.mocked(readApprovalDetail).mockResolvedValue(null);
 		expect(await defaultReadDeps.getApproval("a2")).toBeNull();
+	});
+
+	it("lists the org's alerts through the Alerts page's read, under view_alerts", async () => {
+		vi.mocked(authorizeQuiet).mockResolvedValue({ userId: "u1", orgId: "org-1" } as never);
+		vi.mocked(orgSlugOf).mockResolvedValue("acme");
+		vi.mocked(queryAlertsPage).mockResolvedValue({ rows: [{ id: "al1" }], nextCursor: "next" } as never);
+		const cursor = { at: "2026-12-26T10:00:00.000Z", id: "al0" };
+		const page = await defaultReadDeps.listAlertsPage({ projectId: "p1", environmentId: undefined, status: ["open"], cursor, limit: 5 });
+		expect(authorizeQuiet).toHaveBeenCalledWith("view_alerts", { type: "alert" });
+		expect(queryAlertsPage).toHaveBeenLastCalledWith(
+			"org-1",
+			{ projectId: "p1", environmentId: undefined, status: ["open"] },
+			{ cursor, limit: 5 },
+		);
+		expect(page).toEqual({ items: [{ id: "al1", alert_path: "/acme/~/alerts?alert=al1" }], nextCursor: "next" });
+
+		// An empty page reads no slug.
+		vi.mocked(orgSlugOf).mockClear();
+		vi.mocked(queryAlertsPage).mockResolvedValue({ rows: [], nextCursor: null } as never);
+		expect(
+			await defaultReadDeps.listAlertsPage({ projectId: undefined, environmentId: undefined, status: undefined, cursor: undefined, limit: 5 }),
+		).toEqual({ items: [], nextCursor: null });
+		expect(orgSlugOf).not.toHaveBeenCalled();
+	});
+
+	it("reads one alert of the org, or null when it has none by that id", async () => {
+		vi.mocked(authorizeQuiet).mockResolvedValue({ userId: "u1", orgId: "org-1" } as never);
+		vi.mocked(orgSlugOf).mockResolvedValue(null);
+		vi.mocked(readAlert).mockResolvedValue({ id: "al1", summary: "s" } as never);
+		expect(await defaultReadDeps.getAlert("al1")).toEqual({ id: "al1", summary: "s", alert_path: "/alerts?alert=al1" });
+		expect(readAlert).toHaveBeenLastCalledWith("org-1", "al1");
+		vi.mocked(readAlert).mockResolvedValue(null);
+		expect(await defaultReadDeps.getAlert("al2")).toBeNull();
+	});
+
+	it("an alert's console path names the org's Alerts page when it has a slug", () => {
+		expect(alertPath("acme", "a b")).toBe("/acme/~/alerts?alert=a%20b");
+		expect(alertPath(null, "x")).toBe("/alerts?alert=x");
 	});
 });

@@ -15,6 +15,7 @@ import { scannerTools } from "@/lib/ai/tools/scanner";
 import { authorize, authorizeQuiet, currentActor } from "@/lib/authz/guard";
 import { cliViewableProjectIds } from "@/lib/cli/project-access";
 import { withActorScope } from "@/lib/db";
+import { queryAlertsPage, readAlert } from "@/lib/queries/alerts-feed";
 import { queryApprovalsPage, readApprovalDetail } from "@/lib/queries/approvals";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { stripDesignCredentials } from "@/lib/cloud-providers/credential-knobs";
@@ -58,6 +59,12 @@ async function readDesignWithoutCredentials(projectId: string, environmentId: st
 }
 
 /** The default read dependencies. */
+/** The console path of alert `id` on the Alerts page of the org whose slug is `slug`. */
+export function alertPath(slug: string | null, id: string): string {
+	const query = `alerts?alert=${encodeURIComponent(id)}`;
+	return slug ? `/${slug}/~/${query}` : `/${query}`;
+}
+
 export const defaultReadDeps: ReadDeps = {
 	listProjects: () => runInAppTool("list_projects", readTools().list_projects, {}),
 	// The jobs page's own keyset read: visibility, the project scope and the environment filter in
@@ -110,6 +117,22 @@ export const defaultReadDeps: ReadDeps = {
 		const projectIds = await cliViewableProjectIds(actor);
 		const approval = await withActorScope(actor, (tx) => readApprovalDetail(tx, actor.orgId, projectIds, id));
 		return approval ? { ...approval, approve_path: await approvePathForOrg(actor.orgId, approval.id) } : null;
+	},
+	// The Alerts page's own reads (lib/rpc/procedures/alerts.ts): `view_alerts` on the org, then the
+	// org's alerts. Nothing here acknowledges, snoozes or resolves one.
+	listAlertsPage: async ({ projectId, environmentId, status, cursor, limit }) => {
+		const actor = await authorizeQuiet("view_alerts", { type: "alert" });
+		const page = await queryAlertsPage(actor.orgId, { projectId, environmentId, status }, { cursor, limit });
+		const slug = page.rows.length ? await orgSlugOf(actor.orgId) : null;
+		return {
+			items: page.rows.map((row) => ({ ...row, alert_path: alertPath(slug, row.id) })),
+			nextCursor: page.nextCursor,
+		};
+	},
+	getAlert: async (id) => {
+		const actor = await authorizeQuiet("view_alerts", { type: "alert" });
+		const alert = await readAlert(actor.orgId, id);
+		return alert ? { ...alert, alert_path: alertPath(await orgSlugOf(actor.orgId), alert.id) } : null;
 	},
 	listRunners: () => runInAppTool("list_runners", readTools().list_runners, {}),
 	listClusters: () => runInAppTool("list_clusters", readTools().list_clusters, {}),

@@ -22,6 +22,13 @@ vi.mock("@/lib/crypto/secrets", () => ({
 }));
 vi.mock("@/lib/alerts/channels", () => ({ getChannelSender: vi.fn() }));
 vi.mock("@/lib/alerts/rule-cache", () => ({ invalidateOrgRules: vi.fn() }));
+vi.mock("@/lib/alerts/lifecycle", () => ({
+	resolveAlertsForRule: vi.fn(async () => []),
+	acknowledgeAlert: vi.fn(),
+	snoozeAlert: vi.fn(),
+	reopenAlert: vi.fn(),
+	resolveAlertByPerson: vi.fn(),
+}));
 // An email destination may only name org members; the fixtures' addresses are members.
 vi.mock("@/lib/alerts/recipients", async (importOriginal) => {
 	const real = await importOriginal<typeof import("@/lib/alerts/recipients")>();
@@ -34,14 +41,19 @@ vi.mock("@/lib/alerts/recipients", async (importOriginal) => {
 });
 
 import {
+	acknowledgeAlerts,
 	addChannel,
 	createPolicy,
 	deleteChannel,
 	deletePolicy,
+	reopenAlerts,
+	resolveAlerts,
 	endSigningOverlap,
 	rotateChannelSecret,
 	setChannelEnabled,
+	snoozeAlerts,
 	togglePolicy,
+	turnOnRecommendedRules,
 	updateChannel,
 	updatePolicy,
 	verifyChannel,
@@ -50,6 +62,13 @@ import { UnauthorizedError } from "@/lib/auth/errors";
 import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import { getChannelSender } from "@/lib/alerts/channels";
+import {
+	acknowledgeAlert,
+	reopenAlert,
+	resolveAlertByPerson,
+	resolveAlertsForRule,
+	snoozeAlert,
+} from "@/lib/alerts/lifecycle";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
 import { decryptSecret, encryptSecret, isCredEncryptionConfigured } from "@/lib/crypto/secrets";
 import { getServiceDb } from "@/lib/db";
@@ -301,6 +320,7 @@ describe("updateChannel", () => {
 	const stored = (over: Record<string, unknown> = {}) => ({
 		id: CH,
 		type: "email",
+		config: {},
 		secret: null,
 		retired_reason: null,
 		...over,
@@ -668,6 +688,18 @@ describe("updatePolicy / togglePolicy / deletePolicy", () => {
 		expect(setSpy.mock.calls[0][0]).toMatchObject({ name: "P", event_patterns: ["system.deploy.failed"] });
 		expect(valuesSpy.mock.calls[0][0]).toEqual([{ rule_id: "rule-1", channel_id: UUID, min_severity: null }]);
 		expect(invalidateOrgRules).toHaveBeenCalledWith("org-1");
+		// The alerts of signals the edited rule stops watching end first; the ones it still watches stay.
+		const [org, rule, stillWatched] = vi.mocked(resolveAlertsForRule).mock.calls[0];
+		expect([org, rule]).toEqual(["org-1", RULE]);
+		expect(stillWatched?.("system.deploy.failed")).toBe(true);
+		expect(stillWatched?.("system.plan.failed")).toBe(false);
+	});
+
+	it("updatePolicy saved disabled keeps none of the rule's alerts open", async () => {
+		mockDb({ selectRows: [{ id: UUID }], returningRows: [{ id: "rule-1" }] });
+		await updatePolicy({ ...base, enabled: false, id: RULE } as never);
+		const stillWatched = vi.mocked(resolveAlertsForRule).mock.calls[0][2];
+		expect(stillWatched?.("system.deploy.failed")).toBe(false);
 	});
 
 	it("updatePolicy refuses a policy the org-bound update did not match, binding nothing", async () => {
@@ -685,6 +717,13 @@ describe("updatePolicy / togglePolicy / deletePolicy", () => {
 		expect(await togglePolicy({ id: RULE, enabled: false })).toEqual({ ok: true, data: { id: RULE } });
 		expect(setSpy.mock.calls[0][0].enabled).toBe(false);
 		expect(invalidateOrgRules).toHaveBeenCalledWith("org-1");
+		expect(resolveAlertsForRule).toHaveBeenCalledWith("org-1", RULE);
+	});
+
+	it("togglePolicy turning a rule ON resolves nothing", async () => {
+		mockDb({ returningRows: [{ id: RULE }] });
+		await togglePolicy({ id: RULE, enabled: true });
+		expect(resolveAlertsForRule).not.toHaveBeenCalled();
 	});
 
 	it("togglePolicy is NOT_FOUND when the org-bound update matched no row", async () => {
@@ -701,6 +740,7 @@ describe("updatePolicy / togglePolicy / deletePolicy", () => {
 		expect(await deletePolicy({ id: RULE })).toEqual({ ok: true, data: { id: RULE } });
 		expect(whereSpy).toHaveBeenCalled();
 		expect(invalidateOrgRules).toHaveBeenCalledWith("org-1");
+		expect(resolveAlertsForRule).toHaveBeenCalledWith("org-1", RULE);
 	});
 
 	it("deletePolicy is NOT_FOUND when the org-bound delete matched no row", async () => {
@@ -710,5 +750,108 @@ describe("updatePolicy / togglePolicy / deletePolicy", () => {
 			error: { kind: "not-found", message: "Alert policy not found." },
 		});
 		expect(invalidateOrgRules).not.toHaveBeenCalled();
+	});
+});
+
+describe("turnOnRecommendedRules", () => {
+	it("creates the Owners and admins destination and the six rules bound to it, in one click", async () => {
+		const { valuesSpy } = mockDb({ selectRows: [], returningRows: [{ id: CH, name: "Production deploys failing" }] });
+		const result = await turnOnRecommendedRules();
+		expect(result).toMatchObject({ ok: true, data: { destinationId: CH } });
+		const [destination, rules, bindings] = valuesSpy.mock.calls.map((c) => c[0]);
+		expect(destination).toMatchObject({
+			org_id: "org-1",
+			type: "email",
+			name: "Owners and admins",
+			config: { audience: "owners_and_admins" },
+		});
+		expect((rules as Array<{ name: string }>).map((r) => r.name)).toEqual([
+			"Production deploys failing",
+			"Waiting on a person",
+			"Drift in production",
+			"Clusters down",
+			"Access to clouds and repos",
+			"Usage limits",
+		]);
+		expect(bindings).toEqual([{ rule_id: CH, channel_id: CH }]);
+		expect(invalidateOrgRules).toHaveBeenCalledWith("org-1");
+	});
+
+	it("leaves a recommended rule the org already has alone, and reuses its Owners and admins destination", async () => {
+		// Every select answers with this row: the rule names (all six present) and the destination.
+		const names = [
+			"Production deploys failing",
+			"Waiting on a person",
+			"Drift in production",
+			"Clusters down",
+			"Access to clouds and repos",
+			"Usage limits",
+		].map((name) => ({ name, id: CH }));
+		const { valuesSpy } = mockDb({ selectRows: names });
+		const result = await turnOnRecommendedRules();
+		expect(result).toMatchObject({ ok: true, data: { created: [], destinationId: CH } });
+		expect(valuesSpy).not.toHaveBeenCalled();
+	});
+
+	it("is refused without manage_alerts", async () => {
+		vi.mocked(authorize).mockRejectedValue(new UnauthorizedError());
+		mockDb();
+		const result = await turnOnRecommendedRules();
+		expect(result.ok).toBe(false);
+	});
+});
+
+describe("triage: acknowledge, snooze, resolve, reopen", () => {
+	const A1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+	const A2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+	const changed = { ok: true as const, alert: {} as never };
+	const gone = { ok: false as const, reason: "not_found" as const };
+
+	it("acknowledges each alert once, in the actor's org, and says which changed", async () => {
+		mockDb();
+		vi.mocked(acknowledgeAlert).mockResolvedValueOnce(changed).mockResolvedValueOnce(gone);
+		const result = await acknowledgeAlerts({ ids: [A1, A2, A1] });
+		expect(result).toEqual({ ok: true, data: { changed: [A1], skipped: [A2] } });
+		expect(acknowledgeAlert).toHaveBeenCalledTimes(2);
+		expect(vi.mocked(acknowledgeAlert).mock.calls[0]).toEqual(["org-1", A1, expect.any(String)]);
+	});
+
+	it("resolves and reopens through the person's paths", async () => {
+		mockDb();
+		vi.mocked(resolveAlertByPerson).mockResolvedValue(changed);
+		vi.mocked(reopenAlert).mockResolvedValue(changed);
+		expect(await resolveAlerts({ ids: [A1] })).toEqual({ ok: true, data: { changed: [A1], skipped: [] } });
+		expect(await reopenAlerts({ ids: [A2] })).toEqual({ ok: true, data: { changed: [A2], skipped: [] } });
+		expect(vi.mocked(resolveAlertByPerson).mock.calls[0]?.[0]).toBe("org-1");
+		expect(reopenAlert).toHaveBeenCalledWith("org-1", A2);
+	});
+
+	it("snoozes until a future time, and refuses the past or more than a week", async () => {
+		mockDb();
+		vi.mocked(snoozeAlert).mockResolvedValue(changed);
+		const until = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+		expect(await snoozeAlerts({ ids: [A1], until })).toEqual({ ok: true, data: { changed: [A1], skipped: [] } });
+		expect(vi.mocked(snoozeAlert).mock.calls[0]?.[2]).toEqual(new Date(until));
+
+		const past = await snoozeAlerts({ ids: [A1], until: new Date(Date.now() - 1000).toISOString() });
+		expect(past).toMatchObject({ ok: false, error: { kind: "validation" } });
+		const long = await snoozeAlerts({ ids: [A1], until: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString() });
+		expect(long).toMatchObject({ ok: false, error: { kind: "validation" } });
+		expect(snoozeAlert).toHaveBeenCalledTimes(1);
+	});
+
+	it("refuses an empty list, a non-id and more than a hundred, before touching anything", async () => {
+		mockDb();
+		for (const ids of [[], ["not-an-id"], Array.from({ length: 101 }, () => A1)]) {
+			expect((await acknowledgeAlerts({ ids })).ok).toBe(false);
+		}
+		expect(acknowledgeAlert).not.toHaveBeenCalled();
+	});
+
+	it("is refused without manage_alerts", async () => {
+		vi.mocked(authorize).mockRejectedValue(new UnauthorizedError());
+		mockDb();
+		expect((await resolveAlerts({ ids: [A1] })).ok).toBe(false);
+		expect(resolveAlertByPerson).not.toHaveBeenCalled();
 	});
 });

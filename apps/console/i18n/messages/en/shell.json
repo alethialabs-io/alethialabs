@@ -145,7 +145,6 @@
 		"failedTitle": "Couldn't load notifications",
 		"failedJobs": "Your job activity didn't load.",
 		"failedSupport": "Your support replies didn't load.",
-		"failedBoth": "Your job activity and support replies didn't load.",
 		"emptyTitle": "You're all caught up",
 		"emptyDescription": "Job outcomes and support replies show up here.",
 		"jobStatus": {
@@ -155,7 +154,15 @@
 			"SUCCESS": "success",
 			"FAILED": "failed",
 			"CANCELLED": "cancelled"
-		}
+		},
+		"bellAlerts": "Notifications, {count, plural, one {# open alert} other {# open alerts}}",
+		"alertsOpen": "{count, plural, one {# open alert} other {# open alerts}}",
+		"alertsMore": "{count, plural, one {# more open alert} other {# more open alerts}} on the Alerts page",
+		"alertEvents": "{count} times",
+		"alertCritical": "Critical",
+		"alertWarning": "Warning",
+		"failedAlerts": "Your open alerts didn't load.",
+		"failedSeveral": "Some of your notifications didn't load."
 	},
 	"feedback": {
 		"title": "Share feedback",

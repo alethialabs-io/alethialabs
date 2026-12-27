@@ -22,7 +22,7 @@ import { safeDeliver } from "@/lib/net/ssrf-guard";
 import type { AlertChannel } from "@/lib/db/schema";
 import { signatureHeaders, type WebhookSigningKeys } from "../webhook-signing";
 import type { ChannelSender, DeliveryMessage } from "./types";
-import { TEST_CONTEXT, testMessage } from "./types";
+import { DestinationHttpError, TEST_CONTEXT, testMessage } from "./types";
 
 const TIMEOUT_MS = 10_000;
 
@@ -68,6 +68,10 @@ const LABEL_FIELDS = [
 	"job_type",
 	"project_id",
 	"environment_id",
+	"environment_stage",
+	"cluster_id",
+	"runner_id",
+	"connection_id",
 	"connector_slug",
 	"resource_type",
 	"resource_id",
@@ -78,7 +82,7 @@ const LABEL_FIELDS = [
  *   labels       alertname = the event key, severity, and the event's ids (LABEL_FIELDS)
  *   annotations  summary = the title, description = the summary
  *   status       `resolved` when the event reports its condition ended, else `firing`
- *   fingerprint  a stable 16-hex digest of the condition the event reports (its subject key), so
+ *   fingerprint  a stable 16-hex digest of the alert the event belongs to (else its condition), so
  *                a receiver groups the raise and its resolve together
  *   generatorURL the console link
  */
@@ -96,7 +100,8 @@ export function alertmanagerBody(
 	}
 	const annotations: Record<string, string> = { summary: context.title };
 	if (context.summary) annotations.description = context.summary;
-	const identity = context.subject_key ?? `${message.eventKey}:${context.resource_id ?? context.job_id ?? context.title}`;
+	const identity =
+		context.alert_id ?? context.subject_key ?? `${message.eventKey}:${context.resource_id ?? context.job_id ?? context.title}`;
 	const fingerprint = createHash("sha256").update(identity).digest("hex").slice(0, 16);
 	return JSON.stringify({
 		version: "4",
@@ -145,7 +150,7 @@ async function post(
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	if (!res.ok) {
-		throw new Error(`webhook responded ${res.status} ${res.statusText}`);
+		throw new DestinationHttpError("webhook", res.status, res.statusText);
 	}
 }
 

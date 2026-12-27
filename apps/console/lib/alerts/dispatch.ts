@@ -12,13 +12,11 @@ import { getServiceDb } from "@/lib/db";
 import { alertChannels, alertDeliveries } from "@/lib/db/schema";
 import type { AlertDelivery } from "@/lib/db/schema";
 import { SsrfError, UNREACHABLE_DESTINATION } from "@/lib/net/ssrf-guard";
+import { recordAttempt, requestExcerpt, retryDelayMs, statusOf } from "./attempts";
+import { raiseDestinationFailing, resolveDestinationFailing } from "./builtin";
 import { getChannelSender } from "./channels";
 import { log } from "@/lib/observability/log";
 
-/** Exponential backoff (capped) for attempt N: 1m, 2m, 4m, 8m, 16m, … ≤ 1h. */
-function backoffMs(attempt: number): number {
-	return Math.min(60_000 * 2 ** attempt, 60 * 60_000);
-}
 
 // How long a claimed delivery stays invisible to other workers while being sent. If the
 // process dies mid-send, the row reappears after this and is retried.
@@ -79,6 +77,8 @@ export async function deliverOne(delivery: AlertDelivery): Promise<void> {
 		return;
 	}
 
+	const started = Date.now();
+	const excerpt = requestExcerpt(channel.type, claimed.event_key, claimed.context.title);
 	try {
 		// The delivery's id is the message id a receiver sees on every retry (`webhook-id`).
 		await getChannelSender(channel.type).send(channel, claimed.context, {
@@ -86,6 +86,16 @@ export async function deliverOne(delivery: AlertDelivery): Promise<void> {
 			eventKey: claimed.event_key,
 			occurredAt: claimed.created_at,
 		});
+		await recordAttempt({
+			delivery_id: claimed.id,
+			org_id: claimed.org_id,
+			attempt,
+			outcome: "sent",
+			latency_ms: Date.now() - started,
+			request_excerpt: excerpt,
+		});
+		// A destination that delivers again is no longer failing (lib/alerts/builtin.ts).
+		await resolveDestinationFailing(claimed.org_id, channel.id);
 		await db
 			.update(alertDeliveries)
 			.set({
@@ -105,15 +115,28 @@ export async function deliverOne(delivery: AlertDelivery): Promise<void> {
 		const message =
 			err instanceof SsrfError ? UNREACHABLE_DESTINATION : err instanceof Error ? err.message : String(err);
 		const dead = attempt >= claimed.max_attempts;
+		await recordAttempt({
+			delivery_id: claimed.id,
+			org_id: claimed.org_id,
+			attempt,
+			outcome: "failed",
+			status_code: statusOf(err),
+			latency_ms: Date.now() - started,
+			error: message,
+			request_excerpt: excerpt,
+		});
 		await db
 			.update(alertDeliveries)
 			.set({
 				status: dead ? "dead" : "failed",
 				attempts: attempt,
 				last_error: message,
-				next_attempt_at: dead ? null : new Date(Date.now() + backoffMs(attempt)),
+				next_attempt_at: dead ? null : new Date(Date.now() + retryDelayMs(attempt)),
 			})
 			.where(eq(alertDeliveries.id, claimed.id));
+		// Given up after every retry: the built-in rule tells the owners and admins, in-app and by
+		// email, that this destination is failing.
+		if (dead) await raiseDestinationFailing(channel, message);
 	}
 }
 

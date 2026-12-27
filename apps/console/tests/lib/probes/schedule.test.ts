@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+	becameReachable,
 	countLeadingMisses,
 	PROBE_BACKOFF_CAP_MS,
 	type ProbeCandidate,
@@ -71,6 +72,16 @@ describe("selectDueForProbe", () => {
 	it("treats an exactly-at-cadence gap as due (>=)", () => {
 		const exactly = new Date(NOW.getTime() - PROBE_CADENCE_MS.prod);
 		expect(selectDueForProbe([cand("x", "prod", exactly)], NOW)).toHaveLength(1);
+	});
+});
+
+describe("becameReachable — the recovery that resolves Cluster unreachable", () => {
+	it("is false→true only", () => {
+		expect(becameReachable(false, true)).toBe(true);
+		expect(becameReachable(null, true)).toBe(false);
+		expect(becameReachable(true, true)).toBe(false);
+		expect(becameReachable(false, false)).toBe(false);
+		expect(becameReachable(true, false)).toBe(false);
 	});
 });
 

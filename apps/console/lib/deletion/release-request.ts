@@ -25,6 +25,7 @@ import "server-only";
 // be released at all (`releaseRefusal`).
 
 import { and, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { raiseApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { getPdp } from "@/lib/authz";
 import { recordActivity } from "@/lib/authz/activity";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
@@ -274,6 +275,15 @@ async function releaseUnderApproval(
 			})
 			.returning();
 		if (!created) throw new Error("apply_approvals: the release request was not readable after insert");
+		raiseApprovalWaiting({
+			orgId: actor.orgId,
+			kind: "apply",
+			id: created.id,
+			title: "Approval needed to release an environment",
+			summary: reason || undefined,
+			projectId: subject.projectId,
+			environmentId: subject.environmentId,
+		});
 		return { status: "approval_required", approval: await viewOf(tx, created), bundleSha256 };
 	});
 }

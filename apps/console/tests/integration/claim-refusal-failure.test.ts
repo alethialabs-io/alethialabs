@@ -189,7 +189,8 @@ describeIfDb("a claim-time refusal fails the job like a runner-reported failure"
 		expect(emitAlertEventSafe).toHaveBeenCalledWith(
 			ORG,
 			"system.deploy.failed",
-			expect.objectContaining({ job_id: seeded.deployId, job_type: "DEPLOY", severity: "critical" }),
+			// A deploy is critical only in production; this environment is development (lib/alerts/job-failure.ts).
+			expect.objectContaining({ job_id: seeded.deployId, job_type: "DEPLOY", severity: "warning", environment_stage: "development" }),
 		);
 	});
 
