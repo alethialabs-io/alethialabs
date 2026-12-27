@@ -25,7 +25,7 @@ export type SignupRefusalCode = typeof SIGNUP_DISPOSABLE_EMAIL | typeof SIGNUP_N
  */
 export const SIGNUP_REFUSAL_MESSAGES: Readonly<Record<SignupRefusalCode, string>> = {
 	[SIGNUP_DISPOSABLE_EMAIL]:
-		"Use a permanent email address to create an account. Temporary inbox services aren’t accepted.",
+		"Use a permanent email address to create an account. Temporary inbox services aren't accepted.",
 	[SIGNUP_NETWORK_LIMIT]:
 		"Too many accounts were created from your network today. Try again tomorrow, or ask a teammate to invite you.",
 };

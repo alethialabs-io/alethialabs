@@ -291,7 +291,7 @@
 		"descriptionFrom": "Copy <strong>{name}</strong> from {cloud} to a different cloud. Every service is translated to its native equivalent there.",
 		"targetAccount": "Target cloud account",
 		"thisProject": "this project",
-		"loadFailed": "Couldn’t load this project’s details.",
+		"loadFailed": "Couldn't load this project's details.",
 		"tryAgain": "Try again",
 		"noTargets": "No cloud account on another cloud is connected. <link>Connect one in Connectors</link> to duplicate across clouds.",
 		"selectAccount": "Select a cloud account",
