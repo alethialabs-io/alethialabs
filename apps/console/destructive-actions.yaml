@@ -74,7 +74,7 @@
 #                   surface a `rung_by`/`label_by` debt waits on.
 #   undo            for `confirm: undo`: `{shortcut, shows?}` — the chord that takes the action back,
 #                   and, for an action that changes its subject rather than removing it, the
-#                   fragments (in order) of a label that exists only while the action holds. Without
+#                   fragments (in order) of a button's accessible name that exists only while the action holds. Without
 #                   `shows`, the chain's first `select:` names the subject that must disappear and return.
 #   confirm_action  the destructive button's label — the ONE control the spec never clicks
 #   cancel_action   OPTIONAL — the label of the dialog's way out, when it is not a "Cancel"/"No"/"Keep"

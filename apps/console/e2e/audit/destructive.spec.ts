@@ -124,7 +124,7 @@ interface ControlEntry {
 	/**
 	 * For `confirm: undo`: the key chord that takes the action back (`Meta+Z`), and — for an action
 	 * that changes its subject's state rather than removing it — `shows`, the fragments (in order) of
-	 * an accessible label that exists only while the action holds (a rule turned off is labelled
+	 * the accessible name of a button that exists only while the action holds (a rule turned off is named
 	 * "<rule>: …. Off" on the routing map). See {@link observeUndo}.
 	 */
 	undo?: { shortcut?: string; shows?: string[] };
@@ -1246,7 +1246,7 @@ async function clickForConfirmation(page: Page, trigger: Locator, settleMs = CON
  * cannot be checked this way, and it is `missing` with the reason in the assertion message.
  *
  * An action that changes its subject's state instead of removing it (a rule turned off) names
- * `undo.shows`: the label it gives the subject while it holds. That label must appear after the
+ * `undo.shows`: the name its button carries while it holds. That button must appear after the
  * click and be gone after the chord.
  */
 async function observeUndo(page: Page, entry: ControlEntry): Promise<Observed> {
@@ -1256,7 +1256,8 @@ async function observeUndo(page: Page, entry: ControlEntry): Promise<Observed> {
 		// APPEAR (the click did something), and must be GONE after the chord (it was taken back at
 		// the server, since the label is drawn from the refetched row). A label that was already
 		// there before the click never leaves, so stale state fails here rather than passing.
-		const marked = page.getByLabel(new RegExp(shows.map(escapeRe).join(".*")));
+		// The subject is a control (a routing-map rule node is a button), asked for by role.
+		const marked = page.getByRole("button", { name: new RegExp(shows.map(escapeRe).join(".*")) });
 		const held = await marked.first().waitFor({ state: "visible", timeout: 10_000 }).then(() => true).catch(() => false);
 		if (!held) return "missing";
 		await page.keyboard.press(entry.undo?.shortcut ?? "ControlOrMeta+Z");
