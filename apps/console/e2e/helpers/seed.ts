@@ -12,6 +12,8 @@
 // aws|azure|gcp|alibaba|digitalocean|hetzner|civo; cloud_identity_status = pending|testing|connected|
 // degraded|disconnected|failed.
 
+import { createHash, randomUUID } from "node:crypto";
+import { changeDigest } from "@/lib/approvals/access-change/change";
 import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import { cloudProvider } from "@/lib/db/schema/enums";
 import { slugifyOrEmpty } from "@/lib/utils/slugify";
@@ -287,6 +289,84 @@ export async function seedJob(
 			provider: opts.provider ?? "aws",
 			error_message: opts.errorMessage ?? null,
 			completed_at: ["SUCCESS", "FAILED", "CANCELLED"].includes(status) ? new Date() : null,
+		})}
+		returning id`;
+	return row;
+}
+
+/**
+ * Inserts one WAITING deploy approval request, with the finished PLAN job it approves, in the given
+ * environment, so `/[org]/~/approvals/[id]` has a real request to render.
+ *
+ * The plan is stamped with the request's digest and written after every other job in the
+ * environment: the inbox keeps a request waiting only while its plan is the environment's current
+ * one (lib/approvals/binding.ts), and `apply_approvals_bind_target` requires the plan job to sit in
+ * the same project and environment. It expires in 24 hours, the longest TTL an org can set, so a
+ * restored run still reads it live. Nothing consumes a pending request unless a deploy presents it.
+ */
+export async function seedApprovalRequest(
+	owner: Owner,
+	target: { projectId: string; envId: string },
+): Promise<{ id: string; planJobId: string }> {
+	const sql = db();
+	const digest = createHash("sha256").update(`audit-plan-${randomUUID()}`).digest("hex");
+	const [plan] = await sql<{ id: string }[]>`
+		insert into jobs ${sql({
+			user_id: owner.userId,
+			org_id: owner.orgId,
+			project_id: target.projectId,
+			environment_id: target.envId,
+			job_type: "PLAN",
+			config_snapshot: sql.json({}),
+			status: "SUCCESS",
+			provider: "aws",
+			plan_sha256: digest,
+			completed_at: new Date(),
+		})}
+		returning id`;
+	await sql`update jobs set created_at = clock_timestamp() where id = ${plan.id}`;
+	const [approval] = await sql<{ id: string }[]>`
+		insert into apply_approvals ${sql({
+			org_id: owner.orgId,
+			project_id: target.projectId,
+			environment_id: target.envId,
+			operation: "deploy",
+			plan_job_id: plan.id,
+			plan_sha256: digest,
+			requester_user_id: owner.userId,
+			requester_credential: "session",
+			requester_credential_ref: null,
+			reason: "Opened by the console UI audit so the full review route has a request to render.",
+			status: "pending",
+			expires_at: new Date(Date.now() + 24 * 60 * 60_000),
+		})}
+		returning id`;
+	return { id: approval.id, planJobId: plan.id };
+}
+
+/**
+ * Inserts one WAITING access change request (a sign-in policy idle timeout), so
+ * `/[org]/~/approvals/changes/[id]` has a real request to render. The digest is the product's own
+ * (`changeDigest`), so the review reads the change as the one that was asked for.
+ */
+export async function seedAccessChangeRequest(owner: Owner): Promise<{ id: string }> {
+	const sql = db();
+	const change = { sessionIdleMinutes: 60 };
+	const [row] = await sql<{ id: string }[]>`
+		insert into access_change_requests ${sql({
+			org_id: owner.orgId,
+			feature: "sign_in_policy",
+			tool: "request_sign_in_policy_change",
+			summary: "Sign people out after 1 hour without activity.",
+			change: sql.json(change),
+			change_sha256: changeDigest("sign_in_policy", change),
+			reason: "Opened by the console UI audit so the access change review has a request to render.",
+			idempotency_key: `audit:access:${randomUUID()}`,
+			requester_user_id: owner.userId,
+			requester_credential: "session",
+			requester_credential_ref: null,
+			status: "pending",
+			expires_at: new Date(Date.now() + 24 * 60 * 60_000),
 		})}
 		returning id`;
 	return row;

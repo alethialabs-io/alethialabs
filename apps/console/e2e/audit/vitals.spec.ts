@@ -89,7 +89,14 @@ test.describe("R9 + R11 · every private route", () => {
 				report.notMeasured({ route: route.route, url: route.route, predicate: "R11", reason });
 				return;
 			}
-			const runStrings = [ctx.orgSlug, ctx.projectSlug ?? "", ctx.jobId ?? "", ctx.supportCaseId ?? ""];
+			const runStrings = [
+				ctx.orgSlug,
+				ctx.projectSlug ?? "",
+				ctx.jobId ?? "",
+				ctx.supportCaseId ?? "",
+				ctx.approvalId ?? "",
+				ctx.accessChangeId ?? "",
+			];
 			await recordLab(page, report, route, url, runStrings);
 			// Every route this test measured is in the report — as a verdict or as NOT MEASURED with a
 			// reason. Asked HERE, per route, because the file is split across gate slots and no single
