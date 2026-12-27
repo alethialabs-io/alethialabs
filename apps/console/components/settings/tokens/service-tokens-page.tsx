@@ -37,7 +37,7 @@ import { CreateTokenSheet } from "./create-token-sheet";
 import { EditTokenSheet } from "./edit-token-sheet";
 import { RevokeTokenDialog } from "./revoke-token-dialog";
 import { buildTokenColumns, TokenStackedList } from "./token-columns";
-import { TokenCreatedDialog } from "./token-created-dialog";
+import { SERVICE_TOKEN_GUIDE, TokenCreatedDialog } from "./token-created-dialog";
 import { TokensFilterBar } from "./tokens-filter-bar";
 import { DEFAULT_SERVICE_TOKEN_FILTERS, normalizeServiceTokensQuery } from "./tokens-filters";
 import { TokensNoAccess } from "./tokens-no-access";
@@ -100,7 +100,11 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 					level={2}
 					title={t("emptyTitle")}
 					description={t.rich("emptyDescription", {
-						code: (chunks) => <span className="font-mono">{chunks}</span>,
+						docs: (chunks) => (
+							<a href={SERVICE_TOKEN_GUIDE} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+								{chunks}
+							</a>
+						),
 					})}
 					action={createButton}
 				/>
