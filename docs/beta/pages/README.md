@@ -189,9 +189,9 @@ Log:
 - List-standard decisions: `apps/console/list-standard/alert-policies.json`, `apps/console/list-standard/alert-channels.json`
 - Overlays: sheet
 - Note: Policies and channels are bounded decisions; activity is a keyset list.
-- CLI: `alerts list`, `alerts create`, `alerts delete`, `channels list`, `channels create`, `channels delete`, `channels verify`
+- CLI: `alerts list`, `alerts create`, `alerts delete`, `alerts open`, `alerts show`, `channels list`, `channels create`, `channels delete`, `channels verify`
 - MCP (remote): `list_resources`, `get_resource`
-- MCP (local): `alerts_list`, `channels_list`
+- MCP (local): `alerts_list`, `alerts_open`, `alerts_show`, `channels_list`
 - Design: Alerts design 2026-12-26: mockup A with C and B (private design repo, management/design/alerts-2026-12-26) · Measurements: not measured · Tutorial: not written
 - Issues: #10087 · PRs: none
 
