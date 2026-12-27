@@ -99,7 +99,7 @@ function PaneFrame({ children, onBack, busy = false }: { children: React.ReactNo
 function BackButton({ onBack }: { onBack: () => void }) {
 	const t = useTranslations("approvals.pane");
 	return (
-		<Button variant="ghost" size="sm" className="mb-3 -ml-2 lg:hidden" onClick={onBack}>
+		<Button variant="ghost" size="sm" className="mb-3 -ml-2 md:hidden" onClick={onBack}>
 			<ArrowLeft aria-hidden />
 			{t("back")}
 		</Button>
