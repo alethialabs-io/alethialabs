@@ -160,3 +160,27 @@ func TestSparse_EnvAddWithEmptyRecordUsesTheRequest(t *testing.T) {
 		t.Errorf("unexpected confirmation: %q", buf.String())
 	}
 }
+
+// sparseCreateClient answers CreateProject with a nil project and no error — a 200 whose body
+// carried no `project` key. Every other method is the nil embedded interface, which panics loudly
+// if this path ever calls one.
+type sparseCreateClient struct{ apiClient }
+
+// CreateProject returns no project and no error.
+func (sparseCreateClient) CreateProject(api.CreateProjectParams) (*api.Project, error) {
+	return nil, nil
+}
+
+// TestSparse_ProjectCreateWithoutRecordRefuses: `alethia project create` used to dereference the
+// missing project and panic (the CLI matrix, `--cloud-account=` against its fake control plane).
+// The refusal points at `alethia project list`, which shows whether the create landed anyway.
+func TestSparse_ProjectCreateWithoutRecordRefuses(t *testing.T) {
+	for _, format := range []string{ui.FormatTable, "json"} {
+		var buf bytes.Buffer
+		err := runProjectCreate(sparseCreateClient{}, testPrinter(&buf, format), api.CreateProjectParams{ProjectName: "p", Region: "eu-west-1"}, false)
+		assertLacksRefusal(t, err, "project", "alethia project list")
+		if buf.Len() != 0 {
+			t.Errorf("%s: wrote %q to stdout on a refusal", format, buf.String())
+		}
+	}
+}
