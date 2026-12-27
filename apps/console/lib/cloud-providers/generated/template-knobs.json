@@ -16,7 +16,7 @@
 			"dead": 1
 		},
 		"aws": {
-			"declared": 170,
+			"declared": 171,
 			"reachable": 134,
 			"settable": 63,
 			"dead": 0
@@ -1422,7 +1422,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1442,7 +1442,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1462,7 +1462,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1482,7 +1482,7 @@
 			"required": false,
 			"description": "Values needed for the creation of a new S3 bucket. For the value of the argument 'bucket_name_prefix' it should be a value that has the service name and the purpose of that bucket.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws",
 				"aws/modules/s3"
@@ -1517,7 +1517,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1537,7 +1537,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1557,7 +1557,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1577,7 +1577,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1597,7 +1597,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1617,7 +1617,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1637,7 +1637,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1657,7 +1657,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1677,7 +1677,7 @@
 			"required": false,
 			"description": "Creation of a S3 bucket",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1256",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1266",
 			"readBy": [
 				"aws"
 			],
@@ -1697,7 +1697,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1717,7 +1717,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1737,7 +1737,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1264",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1757,7 +1757,7 @@
 			"required": false,
 			"description": "Username for the ElastiCache default user. Change this only if the default user already exists by other means. Feeds the NAMING-004 derivation of the default user's id.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:871",
+			"declaredAt": "infra/templates/project/aws/variables.tf:881",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1778,7 +1778,7 @@
 			"required": true,
 			"description": "If a new Elasticache Redis instance needs to be created",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:786",
+			"declaredAt": "infra/templates/project/aws/variables.tf:796",
 			"readBy": [
 				"aws"
 			],
@@ -1797,7 +1797,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:881",
+			"declaredAt": "infra/templates/project/aws/variables.tf:891",
 			"readBy": [
 				"aws"
 			],
@@ -1817,7 +1817,7 @@
 			"required": true,
 			"description": "List of CIDRs allowed on Redis security group rules",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:824",
+			"declaredAt": "infra/templates/project/aws/variables.tf:834",
 			"readBy": [
 				"aws"
 			],
@@ -1836,7 +1836,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:829",
+			"declaredAt": "infra/templates/project/aws/variables.tf:839",
 			"readBy": [
 				"aws",
 				"aws/modules/redis",
@@ -1857,7 +1857,7 @@
 			"required": false,
 			"description": "Automatic failover (Not available for T1/T2 instances)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:860",
+			"declaredAt": "infra/templates/project/aws/variables.tf:870",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1878,7 +1878,7 @@
 			"required": true,
 			"description": "Indicates whether you want to enable or disable streaming broker logs to Cloudwatch Logs. Threaded into modules/redis (#4320) — the module used to default it to true regardless, so setting it false now destroys the cache's CloudWatch log group.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:855",
+			"declaredAt": "infra/templates/project/aws/variables.tf:865",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1898,7 +1898,7 @@
 			"required": true,
 			"description": "Flag to enable/disable cluster mode. Threaded into modules/redis (#4320) — the module used to default it to true regardless, so turning it off is a topology change on an existing cache.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:804",
+			"declaredAt": "infra/templates/project/aws/variables.tf:814",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1918,7 +1918,7 @@
 			"required": true,
 			"description": "Number of nodes in cluster. Ignored when redis_cluster_mode_enabled == true",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:791",
+			"declaredAt": "infra/templates/project/aws/variables.tf:801",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1938,7 +1938,7 @@
 			"required": true,
 			"description": "Redis engine version",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:814",
+			"declaredAt": "infra/templates/project/aws/variables.tf:824",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1958,7 +1958,7 @@
 			"required": true,
 			"description": "Redis family",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:819",
+			"declaredAt": "infra/templates/project/aws/variables.tf:829",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1978,7 +1978,7 @@
 			"required": true,
 			"description": "Elastic cache instance type",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:809",
+			"declaredAt": "infra/templates/project/aws/variables.tf:819",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1998,7 +1998,7 @@
 			"required": false,
 			"description": "Flag to enable/disable Multiple AZs",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:836",
+			"declaredAt": "infra/templates/project/aws/variables.tf:846",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -2019,7 +2019,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:906",
+			"declaredAt": "infra/templates/project/aws/variables.tf:916",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2040,7 +2040,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:896",
+			"declaredAt": "infra/templates/project/aws/variables.tf:906",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2061,7 +2061,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:901",
+			"declaredAt": "infra/templates/project/aws/variables.tf:911",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2082,7 +2082,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:891",
+			"declaredAt": "infra/templates/project/aws/variables.tf:901",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2103,7 +2103,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:886",
+			"declaredAt": "infra/templates/project/aws/variables.tf:896",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2189,7 +2189,7 @@
 			"required": false,
 			"description": "Configure EC2 spot service role provisioning.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:952",
+			"declaredAt": "infra/templates/project/aws/variables.tf:962",
 			"readBy": [
 				"aws"
 			],
@@ -2484,7 +2484,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:947",
+			"declaredAt": "infra/templates/project/aws/variables.tf:957",
 			"readBy": [
 				"aws"
 			],
@@ -2524,7 +2524,7 @@
 			"required": false,
 			"description": "CPU architectures the default Karpenter NodePool may launch. Only \"amd64\" is accepted: arm64 runs on the separate, tainted NodePool karpenter_arm64_nodepool creates (#5534).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:980",
+			"declaredAt": "infra/templates/project/aws/variables.tf:990",
 			"readBy": [
 				"aws"
 			],
@@ -2546,7 +2546,7 @@
 			"required": false,
 			"description": "An arm64 (Graviton) Karpenter NodePool beside the default one, or null for none. Its nodes carry the taint alethia.io/arch=arm64:NoSchedule, so only pods that tolerate it run there. instance_families (empty: any Graviton family in karpenter_instance_categories) and cpu_limit (1 to 1000 vCPU) are its own; capacity types, categories, labels and taints are the default pool's.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1083",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1093",
 			"readBy": [
 				"aws"
 			],
@@ -2566,7 +2566,7 @@
 			"required": false,
 			"description": "Karpenter capacity types: any of \"spot\" and \"on-demand\". With both, Karpenter prefers Spot and falls back to on-demand.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:969",
+			"declaredAt": "infra/templates/project/aws/variables.tf:979",
 			"readBy": [
 				"aws"
 			],
@@ -2588,7 +2588,7 @@
 			"required": false,
 			"description": "The most vCPU the Karpenter NodePool may launch in total, from 1 to 1000. It is the only bound on the size of Karpenter's fleet: Karpenter launches EC2 outside OpenTofu, so plan-time cost guards do not see it.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1013",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1023",
 			"readBy": [
 				"aws"
 			],
@@ -2608,7 +2608,7 @@
 			"required": false,
 			"description": "EC2 instance categories Karpenter may launch (the letters before the generation: \"c\", \"m\", \"r\", \"t\", ...). An empty list puts no category requirement on the NodePool.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:991",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1001",
 			"readBy": [
 				"aws"
 			],
@@ -2631,7 +2631,7 @@
 			"required": false,
 			"description": "EC2 instance families Karpenter may launch, for example [\"c7g\", \"m7g\"]. Empty (the default) puts no family requirement on the NodePool. Each family must belong to one of karpenter_instance_categories, unless that list is empty.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1002",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1012",
 			"readBy": [
 				"aws"
 			],
@@ -2651,7 +2651,7 @@
 			"required": false,
 			"description": "Labels on every node Karpenter launches. Keys whose prefix ends in kubernetes.io, k8s.io, karpenter.sh, karpenter.k8s.aws, amazonaws.com, cloud.google.com, gke.io, azure.com, hetzner.cloud or alethia.io are refused, except node-restriction.kubernetes.io/.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1024",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1034",
 			"readBy": [
 				"aws"
 			],
@@ -2671,7 +2671,7 @@
 			"required": false,
 			"description": "Taints on every node Karpenter launches, so only pods that tolerate them schedule there. effect is one of NoSchedule, PreferNoSchedule and NoExecute.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1045",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1055",
 			"readBy": [
 				"aws"
 			],
@@ -3004,7 +3004,7 @@
 			"required": false,
 			"description": "Generate a validated acm cert",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:914",
+			"declaredAt": "infra/templates/project/aws/variables.tf:924",
 			"readBy": [
 				"aws"
 			],
@@ -3024,7 +3024,7 @@
 			"required": false,
 			"description": "Specifies whether WAF should be provisioned",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:584",
+			"declaredAt": "infra/templates/project/aws/variables.tf:594",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3045,7 +3045,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:635",
+			"declaredAt": "infra/templates/project/aws/variables.tf:645",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3066,7 +3066,7 @@
 			"required": false,
 			"description": "Create and manage the Route 53 hosted zone in-template (parity with GCP/Azure, which create their managed zone). When false, an existing zone id (dns_hosted_zone) is used.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:930",
+			"declaredAt": "infra/templates/project/aws/variables.tf:940",
 			"readBy": [
 				"aws"
 			],
@@ -3086,7 +3086,7 @@
 			"required": false,
 			"description": "Optional Name-tag label for the created Route 53 hosted zone; defaults to the domain.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:936",
+			"declaredAt": "infra/templates/project/aws/variables.tf:946",
 			"readBy": [
 				"aws",
 				"aws/modules/route53"
@@ -3107,7 +3107,7 @@
 			"required": false,
 			"description": "Specifies whether cloudfront for the WAF should be provisioned",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:589",
+			"declaredAt": "infra/templates/project/aws/variables.tf:599",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3128,7 +3128,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:640",
+			"declaredAt": "infra/templates/project/aws/variables.tf:650",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3149,7 +3149,7 @@
 			"required": false,
 			"description": "Domain Managed under the R53 Zone",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:924",
+			"declaredAt": "infra/templates/project/aws/variables.tf:934",
 			"readBy": [
 				"aws",
 				"aws/modules/acm",
@@ -3191,7 +3191,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:645",
+			"declaredAt": "infra/templates/project/aws/variables.tf:655",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3212,7 +3212,7 @@
 			"required": false,
 			"description": "allow or block - default action of WAF when a request hasn't matched any rules",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:594",
+			"declaredAt": "infra/templates/project/aws/variables.tf:604",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3233,7 +3233,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:634",
+			"declaredAt": "infra/templates/project/aws/variables.tf:644",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3253,7 +3253,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:633",
+			"declaredAt": "infra/templates/project/aws/variables.tf:643",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3273,7 +3273,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:607",
+			"declaredAt": "infra/templates/project/aws/variables.tf:617",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3294,7 +3294,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:632",
+			"declaredAt": "infra/templates/project/aws/variables.tf:642",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3314,7 +3314,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:631",
+			"declaredAt": "infra/templates/project/aws/variables.tf:641",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3460,7 +3460,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3481,7 +3481,7 @@
 			"required": false,
 			"description": "If a DynomoDB table needs to be created",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1137",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1147",
 			"readBy": [
 				"aws"
 			],
@@ -3501,7 +3501,7 @@
 			"required": false,
 			"description": "If a DynomoDB global table needs to be created",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1144",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1154",
 			"readBy": [
 				"aws"
 			],
@@ -3521,7 +3521,7 @@
 			"required": true,
 			"description": "List of objects to pass to the module for the creation of the global table.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1210",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1220",
 			"readBy": [
 				"aws",
 				"aws/modules/dynamodb"
@@ -3541,7 +3541,7 @@
 			"required": true,
 			"description": "List of objects to pass to the module for the creation of the table.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws",
 				"aws/modules/dynamodb"
@@ -3561,7 +3561,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3582,7 +3582,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3603,7 +3603,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3624,7 +3624,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3645,7 +3645,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3666,7 +3666,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3686,7 +3686,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3706,7 +3706,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3727,7 +3727,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3747,7 +3747,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3767,7 +3767,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3788,7 +3788,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3808,7 +3808,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3829,7 +3829,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3850,7 +3850,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1151",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1161",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -4036,7 +4036,7 @@
 			"required": false,
 			"description": "Object of custom values that can be used for extra terraform files outside of the template",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1303",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1313",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -4054,7 +4054,7 @@
 			"required": false,
 			"description": "Managed R53 Zone ID",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:919",
+			"declaredAt": "infra/templates/project/aws/variables.tf:929",
 			"readBy": [
 				"aws",
 				"aws/modules/acm",
@@ -4258,7 +4258,7 @@
 			"required": false,
 			"description": "A map of tags to add to all resources",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:664",
+			"declaredAt": "infra/templates/project/aws/variables.tf:674",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -4318,7 +4318,7 @@
 			"required": false,
 			"description": "Enables creation of SQS/SNS resources",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:575",
+			"declaredAt": "infra/templates/project/aws/variables.tf:585",
 			"readBy": [
 				"aws"
 			],
@@ -4336,7 +4336,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "If not empty, created IAM Role for usage with SQS for a more granular access",
+			"description": "If not empty, an IAM role with this name is created with access to the SQS queues and SNS topics. The role is assumed by the ServiceAccounts in sqs_iam_role_service_accounts through the cluster's OIDC provider, so it needs provision_eks and at least one ServiceAccount.",
 			"sensitive": false,
 			"declaredAt": "infra/templates/project/aws/variables.tf:564",
 			"readBy": [
@@ -4353,13 +4353,34 @@
 		{
 			"cloud": "aws",
 			"component": "queue",
+			"name": "sqs_iam_role_service_accounts",
+			"kind": "list",
+			"typeExpr": "list(string)",
+			"required": false,
+			"description": "The Kubernetes ServiceAccounts that may assume the role named by sqs_iam_role_name, each written `<namespace>:<serviceaccount>`, for example [\"default:orders-worker\"]. Each entry is one exact ServiceAccount; patterns are not accepted.",
+			"sensitive": false,
+			"declaredAt": "infra/templates/project/aws/variables.tf:574",
+			"readBy": [
+				"aws",
+				"aws/modules/sqs-sns"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": false,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": []
+		},
+		{
+			"cloud": "aws",
+			"component": "queue",
 			"name": "sqs_queues",
 			"kind": "map",
 			"typeExpr": "map(any)",
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:569",
+			"declaredAt": "infra/templates/project/aws/variables.tf:579",
 			"readBy": [
 				"aws",
 				"aws/modules/sqs-sns"
@@ -4400,7 +4421,7 @@
 			"required": false,
 			"description": "Determines whether a lifecycle policy will be created",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:766",
+			"declaredAt": "infra/templates/project/aws/variables.tf:776",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4421,7 +4442,7 @@
 			"required": false,
 			"description": "Determines whether the registry scanning configuration will be managed",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:748",
+			"declaredAt": "infra/templates/project/aws/variables.tf:758",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4442,7 +4463,7 @@
 			"required": false,
 			"description": "Map of repositories to create. Example: { r1 = \"myfirstrepo\", r2 = \"mysecondrepo\" }",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:676",
+			"declaredAt": "infra/templates/project/aws/variables.tf:686",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4463,7 +4484,7 @@
 			"required": false,
 			"description": "One or multiple blocks specifying scanning rules to determine which repository filters are used and at what frequency scanning will occur",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:760",
+			"declaredAt": "infra/templates/project/aws/variables.tf:770",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4484,7 +4505,7 @@
 			"required": false,
 			"description": "the scanning type to set for the registry. Can be either `ENHANCED` or `BASIC`",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:754",
+			"declaredAt": "infra/templates/project/aws/variables.tf:764",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4505,7 +4526,7 @@
 			"required": false,
 			"description": "Per-repository registry switches, keyed like ecr_names_map. Omitted repositories use ecr_repository_image_tag_mutability / ecr_repository_image_scan_on_push.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:696",
+			"declaredAt": "infra/templates/project/aws/variables.tf:706",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4526,7 +4547,7 @@
 			"required": false,
 			"description": "The encryption type for the repository. Must be one of: `KMS` or `AES256`. Defaults to `AES256`",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:719",
+			"declaredAt": "infra/templates/project/aws/variables.tf:729",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4547,7 +4568,7 @@
 			"required": false,
 			"description": "Indicates whether images are scanned after being pushed to the repository (`true`) or not scanned (`false`)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:730",
+			"declaredAt": "infra/templates/project/aws/variables.tf:740",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4568,7 +4589,7 @@
 			"required": false,
 			"description": "The tag mutability setting for the repository. Must be one of: `MUTABLE` or `IMMUTABLE`. Defaults to `IMMUTABLE`",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:708",
+			"declaredAt": "infra/templates/project/aws/variables.tf:718",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4589,7 +4610,7 @@
 			"required": false,
 			"description": "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the last 30 tagged images.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:777",
+			"declaredAt": "infra/templates/project/aws/variables.tf:787",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4610,7 +4631,7 @@
 			"required": false,
 			"description": "The ARNs of the IAM users/roles that have read access to the repository",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:736",
+			"declaredAt": "infra/templates/project/aws/variables.tf:746",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4631,7 +4652,7 @@
 			"required": false,
 			"description": "The ARNs of the IAM users/roles that have read/write access to the repository",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:742",
+			"declaredAt": "infra/templates/project/aws/variables.tf:752",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4652,7 +4673,7 @@
 			"required": false,
 			"description": "The type of repository to create. Either `public` or `private`",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:670",
+			"declaredAt": "infra/templates/project/aws/variables.tf:680",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4673,7 +4694,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:659",
+			"declaredAt": "infra/templates/project/aws/variables.tf:669",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4715,7 +4736,7 @@
 			"required": false,
 			"description": "Map of keepers for the secrets",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1128",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1138",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen"
@@ -4736,7 +4757,7 @@
 			"required": true,
 			"description": "List of custom secrets to create",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1115",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1125",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen"
@@ -4756,7 +4777,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1115",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1125",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4776,7 +4797,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1115",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1125",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4796,7 +4817,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1115",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1125",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4817,7 +4838,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1115",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1125",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4837,7 +4858,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1115",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1125",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4898,7 +4919,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1115",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1125",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4918,7 +4939,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1115",
+			"declaredAt": "infra/templates/project/aws/variables.tf:1125",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen"
@@ -4939,7 +4960,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:572",
+			"declaredAt": "infra/templates/project/aws/variables.tf:582",
 			"readBy": [
 				"aws",
 				"aws/modules/sqs-sns"
