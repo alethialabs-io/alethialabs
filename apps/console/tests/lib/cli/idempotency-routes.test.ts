@@ -76,7 +76,7 @@ describe("mutating CLI routes are exported through withCliIdempotency", () => {
 
 describe("every place that resolves a CLI caller takes the claim", () => {
 	it.each([
-		["lib/authz/guard.ts", "authorizeCli and authorizeCliQuiet"],
+		["lib/authz/guard.ts", "authorizeCli, authorizeCliQuiet and authorizeCliDeferred"],
 		["lib/cli/providers.ts", "resolveCliProvider"],
 		["app/api/jobs/route.ts", "POST /api/jobs"],
 	])("%s (%s)", (file) => {

@@ -508,6 +508,11 @@ func runnerEnv(t *testing.T) (*runnerEnvServer, func(args ...string) int) {
 				"runner":       map[string]interface{}{"id": "r-reg", "name": "box-1"},
 				"runner_token": "tok-xyz",
 			})
+		case strings.HasPrefix(p, "/api/cli/runners/") && strings.HasSuffix(p, "/rotate-token"):
+			_ = enc.Encode(map[string]interface{}{
+				"runner":       map[string]interface{}{"id": strings.Split(p, "/")[4], "name": "eu-runner"},
+				"runner_token": "tok-rotated",
+			})
 		case p == "/api/jobs" && r.Method == http.MethodPost:
 			_ = enc.Encode(map[string]interface{}{"job": map[string]interface{}{
 				"id": "j-destroy", "job_type": "DESTROY_RUNNER", "status": "PENDING",
@@ -566,6 +571,7 @@ func runnerResetGroupFlags() {
 	destroyRunner, destroyRunnerID = "", ""
 	destroyAssignedRunner, destroyRunnerAssignedID = "", ""
 	runnerRemoveRef = ""
+	runnerRotateRef = ""
 	registerRunnerName, registerCloudAccount, registerCloudIdentity = "", "", ""
 }
 
@@ -606,6 +612,10 @@ var runnerNoInputCases = []struct {
 		leaf:   "remove",
 		args:   []string{"runner", "remove", "--runner", "eu-runner", "--yes"},
 		method: http.MethodDelete, path: "/api/cli/runners/r-eu",
+	},	{
+		leaf:   "rotate-token",
+		args:   []string{"runner", "rotate-token", "--runner", "eu-runner"},
+		method: http.MethodPost, path: "/api/cli/runners/r-eu/rotate-token",
 	},
 }
 
@@ -848,6 +858,12 @@ func TestRunnerField_ARefusalNamesTheFlagToAdd(t *testing.T) {
 			args:   []string{"runner", "remove", "--no-input", "--yes"},
 			wants:  []string{"--runner"},
 			method: http.MethodDelete, path: "/api/cli/runners/r-eu",
+		},
+		{
+			name:   "rotate-token has no default runner",
+			args:   []string{"runner", "rotate-token", "--no-input"},
+			wants:  []string{"--runner"},
+			method: http.MethodPost, path: "/api/cli/runners/r-eu/rotate-token",
 		},
 		{
 			name:   "register has no default name",

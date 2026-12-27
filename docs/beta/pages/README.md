@@ -223,7 +223,7 @@ Log:
 - Web: list standard compliant (`useRunnerFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
 - Overlays: sheet
 - Note: In the sidebar only when the org runs its own runners (NavCapabilities.selfRunners).
-- CLI: `runner list`, `runner register`, `runner deploy`, `runner destroy`, `runner remove`
+- CLI: `runner list`, `runner register`, `runner deploy`, `runner destroy`, `runner remove`, `runner rotate-token`
 - MCP (remote): `list_resources`
 - MCP (local): `runner_list`, `runner_deploy`, `runner_destroy`, `runner_remove`
 - Design: none yet · Measurements: not measured · Tutorial: not written
