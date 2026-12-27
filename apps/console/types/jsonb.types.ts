@@ -1584,6 +1584,11 @@ export interface AlertEventContext {
 	 * then sends `resolve` for that dedup key instead of opening an incident.
 	 */
 	resolved?: boolean;
+	/**
+	 * True when this alert was not raised by an event but found already true when its rule was turned
+	 * on (lib/alerts/catch-up.ts). The alert's timeline says so; the condition itself is real.
+	 */
+	caught_up?: boolean;
 }
 
 /**
