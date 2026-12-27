@@ -56,7 +56,8 @@ export function RequestCloudView({
 	const send = useActionMutation(requestCloud, {
 		invalidates: [],
 		form: { instance: form, fields: ["cloud", "note"] },
-		successMessage: () => t("request.sent", { name: nameOf(form.getValues("cloud")) }),
+		// The request goes to Alethia's inbox, which this page does not show.
+		outcome: { on: "elsewhere", say: (_data, variables) => t("request.sent", { name: nameOf(variables.cloud) }) },
 		onSuccess: onClose,
 	});
 

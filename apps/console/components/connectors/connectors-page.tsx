@@ -233,10 +233,12 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 	const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
 	const reverify = useActionMutation(verifyCloudAccount, {
 		invalidates: connectorKeys(),
+		// A verified account's row is the answer: its Verifying clears and its State cell stays empty.
+		outcome: { on: "screen" },
 		onSuccess: (result) => {
-			// The reason a verification failed is the account's own `lastError`, shown in its manage view.
-			if (result.verified) toast.success(t("page.verified"));
-			else toast.error(t("page.verifyFailed"));
+			// A failed verification is a problem, not a success to announce: it is said here, and the
+			// reason is the account's own `lastError`, shown in its manage view.
+			if (!result.verified) toast.error(t("page.verifyFailed"));
 		},
 	});
 	/** Re-verifies one cloud account; its row reads Verifying until the answer lands. */
@@ -256,7 +258,8 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 	const disconnect = useActionMutation(disconnectConnector, {
 		// A disconnected cloud account also leaves its projects without one, so they are re-read.
 		invalidates: [...connectorKeys(), orpc.workspace.projects.key()],
-		onSuccess: (_data, target) => toast.success(t("page.disconnected", { name: target.integration.name })),
+		// The dialog closes onto a table without the row.
+		outcome: { on: "screen" },
 	});
 	const agentGrantId = connectorParam ? agentGrantOf(connectorParam) : null;
 	const agentDisconnectId = disconnectRef ? agentGrantOf(disconnectRef.manageKey) : null;
@@ -267,7 +270,8 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 	const agentDisconnecting = agents.data?.connected.find((g) => g.grantId === agentDisconnectId) ?? null;
 	const disconnectAgentMutation = useActionMutation(disconnectAgent, {
 		invalidates: [orpc.agents.connected.key(), orpc.connectors.key()],
-		successMessage: () => t("agentDisconnect.done", { name: agentDisconnecting?.identity.name ?? "" }),
+		// The dialog closes onto a table without the agent's row.
+		outcome: { on: "screen" },
 		onSuccess: () => navigate("replace", { [DISCONNECT_PARAM]: null, [CONNECTOR_PARAM]: null }),
 	});
 

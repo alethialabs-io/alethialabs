@@ -82,7 +82,8 @@ function AccountRenameForm({ account, onDone }: { account: CloudAccount; onDone:
 	const rename = useActionMutation(renameCloudAccount, {
 		invalidates: connectorKeys(),
 		form: { instance: form, fields: ["name"] },
-		successMessage: t("detail.renamed"),
+		// The form closes onto the new name.
+		outcome: { on: "screen" },
 		onSuccess: onDone,
 	});
 

@@ -83,7 +83,7 @@ function EditTokenSheetBody({
 		invalidates: SERVICE_TOKEN_READS,
 		form: { instance: form, fields: [] },
 		onRefusal: (error) => setRefusal(error.message),
-		successMessage: t("editSheet.savedToast"),
+		outcome: { on: "screen" },
 		closes: (next) => onOpenChange(next),
 	});
 
