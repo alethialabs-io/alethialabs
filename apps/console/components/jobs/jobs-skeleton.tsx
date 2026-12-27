@@ -37,10 +37,10 @@ function RowsSkeleton() {
  * - the frame: the workspace cancels the shell's padding and is one screen tall (`layout.ts`), so
  *   the skeleton does too and the swap does not shift;
  * - the one-row `ListToolbar` — the search, one placeholder per facet (Type, Status, Project on the
- *   org route only, Environment, Started by) and the two range controls `JobsRangeControls` renders
- *   (the quick range, then the date range). No count (the list standard carries no list sizes) and
+ *   org route only, Environment, Started by) and the one range control `JobsRangeControls` renders
+ *   (the quick range). No count (the list standard carries no list sizes) and
  *   no description line (polish-wave spec §3, #7738);
- * - the list column (372px at 1440, 300px at 1024, the whole width on a phone) of two-line row
+ * - the list column (440px from 1536, 372px at 1440, 300px at 1024, the whole width on a phone) of two-line row
  *   placeholders, and the pane beside it, empty — which job the link selects is not known here.
  *
  * `showProject` is false on a project's own jobs route, which drops the Project facet exactly as
@@ -55,10 +55,10 @@ export function JobsListSkeleton({ showProject = true }: { showProject?: boolean
 			data-slot="jobs-list-skeleton"
 		>
 			<div className="shrink-0 border-b border-border/40 px-4 py-3 sm:px-6">
-				<ListToolbarSkeleton facets={showProject ? 5 : 4} dateRange={2} />
+				<ListToolbarSkeleton facets={showProject ? 5 : 4} dateRange={1} />
 			</div>
 			<div className="flex min-h-0 flex-1">
-				<div className="w-full shrink-0 overflow-hidden border-r border-border/40 md:w-[300px] xl:w-[372px]">
+				<div className="w-full shrink-0 overflow-hidden border-r border-border/40 md:w-[300px] xl:w-[372px] 2xl:w-[440px]">
 					<RowsSkeleton />
 				</div>
 				<div className="min-w-0 flex-1 max-md:hidden" />

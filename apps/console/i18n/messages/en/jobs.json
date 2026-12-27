@@ -368,6 +368,7 @@
 	},
 	"pane": {
 		"tabsLabel": "Job",
+		"tabKeys": "Tabs",
 		"tabs": {
 			"changes": "Changes",
 			"log": "Log",

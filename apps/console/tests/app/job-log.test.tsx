@@ -106,8 +106,11 @@ describe("a job that has written nothing says what its status means", () => {
 	});
 
 	it("finished with no output: no logs were recorded", () => {
-		renderLog({ status: "SUCCESS", active: false, stream: null });
+		const { container } = renderLog({ status: "SUCCESS", active: false, stream: null });
 		expect(screen.getByText("No logs recorded for this job.")).toBeInTheDocument();
+		// Nothing to count, find, wrap or download: the strip is not drawn, so no "0 lines" beside the empty state.
+		expect(container.querySelector('[data-slot="job-log-strip"]')).toBeNull();
+		expect(screen.queryByText("0 lines")).toBeNull();
 	});
 });
 
