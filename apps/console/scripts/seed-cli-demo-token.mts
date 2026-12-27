@@ -50,13 +50,13 @@ import { writeFileSync } from "node:fs";
 
 import { and, eq } from "drizzle-orm";
 
-import { mintServiceToken } from "@/lib/cli/service-token";
 import { getServiceDb } from "@/lib/db";
 import { profiles } from "@/lib/db/schema/accounts";
 import { classificationDimension, classificationValue } from "@/lib/db/schema/classification";
 import { slugSchema } from "@/lib/validations/classification";
 import { resolveOwner, seedOrgAndPeople } from "@/lib/seed/builders";
 import { makeIds } from "@/lib/seed/ids";
+import { resolveServerOnlyOutsideNext } from "./lib/server-only";
 
 /** Reads `--flag value` from argv, or a default. */
 function arg(name: string, fallback: string): string {
@@ -120,7 +120,27 @@ async function seedE2ERunDimension(
 		.onConflictDoNothing();
 }
 
+/**
+ * Loads the server modules the seed mints with. `--check-imports` stops here, touching no database:
+ * CI runs it on every PR (ci.yml, `TypeScript — lint · types`), because the import graph under it can
+ * break from anywhere in the console (#10211 did, from lib/alerts) and the matrix that runs the seed
+ * for real is path-filtered and nightly.
+ */
+async function loadMinting(): Promise<typeof import("@/lib/cli/service-token")> {
+	// Minting a token records it, and that record reaches the alert pipeline and its plan gate, which
+	// read billing — modules that `import "server-only"`. Loaded after the resolver, never statically
+	// (scripts/lib/server-only.ts says why).
+	resolveServerOnlyOutsideNext("seed-cli-demo-token");
+	return import("@/lib/cli/service-token");
+}
+
 async function main(): Promise<void> {
+	if (process.argv.includes("--check-imports")) {
+		const { mintServiceToken } = await loadMinting();
+		if (typeof mintServiceToken !== "function") throw new Error("lib/cli/service-token has no mintServiceToken");
+		console.log("seed-cli-demo-token: every module it mints with loads outside Next");
+		return;
+	}
 	const email = arg("email", "cli-demo@e2e.alethialabs.io");
 	const slug = arg("slug", "cli-demo");
 	// Read first, so a missing value refuses before anything is written.
@@ -159,6 +179,7 @@ async function main(): Promise<void> {
 
 	await seedE2ERunDimension(db, orgId, ownerId, e2eRun);
 
+	const { mintServiceToken } = await loadMinting();
 	const { token, token_prefix } = await mintServiceToken({
 		organizationId: orgId,
 		// Named for the run, so a token left behind in a shared database is attributable rather

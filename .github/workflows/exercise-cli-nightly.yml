@@ -40,6 +40,9 @@ on:
       - "apps/cli/cmd/matrix_*_test.go"
       - "test/exercise/cli/**"
       - ".github/workflows/exercise-cli-nightly.yml"
+      # Substrate 2's seed, and the resolver that lets it load server modules outside Next.
+      - "apps/console/scripts/seed-cli-demo-token.mts"
+      - "apps/console/scripts/lib/server-only.ts"
       # PX-L8's performance collectors (#9386), which run in this workflow.
       - "apps/console/scripts/exercise/**"
       - "scripts/exercise/rum-read.mjs"

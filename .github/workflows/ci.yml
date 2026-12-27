@@ -747,6 +747,15 @@ jobs:
             echo "full run (ts_filter='${TS_FILTER}')"
             pnpm exec turbo run check-types lint --concurrency=2
           fi
+      # THE CLI DEMO-TOKEN SEED LOADS OUTSIDE NEXT. The seed runs under tsx (substrate 2 of the CLI
+      # matrix, the e2e nightly's CLI demo leg), where `import "server-only"` cannot resolve unless the
+      # seed registers scripts/lib/server-only.ts first. Its import graph runs through authz, alerts and
+      # billing, so a change anywhere in the console can break it — #10211 did, from lib/alerts, and both
+      # nightlies were red for a day while every required check stayed green. `--check-imports` loads
+      # exactly what the seed mints with and exits; it touches no database. Unfiltered, because the
+      # break is never in the seed's own files.
+      - name: The CLI demo-token seed loads its server modules outside Next
+        run: pnpm -F console exec tsx scripts/seed-cli-demo-token.mts --check-imports
 
   # ── THE CONSOLE'S UNIT SUITE, SHARDED ACROSS RUNNERS ───────────────────────────────────────────────
   #
