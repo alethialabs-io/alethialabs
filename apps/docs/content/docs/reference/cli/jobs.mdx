@@ -1,6 +1,6 @@
 ---
 title: Job Commands
-description: List jobs, read one, follow its log to the end, and cancel it.
+description: List jobs, read one, follow its log to the end, cancel it, and run it again.
 ---
 
 Monitor and manage provision jobs from the terminal. For how jobs work internally, see [Job queue](/concepts/job-queue).
@@ -277,6 +277,48 @@ A job that has already finished cannot be cancelled. The command exits `7` and p
 ```
 
 With `--dry-run`, `action` is `unchanged`, `dry_run` is `true` and `object` is `null`.
+
+## `alethia jobs rerun`
+
+Run a failed or cancelled job again. This is Re-plan on the console's Jobs page.
+
+```bash
+alethia jobs rerun --latest                      # the newest failed or cancelled job
+alethia jobs rerun --latest --type PLAN --project web
+alethia jobs rerun --latest --dry-run            # name the job; queue nothing
+```
+
+The job id is optional. See [Choosing the job](#choosing-the-job). Without an explicit `--status`,
+`--latest` and the picker consider only failed and cancelled jobs. The job the command resolved is
+named on stderr before it is run again.
+
+What runs again depends on the job:
+
+- **A plan** is planned again against the same project and environment, with the project's design as
+  it is now. The new plan is recorded as a re-run of the old one, so `alethia jobs get` shows
+  **Re-run as** on the old job and **Re-run of** on the new one. Planning changes nothing in the
+  cloud.
+- **A deploy** is not run again. A deploy applies a current reviewed plan, so the command exits `7`
+  and tells you to plan again.
+- **A destroy** is refused. Start a destroy from the environment.
+
+Nothing here applies, approves or destroys.
+
+`-o json` prints the new job:
+
+```json
+{
+  "id": "0b6d1f52-3c8e-4a2b-9f71-2d5e8c40a913",
+  "kind": "job",
+  "action": "created",
+  "job": null,
+  "dry_run": false,
+  "object": { "id": "0b6d1f52-3c8e-4a2b-9f71-2d5e8c40a913", "rerun_of": "8f3c2a1e-9d40-4b1e-b0a7-5c2f6e83d411" }
+}
+```
+
+With `--dry-run`, `id` is the job that would be run again, `action` is `unchanged`, `dry_run` is
+`true` and `object` is `null`. Follow the new job with `alethia jobs logs --latest --follow`.
 
 ## Waiting for jobs
 

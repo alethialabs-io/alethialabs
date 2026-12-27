@@ -525,6 +525,9 @@ export const RESOURCE_SCHEMAS = {
 		status: jobStatus,
 		error: nullableString.describe("Why a FAILED job failed. Read get_job_logs for the full log."),
 		project_id: nullableString,
+		environment_id: nullableString.describe(
+			"The environment the job ran for. To re-plan a failed or cancelled plan, call plan with this project_id and environment_id.",
+		),
 		created_at: timestamp,
 		completed_at: timestamp,
 	}),

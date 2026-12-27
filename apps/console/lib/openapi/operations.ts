@@ -362,6 +362,23 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 			serverError,
 		],
 	},
+	{
+		method: "post",
+		path: "/api/cli/jobs/{id}/rerun",
+		operationId: "rerunJob",
+		tag: "Jobs",
+		summary: "Run a job again",
+		description:
+			"The Jobs page's Re-plan. A project's plan is planned again against the same environment, and recorded as a re-run of this job. A deploy queues nothing and says to plan again, since a deploy applies a current reviewed plan. A destroy is refused.",
+		permission: { action: "view", resource: "job" },
+		responses: [
+			uncontracted("Queued. The body is `{\"id\": <new job>, \"rerun_of\": <this job>}`; it is not part of the checked wire contract.", 201),
+			forbidden,
+			notFound,
+			{ status: 409, description: "The job cannot be run again as it was: a deploy (plan again), a destroy, a job in flight on the environment, or a job of another organization." },
+			serverError,
+		],
+	},
 
 	// ── Projects ──────────────────────────────────────────────────────────────────────────────────
 	{
