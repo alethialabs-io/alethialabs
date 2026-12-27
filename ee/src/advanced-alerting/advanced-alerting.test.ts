@@ -260,7 +260,7 @@ describe("the alert the port builds", () => {
     const { ctx, matches, deliver } = context();
     await expect(
       advancedAlertingPort(deps([ORG]).deps).securityEvent(
-        { organizationId: ORG, eventKey: "system.job.failed", fields: { title: "x" } },
+        { organizationId: ORG, eventKey: "system.deploy.failed", fields: { title: "x" } },
         ctx,
       ),
     ).rejects.toThrow(/not a security event key/);
