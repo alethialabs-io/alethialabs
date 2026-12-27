@@ -5,7 +5,7 @@ import "server-only";
 
 import { z } from "zod";
 import { getProjects } from "@/app/server/actions/projects";
-import { type CatalogCategory, CATEGORIES } from "@/lib/alerts/catalog";
+import { type CatalogCategory, catalogFor } from "@/lib/alerts/catalog";
 import { getPdp } from "@/lib/authz";
 import { type PlanLapse, readPlanLapse } from "@/lib/gifts/lapse";
 import { getEntitlements } from "@/lib/authz/entitlements";
@@ -107,7 +107,7 @@ export async function readAlertsSettings(): Promise<AlertsSettings> {
 		readOnly: lapse !== null,
 		lapse,
 		encryptionConfigured: isCredEncryptionConfigured(),
-		categories: CATEGORIES,
+		categories: catalogFor(actor.orgId),
 		conditionOptions: {
 			projects: projectList.map((p) => ({ value: p.id, label: p.project_name })),
 			jobTypes: entitlements.alerting ? [...provisionJobType.enumValues] : [],

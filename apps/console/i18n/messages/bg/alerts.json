@@ -16,7 +16,7 @@
 		"policies": "Правила",
 		"policiesDescription": "Правилото следи набор от събития и ги насочва към канали.",
 		"channels": "Канали",
-		"channelsDescription": "Каналите са накъдето отиват сигналите — webhooks, Slack, Rocket.Chat или имейл.",
+		"channelsDescription": "Каналите са накъдето отиват сигналите — имейл, webhooks, PagerDuty, Microsoft Teams, Google Chat или Mattermost.",
 		"activity": "Активност",
 		"activityDescription": "Дневникът на доставките — всяко изпратено известие, със статуса на повторните опити.",
 		"docs": "Документация"
@@ -71,7 +71,7 @@
 		"add": "Добавете канал",
 		"loadFailed": "Каналите не се заредиха",
 		"emptyTitle": "Още нямате канали",
-		"emptyDescription": "Каналите са мястото, където се доставят сигналите — Slack, имейл, Rocket.Chat или подписан webhook. Добавете един, за да започнете.",
+		"emptyDescription": "Каналите са мястото, където се доставят сигналите — имейл, подписан webhook, PagerDuty или чат канал. Добавете един, за да започнете.",
 		"searchPlaceholder": "Филтрирайте каналите по име или транспорт…",
 		"configured": "Настроени канали",
 		"noun": "канали",
@@ -105,7 +105,7 @@
 		"payloadUrl": "Payload URL",
 		"webhookUrl": "Webhook URL за {name}",
 		"signingSecret": "Тайна за подписване",
-		"signingSecretHelp": "По желание. Ако е зададена, Alethia подписва тялото на всяка заявка и изпраща <code>X-Alethia-Signature: sha256=…</code>, за да може Вашият получател да провери, че заявката идва от Alethia.",
+		"signingSecretHelp": "Alethia генерира тайната и подписва всяка заявка по Standard Webhooks: <code>webhook-id</code>, <code>webhook-timestamp</code> и <code>webhook-signature</code>. При смяна новата тайна се показва веднъж; старата продължава да подписва 24 часа.",
 		"enabled": "Включен",
 		"disabled": "Изключен",
 		"enabledHint": "Получава сигнали от правилата, насочени тук.",
@@ -119,38 +119,42 @@
 		"disableTitle": "Да изключим ли този канал?",
 		"disableDescription": "Правилата, насочени тук, спират да доставят, докато не го включите отново. Можете да го включите по всяко време.",
 		"disable": "Изключете",
-		"disabling": "Изключване…"
+		"disabling": "Изключване…",
+		"signingSecretGenerated": "Alethia генерира тайната за подписване и я показва веднъж, след като каналът бъде добавен. Заявките се подписват по Standard Webhooks (<code>webhook-signature</code>).",
+		"rotateSecret": "Смяна на тайната за подписване",
+		"retiredType": "Дестинации от тип {name} вече не се предлагат, затова тази дестинация е изключена. Историята на доставките се пази. Изтрийте я и добавете имейл, webhook, PagerDuty или чат дестинация.",
+		"retiredTeamsUrl": "Microsoft спря webhooks на конекторите на Office 365 през май 2026 г., затова тази дестинация е изключена. В Teams създайте workflow от шаблона \"Send webhook alerts to a channel\", поставете неговия URL по-горе, запазете и изпратете тест."
 	},
 	"types": {
 		"slack": {
 			"transport": "Incoming webhook",
-			"desc": "Публикува сигнали в Slack канал през incoming-webhook URL.",
+			"desc": "Вече не се предлага.",
 			"placeholder": "https://hooks.slack.com/services/…",
-			"help": "В Slack: Apps → Incoming Webhooks → Add to a channel, после поставете webhook URL-а тук."
+			"help": "Дестинации Slack вече не се предлагат."
 		},
 		"email": {
 			"transport": "SES relay",
 			"desc": "Доставя до хора или до пощенски списък.",
 			"placeholder": "alerts@acme.cloud",
-			"help": "Хора или пощенски списъци, които получават от този канал. Напишете адрес и натиснете Enter или запетая; поставете списък, за да добавите няколко наведнъж."
+			"help": "Членове на тази организация, които получават този канал. Въведете адрес и натиснете Enter или запетая; поставете списък, за да добавите няколко наведнъж."
 		},
 		"webhook": {
 			"transport": "HTTPS POST",
-			"desc": "Подписва и изпраща JSON с POST до всеки HTTPS endpoint.",
+			"desc": "Изпраща JSON заявка, подписана по Standard Webhooks, към всеки HTTPS адрес.",
 			"placeholder": "https://api.example.com/hooks/alethia",
-			"help": "Всеки HTTPS endpoint. Alethia му изпраща с POST тяло на събитието в JSON."
+			"help": "Всеки HTTPS адрес. Alethia изпраща подписано JSON събитие към него."
 		},
 		"discord": {
 			"transport": "Webhook URL",
-			"desc": "Публикува сигнали в Discord канал през webhook URL.",
+			"desc": "Вече не се предлага.",
 			"placeholder": "https://discord.com/api/webhooks/…",
-			"help": "В Discord: Channel → Edit → Integrations → Webhooks → New Webhook, после копирайте webhook URL-а."
+			"help": "Дестинации Discord вече не се предлагат."
 		},
 		"teams": {
-			"transport": "Incoming webhook",
-			"desc": "Публикува сигнали като adaptive cards в канал на Microsoft Teams.",
-			"placeholder": "https://….webhook.office.com/webhookb2/…",
-			"help": "В Microsoft Teams: добавете към канала конектор Workflows / Incoming Webhook и поставете неговия POST URL."
+			"transport": "Workflows webhook",
+			"desc": "Публикува сигнали като adaptive cards в канал на Microsoft Teams през Workflows webhook.",
+			"placeholder": "https://….powerplatform.com/…/workflows/…",
+			"help": "В Microsoft Teams: създайте workflow от шаблона \"Send webhook alerts to a channel\" и поставете неговия URL. URL адресите на конекторите на Office 365 вече не работят."
 		},
 		"mattermost": {
 			"transport": "Incoming webhook",
@@ -166,9 +170,9 @@
 		},
 		"rocketchat": {
 			"transport": "Incoming webhook",
-			"desc": "Публикува в Rocket.Chat канал през URL на интеграция.",
+			"desc": "Вече не се предлага.",
 			"placeholder": "https://chat.example.com/hooks/…",
-			"help": "В Rocket.Chat: Admin → Integrations → New → Incoming Webhook, включете го, после поставете генерирания URL."
+			"help": "Дестинации Rocket.Chat вече не се предлагат."
 		},
 		"pagerduty": {
 			"transport": "Events API v2",
@@ -183,8 +187,6 @@
 		"description": "Накъде да се доставят сигналите. Тайните се пазят криптирани.",
 		"name": "Име",
 		"whereToFind": "Къде да го намерите",
-		"optional": "по желание",
-		"signingSecretPlaceholder": "Изпраща се като X-Alethia-Signature",
 		"routingKeyHelp": "Routing key",
 		"verifyNote": "При добавяне изпращаме еднократна проверка до тази дестинация — каналът се създава само ако тя мине.",
 		"cancel": "Отказ",
@@ -194,12 +196,9 @@
 		"discardDescription": "Въведеното не е запазено."
 	},
 	"sheetHelp": {
-		"slack": "В Slack: <ui>Apps → Incoming Webhooks → Add to a channel</ui>, после поставете webhook URL-а. <link>Документация на Slack</link>",
-		"rocketchat": "В Rocket.Chat: <ui>Admin → Integrations → New → Incoming Webhook</ui>, включете го, после поставете генерирания URL.",
-		"webhook": "Всеки HTTPS endpoint. С тайна за подписване тялото се подписва в <code>X-Alethia-Signature</code>, за да може Вашият получател да провери, че идва от Alethia.",
-		"email": "Адреси, разделени със запетая или Enter. Доставката минава през SES на сървъра, ако е настроен; иначе само се записва в лога.",
-		"discord": "В Discord: <ui>Channel → Edit → Integrations → Webhooks → New Webhook</ui>, после копирайте webhook URL-а.",
-		"teams": "В Teams: конекторът <ui>Workflows / Incoming Webhook</ui> на канала — създайте един и поставете неговия POST URL.",
+		"webhook": "Всеки HTTPS адрес. Alethia подписва всяка заявка по Standard Webhooks и Ви показва тайната веднъж, след като каналът бъде добавен. <link>Standard Webhooks</link>",
+		"email": "Адреси на членове на тази организация, разделени със запетая или Enter. Доставката използва SES на сървъра, ако е настроен; иначе се записва в лога.",
+		"teams": "В Teams: създайте workflow от шаблона <ui>Send webhook alerts to a channel</ui> (тригер: <em>When a Teams webhook request is received</em>) и поставете неговия URL. <link>Ръководство на Microsoft</link>",
 		"mattermost": "В Mattermost: <ui>Integrations → Incoming Webhooks → Add</ui>, после поставете URL-а.",
 		"googlechat": "В Google Chat пространство: <ui>Apps & integrations → Webhooks</ui>, добавете един и копирайте URL-а му.",
 		"pagerduty": "В PagerDuty: интеграцията <ui>Integrations → Events API v2</ui> на услугата — копирайте нейния <em>Integration Key</em>. Това е ключ само за изпращане, който може да се отнеме (не е токен на акаунта), и се пази криптиран."
@@ -227,7 +226,6 @@
 		"remove": "Премахнете {name}"
 	},
 	"matrix": {
-		"soon": "скоро",
 		"enterprise": "Ent",
 		"enterpriseHint": "Събитията за сигурност (PDP) изискват план Enterprise.",
 		"on": "Вкл.",
@@ -286,7 +284,7 @@
 		"enableOnCreate": "Включете при създаване",
 		"enableOnCreateHint": "Започнете да насочвате съвпадащите събития веднага.",
 		"events": "Събития",
-		"eventsHelp": "Всяко събитие е ключ (напр. <code>system.job.failed</code>); правилото се задейства, щом настъпи някое от избраните събития. Събитията за сигурност (PDP) изискват план Enterprise.",
+		"eventsHelp": "Всяко събитие е ключ (напр. <code>system.deploy.failed</code>); правилото се задейства, щом настъпи някое от избраните събития. Събитията за сигурност (PDP) изискват план Enterprise.",
 		"selected": "{count} избрани",
 		"routingHelpTitle": "Насочване",
 		"routingHelp": "Свържете един или повече канала. Можете да зададете на канал минимално ниво, за да получава например само critical събития.",
@@ -348,5 +346,14 @@
 		"notifyOnce": "Известявайте най-много веднъж на",
 		"securityFooter": "Правило за сигурност · събития от PDP",
 		"operationalFooter": "Оперативно правило"
+	},
+	"signingSecret": {
+		"title": "Тайна за подписване",
+		"description": "Копирайте тайната сега. Показва се само веднъж и не може да бъде прочетена отново.",
+		"rotatedDescription": "Копирайте новата тайна сега; показва се само веднъж. Предишната тайна продължава да подписва 24 часа, затова обновете получателя си преди това.",
+		"label": "Тайна за подписване на webhook",
+		"copy": "Копиране на тайната",
+		"verify": "Вашият получател проверява <code>webhook-signature</code> с нея, както описва Standard Webhooks, и отказва <code>webhook-timestamp</code>, по-стар от няколко минути.",
+		"done": "Копирах я"
 	}
 }

@@ -251,7 +251,7 @@ entries:
     lane: alerts
   - rule: F2
     file: apps/console/components/alerts/channels-panel.tsx
-    count: 3
+    count: 4
     lifts: "#10094"
     lane: alerts
   - rule: F2
