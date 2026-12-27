@@ -24,7 +24,7 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 import { Clock, Lock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { type Ref, type RefObject, useId, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, type RefObject, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useSecondsClock } from "@/components/jobs/columns";
 import {
@@ -85,10 +85,14 @@ export function AccessChangePane({ data, href, copyRef, decisionRef, openedAt, o
 	const groupMappingChange = previewedGroupMappingChange(request.feature, request.change);
 	const [flash, setFlash] = useState(false);
 	const pending = request.status === "pending";
-	const flashDigest = () => {
-		setFlash(true);
-		setTimeout(() => setFlash(false), 600);
-	};
+	/** Highlights the digest briefly; the effect below ends the highlight. */
+	const flashDigest = () => setFlash(true);
+	// Cleared on unmount, so the timer never sets state on a torn-down tree (approval-pane.tsx says why).
+	useEffect(() => {
+		if (!flash) return;
+		const timer = setTimeout(() => setFlash(false), 600);
+		return () => clearTimeout(timer);
+	}, [flash]);
 	return (
 		<section aria-label={request.feature_label} data-testid="access-change-pane" className="rounded-md border bg-surface">
 			<header className="flex items-start gap-3 border-b p-5">
