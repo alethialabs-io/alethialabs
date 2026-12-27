@@ -1262,8 +1262,9 @@ export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 	[
 		"terminal-job",
 		"`/[org]/~/jobs/[id]` is materialised with the audit's ONE job id (`e2e/audit/context.ts` → `valueFor`), and the " +
-			"`active-job` seeder flips that same row to QUEUED so `jobs.cancel` can be measured. Re-run renders only for a " +
-			"terminal job (`isTerminal` in job-detail.tsx) and Cancel only for an active one, so the one row this route can " +
+			"`active-job` seeder flips that same row to QUEUED so `jobs.cancel` can be measured. Re-plan is the header action " +
+			"only for a failed or cancelled job (`primaryAction`, components/jobs/workspace/pane-model.ts) and Cancel only for " +
+			"an active one, so the one row this route can " +
 			"reach cannot satisfy both entries; a second, finished job would sit under an id no route this spec visits resolves.",
 	],
 	[

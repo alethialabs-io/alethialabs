@@ -6,8 +6,7 @@
 // short id as the secondary detail. What the reader may see is `readJobDetail`'s decision
 // (tests/lib/rpc/jobs-procedures.test.ts); this pins how the page words each answer.
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
@@ -20,9 +19,8 @@ vi.mock("@/hooks/use-job-log-stream", () => ({
 }));
 vi.mock("@/components/runners/runner-select-popover", () => ({ RunnerSelectPopover: () => null }));
 
-import { JobDetail } from "@/app/(private)/[org]/~/jobs/[id]/job-detail";
+import { paneJob, renderJobPane } from "./pane-harness";
 import type { JobRunner } from "@/lib/rpc/procedures/jobs";
-import { orpc } from "@/lib/rpc/client";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
 const RUNNER_ID = "bff421d5-0000-4000-8000-000000000000";
@@ -51,19 +49,12 @@ function job(runner: JobRunner | null) {
 	};
 }
 
-/** Renders the page over a cache already holding what the server prefetched. */
+/** Renders the pane over a cache already holding what the server prefetched. */
 function renderPage(row: ReturnType<typeof job>) {
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: JOB_ID } }), row as never);
-	client.setQueryData(orpc.jobs.logsHead.queryKey({ input: { id: JOB_ID } }), { lines: [], lastId: 0, final: true });
-	render(
-		<QueryClientProvider client={client}>
-			<JobDetail jobId={JOB_ID} column="mx-auto max-w-4xl" />
-		</QueryClientProvider>,
-	);
+	renderJobPane(paneJob(row));
 }
 
-describe("Job detail — the runner that ran the job", () => {
+describe("Job pane — the runner that ran the job", () => {
 	it("names the org's own runner, says it is theirs, and keeps the short id", () => {
 		renderPage(job({ operator: "self", name: "build-box-1" }));
 		expect(screen.getByText(/Your runner/)).toBeInTheDocument();
