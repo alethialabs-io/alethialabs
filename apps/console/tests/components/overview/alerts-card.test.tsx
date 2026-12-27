@@ -28,6 +28,7 @@ const delivery = {
 	last_error: null,
 	created_at: "2026-10-20T10:00:00.000Z",
 	sent_at: null,
+	channel_id: null,
 };
 
 /** Renders the card with `data` already in the cache — what the page's prefetch hands it. */

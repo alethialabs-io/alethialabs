@@ -262,6 +262,25 @@ alethia alerts show 0f6c2b1e-7d4a-4c39-8e5b-2a9d3f71c6e0 -o json
 |-------|------------|----------|
 | Alert | The alert to show, by id; omit it to choose from the open ones | `[alert_id]` |
 
+## `alethia alerts activity`
+
+Lists what your alert rules sent, newest first: the event, the destination it went to, whether it got
+through, how many attempts it took and the last error. It is the delivery history the console's
+Alerts page shows under each destination. It never retries a delivery; a person does that in the
+console.
+
+```bash
+alethia alerts activity
+alethia alerts activity --status failed,dead -o json
+```
+
+Columns: **ID**, **Status**, **Event**, **Destination**, **Attempts**, **Created**, **Last error**.
+A delivery is `pending`, `sent`, `failed` (Alethia retries it) or `dead` (it gave up). With no
+`--status` every delivery is listed; `--channel` keeps one destination's, by the id that
+`alethia channels list` prints. A destination since deleted reads `(deleted)`. At a terminal with no
+filter given, you are asked which. One page is printed: `--limit` sets its size (at most 100),
+`--cursor` takes the value printed under the table, and `--all` prints every page.
+
 ## `alethia activity`
 
 Reads the active organization's delivery/activity log — every recorded action and denial, newest

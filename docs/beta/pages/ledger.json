@@ -581,6 +581,7 @@
         "alerts list",
         "alerts create",
         "alerts delete",
+        "alerts activity",
         "alerts open",
         "alerts show",
         "channels list",
@@ -595,6 +596,7 @@
         ],
         "local": [
           "alerts_list",
+          "alerts_activity",
           "alerts_open",
           "alerts_show",
           "channels_list"
@@ -608,7 +610,8 @@
         },
         {
           "gap": "No alert activity in the CLI.",
-          "status": "open"
+          "status": "closed",
+          "note": "alethia alerts activity lists the delivery history (status, destination, attempts, last error), read-only; the local MCP server serves it as alerts_activity. Retrying a delivery stays in the console."
         }
       ],
       "design": "Alerts design 2026-12-26: mockup A with C and B (private design repo, management/design/alerts-2026-12-26)",

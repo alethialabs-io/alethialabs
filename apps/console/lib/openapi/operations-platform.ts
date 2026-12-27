@@ -560,6 +560,27 @@ export const PLATFORM_OPERATIONS: readonly OpenApiOperation[] = [
 	},
 	{
 		method: "get",
+		path: "/api/cli/alerts/deliveries",
+		operationId: "listAlertDeliveries",
+		tag: "Alerts",
+		summary: "List alert deliveries",
+		description:
+			"One page of the organization's delivery history, newest first, with the console's keyset cursor: each message a rule sent or tried to send, to which destination (`channel`, null once that destination is deleted), its status (`pending`, `sent`, `failed`, `dead`), its attempts and its last error. Read-only: retrying a delivery stays in the console.",
+		permission: { action: "view_alerts", resource: "alert" },
+		query: [
+			{
+				name: "status",
+				description: "Only deliveries in these statuses: `pending`, `sent`, `failed`, `dead`. Repeat it or separate values with commas. Omitted: every status.",
+				schema: z.string(),
+			},
+			{ name: "channel", description: "Only deliveries to this destination, by id.", schema: z.string() },
+			{ name: "limit", description: "Page size, 1 to 100. Default 50. A larger value is refused, not clamped.", schema: z.string().regex(/^\d+$/) },
+			{ name: "cursor", description: "The `next_cursor` of the previous page. Omitted: the first page.", schema: z.string() },
+		],
+		responses: [uncontracted("`deliveries`, one page, and `next_cursor`, null on the last page."), badRequest, serverError],
+	},
+	{
+		method: "get",
 		path: "/api/cli/channels",
 		operationId: "listChannels",
 		tag: "Alerts",
