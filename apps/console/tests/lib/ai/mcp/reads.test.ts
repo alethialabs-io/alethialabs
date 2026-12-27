@@ -55,6 +55,7 @@ function deps(over: Partial<Record<keyof ReadDeps, unknown>> = {}): ReadDeps {
 		listClusters: unexpected("listClusters"),
 		listConnectors: unexpected("listConnectors"),
 		listCloudIdentities: unexpected("listCloudIdentities"),
+		listAgentConnections: unexpected("listAgentConnections"),
 		getProject: unexpected("getProject"),
 		getJob: unexpected("getJob"),
 		getDrift: unexpected("getDrift"),
@@ -216,6 +217,34 @@ describe("list_resources", () => {
 		expect((await call(d, "list_resources", { kind: "cloud_identity" })).items).toEqual([
 			{ id: "ci1", name: "prod", display_id: "1234", provider: "aws" },
 		]);
+	});
+
+	it("lists the person's connected agents, marks the one this connection uses, and refuses a service token", async () => {
+		const grant = (grantId: string, clientId: string) => ({
+			grantId,
+			clientId,
+			identity: { name: `agent ${clientId}`, icon: null },
+			verified: true,
+			scopes: ["read" as const],
+			projectIds: null,
+			connectedAt: "2026-12-26T10:00:00.000Z",
+		});
+		const listAgentConnections = vi.fn(async () => [grant("g1", "client-1"), grant("g2", "client-2")]);
+		const page = await call(deps({ listAgentConnections }), "list_resources", { kind: "agent_connection" });
+		expect(page).toMatchObject({ kind: "agent_connection", truncated: false, next_cursor: null });
+		expect(page.items).toEqual([
+			{ id: "g1", client_id: "client-1", name: "agent client-1", verified: true, scopes: ["read"], project_ids: null, connected_at: "2026-12-26T10:00:00.000Z", current: true },
+			{ id: "g2", client_id: "client-2", name: "agent client-2", verified: true, scopes: ["read"], project_ids: null, connected_at: "2026-12-26T10:00:00.000Z", current: false },
+		]);
+		// Paged by the grant's own id, like every other kind.
+		const first = await call(deps({ listAgentConnections }), "list_resources", { kind: "agent_connection", filter: { limit: 1 } });
+		expect(first).toMatchObject({ truncated: true });
+		const next = await call(deps({ listAgentConnections }), "list_resources", { kind: "agent_connection", cursor: first.next_cursor, filter: { limit: 1 } });
+		expect(next).toMatchObject({ truncated: false, next_cursor: null, items: [expect.objectContaining({ id: "g2" })] });
+		const asToken: HandlerContext = { ...CTX, actor: { userId: "user-1", orgId: "org-1", credential: "service_token" } };
+		await expect(
+			createReadHandlers(deps({ listAgentConnections })).list_resources.call({ kind: "agent_connection" }, asToken),
+		).rejects.toMatchObject({ code: "forbidden" });
 	});
 
 	it("pages runners, clusters, connectors and cloud identities by each item's own key", async () => {
