@@ -26,12 +26,15 @@ import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { type ApprovalStanding, approvalStanding, JobApprovalNotice } from "@/app/(private)/[org]/~/jobs/[id]/job-approval";
 import { ApprovalNote } from "@/components/approvals/approval-note";
+import { isViewer, personInSentence } from "@/components/approvals/approval-person";
 import { remainingAt } from "@/components/approvals/approval-remaining";
 import { Fact } from "@/components/approvals/approval-sections";
 import { requestedThrough, requesterName } from "@/components/approvals/approval-vocabulary";
 import { useApprovalWords } from "@/components/approvals/approval-words";
 import { jobHref, useSecondsClock } from "@/components/jobs/columns";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { PersonName } from "@/components/people/you-mark";
+import { useViewer } from "@/components/providers/viewer-provider";
 import { dateLocaleFor } from "@/i18n/locales";
 import { approvalsPath } from "@/lib/approvals/paths";
 import type { Deciders } from "@/lib/approvals/deciders";
@@ -72,6 +75,7 @@ export function ApprovalTab({
 	run: RunFacts | null;
 }) {
 	const review = useQuery(orpc.jobs.approvalReview.queryOptions({ input: { id: jobId } }));
+	const { viewer } = useViewer();
 	// The request's run, when the pane shows its plan: its status drives the Run and After steps.
 	const consumed = run === null ? approval.consumed_job_id : null;
 	const runStatus = useQuery({
@@ -88,6 +92,8 @@ export function ApprovalTab({
 			detail={review.data.sheet.approval}
 			canDecide={review.data.sheet.canDecide}
 			block={review.data.sheet.approveBlock?.message ?? null}
+			selfRequested={review.data.sheet.approveBlock?.reason === "self_approval"}
+			viewerId={viewer?.id ?? null}
 			deciders={review.data.sheet.deciders}
 			windowMinutes={review.data.window_minutes}
 			org={org}
@@ -117,6 +123,8 @@ export function ApprovalReview({
 	detail,
 	canDecide,
 	block,
+	selfRequested,
+	viewerId,
 	deciders,
 	windowMinutes,
 	org,
@@ -127,6 +135,10 @@ export function ApprovalReview({
 	canDecide: boolean;
 	/** Why the reader cannot approve it (the decision sheet's `approveBlock`), or null. */
 	block: string | null;
+	/** The block is the second-person rule: the reader asked for this, so someone else decides it. */
+	selfRequested: boolean;
+	/** The signed-in reader's user id, to say "you" for them (components/approvals/approval-person.ts). */
+	viewerId: string | null;
 	deciders: Deciders | null;
 	windowMinutes: number;
 	org: string;
@@ -140,6 +152,9 @@ export function ApprovalReview({
 	const operation = words.operation[detail.operation].toLowerCase();
 	const via = requesterName(detail, words);
 	const through = requestedThrough(detail, words);
+	const tp = useTranslations("approvals.pane");
+	const askedByViewer = isViewer(detail.requester_user_id, viewerId);
+	const decidedByViewer = isViewer(detail.approver_user_id, viewerId);
 	const who = detail.requester_name ?? t("someone");
 	const target = detail.environment_name ? `${detail.project_name} / ${detail.environment_name}` : detail.project_name;
 	// A datetime is in the reader's timezone, which the server does not know: it waits for hydration, so
@@ -148,12 +163,12 @@ export function ApprovalReview({
 	const at = (iso: string): string => (hydrated ? formatDate(iso, "datetime", undefined, dateLocale) : "");
 	const review = approvalsPath(org, detail.id);
 
-	const steps = fourSteps({ standing, detail, run, windowMinutes, at, t, org });
+	const steps = fourSteps({ standing, detail, run, windowMinutes, at, t, org, viewerId, you: tp("you") });
 
 	return (
 		<div className="space-y-5" data-slot="job-approval-tab" data-standing={standing}>
 			<p className="text-ui-md leading-relaxed text-text-primary">
-				{t.rich("lede", {
+				{t.rich(askedByViewer ? "ledeYou" : "lede", {
 					who,
 					via,
 					operation,
@@ -198,7 +213,7 @@ export function ApprovalReview({
 			{standing === "rejected" && detail.decision_reason && (
 				<figure className="rounded-md border border-border px-3 py-2" data-slot="decision-reason">
 					<figcaption className="text-ui-sm font-medium text-text-primary">
-						{t("reasonOf", { name: detail.approver_name ?? t("someone") })}
+						{decidedByViewer ? t("reasonOfYou") : t("reasonOf", { name: detail.approver_name ?? t("someone") })}
 					</figcaption>
 					<blockquote className="mt-1 whitespace-pre-wrap break-words text-ui-md text-text-primary">
 						{detail.decision_reason}
@@ -226,6 +241,7 @@ export function ApprovalReview({
 					deciders={deciders}
 					canDecide={canDecide}
 					block={block}
+					selfRequested={selfRequested}
 					project={detail.project_name}
 					verb={operation}
 					review={review}
@@ -246,7 +262,10 @@ export function ApprovalReview({
 						</Fact>
 						{detail.decided_at && detail.approver_name && (
 							<Fact term={t("factDecidedBy")}>
-								{t("decidedByValue", { name: detail.approver_name, time: at(detail.decided_at) })}
+								<span className="inline-flex flex-wrap items-center gap-x-1.5">
+									<PersonName name={detail.approver_name} you={decidedByViewer} />
+									<span className="text-text-tertiary">· {at(detail.decided_at)}</span>
+								</span>
 							</Fact>
 						)}
 						<Fact term={t("factWindow")}>{t("windowValue", { minutes: windowMinutes })}</Fact>
@@ -270,6 +289,8 @@ function fourSteps({
 	at,
 	t,
 	org,
+	viewerId,
+	you,
 }: {
 	standing: ApprovalStanding;
 	detail: ApprovalDetail;
@@ -278,12 +299,17 @@ function fourSteps({
 	at: (iso: string) => string;
 	t: ReturnType<typeof useTranslations<"jobs.approvalTab">>;
 	org: string;
+	viewerId: string | null;
+	/** The word for the reader inside a sentence ("By you"). */
+	you: string;
 }): Step[] {
-	const approver = detail.approver_name ?? t("someone");
+	const approver = personInSentence({ userId: detail.approver_user_id, name: detail.approver_name }, viewerId, { you, fallback: t("someone") });
 	const request: Step = {
 		key: "request",
 		tone: "done",
-		title: t("requestBy", { name: detail.requester_name ?? t("someone") }),
+		title: t("requestBy", {
+			name: personInSentence({ userId: detail.requester_user_id, name: detail.requester_name }, viewerId, { you, fallback: t("someone") }),
+		}),
 		detail: at(detail.created_at),
 		current: false,
 	};
@@ -357,6 +383,7 @@ function WaitingDecision({
 	deciders,
 	canDecide,
 	block,
+	selfRequested,
 	project,
 	verb,
 	review,
@@ -364,11 +391,13 @@ function WaitingDecision({
 	deciders: Deciders | null;
 	canDecide: boolean;
 	block: string | null;
+	selfRequested: boolean;
 	project: string;
 	verb: string;
 	review: string;
 }) {
 	const t = useTranslations("jobs.approvalTab");
+	const tself = useTranslations("approvals.decision.block.self_approval");
 	const can = canDecide && block === null;
 	const why = can ? null : (block ?? t("cannotNoAccess", { verb, project }));
 	// The decision sheet names who can decide only when the reader cannot (lib/approvals/deciders.ts):
@@ -390,9 +419,9 @@ function WaitingDecision({
 					<p className="text-ui-sm text-text-secondary">{t("decidersCount", { count: total })}</p>
 				) : (
 					<ul className="flex flex-wrap gap-2" aria-label={t("decidersTitle")}>
-						{names.map((name) => (
-							<li key={name} className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-ui-sm text-text-primary">
-								{name}
+						{names.map((name, i) => (
+							<li key={`${i}:${name}`} className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-ui-sm text-text-primary">
+								<PersonName name={name} you={deciders.viewerAt === i} />
 							</li>
 						))}
 						{deciders.more > 0 && (
@@ -403,10 +432,12 @@ function WaitingDecision({
 			{deciders?.partial && <p className="text-ui-sm text-text-tertiary">{t("decidersCut")}</p>}
 			<div className="flex items-center gap-3 rounded-md border border-border px-3 py-2">
 				<p className="min-w-0 flex-1 text-ui-sm leading-relaxed">
-					<span className="font-medium text-text-primary">{can ? t("youCan") : t("youCannot")}</span>{" "}
+					{/* The second-person rule is said as what it is, in one sentence, in place of the controls:
+					    the requester is not refused, someone else decides. The organization's rule text adds nothing. */}
+					<span className="font-medium text-text-primary">{can ? t("youCan") : selfRequested ? tself("title") : t("youCannot")}</span>{" "}
 					<span className="text-text-secondary">
-						{can ? t("youCanDetail") : why}
-						{!can && names.length > 0 && ` ${t("othersCan", { names: names.join(", ") })}`}
+						{can ? t("youCanDetail") : selfRequested ? null : why}
+						{!can && names.length > 0 && `${selfRequested ? "" : " "}${t("othersCan", { names: names.join(", ") })}`}
 					</span>
 				</p>
 				<Button size="sm" variant={can ? "default" : "outline"} nativeButton={false} render={<Link href={review} />}>

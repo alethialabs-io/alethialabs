@@ -2,6 +2,10 @@
 	"language": {
 		"label": "Език"
 	},
+	"person": {
+		"you": "Вие",
+		"youSpoken": ", Вие"
+	},
 	"countrySelect": {
 		"placeholder": "Изберете държава",
 		"search": "Търсене на държава",

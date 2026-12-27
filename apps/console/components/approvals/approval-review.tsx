@@ -52,6 +52,7 @@ import { requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { ApprovalsKeys } from "./approvals-keys";
 import { LinkCopy, type LinkCopyHandle } from "./link-copy";
+import { personInSentence } from "./approval-person";
 
 /** The review's tabs; the first is the default and is left out of the URL. */
 const REVIEW_TABS = ["conversation", "changes", "checks"] as const;
@@ -99,7 +100,7 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 	const pending = approval.status === "pending";
 	const via = requesterName(approval, words);
 	const band = bandOf(data);
-	const who = approval.requester_user_id === viewerId ? tp("you") : (approval.requester_name ?? tp("unknownPerson"));
+	const who = personInSentence({ userId: approval.requester_user_id, name: approval.requester_name }, viewerId, { you: tp("you"), fallback: tp("unknownPerson") });
 	// The inbox with this request open, for "Copy link" and the breadcrumb's way back.
 	const inboxHref = approvalsPath(orgSlug, approval.id);
 
