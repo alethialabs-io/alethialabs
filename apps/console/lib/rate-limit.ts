@@ -60,8 +60,11 @@ export interface RateLimitOptions {
  */
 function windowStartAt(windowMs: number, now: Date | undefined, windowsBack: number): SQL {
 	const at = now ? sql`${now.toISOString()}::timestamptz` : sql`now()`;
-	const shifted = sql`(extract(epoch from ${at}) * 1000 - ${windowsBack * windowMs}::numeric)`;
-	return sql`to_timestamp(floor(${shifted} / ${windowMs}::numeric) * ${windowMs}::numeric / 1000)`;
+	const epochMs =
+		windowsBack === 0
+			? sql`extract(epoch from ${at}) * 1000`
+			: sql`(extract(epoch from ${at}) * 1000 - ${windowsBack * windowMs}::numeric)`;
+	return sql`to_timestamp(floor(${epochMs} / ${windowMs}::numeric) * ${windowMs}::numeric / 1000)`;
 }
 
 /**
