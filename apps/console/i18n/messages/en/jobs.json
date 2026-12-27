@@ -117,6 +117,7 @@
 		"checksMixed": "Probes and drift checks",
 		"prod": "prod",
 		"scheduled": "Scheduled check",
+		"startedByAlethia": "Alethia, automatically",
 		"approval": {
 			"approved": "approved",
 			"rejected": "rejected",
@@ -411,7 +412,6 @@
 			"viewInputs": "View all inputs",
 			"viewMetadata": "View the raw execution metadata",
 			"startedBy": "Started by",
-			"scheduled": "Scheduled check",
 			"through": "Through",
 			"viaConsole": "The console",
 			"viaCli": "The CLI",
