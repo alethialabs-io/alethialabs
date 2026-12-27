@@ -10,17 +10,16 @@
 // has to quote the command that brought the person there. Any other match is a sentence to rewrite,
 // not a row to add here.
 //
-// It reads two places. The message catalogues, where only the `cli` namespace may match. And the
+// It reads three places. The message catalogues, where only the `cli` namespace may match. The
 // source under `components/`, where a command hard-coded into a page is the same defect; there each
 // file that still shows one is a row in COMPONENT_EXCEPTIONS with its reason and its exact count, so
-// a NEW one fails, and a removed one fails until its row goes too.
+// a NEW one fails, and a removed one fails until its row goes too. And the source under `lib/`, kept
+// the same way in LIB_EXCEPTIONS, because a sentence built there can reach a page as well: the
+// cluster drawer's copyable kubeconfig row and the gitops-bump refusal both did.
 //
-// Two exceptions are not in `components/` and are not read here, because `lib/` is mostly text the
-// CLI and the API answer with: the cluster drawer's copyable `alethia cluster kubeconfig` row
-// (`lib/clusters/kubeconfig-access.ts`, which `alethia cluster get` prints from too; the Clusters
-// redesign replaces it) and the gitops-bump refusal's "(alethia login)"
-// (`lib/addons/gitops-bump/service.ts`, also returned to the CLI and MCP; waits on the agent-surface
-// decision).
+// In `lib/` only the command form (`alethia <verb>`) is read. An `ALETHIA_*` name there is the code
+// reading its own configuration (`process.env.ALETHIA_…`, 200-odd lines), which no person is told to
+// type; reading it would bury the one sentence that matters under rows that never change.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -47,7 +46,11 @@ const CLI_TEXT = /\balethia [a-z]|\bALETHIA_[A-Z]/;
 /** The namespaces that may quote a command: the CLI sign-in hand-off. */
 const ALLOWED_NAMESPACES: ReadonlySet<string> = new Set(["cli"]);
 
+/** The command form alone, for `lib/` (see the header: an `ALETHIA_*` name there is configuration). */
+const CLI_COMMAND = /\balethia [a-z]/;
+
 const COMPONENTS = join(__dirname, "../../components");
+const LIB = join(__dirname, "../../lib");
 
 /**
  * Files under `components/` that still show a command, each with why and how many lines. The count
@@ -76,12 +79,51 @@ const COMPONENT_EXCEPTIONS: Readonly<Record<string, { lines: number; reason: str
 	},
 };
 
-/** Every .ts/.tsx file under a directory, recursively, as paths relative to `components/`. */
-function sources(dir: string): string[] {
+/**
+ * Files under `lib/` whose text names a command, each with where that text goes and how many lines.
+ * Most is answered to the CLI, an agent or a developer, who do type commands; the rows marked
+ * "console" are the ones a page shows, and each names what replaces it.
+ */
+const LIB_EXCEPTIONS: Readonly<Record<string, { lines: number; reason: string }>> = {
+	"clusters/kubeconfig-access.ts": {
+		lines: 2,
+		reason: "Console: the cluster drawer's copyable kubeconfig row, which `alethia cluster get` prints too. The Clusters redesign replaces it.",
+	},
+	"addons/gitops-bump/service.ts": {
+		lines: 1,
+		reason: "Console, CLI and MCP: the refusal's \"(alethia login)\". Waits on the agent-surface decision.",
+	},
+	"seed/catalog.ts": {
+		lines: 2,
+		reason: "The demo data's job logs, which echo the command the runner ran, as a real log does.",
+	},
+	"evidence/export-bundle.ts": {
+		lines: 1,
+		reason: "The README inside an exported evidence bundle, read by an auditor offline, outside the console.",
+	},
+	"auth/cli-device-code.ts": {
+		lines: 1,
+		reason: "A refusal answered to the CLI during its own device sign-in.",
+	},
+	"cli/version.ts": { lines: 1, reason: "The update hint answered to an outdated CLI." },
+	"openapi/document.ts": { lines: 2, reason: "The API reference, for developers: how a device-login token is obtained." },
+	"openapi/operations.ts": { lines: 1, reason: "The API reference: which CLI command reads this operation." },
+	"ai/agent-discovery/documents.ts": { lines: 1, reason: "Instructions published for coding agents, which run the CLI." },
+	"ai/mcp/surface.ts": { lines: 2, reason: "MCP tool descriptions, read by an agent: the CLI command each tool matches." },
+	"ai/mcp/identity/audit-stream.ts": { lines: 1, reason: "An MCP tool description: the CLI command it matches." },
+	"ai/mcp/identity/scim.ts": { lines: 1, reason: "An MCP tool description: the CLI command it matches." },
+	"git/pr-loop/summary.ts": {
+		lines: 1,
+		reason: "A comment on the developer's pull request on GitHub, where the CLI is the tool at hand.",
+	},
+};
+
+/** Every .ts/.tsx file under `dir`, recursively, as paths relative to `root`. */
+function sources(dir: string, root: string = dir): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 		const path = join(dir, entry.name);
-		if (entry.isDirectory()) return sources(path);
-		return /\.tsx?$/.test(entry.name) ? [relative(COMPONENTS, path)] : [];
+		if (entry.isDirectory()) return sources(path, root);
+		return /\.tsx?$/.test(entry.name) ? [relative(root, path)] : [];
 	});
 }
 
@@ -90,16 +132,21 @@ function isComment(line: string): boolean {
 	return /^\s*(\/\/|\/\*|\*)/.test(line);
 }
 
-/** How many non-comment lines of each `components/` file match, for the files with any. */
-function componentMatches(): Record<string, number> {
+/** How many non-comment lines of each file under `root` match `pattern`, for the files with any. */
+function matchesUnder(root: string, pattern: RegExp): Record<string, number> {
 	const out: Record<string, number> = {};
-	for (const file of sources(COMPONENTS)) {
-		const lines = readFileSync(join(COMPONENTS, file), "utf8")
+	for (const file of sources(root)) {
+		const lines = readFileSync(join(root, file), "utf8")
 			.split("\n")
-			.filter((line) => !isComment(line) && CLI_TEXT.test(line));
+			.filter((line) => !isComment(line) && pattern.test(line));
 		if (lines.length > 0) out[file] = lines.length;
 	}
 	return out;
+}
+
+/** An exceptions table as `file → lines`, the shape {@link matchesUnder} answers in. */
+function counts(table: Readonly<Record<string, { lines: number }>>): Record<string, number> {
+	return Object.fromEntries(Object.entries(table).map(([file, row]) => [file, row.lines]));
 }
 
 describe("console messages carry no CLI command text", () => {
@@ -120,7 +167,15 @@ describe("console messages carry no CLI command text", () => {
 	}
 
 	it("components/: only the recorded files show a command, each exactly as often as recorded", () => {
-		const expected = Object.fromEntries(Object.entries(COMPONENT_EXCEPTIONS).map(([file, row]) => [file, row.lines]));
-		expect(componentMatches()).toEqual(expected);
+		expect(matchesUnder(COMPONENTS, CLI_TEXT)).toEqual(counts(COMPONENT_EXCEPTIONS));
+	});
+
+	it("lib/: only the recorded files name a command, each exactly as often as recorded", () => {
+		expect(matchesUnder(LIB, CLI_COMMAND)).toEqual(counts(LIB_EXCEPTIONS));
+	});
+
+	it("lib/'s matcher reads a command and leaves configuration names alone", () => {
+		expect(CLI_COMMAND.test("Sign in as yourself (alethia login).")).toBe(true);
+		expect(CLI_COMMAND.test("process.env.ALETHIA_STORAGE_BUCKET")).toBe(false);
 	});
 });
