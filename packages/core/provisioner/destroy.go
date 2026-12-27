@@ -208,13 +208,27 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 	}
 	prepareAWSNetworkForDestroy(ctx, out, awsScope)
 
+	// Civo: the volumes the cluster's storage driver created outlive the cluster and hold its
+	// network, so they are deleted alongside the destroy (destroy_civo_volumes.go). The scope is read
+	// from the state, which a failed apply leaves complete where it leaves the outputs empty.
+	civoScope := civoVolumeScope{}
+	if params.Provider == "civo" {
+		st, serr := wd.tf.ShowStateJSON(ctx)
+		if serr != nil {
+			fmt.Fprintf(out, "   Warning: could not read the state to find the cluster's Civo volumes: %v\n", serr)
+		}
+		civoScope = civoVolumeScopeFromState(params.Provider, st)
+	}
+
 	if params.PlanFile != "" {
 		// The reviewed teardown, and only it. No retry: tofu refuses to apply a saved plan twice once
 		// the state has moved, and the only other way to retry is a fresh `tofu destroy`, which is a
 		// teardown nobody reviewed. A failure here is reported, and the remedy is a new destroy plan.
 		fmt.Fprintln(out, "   Destroying Cloud Resources from the reviewed destroy plan (this may take 10-15 mins)...")
 		jobctl.Note(params.Phase, jobctl.PhaseApply)
-		err = applyRecorded(ctx, wd.tf, params.PlanFile, out, nil, params.ApplyProgress)
+		err = destroyWithCivoVolumeSweep(ctx, out, civoScope, false, func() error {
+			return applyRecorded(ctx, wd.tf, params.PlanFile, out, nil, params.ApplyProgress)
+		})
 		if err := destroyOutcomeError(rel, err); err != nil {
 			return err
 		}
@@ -226,7 +240,7 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 
 	fmt.Fprintln(out, "   Destroying Cloud Resources (this may take 10-15 mins)...")
 	jobctl.Note(params.Phase, jobctl.PhaseApply)
-	err = wd.tf.Destroy(ctx, wd.varFile)
+	err = destroyWithCivoVolumeSweep(ctx, out, civoScope, true, func() error { return wd.tf.Destroy(ctx, wd.varFile) })
 	err = retryDestroyAfterCNIReap(ctx, out, awsScope, err, func() error { return wd.tf.Destroy(ctx, wd.varFile) })
 
 	// ONE RETRY, AND ONLY AFTER THE BLOCKER WAS ACTUALLY CLEARED.
@@ -244,7 +258,9 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 		func() releaseOutcome {
 			return releaseLoadBalancersBeforeDestroy(ctx, provider, vc, params.Provider, params.TalosMint, wd, out)
 		},
-		func() error { return wd.tf.Destroy(ctx, wd.varFile) })
+		func() error {
+			return destroyWithCivoVolumeSweep(ctx, out, civoScope, false, func() error { return wd.tf.Destroy(ctx, wd.varFile) })
+		})
 	if err := destroyOutcomeError(rel, err); err != nil {
 		return err
 	}
