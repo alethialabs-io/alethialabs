@@ -25,7 +25,7 @@ WORKDIR /home/runner
 # disregards the lock file and re-resolves against the registry. With it, the image would bake whatever
 # was newest at BUILD time while the e2e nightly resolved separately — so the run that proves
 # production works would install a different provider set than production ships (#1259).
-RUN for d in aws azure gcp alibaba hetzner; do \
+RUN for d in aws azure gcp alibaba hetzner civo; do \
       echo "Pre-initializing ${d} template (providers + modules)..." && \
       (cd "/home/runner/project-templates/${d}" && tofu init -backend=false -input=false) ; \
     done

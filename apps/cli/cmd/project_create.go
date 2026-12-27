@@ -533,6 +533,9 @@ func runProjectCreate(c apiClient, p *Printer, params api.CreateProjectParams, d
 	if err != nil {
 		return projectCreateError(err)
 	}
+	if project == nil {
+		return errAnswerLacks("project", "alethia project list")
+	}
 	return p.Result(MutationResult{ID: project.ID, Kind: "project", Action: ResultCreated, Object: project},
 		func(w io.Writer) { _ = renderProjectCard(w, ui.FormatTable, project) })
 }

@@ -29,7 +29,7 @@ on:
       - 'scripts/ci/plan-shape.mjs'
       - 'scripts/ci/migration-plans.sh'
 
-# The customer project templates (infra/templates/project/{aws,gcp,azure,hetzner,alibaba}) are
+# The customer project templates (infra/templates/project/{aws,gcp,azure,hetzner,alibaba,civo}) are
 # applied at provision time by the runner, NOT by this repo's CI. So this workflow gates them with
 # credential-free static checks: fmt + validate + tflint + Trivy misconfig + the plan-out-safety
 # guard (below). No apply.
@@ -152,7 +152,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cloud: [aws, gcp, azure, hetzner, alibaba, local]
+        cloud: [aws, gcp, azure, hetzner, alibaba, civo, local]
         tofu: ${{ fromJSON(needs.engines.outputs.versions) }}
     steps:
       - uses: actions/checkout@v7
