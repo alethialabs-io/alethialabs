@@ -78,14 +78,6 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F5
-    file: apps/console/i18n/messages/en/access.json
-    count: 9
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/agent.json
-    count: 10
-    lifts: "#10094"
-  - rule: F5
     file: apps/console/i18n/messages/en/alerts.json
     count: 5
     lifts: "#10094"
@@ -135,20 +127,8 @@ entries:
     count: 5
     lifts: "#10094"
   - rule: F5
-    file: apps/console/i18n/messages/en/plans.json
-    count: 14
-    lifts: "#10094"
-  - rule: F5
     file: apps/console/i18n/messages/en/projects.json
     count: 4
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/runners.json
-    count: 11
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/settings.json
-    count: 15
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/shell.json

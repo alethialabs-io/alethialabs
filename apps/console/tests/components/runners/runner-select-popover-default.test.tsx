@@ -144,7 +144,7 @@ describe("RunnerSelectPopover — nothing to run the job (R6 C-21)", () => {
 		h.isError = true;
 		render(picker(vi.fn()));
 		fireEvent.click(screen.getByRole("button", { name: "Plan" }));
-		expect(screen.getByRole("alert").textContent).toContain("couldn");
+		expect(screen.getByRole("alert").textContent).toContain("Couldn't load your runners");
 		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 		expect(h.refetch).toHaveBeenCalled();
 		expect(screen.getByRole("button", { name: "Confirm" }).hasAttribute("disabled")).toBe(true);
