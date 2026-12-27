@@ -2379,6 +2379,47 @@ BEGIN
            OR org_id = current_setting('app.current_owner', true)::uuid);
 END $$;
 
+-- environment_pending_exceptions and org_exception_policy (#10095, S4): ORG-BOUNDED, the
+-- apply_approvals shape above. A renewal is made and consumed by any person the PDP lets deploy the
+-- project, and the limit is read by everyone who grants an exception, so both are visible in the org
+-- they belong to. Read and written under the app role in the caller's scope; the deploy that consumes
+-- a renewal does so in its own scoped transaction. NULL GUCs deny.
+DO $$
+DECLARE tbl TEXT;
+BEGIN
+  FOR tbl IN SELECT unnest(ARRAY['environment_pending_exceptions', 'org_exception_policy']) LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS owner_all ON public.%I', tbl);
+    EXECUTE format(
+      'CREATE POLICY owner_all ON public.%I FOR ALL
+         USING (org_id = current_setting(''app.current_org'', true)::uuid
+                OR org_id = current_setting(''app.current_owner'', true)::uuid)
+         WITH CHECK (org_id = current_setting(''app.current_org'', true)::uuid
+                OR org_id = current_setting(''app.current_owner'', true)::uuid)', tbl);
+  END LOOP;
+END $$;
+
+-- A renewal names an environment, and RLS checks only org_id: a row naming another org's environment
+-- would hand that org's next deploy an exception it never granted. Refused by the database, on the
+-- service role too (the gitops_credential_bindings shape).
+CREATE OR REPLACE FUNCTION public.environment_pending_exceptions_bind_org()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.project_environments e
+                  WHERE e.id = NEW.environment_id AND e.org_id = NEW.org_id
+                    AND e.project_id = NEW.project_id) THEN
+    RAISE EXCEPTION 'environment_pending_exceptions: environment % is not in org %', NEW.environment_id, NEW.org_id
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS environment_pending_exceptions_bind_org ON public.environment_pending_exceptions;
+CREATE TRIGGER environment_pending_exceptions_bind_org
+  BEFORE INSERT OR UPDATE OF org_id, project_id, environment_id ON public.environment_pending_exceptions
+  FOR EACH ROW EXECUTE FUNCTION public.environment_pending_exceptions_bind_org();
+
 -- agent_oauth_grants: USER **AND** ORG, the kubeconfig_mint_requests shape. A grant is one person's
 -- consent to one client; a teammate has no reason to read it and, through the app role, could
 -- otherwise widen or delete it. Resolving a token's grant on the MCP request path is expected to

@@ -77,3 +77,4 @@ export * from "./gitops-credential-bindings";
 export * from "./cli-idempotency";
 export * from "./inspector";
 export * from "./connector-pairings";
+export * from "./verify-exceptions";

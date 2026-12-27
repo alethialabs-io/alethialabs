@@ -1555,6 +1555,13 @@
       "when": 1798293306621,
       "tag": "0221_alerts_repair",
       "breakpoints": true
+    },
+    {
+      "idx": 222,
+      "version": "7",
+      "when": 1798334735792,
+      "tag": "0222_verify_exception_renewals",
+      "breakpoints": true
     }
   ]
 }
