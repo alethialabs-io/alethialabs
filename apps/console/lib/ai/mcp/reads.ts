@@ -30,6 +30,8 @@ import { type VouchedKey, verifyReceiptSignature } from "@/lib/evidence/receipt-
 import type { SignedReceipt } from "@/types/jsonb.types";
 import type { ConnectedAgent } from "@/lib/agents/grants";
 import type { AlertRecord } from "@/lib/queries/alerts-feed";
+import type { JobRelated } from "@/lib/jobs/related";
+import type { JobApproval } from "@/lib/rpc/procedures/jobs";
 import type { ApprovalDetail, ApprovalListItem } from "@/lib/queries/approvals";
 import { decodeKeysetCursor, type KeysetPosition } from "@/lib/queries/keyset";
 import { decodeListCursor, encodeListCursor, seekPage } from "./list-cursor";
@@ -166,6 +168,11 @@ export interface ReadDeps {
 	listAgentConnections(): Promise<ConnectedAgent[]>;
 	getProject(projectId: string): Promise<ReadOut<"get_project">>;
 	getJob(jobId: string): Promise<ReadOut<"get_job">>;
+	/**
+	 * What surrounds a job (`readJobConnections`): its related jobs and its approval request. Null when
+	 * the job is not visible. Read-only.
+	 */
+	getJobConnections(jobId: string): Promise<{ related: JobRelated; approval: JobApproval | null } | null>;
 	getDrift(projectId: string, environmentId: string | undefined): Promise<ReadOut<"get_drift_posture">>;
 	getCloudInventory(cloudIdentityId: string): Promise<ReadOut<"get_cached_resources">>;
 	getScan(jobId: string): Promise<InferToolOutput<ScannerToolSet["get_scan_result"]>>;
@@ -570,12 +577,14 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					const job = await deps.getJob(id);
 					// The in-app read answers a missing job with `{ error }` alone; a found job has an id.
 					if (job.id === undefined) throw notFound("job");
+					const connections = await deps.getJobConnections(id);
 					return {
 						kind,
 						resource: {
 							...job,
 							created_at: isoOrNull(job.created_at),
 							completed_at: isoOrNull(job.completed_at),
+							...(connections === null ? {} : { related: connections.related, approval: connections.approval }),
 						},
 					};
 				}

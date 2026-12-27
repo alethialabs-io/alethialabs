@@ -20,7 +20,7 @@ vi.mock("@/lib/cli/project-access", () => ({ cliViewableProjectIds: vi.fn() }));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(async (_actor: unknown, fn: (tx: string) => unknown) => fn("tx")) }));
 vi.mock("@/lib/queries/approvals", () => ({ queryApprovalsPage: vi.fn(), readApprovalDetail: vi.fn() }));
 vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsPage: vi.fn(), readAlert: vi.fn() }));
-vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobConnections: vi.fn(), readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/agents", () => ({ readConnectedAgents: vi.fn() }));
 vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));

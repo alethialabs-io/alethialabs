@@ -537,6 +537,47 @@ export const RESOURCE_SCHEMAS = {
 		project_id: nullableString,
 		created_at: timestamp,
 		completed_at: timestamp,
+		related: z
+			.strictObject({
+				chain: z
+					.array(
+						z.strictObject({
+							id: z.string(),
+							job_type: z.string(),
+							status: z.string(),
+							destroy_plan: z.boolean(),
+							created_at: z.string(),
+						}),
+					)
+					.describe("Plan, then the deploy or destroy that applied it, then the drift checks after it, oldest first."),
+				rerun_of: nullableString.describe("The job this one re-ran."),
+				rerun_as: nullableString.describe("The newest job that re-ran this one."),
+				typical_seconds: z.number().nullable().describe("Median duration of recent successful runs like this one; null when there are too few."),
+				typical_runs: z.number().int(),
+				design_since: z
+					.strictObject({ writes: z.number().int(), last_at: nullableString })
+					.nullable()
+					.describe("Design writes to the environment since the job was queued: what a re-plan would pick up."),
+			})
+			.optional()
+			.describe("What surrounds the job, as the Jobs page's Details tab shows it."),
+		approval: z
+			.strictObject({
+				id: z.string(),
+				plan_job_id: nullableString,
+				plan_sha256: z.string(),
+				operation: z.string(),
+				status: z.string(),
+				requested_at: z.string(),
+				expires_at: z.string(),
+				decided_at: nullableString,
+				consumed_job_id: nullableString,
+			})
+			.nullable()
+			.optional()
+			.describe(
+				"The approval request the job carries: the newest one asked of a succeeded plan, or the one a deploy or destroy used. Reading it never decides it; only a person can, in the console.",
+			),
 	}),
 	drift: z.strictObject({
 		has_data: z.boolean().describe("False until drift detection has run for the project."),

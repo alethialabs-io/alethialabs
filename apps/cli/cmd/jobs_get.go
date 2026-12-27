@@ -85,6 +85,17 @@ type jobGetter interface {
 type jobView struct {
 	*api.ProvisionJob
 	Warnings []string `json:"warnings"`
+	// Related is the job's plan → deploy → drift-check chain, re-run lineage and typical duration;
+	// Approval is the approval request it carries. Both are what the console's Details and Approval
+	// tabs show, and both are omitted when the control plane could not be asked.
+	Related  *api.JobRelated  `json:"related,omitempty"`
+	Approval *api.JobApproval `json:"approval,omitempty"`
+}
+
+// jobRelatedGetter reads what surrounds a job. A separate interface from jobGetter so a client that
+// cannot answer it still shows the job itself.
+type jobRelatedGetter interface {
+	GetJobRelated(jobID string) (*api.JobConnections, error)
 }
 
 // runJobGet fetches one job and returns it with its warnings.
@@ -93,7 +104,16 @@ func runJobGet(client jobGetter, jobID string) (*jobView, error) {
 	if err != nil {
 		return nil, jobLookupError(err, jobID)
 	}
-	return &jobView{ProvisionJob: job, Warnings: jobWarnings(job)}, nil
+	view := &jobView{ProvisionJob: job, Warnings: jobWarnings(job)}
+	if rc, ok := client.(jobRelatedGetter); ok {
+		// The job is the answer; its neighbours are context. A control plane too old to serve them
+		// (or a failed read) leaves them out rather than failing a read that otherwise worked.
+		if conn, err := rc.GetJobRelated(jobID); err == nil && conn != nil {
+			view.Related = &conn.Related
+			view.Approval = conn.Approval
+		}
+	}
+	return view, nil
 }
 
 // jobLookupError adds the next step to a failed read of one job.
@@ -111,7 +131,8 @@ func jobLookupError(err error, jobID string) error {
 // csv rows have no cell for a sentence, so for those two the warnings follow on stderr, where a
 // person sees them and a parser of stdout never meets them.
 func (v *jobView) print(p *Printer) error {
-	if err := ui.RenderCard(p.Out, p.Format, "Job "+v.ID, jobFieldRows(v.ProvisionJob), v); err != nil {
+	rows := append(jobFieldRows(v.ProvisionJob), jobRelatedRows(v.Related, v.Approval, v.ID)...)
+	if err := ui.RenderCard(p.Out, p.Format, "Job "+v.ID, rows, v); err != nil {
 		return err
 	}
 	if p.Format != ui.FormatJSON {
@@ -342,4 +363,53 @@ func costMonthlyTotal(cb map[string]interface{}) (float64, bool) {
 func init() {
 	addJobSelectorFlags(jobsGetCmd, &jobsGetSelector)
 	jobsCmd.AddCommand(jobsGetCmd)
+}
+
+// jobRelatedRows are the card rows for what surrounds job self: its approval request, its re-run
+// lineage, the chain it belongs to and how long runs like it usually take. Present-only, like the
+// rest of the card.
+func jobRelatedRows(rel *api.JobRelated, approval *api.JobApproval, self string) [][]string {
+	var rows [][]string
+	if approval != nil {
+		line := fmt.Sprintf("%s %s, %s", approval.Operation, approval.Status, approval.ID)
+		if approval.Status == "pending" {
+			expires := approval.ExpiresAt
+			if t, err := time.Parse(time.RFC3339Nano, expires); err == nil {
+				expires = jobStamp(t)
+			}
+			line += ", expires " + expires
+		}
+		rows = append(rows, []string{"Approval", line})
+	}
+	if rel == nil {
+		return rows
+	}
+	if rel.RerunOf != nil {
+		rows = append(rows, []string{"Re-run of", *rel.RerunOf})
+	}
+	if rel.RerunAs != nil {
+		rows = append(rows, []string{"Re-run as", *rel.RerunAs})
+	}
+	if len(rel.Chain) > 1 {
+		steps := make([]string, 0, len(rel.Chain))
+		for _, j := range rel.Chain {
+			label := jobTypeLabels[j.JobType]
+			if label == "" {
+				label = j.JobType
+			}
+			step := fmt.Sprintf("%s %s (%s)", label, j.Status, ui.TruncID(j.ID))
+			if j.ID == self {
+				step = "this job: " + step
+			}
+			steps = append(steps, step)
+		}
+		rows = append(rows, []string{"Chain", strings.Join(steps, " -> ")})
+	}
+	if rel.TypicalSeconds != nil {
+		rows = append(rows, []string{"Typical duration", fmt.Sprintf("%s over %d runs", format.Duration(time.Duration(*rel.TypicalSeconds*float64(time.Second))), rel.TypicalRuns)})
+	}
+	if rel.DesignSince != nil && rel.DesignSince.Writes > 0 {
+		rows = append(rows, []string{"Design changed since", fmt.Sprintf("%d writes; a re-plan picks them up", rel.DesignSince.Writes)})
+	}
+	return rows
 }
