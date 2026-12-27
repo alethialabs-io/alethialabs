@@ -143,6 +143,7 @@ export default defineConfig({
 				"lib/queries/classification.ts",
 				"lib/queries/cluster-for-env.ts",
 				"lib/queries/evidence.ts",
+				"lib/queries/evidence-export.ts",
 				"lib/queries/projects.ts",
 				"lib/queries/runner-usage.ts",
 				"lib/queries/usage-counts.ts",
