@@ -14,6 +14,19 @@
 import type { AlertEventContext } from "@/types/jsonb.types";
 import { JOB_FAILURE_KEYS, USAGE_THRESHOLD_KEY } from "./catalog";
 
+/** The built-in alert a destination raises when it stops delivering (lib/alerts/builtin.ts). */
+export const DESTINATION_FAILING_KEY = "system.alerts.destination_failing";
+
+/** The built-in alert a rule raises when it sends far more than usual (lib/alerts/rule-stats.ts). */
+export const RULE_NOISY_KEY = "system.alerts.rule_noisy";
+
+/**
+ * The built-in alert an organization raises when its plan no longer includes alerting while rules
+ * still match (alerts SPEC D5, lib/alerts/plan-gate.ts): sending stops, the rules are kept, and the
+ * owners and admins are told once.
+ */
+export const ALERTING_PAUSED_KEY = "system.alerts.paused";
+
 /** The emit keys of the signals that open an alert, with whether the condition ends on its own. */
 export const ALERT_SIGNALS: ReadonlyMap<string, { selfResolving: boolean }> = new Map<
 	string,
@@ -39,8 +52,9 @@ export const ALERT_SIGNALS: ReadonlyMap<string, { selfResolving: boolean }> = ne
 	[USAGE_THRESHOLD_KEY, { selfResolving: false }],
 	["system.audit_stream.state_changed", { selfResolving: true }],
 	// Built in: the "Problems with alerting" rule, which nobody can edit or turn off.
-	["system.alerts.destination_failing", { selfResolving: true }],
-	["system.alerts.rule_noisy", { selfResolving: true }],
+	[DESTINATION_FAILING_KEY, { selfResolving: true }],
+	[RULE_NOISY_KEY, { selfResolving: true }],
+	[ALERTING_PAUSED_KEY, { selfResolving: true }],
 ]);
 
 /** The notices: told to the rules that ask, never an alert. */

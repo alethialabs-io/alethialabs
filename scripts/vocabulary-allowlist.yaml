@@ -282,7 +282,7 @@ entries:
     reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
   - file: apps/console/i18n/messages/en/alerts.json
     phrase: "team"
-    count: 6
+    count: 7
     reason: "Microsoft Teams, the alert channel"
   - file: apps/console/i18n/messages/en/evidence.json
     phrase: "infrastructure"

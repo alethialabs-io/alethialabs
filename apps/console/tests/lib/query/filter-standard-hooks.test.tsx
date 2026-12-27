@@ -18,7 +18,7 @@
 // one product" is exactly the claim that they all answer them the same way.
 //
 // The surfaces #4890 lifted (alerts × 2 — the delivery ledger left for keyset paging in #7489, and
-// its paging is driven in tests/components/alerts/activity-keyset.test.tsx) are here. Runners left for
+// left the Alerts page with its Activity section) are here. Runners left for
 // keyset paging in #7484, and its paging is driven in tests/components/runners/runners-list-paging.test.tsx.
 // Members, teams and access left in LST-8 (#7490): they page through the ONE keyset hook,
 // `useKeysetList`, whose own test (tests/lib/query/use-keyset-list.test.tsx) drives the same two facts

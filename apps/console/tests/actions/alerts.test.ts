@@ -22,6 +22,7 @@ vi.mock("@/lib/crypto/secrets", () => ({
 }));
 vi.mock("@/lib/alerts/channels", () => ({ getChannelSender: vi.fn() }));
 vi.mock("@/lib/alerts/rule-cache", () => ({ invalidateOrgRules: vi.fn() }));
+vi.mock("@/lib/alerts/dispatch", () => ({ dispatchDeliveries: vi.fn(async () => undefined) }));
 vi.mock("@/lib/alerts/lifecycle", () => ({
 	resolveAlertsForRule: vi.fn(async () => []),
 	acknowledgeAlert: vi.fn(),
@@ -45,6 +46,7 @@ import {
 	addChannel,
 	createPolicy,
 	deleteChannel,
+	retryDelivery,
 	deletePolicy,
 	reopenAlerts,
 	resolveAlerts,
@@ -114,8 +116,18 @@ beforeEach(() => {
  * `.set()`/`.values()`/`.where()` are captured.
  */
 function mockDb(
-	{ selectRows = [], returningRows = [] }: { selectRows?: unknown[]; returningRows?: unknown[] } = {},
+	{
+		selectRows = [],
+		returningRows = [],
+		selectQueue = [],
+	}: {
+		selectRows?: unknown[];
+		returningRows?: unknown[];
+		/** Answers for the first awaited reads, in order; `selectRows` answers every read after them. */
+		selectQueue?: unknown[][];
+	} = {},
 ) {
+	const queue = [...selectQueue];
 	const setSpy = vi.fn();
 	const valuesSpy = vi.fn();
 	const whereSpy = vi.fn();
@@ -149,7 +161,7 @@ function mockDb(
 			return Promise.resolve([]);
 		},
 		transaction: (fn: (tx: unknown) => unknown) => fn(db),
-		then: (resolve: (v: unknown) => void) => resolve(selectRows),
+		then: (resolve: (v: unknown) => void) => resolve(queue.shift() ?? selectRows),
 	});
 	vi.mocked(getServiceDb).mockReturnValue(db as never);
 	return { setSpy, valuesSpy, whereSpy, executeSpy };
@@ -481,6 +493,25 @@ describe("endSigningOverlap", () => {
 	});
 });
 
+describe("retryDelivery", () => {
+	const D = "33333333-3333-4333-8333-333333333333";
+
+	it("sends a given-up delivery once more, now", async () => {
+		const { setSpy } = mockDb({ returningRows: [{ id: D }] });
+		expect(await retryDelivery({ id: D })).toEqual({ ok: true, data: { id: D } });
+		expect(setSpy).toHaveBeenCalledWith(expect.objectContaining({ status: "pending", next_attempt_at: null }));
+		const { dispatchDeliveries } = await import("@/lib/alerts/dispatch");
+		expect(dispatchDeliveries).toHaveBeenCalledWith([{ id: D }]);
+	});
+
+	it("refuses a delivery that is not given up (the guarded update matched nothing)", async () => {
+		mockDb({ returningRows: [] });
+		const res = await retryDelivery({ id: D });
+		expect(res.ok).toBe(false);
+		if (!res.ok) expect(res.error.kind).toBe("conflict");
+	});
+});
+
 describe("channel toggles", () => {
 	it("deleteChannel removes the row", async () => {
 		const { whereSpy } = mockDb({ returningRows: [{ id: CH }] });
@@ -494,6 +525,13 @@ describe("channel toggles", () => {
 			ok: false,
 			error: { kind: "not-found", message: "Channel not found." },
 		});
+	});
+
+	it("deleteChannel refuses the built-in Owners and admins destination, which the delete skips", async () => {
+		mockDb({ returningRows: [], selectRows: [{ id: CH }] });
+		const res = await deleteChannel({ id: CH });
+		expect(res.ok).toBe(false);
+		if (!res.ok) expect(res.error.kind).toBe("conflict");
 	});
 
 	it("a non-uuid id is a validation result, and nothing is written", async () => {
@@ -657,6 +695,20 @@ describe("createPolicy", () => {
 		expect(invalidateOrgRules).not.toHaveBeenCalled();
 	});
 
+	it("a rule with no destination is created: its alerts reach in-app, and nothing is bound", async () => {
+		const { valuesSpy } = mockDb({ selectRows: [], returningRows: [{ id: "rule-3" }] });
+		expect(await createPolicy({ ...base, channels: [] } as never)).toEqual({ ok: true, data: { id: "rule-3" } });
+		expect(valuesSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it("a notices-only rule with no destination is refused on its channels field", async () => {
+		const { valuesSpy } = mockDb({ selectRows: [], returningRows: [{ id: "rule-4" }] });
+		const result = await createPolicy({ ...base, event_patterns: ["system.job.succeeded"], channels: [] } as never);
+		expect(result).toMatchObject({ ok: false, error: { kind: "validation" } });
+		expect(JSON.stringify(result)).toContain("Notices never appear in-app");
+		expect(valuesSpy).not.toHaveBeenCalled();
+	});
+
 	it("allows authz.* patterns when advancedAlerting is enabled", async () => {
 		vi.mocked(authorize).mockResolvedValue(
 			actor({ entitlements: { alerting: true, advancedAlerting: true } }) as never,
@@ -793,6 +845,31 @@ describe("turnOnRecommendedRules", () => {
 		expect(valuesSpy).not.toHaveBeenCalled();
 	});
 
+	it("turns on only the picked rules, sent to Owners and admins and to the org's own destinations", async () => {
+		const OTHER = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+		// In order: the ownership check (one row per asked id), the org's rule names, its Owners and admins.
+		const { valuesSpy } = mockDb({
+			selectQueue: [[{ id: OTHER }], [], [{ id: CH }]],
+			returningRows: [{ id: CH, name: "Clusters down" }],
+		});
+		const result = await turnOnRecommendedRules({ ids: ["R4"], alsoTo: [OTHER, OTHER] });
+		expect(result.ok).toBe(true);
+		// The destination exists, so the writes are the rules, then their bindings.
+		const [rules, bindings] = valuesSpy.mock.calls.map((c) => c[0]);
+		expect(rules).toEqual([expect.objectContaining({ name: "Clusters down" })]);
+		expect(bindings).toEqual([
+			{ rule_id: CH, channel_id: CH },
+			{ rule_id: CH, channel_id: OTHER },
+		]);
+	});
+
+	it("refuses an unknown rule id and a destination outside the org, creating nothing", async () => {
+		const { valuesSpy } = mockDb({ selectRows: [] });
+		expect((await turnOnRecommendedRules({ ids: ["R9"] })).ok).toBe(false);
+		expect((await turnOnRecommendedRules({ alsoTo: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"] })).ok).toBe(false);
+		expect(valuesSpy).not.toHaveBeenCalled();
+	});
+
 	it("is refused without manage_alerts", async () => {
 		vi.mocked(authorize).mockRejectedValue(new UnauthorizedError());
 		mockDb();
@@ -848,7 +925,16 @@ describe("triage: acknowledge, snooze, resolve, reopen", () => {
 		expect(acknowledgeAlert).not.toHaveBeenCalled();
 	});
 
-	it("is refused without manage_alerts", async () => {
+	// SPEC D4: acting on a raised alert is `respond_alerts`, which operators hold, not `manage_alerts`.
+	it("asks for respond_alerts, not manage_alerts", async () => {
+		mockDb();
+		vi.mocked(resolveAlertByPerson).mockResolvedValueOnce(changed);
+		await resolveAlerts({ ids: [A1] });
+		expect(authorize).toHaveBeenCalledWith("respond_alerts", { type: "alert" });
+		expect(authorize).not.toHaveBeenCalledWith("manage_alerts", expect.anything());
+	});
+
+	it("is refused without respond_alerts", async () => {
 		vi.mocked(authorize).mockRejectedValue(new UnauthorizedError());
 		mockDb();
 		expect((await resolveAlerts({ ids: [A1] })).ok).toBe(false);

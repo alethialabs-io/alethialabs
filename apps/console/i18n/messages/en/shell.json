@@ -13,9 +13,6 @@
 		"Settings": "Settings",
 		"Architecture": "Architecture",
 		"Environments": "Environments",
-		"Policies": "Policies",
-		"Channels": "Channels",
-		"Activity": "Activity",
 		"badge": {
 			"beta": "Beta",
 			"soon": "Soon"
