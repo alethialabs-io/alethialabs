@@ -377,6 +377,7 @@ export function CreateProjectScreen({
 	};
 
 	const create = useActionMutation(createAction, {
+		outcome: { on: "screen" },
 		invalidates: projectsChangedKeys(),
 		form: { target: wizard },
 		onSuccess: ({ project, seed }) => {

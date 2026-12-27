@@ -25,7 +25,7 @@ import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import {
 	type AiUsageSummary,
 	createCreditPackIntent,
@@ -210,7 +210,7 @@ export function CreditPackDialog({
 	function handleSuccess(paid: CreditPack | null = pack) {
 		onPurchased?.();
 		router.refresh();
-		toast.success(paid ? t("toastAdded", { credits: paid.credits }) : t("toastAddedGeneric"));
+		notify.done(paid ? t("toastAdded", { credits: paid.credits }) : t("toastAddedGeneric"), { subject: "credits:purchase" });
 		handleOpenChange(false);
 	}
 
