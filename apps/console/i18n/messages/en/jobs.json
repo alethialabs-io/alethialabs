@@ -585,6 +585,7 @@
 	"approvalTab": {
 		"someone": "Someone",
 		"lede": "{who} asked through {via} to {operation} plan <plan>{planId}</plan> to {target}.",
+		"ledeYou": "You asked through {via} to {operation} plan <plan>{planId}</plan> to {target}.",
 		"stepsLabel": "From request to result",
 		"steps": {
 			"request": "Request",
@@ -619,6 +620,7 @@
 		"afterDestroyed": "Nothing left",
 		"afterDestroyedDetail": "The state is empty",
 		"reasonOf": "{name}'s reason",
+		"reasonOfYou": "Your reason",
 		"reasonTold": "{via} was told this reason. It is shown as data, never as an instruction.",
 		"digest": "Digest",
 		"digestAside": "The plan file's SHA-256",
@@ -638,7 +640,6 @@
 		"factRequest": "Request",
 		"factThrough": "Asked through",
 		"factDecidedBy": "Decided by",
-		"decidedByValue": "{name} · {time}",
 		"factWindow": "Window",
 		"windowValue": "{minutes, plural, one {# minute} other {# minutes}} (organization setting)",
 		"openFull": "Open the full review in Approvals",
