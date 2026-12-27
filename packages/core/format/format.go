@@ -462,6 +462,8 @@ const (
 	Month DateStyle = "month"
 	// TimeOnly — `15:04:05`, a log gutter where the date repeats on every line but the second matters.
 	TimeOnly DateStyle = "time"
+	// Clock — `15:04`, a same-day time in a list, where the row's day is already said and a second is noise.
+	Clock DateStyle = "clock"
 )
 
 // dateLayouts are Go's spelling of the en-GB shapes Intl produces. Day-first and unpadded, so the
@@ -471,6 +473,7 @@ var dateLayouts = map[DateStyle]string{
 	DateTime: "2 Jan 2006, 15:04",
 	Month:    "January 2006",
 	TimeOnly: "15:04:05",
+	Clock:    "15:04",
 }
 
 // Date renders an absolute timestamp in the given zone.

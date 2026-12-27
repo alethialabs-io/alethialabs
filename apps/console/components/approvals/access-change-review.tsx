@@ -8,6 +8,7 @@
 // who asked and through what, the unverified note, the digest, and the decision. The breadcrumb names
 // it; the keys are the inbox's (A, D, C, ?).
 
+import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { accessChangeInboxPath } from "@/lib/approvals/paths";
@@ -25,6 +26,7 @@ import type { DecisionHandle } from "./approval-decision";
 import { ReadStates, UUID, useExpiryReread, useRaced } from "./approval-pane";
 import { ApprovalsKeys } from "./approvals-keys";
 import type { LinkCopyHandle } from "./link-copy";
+import { APPROVAL_REVIEW_MEASURE } from "./layout";
 
 /** The full review of access change `changeId`. */
 export function AccessChangeReview({ changeId, orgSlug }: { changeId: string; orgSlug: string }) {
@@ -53,7 +55,7 @@ export function AccessChangeReview({ changeId, orgSlug }: { changeId: string; or
 
 	if (!valid || !data) return <ReadStates valid={valid} error={read.error} refetch={() => void read.refetch()} />;
 	return (
-		<div className="space-y-4" data-testid="access-change-review">
+		<div className={cn("space-y-4", APPROVAL_REVIEW_MEASURE)} data-testid="access-change-review">
 			<div className="flex justify-end">
 				<ApprovalsKeys open={keysOpen} onOpenChange={setKeysOpen} />
 			</div>
