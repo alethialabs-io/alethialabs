@@ -362,9 +362,10 @@ describe("EvidenceClient — the two panes", () => {
 		});
 		renderPage(result(1, [stopped]));
 		await settle();
-		const dialog = await screen.findByRole("dialog");
-		// The window opens at once and its form waits on its own context read: wait for the form.
-		await waitFor(() => expect(dialog).toHaveTextContent("Deploy with an exception"));
+		// The window opens at once over its context read, then the form replaces it as a NEW dialog
+		// element: wait for that one, and read it, not the loading window found first.
+		await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Deploy with an exception"), { timeout: 5000 });
+		const dialog = screen.getByRole("dialog");
 		expect(dialog).toHaveTextContent("aws_iam_access_key.ci");
 		expect(screen.getByLabelText("Why it is acceptable")).toBeInTheDocument();
 		expect(dialog).toHaveTextContent("Your organization allows up to 7 days");
@@ -401,9 +402,10 @@ describe("EvidenceClient — the two panes", () => {
 		nav.search = `open=exception&job=${EXC_JOB}&mode=renew`;
 		renderPage(result(1, [withException(ENDS_SOON)]));
 		await settle();
-		const dialog = await screen.findByRole("dialog");
-		// The window opens at once and its form waits on its own context read: wait for the form.
-		await waitFor(() => expect(dialog).toHaveTextContent("Renew this exception"));
+		// The window opens at once over its context read, then the form replaces it as a NEW dialog
+		// element: wait for that one, and read it, not the loading window found first.
+		await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Renew this exception"), { timeout: 5000 });
+		const dialog = screen.getByRole("dialog");
 		expect(dialog).toHaveTextContent("Counted from the current end");
 		expect(screen.getByLabelText("Why it is still acceptable")).toHaveValue("Bucket replaced next week");
 		expect(screen.getByRole("button", { name: "24 hours" })).toBeInTheDocument();
