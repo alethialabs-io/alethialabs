@@ -32,5 +32,21 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ environmentId: envOf(s, org) }),
 			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
 		},
+		// One environment's earlier applies (S8), addressed by the environment. No seeded environment has
+		// a signed apply, so every answer is an empty walk and carries no marker of whose org it is; the
+		// claim is the outcome — the address, not the session, decides it. The visibility rule itself is
+		// driven with real applies in tests/integration/evidence-query.test.ts.
+		"evidence.history": {
+			kind: "gated",
+			reason: "no seeded environment has a signed apply, so the walk carries no org marker",
+			input: { environmentId: "00000000-0000-4000-8000-000000000000" },
+			enterprise: { x: "ok", y: "ok" },
+		},
+		// One environment's drift checks (S7): the same address and the same reveal.
+		"evidence.driftChecks": {
+			kind: "by-id",
+			input: (s, org) => ({ environmentId: envOf(s, org) }),
+			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
+		},
 	},
 };
