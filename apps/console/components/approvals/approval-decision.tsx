@@ -69,6 +69,7 @@ import { approvalSubject, OPERATION_VERB, requesterName } from "./approval-vocab
 import { useApprovalWords } from "./approval-words";
 import { KeyCap } from "./approvals-keys";
 import { LinkCopy } from "./link-copy";
+import { useDisplayZone } from "@/components/time/relative-time";
 
 /** The longest deny reason the server stores (`DECISION_REASON_MAX`). */
 export const REASON_MAX = 500;
@@ -183,6 +184,7 @@ function PendingDecision({
 	const t = useTranslations("approvals.decision");
 	const words = useApprovalWords();
 	const dateLocale = dateLocaleFor(useLocale());
+	const zone = useDisplayZone();
 	const formatLocale = useFormatLocale();
 	const via = requesterName(approval, words);
 	const verb = OPERATION_VERB[approval.operation];
@@ -195,7 +197,7 @@ function PendingDecision({
 	const confirms = (isDestroy || isProjectDelete) && typedName !== null;
 	const now = useSecondsClock();
 	const left = now === null ? null : remainingAt(approval.expires_at, now);
-	const until = formatDate(approval.expires_at, "datetime", undefined, dateLocale);
+	const until = formatDate(approval.expires_at, "datetime", zone, dateLocale);
 	const blockId = useId();
 
 	// Sign in again (§4–§5): known before the click from the read, flipping live; or refused at the click.
@@ -299,7 +301,7 @@ function PendingDecision({
 		return (
 			<div role="status" className="space-y-3" data-decision="expired-while-open">
 				<p className="text-ui-md text-text-primary">
-					{t("expiredWhileOpen", { at: formatDate(approval.expires_at, "datetime", undefined, dateLocale) })}
+					{t("expiredWhileOpen", { at: formatDate(approval.expires_at, "datetime", zone, dateLocale) })}
 				</p>
 				{onNext ? (
 					<Button variant="outline" onClick={onNext}>
@@ -378,7 +380,7 @@ function PendingDecision({
 				<Notice id={blockId} icon={blockIcon(block)} title={t(`block.${block.reason}.title`, { via, verb })}>
 					{t(`block.${block.reason}.body`, { via, verb })}
 					{sheet.blockSince && block.reason !== "self_approval" ? (
-						<> {t("blockSince", { since: formatDate(sheet.blockSince, "datetime", undefined, dateLocale) })}</>
+						<> {t("blockSince", { since: formatDate(sheet.blockSince, "datetime", zone, dateLocale) })}</>
 					) : null}
 				</Notice>
 			) : null}
