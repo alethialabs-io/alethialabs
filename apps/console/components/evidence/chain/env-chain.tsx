@@ -27,10 +27,12 @@ import {
 	ListChecks,
 	MoreHorizontal,
 	OctagonX,
+	UserCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useId } from "react";
 import { detectDriftAction, planEnvironmentAction } from "@/app/server/actions/canvas-writes";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -71,6 +73,7 @@ export function EnvChain({
 	const locale = useFormatLocale();
 	const router = useRouter();
 	const model = chainModel(row, now);
+	const stillRunsId = useId();
 	const target = { projectId: row.projectId, environmentId: row.environmentId };
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],
@@ -153,6 +156,27 @@ export function EnvChain({
 						/>
 					))}
 				</ol>
+			) : null}
+
+			{model.stillRuns.length > 0 ? (
+				<section className="mt-10 border-t border-border pt-6" aria-labelledby={stillRunsId}>
+					<p id={stillRunsId} className="text-ui-md font-medium text-text-primary">
+						{t("stillRuns", { day: model.stillRunsAt ? formatDate(model.stillRunsAt, "date", undefined, locale) : "" })}
+					</p>
+					<p className="mt-1 text-ui-sm text-text-secondary">{t("stillRunsWhy")}</p>
+					<ol className="mt-6" aria-labelledby={stillRunsId}>
+						{model.stillRuns.map((step, i) => (
+							<StepView
+								key={`still-${step.kind}-${i}`}
+								step={step}
+								row={row}
+								last={i === model.stillRuns.length - 1}
+								locale={locale}
+								onOpen={onOpen}
+							/>
+						))}
+					</ol>
+				</section>
 			) : null}
 
 			{model.truth === "never" ? (
@@ -318,6 +342,12 @@ function StepView({
 					last={last}
 				>
 					{t("didNotHappen")}
+				</ChainStep>
+			);
+		case "approved":
+			return (
+				<ChainStep node="done" icon={<UserCheck />} title={t("approved")} time={time(step.at)} srState={sr("done")} last={last}>
+					{step.by ? t("approvedBy", { name: step.by }) : t("approvedSomeone")}
 				</ChainStep>
 			);
 		case "applied": {
