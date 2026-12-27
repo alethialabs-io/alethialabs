@@ -90,9 +90,9 @@ describe("formatRelative while rendering (#10220)", () => {
 	const calls = sources().flatMap(callsIn);
 
 	it("the module the guard points everyone at reads no clock before hydration", () => {
-		// The same instant, asked before hydration on two different "nows", says the same text: the UTC date.
+		// Before hydration the text is the UTC date, so a server in UTC and a browser in Tokyo agree
+		// (23:30 UTC is already the 28th in Tokyo; the zone the runtime is in does not enter).
 		expect(relativeText("2026-12-27T23:30:00.000Z", false, "en-GB")).toBe("27 Dec 2026");
-		expect(relativeText("2026-12-27T23:30:00.000Z", false, "bg-BG")).toBe(relativeText("2026-12-27T23:30:00.000Z", false, "bg-BG"));
 	});
 
 	it("finds the calls it is meant to judge (the enumeration is not empty)", () => {
