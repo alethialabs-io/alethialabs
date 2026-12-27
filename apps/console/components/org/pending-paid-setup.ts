@@ -159,7 +159,7 @@ export const PAID_SETUP_COPY_EN: PaidSetupCopy = {
 	taxIdNotSaved: "Couldn't save the tax id — add it later in billing.",
 	addressNotSaved: "Couldn't save the billing address as the organization's address — set it in settings.",
 	detailsNotKept: (fields, reason) =>
-		`We couldn't keep ${fields} for finishing this setup from another tab (${reason}). This tab still has it.`,
+		`Couldn't keep ${fields} for finishing this setup from another tab (${reason}). This tab still has it.`,
 	refusedReason: "refused",
 	fieldLabels: {
 		slug: "the organization URL",

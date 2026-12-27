@@ -39,7 +39,7 @@ describe("CopyField", () => {
 		vi.mocked(copyText).mockResolvedValue(false);
 		render(<CopyField label="Runner Token" value="tok-123" />);
 		await clickCopy();
-		expect(screen.getByRole("status")).toHaveTextContent(/couldn't copy — select and copy manually/i);
+		expect(screen.getByRole("status")).toHaveTextContent(/couldn't copy\. select the text and copy it yourself\./i);
 		expect(screen.queryByRole("button", { name: /runner token copied/i })).toBeNull();
 		expect(window.getSelection()?.toString()).toBe("tok-123");
 	});
