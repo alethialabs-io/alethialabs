@@ -368,6 +368,7 @@
 	},
 	"pane": {
 		"tabsLabel": "Задача",
+		"tabKeys": "Раздели",
 		"tabs": {
 			"changes": "Промени",
 			"log": "Журнал",

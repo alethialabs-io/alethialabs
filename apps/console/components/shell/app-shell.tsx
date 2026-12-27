@@ -21,7 +21,7 @@ import { AnalyticsIdentity } from "@/components/analytics/analytics-identity";
 import { SetupGuideCard } from "@/components/onboarding/setup-guide";
 import { AppSidebar } from "./app-sidebar";
 import { CommandPalette } from "./command-palette";
-import { CONTENT_FRAME } from "./content-frame";
+import { CONTENT_FRAME, isFullBleedOrgRoute } from "./content-frame";
 import { CRUMB_STRIP_VARS, MAIN_COLUMN_VARS, MAIN_UNDER_CRUMB_STRIP } from "./crumb-strip";
 import { JobToaster } from "./job-toaster";
 import { RealtimeMount } from "./realtime-mount";
@@ -103,6 +103,8 @@ function ShellFrame({
 	// anything with a second segment that is not `~` is the workspace.
 	const segments = usePathname().split("/").filter(Boolean);
 	const isProjectWorkspace = segments.length >= 2 && segments[1] !== "~";
+	// An org-level workspace (Jobs: the list beside the open job) is full-bleed for the same reason.
+	const unframed = isProjectWorkspace || isFullBleedOrgRoute(segments);
 
 	// Settle the workspace store (the entitlement gates) from the context the `[org]` layout
 	// prefetched and hydrated — no request of its own (#6114).
@@ -166,7 +168,7 @@ function ShellFrame({
 				<main className={cn("flex-1 overflow-y-auto", MAIN_UNDER_CRUMB_STRIP)}>
 					<Suspense fallback={<MainPending />}>
 						<div className="p-4 sm:p-6 lg:p-8 xl:p-10">
-							{isProjectWorkspace ? (
+							{unframed ? (
 								children
 							) : (
 								<div className={CONTENT_FRAME}>{children}</div>

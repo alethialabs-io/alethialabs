@@ -279,7 +279,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 							<div
 								className={cn(
 									"flex min-h-0 shrink-0 flex-col border-r border-border/40 transition-opacity",
-									focus ? "w-14" : "w-full md:w-[300px] xl:w-[372px]",
+									focus ? "w-14" : "w-full md:w-[300px] xl:w-[372px] 2xl:w-[440px]",
 									selectedId && !focus && "max-md:hidden",
 									focus && "max-md:hidden",
 									list.isPlaceholderData && "opacity-60",
