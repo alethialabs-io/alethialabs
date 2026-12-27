@@ -16,6 +16,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { alerts, gitopsCredentialBindings, projectEnvironments } from "@/lib/db/schema";
 import { refresherSilence } from "@/lib/gitops/deploy-status";
+import type { AlertEventContext } from "@/types/jsonb.types";
 import { emitAlertEventSafe } from "./emit";
 import { resolveAlertSafe } from "./lifecycle";
 
@@ -53,22 +54,31 @@ export interface RefreshOutcome {
 	error: string | null;
 }
 
-/** Raises or resolves the alert from one refresh outcome. Fire-and-forget; never throws. */
-export function applyRefreshOutcome(o: RefreshOutcome): void {
-	const subject = gitopsCredentialSubject(o.environmentId);
-	if (o.error === null) {
-		resolveAlertSafe(o.orgId, GITOPS_CREDENTIAL_KEY, subject);
-		return;
-	}
-	if (RETRYABLE.has(o.error)) return;
-	emitAlertEventSafe(o.orgId, GITOPS_CREDENTIAL_KEY, {
+/** Whether a recorded refusal is one the alert reports (a retryable one is not). */
+export function refusalNeedsAttention(error: string): boolean {
+	return !RETRYABLE.has(error);
+}
+
+/** The alert of a refusal that needs attention: what it means, and the environment it is about. */
+export function refusalAlertContext(o: RefreshOutcome & { error: string }): AlertEventContext {
+	return {
 		title: "ArgoCD's repository credential is not being renewed",
 		summary: `${REASON_TEXT[o.error] ?? "The credential refresher's request was refused."} ArgoCD stops syncing when the current token expires.`,
 		severity: "warning",
 		project_id: o.projectId ?? undefined,
 		environment_id: o.environmentId,
-		subject_key: subject,
-	});
+		subject_key: gitopsCredentialSubject(o.environmentId),
+	};
+}
+
+/** Raises or resolves the alert from one refresh outcome. Fire-and-forget; never throws. */
+export function applyRefreshOutcome(o: RefreshOutcome): void {
+	if (o.error === null) {
+		resolveAlertSafe(o.orgId, GITOPS_CREDENTIAL_KEY, gitopsCredentialSubject(o.environmentId));
+		return;
+	}
+	if (!refusalNeedsAttention(o.error)) return;
+	emitAlertEventSafe(o.orgId, GITOPS_CREDENTIAL_KEY, refusalAlertContext({ ...o, error: o.error }));
 }
 
 /** The most bindings one sweep reads. */
