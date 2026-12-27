@@ -28,11 +28,12 @@ export const CONTENT_FRAME = "mx-auto w-full min-w-0 max-w-[1200px]";
  * full-bleed, as the project workspace does; every other org route keeps the one frame.
  *
  * /approvals is the same shape (an inbox beside the open request) and had the same defect; its frame is
- * components/approvals/layout.ts.
+ * components/approvals/layout.ts. /evidence (the environments beside the open one's chain of custody) is
+ * the third; its frame is components/evidence/layout.ts.
  *
  * Matched on the segment after `~` (`/{org}/~/jobs`, `/{org}/~/jobs/{id}`, `/{org}/~/approvals/…`).
  */
-export const FULL_BLEED_ORG_ROUTES: readonly string[] = ["jobs", "approvals"];
+export const FULL_BLEED_ORG_ROUTES: readonly string[] = ["jobs", "approvals", "evidence"];
 
 /** Whether the path's segments name a full-bleed org workspace (see {@link FULL_BLEED_ORG_ROUTES}). */
 export function isFullBleedOrgRoute(segments: readonly string[]): boolean {
