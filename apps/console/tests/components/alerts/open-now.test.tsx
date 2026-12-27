@@ -105,7 +105,8 @@ describe("OpenNow — its answers", () => {
 			throw new Error("boom");
 		};
 		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
-		expect(await screen.findByText("Couldn't load the open alerts")).toBeInTheDocument();
+		// A keyset list asks once more before it fails (retryUnlessRefused, after a second).
+		expect(await screen.findByText("Couldn't load the open alerts", {}, { timeout: 4000 })).toBeInTheDocument();
 		expect(screen.queryByText("Nothing is wrong right now")).toBeNull();
 	});
 
@@ -121,7 +122,8 @@ describe("OpenNow — its answers", () => {
 			]);
 		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
 		expect(await screen.findByText("payments / prod")).toBeInTheDocument();
-		expect(screen.getByText(/missed/)).toBeInTheDocument();
+		// The row's own word, not the heading's sentence that also says it.
+		expect(screen.getByText("missed", { exact: true })).toBeInTheDocument();
 		expect(screen.getByText("Every open alert reached someone. 1 alert missed a destination.")).toBeInTheDocument();
 	});
 });
