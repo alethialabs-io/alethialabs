@@ -78,6 +78,27 @@ export async function verifyRunnerToken(
 }
 
 /**
+ * True while runner `runnerId` still holds the token whose hash is `tokenHash`: its row exists and
+ * its stored `token_hash` is that hash. The wake stream, which outlives one request, asks this on
+ * every heartbeat so it follows the runner's current token.
+ *
+ * A failed read answers false: the caller closes the connection, and a runner that still holds
+ * its token reconnects and is authenticated afresh.
+ */
+export async function runnerTokenStillHeld(runnerId: string, tokenHash: string): Promise<boolean> {
+	try {
+		const [runner] = await getServiceDb()
+			.select({ token_hash: runners.token_hash })
+			.from(runners)
+			.where(eq(runners.id, runnerId))
+			.limit(1);
+		return runner !== undefined && timingSafeStrEqual(tokenHash, runner.token_hash);
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Confirms the authenticated runner owns the given job. Runner-facing job routes
  * that read job-scoped data (logs, plan artifacts, the job row) MUST call this after
  * verifyRunnerToken — otherwise any valid runner token can read/write another org's

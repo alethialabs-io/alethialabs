@@ -10,14 +10,16 @@
 //   1. the cut-over is immediate: the old token is refused on the very next request, and the token
 //      the route returned is accepted;
 //   2. a runner of another org is answered 404 and its token still works;
-//   3. a deployed runner is refused (409) and its token still works.
+//   3. a deployed runner is refused (409) and its token still works;
+//   4. a wake stream opened with the old token is closed at its next heartbeat, and the runner is
+//      not marked lost by it (the real `runnerTokenStillHeld` against the real row).
 //
 // The CLI caller's authorization is stubbed (its own suite pins it: tests/lib/authz/
 // authorize-cli-deferred.test.ts), and so is the activity write; the SQL that finds, scopes and
 // rewrites the runner's token, and the SQL that authenticates a runner, are real.
 
 import { randomUUID } from "node:crypto";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { describeIfDb } from "./db";
 
@@ -25,16 +27,22 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/authz/guard")>()),
 	authorizeCliDeferred: vi.fn(),
 }));
+// The fan-outs are not the subject; the stream's token re-check and presence SQL are.
+vi.mock("@/lib/realtime", () => ({
+	getWakeTransport: () => ({ subscribe: () => () => {} }),
+	getCancelTransport: () => ({ subscribe: () => () => {} }),
+}));
 vi.mock("@/lib/authz/activity", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/authz/activity")>()),
 	recordActivity: vi.fn(),
 }));
 
 import { POST as rotatePost } from "@/app/api/cli/runners/[id]/rotate-token/route";
+import { GET as wakeGet } from "@/app/api/runners/wake/route";
 import { recordActivity } from "@/lib/authz/activity";
 import { authorizeCliDeferred } from "@/lib/authz/guard";
 import { getServiceDb } from "@/lib/db";
-import { runners } from "@/lib/db/schema";
+import { runnerUsageSessions, runners } from "@/lib/db/schema";
 import { generateRunnerToken, verifyRunnerToken } from "@/lib/runners/auth";
 
 const USER = randomUUID();
@@ -50,6 +58,7 @@ interface Seeded {
 let registered: Seeded;
 let foreign: Seeded;
 let deployed: Seeded;
+let streamed: Seeded;
 
 /** Inserts a runner of `org` with a fresh token and returns its id and that token. */
 async function seed(org: string, provisioning: "registered" | "deployed"): Promise<Seeded> {
@@ -91,12 +100,16 @@ describeIfDb("rotating a registered runner's token (real Postgres)", () => {
 		registered = await seed(ORG, "registered");
 		foreign = await seed(OTHER_ORG, "registered");
 		deployed = await seed(ORG, "deployed");
+		streamed = await seed(ORG, "registered");
 	});
 
 	afterAll(async () => {
+		const ids = [registered.id, foreign.id, deployed.id, streamed.id];
+		// The wake stream's presence refresh opens a usage session for the runner it serves.
+		await getServiceDb().delete(runnerUsageSessions).where(inArray(runnerUsageSessions.runner_id, ids));
 		await getServiceDb()
 			.delete(runners)
-			.where(inArray(runners.id, [registered.id, foreign.id, deployed.id]));
+			.where(inArray(runners.id, [registered.id, foreign.id, deployed.id, streamed.id]));
 	});
 
 	beforeEach(() => {
@@ -167,5 +180,43 @@ describeIfDb("rotating a registered runner's token (real Postgres)", () => {
 		const res = await rotate(registered.id);
 		expect(res.status).toBe(403);
 		expect(await admits(registered.id, current)).toBe(true);
+	});
+
+	it("closes a wake stream opened with the old token at its next heartbeat, without marking the runner lost", async () => {
+		// Only the interval is faked: the database I/O the heartbeat awaits stays real.
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		try {
+			const res = await wakeGet(
+				new Request("https://example.test/api/runners/wake", {
+					headers: { "X-Runner-ID": streamed.id, "X-Runner-Token": streamed.token },
+				}),
+			);
+			expect(res.status).toBe(200);
+			const body = res.body;
+			if (!body) throw new Error("no stream");
+			const reader = body.getReader();
+			expect((await reader.read()).done).toBe(false); // the connect-time wake
+
+			// Still held: the first heartbeat pings.
+			vi.advanceTimersByTime(10_000);
+			expect(new TextDecoder().decode((await reader.read()).value)).toBe(":\n\n");
+
+			expect((await rotate(streamed.id)).status).toBe(200);
+
+			// The next heartbeat finds the token gone and ends the stream.
+			vi.advanceTimersByTime(10_000);
+			expect((await reader.read()).done).toBe(true);
+
+			// Not marked lost by the old stream: still ONLINE from its last presence refresh. The presence
+			// and lost calls are fire-and-forget, so give any stray one time to land before reading.
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			const [row] = await getServiceDb()
+				.select({ status: runners.status })
+				.from(runners)
+				.where(eq(runners.id, streamed.id));
+			expect(row?.status).toBe("ONLINE");
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
