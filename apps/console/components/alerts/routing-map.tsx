@@ -16,7 +16,6 @@
 // - Nothing sits there for nothing: the fix for a noisy rule lives on its alert in Open now, so the
 //   map shows only the volume; a failing destination says since when.
 
-import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
@@ -28,15 +27,15 @@ import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import { Bell, ChevronDown, ChevronRight, Lock, Plus } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChannelDTO, PolicyDTO } from "@/app/server/actions/alerts";
 import { ChannelIcon } from "@/components/alerts/channel-icon";
 import { SEVERITY_TIER } from "@/components/alerts/severity";
-import { dateLocaleFor } from "@/i18n/locales";
 import { CHANNEL_TYPE_NAMES } from "@/lib/alerts/destination-types";
 import { MAP_GROUPS, type MapGroup, type MapSignal, signalsRoutedBy } from "@/lib/alerts/map-catalogue";
 import { orpc } from "@/lib/rpc/client";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The URL key of the coverage toggle (§4). */
 const COVERAGE_PARAM = "coverage";
@@ -214,9 +213,9 @@ export function RoutingMap({
 	enterprise: boolean;
 	actions: RoutingMapActions;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("alerts.map");
 	const tr = useTranslations("alerts.recommended");
-	const locale = dateLocaleFor(useLocale());
 	const routing = useQuery(orpc.alerts.routing.queryOptions());
 	const statsRead = useQuery(orpc.alerts.ruleStats.queryOptions());
 	const params = useSearchParams();
@@ -500,7 +499,7 @@ export function RoutingMap({
 											{since && (
 												<span className="flex items-center gap-1 text-ui-xs">
 													<StatusBadge status="failed" tier="failed" showLabel={false} />
-													{t("failingSince", { when: formatRelative(since, undefined, locale) })}
+													{t("failingSince", { when: rel(since) })}
 												</span>
 											)}
 											{isPaused && (

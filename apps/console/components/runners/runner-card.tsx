@@ -25,13 +25,13 @@ import {
 	type RunnerRow,
 } from "@/components/runners/runner-actions";
 import { MANAGE_READ_ONLY_REASON } from "@/components/errors/manage-gate";
-import { formatMinutes, formatRelative } from "@repo/format";
+import { formatMinutes } from "@repo/format";
 import { ClockSlot } from "@/components/overview/clock-slot";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { globalHref } from "@/lib/routing";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { Cloud, Server, Star } from "lucide-react";
 import Link from "next/link";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
 
@@ -55,8 +55,8 @@ function displayStatus(runner: RunnerRow): string {
  * server now (#6123), and the server's clock is not the browser's (React #418).
  */
 function LastSeen({ at }: { at: Date | string }) {
-	const formatLocale = useFormatLocale();
-	return <ClockSlot sizer="less than a minute ago" render={() => formatRelative(at, undefined, formatLocale)} />;
+	const rel = useRelativeTime();
+	return <ClockSlot sizer="less than a minute ago" render={() => rel(at)} />;
 }
 
 /** A single labelled fact in the card body. */

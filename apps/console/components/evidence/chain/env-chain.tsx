@@ -51,6 +51,7 @@ import { receiptStatement } from "../modals/receipt-dialog";
 import { type ChainModel, chainModel, type ChainStep as Step } from "./chain-model";
 import { ChainLink, ChainStep } from "./chain-step";
 import { TickStrip } from "./tick-strip";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** A provider's display name, or the raw value for one the label map does not know. */
 export function cloudLabel(provider: string | null): string {
@@ -228,6 +229,7 @@ export function EnvChain({
 
 /** The truth sentence in display type, and one line that says why. */
 function Truth({ model, row }: { model: ChainModel; row: EvidenceListRow }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("evidence.truth");
 	const locale = useFormatLocale();
 	const checkName = useCheckName();
@@ -236,7 +238,7 @@ function Truth({ model, row }: { model: ChainModel; row: EvidenceListRow }) {
 		when,
 		count: row.drift?.drifted ?? 0,
 		check: model.failed ? checkName(model.failed.id) : "",
-		last: row.drift ? formatRelative(row.drift.scannedAt, undefined, locale) : "",
+		last: row.drift ? rel(row.drift.scannedAt) : "",
 	};
 	const drift = !row.drift ? "never" : row.drift.inSync ? "matched" : "changed";
 	return (
@@ -315,6 +317,7 @@ function StepView({
 	/** The renewal waiting for the next deploy (S4), named on the tag of the exception it renews. */
 	renewal?: { renewsJobId: string | null; expiry: string } | null;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("evidence.chain");
 	const checkName = useCheckName();
 	const sr = useTranslations("evidence.chain.sr");
@@ -426,7 +429,7 @@ function StepView({
 		case "keptChecking":
 			return (
 				<ChainStep node="done" icon={<Eye />} title={t("keptChecking")} time={time(step.at)} srState={sr("done")} last={last}>
-					{t("keptBody", { when: formatRelative(step.at, undefined, locale) })}
+					{t("keptBody", { when: rel(step.at) })}
 					<TickStrip checks={checks} className="mt-2" />
 				</ChainStep>
 			);

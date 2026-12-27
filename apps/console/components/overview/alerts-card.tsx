@@ -14,20 +14,19 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { formatRelative } from "@repo/format";
 import { BellOff, Lock, Zap } from "lucide-react";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { Skeleton } from "@repo/ui/skeleton";
 import { RegionError } from "@repo/ui/region-error";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useUpgradeSheet } from "@/components/org/upgrade-sheet-provider";
 import { CARD_EMPTY } from "@/components/overview/card-empty";
 import { globalHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import { ClockSlot } from "./clock-slot";
 import { isForbidden, retryUnlessRefused } from "./overview-reads";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** Delivery status → grayscale tier for the row's status badge. */
 const DELIVERY_TIER: Record<string, StatusTier> = {
@@ -119,8 +118,8 @@ export function AlertsCardSkeleton({ gated = false }: { gated?: boolean }) {
 
 /** Recent alert deliveries for the org. */
 export function AlertsCard({ orgSlug }: { orgSlug: string }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("overview.alerts");
-	const formatLocale = useFormatLocale();
 	const alerts = useQuery(orpc.overview.alerts.queryOptions({ retry: retryUnlessRefused }));
 
 	if (alerts.data === undefined) {
@@ -179,7 +178,7 @@ export function AlertsCard({ orgSlug }: { orgSlug: string }) {
 							<span className="truncate text-ui-md text-foreground">{d.title}</span>
 							<span className="truncate font-mono text-ui-2xs text-muted-foreground">
 								{d.event_key} ·{" "}
-								<ClockSlot sizer="less than a minute ago" render={() => formatRelative(d.created_at, undefined, formatLocale)} />
+								<ClockSlot sizer="less than a minute ago" render={() => rel(d.created_at)} />
 							</span>
 						</div>
 						{/* One status, said once, through the shared badge. A delivery's status is not in the

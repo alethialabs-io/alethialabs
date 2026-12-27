@@ -29,12 +29,10 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { setByoAdmissionEnforce } from "@/app/server/actions/projects";
 import { RegionError } from "@repo/ui/region-error";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { byoAdmissionReportComplete } from "@/lib/gitops/byo-admission-report";
 import { orpc } from "@/lib/rpc/client";
 import type { ByoAdmissionNamespaceReport } from "@/types/jsonb.types";
-import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
 import { EmptyState } from "@repo/ui/empty";
@@ -44,6 +42,7 @@ import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { Switch } from "@repo/ui/switch";
 import type { EnvironmentsT } from "./environments-facets";
 import { settleThrown } from "./settle-action";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /**
  * The form's schema for an environment whose stored setting is `current`, when the latest deploy's
@@ -134,11 +133,11 @@ export function ByoAdmissionSheet({
 	envName: string;
 	enforce: boolean;
 }) {
+	const rel = useRelativeTime();
 	const titleId = useId();
 	const ackId = useId();
 	const tAll = useTranslations("environments");
 	const t = useTranslations("environments.admission");
-	const formatLocale = useFormatLocale();
 	// Read fresh on every open: the report is the reason a person turns this on.
 	const report = useQuery({
 		...orpc.environments.byoAdmissionReport.queryOptions({
@@ -213,7 +212,7 @@ export function ByoAdmissionSheet({
 						<div>
 							<div className="vx-eyebrow pb-1 text-ui-3xs">
 								{t("reportHeading")}
-								{reportAt ? ` · ${formatRelative(reportAt, undefined, formatLocale)}` : ""}
+								{reportAt ? ` · ${rel(reportAt)}` : ""}
 							</div>
 							{report.isError ? (
 								<RegionError

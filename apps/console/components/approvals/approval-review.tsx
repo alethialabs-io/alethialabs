@@ -17,7 +17,6 @@
 // URL state: `?tab=changes|checks` (Conversation is the default), and `?confirm=destroy` while the typed destroy confirmation is open
 // (a reload reopens it; it never submits on its own).
 
-import { formatRelative } from "@repo/format";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
@@ -25,7 +24,6 @@ import { AlertTriangle } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { approvalsPath } from "@/lib/approvals/paths";
 import { changedResources } from "@/lib/approvals/review-kind";
@@ -53,6 +51,7 @@ import { useApprovalWords } from "./approval-words";
 import { ApprovalsKeys } from "./approvals-keys";
 import { LinkCopy, type LinkCopyHandle } from "./link-copy";
 import { personInSentence } from "./approval-person";
+import { useRelativeTime } from "@/components/time/relative-time";
 import { APPROVAL_REVIEW_MEASURE } from "./layout";
 
 /** The review's tabs; the first is the default and is left out of the URL. */
@@ -82,12 +81,12 @@ export function ApprovalReview({ approvalId, orgSlug }: { approvalId: string; or
 
 /** The loaded review. */
 function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgSlug: string; raced: boolean; onDecided: () => void }) {
+	const rel = useRelativeTime();
 	const { approval } = data;
 	const t = useTranslations("approvals.review");
 	const tp = useTranslations("approvals.pane");
 	const tl = useTranslations("approvals.timeline");
 	const words = useApprovalWords();
-	const formatLocale = useFormatLocale();
 	const { viewer } = useViewer();
 	const viewerId = viewer?.id ?? null;
 	const router = useRouter();
@@ -145,7 +144,7 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 				<p className="flex min-w-0 flex-wrap items-center gap-2 text-ui-md text-text-secondary">
 					<ApprovalStatusBadge status={approval.status} />
 					<RequesterMark approval={approval} />
-					{tp("requestedBy", { when: formatRelative(approval.created_at, undefined, formatLocale), who, through: via })}
+					{tp("requestedBy", { when: rel(approval.created_at), who, through: via })}
 				</p>
 				<div className="flex items-center gap-1">
 					<LinkCopy href={inboxHref} handleRef={copyRef} />

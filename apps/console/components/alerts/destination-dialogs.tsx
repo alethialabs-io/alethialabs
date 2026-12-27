@@ -66,7 +66,7 @@ import { type CreatableChannelType, isCreatableChannelType } from "@/lib/alerts/
 import { parseIncidentIoSource } from "@/lib/alerts/incident-io-source";
 import { alertsKeys } from "@/lib/query/use-alerts-query";
 import { orpc } from "@/lib/rpc/client";
-import { formatDate, formatRelative } from "@repo/format";
+import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import {
 	Dialog,
@@ -91,6 +91,7 @@ import { SegmentedControl } from "@repo/ui/segmented-control";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The picker's groups, in the order the design lists them. */
 const TYPE_GROUPS: { id: "direct" | "oncall" | "chat"; types: readonly CreatableChannelType[] }[] = [
@@ -606,6 +607,7 @@ function rulesSendingTo(policies: PolicyDTO[], channelId: string): PolicyDTO[] {
 
 /** One destination: its facts, the rules that use it, its recent deliveries, test, and its actions. */
 function DestinationDetail({ hub, channel, onClose }: { hub: AlertsHub; channel: ChannelDTO; onClose: () => void }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("alerts.dest");
 	const tc = useTranslations("alerts.channels");
 	const tm = useTranslations("alerts.map");
@@ -724,7 +726,7 @@ function DestinationDetail({ hub, channel, onClose }: { hub: AlertsHub; channel:
 											/>
 											<span className="min-w-0 flex-1 truncate">{d.title || (signal ? tm(`signal.${signal.id}`) : d.event_key)}</span>
 											<span className="shrink-0 text-muted-foreground">
-												{formatRelative(d.sent_at ?? d.created_at, undefined, locale)}
+												{rel(d.sent_at ?? d.created_at)}
 												{d.status === "dead" && ` · ${t("givenUp")}`}
 											</span>
 										</li>

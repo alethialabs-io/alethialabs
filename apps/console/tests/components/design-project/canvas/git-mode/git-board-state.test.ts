@@ -26,6 +26,7 @@ import {
 } from "@/components/design-project/canvas/git-mode/git-board-state";
 import { CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
 import type { GitBoardState, GitDesignPullRequest, GitLastMerge, GitOpenChange, GitPlanLine } from "@/lib/rpc/procedures/canvas";
+import { formatRelative } from "@repo/format";
 
 const SYNCED = "3f9c2e1aa0b1c2d3e4f5";
 const MERGE = "8d41b07ff0e1d2c3b4a5";
@@ -158,7 +159,7 @@ describe("the banner, with what the sync recorded (founder ruling 2026-12-04)", 
 			bannerState(management({ last_synced_sha: MERGE, last_sync: { status: "synced", merge_sha: MERGE, pull_request_number: 42 } })),
 			TARGET,
 			merge42({ syncedAt: "2026-12-04T08:00:00.000Z" }),
-			new Date("2026-12-04T10:00:00.000Z"),
+			(at) => formatRelative(at, new Date("2026-12-04T10:00:00.000Z")),
 		);
 		expect(view.status).toMatch(/^Synced 8d41b07 · .+/);
 	});

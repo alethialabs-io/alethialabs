@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { Popover, PopoverContent, PopoverTrigger } from "@repo/ui/popover";
@@ -32,12 +31,12 @@ import {
 } from "@/hooks/use-approval-notifications";
 import { accessChangeInboxPath, approvalsPath } from "@/lib/approvals/paths";
 import { formatCaseNumber } from "@/components/support/cases/case-list-item";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { globalHref } from "@/lib/routing";
 import { JOB_TYPES } from "@/lib/jobs/format";
 import { SUPPORT_STATUS_LABELS } from "@repo/support/status";
 import { cn } from "@repo/ui/utils";
 import { isEnumMember } from "@/lib/coerce";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** A job, support or approval-decision entry unified for the merged, recency-sorted feed. */
 type FeedItem =
@@ -357,8 +356,8 @@ function JobRow({
   org: string;
   onRead: (jobId: string) => void;
 }) {
+  const rel = useRelativeTime();
   const t = useTranslations("shell.notifications");
-  const formatLocale = useFormatLocale();
   const job = JOB_TYPES[n.jobType]?.label ?? n.jobType;
   const title = isEnumMember(n.status, JOB_OUTCOMES) ? t(`jobOutcome.${n.status}`, { job }) : job;
   const scope = [n.projectName, n.environmentName].filter(Boolean).join(" · ");
@@ -392,7 +391,7 @@ function JobRow({
           <p className="truncate text-xs font-medium text-foreground">{title}</p>
           <p className="mt-0.5 flex gap-2 text-ui-xs text-muted-foreground">
             {scope ? <span className="min-w-0 flex-1 truncate">{scope}</span> : <span className="flex-1" />}
-            <span className="shrink-0 whitespace-nowrap">{formatRelative(n.createdAt, undefined, formatLocale)}</span>
+            <span className="shrink-0 whitespace-nowrap">{rel(n.createdAt)}</span>
           </p>
         </div>
         {attention && (
@@ -414,8 +413,8 @@ function JobRow({
  * snoozed or resolved.
  */
 function AlertRow({ n, org }: { n: AlertFeedItem; org: string }) {
+  const rel = useRelativeTime();
   const t = useTranslations("shell.notifications");
-  const formatLocale = useFormatLocale();
   const scope = [n.projectName, n.environmentName].filter(Boolean).join(" · ");
   const critical = n.severity === "critical";
   return (
@@ -429,7 +428,7 @@ function AlertRow({ n, org }: { n: AlertFeedItem; org: string }) {
           <p className="mt-0.5 truncate text-ui-xs text-muted-foreground">
             {scope ? `${scope} · ` : ""}
             {n.events > 1 ? `${t("alertEvents", { count: n.events })} · ` : ""}
-            {formatRelative(n.lastAt, undefined, formatLocale)}
+            {rel(n.lastAt)}
           </p>
         </div>
         <span className="sr-only">{critical ? t("alertCritical") : t("alertWarning")}</span>
@@ -452,7 +451,7 @@ function SupportRow({
   org: string;
   onRead: (caseId: string) => void;
 }) {
-  const formatLocale = useFormatLocale();
+  const rel = useRelativeTime();
   return (
     <Link
       href={globalHref(org, `support/cases/${n.caseId}`)}
@@ -476,7 +475,7 @@ function SupportRow({
           </p>
           <p className="mt-0.5 truncate text-ui-xs text-muted-foreground">
             {SUPPORT_STATUS_LABELS[n.status]} ·{" "}
-            {formatRelative(n.lastMessageAt, undefined, formatLocale)}
+            {rel(n.lastMessageAt)}
           </p>
         </div>
         {!n.read && (
@@ -501,8 +500,8 @@ function ApprovalRow({
   org: string;
   onRead: (key: string) => void;
 }) {
+  const rel = useRelativeTime();
   const t = useTranslations("shell.notifications.approval");
-  const formatLocale = useFormatLocale();
   const tab = n.reason === "decided" ? "decided" : undefined;
   const href = n.kind === "access" ? accessChangeInboxPath(org, n.id, tab) : approvalsPath(org, n.id, tab);
   const what =
@@ -513,7 +512,7 @@ function ApprovalRow({
           target: [n.project_name, n.environment_name].filter(Boolean).join(" · "),
         });
   const name = n.person_name ?? n.credential_name ?? t("someone");
-  const when = formatRelative(n.at, undefined, formatLocale);
+  const when = rel(n.at);
   const denied = n.decision === "denied";
   return (
     <Link href={href} onClick={() => onRead(n.key)}>

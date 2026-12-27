@@ -3,13 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { cn } from "@repo/ui/utils";
-import { formatDuration, formatRelative } from "@repo/format";
+import { formatDuration } from "@repo/format";
 import { JOB_TYPES } from "@/lib/jobs/format";
 import { jobDetailHref } from "@/lib/routing";
 import { type ReactNode, useSyncExternalStore } from "react";
-import { useHydrated } from "@repo/ui/use-hydrated";
 import { useTranslations } from "next-intl";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 export { JOB_TYPES };
 
@@ -85,26 +83,6 @@ export function useSecondsClock(): number | null {
   return useSyncExternalStore(subscribeClock, getClockSnapshot, getServerClockSnapshot);
 }
 
-/**
- * "3 minutes ago", read against the browser's clock only after hydration — for the same #418
- * reason as `LiveDuration`. `<time>` carries the instant itself for assistive tech meanwhile.
- */
-export function RelativeTime({ at }: { at: Date | string }) {
-  const hydrated = useHydrated();
-  const formatLocale = useFormatLocale();
-  const instant = new Date(at);
-  // A value that is not a date (a malformed string, Postgres `infinity`) must not take the whole
-  // table down: `toISOString()` throws on it, and `formatRelative` already answers "—".
-  if (Number.isNaN(instant.getTime())) {
-    return <span className="text-xs text-muted-foreground">{formatRelative(null)}</span>;
-  }
-  return (
-    <time dateTime={instant.toISOString()} className="text-xs text-muted-foreground">
-      <ClockSlot sizer={RELATIVE_SIZER}>{hydrated ? formatRelative(instant, undefined, formatLocale) : null}</ClockSlot>
-    </time>
-  );
-}
-
 /** The three instants a job's duration is read from, and the status that says whether it still runs. */
 export interface JobTimes {
   status: string;
@@ -163,7 +141,6 @@ export function JobDuration({ job, detail = false }: { job: JobTimes; detail?: b
 }
 
 /** Widest strings each clock cell prints, so the slot is that wide before the clock is read. */
-const RELATIVE_SIZER = "less than a minute ago";
 const DURATION_SIZER = "00h 00m";
 
 /**
