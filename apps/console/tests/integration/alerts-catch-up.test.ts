@@ -15,20 +15,28 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 vi.mock("@/lib/alerts/dispatch", () => ({ dispatchDeliveries: vi.fn(async () => {}) }));
 vi.mock("@/lib/alerts/plan-gate", () => ({ alertingAllowed: vi.fn(async () => true) }));
 
+import { APPROVAL_WAITING_KEY, approvalSubject } from "@/lib/alerts/approval-alerts";
 import { CAUGHT_UP_NOTE, catchUpRules } from "@/lib/alerts/catch-up";
+import { GITOPS_CREDENTIAL_KEY, gitopsCredentialSubject } from "@/lib/alerts/gitops-credential-alerts";
+import { CONNECTOR_TOKEN_FAILED_KEY, connectorCredentialSubject } from "@/lib/connectors/health";
+import { PROMOTION_BLOCKED_KEY } from "@/lib/promotions/lifecycle";
 import { CLOUD_CONNECTION_FAILING_KEY, connectionSubject } from "@/lib/alerts/connection-alerts";
 import { DRIFT_KEY, infraDriftSubject } from "@/lib/alerts/drift-alerts";
 import { emitAlertEvent } from "@/lib/alerts/emit";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
 import { getServiceDb } from "@/lib/db";
 import {
+	accessChangeRequests,
 	alertChannels,
 	alertDeliveries,
 	alertRuleChannels,
 	alertRules,
 	alerts,
 	cloudIdentities,
+	connectorHealth,
 	environmentDrift,
+	environmentPromotions,
+	gitopsCredentialBindings,
 	projectEnvironments,
 	projects,
 } from "@/lib/db/schema";
@@ -43,16 +51,39 @@ const db = () => getServiceDb();
 
 /** A production environment of `org` whose last scan found two resources drifted. */
 async function driftedProduction(org: string): Promise<string> {
+	return (await driftedProductionOf(org)).envId;
+}
+
+/** The same, with its project. */
+async function driftedProductionOf(org: string): Promise<{ projectId: string; envId: string }> {
 	const [p] = await db()
 		.insert(projects)
-		.values({ user_id: org, org_id: org, project_name: `cu-${org.slice(0, 8)}`, region: "eu-central-1", iac_version: "1.9.5" })
+		.values({ user_id: org, org_id: org, project_name: `cu-${randomUUID().slice(0, 8)}`, region: "eu-central-1", iac_version: "1.9.5" })
 		.returning({ id: projects.id });
 	const [env] = await db()
 		.insert(projectEnvironments)
 		.values({ project_id: p.id, user_id: org, org_id: org, name: "production", stage: "production", is_default: true })
 		.returning({ id: projectEnvironments.id });
 	await db().insert(environmentDrift).values({ project_id: p.id, environment_id: env.id, in_sync: false, drifted: 2 });
+	return { projectId: p.id, envId: env.id };
+}
+
+/** Another environment of the project, at `stage`. */
+async function environment(projectId: string, name: string): Promise<string> {
+	const [env] = await db()
+		.insert(projectEnvironments)
+		.values({ project_id: projectId, user_id: ORG, org_id: ORG, name, stage: "development" })
+		.returning({ id: projectEnvironments.id });
 	return env.id;
+}
+
+/** The subjects of one rule's alerts on `signal`. */
+async function subjectsOf(ruleId: string, signal: string): Promise<string[]> {
+	const rows = await db()
+		.select({ subject: alerts.subject_key })
+		.from(alerts)
+		.where(and(eq(alerts.rule_id, ruleId), eq(alerts.signal, signal)));
+	return rows.map((r) => r.subject).sort();
 }
 
 /** A rule of ORG on `patterns`, bound to an email destination. */
@@ -96,6 +127,8 @@ afterAll(async () => {
 	await db().delete(alertChannels).where(inArray(alertChannels.org_id, ORGS));
 	await db().delete(projects).where(inArray(projects.org_id, ORGS));
 	await db().delete(cloudIdentities).where(inArray(cloudIdentities.org_id, ORGS));
+	await db().delete(connectorHealth).where(inArray(connectorHealth.org_id, ORGS));
+	await db().delete(accessChangeRequests).where(inArray(accessChangeRequests.org_id, ORGS));
 });
 
 describeIfDb("the catch-up of a rule just turned on", () => {
@@ -176,5 +209,71 @@ describeIfDb("the catch-up of a rule just turned on", () => {
 			.where(and(eq(alerts.rule_id, r.id), eq(alerts.subject_key, connectionSubject(cutOff))));
 		expect(opened).toMatchObject({ severity: "critical", status: "open" });
 		expect(opened.context).toMatchObject({ caught_up: true });
+	});
+
+	it("catches up the requests waiting on a person: promotions parked for approval and access changes", async () => {
+		const { projectId } = await driftedProductionOf(ORG);
+		const source = await environment(projectId, "dev");
+		const target = await environment(projectId, "qa");
+		const [parked] = await db()
+			.insert(environmentPromotions)
+			.values({ project_id: projectId, user_id: ORG, org_id: ORG, source_environment_id: source, target_environment_id: target, status: "PENDING_APPROVAL" })
+			.returning({ id: environmentPromotions.id });
+		const [change] = await db()
+			.insert(accessChangeRequests)
+			.values({
+				org_id: ORG,
+				feature: "scim",
+				tool: "request_scim_change",
+				summary: "Turn SCIM on",
+				change: {},
+				change_sha256: "0".repeat(64),
+				idempotency_key: randomUUID(),
+				requester_user_id: ORG,
+				requester_credential: "agent_oauth",
+				expires_at: new Date(Date.now() + 86_400_000),
+			})
+			.returning({ id: accessChangeRequests.id });
+		const r = await rule([APPROVAL_WAITING_KEY]);
+		await catchUpRules(ORG, [r]);
+		const subjects = await subjectsOf(r.id, APPROVAL_WAITING_KEY);
+		expect(subjects).toContain(approvalSubject("promotion", parked.id));
+		expect(subjects).toContain(approvalSubject("access_change", change.id));
+	});
+
+	it("a blocked promotion is caught up only while it is its target's latest", async () => {
+		const { projectId } = await driftedProductionOf(ORG);
+		const source = await environment(projectId, "dev");
+		const stillBlocked = await environment(projectId, "stage-a");
+		const since = await environment(projectId, "stage-b");
+		const promote = (target: string, status: "BLOCKED" | "SUCCEEDED", at: Date) =>
+			db()
+				.insert(environmentPromotions)
+				.values({ project_id: projectId, user_id: ORG, org_id: ORG, source_environment_id: source, target_environment_id: target, status, error_message: "verify failed", created_at: at });
+		await promote(stillBlocked, "BLOCKED", new Date());
+		await promote(since, "BLOCKED", new Date(Date.now() - 60_000));
+		await promote(since, "SUCCEEDED", new Date());
+		const r = await rule([PROMOTION_BLOCKED_KEY]);
+		await catchUpRules(ORG, [r]);
+		expect(await subjectsOf(r.id, PROMOTION_BLOCKED_KEY)).toEqual([`env:${stillBlocked}`]);
+	});
+
+	it("catches up a failed Git credential and a GitOps refresher refused for good, not one that will retry", async () => {
+		const { projectId, envId: refused } = await driftedProductionOf(ORG);
+		const retrying = await environment(projectId, "retry");
+		const binding = (environmentId: string, error: string) =>
+			db()
+				.insert(gitopsCredentialBindings)
+				.values({ environment_id: environmentId, org_id: ORG, subject: `s-${environmentId}`, audience: "a", repos: ["https://github.com/acme/apps"], last_refresh_error: error });
+		await binding(refused, "repo_not_installed");
+		await binding(retrying, "mint_unavailable");
+		await db()
+			.insert(connectorHealth)
+			.values({ org_id: ORG, user_id: ORG, kind: "git", provider: "gitlab", status: "failed", last_error: "401" });
+
+		const r = await rule([GITOPS_CREDENTIAL_KEY, CONNECTOR_TOKEN_FAILED_KEY]);
+		await catchUpRules(ORG, [r]);
+		expect(await subjectsOf(r.id, GITOPS_CREDENTIAL_KEY)).toEqual([gitopsCredentialSubject(refused)]);
+		expect(await subjectsOf(r.id, CONNECTOR_TOKEN_FAILED_KEY)).toEqual([connectorCredentialSubject("gitlab", ORG)]);
 	});
 });
