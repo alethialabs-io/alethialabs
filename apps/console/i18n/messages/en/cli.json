@@ -26,7 +26,7 @@
 	"signIn": "Sign in",
 	"tryAgain": "Try again",
 	"failure": {
-		"link": "This sign-in link can’t be used",
+		"link": "This sign-in link can't be used",
 		"approve": "Approval failed",
 		"signInToApprove": "Sign in to approve",
 		"decline": "Refusal not recorded",

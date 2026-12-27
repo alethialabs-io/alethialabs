@@ -52,7 +52,7 @@
 			"splunk_hec": "Its stored HEC token is erased.",
 			"datadog": "Its stored API key is erased."
 		},
-		"deletion": "Streaming to it stops now. Events already delivered stay in {where}; events not yet delivered are not sent anywhere. {secret} This cannot be undone. The deletion is recorded in the activity log and streamed to your other destinations."
+		"deletion": "Streaming to it stops now. Events already delivered stay in {where}; events not yet delivered are not sent anywhere. {secret} This can't be undone. The deletion is recorded in the activity log and streamed to your other destinations."
 	},
 	"form": {
 		"enterName": "Enter a name.",

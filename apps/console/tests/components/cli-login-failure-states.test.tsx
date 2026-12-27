@@ -127,7 +127,7 @@ describe("/cli/login — failures say what failed and what to do (A-27)", () => 
 		h.search = "device_code=not-a-uuid&user_code=nope";
 		render(<CliLoginPage />);
 
-		expect(await screen.findByText("This sign-in link can’t be used")).toBeInTheDocument();
+		expect(await screen.findByText("This sign-in link can't be used")).toBeInTheDocument();
 		expect(screen.getByText(/run `alethia login`/i)).toBeInTheDocument();
 		expect(screen.queryByRole("button")).toBeNull();
 	});
