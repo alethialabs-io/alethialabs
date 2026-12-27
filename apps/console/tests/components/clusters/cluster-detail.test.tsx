@@ -117,7 +117,7 @@ describe("ClusterDetailSheet", () => {
 		openRecord(
 			clusterItem({
 				project_databases: [
-					{ name: "orders", engine: "postgres", endpoint: null, reader_endpoint: null, master_credentials_secret_arn: null, status: "FAILED" },
+					{ name: "orders", engine: "postgres", endpoint: null, status: "FAILED" },
 				],
 			}),
 		);
