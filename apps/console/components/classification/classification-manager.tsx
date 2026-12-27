@@ -480,7 +480,9 @@ export function ClassificationManager() {
 								? deleteTarget?.kind === "value"
 									? "Deleting value…"
 									: "Deleting dimension…"
-								: "Delete"}
+								: deleteTarget?.kind === "value"
+									? "Delete value"
+									: "Delete dimension"}
 						</Button>
 					</AlertDialogFooter>
 				</AlertDialogContent>
