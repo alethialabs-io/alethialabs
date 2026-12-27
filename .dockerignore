@@ -40,3 +40,8 @@ idp-installer/__pycache__
 **/.next
 **/.turbo
 **/.source
+
+# The project templates' test suites. The runner images copy the template directories and run
+# `tofu init` there, and init also installs every module a test run loads, so leaving the suites in
+# the build context puts their module copies into the image and into each job's working directory.
+infra/templates/project/**/*.tftest.hcl
