@@ -47,7 +47,7 @@ export async function GET(req: Request) {
 			hasOrg ? countBillableSeats(actor.orgId) : Promise.resolve(0),
 			queryJobMinutesByOrg(getServiceDb(), { from, to: now, orgId: actor.orgId }),
 			hasOrg
-				? queryResourceCounts(actor.orgId)
+				? queryResourceCounts(actor)
 				: Promise.resolve({ projects: 0, clusters: 0, spendUnderManagement: 0 }),
 			hasOrg
 				? sumCredits(actor.orgId, "included", weekStart)
