@@ -16,6 +16,7 @@ import { readAgentPolicy, readEnvironment } from "./context";
 import { enterpriseAgentPolicy } from "./enterprise-policy";
 import { planDigestOf } from "./plan-binding";
 import { applyRequirement, policyRefusalMessage } from "./policy";
+import { raiseApprovalWaiting, resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { ApprovalError } from "./refusal";
 import type { ApplyOperation } from "./types";
 
@@ -134,7 +135,7 @@ export async function requestApproval(
 	);
 	// A live row past its expiry is expired (the machine's `expire`): it no longer holds the
 	// idempotency slot.
-	await db
+	const expired = await db
 		.update(applyApprovals)
 		.set({ status: APPLY_APPROVAL_EVENTS.expire.to, updated_at: sql`now()` })
 		.where(
@@ -143,10 +144,12 @@ export async function requestApproval(
 				inArray(applyApprovals.status, [...APPLY_APPROVAL_EVENTS.expire.from]),
 				lte(applyApprovals.expires_at, sql`now()`),
 			),
-		);
+		)
+		.returning({ id: applyApprovals.id });
+	for (const row of expired) resolveApprovalWaiting(actor.orgId, "apply", row.id, "expired");
 	// An older plan's live approval for this environment and operation is void now (§4.3): the
 	// machine's `supersede`.
-	await db
+	const superseded = await db
 		.update(applyApprovals)
 		.set({ status: APPLY_APPROVAL_EVENTS.supersede.to, updated_at: sql`now()` })
 		.where(
@@ -156,7 +159,9 @@ export async function requestApproval(
 				eq(applyApprovals.operation, input.operation),
 				ne(applyApprovals.plan_job_id, plan.id),
 			),
-		);
+		)
+		.returning({ id: applyApprovals.id });
+	for (const row of superseded) resolveApprovalWaiting(actor.orgId, "apply", row.id);
 
 	const reason = input.reason?.trim().slice(0, MAX_REASON_LENGTH) || null;
 	await db
@@ -182,5 +187,18 @@ export async function requestApproval(
 		.where(and(sameRequester, inArray(applyApprovals.status, [...APPLY_APPROVAL_LIVE])))
 		.limit(1);
 	if (!live) throw new Error("apply_approvals: the requested approval was not readable after insert");
+	// "Waiting on a person" (lib/alerts/approval-alerts.ts). A repeated request returns the same live
+	// approval, and its raise only bumps the one alert.
+	if (live.status === "pending") {
+		raiseApprovalWaiting({
+			orgId: actor.orgId,
+			kind: "apply",
+			id: live.id,
+			title: `Approval needed to ${input.operation} an environment`,
+			summary: reason ?? undefined,
+			projectId,
+			environmentId,
+		});
+	}
 	return live;
 }

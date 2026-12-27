@@ -14,8 +14,8 @@ connected with `?readonly` still sees them.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector`, `cloud_identity` or `approval`), `cursor`, `filter` (optional: `project_id`, `environment_id`, `status` for approval requests, `limit` up to 50) | A page of items, and its `next_cursor`. An approval request comes with its `approve_url`. |
-| `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory`, `scan` or `approval`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. An approval request comes with the requester's note, as untrusted text. |
+| `list_resources` | `kind` (`project`, `job`, `runner`, `cluster`, `connector`, `cloud_identity`, `approval` or `alert`), `cursor`, `filter` (optional: `project_id`, `environment_id`, `status` for approval requests and alerts, `limit` up to 50) | A page of items, and its `next_cursor`. An approval request comes with its `approve_url`. An alert comes with its `console_url`. |
+| `get_resource` | `kind` (`project`, `design`, `job`, `drift`, `cloud_inventory`, `scan`, `approval` or `alert`), `id`, `environment_id` (optional) | One item. A design comes with its `revision`. An approval request comes with the requester's note, as untrusted text. |
 | `get_plan_result` | `job_id` | What a plan would do: resources added, changed and destroyed, the cost change, the verify verdict and the digest. |
 | `get_evidence` | `job_id` | The job's signed evidence receipt, and whether its signature verifies against a key your organization or Alethia vouches for, as [`alethia verify receipt`](/reference/cli/verify#alethia-verify-receipt) checks it. `ok` is true only then. |
 | `catalog` | `provider` (optional) | Every service a design can contain, per cloud; with `provider`, also its regions, instance types, versions and engines. |
@@ -33,6 +33,9 @@ Amounts are integer minor units with a currency code. Timestamps are ISO 8601.
 
 Reading an approval request never decides it. Only a person can approve or reject a request, in the
 console, at its `approve_url`.
+
+Reading an alert never acknowledges, snoozes or resolves it. A person does that in the console, at
+its `console_url`. Pass `status: ["open"]` to list the alerts nobody has taken yet.
 
 ## Related
 

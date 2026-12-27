@@ -18,7 +18,7 @@ import type { AlertChannel } from "@/lib/db/schema";
 import type { AlertSeverity } from "@/lib/db/schema/enums";
 import { isRetiredTeamsUrl, RETIRED_TEAMS_URL_MESSAGE } from "../destination-types";
 import type { ChannelSender } from "./types";
-import { TEST_CONTEXT } from "./types";
+import { DestinationHttpError, TEST_CONTEXT } from "./types";
 
 const TIMEOUT_MS = 10_000;
 
@@ -107,7 +107,7 @@ async function post(channel: AlertChannel, context: AlertEventContext): Promise<
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	if (!res.ok) {
-		throw new Error(`Microsoft Teams responded ${res.status} ${res.statusText}`);
+		throw new DestinationHttpError("Microsoft Teams", res.status, res.statusText);
 	}
 }
 

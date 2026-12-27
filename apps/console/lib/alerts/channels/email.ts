@@ -14,15 +14,20 @@ import { AlertEmail } from "@/emails/alert";
 import { getEmailConfig } from "@repo/email/config";
 import type { AlertChannel } from "@/lib/db/schema";
 import { sendGuardedEmail } from "@/lib/email/guard";
-import { memberRecipients } from "../recipients";
+import { memberRecipients, ownerAndAdminEmails } from "../recipients";
 import type { ChannelSender } from "./types";
 import { TEST_CONTEXT } from "./types";
 
 /**
- * The configured recipients who are members of the channel's organization now. Throws if none are
- * configured, or if none of them is still a member.
+ * The configured recipients who are members of the channel's organization now — or, for an
+ * "Owners and admins" destination, its owners and admins now. Throws if there is nobody to send to.
  */
 async function recipients(channel: AlertChannel): Promise<string[]> {
+	if (channel.config.audience === "owners_and_admins") {
+		const leads = await ownerAndAdminEmails(channel.org_id);
+		if (leads.length === 0) throw new Error("this organization has no owner or admin to email");
+		return leads;
+	}
 	const list = channel.config.recipients ?? [];
 	if (list.length === 0) {
 		throw new Error("email channel has no recipients configured");
