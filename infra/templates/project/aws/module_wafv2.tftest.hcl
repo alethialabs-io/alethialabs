@@ -9,16 +9,17 @@
 # `aws_wafv2_web_acl` rather than an input. Rules are a set on the provider, so a rule is found by
 # name: `one([for r in ...rule : r if r.name == "..."])`.
 #
-# `custom_rules` takes a statement tree. One rule of each statement type the module documents is
-# planned here, plus the three logical statements, a scope-down inside a rate-based statement, and
-# one statement nested two levels deep, which is the depth the module documents.
+# `custom_rules` takes a statement tree. One rule of each match statement the module documents is
+# planned here, plus the three logical statements, a scope-down inside a rate-based statement, one
+# statement nested two levels deep (the depth the module accepts), every `field_to_match` target,
+# and the statement shapes the module refuses at plan time.
 #
-# NOT covered: `custom_managed_waf_rule_groups` with a non-empty list. The module filters that list
-# with `contains()` on a string, which fails at plan for any entry, so there is no planned rule to
-# assert. Only the empty list is exercised.
+# `custom_managed_waf_rule_groups` is planned for both scopes: each Web ACL takes the groups whose
+# ARN carries its own scope.
 #
 # What a mocked plan cannot show: the log resource policy's document comes from an
-# `aws_iam_policy_document` data source, which returns the mock's JSON.
+# `aws_iam_policy_document` data source, which returns the mock's JSON. The run that checks the
+# policy's region reads the data source's inputs instead.
 
 mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
@@ -843,6 +844,342 @@ run "custom_rule_rate_based_and_logical_statements" {
   }
 }
 
+run "every_field_to_match_target" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "us-east-1"
+    waf_attachment_type = "application"
+    waf_enabled         = true
+    web_acl_scope       = "REGIONAL"
+    custom_rules = [
+      for i, f in [
+        { uri_path = {} },
+        { query_string = {} },
+        { method = {} },
+        { all_query_arguments = {} },
+        { single_header = { name = "x-api-key" } },
+        { single_query_argument = { name = "id" } },
+        { body = {} },
+        { json_body = { match_scope = "VALUE", match_pattern = { included_paths = ["/user"] } } },
+        { cookies = { match_scope = "KEY", match_pattern = { all = {} } } },
+        { headers = { match_scope = "ALL", match_pattern = { included_headers = ["host"] } } },
+        { ja3_fingerprint = { fallback_behavior = "NO_MATCH" } },
+        { header_order = {} },
+        ] : {
+        name     = "ftm-${i}"
+        priority = 100 + i
+        action   = "count"
+        statement = {
+          byte_match_statement = {
+            search_string         = "x"
+            positional_constraint = "CONTAINS"
+            field_to_match        = f
+            text_transformation   = [{ priority = 0, type = "NONE" }]
+          }
+        }
+      }
+    ]
+  }
+
+  assert {
+    condition = alltrue([
+      for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : sum([
+        for k in ["uri_path", "query_string", "method", "all_query_arguments", "single_header", "single_query_argument", "body", "json_body", "cookies", "headers", "ja3_fingerprint", "header_order"] :
+        length(r.statement[0].byte_match_statement[0].field_to_match[0][k])
+      ]) == 1
+    ])
+    error_message = "Each field_to_match key renders exactly one match target."
+  }
+
+  assert {
+    condition = alltrue([
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-4"]).statement[0].byte_match_statement[0].field_to_match[0].single_header[0].name == "x-api-key",
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-5"]).statement[0].byte_match_statement[0].field_to_match[0].single_query_argument[0].name == "id",
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-6"]).statement[0].byte_match_statement[0].field_to_match[0].body[0].oversize_handling == "CONTINUE",
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-10"]).statement[0].byte_match_statement[0].field_to_match[0].ja3_fingerprint[0].fallback_behavior == "NO_MATCH",
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-11"]).statement[0].byte_match_statement[0].field_to_match[0].header_order[0].oversize_handling == "CONTINUE",
+    ])
+    error_message = "Named targets carry their name or fallback; body and header order default oversize handling to CONTINUE."
+  }
+
+  assert {
+    condition = alltrue([
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-7"]).statement[0].byte_match_statement[0].field_to_match[0].json_body[0].match_scope == "VALUE",
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-7"]).statement[0].byte_match_statement[0].field_to_match[0].json_body[0].invalid_fallback_behavior == "EVALUATE_AS_STRING",
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-7"]).statement[0].byte_match_statement[0].field_to_match[0].json_body[0].oversize_handling == "CONTINUE",
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-7"]).statement[0].byte_match_statement[0].field_to_match[0].json_body[0].match_pattern[0].included_paths == tolist(["/user"]),
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-8"]).statement[0].byte_match_statement[0].field_to_match[0].cookies[0].oversize_handling == "CONTINUE",
+      length(one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-8"]).statement[0].byte_match_statement[0].field_to_match[0].cookies[0].match_pattern[0].all) == 1,
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-9"]).statement[0].byte_match_statement[0].field_to_match[0].headers[0].oversize_handling == "CONTINUE",
+      one([for r in aws_wafv2_web_acl.wafv2_web_acl[0].rule : r if r.name == "ftm-9"]).statement[0].byte_match_statement[0].field_to_match[0].headers[0].match_pattern[0].included_headers == tolist(["host"]),
+    ])
+    error_message = "JSON body, cookies and headers carry their match scope and pattern, with the documented defaults."
+  }
+}
+
+run "custom_managed_rule_groups_follow_the_web_acl_scope" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "us-east-1"
+    waf_attachment_type = "application"
+    waf_enabled         = true
+    web_acl_scope       = "REGIONAL"
+    custom_managed_waf_rule_groups = [
+      { name = "own-regional", priority = 50, action = "none", rule_group_arn = "arn:aws:wafv2:us-east-1:270587882865:regional/rulegroup/own/33333333-3333-3333-3333-333333333333", rules_override_to_count = ["noisy"] },
+      { name = "own-global", priority = 51, action = "count", rule_group_arn = "arn:aws:wafv2:us-east-1:270587882865:global/rulegroup/own/44444444-4444-4444-4444-444444444444" },
+    ]
+  }
+
+  assert {
+    condition     = length(aws_wafv2_web_acl.wafv2_web_acl[0].rule) == 1 && one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).name == "own-regional" && one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).priority == 50
+    error_message = "A REGIONAL Web ACL takes only the rule groups whose ARN is regional."
+  }
+
+  assert {
+    condition = alltrue([
+      one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).statement[0].rule_group_reference_statement[0].arn == "arn:aws:wafv2:us-east-1:270587882865:regional/rulegroup/own/33333333-3333-3333-3333-333333333333",
+      length(one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).override_action[0].none) == 1,
+      length(one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).action) == 0,
+      one(one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).statement[0].rule_group_reference_statement[0].rule_action_override).name == "noisy",
+      length(one(one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).statement[0].rule_group_reference_statement[0].rule_action_override).action_to_use[0].count) == 1,
+      one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).visibility_config[0].metric_name == "own-regional",
+    ])
+    error_message = "A rule group is referenced by its ARN with an override action, and rules_override_to_count overrides those rules to count."
+  }
+}
+
+run "custom_managed_rule_groups_for_cloudfront" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "us-east-1"
+    waf_attachment_type = "cloudfront"
+    waf_enabled         = true
+    web_acl_scope       = "CLOUDFRONT"
+    custom_managed_waf_rule_groups = [
+      { name = "own-regional", priority = 50, action = "none", rule_group_arn = "arn:aws:wafv2:us-east-1:270587882865:regional/rulegroup/own/33333333-3333-3333-3333-333333333333" },
+      { name = "own-global", priority = 51, action = "count", rule_group_arn = "arn:aws:wafv2:us-east-1:270587882865:global/rulegroup/own/44444444-4444-4444-4444-444444444444" },
+    ]
+  }
+
+  assert {
+    condition = alltrue([
+      length(aws_wafv2_web_acl.wafv2_web_acl[0].rule) == 1,
+      one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).name == "own-global",
+      one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).statement[0].rule_group_reference_statement[0].arn == "arn:aws:wafv2:us-east-1:270587882865:global/rulegroup/own/44444444-4444-4444-4444-444444444444",
+      length(one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).override_action[0].count) == 1,
+      length(one(aws_wafv2_web_acl.wafv2_web_acl[0].rule).statement[0].rule_group_reference_statement[0].rule_action_override) == 0,
+    ])
+    error_message = "A CLOUDFRONT Web ACL takes only the rule groups whose ARN is global."
+  }
+}
+
+run "a_rule_group_arn_without_a_scope_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "us-east-1"
+    waf_attachment_type = "application"
+    waf_enabled         = true
+    web_acl_scope       = "REGIONAL"
+    custom_managed_waf_rule_groups = [
+      { name = "own", priority = 50, action = "none", rule_group_arn = "own-rule-group" },
+    ]
+  }
+
+  expect_failures = [var.custom_managed_waf_rule_groups]
+}
+
+run "unknown_actions_are_refused" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "us-east-1"
+    waf_attachment_type = "application"
+    waf_enabled         = true
+    web_acl_scope       = "REGIONAL"
+    waf_default_action  = "deny"
+    aws_managed_waf_rule_groups = [
+      { name = "AWSManagedRulesCommonRuleSet", priority = 10, action = "block" },
+    ]
+    custom_rules = [
+      { name = "geo", priority = 30, action = "deny", statement = { geo_match_statement = { country_codes = ["KP"] } } },
+    ]
+    rate_limit_rules = [
+      { name = "per-ip", priority = 40, limit = 2000, action = "deny" },
+    ]
+  }
+
+  expect_failures = [
+    var.waf_default_action,
+    var.aws_managed_waf_rule_groups,
+    var.custom_rules,
+    var.rate_limit_rules,
+  ]
+}
+
+run "duplicate_rule_names_across_kinds_are_refused" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "us-east-1"
+    waf_attachment_type = "application"
+    waf_enabled         = true
+    web_acl_scope       = "REGIONAL"
+    custom_rules = [
+      { name = "limit", priority = 30, action = "block", statement = { geo_match_statement = { country_codes = ["KP"] } } },
+    ]
+    rate_limit_rules = [
+      { name = "limit", priority = 40, limit = 2000 },
+    ]
+  }
+
+  expect_failures = [aws_wafv2_web_acl.wafv2_web_acl]
+}
+
+run "duplicate_rule_priorities_across_kinds_are_refused" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "us-east-1"
+    waf_attachment_type = "application"
+    waf_enabled         = true
+    web_acl_scope       = "REGIONAL"
+    aws_managed_waf_rule_groups = [
+      { name = "AWSManagedRulesCommonRuleSet", priority = 10, action = "none" },
+    ]
+    rate_limit_rules = [
+      { name = "per-ip", priority = 10, limit = 2000 },
+    ]
+  }
+
+  expect_failures = [aws_wafv2_web_acl.wafv2_web_acl]
+}
+
+run "a_statement_with_two_keys_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "us-east-1"
+    waf_attachment_type = "application"
+    waf_enabled         = true
+    web_acl_scope       = "REGIONAL"
+    custom_rules = [
+      {
+        name     = "two"
+        priority = 1
+        action   = "block"
+        statement = {
+          geo_match_statement   = { country_codes = ["KP"] }
+          label_match_statement = { scope = "LABEL", key = "site:suspect" }
+        }
+      },
+    ]
+  }
+
+  expect_failures = [aws_wafv2_web_acl.wafv2_web_acl]
+}
+
+run "a_second_level_statement_outside_the_simple_four_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "us-east-1"
+    waf_attachment_type = "application"
+    waf_enabled         = true
+    web_acl_scope       = "REGIONAL"
+    custom_rules = [
+      {
+        name     = "deep"
+        priority = 1
+        action   = "block"
+        statement = {
+          and_statement = {
+            statements = [
+              { geo_match_statement = { country_codes = ["KP"] } },
+              {
+                or_statement = {
+                  statements = [
+                    { label_match_statement = { scope = "LABEL", key = "site:a" } },
+                    { sqli_match_statement = { field_to_match = { query_string = {} }, text_transformation = [{ priority = 0, type = "URL_DECODE" }] } },
+                  ]
+                }
+              },
+            ]
+          }
+        }
+      },
+    ]
+  }
+
+  expect_failures = [aws_wafv2_web_acl.wafv2_web_acl]
+}
+
 ################################################################################
 # The module on its own: logging
 ################################################################################
@@ -892,6 +1229,74 @@ run "logging_creates_a_log_group_a_configuration_and_a_resource_policy" {
   assert {
     condition     = length(aws_cloudwatch_log_resource_policy.wafv2-resource-policy) == 1 && aws_cloudwatch_log_resource_policy.wafv2-resource-policy[0].policy_name == "alethia-nl-production-application-security-cloudwatch-policy"
     error_message = "The log resource policy is named '<project>-<env>-<attachment type>-security-cloudwatch-policy'."
+  }
+}
+
+run "the_log_policy_names_the_providers_region" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  override_data {
+    target = data.aws_region.current
+    values = {
+      region = "us-east-1"
+    }
+  }
+
+  variables {
+    pid                 = "alethia-nl"
+    project             = "alethia-nl"
+    env                 = "production"
+    aws_region          = "eu-central-1"
+    waf_attachment_type = "cloudfront"
+    waf_enabled         = true
+    web_acl_scope       = "CLOUDFRONT"
+  }
+
+  assert {
+    condition = one([
+      for c in data.aws_iam_policy_document.wafv2-cloudwatch-iam-policy[0].statement[0].condition : c.values if c.variable == "aws:SourceArn"
+    ]) == tolist(["arn:aws:logs:us-east-1:270587882865:*"])
+    error_message = "The log delivery source ARN names the region the log group lives in (the provider's), not the caller's aws_region."
+  }
+
+  assert {
+    condition = one([
+      for c in data.aws_iam_policy_document.wafv2-cloudwatch-iam-policy[0].statement[0].condition : c.values if c.variable == "aws:SourceAccount"
+    ]) == tolist(["270587882865"])
+    error_message = "Log delivery is limited to the caller's own account."
+  }
+}
+
+run "logging_without_a_web_acl_creates_nothing" {
+  command = plan
+
+  module {
+    source = "./modules/wafv2"
+  }
+
+  variables {
+    pid                     = "alethia-nl"
+    project                 = "alethia-nl"
+    env                     = "production"
+    aws_region              = "us-east-1"
+    waf_attachment_type     = "application"
+    waf_enabled             = false
+    web_acl_scope           = "REGIONAL"
+    aws_waf_logging_enabled = true
+  }
+
+  assert {
+    condition = alltrue([
+      length(aws_wafv2_web_acl.wafv2_web_acl) == 0,
+      length(aws_cloudwatch_log_group.wafv2-cloudwatch-log-group) == 0,
+      length(aws_wafv2_web_acl_logging_configuration.wafv2-logging-configs) == 0,
+      length(aws_cloudwatch_log_resource_policy.wafv2-resource-policy) == 0,
+    ])
+    error_message = "Logging has nothing to log without a Web ACL, so it creates nothing."
   }
 }
 
@@ -1004,5 +1409,24 @@ run "the_root_passes_its_rule_inputs_to_both_web_acls" {
   assert {
     condition     = output.waf_webacl_arn != null && module.wafv2_cloudfront.webacl_arn != null
     error_message = "Both Web ACLs must plan with managed groups, custom rules and rate limits set at the root."
+  }
+}
+
+run "the_root_plans_custom_managed_rule_groups" {
+  command = plan
+
+  variables {
+    application_waf_enabled = true
+    cloudfront_waf_enabled  = true
+    custom_managed_waf_rule_groups = [
+      { name = "own-regional", priority = 50, action = "none", rule_group_arn = "arn:aws:wafv2:us-east-1:270587882865:regional/rulegroup/own/33333333-3333-3333-3333-333333333333", rules_override_to_count = [] },
+    ]
+  }
+
+  # The CloudFront Web ACL takes no regional group, so it plans with no rule; the regional one
+  # plans the group. Both module calls accept the same list.
+  assert {
+    condition     = output.waf_webacl_arn != null && module.wafv2_cloudfront.webacl_arn != null
+    error_message = "Both Web ACLs must plan with a custom managed rule group set at the root."
   }
 }

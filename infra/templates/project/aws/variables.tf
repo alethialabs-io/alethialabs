@@ -610,7 +610,7 @@ variable "waf_default_action" {
 # WIRED BY #4320. Declared, carried all the way to tfvars, and read by NO resource: modules/wafv2
 # had one rule input (`custom_rules`) and this list reached neither it nor the Web ACL, so a rate
 # limit a caller asked for was accepted and never built. It now has its own typed input and its own
-# rule loop in modules/wafv2/webacl.tf.
+# rule block in modules/wafv2/web_acl.tf.
 #
 # Typed rather than left `list(any)`: `any` declares no shape at all, so a misspelt key used to be
 # dropped in silence — the same failure this knob already was, one level down.
@@ -654,8 +654,16 @@ variable "custom_managed_waf_rule_groups" {
 
 variable "waf_custom_rules" {
   description = <<-EOT
-    Custom WAF rules passed to tf-module-wafv2 (name, priority, action, statement map).
-    For rate limiting, use statement.rate_based_statement — there is no separate rate_limit_rules input.
+    Custom WAF rules with a statement tree, applied to BOTH Web ACLs (regional + CloudFront). Each
+    rule is an object with `name`, `priority`, `action` (allow, block, count, captcha or challenge),
+    an optional `visibility_config` and a `statement` holding exactly one statement key. Logical
+    statements nest two levels deep.
+
+    Priorities and names share one space with `waf_rate_limit_rules` and the managed rule groups;
+    a repeated name or priority is refused at plan time. A plain rate limit fits
+    `waf_rate_limit_rules`; one that needs a scope-down statement belongs here as
+    `statement.rate_based_statement`. The grammar, with examples, is in
+    modules/wafv2/examples/custom-rules.tfvars.
   EOT
   type        = any
   default     = []
