@@ -10,8 +10,11 @@
 // five minutes), so a captured request cannot be replayed later.
 //
 // ALETHIA GENERATES THE SECRET. It is shown once, when the destination is created or its secret is
-// rotated, and is never returned again. After a rotation the previous secret keeps signing for
-// ROTATION_OVERLAP_MS beside the new one (two `v1,` entries), so a receiver can switch without a gap.
+// rotated, and is never returned again. After a rotation the previous secret keeps signing beside the
+// new one (two `v1,` entries) for the window the person chose (ROTATION_WINDOWS: 1 hour, 24 hours or
+// 7 days), so a receiver can switch without a gap. The window's end is kept on the destination's
+// config (`signing_overlap_until`, not a secret) so the console can say when the old secret stops and
+// end the overlap early; a rotation from before windows existed falls back to 24 hours.
 //
 // TRANSITION. Webhooks created before this kept a secret their owner typed (no `whsec_` prefix) and
 // were signed with `X-Alethia-Signature: sha256=<hex HMAC over the body>`. Such a destination keeps
@@ -25,8 +28,14 @@ import { createHmac, randomBytes } from "node:crypto";
 /** The prefix of a secret Alethia generated. */
 export const SIGNING_SECRET_PREFIX = "whsec_";
 
-/** How long the previous secret keeps signing after a rotation. */
+/** How long the previous secret keeps signing after a rotation that recorded no window. */
 export const ROTATION_OVERLAP_MS = 24 * 3_600_000;
+
+/** The windows a person can choose for both secrets to sign after a rotation. */
+export const ROTATION_WINDOWS = { "1h": 3_600_000, "24h": ROTATION_OVERLAP_MS, "7d": 7 * ROTATION_OVERLAP_MS } as const;
+
+/** One of {@link ROTATION_WINDOWS}. */
+export type RotationWindow = keyof typeof ROTATION_WINDOWS;
 
 /** The signing material of a webhook destination, as kept in its encrypted secret. */
 export interface WebhookSigningKeys {
@@ -36,6 +45,8 @@ export interface WebhookSigningKeys {
 	signingSecretPrev?: string;
 	/** When the last rotation happened (ISO 8601). */
 	signingSecretRotatedAt?: string;
+	/** When the previous secret stops signing (ISO 8601); absent → 24 hours after the rotation. */
+	overlapUntil?: string;
 }
 
 /** Generates a new signing secret: `whsec_` + base64 of 32 random bytes. */
@@ -80,7 +91,7 @@ export function signatureHeaders(
 	if (isStandardSecret(keys.signingSecret)) {
 		signatures.push(signStandard(keys.signingSecret, msgId, timestamp, body));
 	}
-	const overlapping = withinOverlap(keys.signingSecretRotatedAt, now);
+	const overlapping = withinOverlap(keys, now);
 	if (overlapping && isStandardSecret(keys.signingSecretPrev)) {
 		signatures.push(signStandard(keys.signingSecretPrev, msgId, timestamp, body));
 	}
@@ -96,10 +107,17 @@ export function signatureHeaders(
 	return headers;
 }
 
-/** Whether a rotation at `rotatedAt` is still inside the overlap at `now`. */
-function withinOverlap(rotatedAt: string | undefined, now: Date): boolean {
-	if (!rotatedAt) return false;
-	const at = Date.parse(rotatedAt);
+/**
+ * Whether the previous secret still signs at `now`: before the recorded end of the window, or —
+ * for a rotation that recorded none — within 24 hours of it.
+ */
+export function withinOverlap(keys: WebhookSigningKeys, now: Date): boolean {
+	if (keys.overlapUntil) {
+		const until = Date.parse(keys.overlapUntil);
+		return Number.isFinite(until) && now.getTime() < until;
+	}
+	if (!keys.signingSecretRotatedAt) return false;
+	const at = Date.parse(keys.signingSecretRotatedAt);
 	return Number.isFinite(at) && now.getTime() - at < ROTATION_OVERLAP_MS;
 }
 

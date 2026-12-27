@@ -8,6 +8,7 @@ import {
 	ROTATION_OVERLAP_MS,
 	rotateKeys,
 	signatureHeaders,
+	withinOverlap,
 } from "@/lib/alerts/webhook-signing";
 
 const NOW = new Date("2026-12-26T12:00:00Z");
@@ -73,5 +74,36 @@ describe("Standard Webhooks signing", () => {
 		expect(inside["X-Alethia-Signature"]).toMatch(/^sha256=/);
 		const after = signatureHeaders(keys, "d-3", "{}", new Date(NOW.getTime() + ROTATION_OVERLAP_MS + 1000));
 		expect(after["X-Alethia-Signature"]).toBeUndefined();
+	});
+});
+
+describe("the rotation window", () => {
+	const rotatedAt = new Date("2026-12-26T12:00:00Z").toISOString();
+
+	it("signs with both secrets until the recorded end of the chosen window, then with the new one alone", () => {
+		const keys = {
+			signingSecret: generateSigningSecret(),
+			signingSecretPrev: generateSigningSecret(),
+			signingSecretRotatedAt: rotatedAt,
+			overlapUntil: "2026-12-26T13:00:00.000Z",
+		};
+		const inside = signatureHeaders(keys, "d", "{}", new Date("2026-12-26T12:59:59Z"));
+		expect(inside["webhook-signature"]?.split(" ")).toHaveLength(2);
+		const after = signatureHeaders(keys, "d", "{}", new Date("2026-12-26T13:00:00Z"));
+		expect(after["webhook-signature"]?.split(" ")).toHaveLength(1);
+	});
+
+	it("a recorded end beats the 24-hour fallback, in both directions", () => {
+		const base = { signingSecretRotatedAt: rotatedAt };
+		const sixDaysOn = new Date(Date.parse(rotatedAt) + 6 * ROTATION_OVERLAP_MS);
+		expect(withinOverlap({ ...base, overlapUntil: new Date(Date.parse(rotatedAt) + 7 * ROTATION_OVERLAP_MS).toISOString() }, sixDaysOn)).toBe(true);
+		expect(withinOverlap(base, sixDaysOn)).toBe(false);
+		expect(withinOverlap({ ...base, overlapUntil: "2026-12-26T12:30:00.000Z" }, new Date("2026-12-26T13:00:00Z"))).toBe(false);
+	});
+
+	it("falls back to 24 hours for a rotation that recorded no window, and is closed for an unreadable end", () => {
+		expect(withinOverlap({ signingSecretRotatedAt: rotatedAt }, new Date("2026-12-27T11:59:59Z"))).toBe(true);
+		expect(withinOverlap({ signingSecretRotatedAt: rotatedAt }, new Date("2026-12-27T12:00:00Z"))).toBe(false);
+		expect(withinOverlap({ signingSecretRotatedAt: rotatedAt, overlapUntil: "not a date" }, new Date(rotatedAt))).toBe(false);
 	});
 });
