@@ -220,7 +220,7 @@ function inIds(col: Parameters<typeof inArray>[0], ids: readonly string[]): SQL 
 }
 
 /** The visible projects AS PROJECTS OF `orgId` — the pair every pass of the roll-up joins through. */
-function visibleProjectOf(orgId: string, projectIds: readonly string[]): SQL | undefined {
+export function visibleProjectOf(orgId: string, projectIds: readonly string[]): SQL | undefined {
 	return and(eq(projects.org_id, orgId), inIds(projects.id, projectIds));
 }
 
