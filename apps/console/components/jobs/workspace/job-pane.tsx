@@ -253,17 +253,19 @@ function LoadedPane({
 	const invalidates = () => jobKeys(org, job);
 	const rerun = useActionMutation(rerunJob, {
 		invalidates,
-		successMessage: tDetail("toastRerun"),
+		// The new job opens in the pane, so the screen is the message.
+		outcome: { on: "screen" },
 		onSuccess: (created) => {
 			onConfirm(null);
 			onQueued(created.id);
 		},
 	});
 	// The pane shows the cancel landing (the status turns to Cancelled), so no toast.
-	const cancel = useActionMutation(cancelJob, { invalidates, onSuccess: () => onConfirm(null) });
+	const cancel = useActionMutation(cancelJob, { invalidates, outcome: { on: "screen" }, onSuccess: () => onConfirm(null) });
 	const apply = useActionMutation(applyPlan, {
 		invalidates,
-		successMessage: tDetail("toastDeploy"),
+		// The deploy job opens in the pane, so the screen is the message.
+		outcome: { on: "screen" },
 		onSuccess: (created) => onQueued(created.jobId),
 	});
 	const actionLoading = rerun.isPending || cancel.isPending || apply.isPending;

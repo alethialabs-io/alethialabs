@@ -96,7 +96,8 @@ describe("Job pane — Deploy", () => {
 		await user.click(screen.getByRole("button", { name: "Apply" }));
 
 		await vi.waitFor(() => expect(onQueued).toHaveBeenCalledWith("job-deploy-9"));
-		expect(toastSuccess).toHaveBeenCalledWith("Deploy job created");
+		// The new job opens in the pane: the screen is the message, so no toast.
+		expect(toastSuccess).not.toHaveBeenCalled();
 		expect(toastError).not.toHaveBeenCalled();
 		await vi.waitFor(() =>
 			expect(invalidate).toHaveBeenCalledWith({ queryKey: orpc.jobs.key() }),
@@ -146,7 +147,7 @@ describe("Job pane — Re-plan", () => {
 
 		expect(rerunJob).toHaveBeenCalledWith({ jobId: JOB_ID });
 		await vi.waitFor(() => expect(onQueued).toHaveBeenCalledWith("job-rerun-2"));
-		expect(toastSuccess).toHaveBeenCalledWith("Job re-queued");
+		expect(toastSuccess).not.toHaveBeenCalled();
 	});
 
 	it("offers no Re-plan on a finished DESTROY", () => {
