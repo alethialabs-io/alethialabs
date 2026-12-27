@@ -82,7 +82,7 @@ as its code.
 
 ## What this scored
 
-**47 private routes** · 4 redirect-only · 43 real pages.
+**49 private routes** · 4 redirect-only · 45 real pages.
 **15 public routes**, measured signed out — see *The public routes* below.
 
 RUBRIC.md defines **47 predicates**. This report scores **45** of them —
@@ -152,35 +152,35 @@ leaves the denominator and a predicate withheld everywhere scores `—`, never `
 | withheld | routes | why the instrument did not answer |
 |---|---:|---|
 | **B1** | 9 | answered-empty — the route's answered render is its empty state, and a server-backed empty answer and a client read that has not answered render the same |
-| **B1** | 7 | the `behaviour` run did not reach this route — it covers every route the manifest names |
+| **B1** | 9 | the `behaviour` run did not reach this route — it covers every route the manifest names |
 | **B2** | 6 | hosted-only — the hosted product renders this page differently (an upsell on a plan without the feature, or the billing and usage panels the self-managed notice replaces), and the release gate's self-managed console never shows it; the skeleton question needs a leg booted as the hosted edition |
-| **B2** | 7 | the `behaviour` run did not reach this route — it covers every route the manifest names |
+| **B2** | 9 | the `behaviour` run did not reach this route — it covers every route the manifest names |
 | **B3** | 3 | answered-empty — the route's answered render is its empty state, and a server-backed empty answer and a client read that has not answered render the same |
 | **B3** | 28 | no-page-reads — every read this route made is its shell's (or it made none), so no failure or wait of its own can be injected from the browser |
-| **B3** | 7 | the `behaviour` run did not reach this route — it covers every route the manifest names |
+| **B3** | 9 | the `behaviour` run did not reach this route — it covers every route the manifest names |
 | **B4** | 6 | answered-empty — the route's answered render is its empty state, and a server-backed empty answer and a client read that has not answered render the same |
 | **B4** | 8 | no-page-reads — every read this route made is its shell's (or it made none), so no failure or wait of its own can be injected from the browser |
 | **B4** | 1 | no-reads-failed — the route made no data read, so forcing reads to fail reached nothing |
-| **B4** | 7 | the `behaviour` run did not reach this route — it covers every route the manifest names |
+| **B4** | 9 | the `behaviour` run did not reach this route — it covers every route the manifest names |
 | **B5** | 9 | no-page-reads — every read this route made is its shell's (or it made none), so no failure or wait of its own can be injected from the browser |
 | **B5** | 19 | not-intercepted — none of the route's reads was made again on the failure loads, so nothing was failed |
-| **B5** | 7 | the `behaviour` run did not reach this route — it covers every route the manifest names |
-| **F10** | 7 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
-| **F8** | 7 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
-| **F9** | 7 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
-| **R1** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
-| **R11** | 47 | the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
-| **R2** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
-| **R3** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
-| **R4** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
-| **R5** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
-| **R6** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
-| **R7** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
-| **R8** | 7 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
-| **R9** | 47 | the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
-| **T5** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
-| **T6** | 7 | the `routes` run did not reach this route — it covers every route the manifest names |
-| **T7** | 20 | the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given |
+| **B5** | 9 | the `behaviour` run did not reach this route — it covers every route the manifest names |
+| **F10** | 9 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
+| **F8** | 9 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
+| **F9** | 9 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
+| **R1** | 9 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **R11** | 49 | the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
+| **R2** | 9 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **R3** | 9 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **R4** | 9 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **R5** | 9 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **R6** | 9 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **R7** | 9 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **R8** | 9 | the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS |
+| **R9** | 49 | the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet |
+| **T5** | 9 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **T6** | 9 | the `routes` run did not reach this route — it covers every route the manifest names |
+| **T7** | 22 | the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given |
 
 **Nothing is suppressed.** R5, R6 and R7 declare no N/A reason at all, so an N/A on one of them
 is a parse error rather than a verdict. What still fails is recorded debt with an owner, and the
@@ -208,52 +208,52 @@ has a column of its own for the same reason — it is a fact about the instrumen
 
 | id | family | instrument | PASS | FAIL | N/A | NOT MEASURED | score | N/A reasons |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| **S1** | S | `check-route-states` | 43 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
-| **S2** | S | `check-route-states` | 42 | 1 | 4 | 0 | 0.98 | `redirect-only` 4 |
-| **S3** | S | `check-route-states` | 43 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
-| **S4** | S | `check-route-states` | 43 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
-| **T1** | T | `check-route-states` | 43 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
-| **T2** | T | `check-route-states` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **T3** | T | `check-route-states` | 11 | 0 | 36 | 0 | 1.00 | `does-not-call-not-found` 36 |
-| **T4** | T | `check-route-states` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **T5** | T | live — `routes` | 18 | 0 | 22 | 7 | 1.00 | `no-empty-state` 22 |
-| **T6** | T | live — `routes` | 36 | 0 | 4 | 7 | 1.00 | `redirect-only` 4 |
-| **T7** | T | live — `permissions` | 2 | 0 | 25 | 20 | 1.00 | `no-restricted-surface` 25 |
-| **H1** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **H2** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **H3** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **H4** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **H5** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **H6** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **H7** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **H8** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **H9** | H | `check-shared-surface` | 47 | 0 | 0 | 0 | 1.00 | — |
-| **F1** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
-| **F2** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
-| **F3** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
-| **F4** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
-| **F5** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
-| **F6** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
-| **F7** | F | `check-filter-standard` | 23 | 0 | 24 | 0 | 1.00 | `not-a-list-page` 24 |
-| **F8** | F | live — `interaction` | 16 | 0 | 24 | 7 | 1.00 | `not-a-list-page` 24 |
-| **F9** | F | live — `interaction` | 16 | 0 | 24 | 7 | 1.00 | `not-a-list-page` 24 |
-| **F10** | F | live — `interaction` | 15 | 0 | 25 | 7 | 1.00 | `no-search-field` 1, `not-a-list-page` 24 |
-| **R1** | R | live — `routes` | 36 | 0 | 4 | 7 | 1.00 | `redirect-only` 4 |
-| **R2** | R | live — `routes` | 39 | 0 | 1 | 7 | 1.00 | `opens-no-overlay` 1 |
-| **R3** | R | live — `routes` | 36 | 0 | 4 | 7 | 1.00 | `redirect-only` 4 |
-| **R4** | R | live — `routes` | 36 | 0 | 4 | 7 | 1.00 | `redirect-only` 4 |
-| **R5** | R | live — `routes` | 40 | 0 | 0 | 7 | 1.00 | — |
-| **R6** | R | live — `routes` | 40 | 0 | 0 | 7 | 1.00 | — |
-| **R7** | R | live — `routes` | 40 | 0 | 0 | 7 | 1.00 | — |
-| **R8** | R | live — `interaction` | 35 | 0 | 5 | 7 | 1.00 | `no-enabled-controls` 1, `redirect-only` 4 |
-| **R9** | R | live — `vitals` | 0 | 0 | 0 | 47 | — | — |
+| **S1** | S | `check-route-states` | 45 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
+| **S2** | S | `check-route-states` | 44 | 1 | 4 | 0 | 0.98 | `redirect-only` 4 |
+| **S3** | S | `check-route-states` | 45 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
+| **S4** | S | `check-route-states` | 45 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
+| **T1** | T | `check-route-states` | 45 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
+| **T2** | T | `check-route-states` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **T3** | T | `check-route-states` | 13 | 0 | 36 | 0 | 1.00 | `does-not-call-not-found` 36 |
+| **T4** | T | `check-route-states` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **T5** | T | live — `routes` | 18 | 0 | 22 | 9 | 1.00 | `no-empty-state` 22 |
+| **T6** | T | live — `routes` | 36 | 0 | 4 | 9 | 1.00 | `redirect-only` 4 |
+| **T7** | T | live — `permissions` | 2 | 0 | 25 | 22 | 1.00 | `no-restricted-surface` 25 |
+| **H1** | H | `check-shared-surface` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **H2** | H | `check-shared-surface` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **H3** | H | `check-shared-surface` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **H4** | H | `check-shared-surface` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **H5** | H | `check-shared-surface` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **H6** | H | `check-shared-surface` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **H7** | H | `check-shared-surface` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **H8** | H | `check-shared-surface` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **H9** | H | `check-shared-surface` | 49 | 0 | 0 | 0 | 1.00 | — |
+| **F1** | F | `check-filter-standard` | 23 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
+| **F2** | F | `check-filter-standard` | 23 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
+| **F3** | F | `check-filter-standard` | 23 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
+| **F4** | F | `check-filter-standard` | 23 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
+| **F5** | F | `check-filter-standard` | 23 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
+| **F6** | F | `check-filter-standard` | 23 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
+| **F7** | F | `check-filter-standard` | 23 | 0 | 26 | 0 | 1.00 | `not-a-list-page` 26 |
+| **F8** | F | live — `interaction` | 16 | 0 | 24 | 9 | 1.00 | `not-a-list-page` 24 |
+| **F9** | F | live — `interaction` | 16 | 0 | 24 | 9 | 1.00 | `not-a-list-page` 24 |
+| **F10** | F | live — `interaction` | 15 | 0 | 25 | 9 | 1.00 | `no-search-field` 1, `not-a-list-page` 24 |
+| **R1** | R | live — `routes` | 36 | 0 | 4 | 9 | 1.00 | `redirect-only` 4 |
+| **R2** | R | live — `routes` | 39 | 0 | 1 | 9 | 1.00 | `opens-no-overlay` 1 |
+| **R3** | R | live — `routes` | 36 | 0 | 4 | 9 | 1.00 | `redirect-only` 4 |
+| **R4** | R | live — `routes` | 36 | 0 | 4 | 9 | 1.00 | `redirect-only` 4 |
+| **R5** | R | live — `routes` | 40 | 0 | 0 | 9 | 1.00 | — |
+| **R6** | R | live — `routes` | 40 | 0 | 0 | 9 | 1.00 | — |
+| **R7** | R | live — `routes` | 40 | 0 | 0 | 9 | 1.00 | — |
+| **R8** | R | live — `interaction` | 35 | 0 | 5 | 9 | 1.00 | `no-enabled-controls` 1, `redirect-only` 4 |
+| **R9** | R | live — `vitals` | 0 | 0 | 0 | 49 | — | — |
 | **R10** | R | build — apps/console/scripts/bundle-budget.mjs (ci.yml · ts-build) | — | — | — | — | — | — |
-| **R11** | R | live — `vitals` | 0 | 0 | 0 | 47 | — | — |
-| **B1** | B | live — `behaviour` | 27 | 0 | 4 | 16 | 1.00 | `redirect-only` 4 |
-| **B2** | B | live — `behaviour` | 30 | 0 | 4 | 13 | 1.00 | `redirect-only` 4 |
-| **B3** | B | live — `behaviour` | 5 | 0 | 4 | 38 | 1.00 | `redirect-only` 4 |
-| **B4** | B | live — `behaviour` | 21 | 0 | 4 | 22 | 1.00 | `redirect-only` 4 |
-| **B5** | B | live — `behaviour` | 8 | 0 | 4 | 35 | 1.00 | `redirect-only` 4 |
+| **R11** | R | live — `vitals` | 0 | 0 | 0 | 49 | — | — |
+| **B1** | B | live — `behaviour` | 27 | 0 | 4 | 18 | 1.00 | `redirect-only` 4 |
+| **B2** | B | live — `behaviour` | 30 | 0 | 4 | 15 | 1.00 | `redirect-only` 4 |
+| **B3** | B | live — `behaviour` | 5 | 0 | 4 | 40 | 1.00 | `redirect-only` 4 |
+| **B4** | B | live — `behaviour` | 21 | 0 | 4 | 24 | 1.00 | `redirect-only` 4 |
+| **B5** | B | live — `behaviour` | 8 | 0 | 4 | 37 | 1.00 | `redirect-only` 4 |
 | **B6** | B | **none** — #6115 | — | — | — | — | — | — |
 
 The static H half emits **no N/A at all**, which is why those rows are empty rather than
@@ -334,6 +334,8 @@ implied by a missing suffix, because a suffix that is usually absent is read as 
 | `/[org]/[project]/usage` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 7 withheld of 47 |
 | `/[org]/~/alerts` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | all withheld (5) | **1.00** · 7 withheld of 47 |
 | `/[org]/~/approvals` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | 7/7 · 1.00 · 3 withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/[org]/~/approvals/[id]` | 4/4 · 1.00 | 4/4 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/[org]/~/approvals/changes/[id]` | 4/4 · 1.00 | 4/4 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
 | `/[org]/~/clusters` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 6 withheld of 47 |
 | `/[org]/~/connectors` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
 | `/[org]/~/evidence` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 6 withheld of 47 |

@@ -14,9 +14,9 @@
 		"rubric": "apps/console/docs/ui-conformance/RUBRIC.md"
 	},
 	"totals": {
-		"routes": 47,
+		"routes": 49,
 		"redirectOnly": 4,
-		"real": 43,
+		"real": 45,
 		"predicates": 47,
 		"scoredHere": 24,
 		"live": 21,
@@ -25,7 +25,7 @@
 		"publicRoutes": 15,
 		"findings": 22,
 		"findingFiles": 15,
-		"liveNotMeasured": 329
+		"liveNotMeasured": 371
 	},
 	"ledgers": {
 		"baseline": 16,
@@ -122,7 +122,7 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 43,
+			"pass": 45,
 			"fail": 0,
 			"na": 4,
 			"notMeasured": 0,
@@ -136,7 +136,7 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 42,
+			"pass": 44,
 			"fail": 1,
 			"na": 4,
 			"notMeasured": 0,
@@ -144,13 +144,13 @@
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {},
-			"score": 0.9767
+			"score": 0.9778
 		},
 		"S3": {
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 43,
+			"pass": 45,
 			"fail": 0,
 			"na": 4,
 			"notMeasured": 0,
@@ -164,7 +164,7 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 43,
+			"pass": 45,
 			"fail": 0,
 			"na": 4,
 			"notMeasured": 0,
@@ -178,7 +178,7 @@
 			"family": "T",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 43,
+			"pass": 45,
 			"fail": 0,
 			"na": 4,
 			"notMeasured": 0,
@@ -192,7 +192,7 @@
 			"family": "T",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -204,7 +204,7 @@
 			"family": "T",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 11,
+			"pass": 13,
 			"fail": 0,
 			"na": 36,
 			"notMeasured": 0,
@@ -218,7 +218,7 @@
 			"family": "T",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -234,12 +234,12 @@
 			"pass": 18,
 			"fail": 0,
 			"na": 22,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"no-empty-state": 22
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 7
+				"the `routes` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -251,12 +251,12 @@
 			"pass": 36,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 7
+				"the `routes` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -268,12 +268,12 @@
 			"pass": 2,
 			"fail": 0,
 			"na": 25,
-			"notMeasured": 20,
+			"notMeasured": 22,
 			"naReasons": {
 				"no-restricted-surface": 25
 			},
 			"notMeasuredReasons": {
-				"the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given": 20
+				"the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given": 22
 			},
 			"score": 1
 		},
@@ -281,7 +281,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -293,7 +293,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -305,7 +305,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -317,7 +317,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -329,7 +329,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -341,7 +341,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -353,7 +353,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -365,7 +365,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -377,7 +377,7 @@
 			"family": "H",
 			"instrument": "check-shared-surface",
 			"owner": null,
-			"pass": 47,
+			"pass": 49,
 			"fail": 0,
 			"na": 0,
 			"notMeasured": 0,
@@ -391,10 +391,10 @@
 			"owner": null,
 			"pass": 23,
 			"fail": 0,
-			"na": 24,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 24
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -405,10 +405,10 @@
 			"owner": null,
 			"pass": 23,
 			"fail": 0,
-			"na": 24,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 24
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -419,10 +419,10 @@
 			"owner": null,
 			"pass": 23,
 			"fail": 0,
-			"na": 24,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 24
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -433,10 +433,10 @@
 			"owner": null,
 			"pass": 23,
 			"fail": 0,
-			"na": 24,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 24
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -447,10 +447,10 @@
 			"owner": null,
 			"pass": 23,
 			"fail": 0,
-			"na": 24,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 24
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -461,10 +461,10 @@
 			"owner": null,
 			"pass": 23,
 			"fail": 0,
-			"na": 24,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 24
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -475,10 +475,10 @@
 			"owner": null,
 			"pass": 23,
 			"fail": 0,
-			"na": 24,
+			"na": 26,
 			"notMeasured": 0,
 			"naReasons": {
-				"not-a-list-page": 24
+				"not-a-list-page": 26
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -491,12 +491,12 @@
 			"pass": 16,
 			"fail": 0,
 			"na": 24,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"not-a-list-page": 24
 			},
 			"notMeasuredReasons": {
-				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 7
+				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 9
 			},
 			"score": 1
 		},
@@ -508,12 +508,12 @@
 			"pass": 16,
 			"fail": 0,
 			"na": 24,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"not-a-list-page": 24
 			},
 			"notMeasuredReasons": {
-				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 7
+				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 9
 			},
 			"score": 1
 		},
@@ -525,13 +525,13 @@
 			"pass": 15,
 			"fail": 0,
 			"na": 25,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"not-a-list-page": 24,
 				"no-search-field": 1
 			},
 			"notMeasuredReasons": {
-				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 7
+				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 9
 			},
 			"score": 1
 		},
@@ -543,12 +543,12 @@
 			"pass": 36,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 7
+				"the `routes` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -560,12 +560,12 @@
 			"pass": 39,
 			"fail": 0,
 			"na": 1,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"opens-no-overlay": 1
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 7
+				"the `routes` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -577,12 +577,12 @@
 			"pass": 36,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 7
+				"the `routes` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -594,12 +594,12 @@
 			"pass": 36,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 7
+				"the `routes` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -611,10 +611,10 @@
 			"pass": 40,
 			"fail": 0,
 			"na": 0,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 7
+				"the `routes` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -626,10 +626,10 @@
 			"pass": 40,
 			"fail": 0,
 			"na": 0,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 7
+				"the `routes` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -641,10 +641,10 @@
 			"pass": 40,
 			"fail": 0,
 			"na": 0,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {},
 			"notMeasuredReasons": {
-				"the `routes` run did not reach this route — it covers every route the manifest names": 7
+				"the `routes` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -656,13 +656,13 @@
 			"pass": 35,
 			"fail": 0,
 			"na": 5,
-			"notMeasured": 7,
+			"notMeasured": 9,
 			"naReasons": {
 				"redirect-only": 4,
 				"no-enabled-controls": 1
 			},
 			"notMeasuredReasons": {
-				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 7
+				"the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS": 9
 			},
 			"score": 1
 		},
@@ -674,10 +674,10 @@
 			"pass": 0,
 			"fail": 0,
 			"na": 0,
-			"notMeasured": 47,
+			"notMeasured": 49,
 			"naReasons": {},
 			"notMeasuredReasons": {
-				"the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 47
+				"the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 49
 			},
 			"score": null
 		},
@@ -694,10 +694,10 @@
 			"pass": 0,
 			"fail": 0,
 			"na": 0,
-			"notMeasured": 47,
+			"notMeasured": 49,
 			"naReasons": {},
 			"notMeasuredReasons": {
-				"the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 47
+				"the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet": 49
 			},
 			"score": null
 		},
@@ -709,13 +709,13 @@
 			"pass": 27,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 16,
+			"notMeasured": 18,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"answered-empty — the route's answered render is its empty state, and a server-backed empty answer and a client read that has not answered render the same": 9,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -727,13 +727,13 @@
 			"pass": 30,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 13,
+			"notMeasured": 15,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"hosted-only — the hosted product renders this page differently (an upsell on a plan without the feature, or the billing and usage panels the self-managed notice replaces), and the release gate's self-managed console never shows it; the skeleton question needs a leg booted as the hosted edition": 6,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -745,14 +745,14 @@
 			"pass": 5,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 38,
+			"notMeasured": 40,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"no-page-reads — every read this route made is its shell's (or it made none), so no failure or wait of its own can be injected from the browser": 28,
 				"answered-empty — the route's answered render is its empty state, and a server-backed empty answer and a client read that has not answered render the same": 3,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -764,14 +764,14 @@
 			"pass": 21,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 22,
+			"notMeasured": 24,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"answered-empty — the route's answered render is its empty state, and a server-backed empty answer and a client read that has not answered render the same": 6,
 				"no-page-reads — every read this route made is its shell's (or it made none), so no failure or wait of its own can be injected from the browser": 8,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7,
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 9,
 				"no-reads-failed — the route made no data read, so forcing reads to fail reached nothing": 1
 			},
 			"score": 1
@@ -784,14 +784,14 @@
 			"pass": 8,
 			"fail": 0,
 			"na": 4,
-			"notMeasured": 35,
+			"notMeasured": 37,
 			"naReasons": {
 				"redirect-only": 4
 			},
 			"notMeasuredReasons": {
 				"not-intercepted — none of the route's reads was made again on the failure loads, so nothing was failed": 19,
 				"no-page-reads — every read this route made is its shell's (or it made none), so no failure or wait of its own can be injected from the browser": 9,
-				"the `behaviour` run did not reach this route — it covers every route the manifest names": 7
+				"the `behaviour` run did not reach this route — it covers every route the manifest names": 9
 			},
 			"score": 1
 		},
@@ -1736,6 +1736,140 @@
 				"pass": 23,
 				"fail": 0,
 				"na": 1,
+				"notMeasured": 21,
+				"score": 1
+			}
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"redirectOnly": false,
+			"families": {
+				"S": {
+					"instrumented": 4,
+					"of": 4,
+					"pass": 4,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 0,
+					"score": 1
+				},
+				"T": {
+					"instrumented": 7,
+					"of": 7,
+					"pass": 4,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 3,
+					"score": 1
+				},
+				"H": {
+					"instrumented": 9,
+					"of": 9,
+					"pass": 9,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 0,
+					"score": 1
+				},
+				"F": {
+					"instrumented": 10,
+					"of": 10,
+					"pass": 0,
+					"fail": 0,
+					"na": 7,
+					"notMeasured": 3,
+					"score": null
+				},
+				"R": {
+					"instrumented": 11,
+					"of": 11,
+					"pass": 0,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 10,
+					"score": null
+				},
+				"B": {
+					"instrumented": 5,
+					"of": 6,
+					"pass": 0,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 5,
+					"score": null
+				}
+			},
+			"overall": {
+				"pass": 17,
+				"fail": 0,
+				"na": 7,
+				"notMeasured": 21,
+				"score": 1
+			}
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"redirectOnly": false,
+			"families": {
+				"S": {
+					"instrumented": 4,
+					"of": 4,
+					"pass": 4,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 0,
+					"score": 1
+				},
+				"T": {
+					"instrumented": 7,
+					"of": 7,
+					"pass": 4,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 3,
+					"score": 1
+				},
+				"H": {
+					"instrumented": 9,
+					"of": 9,
+					"pass": 9,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 0,
+					"score": 1
+				},
+				"F": {
+					"instrumented": 10,
+					"of": 10,
+					"pass": 0,
+					"fail": 0,
+					"na": 7,
+					"notMeasured": 3,
+					"score": null
+				},
+				"R": {
+					"instrumented": 11,
+					"of": 11,
+					"pass": 0,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 10,
+					"score": null
+				},
+				"B": {
+					"instrumented": 5,
+					"of": 6,
+					"pass": 0,
+					"fail": 0,
+					"na": 0,
+					"notMeasured": 5,
+					"score": null
+				}
+			},
+			"overall": {
+				"pass": 17,
+				"fail": 0,
+				"na": 7,
 				"notMeasured": 21,
 				"score": 1
 			}
@@ -7326,6 +7460,512 @@
 		},
 		{
 			"route": "/[org]/~/approvals",
+			"predicate": "T7",
+			"verdict": "NOT MEASURED",
+			"reason": "the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "B1",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "B2",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "B3",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "B4",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "B5",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F1",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F10",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F2",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F3",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F4",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F5",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F6",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F7",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F8",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "F9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "H1",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "H2",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "H3",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "H4",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "H5",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "H6",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "H7",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "H8",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "H9",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R1",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R2",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R3",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R4",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R5",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R6",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R7",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R8",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "S1",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "S2",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "S3",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "S4",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "T1",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "T2",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "T3",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "T4",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "T5",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "T6",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/[id]",
+			"predicate": "T7",
+			"verdict": "NOT MEASURED",
+			"reason": "the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "B1",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "B2",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "B3",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "B4",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "B5",
+			"verdict": "NOT MEASURED",
+			"reason": "the `behaviour` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F1",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F10",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F2",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F3",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F4",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F5",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F6",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F7",
+			"verdict": "N/A",
+			"reason": "not-a-list-page"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F8",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "F9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "H1",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "H2",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "H3",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "H4",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "H5",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "H6",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "H7",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "H8",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "H9",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R1",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R11",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R2",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R3",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R4",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R5",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R6",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R7",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R8",
+			"verdict": "NOT MEASURED",
+			"reason": "the `interaction` run did not reach this route — it covers every route the manifest names, plus the shell chrome once under `/[org]`; only what the empty org RENDERS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "R9",
+			"verdict": "NOT MEASURED",
+			"reason": "the `vitals` section has never been imported (#9379): R9 and R11 landed with vitals.spec.ts, which runs in the release gate's `audit` leg; no run of it has been imported yet"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "S1",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "S2",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "S3",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "S4",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "T1",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "T2",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "T3",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "T4",
+			"verdict": "PASS"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "T5",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
+			"predicate": "T6",
+			"verdict": "NOT MEASURED",
+			"reason": "the `routes` run did not reach this route — it covers every route the manifest names"
+		},
+		{
+			"route": "/[org]/~/approvals/changes/[id]",
 			"predicate": "T7",
 			"verdict": "NOT MEASURED",
 			"reason": "the `permissions` run did not reach this route — it covers only the org-only routes; the parameterised ones need a project the persona cannot be given"
