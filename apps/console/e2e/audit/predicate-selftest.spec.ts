@@ -642,6 +642,24 @@ test.describe("the live predicates fail when the page is wrong", () => {
 		expect(nowhere.effect, "a link that opens nothing is still inert").toBeNull();
 	});
 
+	test("R8 — a control that confirms in place, by rewriting its own label outside main, did something", async ({ page }) => {
+		// The evidence chain's "Copy link to this chain" menu item answers in its own words ("Link
+		// copied") inside the menu's portal: no overlay, no toast, no aria flip, and no mutation in
+		// `main`. Both directions: the label arm must fire on the control's OWN words, and must not
+		// turn a control that rewrites some OTHER node outside `main` into a pass.
+		await page.setContent(`<!doctype html><html lang="en"><head><title>t</title></head><body><main></main>
+			<div role="menu">
+				<div role="menuitem" id="copy" tabindex="0" onclick="this.querySelector('span').textContent='Link copied'"><span>Copy link</span></div>
+				<div role="menuitem" id="elsewhere" tabindex="0" onclick="document.getElementById('note').textContent='changed'">Elsewhere</div>
+			</div>
+			<p id="note">unchanged</p>
+		</body></html>`);
+		const copy = await activate(page, page.locator("#copy"), { networkUsable: false });
+		expect(copy.effect, "the control's own words changed").toBe("own-label");
+		const elsewhere = await activate(page, page.locator("#elsewhere"), { networkUsable: false });
+		expect(elsewhere.effect, "another node's words outside main are not this control's effect").toBeNull();
+	});
+
 	test("R8 — the one control it may not press is the one that ends the run's own session", () => {
 		expect(endsTheSession("Sign out")).toBe(true);
 		expect(endsTheSession("Log out")).toBe(true);
