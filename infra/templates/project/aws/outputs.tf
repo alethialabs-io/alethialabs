@@ -314,12 +314,12 @@ output "custom_secret_versions" {
   value = module.custom_secrets_password_module.secret_versions
 }
 
-# NOTE: The plaintext generated secret VALUES are intentionally NOT exported as a root
-# output. The runner harvests root outputs into jobs.execution_metadata (persisted in the
-# console Postgres), so re-exporting `module.custom_secrets_password_module.secret_values`
-# leaked cleartext credentials into the DB. The values already live in AWS Secrets Manager;
-# consumers use `custom_secret_arns` / `custom_secret_names` / `custom_secret_versions` to
-# fetch them. The module keeps its `secret_values` output for in-module version seeding only.
+# NOTE: The plaintext secret VALUES are intentionally NOT exported as a root output. The runner
+# harvests root outputs into jobs.execution_metadata (persisted in the console Postgres), so a
+# value output here would put cleartext credentials into the DB. The values already live in AWS
+# Secrets Manager; consumers use `custom_secret_arns` / `custom_secret_names` /
+# `custom_secret_versions` to fetch them. modules/awssm-passgen returns no value output either,
+# which module_secrets.tftest.hcl pins.
 
 output "region_short" {
   value = local.aws_regions_short[var.region]
