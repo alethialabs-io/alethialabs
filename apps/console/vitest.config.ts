@@ -148,6 +148,7 @@ export default defineConfig({
 				"lib/queries/runner-usage.ts",
 				"lib/queries/usage-counts.ts",
 				"lib/billing/ai-quota.ts",
+				"lib/evidence/pending-exception.ts",
 				"lib/billing/queries.ts",
 				"lib/fleet/queue.ts",
 				"lib/fleet/pools-db.ts",
