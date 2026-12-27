@@ -895,3 +895,64 @@ func TestSummarizeNamesATierMintedByAnotherDriver(t *testing.T) {
 		t.Error("a per-tier driver changed the verdict")
 	}
 }
+
+// TestAdminRefusedByDesign pins the one admin outcome that passes without a credential: a cloud in
+// kubeconfigMintAdminRefusedClouds whose mint failed with exactly the 8-hour-cap sentence.
+func TestAdminRefusedByDesign(t *testing.T) {
+	if r, ok := adminRefusedByDesign("civo", "failed", kubeconfigMintReasonAdminLifetime); !ok || !r.Pass || r.Name != adminRefusalCheckName {
+		t.Fatalf("civo refused for its lifetime: %+v ok=%t, want a passing check", r, ok)
+	}
+	if r, ok := adminRefusedByDesign("civo", "failed", "The runner could not reach the cluster's API endpoint."); !ok || r.Pass {
+		t.Fatalf("civo refused for another reason must be a FAILING check, got %+v ok=%t", r, ok)
+	}
+	for name, args := range map[string][3]string{
+		"a cloud that must mint admin": {"hetzner", "failed", kubeconfigMintReasonAdminLifetime},
+		"a mint that did not fail":     {"civo", "ready", ""},
+		"a mint still pending":         {"civo", "pending", kubeconfigMintReasonAdminLifetime},
+	} {
+		if _, ok := adminRefusedByDesign(args[0], args[1], args[2]); ok {
+			t.Errorf("%s: treated as refused by design", name)
+		}
+	}
+}
+
+// TestSummaryPasses_AdminRefusedByDesign: a refused-by-design admin tier passes on its refusal check,
+// and fails when that check fails, when it has none, or when a credential was minted after all.
+func TestSummaryPasses_AdminRefusedByDesign(t *testing.T) {
+	refused := func() KubeconfigMintSummary {
+		s := passingSummary()
+		s.Provider = "civo"
+		check, _ := adminRefusedByDesign("civo", "failed", kubeconfigMintReasonAdminLifetime)
+		s.Tiers[1] = KubeconfigMintTier{Tier: mintTierAdmin, Shape: mintShapeStatic, MintStatus: "failed",
+			FailedReason: kubeconfigMintReasonAdminLifetime, RefusedByDesign: true, Checks: []KubeCheckResult{check}}
+		finishTier(&s.Tiers[1])
+		return s
+	}
+	if s := refused(); !summaryPasses(s) || s.Tiers[1].Verdict != "PASS" {
+		t.Fatalf("a refused-by-design admin tier does not pass: %+v", s.Tiers[1])
+	}
+	for name, mutate := range map[string]func(*KubeconfigMintTier){
+		"the refusal check failed": func(r *KubeconfigMintTier) { r.Checks[0].Pass = false },
+		"no refusal check":         func(r *KubeconfigMintTier) { r.Checks = nil },
+		"a credential was minted":  func(r *KubeconfigMintTier) { r.Minted = true },
+	} {
+		s := refused()
+		mutate(&s.Tiers[1])
+		if summaryPasses(s) {
+			t.Errorf("%s: the summary passed", name)
+		}
+	}
+}
+
+// TestKubeconfigMintAdminLifetimeSentenceIsTheConsoles: the e2e copy of the runner's lifetime
+// sentence is the console's, byte for byte, so the refused-by-design check cannot drift from what the
+// runner posts (the runner's own list is pinned to the same file by TestMintFailureReasons_MatchTheConsoleList).
+func TestKubeconfigMintAdminLifetimeSentenceIsTheConsoles(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoRootForTest(t), "apps", "console", "lib", "kubeconfig-mint", "reasons.ts"))
+	if err != nil {
+		t.Fatalf("read reasons.ts: %v", err)
+	}
+	if !strings.Contains(string(src), `"`+kubeconfigMintReasonAdminLifetime+`"`) {
+		t.Fatalf("reasons.ts has no sentence %q", kubeconfigMintReasonAdminLifetime)
+	}
+}
