@@ -259,7 +259,8 @@ export interface RegionSnapshot {
 	/**
 	 * The leaves that read as CONTENT — at least four letters, no digit, no relative time. What it
 	 * leaves out is exactly the text a correct page renders only after hydration: a clock or a date
-	 * (`ClockSlot` waits for `useHydrated()`), "3 minutes ago", an avatar's initials. B1 compares
+	 * (`ClockSlot` waits for `useHydrated()`), "3 minutes ago", a "Today" / "Yesterday" day heading
+	 * (it depends on the reader's clock, so the jobs list draws it after hydration), an avatar's initials. B1 compares
 	 * this, never `leaves`, because its subject is the server render (see `judgeB1`).
 	 */
 	contentLeaves: number;
@@ -270,7 +271,7 @@ export interface RegionSnapshot {
 }
 
 /** Relative times — "3 minutes ago" on one load is "4 minutes ago" on the next, and is not data. */
-const RELATIVE_TIME = String.raw`\b(?:about |almost |over |less than )?(?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s?(?: ago)?\b|\bjust now\b|\bin (?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s?\b`;
+const RELATIVE_TIME = String.raw`\b(?:about |almost |over |less than )?(?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s?(?: ago)?\b|\bjust now\b|\btoday\b|\byesterday\b|\bin (?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s?\b`;
 
 /**
  * What a REGION of a page is, to the instrument: a `<section>` (the overview's cards are
