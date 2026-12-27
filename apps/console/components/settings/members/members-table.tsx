@@ -28,6 +28,7 @@ import {
 } from "react";
 import { setMemberSuspended } from "@/app/server/actions/members";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { RegionNotice, useRegionNotice } from "@/lib/actions/region-notice";
 import { ClassificationControl } from "@/components/classification/classification-control";
 import { RegionError } from "@repo/ui/region-error";
 import { useAssignmentsForKind } from "@/lib/query/use-classification-query";
@@ -882,6 +883,7 @@ export function MembersTable() {
       outcome: { on: "elsewhere", say: () => t("invitationResent") },
     },
   );
+  const bulkRegion = useRegionNotice();
   const bulk = useActionMutation(
     async ({ steps }: { steps: BulkStep[]; keys: string[] }) => {
       const outcome = await runBulk(steps, t);
@@ -892,6 +894,9 @@ export function MembersTable() {
     {
       invalidates: MEMBERS_READS,
       outcome: { on: "elsewhere", say: (d) => t("rowsUpdated", { count: d.done }) },
+      // A partial failure ("2 of 5 were not changed: …") is said inside the confirmation, which stays
+      // open on the rows that failed, never in a toast that leaves with the question (SPEC §2 row 9).
+      region: bulkRegion,
       onSuccess: () => setSelected(new Set()),
     },
   );
@@ -1307,13 +1312,17 @@ export function MembersTable() {
       <ConfirmAction
         open={pending !== null}
         onOpenChange={(next) => {
-          if (!next) setPending(null);
+          if (!next) {
+            setPending(null);
+            bulkRegion.clear();
+          }
         }}
         title={copy.title}
         description={copy.description}
         confirmLabel={copy.confirmLabel}
         severity={{ level: "confirm" }}
         run={runPending}
+        notice={<RegionNotice handle={bulkRegion} />}
       />
 
     </div>

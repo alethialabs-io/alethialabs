@@ -12,6 +12,7 @@ import { Boxes, Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
+import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { EmptyState } from "@repo/ui/empty";
@@ -121,13 +122,12 @@ export function ProjectsGrid({
 		<div className="space-y-3">
 			<LiveUpdatesNotice refreshing={refreshing} onRefresh={() => void list.query.refetch()} />
 			{list.query.isError ? (
-				// A failed REFRESH keeps the last answer on screen, and says that it is the last one.
-				<GridNotice
-					role="alert"
-					text={t("refreshFailed")}
-					action={t("tryAgain")}
-					busy={refreshing}
-					onAction={() => void list.query.refetch()}
+				// A failed REFRESH keeps the last answer on screen, and says when that answer is from.
+				<StaleRefreshNotice
+					slot="projects-stale"
+					updatedAt={list.query.dataUpdatedAt}
+					retrying={refreshing}
+					onRetry={() => void list.query.refetch()}
 				/>
 			) : null}
 

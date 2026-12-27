@@ -16,6 +16,7 @@
 
 import { Boxes, Download, ListFilter, ScrollText, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ListFooter } from "@/components/list/list-footer";
@@ -461,12 +462,13 @@ export function ActivityLog({
 			) : (
 				<div className={stale ? "opacity-60 transition-opacity" : undefined}>
 					{refreshFailed && (
-						<p role="status" className="mb-3 flex items-center gap-2 text-ui-sm text-text-secondary">
-							{t("refreshFailed")}
-							<Button variant="outline" size="sm" onClick={() => void activity.query.refetch()}>
-								{t("tryAgain")}
-							</Button>
-						</p>
+						<StaleRefreshNotice
+							slot="activity-stale"
+							className="mb-3"
+							updatedAt={activity.query.dataUpdatedAt}
+							retrying={activity.query.isFetching}
+							onRetry={() => void activity.query.refetch()}
+						/>
 					)}
 					<ActivityFeed
 						rows={rows}
