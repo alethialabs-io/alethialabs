@@ -1,5 +1,11 @@
 # @repo/format
 
+## 0.5.1
+
+### Patch Changes
+
+- 64a52f0: `formatDate`'s time-zone note no longer says client components are safe without a zone: they are server-rendered too, so pass a stable zone until hydration.
+
 ## 0.5.0
 
 ### Minor Changes
