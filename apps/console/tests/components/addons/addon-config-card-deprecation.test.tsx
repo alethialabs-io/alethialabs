@@ -150,7 +150,7 @@ describe("AddonConfigForm — a deprecated add-on", () => {
 		await user.click(screen.getByRole("button", { name: "Remove" }));
 		const dialog = await screen.findByRole("alertdialog");
 		expect(dialog).toHaveTextContent("This can't be undone");
-		expect(dialog).toHaveTextContent("it cannot be re-enabled here");
+		expect(dialog).toHaveTextContent("it can't be re-enabled here");
 		expect(dialog).not.toHaveTextContent("re-enabling it starts from the defaults");
 	});
 
