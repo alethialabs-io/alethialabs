@@ -50,16 +50,23 @@ const CHECK_TYPES: ReadonlySet<string> = new Set(["PROBE_CLUSTER", "DETECT_DRIFT
 export type StartedBy = { kind: "person"; userId: string } | { kind: "check" } | { kind: "alethia" };
 
 /**
- * Who started `job`, in one place so three surfaces cannot disagree. A job that carries a person is
- * theirs, whatever its `initiated_by` says: the column DEFAULTS to "system", so a plan an agent asked
- * for on someone's behalf can read "system" while naming the person. Without a person, a probe or a
- * drift check is a scheduled check, and anything else (an auto-heal re-apply, the build chain's
- * deploy) was started by Alethia itself. It is never called a "scheduled check" just because no person
- * is on it: a Deploy labelled that way read as if a schedule had deployed production.
+ * Who started `job`, in one place so three surfaces cannot disagree, in this order:
+ *
+ * 1. A probe or drift check with `initiated_by = 'system'` is a SCHEDULED CHECK, whoever it names. The
+ *    schedulers (lib/probes/dispatch.ts, lib/drift/dispatch.ts) copy `user_id` from the environment's
+ *    last deploy, so the row carries a person who clicked nothing. A check a person runs by hand is
+ *    `initiated_by = 'user'` (app/server/actions/projects.ts) and falls through to rule 2.
+ * 2. Any other job that carries a person is theirs, whatever its `initiated_by` says. The column
+ *    DEFAULTS to "system", so a plan an agent asked for on someone's behalf can read "system" while
+ *    naming the person.
+ * 3. Otherwise Alethia started it itself (an auto-heal re-apply, the build chain's deploy). It is never
+ *    called a "scheduled check" just because no person is on it: a Deploy labelled that way read as if
+ *    a schedule had deployed production.
  */
 export function startedBy(job: { initiated_by: string; user_id: string | null; job_type: string }): StartedBy {
+	if (job.initiated_by === "system" && CHECK_TYPES.has(job.job_type)) return { kind: "check" };
 	if (job.user_id) return { kind: "person", userId: job.user_id };
-	return job.initiated_by === "system" && CHECK_TYPES.has(job.job_type) ? { kind: "check" } : { kind: "alethia" };
+	return { kind: "alethia" };
 }
 
 /**
