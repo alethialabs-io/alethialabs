@@ -3,7 +3,7 @@
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { notFound } from "next/navigation";
-import { prefetchJobsList } from "@/components/jobs/jobs-prefetch";
+import { prefetchJobPane, prefetchJobsList, selectedJobOf } from "@/components/jobs/jobs-prefetch";
 import { resolveProjectOr404 } from "@/lib/projects/resolve-project-or-404";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
@@ -39,7 +39,13 @@ export default async function ProjectJobsRoute({
 
 	const queryClient = getQueryClient();
 	// The project is the list's scope: it reaches the read as its own field, never as a filter.
-	await prefetchJobsList(queryClient, paramReader(await searchParams), projectId);
+	const reader = paramReader(await searchParams);
+	// The selected job's pane too (`?job=`), so a shared link paints the job beside the list.
+	const selected = selectedJobOf(reader);
+	await Promise.all([
+		prefetchJobsList(queryClient, reader, projectId),
+		selected ? prefetchJobPane(queryClient, selected) : null,
+	]);
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>

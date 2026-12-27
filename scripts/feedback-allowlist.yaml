@@ -214,11 +214,6 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F2
-    file: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
-    count: 3
-    lifts: "#10094"
-    lane: jobs
-  - rule: F2
     file: apps/console/components/account/security/factor-confirms.tsx
     count: 2
     lifts: "#10094"
