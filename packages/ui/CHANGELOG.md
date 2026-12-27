@@ -1,5 +1,11 @@
 # @repo/ui
 
+## 0.12.0
+
+### Minor Changes
+
+- 4195886: notify.problem takes an optional view, so a job you started that failed off-page can offer View job (used when there is no Retry or Check).
+
 ## 0.11.0
 
 ### Minor Changes
