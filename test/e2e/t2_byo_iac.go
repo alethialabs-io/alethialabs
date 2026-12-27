@@ -119,6 +119,16 @@ var byoIacProbeResourceType = map[string]string{
 	"hetzner": "hcloud_placement_group",
 }
 
+// byoIacFloorOnlySkip reports whether the leg stands down on provider because it is a floor-only
+// cloud (t2FloorOnly), with that map's reason. E2E_BYO_IAC is one repo-wide switch, so without this
+// a dispatched floor run on such a cloud reached the unwired-module refusal below and failed a run
+// whose floor had passed (#10057, run 52136886742). A floor-only cloud that later gets a drift
+// module leaves t2FloorOnly, and this stops skipping it.
+func byoIacFloorOnlySkip(provider string) (string, bool) {
+	reason, floorOnly := t2FloorOnly[strings.ToLower(strings.TrimSpace(provider))]
+	return reason, floorOnly
+}
+
 // byoIacEnabled reports whether the opt-in leg should run. Off by default: the base T2 proof is
 // unchanged unless a maintainer sets ALETHIA_E2E_BYO_IAC.
 func byoIacEnabled() bool { return t2Truthy(os.Getenv(envByoIac)) }
