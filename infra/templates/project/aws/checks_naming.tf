@@ -6,14 +6,14 @@
 # Add new naming derivations for THIS feature here; never append to checks.tf.
 
 locals {
-  # Every name below is built from the same stem, which is `local.resource_tag` inside
+  # Every name below is built from the same stem, which is `local.name_stem` inside
   # modules/redis reproduced BYTE-FOR-BYTE at the root:
   #
-  #   modules/redis/locals.tf:31
-  #     resource_tag = format("%s-%s-%s", aws_regions_short[var.aws_region], var.environment, var.product_name)
+  #   modules/redis/locals.tf
+  #     name_stem = "${local.region_code}-${var.environment}-${var.product_name}"
   #
-  # and the module is called with aws_region = var.region and product_name = var.project_name
-  # (elasticache.tf), so the two expressions are the same string. The stem MUST stay identical:
+  # and the module is called with aws_region_code = local.aws_regions_short[var.region] and
+  # product_name = var.project_name (elasticache.tf), so the two expressions are the same string. The stem MUST stay identical:
   # every name that exists today is composed from it, and a name that changes forces REPLACEMENT
   # of the cache, its user group and its users.
   aws_redis_stem = "${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}"

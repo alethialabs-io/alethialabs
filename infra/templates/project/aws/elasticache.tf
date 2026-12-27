@@ -4,9 +4,10 @@ module "elasticache" {
 
   count = var.create_elasticache_redis ? 1 : 0
 
-  aws_region   = var.region
-  environment  = var.environment
-  product_name = var.project_name
+  aws_region      = var.region
+  aws_region_code = local.aws_regions_short[var.region]
+  environment     = var.environment
+  product_name    = var.project_name
 
   # Derived at the root (checks_naming.tf, NAMING-004) rather than composed inside the module, so
   # the length budget against ElastiCache's 40-character cap is reachable from `tofu test`.
