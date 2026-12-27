@@ -13,6 +13,7 @@
 //
 // Every other group-mapping change shows only the request's own lines.
 
+import { Notice } from "@repo/ui/notice";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
@@ -125,9 +126,7 @@ function LinkPreview({
 							<AlertDescription>{t("alreadyLinked")}</AlertDescription>
 						</Alert>
 					) : stale ? (
-						<Alert variant="destructive">
-							<AlertDescription>{t("stale")}</AlertDescription>
-						</Alert>
+						<Notice tone="problem">{t("stale")}</Notice>
 					) : null}
 					<LinkPreviewLists wouldAdd={data.wouldAdd} wouldRemove={data.wouldRemove} previousRemovals={asked} />
 				</>
