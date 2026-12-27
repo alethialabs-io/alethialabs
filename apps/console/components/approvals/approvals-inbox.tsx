@@ -169,6 +169,13 @@ export function ApprovalsInbox() {
 
 	// Wide: something is always open while the tab has rows — the first, soonest to expire.
 	const first = list.rows[0] ?? null;
+	// …and it is open from the FIRST paint, not once the effect below has written it into the URL: the
+	// server renders the wide layout and prefetches that row's reads (approvals-prefetch.ts), so the
+	// pane paints with the decision in it. Below the wide breakpoint its column is hidden by CSS until a
+	// row is chosen, and once the client knows it is narrow nothing is implied at all.
+	const implied: PaneSelection | null =
+		selection === null && wide && first !== null ? { kind: first.kind, id: first.id } : null;
+	const shown = selection ?? implied;
 	useEffect(() => {
 		if (!wide || !urlRead || list.isPending || list.isPlaceholderData || openId !== null || first === null) return;
 		router.replace(hrefWithParamPatch(pathname, searchParams.toString(), selectionParams(first)), { scroll: false });
@@ -300,12 +307,12 @@ export function ApprovalsInbox() {
 					/>
 				</div>
 				<div className={cn(APPROVAL_PANE_MEASURE, selection === null && "hidden md:block")}>
-					{selection ? (
+					{shown ? (
 						<ApprovalPane
-							key={`${selection.kind}:${selection.id}`}
-							selection={selection}
+							key={`${shown.kind}:${shown.id}`}
+							selection={shown}
 							orgSlug={orgSlug}
-							href={hrefOf(selection)}
+							href={hrefOf(shown)}
 							decisionRef={decisionRef}
 							copyRef={copyRef}
 							openedAt={openedAt}
