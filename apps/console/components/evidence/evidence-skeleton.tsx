@@ -8,6 +8,8 @@
 
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
+import { cn } from "@repo/ui/utils";
+import { EVIDENCE_SPLIT } from "./layout";
 
 /** One placeholder list row: logo, name, sentence. */
 function RowSkeleton() {
@@ -44,7 +46,7 @@ export function EvidenceSkeleton({ rows = 5 }: { rows?: number }) {
 	return (
 		<div data-slot="evidence-skeleton" aria-hidden className="pb-20">
 			<ListToolbarSkeleton facets={3} />
-			<div className="grid min-w-0 overflow-hidden rounded-lg border border-border bg-surface lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
+			<div className={cn(EVIDENCE_SPLIT, "overflow-hidden rounded-lg border border-border bg-surface")}>
 				<div className="border-b border-border lg:border-r lg:border-b-0">
 					<div className="border-b border-border px-4 py-2.5">
 						<Skeleton className="h-2.5 w-28" />
