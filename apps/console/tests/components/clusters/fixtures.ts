@@ -56,7 +56,6 @@ export function clusterItem(over: ClusterOverrides = {}): ClusterListItem {
 			created_at: "2026-11-01T00:00:00.000Z",
 			cluster_name: "shop-prod",
 			cluster_endpoint: null,
-			cluster_arn: null,
 			cluster_version: null,
 			k8s_version: null,
 			argocd_url: null,

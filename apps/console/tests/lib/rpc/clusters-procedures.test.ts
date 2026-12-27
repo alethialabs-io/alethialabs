@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
 	/** Results handed out per `select()` call, in order. */
 	results: [] as unknown[][],
 	selects: 0,
+	/** The columns each `select()` named, in order (the second argument of `selectDistinctOn`). */
+	columns: [] as string[][],
 	/** The PDP's answers, by `action:type:id`. A missing key is allowed; "throw" rejects. */
 	decisions: new Map<string, boolean | "throw">(),
 	can: [] as string[],
@@ -104,7 +106,9 @@ function fakeTx() {
 }
 
 /** One select on the fake: every builder method chains, awaiting yields the next scripted result. */
-function fakeSelect() {
+function fakeSelect(...args: unknown[]) {
+	const fields = args.find((a) => a !== null && typeof a === "object" && !Array.isArray(a));
+	h.columns.push(fields ? Object.keys(fields) : []);
 	const rows = h.results[h.selects] ?? [];
 	h.selects += 1;
 	const chain = {
@@ -159,7 +163,6 @@ function baseRow(over: Record<string, unknown>) {
 		cluster_environment_id: "e1",
 		cluster_name: "gke-euw3-prod-web",
 		cluster_endpoint: "https://10.0.0.1",
-		cluster_outputs: {},
 		cluster_version: "1.30",
 		argocd_url: null,
 		cluster_status: "ACTIVE",
@@ -183,6 +186,7 @@ const GCP_DEPLOY = {
 beforeEach(() => {
 	h.results = [];
 	h.selects = 0;
+	h.columns = [];
 	h.decisions = new Map();
 	h.can = [];
 	h.enforced = [];
@@ -279,8 +283,8 @@ describe("readClusters", () => {
 				}),
 			],
 			[
-				{ environment_id: "e1", name: "db-prod", engine: "pg", endpoint: null, reader_endpoint: null, provider_outputs: null, status: "ACTIVE" },
-				{ environment_id: "e2", name: "db-staging", engine: "pg", endpoint: null, reader_endpoint: null, provider_outputs: null, status: "CREATING" },
+				{ environment_id: "e1", name: "db-prod", engine: "pg", endpoint: null, status: "ACTIVE" },
+				{ environment_id: "e2", name: "db-staging", engine: "pg", endpoint: null, status: "CREATING" },
 			],
 			[{ environment_id: "e2", name: "cache-staging", engine: "redis", endpoint: null, status: "PENDING" }],
 			[GCP_DEPLOY],
@@ -295,6 +299,26 @@ describe("readClusters", () => {
 		expect(clusters[1].project_cluster.kubeconfig).toEqual({ command: null, alternative: null, note: null });
 		// base + databases + caches + ONE kubeconfig read (the unnamed cluster needs none).
 		expect(h.selects).toBe(4);
+	});
+
+	it("sends the browser only what the page shows: no provider outputs, no reader endpoint", async () => {
+		h.results = [
+			[baseRow({})],
+			[{ environment_id: "e1", name: "db-prod", engine: "pg", endpoint: "db.internal", status: "ACTIVE" }],
+			[],
+			[GCP_DEPLOY],
+		];
+		const [cluster] = await readClusters(ACTOR);
+		// The reads never ask for the provider outputs (a credential's secret reference, an ARN) or the
+		// reader endpoint, so no later spread can carry them to the client.
+		for (const cols of h.columns.slice(0, 2)) {
+			expect(cols).not.toContain("cluster_outputs");
+			expect(cols).not.toContain("provider_outputs");
+			expect(cols).not.toContain("reader_endpoint");
+		}
+		expect(Object.keys(cluster.project_databases[0]).sort()).toEqual(["endpoint", "engine", "name", "status"]);
+		expect(Object.keys(cluster.project_cluster)).not.toContain("cluster_arn");
+		expect(JSON.stringify(cluster)).not.toMatch(/secret|arn:/i);
 	});
 
 	it("reads nothing more when there are no clusters under management", async () => {
