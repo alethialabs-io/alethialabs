@@ -20,6 +20,7 @@ import { SegmentedControl } from "@repo/ui/segmented-control";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Textarea } from "@repo/ui/textarea";
 import { cn } from "@repo/ui/utils";
+import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -33,6 +34,7 @@ import {
 	resolveExceptionEnd,
 } from "@/lib/evidence/exception-policy";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
+import { jobDetailHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import {
 	EvidenceDialog,
@@ -103,9 +105,15 @@ export function ExceptionNew({
 			customEnd: "",
 		},
 	});
+	const { org } = useParams<{ org: string }>();
 	const queue = useActionMutation(deployWithExceptionAction, {
 		invalidates: [orpc.evidence.page.key()],
-		successMessage: t("queuedToast"),
+		// The deploy runs as a job elsewhere: say it was queued, and offer its page.
+		outcome: {
+			on: "elsewhere",
+			say: () => t("queuedToast"),
+			view: (data) => ({ href: jobDetailHref(org, data.jobId) }),
+		},
 		onRefusal: (error) => setRefusal(error.message),
 		onSuccess: () => onQueued(),
 	});
