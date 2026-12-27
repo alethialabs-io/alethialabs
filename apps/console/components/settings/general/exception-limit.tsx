@@ -108,14 +108,15 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 		// What was saved is the new baseline: Save goes quiet until something changes again.
 		onSuccess: () => form.reset(form.getValues()),
 	});
+	const clearStatus = status.reset;
 	useEffect(() => {
 		// Only a person's edit clears "Saved": the reset to the saved baseline also notifies watchers,
 		// and it runs right after the hook says "Saved".
 		const sub = form.watch((_values, { type }) => {
-			if (type === "change") status.reset();
+			if (type === "change") clearStatus();
 		});
 		return () => sub.unsubscribe();
-	}, [form, status.reset]);
+	}, [form, clearStatus]);
 	const [choice] = useWatch({ control: form.control, name: ["choice"] });
 	const label = (h: number) => (h % 24 === 0 ? t("days", { count: h / 24 }) : t("hours", { count: h }));
 	const customError = form.formState.errors.customHours?.message;
