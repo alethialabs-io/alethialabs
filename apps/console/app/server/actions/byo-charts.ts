@@ -62,13 +62,14 @@ import type {
 	ServiceBinding,
 	VerifyReport,
 } from "@/types/jsonb.types";
+import { sentence } from "@/i18n/sentences";
 
 /** Throws if the feature is disabled — every mutating BYO action calls this first. */
 function assertByoHelmEnabled(): void {
 	if (!isByoHelmEnabled()) {
 		throw new ActionRefusal(
 			"conflict",
-			"Bring-your-own Helm charts are not enabled on this instance (set ALETHIA_BYO_HELM_ENABLED=true).",
+			sentence("byoHelmDisabled"),
 		);
 	}
 }
@@ -337,7 +338,7 @@ async function updateChartWorkloadOverlay(
 				),
 			)
 			.returning({ id: projectChartWorkloads.id });
-		if (!row) throw new ActionRefusal("not-found", "Chart workload not found");
+		if (!row) throw new ActionRefusal("not-found", sentence("chartWorkloadNotFound"));
 	});
 }
 
@@ -404,7 +405,7 @@ export async function setChartWorkloadBindings(input: {
 				),
 			)
 			.limit(1);
-		if (!row) throw new ActionRefusal("not-found", "Chart workload not found");
+		if (!row) throw new ActionRefusal("not-found", sentence("chartWorkloadNotFound"));
 		const inferred = inferValuePaths({
 			rendered: row.rendered,
 			config: row.config,

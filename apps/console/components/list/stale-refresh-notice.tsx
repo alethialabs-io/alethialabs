@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { CircleAlert } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { formatDate } from "@repo/format";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
+import { dateLocaleFor } from "@/i18n/locales";
 import { cn } from "@repo/ui/utils";
 
 /**
@@ -13,22 +15,31 @@ import { cn } from "@repo/ui/utils";
  * replacing good rows with a full error for it would be worse than the failure.
  *
  * One component for every list region that has one: `DataTable` (with the `data-table-stale` slot),
- * the runners grid and the evidence posture, so a grid, a grouped table and a table tell it the
- * same way. Built from a ghost `Button` and a named ink tier, so it adds no colour of its own.
+ * the runners grid, the projects grid, the activity log and the evidence posture, so a grid, a
+ * grouped table and a table tell it the same way (SPEC §2 row 24, #10094: it replaced four wordings).
+ * Given `updatedAt`, it says WHEN the data on screen is from, because "earlier" does not say whether
+ * that is a minute or a day. Built from a ghost `Button` and a named ink tier, so it adds no colour of its own.
  * Polite (`role="status"`): nothing the viewer had has gone away.
  */
 export function StaleRefreshNotice({
 	onRetry,
+	updatedAt,
+	retrying,
 	slot,
 	className,
 }: {
 	/** Re-runs the failed read. */
 	onRetry: () => void;
+	/** When the data on screen was answered, in epoch ms; 0 or absent when unknown. */
+	updatedAt?: number;
+	/** True while the retry runs: the button says so instead of staying pressable. */
+	retrying?: boolean;
 	/** The `data-slot` that names the region's notice, for specs and styles. */
 	slot: string;
 	className?: string;
 }) {
 	const t = useTranslations("shell.list");
+	const dateLocale = dateLocaleFor(useLocale());
 	return (
 		<div
 			data-slot={slot}
@@ -40,9 +51,11 @@ export function StaleRefreshNotice({
 		>
 			<span className="flex items-center gap-2">
 				<CircleAlert className="size-3.5 shrink-0" aria-hidden />
-				{t("staleRefresh")}
+				{updatedAt
+					? t("staleRefreshAt", { time: formatDate(updatedAt, "time", undefined, dateLocale) })
+					: t("staleRefresh")}
 			</span>
-			<Button variant="ghost" size="xs" onClick={onRetry}>
+			<Button variant="ghost" size="xs" pending={retrying} onClick={onRetry}>
 				{t("tryAgain")}
 			</Button>
 		</div>

@@ -57,6 +57,8 @@ export interface KeysetListQuery {
 	 * by `useKeysetList`; optional so a hand-built list in a test need not invent it.
 	 */
 	errorUpdateCount?: number;
+	/** When the rows on screen were answered (TanStack's `dataUpdatedAt`): the time a stale notice names. */
+	dataUpdatedAt?: number;
 	refetch: () => unknown;
 }
 
@@ -161,6 +163,8 @@ export function useKeysetList<
 			data,
 			error: result.error,
 			errorUpdateCount: result.errorUpdateCount,
+			// When the rows on screen were answered: what a failed refresh says it is still showing.
+			dataUpdatedAt: result.dataUpdatedAt,
 			refetch,
 		},
 		isPending: result.isPending,

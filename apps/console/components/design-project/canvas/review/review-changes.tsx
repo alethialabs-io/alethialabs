@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { Alert, AlertDescription } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
 import { useIdentities } from "@/lib/canvas/store/canvas-store-provider";
@@ -208,9 +208,9 @@ export function ReviewChanges({
 				))}
 			</ul>
 			{operationsRefusal && (
-				<Alert variant="destructive">
-					<AlertDescription>The staged changes were not applied. {operationsRefusal}</AlertDescription>
-				</Alert>
+				<Notice tone="problem" raised>
+					The staged changes were not applied. {operationsRefusal}
+				</Notice>
 			)}
 			<SavedInReview saved={saved} />
 		</div>

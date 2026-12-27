@@ -17,6 +17,7 @@ import { ActionRefusal, FieldRefusal } from "@/lib/actions/result";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
 import { RegionMoveRefusedError } from "@/lib/projects/region-move";
 import { ProjectOrgRefusalError } from "@/lib/projects/refuse-other-org";
+import { sentence } from "@/i18n/sentences";
 
 /**
  * What `resolveActiveEnvironmentId` (app/server/actions/resolve.ts) throws when the project has no
@@ -48,7 +49,7 @@ export async function refusingCanvasWrite<T>(run: () => Promise<T>): Promise<T> 
 			throw new ActionRefusal("conflict", error.message);
 		}
 		if (error instanceof Error && error.message === NO_DEFAULT_ENVIRONMENT) {
-			throw new ActionRefusal("not-found", "Environment not found.");
+			throw new ActionRefusal("not-found", sentence("environmentNotFound"));
 		}
 		throw error;
 	}

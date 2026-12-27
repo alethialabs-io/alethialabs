@@ -10,6 +10,7 @@ import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { environmentPromotions, projects } from "@/lib/db/schema";
 import type { PromotionRow } from "@/lib/promotions/lifecycle";
+import { sentence } from "@/i18n/sentences";
 
 // THE ORG BINDING OF THE ENVIRONMENTS DOMAIN'S ID-ADDRESSED READS AND WRITES (#6225, #6120).
 //
@@ -37,7 +38,7 @@ export async function assertProjectInActorOrg(actor: Actor, projectId: string): 
 		.from(projects)
 		.where(and(eq(projects.id, projectId), eq(projects.org_id, actor.orgId)))
 		.limit(1);
-	if (!row) throw new ActionRefusal("not-found", "Project not found.");
+	if (!row) throw new ActionRefusal("not-found", sentence("projectNotFound"));
 }
 
 /**

@@ -44,6 +44,7 @@ import {
 	AUDIT_STREAM_UPSELL,
 	privateDestinationsAllowed,
 } from "@/lib/validations/audit-stream";
+import { sentence } from "@/i18n/sentences";
 
 /** The refusal for a destination id that is not the caller's organization's. */
 export const AUDIT_STREAM_NOT_FOUND = "Destination not found";
@@ -177,7 +178,7 @@ export async function checkDestinationConfig(config: AuditStreamConfig): Promise
 		if (!oidcIssuerConfigured()) {
 			throw new ActionRefusal(
 				"conflict",
-				"This instance has no OIDC issuer, so it cannot assume an AWS role. Ask its operator to configure one.",
+				sentence("noOidcIssuer"),
 			);
 		}
 		return;
@@ -252,10 +253,10 @@ export async function updateAuditStreamDestinationAs(
 	const current = await ownedDestination(actor.orgId, input.id);
 	const config = input.config ?? current.config;
 	if (config.kind !== current.kind) {
-		throw new ActionRefusal("conflict", "A destination's kind cannot change. Create a new destination instead.");
+		throw new ActionRefusal("conflict", sentence("destinationKindFixed"));
 	}
 	if (current.kind !== "s3" && input.secret === undefined && !current.hasSecret) {
-		throw new ActionRefusal("conflict", "Enter the destination's secret.");
+		throw new ActionRefusal("conflict", sentence("destinationSecretRequired"));
 	}
 	await checkDestinationConfig(config);
 	await revalidate(actor.orgId, input.id, {

@@ -45,6 +45,7 @@ import { switchRefusalOf } from "@/lib/git/sync/switch-refusal";
 import type { SwitchRefusal } from "@/lib/git/sync/summary";
 import { readDesignFilePlanResult } from "@/lib/git/pr-loop/candidate";
 import { settleLoopOnLeavingGit } from "@/lib/git/pr-loop/leave-git";
+import { sentence } from "@/i18n/sentences";
 
 /** The machine-readable codes a switch refusal carries (`ActionRefusal.code`); a client branches on these. */
 export const SWITCH_REFUSAL_CODES = {
@@ -152,7 +153,7 @@ async function lastSyncOf(source: DesignSource): Promise<ManagementState["last_s
  */
 export async function readManagementState(actor: Actor, projectId: string): Promise<ManagementState> {
 	const source = await readDesignSource(projectId, actor.orgId);
-	if (!source) throw new ActionRefusal("not-found", "Project not found.", undefined, SWITCH_REFUSAL_CODES.notFound);
+	if (!source) throw new ActionRefusal("not-found", sentence("projectNotFound"), undefined, SWITCH_REFUSAL_CODES.notFound);
 	const base = {
 		project_id: projectId,
 		mode: source.mode,
@@ -187,14 +188,14 @@ export async function resolveDesignRepository(orgId: string, fullName: string): 
  */
 export async function startSwitchToGit(actor: Actor, projectId: string, target: DesignTarget): Promise<ManagementState> {
 	const source = await readDesignSource(projectId, actor.orgId);
-	if (!source) throw new ActionRefusal("not-found", "Project not found.", undefined, SWITCH_REFUSAL_CODES.notFound);
+	if (!source) throw new ActionRefusal("not-found", sentence("projectNotFound"), undefined, SWITCH_REFUSAL_CODES.notFound);
 	if (source.mode === "git") {
-		throw new ActionRefusal("conflict", "This project is already managed in git.", undefined, SWITCH_REFUSAL_CODES.alreadyGit);
+		throw new ActionRefusal("conflict", sentence("projectAlreadyInGit"), undefined, SWITCH_REFUSAL_CODES.alreadyGit);
 	}
 	if (source.repoRowId) {
 		throw new ActionRefusal(
 			"conflict",
-			"A switch to git is already waiting for this project. Cancel it before starting another.",
+			sentence("gitSwitchAlreadyWaiting"),
 			undefined,
 			SWITCH_REFUSAL_CODES.switchPending,
 		);
@@ -204,7 +205,7 @@ export async function startSwitchToGit(actor: Actor, projectId: string, target: 
 	if ((staged?.n ?? 0) > 0) {
 		throw new ActionRefusal(
 			"conflict",
-			"This project has staged changes. Apply or discard them first: the file the switch commits is the design as it is applied.",
+			sentence("gitSwitchStagedChanges"),
 			undefined,
 			SWITCH_REFUSAL_CODES.stagedChanges,
 		);
@@ -216,7 +217,7 @@ export async function startSwitchToGit(actor: Actor, projectId: string, target: 
 	if ((running?.n ?? 0) > 0) {
 		throw new ActionRefusal(
 			"conflict",
-			"A job is running on this project. Wait for it to finish before switching to git.",
+			sentence("gitSwitchJobRunning"),
 			undefined,
 			SWITCH_REFUSAL_CODES.runningJob,
 		);
@@ -226,15 +227,15 @@ export async function startSwitchToGit(actor: Actor, projectId: string, target: 
 		if (started.reason === "repository_not_available") {
 			throw new ActionRefusal(
 				"conflict",
-				"That repository is not available: it must be a repository of an active Alethia app installation of this organization.",
+				sentence("gitSwitchRepositoryUnavailable"),
 				undefined,
 				SWITCH_REFUSAL_CODES.repositoryNotAvailable,
 			);
 		}
 		if (started.reason === "not_ui_managed") {
-			throw new ActionRefusal("conflict", "This project is already managed in git.", undefined, SWITCH_REFUSAL_CODES.alreadyGit);
+			throw new ActionRefusal("conflict", sentence("projectAlreadyInGit"), undefined, SWITCH_REFUSAL_CODES.alreadyGit);
 		}
-		throw new ActionRefusal("not-found", "Project not found.", undefined, SWITCH_REFUSAL_CODES.notFound);
+		throw new ActionRefusal("not-found", sentence("projectNotFound"), undefined, SWITCH_REFUSAL_CODES.notFound);
 	}
 	return readManagementState(actor, projectId);
 }
@@ -290,9 +291,9 @@ export interface CancelResult {
  */
 export async function cancelSwitchToGit(actor: Actor, projectId: string, deps: CancelDeps = defaultCancelDeps): Promise<CancelResult> {
 	const source = await readDesignSource(projectId, actor.orgId);
-	if (!source) throw new ActionRefusal("not-found", "Project not found.", undefined, SWITCH_REFUSAL_CODES.notFound);
+	if (!source) throw new ActionRefusal("not-found", sentence("projectNotFound"), undefined, SWITCH_REFUSAL_CODES.notFound);
 	if (source.mode === "git" || !source.repoRowId) {
-		throw new ActionRefusal("conflict", "No switch to git is waiting for this project.", undefined, SWITCH_REFUSAL_CODES.notSwitching);
+		throw new ActionRefusal("conflict", sentence("gitSwitchNoneWaiting"), undefined, SWITCH_REFUSAL_CODES.notSwitching);
 	}
 	const { view } = await switchOf(source);
 	let pullRequest: CancelResult["pull_request"] = "none";
@@ -336,7 +337,7 @@ async function mayLeaveGit(actor: Actor, projectId: string): Promise<boolean> {
  */
 export async function switchToUi(actor: Actor, projectId: string, confirmed: boolean): Promise<ManagementState> {
 	const source = await readDesignSource(projectId, actor.orgId);
-	if (!source) throw new ActionRefusal("not-found", "Project not found.", undefined, SWITCH_REFUSAL_CODES.notFound);
+	if (!source) throw new ActionRefusal("not-found", sentence("projectNotFound"), undefined, SWITCH_REFUSAL_CODES.notFound);
 	if (source.mode === "ui") {
 		throw new ActionRefusal(
 			"conflict",
@@ -355,7 +356,7 @@ export async function switchToUi(actor: Actor, projectId: string, confirmed: boo
 	if (!confirmed) {
 		throw new ActionRefusal(
 			"conflict",
-			"Switching back to the console stops reading the design file and lets edits write the project directly again. Confirm it to continue.",
+			sentence("gitSwitchBackConfirm"),
 			undefined,
 			SWITCH_REFUSAL_CODES.confirmationRequired,
 		);
