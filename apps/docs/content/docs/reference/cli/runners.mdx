@@ -267,8 +267,9 @@ command exits `9` and removes nothing.
 ## `alethia runner rotate-token`
 
 Give a registered runner a new token. The old token stops working at once: the next request that
-carries it is refused, and there is no period in which both tokens work. The runner keeps its id,
-its name and its history.
+carries it is refused, and there is no period in which both tokens work. A connection that the
+runner already holds open is closed within 10 seconds. The runner keeps its id, its name and its
+history.
 
 Use it when a runner's token may have been exposed, or on a schedule. Then restart the runner
 process with the new token. Until you do, the runner cannot claim jobs, and `alethia runner list`

@@ -47,6 +47,7 @@ vi.mock("@/lib/jobs/visibility", () => ({ isJobVisible: async () => true }));
 // A plain async function, not a vi.fn: a mock records its arguments, and the argument is the request.
 vi.mock("@/lib/runners/auth", () => ({
 	verifyRunnerToken: async () => ({ runnerId: "runner-1", tokenHash: "", operator: "", error: null }),
+	runnerTokenStillHeld: async () => true,
 }));
 vi.mock("@/lib/realtime", () => ({
 	getRealtimeTransport: () => ({
