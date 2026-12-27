@@ -81,11 +81,11 @@ describe("OrgLogoUpload — remove", () => {
 		fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }));
 		const onChange = vi.fn();
 		await confirmRemoval(onChange);
-		await waitFor(() =>
-			expect(toast.error).toHaveBeenCalledWith(
-				"Only owners and admins can change the organization logo.",
-			),
+		// The reason is said inside the confirmation that stays open, not in a toast.
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Only owners and admins can change the organization logo.",
 		);
+		expect(toast.error).not.toHaveBeenCalled();
 		expect(onChange).not.toHaveBeenCalled();
 		expect(screen.getByRole("button", { name: "Remove logo" })).toBeInTheDocument();
 	});
@@ -108,7 +108,9 @@ describe("OrgLogoUpload — upload", () => {
 		if (!(input instanceof HTMLInputElement)) throw new Error("no file input");
 		const big = new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.png", { type: "image/png" });
 		fireEvent.change(input, { target: { files: [big] } });
-		await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/2 MB/)));
+		// Said under the control it is about, not in a toast.
+		expect(await screen.findByRole("alert")).toHaveTextContent(/2 MB/);
+		expect(toast.error).not.toHaveBeenCalled();
 		expect(fetchMock).not.toHaveBeenCalled();
 		expect(onChange).not.toHaveBeenCalled();
 	});
@@ -121,12 +123,10 @@ describe("OrgLogoUpload — upload", () => {
 		if (!(input instanceof HTMLInputElement)) throw new Error("no file input");
 		const png = new File([new Uint8Array(8)], "logo.png", { type: "image/png" });
 		fireEvent.change(input, { target: { files: [png] } });
-		await waitFor(() =>
-			expect(toast.error).toHaveBeenCalledWith(
-				"Only owners and admins can change the organization logo.",
-			),
-		);
-		expect(toast.error).not.toHaveBeenCalledWith("Forbidden");
+		const alert = await screen.findByRole("alert");
+		expect(alert).toHaveTextContent("Only owners and admins can change the organization logo.");
+		expect(alert).not.toHaveTextContent("Forbidden");
+		expect(toast.error).not.toHaveBeenCalled();
 		expect(onChange).not.toHaveBeenCalled();
 	});
 });
