@@ -100,7 +100,8 @@ alethia
 │   ├── list [--status <S>] [-n/--limit <N>]
 │   ├── get [job_id]                  # asks when omitted, or --latest
 │   ├── logs [job_id] [-f/--follow]
-│   └── cancel [job_id] [-y/--yes]
+│   ├── cancel [job_id] [-y/--yes]
+│   └── rerun [job_id] [--dry-run]    # a failed or cancelled job; asks when omitted, or --latest
 ├── approvals                         # alias: approval — read approval requests; only a person decides one, in the console
 │   ├── list [--status <s>] [--operation <o>] [--credential <c>] [--environment <id>] [--search <t>] [-n/--limit <N>] [--cursor <c>] [--all]
 │   └── get [approval_id]             # asks when omitted
