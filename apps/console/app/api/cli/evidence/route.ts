@@ -21,6 +21,14 @@ const evidenceListQuery = z.object({
 	limit: z.coerce.number().int().min(1).max(KEYSET_MAX_LIMIT).default(KEYSET_DEFAULT_LIMIT),
 });
 
+/**
+ * Validates the query. Outside the handler on purpose: the OpenAPI drift test reads a `safeParse`
+ * inside a handler as its BODY validator, and this route has no body.
+ */
+function parseEvidenceListQuery(raw: unknown) {
+	return evidenceListQuery.safeParse(raw);
+}
+
 /** A repeatable parameter, also accepting comma-separated values. */
 function many(values: readonly string[]): string[] {
 	return values.flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean);
@@ -91,7 +99,7 @@ export async function GET(req: Request) {
 	const { actor } = auth;
 
 	const { searchParams } = new URL(req.url);
-	const parsed = evidenceListQuery.safeParse({
+	const parsed = parseEvidenceListQuery({
 		state: many(searchParams.getAll("state")),
 		project: many(searchParams.getAll("project")),
 		cloud: many(searchParams.getAll("cloud")),

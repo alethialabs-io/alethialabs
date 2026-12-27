@@ -104,7 +104,9 @@ alethia
 ├── approvals                         # alias: approval — read approval requests; only a person decides one, in the console
 │   ├── list [--status <s>] [--operation <o>] [--credential <c>] [--environment <id>] [--search <t>] [-n/--limit <N>] [--cursor <c>] [--all]
 │   └── get [approval_id]             # asks when omitted
-├── verify                            # the signed evidence receipt behind a job
+├── verify                            # the signed evidence receipt behind a job, and the Evidence page's reads
+│   ├── list    [--state <s>] [--project <p>] [--cloud <c>] [--search <t>] [--limit <N>] [--cursor <c>] [--all]
+│   ├── exceptions [--limit <N>] [--cursor <c>] [--all]   # read-only; recorded and ended in the console
 │   ├── receipt [job_id] [--latest] [--key-file <f>] [--allow-unsigned] [--allow-untrusted]
 │   └── show    [job_id] [--latest]   # the per-control report, incl. not_evaluable + waivers
 ├── cluster                           # alias: clusters
