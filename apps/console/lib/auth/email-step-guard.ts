@@ -5,9 +5,10 @@
 // numbers and the reasoning). The sign-in form and the step-up form both use these routes.
 //
 //   - `/email-otp/send-verification-otp` serves only the `sign-in` code — the one type the console's
-//     forms send — within the client network's and the address-on-network's limits, and, when it
-//     would mint a NEW code, the mailbox's ceiling and the address's new-code budget — its own for
-//     networks that have signed in to the address before, a shared one for every other network.
+//     forms send — within the client network's and the address-on-network's limits. A NEW code is
+//     charged where Better Auth creates it (markNewCode / chargeNewCode, wired in lib/auth/index.ts)
+//     to the mailbox's ceiling and the address's new-code budget — its own for networks that have
+//     signed in to the address before, a shared one for every other network.
 //   - `/sign-in/email-otp` is answered only for a network that asked for a code for that address
 //     recently, and only while that address-on-network has failed fewer than the limit. Only a FAILED
 //     check is counted, after the route answers.
@@ -16,10 +17,11 @@
 // route reads the user table, and never reads it itself.
 
 import type { BetterAuthPlugin } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import {
 	addressOnNetwork,
 	admitEmailStep,
+	admitNewCode,
 	codeRequestedFrom,
 	EMAIL_STEP_RATE_LIMITED,
 	emailStepFull,
@@ -57,21 +59,60 @@ function requestNetwork(headers: Headers | undefined): string | null {
 /** Wrong guesses one code allows — Better Auth's emailOTP `allowedAttempts`, set to this in lib/auth/index.ts. */
 export const SIGN_IN_CODE_ATTEMPTS = 3;
 
-/** The one read the guard needs from Better Auth's verification store. */
-interface VerificationReader {
-	findVerificationValue(identifier: string): Promise<{ value: string; expiresAt: Date } | null>;
+/**
+ * Requests in which Better Auth minted a NEW sign-in code (it calls `generateOTP` only then, never
+ * when it re-sends a live code), keyed on the request's own AuthContext — the per-request copy
+ * dispatch hands to the handler, its callbacks and the after-hooks. A WeakSet, so nothing outlives
+ * its request.
+ */
+const mintedCodes = new WeakSet<object>();
+
+/** Requests whose newly minted code was over budget: voided, not sent, answered 429. */
+const refusedNewCodes = new WeakSet<object>();
+
+/**
+ * Better Auth's `generateOTP` for the sign-in code: records that this request is minting one and
+ * returns undefined, so Better Auth's own generator makes the code. It must stay synchronous —
+ * Better Auth does not await it — which is why the budget is charged in {@link chargeNewCode}.
+ */
+export function markNewCode(type: string, ctx: { context: object } | undefined): undefined {
+	if (type === "sign-in" && ctx !== undefined) mintedCodes.add(ctx.context);
+	return undefined;
+}
+
+/** The slice of Better Auth's endpoint context the new-code charge reads. */
+interface NewCodeContext {
+	context: {
+		internalAdapter: { deleteVerificationByIdentifier(identifier: string): Promise<unknown> };
+	};
+	headers?: Headers;
 }
 
 /**
- * Whether `address` holds a sign-in code that a request would re-send rather than replace: one
- * that has not expired and has wrong guesses left. Mirrors Better Auth's "reuse" rule (its
- * identifier is `sign-in-otp-<address lower-cased>`; the value ends `:<wrong guesses>`).
+ * Charges a newly minted sign-in code to the mailbox's ceiling and the address's new-code budget,
+ * where the code is actually created (from the emailOTP sender, before anything is emailed). Answers
+ * whether the code may be sent. When it may not, the code is deleted at once and the request is
+ * marked so the after-hook answers 429 — Better Auth swallows a sender's throw. A re-sent live code
+ * was never marked as minted and is never charged.
  */
-async function liveCodeExists(store: VerificationReader, address: string): Promise<boolean> {
-	const row = await store.findVerificationValue(`sign-in-otp-${address.toLowerCase()}`);
-	if (row === null || row.expiresAt < new Date()) return false;
-	const used = Number.parseInt(row.value.slice(row.value.lastIndexOf(":") + 1) || "0", 10);
-	return Number.isFinite(used) && used < SIGN_IN_CODE_ATTEMPTS;
+export async function chargeNewCode(email: string, ctx: NewCodeContext | undefined): Promise<boolean> {
+	if (ctx === undefined || !mintedCodes.has(ctx.context)) return true;
+	const network = requestNetwork(ctx.headers);
+	const budget = (await signedInBefore(email, network)) ? "new-code-address-known" : "new-code-address";
+	const admitted =
+		(await admitEmailStep("send-mailbox", mailboxOf(email))) &&
+		(await admitNewCode(budget, normalizeAddress(email)));
+	if (admitted) return true;
+	await ctx.context.internalAdapter.deleteVerificationByIdentifier(`sign-in-otp-${email.toLowerCase()}`);
+	refusedNewCodes.add(ctx.context);
+	return false;
+}
+
+/** Whether a sign-in check's result is a completed sign-in: no API error, and a session token. */
+function isCompletedSignIn(returned: unknown): boolean {
+	if (returned === null || typeof returned !== "object" || isAPIError(returned)) return false;
+	const token: unknown = Reflect.get(returned, "token");
+	return typeof token === "string" && token !== "";
 }
 
 /** The 429 a refused step answers with. */
@@ -108,12 +149,8 @@ export const emailStepGuard = {
 					if (!(await admitEmailStep("send-address-network", addressOnNetwork(address, network)))) {
 						throw tooMany();
 					}
-					// A live code is re-sent, not replaced: nothing new is minted, so the mailbox and
-					// new-code ceilings do not apply and the owner always gets their code again.
-					if (await liveCodeExists(ctx.context.internalAdapter, address)) return;
-					if (!(await admitEmailStep("send-mailbox", mailboxOf(address)))) throw tooMany();
-					const budget = (await signedInBefore(address, network)) ? "new-code-address-known" : "new-code-address";
-					if (!(await admitEmailStep(budget, normalizeAddress(address)))) throw tooMany();
+					// The mailbox and new-code ceilings are charged only when a code is minted
+					// (chargeNewCode, from the sender); a re-sent live code is never charged.
 				}),
 			},
 			{
@@ -130,17 +167,23 @@ export const emailStepGuard = {
 		],
 		after: [
 			{
+				matcher: (ctx: { path?: string }) => ctx.path === SEND_CODE_PATH,
+				handler: createAuthMiddleware(async (ctx) => {
+					if (refusedNewCodes.has(ctx.context)) throw tooMany();
+				}),
+			},
+			{
 				matcher: (ctx: { path?: string }) => ctx.path === VERIFY_CODE_PATH,
 				handler: createAuthMiddleware(async (ctx) => {
 					const address = bodyAddress(ctx.body);
 					if (address === null) return;
 					const network = requestNetwork(ctx.headers);
-					// A correct code costs nothing; it marks the network as one the address signs in from.
-					if (!(ctx.context.returned instanceof APIError)) {
+					// A completed sign-in costs nothing and marks the network as one the address signs in
+					// from. Anything else — a wrong code, a malformed body — is a failed check.
+					if (isCompletedSignIn(ctx.context.returned)) {
 						await recordSignIn(address, network);
 						return;
 					}
-					// Only a check the route refused is counted.
 					await admitEmailStep("verify-failed-address-network", addressOnNetwork(address, network));
 				}),
 			},
