@@ -28,9 +28,6 @@ const NAV_LABELS = [
 	"Settings",
 	"Architecture",
 	"Environments",
-	"Policies",
-	"Channels",
-	"Activity",
 ] as const;
 
 type NavLabel = (typeof NAV_LABELS)[number];

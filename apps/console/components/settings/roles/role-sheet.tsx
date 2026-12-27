@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The custom-role editor Sheet: an AccordionForm (Identity → Permissions → Classification →
-// Review) with a persistent footer submit. Mirrors the alerts policy-sheet chrome. Sub-editors
+// Review) with a persistent footer submit. Sub-editors
 // are form-driven (PermissionMatrix via form.setValue) so collapsing a section never loses state.
 //
 // #6129: the save goes through `useActionMutation` (pending, one toast policy, field errors under

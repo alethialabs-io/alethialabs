@@ -316,12 +316,15 @@ export function parseFlow(raw) {
 	if (t.startsWith("{")) {
 		if (!t.endsWith("}")) throw new Error(`unterminated flow map: ${t}`);
 		const inner = t.slice(1, -1);
-		/** @type {Record<string, string>} */
+		/** @type {Record<string, unknown>} */
 		const out = {};
+		let depth = 0;
 		let quote = "";
 		let start = 0;
 		/** @type {string[]} */
 		const pairs = [];
+		// A value may itself be a flow collection (`staged: { discard: ["Cancel", "Discard"] }`), so
+		// a comma splits pairs only at depth 0, exactly as in a flow sequence above.
 		for (let i = 0; i < inner.length; i++) {
 			const ch = inner[i];
 			if (quote) {
@@ -330,7 +333,9 @@ export function parseFlow(raw) {
 				continue;
 			}
 			if (ch === '"' || ch === "'") quote = ch;
-			else if (ch === ",") {
+			else if (ch === "{" || ch === "[") depth++;
+			else if (ch === "}" || ch === "]") depth--;
+			else if (ch === "," && depth === 0) {
 				pairs.push(inner.slice(start, i));
 				start = i + 1;
 			}
@@ -340,7 +345,8 @@ export function parseFlow(raw) {
 			if (!pair.trim()) continue;
 			const c = pair.indexOf(":");
 			if (c === -1) throw new Error(`flow map entry without a colon: ${pair}`);
-			out[pair.slice(0, c).trim()] = scalar(pair.slice(c + 1));
+			const value = pair.slice(c + 1).trim();
+			out[pair.slice(0, c).trim()] = value.startsWith("[") || value.startsWith("{") ? parseFlow(value) : scalar(value);
 		}
 		return out;
 	}

@@ -194,10 +194,9 @@ Log:
 
 - Route: `/[org]/~/alerts`
 - Section: org · Plan: pro · Stage: `building`
-- Web: list standard bounded (`useAlertPolicyFilters`, `useAlertChannelFilters`, `useAlertActivityFilters`); URL state: filters in the URL through createFilterStore (one store per panel); loading ok, empty unmeasured, error ok
-- List-standard decisions: `apps/console/list-standard/alert-policies.json`, `apps/console/list-standard/alert-channels.json`
-- Overlays: sheet
-- Note: Policies and channels are bounded decisions; activity is a keyset list.
+- Web: list standard compliant (`useAlertOpenFilters`); URL state: Open now's filters in the URL through createFilterStore; each rule, destination, alert and delivery dialog is addressed in the URL; loading ok, empty unmeasured, error ok
+- Overlays: dialog (rule, destination, alert, delivery)
+- Note: One live page: Open now, a keyset list, over the routing map. The old Policies, Channels and Activity sections and their sub-navigation are gone.
 - CLI: `alerts list`, `alerts create`, `alerts delete`, `alerts open`, `alerts show`, `channels list`, `channels create`, `channels delete`, `channels verify`
 - MCP (remote): `list_resources`, `get_resource`
 - MCP (local): `alerts_list`, `alerts_open`, `alerts_show`, `channels_list`

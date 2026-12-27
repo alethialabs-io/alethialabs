@@ -216,6 +216,8 @@ function deniedTarget(row: ActivityRow, ctx: ActivityContext): string {
 			return "viewing alerts";
 		case "manage_alerts":
 			return "alert management";
+		case "respond_alerts":
+			return "responding to alerts";
 		case "test":
 			return `testing ${resourcePhrase(row, ctx)}`;
 		default:
@@ -273,6 +275,8 @@ function pastPredicate(row: ActivityRow, ctx: ActivityContext): Predicate {
 			return { lead: "viewed", target: "alert settings" };
 		case "manage_alerts":
 			return { lead: "updated", target: "alert settings" };
+		case "respond_alerts":
+			return { lead: "responded to", target: "alerts" };
 		case "test":
 			return { lead: "tested", target: resourcePhrase(row, ctx) };
 		default:
