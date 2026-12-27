@@ -227,3 +227,26 @@ export async function signedInBefore(address: string, network: string | null): P
 	const hits = await peekRateLimit(key, SIGNED_IN_RETENTION_MS);
 	return hits !== null && hits > 0;
 }
+
+/**
+ * Counts one new code for `subject` in a new-code budget, as a SLIDING hour: the previous fixed
+ * window's codes still count, weighted by how much of it the trailing hour overlaps. Without that,
+ * a full budget spent at the end of one window and another at the start of the next would be twice
+ * the budget within an hour. One extra read. Always true when the limits are switched off.
+ */
+export async function admitNewCode(
+	bucket: "new-code-address" | "new-code-address-known",
+	subject: string,
+): Promise<boolean> {
+	if (!emailStepLimitsEnabled()) return true;
+	const windowMs = EMAIL_STEP_WINDOWS_MS[bucket];
+	const key = emailStepKey(bucket, subject);
+	const previous = await peekRateLimit(key, windowMs, { windowsBack: 1 });
+	if (previous === null) return false;
+	const elapsed = (Date.now() % windowMs) / windowMs;
+	const carried = Math.ceil(previous * (1 - elapsed));
+	const limit = EMAIL_STEP_LIMITS[bucket] - carried;
+	if (limit <= 0) return false;
+	const result = await checkRateLimit(key, limit, windowMs);
+	return result.ok;
+}
