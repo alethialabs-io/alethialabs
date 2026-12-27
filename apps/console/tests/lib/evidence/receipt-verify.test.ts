@@ -11,7 +11,7 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { canonicalReceiptJson } from "@/lib/evidence/receipt-canonical";
-import { type VouchedKey, verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
+import { type VouchedKey, receiptAltered, verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import type { SignedReceipt, VerifyReceiptBody } from "@/types/jsonb.types";
 
 const BODY: VerifyReceiptBody = {
@@ -145,5 +145,24 @@ describe("verifyReceiptSignature", () => {
 		expect(
 			verifyReceiptSignature(signed(key), [vouched(key, "org"), vouched(key, "platform")]),
 		).toMatchObject({ trust: "platform", ok: true });
+	});
+});
+
+describe("receiptAltered", () => {
+	it("is true exactly where the verdict says a signed receipt failed to verify, and needs no key set", () => {
+		const key = keyPair();
+		const intact = signed(key);
+		const tampered: SignedReceipt = { ...intact, receipt: { ...BODY, verdict: "fail" } };
+		const noKey: SignedReceipt = { ...intact, public_key: undefined };
+		const unsigned: SignedReceipt = { receipt: BODY, algorithm: "none" };
+		for (const r of [intact, tampered, noKey, unsigned]) {
+			const v = verifyReceiptSignature(r, []);
+			expect(receiptAltered(r)).toBe(r.algorithm === "ed25519" && !v.verified);
+		}
+		expect(receiptAltered(intact)).toBe(false);
+		expect(receiptAltered(tampered)).toBe(true);
+		expect(receiptAltered(noKey)).toBe(true);
+		// Unsigned is its own state: not signed, not altered.
+		expect(receiptAltered(unsigned)).toBe(false);
 	});
 });

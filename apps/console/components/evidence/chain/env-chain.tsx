@@ -399,7 +399,7 @@ function StepView({
 				<ChainStep
 					node={statement === "unsigned" || statement === "altered" ? "warn" : "done"}
 					icon={<FileSignature />}
-					title={statement === "unsigned" ? t("appliedUnsigned") : t("appliedSigned")}
+					title={statement === "unsigned" ? t("appliedUnsigned") : statement === "altered" ? t("appliedAltered") : t("appliedSigned")}
 					time={time(step.at)}
 					srState={sr("done")}
 					last={last}

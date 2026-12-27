@@ -146,6 +146,23 @@ describe("evidence-derive — attention and order", () => {
 		expect(attentionOf(row({ destroyed: true }), [], NOW)).toBeNull();
 	});
 
+	it("a receipt whose signature doesn't match outranks drift, an ending exception and never; a stopped deploy still leads", () => {
+		const fail = verify(report("fail", [["KEYLESS-001", "fail"]]));
+		const pass = verify(report("pass"));
+		const soon = [exception("e1", new Date(NOW + 2 * DAY).toISOString())];
+		expect(attentionOf(row({ verify: pass, drift: drifted }), soon, NOW, true)).toBe("altered");
+		expect(attentionOf(row({ verify: pass }), [], NOW, true)).toBe("altered");
+		expect(attentionOf(row({ verify: fail, drift: drifted }), soon, NOW, true)).toBe("stopped");
+		expect(attentionOf(row({ destroyed: true }), [], NOW, true)).toBeNull();
+		// It is a state of its own, so the row never also reads as "In line".
+		expect(stateKeysOf(row({ verify: pass, drift: drifted }), [], true)).toEqual(["altered", "drift"]);
+		expect(stateKeysOf(row({ verify: pass }), [], true)).toEqual(["altered"]);
+		// And it sorts ahead of every drifted row.
+		const altered = envSortText(row({ projectName: "Zeta" }), "altered");
+		const drift = envSortText(row({ projectName: "Alpha" }), "drifted");
+		expect(altered < drift).toBe(true);
+	});
+
 	it("an exception is ending only while it is in force and inside the window", () => {
 		expect(isEnding(exception("e1", new Date(NOW + 2 * DAY).toISOString()), NOW)).toBe(true);
 		expect(isEnding(exception("e1", new Date(NOW + 4 * DAY).toISOString()), NOW)).toBe(false);
@@ -290,6 +307,25 @@ describe("chain-model — what the chain draws", () => {
 			signature: { ok: true, verified: false, trust: "self", keyId: null },
 		});
 		expect(chainModel(altered, NOW).truth).toBe("appliedAltered");
+	});
+
+	it("a signature that doesn't match leads over drift; the drift is still drawn in the chain", () => {
+		const before = report("pass");
+		const both = row({
+			verify: verify(before, receipt(before)),
+			drift: drifted,
+			signature: { ok: false, verified: false, trust: "none", keyId: null },
+		});
+		const m = chainModel(both, NOW);
+		expect(m.truth).toBe("appliedAltered");
+		expect(m.steps.at(-1)?.kind).toBe("driftBreak");
+		// An unsigned receipt is never called altered, even with no verified signature.
+		const unsigned = row({
+			verify: verify(before, receipt(before, undefined, "none")),
+			drift: drifted,
+			signature: { ok: false, verified: false, trust: "none", keyId: null },
+		});
+		expect(chainModel(unsigned, NOW).truth).toBe("drifted");
 	});
 
 	it("drift breaks the chain and leads: the truth is drifted and the action is to review the changes", () => {

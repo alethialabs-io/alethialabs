@@ -200,16 +200,20 @@ export function chainModel(row: EvidenceListRow, now: number): ChainModel {
 	const primary: PrimaryAction | null = drifted ? "reviewChanges" : endingSoon ? "reviewException" : null;
 
 	if (live) {
-		const truth: TruthKey = drifted
-			? "drifted"
-			: endingSoon
-				? "ending"
-				: live.receipt.algorithm === "none"
-					? "appliedUnsigned"
-					: row.signature && !row.signature.verified
-						? "appliedAltered"
+		// A receipt that no longer matches its signature leads, before drift: there is no proven apply
+		// for drift to be measured against (the list ranks the row the same way, evidence-derive.ts).
+		// The drift is still said, in the line under it, and drawn in the chain.
+		const altered = live.receipt.algorithm === "ed25519" && Boolean(row.signature && !row.signature.verified);
+		const truth: TruthKey = altered
+			? "appliedAltered"
+			: drifted
+				? "drifted"
+				: endingSoon
+					? "ending"
+					: live.receipt.algorithm === "none"
+						? "appliedUnsigned"
 						: "appliedSigned";
-		const truthAt = drifted ? (drift?.scannedAt ?? null) : endingSoon ? (ending?.expiry ?? null) : live.at;
+		const truthAt = altered ? live.at : drifted ? (drift?.scannedAt ?? null) : endingSoon ? (ending?.expiry ?? null) : live.at;
 		return { truth, truthAt, primary, steps: inForceSteps(row, live, exceptionJobId), exceptionJobId, failed: null, ...none };
 	}
 

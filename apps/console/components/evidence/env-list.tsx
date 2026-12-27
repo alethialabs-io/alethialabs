@@ -21,7 +21,7 @@ import { type Attention, inForceOf, soonestEnding } from "./evidence-derive";
 import { useCheckName } from "./modals/evidence-dialog";
 
 /** The marker each attention state draws (grayscale tiers). */
-const MARKER_TIER = { stopped: "failed", drifted: "failed", ending: "caution", never: "idle" } as const;
+const MARKER_TIER = { stopped: "failed", altered: "failed", drifted: "failed", ending: "caution", never: "idle" } as const;
 
 /** The left pane. */
 export function EnvList({
@@ -159,13 +159,16 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 	const checkName = useCheckName();
 	const v = row.verify;
 	if (row.destroyed) return <>{t("destroyed")}</>;
-	// Drift is said before "never verified": the marker already reads Drifted for such a row (the
-	// attention order ranks drift above never), and a sentence that contradicted it would hide the
-	// one fact the row was raised for.
+	const live = inForceOf(row);
+	// The sentence says the fact the row was raised for, so it never contradicts its marker: a broken
+	// signature first (it outranks drift), then drift, which is said before "never verified" too.
+	if (row.attention === "altered") {
+		// The shown receipt is the apply in force's, else the latest plan's: only the first is "the apply".
+		return <>{live ? t("altered", { day: formatDate(live.at, "date", undefined, locale) }) : t("alteredUndated")}</>;
+	}
 	if (row.drift && !row.drift.inSync && row.attention !== "stopped") {
 		return <>{t("drifted", { count: row.drift.drifted, when: formatRelative(row.drift.scannedAt, new Date(now), locale) })}</>;
 	}
-	const live = inForceOf(row);
 	if (!v && !live) return <>{t("never")}</>;
 	if (row.attention === "stopped" && v) {
 		const failed = firstFailure(planReport(row));
