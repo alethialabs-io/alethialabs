@@ -11,7 +11,9 @@ import {
 	currentTab,
 	defaultTab,
 	hasReceipt,
+	openingTab,
 	type PaneJob,
+	paneOpeningOf,
 	primaryAction,
 	tabsFor,
 } from "@/components/jobs/workspace/pane-model";
@@ -69,6 +71,25 @@ describe("defaultTab", () => {
 	it("a link's tab wins only when this job has it", () => {
 		expect(currentTab(job(), "details", NOW)).toBe("details");
 		expect(currentTab(job({ status: "FAILED", execution_metadata: null }), "changes", NOW)).toBe("log");
+	});
+});
+
+describe("paneOpeningOf — what the job page's route skeleton draws (RUBRIC B2)", () => {
+	it("a request that waits opens on Approval, the tab with four steps side by side", () => {
+		expect(paneOpeningOf(job({ approval: waiting }), NOW)).toEqual({ tabs: ["changes", "log", "approval", "details"], tab: "approval" });
+	});
+	it("a finished plan opens on Changes, a failed one on Log — the same rule the pane follows", () => {
+		expect(paneOpeningOf(job(), NOW).tab).toBe(currentTab(job(), null, NOW));
+		expect(paneOpeningOf(job({ status: "FAILED", execution_metadata: null }), NOW)).toEqual({ tabs: ["log", "details"], tab: "log" });
+	});
+	it("an expired request no longer opens on Approval", () => {
+		expect(paneOpeningOf(job({ approval: { status: "pending", expires_at: inMinutes(-1) } }), NOW).tab).toBe("changes");
+	});
+	it("the link's tab wins when the job has it, and a tab it does not have falls back", () => {
+		const opening = paneOpeningOf(job({ approval: waiting }), NOW);
+		expect(openingTab(opening, "log")).toBe("log");
+		expect(openingTab(opening, null)).toBe("approval");
+		expect(openingTab(paneOpeningOf(job({ status: "FAILED", execution_metadata: null }), NOW), "changes")).toBe("log");
 	});
 });
 
