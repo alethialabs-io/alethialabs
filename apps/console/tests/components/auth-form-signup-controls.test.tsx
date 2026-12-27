@@ -96,7 +96,7 @@ describe("AuthForm — a refused new account (REL-L10)", () => {
 
 		await enterCode();
 
-		expect((await screen.findByRole("alert")).textContent).toBe("That code didn’t work — try again.");
+		expect((await screen.findByRole("alert")).textContent).toBe("That code didn't work — try again.");
 	});
 
 	it.each(REFUSALS)(
@@ -114,7 +114,7 @@ describe("AuthForm — a refused new account (REL-L10)", () => {
 		h.search = "error=oauth&error=toString";
 		render(<AuthForm mode="signup" />);
 		expect(screen.getByRole("alert").textContent).toBe(
-			"We couldn’t sign you in with that provider — try again.",
+			"We couldn't sign you in with that provider — try again.",
 		);
 	});
 
