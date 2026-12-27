@@ -18,6 +18,7 @@ func TestSpendPolicyFromEnv(t *testing.T) {
 	t.Run("unset is the zero policy", func(t *testing.T) {
 		t.Setenv("ALETHIA_SPEND_HCLOUD_SERVER_TYPES", "")
 		t.Setenv("ALETHIA_SPEND_REFUSE_PREPAID", "")
+		t.Setenv("ALETHIA_SPEND_CIVO_NODE_SIZES", "")
 		if p := spendPolicyFromEnv(); p.Enabled() {
 			t.Fatalf("empty env must disable the policy, got %+v", p)
 		}
@@ -29,6 +30,14 @@ func TestSpendPolicyFromEnv(t *testing.T) {
 		got := spendPolicyFromEnv().HcloudServerTypes
 		if want := []string{"cpx22", "cpx32", "cx33"}; !slices.Equal(got, want) {
 			t.Fatalf("HcloudServerTypes = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("civo node sizes are trimmed, lower-cased and empties dropped", func(t *testing.T) {
+		t.Setenv("ALETHIA_SPEND_CIVO_NODE_SIZES", " G4S.KUBE.SMALL, g4s.kube.medium ,,")
+		got := spendPolicyFromEnv().CivoNodeSizes
+		if want := []string{"g4s.kube.small", "g4s.kube.medium"}; !slices.Equal(got, want) {
+			t.Fatalf("CivoNodeSizes = %v, want %v", got, want)
 		}
 	})
 
@@ -59,6 +68,7 @@ func TestSpendPolicySurvivesThePayload(t *testing.T) {
 	var in stageDeployPayload
 	in.SpendPolicy.HcloudServerTypes = []string{"cpx22"}
 	in.SpendPolicy.RefusePrepaid = true
+	in.SpendPolicy.CivoNodeSizes = []string{"g4s.kube.small"}
 	raw, err := json.Marshal(in)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +77,8 @@ func TestSpendPolicySurvivesThePayload(t *testing.T) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !out.SpendPolicy.RefusePrepaid || !slices.Equal(out.SpendPolicy.HcloudServerTypes, []string{"cpx22"}) {
+	if !out.SpendPolicy.RefusePrepaid || !slices.Equal(out.SpendPolicy.HcloudServerTypes, []string{"cpx22"}) ||
+		!slices.Equal(out.SpendPolicy.CivoNodeSizes, []string{"g4s.kube.small"}) {
 		t.Fatalf("policy lost in the payload round-trip: %s", raw)
 	}
 }

@@ -12,7 +12,6 @@
 package e2e
 
 import (
-	"sort"
 	"strings"
 	"testing"
 
@@ -167,13 +166,12 @@ func TestMaxConfigSnapshotInjectsEveryKind(t *testing.T) {
 // table (t2ProviderTable in t2_providers.go), never a hand-written list. A sixth cloud added there
 // reds every test in this file until it has a column and a verdict per kind, which is exactly the
 // drift that let hetzner and alibaba sit structurally unassertable for the table's whole life.
+//
+// A floor-only cloud (t2FloorOnly) is left out: no max-config run can reach it, because the nightly
+// gate refuses every dimension but the floor there. TestFloorOnlyCloudsAreDeclared keeps the
+// exclusion explicit.
 func maxConfigClouds() []string {
-	names := make([]string, 0, len(t2ProviderTable))
-	for name := range t2ProviderTable {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return t2FullSurfaceProviderNames()
 }
 
 // maxConfigCell fetches the (kind × cloud) verdict, failing the test when the cloud has no column —
