@@ -26,6 +26,7 @@ import { genericOAuthRedirectURI } from "@/lib/auth/generic-oauth-callback";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { provisionPrimaryOrg } from "@/lib/auth/onboarding";
 import { assertNewAccountAllowed, signupChallengePlugins } from "@/lib/auth/signup-guard";
+import { emailStepGuard } from "@/lib/auth/email-step-guard";
 import { getServiceDb } from "@/lib/db";
 import {
 	account,
@@ -225,6 +226,8 @@ const plugins: BetterAuthOptions["plugins"] = [
 	signInCodeSendFailure,
 	// The sign-up challenge on code issuance (REL-L10) — none when it is not configured.
 	...signupChallengePlugins(),
+	// Per-address limits and the sign-in-only type rule on the two code routes (lib/auth/email-step-guard.ts).
+	emailStepGuard,
 	// REQUIRED by mcp(): it supplies the stable signing key for ID/access tokens and
 	// exposes /jwks for resource servers to verify them. Without it mcp() has nothing
 	// to sign with.
@@ -253,7 +256,7 @@ export const mcpResourceUrl: string | null = mcpResourceFromBaseUrl(cfg.baseURL)
 /**
  * Better Auth endpoints the console does not serve over HTTP (see `disabledPaths` below).
  *
- * Two groups. The consent update and delete endpoints, because an agent's consent changes only
+ * Three groups. The consent update and delete endpoints, because an agent's consent changes only
  * through the console (see the comment on `disabledPaths`). And the OAuth provider's
  * session-authenticated client-management endpoints, because MCP clients register themselves — by
  * Client ID Metadata Document (the cimd() plugin below) or by Dynamic Client Registration
@@ -261,6 +264,10 @@ export const mcpResourceUrl: string | null = mcpResourceFromBaseUrl(cfg.baseURL)
  * rotates no OAuth client through these; nothing else in the repository calls them. The
  * registration endpoint and the public client lookups the consent flow can use
  * (`/oauth2/public-client`, `/oauth2/public-client-prelogin`) stay served.
+ *
+ * And the email-code routes other than sending and using a sign-in code. Accounts have no password,
+ * the address is changed through the console, and no form calls them, so serving them would only
+ * add ways to email a code that the email step's limits (lib/auth/email-step-guard.ts) do not see.
  */
 const DISABLED_AUTH_PATHS = [
 	"/oauth2/update-consent",
@@ -272,6 +279,12 @@ const DISABLED_AUTH_PATHS = [
 	"/oauth2/delete-client",
 	"/oauth2/client/rotate-secret",
 	"/oauth2/client/rotate-keys",
+	"/email-otp/check-verification-otp",
+	"/email-otp/request-password-reset",
+	"/forget-password/email-otp",
+	"/email-otp/reset-password",
+	"/email-otp/request-email-change",
+	"/email-otp/change-email",
 ];
 
 // OAuth 2.1 authorization server for the MCP endpoint (B7): lets remote MCP clients (Claude /

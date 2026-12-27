@@ -63,6 +63,10 @@ vi.mock("@/lib/auth/plugins", () => ({ getAuthPlugins: vi.fn(() => []) }));
 vi.mock("@/lib/authz/grants", () => ({ ensureMemberGrant: vi.fn(async () => {}) }));
 vi.mock("@/lib/auth/onboarding", () => ({ provisionPrimaryOrg: vi.fn(async () => {}) }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => ({})) }));
+// The email step's per-address limits (lib/auth/email-step-guard.ts), counted in memory.
+vi.mock("@/lib/rate-limit", async () =>
+	(await import("@/tests/fixtures/memory-rate-limit")).memoryRateLimitModule(),
+);
 vi.mock("@/lib/email/auth-email", () => ({
 	sendSignInCodeEmail: async (_to: string, code: string) => {
 		h.lastCode = code;
