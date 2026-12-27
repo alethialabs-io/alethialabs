@@ -21,7 +21,7 @@ import { AccessChangeError } from "./refusal";
 import { ACCESS_FEATURE_LABEL } from "./vocabulary";
 
 /** How long a request waits for a decision: seven days. */
-const ACCESS_CHANGE_TTL_DAYS = 7;
+export const ACCESS_CHANGE_TTL_DAYS = 7;
 
 /**
  * The most requests one org may have waiting at once. The approvals inbox merges every waiting access
