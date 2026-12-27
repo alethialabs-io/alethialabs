@@ -7,9 +7,10 @@ module "rds_maindb" {
 
   environment = var.environment
 
-  aws_region     = var.region
-  aws_account_id = var.aws_account_id
-  project_name   = var.project_name
+  aws_region      = var.region
+  aws_region_code = local.aws_regions_short[var.region]
+  aws_account_id  = var.aws_account_id
+  project_name    = var.project_name
 
   rds_vpc_id  = try(module.common_vpc[0].vpc_id, null) != null ? module.common_vpc[0].vpc_id : var.vpc_id
   rds_subnets = local.database_subnet_ids
@@ -80,8 +81,6 @@ module "rds_maindb" {
   rds_extra_credentials = var.rds_extra_credentials
 
   rds_logs_exports = var.rds_logs_exports
-
-  #enable_rds_s3_exports = var.enable_rds_s3_exports
 
   rds_tags = local.aws_default_tags
 
