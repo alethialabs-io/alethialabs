@@ -28,11 +28,13 @@ const ALERTS = (org: string) => `/${org}/~/alerts`;
 const routingMap = (page: Page) => page.locator("section[aria-labelledby='alerts-routing']");
 
 /** Opens the Alerts page with `query` and waits for the routing map's heading. */
+// A link that opens a dialog makes the page behind it inert (aria-hidden), so the page's own heading
+// is looked for among hidden nodes too: it is still painted, and `toBeVisible` asks only that.
 async function gotoAlerts(page: Page, org: string, query = ""): Promise<void> {
 	await page.goto(`${ALERTS(org)}${query}`);
 	await expect(page).not.toHaveURL(/\/login/);
 	await expect(
-		page.getByRole("heading", { name: "How you get told", level: 2 }),
+		page.getByRole("heading", { name: "How you get told", level: 2, includeHidden: true }),
 	).toBeVisible({ timeout: 15_000 });
 }
 

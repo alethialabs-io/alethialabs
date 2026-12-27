@@ -78,11 +78,13 @@ const ruleNode = (page: Page, name: string) =>
 const toast = (page: Page, say: string) => page.getByRole("status", { name: say, exact: true });
 
 /** Opens the Alerts page (optionally with a query) and waits for the routing map's heading. */
+// A link that opens a dialog makes the page behind it inert (aria-hidden), so the page's own heading
+// is looked for among hidden nodes too: it is still painted, and `toBeVisible` asks only that.
 async function gotoAlerts(page: Page, org: string, query = ""): Promise<void> {
 	await page.goto(`${ALERTS(org)}${query}`);
 	await expect(page).not.toHaveURL(/\/login/);
 	await expect(
-		page.getByRole("heading", { name: "How you get told", level: 2 }),
+		page.getByRole("heading", { name: "How you get told", level: 2, includeHidden: true }),
 	).toBeVisible({ timeout: 15_000 });
 }
 
@@ -550,9 +552,8 @@ test.describe("Alerts — a rule's dialog", () => {
 		// No confirm was asked.
 		await expect(team.page.getByRole("dialog", { name: `Delete ${name}?`, exact: true })).toHaveCount(0);
 
-		// The rule dialog is modal, so the map and the toast are reached once it closes. Hovering the
-		// toast holds its countdown while the map is read.
-		await team.page.keyboard.press("Escape");
+		// Turning off closes the rule dialog, which is modal: open, it would hold the toast's Undo and
+		// ⌘Z out of reach. Hovering the toast holds its countdown while the map is read.
 		await expect(dialog).toBeHidden();
 		await off.hover();
 		await expect(

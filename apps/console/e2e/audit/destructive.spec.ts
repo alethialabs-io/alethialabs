@@ -121,14 +121,19 @@ interface ControlEntry {
 	/** The dialog's way out when it is not named Cancel/No/Keep — pressed exactly as Cancel is. */
 	cancel_action?: string;
 	dialog_title?: string;
-	/** For `confirm: undo`: the key chord that takes the action back (`Meta+Z`). */
-	undo?: { shortcut?: string };
+	/**
+	 * For `confirm: undo`: the key chord that takes the action back (`Meta+Z`), and — for an action
+	 * that changes its subject's state rather than removing it — `shows`, the fragments (in order) of
+	 * an accessible label that exists only while the action holds (a rule turned off is labelled
+	 * "<rule>: …. Off" on the routing map). See {@link observeUndo}.
+	 */
+	undo?: { shortcut?: string; shows?: string[] };
 	/**
 	 * For `confirm: staged`: the save bar's two buttons — the one that decides, and the way out —
 	 * and `table`, the table the save REWRITES IN PLACE. The row-count fingerprint cannot see an
 	 * update, so the spec hashes this table's rows for the org before the click and after Discard.
 	 */
-	staged?: { save?: string; discard?: string; table?: string };
+	staged?: { save?: string; discard?: string | string[]; table?: string; /** A flow scalar reads as the string "true". */ closes?: boolean | string };
 	fixture?: string;
 	persona?: string;
 	status?: string;
@@ -1239,8 +1244,25 @@ async function clickForConfirmation(page: Page, trigger: Locator, settleMs = CON
  * "Back" is the element the chain's first `select:` step clicked. That step named the thing the
  * control acts on, and it is the only name the entry gives it. An entry with no `select:` step
  * cannot be checked this way, and it is `missing` with the reason in the assertion message.
+ *
+ * An action that changes its subject's state instead of removing it (a rule turned off) names
+ * `undo.shows`: the label it gives the subject while it holds. That label must appear after the
+ * click and be gone after the chord.
  */
 async function observeUndo(page: Page, entry: ControlEntry): Promise<Observed> {
+	const shows = entry.undo?.shows;
+	if (shows && shows.length > 0) {
+		// A state change, not a removal: the label that exists only while the action holds must
+		// APPEAR (the click did something), and must be GONE after the chord (it was taken back at
+		// the server, since the label is drawn from the refetched row). A label that was already
+		// there before the click never leaves, so stale state fails here rather than passing.
+		const marked = page.getByLabel(new RegExp(shows.map(escapeRe).join(".*")));
+		const held = await marked.first().waitFor({ state: "visible", timeout: 10_000 }).then(() => true).catch(() => false);
+		if (!held) return "missing";
+		await page.keyboard.press(entry.undo?.shortcut ?? "ControlOrMeta+Z");
+		const reversed = await expect(marked).toHaveCount(0, { timeout: 10_000 }).then(() => true).catch(() => false);
+		return reversed ? "confirmed" : "missing";
+	}
 	const subject = (entry.reach ?? []).map((step) => step.select).find((name): name is string => typeof name === "string");
 	if (!subject) return "missing";
 	const node = page.getByLabel(new RegExp(escapeRe(subject), "i")).first();
@@ -1267,13 +1289,25 @@ async function observeUndo(page: Page, entry: ControlEntry): Promise<Observed> {
 async function observeStaged(page: Page, entry: ControlEntry, trigger: Locator): Promise<Observed> {
 	const save = entry.staged?.save;
 	const discard = entry.staged?.discard;
-	if (!save || !discard) return "missing";
+	if (!save || !discard || discard.length === 0) return "missing";
 	const saveButton = assertNeverPressed(page.getByRole("button", { name: controlNameMatcher(save) }).first(), entry.id);
 	const staged = await saveButton.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
 	if (!staged) return "missing";
-	await page.getByRole("button", { name: controlNameMatcher(discard) }).first().click();
-	const restored = await trigger.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
+	// The way out, pressed in order: a draft in a dialog asks once more before it drops what was
+	// staged ("Cancel", then the discard question's "Discard"). Every step must be there.
+	for (const step of typeof discard === "string" ? [discard] : discard) {
+		const button = page.getByRole("button", { name: controlNameMatcher(step) }).first();
+		const present = await button.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
+		if (!present) return "missing";
+		await button.click();
+	}
 	const barGone = await saveButton.waitFor({ state: "hidden", timeout: 5_000 }).then(() => true).catch(() => false);
+	// A save bar beside the page restores the control in place. A draft held in a dialog
+	// (`closes: true`) is dropped whole: the dialog, its Save and the staged control all go, and the
+	// content hash the caller takes after this is what proves nothing was persisted.
+	const restored = String(entry.staged?.closes) === "true"
+		? await trigger.waitFor({ state: "hidden", timeout: 5_000 }).then(() => true).catch(() => false)
+		: await trigger.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
 	return restored && barGone ? "confirmed" : "missing";
 }
 

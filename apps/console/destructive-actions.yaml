@@ -53,6 +53,9 @@
 #                   and the table its save updates in place; the spec asserts Save appears (never
 #                   presses it), presses Discard, requires the control back, and requires the org's
 #                   rows in `table` byte-identical before the click and after Discard. (#4939)
+#                   `discard` may be a list pressed in order (a draft in a dialog asks once more), and
+#                   `closes: true` says the way out drops the draft's dialog whole, so the control
+#                   must be gone with its Save rather than back in place.
 #   rung            REQUIRED — the confirmation ladder's rung (feedback system #10094, SPEC §3):
 #                   undo (rung 0: no dialog; a switch reverses in place, or a toast offers Undo backed
 #                   by a server reversal, never a delayed commit) | confirm (rung 1) | typed (rung 2:
@@ -69,6 +72,10 @@
 #                   Detach) names the unit that gives it its noun, `"#<n>"`; refused once it has one.
 #   lane            OPTIONAL — the page lane (jobs | approvals | evidence | alerts | connectors) whose
 #                   surface a `rung_by`/`label_by` debt waits on.
+#   undo            for `confirm: undo`: `{shortcut, shows?}` — the chord that takes the action back,
+#                   and, for an action that changes its subject rather than removing it, the
+#                   fragments (in order) of a label that exists only while the action holds. Without
+#                   `shows`, the chain's first `select:` names the subject that must disappear and return.
 #   confirm_action  the destructive button's label — the ONE control the spec never clicks
 #   cancel_action   OPTIONAL — the label of the dialog's way out, when it is not a "Cancel"/"No"/"Keep"
 #                   button (`env.destroy.cascade`'s is "Destroy children first"). The spec presses
@@ -687,14 +694,15 @@ controls:
     mutation_surface: apps/console/components/alerts/destination-dialogs.tsx
     mutation: updateChannel
     # The seeded email channel carries `ops@e2e.test` (e2e/helpers/seed-alerts.ts). Cancel on a
-    # dirty draft asks "Discard unsaved changes?" before it closes.
+    # dirty draft asks "Discard this destination?" before it closes; Discard drops the draft whole,
+    # so the edit dialog closes (`closes: true`) rather than restoring the chip in place.
     reach: [{ open: "audit-channel" }, { open: "Edit" }]
     control: { role: button, name: "Remove recipient <address>" }
     confirm: staged
     rung: staged
     # `table`: the save is an UPDATE of this table's row, so the spec hashes the org's rows before
     # the click and after Discard — the row-count fingerprint cannot see an update in place.
-    staged: { save: "Save", discard: "Cancel", table: alert_channels }
+    staged: { save: "Save", discard: ["Cancel", "Discard"], table: alert_channels, closes: true }
     fixture: alert-channel
     persona: team
     status: confirmed
@@ -723,10 +731,12 @@ controls:
     # that confirm. Off is the softer action the delete confirm offers, so it is not asked about:
     # it fires at once and its toast offers Undo (⌘Z), which turns the rule back on at the server.
     mutation: togglePolicy
+    # Turn off closes the rule dialog (it is modal, and ⌘Z never fires inside one), so the chord
+    # reaches the toast; the map then labels the rule "<name>: …. Off" until the undo turns it on.
     reach: [{ open: "audit-policy" }, { menu: "More actions" }]
     control: { role: menuitem, name: "Turn off" }
     confirm: undo
-    undo: { shortcut: "Meta+Z" }
+    undo: { shortcut: "ControlOrMeta+Z", shows: ["audit-policy", ". Off"] }
     rung: undo
     fixture: alert-policy
     persona: team

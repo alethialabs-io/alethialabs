@@ -355,13 +355,16 @@ function RuleFormDialog({
 		form: { instance: form, fields: ["name", "channelIds"], keys: { channels: "channelIds", event_patterns: "signals" } },
 	});
 	const toggle = useActionMutation(togglePolicy, { invalidates: alertsKeys(), outcome: { on: "screen" } });
-	const turnOff = useTurnOffRule(existing?.name ?? "");
 	const saving = create.isPending || update.isPending;
 
 	const requestClose = () => {
 		if (saving) return;
 		unsaved.guard(onClose);
 	};
+	// Turning off closes the dialog (through the unsaved-edits guard): the dialog is modal, so while it
+	// is open the toast's Undo cannot be clicked and ⌘Z, which never fires inside a dialog, cannot reach it.
+	// Closed, the map shows the rule Off and the toast is the way back.
+	const turnOff = useTurnOffRule(existing?.name ?? "", requestClose);
 	const submit = form.handleSubmit((v) => {
 		const input = rulePolicyInput(v, existing ?? undefined);
 		if (existing) update.submit({ id: existing.id, ...input });
