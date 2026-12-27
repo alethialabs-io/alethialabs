@@ -7,7 +7,7 @@
 // offers a retry, never an empty list.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FakeCall, FakeHandler } from "@/tests/helpers/fake-orpc";
@@ -31,11 +31,6 @@ function renderFindings() {
 	return render(<VulnFindings environmentId={ENV} />, { wrapper });
 }
 
-/** Lets the query settle. */
-async function settle(): Promise<void> {
-	await act(async () => {});
-}
-
 beforeEach(() => {
 	rpc.calls.length = 0;
 	for (const k of Object.keys(rpc.handlers)) delete rpc.handlers[k];
@@ -54,9 +49,8 @@ describe("VulnFindings", () => {
 			],
 		});
 		renderFindings();
-		await settle();
+		expect(await screen.findByText("CVE-2024-3094")).toBeInTheDocument();
 		expect(rpc.calls.find((c) => c.path === "evidence.findings")?.input).toEqual({ environmentId: ENV });
-		expect(screen.getByText("CVE-2024-3094")).toBeInTheDocument();
 		expect(screen.getByText("xz-utils 5.6.0. Fixed in 5.6.2.")).toBeInTheDocument();
 		expect(screen.getByText("openssl 3.0.1. No fixed version has been released yet.")).toBeInTheDocument();
 		expect(screen.getAllByText("Runs in shop/Deployment/api (app)")).toHaveLength(2);
@@ -66,8 +60,7 @@ describe("VulnFindings", () => {
 	it("says the list comes with the next scan when only counts are recorded", async () => {
 		rpc.handlers["evidence.findings"] = async () => ({ environmentId: ENV, scanned: true, scannedAt: null, total: 0, findings: [] });
 		renderFindings();
-		await settle();
-		expect(screen.getByText(/The list of findings arrives with the next scan\./)).toBeInTheDocument();
+		expect(await screen.findByText(/The list of findings arrives with the next scan\./)).toBeInTheDocument();
 	});
 
 	it("offers a retry when the read fails, and reads again", async () => {
@@ -75,11 +68,9 @@ describe("VulnFindings", () => {
 			throw new Error("down");
 		};
 		renderFindings();
-		await settle();
-		expect(screen.getByText(/Couldn't load the findings\./)).toBeInTheDocument();
+		expect(await screen.findByText(/Couldn't load the findings\./)).toBeInTheDocument();
 		const before = rpc.calls.filter((c) => c.path === "evidence.findings").length;
 		fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-		await settle();
-		expect(rpc.calls.filter((c) => c.path === "evidence.findings").length).toBe(before + 1);
+		await waitFor(() => expect(rpc.calls.filter((c) => c.path === "evidence.findings").length).toBe(before + 1));
 	});
 });
