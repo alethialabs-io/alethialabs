@@ -68,7 +68,7 @@ function detail(fields: Partial<ApprovalDetail> = {}): ApprovalDetail {
 }
 
 /** Who can decide, as the decision sheet answers it for a reader who cannot. */
-const DECIDERS: Deciders = { names: ["Dana Petrova"], more: 2, partial: false };
+const DECIDERS: Deciders = { names: ["Dana Petrova"], more: 2, partial: false, viewerAt: null };
 
 /** Draws the review with the defaults of a waiting request the reader can decide. */
 function draw(props: Partial<Parameters<typeof ApprovalReview>[0]> = {}) {
@@ -78,6 +78,8 @@ function draw(props: Partial<Parameters<typeof ApprovalReview>[0]> = {}) {
 			detail={detail()}
 			canDecide
 			block={null}
+			selfRequested={false}
+			viewerId={null}
 			deciders={null}
 			windowMinutes={60}
 			org="acme"
@@ -138,13 +140,13 @@ describe("the Approval tab", () => {
 	});
 
 	it("gives a count, not names, to a reader who may not see the members", () => {
-		draw({ canDecide: false, deciders: { names: [], more: 3, partial: false } });
+		draw({ canDecide: false, deciders: { names: [], more: 3, partial: false, viewerAt: null } });
 		expect(screen.getByText("3 people can decide this.")).toBeInTheDocument();
 		expect(screen.queryByRole("list", { name: "Who can decide" })).toBeNull();
 	});
 
 	it("says so when nobody holds the access", () => {
-		draw({ canDecide: false, deciders: { names: [], more: 0, partial: false } });
+		draw({ canDecide: false, deciders: { names: [], more: 0, partial: false, viewerAt: null } });
 		expect(screen.getByText("Nobody in this organization has that access yet.")).toBeInTheDocument();
 	});
 
@@ -183,5 +185,65 @@ describe("the Approval tab", () => {
 			"href",
 			`/acme/~/approvals?selected=${ID}`,
 		);
+	});
+});
+
+// The reader, named the console's one way (components/approvals/approval-person.ts): "you" inside a
+// sentence, and the name with the members table's YOU mark where a name stands alone. Matched by id.
+describe("the Approval tab, when the reader is in it", () => {
+	it("the reader asked: the sentence says you, and the second-person rule is one plain sentence", () => {
+		draw({
+			viewerId: "jonas",
+			canDecide: false,
+			block: "This organization requires a different person to approve a request than the one it was made for.",
+			selfRequested: true,
+			deciders: DECIDERS,
+		});
+		const tab = document.querySelector('[data-slot="job-approval-tab"]');
+		expect(tab).toHaveTextContent("You asked through Claude Code to deploy plan 4e2d9b10 to checkout-api / production.");
+		expect(screen.getByRole("list", { name: "From request to result" })).toHaveTextContent("By you");
+		expect(screen.getByText("You requested this, so someone else decides it")).toBeInTheDocument();
+		// Not "can't", and not the organization's rule text: the reader is not refused, someone else decides.
+		expect(screen.queryByText("You can't decide this.")).toBeNull();
+		expect(screen.queryByText(/requires a different person/)).toBeNull();
+		expect(screen.getByText("Dana Petrova can.")).toBeInTheDocument();
+		// Nobody is struck through.
+		expect(document.querySelector("s, del, .line-through")).toBeNull();
+	});
+
+	it("the reader can decide: their name in who can decide carries the YOU mark, read as part of the name", () => {
+		draw({ viewerId: "dana", deciders: { names: ["Dana Petrova", "Jonas Weber"], more: 0, partial: false, viewerAt: 0 } });
+		const people = within(screen.getByRole("list", { name: "Who can decide" })).getAllByRole("listitem");
+		expect(people[0]).toHaveTextContent("Dana Petrova, you");
+		expect(people[0]?.querySelector('[data-slot="you-mark"]')).toHaveAttribute("aria-hidden");
+		expect(people[1]?.querySelector('[data-slot="you-mark"]')).toBeNull();
+		// The requester is someone else, so the lede keeps their name.
+		expect(document.querySelector('[data-slot="job-approval-tab"]')).toHaveTextContent("Jonas Weber asked through");
+	});
+
+	it("the reader decided: the steps say you, the decided-by fact marks the name", () => {
+		draw({
+			viewerId: "maya",
+			approval: approval({ status: "consumed", decided_at: "2026-11-20T10:05:00.000Z", consumed_job_id: "deploy-1" }),
+			detail: detail({ status: "consumed", decided_at: "2026-11-20T10:05:00.000Z", approver_user_id: "maya", approver_name: "Maya Chen" }),
+			deciders: null,
+			run: { id: "77777777-2222-4222-8222-222222222222", status: "SUCCESS" },
+		});
+		expect(screen.getByText("Approved by you")).toBeInTheDocument();
+		const decided = document.querySelector('[data-you="true"]');
+		expect(decided).toHaveTextContent("Maya Chen, you");
+	});
+
+	it("the reader is neither: names everywhere, no mark", () => {
+		draw({
+			viewerId: "someone-else",
+			approval: approval({ status: "consumed", decided_at: "2026-11-20T10:05:00.000Z", consumed_job_id: "deploy-1" }),
+			detail: detail({ status: "consumed", decided_at: "2026-11-20T10:05:00.000Z", approver_user_id: "maya", approver_name: "Maya Chen" }),
+			deciders: null,
+			run: { id: "77777777-2222-4222-8222-222222222222", status: "SUCCESS" },
+		});
+		expect(screen.getByText("Approved by Maya Chen")).toBeInTheDocument();
+		expect(screen.getByRole("list", { name: "From request to result" })).toHaveTextContent("By Jonas Weber");
+		expect(document.querySelector('[data-slot="you-mark"]')).toBeNull();
 	});
 });

@@ -25,6 +25,7 @@ import { reasonLine, type ReasonLine, shortOutcome } from "./approval-reason";
 import { approvalTitle } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import type { InboxTab } from "./approvals-query";
+import { personInSentence } from "./approval-person";
 
 /** The props of {@link ApprovalRail}. */
 export interface ApprovalRailProps {
@@ -145,7 +146,7 @@ function RailRow({
 	const words = useApprovalWords();
 	const formatLocale = useFormatLocale();
 	const title = row.kind === "access" ? row.feature_label : approvalTitle(row, words);
-	const who = row.requester_user_id === viewerId ? t("you") : (row.requester_name ?? t("someone"));
+	const who = personInSentence({ userId: row.requester_user_id, name: row.requester_name }, viewerId, { you: t("you"), fallback: t("someone") });
 	const reason = reasonLine(row);
 	const outcome = shortOutcome(row);
 	return (

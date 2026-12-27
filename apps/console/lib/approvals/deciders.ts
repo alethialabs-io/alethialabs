@@ -43,6 +43,8 @@ export interface Deciders {
 	more: number;
 	/** The org has more members than were asked, so the count may be low. */
 	partial: boolean;
+	/** Which of `names` is the viewer, by index, or null when the viewer is not among them. */
+	viewerAt: number | null;
 }
 
 /** One question: who holds `action` on `resource`, leaving out `exclude` (a requester the rule refuses). */
@@ -80,7 +82,7 @@ export async function decidersFor(viewer: Actor, questions: readonly DeciderQues
 		candidates(viewer.orgId),
 		pdp.can(viewer, "view", { type: "member" }).then((d) => d.allowed),
 	]);
-	const allowedBy = new Map<string, string[]>(questions.map((q) => [q.key, []]));
+	const allowedBy = new Map<string, { id: string; name: string }[]>(questions.map((q) => [q.key, []]));
 	await Promise.all(
 		people.map(async (person) => {
 			const decisions = await pdp.bulkCheck(
@@ -88,15 +90,17 @@ export async function decidersFor(viewer: Actor, questions: readonly DeciderQues
 				questions.map((q) => ({ action: q.action, resource: q.resource })),
 			);
 			questions.forEach((q, i) => {
-				if (decisions[i]?.allowed && person.id !== q.exclude) allowedBy.get(q.key)?.push(person.name ?? "");
+				if (decisions[i]?.allowed && person.id !== q.exclude) allowedBy.get(q.key)?.push({ id: person.id, name: person.name ?? "" });
 			});
 		}),
 	);
 	for (const q of questions) {
-		const names = (allowedBy.get(q.key) ?? []).filter((n) => n !== "").sort((a, b) => a.localeCompare(b));
-		const total = (allowedBy.get(q.key) ?? []).length;
-		const shown = mayName ? names.slice(0, NAMES_SHOWN) : [];
-		out.set(q.key, { names: shown, more: total - shown.length, partial });
+		const allowed = allowedBy.get(q.key) ?? [];
+		const named = allowed.filter((p) => p.name !== "").sort((a, b) => a.name.localeCompare(b.name));
+		const shown = mayName ? named.slice(0, NAMES_SHOWN) : [];
+		// The viewer's place among the names, by id (two people may share a name), so the list can mark it.
+		const at = shown.findIndex((p) => p.id === viewer.userId);
+		out.set(q.key, { names: shown.map((p) => p.name), more: allowed.length - shown.length, partial, viewerAt: at === -1 ? null : at });
 	}
 	return out;
 }
