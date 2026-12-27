@@ -717,3 +717,14 @@ func TestRerunJob_PostsToTheJobAndReadsTheNewID(t *testing.T) {
 		t.Errorf("got %+v", out)
 	}
 }
+
+// TestRerunJob_AFailedReRunIsReturned: a refusal (a deploy says plan again) comes back as the error.
+func TestRerunJob_AFailedReRunIsReturned(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"plan again"}`))
+	}))
+	if out, err := client.RerunJob("d1"); err == nil || out != nil {
+		t.Errorf("got %+v, %v", out, err)
+	}
+}
