@@ -123,10 +123,10 @@ variables {
 # exactly as it read the omitted attribute.
 #
 # Module v21 (#9052) took away eks_managed_node_group_defaults, so the shared settings now arrive in
-# eks_workers' input from node_group_defaults (modules/eks/node_groups.tf). The first assertion
-# reads the attributes that are eks_workers' own; the second, that every shared one is the shared
-# value; the third pins the v20 defaults v21 changed, which an existing cluster must keep to plan
-# no change to its node group.
+# eks_workers' input from node_group_defaults (modules/eks/node_groups.tf). The assertions below
+# read, in turn, each attribute that is eks_workers' own, that it has no own attribute outside a
+# known set, that every shared one is the shared value, and then pin the v20 defaults v21 changed,
+# which an existing cluster must keep to plan no change to its node group.
 run "defaults_build_only_eks_workers_unchanged" {
   command = plan
 
@@ -135,28 +135,42 @@ run "defaults_build_only_eks_workers_unchanged" {
     error_message = "With no extra_node_pools, eks_workers must be the only managed node group."
   }
 
+  # Each of eks_workers' own attributes at the value it had. A key that is absent reads as the
+  # string "<absent>", which no expected value equals.
   assert {
-    condition = jsonencode({
-      for k, v in module.eks[0].managed_node_groups.eks_workers : k => v
-      if !contains(keys(module.eks[0].managed_node_group_defaults), k)
-      }) == jsonencode({
-      iam_role_use_name_prefix = false
-      name                     = "eks-ue1-production-alethia-nl-ng"
-      min_size                 = 2
-      max_size                 = 5
-      desired_size             = 2
-      ebs_optimized            = true
-      metadata_options = {
-        http_endpoint               = "enabled"
-        http_tokens                 = "required"
-        http_put_response_hop_limit = 1
-        instance_metadata_tags      = "disabled"
-      }
-      subnet_ids    = module.common_vpc[0].private_subnets
-      capacity_type = "ON_DEMAND"
-      labels        = null
-    })
+    condition = alltrue([
+      for k, v in {
+        iam_role_use_name_prefix = false
+        name                     = "eks-ue1-production-alethia-nl-ng"
+        min_size                 = 2
+        max_size                 = 5
+        desired_size             = 2
+        ebs_optimized            = true
+        metadata_options = {
+          http_endpoint               = "enabled"
+          http_tokens                 = "required"
+          http_put_response_hop_limit = 1
+          instance_metadata_tags      = "disabled"
+        }
+        subnet_ids    = module.common_vpc[0].private_subnets
+        capacity_type = "ON_DEMAND"
+        labels        = null
+      } : jsonencode(try(module.eks[0].managed_node_groups.eks_workers[k], "<absent>")) == jsonencode(v)
+    ])
     error_message = "eks_workers' input changed with every new variable at its default; a cluster that sets nothing must plan the node group it had before #5534."
+  }
+
+  # eks_workers carries no own attribute outside this set. Adding one is a deliberate edit here, and
+  # an assertion of its default value above.
+  assert {
+    condition = length(setsubtract(
+      [for k, v in module.eks[0].managed_node_groups.eks_workers : k if !contains(keys(module.eks[0].managed_node_group_defaults), k)],
+      [
+        "iam_role_use_name_prefix", "name", "min_size", "max_size", "desired_size", "ebs_optimized",
+        "metadata_options", "subnet_ids", "capacity_type", "labels",
+      ],
+    )) == 0
+    error_message = "eks_workers carries an attribute this suite does not know; add it to the allowed set and assert its default."
   }
 
   assert {

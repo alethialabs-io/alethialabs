@@ -29,11 +29,12 @@ import (
 // inside the provider's 10m default. The run before it applied the same config cleanly.
 //
 // A `tofu test` cannot see depends_on and the plan-shape snapshot records actions, not edges, so this
-// reads the module's HCL. It judges EVERY association in the file, so a link added later is held to
-// the same chain without anyone remembering this test exists.
+// reads the module's HCL. It judges EVERY association in every .tf file of the module, so a link
+// added later, in whichever file, is held to the same chain without anyone remembering this test
+// exists.
 
 const (
-	redisAuthnzPath       = "infra/templates/project/aws/modules/redis/redis-authnz.tf"
+	redisModuleDir        = "infra/templates/project/aws/modules/redis"
 	redisModuleCallPath   = "infra/templates/project/aws/elasticache.tf"
 	userGroupAssocType    = "aws_elasticache_user_group_association"
 	minUserGroupAssocWait = 30 * time.Minute
@@ -72,7 +73,7 @@ func traversalString(e hclsyntax.Expression) (string, bool) {
 	return strings.Join(parts, "."), true
 }
 
-// parseAssocLinks reads every user group association block in src.
+// parseAssocLinks reads every user group association block in one file's src.
 func parseAssocLinks(src []byte, filename string) ([]assocLink, error) {
 	f, diags := hclsyntax.ParseConfig(src, filename, hcl.InitialPos)
 	if diags.HasErrors() {
@@ -247,21 +248,31 @@ func rootModuleArgs(t *testing.T, path string) map[string]bool {
 // TestAWSRedisUserGroupAssociationsApplyOneAtATime holds the real module to the chain.
 func TestAWSRedisUserGroupAssociationsApplyOneAtATime(t *testing.T) {
 	root := templateRepoRoot(t)
-	path := filepath.Join(root, redisAuthnzPath)
-	src, err := os.ReadFile(path)
+	files, err := filepath.Glob(filepath.Join(root, redisModuleDir, "*.tf"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	links, err := parseAssocLinks(src, path)
-	if err != nil {
-		t.Fatal(err)
+	if len(files) == 0 {
+		t.Fatalf("no .tf files under %s: the module moved, re-anchor this test", redisModuleDir)
+	}
+	var links []assocLink
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := parseAssocLinks(src, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		links = append(links, found...)
 	}
 	args := rootModuleArgs(t, filepath.Join(root, redisModuleCallPath))
 	for _, p := range checkAssocChain(links, func(v string) bool { return args[v] }) {
 		t.Error(p)
 	}
 	if len(links) < 2 {
-		t.Errorf("found %d associations in %s, expected the password user and the tenants: the parse no longer sees the file", len(links), redisAuthnzPath)
+		t.Errorf("found %d associations in %s, expected the password user and the tenants: the parse no longer sees the module", len(links), redisModuleDir)
 	}
 }
 
