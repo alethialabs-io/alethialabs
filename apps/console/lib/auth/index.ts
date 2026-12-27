@@ -207,6 +207,11 @@ const plugins: BetterAuthOptions["plugins"] = [
 	emailOTP({
 		otpLength: 6,
 		expiresIn: 600, // 10 minutes — matches the email template copy.
+		// A request while a code is still valid (and not used up) re-sends that same code and extends
+		// it, rather than replacing it: a request made elsewhere for the address then cannot void the
+		// code its owner is typing. Code checks are answered only for the networks that asked for one
+		// (lib/auth/email-step-guard.ts), so the code's three attempts belong to them.
+		resendStrategy: "reuse",
 		async sendVerificationOTP({ email, otp, type }, ctx) {
 			try {
 				await sendSignInCodeEmail(email, otp);

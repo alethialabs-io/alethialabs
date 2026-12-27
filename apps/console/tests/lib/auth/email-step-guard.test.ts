@@ -237,6 +237,32 @@ describe("checking a sign-in code (the sign-in and step-up forms)", () => {
 		expect((await tryCode(KNOWN, OWNER_IP, code)).status).toBe(200);
 	});
 
+	it("keeps the owner's code valid after another network asks for a code for the same address", async () => {
+		expect((await requestCode(KNOWN)).status).toBe(200);
+		const code = lastCodeFor(KNOWN);
+
+		for (let i = 0; i < 4; i++) {
+			// Better Auth reads the newest row; the clock is frozen here, so move it on.
+			vi.setSystemTime(new Date(Date.now() + 1000));
+			expect((await requestCode(KNOWN, otherNetwork(40 + i))).status).toBe(200);
+		}
+
+		expect((await tryCode(KNOWN, OWNER_IP, code)).status).toBe(200);
+	});
+
+	it("issues a fresh code once the old one is used up", async () => {
+		await requestCode(KNOWN);
+		const first = lastCodeFor(KNOWN);
+		for (let i = 0; i < 3; i++) await tryCode(KNOWN);
+		// Better Auth reads the newest row; the clock is frozen here, so move it on.
+		vi.setSystemTime(new Date(Date.now() + 1000));
+		await requestCode(KNOWN);
+		const second = lastCodeFor(KNOWN);
+
+		expect((await tryCode(KNOWN, OWNER_IP, second)).status).toBe(200);
+		expect(second === first ? "same" : "fresh").toBe("fresh");
+	});
+
 	it("answers a check from a network that asked for no code exactly as a wrong code", async () => {
 		await requestCode(KNOWN);
 		const wrong = await answer(await tryCode(KNOWN, OWNER_IP));
