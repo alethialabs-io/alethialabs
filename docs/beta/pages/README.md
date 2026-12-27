@@ -128,13 +128,14 @@ Log:
 ### Evidence
 
 - Route: `/[org]/~/evidence`
-- Section: org · Plan: free · Stage: `audited`
+- Section: org · Plan: free · Stage: `building`
 - Web: list standard compliant (`useEvidenceFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
-- Overlays: sheet
+- Overlays: receipt dialog, checks dialog, drift dialog (redeploy step), exception dialog
 - CLI: `verify show`, `verify receipt`
 - MCP (remote): `get_evidence`
 - MCP (local): `verify_show`, `verify_receipt`
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: management/design/evidence-final-2026-12-26 (B, chain of custody; modals raised per MODALS.md) · Measurements: not measured · Tutorial: not written
+- Issues: #10095 · PRs: #10097
 
 Parity gaps:
 
@@ -143,6 +144,8 @@ Parity gaps:
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-26 · design-approved — Founder approved design B (environment list plus chain of custody), with C's plain-language check names; the windows approved in content, to be raised in quality, and Renew ships in beta.
+- 2026-12-26 · building — #10095: the page on today's data first (two panes, the receipt, checks, drift and exception windows, signature verdicts decided on the server), then the chain reads, history, exceptions with a customizable length, the export bundle and Renew.
 
 <a id="connectors"></a>
 
