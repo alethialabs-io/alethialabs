@@ -106,8 +106,7 @@
 // console runs with. Exit codes: 0 — done (a release that found nothing open is 0); 1 — refused, or it
 // could not run.
 
-import * as nodeModule from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type Stripe from "stripe";
 import {
@@ -142,6 +141,7 @@ import {
 	paymentHolds,
 	pendingOrgSetups,
 } from "@/lib/db/schema";
+import { resolveServerOnlyOutsideNext } from "./lib/server-only";
 
 declare module "node:module" {
 	/** Node ≥ 22.15's synchronous module hooks (absent from this repo's @types/node). */
@@ -1170,19 +1170,11 @@ const USAGE = [
 ].join("\n");
 
 /**
- * Loads the server modules. They `import "server-only"`, a marker Next.js resolves at build time and
- * that is not installed on its own; outside Next it is resolved to Next's own empty build of it, which
- * is the file Next maps it to on the server.
+ * Loads the server modules. They `import "server-only"`, which resolves only inside Next, so the
+ * resolver of scripts/lib/server-only.ts is registered before they are imported.
  */
 async function loadServerDeps(): Promise<ServerDeps> {
-	if (typeof nodeModule.registerHooks !== "function") {
-		throw new Error("billing:payment-holds needs Node 22.15 or later (module.registerHooks).");
-	}
-	const empty = pathToFileURL(nodeModule.createRequire(import.meta.url).resolve("next/dist/compiled/server-only/empty.js")).href;
-	nodeModule.registerHooks({
-		resolve: (specifier, context, nextResolve) =>
-			specifier === "server-only" ? { url: empty, shortCircuit: true } : nextResolve(specifier, context),
-	});
+	resolveServerOnlyOutsideNext("billing:payment-holds");
 	const [store, lease, sweeper, lock, sync, queries, setups, stripe] = await Promise.all([
 		import("@/lib/billing/payment-holds/store"),
 		import("@/lib/billing/purchase-lease"),
