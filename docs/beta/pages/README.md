@@ -138,15 +138,15 @@ Log:
 - Section: org · Plan: free · Stage: `building`
 - Web: list standard compliant (`useEvidenceFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty ok, error ok
 - Overlays: receipt dialog, checks dialog, drift dialog (redeploy step), exception dialog
-- CLI: `verify show`, `verify receipt`
+- CLI: `verify show`, `verify receipt`, `verify list`, `verify exceptions`
 - MCP (remote): `get_evidence`
-- MCP (local): `verify_show`, `verify_receipt`
+- MCP (local): `verify_show`, `verify_receipt`, `verify_list`, `verify_exceptions`
 - Design: management/design/evidence-final-2026-12-26 (B, chain of custody; modals raised per MODALS.md) · Measurements: not measured · Tutorial: not written
 - Issues: #10095 · PRs: #10097, #10108, #10110, #10114, #10123, #10126, #10130
 
 Parity gaps:
 
-- [ ] No posture list and no waivers in the CLI.
+- [x] No posture list and no waivers in the CLI. (closed)
 
 Log:
 

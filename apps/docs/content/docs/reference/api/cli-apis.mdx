@@ -46,6 +46,12 @@ Get job logs (same format as the Runner API).
 ### `POST /api/cli/jobs/{id}/cancel`
 Cancel a QUEUED, CLAIMED, or PROCESSING job.
 
+### `GET /api/cli/evidence`
+One page of the Evidence page's environment list: the verdict, the signature, drift, security and the exceptions in force, for each environment. It takes the filters `state`, `project`, `cloud` and `search`, and pages with `cursor` and `limit`.
+
+### `GET /api/cli/evidence/exceptions`
+One page of the recorded verification exceptions, newest first. Read-only.
+
 ## Runners
 
 ### `GET /api/cli/runners`
