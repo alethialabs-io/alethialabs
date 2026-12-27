@@ -652,6 +652,7 @@
 			"theIdp": "Доставчикът на идентичност",
 			"disconnectDescription": "{name} спира да управлява членовете на {org}.",
 			"disconnect": "Изключете",
+			"disconnectConfirm": "Изключете връзката",
 			"disconnecting": "Изключване…",
 			"issueNew": "Издайте нови идентификационни данни",
 			"settingsFor": "Настройки за {name}",
