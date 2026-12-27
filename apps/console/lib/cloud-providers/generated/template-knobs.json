@@ -4587,7 +4587,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the last 30 tagged images.",
+			"description": "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the newest 30 images, tagged or untagged.",
 			"sensitive": false,
 			"declaredAt": "infra/templates/project/aws/variables.tf:777",
 			"readBy": [

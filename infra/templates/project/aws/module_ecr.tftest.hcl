@@ -165,3 +165,185 @@ run "the_project_prefix_can_be_switched_off" {
     error_message = "With the prefix off a repository is named by its base name alone. Got ${coalesce(module.ecr["app"].repository_name, "null")}."
   }
 }
+
+# The module's own default type is private, so a caller that sets only the create switch and a
+# names map gets a repository.
+run "the_default_repository_type_builds_a_private_repository" {
+  command = plan
+
+  module {
+    source = "./modules/ecr"
+  }
+
+  variables {
+    aws_region            = "us-east-1"
+    environment           = "production"
+    project_name          = "alethia-nl"
+    ecr_create_repository = true
+    ecr_names_map         = { app = "app-images" }
+  }
+
+  assert {
+    condition     = output.repository_names == ["alethia-nl-app-images"] && output.repository_names_map == { app = "alethia-nl-app-images" }
+    error_message = "Without an explicit type the module builds a private repository named '<project>-<base name>'."
+  }
+}
+
+# A settings entry that names one field takes true for the other, whatever the project default.
+run "a_settings_entry_with_one_field_takes_true_for_the_other" {
+  command = plan
+
+  module {
+    source = "./modules/ecr"
+  }
+
+  variables {
+    aws_region                          = "us-east-1"
+    environment                         = "production"
+    project_name                        = "alethia-nl"
+    ecr_create_repository               = true
+    ecr_names_map                       = { app = "app-images", api = "api-images" }
+    ecr_repo_settings                   = { app = { immutable_tags = false } }
+    ecr_repository_image_scan_on_push   = false
+    ecr_repository_image_tag_mutability = "MUTABLE"
+  }
+
+  assert {
+    condition     = output.image_settings["app"] == { image_tag_mutability = "MUTABLE", image_scan_on_push = true }
+    error_message = "A settings entry that leaves out vulnerability_scanning scans on push, regardless of the project default."
+  }
+
+  assert {
+    condition     = output.image_settings["api"] == { image_tag_mutability = "MUTABLE", image_scan_on_push = false }
+    error_message = "A repository without a settings entry takes the project defaults."
+  }
+}
+
+run "a_caller_region_code_needs_no_table_entry" {
+  command = plan
+
+  module {
+    source = "./modules/ecr"
+  }
+
+  variables {
+    aws_region            = "ap-southeast-7"
+    aws_region_code       = "as7"
+    environment           = "production"
+    project_name          = "alethia-nl"
+    ecr_create_repository = true
+    ecr_names_map         = { app = "app-images" }
+  }
+
+  assert {
+    condition     = output.repository_names == ["alethia-nl-app-images"]
+    error_message = "A region outside the module's table plans when the caller passes its code."
+  }
+}
+
+run "a_region_without_a_code_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/ecr"
+  }
+
+  variables {
+    aws_region            = "ap-southeast-7"
+    environment           = "production"
+    project_name          = "alethia-nl"
+    ecr_create_repository = true
+    ecr_names_map         = { app = "app-images" }
+  }
+
+  expect_failures = [output.repository_names]
+}
+
+run "an_invalid_repository_name_is_refused_at_plan_time" {
+  command = plan
+
+  module {
+    source = "./modules/ecr"
+  }
+
+  variables {
+    aws_region            = "us-east-1"
+    environment           = "production"
+    project_name          = "alethia-nl"
+    ecr_create_repository = true
+    ecr_names_map         = { app = "App__Images" }
+  }
+
+  expect_failures = [output.repository_names]
+}
+
+run "an_invalid_name_is_not_checked_while_creation_is_off" {
+  command = plan
+
+  module {
+    source = "./modules/ecr"
+  }
+
+  variables {
+    aws_region            = "us-east-1"
+    environment           = "production"
+    project_name          = "alethia-nl"
+    ecr_create_repository = false
+    ecr_names_map         = { app = "App__Images" }
+  }
+
+  assert {
+    condition     = length(output.repository_names) == 0
+    error_message = "With the create switch off nothing is built and the names are not checked."
+  }
+}
+
+run "module_inputs_outside_their_allowed_values_are_refused" {
+  command = plan
+
+  module {
+    source = "./modules/ecr"
+  }
+
+  variables {
+    aws_region                          = "us-east-1"
+    environment                         = "production"
+    project_name                        = "alethia-nl"
+    ecr_create_repository               = true
+    ecr_names_map                       = { app = "app-images" }
+    ecr_repository_type                 = "shared"
+    ecr_repository_encryption_type      = "aes256"
+    ecr_repository_image_tag_mutability = "immutable"
+    ecr_registry_scan_type              = "FULL"
+    ecr_repository_lifecycle_policy     = "{\"rules\":[]}"
+  }
+
+  expect_failures = [
+    var.ecr_repository_type,
+    var.ecr_repository_encryption_type,
+    var.ecr_repository_image_tag_mutability,
+    var.ecr_registry_scan_type,
+    var.ecr_repository_lifecycle_policy,
+  ]
+}
+
+# The registry scanning configuration is one setting per account and region; each repository
+# instance would manage it again.
+run "registry_scanning_is_refused_with_more_than_one_repository" {
+  command = plan
+
+  module {
+    source = "./modules/ecr"
+  }
+
+  variables {
+    aws_region                                 = "us-east-1"
+    environment                                = "production"
+    project_name                               = "alethia-nl"
+    ecr_create_repository                      = true
+    ecr_names_map                              = { app = "app-images", api = "api-images" }
+    ecr_manage_registry_scanning_configuration = true
+  }
+
+  expect_failures = [var.ecr_manage_registry_scanning_configuration]
+}

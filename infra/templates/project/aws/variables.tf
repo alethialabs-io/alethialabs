@@ -772,10 +772,10 @@ variable "ecr_create_lifecycle_policy" {
 # The DOCUMENT that goes with the flag above. It defaults on, so leaving this unset used to fail
 # every native-ECR apply outright (InvalidParameterException on an empty lifecyclePolicyText) —
 # not just in e2e: any tenant with provision_ecr + registry_provider == "native" hit it on their
-# first apply. Null keeps the module's default (expire untagged after 14d, keep the last 30
-# tagged) rather than meaning "no policy": an unbounded registry is a real, recurring storage bill.
+# first apply. Null keeps the module's default (expire untagged after 14d, keep the newest 30 images
+# of any tag) rather than meaning "no policy": an unbounded registry is a real, recurring storage bill.
 variable "ecr_repository_lifecycle_policy" {
-  description = "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the last 30 tagged images."
+  description = "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the newest 30 images, tagged or untagged."
   type        = string
   default     = null
 }
