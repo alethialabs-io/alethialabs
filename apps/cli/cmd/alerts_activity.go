@@ -188,9 +188,6 @@ func runDeliveries(c alertDeliveriesClient, q deliveriesQuery) (deliveriesResult
 		if err != nil {
 			return deliveriesResult{}, err
 		}
-		if page == nil {
-			break
-		}
 		result.Deliveries = append(result.Deliveries, page.Deliveries...)
 		result.NextCursor = page.NextCursor
 		if !q.All || page.NextCursor == nil || *page.NextCursor == "" {

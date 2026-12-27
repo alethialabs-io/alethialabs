@@ -228,3 +228,23 @@ func TestPromptActivityStatus_KeepsTheSeedOrReturnsTheFormsError(t *testing.T) {
 		t.Errorf("a dismissed form: %q, %v", got, err)
 	}
 }
+
+func TestAlertsActivityCmd_SignedOutAbortAndAFailingOut(t *testing.T) {
+	isolatedHome(t)
+	out := &approvalsEnv{t: t}
+	if _, _, code := out.run("alerts", "activity", "--no-input"); code == 0 {
+		t.Error("a signed-out list exited 0")
+	}
+
+	jobsListForceTerminal(t)
+	deliveryStubPrompt(t, "", huh.ErrUserAborted)
+	if err := runDeliveriesCmd(testCmd("table", false)); !errors.Is(err, huh.ErrUserAborted) {
+		t.Errorf("an aborted picker: %v", err)
+	}
+
+	p := &Printer{Out: failWriter{}, Err: &bytes.Buffer{}, Format: ui.FormatTable}
+	r := deliveriesResult{Deliveries: []api.AlertDelivery{{ID: "d-1", Status: "sent"}}}
+	if err := r.print(p, deliveriesQuery{}); err == nil {
+		t.Error("a stdout that refuses the table was not an error")
+	}
+}
