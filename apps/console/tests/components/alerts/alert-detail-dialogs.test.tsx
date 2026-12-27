@@ -60,6 +60,7 @@ const DETAIL: AlertDetail = {
 		snoozedUntil: null,
 		resolvedAt: null,
 		resolvedReason: null,
+		caughtUp: false,
 		told: [],
 	},
 	rule: { id: "r1", name: "Production deploys" },
@@ -116,6 +117,14 @@ describe("alert and delivery dialogs", () => {
 		expect(screen.getByText(/2 more events grouped here/)).toBeInTheDocument();
 		await userEvent.click(screen.getByRole("button", { name: /Platform hook/ }));
 		expect(h.push).toHaveBeenCalledWith(expect.stringContaining("delivery=22222222"), { scroll: false });
+	});
+
+	it("an alert found already true when its rule was turned on says so, not that an event raised it", async () => {
+		h.handlers["alerts.alert"] = async () => ({ ...DETAIL, alert: { ...DETAIL.alert, caughtUp: true, events: 1 } });
+		renderAt(`alert=${DETAIL.alert.id}`);
+		expect(await screen.findByText(/Already the case/)).toBeInTheDocument();
+		expect(screen.getByText("when Production deploys was turned on")).toBeInTheDocument();
+		expect(screen.queryByText(/^Raised/)).not.toBeInTheDocument();
 	});
 
 	it("a manager acknowledges from the dialog", async () => {

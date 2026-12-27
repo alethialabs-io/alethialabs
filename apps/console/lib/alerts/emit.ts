@@ -30,7 +30,7 @@ import { authzEventKey, eventMatches, isSecurityKey } from "./catalog";
 import { dispatchDeliveries } from "./dispatch";
 import { matchesRule, meetsSeverity } from "./events";
 import { alertsPageLink, enrichContext } from "./context";
-import { markNotified, raiseAlert, resolveAlert, ruleKeyOf } from "./lifecycle";
+import { markNotified, openAlertIfAbsent, raiseAlert, resolveAlert, ruleKeyOf } from "./lifecycle";
 import { reminderDue } from "./reminders";
 import { getEnabledRules } from "./rule-cache";
 import { isNotice, opensAlert, subjectKeyOf } from "./signals";
@@ -74,6 +74,12 @@ export interface EmitOptions {
 	 * `latch_key = rule:channel:once`, which a unique index admits once.
 	 */
 	once?: string;
+	/**
+	 * The catch-up of rules just turned on (./catch-up.ts): only these rules are matched, and a rule
+	 * that already has the condition open is left as it is — neither counted onto nor told again — so
+	 * the catch-up is never an event to the rules that were already watching.
+	 */
+	catchUp?: { ruleIds: readonly string[] };
 }
 
 /**
@@ -113,7 +119,8 @@ async function deliverAlertEvent(
 		return (await resolveAlert(orgId, eventKey, subject, "auto", context)).deliveries;
 	}
 
-	const matched = await matchedRules(orgId, eventKey, context);
+	const only = options.catchUp ? new Set(options.catchUp.ruleIds) : null;
+	const matched = (await matchedRules(orgId, eventKey, context)).filter((r) => !only || only.has(r.id));
 	if (matched.length === 0) return 0;
 	// A plan without alerting keeps its rules and sends nothing (./plan-gate.ts, SPEC D5). Asked only
 	// once a rule matched, so an org with no rule for the event never reads its plan.
@@ -129,7 +136,20 @@ async function deliverAlertEvent(
 		// A notice, and an event outside the catalogue, opens none and keeps the rule's throttle.
 		let alertId: string | null = null;
 		let fresh = false;
-		if (opensAlert(eventKey)) {
+		if (opensAlert(eventKey) && options.catchUp) {
+			const opened = await openAlertIfAbsent({
+				orgId,
+				ruleId: rule.id,
+				ruleKey: ruleKeyOf(rule.id),
+				signal: eventKey,
+				subjectKey: subject,
+				severity,
+				context: { ...context, severity, subject_key: subject, caught_up: true },
+			});
+			if (!opened) continue;
+			alertId = opened.id;
+			fresh = true;
+		} else if (opensAlert(eventKey)) {
 			const raised = await raiseAlert({
 				orgId,
 				ruleId: rule.id,

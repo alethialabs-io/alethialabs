@@ -967,6 +967,7 @@ describe("alerts — read-only, the Alerts page's own read", () => {
 		snoozedUntil: null,
 		resolvedAt: null,
 		resolvedReason: null,
+		caughtUp: false,
 		summary: "The deploy failed at apply.",
 		alert_path: `/acme/~/alerts?alert=${AL}`,
 	};
