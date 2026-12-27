@@ -68,13 +68,13 @@ import {
 	normalizeApprovalsQuery,
 } from "./approvals-query";
 import type { LinkCopyHandle } from "./link-copy";
-import { APPROVAL_PANE_MEASURE, APPROVALS_SPLIT } from "./layout";
+import { APPROVAL_PANE_MEASURE, APPROVALS_LIST, APPROVALS_SPLIT, APPROVALS_WIDE_QUERY } from "./layout";
 
 /** The minimum height of the inbox's whole-region states, so a state change does not jump the page. */
 const REGION = "min-h-[60vh]";
 
 /** The width at which the rail and the open request sit side by side (Tailwind's `lg`). */
-const WIDE = "(min-width: 1024px)";
+const WIDE = APPROVALS_WIDE_QUERY;
 
 /** How long the "Approved … Next request" notice stays. */
 const NOTICE_MS = 6000;
@@ -284,7 +284,7 @@ export function ApprovalsInbox() {
 			</p>
 			<div className={APPROVALS_SPLIT}>
 				{/* The previous rows stay, dimmed, while a new filter's first page loads (lib/query/README.md). */}
-				<div className={cn(selection !== null && "hidden lg:block", list.isPlaceholderData && "opacity-60")}>
+				<div className={cn(APPROVALS_LIST, selection !== null && "hidden md:block", list.isPlaceholderData && "opacity-60")}>
 					<ApprovalRail
 						tab={!decides && tab === "mine" ? "others" : tab}
 						decides={decides}
@@ -299,7 +299,7 @@ export function ApprovalsInbox() {
 						footer={<ListFooter list={list} />}
 					/>
 				</div>
-				<div className={cn(APPROVAL_PANE_MEASURE, selection === null && "hidden lg:block")}>
+				<div className={cn(APPROVAL_PANE_MEASURE, selection === null && "hidden md:block")}>
 					{selection ? (
 						<ApprovalPane
 							key={`${selection.kind}:${selection.id}`}
