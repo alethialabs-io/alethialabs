@@ -257,10 +257,16 @@ function PlanPane({
 	const band = bandOf(data);
 	const pending = approval.status === "pending";
 	const [flash, setFlash] = useState(false);
-	const flashDigest = () => {
-		setFlash(true);
-		setTimeout(() => setFlash(false), 600);
-	};
+	/** Highlights the digest briefly; the effect below ends the highlight. */
+	const flashDigest = () => setFlash(true);
+	// The timer that ends the highlight is cleared when the pane unmounts. A bare setTimeout kept
+	// running after an unmount and set state on a torn-down tree: in the unit suite it fired after the
+	// test environment was gone ("window is not defined") and failed a whole shard.
+	useEffect(() => {
+		if (!flash) return;
+		const timer = setTimeout(() => setFlash(false), 600);
+		return () => clearTimeout(timer);
+	}, [flash]);
 	const who = personInSentence({ userId: approval.requester_user_id, name: approval.requester_name }, viewerId, { you: t("you"), fallback: t("unknownPerson") });
 	// The viewer did not ask and the org's second-person rule covers it: compare with the requester.
 	const secondPerson = data.reviewKind === "second_person";
