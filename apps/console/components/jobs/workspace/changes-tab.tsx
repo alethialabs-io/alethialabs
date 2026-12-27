@@ -267,8 +267,11 @@ function CostFact({
 	if (!cost || cost.after === null) {
 		return (
 			<Fact caption={t("costCaption")}>
-				<span className="text-text-secondary">
-					{t("notPriced")} <PlanUnpriced reason={unpriced} selfHostedRunner={selfHostedRunner} />
+				{/* The sentence already opens with "not priced." (it is written to follow a label, as the
+				    plan's outcome reads it), so the value here is that sentence alone, its first letter
+				    raised because it starts the fact. */}
+				<span className="inline-block text-text-secondary first-letter:uppercase" data-slot="cost-unpriced">
+					<PlanUnpriced reason={unpriced} selfHostedRunner={selfHostedRunner} />
 				</span>
 			</Fact>
 		);
