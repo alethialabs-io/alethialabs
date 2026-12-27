@@ -55,6 +55,7 @@ const SITES: Record<string, Site> = {
 	"lib/breakglass/actions.ts": { kind: "copies" },
 
 	"lib/seed/builders.ts": { kind: "seed" },
+	"lib/seed/approvals.ts": { kind: "seed" },
 
 	"app/api/cli/runners/deploy/route.ts": { kind: "never" },
 	"app/server/actions/audit.ts": { kind: "never" },

@@ -55,6 +55,7 @@ export function DimensionRail({
 				return (
 					<div
 						key={d.id}
+						data-list-item=""
 						draggable={reorderable}
 						onDragStart={() => {
 							dragId.current = d.id;

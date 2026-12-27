@@ -54,6 +54,7 @@ import {
 	receipt,
 	verifyReport,
 } from "./catalog";
+import { teardownApprovals } from "./approvals";
 import { makeIds } from "./ids";
 
 export interface SeedCtx {
@@ -384,6 +385,9 @@ export async function seedJobsAndEvidence(
 					config_snapshot: snapshot,
 					runner_id: runnerId,
 					assigned_runner_id: runnerId,
+					// Dated with its run, not with the seed: an approval's plan is current only while
+					// nothing ran after it, and `created_at` is what decides that (lib/approvals/binding.ts).
+					created_at: minsAgo(184),
 					claimed_at: minsAgo(184),
 					started_at: minsAgo(184),
 					completed_at: minsAgo(182),
@@ -414,6 +418,7 @@ export async function seedJobsAndEvidence(
 					runner_id: runnerId,
 					assigned_runner_id: runnerId,
 					plan_job_id: planId,
+					created_at: minsAgo(180),
 					claimed_at: minsAgo(180),
 					started_at: minsAgo(180),
 					completed_at: minsAgo(168),
@@ -454,7 +459,7 @@ export async function seedJobsAndEvidence(
 		const driftId = ctx.id(`job:${p.key}/drift`);
 		await db
 			.insert(jobs)
-			.values(signedJob({ id: driftId, user_id: ownerId, org_id: orgId, project_id: projectId, environment_id: defaultEnv.envId, cloud_identity_id: connectors[provider], job_type: "DETECT_DRIFT", provider, status: "SUCCESS", config_snapshot: {}, runner_id: runnerId, claimed_at: minsAgo(32), started_at: minsAgo(32), completed_at: minsAgo(30), execution_metadata: { drift_posture: { in_sync: defaultEnv.env.drifted === 0, drifted: defaultEnv.env.drifted, unmanaged: 0, unmanaged_known: true, scanned_at: minsAgo(30).toISOString() } } satisfies ExecutionMetadata }))
+			.values(signedJob({ id: driftId, user_id: ownerId, org_id: orgId, project_id: projectId, environment_id: defaultEnv.envId, cloud_identity_id: connectors[provider], job_type: "DETECT_DRIFT", provider, status: "SUCCESS", config_snapshot: {}, runner_id: runnerId, created_at: minsAgo(32), claimed_at: minsAgo(32), started_at: minsAgo(32), completed_at: minsAgo(30), execution_metadata: { drift_posture: { in_sync: defaultEnv.env.drifted === 0, drifted: defaultEnv.env.drifted, unmanaged: 0, unmanaged_known: true, scanned_at: minsAgo(30).toISOString() } } satisfies ExecutionMetadata }))
 			.onConflictDoNothing();
 	}
 
@@ -467,7 +472,7 @@ export async function seedJobsAndEvidence(
 			.onConflictDoNothing();
 		await db
 			.insert(jobs)
-			.values(signedJob({ id: ctx.id("job:processing"), user_id: ownerId, org_id: orgId, project_id: first.projectId, environment_id: first.envs[0].envId, job_type: "AUDIT", provider: first.project.provider, status: "PROCESSING", config_snapshot: {}, claimed_at: minsAgo(4), started_at: minsAgo(4) }))
+			.values(signedJob({ id: ctx.id("job:processing"), user_id: ownerId, org_id: orgId, project_id: first.projectId, environment_id: first.envs[0].envId, job_type: "AUDIT", provider: first.project.provider, status: "PROCESSING", config_snapshot: {}, created_at: minsAgo(4), claimed_at: minsAgo(4), started_at: minsAgo(4) }))
 			.onConflictDoNothing();
 	}
 }
@@ -508,8 +513,9 @@ export async function seedFleet(ctx: SeedCtx): Promise<void> {
 }
 
 /** Deletes all data for a demo-marked org (safety: caller verifies the marker). */
-export async function teardownOrg(db: Db, orgId: string, id: (name: string) => string): Promise<void> {
+export async function teardownOrg(db: Db, orgId: string, id: (name: string) => string, slug: string): Promise<void> {
 	const f = fleetIds(id);
+	await teardownApprovals(db, orgId, slug);
 	await db.delete(jobs).where(eq(jobs.org_id, orgId)); // cascades job_logs
 	await db.delete(projects).where(eq(projects.org_id, orgId)); // cascades envs, components, drift/security/cost, audit, changes
 	await db.delete(resourceHierarchy).where(eq(resourceHierarchy.parent_id, orgId));

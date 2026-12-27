@@ -400,6 +400,17 @@ async function seedRows(owner: Owner, stamp: number, written: FilterFixtures): P
 	// live. No background loop reads `apply_approvals` (`lib/reconcile/` consumes none), and a pending
 	// approval is consumed only by a request that presents it. `cleanFilterFixtures()` deletes both by
 	// id before the jobs they name (the FK would cascade anyway).
+	//
+	// BOTH MUST STILL BE CURRENT, OR THE INBOX SHOWS NEITHER. The inbox (#10113) keeps a pending
+	// request waiting only while its plan is the environment's current one (lib/approvals/binding.ts):
+	// the PLAN job carries the approved digest, and nothing was built, deployed or destroyed after it.
+	// Until this pass the PLAN carried no digest at all, and the FAILED DESTROY above was queued after
+	// it. Both requests therefore read `superseded`, and the default tab rendered 0 rows. The facet
+	// pass still counted 2, because it counts the unfiltered universe. So the plan is stamped with the
+	// requests' digest and re-dated after the destroy, in the database's own clock: `createdAfterPlan`
+	// compares there.
+	const planDigest = createHash("sha256").update(`filters-plan-${stamp}`).digest("hex");
+	await sql`update jobs set plan_sha256 = ${planDigest}, created_at = clock_timestamp() where id = ${written.jobIds[0]}`;
 	/** Insert one waiting deploy approval on the seeded plan job. */
 	const approval = async (row: { credential: "service_token" | "session"; ref: string | null; reason: string }) => {
 		const [inserted] = await sql<{ id: string }[]>`
@@ -409,7 +420,7 @@ async function seedRows(owner: Owner, stamp: number, written: FilterFixtures): P
 				environment_id: project.envId,
 				operation: "deploy",
 				plan_job_id: written.jobIds[0],
-				plan_sha256: createHash("sha256").update(`filters-plan-${stamp}`).digest("hex"),
+				plan_sha256: planDigest,
 				requester_user_id: owner.userId,
 				requester_credential: row.credential,
 				requester_credential_ref: row.ref,
