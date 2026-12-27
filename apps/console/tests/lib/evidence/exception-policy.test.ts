@@ -9,6 +9,7 @@ import {
 	EXCEPTION_CAP_RANGE,
 	effectiveCapHours,
 	presetsWithin,
+	renewalPresetsWithin,
 	resolveExceptionEnd,
 } from "@/lib/evidence/exception-policy";
 
@@ -58,5 +59,25 @@ describe("exception length policy", () => {
 		expect(presetsWithin(168)).toEqual([24, 72, 168]);
 		expect(presetsWithin(48)).toEqual([24]);
 		expect(presetsWithin(12)).toEqual([]);
+	});
+});
+
+describe("renewal presets", () => {
+	const inHours = (h: number) => new Date(now.getTime() + h * H);
+
+	it("offers only the lengths whose new end stays within the limit measured from now", () => {
+		// Ends in 48 hours under the default 168-hour limit: +24 (72) and +72 (120) fit, +168 (216) does not.
+		expect(renewalPresetsWithin(168, inHours(48), now)).toEqual([24, 72]);
+	});
+
+	it("offers none when the current end already sits near the limit — an exact end is the only way", () => {
+		expect(renewalPresetsWithin(168, inHours(160), now)).toEqual([]);
+	});
+
+	it("agrees with the server rule for every preset it offers", () => {
+		const from = inHours(30);
+		for (const h of renewalPresetsWithin(720, from, now)) {
+			expect(resolveExceptionEnd({ hours: h }, { now, from, capHours: 720 }).ok).toBe(true);
+		}
 	});
 });

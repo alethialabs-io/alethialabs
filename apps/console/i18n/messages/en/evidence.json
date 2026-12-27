@@ -198,7 +198,8 @@
 		"stillRuns": "Still runs what was applied on {day}",
 		"stillRunsWhy": "The stopped deploy changed nothing, so this chain still holds.",
 		"history": "History",
-		"exportProof": "Export proof…"
+		"exportProof": "Export proof…",
+		"exceptionTagRenewed": "Passed with an exception · renewed for the next deploy until {when} · view"
 	},
 	"truth": {
 		"stopped": {
@@ -437,7 +438,7 @@
 		"sealed": "Sealed into",
 		"sealedValue": "The receipt of this deploy.",
 		"openReceipt": "Open receipt",
-		"whenEnds": "When it ends, nothing changes in the running environment. The next deploy stops on this check unless the design is fixed.",
+		"whenEnds": "When it ends, nothing changes in the running environment. The next deploy stops on this check unless the design is fixed or the exception is renewed.",
 		"close": "Close",
 		"end": "End exception…",
 		"endTitle": "End this exception",
@@ -497,7 +498,48 @@
 			"submit": "Queue deploy",
 			"submitEnds": "Queue deploy · ends {when}",
 			"queuedToast": "Deploy queued with an exception"
-		}
+		},
+		"renew": "Renew…",
+		"contextErrorTitle": "Couldn't read your organization's exception settings",
+		"contextErrorDescription": "Nothing has changed. Try again.",
+		"renewal": {
+			"label": "Renewal",
+			"waiting": "The next deploy carries it until {when}.",
+			"expired": "It was to end {when}, before any deploy carried it.",
+			"by": "Renewed by {name}, {when}",
+			"byUnknown": "Renewed {when}",
+			"withdraw": "Withdraw renewal"
+		},
+		"renewWindow": {
+			"title": "Renew this exception",
+			"lead": "Renewing sets the exception the next deploy carries.",
+			"detail": "The exception on this deploy still ends {when}. The next deploy of this environment carries the same checks until the new end, and seals it into its receipt.",
+			"whyLabel": "Why it is still acceptable",
+			"whyPlaceholder": "For example: the replacement bucket ships on 14 January, tracked in the migration plan",
+			"whyHelp": "The next deploy's receipt carries this reason.",
+			"reasonRequired": "Say why. The next deploy's receipt carries it.",
+			"reasonTooLong": "Keep it under 500 characters.",
+			"howLongLabel": "Extend by",
+			"fromLine": "Counted from the current end, {when}.",
+			"endsLine": "New end {when}. Your organization allows up to {cap} from now.",
+			"capLine": "Your organization allows up to {cap} from now.",
+			"noPresets": "Your organization's maximum of {cap} from now leaves no preset after the current end. Choose an exact end.",
+			"lengthRefused": {
+				"invalid": "Choose when it ends.",
+				"too-short": "A renewal ends at least an hour after the current end.",
+				"over-cap": "That is past your organization's maximum of {cap} from now."
+			},
+			"replaces": "This replaces the renewal already waiting, which ends {when}.",
+			"recordedAsYou": "Recorded as you",
+			"submit": "Renew",
+			"submitEnds": "Renew until {when}",
+			"stillFails": "The latest check of this environment still fails on these checks.",
+			"nowPasses": "The latest check of this environment passes these checks. The next deploy may not need an exception."
+		},
+		"readOnlyReason": "Needs deploy access to {project}. Copy the link and send it to someone who has it.",
+		"copyLink": "Copy link",
+		"linkCopied": "Link copied",
+		"linkCopyFailed": "Couldn't copy the link"
 	},
 	"ticks": {
 		"sentence": "{count, plural, one {# drift check} other {# drift checks}}, oldest first: {matched} matched, {changed} found changes.",

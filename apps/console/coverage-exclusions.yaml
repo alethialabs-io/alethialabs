@@ -114,6 +114,11 @@ tier_separation:
     symbols: [queryOrgEvidence, queryEvidenceWaiversPage]
     reason: The org evidence roll-up across drift, security and job rows, and the keyset waivers page, verified against real Postgres.
 
+  - path: lib/evidence/pending-exception.ts
+    suite: [tests/integration/evidence-pending-exception.test.ts]
+    symbols: [readExceptionCapHours, readExceptionPolicy, writeExceptionPolicy, readPendingRenewal, writePendingRenewal, cancelPendingRenewal, takePendingRenewal, settlePendingRenewal]
+    reason: The exception limit and the renewal the next deploy carries — the default and its reset, one open renewal per environment, an ended renewal shown but never carried, consumed by the deploy that took it or cancelled by one that named its own — verified against real Postgres.
+
   - path: lib/queries/evidence-export.ts
     suite: [tests/integration/evidence-export-query.test.ts]
     symbols: [queryExportEnvironments, queryExportReceipts, queryExportDriftChecks, queryExportExceptions]
