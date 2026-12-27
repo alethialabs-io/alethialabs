@@ -64,15 +64,21 @@ export function isSupportAcked(
 
 /**
  * Read-state for the notifications bell. The notification list itself is derived live from
- * the jobs query (`useJobNotifications`) and the support-cases query (`useSupportNotifications`);
- * this store only remembers which jobs and which support-case messages the user has acknowledged,
- * persisted to `localStorage` so the unread badge survives reloads and is shared across tabs.
+ * the jobs query (`useJobNotifications`), the support-cases query (`useSupportNotifications`) and
+ * the approvals bell read (`useApprovalNotifications`); this store only remembers which jobs,
+ * support-case messages and approval entries the user has acknowledged, persisted to
+ * `localStorage` so the unread badge survives reloads and is shared across tabs.
  */
 interface NotificationsStore {
 	/** Job ids the user has marked read (persisted, capped to the most recent). */
 	readJobIds: string[];
 	/** Support cases the user has acknowledged, each up to a message (persisted, capped). */
 	supportAcks: SupportAck[];
+	/**
+	 * Approval entries the user has acknowledged, by the entry's key (`waiting:<id>` or
+	 * `decided:<id>`), so the decision on a request they once saw waiting is news again.
+	 */
+	approvalAcks: string[];
 	/** Marks one job id read. */
 	markRead: (jobId: string) => void;
 	/** Marks a batch of job ids read (e.g. "Mark all read"). */
@@ -81,16 +87,48 @@ interface NotificationsStore {
 	markSupportRead: (ack: SupportAck) => void;
 	/** Acknowledges a batch of support cases (e.g. "Mark all read"). */
 	markAllSupportRead: (acks: SupportAck[]) => void;
+	/** Acknowledges one approval entry. */
+	markApprovalRead: (key: string) => void;
+	/** Acknowledges a batch of approval entries (e.g. "Mark all read"). */
+	markAllApprovalsRead: (keys: string[]) => void;
 }
 
 /** The persisted shape before version 2: support cases were remembered by id alone. */
 const persistedV1Schema = z.object({ readJobIds: z.array(z.string()).catch([]) });
+
+/** The persisted shape of version 2: jobs and support acknowledgements, no approvals yet. */
+const persistedV2Schema = z.object({
+	readJobIds: z.array(z.string()).catch([]),
+	supportAcks: z.array(z.object({ caseId: z.string(), lastMessageAt: z.string() })).catch([]),
+});
+
+/** The persisted state of version 3. */
+interface PersistedNotifications {
+	readJobIds: string[];
+	supportAcks: SupportAck[];
+	approvalAcks: string[];
+}
+
+/**
+ * Carries an older persisted state forward. v1 support ids carry no message time, so they cannot
+ * be converted and are dropped (the server's own read watermark decides those cases until the
+ * person opens them again); v2 keeps everything and starts with no approval acknowledgements.
+ */
+function migrateNotifications(persisted: unknown, version: number): PersistedNotifications {
+	if (version >= 2) {
+		const v2 = persistedV2Schema.safeParse(persisted);
+		if (v2.success) return { ...v2.data, approvalAcks: [] };
+	}
+	const v1 = persistedV1Schema.safeParse(persisted);
+	return { readJobIds: v1.success ? v1.data.readJobIds : [], supportAcks: [], approvalAcks: [] };
+}
 
 export const useNotificationsStore = create<NotificationsStore>()(
 	persist(
 		(set) => ({
 			readJobIds: [],
 			supportAcks: [],
+			approvalAcks: [],
 
 			markRead: (jobId) => {
 				set((state) => {
@@ -112,21 +150,29 @@ export const useNotificationsStore = create<NotificationsStore>()(
 			markAllSupportRead: (acks) => {
 				set((state) => ({ supportAcks: mergeAcks(acks, state.supportAcks) }));
 			},
+
+			markApprovalRead: (key) => {
+				set((state) => {
+					if (state.approvalAcks.includes(key)) return state;
+					return { approvalAcks: [key, ...state.approvalAcks].slice(0, MAX_READ_IDS) };
+				});
+			},
+
+			markAllApprovalsRead: (keys) => {
+				set((state) => ({ approvalAcks: dedupeCapped([...keys, ...state.approvalAcks]) }));
+			},
 		}),
 		{
 			name: "notifications-store",
 			storage: createJSONStorage(() => localStorage),
-			// v2 replaced `readSupportCaseIds` (ids, which hid every later reply) with `supportAcks`.
-			// A v1 id carries no message time, so it cannot be converted: it is dropped, and the
-			// server's own read watermark decides those cases until the person opens them again.
-			version: 2,
-			migrate: (persisted) => {
-				const parsed = persistedV1Schema.safeParse(persisted);
-				return { readJobIds: parsed.success ? parsed.data.readJobIds : [], supportAcks: [] };
-			},
+			// v2 replaced `readSupportCaseIds` (ids, which hid every later reply) with `supportAcks`;
+			// v3 added `approvalAcks` (feedback-system SPEC §5.5). See `migrateNotifications`.
+			version: 3,
+			migrate: migrateNotifications,
 			partialize: (state) => ({
 				readJobIds: state.readJobIds,
 				supportAcks: state.supportAcks,
+				approvalAcks: state.approvalAcks,
 			}),
 		},
 	),

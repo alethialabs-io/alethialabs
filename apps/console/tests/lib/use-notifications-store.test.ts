@@ -6,7 +6,7 @@ import { isSupportAcked, useNotificationsStore } from "@/lib/stores/use-notifica
 
 beforeEach(() => {
 	localStorage.clear();
-	useNotificationsStore.setState({ readJobIds: [], supportAcks: [] });
+	useNotificationsStore.setState({ readJobIds: [], supportAcks: [], approvalAcks: [] });
 });
 
 describe("useNotificationsStore", () => {
@@ -32,7 +32,7 @@ describe("useNotificationsStore", () => {
 		const parsed = JSON.parse(raw ?? "{}");
 		expect(parsed.state.readJobIds).toContain("x");
 		expect(new Set(Object.keys(parsed.state))).toEqual(
-			new Set(["readJobIds", "supportAcks"]),
+			new Set(["readJobIds", "supportAcks", "approvalAcks"]),
 		);
 	});
 
@@ -75,5 +75,28 @@ describe("useNotificationsStore", () => {
 		const state = useNotificationsStore.getState();
 		expect(state.readJobIds).toEqual(["j1"]);
 		expect(state.supportAcks).toEqual([]);
+	});
+
+	it("keeps v2's job and support marks on migration and starts with no approval acknowledgements", async () => {
+		const ack = { caseId: "c1", lastMessageAt: "2026-11-20T11:00:00.000Z" };
+		localStorage.setItem(
+			"notifications-store",
+			JSON.stringify({ state: { readJobIds: ["j1"], supportAcks: [ack] }, version: 2 }),
+		);
+		await useNotificationsStore.persist.rehydrate();
+		const state = useNotificationsStore.getState();
+		expect(state.readJobIds).toEqual(["j1"]);
+		expect(state.supportAcks).toEqual([ack]);
+		expect(state.approvalAcks).toEqual([]);
+	});
+
+	it("remembers an approval entry by its key, so the decision on a request seen waiting is new", () => {
+		const { markApprovalRead, markAllApprovalsRead } = useNotificationsStore.getState();
+		markApprovalRead("waiting:a1");
+		markApprovalRead("waiting:a1");
+		expect(useNotificationsStore.getState().approvalAcks).toEqual(["waiting:a1"]);
+		expect(useNotificationsStore.getState().approvalAcks).not.toContain("decided:a1");
+		markAllApprovalsRead(["decided:a1", "waiting:a1"]);
+		expect(new Set(useNotificationsStore.getState().approvalAcks)).toEqual(new Set(["waiting:a1", "decided:a1"]));
 	});
 });

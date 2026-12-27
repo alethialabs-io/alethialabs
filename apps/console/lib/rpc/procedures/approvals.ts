@@ -18,6 +18,7 @@ import "server-only";
 
 import { z } from "zod";
 import { accessChangesRouter } from "@/lib/approvals/access-change/rpc";
+import { type ApprovalBell, readApprovalBell } from "@/lib/approvals/bell";
 import { readAgentPolicy, readProjectTarget } from "@/lib/approvals/context";
 import { readApproveBlock, type ApproveBlock } from "@/lib/approvals/decidable";
 import { type Deciders, decidersFor, policyChangedAt } from "@/lib/approvals/deciders";
@@ -199,16 +200,26 @@ async function readInboxPage(
 	return withActorScope(actor, (tx) => queryInboxPage(tx, actor, projectIds, view, filter, page));
 }
 
+/** The notifications bell's approval entries for the request's actor (lib/approvals/bell.ts). */
+async function readBell(): Promise<ApprovalBell> {
+	const actor = await authorizeQuiet("view", { type: "org" });
+	const projectIds = await viewableProjectIds(actor);
+	return withActorScope(actor, (tx) => readApprovalBell(tx, actor, projectIds));
+}
+
 /**
  * The approvals domain's reads. `list` pages with no `cursor` for the first page and the previous
  * page's `nextCursor` after that; its filters are applied in the query, and the first page carries
  * the facet counts over the viewer's unfiltered approvals. `get` answers NOT_FOUND — never an empty
  * value — for an approval the viewer cannot see, so the sheet can show "not available" distinctly
- * from an error. `accessChanges` holds the reads of the access changes agents asked a person to approve
- * (EDN-P1, lib/approvals/access-change/rpc.ts).
+ * from an error. `bell` is the notifications bell's share (lib/approvals/bell.ts). `accessChanges`
+ * holds the reads of the access changes agents asked a person to approve (EDN-P1,
+ * lib/approvals/access-change/rpc.ts).
  */
 export const approvalsRouter = {
 	accessChanges: accessChangesRouter,
+	/** What the notifications bell shows of this domain: requests waiting on you, decisions on yours. */
+	bell: query.handler(() => readBell()),
 	inbox: query
 		.input(
 			z

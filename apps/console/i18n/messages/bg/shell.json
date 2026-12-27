@@ -146,7 +146,7 @@
 		"failedJobs": "Активността по Вашите задачи не се зареди.",
 		"failedSupport": "Отговорите от поддръжката не се заредиха.",
 		"emptyTitle": "Нямате нищо ново",
-		"emptyDescription": "Тук ще виждате резултатите от задачите и отговорите от поддръжката.",
+		"emptyDescription": "Тук ще виждате отворените сигнали, резултатите от задачите, одобренията, които чакат Вас, решенията по Вашите заявки и отговорите от поддръжката.",
 		"jobStatus": {
 			"PENDING": "чака",
 			"QUEUED": "на опашка",
@@ -162,7 +162,26 @@
 		"alertCritical": "Критичен",
 		"alertWarning": "Предупреждение",
 		"failedAlerts": "Отворените сигнали не се заредиха.",
-		"failedSeveral": "Някои от известията не се заредиха."
+		"failedSeveral": "Някои от известията не се заредиха.",
+		"approvalsRefused": "Одобренията не се показват: нямате достъп до одобренията в тази организация.",
+		"failedApprovals": "Одобренията не се заредиха.",
+		"approval": {
+			"waitingHeading": "Чакат Вас",
+			"seeAllWaiting": "Вижте всичко чакащо в Одобрения",
+			"what": "{operation} {target}",
+			"operation": {
+				"deploy": "deploy",
+				"destroy": "destroy",
+				"release": "освобождаване",
+				"delete_project": "изтриване на проект"
+			},
+			"waitingTitle": "Чака одобрение: {what}",
+			"approvedTitle": "Одобрено: {what}",
+			"deniedTitle": "Отказано: {what}",
+			"waitingSub": "Поискано от {name} · изтича {when}",
+			"decidedSub": "От {name} · {when}",
+			"someone": "някого"
+		}
 	},
 	"feedback": {
 		"title": "Споделете мнение",
