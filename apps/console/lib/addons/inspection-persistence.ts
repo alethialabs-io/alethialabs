@@ -10,6 +10,7 @@ import {
 	environmentSecurity,
 	projectAddons,
 } from "@/lib/db/schema";
+import { findingsOf } from "@/lib/validations/security-report";
 import type { AddOnStatusEntry, SecurityReport } from "@/types/jsonb.types";
 
 // Shared persistence for cluster-inspection results (ArgoCD add-on health + Trivy security
@@ -68,7 +69,11 @@ export async function recordAddonHealth(
 	}
 }
 
-/** Upserts the cluster's Trivy vulnerability posture (L9) for an environment. */
+/**
+ * Upserts the cluster's Trivy vulnerability posture (L9) for an environment. The findings list is
+ * re-validated here, because the day-2 path hands over the runner's metadata unparsed; a list that
+ * does not parse is stored as none, and the counts still land.
+ */
 export async function recordSecurityPosture(
 	projectId: string,
 	environmentId: string,
@@ -76,6 +81,7 @@ export async function recordSecurityPosture(
 ): Promise<void> {
 	const db = getServiceDb();
 	const now = new Date();
+	const { findings, total } = findingsOf(report);
 	await db
 		.insert(environmentSecurity)
 		.values({
@@ -87,6 +93,8 @@ export async function recordSecurityPosture(
 			low: report.low,
 			report_count: report.report_count,
 			scanned: report.scanned,
+			findings,
+			findings_total: total,
 			scanned_at: now,
 		})
 		.onConflictDoUpdate({
@@ -101,6 +109,8 @@ export async function recordSecurityPosture(
 				low: report.low,
 				report_count: report.report_count,
 				scanned: report.scanned,
+				findings,
+				findings_total: total,
 				scanned_at: now,
 				updated_at: now,
 			},
