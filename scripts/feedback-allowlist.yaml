@@ -79,27 +79,17 @@ entries:
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/alerts.json
-    count: 5
+    count: 4
     lifts: "#10094"
     lane: alerts
   - rule: F5
-    file: apps/console/i18n/messages/en/approvals.json
-    count: 1
-    lifts: "#10094"
-    lane: approvals
-  - rule: F5
     file: apps/console/i18n/messages/en/connectors.json
-    count: 4
+    count: 3
     lifts: "#10094"
     lane: connectors
   - rule: F5
-    file: apps/console/i18n/messages/en/evidence.json
-    count: 1
-    lifts: "#10094"
-    lane: evidence
-  - rule: F5
     file: apps/console/i18n/messages/en/jobs.json
-    count: 3
+    count: 2
     lifts: "#10094"
     lane: jobs
   - rule: F6
