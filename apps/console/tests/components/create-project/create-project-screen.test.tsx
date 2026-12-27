@@ -70,7 +70,7 @@ vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(..
 vi.mock("@/components/cloud-connect/use-cloud-connect", () => ({
 	useCloudConnect: (args: { onConnected?: (account: ConnectedAccount) => void }) => {
 		connect.onConnected = args.onConnected ?? null;
-		return { openConnect: connect.openConnect, connectingSlug: null, sheets: null };
+		return { openConnect: connect.openConnect, dialog: null };
 	},
 }));
 vi.mock("@/components/create-project/use-create-project-reads", () => ({

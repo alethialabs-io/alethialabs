@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import { FieldHelp } from "@repo/ui/field-help";
 import { Popover, PopoverContent, PopoverTrigger } from "@repo/ui/popover";
@@ -13,13 +12,12 @@ import {
   HelpCircle,
   KeyRound,
   Lock,
-  ShieldCheck,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ConnTestState } from "./use-connection-test";
 
 // Design system: grayscale, hairline borders, no shadowed cards, no colored status fills.
-// Status is a dot/icon + label, never hue. Mirrors components/connectors/connector-detail-sheet.tsx.
+// Status is a dot/icon + label, never hue, as in the manage window (connector-manage.tsx).
 
 type CalloutVariant = "success" | "pending" | "error";
 
@@ -209,40 +207,25 @@ function HowItWorks({ children }: { children: ReactNode }) {
 }
 
 /**
- * The shared connect-sheet frame. The Sheet header (ConnectSheetHeader) already carries the provider
- * name + icon, so this renders only a lead-in — a keyless/encrypted badge, the one-line intro, and a
- * quiet "How this works" — a hairline rule, then the provider-specific body. No card, no shadow: flat
- * hairline sections in the grayscale system. Self-contained so it also works in the create-project flow.
+ * The shared connect frame. The window's header already carries the provider's name and mark, so this
+ * renders only the one-line intro and a quiet "How this works", a hairline rule, then the provider's
+ * steps. No reassurance pill: what is stored is said once, in words, by `StoredNote` at the end.
+ * Self-contained, so the create-project form's window renders it the same way.
  */
-export function ConnectSheetShell({
-  title,
+export function ConnectDialogShell({
   intro,
   howItWorks,
-  badgeLabel = "Keyless",
   children,
 }: {
-  /** Retained for API compatibility; the Sheet header shows the title, so it's not repeated here. */
-  title?: string;
   intro: ReactNode;
   howItWorks: ReactNode;
-  /** The reassurance pill — "Keyless" for the federated clouds, "Encrypted" for token clouds. */
-  badgeLabel?: string;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-6">
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-3">
-          <Badge
-            variant="secondary"
-            className="h-5 gap-1 px-1.5 font-medium text-ui-2xs"
-          >
-            <ShieldCheck className="size-3" />
-            {badgeLabel}
-          </Badge>
-          <HowItWorks>{howItWorks}</HowItWorks>
-        </div>
+      <div className="flex items-start justify-between gap-3">
         <p className="text-muted-foreground text-sm leading-relaxed">{intro}</p>
+        <HowItWorks>{howItWorks}</HowItWorks>
       </div>
       <Separator />
       {children}

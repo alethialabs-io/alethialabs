@@ -7,9 +7,7 @@
 		"rolesTitle": "Roles · Settings",
 		"rolesDescription": "Built-in and custom roles for fine-grained access control.",
 		"classificationTitle": "Classification · Settings",
-		"classificationDescription": "Define the dimensions and values used to classify resources across your organization.",
-		"connectedTitle": "Connected agents · Settings",
-		"connectedDescription": "The AI apps you've let act for you in this organization."
+		"classificationDescription": "Define the dimensions and values used to classify resources across your organization."
 	},
 	"ssoPage": {
 		"requirementsTitle": "Sign-in requirements",

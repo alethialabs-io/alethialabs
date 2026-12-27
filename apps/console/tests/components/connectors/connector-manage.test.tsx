@@ -1,15 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// #4490: the sheet's six icon-only account-row controls (Save name, Cancel rename, Re-verify,
+// Ported from the manage sheet's tests when the sheet became the Connectors page's centred manage
+// window (redesign 2026-12-26). The rules are unchanged; only the frame is.
+//
+// #4490: the manage window's six icon-only account-row controls (Save name, Cancel rename, Re-verify,
 // Rename, Disconnect, Classify) were named by `title` alone, or — for Classify — by a bare
 // "Classify" shared by every row. `title` IS a valid fallback in the accname algorithm, so a role
 // query by name and an axe `button-name` scan both stayed quiet on the title-only defect; a bare
 // "Classify" repeated per row is a different defect (duplicate names, not absent ones) that the
 // same axe rules don't flag either.
 //
-// Nothing else renders this sheet: `apps/console/e2e` has no `connector-detail-sheet` hit, and the
-// one axe sweep in this repo (`e2e/flows/cross-cutting.spec.ts`) only ever scans the org overview
+// The one axe sweep in this repo (`e2e/flows/cross-cutting.spec.ts`) only ever scans the org overview
 // route, non-failing. Save/Cancel additionally sit behind a second conditional (`editingId`) that
 // only renders once "Rename" is clicked — a route-level scan could never reach them.
 //
@@ -44,11 +46,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render as rtlRender, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
-import { ConnectorDetailSheet } from "@/components/connectors/connector-detail-sheet";
-import { notOfferedSentence } from "@/components/connectors/connectors-query";
+import { Dialog } from "@repo/ui/dialog";
+import type { CloudAccount, ConnectorWithConnection } from "@/app/server/actions/connectors";
+import { ConnectDialogContent } from "@/components/connectors/connect-dialog-parts";
+import { ConnectorManageView, type ManageConnectorActions } from "@/components/connectors/connector-manage";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
-import { unnamedControls } from "../support/accessible-names";
+import { unnamedControls } from "../../support/accessible-names";
 
 // `classification.canEdit` answers TRUE (not false) so `ClassificationControl` takes its
 // `showPicker` branch — the same branch a real manager sees — and renders the per-row compact
@@ -91,8 +94,13 @@ function render(ui: React.ReactElement) {
 	return rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-/** A cloud connector with one connected account and one failed one (so Re-verify renders too). */
-function connector(): ConnectorWithConnection {
+const ACCOUNTS: CloudAccount[] = [
+	{ identityId: "acc-1", name: "Prod AWS", status: "connected" },
+	{ identityId: "acc-2", name: "Staging AWS", status: "failed", lastError: "AssumeRole denied." },
+];
+
+/** A cloud connector holding `accounts` (by default one connected account and one failed one). */
+function connector(accounts: CloudAccount[] = ACCOUNTS): ConnectorWithConnection {
 	return {
 		id: "c-1",
 		slug: "aws",
@@ -112,36 +120,45 @@ function connector(): ConnectorWithConnection {
 		connected: true,
 		connection_details: null,
 		group: "clouds",
-		accounts: [
-			{
-				identityId: "acc-1",
-				name: "Prod AWS",
-				status: "connected",
-			},
-			{
-				identityId: "acc-2",
-				name: "Staging AWS",
-				status: "failed",
-				lastError: "AssumeRole denied.",
-			},
-		],
+		accounts,
 	};
 }
 
-/** Renders the sheet, open, for a manager unless `over` says otherwise. */
-function renderSheet(over: { canManage?: boolean; offered?: boolean } = {}) {
+/** The host's handlers; each a spy a test can read. */
+function handlers(over: Partial<ManageConnectorActions> = {}): ManageConnectorActions {
+	return {
+		onConnect: vi.fn(),
+		onInstallGitHub: vi.fn(),
+		onDisconnect: vi.fn(),
+		onReverify: vi.fn(async () => {}),
+		onResetup: vi.fn(),
+		onClose: vi.fn(),
+		...over,
+	};
+}
+
+/** Renders the manage window, open, for a manager unless `over` says otherwise. */
+function renderSheet(
+	over: { canManage?: boolean; offered?: boolean; accounts?: CloudAccount[]; actions?: Partial<ManageConnectorActions> } = {},
+) {
 	return render(
-		<ConnectorDetailSheet
-			integration={connector()}
-			open
-			onOpenChange={() => {}}
-			canManage={over.canManage ?? true}
-			offered={over.offered}
-			onConnect={() => {}}
-			onDisconnectConnector={() => {}}
-			onDisconnectAccount={() => {}}
-			onReverifyAccount={async () => {}}
-		/>,
+		<Dialog open>
+			<ConnectDialogContent>
+				<ConnectorManageView
+					manageKey="aws"
+					integration={connector(over.accounts)}
+					accountId={null}
+					canManage={over.canManage ?? true}
+					offeredClouds={over.offered === false ? [] : ["aws"]}
+					agents={undefined}
+					agentsPending={false}
+					projects={[]}
+					orgName="Acme"
+					orgSlug="acme"
+					actions={handlers(over.actions)}
+				/>
+			</ConnectDialogContent>
+		</Dialog>,
 	);
 }
 
@@ -157,7 +174,7 @@ function expectNamedWithoutTitleFallback(name: string): HTMLElement {
 	return control;
 }
 
-describe("ConnectorDetailSheet — account row controls are reachable by accessible name", () => {
+describe("Connector manage window — account row controls are reachable by accessible name", () => {
 	it("names Rename, Disconnect, Classify and Re-verify per account, independent of title", async () => {
 		const { container } = renderSheet();
 
@@ -218,7 +235,7 @@ describe("ConnectorDetailSheet — account row controls are reachable by accessi
 	});
 });
 
-describe("ConnectorDetailSheet — renaming a cloud account (#6816)", () => {
+describe("Connector manage window — renaming a cloud account (#6816)", () => {
 	it("refuses an empty name under the field, and sends nothing", async () => {
 		const user = userEvent.setup();
 		renameCloudAccount.mockReset();
@@ -288,8 +305,8 @@ describe("ConnectorDetailSheet — renaming a cloud account (#6816)", () => {
 	});
 });
 
-describe("ConnectorDetailSheet — a viewer who may not manage connections (#6816)", () => {
-	it("draws every changing control disabled with the reason, and says the sheet is read-only", () => {
+describe("Connector manage window — a viewer who may not manage connections (#6816)", () => {
+	it("draws every changing control disabled with the reason, and says the window is read-only", () => {
 		const { container } = renderSheet({ canManage: false });
 
 		for (const name of [
@@ -308,16 +325,59 @@ describe("ConnectorDetailSheet — a viewer who may not manage connections (#681
 	});
 });
 
-describe("ConnectorDetailSheet — a cloud that takes no new connection (#6816)", () => {
+describe("Connector manage window — a cloud that takes no new connection (#6816)", () => {
 	it("says why once, keeps the account's controls, and offers no way to add an account", () => {
 		const { container } = renderSheet({ offered: false });
 
 		expect(container.ownerDocument.querySelector('[data-slot="connector-not-offered"]')).toHaveTextContent(
-			notOfferedSentence("AWS"),
+			"AWS is not available for new projects in this release.",
 		);
 		expect(screen.getByRole("button", { name: "Re-verify Prod AWS" })).toBeEnabled();
 		expect(screen.getByRole("button", { name: "Rename Prod AWS" })).toBeEnabled();
 		expect(screen.getByRole("button", { name: "Disconnect Prod AWS" })).toBeEnabled();
 		expect(screen.queryByRole("button", { name: "Add another account" })).not.toBeInTheDocument();
+	});
+});
+
+// A keyless account whose trust still names the earlier shared subject (`needsResetup`) offers
+// "Re-run setup" on its own row, and pressing it hands THAT account to the host (which opens the
+// connect flow filled in for it). Any other account offers no such action.
+const LEGACY: CloudAccount = {
+	identityId: "acc-legacy",
+	name: "Prod AWS",
+	status: "failed",
+	lastError: "This connection uses the old shared identity. Re-run setup to bind it to this organization.",
+	needsResetup: true,
+	setup: { roleArn: "arn:aws:iam::123456789012:role/AlethiaProvisionerRole" },
+};
+const OTHER_FAILURE: CloudAccount = {
+	identityId: "acc-other",
+	name: "Staging AWS",
+	status: "failed",
+	lastError: "AccessDenied",
+	needsResetup: false,
+};
+const HEALTHY: CloudAccount = { identityId: "acc-ok", name: "Dev AWS", status: "connected" };
+
+describe("Connector manage window — Re-run setup", () => {
+	it("offers Re-run setup on the account that needs it, and hands that account over", async () => {
+		const onResetup = vi.fn();
+		renderSheet({ accounts: [LEGACY, OTHER_FAILURE, HEALTHY], actions: { onResetup } });
+		const button = screen.getByRole("button", { name: "Re-run setup for Prod AWS" });
+		await userEvent.click(button);
+		expect(onResetup).toHaveBeenCalledTimes(1);
+		expect(onResetup).toHaveBeenCalledWith(LEGACY);
+		expect(screen.getByText(LEGACY.lastError ?? "")).toBeInTheDocument();
+	});
+
+	it("offers it on no account that does not need it", () => {
+		renderSheet({ accounts: [OTHER_FAILURE, HEALTHY] });
+		expect(screen.queryByRole("button", { name: /Re-run setup/ })).toBeNull();
+	});
+
+	it("is drawn disabled for a viewer who may not manage connections", () => {
+		const onResetup = vi.fn();
+		renderSheet({ accounts: [LEGACY], actions: { onResetup }, canManage: false });
+		expect(screen.getByRole("button", { name: "Re-run setup for Prod AWS" })).toBeDisabled();
 	});
 });

@@ -6,7 +6,7 @@ import { coerceEnum } from "@/lib/coerce";
 import { Button } from "@repo/ui/button";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
-import { ConnectSheetShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
+import { ConnectDialogShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
 import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
 import {
@@ -143,7 +143,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 	);
 
 	return (
-		<ConnectSheetShell
+		<ConnectDialogShell
 			intro="You create an IAM role in your own AWS account that trusts Alethia's issuer. Alethia signs in with a short-lived, minted token — no access keys and no external id are ever shared or stored."
 			howItWorks={
 				<>
@@ -269,6 +269,6 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 					</div>
 				)}
 			</ConnectForm>
-		</ConnectSheetShell>
+		</ConnectDialogShell>
 	);
 }

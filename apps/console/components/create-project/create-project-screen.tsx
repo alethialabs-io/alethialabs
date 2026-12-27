@@ -700,7 +700,7 @@ export function CreateProjectScreen({
 					/>
 				</div>
 			</form>
-			{cloudConnect.sheets}
+			{cloudConnect.dialog}
 		</FormProvider>
 	);
 }
