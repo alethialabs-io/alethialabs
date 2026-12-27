@@ -353,6 +353,8 @@ function PaneEmpty({ quiet }: { quiet: boolean }) {
 	return (
 		<EmptyState
 			className="h-full"
+			// Not "nothing here": the list beside it answered. The audit's family B reads this marker.
+			data-empty="prompt"
 			level={2}
 			icon={<ClipboardList />}
 			title={quiet ? t("quietTitle") : t("chooseTitle")}
