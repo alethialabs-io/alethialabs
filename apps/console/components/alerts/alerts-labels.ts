@@ -24,3 +24,9 @@ export function useChannelFormMessages(): ChannelFormMessages {
 	);
 }
 
+
+/** The `alerts.open.resolvedReason` key that says why an alert resolved; a reason it does not know reads as on its own. */
+export function resolvedReasonKey(reason: string | null): "auto" | "person" | "rule" | "expired" {
+	if (reason === "person" || reason === "expired") return reason;
+	return reason === "rule_changed" ? "rule" : "auto";
+}

@@ -16,7 +16,7 @@ import { ChannelIcon } from "@/components/alerts/channel-icon";
 import { SEVERITY_TIER } from "@/components/alerts/severity";
 import { UpsellActions } from "@/components/settings/upgrade/upsell-actions";
 import { CHANNEL_TYPE_NAMES } from "@/lib/alerts/destination-types";
-import { MAP_GROUPS, MAP_SIGNALS } from "@/lib/alerts/map-catalogue";
+import { MAP_GROUPS, MAP_SIGNALS, type MapSignalId } from "@/lib/alerts/map-catalogue";
 import type { AlertChannelType, AlertSeverity } from "@/lib/db/schema/enums";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { StatusBadge } from "@repo/ui/status-badge";
@@ -25,7 +25,7 @@ import { StatusBadge } from "@repo/ui/status-badge";
 const SHOWN_DESTINATIONS: readonly AlertChannelType[] = ["pagerduty", "teams", "googlechat", "mattermost", "webhook", "email"];
 
 /** The example's open alerts: a signal from the catalogue, where it is, and how loud. */
-const EXAMPLE_OPEN: ReadonlyArray<{ signal: string; where: string; severity: AlertSeverity }> = [
+const EXAMPLE_OPEN: ReadonlyArray<{ signal: MapSignalId; where: string; severity: AlertSeverity }> = [
 	{ signal: "deployFailed", where: "payments / production", severity: "critical" },
 	{ signal: "driftDetected", where: "checkout / production", severity: "warning" },
 	{ signal: "approvalWaiting", where: "platform / staging", severity: "warning" },

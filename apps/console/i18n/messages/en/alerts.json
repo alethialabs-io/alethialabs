@@ -398,7 +398,8 @@
 		"resolvedReason": {
 			"auto": "Resolved on its own",
 			"person": "Resolved by a person",
-			"rule": "Ended by a rule change"
+			"rule": "Ended by a rule change",
+			"expired": "Ran out unanswered"
 		},
 		"severity": {
 			"critical": "Critical",

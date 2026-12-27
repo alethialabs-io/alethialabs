@@ -44,6 +44,7 @@ import { DEFAULT_OPEN_FILTERS, normalizeOpenQuery, OPEN_URL_PARAMS, SEARCH_DEBOU
 import { SEVERITY_TIER } from "@/components/alerts/severity";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
+import { resolvedReasonKey } from "@/components/alerts/alerts-labels";
 import { MAP_SIGNALS } from "@/lib/alerts/map-catalogue";
 import { ListFooter } from "@/components/list/list-footer";
 import { DESTINATION_FAILING_KEY } from "@/lib/alerts/signals";
@@ -354,7 +355,7 @@ export function OpenNow({ canRespond }: { canRespond: boolean }) {
 											<span className="font-medium">{a.title}</span>
 											<Where alert={a} />
 											<span className="ml-auto text-muted-foreground">
-												{t(`resolvedReason.${a.resolvedReason === "person" ? "person" : a.resolvedReason === "rule_changed" ? "rule" : "auto"}`)}
+												{t(`resolvedReason.${resolvedReasonKey(a.resolvedReason)}`)}
 												{" · "}
 												{formatRelative(a.resolvedAt, undefined, locale)}
 											</span>

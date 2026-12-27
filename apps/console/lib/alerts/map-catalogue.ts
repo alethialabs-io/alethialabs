@@ -9,6 +9,7 @@
 // Which keys open an alert is lib/alerts/signals.ts; a test holds the two in step, so a signal added
 // there and not here (or the reverse) fails rather than silently missing from the map.
 
+import type { Messages } from "@/i18n/messages";
 import type { AlertSeverity } from "@/lib/db/schema/enums";
 import { eventMatches, JOB_FAILURE_KEYS, USAGE_THRESHOLD_KEY } from "./catalog";
 import { ALERTING_PAUSED_KEY, DESTINATION_FAILING_KEY, RULE_NOISY_KEY } from "./signals";
@@ -16,10 +17,16 @@ import { ALERTING_PAUSED_KEY, DESTINATION_FAILING_KEY, RULE_NOISY_KEY } from "./
 /** What a signal does when it matches: opens an alert, sends a notice, or is a built-in alert. */
 export type MapSignalKind = "alert" | "notice" | "builtin";
 
+/**
+ * A signal's id: exactly the keys of `alerts.map.signal` (and `alerts.map.desc`, which has the same
+ * keys), so a signal without its words fails type-checking rather than rendering a raw key.
+ */
+export type MapSignalId = keyof Messages["alerts"]["map"]["signal"];
+
 /** One signal on the map. */
 export interface MapSignal {
-	/** Stable id, also the i18n key under `alerts.map.signal`. */
-	id: string;
+	/** Stable id, also the i18n key under `alerts.map.signal` and `alerts.map.desc`. */
+	id: MapSignalId;
 	/** The emit key a rule's pattern matches. */
 	key: string;
 	severity: AlertSeverity;
@@ -40,7 +47,7 @@ export interface MapGroup {
 }
 
 /** The signals about the organization rather than an environment: a rule's scope never narrows them. */
-const ORG_SCOPED: ReadonlySet<string> = new Set([
+const ORG_SCOPED: ReadonlySet<MapSignalId> = new Set<MapSignalId>([
 	"cloudConnectionFailing",
 	"gitCredentialRejected",
 	"runnerOffline",
@@ -52,7 +59,7 @@ const ORG_SCOPED: ReadonlySet<string> = new Set([
 ]);
 
 const s = (
-	id: string,
+	id: MapSignalId,
 	key: string,
 	severity: AlertSeverity,
 	kind: MapSignalKind = "alert",

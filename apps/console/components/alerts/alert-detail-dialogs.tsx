@@ -11,6 +11,7 @@ import { AppWindow, Bell, Check, Clock, Layers } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { acknowledgeAlerts, resolveAlerts, retryDelivery, snoozeAlerts } from "@/app/server/actions/alerts";
+import { resolvedReasonKey } from "@/components/alerts/alerts-labels";
 import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
 import { ChannelIcon } from "@/components/alerts/channel-icon";
 import { resolvableByHand, SnoozeMenu } from "@/components/alerts/open-now";
@@ -147,7 +148,7 @@ function AlertDialog({ id, canRespond, onClose }: { id: string; canRespond: bool
 	const builtin = signal?.kind === "builtin";
 	const where = a.projectName ? `${a.projectName} / ${a.environmentName ?? ""}` : t("organization");
 	const state = resolved
-		? (a.resolvedReason ? to(`resolvedReason.${a.resolvedReason}`) : t("resolved"))
+		? (a.resolvedReason ? to(`resolvedReason.${resolvedReasonKey(a.resolvedReason)}`) : t("resolved"))
 		: a.status === "acknowledged"
 			? to("stateAcknowledged", { who: a.acknowledgedBy ?? to("someone"), when: a.acknowledgedAt ? when(a.acknowledgedAt) : "" })
 			: a.status === "snoozed" && a.snoozedUntil
@@ -257,7 +258,7 @@ function AlertDialog({ id, canRespond, onClose }: { id: string; canRespond: bool
 							)}
 							{a.resolvedAt && (
 								<TimelineRow when={when(a.resolvedAt)} mark={<Check className="size-3.5" aria-hidden />}>
-									{a.resolvedReason ? to(`resolvedReason.${a.resolvedReason}`) : t("resolved")}
+									{a.resolvedReason ? to(`resolvedReason.${resolvedReasonKey(a.resolvedReason)}`) : t("resolved")}
 								</TimelineRow>
 							)}
 						</ul>
