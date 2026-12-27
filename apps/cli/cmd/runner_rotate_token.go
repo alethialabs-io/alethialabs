@@ -33,8 +33,9 @@ var runnerRotateTokenCmd = &cobra.Command{
 	Short: "Give a registered runner a new token; the old one stops working at once",
 	Args:  cobra.MaximumNArgs(1),
 	Long: `Replaces the token of a runner you registered with "alethia runner register". The old token
-is refused from the next request on: there is no period in which both work. The runner keeps its
-id, its name and its history.
+is refused from the next request on: there is no period in which both work, and a connection the
+runner already holds open is closed within 10 seconds. The runner keeps its id, its name and its
+history.
 
 Restart the runner process with the new token. Until you do, it cannot claim jobs or report a
 heartbeat, and "alethia runner list" shows it going OFFLINE.

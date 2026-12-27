@@ -14,6 +14,7 @@ vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 import {
 	generateRunnerToken,
 	hashRunnerToken,
+	runnerTokenStillHeld,
 	verifyRunnerOwnsJob,
 	verifyRunnerToken,
 } from "@/lib/runners/auth";
@@ -122,5 +123,31 @@ describe("verifyRunnerOwnsJob", () => {
 		mockDb([{ runner_id: "runner-1" }]);
 		const res = await verifyRunnerOwnsJob("runner-1", "job-1");
 		expect(res).toBeNull();
+	});
+});
+
+describe("runnerTokenStillHeld (the wake stream's per-heartbeat re-check)", () => {
+	const HASH = hashRunnerToken("tok-at-connect");
+
+	it("is true while the stored hash is the one the connection opened with", async () => {
+		mockDb([{ token_hash: HASH }]);
+		expect(await runnerTokenStillHeld("r1", HASH)).toBe(true);
+	});
+
+	it("is false once the token was rotated", async () => {
+		mockDb([{ token_hash: hashRunnerToken("tok-rotated") }]);
+		expect(await runnerTokenStillHeld("r1", HASH)).toBe(false);
+	});
+
+	it("is false once the runner was removed", async () => {
+		mockDb([]);
+		expect(await runnerTokenStillHeld("r1", HASH)).toBe(false);
+	});
+
+	it("is false when the read fails, so the caller closes and the runner reconnects", async () => {
+		vi.mocked(getServiceDb).mockImplementation(() => {
+			throw new Error("db down");
+		});
+		expect(await runnerTokenStillHeld("r1", HASH)).toBe(false);
 	});
 });
