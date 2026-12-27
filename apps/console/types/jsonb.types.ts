@@ -1430,7 +1430,21 @@ export interface RepoDigest {
 export interface AlertChannelConfig {
 	// email channel: who receives the alert.
 	recipients?: string[];
+	/**
+	 * webhook channel: the body it is sent. `standard` (the default) is Alethia's own versioned body;
+	 * `alertmanager` is Prometheus Alertmanager's webhook body (version 4), for receivers already
+	 * written against it. Both are signed the same way.
+	 */
+	format?: WebhookFormat;
+	/**
+	 * webhook channel: when the previous signing secret stops signing after a rotation (ISO 8601).
+	 * Not a secret — the console shows it, and "End now" clears it with the previous secret.
+	 */
+	signing_overlap_until?: string;
 }
+
+/** The body a webhook destination is sent (AlertChannelConfig.format). */
+export type WebhookFormat = "standard" | "alertmanager";
 
 // alert_rules.match — field-equality narrowing of an event type. Empty = "all
 // events of this type". Compound/boolean expressions are an ee/ capability.

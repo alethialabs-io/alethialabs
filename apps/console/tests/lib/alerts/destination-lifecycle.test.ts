@@ -26,6 +26,7 @@ import {
 	destinationRefusal,
 	editedDestinationSecret,
 	newDestinationSecret,
+	overlapEndedSecret,
 	rotatedDestinationSecret,
 } from "@/lib/alerts/destination-write";
 import {
@@ -141,6 +142,29 @@ describe("destination writes", () => {
 		});
 		rotatedDestinationSecret(null, now);
 		expect(vi.mocked(encryptSecret).mock.calls.at(-1)?.[0]).toEqual({ signingSecret: expect.any(String) });
+	});
+
+	it("a rotation ends its overlap after the chosen window, and has none when there was no previous secret", () => {
+		const now = new Date("2026-12-26T12:00:00Z");
+		vi.mocked(decryptSecret).mockReturnValue({ url: "https://x.io/h", signingSecret: "whsec_b" });
+		expect(rotatedDestinationSecret(SEALED, now, "1h").overlapUntil).toBe("2026-12-26T13:00:00.000Z");
+		expect(rotatedDestinationSecret(SEALED, now).overlapUntil).toBe("2026-12-27T12:00:00.000Z");
+		expect(rotatedDestinationSecret(SEALED, now, "7d").overlapUntil).toBe("2027-01-02T12:00:00.000Z");
+		expect(rotatedDestinationSecret(null, now, "7d").overlapUntil).toBeNull();
+	});
+
+	it("ending the overlap drops the previous secret and keeps the rest, and is a no-op without one", () => {
+		vi.mocked(decryptSecret).mockReturnValue({
+			url: "https://x.io/h",
+			signingSecret: "whsec_b",
+			signingSecretPrev: "whsec_a",
+			signingSecretRotatedAt: "2026-12-26T12:00:00.000Z",
+		});
+		expect(overlapEndedSecret(SEALED)).not.toBeNull();
+		expect(vi.mocked(encryptSecret).mock.calls.at(-1)?.[0]).toEqual({ url: "https://x.io/h", signingSecret: "whsec_b" });
+		vi.mocked(decryptSecret).mockReturnValue({ url: "https://x.io/h", signingSecret: "whsec_b" });
+		expect(overlapEndedSecret(SEALED)).toBeNull();
+		expect(overlapEndedSecret(null)).toBeNull();
 	});
 });
 
