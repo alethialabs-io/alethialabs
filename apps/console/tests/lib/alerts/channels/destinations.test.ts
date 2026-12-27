@@ -11,6 +11,7 @@ vi.mock("@/lib/alerts/lifecycle", () => ({ resolveAlertSafe: vi.fn() }));
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { pagerdutySender, dedupKey } from "@/lib/alerts/channels/pagerduty";
 import { msteamsSender, teamsMessage } from "@/lib/alerts/channels/msteams";
+import { incidentIoEvent, incidentIoSender } from "@/lib/alerts/channels/incidentio";
 import { alertmanagerBody, webhookBody } from "@/lib/alerts/channels/webhook";
 import { getChannelSender } from "@/lib/alerts/channels";
 import {
@@ -100,6 +101,65 @@ describe("PagerDuty", () => {
 
 	it("falls back to the resource when the event names no subject", () => {
 		expect(dedupKey({ title: "t", resource_type: "cluster", resource_id: "k1" })).toBe("alethia:cluster:k1");
+	});
+});
+
+describe("incident.io", () => {
+	const SOURCE = "https://api.incident.io/v2/alert_events/http/01JABCDEFGHJKMNPQRSTVWXYZ0";
+
+	it("fires and resolves one alert under one deduplication key, with the token as a Bearer header", async () => {
+		vi.mocked(decryptSecret).mockReturnValue({ url: SOURCE, token: "tok" });
+		const ctx = { title: "Drift on billing", summary: "2 resources changed.", severity: "warning" as const, alert_id: "a-1", link: "https://console/x" };
+		const ch = channel({ type: "incident_io" });
+		await incidentIoSender.send(ch, ctx, { id: "d1", eventKey: "system.project.drift", occurredAt: new Date() });
+		await incidentIoSender.send(ch, { ...ctx, resolved: true }, { id: "d2", eventKey: "system.project.drift", occurredAt: new Date() });
+
+		expect(fetchSpy).toHaveBeenCalledTimes(2);
+		const [url, init] = fetchSpy.mock.calls[0];
+		expect(url).toBe(SOURCE);
+		expect(String(url)).not.toContain("token");
+		expect(init.headers).toMatchObject({ authorization: "Bearer tok", "content-type": "application/json" });
+		const bodies = fetchSpy.mock.calls.map((c) => JSON.parse(String(c[1].body)));
+		expect(bodies[0]).toMatchObject({
+			title: "Drift on billing",
+			status: "firing",
+			description: "2 resources changed.",
+			source_url: "https://console/x",
+			metadata: { source: "Alethia", event: "system.project.drift", severity: "warning", alert_id: "a-1" },
+		});
+		expect(bodies[1]).toMatchObject({ status: "resolved", deduplication_key: bodies[0].deduplication_key });
+	});
+
+	it("sends metadata as strings only", () => {
+		const event = incidentIoEvent({ title: "t", resource_type: "runner", resource_id: "r1" }, "system.runner.offline");
+		for (const v of Object.values(event.metadata ?? {})) expect(typeof v).toBe("string");
+		expect(event).not.toHaveProperty("description");
+	});
+
+	it("a refused send fails the delivery, and a destination without a token never posts", async () => {
+		vi.mocked(decryptSecret).mockReturnValue({ url: SOURCE, token: "tok" });
+		fetchSpy.mockResolvedValueOnce(new Response("{}", { status: 401, statusText: "Unauthorized" }));
+		await expect(
+			incidentIoSender.send(channel({ type: "incident_io" }), { title: "x" }, { id: "d1", eventKey: "k", occurredAt: new Date() }),
+		).rejects.toThrow(/incident\.io/);
+		vi.mocked(decryptSecret).mockReturnValue({ url: SOURCE });
+		fetchSpy.mockClear();
+		await expect(
+			incidentIoSender.send(channel({ type: "incident_io" }), { title: "x" }, { id: "d1", eventKey: "k", occurredAt: new Date() }),
+		).rejects.toThrow(/token/);
+		expect(fetchSpy).not.toHaveBeenCalled();
+	});
+
+	it("a test fires and then resolves, so it leaves nothing open", async () => {
+		vi.mocked(decryptSecret).mockReturnValue({ url: SOURCE, token: "tok" });
+		await incidentIoSender.verify(channel({ type: "incident_io" }));
+		const bodies = fetchSpy.mock.calls.map((c) => JSON.parse(String(c[1].body)));
+		expect(bodies.map((b) => b.status)).toEqual(["firing", "resolved"]);
+		expect(bodies[0].deduplication_key).toBe(bodies[1].deduplication_key);
+	});
+
+	it("is a creatable type", () => {
+		expect(CREATABLE_CHANNEL_TYPES).toContain("incident_io");
 	});
 });
 

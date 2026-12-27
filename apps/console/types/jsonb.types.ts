@@ -1517,7 +1517,7 @@ export interface AlertRuleMatch {
 	repeat?: AlertRepeat;
 	/**
 	 * Tell chat, email and webhook destinations when the alert resolves. On-call destinations
-	 * (PagerDuty) are always told, because their incident must close.
+	 * (PagerDuty, incident.io) are always told, because their incident must close.
 	 */
 	notify_on_resolve?: boolean;
 }
@@ -1581,7 +1581,8 @@ export interface AlertEventContext {
 	alert_id?: string;
 	/**
 	 * True when this event reports that the condition named by `subject_key` has ended. PagerDuty
-	 * then sends `resolve` for that dedup key instead of opening an incident.
+	 * then sends `resolve` for that dedup key instead of opening an incident, and incident.io sends
+	 * `status: "resolved"`.
 	 */
 	resolved?: boolean;
 	/**
