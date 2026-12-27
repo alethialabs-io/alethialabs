@@ -141,6 +141,7 @@ describe("toDeliveryDTO", () => {
 			last_error: null,
 			created_at: "2026-08-01T12:00:00.000Z",
 			sent_at: null,
+			channel_id: null,
 		});
 	});
 });

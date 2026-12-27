@@ -169,6 +169,7 @@ alethia
 │   ├── list
 │   ├── create [name] [--event <pat>] [--channel <name|id>] [--severity warning] [--throttle 300]
 │   ├── delete [rule] [-y/--yes]      # name or id — asks when omitted
+│   ├── activity [--status <s>] [--channel <id>] [-n/--limit <N>] [--cursor <c>] [--all]   # what the rules sent; read-only
 │   ├── open [--status <s>] [--project <id>] [--environment <id>] [-n/--limit <N>] [--cursor <c>] [--all]   # the alerts rules raised; read-only
 │   └── show [alert_id]               # asks when omitted
 ├── roles                             # alias: role
@@ -388,6 +389,7 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia agent get` | Show an agent identity's persona, mission, and tool scope | Reads only |
 | `alethia agent list` | List the agent identities you can see | Reads only |
 | `alethia agent setup` | Connect Claude Code, Cursor, Codex or VS Code to this control plane | Changes, `--dry-run` |
+| `alethia alerts activity` | List the alert deliveries, newest first | Reads only |
 | `alethia alerts create` | Create an alert rule | Changes, `--dry-run` |
 | `alethia alerts delete` | Delete an alert rule | Removes, `--dry-run` |
 | `alethia alerts list` | List alert rules | Reads only |

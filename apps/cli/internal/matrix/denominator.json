@@ -12,6 +12,7 @@
     "alethia agent get",
     "alethia agent list",
     "alethia agent setup",
+    "alethia alerts activity",
     "alethia alerts create",
     "alethia alerts delete",
     "alethia alerts list",
