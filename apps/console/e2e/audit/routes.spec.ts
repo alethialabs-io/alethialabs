@@ -461,6 +461,8 @@ test("seed the rows the parameterised routes need (ends the empty-org pass)", as
 	expect(ctx.projectSlug, "no project slug was seeded").toBeTruthy();
 	expect(ctx.jobId, "no job was seeded").toBeTruthy();
 	expect(ctx.supportCaseId, "no support case was seeded").toBeTruthy();
+	expect(ctx.approvalId, "no approval request was seeded").toBeTruthy();
+	expect(ctx.accessChangeId, "no access change request was seeded").toBeTruthy();
 });
 
 // ── Pass 2: the parameterised routes ─────────────────────────────────────────────────────────
