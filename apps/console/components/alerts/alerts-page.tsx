@@ -93,7 +93,10 @@ export function AlertsPage() {
 			) : null}
 
 			{/* Open now sits on top (final design §1 A): what is wrong, before how you get told. */}
-			<OpenNow canRespond={hub.canRespond} />
+			<OpenNow
+				canRespond={hub.canRespond}
+				watching={hub.policiesKnown ? hub.policies.filter((p) => p.enabled).length : null}
+			/>
 
 			<RoutingMap
 				policies={hub.policies}
