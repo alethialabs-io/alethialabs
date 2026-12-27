@@ -82,9 +82,15 @@ async function queuePlan(page: Page, orgSlug: string, project: SeededProject): P
 	return planId!;
 }
 
-/** Stamps what a runner writes when a plan finishes and a check fails: the plan is now "stopped". */
-async function finishPlanWithFailedCheck(planId: string): Promise<void> {
+/**
+ * Stamps what a runner writes when a plan finishes and a check fails: the plan is now "stopped". The
+ * job-status route also settles the environment, which queuing the plan moved to QUEUED: a plan of a
+ * never-deployed environment returns it to DRAFT (`planSuccess`, lib/db/env-status.ts). Left QUEUED,
+ * the deploy is refused as "a job may already be in progress".
+ */
+async function finishPlanWithFailedCheck(planId: string, envId: string): Promise<void> {
 	const sql = db();
+	await sql`update project_environments set status = 'DRAFT', updated_at = now() where id = ${envId} and status = 'QUEUED'`;
 	await sql`
 		update jobs set
 			status = 'SUCCESS',
@@ -105,7 +111,7 @@ test.describe("Evidence — verification exceptions", () => {
 			cloudIdentityId: identity.id,
 		});
 		const planId = await queuePlan(page, owner.orgSlug, project);
-		await finishPlanWithFailedCheck(planId);
+		await finishPlanWithFailedCheck(planId, project.envId);
 
 		await page.goto(evidenceUrl(owner.orgSlug, project, `open=exception&mode=new&job=${planId}`));
 		await expect(page).not.toHaveURL(/\/login/);
