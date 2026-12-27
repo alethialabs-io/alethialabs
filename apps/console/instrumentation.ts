@@ -28,14 +28,22 @@ export async function register() {
 	// placeholder rather than a value generated for this install. The message names each variable and
 	// how to generate it. A self-hosted instance then makes the full check (EDN-H2, #6902): every
 	// value its edition needs present and of the right shape (lib/config/selfhost-secrets.ts says
-	// when that applies). Neither message carries a value.
+	// when that applies). Neither message carries a value. A hosted production deployment also
+	// refuses to start with the sign-in rate limits switched off (lib/config/auth.ts).
 	if (process.env.NODE_ENV === "production") {
 		const { assertInstanceSecrets } = await import("@/lib/crypto/secrets");
+		const { assertAuthRateLimitSetting, authRateLimitSetting } = await import("@/lib/config/auth");
 		const { assertSelfHostedConfig, selfHostedConfigCheckApplies } = await import(
 			"@/lib/config/selfhost-secrets"
 		);
 		try {
 			assertInstanceSecrets(process.env, ["BETTER_AUTH_SECRET"]);
+			assertAuthRateLimitSetting(process.env);
+			if (authRateLimitSetting(process.env) === "warn") {
+				startupLog.warn("ALETHIA_AUTH_RATE_LIMIT=0: the sign-in rate limits are OFF in this production build", {
+					component: "auth",
+				});
+			}
 			if (selfHostedConfigCheckApplies(process.env)) assertSelfHostedConfig(process.env);
 		} catch (err) {
 			startupLog.error("configuration is not usable — refusing to start", {

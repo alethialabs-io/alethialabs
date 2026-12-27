@@ -12,14 +12,21 @@
 // other. The login answer is observable to the client (auth-form.tsx branches to a "no-account"
 // step); that is the screen's current design, not this action's choice.
 //
-// Every request is counted per client network and per address (lib/auth/email-step-limits.ts)
+// Every request is counted per client network, per address on that network and per mailbox
+// (lib/auth/email-step-limits.ts)
 // before anything is read or sent. The "no account" email goes out after the response, so the
 // response takes the same time whichever answer it carries.
 
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { addressHasAccount } from "@/lib/auth/address-has-account";
-import { admitEmailStep, networkSubject, normalizeAddress } from "@/lib/auth/email-step-limits";
+import {
+	addressOnNetwork,
+	admitEmailStep,
+	mailboxOf,
+	networkSubject,
+	normalizeAddress,
+} from "@/lib/auth/email-step-limits";
 import { trustedClientIp } from "@/lib/auth/trusted-ip";
 import { getAuthConfig } from "@/lib/config/auth";
 import { sendNoAccountEmail } from "@/lib/email/auth-email";
@@ -36,12 +43,13 @@ export interface RequestEmailCodeResult {
 
 /**
  * Counts one request against the client network's bucket (when the trusted client address is
- * known) and the address's bucket. False when either is full or the store cannot answer.
+ * known) and the address-on-this-network bucket. False when either is full or the store cannot
+ * answer. The mailbox ceiling is counted only when an email is about to go out.
  */
 async function admitRequest(address: string): Promise<boolean> {
 	const network = networkSubject(trustedClientIp(await headers()));
 	if (network !== null && !(await admitEmailStep("request-network", network))) return false;
-	return admitEmailStep("request-address", address);
+	return admitEmailStep("request-address-network", addressOnNetwork(address, network));
 }
 
 /**
@@ -65,6 +73,11 @@ export async function requestEmailCode({
 
 	if (mode === "login" && !(await addressHasAccount(normalized))) {
 		const signupUrl = `${getAuthConfig().baseURL}/signup`;
+		// Over the mailbox's ceiling the answer is unchanged and the email is not sent: requests from
+		// elsewhere then only stop mail to that inbox, never anyone's sign-in.
+		if (!(await admitEmailStep("request-mailbox", mailboxOf(normalized)))) {
+			return { outcome: "no-account" };
+		}
 		after(() =>
 			sendNoAccountEmail(normalized, signupUrl).catch((e: unknown) =>
 				log.error("[auth] no-account email failed", { err: e }),
