@@ -61,9 +61,14 @@ export interface KeysetListQuery {
 }
 
 /** Everything a list surface renders from: rows, the first page's facets, and the footer's state. */
-export interface KeysetList<Row, Facets = unknown> {
+export interface KeysetList<Row, Facets = unknown, Pinned = never> {
 	/** Every loaded row, across pages, each id once. */
 	rows: Row[];
+	/**
+	 * The first page's pinned rows (`KeysetListPage.pinned`) — null until it lands, and for a list
+	 * whose read pins nothing. Optional so a hand-built list in a test need not invent it.
+	 */
+	pinned?: Pinned | null;
 	/** The facet pass over the unfiltered universe — from the first page; null until it lands. */
 	facets: Facets | null;
 	/** First page only: true = nothing in scope at all (first-run empty), false = filtered empty. */
@@ -114,16 +119,17 @@ export function useKeysetList<
 	Row extends { id: string | number },
 	Facets,
 	TError,
+	Pinned = never,
 >(
-	procedure: ProcedureUtils<ReadClientContext, TFilter & KeysetCursorInput, KeysetListPage<Row, Facets>, TError>,
+	procedure: ProcedureUtils<ReadClientContext, TFilter & KeysetCursorInput, KeysetListPage<Row, Facets, Pinned>, TError>,
 	filter: TFilter,
 	options: { enabled?: boolean } = {},
-): KeysetList<Row, Facets> {
+): KeysetList<Row, Facets, Pinned> {
 	const result = useInfiniteQuery(
 		procedure.infiniteOptions({
 			input: (cursor: string | null) => (cursor === null ? filter : { ...filter, cursor }),
 			initialPageParam: null,
-			getNextPageParam: (last: KeysetListPage<Row, Facets>) => last.nextCursor,
+			getNextPageParam: (last: KeysetListPage<Row, Facets, Pinned>) => last.nextCursor,
 			placeholderData: keepPreviousData,
 			retry: retryUnlessRefused,
 			enabled: options.enabled ?? true,
@@ -146,6 +152,7 @@ export function useKeysetList<
 		rows,
 		facets: first?.facets ?? null,
 		universeEmpty: first?.universeEmpty ?? null,
+		pinned: first?.pinned ?? null,
 		query: {
 			isLoading: result.isLoading,
 			// A later page's failure is the footer's to tell; the rows above it are not stale.

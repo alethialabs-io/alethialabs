@@ -20,18 +20,12 @@
 #           that page (jobs, approvals, evidence, alerts, connectors); that lane pays the debt.
 #
 # `count` is checked exactly, in both directions: more fails (new drift), fewer fails (lower the
-# count; delete the row at zero), and a row for a clean file is stale. `totals:` is DERIVED from the
-# rows; on a merge conflict take either side and run `node scripts/check-feedback.mjs --write`.
-# A total that goes UP in a diff is the thing for review to stop.
+# count; delete the row at zero), and a row for a clean file is stale. A new row, or a count that goes
+# UP, is the thing for review to stop. Each rule's total is derived from the rows and printed by the
+# guard, never stored here: a stored total made two PRs that lowered different rows collide in the
+# merge queue, and a `totals:` block is now refused.
 #
 # The rows were measured on dev 312009095 (2026-12-26), when the guard landed.
-totals:
-  F1: 48
-  F2: 167
-  F3: 13
-  F4: 7
-  F5: 183
-  F6: 32
 entries:
   - rule: F1
     file: apps/console/components/account/security/sign-in-security.tsx

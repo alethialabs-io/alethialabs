@@ -221,7 +221,8 @@
 		"evidence": "Доказателства",
 		"invoices": "Фактури",
 		"license": "Лиценз",
-		"preview": "Преглед"
+		"preview": "Преглед",
+		"request": "Заявка"
 	},
 	"orgSwitcher": {
 		"switch": "Сменете организацията",

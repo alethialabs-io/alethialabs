@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { JobWithMeta } from "@/app/server/actions/jobs";
+import type { JobListRow } from "@/lib/queries/jobs";
 
 /**
  * Builds a complete `JobWithMeta` row for tests — a DEPLOY job scoped to "web · production"
@@ -57,4 +58,9 @@ export function makeJob(overrides: Partial<JobWithMeta> = {}): JobWithMeta {
 		environment_stage: null,
 		...overrides,
 	};
+}
+
+/** A jobs-list row (`JobListRow`, lib/queries/jobs.ts): a job with the list read's joins, no approval, not followed up. */
+export function makeJobListRow(overrides: Partial<JobListRow> = {}): JobListRow {
+	return { ...makeJob(), latest_approval: null, followed_up: false, ...overrides };
 }

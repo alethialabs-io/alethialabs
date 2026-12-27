@@ -82,12 +82,17 @@ export interface KeysetKey {
  * - `universeEmpty`: on the first page only — `true` when the scope holds nothing at all (the
  *   first-run empty state with its create action), `false` when it holds something (an empty
  *   `rows` is then the FILTERED empty state). A boolean, never a count (README → "Counts").
+ * - `pinned` (optional): rows a list draws ABOVE its pages, on the first page only — the jobs list's
+ *   "Needs attention" and "Running now" groups. Unlike `facets` they DO honour the filters (they are
+ *   rows, not counts), and never the cursor (a pinned row is pinned whichever page it sits on). They
+ *   are kept out of `facets` on purpose: the facet pass must see the scope and nothing else (F7).
  */
-export interface KeysetListPage<Row, Facets = null> {
+export interface KeysetListPage<Row, Facets = null, Pinned = never> {
 	rows: Row[];
 	nextCursor: string | null;
 	facets: Facets | null;
 	universeEmpty: boolean | null;
+	pinned?: Pinned | null;
 }
 
 /** One page request, as the input schema delivers it: a decoded cursor (absent on page one) and a limit. */
@@ -340,18 +345,22 @@ export function keysetPageInMemory<Row>(
 /**
  * Assembles the full {@link KeysetListPage} from a cut page and, on the first page, the facet
  * pass and the universe-empty probe. `first` is null on any later page, so a builder cannot send
- * facets twice or forget to null them.
+ * facets twice or forget to null them. `pinned` is the optional first-page pinned rows (see
+ * {@link KeysetListPage}); omitted, the page carries none.
  */
-export function keysetListPage<Row, Facets>(
+export function keysetListPage<Row, Facets, Pinned = never>(
 	page: { rows: Row[]; nextCursor: string | null },
 	first: { facets: Facets; universeEmpty: boolean } | null,
-): KeysetListPage<Row, Facets> {
-	return {
+	pinned?: Pinned | null,
+): KeysetListPage<Row, Facets, Pinned> {
+	const out: KeysetListPage<Row, Facets, Pinned> = {
 		rows: page.rows,
 		nextCursor: page.nextCursor,
 		facets: first?.facets ?? null,
 		universeEmpty: first?.universeEmpty ?? null,
 	};
+	if (pinned !== undefined) out.pinned = pinned;
+	return out;
 }
 
 // ── the TEXT mode: alphabetical lists (LST-8 #7490) ─────────────────────────────────────────
