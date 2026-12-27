@@ -36,11 +36,12 @@ export function ApprovalsSkeleton() {
 						<Skeleton className="h-6 w-2/3" />
 						<Skeleton className="h-4 w-1/2" />
 					</div>
-					{/* The changes are lines of text in the pane, not a framed box, so they are drawn as thin bars
-					    filling the column's height; the digest beside them is a framed box, so it is one block. */}
+					{/* The changes open on a framed summary, then lines of text; the digest beside them is a
+					    framed box. Each frame is one block, the lines are thin bars filling the column. */}
 					<div className="grid gap-6 p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
 						<div className="min-h-96 space-y-3">
-							{Array.from({ length: 10 }, (_, i) => (
+							<Skeleton className="h-28 w-full" />
+							{Array.from({ length: 7 }, (_, i) => (
 								<Skeleton key={i} className={cn("h-4", i % 3 === 2 ? "w-2/3" : "w-full")} />
 							))}
 						</div>
