@@ -163,7 +163,7 @@ describe("PUT /api/jobs/[id]/status — orphan_risk on interrupted apply", () =>
 		expect(res.status).toBe(200);
 
 		const types = emitAlertEventSafe.mock.calls.map((c) => c[1]);
-		expect(types).toContain("system.job.failed");
+		expect(types).toContain("system.deploy.failed");
 		expect(types).toContain("system.project.orphan_risk");
 
 		const orphanCall = emitAlertEventSafe.mock.calls.find(
@@ -188,7 +188,7 @@ describe("PUT /api/jobs/[id]/status — orphan_risk on interrupted apply", () =>
 		expect(res.status).toBe(200);
 
 		const types = emitAlertEventSafe.mock.calls.map((c) => c[1]);
-		expect(types).toContain("system.job.failed");
+		expect(types).toContain("system.deploy.failed");
 		expect(types).not.toContain("system.project.orphan_risk");
 	});
 

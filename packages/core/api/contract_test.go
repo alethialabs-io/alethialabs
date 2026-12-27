@@ -295,9 +295,12 @@ func TestContract_Channels(t *testing.T) {
 	assertNoExtraStructKeys(t, "channels.json", resp)
 }
 
+// TestContract_Channel pins the create response: the channel, plus the signing secret the server
+// generates for a webhook and returns on create only.
 func TestContract_Channel(t *testing.T) {
 	var resp struct {
-		Channel Channel `json:"channel"`
+		Channel       Channel `json:"channel"`
+		SigningSecret string  `json:"signing_secret"`
 	}
 	strictDecode(t, "channel.json", &resp)
 	assertNoExtraStructKeys(t, "channel.json", resp)

@@ -17,19 +17,26 @@
 // well — the PDP's `manage_alerts` is a decision about the org, not about the row — and a write that
 // matched nothing is NOT_FOUND, the same answer for a row that never existed and one of another org.
 
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
-import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
+import { ActionRefusal, type ActionResult, FieldRefusal } from "@/lib/actions/result";
 import { getChannelSender } from "@/lib/alerts/channels";
 import { isSecurityKey } from "@/lib/alerts/catalog";
+import { isRetiredChannelType, RETIRED_TYPE_MESSAGE } from "@/lib/alerts/destination-types";
+import {
+	destinationRefusal,
+	editedDestinationSecret,
+	newDestinationSecret,
+	rotatedDestinationSecret,
+} from "@/lib/alerts/destination-write";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
 import { SsrfError, UNREACHABLE_DESTINATION } from "@/lib/net/ssrf-guard";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { authorize } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
-import { encryptSecret, isCredEncryptionConfigured } from "@/lib/crypto/secrets";
+import { isCredEncryptionConfigured } from "@/lib/crypto/secrets";
 import { getServiceDb, type Tx } from "@/lib/db";
 import { alertChannels, alertRuleChannels, alertRules } from "@/lib/db/schema";
 import { ALERT_CHANNELS_MAX, ALERT_POLICIES_MAX } from "@/lib/queries/alerts-lists";
@@ -38,7 +45,7 @@ import type {
 	AlertDeliveryStatus,
 	AlertSeverity,
 } from "@/lib/db/schema/enums";
-import type { AlertRuleMatch } from "@/types/jsonb.types";
+import type { AlertChannelRetiredReason, AlertRuleMatch } from "@/types/jsonb.types";
 import {
 	type ChannelInput,
 	channelInputSchema,
@@ -59,6 +66,8 @@ export interface ChannelDTO {
 	recipients: string[];
 	has_secret: boolean;
 	last_verified_at: string | null;
+	/** Set when Alethia switched this destination off (a retired type, or a retired Teams URL). */
+	retired_reason: AlertChannelRetiredReason | null;
 }
 
 export interface PolicyDTO {
@@ -96,7 +105,14 @@ export interface DeliveryDTO {
  * inline beside the field the user is editing, not a failure — nothing was persisted, and the user's
  * next move is to fix the URL, so a toast that disappears would be the wrong place for it.
  */
-export type AddChannelOutcome = { added: true; id: string } | { added: false; error: string };
+export type AddChannelOutcome =
+	| {
+			added: true;
+			id: string;
+			/** A new webhook's signing secret (`whsec_…`): shown once, here, and never returned again. */
+			signingSecret?: string;
+	  }
+	| { added: false; error: string };
 
 /** What a verification attempt came to — rendered inline by the verify control. */
 export type VerifyChannelOutcome = { verified: true } | { verified: false; error: string };
@@ -148,7 +164,7 @@ async function assertRoomFor(tx: Tx, kind: "channels" | "policies", orgId: strin
 
 /** Actionable error when a secret-bearing channel is configured without the key. */
 const ENCRYPTION_KEY_ERROR =
-	"Encryption is not configured, so webhook/Slack/RocketChat URLs can't be stored. " +
+	"Encryption is not configured, so destination URLs and keys can't be stored. " +
 	"Set ALETHIA_CRED_ENCRYPTION_KEY (generate: openssl rand -base64 32) and restart. " +
 	"Email channels work without it.";
 
@@ -191,12 +207,16 @@ async function createChannel(data: ChannelInput): Promise<AddChannelOutcome> {
 		return { added: false, error: "Too many attempts — wait a minute and try again." };
 	}
 
+	// A retired Teams URL or an outside email address is an answer for the field, like a failed verify.
+	const refusal = await destinationRefusal(actor.orgId, draftOf(data));
+	if (refusal) return { added: false, error: refusal };
+
 	// The cap is checked before the endpoint is sent a test delivery, so a full org is told so without
 	// a wasted verification — and again under the lock at the insert, which is the check that binds.
 	const db = getServiceDb();
 	await db.transaction((tx) => assertRoomFor(tx, "channels", actor.orgId));
 
-	const secret = encryptChannelSecret(data);
+	const { secret, signingSecret } = newDestinationSecret(draftOf(data));
 	const now = new Date();
 
 	// Verify the endpoint BEFORE persisting against a transient (unsaved) channel.
@@ -210,6 +230,9 @@ async function createChannel(data: ChannelInput): Promise<AddChannelOutcome> {
 		enabled: true,
 		is_verified: false,
 		last_verified_at: null,
+		retired_reason: null,
+		retired_at: null,
+		owners_notified_at: null,
 		created_by: actor.userId,
 		created_at: now,
 		updated_at: now,
@@ -237,7 +260,7 @@ async function createChannel(data: ChannelInput): Promise<AddChannelOutcome> {
 			})
 			.returning({ id: alertChannels.id });
 	});
-	return { added: true, id: row.id };
+	return { added: true, id: row.id, ...(signingSecret ? { signingSecret } : {}) };
 }
 
 const updateChannelInput = channelInputSchema.extend({ id: z.string().uuid() });
@@ -249,34 +272,96 @@ export async function updateChannel(
 	return defineAction({ input: updateChannelInput, run: ({ input }) => rewriteChannel(input) })(raw);
 }
 
-/** The body of {@link updateChannel}. */
+/**
+ * The body of {@link updateChannel}. A destination of a retired type cannot be edited (only deleted).
+ * A Teams destination retired for its connector URL can be given a Workflows URL, which brings it
+ * back: the retirement is cleared, and it stays unverified until tested.
+ */
 async function rewriteChannel({ id, ...data }: z.output<typeof updateChannelInput>): Promise<{ id: string }> {
 	const actor = await managingActor();
 	// Only blocks when new secret fields are supplied (a blank URL keeps the old one).
-	if (
-		data.type !== "email" &&
-		Boolean(data.secret?.url || data.secret?.signingSecret || data.secret?.routingKey) &&
-		!isCredEncryptionConfigured()
-	) {
+	if (data.type !== "email" && Boolean(data.secret?.url || data.secret?.routingKey) && !isCredEncryptionConfigured()) {
 		throw new ActionRefusal("conflict", ENCRYPTION_KEY_ERROR);
 	}
-	const secret = encryptChannelSecret(data);
+	const db = getServiceDb();
+	const [stored] = await db
+		.select()
+		.from(alertChannels)
+		.where(and(eq(alertChannels.id, id), eq(alertChannels.org_id, actor.orgId)))
+		.limit(1);
+	if (!stored) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+	if (isRetiredChannelType(stored.type) || stored.retired_reason === "type_removed") {
+		throw new ActionRefusal("conflict", RETIRED_TYPE_MESSAGE);
+	}
+	if (stored.type !== data.type) {
+		throw new ActionRefusal("conflict", "A destination's type cannot be changed. Create a new destination instead.");
+	}
+	const refusal = await destinationRefusal(actor.orgId, draftOf(data));
+	if (refusal) {
+		throw new FieldRefusal({ [data.type === "email" ? "recipients" : "secret.url"]: [refusal] }, refusal);
+	}
+	const secret = editedDestinationSecret(stored.secret, draftOf(data));
+	// A retired Teams destination comes back only with a new URL (which destinationRefusal has checked).
+	const revive = stored.retired_reason === "teams_connector_url" && Boolean(data.secret?.url);
+	if (stored.retired_reason === "teams_connector_url" && !revive && data.enabled) {
+		throw new ActionRefusal("conflict", "Paste the URL of a Teams Workflows webhook before turning this destination back on.");
+	}
 
-	const [row] = await getServiceDb()
+	const [row] = await db
 		.update(alertChannels)
 		.set({
-			type: data.type,
 			name: data.name,
 			enabled: data.enabled,
 			config: { recipients: data.recipients ?? [] },
 			is_verified: false,
 			...(secret ? { secret } : {}),
+			...(revive ? { retired_reason: null, retired_at: null, owners_notified_at: null } : {}),
 			updated_at: new Date(),
 		})
 		.where(and(eq(alertChannels.id, id), eq(alertChannels.org_id, actor.orgId)))
 		.returning({ id: alertChannels.id });
 	if (!row) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
 	return row;
+}
+
+/** What rotating a webhook's signing secret returns: the new secret, shown once. */
+export interface RotatedSecret {
+	id: string;
+	signingSecret: string;
+}
+
+/**
+ * Generates a new signing secret for a webhook destination and returns it, once. The previous secret
+ * keeps signing beside it for 24 hours (lib/alerts/webhook-signing.ts), so a receiver can switch over
+ * without a failed delivery. Rotating a webhook made before Alethia generated secrets moves it onto
+ * Standard Webhooks signing.
+ */
+export async function rotateChannelSecret(raw: z.input<typeof idInput>): Promise<ActionResult<RotatedSecret>> {
+	return defineAction({
+		input: idInput,
+		run: async ({ input }) => {
+			const actor = await managingActor();
+			if (!isCredEncryptionConfigured()) throw new ActionRefusal("conflict", ENCRYPTION_KEY_ERROR);
+			const db = getServiceDb();
+			const [stored] = await db
+				.select()
+				.from(alertChannels)
+				.where(and(eq(alertChannels.id, input.id), eq(alertChannels.org_id, actor.orgId)))
+				.limit(1);
+			if (!stored) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+			if (stored.type !== "webhook") {
+				throw new ActionRefusal("conflict", "Only a webhook destination has a signing secret.");
+			}
+			const { secret, signingSecret } = rotatedDestinationSecret(stored.secret);
+			const [row] = await db
+				.update(alertChannels)
+				.set({ secret, updated_at: new Date() })
+				.where(and(eq(alertChannels.id, stored.id), eq(alertChannels.org_id, actor.orgId)))
+				.returning({ id: alertChannels.id });
+			if (!row) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+			return { id: row.id, signingSecret };
+		},
+	})(raw);
 }
 
 /** Deletes a channel (its policy bindings cascade; deliveries keep history via SET NULL). */
@@ -310,12 +395,25 @@ export async function setChannelEnabled(
 		input: channelEnabledInput,
 		run: async ({ input }) => {
 			const actor = await managingActor();
+			// A retired destination cannot be switched back on (pausing it is a no-op it already is):
+			// the condition below matches only a row that is not retired, or a request to disable.
 			const [row] = await getServiceDb()
 				.update(alertChannels)
 				.set({ enabled: input.enabled, updated_at: new Date() })
-				.where(and(eq(alertChannels.id, input.id), eq(alertChannels.org_id, actor.orgId)))
+				.where(
+					and(
+						eq(alertChannels.id, input.id),
+						eq(alertChannels.org_id, actor.orgId),
+						input.enabled ? isNull(alertChannels.retired_reason) : undefined,
+					),
+				)
 				.returning({ id: alertChannels.id });
-			if (!row) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+			if (!row) {
+				if (input.enabled && (await channelIsRetired(actor.orgId, input.id))) {
+					throw new ActionRefusal("conflict", RETIRED_CHANNEL_MESSAGE);
+				}
+				throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+			}
 			return row;
 		},
 	})(raw);
@@ -330,7 +428,7 @@ export async function verifyChannel(raw: z.input<typeof idInput>): Promise<Actio
 async function verifyOwnedChannel(id: string): Promise<VerifyChannelOutcome> {
 	const actor = await managingActor();
 
-	// Verification sends a real delivery (Slack/email/webhook) — throttle repeats so the
+	// Verification sends a real delivery (email, chat, webhook, PagerDuty) — throttle repeats so the
 	// button can't be used to spam an endpoint. Shared across replicas (lib/rate-limit.ts). failOpen for
 	// addChannel's reason: a courtesy limit, and the channel read below needs the database anyway, so an
 	// outage surfaces as that failure rather than as "too many attempts".
@@ -395,17 +493,32 @@ function friendlyVerifyError(err: unknown): string {
 		return "Add at least one recipient before verifying.";
 	if (low.includes("no url") || low.includes("no webhook"))
 		return "Configure the endpoint URL before verifying.";
-	// Sender messages (e.g. "Slack responded 429 Too Many Requests") are already clear.
+	// Sender messages (e.g. "Microsoft Teams responded 429 Too Many Requests") are already clear.
 	return raw;
 }
 
-/** Builds the encrypted secret envelope from the supplied plaintext fields, or null. */
-function encryptChannelSecret(data: ChannelInput) {
-	const fields: Record<string, string> = {};
-	if (data.secret?.url) fields.url = data.secret.url;
-	if (data.secret?.signingSecret) fields.signingSecret = data.secret.signingSecret;
-	if (data.secret?.routingKey) fields.routingKey = data.secret.routingKey;
-	return Object.keys(fields).length > 0 ? encryptSecret(fields) : null;
+/** The destination fields of a validated channel input. */
+function draftOf(data: ChannelInput) {
+	return {
+		type: data.type,
+		recipients: data.recipients,
+		url: data.secret?.url,
+		routingKey: data.secret?.routingKey,
+	};
+}
+
+/** What re-enabling a retired destination is told. */
+const RETIRED_CHANNEL_MESSAGE =
+	"Alethia switched this destination off because it can no longer deliver. Delete it, or for Microsoft Teams paste a Workflows webhook URL to bring it back.";
+
+/** Whether the org's channel `id` exists and is retired. */
+async function channelIsRetired(orgId: string, id: string): Promise<boolean> {
+	const [row] = await getServiceDb()
+		.select({ retired: alertChannels.retired_reason })
+		.from(alertChannels)
+		.where(and(eq(alertChannels.id, id), eq(alertChannels.org_id, orgId)))
+		.limit(1);
+	return Boolean(row?.retired);
 }
 
 /** Whether the input carries a usable destination for its transport. */

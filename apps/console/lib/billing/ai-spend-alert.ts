@@ -4,18 +4,21 @@
 import "server-only";
 import { aiTierSpec, resolveAiPlan } from "@/lib/billing/ai-plan";
 import { sumCredits } from "@/lib/billing/ai-quota";
+import { USAGE_THRESHOLD_KEY } from "@/lib/alerts/catalog";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { phantomUsage } from "@/lib/test-org/usage-offset";
 
-// AI spend-threshold alerting — the smallest useful version of deliverable 3's spend alerts.
-// Called fire-and-forget from the metering chokepoint (recordAiUsage) after an included AI
-// charge, it re-derives the org's weekly allowance, sums this week's included spend, and — if
-// the org has crossed a configured % threshold — enqueues a `system.cost.budget_threshold`
-// alert through the existing Alerts infra (lib/alerts/emit → the org's rules → bound
-// channels). No new tables, no new emit key: it lights up the catalog's existing (previously
-// inert) Cost → "Budget threshold crossed" event. Per-threshold/per-week dedupe (via the
-// synthetic `resource_id` subject) means an org is alerted at most once per bucket per level,
-// on top of each rule's own throttle.
+// Included-usage threshold alerting for AI credits. Called fire-and-forget from the metering
+// chokepoint (recordAiUsage) after an included AI charge, it re-derives the org's weekly allowance,
+// sums this week's included spend, and — if the org has crossed a configured % threshold — emits
+// `system.usage.threshold` through the Alerts pipeline (lib/alerts/emit → the org's rules → bound
+// destinations).
+//
+// ONCE PER THRESHOLD PER WEEK. This runs on every charge, so the alert is emitted with
+// `once: ai-credits:<week>:<threshold>` (EmitOptions.once): each rule × destination holds a unique
+// latch for that key and delivers it once, whatever the rule's throttle. (It used to rely on the
+// rule throttle, and a rule with throttle 0 — the CLI's default then — was sent the alert on every
+// AI call above 80%.)
 
 const WEEK_MS = 7 * 24 * 3_600_000;
 
@@ -43,8 +46,8 @@ function spendThresholds(): number[] {
 
 /**
  * Check an org's weekly AI included-spend against the configured thresholds and, when the
- * highest crossed threshold changes bucket, emit a `system.cost.budget_threshold` alert.
- * Best-effort and idempotent per (org, week, threshold) — safe to call on every metered
+ * highest crossed threshold changes bucket, emit a `system.usage.threshold` alert.
+ * Best-effort and delivered once per (org, week, threshold) — safe to call on every metered
  * action. No-op when the tier has no weekly cap. Never throws into the caller.
  */
 export async function checkAiSpendThreshold(orgId: string): Promise<void> {
@@ -70,13 +73,19 @@ export async function checkAiSpendThreshold(orgId: string): Promise<void> {
 	if (crossed === null) return;
 
 	const day = weekStart.toISOString().slice(0, 10);
-	emitAlertEventSafe(orgId, "system.cost.budget_threshold", {
-		title: `AI spend at ${Math.round(pct * 100)}% of the weekly allowance`,
-		summary: `${used} of ${spec.weeklyCredits} included AI credits used this week (${tier}).`,
-		severity: crossed >= 1 ? "critical" : "warning",
-		// Synthetic subject → the delivery dedupe fires this at most once per week per
-		// threshold level (independent of each rule's own throttle window).
-		resource_id: `ai-weekly-spend:${day}:${crossed}`,
-		link: "/~/usage",
-	});
+	emitAlertEventSafe(
+		orgId,
+		USAGE_THRESHOLD_KEY,
+		{
+			title: `Included AI credits at ${Math.round(pct * 100)}% of the weekly allowance`,
+			summary: `${used} of ${spec.weeklyCredits} included AI credits used this week (${tier}).`,
+			severity: crossed >= 1 ? "critical" : "warning",
+			resource_type: "usage",
+			resource_id: `ai-credits:${day}:${crossed}`,
+			subject_key: `usage:ai-credits:${day}:${crossed}`,
+			link: "/~/usage",
+		},
+		// The latch: one delivery per rule × destination for this week and threshold, ever.
+		{ once: `ai-credits:${day}:${crossed}` },
+	);
 }
