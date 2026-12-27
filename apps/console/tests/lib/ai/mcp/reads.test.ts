@@ -384,6 +384,7 @@ describe("get_resource", () => {
 			status: "FAILED",
 			error: "boom",
 			project_id: "p1",
+			environment_id: "e1",
 			created_at: new Date("2026-11-24T10:05:00.000Z"),
 			completed_at: null,
 		}));
