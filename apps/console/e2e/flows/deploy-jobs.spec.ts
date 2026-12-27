@@ -210,17 +210,15 @@ test.describe("Deploy jobs — a finished deploy reaches every surface", () => {
 			`/${owner.orgSlug}/~/evidence?search=${encodeURIComponent(deployed.name)}`,
 		);
 		await expect(owner.page).not.toHaveURL(/\/login/);
-		await expect(
-			owner.page.getByRole("heading", { name: /^Environments/ }),
-		).toBeVisible({ timeout: 25_000 });
-		// The project is a row GROUP; its one environment is the row inside it.
-		await expect(owner.page.getByText(deployed.name).first()).toBeVisible();
-		await expect(
-			owner.page.getByRole("button", { name: "production", exact: true }),
-		).toBeVisible();
-		// `seedDrift` wrote `drifted: 2`, and `driftMark` renders exactly that number — so this
-		// asserts the seeded fact reached the roll-up, not merely that a drift column exists.
-		await expect(owner.page.getByText("2 drifted")).toBeVisible();
+		// One row per environment (the chain-of-custody page, 2026-12-26), inside the Environments
+		// list, named `project / environment`.
+		const list = owner.page.getByRole("navigation", { name: "Environments", exact: true });
+		const row = list.getByRole("button", { name: new RegExp(`${deployed.name} / production`) });
+		await expect(row).toBeVisible({ timeout: 25_000 });
+		// `seedDrift` wrote `drifted: 2`, and the row's sentence renders exactly that number — so this
+		// asserts the seeded fact reached the roll-up, not merely that a drift marker exists.
+		await expect(row).toContainText("Drifted");
+		await expect(row).toContainText("2 resources changed outside Alethia");
 	});
 });
 
