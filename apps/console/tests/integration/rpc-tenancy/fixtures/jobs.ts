@@ -53,6 +53,21 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ id: jobOf(s, org), from: 1, limit: 10 }),
 			reveals: (out) => typeof out === "object" && out !== null && "lines" in out && Array.isArray(out.lines),
 		},
+		"jobs.approvalReview": {
+			kind: "by-id",
+			input: (s, org) => ({ id: org === "x" ? s.approvalPlanX : s.approvalPlanY }),
+			reveals: (out, s, org) =>
+				typeof out === "object" &&
+				out !== null &&
+				"sheet" in out &&
+				typeof out.sheet === "object" &&
+				out.sheet !== null &&
+				"approval" in out.sheet &&
+				typeof out.sheet.approval === "object" &&
+				out.sheet.approval !== null &&
+				"id" in out.sheet.approval &&
+				out.sheet.approval.id === (org === "x" ? s.approvalX : s.approvalY),
+		},
 		"jobs.project": {
 			kind: "by-id",
 			input: (s, org) => ({ projectId: org === "x" ? s.projectX : s.projectY }),
