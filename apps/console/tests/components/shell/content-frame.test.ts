@@ -4,8 +4,8 @@
 // Which org routes are a workspace (full-bleed) and which keep the shell's one content frame.
 
 import { describe, expect, it } from "vitest";
-import { APPROVALS_SPLIT } from "@/components/approvals/layout";
-import { EVIDENCE_SPLIT } from "@/components/evidence/layout";
+import { APPROVAL_PANE_MEASURE, APPROVALS_LIST, APPROVALS_SPLIT, WORKSPACE_PANE, WORKSPACE_ROW } from "@/components/approvals/layout";
+import { EVIDENCE_LIST, EVIDENCE_PANE, EVIDENCE_SPLIT } from "@/components/evidence/layout";
 import { isFullBleedOrgRoute } from "@/components/shell/content-frame";
 
 describe("isFullBleedOrgRoute", () => {
@@ -26,14 +26,22 @@ describe("isFullBleedOrgRoute", () => {
 	});
 });
 
-/** The responsive column templates in a class list (`lg:grid-cols-[…]` and the like), in order. */
-function columnTemplates(classes: string): string[] {
-	return classes.split(/\s+/).filter((c) => /^(?:[a-z0-9]+:)?grid-cols-\[/.test(c));
-}
-
 describe("the list-and-pane workspaces agree", () => {
-	it("Evidence's list column is the Approvals inbox's, at every breakpoint", () => {
-		expect(columnTemplates(EVIDENCE_SPLIT)).toEqual(columnTemplates(APPROVALS_SPLIT));
-		expect(columnTemplates(EVIDENCE_SPLIT)).toHaveLength(3);
+	/** The classes of a class list, as a set. */
+	const set = (classes: string) => new Set(classes.split(/\s+/).filter(Boolean));
+	/** Whether every class of `part` is in `whole`. */
+	const contains = (whole: string, part: string) => [...set(part)].every((c) => set(whole).has(c));
+
+	it("Approvals and Evidence are the ONE workspace row (a flex row from md), never a grid", () => {
+		expect(contains(APPROVALS_SPLIT, WORKSPACE_ROW)).toBe(true);
+		expect(contains(EVIDENCE_SPLIT, WORKSPACE_ROW)).toBe(true);
+		expect(set(WORKSPACE_ROW).has("md:flex-row")).toBe(true);
+		for (const split of [APPROVALS_SPLIT, EVIDENCE_SPLIT]) expect([...set(split)].some((c) => c.includes("grid"))).toBe(false);
+	});
+
+	it("Evidence's list column is the Approvals inbox's, at every breakpoint, and both panes take the rest", () => {
+		expect(contains(EVIDENCE_LIST, APPROVALS_LIST)).toBe(true);
+		expect(contains(EVIDENCE_PANE, WORKSPACE_PANE)).toBe(true);
+		expect(contains(APPROVAL_PANE_MEASURE, WORKSPACE_PANE)).toBe(true);
 	});
 });

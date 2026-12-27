@@ -15,21 +15,37 @@
 // wide screen.
 
 /**
+ * THE list-and-pane construction, shared by every workspace that puts a list beside an open item
+ * (/approvals here, /evidence in components/evidence/layout.ts, the same shape /jobs builds in
+ * app/(private)/[org]/~/jobs/jobs-client.tsx): a FLEX ROW from `md` up, a stack below it. Not a grid.
+ * The grid version (#10269) stacked on the founder's screen while /jobs, beside it in the same window,
+ * stayed side by side. Two frames built two ways is how one of them breaks unseen, so there is one.
+ */
+export const WORKSPACE_ROW = "flex min-w-0 flex-col md:flex-row";
+
+/** The list's column in a workspace row: the whole width on a phone, then the Jobs list's widths, never shrinking. */
+export const WORKSPACE_LIST = "w-full min-w-0 md:w-[300px] md:shrink-0 lg:w-[22rem] xl:w-[24rem] 2xl:w-[440px]";
+
+/** The open item's column in a workspace row: the rest of the row. */
+export const WORKSPACE_PANE = "min-w-0 flex-1";
+
+/** How wide read prose may run: an open request's notes, an environment's chain of custody. */
+export const READING_MEASURE = "max-w-[72rem]";
+
+/**
  * The inbox: a row from `md` up, the list at a fixed width and the open request beside it; a stack below
  * `md`, where only one of the two is shown (`APPROVALS_WIDE_QUERY`).
  *
- * A FLEX ROW, the same construction as /jobs (app/(private)/[org]/~/jobs/jobs-client.tsx), not a grid.
- * The grid version of this frame (#10269) put the list across the top and the request under it on the
- * founder's screen, while the same window showed /jobs side by side. Two frames built two ways is how one
- * of them breaks unseen. tests/components/approvals/approvals-frame.test.tsx pins the row.
+ * The workspace row (WORKSPACE_ROW) with a gap between two separate boxes.
+ * tests/components/approvals/approvals-frame.test.tsx pins it.
  */
-export const APPROVALS_SPLIT = "flex flex-col gap-4 md:flex-row md:items-start";
+export const APPROVALS_SPLIT = `${WORKSPACE_ROW} gap-4 md:items-start`;
 
 /** The list's column: the whole width on a phone, then the Jobs list's widths. */
-export const APPROVALS_LIST = "w-full min-w-0 md:w-[300px] md:shrink-0 lg:w-[22rem] xl:w-[24rem] 2xl:w-[440px]";
+export const APPROVALS_LIST = WORKSPACE_LIST;
 
 /** The open request in the inbox: the rest of the row, narrow enough to read. */
-export const APPROVAL_PANE_MEASURE = "min-w-0 flex-1 max-w-[72rem]";
+export const APPROVAL_PANE_MEASURE = `${WORKSPACE_PANE} ${READING_MEASURE}`;
 
 /** The media query at which the list and the request sit side by side: Tailwind's `md`. */
 export const APPROVALS_WIDE_QUERY = "(min-width: 48rem)";

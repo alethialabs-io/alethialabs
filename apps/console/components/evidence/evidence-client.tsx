@@ -34,7 +34,7 @@ import { useState } from "react";
 import { ListFooter } from "@/components/list/list-footer";
 import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { DEFAULT_EVIDENCE_FILTERS } from "@/components/evidence/evidence-query";
-import { EVIDENCE_PANE_MEASURE, EVIDENCE_SPLIT } from "@/components/evidence/layout";
+import { EVIDENCE_LIST, EVIDENCE_PANE, EVIDENCE_PANE_MEASURE, EVIDENCE_SPLIT } from "@/components/evidence/layout";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { useEvidenceQuery } from "@/lib/query/use-evidence-query";
@@ -183,7 +183,7 @@ export function EvidenceClient() {
 						isPlaceholderData && "opacity-60",
 					)}
 				>
-					<div className="min-w-0 border-b border-border lg:border-r lg:border-b-0">
+					<div className={EVIDENCE_LIST}>
 						<EnvList
 							rows={rows}
 							selectedId={selected?.id ?? null}
@@ -192,7 +192,7 @@ export function EvidenceClient() {
 							footer={<ListFooter list={list} />}
 						/>
 					</div>
-					<div className="min-w-0 px-6 py-6 lg:px-8">
+					<div className={EVIDENCE_PANE}>
 						<div className={EVIDENCE_PANE_MEASURE}>
 							{selected ? <EnvChain key={selected.id} row={selected} org={org} now={now} onOpen={open} /> : null}
 						</div>
