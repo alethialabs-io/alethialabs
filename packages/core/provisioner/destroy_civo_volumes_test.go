@@ -242,3 +242,84 @@ func TestCivoSweep_InactiveScopeOnlyDestroys(t *testing.T) {
 		t.Errorf("err = %v, ran = %v", err, ran)
 	}
 }
+
+// TestCivoSweep_AnUnansweredAPIWarnsAndNeverReplacesTheDestroyResult: every list failing — before,
+// during and after the destroy — is a warning naming what could not be checked, and the destroy's
+// own result is what comes back.
+func TestCivoSweep_AnUnansweredAPIWarnsAndNeverReplacesTheDestroyResult(t *testing.T) {
+	stubCivo(t, &fakeCivo{vols: map[string]cloud.CivoVolume{}})
+	civoListVolumes = func(context.Context, string) ([]cloud.CivoVolume, error) {
+		return nil, errors.New("civo API: 503")
+	}
+	var out bytes.Buffer
+	want := errors.New("tofu destroy failed")
+	scope := civoVolumeScopeFromState("civo", civoState(true, true))
+	err := destroyWithCivoVolumeSweep(context.Background(), &out, scope, true, func() error {
+		time.Sleep(20 * time.Millisecond) // long enough for the poller to try, and fail, at least once
+		return want
+	})
+	if !errors.Is(err, want) {
+		t.Errorf("err = %v, want the destroy's own error", err)
+	}
+	for _, line := range []string{"before the destroy", "during the destroy", "could not confirm"} {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("no warning containing %q:\n%s", line, out.String())
+		}
+	}
+}
+
+// TestCivoSweep_AFailedDeleteIsNamedAsStillBilling: a detached volume the API refuses to delete is
+// warned about, kept in the "still bill" list, and does not fail the destroy.
+func TestCivoSweep_AFailedDeleteIsNamedAsStillBilling(t *testing.T) {
+	f := &fakeCivo{vols: map[string]cloud.CivoVolume{
+		"v1": {ID: "v1", Name: "pvc-1", ClusterID: "cl-1", NetworkID: "net-1", Status: cloud.CivoVolumeAvailable, SizeGB: 3},
+	}}
+	stubCivo(t, f)
+	civoDeleteVolume = func(context.Context, string, string) error { return errors.New("forbidden") }
+	var out bytes.Buffer
+	scope := civoVolumeScopeFromState("civo", civoState(true, true))
+	if err := destroyWithCivoVolumeSweep(context.Background(), &out, scope, false, func() error { return nil }); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(out.String(), "could not delete Civo volume pvc-1") || !strings.Contains(out.String(), "still bill") {
+		t.Errorf("the refused delete is not reported:\n%s", out.String())
+	}
+}
+
+// TestCivoSweep_ACancelledRunSkipsTheFinalPass: once the job's context is gone the sweep returns the
+// destroy's result and calls the API no more.
+func TestCivoSweep_ACancelledRunSkipsTheFinalPass(t *testing.T) {
+	stubCivo(t, &fakeCivo{vols: map[string]cloud.CivoVolume{}})
+	ctx, cancel := context.WithCancel(context.Background())
+	scope := civoVolumeScopeFromState("civo", civoState(true, true))
+	want := errors.New("interrupted")
+	err := destroyWithCivoVolumeSweep(ctx, &bytes.Buffer{}, scope, true, func() error {
+		cancel()
+		civoListVolumes = func(context.Context, string) ([]cloud.CivoVolume, error) {
+			t.Error("the Civo API was called after the run was cancelled")
+			return nil, nil
+		}
+		return want
+	})
+	if !errors.Is(err, want) {
+		t.Errorf("err = %v, want %v", err, want)
+	}
+}
+
+// TestCivoVolumeScope_Edges: a volume with no id is never this environment's, and an inactive scope
+// records nothing and calls nothing.
+func TestCivoVolumeScope_Edges(t *testing.T) {
+	scope := civoVolumeScopeFromState("civo", civoState(true, true))
+	if scope.belongs(cloud.CivoVolume{ClusterID: "cl-1", NetworkID: "net-1"}) {
+		t.Error("a volume with no id was claimed")
+	}
+	pl := civoListVolumes
+	civoListVolumes = func(context.Context, string) ([]cloud.CivoVolume, error) {
+		t.Error("the Civo API was called for an inactive scope")
+		return nil, nil
+	}
+	t.Cleanup(func() { civoListVolumes = pl })
+	if got := recordCivoVolumes(context.Background(), &bytes.Buffer{}, civoVolumeScope{}); got.recorded != nil {
+		t.Errorf("an inactive scope recorded %v", got.recorded)
+	}
+}
