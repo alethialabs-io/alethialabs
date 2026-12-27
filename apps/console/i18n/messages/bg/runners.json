@@ -14,7 +14,7 @@
 		"title": "Runners",
 		"refusalSubject": "runners",
 		"failedTitle": "Runners не се заредиха",
-		"failedDescription": "Нещо се обърка при зареждането на runners. Проверете връзката си и опитайте отново.",
+		"failedDescription": "Не успяхме да заредим runners. Проверете връзката си и опитайте отново.",
 		"noun": "runners",
 		"emptyTitle": "Още нямате runners",
 		"emptyDescription": "Runners изпълняват jobs. Managed runners се поддържат и таксуват от Alethia; можете и да пуснете свой в cloud акаунт или да регистрирате вече съществуващ.",
@@ -49,7 +49,7 @@
 		"advisory": "Няма свързан cloud доставчик — pools са само препоръчителни. Задайте <code>FLEET_PROVIDER=hcloud</code>, за да се пускат истински runners.",
 		"refusalSubject": "warm pools",
 		"failedTitle": "Pools не се заредиха",
-		"failedDescription": "Нещо се обърка при зареждането на warm pools. Опитайте отново."
+		"failedDescription": "Не успяхме да заредим warm pools. Опитайте отново."
 	},
 	"poolCard": {
 		"belowFloor": "{count} под минимума",
@@ -98,7 +98,7 @@
 		"title": "Версии",
 		"refusalSubject": "версиите на runners",
 		"failedTitle": "Версиите на runners не се заредиха",
-		"failedDescription": "Нещо се обърка при зареждането на версиите на runners. Опитайте отново.",
+		"failedDescription": "Не успяхме да заредим версиите на runners. Опитайте отново.",
 		"latestShort": "последна v{version}",
 		"latest": "Последна версия",
 		"breaking": "Breaking",
@@ -124,7 +124,7 @@
 		"outdated": "Остаряла",
 		"released": "Издадена {when}",
 		"failedTitle": "Бележките към версията не се заредиха",
-		"failedDescription": "Нещо се обърка при зареждането на тази версия. Опитайте отново.",
+		"failedDescription": "Не успяхме да заредим тази версия. Опитайте отново.",
 		"none": "Няма бележки за тази версия.",
 		"github": "GitHub Release",
 		"updating": "Обновяваме runner-а…",

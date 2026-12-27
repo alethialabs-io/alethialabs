@@ -117,7 +117,7 @@ describe("AgentPolicyPage — can manage agents", () => {
 		expect(document.querySelector('[data-slot="page-toolbar"]')).toBeNull();
 		expect(screen.queryByText("You can't change agent settings")).toBeNull();
 		expect(screen.queryByText("Agent access is off.")).toBeNull();
-		expect(screen.getByText(/^Last changed by Maria Petrova · .+\. Every change is recorded in Activity\.$/)).toBeTruthy();
+		expect(screen.getByText(/^Last changed by Maria Petrova · .+\. Every change is written to the activity log\.$/)).toBeTruthy();
 	});
 
 	it("ties each switch to its consequence line, which rewrites for the current value", async () => {

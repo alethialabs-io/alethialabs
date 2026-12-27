@@ -26,7 +26,7 @@
 		},
 		"readFailed": {
 			"title": "Couldn't load SSO settings",
-			"description": "Something went wrong reading this organization's single sign-on settings. Check your connection and try again."
+			"description": "Couldn't read this organization's single sign-on settings. Check your connection and try again."
 		},
 		"sp": {
 			"acsHint": "Okta: Single sign-on URL · Entra: Reply URL · Google: ACS URL",
@@ -61,7 +61,7 @@
 			"noStatuses": "No statuses.",
 			"connect": "Connect provider",
 			"loadFailedTitle": "Couldn't load identity providers",
-			"loadFailedDescription": "Something went wrong reading this organization's SSO providers.",
+			"loadFailedDescription": "Couldn't read this organization's SSO providers.",
 			"filterEmpty": "No identity providers match these filters.",
 			"clearFilters": "Clear filters",
 			"emptyTitle": "No identity provider connected",
@@ -75,7 +75,7 @@
 			"cantRemoveYet": "Can't remove it yet",
 			"lastVerified": "This organization requires single sign-on, and this is its last verified identity provider. Turn off enforced single sign-on before removing it.",
 			"goToEnforcement": "Go to Enforcement",
-			"domainVerifiedToast": "Domain verified — SSO sign-in is now enabled",
+			"domainVerifiedToast": "Domain verified. SSO sign-in is now on",
 			"connected": "Connected",
 			"pendingDomain": "Pending domain",
 			"misconfigured": "misconfigured",
@@ -198,7 +198,7 @@
 	"ssoPolicy": {
 		"section": {
 			"loadFailedTitle": "Couldn't load the sign-in policy",
-			"loadFailedDescription": "Something went wrong reading whether {org} enforces single sign-on.",
+			"loadFailedDescription": "Couldn't read whether {org} enforces single sign-on.",
 			"enforcedToast": "Single sign-on enforced. Members must now sign in through {provider}.",
 			"relaxedToast": "Single sign-on no longer enforced. Members can again enter {org} however they signed in.",
 			"reasonUpsell": "Enforced single sign-on requires an Enterprise plan. Without it this setting is read-only.",
@@ -258,7 +258,7 @@
 			"thisOrg": "this organization",
 			"title": "Who would be locked out",
 			"loadFailedTitle": "Couldn't load who would be locked out",
-			"loadFailedDescription": "Something went wrong reading this organization's members. Nothing was decided."
+			"loadFailedDescription": "Couldn't read this organization's members. Nothing was decided."
 		}
 	},
 	"signIn": {
@@ -275,7 +275,7 @@
 			"ownerNeedsPasskey": "Add a passkey",
 			"ownerNeedsSecondFactor": "Set up a second factor",
 			"loadFailedTitle": "Couldn't load the sign-in policy",
-			"loadFailedDescription": "Something went wrong reading what {org} requires to sign in.",
+			"loadFailedDescription": "Couldn't read what {org} requires to sign in.",
 			"on": "On",
 			"off": "Off",
 			"ownersOnly": "Only an owner of this organization can change its sign-in policy.",
@@ -518,7 +518,7 @@
 			"final": "This can't be undone.",
 			"noLongerUse": "{name} can no longer use it, as a bearer token or through OAuth. Access tokens issued from it stop at once.",
 			"keeps": "{name} keeps provisioning with the other live credential.",
-			"success": "Credential revoked. Recorded in Activity.",
+			"success": "Credential revoked",
 			"lastUsed": "last used {when}",
 			"neverUsed": "never used",
 			"title": "Revoke this credential?",
@@ -681,11 +681,11 @@
 		"section": {
 			"streaming": "Streaming",
 			"loadFailedTitle": "Couldn't load audit-log streaming",
-			"loadFailedDescription": "Something went wrong reading this organization's streaming settings.",
+			"loadFailedDescription": "Couldn't read this organization's streaming settings.",
 			"upsell": "Audit-log streaming requires an Enterprise plan.",
 			"add": "Add destination",
 			"destLoadFailedTitle": "Couldn't load the destinations",
-			"destLoadFailedDescription": "Something went wrong reading where this organization's activity log is streamed.",
+			"destLoadFailedDescription": "Couldn't read where this organization's activity log is streamed.",
 			"lapsed": "Your plan no longer includes audit-log streaming. These destinations keep streaming. You can pause or delete them; adding, editing, re-validating or resuming needs an Enterprise plan. <upgrade>See Enterprise</upgrade>",
 			"destinations": "Streaming destinations",
 			"howItWorks": "How streaming works",

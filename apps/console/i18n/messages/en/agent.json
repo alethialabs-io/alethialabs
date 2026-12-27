@@ -74,7 +74,7 @@
 			"threadBusy": "Another message in this conversation is being answered",
 			"reloadToContinue": "This tab runs an older version of Elench. Reload the page to continue.",
 			"discardConflict": "Not discarded: this message changed in another tab or device.",
-			"discardFailed": "Not discarded: something went wrong. Your message is still here.",
+			"discardFailed": "Couldn't discard the message. It is still here.",
 			"deletedUnsentRemoved": "Removed the unsent message of a conversation you deleted.",
 			"saved": "Saved",
 			"saving": "Saving…",
@@ -84,7 +84,7 @@
 			"membership": "Not saved: you are no longer an active member of this organization. Copy your message; it is kept in this tab only.",
 			"forbidden": "Not saved: you can no longer write here.",
 			"limit": "Not saved: you have 200 unsent messages here. Send or discard some to save this one.",
-			"error": "Not saved: something went wrong saving this message. It is kept in this tab only.",
+			"error": "Couldn't save this message. It is kept in this tab only.",
 			"address": "This organization's address changed. Open it at its new address in this tab to save.",
 			"addressReopen": "This organization's address changed. Open Elench again to save.",
 			"keptInTab": "Kept in this tab only. Not saved to your account."
@@ -190,7 +190,7 @@
 		"refusedBody": "You're not a member of this organization any more, or your access changed. Reload the page, or choose another organization.",
 		"lastChangedBy": "Last changed by {name} · {when}.",
 		"lastChanged": "Last changed {when}.",
-		"activityNote": "Every change is recorded in Activity.",
+		"activityNote": "Every change is written to the activity log.",
 		"loading": "Loading agent settings"
 	},
 	"suggestions": {
@@ -312,7 +312,7 @@
 		},
 		"thread-start": {
 			"title": "Could not start the conversation",
-			"description": "Your message was not sent. It is still in the box below — retry to start the conversation and send it. Closing this chat or reloading discards it."
+			"description": "Your message was not sent. It is still in the box below. Retry to start the conversation and send it. Closing this chat or reloading discards it."
 		},
 		"provider-billing": {
 			"title": "The AI provider account is out of credit",
@@ -328,7 +328,7 @@
 		},
 		"network": {
 			"title": "The assistant hit an error",
-			"description": "The request didn't complete — this is usually a transient network or model error. Retry to run it again."
+			"description": "The request didn't complete. This is usually a passing network or model error. Retry to run it again."
 		},
 		"resets": "{message} Resets {when}.",
 		"resetsSoon": "soon",
@@ -345,8 +345,8 @@
 		"upgradeAiPlan": "Upgrade AI plan",
 		"retry": "Retry",
 		"server": {
-			"personalWeekly": "You've reached your personal AI usage limit for this week. It resets soon — an admin can raise the per-seat limit.",
-			"personalSession": "You've reached your personal AI usage limit for this session. It frees up as usage rolls out of the 5-hour window — an admin can raise the per-seat limit.",
+			"personalWeekly": "You've reached your personal AI usage limit for this week. It resets soon, and an admin can raise the per-seat limit.",
+			"personalSession": "You've reached your personal AI usage limit for this session. It frees up as usage rolls out of the 5-hour window, and an admin can raise the per-seat limit.",
 			"orgWeekly": "You're out of included AI usage for this week. Upgrade your AI plan or wait for the weekly reset.",
 			"orgSession": "You're out of included AI usage for this session. It frees up as usage rolls out of the 5-hour window.",
 			"notEnabled": "AI features are not enabled for this workspace.",
@@ -413,7 +413,7 @@
 			"git_token": "Reconnect the git provider for this project, then re-run the deploy.",
 			"repo_credentials": "Verify the apps repo exists and the git connection can read it, then re-run the deploy.",
 			"templates_missing": "The runner image is missing its baked templates — update the runner, then re-run the deploy.",
-			"render": "The ArgoCD application templates failed to render — report this and re-run the deploy.",
+			"render": "The ArgoCD application templates didn't render. Report this and re-run the deploy.",
 			"apply": "ArgoCD applications could not be applied — check cluster reachability, then re-run the deploy.",
 			"default": "Re-run the deploy."
 		},
@@ -871,7 +871,7 @@
 		"regenerate": "Regenerate response",
 		"support": "Support",
 		"getSupport": "Get support",
-		"copyFailed": "Couldn't copy — select and copy manually"
+		"copyFailed": "Couldn't copy. Select the text and copy it yourself."
 	},
 	"topBar": {
 		"mode": {
@@ -1003,7 +1003,7 @@
 	},
 	"errorBoundary": {
 		"title": "The assistant hit an error",
-		"body": "Something went wrong rendering the conversation. Close and reopen it to continue.",
+		"body": "Couldn't show the conversation. Close and reopen it to continue.",
 		"close": "Close"
 	},
 	"scopeChip": {
