@@ -24,6 +24,8 @@ vi.mock("@/lib/rpc/client", () => {
 				status: { key: () => ["jobs-orpc", "status"] },
 				planResult: { key: () => ["jobs-orpc", "planResult"] },
 				changes: { key: () => ["jobs-orpc", "changes"] },
+				logFind: { key: () => ["jobs-orpc", "logFind"] },
+				logWindow: { key: () => ["jobs-orpc", "logWindow"] },
 				project: { key: () => ["jobs-orpc", "project"] },
 			},
 			// The support pages' reads (#6130).
