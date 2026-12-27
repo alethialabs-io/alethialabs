@@ -77,10 +77,13 @@ export function EnvChain({
 	const target = { projectId: row.projectId, environmentId: row.environmentId };
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],
-		successMessage: t("recheckQueued"),
+		// The check runs as a job; the chain shows its answer only when it finishes.
+		outcome: { on: "elsewhere", say: () => t("recheckQueued") },
 	});
 	const preview = useActionMutation(planEnvironmentAction, {
 		invalidates: [orpc.evidence.page.key()],
+		// The plan's own page is the answer: it opens there.
+		outcome: { on: "screen" },
 		onSuccess: (data) => router.push(jobDetailHref(org, data.jobId)),
 	});
 	const place = [cloudLabel(row.provider), row.region, stageLabel(row.stage)].filter(Boolean).join(" · ");

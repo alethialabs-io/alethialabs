@@ -34,6 +34,7 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 
 import { POST as cliCancel } from "@/app/api/cli/jobs/[id]/cancel/route";
+import { endExceptionAction } from "@/app/server/actions/evidence-exceptions";
 import { cancelJob, recordVerifyOverride, rerunJob } from "@/app/server/actions/jobs";
 import { runWithActor } from "@/lib/authz/actor-context";
 import { ensureMemberGrant } from "@/lib/authz/grants";
@@ -221,6 +222,60 @@ describeIfDb("acting on a project's job takes the project's permission for its o
 		// Positive control: the same role without the deny writes it.
 		await actAs(OPERATOR, () => recordVerifyOverride(queued, ["c-1"], "waived"));
 		expect(await overrideOf()).toMatchObject({ controls: ["c-1"], by: OPERATOR });
+	});
+
+	it("ending a verification exception takes deploy on its project; it is recorded, and ends once", async () => {
+		const expiry = new Date(Date.now() + 7 * 86_400_000).toISOString();
+		const applied = await seedJob(ADMIN, ORG, {
+			project_id: P,
+			job_type: "DEPLOY",
+			status: "SUCCESS",
+			verify_override: { controls: ["KEYLESS-001"], reason: "migrating", by: ADMIN, expiry },
+		});
+		const overrideOf = async () =>
+			(await getServiceDb().select({ v: jobs.verify_override }).from(jobs).where(eq(jobs.id, applied)))[0]?.v;
+
+		// Not visible: not found, and nothing written.
+		expect(await actAs(NO_VIEW, () => endExceptionAction({ jobId: applied }))).toMatchObject({
+			ok: false,
+			error: { kind: "not-found" },
+		});
+		// Visible, but no deploy on P: refused, and nothing written.
+		expect(await actAs(NO_DEPLOY, () => endExceptionAction({ jobId: applied }))).toMatchObject({ ok: false });
+		expect((await overrideOf())?.ended_at).toBeUndefined();
+
+		// May deploy P: ended, keeping the record of what was allowed and adding who ended it and why.
+		expect(await actAs(OPERATOR, () => endExceptionAction({ jobId: applied, note: "  fixed in the design  " }))).toMatchObject({
+			ok: true,
+		});
+		expect(await overrideOf()).toMatchObject({
+			controls: ["KEYLESS-001"],
+			reason: "migrating",
+			by: ADMIN,
+			expiry,
+			ended_by: OPERATOR,
+			ended_note: "fixed in the design",
+		});
+		expect(Date.parse((await overrideOf())?.ended_at ?? "")).toBeGreaterThan(Date.now() - 60_000);
+
+		// A second end is a conflict, not a second record.
+		expect(await actAs(OPERATOR, () => endExceptionAction({ jobId: applied }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict" },
+		});
+	});
+
+	it("an exception that already expired cannot be ended", async () => {
+		const lapsed = await seedJob(ADMIN, ORG, {
+			project_id: P,
+			job_type: "DEPLOY",
+			status: "SUCCESS",
+			verify_override: { controls: ["KEYLESS-001"], reason: "r", by: ADMIN, expiry: new Date(Date.now() - 60_000).toISOString() },
+		});
+		expect(await actAs(OPERATOR, () => endExceptionAction({ jobId: lapsed }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict" },
+		});
 	});
 
 	it("a finished job is not rewritten by a cancel, from either surface", async () => {
