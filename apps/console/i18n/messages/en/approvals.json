@@ -133,7 +133,7 @@
 				"body": "This organization only lets approved apps act as agents. Deny this, or ask someone who manages agents to allow {via} in Settings → Agents."
 			},
 			"self_approval": {
-				"title": "Someone else needs to approve this",
+				"title": "You requested this, so someone else decides it",
 				"body": "This organization requires a different person to approve requests made for you. You can still deny it, or send the link to a teammate with {verb} access."
 			}
 		},

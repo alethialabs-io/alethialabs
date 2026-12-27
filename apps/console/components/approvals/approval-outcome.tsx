@@ -15,6 +15,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { ApprovalDetail } from "@/lib/queries/approvals";
+import { personInSentence } from "./approval-person";
 
 /** One cell: a small uppercase step name, a first line, and what backs it. */
 function Step({ name, children, failed = false }: { name: string; children: ReactNode; failed?: boolean }) {
@@ -36,7 +37,7 @@ export function ApprovalOutcome({ approval, orgSlug, viewerId }: { approval: App
 	const t = useTranslations("approvals.strip");
 	const locale = useFormatLocale();
 	const when = (iso: string | null) => formatDate(iso, "datetime", undefined, locale);
-	const approver = approval.approver_user_id !== null && approval.approver_user_id === viewerId ? t("you") : (approval.approver_name ?? t("aTeammate"));
+	const approver = personInSentence({ userId: approval.approver_user_id, name: approval.approver_name }, viewerId, { you: t("you"), fallback: t("aTeammate") });
 	const run = approval.outcome;
 	const ran = run !== null;
 	const failed = run?.job_status === "FAILED";

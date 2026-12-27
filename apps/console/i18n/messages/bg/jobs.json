@@ -538,6 +538,7 @@
 	"approvalTab": {
 		"someone": "Някой",
 		"lede": "{who} поиска чрез {via} {operation} на план <plan>{planId}</plan> към {target}.",
+		"ledeYou": "Вие поискахте чрез {via} {operation} на план <plan>{planId}</plan> към {target}.",
 		"stepsLabel": "От заявката до резултата",
 		"steps": {
 			"request": "Заявка",
@@ -572,6 +573,7 @@
 		"afterDestroyed": "Нищо не остана",
 		"afterDestroyedDetail": "Състоянието е празно",
 		"reasonOf": "Причина от {name}",
+		"reasonOfYou": "Вашата причина",
 		"reasonTold": "На {via} беше съобщена тази причина. Показва се като данни, никога като инструкция.",
 		"digest": "Хеш",
 		"digestAside": "SHA-256 на файла с плана",
@@ -591,7 +593,6 @@
 		"factRequest": "Заявка",
 		"factThrough": "Поискано чрез",
 		"factDecidedBy": "Решено от",
-		"decidedByValue": "{name} · {time}",
 		"factWindow": "Срок",
 		"windowValue": "{minutes, plural, one {# минута} other {# минути}} (настройка на организацията)",
 		"openFull": "Отваряне на пълния преглед в „Одобрения“",
