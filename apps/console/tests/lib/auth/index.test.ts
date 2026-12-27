@@ -180,7 +180,7 @@ describe("base options", () => {
 	it("does not serve the OAuth provider's client-management endpoints over HTTP", () => {
 		// MCP clients register themselves (Client ID Metadata Document or Dynamic Client
 		// Registration, #8777); the console manages no OAuth client through these.
-		expect(opts.disabledPaths).toEqual([
+		expect(opts.disabledPaths.filter((p: string) => p.startsWith("/oauth2/"))).toEqual([
 			"/oauth2/update-consent",
 			"/oauth2/delete-consent",
 			"/oauth2/create-client",
@@ -203,10 +203,26 @@ describe("base options", () => {
 			scopes: ["openid", "read"],
 		});
 		const paths = Object.values(plugin.endpoints ?? {}).map((e) => e.path);
-		for (const disabled of opts.disabledPaths) expect(paths).toContain(disabled);
+		for (const disabled of opts.disabledPaths.filter((p: string) => p.startsWith("/oauth2/"))) {
+			expect(paths).toContain(disabled);
+		}
 		// Reading a consent stays available.
 		expect(opts.disabledPaths).not.toContain("/oauth2/get-consents");
 		expect(paths).toContain("/oauth2/get-consents");
+	});
+
+	it("serves no email-code route but sending and using a sign-in code", async () => {
+		// Pinned against the real emailOTP plugin, so a renamed route cannot quietly come back.
+		const real = await vi.importActual<typeof import("better-auth/plugins")>("better-auth/plugins");
+		const routes = Object.values(real.emailOTP({ sendVerificationOTP: async () => {} }).endpoints ?? {})
+			.map((e) => e.path)
+			.filter((p): p is string => typeof p === "string");
+		const disabled = opts.disabledPaths.filter((p: string) => !p.startsWith("/oauth2/"));
+		expect(disabled.sort()).toEqual(
+			routes
+				.filter((p) => !["/email-otp/send-verification-otp", "/sign-in/email-otp", "/email-otp/verify-email"].includes(p))
+				.sort(),
+		);
 	});
 
 	it("configures the MCP provider with no consent bypass of its own (#8082)", () => {
