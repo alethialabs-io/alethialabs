@@ -193,3 +193,214 @@ func TestPromptEvidenceStates_AnUnshownPickerIsAnError(t *testing.T) {
 		t.Errorf("got %q, %v", next, err)
 	}
 }
+
+// verifyStubPrompts answers the two pickers for one test and puts a terminal under the command.
+func verifyStubPrompts(t *testing.T, states func() (string, error), next func(string) (string, error)) {
+	t.Helper()
+	clustersSetNoInput(t, false)
+	prevStates, prevNext := promptEvidenceStates, promptNextPage
+	if states != nil {
+		promptEvidenceStates = states
+	}
+	if next != nil {
+		promptNextPage = next
+	}
+	t.Cleanup(func() { promptEvidenceStates, promptNextPage = prevStates, prevNext })
+}
+
+func TestVerifyList_TheTableNamesTheNextPageAndResolvesTheProject(t *testing.T) {
+	s, run := jobsCmdEnv(t)
+	var code int
+	stdout, stderr := captureStreams(t, func() {
+		code = run("verify", "list", "--project", "web", "--cloud", "aws", "--search", "pro", "--limit", "5")
+	})
+	if code != 0 {
+		t.Fatalf("exited %d: %s", code, stderr)
+	}
+	if len(s.evidenceQueries) != 1 || !strings.Contains(s.evidenceQueries[0], "project=p-web-0001") || !strings.Contains(s.evidenceQueries[0], "limit=5") {
+		t.Errorf("asked %v", s.evidenceQueries)
+	}
+	if !strings.Contains(stdout, "Drifted") && !strings.Contains(stdout, "2 drifted") {
+		t.Errorf("the table lacks the row:\n%s", stdout)
+	}
+	if !strings.Contains(stdout+stderr, "--cursor c2") {
+		t.Errorf("the next page was not named:\nstdout %s\nstderr %s", stdout, stderr)
+	}
+}
+
+func TestVerifyList_AllWalksTheRouteAndAnUnknownProjectIsRefused(t *testing.T) {
+	s, run := jobsCmdEnv(t)
+	if code := run("verify", "list", "--all", "-o", "json"); code != 0 {
+		t.Fatalf("exited %d", code)
+	}
+	if len(s.evidenceQueries) != 2 || !strings.Contains(s.evidenceQueries[1], "cursor=c2") {
+		t.Errorf("asked %v", s.evidenceQueries)
+	}
+
+	s2, run2 := jobsCmdEnv(t)
+	if code := run2("verify", "list", "--project", "nope", "-o", "json"); code == 0 {
+		t.Error("an unknown project was accepted")
+	}
+	if len(s2.evidenceQueries) != 0 {
+		t.Errorf("read evidence for an unknown project: %v", s2.evidenceQueries)
+	}
+}
+
+func TestVerifyList_APersonWithNoFilterIsAskedWhichStates(t *testing.T) {
+	verifyStubPrompts(t, func() (string, error) { return evidenceNeedsAttention, nil }, nil)
+	s, run := jobsCmdEnv(t)
+	if code := run("verify", "list"); code != 0 {
+		t.Fatalf("exited %d", code)
+	}
+	if len(s.evidenceQueries) != 1 || !strings.Contains(s.evidenceQueries[0], "state=never") {
+		t.Errorf("asked %v", s.evidenceQueries)
+	}
+
+	verifyStubPrompts(t, func() (string, error) { return "", nil }, nil)
+	s2, run2 := jobsCmdEnv(t)
+	if code := run2("verify", "list"); code != 0 {
+		t.Fatalf("exited %d", code)
+	}
+	if len(s2.evidenceQueries) != 1 || strings.Contains(s2.evidenceQueries[0], "state=") {
+		t.Errorf("every environment was narrowed: %v", s2.evidenceQueries)
+	}
+
+	verifyStubPrompts(t, func() (string, error) { return "", errors.New("no tty") }, nil)
+	s3, run3 := jobsCmdEnv(t)
+	if code := run3("verify", "list"); code != 0 {
+		t.Fatalf("a picker that could not be shown stopped the command: %d", code)
+	}
+	if len(s3.evidenceQueries) != 1 {
+		t.Errorf("asked %v", s3.evidenceQueries)
+	}
+
+	verifyStubPrompts(t, func() (string, error) { return "", huh.ErrUserAborted }, nil)
+	s4, run4 := jobsCmdEnv(t)
+	if code := run4("verify", "list"); code == 0 {
+		t.Error("an aborted picker listed anyway")
+	}
+	if len(s4.evidenceQueries) != 0 {
+		t.Errorf("asked %v", s4.evidenceQueries)
+	}
+}
+
+func TestVerifyExceptions_APersonPagesOnByAnswering(t *testing.T) {
+	asked := 0
+	verifyStubPrompts(t, nil, func(string) (string, error) { asked++; return pageRest, nil })
+	s, run := jobsCmdEnv(t)
+	if code := run("verify", "exceptions"); code != 0 {
+		t.Fatalf("exited %d", code)
+	}
+	if asked != 1 || len(s.evidenceQueries) != 2 || !strings.Contains(s.evidenceQueries[1], "cursor=c2") {
+		t.Errorf("asked %d times, read %v", asked, s.evidenceQueries)
+	}
+
+	verifyStubPrompts(t, nil, func(string) (string, error) { return pageStop, nil })
+	s2, run2 := jobsCmdEnv(t)
+	if code := run2("verify", "exceptions"); code != 0 {
+		t.Fatalf("exited %d", code)
+	}
+	if len(s2.evidenceQueries) != 1 {
+		t.Errorf("stopping read on: %v", s2.evidenceQueries)
+	}
+
+	s3, run3 := jobsCmdEnv(t)
+	if code := run3("verify", "exceptions", "--all", "-o", "json"); code != 0 {
+		t.Fatalf("exited %d", code)
+	}
+	if len(s3.evidenceQueries) != 2 {
+		t.Errorf("--all read %v", s3.evidenceQueries)
+	}
+}
+
+// failingEvidence refuses every read.
+type failingEvidence struct{}
+
+func (failingEvidence) ListEvidence(api.ListEvidenceParams) (*api.EvidencePage, error) {
+	return nil, errors.New("down")
+}
+
+func (failingEvidence) ListEvidenceExceptions(string, int) (*api.EvidenceExceptionsPage, error) {
+	return nil, errors.New("down")
+}
+
+func TestVerifyReads_AFailedOrEmptyAnswer(t *testing.T) {
+	if _, err := runVerifyList(failingEvidence{}, api.ListEvidenceParams{}, false); err == nil {
+		t.Error("a failed evidence read returned no error")
+	}
+	if _, err := runVerifyExceptions(failingEvidence{}, "", 0, false); err == nil {
+		t.Error("a failed exceptions read returned no error")
+	}
+	empty := &fakeEvidence{envPages: []*api.EvidencePage{nil}, excPages: []*api.EvidenceExceptionsPage{nil}}
+	list, err := runVerifyList(empty, api.ListEvidenceParams{}, true)
+	if err != nil || len(list.Environments) != 0 {
+		t.Errorf("got %+v, %v", list, err)
+	}
+	exc, err := runVerifyExceptions(empty, "", 0, true)
+	if err != nil || len(exc.Exceptions) != 0 {
+		t.Errorf("got %+v, %v", exc, err)
+	}
+	var out bytes.Buffer
+	p := &Printer{Out: &out, Err: &bytes.Buffer{}, Format: ui.FormatTable}
+	if err := list.print(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := exc.print(p); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"No environments match.", "No verification exceptions have been recorded."} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestEvidenceCells_EveryAnswer(t *testing.T) {
+	odd := "something-new"
+	env := api.EvidenceEnvironment{
+		Attention: &odd,
+		Drift:     &api.EvidenceDrift{InSync: true},
+		Security:  &api.EvidenceSecurity{Scanned: true, Critical: 1, High: 2},
+	}
+	if got := evidenceAttentionCell(env); got != odd {
+		t.Errorf("unknown attention %q", got)
+	}
+	if got := evidenceAttentionCell(api.EvidenceEnvironment{}); got != "" {
+		t.Errorf("no attention %q", got)
+	}
+	if got := evidenceDriftCell(env); got != "in sync" {
+		t.Errorf("drift %q", got)
+	}
+	if got := evidenceSecurityCell(env); got != "1 critical, 2 high" {
+		t.Errorf("security %q", got)
+	}
+	if got := evidenceSecurityCell(api.EvidenceEnvironment{}); got != "not scanned" {
+		t.Errorf("unscanned %q", got)
+	}
+	if got := evidenceSecurityCell(api.EvidenceEnvironment{Destroyed: true}); got != "" {
+		t.Errorf("destroyed security %q", got)
+	}
+	if got := evidenceDriftCell(api.EvidenceEnvironment{Destroyed: true}); got != "" {
+		t.Errorf("destroyed drift %q", got)
+	}
+	if spec := (verifyListResult{Environments: []api.EvidenceEnvironment{sampleEvidenceEnv()}}).Table(); len(spec.Rows) != 1 {
+		t.Errorf("list csv %+v", spec)
+	}
+	expiry := "2026-04-09T12:00:00Z"
+	spec := verifyExceptionsResult{Exceptions: []api.EvidenceException{{JobID: "j1", Expiry: &expiry}}}.Table()
+	if len(spec.Rows) != 1 || spec.Rows[0][4] != "expired" || spec.Rows[0][5] == "no end" {
+		t.Errorf("exceptions csv %+v", spec)
+	}
+}
+
+func TestPromptEvidenceStates_AShownPickerAnswers(t *testing.T) {
+	prev := runHuhForm
+	runHuhForm = func(...*huh.Group) error { return nil }
+	t.Cleanup(func() { runHuhForm = prev })
+	if got, err := promptEvidenceStates(); err != nil || got != "" {
+		t.Errorf("got %q, %v", got, err)
+	}
+	if got, err := promptNextPage("More?"); err != nil || got != pageNext {
+		t.Errorf("got %q, %v", got, err)
+	}
+}
