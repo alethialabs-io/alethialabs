@@ -4,12 +4,9 @@
 import { dehydrate, HydrationBoundary, type Query } from "@tanstack/react-query";
 import { Suspense } from "react";
 import { AlertsPage } from "@/components/alerts/alerts-page";
-import {
-	alertsQueriesFromUrl,
-	type NormalizedActivityQuery,
-} from "@/components/alerts/alerts-query";
+import { alertsQueriesFromUrl, type NormalizedOpenQuery } from "@/components/alerts/alerts-query";
 import { AlertsSkeleton } from "@/components/alerts/alerts-skeleton";
-import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
+import { AlertsUpsell } from "@/components/alerts/alerts-upsell";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { getPdp } from "@/lib/authz";
 import { getEntitlements } from "@/lib/authz/entitlements";
@@ -39,10 +36,10 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
  * The permission probe is `can`, not `authorize`, so loading the page records nothing in the org's
  * activity log.
  *
- * Past both, the hub's reads are prefetched in-process through the read router and hydrated, so the
- * first paint carries every section's rows and the browser issues no read on mount (RUBRIC B1).
- * Their skeleton is the `<Suspense>` fallback below — the hub's real layout — not `loading.tsx`,
- * which shows before the gates are known and so promises no shape at all.
+ * Past both, the page's reads are prefetched in-process through the read router and hydrated, so the
+ * first paint carries Open now's rows and the routing map, and the browser issues no read on mount
+ * (RUBRIC B1). Their skeleton is the `<Suspense>` fallback below — the page's real layout — not
+ * `loading.tsx`, which shows before the gates are known and so promises no shape at all.
  */
 export default async function AlertsRoute({ searchParams }: { searchParams: SearchParams }) {
 	const actor = await currentActor();
@@ -57,7 +54,7 @@ export default async function AlertsRoute({ searchParams }: { searchParams: Sear
 	// Below the plan gate, an org whose gifted plan ended keeps its hub on view, read-only, with the
 	// owner's strip (#8089); any other org gets the upsell.
 	if (!getEntitlements(actor).alerting && (await readPlanLapse(actor)) === null) {
-		return <FeatureUpsell feature="alerting" />;
+		return <AlertsUpsell />;
 	}
 	return (
 		<Suspense fallback={<AlertsSkeleton />}>
@@ -73,14 +70,15 @@ function isAlertsRead(query: Pick<Query, "queryKey" | "state">): boolean {
 }
 
 /**
- * Prefetches exactly the keys the hub reads on first paint:
+ * Prefetches exactly the keys the page reads on first paint:
  * - `alerts.settings` — the plan gate, `canManage`, the event catalog, the condition options;
- * - each list's PRISTINE page (`{}`), which the panel renders before its filter store has read the
- *   link, and which is also the universe the panels cross-reference against;
- * - each list for the URL's filters, the key the panel settles on once it has read the link (#4980,
- *   the audit's F8) — `{}` again for a pristine link, which TanStack dedupes.
- * The delivery ledger is a keyset list (#7489), so its two keys are INFINITE queries holding their
- * first page — the exact key `useKeysetList(orpc.alerts.deliveries, query)` asks for.
+ * - the PRISTINE rule and destination lists (`{}`), which the routing map draws and the dialogs
+ *   select and cross-reference against;
+ * - Open now's first page, pristine and for the URL's filters — the key the list settles on once it
+ *   has read the link (#4980) — `{ view: "open" }` again for a pristine link, which TanStack dedupes;
+ * - `alerts.routing` and `alerts.ruleStats`, the routing map's live facts.
+ * Open now is a keyset list, so its keys are INFINITE queries holding their first page — the exact
+ * key `useKeysetList(orpc.alerts.open, query)` asks for.
  * A read that fails is not dehydrated; its section renders its own error after a client retry. The
  * `[org]` layout shares this request's QueryClient and hands its shell reads over through its own
  * boundary, so only this route's reads are serialized here.
@@ -93,10 +91,10 @@ async function PrefetchedAlerts({ searchParams }: { searchParams: SearchParams }
 		queryClient.prefetchQuery(rpc.alerts.settings.queryOptions()),
 		queryClient.prefetchQuery(rpc.alerts.policies.queryOptions({ input: {} })),
 		queryClient.prefetchQuery(rpc.alerts.channels.queryOptions({ input: {} })),
-		queryClient.prefetchInfiniteQuery(deliveriesFirstPage(rpc, {})),
-		queryClient.prefetchQuery(rpc.alerts.policies.queryOptions({ input: filtered.policies })),
-		queryClient.prefetchQuery(rpc.alerts.channels.queryOptions({ input: filtered.channels })),
-		queryClient.prefetchInfiniteQuery(deliveriesFirstPage(rpc, filtered.activity)),
+		queryClient.prefetchInfiniteQuery(openAlertsFirstPage(rpc, { view: "open" })),
+		queryClient.prefetchInfiniteQuery(openAlertsFirstPage(rpc, filtered.open)),
+		queryClient.prefetchQuery(rpc.alerts.routing.queryOptions()),
+		queryClient.prefetchQuery(rpc.alerts.ruleStats.queryOptions()),
 	]);
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isAlertsRead })}>
@@ -106,12 +104,12 @@ async function PrefetchedAlerts({ searchParams }: { searchParams: SearchParams }
 }
 
 /**
- * The delivery ledger's first page as an infinite query, built the way `useKeysetList` builds it
- * (lib/query/use-keyset-list.ts): the cursor is the page param, so the key is the filter alone and
- * the server's cache entry is the one the client reads on hydration.
+ * The Open now list's first page as an infinite query, keyed exactly as
+ * `useKeysetList(orpc.alerts.open, query)` asks for it (components/alerts/open-now.tsx), so the page
+ * paints what is wrong on first paint. The resolved disclosure reads only when opened.
  */
-function deliveriesFirstPage(rpc: ReturnType<typeof serverOrpc>, query: NormalizedActivityQuery) {
-	return rpc.alerts.deliveries.infiniteOptions({
+function openAlertsFirstPage(rpc: ReturnType<typeof serverOrpc>, query: NormalizedOpenQuery) {
+	return rpc.alerts.open.infiniteOptions({
 		input: (cursor: string | null) => (cursor === null ? query : { ...query, cursor }),
 		initialPageParam: null,
 		getNextPageParam: (last) => last.nextCursor,

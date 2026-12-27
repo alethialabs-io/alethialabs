@@ -46,7 +46,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { db } from "./db";
 import { seedCloudIdentity, seedJob, seedProject, type Owner, type SeededProject } from "./seed";
-import { seedChannel, seedRule } from "./seed-alerts";
+import { seedAlert } from "./seed-alerts";
 import { seedSupportContact } from "./support-contact";
 
 /** What one seeding pass wrote — the ids `cleanFilterFixtures()` removes, and the project a `[project]` route needs. */
@@ -54,8 +54,7 @@ export interface FilterFixtures {
 	project: SeededProject;
 	jobIds: string[];
 	runnerIds: string[];
-	channelIds: string[];
-	ruleIds: string[];
+	alertIds: string[];
 	supportCaseIds: string[];
 	cloudIdentityIds: string[];
 	teamIds: string[];
@@ -111,8 +110,7 @@ export async function seedFilterFixtures(owner: Owner): Promise<FilterFixtures> 
 		project,
 		jobIds: [],
 		runnerIds: [],
-		channelIds: [],
-		ruleIds: [],
+		alertIds: [],
 		supportCaseIds: [],
 		cloudIdentityIds: [],
 		teamIds: [],
@@ -170,12 +168,15 @@ async function seedRows(owner: Owner, stamp: number, written: FilterFixtures): P
 	written.runnerIds.push(await runner(`filters-a-${stamp}`, "ONLINE", "1.0.0"));
 	written.runnerIds.push(await runner(`filters-b-${stamp}`, "OFFLINE", "1.1.0"));
 
-	// Alerts (`/[org]/~/alerts`): channels differ on TYPE and ENABLED, policies on ENABLED.
-	const mail = await seedChannel(owner, { type: "email", name: `filters-mail-${stamp}`, enabled: true });
-	written.channelIds.push(mail.id);
-	written.channelIds.push((await seedChannel(owner, { type: "webhook", name: `filters-hook-${stamp}`, enabled: false })).id);
-	written.ruleIds.push((await seedRule(owner, { name: `filters-on-${stamp}`, enabled: true, channelIds: [mail.id] })).id);
-	written.ruleIds.push((await seedRule(owner, { name: `filters-off-${stamp}`, enabled: false })).id);
+	// Alerts (`/[org]/~/alerts`): the one list with a filter bar is Open now (the open alerts), whose
+	// first facet is SEVERITY. The pair differs on severity and on signal; rules and destinations are
+	// the routing map's nodes and dialogs, not a filterable list.
+	written.alertIds.push(
+		(await seedAlert(owner, { title: `filters-critical-${stamp}`, severity: "critical", signal: "system.deploy.failed" })).id,
+	);
+	written.alertIds.push(
+		(await seedAlert(owner, { title: `filters-warning-${stamp}`, severity: "warning", signal: "system.project.drift" })).id,
+	);
 
 	// Support cases (`/[org]/~/support/my-cases`): differ on SEVERITY and TYPE.
 	/**
@@ -462,8 +463,7 @@ export async function cleanFilterFixtures(f: FilterFixtures): Promise<void> {
 		await sql`delete from support_messages where case_id in ${sql(f.supportCaseIds)}`;
 		await sql`delete from support_cases where id in ${sql(f.supportCaseIds)}`;
 	}
-	if (f.ruleIds.length > 0) await sql`delete from alert_rules where id in ${sql(f.ruleIds)}`;
-	if (f.channelIds.length > 0) await sql`delete from alert_channels where id in ${sql(f.channelIds)}`;
+	if (f.alertIds.length > 0) await sql`delete from alerts where id in ${sql(f.alertIds)}`;
 	if (f.runnerIds.length > 0) await sql`delete from runners where id in ${sql(f.runnerIds)}`;
 	if (f.jobIds.length > 0) await sql`delete from jobs where id in ${sql(f.jobIds)}`;
 	await sql`delete from resource_hierarchy where child_type = 'project' and child_id = ${f.project.projectId}`;

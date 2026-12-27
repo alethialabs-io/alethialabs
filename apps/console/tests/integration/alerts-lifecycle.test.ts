@@ -23,6 +23,7 @@ import {
 	snoozeAlert,
 } from "@/lib/alerts/lifecycle";
 import { sweepReminders, sweepSnoozeWakeups } from "@/lib/alerts/reminders";
+import { DESTINATION_FAILING_KEY } from "@/lib/alerts/signals";
 import { checkNoisyRules, queryRuleStats, RULE_NOISY_KEY } from "@/lib/alerts/rule-stats";
 import { getServiceDb } from "@/lib/db";
 import { alertChannels, alertDeliveries, alertRuleChannels, alertRules, alerts } from "@/lib/db/schema";
@@ -186,6 +187,22 @@ describeIfDb("alert lifecycle", () => {
 		expect(done).toMatchObject({ ok: true, alert: { status: "resolved", resolved_by: USER, resolved_reason: "person" } });
 		expect(await resolveAlertByPerson(ORG, alert.id, USER)).toEqual({ ok: false, reason: "resolved" });
 		expect(await acknowledgeAlert(ORG, alert.id, USER)).toEqual({ ok: false, reason: "resolved" });
+	});
+
+	it("Destination failing cannot be resolved by a person: it ends when the destination delivers", async () => {
+		const { rule } = await seedRule();
+		const { alert } = await raiseAlert({
+			orgId: ORG,
+			ruleId: rule,
+			ruleKey: rule,
+			signal: DESTINATION_FAILING_KEY,
+			subjectKey: "channel:refused",
+			severity: "critical",
+			context: { title: "Destination failing" },
+		});
+		expect(await resolveAlertByPerson(ORG, alert.id, USER)).toEqual({ ok: false, reason: "ends_itself" });
+		const [row] = await db().select().from(alerts).where(eq(alerts.id, alert.id));
+		expect(row.status).not.toBe("resolved");
 	});
 
 	it("a rule change resolves only the alerts of signals it stops watching", async () => {

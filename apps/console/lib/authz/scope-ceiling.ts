@@ -76,6 +76,10 @@ export function requiredScopes(action: Action, resource: Resource): readonly Age
 			return AGENT_SCOPES;
 		case "deploy":
 			return resource === "project" ? ["apply"] : AGENT_SCOPES;
+		// Acknowledging, snoozing or resolving an alert changes what on-call tools show (a resolve
+		// closes the incident there), which is operating live systems: the `apply` tier, not `read`.
+		case "respond_alerts":
+			return ["apply"];
 		case "destroy":
 			return resource === "project" ? ["destroy"] : AGENT_SCOPES;
 		// A release (#6927) ends Alethia's management of live infrastructure: the destroy class, so a

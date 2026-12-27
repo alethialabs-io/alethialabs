@@ -79,10 +79,7 @@ export function ActivityFeed({
 	if (rows.length === 0) {
 		if (empty !== undefined) return <>{empty}</>;
 		return (
-			// The copy is unchanged on purpose. `components/alerts/activity-panel.tsx` says the
-			// same sentence for the same condition and `docs/qa/flow-catalog.md` pins it as a QA
-			// probe — rewording one of two agreeing pages is the defect §6 is about, arriving
-			// from the other direction.
+			// The copy is unchanged on purpose: `docs/qa/flow-catalog.md` pins it as a QA probe.
 			<EmptyState
 				className="bg-surface-sunken"
 				icon={<ScrollText />}

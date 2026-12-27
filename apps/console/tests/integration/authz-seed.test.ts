@@ -133,7 +133,8 @@ describeIfDb("authz registry seed (seedAuthz)", () => {
 		expect(admin.has("org:manage_billing")).toBe(true);
 
 		// Operator = infra view/create/edit/plan/deploy/destroy (not identities/members/billing/
-		// fleet) + view_alerts + read/export the Activity log (#3932); no manage.
+		// fleet) + view_alerts + respond_alerts (alerts SPEC D4) + read/export the Activity log
+		// (#3932); no manage.
 		expect(operator.has("project:deploy")).toBe(true);
 		expect(operator.has("runner:destroy")).toBe(true);
 		expect(operator.has("alert:view_alerts")).toBe(true);
@@ -142,6 +143,7 @@ describeIfDb("authz registry seed (seedAuthz)", () => {
 		expect(operator.has("billing:manage_billing")).toBe(false);
 		expect(operator.has("fleet:create")).toBe(false);
 		expect(operator.has("alert:manage_alerts")).toBe(false);
+		expect(operator.has("alert:respond_alerts")).toBe(true);
 		expect(operator.has("activity:view_activity")).toBe(true);
 		expect(operator.has("activity:export_activity")).toBe(true);
 
@@ -150,6 +152,7 @@ describeIfDb("authz registry seed (seedAuthz)", () => {
 		// viewer to their own cases).
 		expect(viewer.has("org:view")).toBe(true);
 		expect(viewer.has("alert:view_alerts")).toBe(true);
+		expect(viewer.has("alert:respond_alerts")).toBe(false);
 		expect(viewer.has("activity:view_activity")).toBe(true);
 		expect(viewer.has("activity:export_activity")).toBe(false);
 		expect(viewer.has("support_case:create")).toBe(true);
