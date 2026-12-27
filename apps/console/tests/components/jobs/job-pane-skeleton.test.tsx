@@ -35,6 +35,7 @@ vi.mock("@/hooks/use-job-log-stream", () => ({
 
 import JobDetailLoading from "@/app/(private)/[org]/~/jobs/[id]/loading";
 import { JobPane } from "@/components/jobs/workspace/job-pane";
+import { PaneOpeningProvider } from "@/components/jobs/workspace/pane-opening";
 import { orpc } from "@/lib/rpc/client";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
@@ -106,6 +107,40 @@ describe("the job page's skeleton", () => {
 	it("is never a spinner", () => {
 		const { container } = render(<JobDetailLoading />);
 		expect(container.querySelector(".animate-spin")).toBeNull();
+	});
+
+	// RUBRIC B2, measured by the behaviour audit (run 52149859319): a request that waits opens on four
+	// steps side by side, and the skeleton drew one column of text lines over them.
+	it("draws the job's own tabs and, for a request that waits, the Approval tab's four steps", () => {
+		const { container } = render(
+			<PaneOpeningProvider opening={{ tabs: ["log", "approval", "details"], tab: "approval" }}>
+				<JobDetailLoading />
+			</PaneOpeningProvider>,
+		);
+		const pane = container.querySelector('[data-slot="job-pane-skeleton"]');
+		expect(pane?.getAttribute("data-tab")).toBe("approval");
+		expect(pane?.querySelectorAll('[data-part="tabs"] > [data-slot="skeleton"]')).toHaveLength(3);
+		const steps = container.querySelector('[data-slot="approval-tab-skeleton"] [data-part="steps"]');
+		expect(steps?.children).toHaveLength(4);
+		// The same grid as the review's own steps (`ApprovalReview`'s <ol>): two by two, four from `sm`.
+		expect(steps?.className).toContain("grid-cols-2");
+		expect(steps?.className).toContain("sm:grid-cols-4");
+	});
+
+	it("draws text lines for a job that opens on another tab", () => {
+		const { container } = render(
+			<PaneOpeningProvider opening={{ tabs: ["log", "details"], tab: "log" }}>
+				<JobDetailLoading />
+			</PaneOpeningProvider>,
+		);
+		expect(container.querySelector('[data-slot="job-pane-skeleton"]')?.getAttribute("data-tab")).toBe("log");
+		expect(container.querySelector('[data-slot="approval-tab-skeleton"]')).toBeNull();
+	});
+
+	it("without an opening (the job could not be read) is the full tab row over text lines", () => {
+		const { container } = render(<JobDetailLoading />);
+		expect(container.querySelectorAll('[data-part="tabs"] > [data-slot="skeleton"]')).toHaveLength(4);
+		expect(container.querySelector('[data-slot="approval-tab-skeleton"]')).toBeNull();
 	});
 });
 

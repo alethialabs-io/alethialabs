@@ -211,3 +211,22 @@ describe("ChangesTab — nothing to show", () => {
 		expect(screen.getByText("No changes recorded")).toBeInTheDocument();
 	});
 });
+
+describe("ChangesTab — an unpriced plan's monthly cost", () => {
+	// The measuring lane read "Not priced. not priced. This plan has no cost estimate.": the value and
+	// the sentence each said it. The sentence alone answers, once.
+	it("says it is not priced once, in one sentence", () => {
+		const { container } = renderTab(plan({ cost: null, unpriced: null }));
+		const cell = container.querySelector('[data-slot="cost-unpriced"]');
+		expect(cell?.textContent).toBe("not priced. This plan has no cost estimate.");
+		expect(cell?.className).toContain("first-letter:uppercase");
+		expect(container.textContent?.match(/not priced/gi)).toHaveLength(1);
+	});
+
+	it("names why when the runner said why", () => {
+		const { container } = renderTab(plan({ cost: null, unpriced: "estimate_failed" }));
+		expect(container.querySelector('[data-slot="cost-unpriced"]')?.textContent).toBe(
+			"not priced. The cost estimate for this plan failed; the plan log says why. Check the cloud's prices before you deploy.",
+		);
+	});
+});
