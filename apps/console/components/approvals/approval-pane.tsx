@@ -13,7 +13,6 @@
 // open flips here with no reload and says so (§5, "Decided by someone else while open"); one whose
 // window closes flips on the client's clock and re-reads once, a timer, not a poll.
 
-import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { RegionError } from "@repo/ui/region-error";
@@ -24,7 +23,6 @@ import { AlertTriangle, ArrowLeft, Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { type Ref, type RefObject, useEffect, useState } from "react";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { orpc } from "@/lib/rpc/client";
 import { accessChangeReviewPath, approvalReviewPath } from "@/lib/approvals/paths";
@@ -41,6 +39,7 @@ import { approvalTitle, requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { FullReviewLink, LinkCopy, type LinkCopyHandle } from "./link-copy";
 import { personInSentence } from "./approval-person";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The only id shape the reads accept; anything else is "not available" without a request. */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -247,10 +246,10 @@ function PlanPane({
 	onDecided: (decision: "approve" | "reject") => void;
 	onNext?: () => void;
 }) {
+	const rel = useRelativeTime();
 	const { approval } = data;
 	const t = useTranslations("approvals.pane");
 	const words = useApprovalWords();
-	const formatLocale = useFormatLocale();
 	const { viewer } = useViewer();
 	const viewerId = viewer?.id ?? null;
 	const via = requesterName(approval, words);
@@ -289,7 +288,7 @@ function PlanPane({
 					<SectionHeading title={approvalTitle(approval, words)} />
 					<p className="mt-1 flex flex-wrap items-center gap-1.5 text-ui-sm text-text-secondary">
 						<RequesterMark approval={approval} />
-						{t("requestedBy", { when: formatRelative(approval.created_at, undefined, formatLocale), who, through: via })}
+						{t("requestedBy", { when: rel(approval.created_at), who, through: via })}
 					</p>
 				</div>
 				<div className="flex shrink-0 items-center gap-1">

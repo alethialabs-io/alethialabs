@@ -11,7 +11,6 @@
 // Org-wide pill, no description. A healthy row's State cell is empty; only a state that wants a person
 // says anything.
 
-import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import {
 	DropdownMenu,
@@ -29,7 +28,6 @@ import { MoreHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { AgentIcon } from "@/components/agents/agent-icon";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { ConnectorIcon } from "@/components/connectors/connector-icon";
 import { type ConnectorsT, stateBadge } from "@/components/connectors/connections-copy";
 import {
@@ -39,6 +37,7 @@ import {
 	connectionGroupOf,
 } from "@/components/connectors/connections";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The Added column is hidden below this width; the table keeps its other four columns. */
 const ADDED_COLUMN = "hidden min-[1180px]:table-cell";
@@ -70,12 +69,12 @@ function addedText(t: ConnectorsT, who: string | null, when: string | null): str
  * invisible sizer holds the width the text will take, so the column does not move when it arrives.
  */
 function AddedCell({ row }: { row: ConnectionRow }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("connectors");
-	const locale = useFormatLocale();
 	const hydrated = useHydrated();
 	const who = row.added.by ? (row.added.by.self ? t("added.you") : row.added.by.name) : null;
 	if (!row.added.at) return <>{addedText(t, who, null)}</>;
-	const when = hydrated ? formatRelative(row.added.at, undefined, locale) : null;
+	const when = hydrated ? rel(row.added.at) : null;
 	return (
 		<span className="inline-grid whitespace-nowrap">
 			<span aria-hidden className="invisible col-start-1 row-start-1">

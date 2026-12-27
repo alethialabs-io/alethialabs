@@ -16,7 +16,7 @@
 // the control shows; and Cancel stops it at once. A wait that has gone on long enough for a healthy
 // runner to have answered says so and points at the runners.
 
-import { formatDate, formatRelative } from "@repo/format";
+import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Spinner } from "@repo/ui/spinner";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,6 +35,7 @@ import { kubeconfigFileName } from "./credential";
 import { type DownloadOutcome, outcomeMessage, runKubeconfigDownload, saveAsFile } from "./flow";
 import { x25519Supported } from "./hpke";
 import { createMintWait, mintWaitKey } from "./mint-wait";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** What the control shows. */
 type DownloadState =
@@ -62,6 +63,7 @@ export function KubeconfigDownload({
 	environment: string;
 	allowed: boolean;
 }) {
+	const rel = useRelativeTime();
 	const orgSlug = useActiveOrgSlug();
 	const tAll = useTranslations("environments");
 	const t = useTranslations("environments.kubeconfig");
@@ -197,7 +199,7 @@ export function KubeconfigDownload({
 				<p role="status" className="text-ui-xs text-text-tertiary">
 					{t.rich("saved", {
 						file: () => <span className="font-mono">{outcome.fileName}</span>,
-						relative: formatRelative(outcome.expiresAt, undefined, dateLocale),
+						relative: rel(outcome.expiresAt),
 						at: formatDate(outcome.expiresAt, "datetime", undefined, dateLocale),
 					})}
 				</p>

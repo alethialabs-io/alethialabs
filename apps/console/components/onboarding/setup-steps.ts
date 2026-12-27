@@ -8,7 +8,7 @@
 // Completion is the server's answer, never a click. A step that is in progress or failed changes its
 // own sentence, button and command; it never adds a step.
 
-import { formatMonthlyRate, formatRelative } from "@repo/format";
+import { formatDate, formatMonthlyRate } from "@repo/format";
 import { PROVIDER_LABELS } from "@repo/ui/provider-icon";
 import type { useTranslations } from "next-intl";
 import type { GettingStartedState } from "@/app/server/actions/onboarding";
@@ -95,15 +95,17 @@ function deployDescription(focus: ProjectFirstRun | null, t: SetupGuideTranslato
 /**
  * The ordered checklist for an org from its server state. Returns [] until the state has loaded.
  * Seven steps for an org that can invite, six otherwise. `pickedCloud` is the cloud the Clusters
- * empty state's picker chose for the connect command (null: the first on offer). `now` is the clock
- * the "started … ago" sentence reads; tests pass one.
+ * empty state's picker chose for the connect command (null: the first on offer). `relative` words the
+ * "started … ago" time: a component passes `useRelativeTime()` (components/time/relative-time.tsx),
+ * which is safe to render on the server; tests pass one built on a fixed clock. Without it the date
+ * is said instead, in UTC, which reads the same on the server and in the browser.
  */
 export function getSetupSteps(
 	orgSlug: string,
 	state: GettingStartedState | null,
 	t: SetupGuideTranslator,
 	pickedCloud: CloudProvider | null = null,
-	now?: Date,
+	relative: (at: string | Date | null) => string = (at) => formatDate(at, "date", "UTC"),
 ): SetupStep[] {
 	if (!state) return [];
 	const connectors = `${globalHref(orgSlug, "connectors")}?type=cloud`;
@@ -179,7 +181,7 @@ export function getSetupSteps(
 				? t("deployDescRunning", {
 						project: focus.project.name,
 						environment,
-						started: formatRelative(deploy?.at ?? null, now),
+						started: relative(deploy?.at ?? null),
 					})
 				: deployFailed
 					? t("deployDescFailed", { environment })

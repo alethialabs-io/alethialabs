@@ -18,9 +18,8 @@ import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { EmptyState } from "@repo/ui/empty";
 import { Skeleton } from "@repo/ui/skeleton";
-import { formatDuration, formatRelative } from "@repo/format";
+import { formatDuration } from "@repo/format";
 import { RegionError } from "@repo/ui/region-error";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { CARD_EMPTY } from "@/components/overview/card-empty";
 import type { ProvisionJobStatus, ProvisionJobType } from "@/lib/db/schema/enums";
 import { JOB_TYPES } from "@/lib/jobs/format";
@@ -29,6 +28,7 @@ import { useHydrated } from "@repo/ui/use-hydrated";
 import { useRecentJobsQuery } from "@/lib/query/use-jobs-query";
 import { ClockSlot } from "./clock-slot";
 import { isForbidden } from "./overview-reads";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 const MAX_ROWS = 5;
 
@@ -202,7 +202,7 @@ export function RecentJobsCard({ orgSlug, prefetched = false }: { orgSlug: strin
  * a row that reports "failed" must lead to the log that says why.
  */
 function RecentJobRow({ job, orgSlug }: { job: RecentJob; orgSlug: string }) {
-	const formatLocale = useFormatLocale();
+	const rel = useRelativeTime();
 	const action = JOB_TYPES[job.job_type]?.label ?? job.job_type;
 	const createdAt = job.created_at;
 	return (
@@ -228,7 +228,7 @@ function RecentJobRow({ job, orgSlug }: { job: RecentJob; orgSlug: string }) {
 				<ClockSlot
 					sizer="12m 30s · less than a minute ago"
 					className="justify-items-end font-mono text-ui-2xs text-muted-foreground"
-					render={() => `${jobDuration(job)}${createdAt ? ` · ${formatRelative(createdAt, undefined, formatLocale)}` : ""}`}
+					render={() => `${jobDuration(job)}${createdAt ? ` · ${rel(createdAt)}` : ""}`}
 				/>
 			</div>
 		</Link>
