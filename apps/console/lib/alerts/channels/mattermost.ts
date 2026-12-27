@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Mattermost incoming webhook. Mattermost accepts the Slack-compatible `{text,
-// attachments}` shape, so this mirrors the Rocket.Chat sender; severity drives the
+// attachments}` shape; severity drives the
 // attachment colour.
 
 import type { AlertEventContext } from "@/types/jsonb.types";

@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-	CATEGORIES,
+	catalogFor,
 	eventMatches,
 	isSecurityKey,
+	JOB_FAILURE_KEYS,
 	labelForKey,
+	USAGE_THRESHOLD_KEY,
 } from "@/lib/alerts/catalog";
 
 describe("eventMatches", () => {
@@ -34,19 +36,55 @@ describe("eventMatches", () => {
 	});
 });
 
-describe("cost-category live flags track real emitters", () => {
-	const cost = CATEGORIES.find((c) => c.id === "cost");
-	const find = (id: string) => cost?.events.find((e) => e.id === id);
+describe("the catalog lists only what fires", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+	const keys = (orgId: string) => catalogFor(orgId).flatMap((c) => c.events.map((e) => e.key));
 
-	it("marks budget.threshold live — it has a shipped emitter (ai-spend-alert.ts)", () => {
-		// Regression: this fires today via checkAiSpendThreshold → emitAlertEventSafe(
-		// "system.cost.budget_threshold"), so it must NOT be hidden behind live:false.
-		expect(find("budget.threshold")?.live).toBe(true);
+	it("offers no event without an emitter, and no support or platform event, to a customer", () => {
+		const offered = keys("org-customer");
+		for (const dead of [
+			"system.project.drift",
+			"authz.policy.override",
+			"system.member.suspended",
+			"system.identity.rotated",
+			"system.cost.spend_spike",
+			"system.cost.overage",
+			"system.runner.stalled",
+			"system.runner.exhausted",
+			"system.auth.sso_failed",
+			"system.auth.new_device",
+			"system.auth.login_blocked",
+			"system.job.failed",
+			"system.cost.budget_threshold",
+		]) {
+			expect(offered).not.toContain(dead);
+		}
+		expect(offered.some((k) => k.startsWith("system.support."))).toBe(false);
+		expect(offered.some((k) => k.startsWith("system.platform."))).toBe(false);
 	});
 
-	it("keeps spend.spike / overage.started inert — no emitter exists yet", () => {
-		expect(find("spend.spike")?.live).toBe(false);
-		expect(find("overage.started")?.live).toBe(false);
+	it("offers the three job failure keys and the usage threshold", () => {
+		const offered = keys("org-customer");
+		expect(offered).toEqual(
+			expect.arrayContaining([
+				JOB_FAILURE_KEYS.DEPLOY,
+				JOB_FAILURE_KEYS.DESTROY,
+				JOB_FAILURE_KEYS.PLAN,
+				USAGE_THRESHOLD_KEY,
+			]),
+		);
+	});
+
+	it("offers Platform health to the operator org only", () => {
+		vi.stubEnv("ALETHIA_PLATFORM_ALERT_ORG_ID", "org-operator");
+		expect(keys("org-operator")).toContain("system.platform.loop_degraded");
+		expect(keys("org-customer")).not.toContain("system.platform.loop_degraded");
+	});
+
+	it("labels the git credential event by what it detects", () => {
+		expect(labelForKey("system.connector.token_failed")).toBe("Git credential rejected");
 	});
 });
 

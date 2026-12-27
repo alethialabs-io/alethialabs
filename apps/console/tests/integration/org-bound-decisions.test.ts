@@ -275,7 +275,7 @@ describeIfDb("actions addressed by id resolve the row within the addressed organ
 				.values({
 					org_id: orgId,
 					name: "original",
-					event_patterns: ["system.job.failed"],
+					event_patterns: ["system.deploy.failed"],
 					created_by: orgId,
 				})
 				.returning({ id: alertRules.id });
@@ -298,7 +298,7 @@ describeIfDb("actions addressed by id resolve the row within the addressed organ
 		function input(channelId: string) {
 			return {
 				name: "rewritten",
-				event_patterns: ["system.job.failed"],
+				event_patterns: ["system.deploy.failed"],
 				match: {},
 				severity: "warning" as const,
 				throttle_seconds: 0,

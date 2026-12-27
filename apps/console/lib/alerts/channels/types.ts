@@ -1,17 +1,29 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { randomUUID } from "node:crypto";
 import type { AlertEventContext } from "@/types/jsonb.types";
 import type { AlertChannel } from "@/lib/db/schema";
 
 /**
- * One delivery transport (webhook / email / Slack / RocketChat). `send` dispatches a
- * rendered event; `verify` powers the channel "Test" button (sends a synthetic event
- * so a user confirms a destination before binding rules). Both throw on failure —
- * the dispatcher maps the throw onto the delivery ledger.
+ * The identity of one message to a destination. `id` is the delivery's id, the same on every retry,
+ * so a receiver can recognise a repeat (the webhook's `webhook-id`); `eventKey` is the event's key
+ * (`system.deploy.failed`), so a receiver can route on it.
+ */
+export interface DeliveryMessage {
+	id: string;
+	eventKey: string;
+	occurredAt: Date;
+}
+
+/**
+ * One delivery transport (email, webhook, PagerDuty, Teams, Google Chat, Mattermost). `send`
+ * dispatches a rendered event; `verify` powers the destination "Test" button (sends a synthetic event
+ * so a user confirms a destination before binding rules). Both throw on failure — the dispatcher maps
+ * the throw onto the delivery ledger.
  */
 export interface ChannelSender {
-	send(channel: AlertChannel, context: AlertEventContext): Promise<void>;
+	send(channel: AlertChannel, context: AlertEventContext, message: DeliveryMessage): Promise<void>;
 	verify(channel: AlertChannel): Promise<void>;
 }
 
@@ -22,3 +34,11 @@ export const TEST_CONTEXT: AlertEventContext = {
 		"This is a test delivery to confirm the channel is wired correctly. No action needed.",
 	severity: "info",
 };
+
+/** The event key a test delivery carries. */
+export const TEST_EVENT_KEY = "alethia.test";
+
+/** A fresh message identity for a test delivery. */
+export function testMessage(): DeliveryMessage {
+	return { id: `msg_test_${randomUUID()}`, eventKey: TEST_EVENT_KEY, occurredAt: new Date() };
+}
