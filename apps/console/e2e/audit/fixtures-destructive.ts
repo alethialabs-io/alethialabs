@@ -358,7 +358,7 @@ export const FIXTURE_SEEDERS: ReadonlyMap<string, FixtureSeeder> = new Map<strin
 	[
 		"alert-channel",
 		{
-			writes: "one verified email `alert_channels` row — the rail row both Delete channel and the Enabled switch hang off",
+			writes: "one verified email `alert_channels` row — the routing map's destination node whose dialog holds Delete and Pause",
 			seed: async (scope) => {
 				await seedChannel(scope.owner, { name: `audit-channel-${unique()}` });
 			},
@@ -367,7 +367,7 @@ export const FIXTURE_SEEDERS: ReadonlyMap<string, FixtureSeeder> = new Map<strin
 	[
 		"alert-policy",
 		{
-			writes: "one enabled `alert_rules` row — the rail row both Delete policy and the Enabled switch hang off",
+			writes: "one enabled `alert_rules` row, bound to nothing — the routing map's rule node whose dialog holds Delete rule and Turn off",
 			seed: async (scope) => {
 				await seedRule(scope.owner, { name: `audit-policy-${unique()}` });
 			},

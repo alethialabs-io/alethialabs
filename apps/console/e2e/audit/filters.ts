@@ -41,7 +41,7 @@
 // quantity every step below compares against itself (full → narrowed → reloaded → reset), so a cap
 // at the page size cannot pass a broken bar: a narrowing option whose count is at or over the
 // loaded size is never chosen (`narrows`), and one under it must visibly shrink the list. Summing a
-// multi-list page (the alerts hub stacks policies, channels and the delivery ledger) is sound for
+// multi-list page (a page that stacks lists, or lists beside other marked rows) is sound for
 // the same reason: the lists the filter does not govern hold still, so any change is the filter's.
 // Two fallbacks stay for lists that do not mark their items: #7668's listbox-rail reading (a
 // master-detail rail of `role="option"` rows) and the legacy table-row reading (a table composed
@@ -223,8 +223,8 @@ export interface ListCount {
  *
  * The rail reading is #7668's, kept as the fallback for a master-detail list that renders its rows
  * as `role="option"` in a listbox without the item marker. The alerts hub's policy and channel
- * rails, which it was written for, now carry `data-list-item` and are read (and summed) through the
- * items path. A listbox whose options carry a `count-figure` is a facet's own option list, not the
+ * rails, which it was written for, carried `data-list-item` and were read through the items path; the
+ * one live Alerts page (#10087) replaced them with Open now, a marked list. A listbox whose options carry a `count-figure` is a facet's own option list, not the
  * result list, so it is skipped. On a page with several unmarked rails only the FIRST is read, and
  * `discoverFacet` drives the FIRST facet: they name the same list only while each list's filter bar
  * sits above its own rail, in page order.
