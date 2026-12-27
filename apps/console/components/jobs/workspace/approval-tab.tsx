@@ -17,6 +17,7 @@ import { Button } from "@repo/ui/button";
 import { CopyButton } from "@repo/ui/copy-button";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
+import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
@@ -141,7 +142,10 @@ export function ApprovalReview({
 	const through = requestedThrough(detail, words);
 	const who = detail.requester_name ?? t("someone");
 	const target = detail.environment_name ? `${detail.project_name} / ${detail.environment_name}` : detail.project_name;
-	const at = (iso: string): string => formatDate(iso, "datetime", undefined, dateLocale);
+	// A datetime is in the reader's timezone, which the server does not know: it waits for hydration, so
+	// the server render and the browser's first render agree (the Connectors hydration flake's class).
+	const hydrated = useHydrated();
+	const at = (iso: string): string => (hydrated ? formatDate(iso, "datetime", undefined, dateLocale) : "");
 	const review = approvalsPath(org, detail.id);
 
 	const steps = fourSteps({ standing, detail, run, windowMinutes, at, t, org });
