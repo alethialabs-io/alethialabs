@@ -250,28 +250,15 @@ export const FIXTURE_SEEDERS: ReadonlyMap<string, FixtureSeeder> = new Map<strin
 	// shortcut past `personas.ts`'s rule that a member is built through the REAL invite→accept flow:
 	// that rule is about an ACTOR — an account that signs in and whose access must be provisioned —
 	// and `seed-rbac.ts`'s own header states the distinction ("the specs drive it as a ROW, never as
-	// an actor"). These fixtures need a ROW in the members table and nothing else. `seedOrgMember`'s
-	// doc comment already anticipated this unit: "pass `status: \"suspended\"` for the Reactivate
-	// control's fixture".
+	// an actor"). These fixtures need a ROW in the members table and nothing else. There is no
+	// suspended-member fixture: Reactivate destroys nothing and asks nothing, so it left the registry
+	// (#10124, feedback system #10094) and its row has no control to raise.
 	[
 		"member-row",
 		{
 			writes: "one active `member` row (+ its `user`) — the row whose Manage menu carries Remove and Suspend",
 			seed: async (scope) => {
 				await seedOrgMember(scope.owner, { label: `audit-active-${unique()}`, name: "Audit Active Colleague" });
-			},
-		},
-	],
-	[
-		"suspended-member-row",
-		{
-			writes: "one SUSPENDED `member` row — the only row kind whose menu offers Reactivate instead of Suspend",
-			seed: async (scope) => {
-				await seedOrgMember(scope.owner, {
-					label: `audit-suspended-${unique()}`,
-					name: "Audit Suspended Colleague",
-					status: "suspended",
-				});
 			},
 		},
 	],
