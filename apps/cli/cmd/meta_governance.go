@@ -224,6 +224,13 @@ var metaGovernance = []cmdmeta.Meta{
 		},
 	},
 	{
+		Path: "alethia alerts activity", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia alerts activity", Note: "What the alert rules sent, newest first"},
+			{Cmd: "alethia alerts activity --status failed,dead -o json", Note: "The deliveries that did not get through, as JSON"},
+		},
+	},
+	{
 		Path: "alethia alerts open", Idempotent: true, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
 			{Cmd: "alethia alerts open", Note: "The alerts not yet resolved, latest activity first"},

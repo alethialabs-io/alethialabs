@@ -121,6 +121,8 @@ export interface DeliveryDTO {
 	last_error: string | null;
 	created_at: string;
 	sent_at: string | null;
+	/** The destination it went to; null once that destination is deleted (the row is kept). */
+	channel_id: string | null;
 }
 
 /**
