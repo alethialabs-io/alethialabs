@@ -123,6 +123,7 @@ async function main(): Promise<void> {
 	await b.seedJobsAndEvidence(ctx, seeded, connectors);
 	// After the deploys: a waiting request's plan must be newer than every run on its environment.
 	await seedApprovals(ctx, seeded, connectors);
+	await b.seedAlerts(ctx, seeded);
 
 	const envCount = seeded.reduce((s, p) => s + p.envs.length, 0);
 	console.log("✓ Demo seed complete.");

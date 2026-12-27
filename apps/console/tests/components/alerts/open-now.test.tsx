@@ -81,21 +81,37 @@ describe("OpenNow — its answers", () => {
 	it("filtered to nothing: says so and offers to clear, not 'nothing is wrong'", async () => {
 		h.params = new URLSearchParams("severity=critical");
 		h.handlers["alerts.open"] = async () => page([], false);
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
 		expect(await screen.findByText("No alert matches these filters")).toBeInTheDocument();
 		expect(screen.queryByText("Nothing is wrong right now")).toBeNull();
 	});
 
 	it("first run: says nothing is watching yet, and offers no resolved history", async () => {
 		h.handlers["alerts.open"] = async () => page([], true);
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={0} />, { wrapper: queryWrapper() });
 		expect(await screen.findByText("Nothing is watching yet")).toBeInTheDocument();
 		expect(screen.queryByText("Resolved in the last 7 days")).toBeNull();
 	});
 
+	it("rules on, nothing ever matched: the quiet state with what is watching, not 'nothing is watching'", async () => {
+		// The demo-org report: six recommended rules turned on, no alert raised yet. That is quiet.
+		h.handlers["alerts.open"] = async () => page([], true);
+		render(<OpenNow canRespond watching={6} />, { wrapper: queryWrapper() });
+		expect(await screen.findByText("Nothing is wrong right now")).toBeInTheDocument();
+		expect(screen.getByText("6 rules are watching. An alert appears here the moment one matches.")).toBeInTheDocument();
+		expect(screen.queryByText("Nothing is watching yet")).toBeNull();
+	});
+
+	it("rules not yet known: the quiet state without a count, never 'nothing is watching'", async () => {
+		h.handlers["alerts.open"] = async () => page([], true);
+		render(<OpenNow canRespond watching={null} />, { wrapper: queryWrapper() });
+		expect(await screen.findByText("Nothing is wrong right now")).toBeInTheDocument();
+		expect(screen.getByText("New alerts appear here the moment a rule matches.")).toBeInTheDocument();
+	});
+
 	it("quiet: says nothing is wrong, and keeps the resolved history one click away", async () => {
 		h.handlers["alerts.open"] = async () => page([], false);
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
 		expect(await screen.findByText("Nothing is wrong right now")).toBeInTheDocument();
 		expect(screen.getByText("Resolved in the last 7 days")).toBeInTheDocument();
 	});
@@ -104,7 +120,7 @@ describe("OpenNow — its answers", () => {
 		h.handlers["alerts.open"] = async () => {
 			throw new Error("boom");
 		};
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
 		// A keyset list asks once more before it fails (retryUnlessRefused, after a second).
 		expect(await screen.findByText("Couldn't load the open alerts", {}, { timeout: 4000 })).toBeInTheDocument();
 		expect(screen.queryByText("Nothing is wrong right now")).toBeNull();
@@ -120,7 +136,7 @@ describe("OpenNow — its answers", () => {
 					],
 				}),
 			]);
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
 		expect(await screen.findByText("payments / prod")).toBeInTheDocument();
 		// The row's own word, not the heading's sentence that also says it.
 		expect(screen.getByText("missed", { exact: true })).toBeInTheDocument();
@@ -133,7 +149,7 @@ describe("OpenNow — triage from the keyboard", () => {
 		actions.acknowledgeAlerts.mockResolvedValue(ok([alertRow().id]));
 		actions.resolveAlerts.mockResolvedValue(ok([alertRow().id]));
 		const user = userEvent.setup();
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
 		const option = await screen.findByRole("option");
 		option.focus();
 		await user.keyboard("a");
@@ -145,7 +161,7 @@ describe("OpenNow — triage from the keyboard", () => {
 	it("s snoozes the focused row for 4 hours", async () => {
 		actions.snoozeAlerts.mockResolvedValue(ok([alertRow().id]));
 		const user = userEvent.setup();
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
 		(await screen.findByRole("option")).focus();
 		const before = Date.now();
 		await user.keyboard("s");
@@ -157,7 +173,7 @@ describe("OpenNow — triage from the keyboard", () => {
 
 	it("Enter opens the preview with the summary; Escape closes it", async () => {
 		const user = userEvent.setup();
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
 		(await screen.findByRole("option")).focus();
 		await user.keyboard("{Enter}");
 		expect(screen.getByText("The apply stopped at step 3.")).toBeInTheDocument();
@@ -169,7 +185,7 @@ describe("OpenNow — triage from the keyboard", () => {
 		h.handlers["alerts.open"] = async () =>
 			page([alertRow(), alertRow({ id: "22222222-2222-4222-8222-222222222222", title: "Drift found" })]);
 		const user = userEvent.setup();
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
 		const [first, second] = await screen.findAllByRole("option");
 		first.focus();
 		await user.keyboard("j");
@@ -182,7 +198,7 @@ describe("OpenNow — triage from the keyboard", () => {
 
 	it("a reader who cannot manage alerts gets no triage keys and no actions", async () => {
 		const user = userEvent.setup();
-		render(<OpenNow canRespond={false} />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond={false} watching={1} />, { wrapper: queryWrapper() });
 		(await screen.findByRole("option")).focus();
 		await user.keyboard("aes");
 		expect(actions.acknowledgeAlerts).not.toHaveBeenCalled();
@@ -194,7 +210,7 @@ describe("OpenNow — triage from the keyboard", () => {
 	it("the destination-failing alert cannot be resolved by hand", async () => {
 		h.handlers["alerts.open"] = async () => page([alertRow({ signal: "system.alerts.destination_failing" })]);
 		const user = userEvent.setup();
-		render(<OpenNow canRespond />, { wrapper: queryWrapper() });
+		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
 		(await screen.findByRole("option")).focus();
 		await user.keyboard("e");
 		expect(actions.resolveAlerts).not.toHaveBeenCalled();
