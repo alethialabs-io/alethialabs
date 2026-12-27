@@ -25,6 +25,9 @@ export type CheckPhase = "before" | "after" | "attempt";
 /** The drift window's step (`mode=`): the detail, or the redeploy explanation. */
 export type DriftMode = "detail" | "redeploy";
 
+/** The Exception window's step: the exception itself, or confirming its end (`mode=end`). */
+export type ExceptionMode = "view" | "end";
+
 /** Everything the address says about the view. */
 export interface EvidenceView {
 	/** `<project slug or id>/<environment name>`, or null for "the first row". */
@@ -35,6 +38,8 @@ export interface EvidenceView {
 	/** For the exception window: the job whose exception is shown. */
 	exception: string | null;
 	driftMode: DriftMode;
+	/** For the exception window: which step (`mode=new|end`; the exception itself otherwise). */
+	exceptionMode: ExceptionMode;
 	/** History → Receipt: the window was reached from History, so it shows "‹ History". */
 	fromHistory: boolean;
 }
@@ -64,6 +69,7 @@ export function readView(params: ParamReader): EvidenceView {
 		check: isCheckKey(check) ? check : null,
 		exception: params.get("job"),
 		driftMode: params.get("mode") === "redeploy" ? "redeploy" : "detail",
+		exceptionMode: params.get("mode") === "end" ? "end" : "view",
 		fromHistory: params.get("from") === "history",
 	};
 }

@@ -64,12 +64,13 @@ export function DriftDialog({
 	const resourcesId = useId();
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],
-		successMessage: t("recheckQueued"),
+		outcome: { on: "elsewhere", say: () => t("recheckQueued") },
 		onRefusal: (error) => setRefusal(error.message),
 	});
 	const plan = useActionMutation(planEnvironmentAction, {
 		invalidates: [orpc.evidence.page.key()],
 		onRefusal: (error) => setRefusal(error.message),
+		outcome: { on: "screen" },
 		// The plan is a job with its own page: go there, where it runs and then asks for the apply.
 		onSuccess: (data) => router.push(jobDetailHref(org, data.jobId)),
 	});
