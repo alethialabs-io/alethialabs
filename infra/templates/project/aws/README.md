@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 # AWS project template — tagging (label-at-source) & money-guards
 
 This is the AWS EKS + VPC + RDS + ECR project template. The rest of the config is documented inline
-(one file per concern) and in the per-module READMEs under `modules/`. This README covers the two
+(one file per concern). This README covers the two
 cross-cutting guarantees the BYOC real-apply campaign depends on: **label-at-source tagging** (so a
 guarded sweeper can reclaim exactly one environment) and **plan-failing money-guards** (so an
 automated apply can't accidentally provision an expensive estate).
