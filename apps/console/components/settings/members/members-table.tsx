@@ -13,6 +13,7 @@
 // and cancel all go through `useActionMutation`: each row shows its own pending state, and the
 // list is invalidated when the write settles.
 
+import { YouMark } from "@/components/people/you-mark";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal, Plus, Shield, Users } from "lucide-react";
@@ -350,11 +351,7 @@ function MemberCell({ row }: CellContext<MemberRowView, unknown>) {
       <div className="flex min-w-0 flex-col whitespace-normal">
         <span className="flex items-center gap-1.5 break-words text-foreground">
           {r.name}
-          {r.isYou && (
-            <span className="rounded-full border px-1.5 py-px font-mono text-ui-3xs uppercase tracking-wide text-muted-foreground">
-              {t("you")}
-            </span>
-          )}
+          {r.isYou && <YouMark />}
         </span>
         <span className="break-all font-mono text-ui-2xs text-muted-foreground">
           {r.meta}

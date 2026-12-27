@@ -337,7 +337,6 @@
 		},
 		"roleLabel": "Role",
 		"selectLabel": "Select {name}",
-		"you": "You",
 		"expired": "expired {when}",
 		"expires": "expires {when}",
 		"link": "Link {state}",

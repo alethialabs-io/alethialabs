@@ -59,7 +59,7 @@ vi.mock("@/lib/approvals/context", () => ({
 vi.mock("@/lib/approvals/enterprise-policy", () => ({ enterpriseAgentPolicy: async () => null }));
 vi.mock("@/lib/approvals/deciders", () => ({
 	decidersFor: async (_a: unknown, questions: { key: string }[]) =>
-		new Map(questions.map((q) => [q.key, { names: ["Dana Petrova"], more: 1, partial: false }])),
+		new Map(questions.map((q) => [q.key, { names: ["Dana Petrova"], more: 1, partial: false, viewerAt: null }])),
 }));
 vi.mock("@/lib/authz", () => ({
 	getPdp: () => ({
@@ -175,7 +175,7 @@ describe("the waiting tabs", () => {
 		h.denied = new Set(["p-billing"]);
 		const others = await page("others");
 		expect(others.rows.map((r) => r.id)).toEqual(["a-billing"]);
-		expect(others.rows[0]?.deciders).toEqual({ names: ["Dana Petrova"], more: 1, partial: false });
+		expect(others.rows[0]?.deciders).toEqual({ names: ["Dana Petrova"], more: 1, partial: false, viewerAt: null });
 		const mine = await page("mine");
 		expect(mine.rows.map((r) => r.id)).toEqual(["a-mine"]);
 		expect(mine.rows[0]?.deciders).toBeNull();
