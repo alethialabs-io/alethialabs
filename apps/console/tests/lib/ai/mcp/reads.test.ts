@@ -47,6 +47,7 @@ function deps(over: Partial<Record<keyof ReadDeps, unknown>> = {}): ReadDeps {
 	return {
 		listProjects: unexpected("listProjects"),
 		listJobsPage: unexpected("listJobsPage"),
+		listJobsAttention: unexpected("listJobsAttention"),
 		listApprovalsPage: unexpected("listApprovalsPage"),
 		getApproval: unexpected("getApproval"),
 		listAlertsPage: unexpected("listAlertsPage"),
@@ -156,7 +157,7 @@ describe("list_resources", () => {
 		});
 		const { project_id: _dropped, ...item } = job;
 		expect(result).toMatchObject({ kind: "job", items: [item], truncated: true });
-		expect(listJobsPage).toHaveBeenLastCalledWith({ projectId: P1, environmentId: E1, cursor: undefined, limit: 1 });
+		expect(listJobsPage).toHaveBeenLastCalledWith({ projectId: P1, environmentId: E1, cursor: undefined, limit: 1, driftFound: false });
 
 		// The next call hands the database read the keyset position the first page ended at.
 		listJobsPage.mockResolvedValueOnce({ items: [], nextCursor: null });
@@ -168,7 +169,46 @@ describe("list_resources", () => {
 			environmentId: undefined,
 			cursor: { at: "2026-11-24T10:00:00.000Z", id: "6f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04" },
 			limit: 1,
+			driftFound: false,
 		});
+	});
+
+	it("lists the jobs that need attention as one ranked list, each with its reason, and drift checks that found drift", async () => {
+		const job = {
+			id: "6f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04",
+			type: "DEPLOY",
+			status: "FAILED",
+			project: "api",
+			project_id: P1,
+			environment_id: E1,
+			provider: "aws",
+			created_at: "2026-11-24T10:00:00.000Z",
+			completed_at: "2026-11-24T10:05:00.000Z",
+			attention: "failed" as const,
+		};
+		const listJobsAttention = vi.fn<ReadDeps["listJobsAttention"]>(async () => [job]);
+		const result = await call(deps({ listJobsAttention }), "list_resources", {
+			kind: "job",
+			filter: { project_id: P1, needs_attention: true, drift_found: true },
+		});
+		const { project_id: _dropped, ...item } = job;
+		expect(result).toEqual({ kind: "job", items: [item], truncated: false, next_cursor: null });
+		expect(listJobsAttention).toHaveBeenCalledWith({ projectId: P1, environmentId: undefined, driftFound: true });
+
+		const listJobsPage = vi.fn<ReadDeps["listJobsPage"]>(async () => ({ items: [], nextCursor: null }));
+		await call(deps({ listJobsPage }), "list_resources", { kind: "job", filter: { drift_found: true } });
+		expect(listJobsPage).toHaveBeenLastCalledWith({ projectId: undefined, environmentId: undefined, cursor: undefined, limit: 20, driftFound: true });
+	});
+
+	it("refuses a cursor on the attention list, which is never paged", async () => {
+		const d = deps();
+		const keyset = encodeKeysetCursor({ at: "2026-11-24T10:00:00.000Z", id: "6f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04" });
+		const page = await call(deps({ listJobsPage: vi.fn<ReadDeps["listJobsPage"]>(async () => ({ items: [], nextCursor: keyset })) }), "list_resources", {
+			kind: "job",
+			filter: { limit: 1 },
+		});
+		await expect(call(d, "list_resources", { kind: "job", cursor: page.next_cursor, filter: { needs_attention: true } })).rejects.toMatchObject({ code: "invalid_input" });
+		expect(d.listJobsAttention).not.toHaveBeenCalled();
 	});
 
 	it("answers a job filter that is not a UUID with no jobs, without reading any", async () => {

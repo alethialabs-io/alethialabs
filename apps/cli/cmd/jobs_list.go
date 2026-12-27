@@ -28,7 +28,96 @@ var (
 	jobsListLimit  int
 	jobsListOffset int
 	jobsListAll    bool
+	// jobsListAttention lists the Jobs page's "Needs attention" group instead of the history.
+	jobsListAttention bool
 )
+
+// jobsDriftStatus is the --status value that is not a job status: the drift checks that found drift.
+// The console's Jobs page filters by the same word (JOB_DRIFT_STATUS), and the server matches it with
+// the page's own predicate.
+const jobsDriftStatus = "drift"
+
+// jobsListStatusAllowed reports whether s is a value --status takes: a job status or "drift".
+func jobsListStatusAllowed(s string) bool {
+	return strings.EqualFold(s, jobsDriftStatus) || containsFold(jobStatusValues(), s)
+}
+
+// jobsListWireStatus is s as the server reads it: a job status upper-cased (the column is a Postgres
+// enum compared as text), "drift" as itself.
+func jobsListWireStatus(s string) string {
+	if strings.EqualFold(s, jobsDriftStatus) {
+		return jobsDriftStatus
+	}
+	return strings.ToUpper(s)
+}
+
+// attentionLabels is how each attention reason reads in the table's Why column.
+var attentionLabels = map[string]string{
+	"waiting": "Waiting for approval",
+	"failed":  "Failed, not re-run",
+	"queued":  "Queued, no runner",
+	"drift":   "Drift unanswered",
+}
+
+// jobsAttentionResult is `jobs list --attention`: the jobs that need attention, most urgent first.
+type jobsAttentionResult struct {
+	Jobs []api.ProvisionJob `json:"jobs"`
+}
+
+// Table returns the attention list's rows, the reason first.
+func (r jobsAttentionResult) Table() ui.TableSpec {
+	return ui.TableSpec{Columns: append([]string{"Why"}, jobListColumns...), Rows: attentionRows(r.Jobs, ui.FormatCSV)}
+}
+
+// attentionRows is jobRowsPlain with each job's reason in front.
+func attentionRows(jobs []api.ProvisionJob, outFmt string) [][]string {
+	plain := jobRowsPlain(jobs, outFmt)
+	rows := make([][]string, len(jobs))
+	for i, j := range jobs {
+		why := attentionLabels[j.Attention]
+		if why == "" {
+			why = j.Attention
+		}
+		rows[i] = append([]string{why}, plain[i]...)
+	}
+	return rows
+}
+
+// jobsAttentionEmptyState is what an empty attention list says: nothing waits on anyone.
+const jobsAttentionEmptyState = "Nothing needs attention."
+
+// jobsAttentionLister is the one call `jobs list --attention` makes.
+type jobsAttentionLister interface {
+	GetJobsAttention(status string) (*api.JobsPage, error)
+}
+
+// fetchJobsAttention reads the attention group, narrowed to status when one is given.
+func fetchJobsAttention(client jobsAttentionLister, status string) (jobsAttentionResult, error) {
+	page, err := client.GetJobsAttention(status)
+	if err != nil {
+		return jobsAttentionResult{}, fmt.Errorf("failed to fetch jobs that need attention: %w", err)
+	}
+	result := jobsAttentionResult{Jobs: []api.ProvisionJob{}}
+	if page != nil {
+		result.Jobs = append(result.Jobs, page.Jobs...)
+	}
+	return result, nil
+}
+
+// print writes the attention list on p in p's format; a person reads an empty one as one sentence.
+func (result jobsAttentionResult) print(p *Printer) error {
+	if p.Format != ui.FormatTable {
+		return p.Result(result, nil)
+	}
+	if len(result.Jobs) == 0 {
+		fmt.Fprintln(p.Out, ui.MutedStyle.Render(jobsAttentionEmptyState))
+		return nil
+	}
+	return ui.Render(p.Out, p.Format, ui.TableSpec{
+		Columns: append([]string{"Why"}, jobListColumns...),
+		Rows:    attentionRows(result.Jobs, p.Format),
+	}, result.Jobs)
+}
 
 // jobsListDefaultLimit is the page size when --limit is absent or not positive.
 const jobsListDefaultLimit = 20
@@ -162,19 +251,45 @@ csv it prints one page: --limit sets its size and --offset where it starts. --al
 and prints the whole history, which is what a script that must not miss a job wants.
 
 Under -o json the result is one object: the jobs, the total number that match, the limit and offset
-that were served, and has_more, which says whether another page follows.`,
+that were served, and has_more, which says whether another page follows.
+
+--attention lists only what needs attention, the Jobs page's group, most urgent first: an approval
+request waiting, a failure nobody re-ran, a job queued with no runner taking it, a drift finding nobody
+answered. Each row says why. --status drift lists the drift checks that found drift.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 		// Validated against the generated enum before the request. The server answers a
 		// misspelled status with an empty page, which reads as "you have no jobs" rather than
 		// "you typed PROCESSNG" — and no job can carry a status outside the enum, so refusing
 		// one here can never hide a job that exists.
-		if jobsListStatus != "" && !containsFold(jobStatusValues(), jobsListStatus) {
-			fail(clierr.New(clierr.CodeInvalidFlag, fmt.Sprintf("invalid --status %q (want one of: %s)",
-				jobsListStatus, strings.Join(jobStatusValues(), ", "))))
+		if jobsListStatus != "" && !jobsListStatusAllowed(jobsListStatus) {
+			fail(clierr.New(clierr.CodeInvalidFlag, fmt.Sprintf("invalid --status %q (want one of: %s, %s)",
+				jobsListStatus, strings.Join(jobStatusValues(), ", "), jobsDriftStatus)))
 		}
 		if jobsListOffset < 0 {
 			fail(clierr.New(clierr.CodeInvalidFlag, "--offset cannot be negative"))
+		}
+
+		if jobsListAttention {
+			// One bounded group, so the paging flags have nothing to page.
+			if jobsListOffset > 0 || jobsListAll {
+				fail(clierr.New(clierr.CodeInvalidFlag, "--attention is one short list: it takes no --offset or --all"))
+			}
+			token, err := getAuthToken()
+			if err != nil {
+				fail(err)
+			}
+			var result jobsAttentionResult
+			runSpinner("Fetching jobs that need attention...", func() {
+				result, err = fetchJobsAttention(api.NewClient(token), jobsListWireStatus(jobsListStatus))
+			})
+			if err != nil {
+				fail(err)
+			}
+			if err := result.print(printerFor(cmd)); err != nil {
+				fail(err)
+			}
+			return
 		}
 
 		// Asked before the fetch, because the answer is what gets fetched. A local and not the
@@ -195,7 +310,7 @@ that were served, and has_more, which says whether another page follows.`,
 			// Upper-cased for the wire. The column is a Postgres enum compared as text, so
 			// `success` would match no row — accepting a spelling and then sending it verbatim
 			// would turn a friendly flag into a silent empty page.
-			Status: strings.ToUpper(statusFilter),
+			Status: jobsListWireStatus(statusFilter),
 			Limit:  jobsListLimit,
 			Offset: jobsListOffset,
 			All:    jobsListAll,
@@ -418,7 +533,9 @@ func init() {
 	// this replaced was already a hand-maintained copy of provision_job_status, and a hand-typed
 	// list of a generated set is a list that stops covering it silently.
 	jobsListCmd.Flags().StringVar(&jobsListStatus, "status", "",
-		"Filter by status ("+strings.Join(jobStatusValues(), ", ")+")")
+		"Filter by status ("+strings.Join(jobStatusValues(), ", ")+"), or drift: the drift checks that found drift")
+	jobsListCmd.Flags().BoolVar(&jobsListAttention, "attention", false,
+		"Only the jobs that need attention, most urgent first, each with why (a waiting approval, an unanswered failure, a stuck queue, unanswered drift)")
 	jobsListCmd.Flags().IntVarP(&jobsListLimit, "limit", "n", jobsListDefaultLimit, "Jobs per page (the control plane serves at most 100)")
 	jobsListCmd.Flags().IntVar(&jobsListOffset, "offset", 0, "Skip this many of the newest matching jobs, to print a later page")
 	jobsListCmd.Flags().BoolVar(&jobsListAll, "all", false, "Print every matching job, walking every page")

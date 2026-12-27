@@ -417,6 +417,12 @@ export const LIST_ITEM_SCHEMAS = {
 		provider: nullableString,
 		created_at: timestamp,
 		completed_at: timestamp,
+		attention: z
+			.enum(["waiting", "failed", "queued", "drift"])
+			.optional()
+			.describe(
+				"Why it needs attention, only with filter.needs_attention: waiting (an approval request waits for a person), failed (nothing re-ran it), queued (no runner has taken it), drift (a drift finding nothing answered).",
+			),
 	}),
 	runner: z.strictObject({
 		id: z.string(),
@@ -719,7 +725,7 @@ export const EXTERNAL_TOOLS = {
 	list_resources: {
 		title: "List resources",
 		description:
-			"List the account's projects, jobs, runners, clusters, connectors, verified cloud identities, approval requests or alerts, or the agents the person behind this connection has connected (agent_connection; the one this connection uses has current true). Returns ids and summaries; use get_resource for one item in full. Jobs and approval requests come newest first, alerts by latest activity; filter.status narrows approval requests (pending: the ones waiting for a person) and alerts (open: the ones nobody has taken). Listing an approval request never decides it: only a person can, at its approve_url. Listing an alert never acknowledges, snoozes or resolves it. Listing agent connections never revokes one: a person does that in the console. A page holds filter.limit items (default 20, at most 50); when next_cursor is not null, pass it as cursor, with the same kind and filter, to read the next page. Never returns credentials.",
+			"List the account's projects, jobs, runners, clusters, connectors, verified cloud identities, approval requests or alerts, or the agents the person behind this connection has connected (agent_connection; the one this connection uses has current true). Returns ids and summaries; use get_resource for one item in full. Jobs and approval requests come newest first, alerts by latest activity; filter.needs_attention lists the jobs that need attention instead (a waiting approval, an unanswered failure, a stuck queue, unanswered drift), and filter.drift_found the drift checks that found drift; filter.status narrows approval requests (pending: the ones waiting for a person) and alerts (open: the ones nobody has taken). Listing an approval request never decides it: only a person can, at its approve_url. Listing an alert never acknowledges, snoozes or resolves it. Listing agent connections never revokes one: a person does that in the console. A page holds filter.limit items (default 20, at most 50); when next_cursor is not null, pass it as cursor, with the same kind and filter, to read the next page. Never returns credentials.",
 		kind: "read",
 		scope: "read",
 		group: "resources",
@@ -748,6 +754,13 @@ export const EXTERNAL_TOOLS = {
 						.describe(
 							"Only approval requests or alerts in these statuses: an approval status for approval requests, an alert status (open, acknowledged, snoozed, resolved) for alerts. Default every status.",
 						),
+					needs_attention: z
+						.boolean()
+						.optional()
+						.describe(
+							"Jobs only: just the jobs that need attention, the Jobs page's group, most urgent first, each with its attention reason. One short list: never paged, and limit does not apply.",
+						),
+					drift_found: z.boolean().optional().describe("Jobs only: just the drift checks that found drift."),
 					limit: z.number().int().positive().max(50).optional().describe("How many items to return, 1 to 50. Default 20."),
 				})
 				.optional(),

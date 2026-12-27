@@ -488,6 +488,35 @@ func TestGetJobs_PaginationQuery(t *testing.T) {
 	}
 }
 
+// TestGetJobsAttention_Query: the attention list always asks for attention=true, with a status only
+// when one is given, and decodes each job's reason.
+func TestGetJobsAttention_Query(t *testing.T) {
+	tests := []struct {
+		name      string
+		status    string
+		wantQuery string
+	}{
+		{name: "every status", wantQuery: "attention=true"},
+		{name: "drift found", status: "drift", wantQuery: "attention=true&status=drift"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got capture
+			client := newCapturingClient(t, &got, `{"jobs":[{"id":"j1","status":"FAILED","attention":"failed"}],"total":1,"limit":1,"offset":0}`)
+			page, err := client.GetJobsAttention(tt.status)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.query != tt.wantQuery {
+				t.Errorf("expected query %q, got %q", tt.wantQuery, got.query)
+			}
+			if len(page.Jobs) != 1 || page.Jobs[0].Attention != "failed" {
+				t.Errorf("expected one job whose attention is failed, got %+v", page.Jobs)
+			}
+		})
+	}
+}
+
 // TestListActivity_LimitQuery covers the optional activity page-size branch.
 func TestListActivity_LimitQuery(t *testing.T) {
 	tests := []struct {

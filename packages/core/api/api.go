@@ -178,6 +178,9 @@ type ProvisionJob struct {
 	// List-only display fields (GET /api/jobs); absent on the single-job GET.
 	ProjectName string `json:"project_name,omitempty"`
 	RunnerName  string `json:"runner_name,omitempty"`
+	// Attention is why the job needs attention — waiting, failed, queued or drift — and is set only
+	// on the list GetJobsAttention returns (the Jobs page's "Needs attention" group).
+	Attention string `json:"attention,omitempty"`
 }
 
 // JobsPage is one page of GET /api/jobs.
@@ -921,6 +924,24 @@ func (c *Client) GetJobs(status string, limit, offset int) (*JobsPage, error) {
 	var page JobsPage
 	if err := c.doGet(endpoint, &page); err != nil {
 		return nil, fmt.Errorf("failed to get jobs: %w", err)
+	}
+	return &page, nil
+}
+
+// GetJobsAttention returns the jobs that need attention, ranked by the Jobs page's own rule: an
+// approval request waiting, a failure nobody re-ran, a job queued with no runner taking it, a drift
+// finding nobody answered. Each job's Attention says which. One bounded list, never paged. status, when
+// set, narrows it (a job status, or "drift").
+func (c *Client) GetJobsAttention(status string) (*JobsPage, error) {
+	params := url.Values{}
+	params.Set("attention", "true")
+	if status != "" {
+		params.Set("status", status)
+	}
+	endpoint := fmt.Sprintf("%s/jobs?%s", c.baseURL, params.Encode())
+	var page JobsPage
+	if err := c.doGet(endpoint, &page); err != nil {
+		return nil, fmt.Errorf("failed to get jobs that need attention: %w", err)
 	}
 	return &page, nil
 }

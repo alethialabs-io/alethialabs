@@ -26,7 +26,7 @@ import {
 	readJobLogWindow,
 } from "@/lib/jobs/log-reads";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
-import { type JobsFilterQuery, queryJobsPage } from "@/lib/queries/jobs";
+import { type JobsFilterQuery, queryJobsAttention, queryJobsPage } from "@/lib/queries/jobs";
 import {
 	KEYSET_DEFAULT_LIMIT,
 	KEYSET_MAX_LIMIT,
@@ -78,6 +78,17 @@ export async function readJobsPage(q: JobsQuery = {}, page: Partial<KeysetPageRe
 	return withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) =>
 		queryJobsPage(tx, { visible, projectId }, filters, { cursor: page.cursor, limit: pageLimit(page.limit) }),
 	);
+}
+
+/**
+ * The jobs that need attention (the page's pinned group, `queryJobsAttention`), under the same
+ * visibility scope and filters as {@link readJobsPage}. Bounded by the rule's candidate cap.
+ */
+export async function readJobsAttention(q: JobsQuery = {}) {
+	const actor = await authorize("view", { type: "job" });
+	const visible = await jobVisibleTo(actor);
+	const { projectId, ...filters } = q;
+	return withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) => queryJobsAttention(tx, { visible, projectId }, filters));
 }
 
 /**
