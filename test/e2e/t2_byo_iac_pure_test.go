@@ -561,3 +561,22 @@ func TestByoIacPostureDetail(t *testing.T) {
 		t.Errorf("an empty posture renders %q, want []", got)
 	}
 }
+
+// TestByoIacFloorOnlySkip: the leg stands down on exactly the floor-only clouds, with their reason,
+// and on no cloud that has a drift module wired.
+func TestByoIacFloorOnlySkip(t *testing.T) {
+	for name, reason := range t2FloorOnly {
+		got, skip := byoIacFloorOnlySkip(" " + strings.ToUpper(name) + " ")
+		if !skip || got != reason {
+			t.Errorf("%s: skip=%t reason=%q, want the t2FloorOnly reason", name, skip, got)
+		}
+		if _, wired := byoIacProbeResourceType[name]; wired {
+			t.Errorf("%s is floor-only yet has a BYO-IaC drift module wired; take it out of t2FloorOnly", name)
+		}
+	}
+	for cloud := range byoIacProbeResourceType {
+		if _, skip := byoIacFloorOnlySkip(cloud); skip {
+			t.Errorf("%s has a drift module but the leg skips it", cloud)
+		}
+	}
+}
