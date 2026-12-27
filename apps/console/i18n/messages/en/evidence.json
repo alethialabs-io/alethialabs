@@ -5,7 +5,7 @@
 	},
 	"error": {
 		"title": "Evidence didn't load",
-		"description": "We couldn't read your evidence just now. The rest of the console still works, and nothing recorded was changed.",
+		"description": "Couldn't read your evidence just now. The rest of the console still works, and nothing recorded was changed.",
 		"retry": "Try again"
 	},
 	"empty": {

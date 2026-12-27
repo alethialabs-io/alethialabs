@@ -5,7 +5,7 @@
 	},
 	"error": {
 		"title": "Alerts didn't load",
-		"description": "We couldn't read your alerts just now. The rest of the console still works, and your policies and channels are unchanged.",
+		"description": "Couldn't read your alerts just now. The rest of the console still works, and your policies and channels are unchanged.",
 		"retry": "Try again"
 	},
 	"page": {
