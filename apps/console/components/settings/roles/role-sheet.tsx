@@ -315,7 +315,8 @@ export function RoleSheet({
 							type="button"
 							size="sm"
 							// An edit with nothing changed has nothing to save; a create always does.
-							disabled={!canManage || save.isPending || (isEdit && !dirty)}
+							disabled={!canManage || (isEdit && !dirty)}
+							pending={save.isPending}
 							onClick={() => void form.handleSubmit(onSubmit)()}
 						>
 							{save.isPending ? t("saving") : isEdit ? t("saveChanges") : t("create")}

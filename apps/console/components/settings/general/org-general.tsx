@@ -453,7 +453,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                 variant="outline"
                 size="sm"
                 aria-label={t("leaveLabel")}
-                disabled={leave.isPending}
+                pending={leave.isPending}
                 onClick={() => setConfirmingLeave(true)}
               >
                 {leave.isPending ? t("leaving") : t("leave")}
@@ -481,7 +481,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                 variant="outline"
                 size="sm"
                 aria-label={t("deleteLabel")}
-                disabled={remove.isPending}
+                pending={remove.isPending}
                 onClick={() => setConfirmingDelete(true)}
               >
                 {remove.isPending ? t("deleting") : t("delete")}

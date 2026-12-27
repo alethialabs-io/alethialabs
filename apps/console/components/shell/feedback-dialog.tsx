@@ -181,7 +181,7 @@ export function FeedbackDialog({ open, onOpenChange }: FeedbackDialogProps) {
 					<FormRootError form={form} />
 
 					<DialogFooter>
-						<Button type="submit" disabled={send.isPending} aria-busy={send.isPending}>
+						<Button type="submit" pending={send.isPending}>
 							{send.isPending ? t("sending") : t("send")}
 						</Button>
 					</DialogFooter>

@@ -244,7 +244,7 @@ function ProjectGeneralForm({
                 variant="outline"
                 size="sm"
                 aria-label={t("deleteLabel")}
-                disabled={remove.isPending}
+                pending={remove.isPending}
                 onClick={() => setConfirmingDelete(true)}
               >
                 {remove.isPending ? t("deleting") : t("delete")}
