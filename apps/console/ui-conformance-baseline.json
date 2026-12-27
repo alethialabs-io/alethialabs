@@ -15,8 +15,8 @@
 	},
 	"totals": {
 		"routes": 49,
-		"redirectOnly": 4,
-		"real": 45,
+		"redirectOnly": 5,
+		"real": 44,
 		"predicates": 47,
 		"scoredHere": 24,
 		"live": 21,
@@ -122,12 +122,12 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 45,
+			"pass": 44,
 			"fail": 0,
-			"na": 4,
+			"na": 5,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 4
+				"redirect-only": 5
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -137,25 +137,25 @@
 			"instrument": "check-route-states",
 			"owner": null,
 			"pass": 44,
-			"fail": 1,
-			"na": 4,
+			"fail": 0,
+			"na": 5,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 4
+				"redirect-only": 5
 			},
 			"notMeasuredReasons": {},
-			"score": 0.9778
+			"score": 1
 		},
 		"S3": {
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 45,
+			"pass": 44,
 			"fail": 0,
-			"na": 4,
+			"na": 5,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 4
+				"redirect-only": 5
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -164,12 +164,12 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 45,
+			"pass": 44,
 			"fail": 0,
-			"na": 4,
+			"na": 5,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 4
+				"redirect-only": 5
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -178,12 +178,12 @@
 			"family": "T",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 45,
+			"pass": 44,
 			"fail": 0,
-			"na": 4,
+			"na": 5,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 4
+				"redirect-only": 5
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -2149,11 +2149,11 @@
 				"S": {
 					"instrumented": 4,
 					"of": 4,
-					"pass": 3,
-					"fail": 1,
+					"pass": 4,
+					"fail": 0,
 					"na": 0,
 					"notMeasured": 0,
-					"score": 0.75
+					"score": 1
 				},
 				"T": {
 					"instrumented": 7,
@@ -2202,11 +2202,11 @@
 				}
 			},
 			"overall": {
-				"pass": 36,
-				"fail": 1,
+				"pass": 37,
+				"fail": 0,
 				"na": 3,
 				"notMeasured": 5,
-				"score": 0.973
+				"score": 1
 			}
 		},
 		{
@@ -2881,23 +2881,23 @@
 		},
 		{
 			"route": "/[org]/~/settings/connected",
-			"redirectOnly": false,
+			"redirectOnly": true,
 			"families": {
 				"S": {
 					"instrumented": 4,
 					"of": 4,
-					"pass": 4,
+					"pass": 0,
 					"fail": 0,
-					"na": 0,
+					"na": 4,
 					"notMeasured": 0,
-					"score": 1
+					"score": null
 				},
 				"T": {
 					"instrumented": 7,
 					"of": 7,
-					"pass": 3,
+					"pass": 2,
 					"fail": 0,
-					"na": 1,
+					"na": 2,
 					"notMeasured": 3,
 					"score": 1
 				},
@@ -2939,9 +2939,9 @@
 				}
 			},
 			"overall": {
-				"pass": 16,
+				"pass": 11,
 				"fail": 0,
-				"na": 8,
+				"na": 13,
 				"notMeasured": 21,
 				"score": 1
 			}
@@ -9095,8 +9095,7 @@
 		{
 			"route": "/[org]/~/jobs/[id]",
 			"predicate": "S2",
-			"verdict": "FAIL",
-			"detail": "two widths: AppShell max-w-[1200px] and the page's max-w-4xl"
+			"verdict": "PASS"
 		},
 		{
 			"route": "/[org]/~/jobs/[id]",
@@ -11767,27 +11766,32 @@
 		{
 			"route": "/[org]/~/settings/connected",
 			"predicate": "S1",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/[org]/~/settings/connected",
 			"predicate": "S2",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/[org]/~/settings/connected",
 			"predicate": "S3",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/[org]/~/settings/connected",
 			"predicate": "S4",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/[org]/~/settings/connected",
 			"predicate": "T1",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/[org]/~/settings/connected",
