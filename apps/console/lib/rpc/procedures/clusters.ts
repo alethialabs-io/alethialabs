@@ -68,7 +68,6 @@ export interface ClusterData {
 		created_at: string;
 		cluster_name: string | null;
 		cluster_endpoint: string | null;
-		cluster_arn: string | null;
 		cluster_version: string | null;
 		/** The Kubernetes version the cluster installs, for display. On Hetzner this is the Talos
 		 *  pin whatever `cluster_version` holds, because Hetzner never reads that field (#5366);
@@ -89,8 +88,6 @@ export interface ClusterData {
 		name: string;
 		engine: string | null;
 		endpoint: string | null;
-		reader_endpoint: string | null;
-		master_credentials_secret_arn: string | null;
 		status: string;
 	}[];
 	project_caches: {
@@ -163,7 +160,6 @@ export async function readClusters(actor: Actor): Promise<ClusterData[]> {
 				cluster_environment_id: projectCluster.environment_id,
 				cluster_name: projectCluster.cluster_name,
 				cluster_endpoint: projectCluster.cluster_endpoint,
-				cluster_outputs: projectCluster.provider_outputs,
 				cluster_version: projectCluster.cluster_version,
 				argocd_url: projectCluster.argocd_url,
 				cluster_status: projectCluster.status,
@@ -222,8 +218,6 @@ export async function readClusters(actor: Actor): Promise<ClusterData[]> {
 					name: projectDatabases.name,
 					engine: projectDatabases.engine,
 					endpoint: projectDatabases.endpoint,
-					reader_endpoint: projectDatabases.reader_endpoint,
-					provider_outputs: projectDatabases.provider_outputs,
 					status: projectDatabases.status,
 				})
 				.from(projectDatabases)
@@ -287,7 +281,6 @@ export async function readClusters(actor: Actor): Promise<ClusterData[]> {
 					created_at: r.cluster_created_at.toISOString(),
 					cluster_name: r.cluster_name,
 					cluster_endpoint: r.cluster_endpoint,
-					cluster_arn: r.cluster_outputs?.arn ?? null,
 					cluster_version: r.cluster_version,
 					k8s_version: displayedK8sVersion(r.provider, r.cluster_version),
 					argocd_url: r.argocd_url,
@@ -297,10 +290,7 @@ export async function readClusters(actor: Actor): Promise<ClusterData[]> {
 				},
 				project_databases: dbRows
 					.filter((d) => d.environment_id === r.cluster_environment_id)
-					.map(({ environment_id: _e, provider_outputs, ...db }) => ({
-						...db,
-						master_credentials_secret_arn: provider_outputs?.secret_ref ?? null,
-					})),
+					.map(({ environment_id: _e, ...db }) => db),
 				project_caches: cacheRows
 					.filter((c) => c.environment_id === r.cluster_environment_id)
 					.map(({ environment_id: _e, ...c }) => c),
