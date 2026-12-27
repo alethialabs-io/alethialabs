@@ -71,9 +71,11 @@ afterEach(() => {
 
 describe("the connections table's Added cell (#418 on /connectors)", () => {
 	it("the server render says who added the connection and carries no relative time", () => {
-		const html = renderToString(table());
-		expect(html).toContain("You");
-		expect(html).not.toMatch(/ago|minute/);
+		const server = document.createElement("div");
+		server.innerHTML = renderToString(table());
+		// The visible text is the <time>; the invisible sizer beside it (aria-hidden) only holds the width.
+		const time = server.querySelector(`time[datetime="${ROW.added.at}"]`);
+		expect(time?.textContent).toBe("You");
 	});
 
 	it("hydrates without a mismatch when the clock crosses a boundary, then says how long ago", async () => {
