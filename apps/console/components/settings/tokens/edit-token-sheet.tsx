@@ -132,7 +132,7 @@ function EditTokenSheetBody({
 								<Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={() => handleOpenChange(false)}>
 									{t("editSheet.cancel")}
 								</Button>
-								<Button type="submit" form="edit-service-token" size="sm" disabled={save.isPending} aria-busy={save.isPending}>
+								<Button type="submit" form="edit-service-token" size="sm" pending={save.isPending}>
 									{save.isPending ? t("editSheet.saving") : t("editSheet.save")}
 								</Button>
 							</>

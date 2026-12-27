@@ -309,7 +309,7 @@ export function ByoAdmissionSheet({
 						<Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
 							{t("cancel")}
 						</Button>
-						<Button type="submit" size="sm" disabled={save.isPending || !formState.isDirty || turningOnBlocked}>
+						<Button type="submit" size="sm" disabled={!formState.isDirty || turningOnBlocked} pending={save.isPending}>
 							{t("save")}
 						</Button>
 					</div>
