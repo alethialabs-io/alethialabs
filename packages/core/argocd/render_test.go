@@ -493,6 +493,7 @@ func TestRender_MetricsServerPerCloud(t *testing.T) {
 	}{
 		{"aws", true, "EKS does not deploy metrics-server by default"},
 		{"hetzner", true, "bare Talos ships no metrics-server"},
+		{"civo", true, "a Civo cluster created with no marketplace applications ships no metrics-server"},
 		{"gcp", false, "GKE ships it as an addonmanager Reconcile-mode managed addon"},
 		{"azure", false, "AKS ships an AKS-managed one with a VPA sidecar"},
 		{"alibaba", false, "ACK ships it as a system component in kube-system"},
