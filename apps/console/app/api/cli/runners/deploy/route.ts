@@ -4,6 +4,7 @@
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { authorizeCli } from "@/lib/authz/guard";
 import { signedJob } from "@/lib/db/signed-job";
+import { requestedViaOf } from "@/lib/jobs/requested-via";
 import {
 	assertRunnerInOrg,
 	personalRunnerArm,
@@ -209,6 +210,8 @@ async function handlePost(req: Request) {
 				cloud_identity_id: identityId.data,
 				job_type: "DEPLOY_RUNNER",
 				initiated_by: "user",
+				// This route does not bind its actor, so it names the surface itself (Jobs S4).
+				requested_via: requestedViaOf(actor),
 				config_snapshot: configSnapshot,
 				status: "QUEUED",
 				assigned_runner_id: assigned_runner_id || null,
