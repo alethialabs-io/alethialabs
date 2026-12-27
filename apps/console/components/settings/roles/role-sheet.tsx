@@ -120,7 +120,7 @@ export function RoleSheet({
 
 	const save = useActionMutation(saveRole, {
 		invalidates: [orpc.members.key()],
-		successMessage: () => (isEdit ? t("updated") : t("created")),
+		outcome: { on: "screen" },
 		form: { instance: form, fields: ROLE_FIELDS },
 		onSuccess: () => {
 			form.reset(form.getValues());

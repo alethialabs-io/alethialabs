@@ -211,7 +211,7 @@ export function AccessManager({
 
   const revocation = useActionMutation(revokeGrant, {
     invalidates: GRANT_READS,
-    successMessage: t("revoked"),
+    outcome: { on: "screen" },
   });
   /** The grant a revoke is in flight for: its row menu is closed until it settles. */
   const revokingId = revocation.isPending ? revocation.variables?.id : undefined;
@@ -653,7 +653,7 @@ function GrantBuilder({
 
   const grant = useActionMutation(assignGrant, {
     invalidates: GRANT_READS,
-    successMessage: t("granted"),
+    outcome: { on: "screen" },
     form: { instance: form, fields: GRANT_FIELDS },
     onRefusal: (error) =>
       form.setError("root.server", { type: "server", message: error.message }),
