@@ -49,7 +49,15 @@ describeIfDb("pending exceptions and the exception limit", () => {
 		});
 		await db
 			.insert(projectEnvironments)
-			.values({ id: ENV_ID, project_id: PROJECT_ID, user_id: USER_ID, name: "prod", stage: "production", is_default: true });
+			.values({
+				id: ENV_ID,
+				project_id: PROJECT_ID,
+				user_id: USER_ID,
+				org_id: ORG_ID,
+				name: "prod",
+				stage: "production",
+				is_default: true,
+			});
 		const base = { user_id: USER_ID, org_id: ORG_ID, project_id: PROJECT_ID, environment_id: ENV_ID, config_snapshot: {} };
 		await db.insert(jobs).values([
 			{ ...base, id: RENEWED_JOB, job_type: "DEPLOY" },

@@ -315,7 +315,7 @@ describeIfDb("acting on a project's job takes the project's permission for its o
 	it("renewing takes deploy on the project, counts from the current end, and waits for the next deploy", async () => {
 		const [env] = await getServiceDb()
 			.insert(projectEnvironments)
-			.values({ project_id: P, user_id: ADMIN, org_id: ORG, name: `it-renew-${randomUUID().slice(0, 8)}` })
+			.values({ project_id: P, user_id: ADMIN, org_id: ORG, name: `it-renew-${randomUUID().slice(0, 8)}`, is_default: true })
 			.returning({ id: projectEnvironments.id });
 		if (!env) throw new Error("environment not seeded");
 		const currentEnd = new Date(Date.now() + 2 * 86_400_000);
