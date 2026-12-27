@@ -60,6 +60,10 @@ function provider(idKey: string, secretKey: string): ProviderCredentials | null 
  *  - /email-otp/send-verification-otp  — OTP issuance (email-bomb + fresh-guess surface)
  *  - /email-otp/verify-email           — email-confirmation OTP verify
  *
+ * These buckets are per client address. The per-EMAIL-address bounds on sending and checking a
+ * code, and the limits on the sign-in request action, are lib/auth/email-step-limits.ts; they obey
+ * the same `enabled` switch.
+ *
  * NOTE: this only covers paths served by Better Auth's catch-all handler
  * (/api/auth/[...all]). The custom CLI device-code routes (/api/auth/cli/{exchange,
  * refresh,generate}) are separate Next route handlers that never pass through this
