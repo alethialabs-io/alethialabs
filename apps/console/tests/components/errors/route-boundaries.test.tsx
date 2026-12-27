@@ -94,9 +94,7 @@ describe("region boundaries (#7741)", () => {
 		expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
 		// Cause, then consequence: a region that failed says what it could not read and what that
 		// did NOT do. Never the raw error message, which can carry server detail.
-		// The page lanes' own boundaries (jobs, alerts, approvals, evidence, connectors) still say "We couldn't" until
-		// their lanes adopt the failure rules; the rest say "Couldn't".
-		const sentence = screen.getByText(/^(?:We c|C)ouldn't (read|load) .+ just now\. .+\.$/);
+		const sentence = screen.getByText(/^Couldn't (read|load) .+ just now\. .+\.$/);
 		expect(sentence).toBeInTheDocument();
 		expect(screen.queryByText("boom")).toBeNull();
 		expect(screen.getByText("ref d1g3st")).toHaveClass("font-mono");
