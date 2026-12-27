@@ -9,12 +9,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ApprovalsSkeleton } from "@/components/approvals/approvals-skeleton";
-import {
-	APPROVAL_PANE_MEASURE,
-	APPROVALS_LIST,
-	APPROVALS_SPLIT,
-	APPROVALS_WIDE_QUERY,
-} from "@/components/approvals/layout";
+import { APPROVAL_PANE_MEASURE, APPROVALS_SPLIT, APPROVALS_WIDE_QUERY, WORKSPACE_LIST } from "@/components/approvals/layout";
 
 /** The classes of `el`, as a set. */
 const classes = (el: Element | null | undefined) => new Set((el?.getAttribute("class") ?? "").split(/\s+/));
@@ -30,7 +25,7 @@ describe("the approvals inbox frame", () => {
 	});
 
 	it("the list keeps a fixed width beside the pane (the Jobs widths) and never shrinks; the pane takes the rest", () => {
-		expect(APPROVALS_LIST.split(" ")).toEqual(expect.arrayContaining(["md:shrink-0", "md:w-[300px]", "lg:w-[22rem]", "xl:w-[24rem]", "2xl:w-[440px]"]));
+		expect(WORKSPACE_LIST.split(" ")).toEqual(expect.arrayContaining(["md:shrink-0", "md:w-[300px]", "lg:w-[22rem]", "xl:w-[24rem]", "2xl:w-[440px]"]));
 		expect(APPROVAL_PANE_MEASURE.split(" ")).toEqual(expect.arrayContaining(["flex-1", "min-w-0"]));
 	});
 

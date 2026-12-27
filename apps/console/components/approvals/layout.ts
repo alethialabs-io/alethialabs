@@ -41,9 +41,6 @@ export const READING_MEASURE = "max-w-[72rem]";
  */
 export const APPROVALS_SPLIT = `${WORKSPACE_ROW} gap-4 md:items-start`;
 
-/** The list's column: the whole width on a phone, then the Jobs list's widths. */
-export const APPROVALS_LIST = WORKSPACE_LIST;
-
 /** The open request in the inbox: the rest of the row, narrow enough to read. */
 export const APPROVAL_PANE_MEASURE = `${WORKSPACE_PANE} ${READING_MEASURE}`;
 

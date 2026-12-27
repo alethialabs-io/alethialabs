@@ -6,7 +6,7 @@ import { cn } from "@repo/ui/utils";
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
-import { APPROVAL_PANE_MEASURE, APPROVAL_REVIEW_MEASURE, APPROVALS_LIST, APPROVALS_SPLIT } from "./layout";
+import { APPROVAL_PANE_MEASURE, APPROVAL_REVIEW_MEASURE, APPROVALS_SPLIT, WORKSPACE_LIST } from "./layout";
 
 /**
  * The loading form of the approvals inbox, in the boxes it renders: the one-row `ListToolbar` (a search
@@ -18,7 +18,7 @@ export function ApprovalsSkeleton() {
 		<SkeletonRoot className="space-y-4" data-skeleton="approvals" inert>
 			<ListToolbarSkeleton facets={3} />
 			<div className={APPROVALS_SPLIT}>
-				<div className={cn(APPROVALS_LIST, "space-y-px overflow-hidden rounded-md border")}>
+				<div className={cn(WORKSPACE_LIST, "space-y-px overflow-hidden rounded-md border")}>
 					<div className="border-b p-2">
 						<Skeleton className="h-8 w-full" />
 					</div>

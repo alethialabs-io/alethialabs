@@ -4,7 +4,7 @@
 // Which org routes are a workspace (full-bleed) and which keep the shell's one content frame.
 
 import { describe, expect, it } from "vitest";
-import { APPROVAL_PANE_MEASURE, APPROVALS_LIST, APPROVALS_SPLIT, WORKSPACE_PANE, WORKSPACE_ROW } from "@/components/approvals/layout";
+import { APPROVAL_PANE_MEASURE, APPROVALS_SPLIT, WORKSPACE_LIST, WORKSPACE_PANE, WORKSPACE_ROW } from "@/components/approvals/layout";
 import { EVIDENCE_LIST, EVIDENCE_PANE, EVIDENCE_SPLIT } from "@/components/evidence/layout";
 import { isFullBleedOrgRoute } from "@/components/shell/content-frame";
 
@@ -40,7 +40,7 @@ describe("the list-and-pane workspaces agree", () => {
 	});
 
 	it("Evidence's list column is the Approvals inbox's, at every breakpoint, and both panes take the rest", () => {
-		expect(contains(EVIDENCE_LIST, APPROVALS_LIST)).toBe(true);
+		expect(contains(EVIDENCE_LIST, WORKSPACE_LIST)).toBe(true);
 		expect(contains(EVIDENCE_PANE, WORKSPACE_PANE)).toBe(true);
 		expect(contains(APPROVAL_PANE_MEASURE, WORKSPACE_PANE)).toBe(true);
 	});
