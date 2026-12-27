@@ -3370,6 +3370,13 @@ jobs:
       - name: hcloud sweeper reports what it cannot attribute (imager upload helpers)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e/hcloud-cleanup.sh --self-test
+      # The civo sweeper (#10057): scope refused unless it is one run's exact cluster name, the run's
+      # PVC volumes deleted (Civo keeps them after the cluster goes, and they block the network),
+      # nothing of another run touched, VERIFY_ONLY deletes nothing, and a list that did not answer
+      # is exit 4, never clean. Hermetic: `curl` is stubbed.
+      - name: civo sweeper (scope, volumes, verify-only, unanswered lists)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e/civo-cleanup.sh --self-test
       # ── The four-state probe contract, and the reason all five sweepers are asserted here now.
       #
       # Every cloud verified teardown with `<cli> … 2>/dev/null | tr | grep -v '^$' || true`. Three

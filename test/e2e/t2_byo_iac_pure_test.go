@@ -412,9 +412,10 @@ func TestByoIacDefaultsResolvePerProvider(t *testing.T) {
 
 // TestByoIacProbeResourceTypeCoversEveryT2Provider is the cloud-parity ratchet: the leg must be
 // wired for every provider the T2 harness itself supports, or a cloud silently has no BYO proof
-// while the board reports the feature shipped.
+// while the board reports the feature shipped. A floor-only cloud (t2FloorOnly) is exempt: the
+// nightly gate refuses the byo-iac dimension there before anything is built.
 func TestByoIacProbeResourceTypeCoversEveryT2Provider(t *testing.T) {
-	for _, provider := range strings.Split(t2SupportedProviders(), ", ") {
+	for _, provider := range t2FullSurfaceProviderNames() {
 		provider = strings.TrimSpace(provider)
 		if provider == "" {
 			continue

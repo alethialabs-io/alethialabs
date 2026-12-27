@@ -504,7 +504,9 @@ func AssertCLIDemoBeatFlagsAreRegistered(ctx context.Context, t *testing.T, run 
 		t.Fatal("cli-demo: no binary under test — the flag check cannot ask the command tree anything, " +
 			"and reporting that as \"no problems found\" is the failure it exists to prevent")
 	}
-	providers := t2ProviderNames()
+	// A floor-only cloud (t2FloorOnly) is never driven by the CLI demo — the nightly gate refuses
+	// every dimension but the floor there — so it has no connector row to check.
+	providers := t2FullSurfaceProviderNames()
 	if len(providers) == 0 {
 		t.Fatal("cli-demo: t2ProviderTable is empty — the flag check would examine no invocation at all")
 	}

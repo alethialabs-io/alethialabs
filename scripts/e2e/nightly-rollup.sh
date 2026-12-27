@@ -1156,6 +1156,7 @@ derive() {
 			gcp) printf '%s\n' "| gcp | \`E2E_GCP_WIF_PROVIDER\` **and** \`E2E_GCP_SA_EMAIL\` — from \`infra/gcp-e2e\` |" ;;
 			azure) printf '%s\n' "| azure | \`E2E_AZURE_CLIENT_ID\`, \`E2E_AZURE_TENANT_ID\`, \`E2E_AZURE_SUBSCRIPTION_ID\`, \`ALETHIA_E2E_AZURE_ADMIN_GROUP_OBJECT_ID\` — from \`infra/azure-e2e\` |" ;;
 			alibaba) printf '%s\n' "| alibaba | \`E2E_ALIBABA_ROLE_ARN\` **and** \`E2E_ALIBABA_OIDC_PROVIDER_ARN\` — from \`infra/alibaba-e2e\` |" ;;
+			civo) printf '%s\n' "| civo | \`CIVO_TOKEN\` (repo **secret**) — the Civo API key |" ;;
 			# A cloud the catalog newly offers, before anyone wrote its row: still NAMED, never dropped.
 			*) printf '%s\n' "| ${s} | its gate secret/var — see the gate \`case\` in \`.github/workflows/e2e-nightly.yml\` |" ;;
 			esac

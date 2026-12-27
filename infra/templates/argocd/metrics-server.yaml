@@ -21,11 +21,15 @@
                    (docs.aws.amazon.com/eks/latest/userguide/metrics-server.html).
          hetzner — bare Talos ships no metrics-server; the --kubelet-insecure-tls value below
                    exists precisely because Talos kubelets serve self-signed certs.
+         civo    — Civo installs metrics-server only as a marketplace application, and
+                   infra/templates/project/civo asks for none. Measured on the template's floor
+                   proof of 2026-12-27: a cluster created with no applications has no
+                   metrics-server Deployment and no v1beta1.metrics.k8s.io APIService.
 
        render.go drops an empty render, so the `if` is the whole gate. Changing this set means
        changing metricsServerProviders in test/e2e/argocd_assert.go — the e2e expected-app set
        is derived, and it would otherwise wait forever for an Application nobody installed. */}}
-{{- if or (eq .Provider "aws") (eq .Provider "hetzner") }}
+{{- if or (eq .Provider "aws") (eq .Provider "hetzner") (eq .Provider "civo") }}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

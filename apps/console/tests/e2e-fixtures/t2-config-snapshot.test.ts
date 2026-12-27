@@ -96,6 +96,7 @@ const REGION_FOR: Record<string, string> = {
 	gcp: "europe-west3",
 	azure: "germanywestcentral",
 	alibaba: "eu-central-1",
+	civo: "FRA1",
 };
 // The COMPONENT-shape fixture (#1974). Deliberately a second file, and deliberately AWS: the
 // canonical fixture above is Hetzner, where hetznerDataServicesToAddOns() folds every database /

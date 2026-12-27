@@ -1252,10 +1252,13 @@ func ValidateCLIDemoBeats() error {
 //
 // What it CANNOT ask is whether a flag is registered — that question needs the binary, and it is
 // asked before spend by AssertCLIDemoBeatFlagsAreRegistered.
+//
+// A floor-only cloud (t2FloorOnly) is left out: the nightly gate refuses the cli-demo dimension
+// there before anything is built, so it has no question here to answer yet.
 func cliDemoProviderAxisProblems() []string {
 	var problems []string
 
-	providers := t2ProviderNames()
+	providers := t2FullSurfaceProviderNames()
 	if len(providers) == 0 {
 		// The empty-set branch has to differ from the nothing-wrong branch, or this whole pass
 		// reports green having asked nothing.
