@@ -76,6 +76,7 @@ const RELATED: JobRelated = {
 		{ id: PLAN, job_type: "PLAN", status: "SUCCESS", destroy_plan: false, created_at: "2026-11-20T09:50:00.000Z" },
 		{ id: JOB, job_type: "DEPLOY", status: "SUCCESS", destroy_plan: false, created_at: "2026-11-20T10:00:00.000Z" },
 	],
+	design_since: null,
 };
 
 /** Draws the tab for the deploy. */

@@ -20,7 +20,6 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/hooks/use-job-log-stream", () => ({
 	useJobLogStream: () => ({ logs: [], state: null, reconnect: () => {}, complete: true }),
 }));
-vi.mock("@/components/runners/runner-select-popover", () => ({ RunnerSelectPopover: () => null }));
 
 import { paneJob, renderJobPane } from "./pane-harness";
 
