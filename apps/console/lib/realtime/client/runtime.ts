@@ -72,7 +72,8 @@ export function readRelayMessage(data: unknown): RelayMessage | null {
 			const boot = "boot" in position ? position.boot : undefined;
 			const cursor = "cursor" in position ? position.cursor : undefined;
 			if (typeof boot !== "string" || typeof cursor !== "string") return null;
-			return { type: "position", position: { boot, cursor } };
+			const build = "build" in position ? position.build : undefined;
+			return { type: "position", position: typeof build === "string" ? { boot, cursor, build } : { boot, cursor } };
 		}
 		default:
 			return null;
@@ -117,6 +118,11 @@ export interface RealtimeOptions {
 	scope?: DocumentScope;
 	/** The coalescer's jitter source (tests pin it). */
 	random?: () => number;
+	/**
+	 * Hears the server's build id each time this tab learns the stream's position, from its own
+	 * stream (leader) or from the leader's relay (follower), so every tab can compare it with its own.
+	 */
+	onServerBuild?: (build: string | undefined) => void;
 }
 
 /** The name of one person's election and relay for one org. */
@@ -236,6 +242,7 @@ export function startRealtime(options: RealtimeOptions): () => void {
 					return;
 				case "position":
 					position = message.position;
+					options.onServerBuild?.(message.position.build);
 					return;
 				case "sync":
 					// A tab that just joined asks the leader where things stand. Only a LEADER answers,
@@ -283,6 +290,7 @@ export function startRealtime(options: RealtimeOptions): () => void {
 						},
 						onPosition(next) {
 							position = next;
+							options.onServerBuild?.(next.build);
 							relay?.postMessage({ type: "position", position: next });
 						},
 					});
