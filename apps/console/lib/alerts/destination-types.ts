@@ -16,6 +16,7 @@ export const CREATABLE_CHANNEL_TYPES = [
 	"email",
 	"webhook",
 	"pagerduty",
+	"incident_io",
 	"teams",
 	"googlechat",
 	"mattermost",
@@ -49,6 +50,7 @@ export const CHANNEL_TYPE_NAMES: Record<AlertChannelType, string> = {
 	email: "Email",
 	webhook: "Webhook",
 	pagerduty: "PagerDuty",
+	incident_io: "incident.io",
 	teams: "Microsoft Teams",
 	googlechat: "Google Chat",
 	mattermost: "Mattermost",
@@ -59,7 +61,7 @@ export const CHANNEL_TYPE_NAMES: Record<AlertChannelType, string> = {
 
 /** What a write that names a retired type is told. */
 export const RETIRED_TYPE_MESSAGE =
-	"Slack, Rocket.Chat and Discord destinations are no longer offered. Use email, a webhook, PagerDuty, Microsoft Teams, Google Chat or Mattermost.";
+	"Slack, Rocket.Chat and Discord destinations are no longer offered. Use email, a webhook, PagerDuty, incident.io, Microsoft Teams, Google Chat or Mattermost.";
 
 // Office 365 connector hosts. Microsoft retired connector incoming webhooks in May 2026; a
 // Workflows webhook ("When a Teams webhook request is received") lives on a Power Platform host.

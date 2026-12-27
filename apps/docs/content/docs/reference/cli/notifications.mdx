@@ -5,7 +5,7 @@ description: Manage notification channels and alert rules, and read the delivery
 
 Alethia's notification system has three parts, all manageable from the CLI:
 
-- **Notification channels** are delivery destinations — email, webhook, PagerDuty, Microsoft Teams,
+- **Notification channels** are delivery destinations — email, webhook, PagerDuty, incident.io, Microsoft Teams,
   Google Chat and Mattermost — that alert rules fan out to.
 - **Alert rules** bind product events (event-key patterns) to one or more channels.
 - The **activity log** is a durable record of every action, denial, and alert delivery.
@@ -65,11 +65,16 @@ asked for a webhook URL. Under `--no-input` the flags are a complete substitute 
 | `email` | one or more `--recipient <email>` |
 | `pagerduty` | `--routing-key <key>`, or `--routing-key-stdin` |
 | `webhook`, `teams`, `googlechat`, `mattermost` | `--url <url>` |
+| `incident_io` | `--url <alert source URL>?token=<secret token>` |
 
-You can create six types, in this order: `email`, `webhook`, `pagerduty`, `teams`, `googlechat`,
-`mattermost`. `--type --help` prints that list rather than an abbreviation of it. Slack, Rocket.Chat
+You can create seven types, in this order: `email`, `webhook`, `pagerduty`, `incident_io`, `teams`,
+`googlechat`, `mattermost`. `--type --help` prints that list rather than an abbreviation of it. Slack, Rocket.Chat
 and Discord destinations are no longer offered: `--type slack`, `rocketchat` or `discord` is refused
 with that sentence, and nothing is sent.
+
+For incident.io, `--url` is the URL of an HTTP alert source (in incident.io: **Alerts → Sources →
+Create source → HTTP**) with the secret token its setup page shows appended as `?token=…`. The control
+plane splits the token off, stores it apart from the URL and sends it in the `Authorization` header.
 
 For Microsoft Teams, `--url` is a Teams Workflows webhook URL, made from the **Send webhook alerts
 to a channel** template. Office 365 connector URLs (`*.webhook.office.com`) no longer work.
@@ -109,7 +114,7 @@ terminal it is typed into a masked field. It is never printed back in any output
 | Name | What this destination is, so a list of channels is a list of destinations | `[name]` |
 | Type | Which integration delivers it; it decides which destination is asked for next | `--type` |
 | Recipients | Where an email channel delivers; repeat the flag, or separate them with commas | `--recipient` |
-| Webhook URL | Where a webhook or chat channel posts; for Microsoft Teams, a Teams Workflows webhook URL. The endpoint is called before the channel is saved | `--url` |
+| Webhook URL | Where a webhook or chat channel posts; for Microsoft Teams, a Teams Workflows webhook URL; for incident.io, the HTTP alert source URL with its secret token appended as ?token=…. The endpoint is called before the channel is saved | `--url` |
 | Routing key | The PagerDuty Events API integration key the incident is raised against | `--routing-key` |
 | Routing key from stdin | Read the routing key from stdin instead of a flag value, which lands in shell history | `--routing-key-stdin` |
 

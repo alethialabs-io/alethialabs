@@ -5,7 +5,7 @@
 // and keeps the form open with the answer when it does not get through; a destination shows who uses
 // it and what it sent; "Owners and admins" has no edit or delete; a pause or delete names what stops.
 
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelDTO, PolicyDTO } from "@/app/server/actions/alerts";
@@ -138,6 +138,24 @@ describe("destination dialogs", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Add destination" }));
 		expect(await screen.findByRole("alert")).toHaveTextContent("The endpoint answered 404.");
 		expect(h.push).not.toHaveBeenCalled();
+	});
+
+	it("incident.io is on-call, and its form sends the alert source and the secret token apart", async () => {
+		actions.addChannel.mockResolvedValue({ ok: true, data: { added: true, id: "c9" } });
+		renderAt("add=1");
+		const oncall = await screen.findByRole("group", { name: "On-call" });
+		expect(within(oncall).getByRole("button", { name: /incident\.io/ })).toBeInTheDocument();
+		cleanup();
+		renderAt("add=1&type=incident_io");
+		await userEvent.type(await screen.findByLabelText("Alert source URL"), "01JABCDEFGHJKMNPQRSTVWXYZ0");
+		await userEvent.type(screen.getByLabelText("Secret token"), "tok");
+		await userEvent.click(screen.getByRole("button", { name: "Add destination" }));
+		expect(actions.addChannel).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "incident_io",
+				secret: { url: "https://api.incident.io/v2/alert_events/http/01JABCDEFGHJKMNPQRSTVWXYZ0", token: "tok" },
+			}),
+		);
 	});
 
 	it("the save is off with the reason beside it", async () => {

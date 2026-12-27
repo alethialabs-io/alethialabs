@@ -7,7 +7,7 @@ import { getChannelSender } from "@/lib/alerts/channels";
 import { authorizeCli } from "@/lib/authz/guard";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { isCredEncryptionConfigured } from "@/lib/crypto/secrets";
-import { destinationRefusal, newDestinationSecret } from "@/lib/alerts/destination-write";
+import { destinationPresent, destinationRefusal, missingDestinationMessage, newDestinationSecret } from "@/lib/alerts/destination-write";
 import { getServiceDb } from "@/lib/db";
 import { alertChannels } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
@@ -44,13 +44,6 @@ function draftOf(body: CreateChannelBody) {
 		url: body.config.url,
 		routingKey: body.config.routing_key,
 	};
-}
-
-/** True if the input carries a usable destination for its transport. */
-function destinationPresent(body: CreateChannelBody): boolean {
-	if (body.type === "email") return (body.config.recipients?.length ?? 0) > 0;
-	if (body.type === "pagerduty") return Boolean(body.config.routing_key);
-	return Boolean(body.config.url);
 }
 
 
@@ -106,11 +99,8 @@ async function handlePost(req: Request) {
 			{ status: 400 },
 		);
 	}
-	if (!destinationPresent(body)) {
-		return NextResponse.json(
-			{ error: "Add a recipient (email) or a destination URL/routing key." },
-			{ status: 400 },
-		);
+	if (!destinationPresent(draftOf(body))) {
+		return NextResponse.json({ error: missingDestinationMessage(draftOf(body)) }, { status: 400 });
 	}
 
 	const refusal = await destinationRefusal(actor.orgId, draftOf(body));

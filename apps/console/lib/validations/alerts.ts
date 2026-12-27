@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Input validators for the alerting server actions (drizzle-zod over the alerts
-// schema, refined for the form shape). Destination secrets (a URL, a PagerDuty routing key) arrive as
+// schema, refined for the form shape). Destination secrets (a URL, a PagerDuty routing key, an incident.io token) arrive as
 // plaintext fields and are encrypted in the action; a webhook's signing secret is never an input —
 // Alethia generates it (lib/alerts/webhook-signing.ts). The JSONB `match`/`config` shapes are
 // validated against their interfaces.
@@ -28,6 +28,8 @@ const channelSecretSchema = z
 		url: z.string().url().optional(),
 		// PagerDuty Events API v2 integration routing key (no URL).
 		routingKey: z.string().min(1).optional(),
+		// incident.io HTTP alert source secret token (its URL is `url`).
+		token: z.string().min(1).optional(),
 	})
 	.partial();
 

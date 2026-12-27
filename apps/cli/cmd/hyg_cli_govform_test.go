@@ -319,8 +319,9 @@ func TestHygCliGovForm_ClosedSetsComeFromTheSchema(t *testing.T) {
 	}{
 		{"channel types", channelTypeNames(), []string{
 			string(types.AlertChannelTypeEmail), string(types.AlertChannelTypeWebhook),
-			string(types.AlertChannelTypePagerduty), string(types.AlertChannelTypeTeams),
-			string(types.AlertChannelTypeGooglechat), string(types.AlertChannelTypeMattermost),
+			string(types.AlertChannelTypePagerduty), string(types.AlertChannelTypeIncidentIo),
+			string(types.AlertChannelTypeTeams), string(types.AlertChannelTypeGooglechat),
+			string(types.AlertChannelTypeMattermost),
 		}},
 		{"severities", alertSeverityNames(), stringsOf(types.AllAlertSeveritys)},
 		// The providers are the OFFERED clouds, not the whole enum: a picker that listed every
