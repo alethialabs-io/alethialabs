@@ -86,7 +86,16 @@ export function toChannelDTO(row: typeof alertChannels.$inferSelect): ChannelDTO
 		has_secret: Boolean(row.secret),
 		last_verified_at: row.last_verified_at?.toISOString() ?? null,
 		retired_reason: row.retired_reason ?? null,
+		format: row.type === "webhook" ? (row.config.format ?? "standard") : null,
+		signing_overlap_until: overlapEnd(row.config.signing_overlap_until),
 	};
+}
+
+/** A rotation overlap's end when it is still ahead, else null (a past end signs nothing). */
+function overlapEnd(until: string | undefined, now: Date = new Date()): string | null {
+	if (!until) return null;
+	const at = Date.parse(until);
+	return Number.isFinite(at) && at > now.getTime() ? until : null;
 }
 
 /** Maps a rule row + its channel bindings to the policy DTO. */

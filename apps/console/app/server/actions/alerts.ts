@@ -28,6 +28,7 @@ import {
 	destinationRefusal,
 	editedDestinationSecret,
 	newDestinationSecret,
+	overlapEndedSecret,
 	rotatedDestinationSecret,
 } from "@/lib/alerts/destination-write";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
@@ -45,7 +46,7 @@ import type {
 	AlertDeliveryStatus,
 	AlertSeverity,
 } from "@/lib/db/schema/enums";
-import type { AlertChannelRetiredReason, AlertRuleMatch } from "@/types/jsonb.types";
+import type { AlertChannelConfig, AlertChannelRetiredReason, AlertRuleMatch, WebhookFormat } from "@/types/jsonb.types";
 import {
 	type ChannelInput,
 	channelInputSchema,
@@ -68,6 +69,10 @@ export interface ChannelDTO {
 	last_verified_at: string | null;
 	/** Set when Alethia switched this destination off (a retired type, or a retired Teams URL). */
 	retired_reason: AlertChannelRetiredReason | null;
+	/** A webhook's body (`standard` unless set); null for every other type. */
+	format?: WebhookFormat | null;
+	/** A webhook's previous signing secret still signs until this time (ISO 8601); null when it does not. */
+	signing_overlap_until?: string | null;
 }
 
 export interface PolicyDTO {
@@ -225,7 +230,7 @@ async function createChannel(data: ChannelInput): Promise<AddChannelOutcome> {
 		org_id: actor.orgId,
 		type: data.type,
 		name: data.name,
-		config: { recipients: data.recipients ?? [] },
+		config: channelConfig(data),
 		secret,
 		enabled: true,
 		is_verified: false,
@@ -252,7 +257,7 @@ async function createChannel(data: ChannelInput): Promise<AddChannelOutcome> {
 				type: data.type,
 				name: data.name,
 				enabled: data.enabled,
-				config: { recipients: data.recipients ?? [] },
+				config: channelConfig(data),
 				secret,
 				is_verified: true,
 				last_verified_at: now,
@@ -261,6 +266,18 @@ async function createChannel(data: ChannelInput): Promise<AddChannelOutcome> {
 			.returning({ id: alertChannels.id });
 	});
 	return { added: true, id: row.id, ...(signingSecret ? { signingSecret } : {}) };
+}
+
+/**
+ * The non-secret config a create or an edit writes: the email recipients, and a webhook's body
+ * format. An edit keeps what the form does not carry — a webhook's rotation overlap end.
+ */
+function channelConfig(data: Pick<ChannelInput, "type" | "recipients" | "format">, stored?: AlertChannelConfig): AlertChannelConfig {
+	return {
+		recipients: data.recipients ?? [],
+		...(data.type === "webhook" ? { format: data.format ?? stored?.format ?? "standard" } : {}),
+		...(stored?.signing_overlap_until ? { signing_overlap_until: stored.signing_overlap_until } : {}),
+	};
 }
 
 const updateChannelInput = channelInputSchema.extend({ id: z.string().uuid() });
@@ -312,7 +329,7 @@ async function rewriteChannel({ id, ...data }: z.output<typeof updateChannelInpu
 		.set({
 			name: data.name,
 			enabled: data.enabled,
-			config: { recipients: data.recipients ?? [] },
+			config: channelConfig(data, stored.config),
 			is_verified: false,
 			...(secret ? { secret } : {}),
 			...(revive ? { retired_reason: null, retired_at: null, owners_notified_at: null } : {}),
@@ -324,44 +341,82 @@ async function rewriteChannel({ id, ...data }: z.output<typeof updateChannelInpu
 	return row;
 }
 
-/** What rotating a webhook's signing secret returns: the new secret, shown once. */
+/** What rotating a webhook's signing secret returns: the new secret, shown once, and when the old one stops. */
 export interface RotatedSecret {
 	id: string;
 	signingSecret: string;
+	/** When the previous secret stops signing (ISO 8601); null when there was none to keep. */
+	overlapUntil: string | null;
 }
+
+const rotateInput = idInput.extend({ window: z.enum(["1h", "24h", "7d"]).default("24h") });
 
 /**
  * Generates a new signing secret for a webhook destination and returns it, once. The previous secret
- * keeps signing beside it for 24 hours (lib/alerts/webhook-signing.ts), so a receiver can switch over
- * without a failed delivery. Rotating a webhook made before Alethia generated secrets moves it onto
- * Standard Webhooks signing.
+ * keeps signing beside it for the chosen window (1 hour, 24 hours or 7 days;
+ * lib/alerts/webhook-signing.ts), so a receiver can switch over without a failed delivery. Rotating a
+ * webhook made before Alethia generated secrets moves it onto Standard Webhooks signing.
  */
-export async function rotateChannelSecret(raw: z.input<typeof idInput>): Promise<ActionResult<RotatedSecret>> {
+export async function rotateChannelSecret(raw: z.input<typeof rotateInput>): Promise<ActionResult<RotatedSecret>> {
+	return defineAction({
+		input: rotateInput,
+		run: async ({ input }) => {
+			const actor = await managingActor();
+			if (!isCredEncryptionConfigured()) throw new ActionRefusal("conflict", ENCRYPTION_KEY_ERROR);
+			const stored = await storedWebhook(actor.orgId, input.id);
+			const { secret, signingSecret, overlapUntil } = rotatedDestinationSecret(stored.secret, new Date(), input.window);
+			const { signing_overlap_until: _ended, ...config } = stored.config;
+			const [row] = await getServiceDb()
+				.update(alertChannels)
+				.set({
+					secret,
+					config: overlapUntil ? { ...config, signing_overlap_until: overlapUntil } : config,
+					updated_at: new Date(),
+				})
+				.where(and(eq(alertChannels.id, stored.id), eq(alertChannels.org_id, actor.orgId)))
+				.returning({ id: alertChannels.id });
+			if (!row) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+			return { id: row.id, signingSecret, overlapUntil };
+		},
+	})(raw);
+}
+
+/**
+ * Ends a rotation's overlap early: the previous signing secret is dropped, so only the new one signs
+ * from the next delivery on. For when the receiver already checks the new secret.
+ */
+export async function endSigningOverlap(raw: z.input<typeof idInput>): Promise<ActionResult<{ id: string }>> {
 	return defineAction({
 		input: idInput,
 		run: async ({ input }) => {
 			const actor = await managingActor();
 			if (!isCredEncryptionConfigured()) throw new ActionRefusal("conflict", ENCRYPTION_KEY_ERROR);
-			const db = getServiceDb();
-			const [stored] = await db
-				.select()
-				.from(alertChannels)
-				.where(and(eq(alertChannels.id, input.id), eq(alertChannels.org_id, actor.orgId)))
-				.limit(1);
-			if (!stored) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
-			if (stored.type !== "webhook") {
-				throw new ActionRefusal("conflict", "Only a webhook destination has a signing secret.");
-			}
-			const { secret, signingSecret } = rotatedDestinationSecret(stored.secret);
-			const [row] = await db
+			const stored = await storedWebhook(actor.orgId, input.id);
+			const secret = overlapEndedSecret(stored.secret);
+			const { signing_overlap_until: _ended, ...config } = stored.config;
+			const [row] = await getServiceDb()
 				.update(alertChannels)
-				.set({ secret, updated_at: new Date() })
+				.set({ ...(secret ? { secret } : {}), config, updated_at: new Date() })
 				.where(and(eq(alertChannels.id, stored.id), eq(alertChannels.org_id, actor.orgId)))
 				.returning({ id: alertChannels.id });
 			if (!row) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
-			return { id: row.id, signingSecret };
+			return { id: row.id };
 		},
 	})(raw);
+}
+
+/** The org's webhook destination `id`, refused when it is missing or another type. */
+async function storedWebhook(orgId: string, id: string): Promise<typeof alertChannels.$inferSelect> {
+	const [stored] = await getServiceDb()
+		.select()
+		.from(alertChannels)
+		.where(and(eq(alertChannels.id, id), eq(alertChannels.org_id, orgId)))
+		.limit(1);
+	if (!stored) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+	if (stored.type !== "webhook") {
+		throw new ActionRefusal("conflict", "Only a webhook destination has a signing secret.");
+	}
+	return stored;
 }
 
 /** Deletes a channel (its policy bindings cascade; deliveries keep history via SET NULL). */

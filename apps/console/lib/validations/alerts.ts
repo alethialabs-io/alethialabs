@@ -42,6 +42,8 @@ export const channelInputSchema = z.object({
 	enabled: z.boolean().default(true),
 	recipients: z.array(z.string().email()).optional(),
 	secret: channelSecretSchema.optional(),
+	/** A webhook's body: Alethia's own (`standard`, the default) or Prometheus Alertmanager's. */
+	format: z.enum(["standard", "alertmanager"]).optional(),
 });
 
 export type ChannelInput = z.infer<typeof channelInputSchema>;
