@@ -872,6 +872,9 @@ function CancelApplyFacts({
 /** What a re-plan will use (§4): the design as it is now, whether it moved, where it runs. */
 function ReplanFacts({ job, designSince }: { job: JobDetailRow; designSince: { writes: number; last_at: string | null } | null }) {
 	const t = useTranslations("jobs.pane");
+	// "an hour ago" reads the clock: the dialog can be open on the server render (`?confirm=replan`), so
+	// the relative time waits for hydration rather than disagreeing with the browser's clock.
+	const hydrated = useHydrated();
 	return (
 		<dl className="space-y-1 rounded-md border border-border px-3 py-2 text-ui-sm" data-slot="replan-facts">
 			{designSince && (
@@ -880,10 +883,12 @@ function ReplanFacts({ job, designSince }: { job: JobDetailRow; designSince: { w
 					<dd className="text-text-primary">
 						{designSince.writes === 0
 							? t("replanDesignSame")
-							: t("replanDesignChanged", {
-									count: designSince.writes,
-									when: designSince.last_at ? formatRelative(designSince.last_at) : "",
-								})}
+							: hydrated
+								? t("replanDesignChanged", {
+										count: designSince.writes,
+										when: designSince.last_at ? formatRelative(designSince.last_at) : "",
+									})
+								: null}
 					</dd>
 				</div>
 			)}
