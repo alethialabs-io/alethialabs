@@ -416,7 +416,8 @@ describe("ProjectsGrid — live", () => {
 			await client.invalidateQueries({ queryKey: fakeOrpc.overview.projects.key() });
 		});
 		// A background refresh nobody asked for is a status, not an alert (SPEC §2 row 24).
-		const sentence = await screen.findByText(/^Couldn't refresh\. Showing data from \d{2}:\d{2}\.$/);
+		// `formatDate(…, "time")`: the shared clock style, to the second (HH:MM:SS, 24-hour).
+		const sentence = await screen.findByText(/^Couldn't refresh\. Showing data from \d{2}:\d{2}:\d{2}\.$/);
 		const notice = sentence.closest("[data-slot='projects-stale']");
 		if (!(notice instanceof HTMLElement)) throw new Error("no notice");
 		expect(notice).toHaveAttribute("role", "status");
