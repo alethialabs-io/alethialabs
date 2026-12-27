@@ -17,11 +17,15 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 // The list's PDP gate is the authz suite's subject; here every check is allowed — and every project
 // of the addressed org is viewable — so what is compared is which ROWS the two readers take. That a
 // project-scoped deny narrows the list is tests/integration/console-project-bound.test.ts's subject.
+const restricted = vi.hoisted(() => new Map<string, string[]>());
 vi.mock("@/lib/authz", () => ({
 	getPdp: () => ({
 		enforce: async () => undefined,
 		can: async () => ({ allowed: true }),
-		listAccessible: async (actor: { orgId: string }) => {
+		listAccessible: async (actor: { userId: string; orgId: string }) => {
+			// A member restricted to some projects (the restricted-member case below) sees only those.
+			const only = restricted.get(actor.userId);
+			if (only) return only;
 			const { getServiceDb } = await import("@/lib/db");
 			const { projects } = await import("@/lib/db/schema");
 			const { eq } = await import("drizzle-orm");
@@ -49,6 +53,11 @@ import { readClusters } from "@/lib/rpc/procedures/clusters";
 import { APP_ROLE_DISTINCT, describeIfDb, seedManagedRunner } from "./db";
 
 const ORG = randomUUID();
+
+/** The org's own address as an actor: every project of the org is viewable to it under the mock. */
+function orgActor(orgId: string) {
+	return { userId: orgId, orgId, credential: "session" as const };
+}
 /** A member of ORG reading it from a different personal scope: their own project lives at org_id = MEMBER. */
 const MEMBER = randomUUID();
 let runnerId: string;
@@ -187,10 +196,28 @@ describeIfDb("usage-counts queries", () => {
 	});
 
 	it("counts projects, clusters under management, and sums spend for the org", async () => {
-		const c = await queryResourceCounts(ORG);
+		const c = await queryResourceCounts(orgActor(ORG));
 		expect(c.projects).toBe(2);
 		expect(c.clusters).toBe(managedIds(A_CASES).length + managedIds(B_CASES).length);
 		expect(c.spendUnderManagement).toBeCloseTo(150);
+	});
+
+	it("a member restricted to one project is counted that project only, not the org's totals", async () => {
+		restricted.set(MEMBER, [projectA]);
+		try {
+			const c = await queryResourceCounts({ userId: MEMBER, orgId: ORG, credential: "session" });
+			expect(c.projects).toBe(1);
+			expect(c.clusters).toBe(managedIds(A_CASES).length);
+			expect(c.spendUnderManagement).toBeCloseTo((await queryProjectResourceCounts(projectA)).estimatedMonthlyCost);
+			restricted.set(MEMBER, []);
+			expect(await queryResourceCounts({ userId: MEMBER, orgId: ORG, credential: "session" })).toEqual({
+				projects: 0,
+				clusters: 0,
+				spendUnderManagement: 0,
+			});
+		} finally {
+			restricted.delete(MEMBER);
+		}
 	});
 
 	it("counts each project's clusters under management by the same definition", async () => {
@@ -202,14 +229,14 @@ describeIfDb("usage-counts queries", () => {
 		// UNFILTERED: the list scopes on the address's org itself, so it is compared whole.
 		const listed = (await readClusters({ userId: ORG, orgId: ORG, credential: "session" })).map((c) => c.project_cluster.id);
 		expect(new Set(listed)).toEqual(new Set([...managedIds(A_CASES), ...managedIds(B_CASES)]));
-		expect(listed).toHaveLength((await queryResourceCounts(ORG)).clusters);
+		expect(listed).toHaveLength((await queryResourceCounts(orgActor(ORG))).clusters);
 	});
 
 	it("a member reading the org from another personal scope (userId ≠ orgId) sees the org's count, not their own projects", async () => {
 		const listed = (await readClusters({ userId: MEMBER, orgId: ORG, credential: "session" })).map((c) => c.project_cluster.id);
 		expect(listed).not.toContain(clusterIds.get("personal"));
 		expect(new Set(listed)).toEqual(new Set([...managedIds(A_CASES), ...managedIds(B_CASES)]));
-		expect(listed).toHaveLength((await queryResourceCounts(ORG)).clusters);
+		expect(listed).toHaveLength((await queryResourceCounts(orgActor(ORG))).clusters);
 	});
 
 	it("lists each cluster with its OWN environment's name and lifecycle", async () => {
@@ -229,7 +256,7 @@ describeIfDb("usage-counts queries", () => {
 	});
 
 	it("scopes strictly to the org (a different org sees nothing)", async () => {
-		const other = await queryResourceCounts(randomUUID());
+		const other = await queryResourceCounts(orgActor(randomUUID()));
 		expect(other).toEqual({ projects: 0, clusters: 0, spendUnderManagement: 0 });
 	});
 
@@ -294,7 +321,7 @@ describeIfDb("a DESTROY success records the teardown the definition reads", () =
 
 	it("a torn-down environment stays out after a re-plan and a design write put its rows back", async () => {
 		const { env, cluster } = await liveEnv("a", "DESTROYING");
-		expect((await queryResourceCounts(TORN_ORG)).clusters).toBe(1);
+		expect((await queryResourceCounts(orgActor(TORN_ORG))).clusters).toBe(1);
 		await destroySucceeded(env);
 
 		const db = getServiceDb();
@@ -308,7 +335,7 @@ describeIfDb("a DESTROY success records the teardown the definition reads", () =
 		// Re-planned (DRAFT) and its design re-written (the row back at PENDING): still not a cluster.
 		await db.update(projectEnvironments).set({ status: "DRAFT" }).where(eq(projectEnvironments.id, env));
 		await db.update(projectCluster).set({ status: "PENDING" }).where(eq(projectCluster.id, cluster));
-		expect((await queryResourceCounts(TORN_ORG)).clusters).toBe(0);
+		expect((await queryResourceCounts(orgActor(TORN_ORG))).clusters).toBe(0);
 	});
 
 	it("a straggler DESTROY success after a redeploy erases nothing", async () => {
@@ -319,7 +346,7 @@ describeIfDb("a DESTROY success records the teardown the definition reads", () =
 			.from(projectCluster)
 			.where(eq(projectCluster.id, cluster));
 		expect(row.status).toBe("ACTIVE");
-		expect((await queryResourceCounts(TORN_ORG)).clusters).toBe(1);
+		expect((await queryResourceCounts(orgActor(TORN_ORG))).clusters).toBe(1);
 	});
 });
 
@@ -389,16 +416,16 @@ describeIfDb("the deploy-stamp backfill migrate runs (programmables.sql backfill
 			{ type: "DESTROY", at: "2026-03-02T10:00:00Z" },
 		]);
 		const gone = await unstamped("gone", "DESTROYED", [{ type: "DEPLOY", at: "2026-03-01T10:00:00Z" }]);
-		expect((await queryResourceCounts(OLD_ORG)).clusters).toBe(0);
+		expect((await queryResourceCounts(orgActor(OLD_ORG))).clusters).toBe(0);
 
 		expect(await backfill()).toBeGreaterThanOrEqual(1);
 		expect((await stampOf(live))?.toISOString()).toBe("2026-04-01T10:00:00.000Z");
 		expect([await stampOf(torn), await stampOf(gone)]).toEqual([null, null]);
-		expect((await queryResourceCounts(OLD_ORG)).clusters).toBe(1);
+		expect((await queryResourceCounts(orgActor(OLD_ORG))).clusters).toBe(1);
 
 		// Idempotent: a second migrate stamps nothing here and changes nothing.
 		await backfill();
 		expect((await stampOf(live))?.toISOString()).toBe("2026-04-01T10:00:00.000Z");
-		expect((await queryResourceCounts(OLD_ORG)).clusters).toBe(1);
+		expect((await queryResourceCounts(orgActor(OLD_ORG))).clusters).toBe(1);
 	});
 });
