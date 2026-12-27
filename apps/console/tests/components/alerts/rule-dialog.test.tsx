@@ -5,7 +5,7 @@
 // on ?new=1&with=<signal> or ?rule=<id>, the delete confirm on ?confirm=rule-delete:<id>. The save
 // button says why it is off; a read-only member sees the rule and no save; a delete names what stops.
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PolicyDTO } from "@/app/server/actions/alerts";
@@ -164,7 +164,10 @@ describe("rule dialogs", () => {
 		renderAt("rule=r1", { canManage: false });
 		expect(await screen.findByLabelText("Name")).toBeDisabled();
 		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+		// The footer's Close, not the header's corner button that shares its name.
+		const footer = document.querySelector<HTMLElement>("[data-slot='dialog-footer']");
+		expect(footer).not.toBeNull();
+		if (footer) expect(within(footer).getByRole("button", { name: "Close" })).toBeInTheDocument();
 	});
 
 	it("a link to a deleted rule says so", async () => {

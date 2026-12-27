@@ -128,6 +128,9 @@ export function DestinationDialogs({ hub }: { hub: AlertsHub }) {
 	// the destination's read-only detail.
 	const manages = hub.canManage;
 	const editing = manages && overlay.get("edit") !== null;
+	// Rotating replaces the detail while it is open, as editing does: two modal dialogs mounted in one
+	// render (a pasted `?open=&rotate=1`) each mark the other inert, which leaves neither usable.
+	const rotating = manages && open !== null && open.type === "webhook" && overlay.get("rotate") !== null;
 
 	return (
 		<>
@@ -161,7 +164,7 @@ export function DestinationDialogs({ hub }: { hub: AlertsHub }) {
 					</DialogContent>
 				</Dialog>
 			)}
-			{open && !editing && (
+			{open && !editing && !rotating && (
 				<DestinationDetail
 					hub={hub}
 					channel={open}
@@ -178,7 +181,7 @@ export function DestinationDialogs({ hub }: { hub: AlertsHub }) {
 					onAdded={() => overlay.go({ edit: null })}
 				/>
 			)}
-			{manages && open && overlay.get("rotate") !== null && open.type === "webhook" && (
+			{rotating && open && (
 				<RotateDialog channel={open} onClose={() => overlay.go({ rotate: null })} />
 			)}
 			{manages && (kind === "dest-pause" || kind === "dest-delete") && confirmId && (
@@ -532,9 +535,9 @@ function DestinationForm({
 			</Dialog>
 			<DiscardPrompt
 				{...unsaved.prompt}
-				title={tc("discardTitle")}
-				description={tc("discardDescription")}
-				confirmLabel={tc("discard")}
+				title={t("discardTitle")}
+				description={t("discardDescription")}
+				confirmLabel={t("discard")}
 			/>
 		</>
 	);

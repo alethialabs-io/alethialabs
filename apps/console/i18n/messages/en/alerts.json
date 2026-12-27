@@ -610,6 +610,9 @@
 		"discard": "Discard"
 	},
 	"dest": {
+		"discardTitle": "Discard this destination?",
+		"discardDescription": "What you changed has not been saved.",
+		"discard": "Discard",
 		"addTitle": "Add destination",
 		"addDescription": "Where alerts go. A destination is shared by every rule that names it.",
 		"search": "Search: email, PagerDuty, Teams, webhook",

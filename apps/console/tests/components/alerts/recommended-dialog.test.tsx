@@ -101,7 +101,8 @@ describe("recommended rules", () => {
 		renderAt("recommended=1");
 		expect(await screen.findByRole("dialog", { name: "Recommended rules" })).toBeInTheDocument();
 		expect(screen.getByText("Already on")).toBeInTheDocument();
-		expect(screen.getByRole("checkbox", { name: /Drift in production/ })).toBeDisabled();
+		// A Base UI checkbox is a span, so "disabled" is its aria-disabled.
+		expect(screen.getByRole("checkbox", { name: /Drift in production/ })).toHaveAttribute("aria-disabled", "true");
 		expect(screen.getByRole("button", { name: "Turn on 5 rules" })).toBeEnabled();
 		// Only live destinations of the org's own, never Owners and admins itself.
 		expect(screen.getByRole("checkbox", { name: "On-call" })).toBeInTheDocument();

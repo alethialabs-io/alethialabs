@@ -779,8 +779,9 @@ test.describe("Alerts — every dialog is a link", () => {
 		});
 	}
 
-	// Rotation stacks on the destination: Escape removes `rotate` and leaves the destination open.
-	test("a webhook's rotate dialog stacks on the destination, and Escape closes only the top", async ({
+	// Rotation is a layer over the destination (it takes the destination's place while open, as editing
+	// does): Escape removes `rotate` and leaves the destination open.
+	test("a webhook's rotate dialog is a layer over the destination, and Escape closes only it", async ({
 		team,
 	}) => {
 		await gotoAlerts(team.page, team.orgSlug!, `?open=${ids.webhookId}&rotate=1`);
