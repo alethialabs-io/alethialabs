@@ -53,6 +53,7 @@ import { useApprovalWords } from "./approval-words";
 import { ApprovalsKeys } from "./approvals-keys";
 import { LinkCopy, type LinkCopyHandle } from "./link-copy";
 import { personInSentence } from "./approval-person";
+import { APPROVAL_REVIEW_MEASURE } from "./layout";
 
 /** The review's tabs; the first is the default and is left out of the URL. */
 const REVIEW_TABS = ["conversation", "changes", "checks"] as const;
@@ -130,7 +131,7 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 	useShortcut(SHORTCUT_APPROVALS_HELP, () => setKeysOpen(true));
 
 	return (
-		<div className="space-y-4" data-testid="approval-review" data-status={approval.status}>
+		<div className={cn("space-y-4", APPROVAL_REVIEW_MEASURE)} data-testid="approval-review" data-status={approval.status}>
 			{band ? (
 				<div
 					data-band={band}

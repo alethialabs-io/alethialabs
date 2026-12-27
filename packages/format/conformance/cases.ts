@@ -50,7 +50,7 @@ export interface QuotaCase {
 export interface DateCase {
 	id: string;
 	value: string | null;
-	style: "date" | "datetime" | "month" | "time";
+	style: "date" | "datetime" | "month" | "time" | "clock";
 	timeZone: string;
 }
 
@@ -175,6 +175,8 @@ export const DATE: DateCase[] = [
 	{ id: "date/time", value: "2026-03-09T15:04:05.000Z", style: "time", timeZone: "UTC" },
 	{ id: "date/MIDNIGHT-IS-00-NOT-24", value: "2026-03-09T00:00:00.000Z", style: "time", timeZone: "UTC" },
 	{ id: "date/noon", value: "2026-03-09T12:00:00.000Z", style: "time", timeZone: "UTC" },
+	{ id: "date/clock-drops-the-second", value: "2026-03-09T15:04:05.000Z", style: "clock", timeZone: "UTC" },
+	{ id: "date/clock-MIDNIGHT-IS-00", value: "2026-03-09T00:00:59.000Z", style: "clock", timeZone: "UTC" },
 	{ id: "date/zone-shifts-the-day", value: "2026-03-09T23:30:00.000Z", style: "datetime", timeZone: "Asia/Tokyo" },
 	{ id: "date/month-boundary", value: "2026-01-31T23:59:59.000Z", style: "date", timeZone: "UTC" },
 	{ id: "date/leap-day", value: "2028-02-29T12:00:00.000Z", style: "date", timeZone: "UTC" },

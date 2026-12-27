@@ -35,7 +35,7 @@ import { useTranslations } from "next-intl";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { SHORTCUT_LIST_NEXT, SHORTCUT_LIST_PREVIOUS } from "@/lib/shortcuts/registry";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
-import { buildListModel, type ListModel, localDayKey, stepSelection } from "./list-model";
+import { buildListModel, type ListModel, localDayKey, startedBy, stepSelection } from "./list-model";
 import { inReadingRegion } from "./shortcuts";
 
 /** The id of a row's option element — what `aria-activedescendant` names. */
@@ -48,7 +48,7 @@ const TOGGLE_ATTENTION = "toggle:attention";
 const toggleChecks = (day: string) => `toggle:checks:${day}`;
 
 /** Widest text the row's clock prints, so its slot is that wide before hydration. */
-const CLOCK_SIZER = "00:00:00";
+const CLOCK_SIZER = "00:00";
 /** The widest date a Needs-attention row prints, so the slot does not grow when it hydrates. */
 const DATE_SIZER = "Sep 00, 0000";
 
@@ -383,7 +383,9 @@ function JobRow({
 				<span className="flex min-w-0 flex-1 flex-col gap-1">
 					<span className="flex min-w-0 items-baseline gap-2 text-ui-md">
 						<span className="shrink-0 whitespace-nowrap font-medium text-text-primary">{type}</span>
-						{target && <span className="truncate text-text-secondary">{target}</span>}
+						{/* The target keeps its full text and wraps, rather than truncating beside a wide pane: a name cut to
+						    "payments-api / producti…" hides the one word that matters. */}
+						{target && <span className="min-w-0 text-text-secondary [overflow-wrap:anywhere]">{target}</span>}
 						{production && (
 							<span className="shrink-0 rounded-sm border border-border px-1 font-mono text-ui-3xs uppercase tracking-wider text-text-tertiary">
 								{t("prod")}
@@ -400,7 +402,7 @@ function JobRow({
 								{hydrated
 									? formatDate(
 											row.created_at,
-											attention && createdValid && localDayKey(created) !== localDayKey(new Date()) ? "date" : "time",
+											attention && createdValid && localDayKey(created) !== localDayKey(new Date()) ? "date" : "clock",
 										)
 									: null}
 							</ClockSlot>
@@ -496,7 +498,7 @@ function StatusLine({ row, authorLabel }: { row: JobListRow; authorLabel: (userI
 		) : row.status === "QUEUED" || row.status === "CLAIMED" || row.status === "PROCESSING" ? (
 			<ClockSlot sizer="00m 00s">{now === null ? null : formatDuration(now - new Date(row.created_at).getTime())}</ClockSlot>
 		) : null;
-	const who = row.initiated_by === "system" ? t("scheduled") : authorLabel(row.user_id);
+	const who = <StartedByText job={row} authorLabel={authorLabel} />;
 	const approval = row.job_type === "PLAN" ? row.latest_approval?.status : undefined;
 	return (
 		<>
@@ -520,4 +522,21 @@ function approvalWord(status: string): "approved" | "rejected" | "expired" | "su
 		default:
 			return "expired";
 	}
+}
+
+/**
+ * Who started a job, in words: the person, "Scheduled check" for a probe or drift check the schedule
+ * ran, or "Alethia, automatically" for anything else Alethia started itself (`startedBy`). The list row,
+ * the pane header and the Details tab all draw this, so they cannot disagree.
+ */
+export function StartedByText({
+	job,
+	authorLabel,
+}: {
+	job: { initiated_by: string; user_id: string | null; job_type: string };
+	authorLabel: (userId: string) => string;
+}) {
+	const t = useTranslations("jobs.list");
+	const by = startedBy(job);
+	return <>{by.kind === "person" ? authorLabel(by.userId) : by.kind === "check" ? t("scheduled") : t("startedByAlethia")}</>;
 }

@@ -105,6 +105,7 @@ import {
 /** The tabs' number keys in order, so the hint can name the last one the pane shows. */
 const TAB_SHORTCUTS = [SHORTCUT_JOBS_TAB_1, SHORTCUT_JOBS_TAB_2, SHORTCUT_JOBS_TAB_3, SHORTCUT_JOBS_TAB_4];
 import { asWorkspaceTab, useWorkspaceParams, type WorkspaceConfirm, type WorkspaceTab } from "./use-workspace-params";
+import { StartedByText } from "./job-list";
 
 /**
  * Every query key that shows a job this pane changes: the jobs reads, the shell's job list, and —
@@ -518,7 +519,9 @@ function LoadedPane({
 					<StatusBadge status={job.status} />
 					<JobDuration job={job} detail />
 					<span aria-hidden>·</span>
-					<span>{job.initiated_by === "system" ? tJobs("list.scheduled") : job.user_id ? authorLabel(job.user_id) : "—"}</span>
+					<span>
+						<StartedByText job={job} authorLabel={authorLabel} />
+					</span>
 					{job.runner_id && (
 						<>
 							<span aria-hidden>·</span>
