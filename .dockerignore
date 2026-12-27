@@ -19,10 +19,6 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
-idp-installer/venv
-idp-installer/logs
-idp-installer/temp
-idp-installer/__pycache__
 **/.terraform
 **/.react-email
 **/.react-email-out
