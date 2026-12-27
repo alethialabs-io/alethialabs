@@ -101,7 +101,7 @@
 		"connection": "Connection",
 		"endpoint": "Endpoint",
 		"configuration": "Configuration",
-		"needsKey": "This transport stores a secret, which needs an encryption key. Set <code>ALETHIA_CRED_ENCRYPTION_KEY</code> and restart, or use an Email channel.",
+		"needsKey": "This transport stores a secret, and this instance has no key to encrypt secrets yet. Ask whoever runs the instance to add one, or use an Email channel.",
 		"routingKey": "Integration routing key",
 		"alertSourceUrl": "Alert source URL",
 		"alertSourceUrlHelp": "The config ID on its own works too.",

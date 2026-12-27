@@ -255,8 +255,8 @@ describe("outcomeMessage", () => {
 		[{ kind: "refused", status: 422, message: "Kubeconfig mints are not available for an environment placed on a shared cluster." }, /shared cluster/],
 		[{ kind: "refused", status: 429 }, /Too many kubeconfig requests/],
 		[{ kind: "refused", status: 403 }, /read-only access/],
-		[{ kind: "unsupported" }, /alethia cluster kubeconfig/],
-		[{ kind: "insecure-context" }, /needs HTTPS.*alethia cluster kubeconfig/],
+		[{ kind: "unsupported" }, /X25519.*with the Alethia CLI instead\./],
+		[{ kind: "insecure-context" }, /needs HTTPS.*with the Alethia CLI instead\./],
 		[{ kind: "expired", privateEndpoint: false }, /No runner finished.*runner is online/],
 	] satisfies [Exclude<DownloadOutcome, { kind: "saved" } | { kind: "cancelled" }>, RegExp][])(
 		"%o → %s",
