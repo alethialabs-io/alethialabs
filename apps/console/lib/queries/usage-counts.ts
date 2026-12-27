@@ -3,6 +3,8 @@
 
 import "server-only";
 import { type SQL, and, count, eq, inArray, sql, sum } from "drizzle-orm";
+import type { Actor } from "@/lib/authz/types";
+import { cliViewableProjectIds } from "@/lib/cli/project-access";
 import { getServiceDb } from "@/lib/db";
 import { jobs, projectCluster, projectEnvironments, projects } from "@/lib/db/schema";
 
@@ -58,20 +60,29 @@ export function managedClusterEnvJoin(): SQL {
  */
 export interface ResourceCounts {
 	projects: number;
-	/** Clusters under management across the org's projects ({@link managedClusterPredicate}). */
+	/** Clusters under management across those projects ({@link managedClusterPredicate}). */
 	clusters: number;
-	/** Σ estimated monthly cloud cost across the org's projects (USD). */
+	/** Σ estimated monthly cloud cost across those projects (USD). */
 	spendUnderManagement: number;
 }
 
-/** Counts projects and clusters under management, and sums estimated spend, for `orgId`. */
-export async function queryResourceCounts(orgId: string): Promise<ResourceCounts> {
+/**
+ * Counts projects and clusters under management, and sums estimated spend, over the projects of
+ * `actor.orgId` that `actor` may VIEW — the PDP's own deny-aware set (`cliViewableProjectIds`, the
+ * set the Clusters page and the CLI's lists filter on). A member restricted to some projects is told
+ * about those projects only, never the org's totals. Pass the whole actor so its credential limit
+ * holds.
+ */
+export async function queryResourceCounts(actor: Actor): Promise<ResourceCounts> {
+	const orgId = actor.orgId;
+	const viewable = await cliViewableProjectIds(actor);
+	if (viewable.length === 0) return { projects: 0, clusters: 0, spendUnderManagement: 0 };
 	const db = getServiceDb();
 	const [projectRow, clusterRow] = await Promise.all([
 		db
 			.select({ n: count(), spend: sum(projects.estimated_monthly_cost) })
 			.from(projects)
-			.where(eq(projects.org_id, orgId)),
+			.where(and(eq(projects.org_id, orgId), inArray(projects.id, viewable))),
 		// The tenancy boundary is the cluster row's own `org_id`, which the database keeps equal to its
 		// project's (programmables.sql derive_component_org_id); the same column the CLI's cluster list
 		// scopes on. What is counted is the shared definition.
@@ -79,7 +90,9 @@ export async function queryResourceCounts(orgId: string): Promise<ResourceCounts
 			.select({ n: count() })
 			.from(projectCluster)
 			.innerJoin(projectEnvironments, managedClusterEnvJoin())
-			.where(and(eq(projectCluster.org_id, orgId), managedClusterPredicate())),
+			.where(
+				and(eq(projectCluster.org_id, orgId), inArray(projectCluster.project_id, viewable), managedClusterPredicate()),
+			),
 	]);
 
 	return {

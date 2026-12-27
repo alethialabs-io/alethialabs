@@ -189,7 +189,8 @@ describe("getResourceCounts", () => {
 		const counts = { projects: 9, clusters: 2, spendUnderManagement: 1234 };
 		vi.mocked(queryResourceCounts).mockResolvedValue(counts);
 		expect(await getResourceCounts()).toEqual(counts);
-		expect(queryResourceCounts).toHaveBeenCalledWith("org-1");
+		// The whole actor, so the read is narrowed to the projects that actor may view.
+		expect(queryResourceCounts).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1", userId: expect.any(String) }));
 	});
 });
 
