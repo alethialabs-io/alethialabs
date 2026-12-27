@@ -14,6 +14,7 @@ import { getServiceDb } from "@/lib/db";
 import { connectorHealth } from "@/lib/db/schema";
 import type { ConnectorHealthKind } from "@/lib/db/schema/enums";
 import { log } from "@/lib/observability/log";
+import type { AlertEventContext } from "@/types/jsonb.types";
 
 export interface HealthScope {
 	userId: string;
@@ -81,14 +82,7 @@ export async function markFailed(
 			.returning({ id: connectorHealth.id });
 
 		if (claimed) {
-			emitAlertEventSafe(scope.orgId, CONNECTOR_TOKEN_FAILED_KEY, {
-				title: `Connector credential failed: ${provider}`,
-				summary: error,
-				severity: "warning",
-				actor_id: scope.userId,
-				connector_slug: provider,
-				subject_key: connectorCredentialSubject(provider, scope.userId),
-			});
+			emitAlertEventSafe(scope.orgId, CONNECTOR_TOKEN_FAILED_KEY, connectorFailedContext(provider, scope.userId, error));
 		}
 	} catch (err) {
 		log.error("[connector-health] markFailed failed for provider", { provider, err });
@@ -97,6 +91,18 @@ export async function markFailed(
 
 /** The emit key of a rejected git credential (alert catalogue #13). */
 export const CONNECTOR_TOKEN_FAILED_KEY = "system.connector.token_failed";
+
+/** The alert of one person's failed credential for one git provider. */
+export function connectorFailedContext(provider: string, userId: string, error?: string | null): AlertEventContext {
+	return {
+		title: `Connector credential failed: ${provider}`,
+		summary: error ?? undefined,
+		severity: "warning",
+		actor_id: userId,
+		connector_slug: provider,
+		subject_key: connectorCredentialSubject(provider, userId),
+	};
+}
 
 /** The condition key of one person's credential for one git provider. */
 export function connectorCredentialSubject(provider: string, userId: string): string {
