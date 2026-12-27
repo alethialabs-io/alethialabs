@@ -150,7 +150,8 @@
         "jobs list",
         "jobs get",
         "jobs logs",
-        "jobs cancel"
+        "jobs cancel",
+        "jobs rerun"
       ],
       "mcp": {
         "remote": [
@@ -162,13 +163,15 @@
           "jobs_list",
           "jobs_get",
           "jobs_logs",
-          "jobs_cancel"
+          "jobs_cancel",
+          "jobs_rerun"
         ]
       },
       "parity_gaps": [
         {
           "gap": "No CLI command or MCP tool re-plans a failed or cancelled job; the page's Re-plan has no agent counterpart.",
-          "status": "open"
+          "status": "closed",
+          "note": "`alethia jobs rerun` runs the page's Re-plan (POST /api/cli/jobs/{id}/rerun, the same rerunJob): a plan is planned again and recorded as a re-run; a deploy says to plan again; a destroy is refused. The local MCP serves it as jobs_rerun. The remote MCP re-plans through `plan`, with the project_id and environment_id get_resource returns for the job (coordinator ruling: the remote tool list stays at 28). Known difference: a remote re-plan is not recorded as a re-run, so the old job shows no \"Re-run as\" link."
         },
         {
           "gap": "`jobs list` and the MCP job list cannot ask for what needs attention (a waiting approval, an unanswered failure, a stuck queue, a drift finding) or for drift found.",

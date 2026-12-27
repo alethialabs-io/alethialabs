@@ -34,6 +34,7 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 
 import { POST as cliCancel } from "@/app/api/cli/jobs/[id]/cancel/route";
+import { POST as cliRerun } from "@/app/api/cli/jobs/[id]/rerun/route";
 import {
 	deployWithExceptionAction,
 	endExceptionAction,
@@ -78,6 +79,16 @@ async function cliCancelAs(userId: string, jobId: string): Promise<number> {
 	h.user = userId;
 	h.org = ORG;
 	const res = await cliCancel(new Request(`https://console.test/api/cli/jobs/${jobId}/cancel`, { method: "POST" }), {
+		params: Promise.resolve({ id: jobId }),
+	});
+	return res.status;
+}
+
+/** Re-runs `jobId` from the CLI (`alethia jobs rerun`) as `userId`; returns the HTTP status. */
+async function cliRerunAs(userId: string, jobId: string): Promise<number> {
+	h.user = userId;
+	h.org = ORG;
+	const res = await cliRerun(new Request(`https://console.test/api/cli/jobs/${jobId}/rerun`, { method: "POST" }), {
 		params: Promise.resolve({ id: jobId }),
 	});
 	return res.status;
@@ -178,6 +189,26 @@ describeIfDb("acting on a project's job takes the project's permission for its o
 			error: { kind: "forbidden" },
 		});
 		expect(await jobsOnP()).toBe(before);
+	});
+
+	it("…nor from the CLI's re-run, which is the same rerunJob", async () => {
+		const finished = await deployOfP("SUCCESS");
+		const before = await jobsOnP();
+		expect(await cliRerunAs(NO_DEPLOY, finished)).toBe(403);
+		expect(await jobsOnP()).toBe(before);
+	});
+
+	it("a member who may deploy P is told from the CLI to plan again, and nothing is queued", async () => {
+		const finished = await deployOfP("SUCCESS");
+		const before = await jobsOnP();
+		expect(await cliRerunAs(OPERATOR, finished)).toBe(409);
+		expect(await jobsOnP()).toBe(before);
+	});
+
+	it("a job of a project the member may not view is not found from the CLI's re-run", async () => {
+		const finished = await deployOfP("SUCCESS");
+		expect(await cliRerunAs(NO_VIEW, finished)).toBe(404);
+		expect(await cliRerunAs(OPERATOR, "not-a-uuid")).toBe(404);
 	});
 
 	it("…nor cancel it, in the console", async () => {

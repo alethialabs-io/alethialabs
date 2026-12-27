@@ -181,6 +181,7 @@ export function readTools(opts?: { environmentId?: string | null }) {
 					status: j.status,
 					error: j.error_message,
 					project_id: j.project_id,
+					environment_id: j.environment_id,
 					created_at: j.created_at,
 					completed_at: j.completed_at,
 				};
