@@ -139,7 +139,7 @@
         "list_decisions": [],
         "url_state": "filters in the URL through createFilterStore",
         "loading": "ok",
-        "empty": "unmeasured",
+        "empty": "ok",
         "error": "ok",
         "overlays": [],
         "notes": [
@@ -210,6 +210,11 @@
           "event": "building",
           "stage": "building",
           "note": "#10093: built in the design's eight steps, list first. The server work it needs (runner before-values without sensitive values, phase markers, apply progress, server-side log find and download, approval fields on deploys, requested_via on every job, who can decide, typical duration, re-run lineage) ships with the steps that use it."
+        },
+        {
+          "date": "2026-12-27",
+          "event": "measured-ci",
+          "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): the list and project list pass R1-R7, R9, F8-F10, T5 empty and T6 error; B1 fails on the Today/Yesterday day heading drawn after hydration (instrument, #10325). /jobs/[id]: B2 skeleton 1 column vs 4 and B4 content vanishes with no error surface when approvalReview/related/members fail (with the jobs lane). R11 no baselines yet."
         }
       ]
     },
@@ -232,7 +237,7 @@
         "list_decisions": [],
         "url_state": "filters in the URL through createFilterStore",
         "loading": "ok",
-        "empty": "unmeasured",
+        "empty": "ok",
         "error": "ok",
         "overlays": [
           "alert-dialog (approve a destroy, a delete or a release; sign in again refused at the click; keyboard help)"
@@ -322,6 +327,11 @@
           "event": "measuring",
           "stage": "measuring",
           "note": "Built (#10105, #10113, #10118, #10120, #10125, #10128): the inbox, the full review route with server-enforced approve-in-review, sign in again before the click, the Conversation timeline, and approve_url choosing the route. Every state is to be measured on a running env next."
+        },
+        {
+          "date": "2026-12-27",
+          "event": "measured-ci",
+          "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): the inbox passes R1-R9, F8-F10, T5 empty, T6 error, B3-B5; B1 (open request read in the browser) and B2 (skeleton shape) fail, fix in #10327. The review routes /approvals/[id] and /changes/[id] were not reachable by the audit until #10324; measured there (run 52153415082): R1-R4, R7-R9 and T6 pass, R6 fails on a React #418 hydration mismatch, B1/B2 fail on both, B4 fails on [id]. R11 no baselines yet."
         }
       ]
     },
@@ -341,7 +351,7 @@
         "list_decisions": [],
         "url_state": "filters in the URL through createFilterStore",
         "loading": "ok",
-        "empty": "unmeasured",
+        "empty": "ok",
         "error": "ok",
         "overlays": [
           "receipt dialog",
@@ -403,6 +413,11 @@
           "event": "building",
           "stage": "building",
           "note": "#10095: the page on today's data first (two panes, the receipt, checks, drift and exception windows, signature verdicts decided on the server), then the chain reads, history, exceptions with a customizable length, the export bundle and Renew."
+        },
+        {
+          "date": "2026-12-27",
+          "event": "measured-ci",
+          "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): R1-R7, R9, F8-F10, T5 empty, T6 error, B1, B2 and B4 pass; R8 read 'Copy link to this chain' as inert, an instrument miss of an in-place confirmation (#10325). R11 no baselines yet. Modals (receipt, exception window, renew, export) go on the box walk."
         }
       ]
     },
@@ -554,6 +569,11 @@
           "event": "building",
           "stage": "building",
           "note": "Built in #10073 (issue #10055). Settings › Connected agents folded in; its route now redirects here and is covered by this entry."
+        },
+        {
+          "date": "2026-12-27",
+          "event": "measured-ci",
+          "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): R1-R7 and R9 pass, axe clean in both themes; F8-F10 (filter URL round trip) pass; T6 error and T7 permission-denied pass; R8 FAIL: the row 'Actions for ...' menu buttons read inert (cause not yet known, on the box walk); B1-B5 mostly not measured (the behaviour org's list is empty); R11 no baselines yet. Modals and the empty state go on the box walk."
         }
       ]
     },
@@ -573,7 +593,7 @@
         "list_decisions": [],
         "url_state": "Open now's filters in the URL through createFilterStore; each rule, destination, alert and delivery dialog is addressed in the URL",
         "loading": "ok",
-        "empty": "unmeasured",
+        "empty": "n/a",
         "error": "ok",
         "overlays": [
           "dialog (rule, destination, alert, delivery)"
@@ -644,6 +664,11 @@
           "event": "building",
           "stage": "building",
           "note": "#10087 repair first: failed jobs alert by job type (deploy, destroy, plan); only events that fire are listed, Platform health only to the operator org; the AI-credit alert fires once per threshold per week; Slack, Rocket.Chat and Discord destinations turned off and kept, owners emailed once; Teams posts Adaptive Cards to a Workflows webhook and refuses retired connector URLs; webhooks signed per Standard Webhooks with a server-made secret shown once; email only to members; PagerDuty resolves where the source reports recovery."
+        },
+        {
+          "date": "2026-12-27",
+          "event": "measured-ci",
+          "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): R1-R9, F8-F10, T6 error and B1 pass; T5 N/A (the page always shows the catalogue, no empty state); B2 withheld (hosted-only render), B3-B5 not measured (no page reads of its own). R11 no baselines yet. Destinations, test sends and activity go on the box walk."
         }
       ]
     },
