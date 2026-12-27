@@ -1,5 +1,15 @@
 # console
 
+## 0.2.44
+
+### Patch Changes
+
+- Updated dependencies [64a52f0]
+  - @repo/format@0.5.1
+  - @repo/legal@0.13.5
+  - @repo/nra@0.1.11
+  - @repo/brand@0.7.6
+
 ## 0.2.43
 
 ### Patch Changes
