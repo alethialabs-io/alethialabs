@@ -222,6 +222,8 @@ function PendingDecision({
 
 	const decide = useActionMutation(decideApplyApproval, {
 		invalidates: [orpc.approvals.key()],
+		// The pane turns into the decided outcome, so the screen is the confirmation: no toast.
+		outcome: { on: "screen" },
 		onRefusal: (error) => {
 			const code = isApprovalErrorCode(error.code) ? error.code : null;
 			setRefusal({ message: error.message, code });
