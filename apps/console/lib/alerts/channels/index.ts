@@ -15,6 +15,7 @@ import {
 } from "../destination-types";
 import { emailSender } from "./email";
 import { googlechatSender } from "./googlechat";
+import { incidentIoSender } from "./incidentio";
 import { mattermostSender } from "./mattermost";
 import { msteamsSender } from "./msteams";
 import { pagerdutySender } from "./pagerduty";
@@ -28,6 +29,7 @@ const SENDERS: Record<CreatableChannelType, ChannelSender> = {
 	mattermost: mattermostSender,
 	googlechat: googlechatSender,
 	pagerduty: pagerdutySender,
+	incident_io: incidentIoSender,
 };
 
 /** A sender for a retired type: every send and verify throws the retirement message. */
@@ -46,6 +48,7 @@ export function getChannelSender(type: AlertChannelType): ChannelSender {
 		case "mattermost":
 		case "googlechat":
 		case "pagerduty":
+		case "incident_io":
 			return SENDERS[type];
 		default:
 			return RETIRED_SENDER;

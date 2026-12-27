@@ -1,6 +1,6 @@
 ---
 title: Set up alerts
-description: Send platform events to email, a webhook, PagerDuty, Microsoft Teams, Google Chat or Mattermost, with policies that choose what fires.
+description: Send platform events to email, a webhook, PagerDuty, incident.io, Microsoft Teams, Google Chat or Mattermost, with policies that choose what fires.
 ---
 
 Get notified when a deploy fails, a runner goes offline, or someone changes a role. A **channel** is
@@ -22,8 +22,7 @@ Add the channels first, so that a policy has somewhere to send.
 
 1. Open **Alerts → Channels** and select **Add channel**.
 2. Pick the transport and give the channel a name.
-3. Paste the destination from the table. The sheet's **Where to find this** says where the
-   service shows it.
+3. Paste the destination from the table.
 4. Select **Add channel**. Alethia sends a sample event to check the destination, and adds the channel
    only when it arrives.
 
@@ -32,30 +31,29 @@ Add the channels first, so that a policy has somewhere to send.
 | Email | Recipients, separated by commas | Members of your organization only |
 | Webhook | Payload URL | Any HTTPS endpoint you run |
 | PagerDuty | Routing key | The Integration Key of an Events API v2 integration |
+| incident.io | Alert source URL and secret token | Alerts → Sources → Create source → HTTP |
 | Microsoft Teams | Payload URL | A workflow from the template **Send webhook alerts to a channel** |
 | Google Chat | Payload URL | The space's Apps & integrations → Webhooks |
 | Mattermost | Payload URL | Integrations → Incoming Webhooks → Add |
 
-A payload URL or routing key is a secret: anyone who has it can post to your channel. Alethia
+A payload URL, routing key or token is a secret: anyone who has it can post to your channel. Alethia
 encrypts it. If one leaks, replace it in the service.
 
 **Email** goes only to members of your organization; a member who leaves stops getting it. It is sent
 through Amazon SES (see [Email](/self-host/email)), or written to the server log without SES.
 
 **Microsoft Teams.** Paste the URL of a workflow made from the template **Send webhook alerts to a
-channel**. Alerts arrive as Adaptive Cards. Office 365 connector URLs (`….webhook.office.com`) no
-longer work: Alethia turned off channels that used one and emailed the owners. Paste a workflow URL to
+channel**. Office 365 connector URLs (`….webhook.office.com`) no longer work: paste a workflow URL to
 turn such a channel back on.
 
-**PagerDuty.** Repeats of one condition collapse into one incident. When Alethia knows the condition
-ended (today, an audit-log stream that recovers), it resolves the incident. Resolve others in
-PagerDuty.
+**PagerDuty and incident.io.** Repeats of one alert collapse into one incident, and the alert's
+resolve resolves it. For incident.io, paste the URL and secret token of an HTTP alert source; Alethia
+sends the token in a header, never in the URL.
 
 **Webhook.** Alethia POSTs JSON to your endpoint and signs each request with
 [Standard Webhooks](https://www.standardwebhooks.com/). It makes the signing secret when you add the
 webhook and shows it once. See [Verify alert webhooks](/guides/alert-webhooks) for the payload, the
-headers and rotation. A webhook needs no third-party account, so it is the quickest way to test
-alerting.
+headers and rotation.
 
 ### Channels that are no longer offered
 

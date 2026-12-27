@@ -17,6 +17,7 @@ import {
 	RETIRED_TEAMS_URL_MESSAGE,
 	RETIRED_TYPE_MESSAGE,
 } from "./destination-types";
+import { INCIDENT_IO_TOKEN_MESSAGE, INCIDENT_IO_URL_MESSAGE, parseIncidentIoSource } from "./incident-io-source";
 import { nonMemberMessage, nonMemberRecipients } from "./recipients";
 import {
 	generateSigningSecret,
@@ -32,6 +33,48 @@ export interface DestinationDraft {
 	recipients?: string[];
 	url?: string;
 	routingKey?: string;
+	/** incident.io: the alert source's secret token, when it arrives apart from the URL. */
+	token?: string;
+}
+
+/**
+ * The destination fields a draft stores. An incident.io source URL is reduced to the source's own URL,
+ * and a `?token=` inside it becomes the `token` field (lib/alerts/incident-io-source.ts) — a token given
+ * on its own wins. Every other type stores what it was given.
+ */
+function storedFields(draft: DestinationDraft): Record<string, string> {
+	const fields: Record<string, string> = {};
+	if (draft.type === "incident_io") {
+		const source = draft.url ? parseIncidentIoSource(draft.url) : null;
+		if (source) fields.url = source.url;
+		const token = draft.token?.trim() || source?.token;
+		if (token) fields.token = token;
+		return fields;
+	}
+	if (draft.url) fields.url = draft.url;
+	if (draft.routingKey) fields.routingKey = draft.routingKey;
+	return fields;
+}
+
+/**
+ * Whether a NEW draft carries everything its type needs to send: recipients for email, a routing key
+ * for PagerDuty, a URL and a token for incident.io, a URL for the rest.
+ */
+export function destinationPresent(draft: DestinationDraft): boolean {
+	if (draft.type === "email") return (draft.recipients?.length ?? 0) > 0;
+	if (draft.type === "pagerduty") return Boolean(draft.routingKey);
+	if (draft.type === "incident_io") {
+		const fields = storedFields(draft);
+		return Boolean(draft.url) && Boolean(fields.token);
+	}
+	return Boolean(draft.url);
+}
+
+/** What a new draft missing its destination is told, in its type's own words. */
+export function missingDestinationMessage(draft: DestinationDraft): string {
+	if (draft.type === "pagerduty") return "PagerDuty needs an integration routing key.";
+	if (draft.type === "incident_io") return draft.url ? INCIDENT_IO_TOKEN_MESSAGE : INCIDENT_IO_URL_MESSAGE;
+	return "Email needs a recipient; the others need a destination URL.";
 }
 
 /**
@@ -41,6 +84,7 @@ export interface DestinationDraft {
 export async function destinationRefusal(orgId: string, draft: DestinationDraft): Promise<string | null> {
 	if (isRetiredChannelType(draft.type)) return RETIRED_TYPE_MESSAGE;
 	if (draft.type === "teams" && draft.url && isRetiredTeamsUrl(draft.url)) return RETIRED_TEAMS_URL_MESSAGE;
+	if (draft.type === "incident_io" && draft.url && !parseIncidentIoSource(draft.url)) return INCIDENT_IO_URL_MESSAGE;
 	if (draft.type === "email") {
 		const outside = await nonMemberRecipients(orgId, draft.recipients ?? []);
 		if (outside.length > 0) return nonMemberMessage(outside);
@@ -53,9 +97,7 @@ export function newDestinationSecret(draft: DestinationDraft): {
 	secret: EncryptedSecret | null;
 	signingSecret?: string;
 } {
-	const fields: Record<string, string> = {};
-	if (draft.url) fields.url = draft.url;
-	if (draft.routingKey) fields.routingKey = draft.routingKey;
+	const fields = storedFields(draft);
 	let signingSecret: string | undefined;
 	if (draft.type === "webhook") {
 		signingSecret = generateSigningSecret();
@@ -68,19 +110,19 @@ export function newDestinationSecret(draft: DestinationDraft): {
 }
 
 /**
- * The encrypted secret after an edit that supplies a new URL or routing key: those fields replace the
- * stored ones, and everything else in the stored secret (a webhook's signing keys) is kept. Null when
- * the edit supplies neither, meaning "keep the stored secret as it is".
+ * The encrypted secret after an edit that supplies a new URL, routing key or token: those fields
+ * replace the stored ones, and everything else in the stored secret (a webhook's signing keys, an
+ * incident.io token the edit did not change) is kept. Null when the edit supplies none of them,
+ * meaning "keep the stored secret as it is".
  */
 export function editedDestinationSecret(
 	stored: EncryptedSecret | null,
 	draft: DestinationDraft,
 ): EncryptedSecret | null {
-	if (!draft.url && !draft.routingKey) return null;
+	const changed = storedFields(draft);
+	if (Object.keys(changed).length === 0) return null;
 	const fields: Record<string, string> = stored ? { ...decryptSecret(stored) } : {};
-	if (draft.url) fields.url = draft.url;
-	if (draft.routingKey) fields.routingKey = draft.routingKey;
-	return encryptSecret(fields);
+	return encryptSecret({ ...fields, ...changed });
 }
 
 /**

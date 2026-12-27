@@ -23,8 +23,10 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto/secrets";
 import { getServiceDb } from "@/lib/db";
 import { sendGuardedEmail } from "@/lib/email/guard";
 import {
+	destinationPresent,
 	destinationRefusal,
 	editedDestinationSecret,
+	missingDestinationMessage,
 	newDestinationSecret,
 	overlapEndedSecret,
 	rotatedDestinationSecret,
@@ -123,6 +125,42 @@ describe("destination writes", () => {
 		expect(encryptSecret).toHaveBeenCalledWith({ routingKey: "new" });
 		editedDestinationSecret(null, { type: "teams", url: "https://x.io" });
 		expect(encryptSecret).toHaveBeenCalledWith({ url: "https://x.io" });
+	});
+
+	it("an incident.io source is stored as its own URL and a separate token, never a token in the URL", () => {
+		const url = "https://api.incident.io/v2/alert_events/http/01JABCDEFGHJKMNPQRSTVWXYZ0";
+		newDestinationSecret({ type: "incident_io", url: `${url}?token=tok-in-url` });
+		expect(encryptSecret).toHaveBeenLastCalledWith({ url, token: "tok-in-url" });
+		newDestinationSecret({ type: "incident_io", url: "01JABCDEFGHJKMNPQRSTVWXYZ0", token: " tok-apart " });
+		expect(encryptSecret).toHaveBeenLastCalledWith({ url, token: "tok-apart" });
+		// A token given on its own wins over one in the URL.
+		newDestinationSecret({ type: "incident_io", url: `${url}?token=old`, token: "new" });
+		expect(encryptSecret).toHaveBeenLastCalledWith({ url, token: "new" });
+	});
+
+	it("an incident.io draft needs a source and a token, and says which is missing", () => {
+		const url = "https://api.incident.io/v2/alert_events/http/01JABCDEFGHJKMNPQRSTVWXYZ0";
+		expect(destinationPresent({ type: "incident_io", url, token: "t" })).toBe(true);
+		expect(destinationPresent({ type: "incident_io", url: `${url}?token=t` })).toBe(true);
+		expect(destinationPresent({ type: "incident_io", url })).toBe(false);
+		expect(destinationPresent({ type: "incident_io", token: "t" })).toBe(false);
+		expect(missingDestinationMessage({ type: "incident_io", url })).toContain("secret token");
+		expect(missingDestinationMessage({ type: "incident_io" })).toContain("HTTP alert source");
+	});
+
+	it("refuses an incident.io source on another host, and an edit of the token keeps the URL", async () => {
+		expect(await destinationRefusal("org-1", { type: "incident_io", url: "https://evil.example/v2/alert_events/http/01JABCDEFGH" })).toContain(
+			"HTTP alert source",
+		);
+		expect(
+			await destinationRefusal("org-1", { type: "incident_io", url: "https://api.incident.io/v2/alert_events/http/01JABCDEFGH" }),
+		).toBeNull();
+		vi.mocked(decryptSecret).mockReturnValue({ url: "https://api.incident.io/v2/alert_events/http/01JABCDEFGH", token: "old" });
+		editedDestinationSecret(SEALED, { type: "incident_io", token: "rotated" });
+		expect(encryptSecret).toHaveBeenLastCalledWith({
+			url: "https://api.incident.io/v2/alert_events/http/01JABCDEFGH",
+			token: "rotated",
+		});
 	});
 
 	it("a rotation keeps the URL and the previous secret, and drops an older overlap", () => {
