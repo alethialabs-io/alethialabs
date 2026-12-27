@@ -9,7 +9,7 @@ vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { pagerdutySender, dedupKey } from "@/lib/alerts/channels/pagerduty";
 import { msteamsSender, teamsMessage } from "@/lib/alerts/channels/msteams";
-import { webhookBody } from "@/lib/alerts/channels/webhook";
+import { alertmanagerBody, webhookBody } from "@/lib/alerts/channels/webhook";
 import { getChannelSender } from "@/lib/alerts/channels";
 import {
 	CREATABLE_CHANNEL_TYPES,
@@ -145,6 +145,68 @@ describe("webhook payload", () => {
 			channel: "On-call",
 			event: { title: "Deploy failed" },
 		});
+	});
+});
+
+describe("webhook Alertmanager body", () => {
+	const at = new Date("2026-12-26T10:00:00Z");
+	const message = { id: "d-1", eventKey: "system.deploy.failed", occurredAt: at };
+
+	it("is an Alertmanager version-4 body with one firing alert carrying the event's labels", () => {
+		const body = JSON.parse(
+			alertmanagerBody(
+				channel({ type: "webhook" }),
+				{
+					title: "Deploy failed",
+					summary: "apply exited 1",
+					severity: "critical",
+					project_id: "p-1",
+					environment_id: "e-1",
+					subject_key: "deploy:e-1",
+					link: "https://console.example.com/acme/~/jobs/j-1",
+				},
+				message,
+			),
+		);
+		expect(body).toMatchObject({
+			version: "4",
+			status: "firing",
+			receiver: "On-call",
+			groupLabels: { alertname: "system.deploy.failed" },
+			externalURL: "https://console.example.com",
+		});
+		expect(body.alerts).toHaveLength(1);
+		expect(body.alerts[0]).toMatchObject({
+			status: "firing",
+			labels: {
+				alertname: "system.deploy.failed",
+				severity: "critical",
+				project_id: "p-1",
+				environment_id: "e-1",
+			},
+			annotations: { summary: "Deploy failed", description: "apply exited 1" },
+			startsAt: at.toISOString(),
+			endsAt: "0001-01-01T00:00:00Z",
+			generatorURL: "https://console.example.com/acme/~/jobs/j-1",
+		});
+		expect(body.alerts[0].fingerprint).toMatch(/^[0-9a-f]{16}$/);
+	});
+
+	it("resolves with the same fingerprint as the raise, and ends at the send time", () => {
+		const sent = new Date("2026-12-26T11:00:00Z");
+		const raise = JSON.parse(alertmanagerBody(channel({ type: "webhook" }), { title: "x", subject_key: "drift:e-1" }, message));
+		const resolve = JSON.parse(
+			alertmanagerBody(channel({ type: "webhook" }), { title: "x", subject_key: "drift:e-1", resolved: true }, message, sent),
+		);
+		expect(resolve.status).toBe("resolved");
+		expect(resolve.alerts[0].endsAt).toBe(sent.toISOString());
+		expect(resolve.alerts[0].fingerprint).toBe(raise.alerts[0].fingerprint);
+	});
+
+	it("leaves externalURL empty for a link it cannot parse, rather than throwing", () => {
+		const body = JSON.parse(alertmanagerBody(channel({ type: "webhook" }), { title: "x", link: "/relative" }, message));
+		expect(body.externalURL).toBe("");
+		expect(body.alerts[0].labels.severity).toBe("info");
 	});
 });
 

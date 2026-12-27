@@ -38,6 +38,7 @@ import {
 	createPolicy,
 	deleteChannel,
 	deletePolicy,
+	endSigningOverlap,
 	rotateChannelSecret,
 	setChannelEnabled,
 	togglePolicy,
@@ -391,25 +392,72 @@ describe("updateChannel", () => {
 });
 
 describe("rotateChannelSecret", () => {
-	it("returns a new signing secret once and keeps the old one as the previous key", async () => {
+	it("returns a new signing secret once, keeps the old one as the previous key, and records the window's end", async () => {
 		vi.mocked(decryptSecret).mockReturnValue({ url: "https://x.io/h", signingSecret: "whsec_old" });
 		const { setSpy } = mockDb({
-			selectRows: [{ id: CH, type: "webhook", secret: { enc: "old" }, retired_reason: null }],
+			selectRows: [{ id: CH, type: "webhook", secret: { enc: "old" }, config: { recipients: [], format: "alertmanager" }, retired_reason: null }],
 			returningRows: [{ id: CH }],
 		});
-		const res = await rotateChannelSecret({ id: CH });
-		expect(res).toEqual({ ok: true, data: { id: CH, signingSecret: expect.stringMatching(/^whsec_/) } });
+		const before = Date.now();
+		const res = await rotateChannelSecret({ id: CH, window: "1h" });
+		expect(res).toEqual({
+			ok: true,
+			data: { id: CH, signingSecret: expect.stringMatching(/^whsec_/), overlapUntil: expect.any(String) },
+		});
 		expect(encryptSecret).toHaveBeenCalledWith(
 			expect.objectContaining({ url: "https://x.io/h", signingSecretPrev: "whsec_old" }),
 		);
-		expect(setSpy).toHaveBeenCalled();
+		const set = setSpy.mock.calls.at(-1)?.[0];
+		// The body format stays; the overlap ends an hour on.
+		expect(set.config.format).toBe("alertmanager");
+		const until = Date.parse(set.config.signing_overlap_until);
+		expect(until - before).toBeGreaterThanOrEqual(3_600_000);
+		expect(until - before).toBeLessThan(3_600_000 + 60_000);
+	});
+
+	it("refuses a window it does not offer", async () => {
+		const res = await rotateChannelSecret({ id: CH, window: "30d" } as never);
+		expect(res.ok).toBe(false);
 	});
 
 	it("refuses a destination that is not a webhook", async () => {
-		mockDb({ selectRows: [{ id: CH, type: "email", secret: null, retired_reason: null }] });
+		mockDb({ selectRows: [{ id: CH, type: "email", secret: null, config: { recipients: [] }, retired_reason: null }] });
 		const res = await rotateChannelSecret({ id: CH });
 		expect(res.ok).toBe(false);
 		if (!res.ok) expect(res.error.kind).toBe("conflict");
+	});
+});
+
+describe("endSigningOverlap", () => {
+	it("drops the previous secret and the recorded end, and keeps the rest of the config", async () => {
+		vi.mocked(decryptSecret).mockReturnValue({
+			url: "https://x.io/h",
+			signingSecret: "whsec_new",
+			signingSecretPrev: "whsec_old",
+			signingSecretRotatedAt: "2026-12-26T12:00:00.000Z",
+		});
+		const { setSpy } = mockDb({
+			selectRows: [
+				{
+					id: CH,
+					type: "webhook",
+					secret: { enc: "x" },
+					config: { recipients: [], format: "standard", signing_overlap_until: "2027-01-02T12:00:00.000Z" },
+					retired_reason: null,
+				},
+			],
+			returningRows: [{ id: CH }],
+		});
+		const res = await endSigningOverlap({ id: CH });
+		expect(res).toEqual({ ok: true, data: { id: CH } });
+		expect(encryptSecret).toHaveBeenCalledWith({ url: "https://x.io/h", signingSecret: "whsec_new" });
+		expect(setSpy.mock.calls.at(-1)?.[0].config).toEqual({ recipients: [], format: "standard" });
+	});
+
+	it("asks for manage_alerts", async () => {
+		vi.mocked(authorize).mockRejectedValueOnce(new UnauthorizedError());
+		const res = await endSigningOverlap({ id: CH });
+		expect(res.ok).toBe(false);
 	});
 });
 

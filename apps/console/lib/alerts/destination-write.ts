@@ -18,7 +18,13 @@ import {
 	RETIRED_TYPE_MESSAGE,
 } from "./destination-types";
 import { nonMemberMessage, nonMemberRecipients } from "./recipients";
-import { generateSigningSecret, rotateKeys, type WebhookSigningKeys } from "./webhook-signing";
+import {
+	generateSigningSecret,
+	ROTATION_WINDOWS,
+	rotateKeys,
+	type RotationWindow,
+	type WebhookSigningKeys,
+} from "./webhook-signing";
 
 /** The plaintext destination fields of one write. */
 export interface DestinationDraft {
@@ -77,10 +83,18 @@ export function editedDestinationSecret(
 	return encryptSecret(fields);
 }
 
-/** A webhook's secret after its signing secret is rotated, and the new secret to show once. */
-export function rotatedDestinationSecret(stored: EncryptedSecret | null, now: Date = new Date()): {
+/**
+ * A webhook's secret after its signing secret is rotated, the new secret to show once, and when the
+ * previous secret stops signing (null when there was no previous secret, so nothing overlaps).
+ */
+export function rotatedDestinationSecret(
+	stored: EncryptedSecret | null,
+	now: Date = new Date(),
+	window: RotationWindow = "24h",
+): {
 	secret: EncryptedSecret;
 	signingSecret: string;
+	overlapUntil: string | null;
 } {
 	const fields: Record<string, string> = stored ? { ...decryptSecret(stored) } : {};
 	const current: WebhookSigningKeys = {
@@ -94,5 +108,19 @@ export function rotatedDestinationSecret(stored: EncryptedSecret | null, now: Da
 	fields.signingSecret = secret;
 	if (keys.signingSecretPrev) fields.signingSecretPrev = keys.signingSecretPrev;
 	if (keys.signingSecretRotatedAt) fields.signingSecretRotatedAt = keys.signingSecretRotatedAt;
-	return { secret: encryptSecret(fields), signingSecret: secret };
+	const overlapUntil = keys.signingSecretPrev ? new Date(now.getTime() + ROTATION_WINDOWS[window]).toISOString() : null;
+	return { secret: encryptSecret(fields), signingSecret: secret, overlapUntil };
+}
+
+/**
+ * A webhook's secret with the overlap ended: the previous secret is dropped, so only the current one
+ * signs from the next delivery on. Null when there was no previous secret to drop.
+ */
+export function overlapEndedSecret(stored: EncryptedSecret | null): EncryptedSecret | null {
+	if (!stored) return null;
+	const fields: Record<string, string> = { ...decryptSecret(stored) };
+	if (!fields.signingSecretPrev) return null;
+	delete fields.signingSecretPrev;
+	delete fields.signingSecretRotatedAt;
+	return encryptSecret(fields);
 }
