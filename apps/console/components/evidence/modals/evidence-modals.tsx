@@ -87,6 +87,13 @@ export function EvidenceModals({
 					scope={scope}
 					jobId={view.exception}
 					now={now}
+					mode={view.exceptionMode}
+					onMode={(mode) =>
+						onOpen("exception", {
+							...(view.exception ? { job: view.exception } : {}),
+							...(mode === "end" ? { mode: "end" } : {}),
+						})
+					}
 					onClose={onClose}
 					onOpenReceipt={() => onOpen("receipt")}
 				/>

@@ -1269,6 +1269,12 @@ export interface VerifyOverrideInput {
 	reason: string;
 	by: string;
 	expiry?: string;
+	/** Who ended the waiver before its expiry (user id), when someone did (Go `EndedBy`). */
+	ended_by?: string;
+	/** When it was ended early, RFC3339 (Go `EndedAt`): from then on it covers nothing. */
+	ended_at?: string;
+	/** The optional reason given for ending it (Go `EndedNote`). */
+	ended_note?: string;
 }
 
 // Mirrors the Go `verify.Receipt` — the per-apply evidence record.
