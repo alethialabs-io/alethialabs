@@ -22,8 +22,8 @@
 //	ebs.csi.eks.amazonaws.com  ← EKS AUTO MODE's built-in storage capability, which it does not
 //
 // So this is asserted against the tofu that decides which of the two the cluster gets, not against
-// a constant retyped here. Switch the cluster to Auto Mode and the add-on disappears from eks.tf;
-// this test then fails and the class has to be revisited, rather than the cluster silently losing
+// a constant retyped here. Switch the cluster to Auto Mode and the add-on disappears from the EKS
+// module; this test then fails and the class has to be revisited, rather than the cluster silently losing
 // every volume again.
 package argocd
 
@@ -32,6 +32,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
 )
 
 // ebsCSIDriverName is the CSIDriver the `aws-ebs-csi-driver` add-on registers. MEASURED from the
@@ -44,17 +48,77 @@ const ebsCSIDriverName = "ebs.csi.aws.com"
 // autoModeEBSDriverName is the other one, kept so the test can say WHICH wrong answer it found.
 const autoModeEBSDriverName = "ebs.csi.eks.amazonaws.com"
 
+// ebsCSIAddonName is the EKS add-on that registers ebsCSIDriverName.
+const ebsCSIAddonName = "aws-ebs-csi-driver"
+
+// eksModuleInstallsAddon parses every .tf file under dir and reports whether any of them declares
+// the named EKS add-on: as an `aws_eks_addon` resource whose addon_name is that literal, or as an
+// entry of a module call's `addons` map (keyed by the name, or carrying it as `name`).
+func eksModuleInstallsAddon(dir, addon string) (bool, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, "*.tf"))
+	if err != nil {
+		return false, err
+	}
+	if len(paths) == 0 {
+		return false, os.ErrNotExist
+	}
+	isAddon := func(e hclsyntax.Expression) bool {
+		v, d := e.Value(nil)
+		return !d.HasErrors() && v.IsKnown() && !v.IsNull() && v.Type().Equals(cty.String) && v.AsString() == addon
+	}
+	for _, p := range paths {
+		src, err := os.ReadFile(p)
+		if err != nil {
+			return false, err
+		}
+		f, diags := hclsyntax.ParseConfig(src, p, hcl.InitialPos)
+		if diags.HasErrors() {
+			return false, diags
+		}
+		for _, b := range f.Body.(*hclsyntax.Body).Blocks {
+			switch {
+			case b.Type == "resource" && len(b.Labels) == 2 && b.Labels[0] == "aws_eks_addon":
+				if a, ok := b.Body.Attributes["addon_name"]; ok && isAddon(a.Expr) {
+					return true, nil
+				}
+			case b.Type == "module":
+				a, ok := b.Body.Attributes["addons"]
+				if !ok {
+					continue
+				}
+				obj, ok := a.Expr.(*hclsyntax.ObjectConsExpr)
+				if !ok {
+					continue
+				}
+				for _, item := range obj.Items {
+					if hcl.ExprAsKeyword(item.KeyExpr) == addon || isAddon(item.KeyExpr) {
+						return true, nil
+					}
+					if inner, ok := item.ValueExpr.(*hclsyntax.ObjectConsExpr); ok {
+						for _, f := range inner.Items {
+							if hcl.ExprAsKeyword(f.KeyExpr) == "name" && isAddon(f.ValueExpr) {
+								return true, nil
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return false, nil
+}
+
 func TestAWSDefaultStorageClassNamesTheDriverTheClusterInstalls(t *testing.T) {
 	repoRoot := filepath.Join("..", "..", "..")
 
 	// 1 · The cluster installs the add-on — i.e. it is NOT EKS Auto Mode, whose storage capability
 	//     is built in and registers the other driver name.
-	eksTF, err := os.ReadFile(filepath.Join(repoRoot, "infra", "templates", "project", "aws", "modules", "eks", "eks.tf"))
+	installs, err := eksModuleInstallsAddon(filepath.Join(repoRoot, "infra", "templates", "project", "aws", "modules", "eks"), ebsCSIAddonName)
 	if err != nil {
-		t.Fatalf("reading the EKS module: %v — refusing to report the provisioner as correct against a file that is not there", err)
+		t.Fatalf("reading the EKS module: %v — refusing to report the provisioner as correct against a module that cannot be read", err)
 	}
-	if !strings.Contains(string(eksTF), `addon_name               = "aws-ebs-csi-driver"`) {
-		t.Fatalf("the EKS module no longer installs the aws-ebs-csi-driver add-on. The default " +
+	if !installs {
+		t.Fatalf("the EKS module no longer installs the " + ebsCSIAddonName + " add-on. The default " +
 			"StorageClass's provisioner is derived from that choice, so it must be revisited: an " +
 			"Auto Mode cluster wants " + autoModeEBSDriverName + ", an add-on cluster wants " + ebsCSIDriverName + ".")
 	}
