@@ -29,7 +29,6 @@ import {
 } from "@repo/ui/dropdown-menu";
 import { EmptyState } from "@repo/ui/empty";
 import { ListToolbar } from "@repo/ui/list-toolbar";
-import { notify } from "@repo/ui/notify";
 import { RegionError } from "@repo/ui/region-error";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
@@ -51,7 +50,7 @@ import { DESTINATION_FAILING_KEY } from "@/lib/alerts/signals";
 import { snoozeChoices } from "@/lib/alerts/triage";
 import { dateLocaleFor } from "@/i18n/locales";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import { alertsKeys } from "@/lib/query/use-alerts-query";
+import { alertsKeys, useAlertsUndo } from "@/lib/query/use-alerts-query";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import type { OpenAlertRow } from "@/lib/queries/alerts-open";
 import { orpc } from "@/lib/rpc/client";
@@ -101,30 +100,30 @@ export function OpenNow({ canRespond }: { canRespond: boolean }) {
 	const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
 	const invalidates = alertsKeys();
-	const reopen = useActionMutation(reopenAlerts, { invalidates });
-	/** Offers Undo for a triage that changed `ids`; Undo reopens them (its failure is the hook's toast). */
-	const offerUndo = (subject: string, message: string, ids: string[]) =>
-		ids.length > 0 &&
-		notify.undoable(message, {
-			subject: `${subject}:${ids.join(",")}`,
-			undo: () => reopen.mutateAsync({ ids }).catch(() => undefined),
-		});
+	const undo = useAlertsUndo();
+	// Acknowledge and snooze take rows out of the list, so each offers Undo, which reopens the rows
+	// it changed at the server.
 	const ack = useActionMutation(acknowledgeAlerts, {
 		invalidates,
-		onSuccess: (r) => offerUndo("alerts-ack", t("acknowledged", { n: r.changed.length }), r.changed),
+		subject: (v) => `alerts-ack:${v.ids.join(",")}`,
+		outcome: {
+			on: "undoable",
+			say: (r) => t("acknowledged", { n: r.changed.length }),
+			undo: (r) => undo(() => reopenAlerts({ ids: r.changed })),
+		},
 	});
 	const snooze = useActionMutation(snoozeAlerts, {
 		invalidates,
-		onSuccess: (r, v) =>
-			offerUndo(
-				"alerts-snooze",
-				t("snoozed", { n: r.changed.length, until: formatDate(v.until, "datetime", undefined, locale) }),
-				r.changed,
-			),
+		subject: (v) => `alerts-snooze:${v.ids.join(",")}`,
+		outcome: {
+			on: "undoable",
+			say: (r, v) => t("snoozed", { n: r.changed.length, until: formatDate(v.until, "datetime", undefined, locale) }),
+			undo: (r) => undo(() => reopenAlerts({ ids: r.changed })),
+		},
 	});
 	// Resolve has no Undo: the row leaving the list is the confirmation, and a resolve also closes
 	// the incident at on-call destinations, which a reopen here would not bring back.
-	const resolve = useActionMutation(resolveAlerts, { invalidates });
+	const resolve = useActionMutation(resolveAlerts, { invalidates, outcome: { on: "screen" } });
 
 	const rows = open.rows;
 	const facets = open.facets;

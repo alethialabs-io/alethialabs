@@ -72,6 +72,8 @@ function RecommendedForm({ hub, onClose }: { hub: AlertsHub; onClose: () => void
 	const turnOn = useActionMutation(turnOnRecommendedRules, {
 		invalidates: alertsKeys(),
 		form: { instance: form, fields: ["ids", "alsoTo"] },
+		// The dialog closes onto the map, which now draws the rules.
+		outcome: { on: "screen" },
 		onSuccess: onClose,
 	});
 	// Cancel waits while the rules are being turned on; the confirm button carries the motion.

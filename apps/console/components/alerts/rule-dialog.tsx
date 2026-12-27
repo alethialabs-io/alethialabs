@@ -34,7 +34,7 @@ import { DiscardPrompt, useUnsavedGuard } from "@/components/confirm/use-unsaved
 import { FormRootError } from "@/components/forms/form-root-error";
 import { MAP_GROUPS, MAP_SIGNALS, type MapSignal } from "@/lib/alerts/map-catalogue";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import { alertsKeys } from "@/lib/query/use-alerts-query";
+import { alertsKeys, useAlertsUndo } from "@/lib/query/use-alerts-query";
 import { orpc } from "@/lib/rpc/client";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
@@ -52,7 +52,6 @@ import { EmptyState } from "@repo/ui/empty";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { SegmentedControl } from "@repo/ui/segmented-control";
-import { notify } from "@repo/ui/notify";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 
@@ -345,17 +344,17 @@ function RuleFormDialog({
 
 	const create = useActionMutation(createPolicy, {
 		invalidates: alertsKeys(),
-		successMessage: t("created"),
+		outcome: { on: "screen" },
 		onSuccess: () => onClose(),
 		form: { instance: form, fields: ["name", "channelIds"], keys: { channels: "channelIds", event_patterns: "signals" } },
 	});
 	const update = useActionMutation(updatePolicy, {
 		invalidates: alertsKeys(),
-		successMessage: t("saved"),
+		outcome: { on: "screen" },
 		onSuccess: () => onClose(),
 		form: { instance: form, fields: ["name", "channelIds"], keys: { channels: "channelIds", event_patterns: "signals" } },
 	});
-	const toggle = useActionMutation(togglePolicy, { invalidates: alertsKeys() });
+	const toggle = useActionMutation(togglePolicy, { invalidates: alertsKeys(), outcome: { on: "screen" } });
 	const turnOff = useTurnOffRule(existing?.name ?? "");
 	const saving = create.isPending || update.isPending;
 
@@ -763,17 +762,16 @@ function BuiltinRuleDialog({ onClose }: { onClose: () => void }) {
  */
 function useTurnOffRule(name: string, after?: () => void) {
 	const t = useTranslations("alerts.rule");
-	const invalidates = alertsKeys();
-	const turnOn = useActionMutation(togglePolicy, { invalidates });
+	const undo = useAlertsUndo();
 	return useActionMutation(togglePolicy, {
-		invalidates,
-		onSuccess: (_r, v) => {
-			notify.undoable(t("turnedOff", { name }), {
-				subject: `rule-off:${v.id}`,
-				undo: () => turnOn.mutateAsync({ id: v.id, enabled: true }),
-			});
-			after?.();
+		invalidates: alertsKeys(),
+		subject: (v) => `rule-off:${v.id}`,
+		outcome: {
+			on: "undoable",
+			say: () => t("turnedOff", { name }),
+			undo: (_r, v) => undo(() => togglePolicy({ id: v.id, enabled: true })),
 		},
+		onSuccess: () => after?.(),
 	});
 }
 
@@ -793,7 +791,8 @@ function DeleteRuleDialog({
 	const tm = useTranslations("alerts.map");
 	const remove = useActionMutation(deletePolicy, {
 		invalidates: alertsKeys(),
-		successMessage: t("deleted"),
+		// The rule leaves the map with the dialog; the toast says which one went.
+		outcome: { on: "elsewhere", say: () => t("deleted") },
 		onSuccess: onDeleted,
 	});
 	const off = useTurnOffRule(rule?.name ?? "", onDeleted);

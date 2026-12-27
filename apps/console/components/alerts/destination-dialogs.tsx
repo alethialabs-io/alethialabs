@@ -339,7 +339,8 @@ function DestinationForm({
 	const target = { instance: form, fields: CHANNEL_FIELDS, keys: (path: string) => channelFieldOf(path) ?? undefined };
 	const add = useActionMutation(addChannel, {
 		invalidates: alertsKeys(),
-		successMessage: (outcome) => (outcome.added ? t("added") : ""),
+		// Added: the form closes onto the new destination. Not added: the answer stays in the form.
+		outcome: { on: "screen" },
 		onSuccess: (outcome) => {
 			if (!outcome.added) return setFailure(outcome.error);
 			onAdded(outcome.id, outcome.signingSecret);
@@ -348,7 +349,7 @@ function DestinationForm({
 	});
 	const update = useActionMutation(updateChannel, {
 		invalidates: alertsKeys(),
-		successMessage: t("saved"),
+		outcome: { on: "screen" },
 		onSuccess: () => channel && onAdded(channel.id),
 		form: target,
 	});
@@ -553,9 +554,10 @@ function DestinationDetail({ hub, channel, onClose }: { hub: AlertsHub; channel:
 	const [test, setTest] = useState<{ ok: true } | { ok: false; error: string } | null>(null);
 	const verify = useActionMutation(verifyChannel, {
 		invalidates: alertsKeys(),
+		outcome: { on: "screen" },
 		onSuccess: (out) => setTest(out.verified ? { ok: true } : { ok: false, error: out.error }),
 	});
-	const resume = useActionMutation(setChannelEnabled, { invalidates: alertsKeys(), successMessage: t("resumed") });
+	const resume = useActionMutation(setChannelEnabled, { invalidates: alertsKeys(), outcome: { on: "screen" } });
 	const meta = CHANNEL_TYPE_META[channel.type];
 	const retiredType = channel.retired_reason === "type_removed";
 
@@ -754,6 +756,7 @@ function RotateDialog({ channel, onClose }: { channel: ChannelDTO; onClose: () =
 	const [secret, setSecret] = useState<string | null>(null);
 	const rotate = useActionMutation(rotateChannelSecret, {
 		invalidates: alertsKeys(),
+		outcome: { on: "screen" },
 		onSuccess: (out) => setSecret(out.signingSecret),
 	});
 	// Cancel waits while the new secret is being made; the confirm button carries the motion.
@@ -803,12 +806,13 @@ function DestinationConfirm({
 	const t = useTranslations("alerts.dest");
 	const pause = useActionMutation(setChannelEnabled, {
 		invalidates: alertsKeys(),
-		successMessage: t("pausedToast"),
+		outcome: { on: "screen" },
 		onSuccess: () => onDone(false),
 	});
 	const remove = useActionMutation(deleteChannel, {
 		invalidates: alertsKeys(),
-		successMessage: t("deleted"),
+		// The destination leaves the map with the dialog; the toast says which one went.
+		outcome: { on: "elsewhere", say: () => t("deleted") },
 		onSuccess: () => onDone(true),
 	});
 	if (!channel) {

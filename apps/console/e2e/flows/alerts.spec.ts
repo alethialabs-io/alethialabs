@@ -383,7 +383,6 @@ test.describe("Alerts — a destination's detail", () => {
 
 		await detail.getByRole("button", { name: "More actions" }).click();
 		await team.page.getByRole("menuitem", { name: "Resume" }).click();
-		await expect(toast(team.page, "Destination resumed")).toBeVisible({ timeout: 15_000 });
 		await expect(team.page.getByRole("dialog", { name: `Pause ${name}?`, exact: true })).toHaveCount(0);
 		await expect(pausedNote).toHaveCount(0, { timeout: 15_000 });
 	});
@@ -489,8 +488,8 @@ test.describe("Alerts — a new rule", () => {
 		await expect(destination).toBeChecked();
 		await dialog.getByRole("button", { name: "Create rule" }).click();
 
-		await expect(toast(team.page, "Rule created")).toBeVisible({ timeout: 20_000 });
-		await expect(dialog).toBeHidden();
+		// The dialog closes onto the map, which now draws the rule: no toast repeats it.
+		await expect(dialog).toBeHidden({ timeout: 20_000 });
 		await expect(team.page).not.toHaveURL(/[?&]new=/);
 		await expect(
 			routingMap(team.page).getByRole("button", {

@@ -101,9 +101,9 @@ function AlertDialog({ id, canRespond, onClose }: { id: string; canRespond: bool
 	const read = useQuery(orpc.alerts.alert.queryOptions({ input: { id } }));
 	const invalidates = alertsKeys();
 	// The dialog's own State line and timeline show each outcome, so none is toasted.
-	const ack = useActionMutation(acknowledgeAlerts, { invalidates });
-	const snooze = useActionMutation(snoozeAlerts, { invalidates });
-	const resolve = useActionMutation(resolveAlerts, { invalidates });
+	const ack = useActionMutation(acknowledgeAlerts, { invalidates, outcome: { on: "screen" } });
+	const snooze = useActionMutation(snoozeAlerts, { invalidates, outcome: { on: "screen" } });
+	const resolve = useActionMutation(resolveAlerts, { invalidates, outcome: { on: "screen" } });
 	const when = (iso: string) => formatDate(iso, "datetime", undefined, locale);
 
 	if (read.isPending) {
@@ -308,7 +308,8 @@ function DeliveryDialog({ id, canManage, onClose }: { id: string; canManage: boo
 	const read = useQuery(orpc.alerts.delivery.queryOptions({ input: { id } }));
 	const retry = useActionMutation(retryDelivery, {
 		invalidates: alertsKeys(),
-		successMessage: t("retried"),
+		// The delivery's row turns back to Pending.
+		outcome: { on: "screen" },
 	});
 	const when = (iso: string) => formatDate(iso, "datetime", undefined, locale);
 

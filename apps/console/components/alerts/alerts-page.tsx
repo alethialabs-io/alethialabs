@@ -51,7 +51,7 @@ export function AlertsPage() {
 	const overlay = useAlertsOverlay();
 	// The fresh map's one click: all six recommended rules to Owners and admins. The rules appearing
 	// on the map is the confirmation, so it raises no toast.
-	const recommended = useActionMutation(turnOnRecommendedRules, { invalidates: alertsKeys() });
+	const recommended = useActionMutation(turnOnRecommendedRules, { invalidates: alertsKeys(), outcome: { on: "screen" } });
 
 	// The settings are what the whole page needs (`canManage`, the catalog); they are prefetched, so
 	// this is a client-side safety net — a permission revoked or a plan changed while the tab was

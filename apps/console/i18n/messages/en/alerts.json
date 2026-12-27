@@ -491,7 +491,7 @@
 		"owners": "Owners and admins",
 		"desc": {
 			"deployFailed": "A deploy job ended in failure.",
-			"destroyFailed": "A destroy job ended in failure. The infrastructure may still be running.",
+			"destroyFailed": "A destroy job ended in failure. Some of what it was removing may still be running.",
 			"planFailed": "A plan job failed. Plans for pull requests are left out.",
 			"orphanRisk": "An apply was interrupted. Resources may exist that Alethia does not track.",
 			"waitingForRunner": "A job has waited 15 minutes and no runner that can take it is online.",
@@ -776,7 +776,7 @@
 	},
 	"recommended": {
 		"title": "Recommended rules",
-		"description": "What most platform teams turn on first. Each is an ordinary rule you can change.",
+		"description": "What most organizations turn on first. Each is an ordinary rule you can change.",
 		"rulesLegend": "Rules to turn on",
 		"alreadyOn": "Already on",
 		"goesTo": "Each goes to Owners and admins by email, and shows here.",

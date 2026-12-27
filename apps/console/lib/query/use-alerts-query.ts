@@ -25,6 +25,7 @@ import {
 	keepPreviousData,
 	type QueryKey,
 	useQuery,
+	useQueryClient,
 	type UseQueryResult,
 } from "@tanstack/react-query";
 import type {
@@ -78,3 +79,18 @@ export function useAlertPoliciesPageQuery(
 export function alertsKeys(): QueryKey[] {
 	return [orpc.alerts.key(), orpc.overview.alerts.key()];
 }
+
+/**
+ * Wraps a server-side reversal for an Undo toast: runs it, then refreshes every alert read, so the
+ * row the person brought back is on screen again. Its result goes back to the toast unchanged, which
+ * turns a refusal into a problem.
+ */
+export function useAlertsUndo(): <R>(reverse: () => Promise<R>) => Promise<R> {
+	const queryClient = useQueryClient();
+	return async (reverse) => {
+		const result = await reverse();
+		await Promise.all(alertsKeys().map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+		return result;
+	};
+}
+
