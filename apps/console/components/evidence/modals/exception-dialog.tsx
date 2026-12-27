@@ -27,6 +27,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { endExceptionAction, withdrawRenewalAction } from "@/app/server/actions/evidence-exceptions";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { useDisplayZone } from "@/components/time/relative-time";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
@@ -84,6 +85,7 @@ export function ExceptionDialog({
 }) {
 	const t = useTranslations("evidence.exceptionWindow");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const checkName = useCheckName();
 	const noteId = useId();
 	const w = mode === "new" ? null : (row.exceptions.find((e) => e.jobId === jobId) ?? row.exceptions[0] ?? null);
@@ -267,7 +269,7 @@ export function ExceptionDialog({
 					icon={<ShieldEllipsis />}
 					title={
 						w.expiry
-							? t("inForceUntil", { when: formatDate(w.expiry, "datetime", undefined, locale) })
+							? t("inForceUntil", { when: formatDate(w.expiry, "datetime", zone, locale) })
 							: t("inForceOpen")
 					}
 					detail={w.expiry ? t("endsRelative", { when: formatRelative(w.expiry, new Date(now), locale) }) : null}
@@ -295,13 +297,13 @@ export function ExceptionDialog({
 					<Fact term={t("why")}>
 						<q>{w.reason}</q>
 					</Fact>
-					<Fact term={t("recorded")}>{formatDate(w.createdAt, "datetime", undefined, locale)}</Fact>
+					<Fact term={t("recorded")}>{formatDate(w.createdAt, "datetime", zone, locale)}</Fact>
 					{renewal ? (
 						<Fact term={t("renewal.label")}>
 							<span className="block">
 								{Date.parse(renewal.expiry) > now
-									? t("renewal.waiting", { when: formatDate(renewal.expiry, "datetime", undefined, locale) })
-									: t("renewal.expired", { when: formatDate(renewal.expiry, "datetime", undefined, locale) })}
+									? t("renewal.waiting", { when: formatDate(renewal.expiry, "datetime", zone, locale) })
+									: t("renewal.expired", { when: formatDate(renewal.expiry, "datetime", zone, locale) })}
 							</span>
 							<q className="mt-0.5 block text-text-secondary">{renewal.reason}</q>
 							<span className="mt-0.5 block text-ui-sm text-text-tertiary">

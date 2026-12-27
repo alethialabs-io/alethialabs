@@ -40,7 +40,7 @@ import {
 	WindowNote,
 } from "./evidence-dialog";
 import { WindowEmpty } from "./window-states";
-import { useRelativeTime } from "@/components/time/relative-time";
+import { useDisplayZone, useRelativeTime } from "@/components/time/relative-time";
 
 /** The Drift window, on its detail or its redeploy step. */
 export function DriftDialog({
@@ -61,6 +61,7 @@ export function DriftDialog({
 	const rel = useRelativeTime();
 	const t = useTranslations("evidence.driftWindow");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const router = useRouter();
 	const drift = row.drift;
 	const target = { projectId: row.projectId, environmentId: row.environmentId };
@@ -168,11 +169,11 @@ export function DriftDialog({
 				/>
 				<FactGroup>
 					<Fact term={t("lastCheck")}>
-						{formatDate(drift.scannedAt, "datetime", undefined, locale)} ·{" "}
+						{formatDate(drift.scannedAt, "datetime", zone, locale)} ·{" "}
 						{rel(drift.scannedAt)}
 					</Fact>
 					{!drift.inSync && firstChanged ? (
-						<Fact term={t("firstDetected")}>{formatDate(firstChanged.at, "datetime", undefined, locale)}</Fact>
+						<Fact term={t("firstDetected")}>{formatDate(firstChanged.at, "datetime", zone, locale)}</Fact>
 					) : null}
 					{checks.length > 0 ? (
 						<Fact term={t("sinceApply")}>

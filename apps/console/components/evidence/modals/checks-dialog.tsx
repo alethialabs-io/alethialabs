@@ -37,7 +37,7 @@ import {
 } from "./evidence-dialog";
 import { VulnFindings } from "./vuln-findings";
 import { WindowEmpty } from "./window-states";
-import { useRelativeTime } from "@/components/time/relative-time";
+import { useDisplayZone, useRelativeTime } from "@/components/time/relative-time";
 
 /** What a row's result word is. */
 export type CheckResult = "passed" | "failed" | "excepted" | "notJudged" | "warning";
@@ -124,6 +124,7 @@ export function ChecksDialog({
 	const t = useTranslations("evidence.checksWindow");
 	const tc = useTranslations("evidence.checks");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const report = reportFor(row, phase);
 	const excepted = exceptedControls(row);
 	const live = inForceOf(row);
@@ -134,7 +135,7 @@ export function ChecksDialog({
 			: phase === "after"
 				? (live.receipt.receipt.post_apply?.evaluated_at ?? live.at)
 				: (live.receipt.receipt.evaluated_at ?? live.at);
-	const day = at ? formatDate(at, "date", undefined, locale) : "";
+	const day = at ? formatDate(at, "date", zone, locale) : "";
 
 	const rows: CheckRow[] = (report?.controls ?? []).map((c) => ({
 		id: c.id,
@@ -266,6 +267,7 @@ function CheckRowItem({
 	const t = useTranslations("evidence.checksWindow");
 	const tc = useTranslations("evidence.checks");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const [open, setOpen] = useState(defaultOpen);
 	const panelId = useId();
 	const c = row.control;
@@ -342,7 +344,7 @@ function CheckRowItem({
 								<dt className="text-ui-sm text-text-secondary">{t("exception")}</dt>
 								<dd className="mt-1 text-ui-md text-text-primary">
 									{covering.expiry
-										? t("exceptionUntil", { when: formatDate(covering.expiry, "datetime", undefined, locale) })
+										? t("exceptionUntil", { when: formatDate(covering.expiry, "datetime", zone, locale) })
 										: t("exceptionOpen")}{" "}
 									<q className="text-text-secondary">{covering.reason}</q>{" "}
 									<button

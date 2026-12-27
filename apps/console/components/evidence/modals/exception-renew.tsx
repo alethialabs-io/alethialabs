@@ -26,6 +26,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { renewExceptionAction } from "@/app/server/actions/evidence-exceptions";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { useDisplayZone } from "@/components/time/relative-time";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { EXCEPTION_REASON_MAX, renewalPresetsWithin, resolveExceptionEnd } from "@/lib/evidence/exception-policy";
 import type { EvidenceWaiver } from "@/lib/queries/evidence";
@@ -87,6 +88,7 @@ export function ExceptionRenew({
 	const tn = useTranslations("evidence.exceptionWindow.new");
 	const tw = useTranslations("evidence.exceptionWindow");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const checkName = useCheckName();
 	const reasonId = useId();
 	const reasonHelpId = useId();
@@ -121,7 +123,7 @@ export function ExceptionRenew({
 				? resolveExceptionEnd({ endsAt: new Date(customEnd).toISOString() }, { now: new Date(), from: currentEnd, capHours })
 				: null
 			: resolveExceptionEnd({ hours: Number(length) }, { now: new Date(), from: currentEnd, capHours });
-	const when = (iso: string) => formatDate(iso, "datetime", undefined, locale);
+	const when = (iso: string) => formatDate(iso, "datetime", zone, locale);
 	const endLabel = preview?.ok ? when(preview.endsAt.toISOString()) : null;
 	const presetLabel = (h: number) =>
 		h === 24 ? tn("preset.24") : h === 72 ? tn("preset.72") : h === 168 ? tn("preset.168") : tn("capHours", { count: h });
