@@ -325,7 +325,7 @@ export const EXTERNAL_DNS_PROVIDERS: Record<ExternalDnsProvider, ExternalDnsProv
  * The PLATFORM RAIL (`infra/templates/argocd/external-dns.yaml`) installs its own external-dns into
  * this same namespace and sets `serviceAccount.name: external-dns-sa`, and all three clouds bind
  * their platform DNS identity to that exact name — `external-dns:external-dns-sa` in the EKS IRSA
- * trust policy (infra/templates/project/aws/modules/eks/irsa.tf:139), in the GKE member
+ * trust policy (the DNS role in infra/templates/project/aws/modules/eks/irsa.tf), in the GKE member
  * (gcp/workload-identity.tf:74) and in the Azure federated-credential subject
  * (azure/workload-identity.tf:26).
  *

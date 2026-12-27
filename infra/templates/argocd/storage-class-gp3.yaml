@@ -3,7 +3,7 @@
   THE PROVISIONER NAME IS THE DRIVER'S, AND THERE ARE TWO THAT LOOK ALIKE.
 
   `ebs.csi.aws.com` is the CSIDriver the `aws-ebs-csi-driver` EKS add-on registers — the add-on
-  this cluster installs (modules/eks/eks.tf `aws_eks_addon "ebs-csi"`, with its IRSA role bound to
+  this cluster installs (modules/eks/addons.tf `aws_eks_addon "ebs-csi"`, with its IRSA role bound to
   `kube-system:ebs-csi-controller-sa`). Verified from the upstream chart rather than remembered:
 
       helm template ebs aws-ebs-csi-driver/aws-ebs-csi-driver | grep -A2 'kind: CSIDriver'

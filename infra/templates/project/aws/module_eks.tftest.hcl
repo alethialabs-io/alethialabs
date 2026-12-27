@@ -317,7 +317,7 @@ run "the_external_dns_policy_names_a_placeholder_zone_when_none_is_given" {
     subnet_ids               = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
     control_plane_subnet_ids = ["subnet-0123456789abcdef3", "subnet-0123456789abcdef4", "subnet-0123456789abcdef5"]
     secrets_kms_key_arns     = ["*"]
-    secret_resource_arns     = []
+    secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:ue1-production-alethia-nl-*"]
   }
 
   assert {
@@ -346,11 +346,193 @@ run "a_cluster_with_no_admin_at_all_is_refused" {
     subnet_ids               = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
     control_plane_subnet_ids = ["subnet-0123456789abcdef3", "subnet-0123456789abcdef4", "subnet-0123456789abcdef5"]
     secrets_kms_key_arns     = ["*"]
-    secret_resource_arns     = []
+    secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:ue1-production-alethia-nl-*"]
     enable_creator_admin     = false
   }
 
   expect_failures = [terraform_data.cluster_access_guard]
+}
+
+# The module as the root calls it by default, for project alethia-nl in us-east-1: every deployed name
+# and description. A changed role name, policy name prefix or policy description replaces the
+# resource, so each is pinned here. The trusted ServiceAccounts of each role are pinned by the Go
+# test named at the top of this file.
+run "the_root_default_call_names_every_role_and_policy" {
+  command = plan
+
+  module {
+    source = "./modules/eks"
+  }
+
+  variables {
+    aws_region               = "us-east-1"
+    environment              = "production"
+    eks_cluster_name         = "eks-ue1-production-alethia-nl"
+    eks_cluster_version      = "1.35"
+    allow_long_names         = "true"
+    vpc_id                   = "vpc-0123456789abcdef0"
+    subnet_ids               = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
+    control_plane_subnet_ids = ["subnet-0123456789abcdef3", "subnet-0123456789abcdef4", "subnet-0123456789abcdef5"]
+    eks_instance_types       = ["t3.large"]
+    external_dns_zone_id     = "Z0000000000000000000"
+    secrets_kms_key_arns     = ["*"]
+    secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:ue1-production-alethia-nl-*"]
+  }
+
+  assert {
+    condition = alltrue([
+      module.eks.cluster_iam_role_name == "eks-ue1-production-alethia-nl-cluster",
+      module.eks.eks_managed_node_groups["eks_workers"].iam_role_name == "eks-ue1-production-alethia-nl-ng-eks-node-group",
+      output.node_iam_role_name == "eks-ue1-production-alethia-nl-ng-eks-node-group",
+    ])
+    error_message = "The cluster role is '<cluster>-cluster' and the eks_workers node role '<cluster>-ng-eks-node-group', both exact names."
+  }
+
+  assert {
+    condition = alltrue([
+      module.vpc_cni_irsa.iam_role_name == "AmazonEKS-VPC-CNI-eks-ue1-production-alethia-nl",
+      module.irsa-ebs-csi.iam_role_name == "AmazonEKS-EBS-CSI-eks-ue1-production-alethia-nl",
+      module.iam_assumable_role_admin_secrets_operator.iam_role_name == "eks-ue1-production-alethia-nl-secrets-operator",
+      module.iam_assumable_role_external_dns.iam_role_name == "eks-ue1-production-alethia-nl-external-dns",
+      module.iam_assumable_role_admin_aws_load_balancer_controller.iam_role_name == "aws-load-balancer-controller-eks-ue1-production-alethia-nl",
+    ])
+    error_message = "The five workload roles keep their names; a changed name replaces the role."
+  }
+
+  assert {
+    condition = alltrue([
+      module.vpc_cni_irsa.iam_role_path == "/",
+      module.iam_assumable_role_admin_secrets_operator.iam_role_path == "/",
+    ])
+    error_message = "The workload roles live at path '/'; the root derives the secrets-operator role name from its ARN's last segment."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_iam_policy.vpc_cni_subnet_discovery.name_prefix == "AmazonEKS-VPC-CNI-SubnetDiscovery",
+      aws_iam_policy.external_dns.name_prefix == "eks-ue1-production-alethia-nl-external-dns-",
+      aws_iam_policy.secrets_operator.name_prefix == "eks-ue1-production-alethia-nl-secrets-operator-policy",
+      aws_iam_policy.aws_load_balancer_controller.name_prefix == "aws-load-balancer-controller",
+    ])
+    error_message = "The four policies keep their name prefixes; a changed prefix replaces the policy."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_iam_policy.vpc_cni_subnet_discovery.description == "ec2:DescribeSubnets for the VPC CNI's subnet discovery on eks-ue1-production-alethia-nl — absent from the pinned iam module's generated policy.",
+      aws_iam_policy.external_dns.description == "Route53 access for the project's external-dns hosted zone",
+      aws_iam_policy.secrets_operator.description == "EKS external-secrets-operator  policy for cluster eks-ue1-production-alethia-nl",
+      aws_iam_policy.aws_load_balancer_controller.description == "EKS aws-load-balancer-controller policy for cluster eks-ue1-production-alethia-nl",
+    ])
+    error_message = "IAM cannot update a policy description, so a changed description replaces the policy."
+  }
+
+  # The controller policy is the one published for the installed controller version (path.module is
+  # the module under test here).
+  assert {
+    condition     = jsondecode(aws_iam_policy.aws_load_balancer_controller.policy) == jsondecode(file("${path.module}/policies/aws-load-balancer-controller-v2.7.1.json"))
+    error_message = "The load balancer controller policy must be the checked-in policy for controller v2.7.1."
+  }
+
+  assert {
+    condition = contains(flatten([
+      for s in jsondecode(aws_iam_policy.aws_load_balancer_controller.policy).Statement : s.Action if s.Effect == "Allow"
+    ]), "elasticloadbalancing:DescribeTrustStores")
+    error_message = "Controller v2.7.1 reads trust stores; its policy must allow elasticloadbalancing:DescribeTrustStores."
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_iam_policy.aws_load_balancer_controller.policy).Statement) == 16
+    error_message = "The controller's v2.7.1 policy holds sixteen statements."
+  }
+
+  assert {
+    condition     = jsondecode(aws_eks_addon.ebs-csi.configuration_values) == { controller = { extraVolumeTags = {} } } && aws_eks_addon.ebs-csi.resolve_conflicts_on_create == "OVERWRITE"
+    error_message = "With no tags the driver stamps none, and the add-on overwrites conflicts when it is created."
+  }
+
+  assert {
+    condition     = length(output.cluster_access_entries) == 0
+    error_message = "The root's default call adds no access entry besides the apply identity's."
+  }
+}
+
+# The module's own refusals, each a plan-time error instead of a failed apply:
+#   · a 36-character cluster name, whose load balancer controller role would pass IAM's 64 characters
+#     and whose eks_workers node group name prefix would pass the 37 EKS allows;
+#   · one username twice in cluster_admins;
+#   · no secret for the external-secrets role to read.
+run "refuses_a_long_cluster_name_a_repeated_admin_and_no_secret" {
+  command = plan
+
+  module {
+    source = "./modules/eks"
+  }
+
+  variables {
+    eks_cluster_name         = "eks-ue1-production-a-36-character-ab"
+    vpc_id                   = "vpc-0123456789abcdef0"
+    subnet_ids               = ["subnet-0123456789abcdef0"]
+    control_plane_subnet_ids = ["subnet-0123456789abcdef3"]
+    secrets_kms_key_arns     = ["*"]
+    secret_resource_arns     = []
+    cluster_admins = [
+      { username = "alice" },
+      { username = "alice", path = "/" },
+    ]
+  }
+
+  expect_failures = [
+    var.eks_cluster_name,
+    var.cluster_admins,
+    var.secret_resource_arns,
+  ]
+}
+
+# 34 characters is refused by the node group name prefix alone.
+run "refuses_a_34_character_cluster_name" {
+  command = plan
+
+  module {
+    source = "./modules/eks"
+  }
+
+  variables {
+    eks_cluster_name         = "eks-ue1-production-a-34-character-"
+    vpc_id                   = "vpc-0123456789abcdef0"
+    subnet_ids               = ["subnet-0123456789abcdef0"]
+    control_plane_subnet_ids = ["subnet-0123456789abcdef3"]
+    secrets_kms_key_arns     = ["*"]
+    secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:x-*"]
+  }
+
+  expect_failures = [var.eks_cluster_name]
+}
+
+# 33 characters is the longest name whose node group prefix and roles all fit.
+run "accepts_a_33_character_cluster_name" {
+  command = plan
+
+  module {
+    source = "./modules/eks"
+  }
+
+  variables {
+    eks_cluster_name         = "eks-ue1-production-a-33-character"
+    vpc_id                   = "vpc-0123456789abcdef0"
+    subnet_ids               = ["subnet-0123456789abcdef0"]
+    control_plane_subnet_ids = ["subnet-0123456789abcdef3"]
+    secrets_kms_key_arns     = ["*"]
+    secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:x-*"]
+  }
+
+  assert {
+    condition = (
+      length(module.iam_assumable_role_admin_aws_load_balancer_controller.iam_role_name) == 62 &&
+      length("${output.managed_node_groups.eks_workers.name}-") == 37
+    )
+    error_message = "A 33-character cluster name gives a 62-character load balancer controller role and a 37-character node group name prefix."
+  }
 }
 
 ################################################################################

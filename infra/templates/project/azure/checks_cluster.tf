@@ -28,7 +28,7 @@ check "aks_authorized_ip_ranges_valid_cidrs" {
   }
 }
 
-# BYOC AZ-SELF-ADMIN (mirror of aws/modules/eks/checks.tf) — an AKS cluster the apply-runner
+# BYOC AZ-SELF-ADMIN (mirror of the cluster_access_guard in aws/modules/eks/access.tf) — an AKS cluster the apply-runner
 # cannot administer is useless: with Azure RBAC for Kubernetes on, the runner's AAD token 401s
 # and it can never install ArgoCD/add-ons. Fail the PLAN if no runner-reachable admin path is
 # configured, so a future default flip can't silently brick provisioning instead of the plan.
