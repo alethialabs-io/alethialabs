@@ -119,3 +119,36 @@ func TestJobsAttention_AFailedReadIsAnError(t *testing.T) {
 		t.Fatal("a failed read printed nothing and said nothing")
 	}
 }
+
+// TestJobsCmd_AttentionRunsThroughTheRealTree drives `jobs list --attention` end to end: the paging
+// flags are refused offline, and the request asks for attention with the status the server reads.
+func TestJobsCmd_AttentionRunsThroughTheRealTree(t *testing.T) {
+	for _, args := range [][]string{
+		{"jobs", "list", "--attention", "--all", "--output", "json"},
+		{"jobs", "list", "--attention", "--offset", "5", "--output", "json"},
+	} {
+		s, run := jobsCmdEnv(t)
+		if code := run(args...); code == 0 {
+			t.Errorf("%v was accepted", args)
+		}
+		if s.count() != 0 {
+			t.Errorf("%v made %d requests before refusing", args, s.count())
+		}
+	}
+
+	s, run := jobsCmdEnv(t)
+	if code := run("jobs", "list", "--attention", "--status", "drift", "--output", "json"); code != 0 {
+		t.Fatalf("`jobs list --attention --status drift` exited %d", code)
+	}
+	if !strings.Contains(s.listQuery, "attention=true") || !strings.Contains(s.listQuery, "status=drift") {
+		t.Errorf("the request carried %q, want attention=true and status=drift", s.listQuery)
+	}
+
+	s2, run2 := jobsCmdEnv(t)
+	if code := run2("jobs", "list", "--attention"); code != 0 {
+		t.Fatalf("`jobs list --attention` as a table exited %d", code)
+	}
+	if !strings.Contains(s2.listQuery, "attention=true") {
+		t.Errorf("the request carried %q", s2.listQuery)
+	}
+}

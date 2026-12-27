@@ -174,6 +174,8 @@ describe("list_resources", () => {
 	});
 
 	it("lists the jobs that need attention as one ranked list, each with its reason, and drift checks that found drift", async () => {
+		const P1 = "4f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04";
+		const E1 = "5f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04";
 		const job = {
 			id: "6f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04",
 			type: "DEPLOY",

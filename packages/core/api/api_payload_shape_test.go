@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
@@ -755,5 +756,16 @@ func TestRerunJob_AFailedReRunIsReturned(t *testing.T) {
 	}))
 	if out, err := client.RerunJob("d1"); err == nil || out != nil {
 		t.Errorf("got %+v, %v", out, err)
+	}
+}
+
+// TestGetJobsAttention_AFailedReadSaysWhatItWasReading: the error names the attention list.
+func TestGetJobsAttention_AFailedReadSaysWhatItWasReading(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"attention must be true or false"}`))
+	}))
+	if _, err := client.GetJobsAttention(""); err == nil || !strings.Contains(err.Error(), "jobs that need attention") {
+		t.Errorf("err = %v", err)
 	}
 }
