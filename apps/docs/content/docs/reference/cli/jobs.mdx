@@ -150,6 +150,19 @@ Shows: type, status, assigned Runner, all timestamps, the Elench `verify_result`
 PLAN/DEPLOY jobs, the monthly cost estimate, and the error message (if failed). Add `-o json` for
 the full execution metadata (OpenTofu outputs, cost data).
 
+It also shows what surrounds the job, as the console's Details and Approval tabs do:
+
+- **Approval**: the request a succeeded plan was asked for, or the one a deploy or destroy used, with
+  its status (and when a pending one expires). Reading it never decides it; that happens in the
+  console.
+- **Re-run of** and **Re-run as**: the job this one re-ran, and the newest job that re-ran it.
+- **Chain**: the plan, the deploy or destroy that applied it, and the drift checks after it.
+- **Typical duration**: the median of recent successful runs like this one.
+- **Design changed since**: design changes since the job was queued, which a re-plan would pick up.
+
+`-o json` carries the same in `related` and `approval`. They are left out when the control plane
+cannot serve them; the job itself still prints.
+
 ### Deploy warnings
 
 A deploy can succeed and still have skipped something: a workload whose image is not built yet, an

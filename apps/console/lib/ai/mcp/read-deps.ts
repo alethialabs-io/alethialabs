@@ -24,7 +24,7 @@ import { approvalsPath } from "@/lib/approvals/paths";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { readConnectedAgents } from "@/lib/rpc/procedures/agents";
 import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
-import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { readJobConnections, readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
 import { readEnvironmentDesignRevision } from "./design-store";
 import { runInAppTool } from "./in-app";
 import { readPlanFacts } from "./plan-facts";
@@ -143,6 +143,8 @@ export const defaultReadDeps: ReadDeps = {
 	listAgentConnections: async () => (await readConnectedAgents(await authorizeQuiet("view", { type: "org" }))).connected,
 	getProject: (projectId) => runInAppTool("get_project", readTools().get_project, { projectId }),
 	getJob: (jobId) => runInAppTool("get_job", readTools().get_job, { jobId }),
+	// The Jobs page's own readers (Details and Approval tabs), under the caller's visibility.
+	getJobConnections: (jobId) => readJobConnections(jobId),
 	getDrift: (projectId, environmentId) =>
 		runInAppTool("get_drift_posture", readTools().get_drift_posture, { projectId, environmentId }),
 	getCloudInventory: (cloudIdentityId) =>

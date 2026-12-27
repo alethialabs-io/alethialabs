@@ -88,7 +88,7 @@ Parity gaps:
 
 - [ ] No CLI command or MCP tool re-plans a failed or cancelled job; the page's Re-plan has no agent counterpart.
 - [ ] `jobs list` and the MCP job list cannot ask for what needs attention (a waiting approval, an unanswered failure, a stuck queue, a drift finding) or for drift found.
-- [ ] `jobs get` does not show a job's related jobs (plan, approval, deploy, later checks, re-run lineage) or its approval request.
+- [x] `jobs get` does not show a job's related jobs (plan, approval, deploy, later checks, re-run lineage) or its approval request. (closed)
 
 Log:
 
