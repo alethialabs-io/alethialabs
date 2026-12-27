@@ -125,7 +125,7 @@ describe("GET /api/cli/alerts/raised", () => {
 	it("refuses a status outside the set, a project that is not an id and a limit above 100", async () => {
 		for (const q of ["?status=opne", "?project=web", "?limit=500", "?cursor=garbage"]) {
 			const res = await LIST(req(`/api/cli/alerts/raised${q}`));
-			expect(res.status, q).toBe(400);
+			expect({ q, status: res.status }).toEqual({ q, status: 400 });
 		}
 		expect(queryAlertsPage).not.toHaveBeenCalled();
 	});

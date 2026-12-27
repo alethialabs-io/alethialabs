@@ -320,6 +320,7 @@ describe("updateChannel", () => {
 	const stored = (over: Record<string, unknown> = {}) => ({
 		id: CH,
 		type: "email",
+		config: {},
 		secret: null,
 		retired_reason: null,
 		...over,

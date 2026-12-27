@@ -25,7 +25,10 @@ const dbHolder = vi.hoisted((): { db: unknown } => ({ db: null }));
 vi.mock("@/lib/db", () => ({ getServiceDb: () => dbHolder.db }));
 vi.mock("@/lib/alerts/emit", () => ({ emitActionEvent: vi.fn() }));
 vi.mock("@/lib/alerts/rule-cache", () => ({ invalidateOrgRules: vi.fn() }));
-vi.mock("@/lib/alerts/lifecycle", () => ({ resolveAlertsForRule: vi.fn(async () => []) }));
+vi.mock("@/lib/alerts/lifecycle", () => ({
+	resolveAlertsForRule: vi.fn(async () => []),
+	builtinRuleKey: (name: string) => `builtin:${name}`,
+}));
 vi.mock("@/lib/alerts/channels", () => ({ getChannelSender: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn() }));
 vi.mock("@/lib/crypto/secrets", () => ({

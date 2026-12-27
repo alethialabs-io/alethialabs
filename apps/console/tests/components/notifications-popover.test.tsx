@@ -216,10 +216,12 @@ describe("NotificationsPopover — the four read states", () => {
 		expect(screen.getByText("You're all caught up")).toBeInTheDocument();
 	});
 
-	it("both feeds refused: no empty state claims anything", async () => {
+	it("every feed refused: no empty state claims anything", async () => {
 		const refused = new ORPCError("FORBIDDEN", { defined: true });
 		useRecentJobsQuery.mockReturnValue({ data: undefined, isError: true, error: refused });
 		useSupportNotifications.mockReturnValue({ ...EMPTY_SUPPORT, feed: { status: "forbidden", retry: vi.fn() } });
+		// A role refused jobs and support is refused alerts too; the alerts half drops out silently.
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, feed: { status: "forbidden", retry: vi.fn() } });
 		await open();
 		expect(screen.queryByText("You're all caught up")).not.toBeInTheDocument();
 		expect(screen.getAllByText(/aren't shown|isn't shown/)).toHaveLength(2);

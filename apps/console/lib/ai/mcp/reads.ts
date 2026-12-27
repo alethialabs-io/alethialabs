@@ -96,7 +96,7 @@ type AlertStatusName = (typeof ALERT_STATUSES)[number];
 
 /** Whether `value` is an alert status. */
 function isAlertStatus(value: string): value is AlertStatusName {
-	return (ALERT_STATUSES as readonly string[]).includes(value);
+	return ALERT_STATUSES.some((s) => s === value);
 }
 
 /** A console page a capped document points to for the whole of it. */
