@@ -78,6 +78,7 @@ export function ReceiptDialog({
 	onClose,
 	onShowChecks,
 	onBackToHistory,
+	historical,
 }: {
 	row: EvidenceListRow;
 	scope: string;
@@ -85,13 +86,15 @@ export function ReceiptDialog({
 	onClose: () => void;
 	onShowChecks: (phase: "before" | "after") => void;
 	onBackToHistory: () => void;
+	/** An earlier apply's receipt opened from History (S8), with the server's verdict on it; else the row's. */
+	historical?: { jobId: string; at: string; receipt: SignedReceipt; signature?: ReceiptSignature } | null;
 }) {
 	const t = useTranslations("evidence.receipt");
 	const locale = useFormatLocale();
 	const checkName = useCheckName();
 	// The apply in force, else the latest verdict's own receipt — the one the server judged the
 	// signature of (`shownReceipt`, lib/rpc/procedures/evidence.ts), so the statement matches it.
-	const shown = shownReceipt(row);
+	const shown = historical ? { jobId: historical.jobId, receipt: historical.receipt } : shownReceipt(row);
 	const live = inForceOf(row);
 	const back = fromHistory ? { label: t("backToHistory"), onBack: onBackToHistory } : undefined;
 
@@ -109,9 +112,11 @@ export function ReceiptDialog({
 	const signed = shown.receipt;
 	const jobId = shown.jobId;
 	const body = signed.receipt;
-	const statement = receiptStatement(signed, row.signature);
-	const isDeploy = live?.jobId === jobId;
-	const at = (isDeploy ? live?.at : undefined) ?? body.evaluated_at ?? row.verify?.evaluatedAt ?? null;
+	const statement = receiptStatement(signed, historical ? historical.signature : row.signature);
+	const isDeploy = historical ? true : live?.jobId === jobId;
+	const at = historical
+		? historical.at
+		: ((isDeploy ? live?.at : undefined) ?? body.evaluated_at ?? row.verify?.evaluatedAt ?? null);
 	const day = formatDate(at, "date", undefined, locale);
 	const post = body.post_apply;
 	const rekor = signed.rekor;
@@ -183,13 +188,16 @@ export function ReceiptDialog({
 							{t(`verdict.${body.verdict}`)}
 							{post ? ` · ${t("afterApply", { verdict: t(`verdict.${post.verdict}`) })}` : ""}
 						</span>{" "}
-						<button
-							type="button"
-							onClick={() => onShowChecks("before")}
-							className="ml-1 text-ui-md text-text-primary underline decoration-border-strong underline-offset-4 hover:decoration-text-primary"
-						>
-							{t("showChecks")}
-						</button>
+						{/* The Checks window reads the apply in force; an earlier apply's checks are the receipt's own. */}
+						{historical && historical.jobId !== live?.jobId ? null : (
+							<button
+								type="button"
+								onClick={() => onShowChecks("before")}
+								className="ml-1 text-ui-md text-text-primary underline decoration-border-strong underline-offset-4 hover:decoration-text-primary"
+							>
+								{t("showChecks")}
+							</button>
+						)}
 					</Fact>
 					{exception ? (
 						<Fact term={t("exception")}>
