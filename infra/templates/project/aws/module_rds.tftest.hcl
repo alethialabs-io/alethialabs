@@ -7,9 +7,9 @@
 #
 # The database cluster is created inside an upstream module, and a test can read a module's outputs
 # but not its resources. So the cluster's identifier and its security group name are asserted (the
-# upstream module exports them); storage encryption, the key the cluster is encrypted with, IAM
-# database authentication, backup retention, log exports and deletion protection are inputs to that
-# module and are not reachable here.
+# upstream module exports them), and every other setting the module hands the upstream module is
+# pinned through `local.cluster`, the one object the call reads its settings from. What the upstream
+# module then does with each setting is its own behaviour at the pinned version.
 
 mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
@@ -93,14 +93,23 @@ run "cluster_identifier_keys_and_credential_secrets" {
   }
 
   variables {
-    aws_region           = "us-east-1"
-    environment          = "production"
-    project_name         = "alethia-nl"
-    aws_account_id       = "270587882865"
-    rds_vpc_id           = "vpc-0123456789abcdef0"
-    rds_subnets          = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    rds_security_groups  = ["sg-0123456789abcdef0"]
-    rds_logs_exports     = ["postgresql"]
+    aws_region          = "us-east-1"
+    environment         = "production"
+    project_name        = "alethia-nl"
+    aws_account_id      = "270587882865"
+    rds_vpc_id          = "vpc-0123456789abcdef0"
+    rds_subnets         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_security_groups = ["sg-0123456789abcdef0"]
+    rds_logs_exports    = ["postgresql"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 2
+      db_port        = 5432
+      db_name        = ""
+    }
     rds_default_username = "postgres"
     rds_tags             = { team = "platform" }
     rds_extra_credentials = {
@@ -231,15 +240,25 @@ run "a_given_extra_password_is_used_and_none_is_generated" {
   }
 
   variables {
-    aws_region           = "us-east-1"
-    environment          = "production"
-    project_name         = "alethia-nl"
-    aws_account_id       = "270587882865"
-    rds_vpc_id           = "vpc-0123456789abcdef0"
-    rds_subnets          = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    rds_logs_exports     = ["postgresql"]
-    rds_default_username = "postgres"
-    rds_cluster_name     = "orders-db"
+    aws_region       = "us-east-1"
+    environment      = "production"
+    project_name     = "alethia-nl"
+    aws_account_id   = "270587882865"
+    rds_vpc_id       = "vpc-0123456789abcdef0"
+    rds_subnets      = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_logs_exports = ["postgresql"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 2
+      db_port        = 5432
+      db_name        = ""
+    }
+    rds_default_username    = "postgres"
+    rds_cluster_name        = "orders-db"
+    rds_allowed_cidr_blocks = ["10.20.0.0/16"]
     rds_extra_credentials = {
       username = "app"
       password = "caller-supplied-password"
@@ -266,6 +285,260 @@ run "a_given_extra_password_is_used_and_none_is_generated" {
     condition     = aws_secretsmanager_secret.dbsecret.name == "rds-ue1-production-alethia-nl"
     error_message = "rds_cluster_name renames the cluster only; the secrets keep the derived name."
   }
+
+  assert {
+    condition     = jsonencode(local.cluster.allowed_cidr_blocks) == jsonencode(["10.20.0.0/16"])
+    error_message = "rds_allowed_cidr_blocks must reach the cluster module."
+  }
+
+  assert {
+    condition     = output.rds_cluster_security_group_id != null && output.rds_cluster_reader_endpoint != null
+    error_message = "The cluster's security group id and reader endpoint are outputs."
+  }
+}
+
+# The settings the root's call hands the module when every root default is kept. Several of them
+# cannot change on an existing cluster without replacing the cluster or one of its parts (the
+# identifier, engine, family, admin user, database name, subnet group, cluster key), and the names
+# and descriptions of the keys and secrets are pinned with them.
+run "the_root_default_call_keeps_every_deployed_setting" {
+  command = plan
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region          = "us-east-1"
+    aws_region_code     = "ue1"
+    environment         = "production"
+    project_name        = "alethia-nl"
+    aws_account_id      = "270587882865"
+    rds_vpc_id          = "vpc-0123456789abcdef0"
+    rds_subnets         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_security_groups = ["sg-0123456789abcdef0"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = ""
+    }
+    rds_scaling_config = {
+      min_capacity = 0.5
+      max_capacity = 2.0
+    }
+    rds_instance_type           = "db.serverless"
+    rds_iam_auth_enabled        = false
+    rds_default_username        = "postgres"
+    rds_logs_exports            = ["postgresql"]
+    rds_tags                    = { team = "platform" }
+    rds_backup_retention_period = 5
+    rds_cluster_parameters      = []
+  }
+
+  assert {
+    condition = jsonencode(local.cluster) == jsonencode({
+      name                                  = "rds-ue1-production-alethia-nl"
+      engine                                = "aurora-postgresql"
+      engine_mode                           = "provisioned"
+      engine_version                        = "16.8"
+      cluster_family                        = "aurora-postgresql16"
+      cluster_size                          = 1
+      db_port                               = 5432
+      db_name                               = ""
+      vpc_id                                = "vpc-0123456789abcdef0"
+      subnets                               = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+      security_groups                       = ["sg-0123456789abcdef0"]
+      allowed_cidr_blocks                   = []
+      storage_encrypted                     = true
+      kms_key_arn                           = aws_kms_key.rds.arn
+      admin_user                            = "postgres"
+      iam_database_authentication_enabled   = false
+      retention_period                      = 5
+      deletion_protection                   = false
+      skip_final_snapshot                   = true
+      rds_monitoring_interval               = 10
+      enhanced_monitoring_role_enabled      = true
+      performance_insights_enabled          = true
+      performance_insights_kms_key_id       = aws_kms_key.rds.arn
+      performance_insights_retention_period = 7
+    })
+    error_message = "A setting the module hands the cluster module changed for the root's default call. Several of them replace the cluster or one of its parts on an existing deployment."
+  }
+
+  assert {
+    condition = alltrue([
+      module.aurora_serverless_v2.cluster_identifier == "rds-ue1-production-alethia-nl",
+      module.aurora_serverless_v2.security_group_name == "rds-ue1-production-alethia-nl",
+      nonsensitive(module.aurora_serverless_v2.master_username) == "postgres",
+      module.aurora_serverless_v2.database_name == "",
+      output.rds_cluster_port == 5432,
+    ])
+    error_message = "The cluster module must be given the derived identifier, the admin user postgres, no initial database and port 5432."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_kms_key.rds.description == "RDS cluster encryption key",
+      aws_kms_key.rds_secret_kms_key.description == "KMS key to be used to encrypt the RDS secret values",
+      jsondecode(aws_kms_key.rds_secret_kms_key.policy).Statement[0].Sid == "Full Access for root account",
+      aws_kms_alias.rds_secret_kms_key_alias.name == "alias/ue1-production-alethia-nl_rds_secret_key",
+      aws_secretsmanager_secret.dbsecret.name == "rds-ue1-production-alethia-nl",
+      aws_secretsmanager_secret.dbsecret.description == "RDS Master credentials",
+      aws_secretsmanager_secret.dbsecret_extra.name == "rds-ue1-production-alethia-nl-extra",
+      aws_secretsmanager_secret.dbsecret_extra.description == "RDS Extra credentials",
+    ])
+    error_message = "The keys' descriptions, the secret key's policy statement id, the alias and the secrets' names and descriptions are deployed values and must not change."
+  }
+
+  # The stored text is exactly the JSON encoding of the members, so a value with a quote or a
+  # backslash still decodes.
+  assert {
+    condition = alltrue([
+      nonsensitive(aws_secretsmanager_secret_version.dbsecret_version.secret_string == jsonencode({ username = "postgres", password = random_password.dbpass.result })),
+      nonsensitive(aws_secretsmanager_secret_version.dbsecret_extra_version.secret_string == jsonencode({ username = "demouser", password = random_password.dbpass_extra[0].result, database = "demodb" })),
+    ])
+    error_message = "Each secret's value must be exactly the JSON encoding of its members."
+  }
+}
+
+# The root passes a one-element list holding null when the database is in state but the Kubernetes
+# cluster is not, which happens only in a refresh-only plan. The first run applies a database with
+# no admitted group (against mocked providers); the second refreshes it with the null element.
+run "a_database_without_an_admitted_group_is_applied" {
+  command = apply
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region          = "us-east-1"
+    environment         = "production"
+    project_name        = "alethia-nl"
+    aws_account_id      = "270587882865"
+    rds_vpc_id          = "vpc-0123456789abcdef0"
+    rds_subnets         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_security_groups = []
+    rds_logs_exports    = ["postgresql"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = "app"
+    }
+  }
+}
+
+run "a_null_security_group_plans_in_a_refresh_only_plan" {
+  command = plan
+
+  plan_options {
+    mode = refresh-only
+  }
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region          = "us-east-1"
+    environment         = "production"
+    project_name        = "alethia-nl"
+    aws_account_id      = "270587882865"
+    rds_vpc_id          = "vpc-0123456789abcdef0"
+    rds_subnets         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_security_groups = [null]
+    rds_logs_exports    = ["postgresql"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = "app"
+    }
+  }
+
+  assert {
+    condition     = length(local.cluster.security_groups) == 1 && local.cluster.security_groups[0] == null
+    error_message = "A null admitted security group must reach the cluster module as one element."
+  }
+
+}
+
+run "an_empty_extra_password_and_unencrypted_storage_are_refused" {
+  command = plan
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region            = "us-east-1"
+    environment           = "production"
+    project_name          = "alethia-nl"
+    aws_account_id        = "270587882865"
+    rds_vpc_id            = "vpc-0123456789abcdef0"
+    rds_subnets           = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_logs_exports      = ["postgresql"]
+    rds_storage_encrypted = false
+    rds_extra_credentials = {
+      username = "app"
+      password = ""
+      database = "appdb"
+    }
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = ""
+    }
+  }
+
+  expect_failures = [
+    var.rds_extra_credentials,
+    var.rds_storage_encrypted,
+  ]
+}
+
+run "a_cluster_identifier_over_63_characters_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region       = "us-east-1"
+    environment      = "production"
+    project_name     = "a-project-name-long-enough-to-push-the-identifier-past-the-limit"
+    aws_account_id   = "270587882865"
+    rds_vpc_id       = "vpc-0123456789abcdef0"
+    rds_subnets      = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_logs_exports = ["postgresql"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = ""
+    }
+  }
+
+  expect_failures = [aws_kms_key.rds]
 }
 
 ################################################################################
