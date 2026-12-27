@@ -82,7 +82,7 @@ as its code.
 
 ## What this scored
 
-**49 private routes** · 4 redirect-only · 45 real pages.
+**49 private routes** · 5 redirect-only · 44 real pages.
 **15 public routes**, measured signed out — see *The public routes* below.
 
 RUBRIC.md defines **47 predicates**. This report scores **45** of them —
@@ -208,11 +208,11 @@ has a column of its own for the same reason — it is a fact about the instrumen
 
 | id | family | instrument | PASS | FAIL | N/A | NOT MEASURED | score | N/A reasons |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| **S1** | S | `check-route-states` | 45 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
-| **S2** | S | `check-route-states` | 44 | 1 | 4 | 0 | 0.98 | `redirect-only` 4 |
-| **S3** | S | `check-route-states` | 45 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
-| **S4** | S | `check-route-states` | 45 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
-| **T1** | T | `check-route-states` | 45 | 0 | 4 | 0 | 1.00 | `redirect-only` 4 |
+| **S1** | S | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
+| **S2** | S | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
+| **S3** | S | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
+| **S4** | S | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
+| **T1** | T | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
 | **T2** | T | `check-route-states` | 49 | 0 | 0 | 0 | 1.00 | — |
 | **T3** | T | `check-route-states` | 13 | 0 | 36 | 0 | 1.00 | `does-not-call-not-found` 36 |
 | **T4** | T | `check-route-states` | 49 | 0 | 0 | 0 | 1.00 | — |
@@ -319,7 +319,6 @@ implied by a missing suffix, because a suffix that is usually absent is read as 
 
 | route | S | T | H | F | R | B | overall |
 |---|---|---|---|---|---|---|---|
-| `/[org]/~/jobs/[id]` | 3/4 · 0.75 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **0.97** · 5 withheld of 47 |
 | `/[org]` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
 | `/[org]/[project]` · | all N/A | 3/3 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 4/4 · 1.00 · 2 withheld | all N/A | **1.00** · 3 withheld of 47 |
 | `/[org]/[project]/architecture` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 6 withheld of 47 |
@@ -340,6 +339,7 @@ implied by a missing suffix, because a suffix that is usually absent is read as 
 | `/[org]/~/connectors` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
 | `/[org]/~/evidence` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 1/1 · 1.00 · 4 withheld | **1.00** · 6 withheld of 47 |
 | `/[org]/~/jobs` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 5/5 · 1.00 | **1.00** · 2 withheld of 47 |
+| `/[org]/~/jobs/[id]` | 4/4 · 1.00 | 6/6 · 1.00 · 1 withheld | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 5 withheld of 47 |
 | `/[org]/~/new` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
 | `/[org]/~/runners` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
 | `/[org]/~/settings` · | all N/A | 2/2 · 1.00 | 9/9 · 1.00 | all N/A | 4/4 · 1.00 · 2 withheld | all N/A | **1.00** · 2 withheld of 47 |
@@ -350,7 +350,7 @@ implied by a missing suffix, because a suffix that is usually absent is read as 
 | `/[org]/~/settings/billing/early-access` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
 | `/[org]/~/settings/billing/invoices` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 9/9 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
 | `/[org]/~/settings/classification` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 7/7 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
-| `/[org]/~/settings/connected` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/[org]/~/settings/connected` · | all N/A | 2/2 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
 | `/[org]/~/settings/general` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
 | `/[org]/~/settings/license` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
 | `/[org]/~/settings/members` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 5/5 · 1.00 | **1.00** · 2 withheld of 47 |
