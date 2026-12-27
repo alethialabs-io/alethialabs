@@ -176,7 +176,8 @@
         },
         {
           "gap": "`jobs get` does not show a job's related jobs (plan, approval, deploy, later checks, re-run lineage) or its approval request.",
-          "status": "open"
+          "status": "closed",
+          "note": "`alethia jobs get` shows the approval request, the re-run lineage, the plan → deploy → drift chain, the typical duration and design changes since (`related` and `approval` under -o json), read from GET /api/cli/jobs/{id}/related; the local MCP serves it as jobs_get, and the remote get_resource kind job carries the same `related` and `approval`. Read-only: deciding a request stays in the console."
         }
       ],
       "design": "management/design/jobs-final-2026-12-26 (direction C, the split triage workspace: Needs attention on top, four tabs, one primary action)",

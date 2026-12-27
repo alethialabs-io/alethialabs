@@ -58,6 +58,7 @@ function deps(over: Partial<Record<keyof ReadDeps, unknown>> = {}): ReadDeps {
 		listAgentConnections: unexpected("listAgentConnections"),
 		getProject: unexpected("getProject"),
 		getJob: unexpected("getJob"),
+		getJobConnections: unexpected("getJobConnections"),
 		getDrift: unexpected("getDrift"),
 		getCloudInventory: unexpected("getCloudInventory"),
 		getScan: unexpected("getScan"),
@@ -356,7 +357,8 @@ describe("get_resource", () => {
 				? { id: "j1", type: "PLAN", status: "SUCCESS", error: null, project_id: "p1", created_at: created, completed_at: null }
 				: { error: "Job not found." },
 		);
-		expect(await call(deps({ getJob }), "get_resource", { kind: "job", id: "j1" })).toEqual({
+		const getJobConnections = vi.fn(async () => null);
+		expect(await call(deps({ getJob, getJobConnections }), "get_resource", { kind: "job", id: "j1" })).toEqual({
 			kind: "job",
 			resource: {
 				id: "j1",
@@ -368,7 +370,49 @@ describe("get_resource", () => {
 				completed_at: null,
 			},
 		});
-		await expect(call(deps({ getJob }), "get_resource", { kind: "job", id: "nope" })).rejects.toMatchObject({ code: "not_found" });
+		await expect(call(deps({ getJob, getJobConnections }), "get_resource", { kind: "job", id: "nope" })).rejects.toMatchObject({
+			code: "not_found",
+		});
+		expect(getJobConnections).toHaveBeenCalledTimes(1);
+	});
+
+	it("reads a job with its chain, lineage and approval request, as the Jobs page's Details and Approval tabs show them", async () => {
+		const getJob = vi.fn(async () => ({
+			id: "d1",
+			type: "DEPLOY",
+			status: "FAILED",
+			error: "boom",
+			project_id: "p1",
+			created_at: new Date("2026-11-24T10:05:00.000Z"),
+			completed_at: null,
+		}));
+		const related = {
+			typical_seconds: 312,
+			typical_runs: 7,
+			rerun_of: null,
+			rerun_as: "d2",
+			chain: [
+				{ id: "p0", job_type: "PLAN", status: "SUCCESS", destroy_plan: false, created_at: "2026-11-24T10:00:00.000Z" },
+				{ id: "d1", job_type: "DEPLOY", status: "FAILED", destroy_plan: false, created_at: "2026-11-24T10:05:00.000Z" },
+			],
+			design_since: null,
+		};
+		const approval = {
+			id: "a1",
+			plan_job_id: "p0",
+			plan_sha256: "abc",
+			operation: "deploy" as const,
+			status: "consumed" as const,
+			requested_at: "2026-11-24T10:01:00.000Z",
+			expires_at: "2026-11-24T11:01:00.000Z",
+			decided_at: "2026-11-24T10:02:00.000Z",
+			consumed_job_id: "d1",
+		};
+		const getJobConnections = vi.fn(async () => ({ related, approval }));
+		expect(await call(deps({ getJob, getJobConnections }), "get_resource", { kind: "job", id: "d1" })).toMatchObject({
+			kind: "job",
+			resource: { id: "d1", related, approval },
+		});
 	});
 
 	it("reads drift, and says so when detection has not run", async () => {

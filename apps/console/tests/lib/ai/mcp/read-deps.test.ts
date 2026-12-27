@@ -20,7 +20,7 @@ vi.mock("@/lib/cli/project-access", () => ({ cliViewableProjectIds: vi.fn() }));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(async (_actor: unknown, fn: (tx: string) => unknown) => fn("tx")) }));
 vi.mock("@/lib/queries/approvals", () => ({ queryApprovalsPage: vi.fn(), readApprovalDetail: vi.fn() }));
 vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsPage: vi.fn(), readAlert: vi.fn() }));
-vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobConnections: vi.fn(), readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/agents", () => ({ readConnectedAgents: vi.fn() }));
 vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
@@ -67,7 +67,7 @@ import { cliViewableProjectIds } from "@/lib/cli/project-access";
 import { queryAlertsPage, readAlert } from "@/lib/queries/alerts-feed";
 import { queryApprovalsPage, readApprovalDetail } from "@/lib/queries/approvals";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
-import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { readJobConnections, readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
 import { readConnectedAgents } from "@/lib/rpc/procedures/agents";
 
 beforeEach(() => vi.clearAllMocks());
@@ -185,6 +185,13 @@ describe("defaultReadDeps — the direct reads", () => {
 		expect(await defaultReadDeps.consolePath("org-1", { kind: "connectors" })).toBe("/acme%20co/~/connectors");
 		vi.mocked(orgSlugOf).mockResolvedValue(null);
 		expect(await defaultReadDeps.consolePath("org-1", { kind: "evidence" })).toBeNull();
+	});
+
+	it("reads what surrounds a job through the Jobs page's own reader, as the caller", async () => {
+		const connections = { related: { chain: [], rerun_of: null, rerun_as: null, typical_seconds: null, typical_runs: 0, design_since: null }, approval: null };
+		vi.mocked(readJobConnections).mockResolvedValueOnce(connections as never);
+		expect(await defaultReadDeps.getJobConnections("j1")).toEqual(connections);
+		expect(readJobConnections).toHaveBeenCalledWith("j1");
 	});
 
 	it("reads a job's receipt through readPlanResult, which authorizes the caller for the job", async () => {

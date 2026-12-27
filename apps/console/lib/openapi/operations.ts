@@ -330,6 +330,18 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 	},
 	{
 		method: "get",
+		path: "/api/cli/jobs/{id}/related",
+		operationId: "getJobRelated",
+		tag: "Jobs",
+		summary: "Read what surrounds a job",
+		description:
+			"The job's related jobs and its approval request, as the Jobs page's Details and Approval tabs read them: `related` (the plan → deploy → drift-check `chain`, `rerun_of` and `rerun_as`, `typical_seconds` over `typical_runs`, and `design_since`) and `approval` (the request a succeeded plan carries or a deploy consumed, or null). Read-only: deciding a request stays in the console.",
+		permission: { action: "view", resource: "job" },
+		pathParameters: { id: "The job's id." },
+		responses: [uncontracted("`related` and `approval`."), notFound, serverError],
+	},
+	{
+		method: "get",
 		path: "/api/cli/jobs/{id}/logs",
 		operationId: "listJobLogs",
 		tag: "Jobs",
