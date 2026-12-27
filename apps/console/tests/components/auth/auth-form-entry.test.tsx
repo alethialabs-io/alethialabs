@@ -119,7 +119,7 @@ describe("send failures show the form's own copy (A-07, A-08)", () => {
 		await submitEmail();
 
 		const alert = await screen.findByRole("alert");
-		expect(alert.textContent).toBe("We couldn’t send the code — try again.");
+		expect(alert.textContent).toBe("We couldn't send the code — try again.");
 		expect(screen.queryByText(masked)).toBeNull();
 	});
 
@@ -133,7 +133,7 @@ describe("send failures show the form's own copy (A-07, A-08)", () => {
 		await submitEmail();
 
 		const alert = await screen.findByRole("alert");
-		expect(alert.textContent).toBe("We couldn’t send the code — try again.");
+		expect(alert.textContent).toBe("We couldn't send the code — try again.");
 		expect(screen.queryByText("raw server text")).toBeNull();
 	});
 
@@ -158,7 +158,7 @@ describe("send failures show the form's own copy (A-07, A-08)", () => {
 		await submitEmail();
 
 		expect((await screen.findByRole("alert")).textContent).toBe(
-			"We couldn’t send the code — try again.",
+			"We couldn't send the code — try again.",
 		);
 		expect(screen.queryByText(/we sent a 6-digit code/i)).toBeNull();
 	});
@@ -200,7 +200,7 @@ describe("a refused code says what to do next (A-09)", () => {
 
 		await enterCode("123456");
 
-		expect((await screen.findByRole("alert")).textContent).toBe("That code didn’t work — try again.");
+		expect((await screen.findByRole("alert")).textContent).toBe("That code didn't work — try again.");
 		expect(codeField().value).toBe("123456");
 	});
 
@@ -210,7 +210,7 @@ describe("a refused code says what to do next (A-09)", () => {
 
 		await enterCode();
 
-		expect((await screen.findByRole("alert")).textContent).toBe("That code didn’t work — try again.");
+		expect((await screen.findByRole("alert")).textContent).toBe("That code didn't work — try again.");
 		expect(screen.queryByText(/verifying/i)).toBeNull();
 	});
 });

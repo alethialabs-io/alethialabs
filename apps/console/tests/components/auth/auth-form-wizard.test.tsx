@@ -274,7 +274,7 @@ describe("a refresh on the code step never sends again", () => {
 		await sendCodeTo("ada@example.com");
 		fireEvent.paste(window, { clipboardData: { getData: () => "000000" } });
 
-		expect((await screen.findByRole("alert")).textContent).toBe("That code didn’t work — try again.");
+		expect((await screen.findByRole("alert")).textContent).toBe("That code didn't work — try again.");
 		expect(urlStep()).toBe("code");
 	});
 
