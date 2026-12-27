@@ -6,6 +6,8 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -412,5 +414,35 @@ func TestPromptEvidenceStates_AShownPickerAnswers(t *testing.T) {
 	}
 	if got, err := promptNextPage("More?"); err != nil || got != pageNext {
 		t.Errorf("got %q, %v", got, err)
+	}
+}
+
+// TestVerifyCmds_ALoggedOutOrFailedReadIsFatal pins the two ways a read cannot happen: no
+// credential stops the command before any request, and a control plane that answers 500 is an
+// error rather than an empty list.
+func TestVerifyCmds_ALoggedOutOrFailedReadIsFatal(t *testing.T) {
+	for _, args := range [][]string{
+		{"verify", "list", "--state", "drift", "-o", "json", "--no-input"},
+		{"verify", "exceptions", "-o", "json", "--no-input"},
+	} {
+		s, run := jobsCmdEnv(t)
+		isolatedHome(t) // no credentials written
+		t.Setenv(ServiceTokenEnv, "")
+		if code := run(args...); code == 0 {
+			t.Errorf("%v with no credential exited 0", args)
+		}
+		if len(s.evidenceQueries) != 0 {
+			t.Errorf("%v logged out still read %v", args, s.evidenceQueries)
+		}
+
+		_, run2 := jobsCmdEnv(t)
+		down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "down", http.StatusInternalServerError)
+		}))
+		t.Cleanup(down.Close)
+		t.Setenv("ALETHIA_WEB_ORIGIN", down.URL)
+		if code := run2(args...); code == 0 {
+			t.Errorf("%v against a failing control plane exited 0", args)
+		}
 	}
 }
