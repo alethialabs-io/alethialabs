@@ -9,12 +9,18 @@
 //
 // The one export, requestEmailCode, is the PRE-auth surface, and carries the exception marker
 // check-action-boundary.mjs requires — on the export itself, where it excuses that export and no
-// other. The answer IS observable to the client (auth-form.tsx branches to a "no-account" step),
-// i.e. this endpoint distinguishes registered from unregistered addresses. That is the deliberate
-// cost of refusing to silently create an account on the login path, not an oversight — but it
-// does mean this action wants a rate limit before it wants anything else.
+// other. The login answer is observable to the client (auth-form.tsx branches to a "no-account"
+// step); that is the screen's current design, not this action's choice.
+//
+// Every request is counted per client network and per address (lib/auth/email-step-limits.ts)
+// before anything is read or sent. The "no account" email goes out after the response, so the
+// response takes the same time whichever answer it carries.
 
+import { headers } from "next/headers";
+import { after } from "next/server";
 import { addressHasAccount } from "@/lib/auth/address-has-account";
+import { admitEmailStep, networkSubject, normalizeAddress } from "@/lib/auth/email-step-limits";
+import { trustedClientIp } from "@/lib/auth/trusted-ip";
 import { getAuthConfig } from "@/lib/config/auth";
 import { sendNoAccountEmail } from "@/lib/email/auth-email";
 import { log } from "@/lib/observability/log";
@@ -23,14 +29,26 @@ export type AuthMode = "login" | "signup";
 
 export interface RequestEmailCodeResult {
 	/** "send-otp": caller should send the verification code. "no-account": a
-	 *  sign-up email was sent instead — do not send a code. */
-	outcome: "send-otp" | "no-account";
+	 *  sign-up email was sent instead — do not send a code. "rate-limited": too
+	 *  many requests for this address or network — nothing was sent. */
+	outcome: "send-otp" | "no-account" | "rate-limited";
+}
+
+/**
+ * Counts one request against the client network's bucket (when the trusted client address is
+ * known) and the address's bucket. False when either is full or the store cannot answer.
+ */
+async function admitRequest(address: string): Promise<boolean> {
+	const network = networkSubject(trustedClientIp(await headers()));
+	if (network !== null && !(await admitEmailStep("request-network", network))) return false;
+	return admitEmailStep("request-address", address);
 }
 
 /**
  * Decides whether to proceed with an email sign-in code. On `login`, an address
  * with no account is emailed a "create an account" message and we return
- * `no-account` (no user is created). `signup` always proceeds.
+ * `no-account` (no user is created). `signup` always proceeds. Either mode answers
+ * `rate-limited`, sending nothing, once the address or the network is over its limit.
  *
  * action-boundary-ok: the sign-in request itself — no session can exist yet; it reads `user` only to answer "does this address exist?"
  */
@@ -41,13 +59,17 @@ export async function requestEmailCode({
 	email: string;
 	mode: AuthMode;
 }): Promise<RequestEmailCodeResult> {
-	const normalized = email.trim().toLowerCase();
+	const normalized = normalizeAddress(email);
+
+	if (!(await admitRequest(normalized))) return { outcome: "rate-limited" };
 
 	if (mode === "login" && !(await addressHasAccount(normalized))) {
-		await sendNoAccountEmail(
-			normalized,
-			`${getAuthConfig().baseURL}/signup`,
-		).catch((e: unknown) => log.error("[auth] no-account email failed", { err: e }));
+		const signupUrl = `${getAuthConfig().baseURL}/signup`;
+		after(() =>
+			sendNoAccountEmail(normalized, signupUrl).catch((e: unknown) =>
+				log.error("[auth] no-account email failed", { err: e }),
+			),
+		);
 		return { outcome: "no-account" };
 	}
 
