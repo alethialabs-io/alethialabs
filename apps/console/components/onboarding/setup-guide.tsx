@@ -24,6 +24,7 @@ import { StepDot, type StepDotState } from "@/components/onboarding/step-dot";
 import { useCliInstallStore } from "@/lib/stores/use-cli-install-store";
 import { useSetupGuideQuery, useSetupGuideStore } from "@/lib/stores/use-setup-guide-store";
 import { useActiveOrgSlug, useActiveWorkspaceOrg } from "@/lib/stores/use-workspace-store";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The pill's DOM id, so closing the panel can hand focus back to it. */
 const PILL_ID = "setup-guide-pill";
@@ -34,7 +35,8 @@ function useSetupSteps(): SetupStep[] {
 	const { data: state = null } = useSetupGuideQuery();
 	const cloud = useSetupGuideStore((s) => s.cloud);
 	const t = useTranslations("onboarding.setupGuide");
-	return getSetupSteps(orgSlug, state, t, cloud);
+	const rel = useRelativeTime();
+	return getSetupSteps(orgSlug, state, t, cloud, rel);
 }
 
 /**

@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { formatMonthlyRate, formatRelative } from "@repo/format";
+import { formatMonthlyRate } from "@repo/format";
 import { Notice } from "@repo/ui/notice";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
@@ -13,7 +13,6 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useState, type ReactNode } from "react";
 import { RegionError } from "@repo/ui/region-error";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
 import { PlanUnpriced } from "@/components/jobs/plan-unpriced";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
@@ -26,6 +25,7 @@ import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { planCountsSentence } from "./changeset-status";
 import { JobLink } from "./job-link";
 import type { ReviewController } from "./use-review";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** How many resources are listed before the rest are folded behind "Show all". */
 const RESOURCES_SHOWN = 8;
@@ -274,19 +274,19 @@ function PlanLine({ badge, text }: { badge: ReactNode; text: string }) {
 
 /** A finished plan: whether it is still the one to deploy, its counts, its resources, its cost. */
 function PlanResult({ review }: { review: ReviewController }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("design.reviewPlan");
 	const tCost = useTranslations("jobs.planCost");
 	const { phase, server, resources } = review;
 	const [showAll, setShowAll] = useState(false);
-	const formatLocale = useFormatLocale();
 	if (!server) return null;
-	const ran = server.createdAt ? formatRelative(server.createdAt, undefined, formatLocale) : null;
+	const ran = server.createdAt ? rel(server.createdAt) : null;
 	const deployed = phase === "deployed" ? (server.deployed ?? null) : null;
 	const standing = deployed
 		? {
 				badge: <StatusBadge status="succeeded" label={t("badge.deployed")} />,
 				text: deployed.completedAt
-					? t("standing.deployedAt", { when: formatRelative(deployed.completedAt, undefined, formatLocale) })
+					? t("standing.deployedAt", { when: rel(deployed.completedAt) })
 					: t("standing.deployed"),
 			}
 		: phase === "current"

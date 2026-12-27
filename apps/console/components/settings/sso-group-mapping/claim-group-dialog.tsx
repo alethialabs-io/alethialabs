@@ -12,7 +12,6 @@
 // fills it. Typing stays possible, for a group nobody has signed in with yet.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@repo/ui/dialog";
 import { cn } from "@repo/ui/utils";
@@ -23,7 +22,6 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
 import { createClaimGroup, renameClaimGroup } from "@/app/server/actions/sso-group-mapping";
 import { FormRootError } from "@/components/forms/form-root-error";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { SettingsSelect, settingsControl, settingsControlSize } from "@/components/settings/settings-ui";
 import { ROOT_SERVER_ERROR } from "@/lib/actions/form-errors";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -31,6 +29,7 @@ import { orpc } from "@/lib/rpc/client";
 import type { ClaimGroupRow, GroupMappingBootstrap } from "@/lib/rpc/procedures/sso-group-mapping";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import { createClaimGroupSchema, renameClaimGroupSchema } from "@/lib/validations/sso-group-mapping";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The add form's values. */
 type AddInput = z.input<typeof createClaimGroupSchema>;
@@ -96,11 +95,11 @@ function Field({
 
 /** Adds a claim group of one provider. */
 function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["providers"]; onDone: () => void }) {
+	const rel = useRelativeTime();
 	const valueId = useId();
 	const labelId = useId();
 	const providerId = useId();
 	const t = useTranslations("access.groupMapping.claim");
-	const formatLocale = useFormatLocale();
 	const form = useForm<AddInput>({
 		resolver: zodResolver(createClaimGroupSchema),
 		defaultValues: { ssoProviderId: providers[0]?.id ?? "", claimValue: "", label: "" },
@@ -182,7 +181,7 @@ function AddForm({ providers, onDone }: { providers: GroupMappingBootstrap["prov
 									onClick={() => form.setValue("claimValue", v.claimValue, { shouldDirty: true, shouldValidate: true })}
 								>
 									<span className="min-w-0 truncate font-mono text-text-primary">{v.claimValue}</span>
-									<span className="shrink-0 text-ui-xs text-text-secondary">{formatRelative(v.lastSeenAt, undefined, formatLocale)}</span>
+									<span className="shrink-0 text-ui-xs text-text-secondary">{rel(v.lastSeenAt)}</span>
 								</button>
 							</li>
 						))}

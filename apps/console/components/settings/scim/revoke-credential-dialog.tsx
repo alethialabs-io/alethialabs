@@ -10,15 +10,15 @@
 //
 // Works without the entitlement (Q20): a lapsed organization can still shut off what it set up.
 
-import { formatRelative } from "@repo/format";
 import { createTranslator, useLocale, useTranslations } from "next-intl";
 import { revokeScimCredential } from "@/app/server/actions/scim";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
-import { dateLocaleFor, type Locale } from "@/i18n/locales";
+import type { Locale } from "@/i18n/locales";
 import { ACCESS_MESSAGES } from "@/i18n/messages/access";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ScimCredentialRow } from "@/lib/rpc/procedures/scim";
 import { orpc } from "@/lib/rpc/client";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The credential being revoked, and what the question needs to know about its connection. */
 export interface RevokeTarget {
@@ -42,6 +42,7 @@ export function revokeConsequences(target: RevokeTarget, locale: Locale = "en"):
 
 /** The revoke confirmation; closed while `target` is null. */
 export function RevokeCredentialDialog({ target, onClose }: { target: RevokeTarget | null; onClose: () => void }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("access.scim.revoke");
 	const locale = useLocale();
 	const revoke = useActionMutation(revokeScimCredential, {
@@ -49,7 +50,7 @@ export function RevokeCredentialDialog({ target, onClose }: { target: RevokeTarg
 		outcome: { on: "screen" },
 	});
 	const used = target?.credential.lastUsedAt
-		? t("lastUsed", { when: formatRelative(target.credential.lastUsedAt, undefined, dateLocaleFor(locale)) })
+		? t("lastUsed", { when: rel(target.credential.lastUsedAt) })
 		: t("neverUsed");
 	return (
 		<ConfirmAction<{ connectionId: string; credentialId: string }>

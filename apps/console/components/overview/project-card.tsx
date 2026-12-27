@@ -10,14 +10,14 @@
 import { Box, GitBranch } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { formatMonthlyRate, formatRelative } from "@repo/format";
+import { formatMonthlyRate } from "@repo/format";
 import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
 import type { ProjectListItem } from "@/app/server/actions/projects";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { ClockSlot } from "@/components/overview/clock-slot";
 import { ProjectActionsMenu } from "@/components/overview/project-actions-menu";
 import { orgHref, projectHref } from "@/lib/routing";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** A single project tile. */
 export function ProjectCard({
@@ -35,8 +35,8 @@ export function ProjectCard({
 	/** Why this project cannot be planned or deployed here (`cloudNotOfferedReason`), or `null`. */
 	cloudUnavailable: string | null;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("overview.card");
-	const formatLocale = useFormatLocale();
 	const href = project.slug ? projectHref(orgSlug, project.slug) : orgHref(orgSlug);
 	const provider = project.cloud_provider;
 	const repo = project.repositories[0];
@@ -90,7 +90,7 @@ export function ProjectCard({
 						<ClockSlot
 							sizer={t("deployedSizer")}
 							className="justify-items-end truncate text-ui-xs text-muted-foreground"
-							render={() => t("deployed", { when: formatRelative(deployedAt, undefined, formatLocale) })}
+							render={() => t("deployed", { when: rel(deployedAt) })}
 						/>
 					) : (
 						<span className="truncate text-ui-xs text-muted-foreground">{t("neverDeployed")}</span>

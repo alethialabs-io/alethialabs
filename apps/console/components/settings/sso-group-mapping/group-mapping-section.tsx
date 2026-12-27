@@ -22,7 +22,6 @@
 // Both lists are read whole: each is capped server-side at GROUP_MAPPING_LIST_CAP (200), which every
 // write that adds a row enforces (Q9, list-standard/sso-group-mapping.json).
 
-import { formatRelative } from "@repo/format";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import {
@@ -49,7 +48,6 @@ import {
 } from "@/app/server/actions/sso-group-mapping";
 import { ConfirmAction, type ConfirmableMutation } from "@/components/confirm/confirm-action";
 import { DataTable } from "@/components/data-table";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { TalkToSalesSheet } from "@/components/enterprise/talk-to-sales-sheet";
 import { PanelSkeleton } from "@/components/skeletons/page-skeletons";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -84,6 +82,7 @@ import type { GroupOption } from "./group-picker";
 import { GroupSourceForm } from "./group-source-form";
 import { LinkTeamDialog } from "./link-team-dialog";
 import { RoleMappingDialog } from "./role-mapping-dialog";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The props of {@link GroupMappingSection}. */
 export interface GroupMappingSectionProps {
@@ -316,13 +315,13 @@ function ClaimGroupsBlock({
 	mappings: readonly GroupMappingRow[];
 	orgSlug: string;
 }) {
+	const rel = useRelativeTime();
 	const groups = useQuery(orpc.ssoGroupMapping.claimGroups.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const missing = useQuery(orpc.ssoGroupMapping.claimMissing.queryOptions({ input: undefined, retry: retryUnlessRefused }));
 	const [dialog, setDialog] = useState<{ renaming: ClaimGroupRow | null } | null>(null);
 	const [deleting, setDeleting] = useState<ClaimGroupRow | null>(null);
 	const t = useTranslations("access.groupMapping.section");
 	const locale = useLocale();
-	const formatLocale = useFormatLocale();
 	const remove = useActionMutation(deleteClaimGroup, {
 		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
@@ -364,7 +363,7 @@ function ClaimGroupsBlock({
 				<Alert data-slot="sso-claim-missing">
 					<AlertDescription>
 						{claimMissingNotice(missing.data.count, missing.data.days, locale)}
-						{missing.data.lastAt ? t("latestWas", { when: formatRelative(missing.data.lastAt, undefined, formatLocale) }) : null}{" "}
+						{missing.data.lastAt ? t("latestWas", { when: rel(missing.data.lastAt) }) : null}{" "}
 						<Link href={claimMissingActivityHref(orgSlug)} className="underline underline-offset-2 hover:text-text-primary">
 							{t("showSignIns")}
 						</Link>

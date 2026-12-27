@@ -17,7 +17,7 @@
 // - Nothing sits there for nothing: no count, no banner; the aside appears only when there are open
 //   alerts, and the bulk bar only while something is selected.
 
-import { formatDate, formatRelative } from "@repo/format";
+import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/collapsible";
@@ -58,6 +58,7 @@ import { orpc } from "@/lib/rpc/client";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useAlertOpenFilters } from "@/lib/stores/use-alerts-filters";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The URL key of the resolved disclosure (§4). */
 const HISTORY_PARAM = "history";
@@ -75,6 +76,7 @@ export function OpenNow({
 	 */
 	watching: number | null;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("alerts.open");
 	const locale = dateLocaleFor(useLocale());
 	const tm = useTranslations("alerts.map");
@@ -373,7 +375,7 @@ export function OpenNow({
 											<span className="ml-auto text-muted-foreground">
 												{t(`resolvedReason.${resolvedReasonKey(a.resolvedReason)}`)}
 												{" · "}
-												{formatRelative(a.resolvedAt, undefined, locale)}
+												{rel(a.resolvedAt)}
 											</span>
 										</li>
 									))}
@@ -442,16 +444,17 @@ function OpenAlertItem({
 	onSnooze: (until: Date) => void;
 	onResolve: () => void;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("alerts.open");
 	const locale = dateLocaleFor(useLocale());
 	const resolvable = resolvableByHand(a);
 	const state =
 		a.status === "acknowledged"
-			? t("stateAcknowledged", { who: a.acknowledgedBy ?? t("someone"), when: formatRelative(a.acknowledgedAt, undefined, locale) })
+			? t("stateAcknowledged", { who: a.acknowledgedBy ?? t("someone"), when: rel(a.acknowledgedAt) })
 			: a.status === "snoozed"
 				? t("stateSnoozed", { until: formatDate(a.snoozedUntil, "datetime", undefined, locale) })
 				: a.events > 1
-					? t("stateRepeats", { n: a.events, since: formatRelative(a.firstAt, undefined, locale) })
+					? t("stateRepeats", { n: a.events, since: rel(a.firstAt) })
 					: null;
 	return (
 		<div data-list-item>
@@ -516,7 +519,7 @@ function OpenAlertItem({
 					</span>
 				)}
 				<span className="w-20 shrink-0 text-right text-ui-sm text-muted-foreground">
-					{formatRelative(a.lastAt, undefined, locale)}
+					{rel(a.lastAt)}
 				</span>
 			</div>
 			{previewing && (
@@ -526,7 +529,7 @@ function OpenAlertItem({
 						<p className="text-muted-foreground">
 							{a.told
 								.map((d) =>
-									t(`told.${d.outcome}`, { name: d.name, when: formatRelative(d.at, undefined, locale) }),
+									t(`told.${d.outcome}`, { name: d.name, when: rel(d.at) }),
 								)
 								.join(" · ")}
 						</p>
