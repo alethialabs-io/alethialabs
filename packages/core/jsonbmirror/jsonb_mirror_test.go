@@ -180,6 +180,8 @@ func mirrorPairs() []mirrorPair {
 			New: func() any { return new(argocd.AddOnHealth) }},
 		{TSFile: tsMirrorFile, TSName: "SecurityReport", GoName: "argocd.SecurityPosture", Fixture: "security_report.json",
 			New: func() any { return new(argocd.SecurityPosture) }},
+		{TSFile: tsMirrorFile, TSName: "SecurityFinding", GoName: "argocd.SecurityFinding", Fixture: "security_finding.json",
+			New: func() any { return new(argocd.SecurityFinding) }},
 		{TSFile: tsMirrorFile, TSName: "GitopsStatusReport", GoName: "argocd.GitopsStatus", Fixture: "gitops_status.json",
 			New: func() any { return new(argocd.GitopsStatus) }},
 		{TSFile: tsMirrorFile, TSName: "GitopsServiceHealth", GoName: "argocd.ServiceHealth", Fixture: "gitops_service_health.json",

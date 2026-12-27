@@ -6,7 +6,8 @@
 // aggregated severity counts here; the Evidence Security tab reads the latest. One row per
 // (project, environment), upserted each scan. `scanned=false` means Trivy isn't installed.
 
-import { boolean, integer, pgTable, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgTable, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import type { SecurityFinding } from "@/types/jsonb.types";
 import { projectEnvironments } from "./project-environments";
 import { projects } from "./projects";
 
@@ -30,6 +31,11 @@ export const environmentSecurity = pgTable(
 		// False when Trivy-Operator isn't installed / has produced no reports yet — the UI
 		// then shows "not scanned" rather than a misleading all-clear.
 		scanned: boolean().default(false).notNull(),
+		// The most severe critical and high findings of the last scan, at most 20 (#10095, S11), and
+		// how many there were before that cap. Replaced whole on every scan; empty until a runner that
+		// reports them scans the cluster.
+		findings: jsonb().$type<SecurityFinding[]>().default([]).notNull(),
+		findings_total: integer().default(0).notNull(),
 		scanned_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		updated_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},

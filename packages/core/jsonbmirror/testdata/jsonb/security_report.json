@@ -4,5 +4,18 @@
   "medium": 11,
   "low": 23,
   "report_count": 37,
-  "scanned": true
+  "scanned": true,
+  "findings": [
+    {
+      "id": "CVE-2024-3094",
+      "severity": "CRITICAL",
+      "package": "xz-utils",
+      "installed": "5.6.0",
+      "fixed": "5.6.2",
+      "title": "xz: malicious code in distributed source",
+      "image": "ghcr.io/acme/api:1.4.2",
+      "workload": "shop/Deployment/api (app)"
+    }
+  ],
+  "findings_total": 3
 }

@@ -10,6 +10,7 @@ import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
 import { type EvidenceWaiversPage, queryEvidenceWaiversPage } from "@/lib/queries/evidence";
+import { type EvidenceFindings, queryEnvironmentFindings } from "@/lib/queries/evidence-findings";
 import { type EvidencePosturePage, queryEvidencePosturePage } from "@/lib/queries/evidence-posture";
 import {
 	KEYSET_DEFAULT_LIMIT,
@@ -113,6 +114,21 @@ export async function readOrgEvidenceWaivers(
 	return queryEvidenceWaiversPage(actor.orgId, projectIds, { cursor: input.cursor, limit: input.limit });
 }
 
+/** The findings read's input: one environment, by id. */
+const evidenceFindingsInput = z.object({ environmentId: z.string().uuid() });
+
+/**
+ * One environment's vulnerability findings (S11), for the checks window — null when it is not an
+ * environment of a project the reader may view in the addressed org (the list's visibility).
+ */
+export async function readEnvironmentFindings(
+	input: z.infer<typeof evidenceFindingsInput>,
+): Promise<EvidenceFindings | null> {
+	const actor = await currentActor();
+	const projectIds = await viewableProjectIds(actor);
+	return queryEnvironmentFindings(actor.orgId, projectIds, input.environmentId);
+}
+
 /**
  * The evidence domain's reads (ADR 0005 D1, #6126). `page` backs `/{org}/~/evidence`'s posture
  * table, keyset-paged (#7755): the route prefetches its first page in-process for the link's filters
@@ -122,4 +138,5 @@ export async function readOrgEvidenceWaivers(
 export const evidenceRouter = {
 	page: query.input(evidencePageInput).handler(({ input }) => readOrgEvidence(input)),
 	waivers: query.input(evidenceWaiversInput).handler(({ input }) => readOrgEvidenceWaivers(input)),
+	findings: query.input(evidenceFindingsInput).handler(({ input }) => readEnvironmentFindings(input)),
 };
