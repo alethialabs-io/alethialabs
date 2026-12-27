@@ -56,7 +56,7 @@
 			"required": false,
 			"description": "Whether to create OSS buckets",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:398",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -76,7 +76,7 @@
 			"required": false,
 			"description": "List of OSS buckets to create. Entry shape is declared by modules/oss's typed `buckets` variable.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:404",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/oss"
@@ -97,7 +97,7 @@
 			"required": false,
 			"description": "Whether to create a KVStore (Redis) instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:328",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -117,7 +117,7 @@
 			"required": false,
 			"description": "Redis engine version for the KVStore instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:334",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -138,7 +138,7 @@
 			"required": false,
 			"description": "Instance class for the KVStore (Redis) instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:340",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -159,7 +159,7 @@
 			"required": false,
 			"description": "Whether to enable multi-availability-zone deployment for KVStore",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:346",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -180,7 +180,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted to reach the Redis instance. Empty (the default) leaves the instance's whitelist alone.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:513",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -201,7 +201,7 @@
 			"required": false,
 			"description": "Number of cluster-mode shards for the Redis instance. 0 (the default) leaves the instance class's own topology alone.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:504",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore"
@@ -222,7 +222,7 @@
 			"required": false,
 			"description": "RAM principals granted cluster-scoped admin on the ACK cluster. `uid` is the RAM role id (is_ram_role = true, the default — the keyless RRSA/AssumeRole model this template already deals in) or a RAM user UID (is_ram_role = false). ⚠️ ACK's permission API REPLACES the listed principal's entire ACK permission set on every apply (see cluster-admins.tf) — list only principals whose cluster grants this template is meant to own. Empty (the default) grants nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:572",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -242,7 +242,7 @@
 			"required": false,
 			"description": "Kubernetes version for the ACK cluster",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:142",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -262,7 +262,7 @@
 			"required": false,
 			"description": "System disk category for each ACK node. cloud_essd takes a performance level (ack_disk_performance_level); cloud_auto takes provisioned IOPS (ack_disk_provisioned_iops); the others take neither.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:200",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -283,7 +283,7 @@
 			"required": false,
 			"description": "ESSD performance level for each ACK node's system disk (0-3, rendered as PL0-PL3). Requires ack_disk_category = cloud_essd. Null (the default) leaves Alibaba's own default in place.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:215",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -303,7 +303,7 @@
 			"required": false,
 			"description": "Provisioned IOPS for each ACK node's system disk. Requires ack_disk_category = cloud_auto. Null (the default) leaves the disk on its category's baseline performance.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:229",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -323,7 +323,7 @@
 			"required": false,
 			"description": "System disk size (GB) for each ACK node",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:186",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -344,7 +344,7 @@
 			"required": false,
 			"description": "ECS instance types for the ACK node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:150",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -367,7 +367,7 @@
 			"required": false,
 			"description": "Bidding strategy for the ACK node pool. NoSpot = on-demand (the default). SpotWithPriceLimit requires ack_spot_price_limit; SpotAsPriceGo bids the market rate.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:245",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -388,7 +388,7 @@
 			"required": false,
 			"description": "Initial/desired number of nodes in the ACK node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:180",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -409,7 +409,7 @@
 			"required": false,
 			"description": "Maximum number of nodes in the ACK node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:169",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -430,7 +430,7 @@
 			"required": false,
 			"description": "Minimum number of nodes in the ACK node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:163",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cluster"
@@ -451,7 +451,7 @@
 			"required": false,
 			"description": "Envelope-encrypt Kubernetes Secrets in etcd under a customer-managed KMS key. On by default (AWS parity).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:543",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -471,7 +471,7 @@
 			"required": false,
 			"description": "Id of an EXISTING KMS key (the account's default key, or a key in a KMS instance; Aliyun_AES_256, ENCRYPT/DECRYPT) to envelope-encrypt Kubernetes Secrets under. Empty (the default) creates a key for this project — which Alibaba allows only once per region per account (one default key per region; a destroyed key holds the slot for 7 days). A key named here is never created, destroyed or scheduled for deletion by this template. Ignored when ack_secrets_encryption_enabled is false.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:553",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -491,7 +491,7 @@
 			"required": false,
 			"description": "Per-instance-type hourly bid ceilings, required when ack_node_capacity_type = SpotWithPriceLimit and meaningless otherwise. price_limit is a decimal string, e.g. \"0.35\".",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:256",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -511,7 +511,7 @@
 			"required": false,
 			"description": "Per-secret rotation keepers, keyed by secret name. Changing any value under a name re-generates that secret's password; a name absent from the map keeps its value forever. Empty (the default) is behavior-preserving.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:436",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kms"
@@ -532,7 +532,7 @@
 			"required": false,
 			"description": "Whether to provision an ACK managed Kubernetes cluster",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:136",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -552,7 +552,7 @@
 			"required": true,
 			"description": "Alibaba Cloud region to deploy resources into (e.g. cn-hangzhou, ap-southeast-1)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:24",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -571,7 +571,7 @@
 			"required": false,
 			"description": "Secrets provider slug; \"native\" uses the cloud-native secrets store (KMS).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/connector-providers.tf:16",
+			"declaredIn": "infra/templates/project/alibaba/connector-providers.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -591,7 +591,7 @@
 			"required": false,
 			"description": "Whether to create an ApsaraDB RDS instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:446",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -611,7 +611,7 @@
 			"required": false,
 			"description": "Number of days to retain automated RDS backups",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:476",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -632,7 +632,7 @@
 			"required": false,
 			"description": "RDS database engine (PostgreSQL or MySQL)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:452",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -653,7 +653,7 @@
 			"required": false,
 			"description": "RDS database engine version",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:458",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -674,7 +674,7 @@
 			"required": false,
 			"description": "RDS instance class/type",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:464",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -695,7 +695,7 @@
 			"required": false,
 			"description": "Port the RDS instance listens on",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:470",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -715,7 +715,7 @@
 			"required": false,
 			"description": "Maximum serverless capacity (RCUs). 0 (the default) provisions a fixed-size instance with no serverless range.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:534",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -736,7 +736,7 @@
 			"required": false,
 			"description": "Minimum serverless capacity (RCUs). 0 (the default) provisions a fixed-size instance with no serverless range.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:528",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/rds"
@@ -757,7 +757,7 @@
 			"required": false,
 			"description": "Domain name to manage in AliDNS",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:275",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/dns"
@@ -778,7 +778,7 @@
 			"required": false,
 			"description": "Whether to create an AliDNS domain",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:269",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -798,7 +798,7 @@
 			"required": false,
 			"description": "Whether to request a managed certificate for the AliDNS domain",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:287",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": true,
@@ -816,7 +816,7 @@
 			"required": false,
 			"description": "Logical name/group for the AliDNS domain (defaults to a derived name if empty)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:281",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -836,7 +836,7 @@
 			"required": false,
 			"description": "DNS provider slug; \"native\" uses the cloud-native DNS (AliDNS).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/connector-providers.tf:10",
+			"declaredIn": "infra/templates/project/alibaba/connector-providers.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -856,7 +856,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted inbound to this VPC's cluster nodes. Empty (the default) adds nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:491",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/network"
@@ -877,7 +877,7 @@
 			"required": false,
 			"description": "Id of an existing VPC to attach to (used when provision_network = false)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:120",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -897,7 +897,7 @@
 			"required": false,
 			"description": "Whether to provision a new VPC network",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:97",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -917,7 +917,7 @@
 			"required": false,
 			"description": "Whether to provision a single NAT gateway for outbound access (suitable for dev/test)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:114",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/network"
@@ -938,7 +938,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:126",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -958,7 +958,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:482",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/network"
@@ -979,7 +979,7 @@
 			"required": false,
 			"description": "Whether to create a Tablestore (OTS) instance and tables",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:356",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -999,7 +999,7 @@
 			"required": false,
 			"description": "List of Tablestore tables to create",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:362",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/ots"
@@ -1020,7 +1020,7 @@
 			"required": false,
 			"description": "Alibaba Cloud account (UID) the resources belong to. Informational only",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:42",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -1038,7 +1038,7 @@
 			"required": false,
 			"description": "RAM OIDC identity provider the token is issued for. Required when alibaba_oidc_token_file is set. Set by the runner.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:82",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -1058,7 +1058,7 @@
 			"required": false,
 			"description": "RAM role the keyless provider assumes with the OIDC token. Required when alibaba_oidc_token_file is set. Set by the runner.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:71",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -1078,7 +1078,7 @@
 			"required": false,
 			"description": "Path of the OIDC token file the alicloud provider exchanges via AssumeRoleWithOIDC. Empty means ambient credentials. Set by the runner.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:53",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -1098,7 +1098,7 @@
 			"required": false,
 			"description": "Classification + sweep-handle tags to stamp on every taggable resource. Platform base tags override on conflict.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:18",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -1118,7 +1118,7 @@
 			"required": true,
 			"description": "Environment in which the infrastructure is deployed (e.g. dev, staging, production)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:29",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -1137,7 +1137,7 @@
 			"required": false,
 			"description": "Primary CIDR range for the VPC",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:103",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kvstore",
@@ -1159,7 +1159,7 @@
 			"required": false,
 			"description": "Cross-account keyless registry-pull provider slug; \"native\" means no cross-account pull. Unused on Alibaba (no keyless registry support).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/connector-providers.tf:31",
+			"declaredIn": "infra/templates/project/alibaba/connector-providers.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -1177,7 +1177,7 @@
 			"required": false,
 			"description": "Cross-account keyless cloud-secret-manager provider slug (alibaba-kms-xacct); \"native\" means no cross-account KMS. SEPARATE from secrets_provider so the cluster keeps its native store AND reads a foreign-account KMS Secrets Manager (an additional ClusterSecretStore).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/connector-providers.tf:42",
+			"declaredIn": "infra/templates/project/alibaba/connector-providers.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -1195,7 +1195,7 @@
 			"required": false,
 			"description": "Whether to create MNS queues and topics",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:306",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -1215,7 +1215,7 @@
 			"required": false,
 			"description": "Map of MNS queues to create, keyed by queue name",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:312",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/mns"
@@ -1236,7 +1236,7 @@
 			"required": false,
 			"description": "Container Registry repositories to create, keyed by the registry component's name",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:384",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cr"
@@ -1257,7 +1257,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:384",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba/modules/cr"
 			],
@@ -1278,7 +1278,7 @@
 			"required": true,
 			"description": "Name of the project / client / product, used in the naming convention",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:8",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/cr"
@@ -1298,7 +1298,7 @@
 			"required": false,
 			"description": "Whether to provision a Container Registry (CR) instance and namespace",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:372",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -1318,7 +1318,7 @@
 			"required": false,
 			"description": "Container registry provider slug; \"native\" uses the cloud-native registry (CR).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/connector-providers.tf:22",
+			"declaredIn": "infra/templates/project/alibaba/connector-providers.tf",
 			"readBy": [
 				"alibaba"
 			],
@@ -1338,7 +1338,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:384",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba/modules/cr"
 			],
@@ -1359,7 +1359,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:384",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba/modules/cr"
 			],
@@ -1380,7 +1380,7 @@
 			"required": false,
 			"description": "List of secrets to create in KMS Secrets Manager",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:427",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/kms"
@@ -1401,7 +1401,7 @@
 			"required": false,
 			"description": "Map of MNS topics to create, keyed by topic name",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/alibaba/variables.tf:318",
+			"declaredIn": "infra/templates/project/alibaba/variables.tf",
 			"readBy": [
 				"alibaba",
 				"alibaba/modules/mns"
@@ -1422,7 +1422,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1442,7 +1442,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1462,7 +1462,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1482,7 +1482,7 @@
 			"required": false,
 			"description": "Values needed for the creation of a new S3 bucket. For the value of the argument 'bucket_name_prefix' it should be a value that has the service name and the purpose of that bucket.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/s3"
@@ -1517,7 +1517,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1537,7 +1537,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1557,7 +1557,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1577,7 +1577,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1597,7 +1597,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1617,7 +1617,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1637,7 +1637,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1657,7 +1657,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1677,7 +1677,7 @@
 			"required": false,
 			"description": "Creation of a S3 bucket",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1274",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -1697,7 +1697,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1717,7 +1717,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1737,7 +1737,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/s3"
 			],
@@ -1757,7 +1757,7 @@
 			"required": false,
 			"description": "Username for the ElastiCache default user. Change this only if the default user already exists by other means. Feeds the NAMING-004 derivation of the default user's id.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:889",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1778,7 +1778,7 @@
 			"required": true,
 			"description": "If a new Elasticache Redis instance needs to be created",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:804",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -1797,7 +1797,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:899",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -1817,7 +1817,7 @@
 			"required": true,
 			"description": "List of CIDRs allowed on Redis security group rules",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:842",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -1836,7 +1836,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:847",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis",
@@ -1857,7 +1857,7 @@
 			"required": false,
 			"description": "Automatic failover (Not available for T1/T2 instances)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:878",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1878,7 +1878,7 @@
 			"required": true,
 			"description": "Indicates whether you want to enable or disable streaming broker logs to Cloudwatch Logs. Threaded into modules/redis (#4320) — the module used to default it to true regardless, so setting it false now destroys the cache's CloudWatch log group.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:873",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1898,7 +1898,7 @@
 			"required": true,
 			"description": "Flag to enable/disable cluster mode. Threaded into modules/redis (#4320) — the module used to default it to true regardless, so turning it off is a topology change on an existing cache.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:822",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1918,7 +1918,7 @@
 			"required": true,
 			"description": "Number of nodes in cluster. Ignored when redis_cluster_mode_enabled == true",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:809",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1938,7 +1938,7 @@
 			"required": true,
 			"description": "Redis engine version",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:832",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1958,7 +1958,7 @@
 			"required": true,
 			"description": "Redis family",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:837",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1978,7 +1978,7 @@
 			"required": true,
 			"description": "Elastic cache instance type",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:827",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -1998,7 +1998,7 @@
 			"required": false,
 			"description": "Flag to enable/disable Multiple AZs",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:854",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/redis"
@@ -2019,7 +2019,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:924",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2040,7 +2040,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:914",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2061,7 +2061,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:919",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2082,7 +2082,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:909",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2103,7 +2103,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:904",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/valkey"
@@ -2124,7 +2124,7 @@
 			"required": false,
 			"description": "Allows longer IAM role names without suffixes. Leave true for new clusters. Set to false for pre-existing clusters to avoid re-creation.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:57",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2145,7 +2145,7 @@
 			"required": false,
 			"description": "CIDRs with access to the EKS cluster. Restricted to customer and Alethia",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:146",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2168,7 +2168,7 @@
 			"required": false,
 			"description": "Cluster log retention in days",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:157",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2189,7 +2189,7 @@
 			"required": false,
 			"description": "Configure EC2 spot service role provisioning.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:970",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2209,7 +2209,7 @@
 			"required": false,
 			"description": "Map of access entries to add to the cluster",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:179",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2230,7 +2230,7 @@
 			"required": false,
 			"description": "Default AMI type for the EKS worker nodes",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:189",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2251,7 +2251,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2272,7 +2272,7 @@
 			"required": false,
 			"description": "Desired Kubernetes cluster version",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:122",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2293,7 +2293,7 @@
 			"required": false,
 			"description": "Disk size of the root volume attached to the EKS worker nodes",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:195",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2314,7 +2314,7 @@
 			"required": false,
 			"description": "EC2 instance types for the EKS worker nodes",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:206",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2337,7 +2337,7 @@
 			"required": false,
 			"description": "A list of IAM ARNs for [key users](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-default-allow-users)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:163",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2358,7 +2358,7 @@
 			"required": false,
 			"description": "Capacity type for the EKS managed node group: ON_DEMAND (default) or SPOT",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:254",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2379,7 +2379,7 @@
 			"required": false,
 			"description": "Desired number of the worker nodes in the node group",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:248",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2400,7 +2400,7 @@
 			"required": false,
 			"description": "Maximum number of the worker nodes in the node group",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:237",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2421,7 +2421,7 @@
 			"required": false,
 			"description": "Minimum number of the worker nodes in the node group",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:231",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2442,7 +2442,7 @@
 			"required": false,
 			"description": "Number of IOPs on the root EBS volumes",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:225",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2463,7 +2463,7 @@
 			"required": false,
 			"description": "Type of the root EBS volume attached to the EKS worker nodes",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:219",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2484,7 +2484,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:965",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2504,7 +2504,7 @@
 			"required": false,
 			"description": "Node pools beside the default pool. Each has a name, an instance type, min/max/desired sizes, an optional arch (amd64 or arm64) and capacity_type (on-demand or spot), and its own labels and taints. Its nodes carry the label alethia.io/pool=<name>; an arm64 pool also carries the taint alethia.io/arch=arm64:NoSchedule.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:335",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2524,7 +2524,7 @@
 			"required": false,
 			"description": "CPU architectures the default Karpenter NodePool may launch. Only \"amd64\" is accepted: arm64 runs on the separate, tainted NodePool karpenter_arm64_nodepool creates (#5534).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:998",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2546,7 +2546,7 @@
 			"required": false,
 			"description": "An arm64 (Graviton) Karpenter NodePool beside the default one, or null for none. Its nodes carry the taint alethia.io/arch=arm64:NoSchedule, so only pods that tolerate it run there. instance_families (empty: any Graviton family in karpenter_instance_categories) and cpu_limit (1 to 1000 vCPU) are its own; capacity types, categories, labels and taints are the default pool's.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1101",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2566,7 +2566,7 @@
 			"required": false,
 			"description": "Karpenter capacity types: any of \"spot\" and \"on-demand\". With both, Karpenter prefers Spot and falls back to on-demand.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:987",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2588,7 +2588,7 @@
 			"required": false,
 			"description": "The most vCPU the Karpenter NodePool may launch in total, from 1 to 1000. It is the only bound on the size of Karpenter's fleet: Karpenter launches EC2 outside OpenTofu, so plan-time cost guards do not see it.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1031",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2608,7 +2608,7 @@
 			"required": false,
 			"description": "EC2 instance categories Karpenter may launch (the letters before the generation: \"c\", \"m\", \"r\", \"t\", ...). An empty list puts no category requirement on the NodePool.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1009",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2631,7 +2631,7 @@
 			"required": false,
 			"description": "EC2 instance families Karpenter may launch, for example [\"c7g\", \"m7g\"]. Empty (the default) puts no family requirement on the NodePool. Each family must belong to one of karpenter_instance_categories, unless that list is empty.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1020",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2651,7 +2651,7 @@
 			"required": false,
 			"description": "Labels on every node Karpenter launches. Keys whose prefix ends in kubernetes.io, k8s.io, karpenter.sh, karpenter.k8s.aws, amazonaws.com, cloud.google.com, gke.io, azure.com, hetzner.cloud or alethia.io are refused, except node-restriction.kubernetes.io/.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1042",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2671,7 +2671,7 @@
 			"required": false,
 			"description": "Taints on every node Karpenter launches, so only pods that tolerate them schedule there. effect is one of NoSchedule, PreferNoSchedule and NoExecute.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1063",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2691,7 +2691,7 @@
 			"required": false,
 			"description": "Labels on the nodes of every Alethia-managed pool, the default pool included. A pool's own labels win for the same key. At most 24. Keys whose prefix ends in kubernetes.io, k8s.io, karpenter.sh, karpenter.k8s.aws, amazonaws.com, cloud.google.com, gke.io, azure.com, hetzner.cloud or alethia.io are refused.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:282",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2711,7 +2711,7 @@
 			"required": false,
 			"description": "Taints on the nodes of every extra pool (not the default pool, which runs the platform's add-ons). A pool's own taint wins for the same key and effect. At most 24. effect is one of NoSchedule, PreferNoSchedule and NoExecute.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:304",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2731,7 +2731,7 @@
 			"required": false,
 			"description": "Enable creation of RDS IAM Policy",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:51",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2751,7 +2751,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted inbound to this VPC's cluster nodes, on top of the template's own rules. Empty (the default) adds nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:134",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks"
@@ -2772,7 +2772,7 @@
 			"required": true,
 			"description": "AWS account to deploy resources",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:5",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -2792,7 +2792,7 @@
 			"required": false,
 			"description": "List of CIDRs to be allowed to connect to the DB instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:506",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -2813,7 +2813,7 @@
 			"required": false,
 			"description": "Number of days to retain backups for",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:541",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -2834,7 +2834,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:547",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -2855,7 +2855,7 @@
 			"required": false,
 			"description": "Configuration for RDS resources",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:457",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -2874,7 +2874,7 @@
 			"required": false,
 			"description": "DB username",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:490",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -2895,7 +2895,7 @@
 			"required": false,
 			"description": "Database extra credentials",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:512",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -2919,7 +2919,7 @@
 			"required": false,
 			"description": "Specifies whether or mappings of AWS Identity and Access Management (IAM) accounts to database accounts is enabled",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:495",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -2940,7 +2940,7 @@
 			"required": false,
 			"description": "Instance type - can be changed to db.t2.small for a non-serverless db",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:524",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -2961,7 +2961,7 @@
 			"required": false,
 			"description": "List of log types to export to cloudwatch. Aurora MySQL: audit, error, general, slowquery. Aurora PostgreSQL: postgresql",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:500",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -2984,7 +2984,7 @@
 			"required": false,
 			"description": "The minimum and maximum number of Aurora capacity units (ACUs) for a DB instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:478",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/rds"
@@ -3004,7 +3004,7 @@
 			"required": false,
 			"description": "Generate a validated acm cert",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:932",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3024,7 +3024,7 @@
 			"required": false,
 			"description": "Specifies whether WAF should be provisioned",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:594",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3045,7 +3045,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:645",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3066,7 +3066,7 @@
 			"required": false,
 			"description": "Create and manage the Route 53 hosted zone in-template (parity with GCP/Azure, which create their managed zone). When false, an existing zone id (dns_hosted_zone) is used.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:948",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3086,7 +3086,7 @@
 			"required": false,
 			"description": "Optional Name-tag label for the created Route 53 hosted zone; defaults to the domain.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:954",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/route53"
@@ -3107,7 +3107,7 @@
 			"required": false,
 			"description": "Specifies whether cloudfront for the WAF should be provisioned",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:599",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3128,7 +3128,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:650",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3149,7 +3149,7 @@
 			"required": false,
 			"description": "Domain Managed under the R53 Zone",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:942",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/acm",
@@ -3171,7 +3171,7 @@
 			"required": false,
 			"description": "DNS provider slug; \"native\" uses the cloud-native DNS.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/connector-providers.tf:10",
+			"declaredIn": "infra/templates/project/aws/connector-providers.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3191,7 +3191,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:655",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3212,7 +3212,7 @@
 			"required": false,
 			"description": "allow or block - default action of WAF when a request hasn't matched any rules",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:604",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3233,7 +3233,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:644",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3253,7 +3253,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:643",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3273,7 +3273,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:617",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3294,7 +3294,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:642",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3314,7 +3314,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:641",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/wafv2"
@@ -3334,7 +3334,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:66",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3354,7 +3354,7 @@
 			"required": false,
 			"description": "CIDR of VPC to be used by Resale common resources",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:71",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3374,7 +3374,7 @@
 			"required": false,
 			"description": "External VPC private route table IDs",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:100",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3396,7 +3396,7 @@
 			"required": false,
 			"description": "External VPC private subnet IDs",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:88",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3418,7 +3418,7 @@
 			"required": false,
 			"description": "External VPC public subnet IDs",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:94",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3440,7 +3440,7 @@
 			"required": false,
 			"description": "Wether to use just a single NAT gateway instead of a NAT GW per availability zone for HA and as recommended. This might be suitable for dev/test environments",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:106",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3460,7 +3460,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3481,7 +3481,7 @@
 			"required": false,
 			"description": "If a DynomoDB table needs to be created",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1155",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3501,7 +3501,7 @@
 			"required": false,
 			"description": "If a DynomoDB global table needs to be created",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1162",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3521,7 +3521,7 @@
 			"required": true,
 			"description": "List of objects to pass to the module for the creation of the global table.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1228",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/dynamodb"
@@ -3541,7 +3541,7 @@
 			"required": true,
 			"description": "List of objects to pass to the module for the creation of the table.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/dynamodb"
@@ -3561,7 +3561,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3582,7 +3582,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3603,7 +3603,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3624,7 +3624,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3645,7 +3645,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3666,7 +3666,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3686,7 +3686,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3706,7 +3706,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3727,7 +3727,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3747,7 +3747,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3767,7 +3767,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3788,7 +3788,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3808,7 +3808,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3829,7 +3829,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3850,7 +3850,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1169",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/dynamodb"
 			],
@@ -3871,7 +3871,7 @@
 			"required": false,
 			"description": "Classification + sweep-handle tags to stamp on every taggable resource (colon-namespaced AWS keys). Platform base tags override on conflict.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:45",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3891,7 +3891,7 @@
 			"required": false,
 			"description": "Money-guard: when false (default), the plan rejects bare-metal / >=16xlarge / high-end GPU-accelerator EC2 types in eks_instance_types. Set true to intentionally provision them.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/cost_guards.tf:56",
+			"declaredIn": "infra/templates/project/aws/cost_guards.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3911,7 +3911,7 @@
 			"required": false,
 			"description": "Acceptable expiry/TTL tag keys checked when cost_guard_require_expiry_tag is true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/cost_guards.tf:68",
+			"declaredIn": "infra/templates/project/aws/cost_guards.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3936,7 +3936,7 @@
 			"required": false,
 			"description": "Money-guard: plan fails if eks_disk_size (per-node root EBS volume) exceeds this.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/cost_guards.tf:34",
+			"declaredIn": "infra/templates/project/aws/cost_guards.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3956,7 +3956,7 @@
 			"required": false,
 			"description": "Money-guard: plan fails if eks_ng_max_size exceeds this. Guards a runaway worker-node ceiling. Raise explicitly for a genuinely large cluster.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/cost_guards.tf:23",
+			"declaredIn": "infra/templates/project/aws/cost_guards.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3976,7 +3976,7 @@
 			"required": false,
 			"description": "Money-guard: plan fails if rds_scaling_config.max_capacity (Aurora Serverless v2 ACUs) exceeds this. Only enforced when create_rds is true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/cost_guards.tf:45",
+			"declaredIn": "infra/templates/project/aws/cost_guards.tf",
 			"readBy": [
 				"aws"
 			],
@@ -3996,7 +3996,7 @@
 			"required": false,
 			"description": "Money-guard: when true, the plan fails unless a cost-owner expiry/TTL tag key (see cost_guard_expiry_tag_keys) is present in the classification/base tags, so a leaked estate is always time-bounded. The e2e nightly sets this true; production leaves it false.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/cost_guards.tf:62",
+			"declaredIn": "infra/templates/project/aws/cost_guards.tf",
 			"readBy": [
 				"aws"
 			],
@@ -4016,7 +4016,7 @@
 			"required": false,
 			"description": "If a new RDS and Proxy needs to be created",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:446",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -4036,7 +4036,7 @@
 			"required": false,
 			"description": "Object of custom values that can be used for extra terraform files outside of the template",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1321",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -4054,7 +4054,7 @@
 			"required": false,
 			"description": "Managed R53 Zone ID",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:937",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/acm",
@@ -4076,7 +4076,7 @@
 			"required": true,
 			"description": "Environment in which the infrastructure is going to be deployed",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:30",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen",
@@ -4105,7 +4105,7 @@
 			"required": false,
 			"description": "Whether any connected ECR OCI Helm chart repo is ECR Public (public.ecr.aws). When true the cluster identity is granted ecr-public:GetAuthorizationToken so the refresher can mint a public-registry token under its own IRSA (no cross-account role).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/helm-repo-pull.tf:22",
+			"declaredIn": "infra/templates/project/aws/helm-repo-pull.tf",
 			"readBy": [
 				"aws"
 			],
@@ -4125,7 +4125,7 @@
 			"required": false,
 			"description": "Cross-account role ARNs in the registry account(s) that the keyless OCI ECR Helm refresher assumes to mint chart-pull tokens. Set by the runner from each ECR helm_registry's provider_config.target_role_arn; empty unless a private ECR chart repo is connected.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/helm-repo-pull.tf:16",
+			"declaredIn": "infra/templates/project/aws/helm-repo-pull.tf",
 			"readBy": [
 				"aws"
 			],
@@ -4145,7 +4145,7 @@
 			"required": true,
 			"description": "Name of the project / client / product to be used in naming convention",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:35",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen",
@@ -4171,7 +4171,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:117",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -4191,7 +4191,7 @@
 			"required": true,
 			"description": "AWS region to deploy to",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:25",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen",
@@ -4217,7 +4217,7 @@
 			"required": false,
 			"description": "Cross-account keyless registry-pull provider slug (ecr-xacct/gar-xacct/acr-xacct); \"native\" means no cross-account pull. SEPARATE from registry_provider so the cluster keeps its native registry AND wires a foreign-account keyless pull.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/connector-providers.tf:28",
+			"declaredIn": "infra/templates/project/aws/connector-providers.tf",
 			"readBy": [
 				"aws"
 			],
@@ -4237,7 +4237,7 @@
 			"required": false,
 			"description": "Cross-account role ARN in the registry account that the ecr-xacct refresher assumes to mint ECR pull tokens. Set by the runner from provider_config.target_role_arn; empty unless registry_pull_provider = ecr-xacct.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/registry-pull.tf:12",
+			"declaredIn": "infra/templates/project/aws/registry-pull.tf",
 			"readBy": [
 				"aws"
 			],
@@ -4257,7 +4257,7 @@
 			"required": false,
 			"description": "A map of tags to add to all resources",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:682",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -4275,7 +4275,7 @@
 			"required": false,
 			"description": "Cross-account keyless cloud-secret-manager provider slug (aws-sm-xacct); \"native\" means no cross-account secret manager. SEPARATE from secrets_provider so the cluster keeps its native store AND wires a foreign-account keyless read (an additional ClusterSecretStore).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/connector-providers.tf:34",
+			"declaredIn": "infra/templates/project/aws/connector-providers.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -4293,7 +4293,7 @@
 			"required": false,
 			"description": "External VPC ID",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:82",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/eks",
@@ -4317,7 +4317,7 @@
 			"required": false,
 			"description": "Enables creation of SQS/SNS resources",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:585",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws"
 			],
@@ -4337,7 +4337,7 @@
 			"required": false,
 			"description": "If not empty, an IAM role with this name is created with access to the SQS queues and SNS topics. The role is assumed by the ServiceAccounts in sqs_iam_role_service_accounts through the cluster's OIDC provider, so it needs provision_eks and at least one ServiceAccount.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:564",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/sqs-sns"
@@ -4358,7 +4358,7 @@
 			"required": false,
 			"description": "The Kubernetes ServiceAccounts that may assume the role named by sqs_iam_role_name, each written `<namespace>:<serviceaccount>`, for example [\"default:orders-worker\"]. Each entry is one exact ServiceAccount; patterns are not accepted.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:574",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/sqs-sns"
@@ -4379,7 +4379,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:579",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/sqs-sns"
@@ -4399,7 +4399,7 @@
 			"required": false,
 			"description": "If not empty, created IAM User for usage with SQS for a more granular access",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:559",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/sqs-sns"
@@ -4420,7 +4420,7 @@
 			"required": false,
 			"description": "Determines whether a lifecycle policy will be created",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:784",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4441,7 +4441,7 @@
 			"required": false,
 			"description": "Determines whether the registry scanning configuration will be managed",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:766",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4462,7 +4462,7 @@
 			"required": false,
 			"description": "Map of repositories to create. Example: { r1 = \"myfirstrepo\", r2 = \"mysecondrepo\" }",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:694",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4483,7 +4483,7 @@
 			"required": false,
 			"description": "One or multiple blocks specifying scanning rules to determine which repository filters are used and at what frequency scanning will occur",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:778",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4504,7 +4504,7 @@
 			"required": false,
 			"description": "the scanning type to set for the registry. Can be either `ENHANCED` or `BASIC`",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:772",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4525,7 +4525,7 @@
 			"required": false,
 			"description": "Per-repository registry switches, keyed like ecr_names_map. Omitted repositories use ecr_repository_image_tag_mutability / ecr_repository_image_scan_on_push.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:714",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4546,7 +4546,7 @@
 			"required": false,
 			"description": "The encryption type for the repository. Must be one of: `KMS` or `AES256`. Defaults to `AES256`",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:737",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4567,7 +4567,7 @@
 			"required": false,
 			"description": "Indicates whether images are scanned after being pushed to the repository (`true`) or not scanned (`false`)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:748",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4588,7 +4588,7 @@
 			"required": false,
 			"description": "The tag mutability setting for the repository. Must be one of: `MUTABLE` or `IMMUTABLE`. Defaults to `IMMUTABLE`",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:726",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4609,7 +4609,7 @@
 			"required": false,
 			"description": "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the newest 30 images, tagged or untagged.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:795",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4630,7 +4630,7 @@
 			"required": false,
 			"description": "The ARNs of the IAM users/roles that have read access to the repository",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:754",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4651,7 +4651,7 @@
 			"required": false,
 			"description": "The ARNs of the IAM users/roles that have read/write access to the repository",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:760",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4672,7 +4672,7 @@
 			"required": false,
 			"description": "The type of repository to create. Either `public` or `private`",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:688",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4693,7 +4693,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:677",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4714,7 +4714,7 @@
 			"required": false,
 			"description": "Container registry provider slug; \"native\" uses the cloud-native registry.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/connector-providers.tf:22",
+			"declaredIn": "infra/templates/project/aws/connector-providers.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/ecr"
@@ -4735,7 +4735,7 @@
 			"required": false,
 			"description": "Map of keepers for the secrets",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1146",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen"
@@ -4756,7 +4756,7 @@
 			"required": true,
 			"description": "List of custom secrets to create",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1133",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen"
@@ -4776,7 +4776,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1133",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4796,7 +4796,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1133",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4816,7 +4816,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1133",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4837,7 +4837,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1133",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4857,7 +4857,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1133",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4877,7 +4877,7 @@
 			"required": false,
 			"description": "Secrets provider slug; \"native\" uses the cloud-native secrets store.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/connector-providers.tf:16",
+			"declaredIn": "infra/templates/project/aws/connector-providers.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen"
@@ -4898,7 +4898,7 @@
 			"required": false,
 			"description": "Cross-account role ARN in the secrets account that the aws-sm-xacct External Secrets Operator assumes to read Secrets Manager. Set by the runner from provider_config.target_role_arn; empty unless secrets_xacct_provider = aws-sm-xacct.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/secrets-xacct.tf:14",
+			"declaredIn": "infra/templates/project/aws/secrets-xacct.tf",
 			"readBy": [
 				"aws"
 			],
@@ -4918,7 +4918,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1133",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws/modules/awssm-passgen"
 			],
@@ -4938,7 +4938,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:1133",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/awssm-passgen"
@@ -4959,7 +4959,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/aws/variables.tf:582",
+			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
 				"aws/modules/sqs-sns"
@@ -4979,7 +4979,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:737",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure/modules/storage-account"
 			],
@@ -5000,7 +5000,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:737",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/storage-account"
@@ -5022,7 +5022,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:737",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure/modules/storage-account"
 			],
@@ -5043,7 +5043,7 @@
 			"required": false,
 			"description": "Whether to create an Azure Storage Account",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:716",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5063,7 +5063,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:737",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/storage-account"
@@ -5084,7 +5084,7 @@
 			"required": false,
 			"description": "Replication type for the Storage Account (LRS, GRS, RAGRS, ZRS)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:728",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/storage-account"
@@ -5105,7 +5105,7 @@
 			"required": false,
 			"description": "Performance tier for the Storage Account (Standard or Premium)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:722",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/storage-account"
@@ -5126,7 +5126,7 @@
 			"required": false,
 			"description": "List of storage containers to create in the Storage Account. `cmek_enabled` on any container encrypts the whole account with a customer-managed key in the project's Key Vault (requires key_vault_purge_protection_enabled). `cors_origins` from every container are unioned into the account's one blob CORS rule.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:737",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/storage-account"
@@ -5147,7 +5147,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:737",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure/modules/storage-account"
 			],
@@ -5168,7 +5168,7 @@
 			"required": false,
 			"description": "Azure Managed Redis diagnostic log categories to ship to Log Analytics. Accepted: ConnectionEvents. Empty = no log shipping (unchanged). Billed per GB ingested.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:517",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5188,7 +5188,7 @@
 			"required": false,
 			"description": "Resource id of an existing Log Analytics workspace to receive azure_cache_log_categories. Required when azure_cache_log_categories is set and aks_log_retention_days is not; ignored when the template creates its own workspace.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:535",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5208,7 +5208,7 @@
 			"required": false,
 			"description": "Whether to enable zone redundancy for Azure Cache for Redis (requires Premium SKU)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:507",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-cache-redis"
@@ -5229,7 +5229,7 @@
 			"required": false,
 			"description": "SKU for Azure Cache for Redis (Basic, Standard, or Premium)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:480",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5249,7 +5249,7 @@
 			"required": false,
 			"description": "Exact Azure Managed Redis sku (Balanced_B*/MemoryOptimized_M*/ComputeOptimized_X*/FlashOptimized_A*). Null = map from azure_cache_sku. Normally emitted from the project's MemoryGB.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:847",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5269,7 +5269,7 @@
 			"required": false,
 			"description": "Whether to create an Azure Cache for Redis instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:474",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5289,7 +5289,7 @@
 			"required": false,
 			"description": "Entra group object IDs mapped to the AKS cluster admin_group_object_ids. Empty leaves AAD admin-group integration off (unchanged).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:279",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5310,7 +5310,7 @@
 			"required": false,
 			"description": "CIDRs allow-listed on the AKS public API server (api_server_access_profile.authorized_ip_ranges). Empty = open to all (unchanged).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:287",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5331,7 +5331,7 @@
 			"required": false,
 			"description": "Desired Kubernetes version for the AKS cluster (must be a STANDARD-support minor; LTS-only minors need LTS enabled)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:128",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5352,7 +5352,7 @@
 			"required": false,
 			"description": "Size of the OS disk attached to each AKS node (GB)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:174",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5373,7 +5373,7 @@
 			"required": false,
 			"description": "Grant the apply/runner identity 'Azure Kubernetes Service RBAC Cluster Admin' at cluster scope (default true). Without it (and no admin group) the runner cannot install ArgoCD.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:269",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5394,7 +5394,7 @@
 			"required": false,
 			"description": "VM sizes for the AKS default node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:138",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5417,7 +5417,7 @@
 			"required": false,
 			"description": "Days to keep AKS control-plane logs (kube-apiserver, kube-audit-admin) in a Log Analytics workspace this template creates. 30-730. Null = no workspace and no log shipping (unchanged). Billed per GB ingested.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:299",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5437,7 +5437,7 @@
 			"required": false,
 			"description": "Initial/desired number of nodes in the AKS node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:168",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5458,7 +5458,7 @@
 			"required": false,
 			"description": "Maximum number of nodes in the AKS node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:157",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5479,7 +5479,7 @@
 			"required": false,
 			"description": "Minimum number of nodes in the AKS node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:151",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5500,7 +5500,7 @@
 			"required": false,
 			"description": "Where each AKS node's OS disk lives: \"Managed\" (durable attached disk) or \"Ephemeral\" (VM-local storage — faster and free, but reset on reimage and capped by the VM size's cache). Null (the default) leaves Azure's own default, Managed.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:196",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5521,7 +5521,7 @@
 			"required": false,
 			"description": "Envelope-encrypt Kubernetes Secrets in etcd under a key in this project's Key Vault. On by default (AWS parity). Requires key_vault_purge_protection_enabled.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:890",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5541,7 +5541,7 @@
 			"required": false,
 			"description": "Add a Spot node pool alongside the on-demand pools. Spot nodes are evictable at any time, so the system pool stays on-demand and workloads must tolerate the kubernetes.azure.com/scalesetpriority=spot taint Azure applies.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:216",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5562,7 +5562,7 @@
 			"required": false,
 			"description": "What Azure does to a reclaimed Spot node: \"Delete\" (the default — the node is removed and the autoscaler replaces it) or \"Deallocate\" (the node is stopped but its quota is held). Applies to the Spot pool and to every extra_node_pools pool with capacity_type spot.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:233",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5583,7 +5583,7 @@
 			"required": false,
 			"description": "Hourly ceiling (USD) for a Spot node. -1 (the default) means pay up to the on-demand price and never get evicted on price alone — only on capacity. Applies to the Spot pool and to every extra_node_pools pool with capacity_type spot.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:222",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5604,7 +5604,7 @@
 			"required": false,
 			"description": "Maximum nodes in the Spot pool. Only read when aks_spot_enabled is true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:255",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5625,7 +5625,7 @@
 			"required": false,
 			"description": "Minimum nodes in the Spot pool. 0 (the default) lets the pool scale to nothing when there is no work for it, which is the point of buying interruptible capacity.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:244",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks"
@@ -5646,7 +5646,7 @@
 			"required": false,
 			"description": "OPTIONAL. Name of a pre-existing user-assigned managed identity for the external-secrets operator. Requires external_secrets_identity_resource_group.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:875",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5666,7 +5666,7 @@
 			"required": false,
 			"description": "OPTIONAL. Resource group holding external_secrets_identity_name. Requires external_secrets_identity_name.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:881",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5686,7 +5686,7 @@
 			"required": false,
 			"description": "Node pools beside the default pool. Each has a name, an instance type, min/max/desired sizes, an optional arch (amd64 or arm64) and capacity_type (on-demand or spot), and its own labels and taints. Its nodes carry the label alethia.io/pool=<name>; an arm64 pool also carries the taint alethia.io/arch=arm64:NoSchedule.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:960",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5706,7 +5706,7 @@
 			"required": false,
 			"description": "Labels on the nodes of every Alethia-managed pool, the default pool included. A pool's own labels win for the same key. At most 24. Keys whose prefix ends in kubernetes.io, k8s.io, karpenter.sh, karpenter.k8s.aws, amazonaws.com, cloud.google.com, gke.io, azure.com, hetzner.cloud or alethia.io are refused.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:907",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5726,7 +5726,7 @@
 			"required": false,
 			"description": "Taints on the nodes of every extra pool (not the default pool, which runs the platform's add-ons). A pool's own taint wins for the same key and effect. At most 24. effect is one of NoSchedule, PreferNoSchedule and NoExecute.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:929",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5746,7 +5746,7 @@
 			"required": false,
 			"description": "Source CIDRs allow-listed on the Azure DB public endpoint. Empty = no firewall rules, server stays private (unchanged).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:403",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db"
@@ -5767,7 +5767,7 @@
 			"required": false,
 			"description": "Availability zone for the Azure Database flexible server (\"1\", \"2\" or \"3\"). null (default) lets Azure choose a zone with capacity.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:350",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db"
@@ -5788,7 +5788,7 @@
 			"required": false,
 			"description": "Number of days to retain Azure Database backups",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:362",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db"
@@ -5809,7 +5809,7 @@
 			"required": false,
 			"description": "Flexible Server parameters as name = value, e.g. { max_connections = \"200\", log_min_duration_statement = \"500\" }. Applied to whichever engine is provisioned. TLS parameters (require_secure_transport, ssl_min_protocol_version, tls_version) are refused. Empty = server defaults (unchanged).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:451",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5829,7 +5829,7 @@
 			"required": false,
 			"description": "Database engine type (postgres or mysql)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:326",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db",
@@ -5851,7 +5851,7 @@
 			"required": false,
 			"description": "Database engine version",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:332",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db"
@@ -5872,7 +5872,7 @@
 			"required": false,
 			"description": "Whether to enable high availability for the Azure Database instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:356",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db"
@@ -5893,7 +5893,7 @@
 			"required": false,
 			"description": "Whether to enable Azure Active Directory (AAD) authentication on the Flexible Server",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:374",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db"
@@ -5914,7 +5914,7 @@
 			"required": false,
 			"description": "Flexible Server log categories to ship to Log Analytics. PostgreSQL: PostgreSQLLogs, PostgreSQLFlexSessions, PostgreSQLFlexQueryStoreRuntime, PostgreSQLFlexQueryStoreWaitStats, PostgreSQLFlexTableStats, PostgreSQLFlexDatabaseXacts. MySQL: MySqlSlowLogs, MySqlAuditLogs. Empty = no log shipping (unchanged). Billed per GB ingested.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:413",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5934,7 +5934,7 @@
 			"required": false,
 			"description": "Resource id of an existing Log Analytics workspace to receive azure_db_log_exports. Required when azure_db_log_exports is set and aks_log_retention_days is not; ignored when the template creates its own workspace.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:436",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5954,7 +5954,7 @@
 			"required": false,
 			"description": "Port number for the Azure Database instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:368",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -5974,7 +5974,7 @@
 			"required": false,
 			"description": "SKU name for the Azure Database flexible server",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:338",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db"
@@ -5995,7 +5995,7 @@
 			"required": false,
 			"description": "Maximum storage size in MB for the Azure Database flexible server",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:344",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db"
@@ -6016,7 +6016,7 @@
 			"required": false,
 			"description": "Whether to create an Azure Database flexible server",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:320",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6036,7 +6036,7 @@
 			"required": false,
 			"description": "OPTIONAL, MySQL only. Resource id of a pre-existing user-assigned managed identity that holds the Entra Directory Readers role. Attached to the MySQL Flexible Server as its Entra lookup identity. Empty attaches the per-deploy db_admin identity instead.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:389",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6056,7 +6056,7 @@
 			"required": false,
 			"description": "Resource ID of an existing Virtual Network (used when provision_vnet = false)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:100",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-db"
@@ -6077,7 +6077,7 @@
 			"required": false,
 			"description": "Fixed instance count for the Application Gateway v2 SKU. Azure requires at least 1; raise it for capacity or zone redundancy.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:701",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6097,7 +6097,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:683",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6117,7 +6117,7 @@
 			"required": false,
 			"description": "DNS domain name for the managed zone",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:651",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-dns"
@@ -6138,7 +6138,7 @@
 			"required": false,
 			"description": "Whether to create an Azure DNS zone",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:639",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6158,7 +6158,7 @@
 			"required": false,
 			"description": "Name of the Azure DNS zone",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:645",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [],
 			"reportedByOutput": true,
 			"ceiling": false,
@@ -6176,7 +6176,7 @@
 			"required": false,
 			"description": "Whether to create an Azure WAF policy",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:662",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6196,7 +6196,7 @@
 			"required": false,
 			"description": "List of Azure WAF custom rules",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:668",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/azure-waf"
@@ -6217,7 +6217,7 @@
 			"required": false,
 			"description": "DNS provider slug; \"native\" uses the cloud-native DNS.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/connector-providers.tf:10",
+			"declaredIn": "infra/templates/project/azure/connector-providers.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6237,7 +6237,7 @@
 			"required": false,
 			"description": "Whether to provision a new Virtual Network",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:68",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6257,7 +6257,7 @@
 			"required": false,
 			"description": "Whether to use a single NAT Gateway instead of one per zone. Suitable for dev/test environments",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:112",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/vnet"
@@ -6278,7 +6278,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:106",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6298,7 +6298,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted inbound to this VNet's private subnet, on top of the template's own rules. Empty (the default) adds nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:77",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/vnet"
@@ -6319,7 +6319,7 @@
 			"required": false,
 			"description": "Primary CIDR range for the Virtual Network",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:89",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/vnet"
@@ -6340,7 +6340,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:596",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure/modules/cosmos-db"
 			],
@@ -6361,7 +6361,7 @@
 			"required": false,
 			"description": "List of Cosmos DB containers (collections) to create with partition keys",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:596",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/cosmos-db"
@@ -6382,7 +6382,7 @@
 			"required": false,
 			"description": "Default consistency level for the Cosmos DB account",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:590",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/cosmos-db"
@@ -6403,7 +6403,7 @@
 			"required": false,
 			"description": "Retention tier used when a container asks for point-in-time recovery. Continuous7Days is free; Continuous30Days is billed.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:624",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6423,7 +6423,7 @@
 			"required": false,
 			"description": "Kind of Cosmos DB account (GlobalDocumentDB or MongoDB)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:584",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/cosmos-db"
@@ -6444,7 +6444,7 @@
 			"required": false,
 			"description": "Whether to create an Azure Cosmos DB account",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:578",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6464,7 +6464,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:596",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6485,7 +6485,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:596",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/cosmos-db"
@@ -6506,7 +6506,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:596",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure/modules/cosmos-db"
 			],
@@ -6527,7 +6527,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:596",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6548,7 +6548,7 @@
 			"required": false,
 			"description": "Classification + sweep-handle tags to stamp on every taggable resource. Platform base tags override on conflict.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:58",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6568,7 +6568,7 @@
 			"required": false,
 			"description": "Object of custom values that can be used for extra terraform files outside of the template",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:841",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -6586,7 +6586,7 @@
 			"required": true,
 			"description": "Environment in which the infrastructure is going to be deployed",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:43",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks",
@@ -6609,7 +6609,7 @@
 			"required": false,
 			"description": "Existing resource group to deploy into (a resource-group-scoped Azure connection). Empty creates rg-<project_name>-<environment>.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:25",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6629,7 +6629,7 @@
 			"required": true,
 			"description": "Azure region to deploy to",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:38",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/acr",
@@ -6658,7 +6658,7 @@
 			"required": true,
 			"description": "Name of the project / client / product to be used in naming convention",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:48",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/aks",
@@ -6681,7 +6681,7 @@
 			"required": false,
 			"description": "Whether to provision an AKS cluster",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:122",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6701,7 +6701,7 @@
 			"required": false,
 			"description": "Cross-account keyless registry-pull provider slug (ecr-xacct/gar-xacct/acr-xacct); \"native\" means no cross-account pull. SEPARATE from registry_provider so the cluster keeps its native registry AND wires a foreign-account keyless pull.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/connector-providers.tf:28",
+			"declaredIn": "infra/templates/project/azure/connector-providers.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6721,7 +6721,7 @@
 			"required": false,
 			"description": "Cross-account keyless cloud-secret-manager provider slug (azure-kv-xacct); \"native\" means no cross-subscription Key Vault. SEPARATE from secrets_provider so the cluster keeps its native store AND reads a Key Vault in another SUBSCRIPTION (same tenant; an additional ClusterSecretStore). No cluster-side resource: the read grant lives entirely on the target vault (see infra/connector/azure/secrets-xacct). Cross-TENANT is excluded (Azure managed/workload identity can't cross tenants).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/connector-providers.tf:34",
+			"declaredIn": "infra/templates/project/azure/connector-providers.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -6739,7 +6739,7 @@
 			"required": true,
 			"description": "Azure subscription ID to deploy resources into",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:5",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6758,7 +6758,7 @@
 			"required": false,
 			"description": "Whether to create an Azure Service Bus namespace",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:550",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6778,7 +6778,7 @@
 			"required": false,
 			"description": "Map of Service Bus queues to create",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:562",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/service-bus"
@@ -6799,7 +6799,7 @@
 			"required": false,
 			"description": "SKU for the Service Bus namespace (Basic, Standard, or Premium)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:556",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/service-bus"
@@ -6820,7 +6820,7 @@
 			"required": false,
 			"description": "SKU for the Azure Container Registry (Basic, Standard, or Premium)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:795",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/acr"
@@ -6841,7 +6841,7 @@
 			"required": false,
 			"description": "Whether to provision an Azure Container Registry",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:789",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6861,7 +6861,7 @@
 			"required": false,
 			"description": "Container registry provider slug; \"native\" uses the cloud-native registry.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/connector-providers.tf:22",
+			"declaredIn": "infra/templates/project/azure/connector-providers.tf",
 			"readBy": [
 				"azure"
 			],
@@ -6881,7 +6881,7 @@
 			"required": false,
 			"description": "Per-secret rotation keepers, keyed by secret name. Changing any value under a name re-generates that secret's password; a name absent from the map keeps its value forever. Empty (the default) is behavior-preserving.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:819",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/key-vault"
@@ -6902,7 +6902,7 @@
 			"required": false,
 			"description": "List of secrets to create in Azure Key Vault",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:805",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/key-vault"
@@ -6923,7 +6923,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:805",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure/modules/key-vault"
 			],
@@ -6943,7 +6943,7 @@
 			"required": false,
 			"description": "Block purging this project's soft-deleted Key Vault until the retention window expires. IRREVERSIBLE: Azure refuses to disable purge protection once it is on, so this can only be set to false BEFORE the vault is first created. Leaving it true does not block a rebuild: the vault name carries a per-deployment suffix, so a redeploy creates a new vault while the old one stays soft-deleted for 7 days.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:825",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/key-vault"
@@ -6964,7 +6964,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:805",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure/modules/key-vault"
 			],
@@ -6985,7 +6985,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:805",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/key-vault"
@@ -7006,7 +7006,7 @@
 			"required": false,
 			"description": "Secrets provider slug; \"native\" uses the cloud-native secrets store.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/connector-providers.tf:16",
+			"declaredIn": "infra/templates/project/azure/connector-providers.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/key-vault"
@@ -7027,7 +7027,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:805",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure/modules/key-vault"
 			],
@@ -7048,7 +7048,7 @@
 			"required": false,
 			"description": "Map of Service Bus topics to create",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/azure/variables.tf:568",
+			"declaredIn": "infra/templates/project/azure/variables.tf",
 			"readBy": [
 				"azure",
 				"azure/modules/service-bus"
@@ -7069,7 +7069,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:122",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7089,7 +7089,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:122",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7110,7 +7110,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:122",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7130,7 +7130,7 @@
 			"required": false,
 			"description": "Civo Kubernetes node size for the default pool (for example g4s.kube.medium: 2 vCPU, 4 GB).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:48",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7150,7 +7150,7 @@
 			"required": false,
 			"description": "Classification + sweep-handle labels. Stamped on every node as Kubernetes labels (Civo keeps no tags on a cluster). Platform base labels override on conflict.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:14",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7170,7 +7170,7 @@
 			"required": true,
 			"description": "Environment name (e.g. dev, staging, prod).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:9",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7189,7 +7189,7 @@
 			"required": false,
 			"description": "Civo Kubernetes version label (for example 1.30.5-k3s1, as `civo kubernetes versions` lists it). Empty lets Civo install its current default.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:31",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7209,7 +7209,7 @@
 			"required": true,
 			"description": "Project name; combined with environment to form the cluster name.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:4",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7228,7 +7228,7 @@
 			"required": false,
 			"description": "Number of nodes in the cluster's default pool. Civo runs the control plane itself, so every node is a worker.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:37",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7248,7 +7248,7 @@
 			"required": false,
 			"description": "Create the Civo DNS domain for dns_main_domain in-template. Records are published in-cluster by external-dns, never here.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:104",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7268,7 +7268,7 @@
 			"required": false,
 			"description": "Existing Civo DNS domain id, used when cloud_dns_enabled is false. Reported on the dns_zone_id output so the rest of the platform reads one name either way.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:116",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [],
 			"reportedByOutput": true,
 			"ceiling": false,
@@ -7286,7 +7286,7 @@
 			"required": false,
 			"description": "Apex domain of the zone (e.g. example.com). Required when cloud_dns_enabled is true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:110",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7306,7 +7306,7 @@
 			"required": false,
 			"description": "DNS provider slug; \"native\" uses the Civo DNS domain in dns.tf.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/connector-providers.tf:9",
+			"declaredIn": "infra/templates/project/civo/connector-providers.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7326,7 +7326,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted inbound to the cluster's nodes, on top of the template's own rules. Empty (the default) adds nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:93",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7346,7 +7346,7 @@
 			"required": false,
 			"description": "IPv4 range of the network this template creates (a /22 to /28 outside 10.0.0.0/8). Used only when provision_network is true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:66",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7366,7 +7366,7 @@
 			"required": false,
 			"description": "Existing Civo network id to attach to when provision_network is false.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:60",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7386,7 +7386,7 @@
 			"required": false,
 			"description": "Create a dedicated Civo network for the cluster. When false, the existing network named by network_id is used.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:54",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7406,7 +7406,7 @@
 			"required": false,
 			"description": "Civo region code (LON1, FRA1, NYC1, MUM1, JKT1).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/civo/variables.tf:20",
+			"declaredIn": "infra/templates/project/civo/variables.tf",
 			"readBy": [
 				"civo"
 			],
@@ -7426,7 +7426,7 @@
 			"required": false,
 			"description": "List of Cloud Storage buckets to create",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-storage"
@@ -7447,7 +7447,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-storage"
@@ -7469,7 +7469,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/cloud-storage"
 			],
@@ -7490,7 +7490,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/cloud-storage"
 			],
@@ -7511,7 +7511,7 @@
 			"required": false,
 			"description": "Whether to create Cloud Storage buckets",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:595",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -7531,7 +7531,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/cloud-storage"
 			],
@@ -7552,7 +7552,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/cloud-storage"
 			],
@@ -7573,7 +7573,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-storage"
@@ -7594,7 +7594,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-storage"
@@ -7615,7 +7615,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/cloud-storage"
 			],
@@ -7636,7 +7636,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/cloud-storage"
 			],
@@ -7657,7 +7657,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:601",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/cloud-storage"
 			],
@@ -7678,7 +7678,7 @@
 			"required": false,
 			"description": "Whether to create a Memorystore Redis instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:408",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -7698,7 +7698,7 @@
 			"required": false,
 			"description": "Provision Memorystore for Valkey instead of Redis. Mutually exclusive with create_memorystore — the chosen cache engine sets exactly one.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:807",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -7718,7 +7718,7 @@
 			"required": false,
 			"description": "Whether AUTH is enabled for Memorystore. Threaded into modules/memorystore (#4320); the default matches what every instance already runs.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:438",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/memorystore"
@@ -7739,7 +7739,7 @@
 			"required": false,
 			"description": "Memory size in GB for the Memorystore instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:420",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/memorystore"
@@ -7760,7 +7760,7 @@
 			"required": false,
 			"description": "Redis version for Memorystore",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:426",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/memorystore"
@@ -7781,7 +7781,7 @@
 			"required": false,
 			"description": "Service tier for Memorystore (BASIC or STANDARD_HA)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:414",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/memorystore"
@@ -7802,7 +7802,7 @@
 			"required": false,
 			"description": "Transit encryption mode for Memorystore (DISABLED or SERVER_AUTHENTICATION)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:444",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/memorystore"
@@ -7823,7 +7823,7 @@
 			"required": false,
 			"description": "Valkey engine enum (VALKEY_7_2, …)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:813",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/memorystore-valkey"
@@ -7844,7 +7844,7 @@
 			"required": false,
 			"description": "Per-shard machine size for the Valkey instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:819",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/memorystore-valkey"
@@ -7865,7 +7865,7 @@
 			"required": false,
 			"description": "Replica nodes per Valkey shard",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:831",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/memorystore-valkey"
@@ -7886,7 +7886,7 @@
 			"required": false,
 			"description": "Number of Valkey shards (derived from the requested memory)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:825",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/memorystore-valkey"
@@ -7907,7 +7907,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:746",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -7927,7 +7927,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:722",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -7947,7 +7947,7 @@
 			"required": false,
 			"description": "Node pools beside the default pool. Each has a name, an instance type, min/max/desired sizes, an optional arch (amd64 or arm64) and capacity_type (on-demand or spot), and its own labels and taints. Its nodes carry the label alethia.io/pool=<name>; an arm64 pool also carries the taint alethia.io/arch=arm64:NoSchedule.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:924",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -7967,7 +7967,7 @@
 			"required": false,
 			"description": "Desired Kubernetes master version (must be a minor GKE still serves)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:132",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -7988,7 +7988,7 @@
 			"required": false,
 			"description": "Size of the disk attached to each node (GB)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:184",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8009,7 +8009,7 @@
 			"required": false,
 			"description": "Type of the disk attached to each node (pd-standard, pd-ssd, pd-balanced, hyperdisk-balanced). hyperdisk-balanced is the only type that accepts gke_volume_iops / gke_volume_throughput.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:195",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8030,7 +8030,7 @@
 			"required": false,
 			"description": "Enable GKE Autopilot mode (ignores node pool configuration when true)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:178",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8051,7 +8051,7 @@
 			"required": false,
 			"description": "Whether the master endpoint is accessible only from private IP addresses",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:263",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8072,7 +8072,7 @@
 			"required": false,
 			"description": "Whether nodes have only private IP addresses",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:257",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8093,7 +8093,7 @@
 			"required": false,
 			"description": "Machine types for the GKE node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:142",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8116,7 +8116,7 @@
 			"required": false,
 			"description": "CIDR blocks authorized to access the GKE master endpoint",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:245",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8142,7 +8142,7 @@
 			"required": false,
 			"description": "Initial/desired number of nodes in the node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:172",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8163,7 +8163,7 @@
 			"required": false,
 			"description": "Maximum number of nodes in the node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:161",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8184,7 +8184,7 @@
 			"required": false,
 			"description": "Minimum number of nodes in the node pool",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:155",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8205,7 +8205,7 @@
 			"required": false,
 			"description": "Whether to use preemptible VMs for the node pool. Preemptible is the LEGACY interruptible tier; prefer gke_spot. Mutually exclusive with gke_spot.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:226",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8226,7 +8226,7 @@
 			"required": false,
 			"description": "Envelope-encrypt Kubernetes Secrets in etcd under a customer-managed Cloud KMS key. On by default (AWS parity).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:842",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8246,7 +8246,7 @@
 			"required": false,
 			"description": "Cloud KMS rotation period for the Secrets encryption key (default 90 days). Old versions are retained, so existing Secrets stay readable.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:848",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8266,7 +8266,7 @@
 			"required": false,
 			"description": "Whether to use Spot VMs for the node pool. Mutually exclusive with gke_preemptible.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:239",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8287,7 +8287,7 @@
 			"required": false,
 			"description": "Provisioned IOPS for each node's boot disk. Requires gke_disk_type = hyperdisk-balanced. Null (the default) leaves the disk on its type's baseline performance.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:214",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8308,7 +8308,7 @@
 			"required": false,
 			"description": "Provisioned throughput (MiB/s) for each node's boot disk. Requires gke_disk_type = hyperdisk-balanced. Null (the default) leaves the disk on its type's baseline performance.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:220",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8329,7 +8329,7 @@
 			"required": false,
 			"description": "Labels on the nodes of every Alethia-managed pool, the default pool included. A pool's own labels win for the same key. At most 24. Keys whose prefix ends in kubernetes.io, k8s.io, karpenter.sh, karpenter.k8s.aws, amazonaws.com, cloud.google.com, gke.io, azure.com, hetzner.cloud or alethia.io are refused.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:871",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8349,7 +8349,7 @@
 			"required": false,
 			"description": "Taints on the nodes of every extra pool (not the default pool, which runs the platform's add-ons). A pool's own taint wins for the same key and effect. At most 24. effect is one of NoSchedule, PreferNoSchedule and NoExecute.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:893",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8369,7 +8369,7 @@
 			"required": true,
 			"description": "GCP region to deploy to",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:20",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/gke"
@@ -8389,7 +8389,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:776",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8409,7 +8409,7 @@
 			"required": false,
 			"description": "List of authorized networks that can connect to Cloud SQL",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:383",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8430,7 +8430,7 @@
 			"required": false,
 			"description": "Whether automated backups are enabled for Cloud SQL",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:318",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8451,7 +8451,7 @@
 			"required": false,
 			"description": "Number of days to retain Cloud SQL backups",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:324",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8472,7 +8472,7 @@
 			"required": false,
 			"description": "List of database flags to set on the Cloud SQL instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:342",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8493,7 +8493,7 @@
 			"required": false,
 			"description": "Name of the BUILT_IN admin database user. Null (the default) derives \"<project_name>-user\" — the name every existing instance has and the one the credentials secret carries. Setting it on an EXISTING instance replaces the admin user.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:398",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8514,7 +8514,7 @@
 			"required": false,
 			"description": "Storage size in GB for the Cloud SQL instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:306",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8535,7 +8535,7 @@
 			"required": false,
 			"description": "Cloud SQL edition. ENTERPRISE supports the standard tiers (db-f1-micro etc.); ENTERPRISE_PLUS requires db-perf-optimized-N-* tiers. Left unset, the API now defaults to ENTERPRISE_PLUS and rejects the default tier.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:715",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8556,7 +8556,7 @@
 			"required": false,
 			"description": "Database engine type (POSTGRES or MYSQL)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:285",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8577,7 +8577,7 @@
 			"required": false,
 			"description": "Database engine version number, e.g. \"16\" for POSTGRES_16 (engine is set separately)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:291",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8598,7 +8598,7 @@
 			"required": false,
 			"description": "Whether to enable high availability (regional) for Cloud SQL",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:312",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8619,7 +8619,7 @@
 			"required": false,
 			"description": "Whether to enable IAM authentication for Cloud SQL",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:330",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8640,7 +8640,7 @@
 			"required": false,
 			"description": "Port number for the Cloud SQL instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:336",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8661,7 +8661,7 @@
 			"required": false,
 			"description": "Cloud SQL Query Insights (settings.insights_config.query_insights_enabled): per-query latency, load and execution plans in the Cloud SQL console. true turns it on; false turns it off; unset (null, the default) leaves the instance's current setting as it is.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:364",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8682,7 +8682,7 @@
 			"required": false,
 			"description": "Record application tags (sqlcommenter) with Query Insights. Requires cloud_sql_query_insights_enabled = true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:371",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8703,7 +8703,7 @@
 			"required": false,
 			"description": "Record the client IP address with Query Insights. Requires cloud_sql_query_insights_enabled = true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:377",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8724,7 +8724,7 @@
 			"required": false,
 			"description": "The machine type / tier for the Cloud SQL instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:300",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql"
@@ -8745,7 +8745,7 @@
 			"required": false,
 			"description": "Action the Cloud Armor catch-all rule applies to every request none of cloud_armor_rules matched. Reachable through the DNS provider_config passthrough.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:576",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-armor"
@@ -8766,7 +8766,7 @@
 			"required": false,
 			"description": "Whether to create Cloud Armor security policies",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:559",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8786,7 +8786,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:565",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-armor"
@@ -8807,7 +8807,7 @@
 			"required": false,
 			"description": "DNS domain name for the managed zone (must end with a dot)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:548",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-dns"
@@ -8828,7 +8828,7 @@
 			"required": false,
 			"description": "Whether to create Cloud DNS managed zone",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:536",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8848,7 +8848,7 @@
 			"required": false,
 			"description": "Name of the Cloud DNS managed zone",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:542",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8868,7 +8868,7 @@
 			"required": false,
 			"description": "DNS provider slug; \"native\" uses the cloud-native DNS.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/connector-providers.tf:10",
+			"declaredIn": "infra/templates/project/gcp/connector-providers.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8888,7 +8888,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted inbound to this network, on top of the template's own rules. Empty (the default) adds nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:59",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8908,7 +8908,7 @@
 			"required": false,
 			"description": "Primary CIDR range for the VPC subnet",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:71",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/vpc-network"
@@ -8929,7 +8929,7 @@
 			"required": false,
 			"description": "Secondary CIDR range for GKE pods",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:100",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/vpc-network"
@@ -8950,7 +8950,7 @@
 			"required": false,
 			"description": "Whether to provision a new VPC network",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:50",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -8970,7 +8970,7 @@
 			"required": false,
 			"description": "Secondary CIDR range for GKE services",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:111",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/vpc-network"
@@ -8991,7 +8991,7 @@
 			"required": false,
 			"description": "Whether to use a single Cloud NAT instead of one per zone. Suitable for dev/test environments",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:94",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9011,7 +9011,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:88",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9031,7 +9031,7 @@
 			"required": false,
 			"description": "Whether to create a Firestore database",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:485",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9051,7 +9051,7 @@
 			"required": false,
 			"description": "Firestore database type (FIRESTORE_NATIVE or DATASTORE_MODE)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:491",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/firestore"
@@ -9072,7 +9072,7 @@
 			"required": false,
 			"description": "Location for Firestore database (defaults to the region derived from var.region if empty)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:497",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/firestore"
@@ -9093,7 +9093,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:515",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/firestore"
@@ -9114,7 +9114,7 @@
 			"required": false,
 			"description": "Classification + sweep-handle labels to stamp on every taggable resource. Platform base labels override on conflict.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:40",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9134,7 +9134,7 @@
 			"required": false,
 			"description": "Whether to create a Cloud SQL instance",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:279",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9154,7 +9154,7 @@
 			"required": false,
 			"description": "Object of custom values that can be used for extra terraform files outside of the template",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:709",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -9172,7 +9172,7 @@
 			"required": true,
 			"description": "Environment in which the infrastructure is going to be deployed",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:25",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/artifact-registry",
@@ -9203,7 +9203,7 @@
 			"required": false,
 			"description": "Self-link of an existing VPC network (used when provision_network = false)",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:82",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/cloud-sql",
@@ -9226,7 +9226,7 @@
 			"required": true,
 			"description": "GCP project ID to deploy resources into",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:5",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/artifact-registry",
@@ -9257,7 +9257,7 @@
 			"required": true,
 			"description": "Name of the project / client / product to be used in naming convention",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:30",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/artifact-registry",
@@ -9287,7 +9287,7 @@
 			"required": false,
 			"description": "Whether to provision a GKE cluster",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:126",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9307,7 +9307,7 @@
 			"required": false,
 			"description": "Cross-account keyless registry-pull provider slug (ecr-xacct/gar-xacct/acr-xacct); \"native\" means no cross-account pull. SEPARATE from registry_provider so the cluster keeps its native registry AND wires a foreign-account keyless pull.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/connector-providers.tf:28",
+			"declaredIn": "infra/templates/project/gcp/connector-providers.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9327,7 +9327,7 @@
 			"required": false,
 			"description": "Cross-account keyless cloud-secret-manager provider slug (gcp-sm-xacct); \"native\" means no cross-project secret manager. SEPARATE from secrets_provider so the cluster keeps its native store AND reads a foreign-PROJECT Secret Manager (an additional ClusterSecretStore). No cluster-side resource: the read grant lives entirely in the target project (see infra/connector/gcp/secrets-xacct).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/connector-providers.tf:34",
+			"declaredIn": "infra/templates/project/gcp/connector-providers.tf",
 			"readBy": [],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -9345,7 +9345,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:465",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/pubsub"
 			],
@@ -9366,7 +9366,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:465",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/pubsub"
 			],
@@ -9386,7 +9386,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:674",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/artifact-registry"
@@ -9407,7 +9407,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:674",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/artifact-registry"
 			],
@@ -9428,7 +9428,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:674",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/artifact-registry"
 			],
@@ -9449,7 +9449,7 @@
 			"required": false,
 			"description": "Whether to provision Artifact Registry repositories",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:649",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9469,7 +9469,7 @@
 			"required": false,
 			"description": "Container registry provider slug; \"native\" uses the cloud-native registry.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/connector-providers.tf:22",
+			"declaredIn": "infra/templates/project/gcp/connector-providers.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9489,7 +9489,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:674",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/artifact-registry"
@@ -9511,7 +9511,7 @@
 			"required": false,
 			"description": "Map of keepers for the secrets",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:699",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/secret-manager"
@@ -9532,7 +9532,7 @@
 			"required": false,
 			"description": "List of secrets to create in Secret Manager",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:688",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/secret-manager"
@@ -9553,7 +9553,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:688",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/secret-manager"
 			],
@@ -9573,7 +9573,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:688",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/secret-manager"
 			],
@@ -9594,7 +9594,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:688",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/secret-manager"
@@ -9615,7 +9615,7 @@
 			"required": false,
 			"description": "Secrets provider slug; \"native\" uses the cloud-native secrets store.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/connector-providers.tf:16",
+			"declaredIn": "infra/templates/project/gcp/connector-providers.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/secret-manager"
@@ -9636,7 +9636,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:688",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/secret-manager"
 			],
@@ -9657,7 +9657,7 @@
 			"required": false,
 			"description": "Whether to create Pub/Sub topics and subscriptions",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:459",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp"
 			],
@@ -9677,7 +9677,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:465",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/pubsub"
 			],
@@ -9698,7 +9698,7 @@
 			"required": false,
 			"description": "Map of Pub/Sub topics with their subscriptions",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:465",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp",
 				"gcp/modules/pubsub"
@@ -9719,7 +9719,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/gcp/variables.tf:465",
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
 			"readBy": [
 				"gcp/modules/pubsub"
 			],
@@ -9739,7 +9739,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9759,7 +9759,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9780,7 +9780,7 @@
 			"required": false,
 			"description": "Hetzner Object Storage S3 access key (distinct from the Cloud API token; manually generated in the Hetzner Console). Empty when no buckets are provisioned.",
 			"sensitive": true,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:301",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9800,7 +9800,7 @@
 			"required": false,
 			"description": "Hetzner Object Storage S3 endpoint HOST, no scheme (e.g. fsn1.your-objectstorage.com). Only used when var.buckets is non-empty.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:289",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9820,7 +9820,7 @@
 			"required": false,
 			"description": "Hetzner Object Storage location/region (fsn1, nbg1, hel1).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:295",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9840,7 +9840,7 @@
 			"required": false,
 			"description": "Hetzner Object Storage S3 secret key. Empty when no buckets are provisioned.",
 			"sensitive": true,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:308",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9860,7 +9860,7 @@
 			"required": true,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9880,7 +9880,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9901,7 +9901,7 @@
 			"required": false,
 			"description": "",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:264",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9922,7 +9922,7 @@
 			"required": false,
 			"description": "TTL for the Talos admin kubeconfig client cert (.cluster.adminKubeconfig.certLifetime). Pinned LOW (default 1h) so every minted admin kubeconfig is short-lived; the Talos default is 1 year. Go time.Duration format.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:315",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9942,7 +9942,7 @@
 			"required": false,
 			"description": "CPU architecture of the control-plane server type: arm64 (cax*) or amd64 (cx*/cpx*/ccx*).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:106",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9962,7 +9962,7 @@
 			"required": false,
 			"description": "Hetzner server type for control-plane nodes (cax* = arm64, cx*/cpx*/ccx* = amd64). Default cpx22 (2 vCPU / 4 GB, amd64) is a currently-orderable shared type; cax11 (ARM) is capacity-unreliable and cpx11 is retired.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:99",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -9982,7 +9982,7 @@
 			"required": false,
 			"description": "Node pools beside the default pool. Each has a name, an instance type, min/max/desired sizes, an optional arch (amd64 or arm64) and capacity_type (on-demand or spot), and its own labels and taints. Its nodes carry the label alethia.io/pool=<name>; an arm64 pool also carries the taint alethia.io/arch=arm64:NoSchedule.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:422",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10002,7 +10002,7 @@
 			"required": false,
 			"description": "Hetzner token for the in-cluster hcloud CCM secret (optional; env HCLOUD_TOKEN drives the providers).",
 			"sensitive": true,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:223",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10022,7 +10022,7 @@
 			"required": false,
 			"description": "In-cluster registry hosts (registry-<name>.registries.svc.cluster.local) to trust over plain HTTP via a containerd mirror. Empty on a cluster with no registry node.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:347",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10042,7 +10042,7 @@
 			"required": false,
 			"description": "Kubernetes version (concrete patch, e.g. 1.35.6); coupled to talos_version. Empty → Talos default.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:79",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10062,7 +10062,7 @@
 			"required": false,
 			"description": "Labels on the nodes of every Alethia-managed pool, the default pool included. A pool's own labels win for the same key. At most 24. Keys whose prefix ends in kubernetes.io, k8s.io, karpenter.sh, karpenter.k8s.aws, amazonaws.com, cloud.google.com, gke.io, azure.com, hetzner.cloud or alethia.io are refused.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:369",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10082,7 +10082,7 @@
 			"required": false,
 			"description": "Hetzner only. For an extra pool, by name, the number of the /24 of the cluster network it takes (1 is the /24 after the node subnet). Leave empty: each pool is given a free /24 when it is created and keeps it, recorded on the cluster firewall. Setting it for a pool that already exists moves that pool and replaces its servers.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:539",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10102,7 +10102,7 @@
 			"required": false,
 			"description": "Taints on the nodes of every extra pool (not the default pool, which runs the platform's add-ons). A pool's own taint wins for the same key and effect. At most 24. effect is one of NoSchedule, PreferNoSchedule and NoExecute.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:391",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10122,7 +10122,7 @@
 			"required": false,
 			"description": "Hetzner Cloud location (e.g. fsn1, nbg1, hel1, ash, hil).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:25",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10142,7 +10142,7 @@
 			"required": false,
 			"description": "Talos snapshot cache mode: enabled (reuse a matching cached snapshot), refresh (rebuild and supersede the cached entry), disabled (rebuild per cluster, no cache entry — pre-#3027 behaviour).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:64",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10162,7 +10162,7 @@
 			"required": false,
 			"description": "Talos Linux version (e.g. v1.13.6).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:31",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10182,7 +10182,7 @@
 			"required": false,
 			"description": "CPU architecture of the worker server type: arm64 (cax*) or amd64 (cx*/cpx*/ccx*).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:131",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10202,7 +10202,7 @@
 			"required": false,
 			"description": "Hetzner server type for worker nodes (cax* = arm64, cx*/cpx*/ccx* = amd64). Default cpx22 (2 vCPU / 4 GB, amd64) is a currently-orderable shared type; cax11 (ARM) is capacity-unreliable and cpx11 is retired.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:123",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10222,7 +10222,7 @@
 			"required": false,
 			"description": "Create and manage the hcloud DNS zone in-template (parity with Route 53 / Cloud DNS / Azure DNS). When false, an existing zone id (dns_hosted_zone) is used and nothing is created.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:238",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10242,7 +10242,7 @@
 			"required": false,
 			"description": "Existing hcloud DNS zone id, used when cloud_dns_enabled is false. Reported on the dns_zone_id output so the rest of the platform reads one name either way.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:250",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [],
 			"reportedByOutput": true,
 			"ceiling": false,
@@ -10260,7 +10260,7 @@
 			"required": false,
 			"description": "Apex domain of the zone (e.g. example.com). Required when cloud_dns_enabled is true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:244",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10280,7 +10280,7 @@
 			"required": false,
 			"description": "DNS provider slug; \"native\" uses the cloud-native (hcloud) DNS zone in dns.tf.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/connector-providers.tf:15",
+			"declaredIn": "infra/templates/project/hetzner/connector-providers.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10300,7 +10300,7 @@
 			"required": false,
 			"description": "Default TTL (seconds) for records in the created zone.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:256",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10320,7 +10320,7 @@
 			"required": false,
 			"description": "Extra source CIDRs permitted inbound to this network's nodes, on top of the template's own rules. Empty (the default) adds nothing.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:175",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10340,7 +10340,7 @@
 			"required": false,
 			"description": "CIDR for the private Hetzner network the nodes attach to. Used only when provision_network is true; on an existing network the network's own ip_range is the supernet.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:166",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10360,7 +10360,7 @@
 			"required": false,
 			"description": "Existing hcloud network to attach to when provision_network is false — its numeric id, or its name. Ignored when provision_network is true.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:160",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10380,7 +10380,7 @@
 			"required": false,
 			"description": "Pod network CIDR (Cilium). Defaults to the upper half of the resolved network's range. Must be a SUBNET of it and not overlap service_cidr or the node subnet.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:205",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10400,7 +10400,7 @@
 			"required": false,
 			"description": "Create the private network (true, default), or attach the existing one named by network_id (false).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:154",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10420,7 +10420,7 @@
 			"required": false,
 			"description": "Service network CIDR. Defaults to a /19 inside the resolved network's range. Must be a SUBNET of it and not overlap pod_cidr or the node subnet.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:211",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10440,7 +10440,7 @@
 			"required": false,
 			"description": "Classification + sweep-handle labels to stamp on every hcloud resource + dynamically-provisioned volume. Platform base labels override on conflict.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:19",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10460,7 +10460,7 @@
 			"required": false,
 			"description": "Number of control-plane nodes.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:93",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10480,7 +10480,7 @@
 			"required": true,
 			"description": "Environment name (e.g. dev, staging, prod).",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:9",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10499,7 +10499,7 @@
 			"required": true,
 			"description": "Project name; combined with environment to form the cluster name.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:4",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
@@ -10518,7 +10518,7 @@
 			"required": false,
 			"description": "Number of worker nodes.",
 			"sensitive": false,
-			"declaredAt": "infra/templates/project/hetzner/variables.tf:117",
+			"declaredIn": "infra/templates/project/hetzner/variables.tf",
 			"readBy": [
 				"hetzner"
 			],
