@@ -180,7 +180,7 @@ describe("base options", () => {
 	it("does not serve the OAuth provider's client-management endpoints over HTTP", () => {
 		// MCP clients register themselves (Client ID Metadata Document or Dynamic Client
 		// Registration, #8777); the console manages no OAuth client through these.
-		expect(opts.disabledPaths.filter((p) => p.startsWith("/oauth2/"))).toEqual([
+		expect(opts.disabledPaths.filter((p: string) => p.startsWith("/oauth2/"))).toEqual([
 			"/oauth2/update-consent",
 			"/oauth2/delete-consent",
 			"/oauth2/create-client",
@@ -203,7 +203,7 @@ describe("base options", () => {
 			scopes: ["openid", "read"],
 		});
 		const paths = Object.values(plugin.endpoints ?? {}).map((e) => e.path);
-		for (const disabled of opts.disabledPaths.filter((p) => p.startsWith("/oauth2/"))) {
+		for (const disabled of opts.disabledPaths.filter((p: string) => p.startsWith("/oauth2/"))) {
 			expect(paths).toContain(disabled);
 		}
 		// Reading a consent stays available.
@@ -217,7 +217,7 @@ describe("base options", () => {
 		const routes = Object.values(real.emailOTP({ sendVerificationOTP: async () => {} }).endpoints ?? {})
 			.map((e) => e.path)
 			.filter((p): p is string => typeof p === "string");
-		const disabled = opts.disabledPaths.filter((p) => !p.startsWith("/oauth2/"));
+		const disabled = opts.disabledPaths.filter((p: string) => !p.startsWith("/oauth2/"));
 		expect(disabled.sort()).toEqual(
 			routes
 				.filter((p) => !["/email-otp/send-verification-otp", "/sign-in/email-otp", "/email-otp/verify-email"].includes(p))
