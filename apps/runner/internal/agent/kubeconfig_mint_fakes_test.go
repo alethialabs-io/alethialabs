@@ -219,14 +219,16 @@ const (
 
 // mintFixture is one configured mint: the client key, the API fake, the kube fake and the seams.
 type mintFixture struct {
-	t        *testing.T
-	key      *kubeaccess.ClientKey
-	api      *mintTestAPI
-	kube     *fakeKube
-	seams    mintSeams
-	pki      testPKI
-	ackMins  []int
-	kubeConn kubeaccess.Conn
+	t       *testing.T
+	key     *kubeaccess.ClientKey
+	api     *mintTestAPI
+	kube    *fakeKube
+	seams   mintSeams
+	pki     testPKI
+	ackMins []int
+	// civoAsked records each "region/name" the civo seam was asked for.
+	civoAsked []string
+	kubeConn  kubeaccess.Conn
 	// cloudToken is what the bearer clouds' token minters return.
 	cloudToken  string
 	cloudExpiry time.Time
@@ -280,6 +282,10 @@ func newMintFixture(t *testing.T, tier types.KubeconfigMintTier, shape types.Kub
 		},
 		talosKubeconfig: func(context.Context, string) ([]byte, error) {
 			return []byte(certKubeconfigYAML("https://203.0.113.10:6443", f.pki)), nil
+		},
+		civoKubeconfig: func(_ context.Context, region, name string) (string, error) {
+			f.civoAsked = append(f.civoAsked, region+"/"+name)
+			return certKubeconfigYAML("https://203.0.113.10:6443", f.pki), nil
 		},
 		newKube: func(c kubeaccess.Conn) (kubeaccess.KubeAPI, error) {
 			f.kubeConn = c

@@ -505,19 +505,22 @@ func readOnlyExpiryOK(expires time.Time, source string, requested, now time.Time
 
 // KubeconfigMintTier is one minted tier's result, as it goes into the summary.
 type KubeconfigMintTier struct {
-	Tier            string            `json:"tier"`
-	Shape           string            `json:"shape"`
-	TTLSeconds      int               `json:"ttl_seconds"`
-	Minted          bool              `json:"minted"`
-	MintStatus      string            `json:"mint_status"`
-	FailedReason    string            `json:"failed_reason,omitempty"`
-	PrivateEndpoint *bool             `json:"private_endpoint"`
-	CredentialKind  string            `json:"credential_kind,omitempty"`
-	ExpiresAt       string            `json:"expires_at,omitempty"`
-	ExpirySource    string            `json:"expiry_source,omitempty"`
-	ExpiresInSec    *int64            `json:"expires_in_seconds,omitempty"`
-	ExpiryWithinTTL *bool             `json:"expiry_within_ttl,omitempty"`
-	ExpiryError     string            `json:"expiry_error,omitempty"`
+	Tier            string `json:"tier"`
+	Shape           string `json:"shape"`
+	TTLSeconds      int    `json:"ttl_seconds"`
+	Minted          bool   `json:"minted"`
+	MintStatus      string `json:"mint_status"`
+	FailedReason    string `json:"failed_reason,omitempty"`
+	PrivateEndpoint *bool  `json:"private_endpoint"`
+	CredentialKind  string `json:"credential_kind,omitempty"`
+	ExpiresAt       string `json:"expires_at,omitempty"`
+	ExpirySource    string `json:"expiry_source,omitempty"`
+	ExpiresInSec    *int64 `json:"expires_in_seconds,omitempty"`
+	ExpiryWithinTTL *bool  `json:"expiry_within_ttl,omitempty"`
+	ExpiryError     string `json:"expiry_error,omitempty"`
+	// RefusedByDesign marks an admin tier the runner refused for the reason
+	// kubeconfigMintAdminRefusedClouds names for this cloud: its proof is that refusal, not a mint.
+	RefusedByDesign bool              `json:"refused_by_design,omitempty"`
 	Driver          string            `json:"driver,omitempty"` // who minted THIS tier, when not the summary's driver (tierMintDriver)
 	Checks          []KubeCheckResult `json:"checks"`
 	Error           string            `json:"error,omitempty"`
@@ -527,6 +530,18 @@ type KubeconfigMintTier struct {
 // tierPasses is one tier's verdict: minted, at least one check, every check passed, and — for the
 // read-only tier — an expiry inside the TTL.
 func tierPasses(t KubeconfigMintTier) bool {
+	if t.RefusedByDesign {
+		// The proof is the refusal check alone; a credential that was minted anyway is not this case.
+		if t.Minted || len(t.Checks) == 0 {
+			return false
+		}
+		for _, c := range t.Checks {
+			if !c.Pass {
+				return false
+			}
+		}
+		return true
+	}
 	if !t.Minted || len(t.Checks) == 0 || t.Error != "" {
 		return false
 	}
@@ -599,6 +614,40 @@ func cliAdminRefusalCheck(runErr error, rowWritten bool, rowReadErr error, fileW
 		r.Outcome, r.Pass = string(kubeRefused), true
 	}
 	return r
+}
+
+// kubeconfigMintReasonAdminLifetime is the runner's fixed sentence for an admin credential that would
+// outlive the 8-hour cap (#5326), byte for byte as apps/console/lib/kubeconfig-mint/reasons.ts has it;
+// TestKubeconfigMintAdminLifetimeSentenceIsTheConsoles pins the copy.
+const kubeconfigMintReasonAdminLifetime = "The cluster's admin credential would outlive the 8-hour kubeconfig limit, so it was not issued."
+
+// kubeconfigMintAdminRefusedClouds are the clouds whose ONLY admin credential is a certificate the
+// cloud will not issue for less than the 8-hour cap, each with why. On them the admin tier's proof is
+// that the runner REFUSES it with kubeconfigMintReasonAdminLifetime — handing out a year-long
+// system:masters certificate is the defect the cap exists to stop. A mint that succeeds anyway is
+// still held to the full admin checks.
+var kubeconfigMintAdminRefusedClouds = map[string]string{
+	"civo": "Civo hands out the k3s admin client certificate, valid for a year, and has no call that issues a shorter one",
+}
+
+// adminRefusalCheckName names the check that holds a refused-by-design admin tier to its sentence.
+const adminRefusalCheckName = "admin-mint-refused-outlives-8h-cap"
+
+// adminRefusedByDesign judges an admin mint on a cloud in kubeconfigMintAdminRefusedClouds that did
+// not deliver a credential. ok is false when the cloud is not one of those or the mint did not fail
+// in the console's terminal state; otherwise the check passes only on exactly the lifetime sentence,
+// so any other failure (unreachable, refused, not found) stays a failure.
+func adminRefusedByDesign(provider, status, reason string) (KubeCheckResult, bool) {
+	if _, ok := kubeconfigMintAdminRefusedClouds[provider]; !ok || status != "failed" {
+		return KubeCheckResult{}, false
+	}
+	r := KubeCheckResult{Name: adminRefusalCheckName, Want: string(kubeRefused)}
+	if reason == kubeconfigMintReasonAdminLifetime {
+		r.Outcome, r.Pass = string(kubeRefused), true
+		return r, true
+	}
+	r.Outcome, r.Error = string(kubeError), "the admin mint failed for another reason: "+reason
+	return r, true
 }
 
 // requiredStaticTiers are the two tiers every proof must carry, both static.
