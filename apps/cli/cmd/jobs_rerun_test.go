@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -140,5 +142,32 @@ func TestJobsCmd_RerunRefusesAnIdWithLatestAndPostsNothing(t *testing.T) {
 	}
 	if s.saw("POST", "/api/cli/jobs/job-older/rerun") {
 		t.Error("a refused selection posted the re-run")
+	}
+}
+
+// TestJobsCmd_RerunStopsLoggedOutAndOnAFailedPost pins the two ways a re-run cannot be queued: no
+// credential stops before any request, and a control plane answering 500 is an error, never a
+// "queued" line.
+func TestJobsCmd_RerunStopsLoggedOutAndOnAFailedPost(t *testing.T) {
+	args := []string{"jobs", "rerun", "job-older", "--output", "json", "--no-input"}
+
+	s, run := jobsCmdEnv(t)
+	isolatedHome(t) // no credentials written
+	t.Setenv(ServiceTokenEnv, "")
+	if code := run(args...); code == 0 {
+		t.Error("a re-run with no credential exited 0")
+	}
+	if s.count() != 0 {
+		t.Errorf("a logged-out re-run made %d requests", s.count())
+	}
+
+	_, run2 := jobsCmdEnv(t)
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "down", http.StatusInternalServerError)
+	}))
+	t.Cleanup(down.Close)
+	t.Setenv("ALETHIA_WEB_ORIGIN", down.URL)
+	if code := run2(args...); code == 0 {
+		t.Error("a re-run against a failing control plane exited 0")
 	}
 }
