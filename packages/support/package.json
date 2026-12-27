@@ -15,7 +15,7 @@
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
-    "check-types": "tsc --noEmit && node ../../scripts/check-sql-date-params.mjs ."
+    "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "@react-email/components": "^1.0.12",

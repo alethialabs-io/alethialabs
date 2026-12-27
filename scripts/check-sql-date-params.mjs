@@ -40,8 +40,10 @@
 // USAGE
 //   node scripts/check-sql-date-params.mjs <project dir> [<project dir> …]
 //       Each directory has a tsconfig.json and resolves `typescript` from its own node_modules.
-//       Wired after `tsc --noEmit` in the `check-types` script of apps/console, ee and
-//       packages/support, so the fast lane's "TypeScript — lint · types" job runs it.
+//       Wired after `tsc --noEmit` in the `check-types` script of apps/console (which also checks
+//       packages/support, a published package whose own scripts would need a changeset to change,
+//       and which the console depends on, so turbo re-runs the console's task when it moves) and of
+//       ee, so the fast lane's "TypeScript — lint · types" job runs it.
 //   node scripts/check-sql-date-params.mjs --self-test
 //       Builds a fixture program (a stand-in drizzle-orm declaration) and checks that every line
 //       marked `// expect: flag` is flagged and no other line is: the defect from both incidents
