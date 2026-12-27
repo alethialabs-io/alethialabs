@@ -138,8 +138,6 @@
 			}
 		},
 		"cannotDecide": "Deciding needs {access} access to {project}. Anyone with it can decide.",
-		"reauthBody": "Approvals need a sign-in from the last 24 hours. You'll come straight back to this request.",
-		"signInAgain": "Sign in again",
 		"denyFormLabel": "Deny this request",
 		"reasonLabel": "Reason for denying",
 		"optional": "(optional)",
@@ -427,5 +425,15 @@
 			"rulesBlocked": "A rule blocks approving",
 			"rulesNone": "Nothing extra"
 		}
+	},
+	"reauth": {
+		"title": "Sign in again to decide",
+		"body": "Approving and denying need a sign-in from the last 24 hours. You'll come straight back to this request.",
+		"bodyAt": "Your sign-in is from {at}. Approving and denying need one from the last 24 hours. You'll come straight back to this request.",
+		"signIn": "Sign in again",
+		"refusedTitle": "Sign in again to decide",
+		"refusedBody": "Nothing was decided: your sign-in is more than 24 hours old. Sign in again and you'll come straight back to this request, with anything you typed.",
+		"notNow": "Not now",
+		"back": "Signed in again. You're back on the same request."
 	}
 }

@@ -12,7 +12,7 @@
 
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -298,8 +298,30 @@ describe("a waiting request", () => {
 		} as never);
 		renderPane();
 		fireEvent.click(await screen.findByRole("button", { name: "Approve deploy" }));
-		expect(await screen.findByRole("button", { name: "Sign in again" })).toBeInTheDocument();
+		// Refused at the click: a dialog says nothing was decided, and the footer offers the same way out.
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog).toHaveTextContent("Nothing was decided");
+		expect(within(dialog).getByRole("button", { name: "Sign in again" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Approve deploy" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Deny/ })).toBeNull();
+	});
+
+	it("a sign-in already too old is known before the click: one Sign in again, no Approve and no Deny", async () => {
+		reads.get.mockResolvedValue(sheet({}, { sessionFreshUntil: new Date(Date.now() - 60_000).toISOString() }));
+		renderPane();
+		expect(await screen.findByRole("button", { name: "Sign in again" })).toBeInTheDocument();
+		expect(screen.getByText(/Your sign-in is from/)).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Approve deploy" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Deny/ })).toBeNull();
+		expect(screen.queryByRole("alertdialog")).toBeNull();
+	});
+
+	it("a denial reason typed before signing in again is back in the field", async () => {
+		window.sessionStorage.setItem(`alethia.approvals.deny-draft.${ID}`, "Wrong region, use eu-west-1");
+		reads.get.mockResolvedValue(sheet({}, { sessionFreshUntil: new Date(Date.now() + 3_600_000).toISOString() }));
+		renderPane();
+		expect(await screen.findByRole("textbox")).toHaveValue("Wrong region, use eu-west-1");
+		window.sessionStorage.clear();
 	});
 });
 
