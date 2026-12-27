@@ -3,11 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { TriangleAlert } from "lucide-react";
 import { useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -17,6 +15,7 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@repo/ui/alert-dialog";
+import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import {
 	Form,
@@ -281,21 +280,20 @@ function CascadeConfirm({
 			</ol>
 
 			{failed.length > 0 && (
-				<Alert variant="destructive">
-					<TriangleAlert />
-					<AlertTitle>
+				<Notice tone="condition">
+					<p className="font-medium">
 						{joinNames(failed.map((t) => t.name))} failed {failed.length === 1 ? "its" : "their"}{" "}
 						last run
-					</AlertTitle>
-					<AlertDescription>
+					</p>
+					<div className="text-text-secondary">
 						<p>
 							{target.name}&apos;s destroy waits until every environment above is gone. If{" "}
 							{failed.length === 1 ? "that destroy fails" : "one of those destroys fails"}{" "}
 							again, {target.name}&apos;s stays queued: retry the failed environment&apos;s
 							destroy from its own settings, or cancel {target.name}&apos;s destroy job.
 						</p>
-					</AlertDescription>
-				</Alert>
+					</div>
+				</Notice>
 			)}
 
 			<Form {...form}>

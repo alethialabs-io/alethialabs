@@ -72,6 +72,7 @@ import {
 	RESERVED_GROUP_CLAIM_NAMES,
 	renameClaimGroupSchema,
 } from "@/lib/validations/sso-group-mapping";
+import { sentence } from "@/i18n/sentences";
 
 /** The sentence the identity provider's team changes are recorded with. */
 const UNLINK_REASON = "Identity-provider group mapping: the team's link to its group was removed.";
@@ -167,7 +168,7 @@ async function ownedMapping(orgId: string, id: string) {
 		.from(idpGroupMapping)
 		.where(and(eq(idpGroupMapping.id, id), eq(idpGroupMapping.org_id, orgId)))
 		.limit(1);
-	if (!row) throw new ActionRefusal("not-found", "Mapping not found.");
+	if (!row) throw new ActionRefusal("not-found", sentence("groupMappingNotFound"));
 	return row;
 }
 
@@ -231,7 +232,7 @@ export async function createClaimGroup(
 				.from(ssoProvider)
 				.where(and(eq(ssoProvider.id, input.ssoProviderId), eq(ssoProvider.organizationId, actor.orgId)))
 				.limit(1);
-			if (!provider) throw new ActionRefusal("not-found", "Provider not found.");
+			if (!provider) throw new ActionRefusal("not-found", sentence("identityProviderNotFound"));
 			await refuseAtCap(actor.orgId, "claim groups");
 			const [row] = await db
 				.insert(idpClaimGroup)
@@ -244,7 +245,7 @@ export async function createClaimGroup(
 				})
 				.onConflictDoNothing({ target: [idpClaimGroup.sso_provider_id, idpClaimGroup.claim_value] })
 				.returning({ id: idpClaimGroup.id });
-			if (!row) throw new ActionRefusal("conflict", "This provider already has a group with that value.");
+			if (!row) throw new ActionRefusal("conflict", sentence("groupValueTaken"));
 			recordActivity(actor, "create", { type: "idp_claim_group", id: row.id }, { resourceName: input.label });
 			return { id: row.id };
 		},
@@ -264,7 +265,7 @@ export async function renameClaimGroup(
 				.set({ label: input.label })
 				.where(and(eq(idpClaimGroup.id, input.id), eq(idpClaimGroup.org_id, actor.orgId)))
 				.returning({ id: idpClaimGroup.id });
-			if (updated.length === 0) throw new ActionRefusal("not-found", "Group not found.");
+			if (updated.length === 0) throw new ActionRefusal("not-found", sentence("groupNotFound"));
 			recordActivity(actor, "edit", { type: "idp_claim_group", id: input.id }, { resourceName: input.label });
 			return { renamed: true as const };
 		},
@@ -285,7 +286,7 @@ export async function deleteClaimGroup(
 				.from(idpClaimGroup)
 				.where(and(eq(idpClaimGroup.id, input.id), eq(idpClaimGroup.org_id, actor.orgId)))
 				.limit(1);
-			if (!group) throw new ActionRefusal("not-found", "Group not found.");
+			if (!group) throw new ActionRefusal("not-found", sentence("groupNotFound"));
 			const mappings = await db
 				.select({ id: idpGroupMapping.id, teamId: idpGroupMapping.team_id })
 				.from(idpGroupMapping)
@@ -309,14 +310,14 @@ export async function createRoleMapping(
 		input: createRoleMappingSchema,
 		run: async ({ input }) => {
 			const { actor, port } = await requireGroupMappingAdmin();
-			if (!(await sourceInOrg(actor.orgId, input.source))) throw new ActionRefusal("not-found", "Group not found.");
+			if (!(await sourceInOrg(actor.orgId, input.source))) throw new ActionRefusal("not-found", sentence("groupNotFound"));
 			await refuseAtCap(actor.orgId, "mappings");
 			const [row] = await getServiceDb()
 				.insert(idpGroupMapping)
 				.values({ org_id: actor.orgId, ...sourceColumns(input.source), member_role: input.role, created_by: actor.userId })
 				.onConflictDoNothing()
 				.returning({ id: idpGroupMapping.id });
-			if (!row) throw new ActionRefusal("conflict", "This group is already mapped to that role.");
+			if (!row) throw new ActionRefusal("conflict", sentence("groupAlreadyMappedToRole"));
 			recordActivity(actor, "create", { type: "idp_group_mapping", id: row.id });
 			const reconciled = await reconcileMembers(port, actor.orgId, await activeMemberIds(actor.orgId));
 			return { id: row.id, reconciled };
@@ -345,13 +346,13 @@ export async function linkTeamToGroup(
 		run: async ({ input }) => {
 			const { actor, port } = await requireGroupMappingAdmin();
 			const preview = await computeLinkTeamPreview(actor.orgId, input.teamId, input.source);
-			if (!preview) throw new ActionRefusal("not-found", "Team or group not found.");
-			if (preview.alreadyLinked) throw new ActionRefusal("conflict", "This team is already linked to a group.");
+			if (!preview) throw new ActionRefusal("not-found", sentence("teamOrGroupNotFound"));
+			if (preview.alreadyLinked) throw new ActionRefusal("conflict", sentence("teamAlreadyLinked"));
 			const removals = preview.wouldRemove.map((p) => p.userId);
 			if (!sameIds(removals, input.confirmRemovals)) {
 				throw new ActionRefusal(
 					"conflict",
-					"The team's members changed since the preview. Preview the link again before you confirm it.",
+					sentence("teamChangedSincePreview"),
 					undefined,
 					"PREVIEW_STALE",
 				);
@@ -367,7 +368,7 @@ export async function linkTeamToGroup(
 				if (!row) throw new Error("the mapping insert returned no row");
 				id = row.id;
 			} catch (err) {
-				if (isUniqueViolation(err)) throw new ActionRefusal("conflict", "This team is already linked to a group.");
+				if (isUniqueViolation(err)) throw new ActionRefusal("conflict", sentence("teamAlreadyLinked"));
 				throw err;
 			}
 			const removed = await removeLinkedMembers(actor.orgId, input.teamId, LINK_REASON, new Set(removals));

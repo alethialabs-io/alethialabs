@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useTranslations } from "next-intl";
-import { Alert, AlertDescription } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { StatusBadge } from "@repo/ui/status-badge";
@@ -112,9 +112,9 @@ export function ReviewDeployStep({
 			)}
 
 			{review.deployRefusal && (
-				<Alert variant="destructive">
-					<AlertDescription>{t("notQueued", { reason: review.deployRefusal })}</AlertDescription>
-				</Alert>
+				<Notice tone="problem" raised>
+					{t("notQueued", { reason: review.deployRefusal })}
+				</Notice>
 			)}
 
 			{!deployJob && (

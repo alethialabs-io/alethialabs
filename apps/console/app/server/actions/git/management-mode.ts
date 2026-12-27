@@ -27,6 +27,7 @@ import {
 	switchToUi,
 } from "@/lib/management-mode/switch";
 import { assertProjectInActorOrg } from "@/lib/promotions/org-binding";
+import { sentence } from "@/i18n/sentences";
 
 const projectInput = z.object({ projectId: z.string().uuid() });
 const switchToGitInput = projectInput.extend({ target: designTargetSchema });
@@ -112,7 +113,7 @@ export async function setRescanOnPush(raw: z.input<typeof rescanInput>): Promise
 				.set({ rescan_on_push: enabled, updated_at: new Date() })
 				.where(and(eq(projects.id, projectId), eq(projects.org_id, actor.orgId)))
 				.returning({ rescanOnPush: projects.rescan_on_push });
-			if (!row) throw new ActionRefusal("not-found", "Project not found.");
+			if (!row) throw new ActionRefusal("not-found", sentence("projectNotFound"));
 			return { rescanOnPush: row.rescanOnPush };
 		},
 	})(raw);

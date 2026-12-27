@@ -14,6 +14,7 @@ import { revokeAgentGrant } from "@/lib/agents/grants";
 import { recordActivity } from "@/lib/authz/activity";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
+import { sentence } from "@/i18n/sentences";
 
 const disconnectInput = z.object({ grantId: z.uuid() });
 
@@ -24,7 +25,7 @@ export async function disconnectAgent(raw: z.input<typeof disconnectInput>): Pro
 		run: async ({ input }) => {
 			const actor = await authorizeQuiet("view", { type: "org" });
 			const clientId = await withActorScope(actor, (tx) => revokeAgentGrant(tx, actor.orgId, actor.userId, input.grantId));
-			if (!clientId) throw new ActionRefusal("not-found", "That connection isn't active.");
+			if (!clientId) throw new ActionRefusal("not-found", sentence("agentConnectionInactive"));
 			recordActivity(actor, "disconnect_agent", { type: "agent_grant", id: input.grantId }, {
 				resourceName: agentAppIdentity({ clientId, name: null, icon: null }).name,
 			});

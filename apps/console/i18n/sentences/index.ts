@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// THE SENTENCES THE SERVER SAYS TO A BUYER, in every interface language.
+// THE SENTENCES THE SERVER SAYS, in every interface language.
+//
+// They began as the purchase path's (below). Since #10094 (feedback system, batch 9) every refusal a
+// server action raises with a fixed English sentence is read from here too, so a Bulgarian reader no
+// longer meets "Project not found." verbatim: the action raises `sentence("projectNotFound")`, and the
+// boundary below translates it. A refusal that carries a value (a name, a count) is not one of these
+// until it is rewritten as a sentence with a `{value}`.
 //
 // The purchase path's refusals are written on the server, deep inside the billing actions and the
 // pure modules they call (the payment-hold copy, the eligibility gate, the paid-order checks), and
