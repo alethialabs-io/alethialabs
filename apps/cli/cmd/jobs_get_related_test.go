@@ -35,6 +35,7 @@ func sampleJobConnections() *api.JobConnections {
 			TypicalSeconds: &typical,
 			TypicalRuns:    7,
 			RerunOf:        strp("j0"),
+			RerunAs:        strp("j9"),
 			Chain: []api.RelatedJob{
 				{ID: "plan-1111", JobType: "PLAN", Status: "SUCCESS"},
 				{ID: "deploy-2222", JobType: "DEPLOY", Status: "FAILED"},
@@ -59,7 +60,7 @@ func TestJobGet_TheCardShowsTheChainLineageAndApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := out.String()
-	for _, want := range []string{"Approval", "deploy consumed", "Re-run of", "j0", "Chain", "this job: Deploy FAILED", "Typical duration", "Design changed since"} {
+	for _, want := range []string{"Approval", "deploy consumed", "Re-run of", "j0", "Re-run as", "j9", "Chain", "this job: Deploy FAILED", "Typical duration", "Design changed since"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the card lacks %q:\n%s", want, text)
 		}

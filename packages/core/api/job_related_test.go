@@ -3,7 +3,11 @@
 
 package api
 
-import "testing"
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
 
 func TestGetJobRelated_DecodesTheChainAndTheApproval(t *testing.T) {
 	var got capture
@@ -52,5 +56,15 @@ func TestGetJobRelated_NoApprovalIsNil(t *testing.T) {
 	}
 	if out.Approval != nil || out.Related.TypicalSeconds != nil || out.Related.DesignSince != nil {
 		t.Errorf("got %+v", out)
+	}
+}
+
+func TestGetJobRelated_AFailedReadNamesTheJob(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"Job not found"}`))
+	}))
+	if _, err := client.GetJobRelated("j1"); err == nil || !strings.Contains(err.Error(), "related to j1") {
+		t.Errorf("err = %v", err)
 	}
 }

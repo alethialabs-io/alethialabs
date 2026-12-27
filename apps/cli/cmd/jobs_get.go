@@ -397,7 +397,7 @@ func jobRelatedRows(rel *api.JobRelated, approval *api.JobApproval, self string)
 			if label == "" {
 				label = j.JobType
 			}
-			step := fmt.Sprintf("%s %s (%s)", label, j.Status, ui.TruncID(j.ID))
+			step := fmt.Sprintf("%s %s (%s)", label, j.Status, j.ID)
 			if j.ID == self {
 				step = "this job: " + step
 			}
