@@ -58,7 +58,7 @@ async function driftedProduction(org: string): Promise<string> {
 async function driftedProductionOf(org: string): Promise<{ projectId: string; envId: string }> {
 	const [p] = await db()
 		.insert(projects)
-		.values({ user_id: org, org_id: org, project_name: `cu-${org.slice(0, 8)}`, region: "eu-central-1", iac_version: "1.9.5" })
+		.values({ user_id: org, org_id: org, project_name: `cu-${randomUUID().slice(0, 8)}`, region: "eu-central-1", iac_version: "1.9.5" })
 		.returning({ id: projects.id });
 	const [env] = await db()
 		.insert(projectEnvironments)
