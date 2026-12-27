@@ -186,12 +186,22 @@ export interface RouteThemeScan {
  */
 export async function darkThemeControl(page: Page): Promise<string[]> {
 	const broken: string[] = [];
+	// Whether Next's client router exists — the page hydrated — is the first thing a failure has to
+	// answer: a provider that never mounted cannot hear the storage event, and that is the instrument
+	// asking too early, not the console ignoring the theme.
+	const hydrated = await page
+		.evaluate(() => {
+			const runtime: unknown = Reflect.get(window, "next");
+			return typeof runtime === "object" && runtime !== null && Reflect.get(runtime, "router") != null;
+		})
+		.catch(() => false);
 	const dark = await applyTheme(page, "dark");
 	const light = await applyTheme(page, "light");
 	if (!dark.applied) {
 		broken.push(
 			`asked for the dark theme and <html> never carried the \`dark\` class (class="${dark.htmlClass}", ` +
-				`stored theme preference ${dark.storedPreference === null ? "absent" : `"${dark.storedPreference}"`})`,
+				`stored theme preference ${dark.storedPreference === null ? "absent" : `"${dark.storedPreference}"`}, ` +
+				`page ${hydrated ? "hydrated" : "NOT hydrated"} at ${page.url()})`,
 		);
 	}
 	if (!light.applied) {
