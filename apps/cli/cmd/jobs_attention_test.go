@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -157,5 +159,32 @@ func TestJobsAttention_AnUnknownReasonIsShownAsTheServerSaidIt(t *testing.T) {
 	spec := jobsAttentionResult{Jobs: []api.ProvisionJob{{ID: "j1", JobType: "PLAN", Status: "QUEUED", Attention: "stalled"}}}.Table()
 	if len(spec.Rows) != 1 || spec.Rows[0][0] != "stalled" || spec.Columns[0] != "Why" {
 		t.Errorf("got %+v", spec)
+	}
+}
+
+// TestJobsCmd_AttentionStopsLoggedOutAndOnAFailedRead pins the two ways the attention read cannot
+// happen: no credential stops before any request, and a control plane answering 500 is an error
+// rather than "Nothing needs attention."
+func TestJobsCmd_AttentionStopsLoggedOutAndOnAFailedRead(t *testing.T) {
+	args := []string{"jobs", "list", "--attention", "--output", "json", "--no-input"}
+
+	s, run := jobsCmdEnv(t)
+	isolatedHome(t) // no credentials written
+	t.Setenv(ServiceTokenEnv, "")
+	if code := run(args...); code == 0 {
+		t.Error("--attention with no credential exited 0")
+	}
+	if s.count() != 0 {
+		t.Errorf("a logged-out run made %d requests", s.count())
+	}
+
+	_, run2 := jobsCmdEnv(t)
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "down", http.StatusInternalServerError)
+	}))
+	t.Cleanup(down.Close)
+	t.Setenv("ALETHIA_WEB_ORIGIN", down.URL)
+	if code := run2(args...); code == 0 {
+		t.Error("--attention against a failing control plane exited 0")
 	}
 }
