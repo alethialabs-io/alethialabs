@@ -23,6 +23,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { relativeText } from "@/components/time/relative-time";
 
 const CONSOLE = join(__dirname, "..", "..");
 const ROOTS = ["app", "components", "lib", "hooks"];
@@ -87,6 +88,12 @@ function callsIn(file: string): Call[] {
 
 describe("formatRelative while rendering (#10220)", () => {
 	const calls = sources().flatMap(callsIn);
+
+	it("the module the guard points everyone at reads no clock before hydration", () => {
+		// The same instant, asked before hydration on two different "nows", says the same text: the UTC date.
+		expect(relativeText("2026-12-27T23:30:00.000Z", false, "en-GB")).toBe("27 Dec 2026");
+		expect(relativeText("2026-12-27T23:30:00.000Z", false, "bg-BG")).toBe(relativeText("2026-12-27T23:30:00.000Z", false, "bg-BG"));
+	});
 
 	it("finds the calls it is meant to judge (the enumeration is not empty)", () => {
 		expect(calls.some((c) => c.file === THE_MODULE)).toBe(true);
