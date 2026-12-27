@@ -56,7 +56,10 @@ async function hydrateAcrossBoundary(node: ReactElement): Promise<{ target: HTML
 describe("RelativeTime (a time on its own)", () => {
 	it("prints nothing on the server, inside a slot the sizer holds open, then the relative time", async () => {
 		const { target, recoverable, serverHtml } = await hydrateAcrossBoundary(<RelativeTime at={AT} />);
-		expect(serverHtml).not.toContain("minute ago");
+		// On the server only the invisible sizer carries text; the visible cell is empty.
+		const server = document.createElement("div");
+		server.innerHTML = serverHtml;
+		expect(server.querySelector("time")?.lastElementChild?.textContent).toBe("");
 		expect(recoverable).toEqual([]);
 		const time = target.querySelector(`time[datetime="${AT}"]`);
 		// The sizer ("less than a minute ago", aria-hidden) and the text share one cell.
@@ -73,7 +76,9 @@ describe("RelativeTime (a time on its own)", () => {
 describe("useRelativeTime (a time inside a sentence)", () => {
 	it("says the UTC date on the server, so the sentence has no hole and both renders agree; then how long ago", async () => {
 		const { target, recoverable, serverHtml } = await hydrateAcrossBoundary(<Sentence />);
-		expect(serverHtml).toContain("Requested 27 Dec 2026 by Dana");
+		const server = document.createElement("div");
+		server.innerHTML = serverHtml;
+		expect(server.textContent).toBe("Requested 27 Dec 2026 by Dana");
 		expect(recoverable).toEqual([]);
 		expect(target.querySelector('[data-testid="sentence"]')?.textContent).toBe("Requested 1 minute ago by Dana");
 	});

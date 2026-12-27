@@ -100,7 +100,8 @@ export function EvidenceClient() {
 	// list was read. It used to be read from `Date.now()` in a lazy state initialiser, once on the server and again in
 	// the browser, so every relative phrase under it could differ between the two renders (React #418,
 	// #10220). The read's `dataUpdatedAt` is dehydrated with the data, so both renders see the same one.
-	const now = list.query.dataUpdatedAt;
+	// Undefined only before the first read, when there are no rows to word.
+	const now = list.query.dataUpdatedAt ?? 0;
 
 	if (facets === null || universeEmpty === null) {
 		if (isError && isForbiddenRead(error)) return <EvidenceForbidden />;
