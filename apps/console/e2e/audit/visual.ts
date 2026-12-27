@@ -104,10 +104,20 @@ async function diffPngs(page: Page, expected: Buffer, actual: Buffer): Promise<{
 	}
 }
 
+/**
+ * A name a run's sign-up generated: `e2e-` and a millisecond timestamp. Three digits, not thirteen:
+ * the switcher may truncate the name to "E2E e2e-179…" in the DOM itself, not only with CSS.
+ */
+const RUN_NAME = /e2e-\d{3}/i;
+
 /** The regions that change between runs, as locators on `page`. */
 function masksFor(page: Page, runStrings: readonly string[]): Locator[] {
 	const masks: Locator[] = [page.locator("time"), page.locator("img"), page.locator('[data-slot="avatar"]')];
 	for (const s of runStrings) if (s.trim().length > 0) masks.push(page.getByText(s, { exact: false }));
+	// The names the run's sign-ups were given carry the run's timestamp (`e2e-1798395240514-…`): the
+	// org switcher prints the org's NAME ("E2E e2e-1798…"), which is not its slug, and the account
+	// chip prints the persona's. Neither is a value the caller holds, so they are matched by shape.
+	masks.push(page.getByText(RUN_NAME));
 	return masks;
 }
 
