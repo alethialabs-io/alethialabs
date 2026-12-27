@@ -34,7 +34,7 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 
 import { POST as cliCancel } from "@/app/api/cli/jobs/[id]/cancel/route";
-import { endExceptionAction } from "@/app/server/actions/evidence-exceptions";
+import { deployWithExceptionAction, endExceptionAction } from "@/app/server/actions/evidence-exceptions";
 import { cancelJob, recordVerifyOverride, rerunJob } from "@/app/server/actions/jobs";
 import { runWithActor } from "@/lib/authz/actor-context";
 import { ensureMemberGrant } from "@/lib/authz/grants";
@@ -263,6 +263,45 @@ describeIfDb("acting on a project's job takes the project's permission for its o
 			ok: false,
 			error: { kind: "conflict" },
 		});
+	});
+
+	it("an exception covers only checks the plan failed, for no longer than the organization allows", async () => {
+		const plan = await seedJob(ADMIN, ORG, {
+			project_id: P,
+			job_type: "PLAN",
+			status: "SUCCESS",
+			execution_metadata: {
+				verify_result: {
+					verdict: "fail",
+					catalog_version: "1",
+					provider: "aws",
+					summary: { pass: 1, fail: 1, warn: 0, not_evaluable: 0 },
+					controls: [
+						{ id: "KEYLESS-001", title: "Keyless", severity: "high", status: "fail", provider: "aws" },
+						{ id: "ENCRYPT-001", title: "Encryption", severity: "high", status: "pass", provider: "aws" },
+					],
+				},
+			},
+		});
+		const jobsBefore = await jobsOnP();
+		// A check the plan passed is not the attempt's to waive.
+		expect(
+			await actAs(OPERATOR, () => deployWithExceptionAction({ jobId: plan, controls: ["ENCRYPT-001"], reason: "r", hours: 24 })),
+		).toMatchObject({ ok: false, error: { kind: "conflict" } });
+		// Past the 7-day default maximum.
+		expect(
+			await actAs(OPERATOR, () => deployWithExceptionAction({ jobId: plan, controls: ["KEYLESS-001"], reason: "r", hours: 169 })),
+		).toMatchObject({ ok: false, error: { kind: "conflict" } });
+		// No reason.
+		expect(
+			await actAs(OPERATOR, () => deployWithExceptionAction({ jobId: plan, controls: ["KEYLESS-001"], reason: "   ", hours: 24 })),
+		).toMatchObject({ ok: false });
+		// Not visible: not found.
+		expect(
+			await actAs(NO_VIEW, () => deployWithExceptionAction({ jobId: plan, controls: ["KEYLESS-001"], reason: "r", hours: 24 })),
+		).toMatchObject({ ok: false });
+		// Nothing was queued by any of them.
+		expect(await jobsOnP()).toBe(jobsBefore);
 	});
 
 	it("an exception that already expired cannot be ended", async () => {
