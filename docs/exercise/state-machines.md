@@ -25,7 +25,7 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-28 machines · 45 machine-typed columns · 294 write sites.
+28 machines · 45 machine-typed columns · 295 write sites.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
@@ -49,7 +49,7 @@ scripts, migrations, seed data or type declarations.
 | invoice | `invoice_status` | 3 | 8 | 2 | 7 | implicit |
 | commerce order | `commerce_order_state` | 1 | 4 | 2 | 0 | implicit |
 | privacy case | `privacy_case_state` | 1 | 7 | 5 | 1 | implicit |
-| alert | `alert_status` | 1 | 9 | 1 | 1 | implicit |
+| alert | `alert_status` | 1 | 10 | 1 | 1 | implicit |
 | alert delivery | `alert_delivery_status` | 1 | 8 | 4 | 3 | implicit |
 | signing key | `signing_key_status` | 1 | 2 | 1 | 0 | implicit |
 | stripe webhook event | `stripe_webhook_event_status` | 1 | 4 | 2 | 0 | implicit |
@@ -586,6 +586,7 @@ Declared table: none — implicit (the sites below are its table).
 |---|---|---|---|---|---|
 | `apps/console/lib/alerts/lifecycle.ts › raiseAlert` | `alerts.status` | insert | `open` | — | — |
 | `apps/console/lib/alerts/lifecycle.ts › raiseAlert #2` | `alerts.status` | upsert | `open` `snoozed` · dynamic: `sql`CASE WHEN ${alerts.status} = 'snoozed' AND ${alerts.snoozed_until} <= now() THEN 'open'::alert_…` | unguarded | — |
+| `apps/console/lib/alerts/lifecycle.ts › openAlertIfAbsent` | `alerts.status` | insert | `open` | — | — |
 | `apps/console/lib/alerts/lifecycle.ts › resolveAlert` | `alerts.status` | update | `resolved` | `open` `acknowledged` `snoozed` | `and( eq(alerts.org_id, orgId), eq(alerts.signal, signal), eq(alerts.subject_key, subjectKey), ne(alerts.status, "resolved"), ),` |
 | `apps/console/lib/alerts/lifecycle.ts › acknowledgeAlert` | `alerts.status` | update | `acknowledged` | `open` `acknowledged` `snoozed` | `and(eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved"))` |
 | `apps/console/lib/alerts/lifecycle.ts › snoozeAlert` | `alerts.status` | update | `snoozed` | `open` `acknowledged` `snoozed` | `and(eq(alerts.id, alertId), eq(alerts.org_id, orgId), ne(alerts.status, "resolved"))` |

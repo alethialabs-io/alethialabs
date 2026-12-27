@@ -58,6 +58,7 @@ function alertRow(over: Partial<OpenAlertRow> = {}): OpenAlertRow {
 		snoozedUntil: null,
 		resolvedAt: null,
 		resolvedReason: null,
+		caughtUp: false,
 		told: [{ channelId: "c1", name: "On-call", type: "pagerduty", outcome: "sent", at: "2026-12-26T10:00:01.000Z", deliveryId: "d1" }],
 		...over,
 	};
