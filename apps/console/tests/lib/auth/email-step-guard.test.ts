@@ -213,11 +213,49 @@ describe("sending a sign-in code", () => {
 		expect(minted.size).toBeLessThanOrEqual(perHour);
 		expect(wrongGuessesOnRealCodes).toBeLessThanOrEqual(perHour * 3);
 
-		// The next hour mints again.
-		vi.setSystemTime(new Date(Date.now() + 60 * 60 * 1000));
+		// A trailing hour later it mints again.
+		vi.setSystemTime(new Date(Date.now() + 2 * 60 * 60 * 1000));
 		h.send.mockClear();
 		expect((await requestCode(KNOWN, otherNetwork(900))).status).toBe(200);
 		expect(h.send).toHaveBeenCalledTimes(1);
+	});
+
+	it("charges a code minted because the live one expired, and voids one over budget unsent", async () => {
+		const perHour = EMAIL_STEP_LIMITS["new-code-address"];
+		// Codes used up by wrong guesses, then one left to lapse: each next request mints.
+		for (let round = 0; round < perHour - 1; round++) {
+			vi.setSystemTime(new Date(Date.now() + 1000));
+			const net = otherNetwork(1000 + round);
+			await requestCode(KNOWN, net);
+			for (let g = 0; g < 3; g++) await tryCode(KNOWN, net);
+		}
+		await requestCode(KNOWN, otherNetwork(1099));
+		expect(h.send).toHaveBeenCalledTimes(perHour);
+		// The live code expires before the next request: that request mints, and is charged.
+		vi.setSystemTime(new Date(Date.now() + 10 * 60 * 1000 + 1000));
+		h.send.mockClear();
+
+		const res = await requestCode(KNOWN, otherNetwork(1100));
+
+		expect(res.status).toBe(429);
+		expect(await res.json()).toMatchObject({ code: EMAIL_STEP_RATE_LIMITED });
+		expect(h.send).not.toHaveBeenCalled();
+		expect(h.db.verification?.filter((v) => String(v.identifier).endsWith(KNOWN)) ?? []).toHaveLength(0);
+	});
+
+	it("counts the trailing hour, so a budget spent before the hour turns is not spent again after it", async () => {
+		const perHour = EMAIL_STEP_LIMITS["new-code-address"];
+		// The last minutes of one hour.
+		vi.setSystemTime(new Date(Date.now() + 50 * 60 * 1000));
+		for (let round = 0; round < perHour; round++) {
+			vi.setSystemTime(new Date(Date.now() + 1000));
+			const net = otherNetwork(1200 + round);
+			expect((await requestCode(KNOWN, net)).status).toBe(200);
+			for (let g = 0; g < 3; g++) await tryCode(KNOWN, net);
+		}
+		// Just after the hour turns: still the same trailing hour.
+		vi.setSystemTime(new Date(Date.now() + 11 * 60 * 1000));
+		expect((await requestCode(KNOWN, otherNetwork(1300))).status).toBe(429);
 	});
 
 	it("still mints the owner a code on a network they signed in from, once unfamiliar networks spent theirs", async () => {
@@ -349,6 +387,39 @@ describe("checking a sign-in code (the sign-in and step-up forms)", () => {
 
 		expect(wrong.status).toBe(400);
 		expect(elsewhere).toEqual(wrong);
+	});
+
+	it.each([
+		["a number for the code", { email: KNOWN, otp: 123456 }],
+		["no code", { email: KNOWN }],
+		["an object for the code", { email: KNOWN, otp: { code: "000000" } }],
+		["a list for the code", { email: KNOWN, otp: ["000000"] }],
+	])("never marks a network as signed in from a malformed check (%s), and counts it as failed", async (_label, body) => {
+		const attacker = otherNetwork(1400);
+		await requestCode(KNOWN, attacker);
+		for (let i = 0; i < EMAIL_STEP_LIMITS["verify-failed-address-network"]; i++) {
+			const res = await auth.handler(
+				new Request("https://app.test/api/auth/sign-in/email-otp", {
+					method: "POST",
+					headers: { "content-type": "application/json", origin: "https://app.test", "cf-connecting-ip": attacker },
+					body: JSON.stringify(body),
+				}),
+			);
+			expect(res.status).not.toBe(200);
+		}
+		// Every malformed check counted as a failure.
+		expect((await tryCode(KNOWN, attacker)).status).toBe(429);
+
+		// And the network is not "known": it draws from the shared budget, which others then spend.
+		for (let round = 0; round < EMAIL_STEP_LIMITS["new-code-address"]; round++) {
+			vi.setSystemTime(new Date(Date.now() + 1000));
+			const net = otherNetwork(1500 + round);
+			await requestCode(KNOWN, net);
+			for (let g = 0; g < 3; g++) await tryCode(KNOWN, net);
+		}
+		vi.setSystemTime(new Date(Date.now() + 1000));
+		// Were it "known", it would be served from the protected budget; it is refused instead.
+		expect((await requestCode(KNOWN, attacker)).status).toBe(429);
 	});
 
 	it("does not count a correct code: failures below the limit, then the right code, signs in", async () => {
