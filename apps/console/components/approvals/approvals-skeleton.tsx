@@ -2,9 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { cn } from "@repo/ui/utils";
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
+import { APPROVAL_REVIEW_MEASURE, APPROVALS_SPLIT } from "./layout";
 
 /**
  * The loading form of the approvals inbox, in the boxes it renders: the one-row `ListToolbar` (a search
@@ -15,7 +17,7 @@ export function ApprovalsSkeleton() {
 	return (
 		<SkeletonRoot className="space-y-4" data-skeleton="approvals" inert>
 			<ListToolbarSkeleton facets={3} />
-			<div className="grid items-start gap-4 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
+			<div className={APPROVALS_SPLIT}>
 				<div className="space-y-px overflow-hidden rounded-md border">
 					<div className="border-b p-2">
 						<Skeleton className="h-8 w-full" />
@@ -44,7 +46,7 @@ export function ApprovalsSkeleton() {
  */
 export function ApprovalReviewSkeleton() {
 	return (
-		<SkeletonRoot className="space-y-4" data-skeleton="approval-review" inert>
+		<SkeletonRoot className={cn("space-y-4", APPROVAL_REVIEW_MEASURE)} data-skeleton="approval-review" inert>
 			<Skeleton className="h-5 w-2/3" />
 			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
 				<div className="space-y-4">

@@ -33,6 +33,7 @@ import { evidenceReceiptHref } from "@/lib/routing";
 import type { JobDetail } from "@/lib/rpc/procedures/jobs";
 import { Fact, FactList } from "@/components/settings/usage/usage-primitives";
 import { hasReceipt } from "./pane-model";
+import { StartedByText } from "./job-list";
 
 /** The kinds whose Details tab opens with what they found. */
 const FINDING_KINDS: ReadonlySet<string> = new Set(["PROBE_CLUSTER", "IAC_SCAN", "CHART_SCAN", "ANALYZE_REPO"]);
@@ -125,7 +126,7 @@ export function DetailsTab({
 				<SectionHeading level={3} title={t("run")} />
 				<div className="overflow-hidden rounded-md border border-border">
 					<FactList>
-						<Fact label={t("startedBy")} value={job.initiated_by === "system" ? t("scheduled") : authorLabel(job.user_id)} />
+						<Fact label={t("startedBy")} value={<StartedByText job={job} authorLabel={authorLabel} />} />
 						<Fact label={t("through")} value={viaText} />
 						<Fact label={t("type")} value={jobTypeLabel(tJobs, job.job_type)} />
 						<Fact

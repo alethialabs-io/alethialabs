@@ -68,6 +68,7 @@ import {
 	normalizeApprovalsQuery,
 } from "./approvals-query";
 import type { LinkCopyHandle } from "./link-copy";
+import { APPROVAL_PANE_MEASURE, APPROVALS_SPLIT } from "./layout";
 
 /** The minimum height of the inbox's whole-region states, so a state change does not jump the page. */
 const REGION = "min-h-[60vh]";
@@ -281,7 +282,7 @@ export function ApprovalsInbox() {
 			<p role="status" className={cn("text-ui-sm text-text-primary", !notice && "sr-only")} data-slot="approvals-notice">
 				{notice}
 			</p>
-			<div className="grid items-start gap-4 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
+			<div className={APPROVALS_SPLIT}>
 				{/* The previous rows stay, dimmed, while a new filter's first page loads (lib/query/README.md). */}
 				<div className={cn(selection !== null && "hidden lg:block", list.isPlaceholderData && "opacity-60")}>
 					<ApprovalRail
@@ -298,7 +299,7 @@ export function ApprovalsInbox() {
 						footer={<ListFooter list={list} />}
 					/>
 				</div>
-				<div className={cn(selection === null && "hidden lg:block")}>
+				<div className={cn(APPROVAL_PANE_MEASURE, selection === null && "hidden lg:block")}>
 					{selection ? (
 						<ApprovalPane
 							key={`${selection.kind}:${selection.id}`}
