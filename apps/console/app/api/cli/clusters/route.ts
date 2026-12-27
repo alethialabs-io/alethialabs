@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { type SQL, and, eq, inArray } from "drizzle-orm";
+import { type SQL, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { authorizeCli } from "@/lib/authz/guard";
 import { cliViewableProjectIds } from "@/lib/cli/project-access";
@@ -12,6 +12,7 @@ import {
 	paginate,
 	parsePageOpts,
 } from "@/lib/cli/paging";
+import { clusterEnvironmentJoin, clusterRegion } from "@/lib/cli/cluster-placement";
 import { cliJson } from "@/lib/cli/respond";
 import { getServiceDb } from "@/lib/db";
 import { projectCluster, projectEnvironments, projects } from "@/lib/db/schema";
@@ -22,7 +23,7 @@ const CLUSTERS_LIST = "clusters";
 
 /**
  * Lists the org's project clusters, cursor-paged, joined with the parent project's name and
- * region and the project's default environment. Wire-locked: the flat `project_*` keys are the
+ * region and the cluster's own environment (lib/cli/cluster-placement.ts). Wire-locked: the flat `project_*` keys are the
  * frozen CLI contract.
  *
  * ── THE TENANCY PREDICATE: ONE COLUMN OF THE TABLE BEING PAGED ─────────────────────────────────
@@ -178,26 +179,22 @@ export async function GET(req: Request) {
 						// Date and the cursor built from it would silently skip every row in the gap.
 						cursor_key: cursorKey(projectCluster.created_at),
 						project_name: projects.project_name,
-						// M1: the cluster's environment = the project's default environment name.
+						// The cluster's own environment and region; a cluster with no environment of its
+						// own reads the project's default one (lib/cli/cluster-placement.ts).
 						environment: projectEnvironments.name,
-						region: projects.region,
+						region: clusterRegion,
 					})
 					.from(projectCluster)
 					// PROJECTION JOINS, NOT SCOPE JOINS — the scope is `org_id` and `project_id` on
 					// `project_cluster` above.
 					// `project_id` is NOT NULL and references `projects.id`, so this innerJoin is
 					// 1:1 and cannot drop a row the count included. The leftJoin cannot duplicate
-					// one either: `project_environments_one_default` is a partial UNIQUE index on
-					// `project_id WHERE is_default`, so at most one row matches. Both facts are
+					// one either: it matches the cluster's own environment by id, or, only when the
+					// cluster has none, the project's one default environment
+					// (`project_environments_one_default`). Both facts are
 					// what let `countScoped`'s single-table count equal the rows this returns.
 					.innerJoin(projects, eq(projectCluster.project_id, projects.id))
-					.leftJoin(
-						projectEnvironments,
-						and(
-							eq(projectEnvironments.project_id, projects.id),
-							eq(projectEnvironments.is_default, true),
-						),
-					)
+					.leftJoin(projectEnvironments, clusterEnvironmentJoin)
 					.where(query.where)
 					.orderBy(...query.orderBy)
 					.limit(query.limit),
