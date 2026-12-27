@@ -2,18 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ORPCError } from "@orpc/client";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationsPopover } from "@/components/shell/notifications-popover";
+import type { ApprovalNotification } from "@/hooks/use-approval-notifications";
 import { useNotificationsStore } from "@/lib/stores/use-notifications-store";
 import { makeJob } from "../fixtures/jobs";
 
-const { useRecentJobsQuery, useSupportNotifications, useAlertNotifications } = vi.hoisted(() => ({
-	useRecentJobsQuery: vi.fn(),
-	useSupportNotifications: vi.fn(),
-	useAlertNotifications: vi.fn(),
-}));
+const { useRecentJobsQuery, useSupportNotifications, useAlertNotifications, useApprovalNotifications } = vi.hoisted(
+	() => ({
+		useRecentJobsQuery: vi.fn(),
+		useSupportNotifications: vi.fn(),
+		useAlertNotifications: vi.fn(),
+		useApprovalNotifications: vi.fn(),
+	}),
+);
 vi.mock("@/lib/query/use-jobs-query", () => ({
 	useRecentJobsQuery: () => useRecentJobsQuery(),
 }));
@@ -21,6 +25,10 @@ vi.mock("@/lib/query/use-jobs-query", () => ({
 // job-focused tests stay isolated (support wiring is covered in its own hook test).
 vi.mock("@/hooks/use-support-notifications", () => ({
 	useSupportNotifications: () => useSupportNotifications(),
+}));
+// The approvals half is its own hook over `approvals.bell`; it defaults to an empty, answered feed.
+vi.mock("@/hooks/use-approval-notifications", () => ({
+	useApprovalNotifications: () => useApprovalNotifications(),
 }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ org: "acme" }) }));
 // The open alerts (the in-app destination); empty by default, exercised in "open alerts" below.
@@ -38,14 +46,45 @@ const EMPTY_SUPPORT = {
 	feed: { status: "ready", retry: vi.fn() },
 };
 
+const EMPTY_APPROVALS = {
+	notifications: [],
+	waitingMore: false,
+	unreadCount: 0,
+	markAsRead: vi.fn(),
+	markAllRead: vi.fn(),
+	feed: { status: "ready", retry: vi.fn() },
+};
+
+/** An approval bell entry: a plan approval waiting on the viewer unless `over` says otherwise. */
+function approvalEntry(over: Partial<ApprovalNotification> = {}): ApprovalNotification {
+	return {
+		key: `waiting:${over.id ?? "a1"}`,
+		kind: "approval",
+		id: "a1",
+		reason: "waiting",
+		operation: "destroy",
+		summary: null,
+		project_name: "shop",
+		environment_name: "staging",
+		decision: null,
+		person_name: "Jonas Weber",
+		credential_name: null,
+		at: new Date(Date.now() + 20 * 60_000).toISOString(),
+		read: false,
+		...over,
+	};
+}
+
 beforeEach(() => {
 	localStorage.clear();
-	useNotificationsStore.setState({ readJobIds: [], supportAcks: [] });
+	useNotificationsStore.setState({ readJobIds: [], supportAcks: [], approvalAcks: [] });
 	useRecentJobsQuery.mockReset();
 	useSupportNotifications.mockReset();
 	useSupportNotifications.mockReturnValue(EMPTY_SUPPORT);
 	useAlertNotifications.mockReset();
 	useAlertNotifications.mockReturnValue(NO_ALERTS);
+	useApprovalNotifications.mockReset();
+	useApprovalNotifications.mockReturnValue(EMPTY_APPROVALS);
 });
 
 describe("NotificationsPopover — open alerts", () => {
@@ -222,9 +261,22 @@ describe("NotificationsPopover — the four read states", () => {
 		useSupportNotifications.mockReturnValue({ ...EMPTY_SUPPORT, feed: { status: "forbidden", retry: vi.fn() } });
 		// A role refused jobs and support is refused alerts too; the alerts half drops out silently.
 		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, feed: { status: "forbidden", retry: vi.fn() } });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, feed: { status: "forbidden", retry: vi.fn() } });
 		await open();
 		expect(screen.queryByText("You're all caught up")).not.toBeInTheDocument();
-		expect(screen.getAllByText(/aren't shown|isn't shown/)).toHaveLength(2);
+		expect(screen.getAllByText(/aren't shown|isn't shown/)).toHaveLength(3);
+	});
+
+	it("a failed approvals feed names approvals, and two failed feeds say several did", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, feed: { status: "error", retry: vi.fn() } });
+		const { unmount } = render(<NotificationsPopover />);
+		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+		expect(screen.getByRole("alert")).toHaveTextContent("Your approvals didn't load.");
+		unmount();
+		useSupportNotifications.mockReturnValue({ ...EMPTY_SUPPORT, feed: { status: "error", retry: vi.fn() } });
+		await open();
+		expect(screen.getByRole("alert")).toHaveTextContent("Some of your notifications didn't load.");
 	});
 
 	it("an unanswered feed renders the pending skeleton, not the empty state", async () => {
@@ -244,5 +296,78 @@ describe("NotificationsPopover — the four read states", () => {
 		await open();
 		expect(screen.getByText(/Deploy — success/i)).toBeInTheDocument();
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+	});
+});
+
+// Feedback-system SPEC §5.5: the bell carries approvals waiting on you and the decisions others made
+// on your requests, each opening the approvals inbox with the request selected.
+describe("NotificationsPopover — approvals", () => {
+	/** Opens the bell with these approval entries. */
+	async function openWith(entries: ApprovalNotification[], over: Partial<typeof EMPTY_APPROVALS> = {}) {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
+		useApprovalNotifications.mockReturnValue({
+			...EMPTY_APPROVALS,
+			notifications: entries,
+			unreadCount: entries.filter((e) => !e.read).length,
+			...over,
+		});
+		render(<NotificationsPopover />);
+		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+	}
+
+	it("lists a request waiting on you under its own heading, linking to the inbox with it selected", async () => {
+		const markAsRead = vi.fn();
+		await openWith([approvalEntry()], { markAsRead });
+		const group = screen.getByRole("region", { name: "Waiting on you" });
+		const link = within(group).getByRole("link", { name: /Approval waiting: destroy shop · staging/ });
+		expect(link).toHaveAttribute("href", "/acme/~/approvals?selected=a1");
+		expect(link).toHaveTextContent(/Requested by Jonas Weber · expires in/);
+		await userEvent.click(link);
+		expect(markAsRead).toHaveBeenCalledWith("waiting:a1");
+	});
+
+	it("an access change waiting on you opens with ?change=, under its own summary", async () => {
+		await openWith([
+			approvalEntry({ kind: "access", id: "c1", key: "waiting:c1", operation: null, summary: "Turn enforced single sign-on on." }),
+		]);
+		expect(screen.getByRole("link", { name: /Approval waiting: Turn enforced single sign-on on\./ })).toHaveAttribute(
+			"href",
+			"/acme/~/approvals?change=c1",
+		);
+	});
+
+	it("a decision on your request opens on Decided and says who decided", async () => {
+		await openWith([
+			approvalEntry({
+				key: "decided:a2",
+				id: "a2",
+				reason: "decided",
+				operation: "deploy",
+				environment_name: "prod",
+				decision: "denied",
+				person_name: "Mira Petrova",
+				at: new Date(Date.now() - 5 * 60_000).toISOString(),
+			}),
+		]);
+		expect(screen.queryByRole("region", { name: "Waiting on you" })).not.toBeInTheDocument();
+		const link = screen.getByRole("link", { name: /Denied: deploy shop · prod/ });
+		expect(link).toHaveAttribute("href", "/acme/~/approvals?view=decided&selected=a2");
+		expect(link).toHaveTextContent(/By Mira Petrova/);
+	});
+
+	it("counts unread approvals in the bell's name and offers the inbox when more wait", async () => {
+		await openWith([approvalEntry()], { waitingMore: true });
+		expect(screen.getByText("1 unread")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "See everything waiting in Approvals" })).toHaveAttribute(
+			"href",
+			"/acme/~/approvals",
+		);
+	});
+
+	it("Mark all read clears the approvals too", async () => {
+		const markAllRead = vi.fn();
+		await openWith([approvalEntry()], { markAllRead });
+		await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+		expect(markAllRead).toHaveBeenCalledTimes(1);
 	});
 });

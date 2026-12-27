@@ -146,7 +146,7 @@
 		"failedJobs": "Your job activity didn't load.",
 		"failedSupport": "Your support replies didn't load.",
 		"emptyTitle": "You're all caught up",
-		"emptyDescription": "Job outcomes and support replies show up here.",
+		"emptyDescription": "Open alerts, job outcomes, approvals waiting on you, decisions on your requests and support replies show up here.",
 		"jobStatus": {
 			"PENDING": "pending",
 			"QUEUED": "queued",
@@ -162,7 +162,26 @@
 		"alertCritical": "Critical",
 		"alertWarning": "Warning",
 		"failedAlerts": "Your open alerts didn't load.",
-		"failedSeveral": "Some of your notifications didn't load."
+		"failedSeveral": "Some of your notifications didn't load.",
+		"approvalsRefused": "Approvals aren't shown: you can't view approvals in this organization.",
+		"failedApprovals": "Your approvals didn't load.",
+		"approval": {
+			"waitingHeading": "Waiting on you",
+			"seeAllWaiting": "See everything waiting in Approvals",
+			"what": "{operation} {target}",
+			"operation": {
+				"deploy": "deploy",
+				"destroy": "destroy",
+				"release": "release",
+				"delete_project": "delete project"
+			},
+			"waitingTitle": "Approval waiting: {what}",
+			"approvedTitle": "Approved: {what}",
+			"deniedTitle": "Denied: {what}",
+			"waitingSub": "Requested by {name} · expires {when}",
+			"decidedSub": "By {name} · {when}",
+			"someone": "someone"
+		}
 	},
 	"feedback": {
 		"title": "Share feedback",
