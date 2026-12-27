@@ -251,16 +251,6 @@ entries:
     lifts: "#10094"
     lane: alerts
   - rule: F2
-    file: apps/console/components/approvals/access-change-pane.tsx
-    count: 1
-    lifts: "#10094"
-    lane: approvals
-  - rule: F2
-    file: apps/console/components/approvals/approval-decision.tsx
-    count: 1
-    lifts: "#10094"
-    lane: approvals
-  - rule: F2
     file: apps/console/components/auth/onboarding-form.tsx
     count: 1
     lifts: "#10094"
@@ -581,7 +571,6 @@ entries:
     file: apps/console/i18n/messages/en/approvals.json
     count: 1
     lifts: "#10094"
-    lane: approvals
   - rule: F5
     file: apps/console/i18n/messages/en/audit-stream-copy.json
     count: 1

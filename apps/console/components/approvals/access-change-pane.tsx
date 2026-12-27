@@ -250,6 +250,8 @@ function AccessDecision({
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const decide = useActionMutation(decideAccessChangeRequest, {
 		invalidates: [orpc.approvals.key()],
+		// The pane turns into the decided outcome, so the screen is the confirmation: no toast.
+		outcome: { on: "screen" },
 		onRefusal: (error) => {
 			if ("code" in error && error.code === "reauthentication_required") {
 				setReauthRefused(true);
