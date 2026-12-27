@@ -26,6 +26,7 @@
 		"cloud": "Cloud",
 		"stateOption": {
 			"stopped": "Deploy stopped",
+			"altered": "Signature doesn't match",
 			"drift": "Drifted",
 			"exception": "With an exception",
 			"never": "Never verified",
@@ -39,6 +40,7 @@
 		"allInLine": "All in line",
 		"marker": {
 			"stopped": "Stopped",
+			"altered": "Bad signature",
 			"drifted": "Drifted",
 			"ending": "Ends {days}d",
 			"never": "Never"
@@ -54,7 +56,9 @@
 			"driftNever": "drift never checked",
 			"withException": "with an exception until {day}",
 			"vulns": "{count, plural, one {# critical or high vulnerability} other {# critical or high vulnerabilities}} in running images",
-			"appliedSigned": "Applied {day} with a signed receipt"
+			"appliedSigned": "Applied {day} with a signed receipt",
+			"altered": "The receipt of the apply on {day} doesn't match its signature.",
+			"alteredUndated": "The receipt shown here doesn't match its signature."
 		}
 	},
 	"checks": {
@@ -167,6 +171,7 @@
 		"didNotHappen": "Did not happen.",
 		"appliedUnsigned": "Applied, not signed",
 		"appliedSigned": "Applied and signed",
+		"appliedAltered": "Applied — the signature doesn't match",
 		"appliedBody": {
 			"platform": "Applied by {runner}. The receipt is signed with Alethia's runner key, and the signature matches.",
 			"org": "Applied by {runner}. The receipt is signed with your organization's key, and the signature matches.",
@@ -231,8 +236,8 @@
 			"why": "The checks passed, but the receipt is not signed."
 		},
 		"appliedAltered": {
-			"title": "Runs what was applied on {when}.",
-			"why": "The checks passed, but the receipt's signature doesn't match it."
+			"title": "The receipt for what runs here doesn't match its signature.",
+			"why": "Its signature doesn't verify, so it proves nothing about the apply of {when}. Don't rely on it; the next deploy seals a new one."
 		},
 		"planPassed": {
 			"title": "The last plan passed every check on {when}.",

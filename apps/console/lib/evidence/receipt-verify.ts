@@ -92,6 +92,27 @@ export function signatureMismatch(receipt: SignedReceipt, publicKeyB64: string):
 		: "signature does not match receipt (tampered, or wrong key)";
 }
 
+/**
+ * Why `receipt` does not match its own signature under its OWN embedded public key, or null when it
+ * does. Step 2 of {@link verifyReceiptSignature}; an unsigned receipt is not asked (it is unsigned,
+ * not altered).
+ */
+function selfMismatch(receipt: SignedReceipt): string | null {
+	return receipt.public_key
+		? signatureMismatch(receipt, receipt.public_key)
+		: "receipt has no embedded public key to self-verify";
+}
+
+/**
+ * Whether a signed receipt no longer matches its own signature — the document was altered after it
+ * was signed, so it proves nothing. Exactly the receipts {@link verifyReceiptSignature} answers
+ * `verified: false` for while `algorithm` is `ed25519`; it needs no trusted-key set, so the list read
+ * can rank such an environment before it pages.
+ */
+export function receiptAltered(receipt: SignedReceipt): boolean {
+	return receipt.algorithm === "ed25519" && selfMismatch(receipt) !== null;
+}
+
 /** The trust a vouched key's `source` earns; an empty source is no answer, and fails closed. */
 function trustOf(source: string): string | null {
 	return source === "" ? null : source;
@@ -117,11 +138,9 @@ export function verifyReceiptSignature(
 	}
 
 	// Self-consistency first: a receipt that does not match its own signature was altered.
-	const selfMismatch = receipt.public_key
-		? signatureMismatch(receipt, receipt.public_key)
-		: "receipt has no embedded public key to self-verify";
-	if (selfMismatch !== null) {
-		return { ...base, verified: false, trust: "none", reason: selfMismatch, ok: false };
+	const altered = selfMismatch(receipt);
+	if (altered !== null) {
+		return { ...base, verified: false, trust: "none", reason: altered, ok: false };
 	}
 
 	if (trusted instanceof Error) {

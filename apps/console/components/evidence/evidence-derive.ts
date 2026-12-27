@@ -6,15 +6,23 @@
 // React, so the same code runs in the `evidence.page` read (which filters, orders and pages on the
 // server) and in the chain on the client, and is unit-testable alone.
 //
-// THE FIVE STATES (SPEC §1, the State facet): `stopped` — the latest plan or deploy failed a check,
-// so the deploy stopped before it changed anything (checks are fail-closed); `drift` — the last drift
+// THE STATES (SPEC §1, the State facet): `stopped` — the latest plan or deploy failed a check,
+// so the deploy stopped before it changed anything (checks are fail-closed); `altered` — the receipt
+// the page shows no longer matches its own signature, so it proves nothing; `drift` — the last drift
 // check found resources changed outside Alethia; `exception` — an exception is in force on the
 // environment; `never` — nothing has been verified there; `matches` — none of those. A row can be in
 // more than one (drifted AND under an exception); the facet matches any of them.
 //
 // NEEDS ATTENTION is narrower than the states, and a row carries at most ONE marker, the most urgent:
-// stopped, then drifted, then an exception ending within three days, then never verified. Everything
-// else is "In line" and carries no marker.
+// stopped, then a receipt whose signature does not match, then drifted, then an exception ending
+// within three days, then never verified. Everything else is "In line" and carries no marker.
+//
+// A broken signature outranks drift: drift says the cloud moved away from a proven apply; a broken
+// signature says there is no proven apply at all. It ranks after a stopped deploy only because that
+// is the newer event and its chain draws the apply in force, with its broken signature, beneath it.
+//
+// Whether a receipt is altered is decided on the server (node:crypto, lib/evidence/receipt-verify.ts)
+// and handed in as a boolean, so this module stays free of server code.
 
 import { compareSortText } from "@/lib/queries/keyset";
 import type { EvidenceApplied, EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
@@ -24,7 +32,7 @@ import type { SignedReceipt, VerifyReport } from "@/types/jsonb.types";
 export type Tone = "good" | "warn" | "bad" | "unknown" | "muted";
 
 /** The State facet's values, in the order the facet lists them (SPEC §5 `state=`). */
-export const STATE_KEYS = ["stopped", "drift", "exception", "never", "matches"] as const;
+export const STATE_KEYS = ["stopped", "altered", "drift", "exception", "never", "matches"] as const;
 
 /** One State facet value. */
 export type StateKey = (typeof STATE_KEYS)[number];
@@ -35,7 +43,7 @@ export function isStateKey(value: string): value is StateKey {
 }
 
 /** The marker a row needing attention carries; null for a row that is in line. */
-export type Attention = "stopped" | "drifted" | "ending" | "never";
+export type Attention = "stopped" | "altered" | "drifted" | "ending" | "never";
 
 /** An exception counts as "ending" — and puts its environment under Needs attention — this close to its end. */
 export const ENDING_WITHIN_MS = 3 * 24 * 60 * 60 * 1000;
@@ -112,10 +120,14 @@ export function isDrifted(row: EvidenceEnvRow): boolean {
 	return Boolean(row.drift && !row.drift.inSync);
 }
 
-/** Every State facet value the row is in (never empty: a row in none of the others `matches`). */
-export function stateKeysOf(row: EvidenceEnvRow, exceptions: readonly EvidenceWaiver[]): StateKey[] {
+/**
+ * Every State facet value the row is in (never empty: a row in none of the others `matches`).
+ * `altered`: the shown receipt no longer matches its signature (decided on the server).
+ */
+export function stateKeysOf(row: EvidenceEnvRow, exceptions: readonly EvidenceWaiver[], altered = false): StateKey[] {
 	const keys: StateKey[] = [];
 	if (isStopped(row)) keys.push("stopped");
+	if (altered) keys.push("altered");
 	if (isDrifted(row)) keys.push("drift");
 	if (exceptions.length > 0) keys.push("exception");
 	if (!row.verify) keys.push("never");
@@ -123,14 +135,19 @@ export function stateKeysOf(row: EvidenceEnvRow, exceptions: readonly EvidenceWa
 	return keys;
 }
 
-/** The one marker the row carries under Needs attention, the most urgent first; null when in line. */
+/**
+ * The one marker the row carries under Needs attention, the most urgent first; null when in line.
+ * `altered`: the shown receipt no longer matches its signature (decided on the server).
+ */
 export function attentionOf(
 	row: EvidenceEnvRow,
 	exceptions: readonly EvidenceWaiver[],
 	now: number,
+	altered = false,
 ): Attention | null {
 	if (row.destroyed) return null;
 	if (isStopped(row)) return "stopped";
+	if (altered) return "altered";
 	if (isDrifted(row)) return "drifted";
 	if (exceptions.some((w) => isEnding(w, now))) return "ending";
 	if (!row.verify) return "never";
@@ -138,7 +155,7 @@ export function attentionOf(
 }
 
 /** The rank of each marker in the list order; in-line rows come after every marker. */
-const ATTENTION_RANK: Record<Attention, number> = { stopped: 0, drifted: 1, ending: 2, never: 3 };
+const ATTENTION_RANK: Record<Attention, number> = { stopped: 0, altered: 1, drifted: 2, ending: 3, never: 4 };
 const IN_LINE_RANK = 9;
 
 /** How much of a name the sort text carries — far above any real name, under the cursor's bound. */
