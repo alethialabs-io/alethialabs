@@ -28,6 +28,7 @@ import type { PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
 import { type VouchedKey, verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import type { SignedReceipt } from "@/types/jsonb.types";
+import type { ConnectedAgent } from "@/lib/agents/grants";
 import type { AlertRecord } from "@/lib/queries/alerts-feed";
 import type { ApprovalDetail, ApprovalListItem } from "@/lib/queries/approvals";
 import { decodeKeysetCursor, type KeysetPosition } from "@/lib/queries/keyset";
@@ -158,6 +159,11 @@ export interface ReadDeps {
 	listClusters(): Promise<ReadOut<"list_clusters">>;
 	listConnectors(): Promise<ReadOut<"list_connectors">>;
 	listCloudIdentities(): Promise<ReadOut<"list_cloud_identities">>;
+	/**
+	 * The person's live connected-agent grants in the org (`readConnectedAgents`, the Connectors
+	 * page's board and `alethia agent connections list`). Read-only: no tool revokes a grant.
+	 */
+	listAgentConnections(): Promise<ConnectedAgent[]>;
 	getProject(projectId: string): Promise<ReadOut<"get_project">>;
 	getJob(jobId: string): Promise<ReadOut<"get_job">>;
 	getDrift(projectId: string, environmentId: string | undefined): Promise<ReadOut<"get_drift_posture">>;
@@ -495,6 +501,30 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 						...pageOf(
 							connectors.map((c) => ({ ...c, token_health: c.token_health ?? null, health: c.health ?? null })),
 							(c) => c.slug,
+						),
+					};
+				}
+				case "agent_connection": {
+					// A person's connected agents are the person's, not the organization's: a service token,
+					// which acts for the organization, is refused, as `alethia agent connections list` is.
+					if (ctx.actor.credential === "service_token") {
+						throw new McpToolRefusal("forbidden", "Connected agents belong to a person; a service token cannot list them.");
+					}
+					const grants = await deps.listAgentConnections();
+					return {
+						kind,
+						...pageOf(
+							grants.map((g) => ({
+								id: g.grantId,
+								client_id: g.clientId,
+								name: g.identity.name,
+								verified: g.verified,
+								scopes: [...g.scopes],
+								project_ids: g.projectIds,
+								connected_at: g.connectedAt,
+								current: ctx.actor.credential === "agent_oauth" && ctx.actor.credentialRef === g.clientId,
+							})),
+							(g) => g.id,
 						),
 					};
 				}

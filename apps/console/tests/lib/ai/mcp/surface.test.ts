@@ -560,6 +560,16 @@ describe("external tool contract — schemas", () => {
 				approve_url: "https://console.example/approvals/a1",
 			},
 			alert: ALERT_SAMPLE,
+			agent_connection: {
+				id: "g1",
+				client_id: "client-1",
+				name: "Claude Code",
+				verified: true,
+				scopes: ["read", "plan"],
+				project_ids: null,
+				connected_at: "2026-12-26T10:00:00Z",
+				current: true,
+			},
 		} satisfies Record<keyof typeof LIST_ITEM_SCHEMAS, object>;
 
 		expect(Object.keys(samples).sort()).toEqual(Object.keys(LIST_ITEM_SCHEMAS).sort());

@@ -22,6 +22,7 @@ import { stripDesignCredentials } from "@/lib/cloud-providers/credential-knobs";
 import { approvePath, approvePathForOrg, orgSlugOf } from "@/lib/approvals/http";
 import { approvalsPath } from "@/lib/approvals/paths";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
+import { readConnectedAgents } from "@/lib/rpc/procedures/agents";
 import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
 import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
 import { readEnvironmentDesignRevision } from "./design-store";
@@ -138,6 +139,8 @@ export const defaultReadDeps: ReadDeps = {
 	listClusters: () => runInAppTool("list_clusters", readTools().list_clusters, {}),
 	listConnectors: () => runInAppTool("list_connectors", readTools().list_connectors, {}),
 	listCloudIdentities: () => runInAppTool("list_cloud_identities", readTools().list_cloud_identities, {}),
+	// The Connectors page's own board read, for the actor this request is bound to.
+	listAgentConnections: async () => (await readConnectedAgents(await authorizeQuiet("view", { type: "org" }))).connected,
 	getProject: (projectId) => runInAppTool("get_project", readTools().get_project, { projectId }),
 	getJob: (jobId) => runInAppTool("get_job", readTools().get_job, { jobId }),
 	getDrift: (projectId, environmentId) =>
