@@ -990,11 +990,15 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 			//
 			// A server action that THROWS reaches the browser as the framework's masked
 			// production sentence, so a throw here is "couldn't send", never its message.
-			let outcome: "send-otp" | "no-account";
+			let outcome: "send-otp" | "no-account" | "rate-limited";
 			try {
 				({ outcome } = await requestEmailCode({ email: address, mode }));
 			} catch {
 				setError(te("sendFailed"));
+				return;
+			}
+			if (outcome === "rate-limited") {
+				setError(te("rateLimited"));
 				return;
 			}
 			if (outcome === "no-account") {
