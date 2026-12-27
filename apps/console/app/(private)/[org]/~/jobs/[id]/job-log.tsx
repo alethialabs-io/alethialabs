@@ -722,8 +722,11 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-muted/20" data-slot="job-log">
+			{/* A finished job with no log has nothing for this strip to hold: no count to give, nothing to
+			    find, wrap or download, no stream to watch. The empty state below says it once. */}
+			{(lines.length > 0 || active) && (
 			<div className={cn(JOB_LOG_STRIP, "gap-3 font-sans text-ui-sm text-text-tertiary")} data-slot="job-log-strip">
-				<span className="tabular-nums">{t("lines", { count: lines.length })}</span>
+				{lines.length > 0 && <span className="tabular-nums">{t("lines", { count: lines.length })}</span>}
 				{jobId !== undefined && lines.length > 0 && (
 					<FindField
 						text={findText}
@@ -757,6 +760,7 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 					)}
 				</span>
 			</div>
+			)}
 			{/* The log itself: `role="log"`, never announced line by line (the verdict and the strip
 			    say what changed); focusable so the keyboard can scroll it. */}
 			<div className="relative min-h-0 flex-1">
