@@ -233,6 +233,7 @@ export interface RegionSnapshot {
 	 * Empty states, recognised by their MARKUP, never by their wording: `@repo/ui/empty`
 	 * (`data-slot="empty"`) and `DataTable`'s empty row — the one body row whose single cell spans
 	 * the table. A phrase matcher read labels such as "No limit" as empty copy.
+	 * A selection prompt (`data-empty="prompt"`: "Choose a job to read it here") is not one.
 	 */
 	empty: number;
 	/**
@@ -318,7 +319,13 @@ export async function snapshotRegion(page: Page): Promise<RegionSnapshot> {
 					.trim();
 			const timeRe = new RegExp(relativeTime, "gi");
 			// `RegionError` is built on the empty-state primitives; inside an error surface nothing is empty copy.
-			const emptySlotEls = all.filter((el) => el.getAttribute("data-slot") === "empty" && !inError(el));
+			// A pane's "choose one to read it here" is drawn with the empty-state primitives but says
+			// nothing about the data — the list beside it answered — so it carries `data-empty="prompt"`
+			// and is not an empty state. Without this the jobs workspace, B1's reference page, read
+			// "answered-empty" on every load once the list and the pane shared the route.
+			const emptySlotEls = all.filter(
+				(el) => el.getAttribute("data-slot") === "empty" && el.getAttribute("data-empty") !== "prompt" && !inError(el),
+			);
 			// `DataTable`'s empty row: a body row with ONE cell spanning the table (`colSpan` ≥ 2).
 			const isEmptyRow = (el: Element): boolean =>
 				el instanceof HTMLTableRowElement && el.closest("tbody") !== null && el.cells.length === 1 && el.cells[0].colSpan >= 2;
