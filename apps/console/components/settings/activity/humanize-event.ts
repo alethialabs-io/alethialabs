@@ -81,6 +81,12 @@ const IDENTITY_PREDICATES: Record<string, (row: ActivityRow, ctx: ActivityContex
 	// app/server/actions/evidence-exceptions.ts: a verification exception ended before its expiry.
 	"verify_exception.created": (row, ctx) => ({ lead: "deployed with a verification exception:", target: resourcePhrase(row, ctx) }),
 	"verify_exception.ended": (row, ctx) => ({ lead: "ended the verification exception on", target: resourcePhrase(row, ctx) }),
+	"verify_exception.renewed": (row, ctx) => ({ lead: "renewed the verification exception on", target: resourcePhrase(row, ctx) }),
+	"verify_exception.renewal_withdrawn": (row, ctx) => ({
+		lead: "withdrew the renewal of the verification exception on",
+		target: resourcePhrase(row, ctx),
+	}),
+	update_exception_policy: (row) => ({ lead: "changed how long a verification exception may last", target: row.reason ?? "" }),
 	// app/server/actions/sso-enforcement.ts.
 	sso_enforcement_on: () => ({ lead: "enforced", target: "single sign-on" }),
 	sso_enforcement_off: () => ({ lead: "stopped enforcing", target: "single sign-on" }),

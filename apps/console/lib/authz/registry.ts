@@ -163,6 +163,15 @@ export const ACTIONS = [
 	// A role grant is ONE of the two ways to hold it, and only on an instance with one organization;
 	// see lib/license/manage.ts for why an org role cannot stand for the instance on a multi-org one.
 	"manage",
+	// The organization's limit on verification exceptions (#10095, S4): the longest an exception that
+	// lets a deploy past failing checks may run, 1 to 2160 hours. Granting, renewing and ending one
+	// stay `project:deploy`; this is the bound they all live inside.
+	//
+	// ITS OWN ACTION and OWNER-ONLY by default, like `org:manage_agents`: raising it widens how long
+	// anyone may ship past a failing control, a risk decision for the organization, not a setting an
+	// admin should change in passing. A custom role can carry it. Reading the limit needs `org:view`.
+	// Costs no migration, as for `audit`.
+	"manage_exceptions",
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -179,7 +188,7 @@ export interface PermissionDef {
 /** Which actions are valid on which resource (the matrix). Default-deny: a pair
  *  not listed here is not a permission and can never be granted. */
 const MATRIX: Partial<Record<Resource, readonly Action[]>> = {
-	org: ["view", "edit", "manage_billing", "manage_tokens", "manage_agents"],
+	org: ["view", "edit", "manage_billing", "manage_tokens", "manage_agents", "manage_exceptions"],
 	project: ["view", "create", "edit", "plan", "deploy", "destroy", "audit", "leave_git_mode", "release"],
 	runner: ["view", "create", "edit", "destroy", "deploy", "release"],
 	cloud_identity: ["view", "manage_identities", "test"],
@@ -219,6 +228,8 @@ const DESCRIPTIONS: Partial<Record<PermissionKey, string>> = {
 	// infrastructure keeps running in the customer's cloud. Owner-only for the same reasons.
 	"runner:release":
 		"Release a runner Alethia deployed: Alethia stops managing its infrastructure and destroys nothing, so it keeps running in your cloud",
+	"org:manage_exceptions":
+		"Set the longest a verification exception may let a deploy past failing checks",
 	"license:manage":
 		"See who this instance's license is issued to, check a license and read how to install it",
 };
@@ -238,6 +249,7 @@ const ALL_KEYS = PERMISSIONS.map((p) => p.key);
 /** Keys that fall to the built-in owner role alone, beyond billing: admin is everything else. */
 const OWNER_ONLY_KEYS: readonly PermissionKey[] = [
 	"org:manage_agents",
+	"org:manage_exceptions",
 	"project:leave_git_mode",
 	"project:release",
 	"runner:release",

@@ -39,6 +39,7 @@ vi.mock("@/app/server/actions/org-settings", () => ({
 	saveOrgGeneral: vi.fn(),
 	deleteOrganization: vi.fn(),
 }));
+vi.mock("@/app/server/actions/exception-policy", () => ({ setExceptionPolicyAction: vi.fn() }));
 // No linked provider: the selector renders its "No Git accounts linked" branch, which is the one
 // the audit user sees.
 vi.mock("@/app/server/actions/identities", () => ({

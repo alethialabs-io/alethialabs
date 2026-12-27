@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { settlePendingRenewal, takePendingRenewal } from "@/lib/evidence/pending-exception";
 import { projectOrgRefusal } from "@/lib/projects/project-org";
 import { applyRegionMove } from "@/lib/projects/region-move-write";
 import { createHash } from "node:crypto";
@@ -2997,6 +2998,11 @@ function keyedDeployResult(
  * `verifyOverride` is a verification exception for this deploy (`deployWithExceptionAction`). It is
  * written IN the insert, so the job is never QUEUED without it: a runner that claims the job the
  * moment it commits already sees the waiver. Writing it afterwards would race the runner.
+ *
+ * Without one, the deploy carries the environment's pending RENEWAL, if one is waiting and has not
+ * passed its end (lib/evidence/pending-exception.ts): read in this transaction, written in the same
+ * insert, and marked consumed by this job. With one, a waiting renewal is
+ * cancelled: the person deploying named the exception they meant.
  */
 export async function provisionProject(
 	projectId: string,
@@ -3054,6 +3060,8 @@ export async function provisionProject(
 				planJobId,
 				configurationHash,
 			});
+			const renewal = verifyOverride ? null : await takePendingRenewal(tx, environment.id);
+			const override = verifyOverride ?? renewal?.override ?? null;
 			const job = await insertJobOnce(
 				tx,
 				signedJob({
@@ -3074,12 +3082,17 @@ export async function provisionProject(
 					// New trace root for this provisioning operation (enqueue → claim → runner).
 					traceparent: newTraceparent(),
 					...(runnerId ? { assigned_runner_id: runnerId } : {}),
-					...(verifyOverride ? { verify_override: verifyOverride } : {}),
+					...(override ? { verify_override: override } : {}),
 				}),
 				key,
 			);
 			// A concurrent approval of the same proposal committed first: its job IS this one.
 			if (!job.created) return keyedDeployResult(job.id, job.jobType);
+			if (renewal) {
+				await settlePendingRenewal(tx, environment.id, job.id, { takenId: renewal.id });
+			} else if (verifyOverride) {
+				await settlePendingRenewal(tx, environment.id, job.id, { supersededBy: owner });
+			}
 
 			await requireApplyAuthorization(
 				tx,
