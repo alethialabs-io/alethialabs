@@ -52,6 +52,7 @@ import type {
 	ProvisionJobType,
 } from "@/lib/db/schema/enums";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { reconcileWaitingForRunner } from "./waiting-for-runner";
 import { log } from "@/lib/observability/log";
 
 const clog = log.child({ component: "reconcile", reconciler: "env-convergence" });
@@ -337,5 +338,9 @@ export async function convergeEnvStatuses(
 			clog.error("env convergence CAS failed", { err, env_id: c.env_id });
 		}
 	}
+	// A lifecycle job no live runner can take raises "Waiting for a runner" after 15 minutes, and the
+	// alert resolves once nothing in its pool is stuck (./waiting-for-runner.ts). Its failure must not
+	// fail the convergence pass above.
+	await reconcileWaitingForRunner(db).catch((err) => clog.error("waiting-for-runner pass failed", { err }));
 	return { converged, candidates: candidates.length, expired: expired.length, orphans };
 }

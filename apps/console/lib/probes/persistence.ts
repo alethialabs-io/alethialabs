@@ -22,7 +22,7 @@ import {
 	projectEnvironments,
 	projects,
 } from "@/lib/db/schema";
-import { shouldAlertUnreachable } from "@/lib/probes/schedule";
+import { becameReachable, shouldAlertUnreachable } from "@/lib/probes/schedule";
 import type { ProbeDetail } from "@/types/jsonb.types";
 
 /** The latest cluster-alive state of an environment (the read shape for badges/reconcile). */
@@ -40,6 +40,7 @@ export interface ProbeState {
  * was a true→false liveness transition (cluster WAS reachable on its previous probe, now isn't).
  * The previous reachability is read BEFORE the insert so the comparison is against prior history,
  * not the row we're about to write. Latest-wins is inherent (append-only + probed_at ordering).
+ * Returns `becameReachable` (false → true) too, so the same caller resolves that alert on recovery.
  * Returns `becameUnreachable` so the caller (job-status route, which holds org_id) can emit the
  * outage alert exactly once, on the transition.
  */
@@ -50,7 +51,7 @@ export async function recordProbeResult(input: {
 	message?: string | null;
 	detail?: ProbeDetail;
 	probedAt: string;
-}): Promise<{ becameUnreachable: boolean }> {
+}): Promise<{ becameUnreachable: boolean; becameReachable: boolean }> {
 	const db = getServiceDb();
 
 	// Prior reachability for this env (the transition baseline) — read before inserting.
@@ -73,6 +74,7 @@ export async function recordProbeResult(input: {
 
 	return {
 		becameUnreachable: shouldAlertUnreachable(prevReachable, input.reachable),
+		becameReachable: becameReachable(prevReachable, input.reachable),
 	};
 }
 

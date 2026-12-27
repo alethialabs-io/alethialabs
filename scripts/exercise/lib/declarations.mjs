@@ -298,6 +298,12 @@ export const STATE_MACHINES = {
 		terminal: ["fulfilled", "refused", "withdrawn"],
 		tests: "unit",
 	},
+	alert_status: {
+		name: "alert",
+		table: "implicit",
+		terminal: ["resolved"],
+		tests: "tests/integration/alerts-lifecycle.test.ts",
+	},
 	alert_delivery_status: {
 		name: "alert delivery",
 		table: "implicit",

@@ -17,7 +17,7 @@ import { decryptSecret } from "@/lib/crypto/secrets";
 import type { AlertChannel } from "@/lib/db/schema";
 import type { AlertSeverity } from "@/lib/db/schema/enums";
 import type { ChannelSender } from "./types";
-import { TEST_CONTEXT } from "./types";
+import { DestinationHttpError, TEST_CONTEXT } from "./types";
 
 const ENDPOINT = "https://events.pagerduty.com/v2/enqueue";
 const TIMEOUT_MS = 10_000;
@@ -40,9 +40,11 @@ function routingKey(channel: AlertChannel): string {
 
 /**
  * A stable dedup key so repeats of the same condition collapse into one incident and its resolve
- * closes it: the event's `subject_key` when it carries one, else its resource, job or title.
+ * closes it: the alert's id when the event belongs to one (lib/alerts/lifecycle.ts), else the
+ * event's `subject_key` when it carries one, else its resource, job or title.
  */
 export function dedupKey(context: AlertEventContext): string {
+	if (context.alert_id) return `alethia:alert:${context.alert_id}`;
 	if (context.subject_key) return `alethia:${context.subject_key}`;
 	const subject = context.resource_id ?? context.job_id ?? context.title;
 	return `alethia:${context.resource_type ?? "alert"}:${subject}`;
@@ -66,7 +68,7 @@ async function enqueue(
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	if (!res.ok) {
-		throw new Error(`PagerDuty responded ${res.status} ${res.statusText}`);
+		throw new DestinationHttpError("PagerDuty", res.status, res.statusText);
 	}
 }
 

@@ -9,7 +9,7 @@ import { decryptSecret } from "@/lib/crypto/secrets";
 import { safeDeliver } from "@/lib/net/ssrf-guard";
 import type { AlertChannel } from "@/lib/db/schema";
 import type { ChannelSender } from "./types";
-import { TEST_CONTEXT } from "./types";
+import { DestinationHttpError, TEST_CONTEXT } from "./types";
 
 const TIMEOUT_MS = 10_000;
 
@@ -58,7 +58,7 @@ async function post(
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	if (!res.ok) {
-		throw new Error(`Google Chat responded ${res.status} ${res.statusText}`);
+		throw new DestinationHttpError("Google Chat", res.status, res.statusText);
 	}
 }
 

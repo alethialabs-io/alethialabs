@@ -76,6 +76,7 @@ import {
 	alertChannels,
 	alertDeliveries,
 	alertRules,
+	alerts,
 	applyApprovals,
 	authzActivityLog,
 	classificationAssignment,
@@ -167,6 +168,8 @@ export async function runRpcTenancySuite(opts: {
 		ruleY: "",
 		channelX: "",
 		channelY: "",
+		alertX: "",
+		alertY: "",
 		envX: "",
 		envY: "",
 		identityX: "",
@@ -316,8 +319,10 @@ export async function runRpcTenancySuite(opts: {
 			seeded.deliveryY = deliveries.find((d) => d.org === ORG_Y)?.id ?? "";
 			expect(seeded.deliveryX && seeded.deliveryY).toBeTruthy();
 
-			// #6125: one policy and one channel per org (W authors), the Alerts hub's list markers.
-			const seedAlerting = async (orgId: string): Promise<{ rule: string; channel: string }> => {
+			// #6125: one policy and one channel per org (W authors), the Alerts hub's list markers. Each
+			// rule also has one open alert (the bell's `alerts.feed` marker) and one delivery it sent
+			// (the `alerts.ruleStats` marker: a rule that sent nothing is absent from the stats).
+			const seedAlerting = async (orgId: string): Promise<{ rule: string; channel: string; alert: string }> => {
 				const [rule] = await db
 					.insert(alertRules)
 					.values({ org_id: orgId, name: `it-6125 ${orgId.slice(0, 8)}`, event_patterns: ["system.deploy.failed"], created_by: W })
@@ -326,10 +331,31 @@ export async function runRpcTenancySuite(opts: {
 					.insert(alertChannels)
 					.values({ org_id: orgId, type: "email", name: `it-6125 ${orgId.slice(0, 8)}`, created_by: W })
 					.returning({ id: alertChannels.id });
-				return { rule: rule.id, channel: channel.id };
+				const [alert] = await db
+					.insert(alerts)
+					.values({
+						org_id: orgId,
+						rule_id: rule.id,
+						rule_key: rule.id,
+						signal: "system.deploy.failed",
+						subject_key: `it-6125:${orgId}`,
+						severity: "warning",
+						title: `it-6125 ${orgId.slice(0, 8)}`,
+						context: { title: `it-6125 ${orgId.slice(0, 8)}` },
+					})
+					.returning({ id: alerts.id });
+				await db.insert(alertDeliveries).values({
+					org_id: orgId,
+					rule_id: rule.id,
+					alert_id: alert.id,
+					event_key: "system.deploy.failed",
+					context: { title: `it-6125 ${orgId.slice(0, 8)}` },
+					status: "sent",
+				});
+				return { rule: rule.id, channel: channel.id, alert: alert.id };
 			};
-			({ rule: seeded.ruleX, channel: seeded.channelX } = await seedAlerting(ORG_X));
-			({ rule: seeded.ruleY, channel: seeded.channelY } = await seedAlerting(ORG_Y));
+			({ rule: seeded.ruleX, channel: seeded.channelX, alert: seeded.alertX } = await seedAlerting(ORG_X));
+			({ rule: seeded.ruleY, channel: seeded.channelY, alert: seeded.alertY } = await seedAlerting(ORG_Y));
 
 			// #6123: one self runner per org, registered by W — U reaches each only through the org arm.
 			const seededRunners = await db
@@ -617,6 +643,7 @@ export async function runRpcTenancySuite(opts: {
 			const db = getServiceDb();
 			await db.delete(jobs).where(inArray(jobs.org_id, [ORG_X, ORG_Y]));
 			await db.delete(alertDeliveries).where(inArray(alertDeliveries.org_id, [ORG_X, ORG_Y]));
+			await db.delete(alerts).where(inArray(alerts.org_id, [ORG_X, ORG_Y]));
 			await db.delete(alertRules).where(inArray(alertRules.org_id, [ORG_X, ORG_Y]));
 			await db.delete(alertChannels).where(inArray(alertChannels.org_id, [ORG_X, ORG_Y]));
 			await db.delete(runners).where(inArray(runners.org_id, [ORG_X, ORG_Y]));

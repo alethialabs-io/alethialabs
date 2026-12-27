@@ -23,6 +23,7 @@
 import type {
 	AlertSeverity,
 	CloudProvider,
+	EnvironmentStage,
 	ProjectStatus,
 	ServiceBindingFacet,
 	ServiceBindingKind,
@@ -1437,6 +1438,12 @@ export interface AlertChannelConfig {
 	// email channel: who receives the alert.
 	recipients?: string[];
 	/**
+	 * email channel: send to a group of members resolved at each send instead of `recipients`.
+	 * `owners_and_admins` is the organization's owners and admins (lib/alerts/recipients.ts), the
+	 * destination the recommended rules use (lib/alerts/recommended.ts).
+	 */
+	audience?: "owners_and_admins";
+	/**
 	 * webhook channel: the body it is sent. `standard` (the default) is Alethia's own versioned body;
 	 * `alertmanager` is Prometheus Alertmanager's webhook body (version 4), for receivers already
 	 * written against it. Both are signed the same way.
@@ -1460,7 +1467,41 @@ export interface AlertRuleMatch {
 	resource_types?: string[];
 	actions?: string[];
 	min_severity?: AlertSeverity;
+	/** Only events about these environments (by id). Empty or absent = every environment. */
+	environment_ids?: string[];
+	/**
+	 * Only events about environments in these stages. `production` is the production stage;
+	 * `nonprod` is every other stage. An event that names no stage (an org-level signal such as a
+	 * runner or a usage threshold) passes this filter only when it is absent or empty.
+	 */
+	stages?: AlertRuleStage[];
+	/**
+	 * Tell the rule's destinations again while an alert stays open and unacknowledged: `once`
+	 * (default) never repeats; `1h` and `4h` send a reminder at that interval.
+	 */
+	repeat?: AlertRepeat;
+	/**
+	 * Tell chat, email and webhook destinations when the alert resolves. On-call destinations
+	 * (PagerDuty) are always told, because their incident must close.
+	 */
+	notify_on_resolve?: boolean;
 }
+
+/** The stage filter of a rule: the production stage, or every other stage. */
+export type AlertRuleStage = "production" | "nonprod";
+
+/** How often a rule reminds its destinations about an open, unacknowledged alert. */
+export type AlertRepeat = "once" | "1h" | "4h";
+
+/**
+ * Why an alert was resolved (alerts.resolved_reason): the condition ended on its own (`auto`), it
+ * ran out unanswered (`expired`, an approval nobody decided), a person resolved it (`person`), or
+ * the rule that opened it was changed or deleted (`rule_changed`).
+ */
+export type AlertResolvedReason = "auto" | "expired" | "person" | "rule_changed";
+
+/** How one delivery attempt ended (alert_delivery_attempts.outcome). */
+export type AlertDeliveryAttemptOutcome = "sent" | "failed";
 
 // alert_deliveries.context — the rendered event payload captured at emit time, so
 // a delivery is replayable and the Activity view is self-describing. Fields are
@@ -1481,8 +1522,15 @@ export interface AlertEventContext {
 	project_id?: string;
 	// connector source
 	connector_slug?: string;
-	// The environment a job, drift or cluster event is about.
+	// The environment a job, drift or cluster event is about, and its stage.
 	environment_id?: string;
+	environment_stage?: EnvironmentStage;
+	// The specific thing the event is about, when it is one of these.
+	cluster_id?: string;
+	runner_id?: string;
+	connection_id?: string;
+	approval_id?: string;
+	promotion_id?: string;
 	// deep link into the console
 	link?: string;
 	/**
@@ -1491,6 +1539,11 @@ export interface AlertEventContext {
 	 * repeat updates one incident and a `resolved` event closes it.
 	 */
 	subject_key?: string;
+	/**
+	 * The alert this delivery tells about (alerts.id), set by the pipeline, never by an emit site.
+	 * On-call destinations prefer it as their dedup key: one alert is one incident.
+	 */
+	alert_id?: string;
 	/**
 	 * True when this event reports that the condition named by `subject_key` has ended. PagerDuty
 	 * then sends `resolve` for that dedup key instead of opening an incident.

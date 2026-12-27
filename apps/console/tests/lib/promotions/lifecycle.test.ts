@@ -114,6 +114,9 @@ vi.mock("@/lib/db/env-status", () => ({
 }));
 vi.mock("@/lib/billing/job-quota", () => ({ assertJobQuotaAllowed: vi.fn(async () => undefined) }));
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
+vi.mock("@/lib/alerts/approval-alerts", () => ({ raiseApprovalWaiting: vi.fn(), resolveApprovalWaiting: vi.fn() }));
+vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
+vi.mock("@/lib/alerts/lifecycle", () => ({ resolveAlertSafe: vi.fn() }));
 vi.mock("@/lib/cost/previous-environment-cost", () => ({
 	getPreviousEnvironmentCost: vi.fn(async () => null),
 }));
@@ -124,6 +127,9 @@ vi.mock("@/lib/db/signed-job", () => ({ signedJob: <T>(row: T): T => row }));
 // seam whose answer decides whether the DEPLOY is queued.
 vi.mock("@/lib/queries/projects", () => ({ projectCloudRefusal: vi.fn(async () => null) }));
 
+import { raiseApprovalWaiting, resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
+import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { resolveAlertSafe } from "@/lib/alerts/lifecycle";
 import { assertJobQuotaAllowed } from "@/lib/billing/job-quota";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
 import { getPreviousEnvironmentCost } from "@/lib/cost/previous-environment-cost";
@@ -263,6 +269,7 @@ describe("advancePromotionOnPlan", () => {
 			expect.objectContaining({ status: "DEPLOYING", deploy_job_id: "deploy-1" }),
 		]);
 		expect(notifyScaler).toHaveBeenCalledTimes(1);
+		expect(resolveApprovalWaiting).toHaveBeenCalledWith("org-1", "promotion", "promo-1");
 	});
 
 	it("blocks the promotion and queues nothing when the candidate plan has no recorded digest", async () => {
@@ -355,6 +362,21 @@ describe("advancePromotionOnPlan", () => {
 		]);
 		expect(fake.updated).toEqual([expect.objectContaining({ status: "PENDING_APPROVAL" })]);
 		expect(transitionEnv).not.toHaveBeenCalled();
+		// The first park waits on a person (alert catalogue #6).
+		expect(raiseApprovalWaiting).toHaveBeenCalledWith(
+			expect.objectContaining({ orgId: "org-1", kind: "promotion", id: "promo-1", environmentId: "env-stg" }),
+		);
+	});
+
+	it("a re-park after one of several approvals raises nothing new", async () => {
+		const rules = rulesRow({ require_approval: true });
+		fake.selects.push([{ ...PROMOTION, status: "PENDING_APPROVAL" }], [PLAN_JOB]);
+		scriptGateContext({ rules });
+		fake.selects.push([{ id: "slot-1" }]);
+
+		await advancePromotionOnPlan("plan-1");
+
+		expect(raiseApprovalWaiting).not.toHaveBeenCalled();
 	});
 
 	it("does not re-materialize slots that already exist", async () => {
@@ -394,6 +416,33 @@ describe("advancePromotionOnPlan", () => {
 				error_message: "1 unwaived hard control failure(s)",
 			}),
 		]);
+		// Blocked: "Promotion blocked" on the target, and nobody waits on a person for it any more.
+		expect(emitAlertEventSafe).toHaveBeenCalledWith(
+			"org-1",
+			"system.promotion.blocked",
+			expect.objectContaining({
+				summary: "1 unwaived hard control failure(s)",
+				promotion_id: "promo-1",
+				environment_id: "env-stg",
+				subject_key: "env:env-stg",
+			}),
+		);
+		expect(resolveApprovalWaiting).toHaveBeenCalledWith("org-1", "promotion", "promo-1");
+	});
+
+	it("a block that lost its compare-and-set raises nothing", async () => {
+		const rules = rulesRow({ require_verify_pass: true });
+		const planJob = {
+			...PLAN_JOB,
+			execution_metadata: { verify_result: { controls: [{ id: "c1", status: "fail" }] } },
+		};
+		fake.selects.push([PROMOTION], [planJob]);
+		scriptGateContext({ rules });
+		fake.updateCounts.push(0);
+
+		await advancePromotionOnPlan("plan-1");
+
+		expect(emitAlertEventSafe).not.toHaveBeenCalled();
 	});
 
 	// Beta-r3, 2026-12-21: an environment destroyed before #9810 kept its fingerprint. Read through
@@ -449,6 +498,8 @@ describe("finalizePromotionOnDeploy", () => {
 		fake.selects.push([{ ...PROMOTION, deploy_job_id: "deploy-1" }]);
 		await finalizePromotionOnDeploy("deploy-1");
 		expect(fake.updated).toEqual([expect.objectContaining({ status: "SUCCEEDED" })]);
+		// A promotion to this target succeeded: an earlier "Promotion blocked" there resolves.
+		expect(resolveAlertSafe).toHaveBeenCalledWith("org-1", "system.promotion.blocked", "env:env-stg");
 	});
 });
 

@@ -5,7 +5,7 @@
 // lane adding a read edits only its own feature's file (#8859); ../registry.ts composes them, and
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
-import { type TenancyFeature, field, hasElement, hasRow } from "../kit";
+import { type TenancyFeature, field, hasElement, hasItem, hasRow } from "../kit";
 
 /** The `alerts.*` procedures' fixtures. */
 export const feature: TenancyFeature = {
@@ -30,6 +30,17 @@ export const feature: TenancyFeature = {
 			kind: "org-scoped",
 			input: {},
 			markers: (out, s) => ({ x: hasRow(out, s.channelX), y: hasRow(out, s.channelY) }),
+		},
+		// The bell's open alerts and each rule's volume (P1): both answer for the ADDRESSED org only.
+		"alerts.feed": {
+			kind: "org-scoped",
+			input: undefined,
+			markers: (out, s) => ({ x: hasItem(out, "items", s.alertX), y: hasItem(out, "items", s.alertY) }),
+		},
+		"alerts.ruleStats": {
+			kind: "org-scoped",
+			input: undefined,
+			markers: (out, s) => ({ x: hasElement(out, "ruleId", s.ruleX), y: hasElement(out, "ruleId", s.ruleY) }),
 		},
 		"alerts.deliveries": {
 			kind: "org-scoped",

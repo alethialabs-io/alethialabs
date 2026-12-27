@@ -29,20 +29,13 @@ import type { AlertEventContext } from "@/types/jsonb.types";
 import { authzEventKey, eventMatches, isSecurityKey } from "./catalog";
 import { dispatchDeliveries } from "./dispatch";
 import { matchesRule, meetsSeverity } from "./events";
+import { alertsPageLink, enrichContext } from "./context";
+import { markNotified, raiseAlert, resolveAlert, ruleKeyOf } from "./lifecycle";
+import { reminderDue } from "./reminders";
 import { getEnabledRules } from "./rule-cache";
+import { isNotice, opensAlert, subjectKeyOf } from "./signals";
 import { type AlertPipeline, emitDecisionAlert, emitSecurityEvent } from "./security-events";
 import { log } from "@/lib/observability/log";
-
-/** The event "subject" — distinguishes throttle buckets within one rule+channel. */
-function subjectOf(context: AlertEventContext): string {
-	return (
-		context.resource_id ??
-		context.job_id ??
-		context.project_id ??
-		context.connector_slug ??
-		""
-	);
-}
 
 /** The org's enabled rules that an event with this key and context matches (cached rules). */
 async function matchedRules(
@@ -107,18 +100,51 @@ export async function emitAlertEvent(
 async function deliverAlertEvent(
 	orgId: string,
 	eventKey: string,
-	context: AlertEventContext,
+	emitted: AlertEventContext,
 	options: EmitOptions = {},
 ): Promise<number> {
+	// The environment's stage and project, which rules match on (./context.ts).
+	const context = await enrichContext(emitted);
+	const subject = subjectKeyOf(context);
+	// An emit that says its condition has ENDED resolves the condition's alerts instead of raising
+	// one (lib/alerts/lifecycle.ts) — whichever rules opened them, even one edited since.
+	if (context.resolved && opensAlert(eventKey)) {
+		return (await resolveAlert(orgId, eventKey, subject, "auto", context)).deliveries;
+	}
+
 	const matched = await matchedRules(orgId, eventKey, context);
 	if (matched.length === 0) return 0;
 
 	const db = getServiceDb();
-	const subject = subjectOf(context);
 	const rows: NewAlertDelivery[] = [];
 
 	for (const rule of matched) {
 		const severity = context.severity ?? rule.severity;
+		// A signal in the alert catalogue opens (or bumps) this rule's alert for the condition. A repeat
+		// of an acknowledged or snoozed alert is counted and told to nobody; a NEW alert is always told.
+		// A notice, and an event outside the catalogue, opens none and keeps the rule's throttle.
+		let alertId: string | null = null;
+		let fresh = false;
+		if (opensAlert(eventKey)) {
+			const raised = await raiseAlert({
+				orgId,
+				ruleId: rule.id,
+				ruleKey: ruleKeyOf(rule.id),
+				signal: eventKey,
+				subjectKey: subject,
+				severity,
+				context: { ...context, severity, subject_key: subject },
+			});
+			if (!raised.notify) continue;
+			// A repeat of an open alert is told only when the rule asks for reminders and the interval
+			// has passed, or when nobody was told since it opened or woke (lib/alerts/reminders.ts).
+			// What is told is decided here, so the throttle is not asked again.
+			if (!raised.created && !reminderDue(rule.match, raised.alert.last_notified_at)) continue;
+			alertId = raised.alert.id;
+			fresh = true;
+		}
+		// A message about an alert links to it in the console unless the site linked somewhere itself.
+		const link = context.link ?? (alertId ? await alertsPageLink(orgId, alertId) : undefined);
 		const channels = await db
 			.select({
 				channel_id: alertRuleChannels.channel_id,
@@ -130,18 +156,28 @@ async function deliverAlertEvent(
 		for (const { channel_id, min_severity } of channels) {
 			// Per-channel routing floor: skip channels that only want higher severities.
 			if (min_severity && !meetsSeverity(severity, min_severity)) continue;
-			const dedupeKey = `${rule.id}:${channel_id}:${eventKey}:${subject}`;
+			// A notice about an environment is sent at most once a minute per environment, whatever the
+			// rule's throttle (alerts SPEC §6.8): its throttle key is the environment, not the subject.
+			const notice = isNotice(eventKey);
+			const dedupeKey =
+				notice && context.environment_id
+					? `${rule.id}:${channel_id}:${eventKey}:env:${context.environment_id}`
+					: `${rule.id}:${channel_id}:${eventKey}:${subject}`;
+			const windowSeconds = notice ? Math.max(rule.throttle_seconds, NOTICE_MIN_INTERVAL_SECONDS) : rule.throttle_seconds;
 			// A once-only event is held back by its latch (the insert below), not by the throttle.
 			const latchKey = options.once ? `${rule.id}:${channel_id}:${options.once}` : null;
-			if (!latchKey && (await isThrottled(rule, dedupeKey))) continue;
+			if (!latchKey && !fresh && (await isThrottled(windowSeconds, dedupeKey))) continue;
 			rows.push({
 				org_id: orgId,
 				rule_id: rule.id,
 				channel_id,
+				alert_id: alertId,
 				event_key: eventKey,
 				dedupe_key: dedupeKey,
 				latch_key: latchKey,
-				context: { ...context, severity },
+				context: alertId
+					? { ...context, severity, subject_key: subject, alert_id: alertId, ...(link ? { link } : {}) }
+					: { ...context, severity },
 				status: "pending",
 			});
 		}
@@ -155,6 +191,8 @@ async function deliverAlertEvent(
 		? await insert.onConflictDoNothing().returning()
 		: await insert.returning();
 	if (inserted.length === 0) return 0;
+	const told = [...new Set(inserted.flatMap((d) => (d.alert_id ? [d.alert_id] : [])))];
+	if (told.length > 0) await markNotified(told);
 	void dispatchDeliveries(inserted);
 	return inserted.length;
 }
@@ -162,10 +200,13 @@ async function deliverAlertEvent(
 /** The two halves of this pipeline the security path hands the advanced alerting port. */
 const PIPELINE: AlertPipeline = { matches: alertEventMatches, deliver: deliverAlertEvent };
 
-/** True if a non-dead delivery with this dedupe_key exists inside the rule's window. */
-async function isThrottled(rule: AlertRule, dedupeKey: string): Promise<boolean> {
-	if (rule.throttle_seconds <= 0) return false;
-	const since = new Date(Date.now() - rule.throttle_seconds * 1000);
+/** The least time between two notices of one rule, destination and environment. */
+const NOTICE_MIN_INTERVAL_SECONDS = 60;
+
+/** True if a non-dead delivery with this dedupe_key exists inside the last `windowSeconds`. */
+async function isThrottled(windowSeconds: number, dedupeKey: string): Promise<boolean> {
+	if (windowSeconds <= 0) return false;
+	const since = new Date(Date.now() - windowSeconds * 1000);
 	const [recent] = await getServiceDb()
 		.select({ id: alertDeliveries.id })
 		.from(alertDeliveries)

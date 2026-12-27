@@ -12,6 +12,19 @@ import { inspect } from "node:util";
 import { NextResponse } from "next/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The alert lifecycle the route drives on a job's end (lib/alerts/*): stubbed, asserted elsewhere.
+// The failure alert itself stays real (the FAILED tests below read what it emits); its environment
+// read is answered at once.
+vi.mock("@/lib/alerts/job-failure", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/alerts/job-failure")>()),
+	resolveJobSuccess: vi.fn(),
+	resolveEnvironmentDestroyed: vi.fn(),
+}));
+vi.mock("@/lib/alerts/context", () => ({ environmentFacts: vi.fn(async () => null) }));
+vi.mock("@/lib/alerts/drift-alerts", () => ({ applyDriftScan: vi.fn() }));
+vi.mock("@/lib/alerts/lifecycle", () => ({ resolveAlertSafe: vi.fn() }));
+vi.mock("@/lib/billing/runner-minutes-alert", () => ({ checkRunnerMinutesThreshold: vi.fn(async () => undefined) }));
+
 const verifyRunnerToken = vi.fn();
 vi.mock("@/lib/runners/auth", () => ({
 	verifyRunnerToken: (req: Request) => verifyRunnerToken(req),
@@ -162,8 +175,9 @@ describe("PUT /api/jobs/[id]/status — orphan_risk on interrupted apply", () =>
 		});
 		expect(res.status).toBe(200);
 
+		// The failure alert is raised once its environment's stage is read (lib/alerts/job-failure.ts).
+		await vi.waitFor(() => expect(emitAlertEventSafe.mock.calls.map((c) => c[1])).toContain("system.deploy.failed"));
 		const types = emitAlertEventSafe.mock.calls.map((c) => c[1]);
-		expect(types).toContain("system.deploy.failed");
 		expect(types).toContain("system.project.orphan_risk");
 
 		const orphanCall = emitAlertEventSafe.mock.calls.find(
@@ -187,8 +201,8 @@ describe("PUT /api/jobs/[id]/status — orphan_risk on interrupted apply", () =>
 		});
 		expect(res.status).toBe(200);
 
+		await vi.waitFor(() => expect(emitAlertEventSafe.mock.calls.map((c) => c[1])).toContain("system.deploy.failed"));
 		const types = emitAlertEventSafe.mock.calls.map((c) => c[1]);
-		expect(types).toContain("system.deploy.failed");
 		expect(types).not.toContain("system.project.orphan_risk");
 	});
 
@@ -209,6 +223,11 @@ describe("PUT /api/jobs/[id]/status — orphan_risk on interrupted apply", () =>
 	it("emits deploy_succeeded on a successful DEPLOY", async () => {
 		mockDb(true, deployJob(null));
 		await put("job-3", { status: "SUCCESS" });
+		// The success resolves the environment's failure alerts (lib/alerts/job-failure.ts).
+		const { resolveJobSuccess } = await import("@/lib/alerts/job-failure");
+		expect(resolveJobSuccess).toHaveBeenCalledWith(
+			expect.objectContaining({ orgId: "org-1", jobType: "DEPLOY", pullRequestPlan: false }),
+		);
 		expect(captureServer).toHaveBeenCalledWith(
 			"user-1",
 			"deploy_succeeded",
@@ -329,6 +348,11 @@ describe("PUT /api/jobs/[id]/status — #841 split drift", () => {
 		);
 		// infra drift → self-heal.
 		expect(maybeAutoHeal).toHaveBeenCalledWith("proj-1", "env-1");
+		// ...and "Drift detected" on the environment (lib/alerts/drift-alerts.ts).
+		const { applyDriftScan } = await import("@/lib/alerts/drift-alerts");
+		expect(applyDriftScan).toHaveBeenCalledWith(
+			expect.objectContaining({ orgId: "org-1", environmentId: "env-1", infra: { inSync: false, drifted: 2 } }),
+		);
 	});
 
 	it("reads the observation BEFORE recording the scan and asks the notifier AFTER it (#6736)", async () => {

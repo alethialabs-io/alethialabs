@@ -192,6 +192,9 @@ export async function notifyIfClusterNewlyMissing(input: {
 		job_id: input.jobId,
 		job_type: input.jobType,
 		project_id: after.projectId,
+		environment_id: input.environmentId,
+		// The environment is the condition: a redeploy or a teardown resolves it (lib/alerts/job-failure.ts).
+		subject_key: `env:${input.environmentId}`,
 	});
 	return true;
 }
