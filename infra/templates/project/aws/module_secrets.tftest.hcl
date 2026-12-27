@@ -267,6 +267,125 @@ run "no_secrets_creates_nothing" {
   }
 }
 
+run "a_password_is_generated_beside_an_explicit_value" {
+  command = plan
+
+  module {
+    source = "./modules/awssm-passgen"
+  }
+
+  variables {
+    custom_secrets = [
+      { secret_name = "fixed", length = 24, value = "caller-supplied" },
+      { secret_name = "fixed-manual", manual = true, value = "caller-supplied-too" },
+    ]
+  }
+
+  # Giving a value must not remove the entry's password instance from an existing state.
+  assert {
+    condition     = toset(keys(random_password.password)) == toset(["fixed"])
+    error_message = "An entry that is not manual keeps its generated password when it also sets a value; a manual one has none."
+  }
+}
+
+run "an_empty_value_counts_as_no_value" {
+  command = plan
+
+  module {
+    source = "./modules/awssm-passgen"
+  }
+
+  variables {
+    custom_secrets = [
+      { secret_name = "blank", length = 24, value = "" },
+      { secret_name = "blank-manual", manual = true, value = "" },
+    ]
+  }
+
+  assert {
+    condition     = nonsensitive(aws_secretsmanager_secret_version.version["blank"].secret_string == random_password.password["blank"].result)
+    error_message = "An empty value must fall through to the generated password, not store an empty secret."
+  }
+
+  assert {
+    condition     = nonsensitive(aws_secretsmanager_secret_version.version["blank-manual"].secret_string) == "editme"
+    error_message = "An empty value on a manual secret must fall through to the placeholder."
+  }
+}
+
+run "a_generated_secret_without_a_length_is_refused_at_plan" {
+  command = plan
+
+  module {
+    source = "./modules/awssm-passgen"
+  }
+
+  variables {
+    custom_secrets = [
+      { secret_name = "no-length" },
+      { secret_name = "manual-needs-none", manual = true },
+    ]
+  }
+
+  expect_failures = [var.custom_secrets]
+}
+
+run "two_secrets_cannot_share_a_name" {
+  command = plan
+
+  module {
+    source = "./modules/awssm-passgen"
+  }
+
+  variables {
+    custom_secrets = [
+      { secret_name = "api-key", length = 24 },
+      { secret_name = "api-key", length = 32 },
+    ]
+  }
+
+  expect_failures = [var.custom_secrets]
+}
+
+# A manual secret is seeded once and then belongs to the operator. The version resource follows
+# the one version it wrote, by id; a value an operator stores later is a newer version and is left
+# alone. The module (a) seeds a constant, whatever else the entry carries, and (b) leaves the
+# version's staging labels to Secrets Manager and sets no lifecycle rule. A mocked plan cannot
+# replay an out-of-band edit, so this run pins (a) as a planned value and (b) against the module
+# source.
+run "a_manual_secret_is_seeded_once_and_then_left_to_the_operator" {
+  command = plan
+
+  module {
+    source = "./modules/awssm-passgen"
+  }
+
+  variables {
+    secret_name_prefix = "pre-"
+    secret_keepers     = { vendor-token = { rotation = "2" } }
+    custom_secrets = [
+      { secret_name = "vendor-token", manual = true, length = 48, special = true, keepers = { rotation = "3" } },
+    ]
+  }
+
+  assert {
+    condition     = length(random_password.password) == 0 && nonsensitive(aws_secretsmanager_secret_version.version["vendor-token"].secret_string) == "editme"
+    error_message = "A manual secret's seeded value must be the constant placeholder: no length, keeper or other input may change it."
+  }
+
+  assert {
+    condition     = length(regexall("version_stages|ignore_changes|lifecycle", replace(file("${path.module}/main.tf"), "/(?m)#.*$/", ""))) == 0
+    error_message = "modules/awssm-passgen must not set staging labels or a lifecycle rule on the secret version: the placeholder version is written once and a newer value is left alone."
+  }
+
+  # The module returns names, ARNs and version ids only. Root outputs are stored outside the state,
+  # so a value output here would be one step from leaving it.
+  assert {
+    condition     = length(regexall("(?m)^output\\s", file("${path.module}/outputs.tf"))) == 3
+    error_message = "modules/awssm-passgen must return secret_arns, secret_names and secret_versions only, never a secret value."
+  }
+}
+
 ################################################################################
 # Through the root
 ################################################################################

@@ -126,6 +126,14 @@ mock_provider "aws" {
       version = "v1.0.0-eksbuild.1"
     }
   }
+
+  # modules/sqs-sns checks that the OIDC provider it is given is an IAM OIDC provider ARN. Needed
+  # only by the queue-role run below; the generated string is not one.
+  mock_resource "aws_iam_openid_connect_provider" {
+    defaults = {
+      arn = "arn:aws:iam::270587882865:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/MOCK"
+    }
+  }
 }
 
 # main.tf declares a SECOND aws provider (alias `virginia`, for the WAF module). mock_provider
@@ -396,6 +404,54 @@ run "a_cluster_still_creates_every_irsa_role" {
     ])
     error_message = "With a cluster AND enable_karpenter, all three karpenter outputs must resolve."
   }
+}
+
+# The optional queue role (sqs.tf) is assumed through this cluster's OIDC provider, so the root hands
+# the provider to modules/sqs-sns together with the ServiceAccounts. module_sqs_sns.tftest.hcl pins
+# the trust itself and the cluster-less refusals; this run is the wiring, with a cluster.
+run "a_cluster_gives_the_queue_role_its_oidc_provider" {
+  command = plan
+
+  variables {
+    provision_eks                 = true
+    provision_sqs                 = true
+    sqs_queues                    = { orders = {} }
+    sqs_iam_role_name             = "alethia-queues"
+    sqs_iam_role_service_accounts = ["default:orders-worker"]
+  }
+
+  assert {
+    condition     = module.sqs_dev[0].iam_role_arn == "arn:aws:iam::270587882865:role/mock"
+    error_message = "With a cluster and a ServiceAccount, sqs_iam_role_name must create the role."
+  }
+
+  assert {
+    condition     = module.eks[0].oidc_provider_arn == "arn:aws:iam::270587882865:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/MOCK"
+    error_message = "The cluster's OIDC provider is what the queue role's trust names."
+  }
+
+  # The source half: the module's inputs are not readable from a root run, so the call is read as
+  # text. It must take the provider from the cluster and the subjects from the root variable.
+  assert {
+    condition = alltrue([
+      length(regexall("sqs_iam_role_oidc_provider_arn\\s*=\\s*try\\(module\\.eks\\[0\\]\\.oidc_provider_arn, null\\) != null \\? module\\.eks\\[0\\]\\.oidc_provider_arn : \"\"", file("${path.module}/sqs.tf"))) == 1,
+      length(regexall("sqs_iam_role_service_accounts\\s*=\\s*var\\.sqs_iam_role_service_accounts\\s*\\n", file("${path.module}/sqs.tf"))) == 1,
+    ])
+    error_message = "sqs.tf must pass module.eks[0].oidc_provider_arn and var.sqs_iam_role_service_accounts to modules/sqs-sns."
+  }
+}
+
+run "a_cluster_without_a_service_account_still_refuses_the_queue_role" {
+  command = plan
+
+  variables {
+    provision_eks     = true
+    provision_sqs     = true
+    sqs_queues        = { orders = {} }
+    sqs_iam_role_name = "alethia-queues"
+  }
+
+  expect_failures = [var.sqs_iam_role_name]
 }
 
 # The GREENFIELD default, and the reason it needs its own run: `enable_karpenter` defaults to FALSE
