@@ -1,49 +1,60 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# The three list outputs are ordered by bucket_name_suffix, sorted. The *_by_suffix maps carry the
+# same values keyed by suffix, so a caller does not need to know the order.
+
 output "bucket_name" {
-  value       = values(module.s3_bucket)[*].bucket_id
-  description = "List of bucket names"
+  description = "Bucket names, one per bucket, ordered by bucket_name_suffix."
+  value       = [for suffix in sort(keys(module.s3_bucket)) : module.s3_bucket[suffix].bucket_id]
 }
 
 output "bucket_arn" {
-  value       = values(module.s3_bucket)[*].bucket_arn
-  description = "List of bucket ARNs"
+  description = "Bucket ARNs, one per bucket, ordered by bucket_name_suffix."
+  value       = [for suffix in sort(keys(module.s3_bucket)) : module.s3_bucket[suffix].bucket_arn]
 }
 
 output "regional_domain_name" {
-  value       = values(module.s3_bucket)[*].bucket_regional_domain_name
-  description = "List of regional domain names"
+  description = "Regional domain names of the buckets, for example `demo-s3-ue1-production-assets.s3.us-east-1.amazonaws.com`, ordered by bucket_name_suffix."
+  value       = [for suffix in sort(keys(module.s3_bucket)) : module.s3_bucket[suffix].bucket_regional_domain_name]
+}
+
+output "bucket_name_by_suffix" {
+  description = "Map of bucket_name_suffix to bucket name."
+  value       = { for suffix, bucket in module.s3_bucket : suffix => bucket.bucket_id }
+}
+
+output "bucket_arn_by_suffix" {
+  description = "Map of bucket_name_suffix to bucket ARN."
+  value       = { for suffix, bucket in module.s3_bucket : suffix => bucket.bucket_arn }
+}
+
+output "regional_domain_name_by_suffix" {
+  description = "Map of bucket_name_suffix to the bucket's regional domain name."
+  value       = { for suffix, bucket in module.s3_bucket : suffix => bucket.bucket_regional_domain_name }
 }
 
 output "user_enabled" {
-  value = {
-    for bucket in var.bucket_configuration : bucket.bucket_name_suffix => module.s3_bucket[bucket.bucket_name_suffix].user_enabled
-  }
-  description = "Confirms whether a user is being created for the bucket"
+  description = "Map of bucket_name_suffix to whether the bucket has its own IAM user."
+  value       = { for suffix, bucket in module.s3_bucket : suffix => bucket.user_enabled }
 }
 
 output "user_arn" {
-  value = {
-    for bucket in var.bucket_configuration : bucket.bucket_name_suffix => module.s3_bucket[bucket.bucket_name_suffix].user_arn
-  }
-  description = "The ARN of the create S3 User"
+  description = "Map of bucket_name_suffix to the IAM user's ARN; an empty string for a bucket with no user."
+  value       = { for suffix, bucket in module.s3_bucket : suffix => bucket.user_arn }
 }
 
 output "user_name" {
-  value = {
-    for bucket in var.bucket_configuration : bucket.bucket_name_suffix => module.s3_bucket[bucket.bucket_name_suffix].user_name
-  }
-  description = "The normalized IAM User Name"
+  description = "Map of bucket_name_suffix to the IAM user's name; an empty string for a bucket with no user."
+  value       = { for suffix, bucket in module.s3_bucket : suffix => bucket.user_name }
 }
 
 output "access_key_id_ssm_path" {
-  value = {
-    for bucket in var.bucket_configuration : bucket.bucket_name_suffix => module.s3_bucket[bucket.bucket_name_suffix].access_key_id_ssm_path
-  }
-  description = "The SSM Path for the S3 user's Access Key ID"
+  description = "Map of bucket_name_suffix to the SSM parameter holding the user's access key id; null when there is no user or the key is not stored in SSM."
+  value       = { for suffix, bucket in module.s3_bucket : suffix => bucket.access_key_id_ssm_path }
 }
 
 output "secret_access_key_ssm_path" {
-  value = {
-    for bucket in var.bucket_configuration : bucket.bucket_name_suffix => module.s3_bucket[bucket.bucket_name_suffix].secret_access_key_ssm_path
-  }
-  description = "The SSM Path for the S3 user's Secret Access Key"
+  description = "Map of bucket_name_suffix to the SSM parameter holding the user's secret access key; null when there is no user or the key is not stored in SSM."
+  value       = { for suffix, bucket in module.s3_bucket : suffix => bucket.secret_access_key_ssm_path }
 }

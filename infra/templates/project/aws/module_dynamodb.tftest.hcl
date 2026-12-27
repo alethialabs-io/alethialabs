@@ -403,3 +403,191 @@ run "each_table_switch_builds_only_its_own_module" {
     error_message = "ddb_global_create must not build the regional tables, whatever ddb_table_configuration holds."
   }
 }
+
+################################################################################
+# Inputs, defaults and plan-time refusals of the module
+################################################################################
+
+# Only the five key fields are given: every other field takes the same default the root gives it.
+run "a_table_with_only_its_keys_and_a_given_region_code" {
+  command = plan
+
+  module {
+    source = "./modules/dynamodb"
+  }
+
+  variables {
+    region      = "ap-southeast-5"
+    region_code = "as5"
+    environment = "production"
+    table_configuration = [
+      { table_name_suffix = "orders", hash_key = "id", hash_key_type = "S", range_key = "", range_key_type = "S" },
+      {
+        table_name_suffix      = "shared"
+        hash_key               = "id"
+        hash_key_type          = "S"
+        range_key              = ""
+        range_key_type         = "S"
+        trusted_principal_arns = []
+      },
+    ]
+  }
+
+  assert {
+    condition     = output.table_name == { orders = "ddb-as5-production-orders", shared = "ddb-as5-production-shared" }
+    error_message = "region_code, when given, is the code in a regional table name. Got ${jsonencode(output.table_name)}."
+  }
+
+  assert {
+    condition     = output.table_deletion_protection == { orders = false, shared = false }
+    error_message = "Deletion protection defaults to off."
+  }
+
+  assert {
+    condition     = length(module.dynamodb_kms) == 0 && length(null_resource.replica_deletion_protection) == 0
+    error_message = "By default a table gets no key and, being regional, no replica marker."
+  }
+
+  assert {
+    condition     = length(aws_dynamodb_resource_policy.dynamodb_table) == 0
+    error_message = "An empty trusted_principal_arns list makes no resource policy."
+  }
+}
+
+run "a_region_without_a_code_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/dynamodb"
+  }
+
+  variables {
+    region              = "ap-southeast-5"
+    environment         = "production"
+    table_configuration = []
+  }
+
+  expect_failures = [var.region]
+}
+
+run "replicas_on_a_regional_table_are_refused" {
+  command = plan
+
+  module {
+    source = "./modules/dynamodb"
+  }
+
+  variables {
+    region      = "us-east-1"
+    environment = "production"
+    table_configuration = [
+      { table_name_suffix = "orders", hash_key = "id", hash_key_type = "S", range_key = "", range_key_type = "S", replicas = ["eu-west-1"] },
+    ]
+  }
+
+  expect_failures = [var.table_configuration]
+}
+
+run "a_global_table_without_replicas_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/dynamodb"
+  }
+
+  variables {
+    region      = "us-east-1"
+    environment = "production"
+    table_configuration = [
+      { table_name_suffix = "sessions", table_type = "global", hash_key = "id", hash_key_type = "S", range_key = "", range_key_type = "S" },
+    ]
+  }
+
+  expect_failures = [var.table_configuration]
+}
+
+run "using_a_key_that_is_not_created_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/dynamodb"
+  }
+
+  variables {
+    region      = "us-east-1"
+    environment = "production"
+    table_configuration = [
+      { table_name_suffix = "ledger", hash_key = "id", hash_key_type = "S", range_key = "", range_key_type = "S", custom_kms_key_use = true },
+    ]
+  }
+
+  expect_failures = [var.table_configuration]
+}
+
+run "a_repeated_suffix_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/dynamodb"
+  }
+
+  variables {
+    region      = "us-east-1"
+    environment = "production"
+    table_configuration = [
+      { table_name_suffix = "orders", hash_key = "id", hash_key_type = "S", range_key = "", range_key_type = "S" },
+      { table_name_suffix = "orders", hash_key = "id", hash_key_type = "S", range_key = "", range_key_type = "S" },
+    ]
+  }
+
+  expect_failures = [var.table_configuration]
+}
+
+run "an_unknown_key_type_or_table_type_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/dynamodb"
+  }
+
+  variables {
+    region      = "us-east-1"
+    environment = "production"
+    table_configuration = [
+      { table_name_suffix = "orders", table_type = "multi", hash_key = "id", hash_key_type = "string", range_key = "", range_key_type = "S" },
+    ]
+  }
+
+  expect_failures = [var.table_configuration]
+}
+
+run "the_nested_key_module_without_trusted_principals" {
+  command = plan
+
+  module {
+    source = "./modules/dynamodb/modules/kms-dynamodb"
+  }
+
+  variables {
+    kms_key_alias = "alias/ddb-ue1-production-staged"
+  }
+
+  assert {
+    condition     = aws_kms_alias.kms_dynamodb.name == "alias/ddb-ue1-production-staged" && aws_kms_key.kms_dynamodb.enable_key_rotation
+    error_message = "The key module plans with no trusted principals."
+  }
+}
+
+run "the_nested_key_module_refuses_an_aws_alias" {
+  command = plan
+
+  module {
+    source = "./modules/dynamodb/modules/kms-dynamodb"
+  }
+
+  variables {
+    kms_key_alias = "alias/aws/dynamodb"
+  }
+
+  expect_failures = [var.kms_key_alias]
+}
