@@ -186,10 +186,11 @@ describe("requestEmailCode", () => {
 });
 
 describe("requestEmailCode limits", () => {
-	const perAddress = EMAIL_STEP_LIMITS["request-address"];
+	const perAddress = EMAIL_STEP_LIMITS["request-address-network"];
+	const perMailbox = EMAIL_STEP_LIMITS["request-mailbox"];
 	const perNetwork = EMAIL_STEP_LIMITS["request-network"];
 
-	it("refuses an address over its limit, sending and reading nothing", async () => {
+	it("refuses an address over its limit on one network, sending and reading nothing", async () => {
 		mockDb([]);
 		for (let i = 0; i < perAddress; i++) {
 			expect(await requestEmailCode({ email: "flood@test.dev", mode: "login" })).toEqual({
@@ -207,6 +208,55 @@ describe("requestEmailCode limits", () => {
 		expect(result).toEqual({ outcome: "rate-limited" });
 		expect(sendNoAccountEmail).not.toHaveBeenCalled();
 		expect(getServiceDb).not.toHaveBeenCalled();
+	});
+
+	it("does not let requests from one network refuse the address on another", async () => {
+		mockDb([{ id: "user-1" }]);
+		h.ip = "198.51.100.66"; // someone else, asking for the owner's address
+		for (let i = 0; i <= perAddress; i++) await requestEmailCode({ email: "owner@test.dev", mode: "login" });
+		expect((await requestEmailCode({ email: "owner@test.dev", mode: "login" })).outcome).toBe("rate-limited");
+
+		h.ip = "203.0.113.50"; // the owner
+		expect((await requestEmailCode({ email: "owner@test.dev", mode: "login" })).outcome).toBe("send-otp");
+	});
+
+	it("bounds the mail one mailbox is sent across networks and +tags, without refusing anyone", async () => {
+		mockDb([]);
+		for (let i = 0; i < perMailbox; i++) {
+			h.ip = `198.51.100.${i + 1}`;
+			expect((await requestEmailCode({ email: `inbox+${i}@test.dev`, mode: "login" })).outcome).toBe("no-account");
+		}
+		await runAfterResponse();
+		vi.mocked(sendNoAccountEmail).mockClear();
+
+		// Over the ceiling the answer does not change; the email is just not sent.
+		h.ip = "198.51.100.200";
+		expect((await requestEmailCode({ email: "inbox+new@test.dev", mode: "login" })).outcome).toBe("no-account");
+		await runAfterResponse();
+		expect(sendNoAccountEmail).not.toHaveBeenCalled();
+		// A different mailbox is untouched.
+		expect((await requestEmailCode({ email: "other@test.dev", mode: "login" })).outcome).toBe("no-account");
+		await runAfterResponse();
+		expect(sendNoAccountEmail).toHaveBeenCalledTimes(1);
+	});
+
+	it("looks the account up by the address as typed, never by its mailbox", async () => {
+		const { whereSpy } = mockDb([]);
+		await requestEmailCode({ email: "Someone+Tag@test.dev", mode: "login" });
+		await runAfterResponse();
+
+		expect(whereSpy).toHaveBeenCalledTimes(1);
+		expect(sendNoAccountEmail).toHaveBeenCalledWith("someone+tag@test.dev", "https://app.test/signup");
+	});
+
+	it("never lets requests for an inbox from elsewhere refuse a registered owner", async () => {
+		mockDb([{ id: "user-1" }]);
+		for (let i = 0; i < perMailbox * 2; i++) {
+			h.ip = `198.51.100.${i + 1}`;
+			await requestEmailCode({ email: "owner@test.dev", mode: "login" });
+		}
+		h.ip = "203.0.113.50";
+		expect((await requestEmailCode({ email: "owner@test.dev", mode: "login" })).outcome).toBe("send-otp");
 	});
 
 	it("answers a registered and an unregistered address the same once over the limit", async () => {
