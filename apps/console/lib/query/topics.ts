@@ -131,6 +131,7 @@ export const TOPIC_KEYS = {
 		orpc.jobs.logFind.key(),
 		orpc.jobs.logWindow.key(),
 		orpc.jobs.approvalReview.key(),
+		orpc.jobs.related.key(),
 		orpc.jobs.project.key(),
 		["jobs"],
 		orpc.workspace.recentJobs.key(),
