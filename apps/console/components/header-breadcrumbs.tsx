@@ -85,18 +85,23 @@ function reviewOf(pathname: string): { id: string; kind: "approval" | "access" }
 }
 
 /**
- * The title of the request a full review is about, read from the same cache entry the page reads (so no
- * second fetch); `fallback` until it is loaded or when it cannot be read. Mounted only on a review route.
+ * The title of the request a full review is about; `fallback` until it is loaded or when it cannot be
+ * read. Mounted only on a review route.
  *
- * `fallback` until hydration, too. The page's read is dehydrated by the PAGE's `HydrationBoundary`,
- * which sits below this header. On the server the header can render once that boundary has filled the
- * shared cache, and print the title; the hydrating browser reaches the header first, finds no entry and
- * prints the fallback. A text mismatch there is React #418, and React then throws the server HTML away
- * and renders the page again from its loading state. The audit read exactly that on both review routes
- * (R6 #418, B1 held render = loading), and on no other approvals route, the only ones without this crumb.
+ * The read is not even CREATED until hydration. This header renders above the page, and the page's
+ * request read is dehydrated by the page's own `HydrationBoundary`. A `useQuery` here, enabled or not,
+ * builds that query in the cache first; the boundary then finds it already there and, by TanStack's
+ * rule for existing queries, hydrates it in an effect instead of during render. So the hydrating page
+ * rendered its loading state over server HTML that held the request: React #418 on both review routes,
+ * and a first paint that was a skeleton (R6 and B1 in the UI audit).
  */
 function ReviewCrumbName({ review, fallback }: { review: { id: string; kind: "approval" | "access" }; fallback: string }) {
 	const hydrated = useHydrated();
+	return hydrated ? <ReviewCrumbTitle review={review} fallback={fallback} /> : fallback;
+}
+
+/** {@link ReviewCrumbName} once hydrated: reads the same cache entry the page reads, so no second fetch. */
+function ReviewCrumbTitle({ review, fallback }: { review: { id: string; kind: "approval" | "access" }; fallback: string }) {
 	const words = useApprovalWords();
 	const { data: approval } = useQuery({
 		...orpc.approvals.get.queryOptions({ input: { id: review.id } }),
@@ -108,7 +113,6 @@ function ReviewCrumbName({ review, fallback }: { review: { id: string; kind: "ap
 		enabled: review.kind === "access",
 		retry: false,
 	});
-	if (!hydrated) return fallback;
 	if (review.kind === "approval") return approval?.approval.id === review.id ? approvalTitle(approval.approval, words) : fallback;
 	return change?.request.id === review.id ? change.request.feature_label : fallback;
 }
