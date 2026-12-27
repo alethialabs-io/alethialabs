@@ -88,6 +88,7 @@ var govFormLeafTakesInput = map[string]bool{
 	"alethia alerts list":               false,
 	"alethia alerts create":             true,
 	"alethia alerts delete":             true,
+	"alethia alerts activity":           false,
 	"alethia alerts open":               false,
 	"alethia alerts show":               true,
 	"alethia channels list":             false,
