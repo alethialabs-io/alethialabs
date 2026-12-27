@@ -5,6 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { authorizeCli } from "@/lib/authz/guard";
+import { clusterEnvironmentJoin, clusterRegion } from "@/lib/cli/cluster-placement";
 import { cliMayActOnProject } from "@/lib/cli/project-access";
 import { cliJson } from "@/lib/cli/respond";
 import { type KubeconfigAccess, readKubeconfigAccess } from "@/lib/clusters/kubeconfig-access";
@@ -66,7 +67,7 @@ export async function GET(
 				updated_at: projectCluster.updated_at,
 				project_name: projects.project_name,
 				environment: projectEnvironments.name,
-				region: projects.region,
+				region: clusterRegion,
 				// Internal — used for the gitops read, stripped from the response.
 				project_id: projectCluster.project_id,
 				environment_id: projectCluster.environment_id,
@@ -83,13 +84,7 @@ export async function GET(
 					sql`coalesce(${projectCluster.cloud_identity_id}, ${projects.cloud_identity_id})`,
 				),
 			)
-			.leftJoin(
-				projectEnvironments,
-				and(
-					eq(projectEnvironments.project_id, projects.id),
-					eq(projectEnvironments.is_default, true),
-				),
-			)
+			.leftJoin(projectEnvironments, clusterEnvironmentJoin)
 			.where(and(eq(projectCluster.id, id), eq(projectCluster.org_id, actor.orgId)))
 			.limit(1);
 
