@@ -40,6 +40,7 @@ import { ApprovalChanges } from "./approval-sections";
 import { approvalTitle, requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { FullReviewLink, LinkCopy, type LinkCopyHandle } from "./link-copy";
+import { personInSentence } from "./approval-person";
 
 /** The only id shape the reads accept; anything else is "not available" without a request. */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -260,7 +261,7 @@ function PlanPane({
 		setFlash(true);
 		setTimeout(() => setFlash(false), 600);
 	};
-	const who = approval.requester_user_id === viewerId ? t("you") : (approval.requester_name ?? t("unknownPerson"));
+	const who = personInSentence({ userId: approval.requester_user_id, name: approval.requester_name }, viewerId, { you: t("you"), fallback: t("unknownPerson") });
 	// The viewer did not ask and the org's second-person rule covers it: compare with the requester.
 	const secondPerson = data.reviewKind === "second_person";
 
@@ -318,7 +319,7 @@ function PlanPane({
 							{approval.decision_reason ? (
 								<figure className="rounded-md border border-dashed p-3">
 									<figcaption className="font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
-										{t("reasonFrom", { name: approval.approver_user_id === viewerId ? t("you") : (approval.approver_name ?? t("aTeammate")) })}
+										{t("reasonFrom", { name: personInSentence({ userId: approval.approver_user_id, name: approval.approver_name }, viewerId, { you: t("you"), fallback: t("aTeammate") }) })}
 									</figcaption>
 									<blockquote className="mt-1 whitespace-pre-wrap break-words text-ui-md text-text-primary">{approval.decision_reason}</blockquote>
 								</figure>
