@@ -23,6 +23,7 @@
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { useTranslations } from "next-intl";
+import { DEFAULT_EXCEPTION_CAP_HOURS } from "@/lib/evidence/exception-policy";
 import {
 	SettingsCardFoot,
 	SettingsColumns,
@@ -48,7 +49,8 @@ function LineSkeleton({ className, bar }: { className: string; bar: string }) {
 
 /**
  * The org General page while its read is pending: Organization profile (five rows) with its Save
- * band, then the three-row Danger zone, which is the page's final layout. No title above it.
+ * band, the one-row Verification exceptions card with its own Save band, then the three-row Danger
+ * zone, which is the page's final layout. No title above it.
  */
 export function OrgGeneralSkeleton() {
 	const t = useTranslations("settings.general");
@@ -89,6 +91,26 @@ export function OrgGeneralSkeleton() {
 					</SettingsPanel>
 				</SettingsSection>
 			</SettingsColumns>
+
+			{/* `ExceptionLimitSection`: the limit's segmented control (three presets and Custom) and its Save
+			    band. The note is the default's, which is what an organization that never set one reads; a
+			    changed limit's note is the same one line. */}
+			<SettingsSection title={t("exceptionLimit.title")}>
+				<SettingsPanel>
+					<div className="py-1">
+						<SettingsField label={t("exceptionLimit.label")} hint={t("exceptionLimit.hint")}>
+							<Skeleton className="h-8 w-72 max-w-full rounded-md" />
+						</SettingsField>
+					</div>
+					<SettingsCardFoot
+						note={t("exceptionLimit.defaultNote", {
+							limit: t("exceptionLimit.days", { count: DEFAULT_EXCEPTION_CAP_HOURS / 24 }),
+						})}
+					>
+						<Skeleton className="h-8 w-16" />
+					</SettingsCardFoot>
+				</SettingsPanel>
+			</SettingsSection>
 
 			<SettingsSection title={t("sections.danger")} className="mb-0">
 				<SettingsPanel danger>

@@ -29,7 +29,7 @@ export type DriftMode = "detail" | "redeploy";
 export type ExportScope = "env" | "prod" | "all";
 
 /** The Exception window's step: the exception itself, granting one (`mode=new`), or ending it (`mode=end`). */
-export type ExceptionMode = "view" | "new" | "end";
+export type ExceptionMode = "view" | "new" | "end" | "renew";
 
 /** Everything the address says about the view. */
 export interface EvidenceView {
@@ -74,7 +74,7 @@ export function readView(params: ParamReader): EvidenceView {
 		check: isCheckKey(check) ? check : null,
 		exception: params.get("job"),
 		driftMode: params.get("mode") === "redeploy" ? "redeploy" : "detail",
-		exceptionMode: params.get("mode") === "end" ? "end" : params.get("mode") === "new" ? "new" : "view",
+		exceptionMode: exceptionModeOf(params.get("mode")),
 		exportScope: params.get("scope") === "prod" ? "prod" : params.get("scope") === "all" ? "all" : "env",
 		fromHistory: params.get("from") === "history",
 	};
@@ -98,4 +98,9 @@ export function closePatch(): ParamPatch {
 /** Opens a window, replacing whatever was open. Extra params are the window's own (`phase`, `job`, …). */
 export function openPatch(open: ModalKey, extra: ParamPatch = {}): ParamPatch {
 	return { ...closePatch(), open, ...extra };
+}
+
+/** The Exception window's step from its `mode` param; anything unknown is the view. */
+function exceptionModeOf(mode: string | null): ExceptionMode {
+	return mode === "end" || mode === "new" || mode === "renew" ? mode : "view";
 }

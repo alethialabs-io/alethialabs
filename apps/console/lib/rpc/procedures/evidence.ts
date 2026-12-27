@@ -11,9 +11,15 @@ import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
 import { type EvidenceWaiversPage, queryEvidenceWaiversPage } from "@/lib/queries/evidence";
 import { type EvidenceFindings, queryEnvironmentFindings } from "@/lib/queries/evidence-findings";
+import { getPdp } from "@/lib/authz";
+import { getServiceDb, withActorScope } from "@/lib/db";
+import { user } from "@/lib/db/schema";
+import { type PendingRenewal, readExceptionPolicy, readPendingRenewal } from "@/lib/evidence/pending-exception";
+import { eq } from "drizzle-orm";
 import {
 	environmentVisible,
 	type EvidenceDriftCheck,
+	visibleEnvironmentProject,
 	type EvidenceHistoryPage,
 	queryEvidenceDriftChecks,
 	queryEvidenceHistoryPage,
@@ -184,6 +190,72 @@ export async function readEnvironmentDriftChecks(input: z.infer<typeof driftChec
 	};
 }
 
+/** What the exception windows need beyond the page row: the org's limit and a waiting renewal. */
+export interface ExceptionContext {
+	/** The environment this answered for: set only when it is the reader's to see. */
+	environmentId: string | null;
+	/** The longest an exception may run in this organization, in hours (S4: the owner's setting, else 168). */
+	capHours: number;
+	/**
+	 * The reader holds `deploy` on the environment's project: granting, renewing and ending its
+	 * exceptions are theirs. Asked quietly; false when no environment was named or it is not visible.
+	 */
+	canDeploy: boolean;
+	/** The renewal the environment's next deploy will carry, with its author's name; null when none waits. */
+	renewal: (PendingRenewal & { byName: string | null }) | null;
+}
+
+/** The environment an exception window is about; omitted for the org's limit alone. */
+const exceptionContextInput = z.object({ environmentId: z.string().uuid().optional() });
+
+/**
+ * The exception windows' read: the org's limit, and the renewal waiting on `environmentId` — only when
+ * that environment is one the reader may view (the page's visibility); otherwise no renewal.
+ */
+export async function readExceptionContext(input: z.infer<typeof exceptionContextInput>): Promise<ExceptionContext> {
+	const actor = await currentActor();
+	const projectId = input.environmentId
+		? await visibleEnvironmentProject(actor.orgId, await viewableProjectIds(actor), input.environmentId)
+		: null;
+	const visible = projectId !== null;
+	const canDeploy = projectId ? (await getPdp().can(actor, "deploy", { type: "project", id: projectId })).allowed : false;
+	const { policy, renewal } = await withActorScope(actor, async (tx) => ({
+		policy: await readExceptionPolicy(tx, actor.orgId),
+		renewal: visible && input.environmentId ? await readPendingRenewal(tx, input.environmentId) : null,
+	}));
+	let byName: string | null = null;
+	if (renewal) {
+		const [person] = await getServiceDb().select({ name: user.name }).from(user).where(eq(user.id, renewal.by)).limit(1);
+		byName = person?.name ?? null;
+	}
+	return {
+		environmentId: visible && input.environmentId ? input.environmentId : null,
+		capHours: policy.capHours,
+		canDeploy,
+		renewal: renewal ? { ...renewal, byName } : null,
+	};
+}
+
+/** The settings card's answer: the stored limit, the one in force, and whether the viewer may change it. */
+export interface ExceptionPolicyRead {
+	/** The owner's choice; null when none was made (the default applies). */
+	maxHours: number | null;
+	capHours: number;
+	updatedAt: string | null;
+	/** The viewer holds `org:manage_exceptions`. Asked quietly, recorded nowhere. */
+	canManage: boolean;
+}
+
+/** The organization's exception limit for the settings card. Needs `org:view`. */
+export async function readExceptionPolicySettings(): Promise<ExceptionPolicyRead> {
+	const actor = await authorize("view", { type: "org" });
+	const [policy, can] = await Promise.all([
+		withActorScope(actor, (tx) => readExceptionPolicy(tx, actor.orgId)),
+		getPdp().can(actor, "manage_exceptions", { type: "org" }),
+	]);
+	return { ...policy, canManage: can.allowed };
+}
+
 /**
  * The evidence domain's reads (ADR 0005 D1, #6126). `page` backs `/{org}/~/evidence`'s posture
  * table, keyset-paged (#7755): the route prefetches its first page in-process for the link's filters
@@ -196,4 +268,6 @@ export const evidenceRouter = {
 	findings: query.input(evidenceFindingsInput).handler(({ input }) => readEnvironmentFindings(input)),
 	history: query.input(evidenceHistoryInput).handler(({ input }) => readEnvironmentHistory(input)),
 	driftChecks: query.input(driftChecksInput).handler(({ input }) => readEnvironmentDriftChecks(input)),
+	exceptionContext: query.input(exceptionContextInput).handler(({ input }) => readExceptionContext(input)),
+	exceptionPolicy: query.handler(() => readExceptionPolicySettings()),
 };

@@ -62,7 +62,9 @@ function outline(root: Element, orgName: string) {
 			};
 		}),
 		saveNote: words(section.querySelector(".bg-surface-sunken.border-t > span")),
-		dangerRows: [...section.querySelectorAll('[role="group"]')].map((group) => ({
+		// A danger row is a group NAMED by its title (`aria-labelledby`); a segmented control is a group
+		// too, but labelled by `aria-label`, and is a control, not a row.
+		dangerRows: [...section.querySelectorAll('[role="group"][aria-labelledby]')].map((group) => ({
 			title: words(group.querySelector("[id]")),
 			description: words(group.querySelector(".max-w-\\[52ch\\]")).replace(orgName, "").replace(/\s+/g, " "),
 		})),
@@ -84,6 +86,7 @@ describe("OrgGeneralSkeleton — the form's layout while the read is pending", (
 		const inColumns = (wrapper: string | null) => wrapper?.includes("lg:grid-cols-2") ?? false;
 		expect(formOutline.map((s) => [s.heading, inColumns(s.wrapper), s.rows.length, s.dangerRows.length])).toEqual([
 			["Organization profile", true, 5, 0],
+			["Verification exceptions", false, 1, 0],
 			["Danger zone", false, 0, 3],
 		]);
 	});

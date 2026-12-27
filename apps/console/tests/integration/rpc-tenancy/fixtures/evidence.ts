@@ -5,7 +5,7 @@
 // lane adding a read edits only its own feature's file (#8859); ../registry.ts composes them, and
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
-import { type TenancyFeature, envOf, field, hasRow, listsEnvironment } from "../kit";
+import { type TenancyFeature, envOf, field, hasRow, listsEnvironment, numberField } from "../kit";
 
 /** The `evidence.*` procedures' fixtures. */
 export const feature: TenancyFeature = {
@@ -47,6 +47,19 @@ export const feature: TenancyFeature = {
 			kind: "by-id",
 			input: (s, org) => ({ environmentId: envOf(s, org) }),
 			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
+		},
+		// The Exception window's read (S4): the org's limit and the environment's waiting renewal,
+		// addressed by the environment. It names the environment only when the reader may see it.
+		"evidence.exceptionContext": {
+			kind: "by-id",
+			input: (s, org) => ({ environmentId: envOf(s, org) }),
+			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
+		},
+		// The settings card's read of the org's exception limit (S4): X allows 48 hours, Y 720.
+		"evidence.exceptionPolicy": {
+			kind: "org-scoped",
+			input: undefined,
+			markers: (out) => ({ x: numberField(out, "maxHours") === 48, y: numberField(out, "maxHours") === 720 }),
 		},
 	},
 };

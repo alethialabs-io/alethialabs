@@ -53,6 +53,7 @@ vi.mock("@/app/server/actions/org-settings", () => ({
 	saveOrgGeneral: vi.fn(),
 	deleteOrganization: vi.fn(),
 }));
+vi.mock("@/app/server/actions/exception-policy", () => ({ setExceptionPolicyAction: vi.fn() }));
 vi.mock("@/app/server/actions/preview", () => ({
 	savePreviewConfig: vi.fn(),
 }));
