@@ -79,6 +79,13 @@ export function renderJobPane(
 	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: PANE_JOB_ID } }), job as never);
 	client.setQueryData(orpc.jobs.logsHead.queryKey({ input: { id: PANE_JOB_ID } }), { lines: [], lastId: 0, final: true });
 	client.setQueryData(orpc.jobs.changes.queryKey({ input: { id: PANE_JOB_ID } }), options.changes ?? null);
+	client.setQueryData(orpc.jobs.related.queryKey({ input: { id: PANE_JOB_ID } }), {
+		typical_seconds: null,
+		typical_runs: 0,
+		rerun_of: null,
+		rerun_as: null,
+		chain: [],
+	});
 	const invalidate = vi.spyOn(client, "invalidateQueries");
 	const onQueued = vi.fn();
 	const view = render(
