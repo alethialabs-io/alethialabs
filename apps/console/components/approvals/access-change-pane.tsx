@@ -24,7 +24,7 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 import { Clock, Lock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { type Ref, type RefObject, useId, useImperativeHandle, useState } from "react";
+import { type Ref, type RefObject, useId, useImperativeHandle, useRef, useState } from "react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useSecondsClock } from "@/components/jobs/columns";
 import {
@@ -39,6 +39,7 @@ import type { AccessChangeItem } from "@/lib/approvals/access-change/read";
 import type { AccessChangeSheet } from "@/lib/approvals/access-change/rpc";
 import { orpc } from "@/lib/rpc/client";
 import { ACCESS_CHANGE_STATUS, changeLines } from "./access-change-vocabulary";
+import { ReauthCallout, ReauthRefusedDialog, signInAgain, useDenyDraft, useReauthReturn, useSignInAge } from "./approval-reauth";
 import { remainingAt } from "./approval-remaining";
 import { APPROVE_GUARD_MS, type DecisionHandle, DenyForm } from "./approval-decision";
 import { ApprovalDigest } from "./approval-digest";
@@ -237,22 +238,40 @@ function AccessDecision({
 	const now = useSecondsClock();
 	const left = now === null ? null : remainingAt(request.expires_at, now);
 	const blockId = useId();
-	const [denying, setDenying] = useState(false);
+	// Sign in again (§4–§5), as on a plan approval: known before the click, or refused at it.
+	const signIn = useSignInAge(data.sessionFreshUntil);
+	useReauthReturn(request.id, data.sessionFreshUntil);
+	const kept = useDenyDraft(request.id);
+	const reasonRef = useRef("");
+	const [refusedAtClick, setRefusedAtClick] = useState(false);
+	const [reauthRefused, setReauthRefused] = useState(false);
+	const [denyingNow, setDenying] = useState(false);
+	const denying = denyingNow || kept.draft !== null;
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const decide = useActionMutation(decideAccessChangeRequest, {
 		invalidates: [orpc.approvals.key()],
 		onRefusal: (error) => {
+			if ("code" in error && error.code === "reauthentication_required") {
+				setReauthRefused(true);
+				setRefusedAtClick(true);
+				return;
+			}
 			setRefusal(error.message);
 			setDenying(false);
+			kept.clear();
 		},
 		onSuccess: (_data, variables) => {
 			setDenying(false);
+			kept.clear();
 			onDecided(variables.decision);
 		},
 	});
 	const expired = left?.expired === true;
-	const mayApprove = canDecide && approveBlock === null && !expired;
-	const mayDeny = canDecide && !expired;
+	const needsReauth = signIn.stale || reauthRefused;
+	const mayApprove = canDecide && approveBlock === null && !expired && !needsReauth;
+	const mayDeny = canDecide && !expired && !needsReauth;
+	/** Leaves to sign in, keeping a typed denial reason for when the person is back. */
+	const goSignIn = () => void signInAgain(request.id, denying ? reasonRef.current : null);
 	useImperativeHandle(handleRef, () => ({
 		approve: () => {
 			if (!mayApprove || decide.isPending) return;
@@ -292,13 +311,28 @@ function AccessDecision({
 			</div>
 		);
 	}
+	if (needsReauth) {
+		return (
+			<>
+				<ReauthCallout signedInAt={signIn.signedInAt} onSignIn={goSignIn} />
+				<ReauthRefusedDialog open={refusedAtClick} onOpenChange={setRefusedAtClick} onSignIn={goSignIn} />
+			</>
+		);
+	}
 	if (denying) {
 		return (
 			<DenyForm
 				requester={request.requester_name}
 				via={via}
 				pending={decide.isPending}
-				onBack={() => setDenying(false)}
+				defaultReason={kept.draft ?? ""}
+				onReasonChange={(reason) => {
+					reasonRef.current = reason;
+				}}
+				onBack={() => {
+					setDenying(false);
+					kept.clear();
+				}}
 				onSubmit={(reason) => decide.submit({ id: request.id, decision: "reject", reason })}
 			/>
 		);
