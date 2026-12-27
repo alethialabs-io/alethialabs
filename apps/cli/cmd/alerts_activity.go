@@ -86,8 +86,8 @@ var deliveryColumns = []string{"ID", "Status", "Event", "Destination", "Attempts
 // deliveriesQueryFrom validates the flags into a query. No --status is every status.
 func deliveriesQueryFrom(cmd *cobra.Command) (deliveriesQuery, error) {
 	status := []string{}
-	if cmd.Flags().Changed("status") &&
-		!(len(deliveriesStatusFlag) == 1 && strings.EqualFold(strings.TrimSpace(deliveriesStatusFlag[0]), approvalsEveryStatus)) {
+	every := len(deliveriesStatusFlag) == 1 && strings.EqualFold(strings.TrimSpace(deliveriesStatusFlag[0]), approvalsEveryStatus)
+	if cmd.Flags().Changed("status") && !every {
 		var err error
 		if status, err = closedValues("status", deliveriesStatusFlag, deliveryStatuses); err != nil {
 			return deliveriesQuery{}, err
