@@ -165,14 +165,14 @@ export async function getOrgUsage(): Promise<UsageReport> {
 
 // ── Resource counts ───────────────────────────────────────────────────────────────────────────────
 
-/** Point-in-time resource counts for the active org's Usage page (read-only; any member). */
+/** Resource counts for the active org's Usage page, over the projects the caller may view (read-only; any member). */
 export type ResourceCountsReport = ResourceCounts;
 
 /** Projects / clusters counts + estimated spend under management for the active org. */
 export async function getResourceCounts(): Promise<ResourceCountsReport> {
 	const actor = await currentActor();
 	if (actor.orgId === actor.userId) refusePersonalScope();
-	return queryResourceCounts(actor.orgId);
+	return queryResourceCounts(actor);
 }
 
 // ── Usage over time ───────────────────────────────────────────────────────────────────────────────
