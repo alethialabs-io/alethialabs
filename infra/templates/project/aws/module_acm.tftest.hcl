@@ -123,6 +123,26 @@ run "a_certificate_is_dns_validated_in_the_given_zone" {
   }
 }
 
+# An empty name or an empty zone used to plan cleanly and fail in the middle of the apply. Both are
+# refused before anything is planned.
+run "an_empty_domain_name_or_zone_is_refused_at_plan" {
+  command = plan
+
+  module {
+    source = "./modules/acm"
+  }
+
+  variables {
+    domain_name = ""
+    r53_zone_id = ""
+  }
+
+  expect_failures = [
+    var.domain_name,
+    var.r53_zone_id,
+  ]
+}
+
 ################################################################################
 # Through the root
 ################################################################################

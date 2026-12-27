@@ -18,7 +18,7 @@ provisioned.
 | Cloud | knobs | reachable | settable (offered) | declared-and-dead |
 |---|---:|---:|---:|---:|
 | alibaba | 67 | 46 | 11 | 1 |
-| aws | 170 | 134 | 63 | 0 |
+| aws | 171 | 134 | 63 | 0 |
 | azure | 101 | 74 | 33 | 1 |
 | civo | 18 | 16 | 2 | 1 |
 | gcp | 110 | 90 | 38 | 0 |
@@ -43,7 +43,7 @@ by no resource or module argument — the shape a raw variable count cannot tell
 | network | 1 / 6 | 3 / 6 | 0 / 5 | 0 / 4 | 2 / 7 | 0 / 6 |
 | nosql | 0 / 2 | 8 / 20 | 1 / 10 | — | 2 / 4 | — |
 | platform | 0 / 9 | 0 / 21 | 0 / 10 | 0 / 1 | 0 / 10 | 0 / 5 |
-| queue | 0 / 2 | 0 / 4 | 0 / 3 | — | 0 / 2 | — |
+| queue | 0 / 2 | 0 / 5 | 0 / 3 | — | 0 / 2 | — |
 | registry | 0 / 7 | 10 / 15 | 2 / 3 | — | 0 / 6 | — |
 | secret | 0 / 1 | 3 / 11 | 0 / 8 | — | 0 / 7 | — |
 | topic | 0 / 1 | 0 / 1 | 0 / 1 | — | 0 / 4 | — |

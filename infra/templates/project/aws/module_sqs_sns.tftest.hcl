@@ -14,13 +14,10 @@
 # else. The resource addresses asserted on are part of the contract: they are the addresses every
 # existing state holds.
 #
-# What a mocked plan cannot show: the two `aws_iam_policy_document` data sources (the role's trust
-# policy and the queue/topic access policy) return the mock's JSON, so their statements are not
-# asserted here.
-#
-# The IAM user path (`sqs_username`) is not loaded on its own: with a user, the module's
-# `secret_key` output carries a sensitive value without being marked sensitive, which a root module
-# may not do. It is asserted through the root instead.
+# The two `aws_iam_policy_document` data sources (the role's trust policy and the queue/topic access
+# policy) return the mock's JSON, so a plan cannot show the rendered documents. Their runs assert
+# what each document is built from instead: its statements, principals, actions, resources and
+# conditions.
 
 mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
@@ -285,8 +282,8 @@ run "a_topic_and_its_subscribed_queue" {
   }
 
   assert {
-    condition     = aws_sns_topic.sns_topic["events"].name == "events_production" && aws_sns_topic.sns_topic["ledger"].name == "ledger_production"
-    error_message = "A topic is named '<key>_<environment>'."
+    condition     = aws_sns_topic.sns_topic["events"].name == "events_production" && aws_sns_topic.sns_topic["ledger"].name == "ledger_production.fifo"
+    error_message = "A topic is named '<key>_<environment>', with '.fifo' appended for a FIFO topic."
   }
 
   assert {
@@ -343,11 +340,13 @@ run "the_optional_role_is_named_by_its_input" {
   }
 
   variables {
-    environment       = "production"
-    sqs_iam_role_name = "alethia-queues"
-    global_tags       = { team = "platform" }
-    sqs_queues        = { orders = {} }
-    sns_topics        = {}
+    environment                    = "production"
+    sqs_iam_role_name              = "alethia-queues"
+    sqs_iam_role_oidc_provider_arn = "arn:aws:iam::270587882865:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
+    sqs_iam_role_service_accounts  = ["default:orders-worker"]
+    global_tags                    = { team = "platform" }
+    sqs_queues                     = { orders = {} }
+    sns_topics                     = {}
   }
 
   assert {
@@ -376,6 +375,319 @@ run "the_optional_role_is_named_by_its_input" {
   }
 }
 
+run "the_queue_policy_admits_only_the_subscribed_topic" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment = "production"
+    sqs_queues  = { orders = { sns_topic_name = "events" } }
+    sns_topics  = { events = {} }
+  }
+
+  # Every mocked topic shares one ARN, so this run has one topic: the ARN in the condition is then
+  # the subscribed topic's and nothing else's.
+  assert {
+    condition = jsondecode(aws_sqs_queue_policy.sqs_sns_policy["orders"].policy).Statement[0].Condition == {
+      ArnEquals = { "aws:SourceArn" = aws_sns_topic.sns_topic["events"].arn }
+    }
+    error_message = "The queue policy must limit SNS delivery to the topic the queue is subscribed to (ArnEquals on aws:SourceArn)."
+  }
+}
+
+run "the_role_trust_names_one_oidc_provider_and_its_service_accounts" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment                    = "production"
+    sqs_iam_role_name              = "alethia-queues"
+    sqs_iam_role_oidc_provider_arn = "arn:aws:iam::270587882865:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
+    sqs_iam_role_service_accounts  = ["default:orders-worker", "billing:invoicer"]
+    sqs_queues                     = { orders = {} }
+    sns_topics                     = {}
+  }
+
+  # The mocked provider returns its own JSON for a policy document, so the trust is asserted on
+  # what the document is BUILT from: its statements, principals and conditions.
+  assert {
+    condition     = length(data.aws_iam_policy_document.assume.statement) == 1
+    error_message = "The role trust holds exactly one statement."
+  }
+
+  assert {
+    condition     = data.aws_iam_policy_document.assume.statement[0].effect == "Allow" && data.aws_iam_policy_document.assume.statement[0].actions == toset(["sts:AssumeRoleWithWebIdentity"])
+    error_message = "The role is assumed by web identity only."
+  }
+
+  assert {
+    condition = [
+      for p in data.aws_iam_policy_document.assume.statement[0].principals : { type = p.type, identifiers = p.identifiers }
+      ] == [{
+        type        = "Federated"
+        identifiers = toset(["arn:aws:iam::270587882865:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"])
+    }]
+    error_message = "The only principal is the one OIDC provider given in sqs_iam_role_oidc_provider_arn."
+  }
+
+  assert {
+    condition = {
+      for c in data.aws_iam_policy_document.assume.statement[0].condition : c.variable => { test = c.test, values = toset(c.values) }
+      } == {
+      "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:sub" = {
+        test   = "StringEquals"
+        values = toset(["system:serviceaccount:default:orders-worker", "system:serviceaccount:billing:invoicer"])
+      }
+      "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:aud" = {
+        test   = "StringEquals"
+        values = toset(["sts.amazonaws.com"])
+      }
+    }
+    error_message = "The trust must require, by exact match, the token's subject to be one of the listed ServiceAccounts and its audience to be sts.amazonaws.com, both keyed on the provider's issuer."
+  }
+}
+
+run "an_issuer_given_explicitly_is_used_without_its_scheme" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment                    = "production"
+    sqs_iam_role_name              = "alethia-queues"
+    sqs_iam_role_oidc_provider_arn = "arn:aws:iam::270587882865:oidc-provider/oidc.example.com/clusters/a"
+    sqs_iam_role_oidc_issuer       = "https://oidc.example.com/clusters/a"
+    sqs_iam_role_service_accounts  = ["default:orders-worker"]
+    sqs_queues                     = { orders = {} }
+    sns_topics                     = {}
+  }
+
+  assert {
+    condition = toset([for c in data.aws_iam_policy_document.assume.statement[0].condition : c.variable]) == toset([
+      "oidc.example.com/clusters/a:sub",
+      "oidc.example.com/clusters/a:aud",
+    ])
+    error_message = "sqs_iam_role_oidc_issuer keys the trust conditions, with any https:// prefix removed."
+  }
+}
+
+run "without_a_role_the_trust_document_is_empty" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment = "production"
+    sqs_queues  = { orders = {} }
+    sns_topics  = {}
+  }
+
+  assert {
+    condition     = length(data.aws_iam_policy_document.assume.statement) == 0
+    error_message = "With no role there is nothing to trust: the document must hold no statement."
+  }
+}
+
+run "a_role_without_a_provider_or_service_accounts_is_refused_at_plan" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment       = "production"
+    sqs_iam_role_name = "alethia-queues"
+    sqs_queues        = { orders = {} }
+    sns_topics        = {}
+  }
+
+  expect_failures = [var.sqs_iam_role_name]
+}
+
+run "a_pattern_is_not_a_service_account_or_a_provider" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment                    = "production"
+    sqs_iam_role_name              = "alethia-queues"
+    sqs_iam_role_oidc_provider_arn = "arn:aws:iam::*:oidc-provider/oidc.eks.*.amazonaws.com/id/*"
+    sqs_iam_role_service_accounts  = ["default:*"]
+    sqs_queues                     = { orders = {} }
+    sns_topics                     = {}
+  }
+
+  expect_failures = [
+    var.sqs_iam_role_oidc_provider_arn,
+    var.sqs_iam_role_service_accounts,
+  ]
+}
+
+run "the_access_policy_covers_the_queues_and_topics_created_here" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment  = "production"
+    sqs_username = "alethia-queues"
+    sqs_queues = {
+      orders = { dlq_enable = true }
+      audit  = {}
+    }
+    sns_topics = { events = {} }
+  }
+
+  assert {
+    condition     = length(data.aws_iam_policy_document.sqsmq.statement) == 1 && data.aws_iam_policy_document.sqsmq.statement[0].actions == toset(["sqs:*", "sns:*"])
+    error_message = "The access policy is one statement allowing the SQS and SNS actions."
+  }
+
+  # Mocked queues share one ARN and mocked topics another, so the set has two members; what it
+  # shows is that both kinds are listed and nothing else is (no wildcard resource).
+  assert {
+    condition     = data.aws_iam_policy_document.sqsmq.statement[0].resources == toset([aws_sqs_queue.sqs_queue["orders"].arn, aws_sns_topic.sns_topic["events"].arn])
+    error_message = "The access policy's resources are the ARNs of this module's queues and topics."
+  }
+}
+
+# The user path loads on its own now that the secret key output is marked sensitive.
+run "the_optional_user_gets_a_key_and_the_access_policy" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment  = "production"
+    sqs_username = "alethia-queues"
+    global_tags  = { team = "platform" }
+    sqs_queues   = { orders = {} }
+    sns_topics   = {}
+  }
+
+  assert {
+    condition     = length(aws_iam_user.sqs) == 1 && aws_iam_user.sqs[0].name == "alethia-queues" && aws_iam_user.sqs[0].tags == tomap({ team = "platform" })
+    error_message = "sqs_username creates one user with exactly that name, carrying the global tags."
+  }
+
+  assert {
+    condition     = length(aws_iam_access_key.sqs) == 1 && aws_iam_access_key.sqs[0].user == "alethia-queues"
+    error_message = "The user gets one access key."
+  }
+
+  assert {
+    condition     = length(aws_iam_user_policy.sns_granular_access) == 1 && aws_iam_user_policy.sns_granular_access[0].name == "SQS-Granular-Access" && aws_iam_user_policy.sns_granular_access[0].user == "alethia-queues"
+    error_message = "The access policy is attached inline to the user under the name SQS-Granular-Access."
+  }
+
+  assert {
+    condition     = output.access_key != "" && output.iam_role_arn == "" && length(aws_iam_role.sqsmq) == 0
+    error_message = "A user reports its access key id and does not imply a role."
+  }
+
+  assert {
+    condition     = issensitive(output.secret_key)
+    error_message = "The secret access key must be a sensitive output."
+  }
+}
+
+run "a_user_or_role_with_nothing_to_access_is_refused_at_plan" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment                    = "production"
+    sqs_username                   = "alethia-queues"
+    sqs_iam_role_name              = "alethia-queues"
+    sqs_iam_role_oidc_provider_arn = "arn:aws:iam::270587882865:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
+    sqs_iam_role_service_accounts  = ["default:orders-worker"]
+    sqs_queues                     = {}
+    sns_topics                     = {}
+  }
+
+  expect_failures = [
+    var.sqs_username,
+    var.sqs_iam_role_name,
+  ]
+}
+
+run "deduplication_by_content_needs_a_fifo_queue" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment = "production"
+    sqs_queues  = { orders = { content_based_deduplication = true } }
+    sns_topics  = {}
+  }
+
+  expect_failures = [var.sqs_queues]
+}
+
+run "a_fifo_queue_and_topic_carry_the_suffix_and_the_dead_letter_queue_mirrors_its_queue" {
+  command = plan
+
+  module {
+    source = "./modules/sqs-sns"
+  }
+
+  variables {
+    environment = "production"
+    global_tags = { team = "platform" }
+    sqs_queues = {
+      orders = {
+        fifo_queue                  = true
+        content_based_deduplication = true
+        dlq_enable                  = true
+        tags                        = { tier = "orders" }
+      }
+    }
+    sns_topics = {
+      ledger = { enable_fifo = true }
+      events = {}
+    }
+  }
+
+  assert {
+    condition     = aws_sns_topic.sns_topic["ledger"].name == "ledger_production.fifo" && aws_sns_topic.sns_topic["events"].name == "events_production"
+    error_message = "A FIFO topic's name ends in '.fifo'; a standard topic's name is unchanged."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_sqs_queue.sqs_dlq["orders"].name == "orders.fifo",
+      aws_sqs_queue.sqs_dlq["orders"].fifo_queue == true,
+      aws_sqs_queue.sqs_dlq["orders"].content_based_deduplication == true,
+      aws_sqs_queue.sqs_dlq["orders"].tags == tomap({ team = "platform", tier = "orders" }),
+    ])
+    error_message = "A FIFO queue's dead-letter queue is FIFO too, deduplicates the same way and carries the queue's tags."
+  }
+}
+
 ################################################################################
 # Through the root
 ################################################################################
@@ -384,7 +696,6 @@ run "the_root_passes_its_queue_inputs_to_the_module" {
   command = plan
 
   variables {
-    sqs_iam_role_name = "alethia-queues"
     sqs_queues = {
       orders = { dlq_enable = true }
     }
@@ -404,13 +715,8 @@ run "the_root_passes_its_queue_inputs_to_the_module" {
   }
 
   assert {
-    condition     = module.sqs_dev[0].iam_role_arn == "arn:aws:iam::270587882865:role/mock"
-    error_message = "The root's sqs_iam_role_name must reach the module and create the role."
-  }
-
-  assert {
-    condition     = module.sqs_dev[0].access_key == ""
-    error_message = "With no sqs_username the module creates no access key."
+    condition     = module.sqs_dev[0].iam_role_arn == "" && module.sqs_dev[0].access_key == ""
+    error_message = "With no sqs_iam_role_name and no sqs_username the module creates no role and no access key."
   }
 }
 
@@ -444,5 +750,34 @@ run "the_root_builds_no_queue_module_when_queues_are_off" {
   assert {
     condition     = length(module.sqs_dev) == 0
     error_message = "provision_sqs = false must build nothing, whatever sqs_queues holds."
+  }
+}
+
+# The role is assumed through the cluster's OIDC provider by named ServiceAccounts. These runs have
+# no cluster, so a role name is refused before anything is planned; so is a role with a cluster but
+# no ServiceAccount. checks_cluster_optional.tftest.hcl plans the role with a cluster.
+run "the_root_refuses_a_role_without_a_cluster" {
+  command = plan
+
+  variables {
+    sqs_iam_role_name             = "alethia-queues"
+    sqs_iam_role_service_accounts = ["default:orders-worker"]
+    sqs_queues                    = { orders = {} }
+  }
+
+  expect_failures = [var.sqs_iam_role_name]
+}
+
+run "the_root_ignores_a_role_name_when_queues_are_off" {
+  command = plan
+
+  variables {
+    provision_sqs     = false
+    sqs_iam_role_name = "alethia-queues"
+  }
+
+  assert {
+    condition     = length(module.sqs_dev) == 0
+    error_message = "With provision_sqs = false no role is built, so its name asks for nothing."
   }
 }

@@ -59,7 +59,7 @@ func TestQueueOrdered_AWSCarriesFifoQueueBothWays(t *testing.T) {
 
 // TestQueueOrdered_AWSVisibilityTimeoutIsCarried pins the fix for #1839. The console's visibility
 // timeout was emitted into tfvars and read by no argument, so every SQS queue was built at the AWS
-// default of 30s whatever the user chose. This asserts the emit; modules/sqs-sns/main.tf owns the
+// default of 30s whatever the user chose. This asserts the emit; modules/sqs-sns/queues.tf owns the
 // read, and checks_queue_naming.tftest.hcl proves the read against a plan.
 func TestQueueOrdered_AWSVisibilityTimeoutIsCarried(t *testing.T) {
 	vis := 120

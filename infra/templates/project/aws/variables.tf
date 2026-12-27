@@ -564,7 +564,17 @@ variable "sqs_username" {
 variable "sqs_iam_role_name" {
   type        = string
   default     = ""
-  description = "If not empty, created IAM Role for usage with SQS for a more granular access"
+  description = "If not empty, an IAM role with this name is created with access to the SQS queues and SNS topics. The role is assumed by the ServiceAccounts in sqs_iam_role_service_accounts through the cluster's OIDC provider, so it needs provision_eks and at least one ServiceAccount."
+
+  validation {
+    condition     = !var.provision_sqs || var.sqs_iam_role_name == "" || (var.provision_eks && length(var.sqs_iam_role_service_accounts) > 0)
+    error_message = "sqs_iam_role_name needs a cluster (provision_eks = true) and at least one entry in sqs_iam_role_service_accounts: the role trust names the cluster's OIDC provider and the ServiceAccounts."
+  }
+}
+variable "sqs_iam_role_service_accounts" {
+  type        = list(string)
+  default     = []
+  description = "The Kubernetes ServiceAccounts that may assume the role named by sqs_iam_role_name, each written `<namespace>:<serviceaccount>`, for example [\"default:orders-worker\"]. Each entry is one exact ServiceAccount; patterns are not accepted."
 }
 variable "sqs_queues" {
   type = map(any)
