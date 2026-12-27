@@ -894,7 +894,7 @@ function GrantBuilder({
         <Button type="button" variant="ghost" size="sm" disabled={grant.isPending} onClick={onCancel}>
           {t("cancel")}
         </Button>
-        <Button type="submit" size="sm" disabled={grant.isPending} aria-busy={grant.isPending}>
+        <Button type="submit" size="sm" pending={grant.isPending}>
           {grant.isPending ? t("adding") : t("add")}
         </Button>
       </div>

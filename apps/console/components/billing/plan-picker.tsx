@@ -84,7 +84,8 @@ export function PlanPicker({
 
 						<Button
 							variant={isCurrent ? "outline" : "default"}
-							disabled={isCurrent || disabled || isPending}
+							disabled={isCurrent || disabled}
+							pending={isPending}
 							onClick={() => onSelect(plan.id)}
 						>
 							{isCurrent ? "Current plan" : isPending ? "Redirecting…" : ctaLabel}
