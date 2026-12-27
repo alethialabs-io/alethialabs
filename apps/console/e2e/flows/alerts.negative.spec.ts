@@ -1,234 +1,246 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Alerts hub — the gated and refused paths: the plan gate on a community (Hobby) org, the
-// reduced-permission member, and the fail-closed transport. The happy-path CRUD is in
-// alerts.spec.ts.
+// The Alerts page — the gated and refused paths: the plan gate on a community (Hobby) org, the
+// read-only member, and a destination that stores a secret, including one whose endpoint cannot be
+// verified. The happy paths are in alerts.spec.ts.
 //
-// NOTHING HERE SEEDS OR CLEANS ALERT ROWS. alerts.spec.ts owns the team org's alerting tables
-// and wipes them between its own describes; these specs run in a different worker at the same
-// time, so any assertion here that depended on a seeded channel would be racing that wipe.
-// Every assertion below therefore holds for an empty universe and a populated one alike.
+// WHAT THIS FILE ASSERTS. The page is one live surface (Open now over How you get told) whose rules
+// and destinations are dialogs addressed in the URL (alerts-overlay.ts). So:
+//   · A Hobby org gets the upsell, never the page, and a pasted dialog link opens nothing there.
+//   · A member sees both sections but no entry point onto the map, and a rule opened by link reads
+//     with every field disabled, no save and a Close.
+//   · With the encryption key present, a secret-bearing destination asks for its URL — never for the
+//     key — and a webhook that fails its test says why inside the form and saves nothing.
+//
+// NOTHING HERE SEEDS OR CLEANS ALERT ROWS. alerts.spec.ts owns the team org's alerting tables and
+// wipes them between its own describes; these specs run in a different worker at the same time, so
+// any assertion here that depended on a seeded rule or destination would be racing that wipe. Every
+// assertion below therefore holds for an empty universe and a populated one alike: the dialogs it
+// opens are a NEW rule (`?new=1&with=…`), the built-in rule and an add form, none of which reads a row.
 
 import { test, expect } from "../fixtures/qa";
 import type { Page } from "@playwright/test";
-import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 
 const ALERTS = (org: string) => `/${org}/~/alerts`;
 
+/** How you get told: the section labelled by the routing map's heading (routing-map.tsx). */
+const routingMap = (page: Page) => page.locator("section[aria-labelledby='alerts-routing']");
+
+/** Opens the Alerts page with `query` and waits for the routing map's heading. */
+// A link that opens a dialog makes the page behind it inert (aria-hidden), so the page's own heading
+// is looked for among hidden nodes too: it is still painted, and `toBeVisible` asks only that.
+async function gotoAlerts(page: Page, org: string, query = ""): Promise<void> {
+	await page.goto(`${ALERTS(org)}${query}`);
+	await expect(page).not.toHaveURL(/\/login/);
+	await expect(
+		page.getByRole("heading", { name: "How you get told", level: 2, includeHidden: true }),
+	).toBeVisible({ timeout: 15_000 });
+}
+
 test.describe("Alerts — the plan gate (community org)", () => {
-	test("a Hobby org gets the upsell instead of the surface", async ({ owner }) => {
+	test("a Hobby org gets the upsell instead of the page", async ({ owner }) => {
 		await owner.page.goto(ALERTS(owner.orgSlug!));
 		await expect(owner.page).not.toHaveURL(/\/login/);
 		await expect(
-			owner.page.getByRole("heading", { name: "Alerts & notifications" }),
+			owner.page.getByRole("heading", { name: "Find out before your users do" }),
 		).toBeVisible({ timeout: 15_000 });
-		await expect(owner.page.getByText("Available on the Pro plan.")).toBeVisible();
+		await expect(owner.page.getByRole("button", { name: /^Upgrade to Pro/ })).toBeVisible();
 	});
 
-	// `FeatureUpsell` is composed from `@repo/ui/empty` — a locked feature and an empty list are
-	// the same shape of "nothing here", and the panel passes `level={3}` so its title stays in the
-	// outline rather than becoming EmptyState's default `<div>`.
-	test("the upsell is an EmptyState, and its title is a real heading", async ({
-		owner,
-	}) => {
+	// The example of the page with alerting on (components/alerts/alerts-upsell.tsx) is an
+	// illustration: `inert` and hidden from assistive technology, so nothing in it can be focused,
+	// clicked or read as a control. Its rows are on screen; its headings are not in the outline.
+	test("the example under the upsell is inert and hidden from assistive technology", async ({ owner }) => {
 		await owner.page.goto(ALERTS(owner.orgSlug!));
-		const heading = owner.page.getByRole("heading", {
-			name: "Alerts & notifications",
-			level: 3,
-		});
-		await expect(heading).toBeVisible({ timeout: 15_000 });
-		// The heading is INSIDE the shared empty-state shell — asserted as containment rather than
-		// as two separate visibilities, so a page that happened to carry another `Empty` somewhere
-		// could not satisfy it by accident.
-		await expect(
-			owner.page.locator("[data-slot='empty']").filter({ has: heading }),
-		).toHaveCount(1);
+		const example = owner.page.locator("[data-slot='alerts-upsell-example']");
+		await expect(example).toBeVisible({ timeout: 15_000 });
+		await expect(example).toHaveAttribute("aria-hidden", "true");
+		await expect(example).toHaveAttribute("inert", "");
+		await expect(example.getByText("Deploy failed").first()).toBeVisible();
 	});
 
-	test("the upsell exposes no channel or policy management controls", async ({
+	test("the upsell offers no rule or destination entry point, and neither section", async ({
 		owner,
 	}) => {
 		await owner.page.goto(ALERTS(owner.orgSlug!));
 		await expect(
-			owner.page.getByRole("heading", { name: "Alerts & notifications" }),
+			owner.page.getByRole("heading", { name: "Find out before your users do" }),
 		).toBeVisible({ timeout: 15_000 });
-		await expect(
-			owner.page.getByRole("button", { name: "Add channel" }),
-		).toHaveCount(0);
-		await expect(
-			owner.page.getByRole("button", { name: "New policy" }),
-		).toHaveCount(0);
+		for (const name of ["Rule", "Destination"]) {
+			await expect(owner.page.getByRole("button", { name, exact: true })).toHaveCount(0);
+		}
+		for (const name of ["Open now", "How you get told"]) {
+			await expect(owner.page.getByRole("heading", { name, exact: true })).toHaveCount(0);
+		}
 	});
 
-	test("a Hobby org never reaches the three section headings", async ({ owner }) => {
-		await owner.page.goto(ALERTS(owner.orgSlug!));
-		await expect(
-			owner.page.getByRole("heading", { name: "Alerts & notifications" }),
-		).toBeVisible({ timeout: 15_000 });
-		for (const name of ["Policies", "Channels", "Activity"]) {
+	// The dialogs mount under the page, which the plan gate never renders, so a pasted link to one
+	// lands on the upsell with no dialog open.
+	test("a pasted dialog link opens nothing on a Hobby org", async ({ owner }) => {
+		const links = [
+			{ query: "?new=1", dialog: "New rule" },
+			{ query: "?add=1&type=email", dialog: "Add Email" },
+			{ query: "?rule=builtin:builtin", dialog: "Problems with alerting" },
+		];
+		for (const { query, dialog } of links) {
+			await owner.page.goto(`${ALERTS(owner.orgSlug!)}${query}`);
 			await expect(
-				owner.page.getByRole("heading", { name, exact: true }),
-			).toHaveCount(0);
+				owner.page.getByRole("heading", { name: "Find out before your users do" }),
+			).toBeVisible({ timeout: 15_000 });
+			await expect(owner.page.getByRole("dialog", { name: dialog, exact: true })).toHaveCount(0);
 		}
 	});
 });
 
-test.describe("Alerts — a reduced-permission member", () => {
+test.describe("Alerts — a read-only member", () => {
 	// The positive control the persona-integrity rule requires: a member with no access at all
-	// renders the org 404 everywhere, and a 404 satisfies every "the control is absent" assertion
-	// for the wrong reason. So the denial is only meaningful next to something the member DOES
-	// see — here, the same three section headings the owner of this org sees.
-	test("sees the alerting surface, since the org's plan unlocks it", async ({
-		member,
-	}) => {
+	// renders the org 404 everywhere, and a 404 satisfies every "the control is absent" assertion for
+	// the wrong reason. So the denial is only meaningful next to something the member DOES see — the
+	// same two sections the owner of this org sees.
+	test("sees the page, since the org's plan unlocks it", async ({ member }) => {
 		await member.page.goto(ALERTS(member.orgSlug!));
 		await expect(member.page).not.toHaveURL(/\/login/);
-		for (const name of ["Policies", "Channels", "Activity"]) {
+		for (const name of ["Open now", "How you get told"]) {
 			await expect(
-				member.page.getByRole("heading", { name, exact: true }),
+				member.page.getByRole("heading", { name, level: 2, exact: true }),
 			).toBeVisible({ timeout: 15_000 });
 		}
 	});
 
-	test("cannot add a channel or create a policy", async ({ member }) => {
-		await member.page.goto(ALERTS(member.orgSlug!));
-		await expect(
-			member.page.getByRole("heading", { name: "Channels", exact: true }),
-		).toBeVisible({ timeout: 15_000 });
-		// Gated, not hidden (CON-SM4, #6821): the member sees each control DISABLED, with the manage
-		// reason as its description — a missing button reads as a bug, a disabled one with a reason
-		// is an answer. Count 1 first, so "disabled" is about the one control and not vacuous.
-		for (const name of ["Add channel", "New policy"]) {
-			const control = member.page.getByRole("button", { name, exact: true });
-			await expect(control).toHaveCount(1);
-			await expect(control).toBeDisabled();
-			await expect(control).toHaveAccessibleDescription(MANAGE_DENIED_REASON);
+	// The map gives a reader who cannot manage alerts no entry point at all (routing-map.tsx: the
+	// heading's actions and each destination's `+` are `canManage`-only). The built-in rule's node is
+	// asserted PRESENT first, so the absences are about a map that rendered.
+	test("the map offers no new rule, no new destination and no rule to a destination", async ({
+		member,
+	}) => {
+		await gotoAlerts(member.page, member.orgSlug!);
+		const map = routingMap(member.page);
+		await expect(map.getByRole("button", { name: /^Problems with alerting:/ })).toHaveCount(1, {
+			timeout: 15_000,
+		});
+		for (const name of ["Rule", "Destination"]) {
+			await expect(map.getByRole("button", { name, exact: true })).toHaveCount(0);
 		}
+		await expect(map.getByRole("button", { name: /^New rule to / })).toHaveCount(0);
+	});
+
+	// A rule opens for a member with every control disabled and no save (rule-dialog.tsx:
+	// `readOnly = !hub.canManage`). A NEW rule by link, so nothing here depends on a seeded row.
+	test("a rule opened by link is read only: a disabled name, no Create rule, only Close", async ({
+		member,
+	}) => {
+		await gotoAlerts(member.page, member.orgSlug!, "?new=1&with=system.deploy.failed");
+		const dialog = member.page.getByRole("dialog", { name: "New rule", exact: true });
+		await expect(dialog).toBeVisible();
+		await expect(dialog.getByLabel("Name", { exact: true })).toBeDisabled();
+		await expect(dialog.getByRole("button", { name: "Create rule" })).toHaveCount(0);
+		await expect(dialog.getByRole("button", { name: "Add signal" })).toHaveCount(0);
+		await expect(dialog.getByRole("button", { name: "Add a destination" })).toHaveCount(0);
+		await expect(dialog.getByRole("button", { name: "More actions" })).toHaveCount(0);
+		// The footer's own button reads Close, not Cancel. (The dialog's corner close is also named
+		// Close, so the footer is addressed by its slot.)
+		const footer = dialog.locator("[data-slot='dialog-footer']");
+		await expect(footer.getByRole("button", { name: "Close", exact: true })).toBeVisible();
+		await expect(footer.getByRole("button", { name: "Cancel" })).toHaveCount(0);
+	});
+
+	test("the built-in rule opens for a member too, read only", async ({ member }) => {
+		await gotoAlerts(member.page, member.orgSlug!, "?rule=builtin:builtin");
+		const dialog = member.page.getByRole("dialog", { name: "Problems with alerting", exact: true });
+		await expect(dialog).toBeVisible();
+		await expect(dialog.getByText(/A destination that is down cannot be its own alarm/)).toBeVisible();
+		await expect(dialog.getByRole("button", { name: "More actions" })).toHaveCount(0);
+	});
+
+	// destination-dialogs.tsx opens its writing layers (add, edit, rotate, pause, delete) only for a
+	// manager, so a pasted link to one lands on the page with nothing open.
+	test("a pasted link to add a destination opens nothing for a member", async ({ member }) => {
+		await gotoAlerts(member.page, member.orgSlug!, "?add=1&type=email");
+		await expect(member.page.getByRole("dialog")).toHaveCount(0);
 	});
 });
 
-test.describe("Alerts — a secret-bearing transport, now that the leg promises a key", () => {
-	// WHAT THIS BLOCK USED TO BE, AND WHY BOTH HALVES HAD TO GO.
+test.describe("Alerts — a secret-bearing destination, now that the leg promises a key", () => {
+	// WHY THESE TWO TESTS EXIST. Every destination but Email keeps a credential, which needs
+	// ALETHIA_CRED_ENCRYPTION_KEY. Before #4456 no gate leg set one, so the console refused to take a
+	// credential and the only reachable assertion was that refusal. The `qa` leg now promises
+	// `encryption`, so the paths the refusal stood in for are reachable: the submit is LIVE for a
+	// destination that stores a secret, and a webhook whose endpoint cannot be verified reports that
+	// failure to the user.
 	//
-	// Every transport but Email keeps a credential, which needs ALETHIA_CRED_ENCRYPTION_KEY. No gate
-	// leg set one, so the console correctly refused to take a credential and the two tests here
-	// asserted that refusal — the sheet's "needs an encryption key" note and its disabled submit —
-	// under a comment reading "If the gate ever promises the key, THIS is the test that goes red and
-	// says so". The `qa` leg now promises `encryption` (#4456), so it has.
+	// `@needs:encryption` on both: on a leg that stops promising it these are RED, never a green skip
+	// (helpers/capabilities.ts).
 	//
-	// ⚠ ONLY ONE OF THE TWO WENT RED, and the other is the reason this rewrite is not a one-line
-	// fix. "an Email channel is still offered, because it stores no secret" asserted an ENABLED
-	// submit and an ABSENT note for a transport that never needed the key — both still true with the
-	// key present. It would have stayed GREEN while measuring nothing at all: its whole meaning was
-	// the CONTRAST with its sibling, and the sibling was gone. A test that goes red says so; a test
-	// that quietly stops discriminating is the shape this suite's capability mechanism exists to
-	// end, and nothing in the gate would have reported it.
-	//
-	// So both are replaced by the paths they were standing in for, which are reachable for the first
-	// time: the submit is LIVE for a transport that stores a secret, and a webhook whose endpoint
-	// cannot be verified reports that failure to the user.
-	//
-	// `@needs:encryption` on both: on a leg that stops promising it these are RED, never a green
-	// skip (helpers/capabilities.ts). That is the whole point of the tag — the previous version of
-	// this block was the "write a test that quietly asserts the disabled state" option the module's
-	// header names as the thing it exists to prevent.
-	//
-	// STILL SEEDS AND CLEANS NOTHING, per this file's header: verification runs BEFORE the insert
-	// (app/server/actions/alerts.ts — "a channel never exists unverified"), so the failing path
-	// below writes no row, and the passing assertions read the sheet rather than the rail.
+	// STILL SEEDS AND CLEANS NOTHING, per this file's header: addChannel verifies BEFORE the insert
+	// (app/server/actions/alerts.ts — "a channel never exists unverified"), so the failing path below
+	// writes no row, and the passing assertions read the form, not the map.
 
-	/** Opens the Channels add-a-channel sheet and returns it. */
-	async function openSheet(page: Page, org: string) {
-		await page.goto(ALERTS(org));
-		await expect(page).not.toHaveURL(/\/login/);
-		await expect(
-			page.getByRole("heading", { name: "Channels", exact: true }),
-		).toBeVisible({ timeout: 15_000 });
-		await page
-			.locator("#channels")
-			.getByRole("button", { name: "Add channel" })
-			.first()
-			.click();
-		const sheet = page.getByRole("dialog", { name: "Add a channel" });
-		await expect(sheet).toBeVisible();
-		return sheet;
-	}
-
-	// BOTH url-credential transports, not one. Microsoft Teams is a chat URL and Webhook is the one
-	// whose signing secret the server generates, and `needsKey` is computed per transport
-	// (channel-sheet.tsx: `meta.credential !== "email" && !encryptionConfigured`) — so asserting a
-	// single transport would leave "the key reached the product" true of one shape and untested for
-	// the other.
+	// BOTH url-credential types, not one: Microsoft Teams is a chat URL and Webhook is the one whose
+	// signing secret the server generates, and the missing-key reason is computed per type
+	// (destination-dialogs.tsx: `needsKey = meta.credential !== "email" && !hub.encryptionConfigured`).
 	//
-	// ⚠ EACH TRANSPORT IS ANCHORED TO ITS OWN URL FIELD BEFORE THE ABSENCE IS ASSERTED, and that
-	// ordering is the test. The note is absent for the whole run once the key is set, so
-	// `toHaveCount(0)` is satisfied the instant it is asked — including on a click that did nothing
-	// at all. A missing-note assertion that cannot tell "this transport is selected and clean" from
-	// "the gallery never switched" is asserting about the wrong thing. Waiting for the field this
-	// transport and no other renders (`channel-sheet.tsx`: "Payload URL" for webhook,
-	// `${name} webhook URL` for the rest) is what makes the absence mean something.
+	// ⚠ THE REASON BESIDE THE BUTTON IS THE DISCRIMINATING ASSERTION. `why` checks `needsKey` FIRST, so
+	// with an empty URL the note reads "Fill in the URL." only when the key is configured; without it,
+	// it would read "Secret storage is not set up on this server." whatever else is filled. Each type's
+	// own URL field is anchored first, so the note is read on that type's form and no other.
 	test(
-		"a secret-bearing transport carries no missing-key note, and its submit is live",
+		"a secret-bearing destination asks for its URL, not a key, and its submit goes live",
 		{ tag: "@needs:encryption" },
 		async ({ team }) => {
-			const sheet = await openSheet(team.page, team.orgSlug!);
-			const transports = [
-				{ gallery: "Microsoft Teams Workflows webhook", urlField: "Microsoft Teams webhook URL" },
-				{ gallery: "Webhook HTTPS POST", urlField: "Payload URL" },
+			const types = [
+				{ type: "teams", title: "Add Microsoft Teams", urlField: "Microsoft Teams webhook URL" },
+				{ type: "webhook", title: "Add Webhook", urlField: "Payload URL" },
 			];
-			for (const { gallery, urlField } of transports) {
-				await sheet.getByRole("button", { name: gallery }).click();
-				await expect(
-					sheet.getByLabel(urlField, { exact: true }),
-				).toBeVisible({ timeout: 10_000 });
-				await expect(
-					sheet.getByText(/This transport stores a secret, which needs an encryption key/),
-				).toHaveCount(0);
-				await expect(
-					sheet.getByRole("button", { name: "Add channel" }),
-				).toBeEnabled();
+			for (const { type, title, urlField } of types) {
+				await gotoAlerts(team.page, team.orgSlug!, `?add=1&type=${type}`);
+				const form = team.page.getByRole("dialog", { name: title, exact: true });
+				const url = form.getByLabel(urlField, { exact: true });
+				await expect(url).toBeVisible({ timeout: 10_000 });
+				const note = form.getByRole("note");
+				await expect(note).toHaveText("Fill in the URL.");
+				await expect(form.getByText("Secret storage is not set up on this server.")).toHaveCount(0);
+
+				await url.fill("https://alerts.example.com/e2e-hook");
+				await expect(note).toHaveCount(0);
+				await expect(form.getByRole("button", { name: "Add destination" })).toBeEnabled();
 			}
 		},
 	);
 
-	// THE PATH THE MISSING KEY MADE UNREACHABLE. `addChannel` encrypts the secret and only THEN
-	// verifies the endpoint, so the outbound guard's answer proves the encryption step ran.
+	// THE PATH THE MISSING KEY MADE UNREACHABLE. addChannel checks the key, then verifies the endpoint,
+	// so the outbound guard's answer proves the key check passed.
 	//
 	// 198.51.100.9 is TEST-NET-2 (RFC 5737, reserved for documentation and guaranteed unroutable).
-	// lib/net/ssrf-guard.ts refuses it at CLASSIFICATION — `dns.lookup` short-circuits an IP
-	// literal, so this test opens no socket, waits on no resolver and cannot flake on either.
+	// lib/net/ssrf-guard.ts refuses it at CLASSIFICATION — `dns.lookup` short-circuits an IP literal,
+	// so this test opens no socket, waits on no resolver and cannot flake on either.
 	//
-	// ⚠ THE ASSERTION NAMES THE GUARD'S SENTENCE, and that is not decoration. TWO other failures reach
-	// this same rendering: the missing-key error, and the rate limiter's "Too many attempts". Both would
-	// satisfy a bare "an error appeared" — the first of them VACUOUSLY, since it is exactly the state
-	// this test exists to prove is over. Since #6125 the guard's refusal is reported as one fixed
-	// sentence (`UNREACHABLE_DESTINATION`, lib/net/ssrf-guard.ts) rather than echoing the address back;
-	// only the guard path produces that sentence, so it still tells the real path from the other two.
-	// The address must NOT appear: the sentence is the whole answer.
+	// ⚠ THE ASSERTION NAMES THE GUARD'S SENTENCE. Two other failures reach the same "Test not
+	// delivered" box: the missing-key error and the rate limiter's "Too many attempts". Both would
+	// satisfy a bare "a failure appeared" — the first VACUOUSLY, since it is the state this test exists
+	// to prove is over. The guard's refusal is one fixed sentence (`UNREACHABLE_DESTINATION`), which
+	// only the guard path produces. The address must NOT be echoed: the sentence is the whole answer.
 	test(
-		"a webhook whose endpoint cannot be verified reports it, and creates nothing",
+		"a webhook whose endpoint cannot be verified says so in the form, and creates nothing",
 		{ tag: "@needs:encryption" },
 		async ({ team }) => {
-			const sheet = await openSheet(team.page, team.orgSlug!);
-			await sheet.getByRole("button", { name: "Webhook HTTPS POST" }).click();
-			await sheet.getByLabel("Name", { exact: true }).fill(`e2e-unreachable-${Date.now()}`);
-			await sheet
-				.getByLabel("Payload URL", { exact: true })
-				.fill("https://198.51.100.9/e2e-alerts-webhook");
-			await sheet.getByRole("button", { name: "Add channel" }).click();
+			await gotoAlerts(team.page, team.orgSlug!, "?add=1&type=webhook");
+			const form = team.page.getByRole("dialog", { name: "Add Webhook", exact: true });
+			await form.getByLabel("Channel name", { exact: true }).fill(`e2e-unreachable-${Date.now()}`);
+			await form.getByLabel("Payload URL", { exact: true }).fill("https://198.51.100.9/e2e-alerts-webhook");
+			await form.getByRole("button", { name: "Add destination" }).click();
 
-			await expect(
-				sheet.getByText("This destination isn't publicly reachable over HTTPS."),
-			).toBeVisible({ timeout: 20_000 });
-			await expect(sheet.getByText(/198\.51\.100\.9/)).toHaveCount(0);
-			await expect(
-				sheet.getByText(/This transport stores a secret, which needs an encryption key/),
-			).toHaveCount(0);
-			await expect(sheet.getByText(/Encryption is not configured/)).toHaveCount(0);
-			// A refused verification persists NOTHING, so the sheet stays open on its error rather
-			// than closing the way a successful create does (`onOpenChange(false)`).
-			await expect(sheet).toBeVisible();
+			const failure = form.getByRole("alert");
+			await expect(failure).toContainText("Test not delivered", { timeout: 20_000 });
+			await expect(failure).toContainText("This destination isn't publicly reachable over HTTPS.");
+			await expect(failure).not.toContainText("198.51.100.9");
+			await expect(failure).not.toContainText("ALETHIA_CRED_ENCRYPTION_KEY");
+			await expect(failure).not.toContainText("Too many attempts");
+			// A refused test persists NOTHING: the form stays open on its answer instead of moving to a
+			// new destination's detail (`?open=<id>`).
+			await expect(form).toBeVisible();
+			await expect(team.page).toHaveURL(/[?&]type=webhook/);
+			await expect(team.page).not.toHaveURL(/[?&]open=/);
 		},
 	);
 });

@@ -57,6 +57,9 @@
 #                   and the table its save updates in place; the spec asserts Save appears (never
 #                   presses it), presses Discard, requires the control back, and requires the org's
 #                   rows in `table` byte-identical before the click and after Discard. (#4939)
+#                   `discard` may be a list pressed in order (a draft in a dialog asks once more), and
+#                   `closes: true` says the way out drops the draft's dialog whole, so the control
+#                   must be gone with its Save rather than back in place.
 #   rung            REQUIRED — the confirmation ladder's rung (feedback system #10094, SPEC §3):
 #                   undo (rung 0: no dialog; a switch reverses in place, or a toast offers Undo backed
 #                   by a server reversal, never a delayed commit) | confirm (rung 1) | typed (rung 2:
@@ -73,6 +76,10 @@
 #                   Detach) names the unit that gives it its noun, `"#<n>"`; refused once it has one.
 #   lane            OPTIONAL — the page lane (jobs | approvals | evidence | alerts | connectors) whose
 #                   surface a `rung_by`/`label_by` debt waits on.
+#   undo            for `confirm: undo`: `{shortcut, shows?}` — the chord that takes the action back,
+#                   and, for an action that changes its subject rather than removing it, the
+#                   fragments (in order) of a button's accessible name that exists only while the action holds. Without
+#                   `shows`, the chain's first `select:` names the subject that must disappear and return.
 #   confirm_action  the destructive button's label — the ONE control the spec never clicks
 #   cancel_action   OPTIONAL — the label of the dialog's way out, when it is not a "Cancel"/"No"/"Keep"
 #                   button (`env.destroy.cascade`'s is "Destroy children first"). The spec presses
@@ -643,18 +650,22 @@ controls:
 
   # ── alerts ─────────────────────────────────────────────────────────────────────────────────
 
+  # The Alerts page is one live page (#10087): a destination or a rule opens as a dialog addressed
+  # in the URL, from its node on the routing map ("How you get told"). The audit's seeded channel and
+  # policy are named `audit-channel-…` / `audit-policy-…` (e2e/audit/fixtures-destructive.ts), which
+  # is what each `open:` step matches. Each dialog keeps its destructive actions behind its
+  # "More actions" menu.
+
   - id: alerts.channel.delete
     route: /[org]/~/alerts
-    surface: apps/console/components/alerts/channels-panel.tsx
+    surface: apps/console/components/alerts/destination-dialogs.tsx
     mutation: deleteChannel
-    # NO reach step. The rail pre-selects its first row (channels-panel.tsx: `channels.find(…) ??
-    # channels[0]`), so the detail holding this control renders on arrival. The prose step this
-    # replaced ("a channel row") named no control and withheld the entry on every run (#4800).
-    control: { role: button, name: "Delete channel" }
+    reach: [{ open: "audit-channel" }, { menu: "More actions" }]
+    control: { role: menuitem, name: "Delete…" }
     confirm: confirm-dialog
+    confirm_action: "Delete destination"
+    dialog_title: "Delete <name>?"
     rung: confirm
-    confirm_action: "Delete channel"
-    dialog_title: "Delete channel \"<name>\"?"
     fixture: alert-channel
     persona: team
     status: confirmed
@@ -662,21 +673,18 @@ controls:
 
   - id: alerts.channel.disable
     route: /[org]/~/alerts
-    surface: apps/console/components/alerts/channels-panel.tsx
+    surface: apps/console/components/alerts/destination-dialogs.tsx
+    # Pausing is confirmed; resuming (the same action, `enabled: true`) is not, and needs no
+    # confirmation — it starts sending again.
     mutation: setChannelEnabled
-    # NO reach step. The rail pre-selects its first row (channels-panel.tsx: `channels.find(…) ??
-    # channels[0]`), so the detail holding this control renders on arrival. The prose step this
-    # replaced ("a channel row") named no control and withheld the entry on every run (#4800).
-    # ⚠ Reached, and still not measurable: the Policies and Channels details sit on ONE page and
-    # each renders a switch named "Enabled", so the trigger matches two controls. Declared in
-    # UNREACHED (e2e/audit/destructive.spec.ts) with the lines that collide.
-    control: { role: switch, name: "Enabled" }
+    reach: [{ open: "audit-channel" }, { menu: "More actions" }]
+    control: { role: menuitem, name: "Pause…" }
     confirm: confirm-dialog
+    confirm_action: "Pause"
+    dialog_title: "Pause <name>?"
     rung: undo
     rung_by: "#10094"
     lane: alerts
-    confirm_action: "Disable"
-    dialog_title: "Disable this channel?"
     fixture: alert-channel
     persona: team
     status: confirmed
@@ -685,65 +693,62 @@ controls:
   - id: alerts.channel.recipient.remove
     route: /[org]/~/alerts
     surface: apps/console/components/alerts/recipients-editor.tsx
-    # The chip raises `onChange`; the channel detail holds the draft and `updateChannel` is what
-    # persists it, from the dirty Save/Discard bar — so the removal is decided there, not here.
-    mutation_surface: apps/console/components/alerts/channels-panel.tsx
+    # The chip raises `onChange`; the destination's edit dialog holds the draft and `updateChannel`
+    # is what persists it, from the dialog's Save — so the removal is decided there, not here.
+    mutation_surface: apps/console/components/alerts/destination-dialogs.tsx
     mutation: updateChannel
-    # NO reach step — the rail pre-selects its first row, as for alerts.channel.delete. The seeded
-    # email channel carries `ops@e2e.test` (e2e/helpers/seed-alerts.ts).
+    # The seeded email channel carries `ops@e2e.test` (e2e/helpers/seed-alerts.ts). Cancel on a
+    # dirty draft asks "Discard this destination?" before it closes; Discard drops the draft whole,
+    # so the edit dialog closes (`closes: true`) rather than restoring the chip in place.
+    reach: [{ open: "audit-channel" }, { open: "Edit" }]
     control: { role: button, name: "Remove recipient <address>" }
     confirm: staged
     rung: staged
     # `table`: the save is an UPDATE of this table's row, so the spec hashes the org's rows before
     # the click and after Discard — the row-count fingerprint cannot see an update in place.
-    staged: { save: "Save changes", discard: "Discard", table: alert_channels }
+    staged: { save: "Save", discard: ["Cancel", "Discard"], table: alert_channels, closes: true }
     fixture: alert-channel
     persona: team
     status: confirmed
     prod-qa: skip
-    reason: its confirmation is a save bar, not a dialog, and the production sweep's open-cancel knows only how to cancel a dialog; the audit spec measures it
+    reason: its confirmation is the edit dialog's Save, not a confirm dialog, and the production sweep's open-cancel knows only how to cancel a dialog; the audit spec measures it
 
   - id: alerts.policy.delete
     route: /[org]/~/alerts
-    surface: apps/console/components/alerts/policies-panel.tsx
+    surface: apps/console/components/alerts/rule-dialog.tsx
     mutation: deletePolicy
-    # NO reach step. The rail pre-selects its first row (policies-panel.tsx: `policies.find(…) ??
-    # policies[0]`), so the detail holding this control renders on arrival. The prose step this
-    # replaced ("a policy row") named no control and withheld the entry on every run (#4800).
-    control: { role: button, name: "Delete policy" }
+    reach: [{ open: "audit-policy" }, { menu: "More actions" }]
+    control: { role: menuitem, name: "Delete rule…" }
     confirm: confirm-dialog
+    confirm_action: "Delete rule"
+    dialog_title: "Delete <name>?"
     rung: confirm
-    confirm_action: "Delete policy"
-    dialog_title: "Delete policy \"<name>\"?"
     fixture: alert-policy
     persona: team
     status: confirmed
     prod-qa: own-rows-only
 
-  # ── settings ───────────────────────────────────────────────────────────────────────────────
   - id: alerts.policy.disable
     route: /[org]/~/alerts
-    surface: apps/console/components/alerts/policies-panel.tsx
+    surface: apps/console/components/alerts/rule-dialog.tsx
+    # Also reached from the delete confirm's "Turn it off instead", which is a choice made inside
+    # that confirm. Off is the softer action the delete confirm offers, so it is not asked about:
+    # it fires at once and its toast offers Undo (⌘Z), which turns the rule back on at the server.
     mutation: togglePolicy
-    # NO reach step. The rail pre-selects its first row (policies-panel.tsx: `policies.find(…) ??
-    # policies[0]`), so the detail holding this control renders on arrival. The prose step this
-    # replaced ("a policy row") named no control and withheld the entry on every run (#4800).
-    # ⚠ Reached, and still not measurable: the Policies and Channels details sit on ONE page and
-    # each renders a switch named "Enabled", so the trigger matches two controls. Declared in
-    # UNREACHED (e2e/audit/destructive.spec.ts) with the lines that collide.
-    control: { role: switch, name: "Enabled" }
-    confirm: confirm-dialog
+    # Turn off closes the rule dialog (it is modal, and ⌘Z never fires inside one), so the chord
+    # reaches the toast; the map then labels the rule "<name>: …. Off" until the undo turns it on.
+    reach: [{ open: "audit-policy" }, { menu: "More actions" }]
+    control: { role: menuitem, name: "Turn off" }
+    confirm: undo
+    undo: { shortcut: "ControlOrMeta+Z", shows: ["audit-policy", ". Off"] }
     rung: undo
-    rung_by: "#10094"
-    lane: alerts
-    confirm_action: "Disable"
-    dialog_title: "Disable this policy?"
     fixture: alert-policy
     persona: team
     status: confirmed
     prod-qa: skip
-    reason: disabling a live policy silences a class of alerts across every channel routed to it
+    reason: turning off a live rule silences a class of alerts across every destination it routes to
 
+  # ── settings ───────────────────────────────────────────────────────────────────────────────
   - id: classification.dimension.delete
     route: /[org]/~/settings/classification
     surface: apps/console/components/classification/classification-manager.tsx

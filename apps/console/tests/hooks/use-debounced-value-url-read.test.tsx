@@ -26,18 +26,19 @@ import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import { DEFAULT_RUNNER_FILTERS, normalizeRunnersQuery, runnersQueryFromUrl } from "@/components/runners/runners-query";
 import {
 	alertsQueriesFromUrl,
-	DEFAULT_POLICY_FILTERS,
-	normalizePoliciesQuery,
-	POLICY_URL_PARAMS,
+	DEFAULT_OPEN_FILTERS,
+	normalizeOpenQuery,
+	OPEN_URL_PARAMS,
+	SEARCH_DEBOUNCE,
 } from "@/components/alerts/alerts-query";
 import { useRunnerFilters } from "@/lib/stores/use-runner-filters";
-import { useAlertPolicyFilters } from "@/lib/stores/use-alerts-filters";
+import { useAlertOpenFilters } from "@/lib/stores/use-alerts-filters";
 
 beforeEach(() => {
 	vi.useFakeTimers();
 	sessionStorage.clear();
 	useRunnerFilters.getState().reset();
-	useAlertPolicyFilters.getState().reset();
+	useAlertOpenFilters.getState().reset();
 });
 
 afterEach(() => {
@@ -53,12 +54,12 @@ function useRunnersKey(): { urlRead: boolean; key: string } {
 	return { urlRead, key };
 }
 
-/** The alerts Policies panel's key pipeline, exactly as `usePoliciesView` composes it. */
-function usePoliciesKey(): { urlRead: boolean; key: string } {
-	const filters = useAlertPolicyFilters((s) => s.filters);
-	const urlRead = useFilterUrlSync(useAlertPolicyFilters, DEFAULT_POLICY_FILTERS, POLICY_URL_PARAMS);
-	const search = useDebouncedValue(filters.search, 250, { urlRead });
-	const key = useMemo(() => JSON.stringify(normalizePoliciesQuery({ ...filters, search })), [filters, search]);
+/** The alerts Open now list's key pipeline, exactly as `open-now.tsx` composes it. */
+function useOpenNowKey(): { urlRead: boolean; key: string } {
+	const filters = useAlertOpenFilters((s) => s.filters);
+	const urlRead = useFilterUrlSync(useAlertOpenFilters, DEFAULT_OPEN_FILTERS, OPEN_URL_PARAMS);
+	const search = useDebouncedValue(filters.search, SEARCH_DEBOUNCE, { urlRead });
+	const key = useMemo(() => JSON.stringify(normalizeOpenQuery({ ...filters, search }, "open")), [filters, search]);
 	return { urlRead, key };
 }
 
@@ -81,10 +82,10 @@ describe("a pasted link's first client key is the prefetched key", () => {
 		expect(keysAfterUrlRead(useRunnersKey)).toEqual([prefetched]);
 	});
 
-	it("~/alerts policies: ?policy=x&policyStatus=off asks for {search, status} first", () => {
-		currentSearch = "policy=x&policyStatus=off";
-		const prefetched = JSON.stringify(alertsQueriesFromUrl(new URLSearchParams(currentSearch)).policies);
-		expect(keysAfterUrlRead(usePoliciesKey)).toEqual([prefetched]);
+	it("~/alerts Open now: ?search=x&severity=critical asks for {view, search, severity} first", () => {
+		currentSearch = "search=x&severity=critical";
+		const prefetched = JSON.stringify(alertsQueriesFromUrl(new URLSearchParams(currentSearch)).open);
+		expect(keysAfterUrlRead(useOpenNowKey)).toEqual([prefetched]);
 	});
 });
 

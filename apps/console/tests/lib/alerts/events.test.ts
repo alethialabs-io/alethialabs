@@ -46,6 +46,10 @@ describe("matchesRule", () => {
 });
 
 describe("matchesRule — environments and stages", () => {
+	it("an event about an environment with no stage on it does not pass a stage-narrowed rule", () => {
+		expect(matchesRule({ stages: ["production"] }, { title: "x", environment_id: "env-x" }, "warning")).toBe(false);
+	});
+
 	const prod: AlertEventContext = { title: "x", environment_id: "env-p", environment_stage: "production" };
 	const staging: AlertEventContext = { title: "x", environment_id: "env-s", environment_stage: "staging" };
 	const orgLevel: AlertEventContext = { title: "runner offline", runner_id: "r1" };
@@ -63,8 +67,9 @@ describe("matchesRule — environments and stages", () => {
 		expect(matchesRule(match, prod, "warning")).toBe(false);
 	});
 
-	it("a stage-narrowed rule does not match an event that names no stage; an unnarrowed one does", () => {
-		expect(matchesRule({ stages: ["production"] }, orgLevel, "warning")).toBe(false);
+	it("an event about the organization is never narrowed by a rule's stage, project or environment", () => {
+		expect(matchesRule({ stages: ["production"] }, orgLevel, "warning")).toBe(true);
+		expect(matchesRule({ project_ids: ["p1"] }, orgLevel, "warning")).toBe(true);
 		expect(matchesRule({ stages: [] }, orgLevel, "warning")).toBe(true);
 		expect(matchesRule({}, orgLevel, "warning")).toBe(true);
 	});
@@ -73,7 +78,7 @@ describe("matchesRule — environments and stages", () => {
 		const match: AlertRuleMatch = { environment_ids: ["env-p"] };
 		expect(matchesRule(match, prod, "info")).toBe(true);
 		expect(matchesRule(match, staging, "info")).toBe(false);
-		expect(matchesRule(match, orgLevel, "info")).toBe(false);
+		expect(matchesRule(match, orgLevel, "info")).toBe(true);
 	});
 
 	it("stageOf maps the environment stage onto the rule's two stages", () => {

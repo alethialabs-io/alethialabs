@@ -2,111 +2,58 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The Alerts hub (dataroom/spec/mvp/25): a single page with the three surfaces stacked
-// vertically — Policies, Channels, Activity. No KPIs or tabs; navigation is the secondary
-// "Alerts" sidebar (components/shell/sidebar-drill.tsx), whose items anchor-scroll to these
-// sections and highlight via the shared use-alerts-section store. Each section opens with
-// the shared `SectionHeading` (icon + title + description + a Docs link) and NO count: the console
-// carries no list counts (maintainer, 2026-11-24, epic #7481; this hub's three pills went in #7489).
+// The Alerts page (dataroom/spec/mvp/25, final design): ONE live page. "Open now" sits on top —
+// what is wrong right now — and "How you get told", the routing map, under it. There is no
+// sub-navigation and no other section: rules, destinations, alerts and deliveries open as
+// dialogs addressed in the URL (alerts-overlay.ts), so a link to one is a link to that dialog.
 // The whole surface is gated behind the `alerting` entitlement (Pro+) and `view_alerts`; the
 // ROUTE decides both on the server (page.tsx) and renders this only past them. Its reads are
-// prefetched there, so every section paints with its rows (#6125).
-//
-// This page also OWNS the filter pipeline for all three panels (alerts-filters.ts): the
-// hooks mount once here, so the URL-sync effects don't run per panel, and each panel is
-// handed its resolved view.
+// prefetched there, so the page paints with its rows (#6125).
 
-import { coerceEnum } from "@/lib/coerce";
-import {
-	Activity,
-	BookOpen,
-	type LucideIcon,
-	ShieldAlert,
-	Webhook,
-} from "lucide-react";
-import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
-import { ActivityPanel } from "@/components/alerts/activity-panel";
-import { useActivityView } from "@/components/alerts/activity-view";
-import {
-	useChannelsView,
-	usePoliciesView,
-} from "@/components/alerts/alerts-filters";
 import type { AlertsHub } from "@/components/alerts/alerts-hub";
 import { AlertsSkeleton } from "@/components/alerts/alerts-skeleton";
-import { ChannelsPanel } from "@/components/alerts/channels-panel";
-import { PoliciesPanel } from "@/components/alerts/policies-panel";
+import { OpenNow } from "@/components/alerts/open-now";
+import { RoutingMap } from "@/components/alerts/routing-map";
+import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
+import { RuleDialogs } from "@/components/alerts/rule-dialog";
+import { DestinationDialogs } from "@/components/alerts/destination-dialogs";
+import { AlertDetailDialogs } from "@/components/alerts/alert-detail-dialogs";
+import { KeysDialog } from "@/components/alerts/keys-dialog";
+import { RecommendedDialog } from "@/components/alerts/recommended-dialog";
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { isForbidden } from "@/components/overview/overview-reads";
-import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
+import { AlertsUpsell } from "@/components/alerts/alerts-upsell";
 import { NOTICE } from "@/components/gifts/banners/gift-notice-copy";
 import { ReadOnlyStrip } from "@/components/gifts/read-only-strip";
 import {
 	useAlertChannelsPageQuery,
 	useAlertPoliciesPageQuery,
+	alertsKeys,
 	useAlertsSettingsQuery,
 } from "@/lib/query/use-alerts-query";
-import {
-	type AlertsSection,
-	useAlertsSection,
-} from "@/lib/stores/use-alerts-section";
-import { SectionHeading } from "@repo/ui/section-heading";
+import { turnOnRecommendedRules } from "@/app/server/actions/alerts";
+import { useActionMutation } from "@/lib/actions/use-action-mutation";
 
-const SECTIONS: AlertsSection[] = ["policies", "channels", "activity"];
-
-/** The Alerts hub: Policies, Channels and Activity, stacked, each with its own read state. */
+/** The Alerts page: Open now over the routing map, with the rule, destination and alert dialogs. */
 export function AlertsPage() {
 	const t = useTranslations("alerts.page");
 	const settings = useAlertsSettingsQuery();
-	// The pristine pages: the universes the panels select and cross-reference against. They are the
-	// same keys as each panel's unfiltered view, so these are not extra reads.
+	// The pristine pages: the org's rules and destinations, which the routing map draws and the
+	// dialogs select and cross-reference against. The route prefetches exactly these keys.
 	const policiesUniverse = useAlertPoliciesPageQuery({});
 	const channelsUniverse = useAlertChannelsPageQuery({});
 	// An org whose gifted plan ended is below the plan gate but keeps its hub on view (#8089).
 	const lapse = settings.data?.lapse ?? null;
 	const alerting = (settings.data?.alerting ?? false) || lapse !== null;
-	const setActive = useAlertsSection((s) => s.setActive);
-	const setSelectedPolicyId = useAlertsSection((s) => s.setSelectedPolicyId);
-	const setSelectedChannelId = useAlertsSection((s) => s.setSelectedChannelId);
-	const visible = useRef<Map<string, boolean>>(new Map());
+	// The routing map's entry points: a new rule (for a signal, or to a destination), a new destination.
+	const overlay = useAlertsOverlay();
+	// The fresh map's one click: all six recommended rules to Owners and admins. The rules appearing
+	// on the map is the confirmation, so it raises no toast.
+	const recommended = useActionMutation(turnOnRecommendedRules, { invalidates: alertsKeys(), outcome: { on: "screen" } });
 
-	// The console filter standard, resolved once for the whole hub (see alerts-filters.ts).
-	const policiesView = usePoliciesView();
-	const channelsView = useChannelsView();
-	const activityView = useActivityView();
-
-	// Scroll-spy: the top-most in-view section drives the sidebar highlight. Also honour a
-	// deep-link hash (e.g. arriving at …/alerts#channels) once on mount.
-	useEffect(() => {
-		if (!alerting) return;
-		const observer = new IntersectionObserver(
-			(entries) => {
-				for (const e of entries) visible.current.set(e.target.id, e.isIntersecting);
-				const top = SECTIONS.find((id) => visible.current.get(id));
-				if (top) setActive(top);
-			},
-			{ rootMargin: "-80px 0px -55% 0px", threshold: 0 },
-		);
-		for (const id of SECTIONS) {
-			const el = document.getElementById(id);
-			if (el) observer.observe(el);
-		}
-		const hash = coerceEnum(
-			window.location.hash.slice(1),
-			SECTIONS,
-			"policies",
-		);
-		if (SECTIONS.includes(hash)) {
-			document
-				.getElementById(hash)
-				?.scrollIntoView({ behavior: "smooth", block: "start" });
-			setActive(hash);
-		}
-		return () => observer.disconnect();
-	}, [alerting, setActive]);
-
-	// The settings are what every section needs (`canManage`, the catalog); they are prefetched, so
+	// The settings are what the whole page needs (`canManage`, the catalog); they are prefetched, so
 	// this is a client-side safety net — a permission revoked or a plan changed while the tab was
 	// open, or a prefetch that failed. Each answer is its own render (RUBRIC B4).
 	if (settings.data === undefined) {
@@ -119,7 +66,7 @@ export function AlertsPage() {
 		return <RegionError title={t("loadFailed")} onRetry={() => void settings.refetch()} />;
 	}
 	if (!alerting) {
-		return <FeatureUpsell feature="alerting" />;
+		return <AlertsUpsell />;
 	}
 
 	const hub: AlertsHub = {
@@ -128,30 +75,15 @@ export function AlertsPage() {
 		policiesKnown: policiesUniverse.data !== undefined,
 		channels: channelsUniverse.data?.rows ?? [],
 	};
-	const scrollTo = (id: AlertsSection) => {
-		document
-			.getElementById(id)
-			?.scrollIntoView({ behavior: "smooth", block: "start" });
-		setActive(id);
-	};
-	// Cross-links: jump to the other section AND select the target so it opens in view.
-	const openPolicy = (id?: string) => {
-		if (id) setSelectedPolicyId(id);
-		scrollTo("policies");
-	};
-	const openChannel = (id?: string) => {
-		if (id) setSelectedChannelId(id);
-		scrollTo("channels");
-	};
 
 	return (
 		<div className="space-y-12">
 			{/*
 			 * No console page paints a page title any more — the sidebar entry and the breadcrumb
 			 * both say "Alerts". A route still needs exactly one `h1` for its outline, though, and
-			 * three sections stacked on one page are `h2`s underneath it: without this they are
-			 * three orphans. So the landmark exists for a screen reader and is never painted, which
-			 * is why it stays a recorded decision in the shared-surface allowlist.
+			 * the page's two sections are `h2`s underneath it: without this they are two orphans.
+			 * So the landmark exists for a screen reader and is never painted, which is why it stays
+			 * a recorded decision in the shared-surface allowlist.
 			 */}
 			<h1 className="sr-only">{t("title")}</h1>
 
@@ -160,66 +92,34 @@ export function AlertsPage() {
 				<ReadOnlyStrip body={NOTICE.readOnlyAlerts} canRestore={lapse.canRestore} />
 			) : null}
 
-			<section id="policies" className="scroll-mt-4" aria-busy={policiesView.busy}>
-				<SectionHeading
-					className="mb-4"
-					title={sectionTitle(ShieldAlert, t("policies"))}
-					description={t("policiesDescription")}
-					actions={<DocsLink href="/docs/guides/alerts#policies" label={t("docs")} />}
-				/>
-				<PoliciesPanel hub={hub} view={policiesView} onOpenChannel={openChannel} />
-			</section>
+			{/* Open now sits on top (final design §1 A): what is wrong, before how you get told. */}
+			<OpenNow canRespond={hub.canRespond} />
 
-			<section id="channels" className="scroll-mt-4" aria-busy={channelsView.busy}>
-				<SectionHeading
-					className="mb-4"
-					title={sectionTitle(Webhook, t("channels"))}
-					description={t("channelsDescription")}
-					actions={<DocsLink href="/docs/guides/alerts#channels" label={t("docs")} />}
-				/>
-				<ChannelsPanel hub={hub} view={channelsView} onOpenPolicy={openPolicy} />
-			</section>
-
-			<section id="activity" className="scroll-mt-4" aria-busy={activityView.busy}>
-				<SectionHeading
-					className="mb-4"
-					title={sectionTitle(Activity, t("activity"))}
-					description={t("activityDescription")}
-					actions={<DocsLink href="/docs/guides/alerts#activity" label={t("docs")} />}
-				/>
-				<ActivityPanel view={activityView} />
-			</section>
+			<RoutingMap
+				policies={hub.policies}
+				channels={hub.channels}
+				known={hub.policiesKnown && channelsUniverse.data !== undefined}
+				canManage={hub.canManage}
+				enterprise={hub.advancedAlerting}
+				actions={{
+					onOpenRule: (id) => overlay.go({ rule: id }),
+					onOpenDestination: (id) => overlay.go({ open: id }),
+					onNewRule: ({ signalKey, channelId }) =>
+						overlay.go({ new: "1", with: signalKey ?? null, to: channelId ?? null }),
+					onAddDestination: () => overlay.go({ add: "1" }),
+					onShowOpen: () =>
+						document.getElementById("alerts-open-now")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+					onChooseRecommended: () => overlay.go({ recommended: "1" }),
+					onTurnOnRecommended: () => recommended.submit({}),
+					turningOnRecommended: recommended.isPending,
+				}}
+			/>
+			<AlertDetailDialogs canManage={hub.canManage} canRespond={hub.canRespond} />
+			<RuleDialogs hub={hub} />
+			<DestinationDialogs hub={hub} />
+			<KeysDialog canRespond={hub.canRespond} />
+			<RecommendedDialog hub={hub} />
 		</div>
 	);
 }
 
-/**
- * The section's icon tile, inline in the SectionHeading title. The hub identifies its three
- * surfaces by icon (the connectors-style group header), and `title` is the only slot that
- * sits on the heading line — so the tile rides there rather than reviving a local header.
- */
-function sectionTitle(Icon: LucideIcon, text: string) {
-	return (
-		<span className="inline-flex items-center gap-2.5">
-			<span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/20 text-muted-foreground">
-				<Icon className="size-4" />
-			</span>
-			{text}
-		</span>
-	);
-}
-
-/** The per-section "Docs" link, rendered in the SectionHeading's actions slot. */
-function DocsLink({ href, label }: { href: string; label: string }) {
-	return (
-		<a
-			href={href}
-			target="_blank"
-			rel="noreferrer"
-			className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/60 bg-muted/20 px-2.5 py-1.5 text-muted-foreground text-xs transition-colors hover:text-foreground"
-		>
-			<BookOpen className="size-3.5" />
-			{label}
-		</a>
-	);
-}
