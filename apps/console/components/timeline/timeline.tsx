@@ -17,6 +17,7 @@ import { cn } from "@repo/ui/utils";
 import { useLocale } from "next-intl";
 import type { ReactNode } from "react";
 import { dateLocaleFor } from "@/i18n/locales";
+import { useDisplayZone } from "@/components/time/relative-time";
 
 /** One event of a {@link Timeline}. */
 export interface TimelineEvent {
@@ -39,6 +40,9 @@ export interface TimelineEvent {
 /** The events in order, oldest first, as an ordered list labelled `label`. */
 export function Timeline({ events, label, className }: { events: TimelineEvent[]; label: string; className?: string }) {
 	const dateLocale = dateLocaleFor(useLocale());
+	// UTC until hydration, then the reader's zone: a story rendered on the server must print the same
+	// clock time the hydrating browser does (React #418).
+	const zone = useDisplayZone();
 	return (
 		<ol aria-label={label} className={cn("m-0 list-none p-0", className)} data-slot="timeline">
 			{events.map((e, i) => {
@@ -71,7 +75,7 @@ export function Timeline({ events, label, className }: { events: TimelineEvent[]
 								{e.title}
 								{e.at ? (
 									<time dateTime={e.at} className="ml-1 text-ui-sm text-text-tertiary">
-										{formatDate(e.at, "time", undefined, dateLocale)}
+										{formatDate(e.at, "time", zone, dateLocale)}
 									</time>
 								) : null}
 							</p>
