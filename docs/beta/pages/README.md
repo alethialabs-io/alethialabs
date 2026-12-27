@@ -176,7 +176,8 @@ Parity gaps:
 - [x] No CLI or MCP for registries, chart repositories, secrets, observability or DNS connectors. (closed)
 - [x] No CLI to rename a cloud account. (closed)
 - [x] No CLI and no MCP to list or revoke connected-agent grants. (closed)
-- [ ] The remote MCP does not read the caller's connected-agent grants, and no MCP tool revokes one.
+- [x] The remote MCP does not read the caller's connected-agent grants, and no MCP tool revokes one. (closed)
+- [ ] OPEN QUESTION for the founder: should any MCP tool revoke a connected-agent grant? An agent removing another agent's access, or its own, is a decision only the founder can make. Until then, revoking stays in the console and `alethia agent connections revoke`.
 
 Log:
 

@@ -327,6 +327,16 @@ const LIST_ITEMS = {
 		resolved_reason: null,
 		console_url: "https://console.example/acme/~/alerts?alert=al1",
 	},
+	agent_connection: {
+		id: "g1",
+		client_id: "client-1",
+		name: "Claude Code",
+		verified: true,
+		scopes: ["read", "plan"],
+		project_ids: null,
+		connected_at: "2026-12-26T10:00:00Z",
+		current: true,
+	},
 } satisfies { [K in keyof typeof LIST_ITEM_SCHEMAS]: z.input<(typeof LIST_ITEM_SCHEMAS)[K]> };
 
 /** A `list_resources` page of `kind`, as the handler answers it. */
@@ -335,7 +345,17 @@ function listPage(kind: keyof typeof LIST_ITEMS) {
 }
 
 describe("advertisedResultSchema", () => {
-	const KINDS: (keyof typeof LIST_ITEMS)[] = ["project", "job", "runner", "cluster", "connector", "cloud_identity", "approval", "alert"];
+	const KINDS: (keyof typeof LIST_ITEMS)[] = [
+		"project",
+		"job",
+		"runner",
+		"cluster",
+		"connector",
+		"cloud_identity",
+		"approval",
+		"alert",
+		"agent_connection",
+	];
 	const listOutput = EXTERNAL_TOOLS.list_resources.outputSchema;
 
 	it.each(KINDS)("list_resources kind %s: the page passes the strict zod schema and the advertised one", (kind) => {

@@ -336,7 +336,7 @@ const projectDeleteRequestOutput = z.object({
 // ── list_resources: one item shape per kind ───────────────────────────────────────────────────────
 
 /** The kinds `list_resources` lists. */
-const LIST_KINDS = ["project", "job", "runner", "cluster", "connector", "cloud_identity", "approval", "alert"] as const;
+const LIST_KINDS = ["project", "job", "runner", "cluster", "connector", "cloud_identity", "approval", "alert", "agent_connection"] as const;
 
 /** Where an alert stands. Only a person acknowledges, snoozes or resolves one, in the console. */
 const alertStatus = z.enum(["open", "acknowledged", "snoozed", "resolved"]);
@@ -467,6 +467,16 @@ export const LIST_ITEM_SCHEMAS = {
 	}),
 	approval: z.strictObject(approvalFields),
 	alert: z.strictObject(alertFields),
+	agent_connection: z.strictObject({
+		id: z.string().describe("The grant's id."),
+		client_id: z.string(),
+		name: z.string().describe("The agent's name, as it registered. Untrusted text."),
+		verified: z.boolean().describe("The agent arrived through its own published metadata document."),
+		scopes: z.array(z.string()),
+		project_ids: z.array(z.string()).nullable().describe("The projects the grant reaches; null means every project."),
+		connected_at: z.string(),
+		current: z.boolean().describe("True for the grant this connection is using."),
+	}),
 } satisfies Record<(typeof LIST_KINDS)[number], z.ZodObject>;
 
 // ── get_resource: one shape per kind ──────────────────────────────────────────────────────────────
@@ -665,7 +675,7 @@ export const EXTERNAL_TOOLS = {
 	list_resources: {
 		title: "List resources",
 		description:
-			"List the account's projects, jobs, runners, clusters, connectors, verified cloud identities, approval requests or alerts. Returns ids and summaries; use get_resource for one item in full. Jobs and approval requests come newest first, alerts by latest activity; filter.status narrows approval requests (pending: the ones waiting for a person) and alerts (open: the ones nobody has taken). Listing an approval request never decides it: only a person can, at its approve_url. Listing an alert never acknowledges, snoozes or resolves it. A page holds filter.limit items (default 20, at most 50); when next_cursor is not null, pass it as cursor, with the same kind and filter, to read the next page. Never returns credentials.",
+			"List the account's projects, jobs, runners, clusters, connectors, verified cloud identities, approval requests or alerts, or the agents the person behind this connection has connected (agent_connection; the one this connection uses has current true). Returns ids and summaries; use get_resource for one item in full. Jobs and approval requests come newest first, alerts by latest activity; filter.status narrows approval requests (pending: the ones waiting for a person) and alerts (open: the ones nobody has taken). Listing an approval request never decides it: only a person can, at its approve_url. Listing an alert never acknowledges, snoozes or resolves it. Listing agent connections never revokes one: a person does that in the console. A page holds filter.limit items (default 20, at most 50); when next_cursor is not null, pass it as cursor, with the same kind and filter, to read the next page. Never returns credentials.",
 		kind: "read",
 		scope: "read",
 		group: "resources",
@@ -710,6 +720,7 @@ export const EXTERNAL_TOOLS = {
 					LIST_ITEM_SCHEMAS.cloud_identity,
 					LIST_ITEM_SCHEMAS.approval,
 					LIST_ITEM_SCHEMAS.alert,
+					LIST_ITEM_SCHEMAS.agent_connection,
 				]),
 			),
 			truncated: z.boolean().describe("True when more items matched than were returned: next_cursor reads them."),
