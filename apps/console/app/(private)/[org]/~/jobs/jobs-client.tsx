@@ -104,8 +104,15 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 
 	// Author names resolve through the cached members query (the facet carries ids); counts come
 	// from the unfiltered facet universe.
-	const { data: members = [] } = useMembersQuery();
-	const memberById = useMemo(() => new Map(members.map((m) => [m.userId, m])), [members]);
+	const membersQuery = useMembersQuery();
+	const members = membersQuery.data;
+	const memberById = useMemo(() => new Map((members ?? []).map((m) => [m.userId, m])), [members]);
+	// A members read that FAILED leaves every name an id; the pane says so with a retry (RUBRIC B4). A
+	// refusal (a role that may not list members) is not a failure and says nothing.
+	const retryAuthors =
+		membersQuery.isError && members === undefined && readRefusalOf(membersQuery.error) === null
+			? () => void membersQuery.refetch()
+			: undefined;
 	/** An author id's display name, or the id until the members have loaded. */
 	const authorLabel = (userId: string): string => {
 		const m = memberById.get(userId);
@@ -323,6 +330,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 										onClose={() => params.set({ job: null }, { push: true })}
 										onQueued={onQueued}
 										authorLabel={authorLabel}
+										onRetryAuthors={retryAuthors}
 									/>
 								) : (
 									<PaneEmpty quiet={list.rows.every((r) => r.status !== "QUEUED" && r.status !== "CLAIMED" && r.status !== "PROCESSING") && !(list.pinned?.attention.length)} />

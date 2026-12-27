@@ -12,6 +12,7 @@
 import { isWaitingApproval } from "@/lib/jobs/attention";
 import { rerunRouteOf } from "@/lib/jobs/operation";
 import type { ProvisionJobType } from "@/lib/db/schema";
+import type { JobDetail } from "@/lib/rpc/procedures/jobs";
 import type { ExecutionMetadata } from "@/types/jsonb.types";
 import type { WorkspaceTab } from "./use-workspace-params";
 
@@ -90,6 +91,40 @@ export function currentTab(job: PaneJob, asked: WorkspaceTab | null, now: number
 	if (asked !== null && tabs.includes(asked)) return asked;
 	const fallback = defaultTab(job, now);
 	return tabs.includes(fallback) ? fallback : (tabs[0] ?? "log");
+}
+
+/** What the pane's rules read of the detail row. */
+export function paneJobOf(job: JobDetail): PaneJob {
+	return {
+		job_type: job.job_type,
+		status: job.status,
+		project_id: job.project_id,
+		environment_id: job.environment_id,
+		plan_job_id: job.plan_job_id,
+		destroy_plan: job.destroy_plan,
+		execution_metadata: job.execution_metadata,
+		approval: job.approval,
+	};
+}
+
+/**
+ * How a job's pane opens: the tabs it has and the one it opens on when the link names none. The job
+ * page's ROUTE skeleton is drawn from this (`JobsFocusSkeleton`), so it paints the tab row and the
+ * first tab's frame the page will paint — a request's four steps rather than a block of text lines.
+ */
+export interface PaneOpening {
+	tabs: WorkspaceTab[];
+	tab: WorkspaceTab;
+}
+
+/** The opening of `job` at `now`. */
+export function paneOpeningOf(job: PaneJob, now: number): PaneOpening {
+	return { tabs: tabsFor(job), tab: currentTab(job, null, now) };
+}
+
+/** The tab a skeleton draws: the link's, when the job has it, else the opening's. */
+export function openingTab(opening: PaneOpening, asked: WorkspaceTab | null): WorkspaceTab {
+	return asked !== null && opening.tabs.includes(asked) ? asked : opening.tab;
 }
 
 /** The header's one primary action. */
