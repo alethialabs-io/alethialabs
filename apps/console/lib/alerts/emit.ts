@@ -71,6 +71,17 @@ async function alertEventMatches(
 	return (await matchedRules(orgId, eventKey, context)).length > 0;
 }
 
+/** How one emit is delivered, beyond the org's rules. */
+export interface EmitOptions {
+	/**
+	 * A once-only identity for this event (for example `ai-credits:2026-12-24:0.8`). When set, each
+	 * rule × destination delivers it AT MOST ONCE, ever — whatever the rule's throttle, and even when
+	 * the same event is emitted concurrently from several instances: the delivery carries
+	 * `latch_key = rule:channel:once`, which a unique index admits once.
+	 */
+	once?: string;
+}
+
 /**
  * Emits an event for an org against its configured rules. Returns the number of
  * deliveries created. No-op (and no insert) when no rule matches. A security (`authz.*`) event is
@@ -80,9 +91,10 @@ export async function emitAlertEvent(
 	orgId: string,
 	eventKey: string,
 	context: AlertEventContext,
+	options: EmitOptions = {},
 ): Promise<number> {
 	if (isSecurityKey(eventKey)) return emitSecurityEvent(orgId, eventKey, context, PIPELINE);
-	return deliverAlertEvent(orgId, eventKey, context);
+	return deliverAlertEvent(orgId, eventKey, context, options);
 }
 
 /**
@@ -96,6 +108,7 @@ async function deliverAlertEvent(
 	orgId: string,
 	eventKey: string,
 	context: AlertEventContext,
+	options: EmitOptions = {},
 ): Promise<number> {
 	const matched = await matchedRules(orgId, eventKey, context);
 	if (matched.length === 0) return 0;
@@ -118,13 +131,16 @@ async function deliverAlertEvent(
 			// Per-channel routing floor: skip channels that only want higher severities.
 			if (min_severity && !meetsSeverity(severity, min_severity)) continue;
 			const dedupeKey = `${rule.id}:${channel_id}:${eventKey}:${subject}`;
-			if (await isThrottled(rule, dedupeKey)) continue;
+			// A once-only event is held back by its latch (the insert below), not by the throttle.
+			const latchKey = options.once ? `${rule.id}:${channel_id}:${options.once}` : null;
+			if (!latchKey && (await isThrottled(rule, dedupeKey))) continue;
 			rows.push({
 				org_id: orgId,
 				rule_id: rule.id,
 				channel_id,
 				event_key: eventKey,
 				dedupe_key: dedupeKey,
+				latch_key: latchKey,
 				context: { ...context, severity },
 				status: "pending",
 			});
@@ -132,7 +148,13 @@ async function deliverAlertEvent(
 	}
 	if (rows.length === 0) return 0;
 
-	const inserted = await db.insert(alertDeliveries).values(rows).returning();
+	// A row whose latch key already exists conflicts on idx_alert_deliveries_latch and is skipped, so
+	// only the deliveries actually written are dispatched.
+	const insert = db.insert(alertDeliveries).values(rows);
+	const inserted = rows.some((r) => r.latch_key)
+		? await insert.onConflictDoNothing().returning()
+		: await insert.returning();
+	if (inserted.length === 0) return 0;
 	void dispatchDeliveries(inserted);
 	return inserted.length;
 }
@@ -163,8 +185,9 @@ export function emitAlertEventSafe(
 	orgId: string,
 	eventKey: string,
 	context: AlertEventContext,
+	options: EmitOptions = {},
 ): void {
-	void emitAlertEvent(orgId, eventKey, context).catch((err) =>
+	void emitAlertEvent(orgId, eventKey, context, options).catch((err) =>
 		log.error(`[alerts] emit failed (${eventKey})`, { event_key: eventKey, err }),
 	);
 }

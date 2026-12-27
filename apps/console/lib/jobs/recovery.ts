@@ -3,6 +3,7 @@
 
 import { sql } from "drizzle-orm";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { emitJobFailureAlert } from "@/lib/alerts/job-failure";
 import { getServiceDb } from "@/lib/db";
 import {
 	type EnvTransitionContext,
@@ -131,13 +132,14 @@ export async function recoverStaleJobs(db: ReturnType<typeof getServiceDb>): Pro
 			);
 		}
 		if (j.org_id) {
-			emitAlertEventSafe(j.org_id, "system.job.failed", {
-				title: `Job failed: ${j.job_type}`,
+			emitJobFailureAlert({
+				jobId: j.job_id,
+				jobType: j.job_type,
+				orgId: j.org_id,
+				projectId: j.project_id,
+				environmentId: j.environment_id,
+				pullRequestPlan: loop.pullRequestPlan,
 				summary: staleFailSummary(j.reason),
-				severity: "critical",
-				job_id: j.job_id,
-				job_type: j.job_type,
-				project_id: j.project_id ?? undefined,
 			});
 		}
 	}
