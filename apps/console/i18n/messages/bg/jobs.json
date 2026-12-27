@@ -117,6 +117,7 @@
 		"checksMixed": "Проверки на клъстера и за отклонения",
 		"prod": "prod",
 		"scheduled": "Планирана проверка",
+		"startedByAlethia": "Alethia, автоматично",
 		"approval": {
 			"approved": "одобрен",
 			"rejected": "отхвърлен",
@@ -411,7 +412,6 @@
 			"viewInputs": "Всички входни данни",
 			"viewMetadata": "Суровите метаданни на изпълнението",
 			"startedBy": "Стартиран от",
-			"scheduled": "Планирана проверка",
 			"through": "Чрез",
 			"viaConsole": "Конзолата",
 			"viaCli": "CLI",
