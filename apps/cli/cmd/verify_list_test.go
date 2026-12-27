@@ -197,7 +197,14 @@ func TestPromptEvidenceStates_AnUnshownPickerIsAnError(t *testing.T) {
 // verifyStubPrompts answers the two pickers for one test and puts a terminal under the command.
 func verifyStubPrompts(t *testing.T, states func() (string, error), next func(string) (string, error)) {
 	t.Helper()
-	clustersSetNoInput(t, false)
+	// The root's PersistentPreRun recomputes noInputMode from stdin on every run, so the terminal
+	// has to be stdin's answer, not the package global's; and an agent marker in the environment
+	// would turn prompts off as well.
+	t.Setenv(AgentEnv, "no")
+	prevIn, prevForm, prevMode := stdinIsTTY, interactiveOutIsTTY, noInputMode
+	stdinIsTTY = func() bool { return true }
+	interactiveOutIsTTY = func() bool { return true }
+	noInputMode = false
 	prevStates, prevNext := promptEvidenceStates, promptNextPage
 	if states != nil {
 		promptEvidenceStates = states
@@ -205,7 +212,10 @@ func verifyStubPrompts(t *testing.T, states func() (string, error), next func(st
 	if next != nil {
 		promptNextPage = next
 	}
-	t.Cleanup(func() { promptEvidenceStates, promptNextPage = prevStates, prevNext })
+	t.Cleanup(func() {
+		promptEvidenceStates, promptNextPage = prevStates, prevNext
+		stdinIsTTY, interactiveOutIsTTY, noInputMode = prevIn, prevForm, prevMode
+	})
 }
 
 func TestVerifyList_TheTableNamesTheNextPageAndResolvesTheProject(t *testing.T) {
