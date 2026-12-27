@@ -222,8 +222,8 @@ var addOnExclusions = map[string]AddOnExclusion{
 	//
 	// The IAM chain as it was at the time of the measurement:
 	//   · the node role's default policies are {AmazonSSMManagedInstanceCore} and nothing else
-	//     (modules/eks/variables.tf:141-147); the ONLY Route53 grant in the module is the IRSA role
-	//     (modules/eks/irsa.tf:127-146).
+	//     (eks_node_additional_policies in modules/eks/variables.tf); the ONLY Route53 grant in the
+	//     module is the DNS workload role (modules/eks/irsa.tf, its policy in irsa_policies.tf).
 	//   · `workloadIdentity` was empty and `toValues` emitted no serviceAccount block at all, so the
 	//     add-on ran under the chart-default SA, which that role's trust policy did not list.
 	//

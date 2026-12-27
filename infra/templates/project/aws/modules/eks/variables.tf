@@ -1,190 +1,302 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
 ################################################################################
-# Provider variables
+# Accepted for the caller's convenience, read by nothing
 ################################################################################
 
 variable "aws_region" {
   type        = string
-  description = "AWS region to deploy to"
+  default     = null
+  description = "Not read. The cluster is created in the region of the `aws` provider passed to the module. Kept so a caller that passes it does not break."
 }
-
-################################################################################
-# Utility variables
-################################################################################
 
 variable "environment" {
   type        = string
-  description = "Environment in which resources are deployed"
-}
-
-variable "allow_long_names" {
-  type        = string
-  default     = true
-  description = "Allows longer IAM role names without suffixes. Leave true for new clusters. Set to false for pre-existing clusters to avoid re-creation."
+  default     = null
+  description = "Not read. Names derive from `eks_cluster_name`. Kept so a caller that passes it does not break."
 }
 
 ################################################################################
-# Networking variables
-################################################################################
-
-variable "vpc_id" {
-  type        = string
-  description = "VPC id where EKS is deployed"
-  default     = ""
-}
-
-variable "subnet_ids" {
-  type        = list(string)
-  description = "List of subnet ids for worker nodes"
-  default     = [""]
-}
-
-variable "control_plane_subnet_ids" {
-  type        = list(string)
-  description = "List of subnet ids for control plane"
-  default     = [""]
-}
-
-################################################################################
-# EKS Cluster Configuration
+# Cluster
 ################################################################################
 
 variable "eks_cluster_name" {
   type        = string
-  description = "Desired cluster name"
-}
+  description = "Name of the EKS cluster, for example `eks-ue1-production-demo`. It is the stem of the cluster role, the node roles, the five workload roles and three policy names. At most 33 characters: the eks_workers node group name prefix `<name>-ng-` may carry 37, and the workload role `aws-load-balancer-controller-<name>` IAM's 64."
 
-variable "external_dns_zone_id" {
-  type        = string
-  description = "The single Route53 hosted zone external-dns may mutate. Empty disables record mutation."
-  default     = ""
+  validation {
+    condition     = can(regex("^[0-9A-Za-z][0-9A-Za-z_-]*$", var.eks_cluster_name))
+    error_message = "eks_cluster_name must start with a letter or digit and hold only letters, digits, hyphens and underscores."
+  }
+
+  validation {
+    condition     = length("aws-load-balancer-controller-${var.eks_cluster_name}") <= 64
+    error_message = "eks_cluster_name is longer than 35 characters, so the role aws-load-balancer-controller-<name> would pass IAM's 64-character limit on role names. Use a shorter project or environment name."
+  }
+
+  validation {
+    condition     = length("${var.eks_cluster_name}-ng-") <= 37
+    error_message = "eks_cluster_name is longer than 33 characters, so the eks_workers node group name prefix <name>-ng- would pass the 37 characters EKS allows. Use a shorter project or environment name."
+  }
 }
 
 variable "eks_cluster_version" {
   type        = string
-  description = "Desired Kubernetes cluster version"
   default     = "1.35"
+  description = "Kubernetes version of the control plane, for example `1.35`."
+
+  validation {
+    condition     = can(regex("^[0-9]+[.][0-9]+$", var.eks_cluster_version))
+    error_message = "eks_cluster_version must be a Kubernetes minor version such as 1.35."
+  }
+}
+
+variable "allow_long_names" {
+  type        = bool
+  default     = true
+  description = "True gives the cluster role and every node-group role an exact name. False makes those names prefixes with a generated suffix; keep false only for a cluster that was created that way, because switching replaces the roles."
 }
 
 variable "cluster_endpoint_public_access_cidrs" {
-  description = "CIDRs with access to the EKS cluster. Restricted to customer and Alethia"
   type        = list(string)
   default     = ["0.0.0.0/0"]
+  description = "Address ranges that may reach the public API endpoint. The private endpoint is always on."
+
+  validation {
+    condition     = length(var.cluster_endpoint_public_access_cidrs) > 0 && alltrue([for c in var.cluster_endpoint_public_access_cidrs : can(cidrhost(c, 0))])
+    error_message = "cluster_endpoint_public_access_cidrs must hold at least one CIDR block."
+  }
 }
 
 variable "cluster_enabled_log_types" {
-  description = "Log types for CloudWatch logs export from EKS"
   type        = list(string)
   default     = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
+  description = "Control-plane log types sent to CloudWatch Logs."
+
+  validation {
+    condition     = alltrue([for t in var.cluster_enabled_log_types : contains(["api", "audit", "authenticator", "controllerManager", "scheduler"], t)])
+    error_message = "cluster_enabled_log_types may hold only api, audit, authenticator, controllerManager and scheduler."
+  }
 }
 
 variable "cluster_log_retention_in_days" {
   type        = number
-  description = "Cluster log retention in days"
   default     = 14
+  description = "Days the control-plane log group keeps events."
+
+  validation {
+    condition     = contains([0, 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.cluster_log_retention_in_days)
+    error_message = "cluster_log_retention_in_days must be a retention CloudWatch Logs accepts, such as 7, 14, 30 or 365 (0 keeps events forever)."
+  }
 }
 
 variable "eks_tags" {
-  type    = map(string)
-  default = {}
+  type        = map(string)
+  default     = {}
+  description = "Tags on everything the cluster module creates, on the EBS CSI add-on, on every EBS volume the driver creates, and on the VPC CNI subnet-discovery policy."
 }
 
+variable "kms_key_enable_default_policy" {
+  type        = bool
+  default     = true
+  description = "Keep the account's default statement in the cluster secrets key's policy."
+}
+
+variable "kms_key_users" {
+  type        = list(string)
+  default     = []
+  description = "Further IAM principal ARNs allowed to use the cluster secrets key."
+}
+
+################################################################################
+# Network
+################################################################################
+
+variable "vpc_id" {
+  type        = string
+  description = "ID of the VPC the cluster and node security groups are created in."
+
+  validation {
+    condition     = length(var.vpc_id) > 0
+    error_message = "vpc_id must not be empty."
+  }
+}
+
+variable "subnet_ids" {
+  type        = list(string)
+  description = "Subnets of the cluster's data plane and of every managed node group."
+
+  validation {
+    condition     = length(var.subnet_ids) > 0 && alltrue([for s in var.subnet_ids : length(s) > 0])
+    error_message = "subnet_ids must hold at least one subnet ID and no empty string."
+  }
+}
+
+variable "control_plane_subnet_ids" {
+  type        = list(string)
+  description = "Subnets where the control plane places its network interfaces."
+
+  validation {
+    condition     = length(var.control_plane_subnet_ids) > 0 && alltrue([for s in var.control_plane_subnet_ids : length(s) > 0])
+    error_message = "control_plane_subnet_ids must hold at least one subnet ID and no empty string."
+  }
+}
+
+variable "allowed_cidr_blocks" {
+  type        = list(string)
+  default     = []
+  description = "Extra source ranges admitted to the node security group on every protocol and port, as one rule. Empty adds no rule."
+
+  validation {
+    condition     = alltrue([for c in var.allowed_cidr_blocks : can(cidrnetmask(c))])
+    error_message = "allowed_cidr_blocks must hold IPv4 CIDR blocks."
+  }
+}
+
+################################################################################
+# Cluster access
+################################################################################
+
 variable "cluster_admins" {
-  type = list(
-    object({
-      username = string
-      path     = optional(string, "/users/")
-    })
-  )
-  default = []
+  type = list(object({
+    username = string
+    path     = optional(string, "/users/")
+  }))
+  default     = []
+  description = "IAM users of the apply account to make cluster administrators. Each becomes an access entry keyed by `username`, for the user at `<path><username>`."
+
+  validation {
+    condition     = length(distinct([for a in var.cluster_admins : a.username])) == length(var.cluster_admins)
+    error_message = "cluster_admins names a username more than once; each username is one access entry."
+  }
 }
 
 variable "access_entries" {
   type        = any
-  description = "Map of access entries to add to the cluster"
   default     = {}
+  description = "Further access entries, keyed, in the shape of the `access_entries` input of terraform-aws-modules/eks 21.30.2. An entry with the same key as a cluster admin replaces it."
 }
 
 variable "enable_creator_admin" {
   type        = bool
-  description = "Grant cluster-admin to the identity running the apply (the Alethia runner). Required for the runner to install ArgoCD/add-ons post-apply — the keyless, short-lived cluster-access model. Default true; there is no supported managed-provisioning path where the provisioner should NOT administer the cluster it just created."
   default     = true
+  description = "Make the identity that runs the apply a cluster administrator."
 }
 
 ################################################################################
-# Node group defaults 
+# Default node group (eks_workers)
 ################################################################################
 
 variable "eks_ami_type" {
-  description = "Default AMI type for the EKS worker nodes"
   type        = string
   default     = "BOTTLEROCKET_x86_64"
-}
-
-variable "eks_disk_size" {
-  description = "Disk size of the root volume attached to the EKS worker nodes"
-  type        = number
-  default     = 50
+  description = "AMI type of the eks_workers node group, and the shared default of every group."
 }
 
 variable "eks_instance_types" {
-  description = "EC2 instance types for the EKS worker nodes"
   type        = list(string)
-  default     = ["m5a.4xlarge"]
-}
+  default     = ["t3.large"]
+  description = "Instance types of the eks_workers node group."
 
-variable "eks_volume_type" {
-  description = "Type of the root EBS volume attached to the EKS worker nodes"
-  type        = string
-  default     = "gp3"
-}
-
-variable "eks_volume_iops" {
-  description = "Number of IOPs on the root EBS volumes"
-  type        = number
-  default     = 3000
-}
-
-variable "eks_node_additional_policies" {
-  description = "Additional policies to attach to the EKS worker nodes IAM role"
-  type        = map(string)
-  default = {
-    AmazonSSMManagedInstanceCore = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+  validation {
+    condition     = length(var.eks_instance_types) > 0
+    error_message = "eks_instance_types must name at least one instance type."
   }
 }
 
+variable "eks_disk_size" {
+  type        = number
+  default     = 50
+  description = "Root volume size of every node, in GiB."
+
+  validation {
+    condition     = var.eks_disk_size >= 1
+    error_message = "eks_disk_size must be at least 1 GiB."
+  }
+}
+
+variable "eks_volume_type" {
+  type        = string
+  default     = "gp3"
+  description = "EBS volume type of every node's root volume."
+
+  validation {
+    condition     = contains(["standard", "gp2", "gp3", "io1", "io2", "sc1", "st1"], var.eks_volume_type)
+    error_message = "eks_volume_type must be an EBS volume type: standard, gp2, gp3, io1, io2, sc1 or st1."
+  }
+}
+
+variable "eks_volume_iops" {
+  type        = number
+  default     = 3000
+  description = "Provisioned IOPS of every node's root volume."
+}
+
+variable "eks_node_additional_policies" {
+  type = map(string)
+  default = {
+    AmazonSSMManagedInstanceCore = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+  }
+  description = "Further IAM policies attached to every node role, by key. The key is part of the attachment's state address, so renaming one detaches and re-attaches the policy."
+}
+
 variable "eks_ng_min_size" {
-  description = "Minimum number of the worker nodes in the node group"
   type        = number
   default     = 2
+  description = "Minimum node count of eks_workers."
+
+  validation {
+    condition     = var.eks_ng_min_size >= 0
+    error_message = "eks_ng_min_size must not be negative."
+  }
 }
 
 variable "eks_ng_max_size" {
-  description = "Maximum number of the worker nodes in the node group"
   type        = number
   default     = 5
+  description = "Maximum node count of eks_workers."
+
+  validation {
+    condition     = var.eks_ng_max_size >= 1 && var.eks_ng_max_size >= var.eks_ng_min_size
+    error_message = "eks_ng_max_size must be at least 1 and at least eks_ng_min_size."
+  }
 }
 
 variable "eks_ng_desired_size" {
-  description = "Desired number of the worker nodes in the node group"
   type        = number
   default     = 2
+  description = "Node count eks_workers starts with."
+
+  validation {
+    condition     = var.eks_ng_desired_size >= var.eks_ng_min_size && var.eks_ng_desired_size <= var.eks_ng_max_size
+    error_message = "eks_ng_desired_size must lie between eks_ng_min_size and eks_ng_max_size."
+  }
 }
 
 variable "eks_ng_capacity_type" {
-  description = "Capacity type for the managed node group: ON_DEMAND (default) or SPOT"
   type        = string
   default     = "ON_DEMAND"
+  description = "Capacity type of eks_workers: ON_DEMAND or SPOT."
+
+  validation {
+    condition     = contains(["ON_DEMAND", "SPOT"], var.eks_ng_capacity_type)
+    error_message = "eks_ng_capacity_type must be ON_DEMAND or SPOT."
+  }
 }
 
 variable "node_labels" {
-  description = "Labels on eks_workers' nodes (the root's node_labels, #5534). Empty leaves the group unlabelled."
   type        = map(string)
   default     = {}
   nullable    = false
+  description = "Kubernetes labels of the eks_workers nodes. Empty sets none."
 }
 
+################################################################################
+# Extra node groups
+################################################################################
+
 variable "extra_node_groups" {
-  description = "Extra EKS managed node groups by key (#5534), already resolved by the root: the group name, instance and AMI type, EKS capacity type, sizes, labels, and taints keyed by key:effect with EKS effect spelling. Each inherits eks_workers' isolation controls (node_groups.tf)."
   type = map(object({
     name           = string
     instance_types = list(string)
@@ -200,35 +312,61 @@ variable "extra_node_groups" {
       effect = string
     }))
   }))
-  default  = {}
-  nullable = false
+  default     = {}
+  nullable    = false
+  description = "Further managed node groups, by key, fully resolved by the caller. `name` is the group's name prefix and its launch template's, at most 36 characters. Each group gets the shared settings and isolation of eks_workers."
+
+  validation {
+    condition     = alltrue([for k, g in var.extra_node_groups : length(g.name) >= 3 && length(g.name) <= 36])
+    error_message = "Each extra node group name must be 3 to 36 characters: EKS appends a suffix to it, and EC2 needs a launch template name of at least 3."
+  }
+
+  validation {
+    condition     = alltrue([for k, g in var.extra_node_groups : contains(["ON_DEMAND", "SPOT"], g.capacity_type)])
+    error_message = "Each extra node group's capacity_type must be ON_DEMAND or SPOT."
+  }
+
+  validation {
+    condition = alltrue([for k, g in var.extra_node_groups :
+      g.min_size >= 0 && g.max_size >= 1 && g.min_size <= g.desired_size && g.desired_size <= g.max_size
+    ])
+    error_message = "Each extra node group needs 0 <= min_size <= desired_size <= max_size and max_size >= 1."
+  }
+
+  validation {
+    condition = alltrue(flatten([for k, g in var.extra_node_groups : [
+      for t in values(g.taints) : contains(["NO_SCHEDULE", "NO_EXECUTE", "PREFER_NO_SCHEDULE"], t.effect)
+    ]]))
+    error_message = "Taint effects must be spelled the EKS way: NO_SCHEDULE, NO_EXECUTE or PREFER_NO_SCHEDULE."
+  }
 }
 
-variable "kms_key_enable_default_policy" {
-  description = "Specifies whether to enable the default key policy. Defaults to `true`"
-  type        = bool
-  default     = true
-}
+################################################################################
+# Workload identity
+################################################################################
 
-variable "kms_key_users" {
-  description = "A list of IAM ARNs for [key users](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-default-allow-users)"
-  type        = list(string)
-  default     = []
-}
-variable "secrets_kms_key_arns" {
-  description = "List of Customer Managed KMS Key ARNs for the external secrets service account IAM policy"
-  type        = list(string)
+variable "external_dns_zone_id" {
+  type        = string
+  default     = ""
+  description = "ID of the one Route 53 hosted zone whose records the DNS role may change. Empty or null names a placeholder zone, so the role can change no records."
 }
 
 variable "secret_resource_arns" {
-  description = "Secrets Manager secret ARNs (exact or prefix-wildcard) the external-secrets operator may read — scopes its IRSA policy to the project's secrets instead of \"*\""
   type        = list(string)
+  description = "Secrets Manager secret ARNs, or ARN patterns ending in `*`, that the external-secrets role may read."
+
+  validation {
+    condition     = length(var.secret_resource_arns) > 0
+    error_message = "secret_resource_arns must name at least one secret or secret pattern; a statement with no resource is refused by IAM."
+  }
 }
 
-# #1987. ADDITIVE, never restrictive: merged into node_security_group_additional_rules alongside
-# the module's own rule, so the empty default leaves the plan byte-identical.
-variable "allowed_cidr_blocks" {
+variable "secrets_kms_key_arns" {
   type        = list(string)
-  default     = []
-  description = "Extra source CIDRs permitted inbound to the EKS node security group. Empty (the default) adds nothing."
+  description = "KMS key ARNs the external-secrets role may decrypt with. `[\"*\"]` allows any key whose key policy admits the role."
+
+  validation {
+    condition     = length(var.secrets_kms_key_arns) > 0
+    error_message = "secrets_kms_key_arns must name at least one key, or [\"*\"]."
+  }
 }

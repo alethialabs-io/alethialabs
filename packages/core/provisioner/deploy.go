@@ -2023,7 +2023,7 @@ func installArgoCD(ctx context.Context, vc *types.ProjectConfig, outputs map[str
 			// Emitted ONLY when non-empty: the ALB controller treats a present-but-empty
 			// wafv2-acl-arn as a malformed association and fails the ingress reconcile, so an
 			// empty annotation is strictly worse than none. IAM is already in place —
-			// modules/eks/irsa.tf grants the controller wafv2:AssociateWebACL + Get*.
+			// the controller policy in modules/eks/irsa_policies.tf grants wafv2:AssociateWebACL + Get*.
 			if wafArn := argocd.ExtractOutput(outputs, "waf_webacl_arn"); wafArn != "" {
 				installCmd += fmt.Sprintf(
 					" --set %s",
