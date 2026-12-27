@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
@@ -85,5 +86,37 @@ func TestJobRerun_IsRegisteredAsANonDestructiveMutationWithADryRun(t *testing.T)
 	}
 	if jobsRerunCmd.Flags().Lookup(cmdmeta.DryRunFlag) == nil {
 		t.Error("jobs rerun declares a dry run and has no --dry-run flag")
+	}
+}
+
+// TestJobsCmd_RerunRunsThroughTheRealTree drives `jobs rerun` end to end: an id is posted to its
+// re-run route, --latest resolves through the selector first, and --dry-run posts nothing.
+func TestJobsCmd_RerunRunsThroughTheRealTree(t *testing.T) {
+	s, run := jobsCmdEnv(t)
+	if code := run("jobs", "rerun", "job-older", "--output", "json"); code != 0 {
+		t.Fatalf("`jobs rerun job-older` exited %d", code)
+	}
+	if !s.saw("POST", "/api/cli/jobs/job-older/rerun") {
+		t.Errorf("no re-run was posted: %v", s.requests)
+	}
+
+	s2, run2 := jobsCmdEnv(t)
+	if code := run2("jobs", "rerun", "--latest", "--status", "SUCCESS"); code != 0 {
+		t.Fatalf("`jobs rerun --latest --status SUCCESS` exited %d", code)
+	}
+	posted := false
+	for _, req := range s2.requests {
+		posted = posted || (strings.HasPrefix(req, "POST /api/cli/jobs/") && strings.HasSuffix(req, "/rerun"))
+	}
+	if !posted {
+		t.Errorf("--latest did not re-run the job it resolved: %v", s2.requests)
+	}
+
+	s3, run3 := jobsCmdEnv(t)
+	if code := run3("jobs", "rerun", "job-older", "--dry-run"); code != 0 {
+		t.Fatalf("`jobs rerun --dry-run` exited %d", code)
+	}
+	if s3.saw("POST", "/api/cli/jobs/job-older/rerun") {
+		t.Error("a dry run posted the re-run")
 	}
 }
