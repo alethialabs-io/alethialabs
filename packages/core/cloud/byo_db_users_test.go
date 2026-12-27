@@ -441,9 +441,11 @@ func requireText(t *testing.T, rel string, snippets ...string) {
 // right only while modules/key-vault names each secret by its key.
 func TestByoDBUserSecrets_TemplatesStoreAndExposeThem(t *testing.T) {
 	requireText(t, "aws/custom_secrets.tf", `custom_secrets = var.secrets_provider == "native" ? var.custom_secrets : []`)
+	requireText(t, "aws/modules/awssm-passgen/variables.tf", `special = optional(bool, false)`, `keepers = optional(map(string), {})`)
 	requireText(t, "aws/modules/awssm-passgen/main.tf",
-		`special = lookup(each.value, "special", false)`,
-		`each.value.keepers == null ? {} : each.value.keepers`)
+		`resource "random_password" "password" {`,
+		`special = each.value.special`,
+		`keepers = merge(lookup(var.secret_keepers, each.key, {}), each.value.keepers)`)
 	requireText(t, "aws/outputs.tf", `output "custom_secret_names" { value = module.custom_secrets_password_module.secret_names`)
 
 	requireText(t, "gcp/secret-manager.tf", `secrets = var.secrets_provider == "native" ? var.custom_secrets : []`, `secret_keepers = var.custom_secret_keepers`)

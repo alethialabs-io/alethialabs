@@ -1,20 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
 output "secret_arns" {
-  description = "ARNs of the created secrets in AWS Secrets Manager."
-  value       = { for secret in var.custom_secrets : secret.secret_name => aws_secretsmanager_secret.secret[secret.secret_name].arn }
+  description = "ARN of each secret, keyed by secret_name."
+  value       = { for name, secret in aws_secretsmanager_secret.secret : name => secret.arn }
 }
 
 output "secret_names" {
-  description = "Names of the created secrets in AWS Secrets Manager."
-  value       = { for secret in var.custom_secrets : secret.secret_name => aws_secretsmanager_secret.secret[secret.secret_name].name }
+  description = "Full deployed name of each secret (prefix, secret_name, suffix), keyed by secret_name."
+  value       = { for name, secret in aws_secretsmanager_secret.secret : name => secret.name }
 }
 
 output "secret_versions" {
-  description = "The versions of the created secrets in AWS Secrets Manager."
-  value       = { for secret in var.custom_secrets : secret.secret_name => aws_secretsmanager_secret_version.version[secret.secret_name].version_id }
-}
-
-output "secret_values" {
-  description = "The values of the created secrets. Sensitive information."
-  value       = { for secret in var.custom_secrets : secret.secret_name => try(random_password.password[secret.secret_name].result, "editme") }
-  sensitive   = true
+  description = "Id of the version this module wrote for each secret, keyed by secret_name. It is not the current version once something else has stored a newer value."
+  value       = { for name, version in aws_secretsmanager_secret_version.version : name => version.version_id }
 }

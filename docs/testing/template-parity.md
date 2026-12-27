@@ -316,6 +316,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `single_nat_gateway` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `sns_topics` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `sqs_iam_role_name` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `sqs_iam_role_service_accounts` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `sqs_queues` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `sqs_username` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `storage_account_replication` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
