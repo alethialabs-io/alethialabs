@@ -16,7 +16,7 @@
 // The hit test does not.
 
 import { expect, test, type Page } from "@playwright/test";
-import { layoutRpcReads, loadReadFloorProblems, manifestConsistencyProblems, readKey, readsOnLoad, shellClassifier, shellReadsFor, workersFromManifest, type BFloorRecord } from "./behaviour";
+import { layoutRpcReads, loadReadFloorProblems, manifestConsistencyProblems, readKey, readsOnLoad, shellClassifier, shellReadsFor, snapshotRegion, workersFromManifest, type BFloorRecord } from "./behaviour";
 import { errorStateSignature, rendersRegionError, rendersSharedErrorState } from "./error-state";
 import { CONTROL_FIXTURE as FILTERS_FIXTURE, filtersControl } from "./filters";
 import { accessibleName, activate, awaitReady, CONTROL_FIXTURE, emptinessProblems, STATUS_SELECTOR_WITHOUT_SONNER, endsTheSession, enumerateControls, interactionControl, isSameOrigin, LOADING_FIXTURE, namesDestructiveAction, preActivationExclusion, reloadBudgetProblems } from "./inert";
@@ -831,6 +831,17 @@ test("the region-level error render is recognised, and nothing else is", async (
 	expect(await rendersRegionError(page), "an alert OUTSIDE main is not a region's error").toBe(false);
 	await page.setContent(fixture('<main><div data-slot="empty">No runners yet</div></main>'));
 	expect(await rendersRegionError(page), "an empty state is not an error").toBe(false);
+});
+
+// Family B counts empty states by markup. A pane's selection prompt ("Choose a job to read it here")
+// shares the primitive but says nothing about the data, so it carries `data-empty="prompt"`; read as
+// empty, it withheld B1 and B3 on the jobs workspace, B1's reference page. Both directions.
+test("family B counts an empty state, and not a pane's selection prompt", async ({ page }) => {
+	const fixture = (body: string) => `<!doctype html><html><body>${body}</body></html>`;
+	await page.setContent(fixture('<main><div data-slot="empty">No jobs yet</div></main>'));
+	expect((await snapshotRegion(page)).empty, "an empty state").toBe(1);
+	await page.setContent(fixture('<main><div role="listbox"><div role="option">Plan</div></div><div data-slot="empty" data-empty="prompt">Choose a job</div></main>'));
+	expect((await snapshotRegion(page)).empty, "a selection prompt beside the list").toBe(0);
 });
 
 // Family B's "read" (#6116): what B1 holds, B4 fails and B5 fails alone. The change stream and its
