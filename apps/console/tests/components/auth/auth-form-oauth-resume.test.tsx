@@ -126,7 +126,7 @@ describe("email-OTP sign-in on an OAuth resume", () => {
 	it("says so, and goes nowhere, when the server did not continue", async () => {
 		h.emailOtp.mockResolvedValue({ data: { token: "t", user: { id: "u" } }, error: null });
 		await signInWithCode();
-		await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/didn’t continue/));
+		await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/didn't continue/));
 		expect(h.hardNavigate).not.toHaveBeenCalled();
 		expect(h.push).not.toHaveBeenCalled();
 	});
@@ -204,7 +204,7 @@ describe("an expired signed link (#8042)", () => {
 		await booted();
 		fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
 		await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/start the connection again from your app/i));
-		expect(screen.getByRole("alert").textContent).not.toMatch(/couldn’t send the code/);
+		expect(screen.getByRole("alert").textContent).not.toMatch(/couldn't send the code/);
 		expect(h.sendVerificationOtp).not.toHaveBeenCalled();
 	});
 });
