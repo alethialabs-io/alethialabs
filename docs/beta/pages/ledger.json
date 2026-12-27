@@ -493,6 +493,11 @@
         },
         {
           "gap": "The remote MCP does not read the caller's connected-agent grants, and no MCP tool revokes one.",
+          "status": "closed",
+          "note": "Read closed: list_resources kind agent_connection lists the person's live grants through the Connectors board's own read (readConnectedAgents), marks the one the calling connection uses (current), and refuses a service token, as `alethia agent connections list` does. The revoke half is split into its own open gap below: by the coordinator's ruling no tool revokes until the founder decides."
+        },
+        {
+          "gap": "OPEN QUESTION for the founder: should any MCP tool revoke a connected-agent grant? An agent removing another agent's access, or its own, is a decision only the founder can make. Until then, revoking stays in the console and `alethia agent connections revoke`.",
           "status": "open"
         }
       ],

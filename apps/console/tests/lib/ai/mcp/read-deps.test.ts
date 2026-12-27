@@ -21,6 +21,7 @@ vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(async (_actor: unknown, fn: (
 vi.mock("@/lib/queries/approvals", () => ({ queryApprovalsPage: vi.fn(), readApprovalDetail: vi.fn() }));
 vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsPage: vi.fn(), readAlert: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/agents", () => ({ readConnectedAgents: vi.fn() }));
 vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
 vi.mock("@/lib/ai/mcp/plan-facts", () => ({ readPlanFacts: vi.fn() }));
@@ -67,6 +68,7 @@ import { queryAlertsPage, readAlert } from "@/lib/queries/alerts-feed";
 import { queryApprovalsPage, readApprovalDetail } from "@/lib/queries/approvals";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { readConnectedAgents } from "@/lib/rpc/procedures/agents";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -288,5 +290,14 @@ describe("defaultReadDeps — the direct reads", () => {
 	it("an alert's console path names the org's Alerts page when it has a slug", () => {
 		expect(alertPath("acme", "a b")).toBe("/acme/~/alerts?alert=a%20b");
 		expect(alertPath(null, "x")).toBe("/alerts?alert=x");
+	});
+
+	it("reads the connected agents through the Connectors board's own read, for the bound actor under org:view", async () => {
+		const actor = { userId: "u1", orgId: "o1", credential: "agent_oauth", credentialRef: "client-1" };
+		vi.mocked(authorizeQuiet).mockResolvedValueOnce(actor as never);
+		vi.mocked(readConnectedAgents).mockResolvedValueOnce({ connected: [{ grantId: "g1" }], catalog: [], agentAccessEnabled: true } as never);
+		expect(await defaultReadDeps.listAgentConnections()).toEqual([{ grantId: "g1" }]);
+		expect(authorizeQuiet).toHaveBeenCalledWith("view", { type: "org" });
+		expect(readConnectedAgents).toHaveBeenCalledWith(actor);
 	});
 });
