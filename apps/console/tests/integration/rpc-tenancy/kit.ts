@@ -321,11 +321,9 @@ export function stringField(out: unknown, field: string): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }
 
-/** Whether an evidence page (`{ rows: [{ rows: [{ environmentId }] }] }` — project groups) lists this environment. */
+/** Whether an evidence page (`{ rows: [{ environmentId }] }`, one row per environment) lists this environment. */
 export function listsEnvironment(out: unknown, environmentId: string): boolean {
-	const groups = field(out, "rows");
-	if (!Array.isArray(groups)) return false;
-	return groups.some((g: unknown) => hasElement(field(g, "rows"), "environmentId", environmentId));
+	return hasElement(field(out, "rows"), "environmentId", environmentId);
 }
 
 /** The seeded project of `org`. */
