@@ -9,6 +9,7 @@ on:
       - '.github/actions/iac-checks/**'
       - 'scripts/check-templates-refresh-safe.mjs'
       - 'scripts/check-templates-single-owner.mjs'
+      - 'scripts/gen-aws-web-acl-statements.mjs'
       # This file itself: a change to which engine runs a template's `tofu test` is only measured
       # if the workflow runs on the PR that makes it (#5709 had no other path to a run).
       - '.github/workflows/infra-templates.yml'
@@ -25,6 +26,7 @@ on:
       - 'packages/core/compat/matrix.json'
       - 'scripts/check-templates-refresh-safe.mjs'
       - 'scripts/check-templates-single-owner.mjs'
+      - 'scripts/gen-aws-web-acl-statements.mjs'
       - 'infra/policy/**'
       - 'scripts/ci/plan-shape.mjs'
       - 'scripts/ci/migration-plans.sh'
@@ -115,6 +117,11 @@ jobs:
 
       - name: Single-owner guard self-test
         run: node scripts/check-templates-single-owner.mjs --self-test
+
+      # The AWS Web ACL's custom-rule statement tree is generated (HCL has no recursive blocks);
+      # the committed section must be exactly what the generator writes.
+      - name: AWS Web ACL statement section matches its generator
+        run: node scripts/gen-aws-web-acl-statements.mjs --check
 
   # The engines the gate runs: the `latest` of every supported minor in the engine catalog
   # (packages/core/compat/matrix.json `engines[opentofu]`, docs/design/iac-engine-selection.md §7.2).
