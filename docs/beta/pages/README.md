@@ -128,13 +128,14 @@ Log:
 ### Evidence
 
 - Route: `/[org]/~/evidence`
-- Section: org · Plan: free · Stage: `audited`
+- Section: org · Plan: free · Stage: `building`
 - Web: list standard compliant (`useEvidenceFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
-- Overlays: sheet
+- Overlays: receipt dialog, checks dialog, drift dialog (redeploy step), exception dialog
 - CLI: `verify show`, `verify receipt`
 - MCP (remote): `get_evidence`
 - MCP (local): `verify_show`, `verify_receipt`
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: management/design/evidence-final-2026-12-26 (B, chain of custody; modals raised per MODALS.md) · Measurements: not measured · Tutorial: not written
+- Issues: #10095 · PRs: #10097
 
 Parity gaps:
 
@@ -143,6 +144,8 @@ Parity gaps:
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-26 · design-approved — Founder approved design B (environment list plus chain of custody), with C's plain-language check names; the windows approved in content, to be raised in quality, and Renew ships in beta.
+- 2026-12-26 · building — #10095: the page on today's data first (two panes, the receipt, checks, drift and exception windows, signature verdicts decided on the server), then the chain reads, history, exceptions with a customizable length, the export bundle and Renew.
 
 <a id="connectors"></a>
 
@@ -185,7 +188,7 @@ Log:
 ### Alerts
 
 - Route: `/[org]/~/alerts`
-- Section: org · Plan: pro · Stage: `audited`
+- Section: org · Plan: pro · Stage: `building`
 - Web: list standard bounded (`useAlertPolicyFilters`, `useAlertChannelFilters`, `useAlertActivityFilters`); URL state: filters in the URL through createFilterStore (one store per panel); loading ok, empty unmeasured, error ok
 - List-standard decisions: `apps/console/list-standard/alert-policies.json`, `apps/console/list-standard/alert-channels.json`
 - Overlays: sheet
@@ -193,7 +196,8 @@ Log:
 - CLI: `alerts list`, `alerts create`, `alerts delete`, `channels list`, `channels create`, `channels delete`, `channels verify`
 - MCP (remote): none
 - MCP (local): `alerts_list`, `channels_list`
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: Alerts design 2026-12-26: mockup A with C and B (private design repo, management/design/alerts-2026-12-26) · Measurements: not measured · Tutorial: not written
+- Issues: #10087 · PRs: none
 
 Parity gaps:
 
@@ -203,6 +207,8 @@ Parity gaps:
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-26 · design-approved — Founder approved mockup A with C and B, the 17-event catalogue and the destination list (email, webhook, PagerDuty, Microsoft Teams, Google Chat, Mattermost; Slack, Rocket.Chat and Discord removed).
+- 2026-12-26 · building — #10087 repair first: failed jobs alert by job type (deploy, destroy, plan); only events that fire are listed, Platform health only to the operator org; the AI-credit alert fires once per threshold per week; Slack, Rocket.Chat and Discord destinations turned off and kept, owners emailed once; Teams posts Adaptive Cards to a Workflows webhook and refuses retired connector URLs; webhooks signed per Standard Webhooks with a server-made secret shown once; email only to members; PagerDuty resolves where the source reports recovery.
 
 <a id="runners"></a>
 

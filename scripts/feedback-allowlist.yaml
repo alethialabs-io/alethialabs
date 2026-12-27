@@ -94,11 +94,6 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F1
-    file: apps/console/components/evidence/evidence-client.tsx
-    count: 1
-    lifts: "#10094"
-    lane: evidence
-  - rule: F1
     file: apps/console/components/gifts/billing/guest-passes-section.tsx
     count: 1
     lifts: "#10094"
@@ -218,10 +213,6 @@ entries:
     file: apps/console/hooks/use-support-toasts.ts
     count: 1
     lifts: "#10094"
-  - rule: F1
-    file: apps/console/lib/actions/use-action-mutation.ts
-    count: 1
-    lifts: "#10094"
   - rule: F2
     file: apps/console/app/(private)/[org]/~/jobs/[id]/job-detail.tsx
     count: 3
@@ -251,7 +242,7 @@ entries:
     lane: alerts
   - rule: F2
     file: apps/console/components/alerts/channels-panel.tsx
-    count: 3
+    count: 4
     lifts: "#10094"
     lane: alerts
   - rule: F2
@@ -428,6 +419,16 @@ entries:
     file: apps/console/components/environments/protection-rules-dialog.tsx
     count: 1
     lifts: "#10094"
+  - rule: F2
+    file: apps/console/components/evidence/chain/env-chain.tsx
+    count: 2
+    lifts: "#10094"
+    lane: evidence
+  - rule: F2
+    file: apps/console/components/evidence/modals/drift-dialog.tsx
+    count: 2
+    lifts: "#10094"
+    lane: evidence
   - rule: F2
     file: apps/console/components/projects/duplicate-project-dialog.tsx
     count: 1
@@ -726,7 +727,7 @@ entries:
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/evidence.json
-    count: 5
+    count: 1
     lifts: "#10094"
     lane: evidence
   - rule: F5

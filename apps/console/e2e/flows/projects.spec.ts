@@ -525,7 +525,12 @@ test.describe("Projects — General settings", () => {
 		await expect(nameInput).toHaveValue(newName);
 		await expect(save).toBeEnabled();
 		await save.click();
-		await expect(owner.page.getByText(/project updated/i)).toBeVisible({ timeout: 15_000 });
+		// The saved screen is the confirmation (#10094: no toast repeats what the page shows). The
+		// shell's project switcher reads `workspace.projects`, which the rename invalidates only on
+		// success, so the new name there means the save landed.
+		await expect(owner.page.getByRole("button", { name: `Switch project: ${newName}` })).toBeVisible({
+			timeout: 15_000,
+		});
 
 		// "Persists" means it survives a reload, so read it back from the server.
 		// `toHaveValue` is hydration-proof here for the same reason as above.

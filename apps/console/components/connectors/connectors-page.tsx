@@ -679,7 +679,7 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 				}}
 				title={t("agentDisconnect.title", { name: agentDisconnecting?.identity.name ?? "" })}
 				description={t("agentDisconnect.description", { name: agentDisconnecting?.identity.name ?? "", org: orgName })}
-				confirmLabel={t("disconnect.confirm")}
+				confirmLabel={t("agentDisconnect.confirm")}
 				pendingLabel={t("disconnect.pending")}
 				severity={{ level: "confirm" }}
 				mutation={disconnectAgentMutation}

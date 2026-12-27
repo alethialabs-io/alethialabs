@@ -21,7 +21,7 @@ import type {
 } from "@/app/server/actions/alerts";
 import {
 	CHANNEL_TYPE_META,
-	CHANNEL_TYPE_ORDER,
+	CHANNEL_TYPE_DISPLAY_ORDER,
 } from "@/components/alerts/channel-meta";
 import { getServiceDb } from "@/lib/db";
 import { likeTerm } from "@/lib/db/like";
@@ -85,6 +85,7 @@ export function toChannelDTO(row: typeof alertChannels.$inferSelect): ChannelDTO
 		recipients: row.config.recipients ?? [],
 		has_secret: Boolean(row.secret),
 		last_verified_at: row.last_verified_at?.toISOString() ?? null,
+		retired_reason: row.retired_reason ?? null,
 	};
 }
 
@@ -185,14 +186,14 @@ function channelStatusPredicate(status: ChannelStatus): SQL | undefined {
 }
 
 /**
- * Channel types whose DISPLAY name (or slug) contains `term`. The panel renders "Rocket.Chat"
- * for `rocketchat`, so a search for "rocket chat" has to reach the row — the label is a
+ * Channel types whose DISPLAY name (or slug) contains `term`. The panel renders "Google Chat"
+ * for `googlechat`, so a search for "google chat" has to reach the row — the label is a
  * constant in the transport catalog, not a column, so it is resolved to a VALUE LIST here and
  * matched in SQL. No row is filtered in JS.
  */
 function typesMatchingLabel(term: string): AlertChannelType[] {
 	const needle = term.toLowerCase();
-	return CHANNEL_TYPE_ORDER.filter(
+	return CHANNEL_TYPE_DISPLAY_ORDER.filter(
 		(type) =>
 			type.includes(needle) ||
 			CHANNEL_TYPE_META[type].name.toLowerCase().includes(needle),
@@ -253,7 +254,7 @@ export async function queryAlertChannelsPage(
 		universeEmpty: facetRows.length === 0,
 		facets: {
 			// Every type the org actually uses, in the transport catalog's order.
-			types: CHANNEL_TYPE_ORDER.filter((t) => (typeCounts.get(t) ?? 0) > 0).map(
+			types: CHANNEL_TYPE_DISPLAY_ORDER.filter((t) => (typeCounts.get(t) ?? 0) > 0).map(
 				(value) => ({
 					value,
 					label: CHANNEL_TYPE_META[value].name,

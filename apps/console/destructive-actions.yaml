@@ -53,6 +53,22 @@
 #                   and the table its save updates in place; the spec asserts Save appears (never
 #                   presses it), presses Discard, requires the control back, and requires the org's
 #                   rows in `table` byte-identical before the click and after Discard. (#4939)
+#   rung            REQUIRED — the confirmation ladder's rung (feedback system #10094, SPEC §3):
+#                   undo (rung 0: no dialog; a switch reverses in place, or a toast offers Undo backed
+#                   by a server reversal, never a delayed commit) | confirm (rung 1) | typed (rung 2:
+#                   the subject's name is typed; it locks people out or breaks something outside
+#                   Alethia) | typed-consequences (rung 3: typed plus the numbered list of what breaks;
+#                   every `class: destroy` entry) | staged (the save bar decides). It must agree with
+#                   `confirm` (undo↔undo/none, confirm↔alert-dialog/confirm-dialog/popover, both typed
+#                   rungs↔typed, staged↔staged), or:
+#   rung_by         names the board unit that moves the control to its rung, `"#<n>"`. Debt, refused
+#                   once `confirm` agrees.
+#   reversible      OPTIONAL, `true` only — the action has an exact server reversal, so its rung must
+#                   be `undo`. Hand-assigned, like `class`.
+#   label_by        a `confirm_action` that is a bare verb (Delete, Remove, Disconnect, Discard,
+#                   Detach) names the unit that gives it its noun, `"#<n>"`; refused once it has one.
+#   lane            OPTIONAL — the page lane (jobs | approvals | evidence | alerts | connectors) whose
+#                   surface a `rung_by`/`label_by` debt waits on.
 #   confirm_action  the destructive button's label — the ONE control the spec never clicks
 #   cancel_action   OPTIONAL — the label of the dialog's way out, when it is not a "Cancel"/"No"/"Keep"
 #                   button (`env.destroy.cascade`'s is "Destroy children first"). The spec presses
@@ -183,6 +199,7 @@ controls:
     control: { role: button, name: "Delete organization" }
     # `ConfirmAction` at `severity: destroy` (#7091): Delete stays disabled until the org's name is typed.
     confirm: typed
+    rung: typed-consequences
     class: destroy
     confirm_action: "Delete organization"
     dialog_title: "Delete this organization?"
@@ -201,6 +218,7 @@ controls:
     # removes the caller's own membership, not a resource, so it is not destroy-class (#7204).
     control: { role: button, name: "Leave organization" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Leave organization"
     dialog_title: "Leave <org>?"
     # The org's last ACTIVE owner sees Leave disabled with the reason, and the audit's owner is the
@@ -220,6 +238,7 @@ controls:
     # `ConfirmAction` at `severity: destroy` (#7198): Delete project stays disabled until the
     # project's name is typed.
     confirm: typed
+    rung: typed-consequences
     class: destroy
     confirm_action: "Delete project"
     dialog_title: "Delete this project?"
@@ -240,6 +259,7 @@ controls:
     control: { role: menuitem, name: "Delete" }
     # `ConfirmAction` at `severity: destroy` (environments-view.tsx): typed environment name.
     confirm: typed
+    rung: typed-consequences
     class: destroy
     confirm_action: "Delete environment"
     dialog_title: "Delete <name>?"
@@ -254,6 +274,7 @@ controls:
     mutation: rejectPromotion
     control: { role: button, name: "Reject" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Reject promotion"
     dialog_title: "Reject this promotion?"
     fixture: pending-promotion
@@ -268,6 +289,7 @@ controls:
     mutation: cancelPromotion
     control: { role: button, name: "Cancel" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Cancel promotion"
     dialog_title: "Cancel this promotion?"
     fixture: pending-promotion
@@ -291,6 +313,7 @@ controls:
     # (destroy-environment-dialog.tsx): "Destroy environment" is a submit that stays disabled until
     # the environment's name is typed (#7198), the same gate `CascadeConfirm` puts on the project name.
     confirm: typed
+    rung: typed-consequences
     class: destroy
     confirm_action: "Destroy environment"
     dialog_title: "Destroy this environment?"
@@ -311,6 +334,7 @@ controls:
     reach: [{ menu: "Environment actions for audit-staging" }]
     control: { role: menuitem, name: "Destroy environment…" }
     confirm: typed
+    rung: typed-consequences
     class: destroy
     confirm_action: "Destroy environment"
     dialog_title: "Destroy this environment?"
@@ -328,6 +352,7 @@ controls:
     mutation: markEnvironmentDestroyedAction
     control: { role: button, name: "Mark as destroyed" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Mark as destroyed"
     dialog_title: "Mark <name> as destroyed?"
     fixture: missing-cluster
@@ -352,6 +377,7 @@ controls:
     control: { role: button, name: "Destroy" }
     # `CascadeConfirm`: "Destroy all" is a submit that stays disabled until the project name is typed.
     confirm: typed
+    rung: typed-consequences
     class: destroy
     confirm_action: "Destroy all"
     cancel_action: "Destroy children first"
@@ -370,7 +396,8 @@ controls:
     reach: [{ open: "add a node so the pending-changes bar renders" }]
     control: { role: button, name: "Discard" }
     confirm: confirm-dialog
-    confirm_action: "Discard"
+    rung: confirm
+    confirm_action: "Discard changes"
     dialog_title: "Discard staged changes?"
     fixture: project
     persona: owner
@@ -392,6 +419,7 @@ controls:
     reach: [{ select: "Database audit-db" }, { tab: "Settings" }, { open: "Danger zone" }, { section: "Delete resource" }]
     control: { role: button, name: "Delete" }
     confirm: undo
+    rung: undo
     undo: { shortcut: "Meta+Z" }
     fixture: project-with-a-node
     persona: owner
@@ -404,6 +432,8 @@ controls:
     mutation: detachByoChartAction
     control: { role: button, name: "Detach chart" }
     confirm: confirm-dialog
+    rung: confirm
+    label_by: "#10094"
     confirm_action: "Detach"
     dialog_title: "Detach this chart?"
     fixture: byo-chart
@@ -418,6 +448,7 @@ controls:
     mutation: detachIacSourceAction
     control: { role: button, name: "Detach IaC source" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Detach source"
     dialog_title: "Detach this IaC source?"
     fixture: byo-iac-source
@@ -441,6 +472,7 @@ controls:
     reach: [{ open: "Add" }, { open: "Prometheus + Grafana" }]
     control: { role: button, name: "Remove" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Remove add-on"
     dialog_title: "Remove this add-on?"
     fixture: installed-addon (kube-prometheus-stack / Prometheus + Grafana)
@@ -480,6 +512,9 @@ controls:
     reach: [{ open: "GitHub" }]
     control: { role: button, name: "Disconnect GitHub" }
     confirm: alert-dialog
+    rung: confirm
+    label_by: "#10094"
+    lane: connectors
     confirm_action: "Disconnect"
     dialog_title: "Disconnect GitHub?"
     fixture: connected-git-link
@@ -495,6 +530,10 @@ controls:
     reach: [{ open: "Audit AWS account" }]
     control: { role: button, name: "Disconnect Audit AWS account" }
     confirm: alert-dialog
+    rung: typed-consequences
+    rung_by: "#10094"
+    label_by: "#10094"
+    lane: connectors
     confirm_action: "Disconnect"
     dialog_title: "Disconnect Amazon Web Services?"
     fixture: connected-cloud-identity
@@ -510,6 +549,10 @@ controls:
     reach: [{ open: "Audit GCP account" }]
     control: { role: button, name: "Disconnect Audit GCP account" }
     confirm: alert-dialog
+    rung: typed-consequences
+    rung_by: "#10094"
+    label_by: "#10094"
+    lane: connectors
     confirm_action: "Disconnect"
     dialog_title: "Disconnect Google Cloud?"
     fixture: connected-cloud-identity
@@ -525,6 +568,10 @@ controls:
     reach: [{ open: "Audit AZURE account" }]
     control: { role: button, name: "Disconnect Audit AZURE account" }
     confirm: alert-dialog
+    rung: typed-consequences
+    rung_by: "#10094"
+    label_by: "#10094"
+    lane: connectors
     confirm_action: "Disconnect"
     dialog_title: "Disconnect Microsoft Azure?"
     fixture: connected-cloud-identity
@@ -543,6 +590,9 @@ controls:
     reach: [{ open: "GitLab" }]
     control: { role: button, name: "Remove the credential for audit/apps" }
     confirm: alert-dialog
+    rung: confirm
+    label_by: "#10094"
+    lane: connectors
     confirm_action: "Remove"
     dialog_title: "Remove the bot credential?"
     fixture: git-bot-credential
@@ -559,6 +609,9 @@ controls:
     reach: [{ open: "Audit HETZNER account" }]
     control: { role: button, name: "Disconnect Audit HETZNER account" }
     confirm: alert-dialog
+    rung: confirm
+    label_by: "#10094"
+    lane: connectors
     confirm_action: "Disconnect"
     dialog_title: "Disconnect Hetzner Cloud?"
     fixture: connected-cloud-identity
@@ -574,6 +627,9 @@ controls:
     reach: [{ open: "Cloudflare" }]
     control: { role: button, name: "Disconnect Cloudflare" }
     confirm: alert-dialog
+    rung: confirm
+    label_by: "#10094"
+    lane: connectors
     confirm_action: "Disconnect"
     dialog_title: "Disconnect Cloudflare?"
     fixture: connected-api-key-connector
@@ -593,6 +649,7 @@ controls:
     # replaced ("a channel row") named no control and withheld the entry on every run (#4800).
     control: { role: button, name: "Delete channel" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Delete channel"
     dialog_title: "Delete channel \"<name>\"?"
     fixture: alert-channel
@@ -612,6 +669,9 @@ controls:
     # UNREACHED (e2e/audit/destructive.spec.ts) with the lines that collide.
     control: { role: switch, name: "Enabled" }
     confirm: confirm-dialog
+    rung: undo
+    rung_by: "#10094"
+    lane: alerts
     confirm_action: "Disable"
     dialog_title: "Disable this channel?"
     fixture: alert-channel
@@ -630,6 +690,7 @@ controls:
     # email channel carries `ops@e2e.test` (e2e/helpers/seed-alerts.ts).
     control: { role: button, name: "Remove recipient <address>" }
     confirm: staged
+    rung: staged
     # `table`: the save is an UPDATE of this table's row, so the spec hashes the org's rows before
     # the click and after Discard — the row-count fingerprint cannot see an update in place.
     staged: { save: "Save changes", discard: "Discard", table: alert_channels }
@@ -648,6 +709,7 @@ controls:
     # replaced ("a policy row") named no control and withheld the entry on every run (#4800).
     control: { role: button, name: "Delete policy" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Delete policy"
     dialog_title: "Delete policy \"<name>\"?"
     fixture: alert-policy
@@ -668,6 +730,9 @@ controls:
     # UNREACHED (e2e/audit/destructive.spec.ts) with the lines that collide.
     control: { role: switch, name: "Enabled" }
     confirm: confirm-dialog
+    rung: undo
+    rung_by: "#10094"
+    lane: alerts
     confirm_action: "Disable"
     dialog_title: "Disable this policy?"
     fixture: alert-policy
@@ -687,6 +752,8 @@ controls:
     # so a reach step COULD name one if a second dimension were ever seeded.
     control: { role: button, name: "Delete dimension" }
     confirm: alert-dialog
+    rung: confirm
+    label_by: "#10094"
     confirm_action: "Delete"
     dialog_title: "Delete “<label>”?"
     fixture: classification-dimension
@@ -705,6 +772,8 @@ controls:
     # a value to "select". The audit seeds one dimension holding one value (seedClassification).
     control: { role: button, name: "Delete value" }
     confirm: alert-dialog
+    rung: confirm
+    label_by: "#10094"
     confirm_action: "Delete"
     dialog_title: "Delete “<label>”?"
     fixture: classification-value
@@ -719,6 +788,7 @@ controls:
     reach: [{ select: "a custom role" }]
     control: { role: button, name: "Delete role" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Delete role"
     dialog_title: "Delete role “<name>”?"
     fixture: custom-role
@@ -733,6 +803,7 @@ controls:
     reach: [{ menu: "Manage team" }]
     control: { role: menuitem, name: "Delete team" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Delete team"
     dialog_title: "Delete team “<name>”?"
     fixture: team
@@ -750,6 +821,7 @@ controls:
     reach: [{ menu: "Manage team" }, { open: "Manage members" }]
     control: { role: button, name: "Remove" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Remove from team"
     dialog_title: "Remove this team member?"
     fixture: team-with-a-member
@@ -762,7 +834,8 @@ controls:
     surface: apps/console/components/settings/sso/sso-manager.tsx
     mutation: deleteSsoProvider
     control: { role: button, name: "Remove provider" }
-    confirm: alert-dialog
+    confirm: typed
+    rung: typed
     confirm_action: "Remove provider"
     dialog_title: "Remove identity provider “<name>”?"
     fixture: sso-provider
@@ -777,6 +850,8 @@ controls:
     mutation: setSsoEnforcement
     control: { role: button, name: "Turn on…" }
     confirm: alert-dialog
+    rung: typed-consequences
+    rung_by: "#10094"
     confirm_action: "Require single sign-on"
     dialog_title: "Require single sign-on for <name>?"
     fixture: sso-provider
@@ -791,6 +866,7 @@ controls:
     mutation: setSsoEnforcement
     control: { role: button, name: "Turn off…" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Stop requiring it"
     dialog_title: "Stop requiring single sign-on for <name>?"
     fixture: sso-enforced
@@ -806,6 +882,7 @@ controls:
     reach: [{ menu: "More actions for audit stream" }]
     control: { role: menuitem, name: "Delete" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Delete destination"
     dialog_title: "Delete destination “audit stream”?"
     fixture: audit-stream-destination
@@ -820,6 +897,8 @@ controls:
     mutation: setAuditStreamDestinationEnabled
     control: { role: switch, name: "Streaming to audit stream" }
     confirm: confirm-dialog
+    rung: undo
+    rung_by: "#10094"
     confirm_action: "Pause streaming"
     dialog_title: "Pause streaming to “audit stream”?"
     fixture: audit-stream-destination
@@ -834,6 +913,7 @@ controls:
     reach: [{ menu: "Manage claim group <name>" }, { open: "Delete" }]
     control: { role: menuitem, name: "Delete" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Delete group"
     dialog_title: "Delete claim group “<name>”?"
     fixture: group-mapping-claim-group
@@ -848,6 +928,7 @@ controls:
     mutation: deleteGroupMapping
     control: { role: button, name: "Remove link" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Remove link"
     dialog_title: "Remove the link between <name> and “<group>”?"
     fixture: group-mapping-team-link
@@ -863,6 +944,7 @@ controls:
     reach: [{ select: "<name>" }]
     control: { role: button, name: "Revoke <credential>" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Revoke credential"
     dialog_title: "Revoke this credential?"
     fixture: scim-connection
@@ -877,7 +959,8 @@ controls:
     reach: [{ select: "<name>" }]
     control: { role: button, name: "Disconnect" }
     confirm: typed
-    confirm_action: "Disconnect"
+    rung: typed
+    confirm_action: "Disconnect connection"
     dialog_title: "Disconnect <name>?"
     fixture: scim-connection
     persona: owner
@@ -891,7 +974,8 @@ controls:
     reach: [{ open: "<name>" }]
     control: { role: button, name: "Disconnect" }
     confirm: confirm-dialog
-    confirm_action: "Disconnect"
+    rung: confirm
+    confirm_action: "Disconnect app"
     dialog_title: "Disconnect <name>?"
     fixture: connected-agent
     persona: owner
@@ -906,6 +990,7 @@ controls:
     reach: [{ menu: "Manage grant" }]
     control: { role: menuitem, name: "Revoke access" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Revoke access"
     dialog_title: "Revoke <role> from <name>?"
     fixture: access-grant
@@ -919,6 +1004,7 @@ controls:
     mutation: revokeConsoleServiceToken
     control: { role: button, name: "Revoke <name>" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Revoke token"
     dialog_title: "Revoke <name>?"
     fixture: service-token
@@ -936,6 +1022,7 @@ controls:
     mutation: updateAgentPolicy
     control: { role: switch, name: "Let agents work in <org>" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Turn off agent access"
     dialog_title: "Turn off agent access for <org>?"
     fixture: none
@@ -971,6 +1058,7 @@ controls:
     reach: [{ menu: "Manage member" }]
     control: { role: menuitem, name: "Remove from organization" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Remove member"
     dialog_title: "Remove this member?"
     fixture: member-row
@@ -986,6 +1074,7 @@ controls:
     reach: [{ menu: "Manage invitation" }]
     control: { role: menuitem, name: "Cancel invitation" }
     confirm: confirm-dialog
+    rung: confirm
     # "Revoke invitation" — a THIRD spelling on purpose. The menu item that opens this dialog says
     # "Cancel invitation" and the dialog's own way out says "Cancel"; a confirm button spelled like
     # either one gives the spec two matches and no attributable verdict.
@@ -1003,6 +1092,7 @@ controls:
     reach: [{ menu: "Manage member" }]
     control: { role: menuitem, name: "Suspend" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Suspend member"
     dialog_title: "Suspend this member?"
     fixture: member-row
@@ -1023,6 +1113,8 @@ controls:
     # `setMemberSuspended` write on the same menu, and a toggle whose two directions disagree about
     # whether they ask first teaches the reader that the question is decoration.
     confirm: confirm-dialog
+    rung: undo
+    rung_by: "#10094"
     confirm_action: "Reactivate member"
     dialog_title: "Reactivate this member?"
     fixture: suspended-member-row
@@ -1044,6 +1136,7 @@ controls:
     reach: [{ open: "Select" }]
     control: { role: button, name: "Remove" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Remove selected"
     dialog_title: "Remove the selected people?"
     fixture: two-member-rows
@@ -1059,6 +1152,7 @@ controls:
     reach: [{ open: "Select" }]
     control: { role: button, name: "Suspend" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Suspend selected"
     dialog_title: "Suspend the selected members?"
     fixture: two-member-rows
@@ -1074,6 +1168,7 @@ controls:
     mutation: removeCard
     control: { role: button, name: "Remove card" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Remove card"
     dialog_title: "Remove this card?"
     fixture: backup-payment-method
@@ -1090,6 +1185,7 @@ controls:
     mutation: cancelSubscriptionPlan
     control: { role: button, name: "Cancel plan" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Confirm cancellation"
     dialog_title: "Cancel this subscription?"
     fixture: active-subscription
@@ -1110,6 +1206,7 @@ controls:
     # for "Cancel pass" (#8076). The row's button is labelled "Cancel pass <n>" for exactly this.
     control: { role: button, name: "Cancel pass <n>" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Cancel pass"
     dialog_title: "Cancel this pass?"
     fixture: issued-guest-pass
@@ -1129,6 +1226,7 @@ controls:
     mutation: withdrawFromContract
     control: { role: button, name: "Withdraw from contract here" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Confirm withdrawal"
     dialog_title: "Withdraw from this contract?"
     fixture: consumer-order-in-withdrawal-period
@@ -1144,6 +1242,7 @@ controls:
     reach: [{ section: "Organization profile" }]
     control: { role: button, name: "Remove" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Remove logo"
     dialog_title: "Remove the organization logo?"
     fixture: org-with-a-logo
@@ -1161,7 +1260,8 @@ controls:
     reach: [{ menu: "Pool actions" }]
     control: { role: menuitem, name: "Delete" }
     confirm: alert-dialog
-    confirm_action: "Delete"
+    rung: confirm
+    confirm_action: "Delete pool"
     dialog_title: "Delete the <label> pool?"
     fixture: fleet-pool
     persona: owner
@@ -1178,6 +1278,7 @@ controls:
     reach: [{ open: "Destroy" }]
     control: { role: button, name: "Continue to destroy" }
     confirm: typed
+    rung: typed-consequences
     class: destroy
     confirm_action: "Destroy runner"
     dialog_title: "Destroy runner “<name>”?"
@@ -1194,7 +1295,8 @@ controls:
     mutation: removeRunnerAction
     control: { role: button, name: "Remove" }
     confirm: alert-dialog
-    confirm_action: "Remove"
+    rung: confirm
+    confirm_action: "Remove runner"
     dialog_title: "Remove runner “<name>”?"
     fixture: registered-runner
     persona: owner
@@ -1208,6 +1310,7 @@ controls:
     mutation: cancelJob
     control: { role: button, name: "Cancel" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Cancel job"
     dialog_title: "Cancel this job?"
     fixture: active-job
@@ -1226,6 +1329,7 @@ controls:
     mutation: rerunJob
     control: { role: button, name: "Re-run" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Re-run job"
     dialog_title: "Re-run this job?"
     fixture: terminal-job
@@ -1252,6 +1356,7 @@ controls:
     # the prefixes and tells a screen reader the same thing.
     control: { role: button, name: "Delete artifact <name>" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Delete artifact"
     dialog_title: "Delete <name>?"
     fixture: artifact
@@ -1289,6 +1394,7 @@ controls:
     # Granting is a bare click — it is not destructive. REVOKING asks, per #4280's default; the
     # dialog is rendered outside the Popover, because opening it moves focus and closes the popover.
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Stop sharing"
     dialog_title: "Stop sharing with <target>?"
     fixture: shared-artifact
@@ -1317,6 +1423,7 @@ controls:
     # those two words.
     control: { role: button, name: "Delete chat <title>" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Delete chat"
     dialog_title: "Delete <title>?"
     fixture: chat-thread
@@ -1334,6 +1441,7 @@ controls:
     # See `agent.artifact.delete` — the noun separates this from the rail's "Delete chat …".
     control: { role: button, name: "Delete document <title>" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Delete document"
     dialog_title: "Delete <title>?"
     fixture: knowledge-doc
@@ -1356,6 +1464,7 @@ controls:
     reach: [{ open: "Ask AI" }, { open: "Expand to full screen" }, { open: "Audit chat" }, { open: "Open widget grid" }]
     control: { role: button, name: "Remove <title>" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Remove widget"
     dialog_title: "Remove <title>?"
     fixture: pinned-widget
@@ -1385,6 +1494,7 @@ controls:
     reach: [{ menu: "Account menu" }, { open: "Account settings" }]
     control: { role: button, name: "Request deletion" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Open erasure request"
     dialog_title: "Request deletion of your account?"
     fixture: none
@@ -1403,6 +1513,7 @@ controls:
     reach: [{ menu: "Account menu" }, { open: "Account settings" }]
     control: { role: button, name: "Regenerate" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Regenerate codes"
     dialog_title: "Regenerate recovery codes?"
     fixture: second-factor-app
@@ -1419,6 +1530,7 @@ controls:
     reach: [{ menu: "Account menu" }, { open: "Account settings" }]
     control: { role: button, name: "Remove" }
     confirm: confirm-dialog
+    rung: confirm
     confirm_action: "Remove app"
     dialog_title: "Remove the authenticator app?"
     fixture: second-factor-app
@@ -1435,6 +1547,7 @@ controls:
     reach: [{ menu: "Account menu" }, { open: "Account settings" }]
     control: { role: button, name: "Remove" }
     confirm: alert-dialog
+    rung: confirm
     confirm_action: "Remove passkey"
     dialog_title: "Remove passkey “<name>”?"
     fixture: passkey

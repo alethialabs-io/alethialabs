@@ -1,0 +1,54 @@
+---
+title: Verify alert webhooks
+description: The JSON an alert webhook receives, how Alethia signs it with Standard Webhooks, and how to rotate the signing secret.
+---
+
+An alert [webhook channel](/guides/alerts#channels) receives each notification as an HTTPS POST.
+This page shows the body, the signature headers, and how to change the secret.
+
+## Payload
+
+Alethia sends this JSON:
+
+```json
+{
+  "type": "system.deploy.failed",
+  "id": "4f1c…",
+  "timestamp": "2026-12-26T10:00:00.000Z",
+  "data": { "title": "Deploy failed", "severity": "critical", "project_id": "…" }
+}
+```
+
+`type` is the event, `id` is the delivery, and `timestamp` is when the event happened. The body also
+carries `channel`, `event` and `sent_at`, from the earlier format. They are deprecated: read `data`.
+
+## Signature
+
+Requests are signed with [Standard Webhooks](https://www.standardwebhooks.com/). Alethia makes the
+signing secret when you add the webhook, and shows it once. Copy it then. Each request carries:
+
+| Header | Value |
+| --- | --- |
+| `webhook-id` | The delivery's id. A retry sends the same id, so you can drop repeats. |
+| `webhook-timestamp` | When this attempt was signed, in seconds since the epoch. |
+| `webhook-signature` | `v1,` and the base64 HMAC-SHA256 of `<id>.<timestamp>.<body>`. |
+
+Verify with a Standard Webhooks library, which also refuses an old timestamp. To check by hand, take
+the secret without its `whsec_` prefix, base64-decode it, and use the bytes as the HMAC key.
+
+## Rotate the secret
+
+To change the secret, select **Rotate signing secret** on the channel. The new secret is shown once.
+For 24 hours the old secret signs too, so `webhook-signature` carries two values, and you can switch
+without a failed delivery.
+
+## Webhooks added before signing changed
+
+A webhook added before Alethia made the secrets keeps the secret you typed, and keeps getting
+`X-Alethia-Signature: sha256=<HMAC-SHA256 of the body>`. That header is deprecated. Rotate the secret
+to move the webhook to Standard Webhooks; the old header is sent for 24 more hours.
+
+## Related
+
+- [Set up alerts](/guides/alerts)
+- [Standard Webhooks](https://www.standardwebhooks.com/)

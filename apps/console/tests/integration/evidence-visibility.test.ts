@@ -77,23 +77,23 @@ function readAs(userId: string): Promise<EvidencePosturePage> {
 	return runWithActor({ userId, orgId: ORG, credential: "session" }, () => readOrgEvidence({}));
 }
 
-/** The job ids of every waiver `userId` sees: the in-force ones the posture groups carry, and the log's. */
+/** The job ids of every waiver `userId` sees: the in-force ones the environment rows carry, and the log's. */
 async function waiversSeenBy(userId: string): Promise<{ posture: string[]; log: string[] }> {
 	const page = await readAs(userId);
 	const log = await runWithActor({ userId, orgId: ORG, credential: "session" }, () =>
 		readOrgEvidenceWaivers({ limit: 100 }),
 	);
-	return { posture: page.rows.flatMap((g) => g.waivers.map((w) => w.jobId)), log: log.rows.map((w) => w.jobId) };
+	return { posture: page.rows.flatMap((r) => r.exceptions.map((w) => w.jobId)), log: log.rows.map((w) => w.jobId) };
 }
 
-/** A status facet's count on a page. */
-function statusCount(page: EvidencePosturePage, value: string): number | undefined {
-	return page.facets?.statusOptions.find((o) => o.value === value)?.count;
+/** A state facet's count on a page. */
+function stateCount(page: EvidencePosturePage, value: string): number | undefined {
+	return page.facets?.stateOptions.find((o) => o.value === value)?.count;
 }
 
 /** The environment ids a result lists. */
 function envIds(result: EvidencePosturePage): string[] {
-	return result.rows.flatMap((g) => g.rows.map((r) => r.environmentId));
+	return result.rows.map((r) => r.environmentId);
 }
 
 describeIfDb("evidence rows follow project visibility", () => {
@@ -215,7 +215,7 @@ describeIfDb("evidence rows follow project visibility", () => {
 			const result = await readAs(DENIED);
 			expect(envIds(result)).not.toContain(ENV_P);
 			expect(envIds(result)).toContain(ENV_Q);
-			expect(result.rows.map((g) => g.label)).not.toContain(`it-6126-${P.slice(0, 8)}`);
+			expect(result.rows.map((r) => r.projectId)).not.toContain(P);
 		});
 
 		it("sees no waiver of P; Q's and the org-level waiver remain", async () => {
@@ -229,8 +229,8 @@ describeIfDb("evidence rows follow project visibility", () => {
 		it("P weighs nothing in the facet counts", async () => {
 			const result = await readAs(DENIED);
 			expect(result.universeEmpty).toBe(false);
-			expect([statusCount(result, "failing"), statusCount(result, "drifted"), statusCount(result, "vulns")]).toEqual([1, 1, 1]);
-			expect(result.facets?.stageOptions).toEqual([{ value: "production", label: expect.any(String), count: 1 }]);
+			expect([stateCount(result, "stopped"), stateCount(result, "drift"), stateCount(result, "exception")]).toEqual([1, 1, 1]);
+			expect(result.facets?.projectOptions).toEqual([{ value: Q, label: expect.any(String), count: 1 }]);
 		});
 	});
 
@@ -241,7 +241,7 @@ describeIfDb("evidence rows follow project visibility", () => {
 			const { posture, log } = await waiversSeenBy(VIEWER);
 			expect(posture).toEqual(expect.arrayContaining([seeded.waiverP, seeded.waiverQ]));
 			expect(log).toEqual(expect.arrayContaining([seeded.waiverP, seeded.waiverQ, seeded.waiverOrg]));
-			expect([statusCount(result, "failing"), statusCount(result, "drifted"), statusCount(result, "vulns")]).toEqual([2, 2, 2]);
+			expect([stateCount(result, "stopped"), stateCount(result, "drift"), stateCount(result, "exception")]).toEqual([2, 2, 2]);
 		});
 	});
 });

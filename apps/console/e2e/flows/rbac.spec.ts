@@ -270,7 +270,7 @@ test.describe("RBAC — Members (Pro owner)", () => {
 		await dialog.getByRole("button", { name: /^Send invite$/ }).click();
 		const inlineErr = dialog.getByText("Already a member");
 		const toastErr = team.page
-			.getByRole("region", { name: /notifications/i })
+			.getByRole("region", { name: /messages/i })
 			.getByText(team.email, { exact: false });
 		await expect(inlineErr.or(toastErr)).toBeVisible({ timeout: 30_000 });
 		// The owner is never added as a pending invitation row.

@@ -1425,7 +1425,7 @@ export interface RepoDigest {
 // ── Alerting (dataroom/spec/mvp/25-alerting-notifications.md) ────────────────────────────
 
 // alert_channels.config — non-secret channel settings. The sensitive material
-// (webhook/Slack/RocketChat URL, optional webhook signing secret) lives in the
+// (a destination URL, the webhook signing secrets, a routing key or token) lives in the
 // encrypted `secret` column, never here.
 export interface AlertChannelConfig {
 	// email channel: who receives the alert.
@@ -1461,9 +1461,29 @@ export interface AlertEventContext {
 	project_id?: string;
 	// connector source
 	connector_slug?: string;
+	// The environment a job, drift or cluster event is about.
+	environment_id?: string;
 	// deep link into the console
 	link?: string;
+	/**
+	 * A stable identity for the condition this event reports (for example
+	 * `audit-stream:<destination id>`). On-call destinations use it as their dedup key, so a
+	 * repeat updates one incident and a `resolved` event closes it.
+	 */
+	subject_key?: string;
+	/**
+	 * True when this event reports that the condition named by `subject_key` has ended. PagerDuty
+	 * then sends `resolve` for that dedup key instead of opening an incident.
+	 */
+	resolved?: boolean;
 }
+
+/**
+ * Why a destination was switched off by Alethia rather than by its owner (alert_channels.retired_reason):
+ * its type is no longer offered (Slack, Rocket.Chat, Discord), or it is a Microsoft Teams destination
+ * still pointing at an Office 365 connector URL, which Microsoft retired in May 2026.
+ */
+export type AlertChannelRetiredReason = "type_removed" | "teams_connector_url";
 
 // email_suppression.detail — the salient bits of the SES bounce/complaint
 // notification that produced the suppression, kept for audit/debugging.

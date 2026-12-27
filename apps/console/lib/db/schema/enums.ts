@@ -436,6 +436,12 @@ export const capabilitySyncAxis = pgEnum("capability_sync_axis", [
 
 // Alerting (dataroom/spec/mvp/25-alerting-notifications.md). Delivery channels, event
 // sources, severity, and the deliveries-ledger lifecycle.
+//
+// `slack`, `rocketchat` and `discord` are RETIRED: no destination of those types can be created or
+// re-enabled (lib/alerts/destination-types.ts decides that for every write path), and the rows that
+// existed were disabled and kept (alert_channels.retired_reason). The values stay in the type because
+// Postgres cannot drop a value from an enum in place — it would need a new type, a rewrite of every
+// row and column that uses it, and a swap — and the kept rows still carry them.
 export const alertChannelType = pgEnum("alert_channel_type", [
 	"webhook",
 	"email",

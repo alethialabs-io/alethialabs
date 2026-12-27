@@ -367,7 +367,7 @@ describe("agents, folded in from Settings › Connected agents", () => {
 		renderPage();
 		const dialog = await screen.findByRole("alertdialog");
 		expect(within(dialog).getByText("Disconnect Claude Code?")).toBeInTheDocument();
-		await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Disconnect app" }));
 		await waitFor(() => expect(h.disconnectAgent).toHaveBeenCalledWith({ grantId: claude.grantId }));
 	});
 });

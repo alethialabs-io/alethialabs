@@ -81,7 +81,11 @@ test.describe("Cloud availability — a project on a cloud this release does not
 
 		await runFromMenu(page, "Plan");
 		await expect(
-			page.locator('[data-sonner-toast][data-type="error"]').filter({ hasText: NOT_OFFERED }),
+			// A refusal is a problem toast (notify.problem, #10094): it stays until dismissed and is
+			// marked by its kind, not by sonner's built-in type, which a custom toast does not carry.
+			page
+				.locator('[data-sonner-toast] [data-slot="notify-toast"][data-kind="problem"]')
+				.filter({ hasText: NOT_OFFERED }),
 		).toBeVisible({ timeout: 15_000 });
 		expect(await jobTypes(project.projectId)).not.toContain("PLAN");
 	});
