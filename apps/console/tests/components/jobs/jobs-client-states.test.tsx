@@ -27,6 +27,8 @@ vi.mock("@/lib/query/use-keyset-list", () => ({
 	},
 }));
 vi.mock("@/lib/query/use-activity-query", () => ({ useMembersQuery: () => ({ data: [], isPending: false }) }));
+// The workspace mounts the job pane, whose actions are server actions; none is called here.
+vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	useParams: () => route.params,
 	useRouter: () => ({ push: nav.push, replace: vi.fn() }),
@@ -138,14 +140,16 @@ describe("the jobs list's four answers", () => {
 		expect(screen.queryByText("No results.")).toBeNull();
 	});
 
-	it("rows render as options of one listbox, and a click opens the job", () => {
+	it("rows render as options of one listbox, and a click selects the job into the pane", () => {
 		nav.push.mockClear();
 		page.current = answered([JOB]);
 		render(<JobsClient />);
 		const option = screen.getByRole("option", { name: /plan/i });
 		expect(screen.getByRole("listbox", { name: "Jobs" })).toContainElement(option);
 		fireEvent.click(option);
-		expect(nav.push).toHaveBeenCalledWith(`/acme/~/jobs/${JOB.id}`);
+		// The job opens in the pane beside the list: the selection is the link's `?job=`, with a
+		// history entry so Back returns to the previous selection.
+		expect(nav.push).toHaveBeenCalledWith(`/acme/~/jobs?job=${JOB.id}`, { scroll: false });
 	});
 
 	it("a failed REFRESH behind rows keeps the rows (the table's stale notice), not a region error", () => {
