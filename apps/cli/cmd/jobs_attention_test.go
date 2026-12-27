@@ -152,3 +152,10 @@ func TestJobsCmd_AttentionRunsThroughTheRealTree(t *testing.T) {
 		t.Errorf("the request carried %q", s2.listQuery)
 	}
 }
+
+func TestJobsAttention_AnUnknownReasonIsShownAsTheServerSaidIt(t *testing.T) {
+	spec := jobsAttentionResult{Jobs: []api.ProvisionJob{{ID: "j1", JobType: "PLAN", Status: "QUEUED", Attention: "stalled"}}}.Table()
+	if len(spec.Rows) != 1 || spec.Rows[0][0] != "stalled" || spec.Columns[0] != "Why" {
+		t.Errorf("got %+v", spec)
+	}
+}
