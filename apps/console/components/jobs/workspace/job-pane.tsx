@@ -86,6 +86,7 @@ import Link from "next/link";
 import { notFound, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
+import { ShortcutHint } from "@/components/shell/shortcut-hint";
 import { ApprovalTab } from "./approval-tab";
 import { ChangesTab } from "./changes-tab";
 import { DeployDialog } from "./deploy-dialog";
@@ -100,6 +101,9 @@ import {
 	SHORTCUT_JOBS_TAB_3,
 	SHORTCUT_JOBS_TAB_4,
 } from "./shortcuts";
+
+/** The tabs' number keys in order, so the hint can name the last one the pane shows. */
+const TAB_SHORTCUTS = [SHORTCUT_JOBS_TAB_1, SHORTCUT_JOBS_TAB_2, SHORTCUT_JOBS_TAB_3, SHORTCUT_JOBS_TAB_4];
 import { asWorkspaceTab, useWorkspaceParams, type WorkspaceConfirm, type WorkspaceTab } from "./use-workspace-params";
 
 /**
@@ -534,7 +538,12 @@ function LoadedPane({
 				<div className="mt-2 flex items-end justify-between gap-3">
 						<TabsList variant="line" aria-label={t("tabsLabel")} className="h-9 -mb-px">
 							{tabs.map((key) => (
-								<TabsTrigger key={key} value={key} className="flex-none px-2.5 text-ui-md">
+								<TabsTrigger
+									key={key}
+									value={key}
+									aria-keyshortcuts={String(tabs.indexOf(key) + 1)}
+									className="flex-none px-2.5 text-ui-md"
+								>
 									{t(`tabs.${key}`)}
 									{key === "approval" && isWaiting(pane, at) && (
 										<span className="size-1.5 rounded-full bg-foreground" role="img" aria-label={t("waiting")} />
@@ -542,8 +551,13 @@ function LoadedPane({
 								</TabsTrigger>
 							))}
 						</TabsList>
-						<span className="hidden pb-2.5 font-mono text-ui-2xs text-text-tertiary lg:inline" aria-hidden>
-							1–{tabs.length}
+						{/* The tabs' number keys, said as keys: a bare "1–4" read as a line range. Hidden from the
+						    accessibility tree, as every shell key hint is; each trigger states its own key. */}
+						<span className="hidden items-center gap-1 pb-2.5 text-ui-2xs text-text-tertiary lg:inline-flex" aria-hidden>
+							{t("tabKeys")}
+							<ShortcutHint id={SHORTCUT_JOBS_TAB_1} />
+							–
+							<ShortcutHint id={TAB_SHORTCUTS[tabs.length - 1] ?? SHORTCUT_JOBS_TAB_1} />
 						</span>
 				</div>
 			</header>
