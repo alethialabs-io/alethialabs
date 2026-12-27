@@ -6,9 +6,9 @@
 # node_groups.tftest.hcl and nodepool_contract.tftest.hcl pin the managed node groups;
 # checks_cluster_optional.tftest.hcl pins that the cluster is optional; checks_irsa_subjects.tftest.hcl
 # pins the ServiceAccounts trusted by the IRSA roles in the ROOT's irsa.tf. This file pins the
-# module's own half: the names of the five IRSA roles in modules/eks/irsa.tf and the
-# ServiceAccounts each one trusts, the four policies it writes, the EBS CSI add-on, the cluster-admin
-# access entries, the no-admin guard, and the root outputs that read the module.
+# module's own half: the names of the five IRSA roles in modules/eks, the four policies it writes,
+# the EBS CSI add-on, the cluster-admin access entries, the no-admin guard, and the root outputs that
+# read the module.
 #
 # The cluster is created inside an upstream module, and a test can read a module's outputs but not
 # its resources. So the cluster's name, role name and log group name are asserted (upstream
@@ -16,10 +16,9 @@
 # inputs to that module and are not reachable here.
 #
 # The trust documents are rendered inside the upstream IRSA module by an `aws_iam_policy_document`
-# data source, which returns the mock's JSON. So the trusted ServiceAccounts are pinned the way
-# checks_irsa_subjects.tftest.hcl pins the root's: by reading modules/eks/irsa.tf as source. That
-# reads literal lists only; a subject arriving through a variable or local would not be seen, and
-# today there is none.
+# data source, which returns the mock's JSON. So the trusted ServiceAccounts are pinned by a Go test
+# that parses every .tf file of the module (TestAWSEKSModuleIRSARolesTrustExactServiceAccounts in
+# packages/core/cloud), not here.
 
 mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
@@ -280,65 +279,26 @@ run "role_names_policies_addon_and_access_entries" {
 
   # Cluster admins.
   assert {
-    condition     = toset(keys(local.merged_access_entries)) == toset(["alice", "bob"])
+    condition     = toset(keys(output.cluster_access_entries)) == toset(["alice", "bob"])
     error_message = "Each cluster admin becomes one access entry, keyed by username."
   }
 
   assert {
     condition = alltrue([
-      local.merged_access_entries["alice"].principal_arn == "arn:aws:iam::270587882865:user/alice",
-      local.merged_access_entries["bob"].principal_arn == "arn:aws:iam::270587882865:user/users/bob",
+      output.cluster_access_entries["alice"].principal_arn == "arn:aws:iam::270587882865:user/alice",
+      output.cluster_access_entries["bob"].principal_arn == "arn:aws:iam::270587882865:user/users/bob",
     ])
     error_message = "An admin's principal is the IAM user at '<path><username>' in the caller's account; the path defaults to /users/."
   }
 
   assert {
     condition = alltrue([
-      for entry in values(local.merged_access_entries) :
+      for entry in values(output.cluster_access_entries) :
       entry.type == "STANDARD" &&
       entry.policy_associations.admin.policy_arn == "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy" &&
       entry.policy_associations.admin.access_scope.type == "cluster"
     ])
     error_message = "A cluster admin gets the cluster-admin access policy at cluster scope."
-  }
-}
-
-# The ServiceAccounts each of the module's IRSA roles trusts, read from source. See the header for
-# why a plan cannot show them.
-run "every_irsa_role_in_the_module_names_its_exact_service_accounts" {
-  command = plan
-
-  variables {
-    provision_eks = false
-  }
-
-  assert {
-    condition = jsonencode({
-      for m in regexall("(?s)module \"([a-z_-]+)\" \\{.*?namespace_service_accounts\\s*=\\s*\\[([^\\]]*)\\]", file("${path.module}/modules/eks/irsa.tf")) :
-      m[0] => sort(flatten(regexall("\"([^\"]+)\"", m[1])))
-      }) == jsonencode({
-      "vpc_cni_irsa"                                          = ["kube-system:aws-node"]
-      "irsa-ebs-csi"                                          = ["kube-system:ebs-csi-controller-sa"]
-      "iam_assumable_role_admin_secrets_operator"             = ["external-secrets-operator:external-secrets-operator-sa"]
-      "iam_assumable_role_external_dns"                       = ["cert-manager:cert-manager", "external-dns:addon-external-dns", "external-dns:external-dns-sa"]
-      "iam_assumable_role_admin_aws_load_balancer_controller" = ["kube-system:aws-load-balancer-controller-sa"]
-    })
-    error_message = "modules/eks/irsa.tf must trust exactly these namespace:serviceaccount pairs, per role."
-  }
-
-  assert {
-    condition     = length(regexall("namespace_service_accounts", file("${path.module}/modules/eks/irsa.tf"))) == 5
-    error_message = "modules/eks/irsa.tf holds five subject lists, one per role. A sixth would not be covered by the map above."
-  }
-
-  assert {
-    condition     = length(regexall("(?m)^\\s*assume_role_condition_test\\s*=", file("${path.module}/modules/eks/irsa.tf"))) == 0
-    error_message = "No role may set assume_role_condition_test: unset, the upstream module matches subjects with StringEquals, and StringLike would turn a subject into a pattern."
-  }
-
-  assert {
-    condition     = length(regexall("(?m)^\\s*resource\\s+\"aws_iam_role\"", file("${path.module}/modules/eks/irsa.tf"))) == 0
-    error_message = "modules/eks/irsa.tf may hold no hand-written aws_iam_role; a role built that way has a trust this run does not read."
   }
 }
 
@@ -366,7 +326,7 @@ run "the_external_dns_policy_names_a_placeholder_zone_when_none_is_given" {
   }
 
   assert {
-    condition     = length(local.merged_access_entries) == 0
+    condition     = length(output.cluster_access_entries) == 0
     error_message = "With no cluster admins and no access entries the module adds none; the apply identity is the cluster's admin."
   }
 }

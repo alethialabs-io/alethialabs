@@ -67,8 +67,8 @@ variable "rds_config" {
     db_port        = number
     db_name        = string
   })
-  # COUPLED to cloud.DefaultAuroraPostgresVersion (packages/core/cloud/aws_provider.go), asserted by
-  # TestAuroraVersionCouplings. Was 16.6 until AWS withdrew that minor.
+  # The template's root always passes every field (rds.tf), so this default is not what a cluster
+  # gets; the root's rds_config is coupled to cloud.DefaultAuroraPostgresVersion.
   default = ({
     engine         = "aurora-postgresql"
     engine_version = "16.8"

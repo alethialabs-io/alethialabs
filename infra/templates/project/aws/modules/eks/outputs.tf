@@ -48,3 +48,8 @@ output "oidc_provider_arn" {
 output "eks_irsa_alb_controller_arn" {
   value = module.iam_assumable_role_admin_aws_load_balancer_controller.iam_role_arn
 }
+
+output "cluster_access_entries" {
+  description = "The access entries the module gives the cluster, keyed by entry name: one cluster-admin entry per `cluster_admins` user, merged with the caller's `access_entries`."
+  value       = local.merged_access_entries
+}
