@@ -57,6 +57,8 @@ export interface KeysetListQuery {
 	 * by `useKeysetList`; optional so a hand-built list in a test need not invent it.
 	 */
 	errorUpdateCount?: number;
+	/** When the rows on screen were answered (TanStack's `dataUpdatedAt`): the time a stale notice names. */
+	dataUpdatedAt?: number;
 	refetch: () => unknown;
 }
 
