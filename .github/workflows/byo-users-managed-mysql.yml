@@ -13,7 +13,7 @@
 # servers, as their real master user:
 #
 #   * Aurora MySQL (the engine the product's AWS template provisions — infra/templates/project/aws/
-#     modules/rds/rds.tf), one cluster with one db.t4g.medium writer;
+#     modules/rds/cluster.tf), one cluster with one db.t4g.medium writer;
 #   * RDS for MySQL, one db.t4g.micro.
 #
 # Both are on the 8.4 line, resolved at run time from the engine catalogue (the newest 8.4.x the

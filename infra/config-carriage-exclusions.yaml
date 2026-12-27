@@ -214,8 +214,8 @@ exclusions:
   # ── Serverless capacity range — an Aurora Serverless v2 concept ─────────────────────
   # `min_capacity`/`max_capacity` are ACUs: the range an Aurora Serverless v2 cluster scales its
   # compute between, wired on AWS as `rds_scaling_config` → `serverlessv2_scaling_configuration`
-  # (modules/rds/rds.tf:39). The other two managed clouds provision PROVISIONED compute and have no
-  # equivalent range to set:
+  # (modules/rds/cluster.tf). The other two managed clouds provision PROVISIONED compute and have
+  # no equivalent range to set:
   #   · azure — `azurerm_postgresql_flexible_server` / `azurerm_mysql_flexible_server`
   #     (modules/azure-db/main.tf:66,175). Flexible Server compute is a fixed `sku_name`; Azure sells
   #     no serverless tier for either engine, so there is no floor and ceiling to scale between.
