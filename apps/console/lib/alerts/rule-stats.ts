@@ -11,12 +11,18 @@
 // `created_at` per rule therefore counts events. A repeat that the rule chose not to tell writes no
 // delivery and is not counted here: it is the alert's `events`.
 
-import { and, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { alertDeliveries, alertRules, alerts } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
 import { PROBLEMS_RULE_KEY, raiseBuiltinProblem } from "./builtin";
 import { resolveAlert } from "./lifecycle";
+
+/**
+ * A Date as a SQL timestamptz. A raw `sql` template does not encode its values through a column, and
+ * the driver refuses a bare Date parameter there, so a time bound is sent as ISO text and cast.
+ */
+const ts = (d: Date): SQL => sql`${d.toISOString()}::timestamptz`;
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -55,8 +61,8 @@ export async function queryRuleStats(db: Db, orgId: string, now = new Date()): P
 			rule_id: alertDeliveries.rule_id,
 			day: sql<string>`to_char(date_trunc('day', ${alertDeliveries.created_at} AT TIME ZONE 'UTC'), 'YYYY-MM-DD')`,
 			sent: sql<number>`count(*)::int`,
-			sent_7d: sql<number>`count(*) FILTER (WHERE ${alertDeliveries.created_at} >= ${weekAgo})::int`,
-			fired_7d: sql<number>`count(DISTINCT ${alertDeliveries.created_at}) FILTER (WHERE ${alertDeliveries.created_at} >= ${weekAgo})::int`,
+			sent_7d: sql<number>`count(*) FILTER (WHERE ${alertDeliveries.created_at} >= ${ts(weekAgo)})::int`,
+			fired_7d: sql<number>`count(DISTINCT ${alertDeliveries.created_at}) FILTER (WHERE ${alertDeliveries.created_at} >= ${ts(weekAgo)})::int`,
 		})
 		.from(alertDeliveries)
 		.where(
@@ -136,14 +142,14 @@ export async function checkNoisyRules(db: Db, now = new Date()): Promise<number>
 			org_id: alertDeliveries.org_id,
 			rule_id: alertDeliveries.rule_id,
 			name: alertRules.name,
-			last_hour: sql<number>`count(*) FILTER (WHERE ${alertDeliveries.created_at} >= ${hourAgo})::int`,
-			before: sql<number>`count(*) FILTER (WHERE ${alertDeliveries.created_at} < ${hourAgo})::int`,
+			last_hour: sql<number>`count(*) FILTER (WHERE ${alertDeliveries.created_at} >= ${ts(hourAgo)})::int`,
+			before: sql<number>`count(*) FILTER (WHERE ${alertDeliveries.created_at} < ${ts(hourAgo)})::int`,
 		})
 		.from(alertDeliveries)
 		.innerJoin(alertRules, and(eq(alertRules.id, alertDeliveries.rule_id), eq(alertRules.enabled, true)))
 		.where(gte(alertDeliveries.created_at, windowStart))
 		.groupBy(alertDeliveries.org_id, alertDeliveries.rule_id, alertRules.name)
-		.having(sql`count(*) FILTER (WHERE ${alertDeliveries.created_at} >= ${hourAgo}) >= ${NOISY_FLOOR}`);
+		.having(sql`count(*) FILTER (WHERE ${alertDeliveries.created_at} >= ${ts(hourAgo)}) >= ${NOISY_FLOOR}`);
 
 	const noisy = new Set<string>();
 	for (const v of volume) {

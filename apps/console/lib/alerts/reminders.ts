@@ -11,7 +11,7 @@
 //     back, or a quiet failure stays hidden for good.
 // An acknowledged alert is never reminded: someone has it.
 
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import {
 	type Alert,
@@ -130,7 +130,7 @@ export async function sweepReminders(now = new Date()): Promise<number> {
 				eq(alertRules.enabled, true),
 				sql`${alertRules.match}->>'repeat' IN ('1h', '4h')`,
 				sql`${alerts.last_notified_at} IS NOT NULL`,
-				sql`${alerts.last_notified_at} <= ${now}::timestamptz - (CASE ${alertRules.match}->>'repeat' WHEN '1h' THEN interval '1 hour' ELSE interval '4 hours' END)`,
+				sql`${alerts.last_notified_at} <= ${now.toISOString()}::timestamptz - (CASE ${alertRules.match}->>'repeat' WHEN '1h' THEN interval '1 hour' ELSE interval '4 hours' END)`,
 			),
 		)
 		.limit(SWEEP_BATCH);
@@ -140,7 +140,7 @@ export async function sweepReminders(now = new Date()): Promise<number> {
 		const [claimed] = await db
 			.update(alerts)
 			.set({ last_notified_at: now })
-			.where(and(eq(alerts.id, alert.id), sql`${alerts.last_notified_at} IS NOT DISTINCT FROM ${alert.last_notified_at}`))
+			.where(and(eq(alerts.id, alert.id), alert.last_notified_at ? eq(alerts.last_notified_at, alert.last_notified_at) : isNull(alerts.last_notified_at)))
 			.returning({ id: alerts.id });
 		if (!claimed) continue;
 		told += await remindAlert(alert, rule, "reminder", now).catch(() => 0);

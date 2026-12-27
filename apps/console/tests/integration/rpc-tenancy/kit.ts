@@ -43,6 +43,9 @@ export interface Seeded {
 	ruleY: string;
 	channelX: string;
 	channelY: string;
+	/** One open alert per org, raised by its rule, with one delivery that rule sent (the bell, rule stats). */
+	alertX: string;
+	alertY: string;
 	/** Each project's default environment (#6119's board reads name the environment they answer for). */
 	envX: string;
 	envY: string;
