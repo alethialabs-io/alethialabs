@@ -555,25 +555,20 @@
       "plan": "pro",
       "stage": "building",
       "web": {
-        "list_standard": "bounded",
+        "list_standard": "compliant",
         "filter_stores": [
-          "useAlertPolicyFilters",
-          "useAlertChannelFilters",
-          "useAlertActivityFilters"
+          "useAlertOpenFilters"
         ],
-        "list_decisions": [
-          "apps/console/list-standard/alert-policies.json",
-          "apps/console/list-standard/alert-channels.json"
-        ],
-        "url_state": "filters in the URL through createFilterStore (one store per panel)",
+        "list_decisions": [],
+        "url_state": "Open now's filters in the URL through createFilterStore; each rule, destination, alert and delivery dialog is addressed in the URL",
         "loading": "ok",
         "empty": "unmeasured",
         "error": "ok",
         "overlays": [
-          "sheet"
+          "dialog (rule, destination, alert, delivery)"
         ],
         "notes": [
-          "Policies and channels are bounded decisions; activity is a keyset list."
+          "One live page: Open now, a keyset list, over the routing map. The old Policies, Channels and Activity sections and their sub-navigation are gone."
         ]
       },
       "cli": [

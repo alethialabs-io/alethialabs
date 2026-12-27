@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // THE SHOW-ONCE DIALOG for a webhook's signing secret: the only time the secret exists in the browser.
-// It opens after a webhook destination is added (channel-sheet.tsx) and after its secret is rotated
-// (channels-panel.tsx). The secret lives in the caller's state only while this is open; closing drops
+// It opens after a webhook destination is added and after its secret is rotated (both in
+// destination-dialogs.tsx). The secret lives in the caller's state only while this is open; closing drops
 // it. A copy that does not happen says so and selects the value, because it cannot be read again.
 // Modelled on the SCIM credential dialog (components/settings/scim/scim-secret-dialog.tsx).
 
@@ -26,14 +26,16 @@ import { useRef, useState } from "react";
 interface SigningSecretDialogProps {
 	/** The secret to show, or null when the dialog is closed. */
 	secret: string | null;
-	/** Whether it is a rotation (the previous secret keeps signing for 24 hours). */
+	/** Whether it is a rotation (the previous secret keeps signing for the chosen window). */
 	rotated: boolean;
+	/** For a rotation: when the previous secret stops signing, already formatted; null when none does. */
+	overlapUntil?: string | null;
 	/** Closes the dialog and drops the secret. */
 	onClose: () => void;
 }
 
 /** Shows a webhook signing secret once, with a copy button. */
-export function SigningSecretDialog({ secret, rotated, onClose }: SigningSecretDialogProps) {
+export function SigningSecretDialog({ secret, rotated, overlapUntil = null, onClose }: SigningSecretDialogProps) {
 	const t = useTranslations("alerts.signingSecret");
 	const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
 	const node = useRef<HTMLElement>(null);
@@ -62,7 +64,13 @@ export function SigningSecretDialog({ secret, rotated, onClose }: SigningSecretD
 			<DialogContent className="sm:max-w-[480px]">
 				<DialogHeader>
 					<DialogTitle className="font-display text-ui-xl">{t("title")}</DialogTitle>
-					<DialogDescription>{rotated ? t("rotatedDescription") : t("description")}</DialogDescription>
+					<DialogDescription>
+						{!rotated
+							? t("description")
+							: overlapUntil
+								? t("rotatedUntil", { at: overlapUntil })
+								: t("rotatedAlone")}
+					</DialogDescription>
 				</DialogHeader>
 				<div className="flex items-start gap-2 rounded-md border border-foreground/40 bg-muted/30 p-3">
 					<code ref={node} aria-label={t("label")} className="min-w-0 flex-1 break-all font-mono text-ui-xs">

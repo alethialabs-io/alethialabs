@@ -80,15 +80,19 @@ export const policyInputSchema = z.object({
 	escalate: z.boolean().default(false),
 	recipient: z.string().max(120).optional(),
 	enabled: z.boolean().default(true),
-	// Channel bindings with an optional per-channel severity floor (null/absent = all).
-	channels: z
-		.array(
-			z.object({
-				id: z.string().uuid(),
-				min_severity: severityEnum.optional(),
-			}),
-		)
-		.min(1, "Bind at least one channel."),
+	// Channel bindings with an optional per-channel severity floor (null/absent = all). None is
+	// allowed: every alert reaches in-app (this page and the bell) whatever else is bound. A rule
+	// that watches notices only must bind one, because notices skip in-app — the actions check
+	// that ({@link NOTICE_ONLY_NEEDS_DESTINATION}), since a refinement here would stop `extend`.
+	channels: z.array(
+		z.object({
+			id: z.string().uuid(),
+			min_severity: severityEnum.optional(),
+		}),
+	),
 });
+
+/** The refusal of a notices-only rule with no destination. */
+export const NOTICE_ONLY_NEEDS_DESTINATION = "Notices never appear in-app. Choose where to send them.";
 
 export type PolicyInput = z.infer<typeof policyInputSchema>;

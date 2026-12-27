@@ -400,7 +400,7 @@ export async function fuzzRoute(page: Page, target: FuzzTarget, rng: Rng): Promi
 	} else if (searched && fullRows.singleList) {
 		record("empty", false, `a nonsense search ("${SEARCH_TOKEN}") with the combination still shows ${combined.keys.length} row(s)`);
 	} else if (searched) {
-		// A page of several lists (the alerts hub) searches ONE of them; the others keep their rows. Asked
+		// A page of several lists searches ONE of them; the others keep their rows. Asked
 		// of the UNFILTERED page: what is left after the search can all sit in one list while the page has three.
 		steps.push(`the search left ${combined.keys.length} row(s) across several lists, so no zero-row state was asked`);
 	} else {

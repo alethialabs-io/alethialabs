@@ -38,31 +38,6 @@ entries:
     lifts: "#10094"
     lane: connectors
   - rule: F2
-    file: apps/console/components/alerts/channel-sheet.tsx
-    count: 1
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/channel-verify.tsx
-    count: 1
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/channels-panel.tsx
-    count: 4
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/policies-panel.tsx
-    count: 3
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/policy-sheet.tsx
-    count: 1
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
     file: apps/console/components/connectors/api-key-connection.tsx
     count: 1
     lifts: "#10094"

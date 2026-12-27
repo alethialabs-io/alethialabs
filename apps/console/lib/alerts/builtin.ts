@@ -19,12 +19,13 @@ import { alertsPageLink } from "./context";
 import { CHANNEL_TYPE_NAMES } from "./destination-types";
 import { builtinRuleKey, markNotified, raiseAlert, resolveAlert } from "./lifecycle";
 import { ownerAndAdminEmails } from "./recipients";
+import { DESTINATION_FAILING_KEY } from "./signals";
 
 /** The `rule_key` of the built-in rule's alerts. */
 export const PROBLEMS_RULE_KEY = builtinRuleKey("problems-with-alerting");
 
 /** The signal raised when a destination's deliveries are given up. */
-export const DESTINATION_FAILING_KEY = "system.alerts.destination_failing";
+export { DESTINATION_FAILING_KEY };
 
 /** The subject key of a destination's condition. */
 export function destinationSubject(channelId: string): string {

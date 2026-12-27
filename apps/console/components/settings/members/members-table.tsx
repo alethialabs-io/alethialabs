@@ -1298,7 +1298,7 @@ export function MembersTable() {
 
       {/* The one confirmation every destructive control on this table passes through. It stays
           MOUNTED and is driven by `open` — the shape the console's other `ConfirmAction` call
-          sites already use (environments-view, policies-panel, channels-panel, node-inspector,
+          sites already use (environments-view, node-inspector,
           pending-changes-bar). The pending action is still the single source of open state, so the
           two cannot disagree; what conditional mounting cost was the close itself. `onOpenChange`
           clears `pending` in the same tick, so an unmounted Root was torn out while still `open`:
