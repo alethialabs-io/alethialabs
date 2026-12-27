@@ -69,8 +69,10 @@ describe("readPaneOpening", () => {
 	it("is null for a job the reader cannot see, and for a read that failed", async () => {
 		detail.mockResolvedValue(null);
 		expect(await readPaneOpening(client(), ID)).toBeNull();
-		detail.mockRejectedValue(new Error("down"));
-		expect(await readPaneOpening(client(), ID)).toBeNull();
+		// A read that fails: the client's fetch rejects, as it does when the procedure throws.
+		const failing = client();
+		vi.spyOn(failing, "fetchQuery").mockImplementation(() => Promise.reject(new Error("down")));
+		expect(await readPaneOpening(failing, ID)).toBeNull();
 	});
 
 	it("does not read an id that cannot be a job", async () => {
