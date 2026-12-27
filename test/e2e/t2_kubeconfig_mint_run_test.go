@@ -123,6 +123,20 @@ func runT2KubeconfigMint(t *testing.T, ctx context.Context, cp *ControlPlane, p 
 				s.PrivateEndpoint = m.row.PrivateEndpoint
 			}
 		}
+		if err != nil && tier == mintTierAdmin && m.row != nil {
+			if check, ok := adminRefusedByDesign(p.provider, m.row.Status, m.row.FailureReason); ok {
+				res.RefusedByDesign = true
+				res.Checks = append(res.Checks, check)
+				finishTier(&res)
+				if res.Verdict != "PASS" {
+					failAt(mintStageAssert, tier+": "+firstFailingCheck(res))
+				} else {
+					t.Logf("kubeconfig-mint: admin tier refused by design on %s (%s)", p.provider, kubeconfigMintAdminRefusedClouds[p.provider])
+				}
+				s.Tiers = append(s.Tiers, res)
+				continue
+			}
+		}
 		if err != nil {
 			res.Error = redactSecrets(err.Error(), secrets)
 			finishTier(&res)

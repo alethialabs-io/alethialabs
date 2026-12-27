@@ -37,6 +37,7 @@ import (
 //	     azure    AKS ARM get          (endpoint, CA) + the AAD token             (kube_conn_resolver.go)
 //	     alibaba  ACK DescribeClusterUserKubeconfig, TemporaryDurationMinutes = TTL (x509 client cert)
 //	     hetzner  Talos apid Kubeconfig from the Fabric's talosconfig, SSRF-guarded (talos_kubeconfig.go)
+//	     civo     GET /v2/kubernetes/clusters/{id}: the k3s admin client certificate Civo holds
 //	3. readonly: EnsureReadOnlyAccess + a TokenRequest for TTL on the alethia-view ServiceAccount, using
 //	   the admin connection (packages/core/kubeaccess). admin: the cloud credential itself.
 //	4. Classify the endpoint as the USER would see it (public DNS), into private_endpoint.
@@ -152,7 +153,7 @@ func describeMintCause(err error) string {
 }
 
 // adminConn is a cluster's admin connection: the pinned endpoint and CA plus ONE credential — a
-// bearer token (aws, gcp, azure) or a client certificate (alibaba, hetzner). In memory only.
+// bearer token (aws, gcp, azure) or a client certificate (alibaba, hetzner, civo). In memory only.
 type adminConn struct {
 	server string
 	caData string
@@ -190,6 +191,8 @@ type mintSeams struct {
 	ackKubeconfig func(ctx context.Context, region, clusterName string, minutes int) (string, error)
 	// talosKubeconfig mints a Talos admin kubeconfig from the talosconfig (with its SSRF guard).
 	talosKubeconfig func(ctx context.Context, talosconfig string) ([]byte, error)
+	// civoKubeconfig reads the admin kubeconfig Civo holds for the named cluster (CIVO_TOKEN).
+	civoKubeconfig func(ctx context.Context, region, clusterName string) (string, error)
 	// newKube builds the Kubernetes API client the read-only tier's setup calls use.
 	newKube func(conn kubeaccess.Conn) (kubeaccess.KubeAPI, error)
 	// lookupIP resolves a host for the dial guard (the runner's own resolver: it is what will dial).
@@ -228,6 +231,7 @@ func defaultMintSeams() mintSeams {
 		aksToken:        mintAzureToken,
 		ackKubeconfig:   cloud.ResolveACKTemporaryKubeconfig,
 		talosKubeconfig: MintTalosKubeconfig,
+		civoKubeconfig:  cloud.ResolveCivoKubeconfig,
 		newKube: func(conn kubeaccess.Conn) (kubeaccess.KubeAPI, error) {
 			return kubeaccess.NewClient(conn)
 		},
@@ -338,13 +342,13 @@ func (w *Runner) mintCredential(ctx context.Context, job *Job, provider string, 
 	}
 	switch types.CloudProvider(provider) {
 	case types.CloudProviderAws, types.CloudProviderGcp, types.CloudProviderAzure:
-	case types.CloudProviderAlibaba, types.CloudProviderHetzner:
+	case types.CloudProviderAlibaba, types.CloudProviderHetzner, types.CloudProviderCivo:
 		// Certificates only (decision 4): no exec plugin can re-mint them. The console refuses this
 		// too; the runner does not rely on it.
 		if spec.Shape == types.KubeconfigMintShapeExec {
 			return none, nil, failMint(mintReasonShape, "shape", nil)
 		}
-	case types.CloudProviderDigitalocean, types.CloudProviderCivo, types.CloudProviderOvh:
+	case types.CloudProviderDigitalocean, types.CloudProviderOvh:
 		return none, nil, failMint(mintReasonShape, "provider", nil)
 	default:
 		return none, nil, failMint(mintReasonShape, "provider", nil)
@@ -541,7 +545,9 @@ func (w *Runner) adminConnection(ctx context.Context, job *Job, provider string,
 		token, expiry, err = seams.aksToken(ctx)
 	case types.CloudProviderAlibaba:
 		return ackAdminConnection(ctx, vc, name, spec, seams)
-	case types.CloudProviderHetzner, types.CloudProviderDigitalocean, types.CloudProviderCivo, types.CloudProviderOvh:
+	case types.CloudProviderCivo:
+		return civoAdminConnection(ctx, vc, name, seams)
+	case types.CloudProviderHetzner, types.CloudProviderDigitalocean, types.CloudProviderOvh:
 		// Hetzner returned above; mintCredential refuses the others before this is reached.
 		return adminConn{}, failMint(mintReasonShape, "provider", nil)
 	default:
@@ -580,6 +586,26 @@ func ackAdminConnection(ctx context.Context, vc *types.ProjectConfig, name strin
 	cert, err := parseCertKubeconfig(raw)
 	if err != nil {
 		return adminConn{}, failMint(mintReasonRefused, "parse ack kubeconfig", err)
+	}
+	return adminConn{server: cert.Server, caData: cert.CAData, cert: &cert}, nil
+}
+
+// civoAdminConnection reads the admin kubeconfig Civo holds for the cluster. Its certificate is the
+// k3s admin certificate, whose lifetime is the cluster's (a year), not the TTL's, and Civo has no call
+// that issues a shorter one. So the read-only tier uses it only to create its identity, in this
+// process's memory, and the admin tier is refused by mintAdminLifetimeCap rather than handing out a
+// year-long system:masters certificate that only a CA rotation could revoke.
+func civoAdminConnection(ctx context.Context, vc *types.ProjectConfig, name string, seams mintSeams) (adminConn, *mintFailure) {
+	raw, err := seams.civoKubeconfig(ctx, vc.Region, name)
+	if err != nil {
+		if errors.Is(err, cloud.ErrCivoClusterNotFound) {
+			return adminConn{}, failMint(mintReasonNotFound, "civo cluster", err)
+		}
+		return adminConn{}, failMint(mintReasonRefused, "civo kubeconfig", err)
+	}
+	cert, err := parseCertKubeconfig(raw)
+	if err != nil {
+		return adminConn{}, failMint(mintReasonRefused, "parse civo kubeconfig", err)
 	}
 	return adminConn{server: cert.Server, caData: cert.CAData, cert: &cert}, nil
 }
