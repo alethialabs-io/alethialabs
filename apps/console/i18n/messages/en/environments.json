@@ -6,7 +6,7 @@
 		},
 		"refusalSubject": "clusters",
 		"failedTitle": "Couldn't load clusters",
-		"failedDescription": "Something went wrong fetching your clusters. Check your connection and try again.",
+		"failedDescription": "Couldn't load your clusters. Check your connection and try again.",
 		"searchPlaceholder": "Search by environment, project or cluster…",
 		"searchLabel": "Search clusters",
 		"noun": "clusters",
@@ -151,14 +151,14 @@
 	},
 	"clustersError": {
 		"title": "Clusters didn't load",
-		"description": "We couldn't read your clusters just now. The rest of the console still works, and your clusters are unaffected.",
+		"description": "Couldn't read your clusters just now. The rest of the console still works, and your clusters are unaffected.",
 		"retry": "Try again",
 		"ref": "ref {digest}"
 	},
 	"view": {
 		"refusalSubject": "this project's environments",
 		"failedTitle": "Couldn't load environments",
-		"failedDescription": "Something went wrong fetching this project's environments. Check your connection and try again.",
+		"failedDescription": "Couldn't load this project's environments. Check your connection and try again.",
 		"toastApproved": "Promotion approved",
 		"toastRejected": "Promotion rejected",
 		"toastCancelled": "Promotion cancelled",
@@ -333,7 +333,7 @@
 		"actions": "Actions",
 		"view": "View",
 		"failedTitle": "Couldn't load promotions",
-		"failedDescription": "Something went wrong fetching this project's promotions. Check your connection and try again."
+		"failedDescription": "Couldn't load this project's promotions. Check your connection and try again."
 	},
 	"consistency": {
 		"title": "Consistency",
@@ -376,7 +376,7 @@
 		"target": "Target",
 		"computing": "Computing changes",
 		"failedTitle": "Couldn't compute the changes",
-		"failedDescription": "The preview for these environments failed to load.",
+		"failedDescription": "Couldn't load the preview for these environments.",
 		"aligned": "These environments are already aligned — nothing to promote.",
 		"planPreview": "Plan preview",
 		"pickPair": "Pick a source and target to preview the changes.",
@@ -392,7 +392,7 @@
 		"description": "Gates a promotion must clear before it deploys into this environment.",
 		"close": "Close",
 		"failedTitle": "Couldn't load the protection rules",
-		"failedDescription": "The rules for this environment failed to load.",
+		"failedDescription": "Couldn't load the rules for this environment.",
 		"predecessorTitle": "Require predecessor",
 		"predecessorDescription": "The lower environment must have deployed this design and be in sync.",
 		"verifyTitle": "Require verify pass",
@@ -426,7 +426,7 @@
 		"close": "Close",
 		"reportHeading": "What refusal would refuse · latest deploy",
 		"failedTitle": "Couldn't load the admission report",
-		"failedDescription": "The latest deploy's report for this environment failed to load.",
+		"failedDescription": "Couldn't load the latest deploy's report for this environment.",
 		"emptyTitle": "No admission report yet",
 		"emptyDescription": "Deploy this environment with a runner that reports BYO admission; the report then lists each BYO namespace and what it runs that refusal would refuse.",
 		"incomplete": "This report is incomplete: some namespaces could not be checked. Deploy again for a complete report before turning refusal on.",

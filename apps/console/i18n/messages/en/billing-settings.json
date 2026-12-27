@@ -9,7 +9,7 @@
 	},
 	"panel": {
 		"loadFailedTitle": "Couldn't load billing",
-		"loadFailedDescription": "Something went wrong loading this organization's plan.",
+		"loadFailedDescription": "Couldn't load this organization's plan.",
 		"selfManagedTitle": "Self-managed deployment",
 		"selfManagedDescription": "This instance is not connected to hosted billing. Its Enterprise features come from the instance license.",
 		"viewLicense": "View license",
@@ -72,7 +72,7 @@
 		"loading": "Loading…",
 		"add": "Add payment method",
 		"loadFailedTitle": "Couldn't load saved cards",
-		"loadFailedDescription": "Something went wrong reading this organization's payment methods.",
+		"loadFailedDescription": "Couldn't read this organization's payment methods.",
 		"empty": "No saved cards — add one to keep your subscription active.",
 		"card": "Card",
 		"expires": "exp {date}",
@@ -101,7 +101,7 @@
 	"planHistory": {
 		"title": "Plan history",
 		"loadFailedTitle": "Couldn't load plan history",
-		"loadFailedDescription": "Something went wrong reading this organization's plan history.",
+		"loadFailedDescription": "Couldn't read this organization's plan history.",
 		"empty": "No plan history yet.",
 		"entries": {
 			"organizationCreated": "Organization created",
@@ -145,7 +145,7 @@
 		"recentEmpty": "No invoices yet — they appear here after your first payment.",
 		"viewAll": "View all invoices →",
 		"loadFailedTitle": "Couldn't load invoices",
-		"loadFailedDescription": "Something went wrong reading this organization's invoices.",
+		"loadFailedDescription": "Couldn't read this organization's invoices.",
 		"filterEmpty": "No invoices match these filters.",
 		"clearFilters": "Clear filters",
 		"customRange": "Custom range",
@@ -206,7 +206,7 @@
 	},
 	"error": {
 		"title": "Billing didn't load",
-		"description": "We couldn't read your billing details just now. Your plan is unaffected, and nothing was charged.",
+		"description": "Couldn't read your billing details just now. Your plan is unaffected, and nothing was charged.",
 		"retry": "Try again",
 		"ref": "ref {digest}"
 	},
@@ -220,6 +220,6 @@
 		"beingIssuedTitle": "Your invoice is being issued",
 		"beingIssuedBody": "Your payment went through. The invoice for it is still being issued and will appear here once it is ready.",
 		"unavailableTitle": "Couldn't load this invoice",
-		"unavailableBody": "Something went wrong reading the PDF. Try again in a moment."
+		"unavailableBody": "Couldn't read the PDF. Try again in a moment."
 	}
 }

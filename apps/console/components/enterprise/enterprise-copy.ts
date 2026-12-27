@@ -140,11 +140,11 @@ export const ENTERPRISE = {
 	],
 	done: "Done",
 	loadFailed: "Couldn't open the form",
-	loadFailedBody: "Something went wrong loading your account details.",
+	loadFailedBody: "Couldn't load your account details.",
 	refusal: {
 		rate_limited: "You've sent several requests today. Try again tomorrow; we're already reading the ones you sent.",
 		email_unverified: "Verify your account email first. We reply there, so it has to be yours.",
-		no_account: "We couldn't find your account. Sign in again and retry.",
+		no_account: "There is no account for this session. Sign in again and retry.",
 		not_hosted: "This deployment has no Alethia sales team to send to. Write to sales@alethialabs.io instead.",
 		not_signed_in_browser: "Send this from a signed-in browser session.",
 		invalid_input: "Check the highlighted fields.",

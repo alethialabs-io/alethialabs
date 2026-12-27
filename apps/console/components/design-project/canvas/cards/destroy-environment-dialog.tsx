@@ -166,7 +166,7 @@ function SingleConfirm({
 				<AlertDialogTitle>Destroy this environment?</AlertDialogTitle>
 				<AlertDialogDescription>
 					This queues a DESTROY job that tears down the environment&apos;s provisioned cloud
-					infrastructure. This cannot be undone.
+					infrastructure. This can&apos;t be undone.
 				</AlertDialogDescription>
 			</AlertDialogHeader>
 			{phase === "loading" && (
@@ -254,7 +254,7 @@ function CascadeConfirm({
 					{target.name} owns the cluster that {others} other{" "}
 					{others === 1 ? "environment is" : "environments are"} placed on. Destroying it
 					destroys {others === 1 ? "that environment" : "them"} too: every environment below
-					is destroyed in this order, the cluster&apos;s owner last. This cannot be undone.
+					is destroyed in this order, the cluster&apos;s owner last. This can&apos;t be undone.
 				</AlertDialogDescription>
 			</AlertDialogHeader>
 
