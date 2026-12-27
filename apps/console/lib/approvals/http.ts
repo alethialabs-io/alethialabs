@@ -10,7 +10,8 @@ import type { CliAuthorization } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { applyApprovals, member, organization } from "@/lib/db/schema";
-import { approvalsPath } from "./paths";
+import { requestReviewKind } from "./full-review";
+import { approvalReviewPath, approvalsPath } from "./paths";
 import { ApprovalError } from "./refusal";
 
 /**
@@ -53,14 +54,35 @@ export async function orgSlugOf(orgId: string): Promise<string | null> {
 }
 
 /**
- * The path the approvals API answers as `approve_path` for approval `id` in org `orgId`: the org's
- * {@link approvalsPath}, or the {@link approvePath legacy path} (which redirects) when the org has no
- * slug. The caller already passed the org scope for this approval, so naming its slug discloses
- * nothing new.
+ * The path the approvals API and the MCP tools answer as `approve_path` / `approve_url` for approval
+ * `id` in org `orgId`. A request approved only in the full review (a destroy or project delete, a plan
+ * over 25 resources, a production second-person review — approvals final design 2026-12-26 §2) opens
+ * on its review, {@link approvalReviewPath}; any other on the inbox with it open, {@link approvalsPath}.
+ * The {@link approvePath legacy path} (which redirects) when the org has no slug. The caller already
+ * passed the org scope for this approval, so naming its slug discloses nothing new; the request is read
+ * on the service role, scoped to that org, because the caller's transaction may already be closed.
+ *
+ * Only the ROUTE changes: either page re-reads the request under the viewer's own scope, and deciding
+ * stays the console's (no agent or token approves).
  */
 export async function approvePathForOrg(orgId: string, id: string): Promise<string> {
 	const slug = await orgSlugOf(orgId);
-	return slug ? approvalsPath(slug, id) : approvePath(id);
+	if (!slug) return approvePath(id);
+	const db = getServiceDb();
+	const [approval] = await db
+		.select({
+			org_id: applyApprovals.org_id,
+			operation: applyApprovals.operation,
+			status: applyApprovals.status,
+			project_id: applyApprovals.project_id,
+			environment_id: applyApprovals.environment_id,
+			plan_job_id: applyApprovals.plan_job_id,
+		})
+		.from(applyApprovals)
+		.where(and(eq(applyApprovals.id, id), eq(applyApprovals.org_id, orgId)))
+		.limit(1);
+	const kind = approval ? await requestReviewKind(db, approval) : null;
+	return kind ? approvalReviewPath(slug, id) : approvalsPath(slug, id);
 }
 
 /**
