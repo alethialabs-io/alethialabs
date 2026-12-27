@@ -1,5 +1,12 @@
 # @repo/brand
 
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [4195886]
+  - @repo/ui@0.12.0
+
 ## 0.7.2
 
 ### Patch Changes
