@@ -94,7 +94,7 @@ export function personaOwner(name: PersonaName = "ownerTeam"): Owner {
  *
  * The account is real but has no session and never signs in — the specs drive it as a ROW, never as
  * an actor. `role` defaults to `viewer` (the least-privileged assignable role) and `status` to
- * `active`; pass `status: "suspended"` for the Reactivate control's fixture.
+ * `active`; pass `status: "suspended"` for a member whose access is paused.
  */
 export async function seedOrgMember(
 	owner: Owner,
