@@ -16,6 +16,7 @@ import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { prepareEvidenceExportAction } from "@/app/server/actions/evidence-export";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { useDisplayZone } from "@/components/time/relative-time";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { globalHref } from "@/lib/routing";
@@ -46,6 +47,7 @@ export function ExportDialog({
 }) {
 	const t = useTranslations("evidence.exportWindow");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const groupId = useId();
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const prepare = useActionMutation(prepareEvidenceExportAction, {
@@ -71,7 +73,7 @@ export function ExportDialog({
 								{formatBytes(ready.sizeBytes)}
 							</p>
 							<p className="mt-1 text-ui-sm text-text-secondary">
-								{t("readyExpires", { when: formatDate(ready.expiresAt, "datetime", undefined, locale) })}
+								{t("readyExpires", { when: formatDate(ready.expiresAt, "datetime", zone, locale) })}
 							</p>
 						</div>
 					</div>

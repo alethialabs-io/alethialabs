@@ -11,12 +11,14 @@ import { formatDate } from "@repo/format";
 import { cn } from "@repo/ui/utils";
 import { useTranslations } from "next-intl";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { useDisplayZone } from "@/components/time/relative-time";
 import type { EvidenceDriftCheck } from "@/lib/queries/evidence-history";
 
 /** Draws `checks` (oldest first) as ticks, with the sentence that says them. */
 export function TickStrip({ checks, className }: { checks: readonly EvidenceDriftCheck[]; className?: string }) {
 	const t = useTranslations("evidence.ticks");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	if (checks.length === 0) return null;
 	const matched = checks.filter((c) => c.inSync).length;
 	const changed = checks.length - matched;
@@ -32,15 +34,21 @@ export function TickStrip({ checks, className }: { checks: readonly EvidenceDrif
 						key={c.jobId}
 						title={
 							c.inSync
-								? t("tickMatched", { when: formatDate(c.at, "datetime", undefined, locale) })
-								: t("tickChanged", { when: formatDate(c.at, "datetime", undefined, locale), count: c.drifted })
+								? t("tickMatched", { when: formatDate(c.at, "datetime", zone, locale) })
+								: t("tickChanged", { when: formatDate(c.at, "datetime", zone, locale), count: c.drifted })
 						}
 						className={cn("w-[3px] rounded-[1px]", c.inSync ? "h-2.5 bg-border-strong" : "h-4 bg-destructive")}
 					/>
 				))}
 			</div>
 			<span className="text-ui-sm text-text-secondary" aria-hidden>
-				{changed > 0 ? t("summaryChanged", { matched, changed }) : t("summaryMatched", { count: matched })}
+				{/* What the strip tells a person: how many times the environment was checked since the apply
+				    in force, and how many of those found it changed — not a running counter. */}
+				{changed === 0
+					? t("summaryMatched", { count: matched })
+					: matched === 0
+						? t("summaryAllChanged", { count: changed })
+						: t("summaryChanged", { changed, count: checks.length })}
 			</span>
 		</div>
 	);

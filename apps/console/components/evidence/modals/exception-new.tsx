@@ -27,6 +27,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { deployWithExceptionAction } from "@/app/server/actions/evidence-exceptions";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { useDisplayZone } from "@/components/time/relative-time";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import {
 	EXCEPTION_REASON_MAX,
@@ -86,6 +87,7 @@ export function ExceptionNew({
 }) {
 	const t = useTranslations("evidence.exceptionWindow.new");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const checkName = useCheckName();
 	const reasonId = useId();
 	const reasonHelpId = useId();
@@ -138,7 +140,7 @@ export function ExceptionNew({
 				? resolveExceptionEnd({ endsAt: new Date(customEnd).toISOString() }, { now: new Date(), capHours })
 				: null
 			: resolveExceptionEnd({ hours: Number(length) }, { now: new Date(), capHours });
-	const endLabel = preview?.ok ? formatDate(preview.endsAt.toISOString(), "datetime", undefined, locale) : null;
+	const endLabel = preview?.ok ? formatDate(preview.endsAt.toISOString(), "datetime", zone, locale) : null;
 	const presetLabel = (h: number) =>
 		h === 24 ? t("preset.24") : h === 72 ? t("preset.72") : h === 168 ? t("preset.168") : t("capHours", { count: h });
 	const capLabel = capHours % 24 === 0 ? t("capDays", { count: capHours / 24 }) : t("capHours", { count: capHours });

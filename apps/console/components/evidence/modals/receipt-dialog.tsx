@@ -18,6 +18,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { saveAsFile } from "@/components/clusters/kubeconfig-download/flow";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { useDisplayZone } from "@/components/time/relative-time";
 import { rekorEntryUrl } from "@/lib/evidence/rekor-url";
 import type { EvidenceListRow, ReceiptSignature } from "@/lib/queries/evidence-posture";
 import type { SignedReceipt } from "@/types/jsonb.types";
@@ -91,6 +92,7 @@ export function ReceiptDialog({
 }) {
 	const t = useTranslations("evidence.receipt");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const checkName = useCheckName();
 	// The apply in force, else the latest verdict's own receipt — the one the server judged the
 	// signature of (`shownReceipt`, lib/rpc/procedures/evidence.ts), so the statement matches it.
@@ -117,7 +119,7 @@ export function ReceiptDialog({
 	const at = historical
 		? historical.at
 		: ((isDeploy ? live?.at : undefined) ?? body.evaluated_at ?? row.verify?.evaluatedAt ?? null);
-	const day = formatDate(at, "date", undefined, locale);
+	const day = formatDate(at, "date", zone, locale);
 	const post = body.post_apply;
 	const rekor = signed.rekor;
 	const exception = body.exception;
@@ -175,7 +177,7 @@ export function ReceiptDialog({
 						{isDeploy ? t("ranDeploy") : t("ranPlan")}{" "}
 						<MonoId value={jobId} keep={4} copy={false} />
 					</Fact>
-					<Fact term={t("when")}>{formatDate(at, "datetime", undefined, locale)}</Fact>
+					<Fact term={t("when")}>{formatDate(at, "datetime", zone, locale)}</Fact>
 					{body.runner ? <Fact term={t("runner")}>{body.runner}</Fact> : null}
 				</FactGroup>
 
@@ -205,7 +207,7 @@ export function ReceiptDialog({
 							<q className="mt-1 block text-text-secondary">{exception.reason}</q>
 							{exception.expiry ? (
 								<span className="mt-1 block text-ui-sm text-text-secondary">
-									{t("exceptionEnds", { when: formatDate(exception.expiry, "datetime", undefined, locale) })}
+									{t("exceptionEnds", { when: formatDate(exception.expiry, "datetime", zone, locale) })}
 								</span>
 							) : null}
 						</Fact>
@@ -217,7 +219,7 @@ export function ReceiptDialog({
 						<Fact term={t("log")}>
 							{t("logEntry", { index: String(rekor.log_index) })}
 							{rekor.integrated_time
-								? `, ${formatDate(rekor.integrated_time * 1000, "datetime", undefined, locale)}`
+								? `, ${formatDate(rekor.integrated_time * 1000, "datetime", zone, locale)}`
 								: ""}
 							.{" "}
 							<a

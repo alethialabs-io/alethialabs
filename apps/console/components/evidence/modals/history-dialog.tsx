@@ -14,6 +14,7 @@ import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useTranslations } from "next-intl";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { useDisplayZone } from "@/components/time/relative-time";
 import { ListFooter } from "@/components/list/list-footer";
 import type { EvidenceApplyRow } from "@/lib/queries/evidence-history";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
@@ -89,6 +90,7 @@ function ApplyRow({
 	onOpenReceipt: () => void;
 }) {
 	const t = useTranslations("evidence.historyWindow");
+	const zone = useDisplayZone();
 	const statement = receiptStatement(apply.receipt, apply.signature);
 	const approval = apply.approval
 		? apply.approval.approvedBy
@@ -101,7 +103,7 @@ function ApplyRow({
 		<li data-list-item className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
 			<div className="min-w-0 flex-1">
 				<p className="flex items-center gap-2 text-ui-md text-text-primary">
-					{formatDate(apply.at, "datetime", undefined, locale)}
+					{formatDate(apply.at, "datetime", zone, locale)}
 					{inForce ? <StatusBadge status="in-force" tier="active" label={t("inForce")} /> : null}
 				</p>
 				<p className="mt-0.5 text-ui-sm text-text-secondary">

@@ -550,8 +550,9 @@
 		"sentence": "{count, plural, one {# проверка за drift} other {# проверки за drift}}, от най-старата: {matched} съвпаднаха, {changed} откриха промени.",
 		"tickMatched": "{when}: съвпада",
 		"tickChanged": "{when}: {count, plural, one {открита # промяна} other {открити # промени}}",
-		"summaryMatched": "{count, plural, one {# проверка съвпадна} other {# проверки съвпаднаха}}",
-		"summaryChanged": "{matched} съвпаднаха, после {changed} откриха промени"
+		"summaryMatched": "{count, plural, one {Единствената проверка за drift след apply-я съвпадна} other {Всички # проверки за drift след apply-я съвпаднаха}}",
+		"summaryAllChanged": "{count, plural, one {Единствената проверка за drift след apply-я откри промени} other {Всички # проверки за drift след apply-я откриха промени}}",
+		"summaryChanged": "{changed} от {count} проверки за drift след apply-я откриха промени"
 	},
 	"historyWindow": {
 		"title": "История",

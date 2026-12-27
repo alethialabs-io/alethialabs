@@ -15,6 +15,7 @@ import { cn } from "@repo/ui/utils";
 import { useTranslations } from "next-intl";
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { useDisplayZone } from "@/components/time/relative-time";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { planReport, firstFailure } from "./chain/chain-model";
 import { type Attention, inForceOf, soonestEnding } from "./evidence-derive";
@@ -156,6 +157,7 @@ function markerLabel(
 function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 	const t = useTranslations("evidence.list.line");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const checkName = useCheckName();
 	const v = row.verify;
 	if (row.destroyed) return <>{t("destroyed")}</>;
@@ -164,7 +166,7 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 	// signature first (it outranks drift), then drift, which is said before "never verified" too.
 	if (row.attention === "altered") {
 		// The shown receipt is the apply in force's, else the latest plan's: only the first is "the apply".
-		return <>{live ? t("altered", { day: formatDate(live.at, "date", undefined, locale) }) : t("alteredUndated")}</>;
+		return <>{live ? t("altered", { day: formatDate(live.at, "date", zone, locale) }) : t("alteredUndated")}</>;
 	}
 	if (row.drift && !row.drift.inSync && row.attention !== "stopped") {
 		return <>{t("drifted", { count: row.drift.drifted, when: formatRelative(row.drift.scannedAt, new Date(now), locale) })}</>;
@@ -183,7 +185,7 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 	}
 	const parts: string[] = [];
 	if (live) {
-		const day = formatDate(live.at, "date", undefined, locale);
+		const day = formatDate(live.at, "date", zone, locale);
 		// "Matches" only once a drift check has said so; before that it is only what was applied.
 		parts.push(
 			live.receipt.algorithm === "none"
@@ -193,11 +195,11 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 					: t("appliedSigned", { day }),
 		);
 	} else if (v) {
-		parts.push(t("planChecked", { day: formatDate(v.evaluatedAt, "date", undefined, locale) }));
+		parts.push(t("planChecked", { day: formatDate(v.evaluatedAt, "date", zone, locale) }));
 	}
 	if (!row.drift) parts.push(t("driftNever"));
 	const ending = soonestEnding(row.exceptions);
-	if (ending?.expiry) parts.push(t("withException", { day: formatDate(ending.expiry, "date", undefined, locale) }));
+	if (ending?.expiry) parts.push(t("withException", { day: formatDate(ending.expiry, "date", zone, locale) }));
 	const high = row.security?.scanned ? row.security.critical + row.security.high : 0;
 	if (high > 0) parts.push(t("vulns", { count: high }));
 	return <>{parts.join(", ")}.</>;

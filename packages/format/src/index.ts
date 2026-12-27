@@ -177,8 +177,10 @@ const DATE_OPTS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
  * TIME ZONE. With no `timeZone` this renders in the runtime's zone, which is what a user wants
  * (a job that ran at 15:00 their time should say 15:00). The trap is React: rendered in a server
  * component it uses the SERVER's zone, and re-rendered on the client it uses the BROWSER's — a
- * hydration mismatch that surfaces as a flicker or a console error, not as a wrong date. Use the
- * `datetime` style in client components, or pass an explicit `timeZone` when it must be stable.
+ * hydration mismatch that surfaces as a flicker or a console error, not as a wrong date. A client
+ * component is server-rendered too, so it is not exempt: pass `useDisplayZone()` (the console's
+ * components/time/relative-time.tsx: UTC until hydration, then the browser's) or an explicit
+ * `timeZone` when the text must be stable.
  *
  * LANGUAGE. Every console surface reads `en-GB`, which is the default and why no existing caller
  * passes one. The one other language is Bulgarian, for documents addressed to a Bulgarian consumer
