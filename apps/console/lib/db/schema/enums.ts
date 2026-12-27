@@ -452,6 +452,8 @@ export const alertChannelType = pgEnum("alert_channel_type", [
 	"mattermost",
 	"googlechat",
 	"pagerduty",
+	// incident.io's HTTP alert source (0225): firing and resolved events, deduplicated by alert id.
+	"incident_io",
 ]);
 // Event keys are TEXT, not a DB enum — the catalog is code-derived from the PDP
 // registry (lib/alerts/catalog.ts) so a new alertable action/event is code-only.

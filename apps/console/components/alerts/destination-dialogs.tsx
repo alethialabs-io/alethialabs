@@ -63,6 +63,7 @@ import { FormRootError } from "@/components/forms/form-root-error";
 import { dateLocaleFor } from "@/i18n/locales";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { type CreatableChannelType, isCreatableChannelType } from "@/lib/alerts/destination-types";
+import { parseIncidentIoSource } from "@/lib/alerts/incident-io-source";
 import { alertsKeys } from "@/lib/query/use-alerts-query";
 import { orpc } from "@/lib/rpc/client";
 import { formatDate, formatRelative } from "@repo/format";
@@ -94,17 +95,18 @@ import { StatusBadge } from "@repo/ui/status-badge";
 /** The picker's groups, in the order the design lists them. */
 const TYPE_GROUPS: { id: "direct" | "oncall" | "chat"; types: readonly CreatableChannelType[] }[] = [
 	{ id: "direct", types: ["email", "webhook"] },
-	{ id: "oncall", types: ["pagerduty"] },
+	{ id: "oncall", types: ["pagerduty", "incident_io"] },
 	{ id: "chat", types: ["teams", "googlechat", "mattermost"] },
 ];
 
 /** The types whose incident closes when the alert resolves here. */
-const ROUND_TRIP: ReadonlySet<string> = new Set(["pagerduty"]);
+const ROUND_TRIP: ReadonlySet<string> = new Set(["pagerduty", "incident_io"]);
 
 /** Where to get the credential, per transport, and the vendor page that says more. */
 const HELP_LINKS: Partial<Record<CreatableChannelType, string>> = {
 	teams: "https://support.microsoft.com/en-us/office/create-incoming-webhooks-with-workflows-for-microsoft-teams-8ae491c7-0394-4861-ba59-055e33f75498",
 	webhook: "https://www.standardwebhooks.com/",
+	incident_io: "https://docs.incident.io/alerts/http-sources",
 };
 
 /** Whether a destination is the built-in "Owners and admins". */
@@ -300,9 +302,9 @@ function TransportHelp({ type }: { type: CreatableChannelType }) {
 }
 
 /** The fields a server message can be placed under. */
-const CHANNEL_FIELDS = ["name", "recipients", "url", "routingKey"] as const;
+const CHANNEL_FIELDS = ["name", "recipients", "url", "routingKey", "token"] as const;
 /** The fields the form re-renders on. */
-const WATCHED = ["name", "recipients", "url", "routingKey", "format"] as const;
+const WATCHED = ["name", "recipients", "url", "routingKey", "token", "format"] as const;
 
 /**
  * The add form (`channel` null) or the edit form. Adding sends a test and saves only when it gets
@@ -338,7 +340,7 @@ function DestinationForm({
 			: { ...NEW_CHANNEL_FORM, type: type ?? "email", name: type ? CHANNEL_TYPE_META[type].name : "" },
 		mode: "onChange",
 	});
-	const [name, recipients, url, routingKey, format] = useWatch({ control: form.control, name: WATCHED });
+	const [name, recipients, url, routingKey, token, format] = useWatch({ control: form.control, name: WATCHED });
 	const [failure, setFailure] = useState<string | null>(null);
 	const unsaved = useUnsavedGuard(form);
 	const target = { instance: form, fields: CHANNEL_FIELDS, keys: (path: string) => channelFieldOf(path) ?? undefined };
@@ -387,7 +389,11 @@ function DestinationForm({
 						? t("whyKey")
 						: meta.credential === "url" && !url.trim()
 							? t("whyUrl")
-							: null;
+							: meta.credential === "alertSource" && !url.trim()
+								? t("whySource")
+								: meta.credential === "alertSource" && !token.trim() && !parseIncidentIoSource(url)?.token
+									? t("whyToken")
+									: null;
 	const requestClose = () => {
 		if (saving) return;
 		unsaved.guard(onClose);
@@ -502,6 +508,43 @@ function DestinationForm({
 									/>
 									{error.routingKey && <p className="text-ui-sm text-destructive">{error.routingKey.message}</p>}
 								</div>
+							)}
+							{meta.credential === "alertSource" && (
+								<>
+									<div className="space-y-2">
+										<div className="flex items-center gap-1.5">
+											<Label htmlFor="dest-source">{tc("alertSourceUrl")}</Label>
+											<FieldHelp title={tc("configuration")}>
+												<TransportHelp type={type} />
+											</FieldHelp>
+										</div>
+										<Input
+											id="dest-source"
+											className="font-mono"
+											placeholder={channel ? tc("keepCurrentMasked") : tt(`${type}.placeholder`)}
+											aria-invalid={error.url ? true : undefined}
+											{...form.register("url")}
+										/>
+										{error.url ? (
+											<p className="text-ui-sm text-destructive">{error.url.message}</p>
+										) : (
+											<p className="text-ui-sm text-muted-foreground">{tc("alertSourceUrlHelp")}</p>
+										)}
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="dest-token">{tc("alertSourceToken")}</Label>
+										<Input
+											id="dest-token"
+											type="password"
+											autoComplete="off"
+											className="font-mono"
+											placeholder={channel ? tc("keepCurrentMasked") : tc("alertSourceTokenPlaceholder")}
+											aria-invalid={error.token ? true : undefined}
+											{...form.register("token")}
+										/>
+										{error.token && <p className="text-ui-sm text-destructive">{error.token.message}</p>}
+									</div>
+								</>
 							)}
 							{failure ? (
 								<div role="alert" className="rounded-md border border-border p-3">
@@ -969,6 +1012,7 @@ function DestinationConfirm({
 					<p className="text-muted-foreground">
 						{isPause ? t("pausedBody") : t("historyKept")}
 						{!isPause && channel.type === "pagerduty" && ` ${t("pagerdutyOpen")}`}
+						{!isPause && channel.type === "incident_io" && ` ${t("incidentIoOpen")}`}
 					</p>
 				</div>
 				<DialogFooter className="items-center">
