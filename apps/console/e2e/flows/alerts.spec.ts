@@ -128,7 +128,8 @@ test.describe("Alerts — empty states", () => {
 		await cleanAlerts(team.orgId!);
 	});
 
-	// An org that has never had an alert: the first-run answer, through the shared EmptyState, with
+	// An org with no rule, and so no alert: the first-run answer (it follows the rules that are on, not
+	// whether an alert ever existed — an org whose rules have matched nothing yet is quiet), through the shared EmptyState, with
 	// no resolved disclosure and no filter bar (Open now shows its toolbar only when there is
 	// something to filter).
 	test("an org with no alert says nothing is watching yet, and offers no history or filters", async ({
