@@ -30,7 +30,7 @@ import { cn } from "@repo/ui/utils";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { createAuditStreamDestination, updateAuditStreamDestination } from "@/app/server/actions/audit-stream";
 import { DiscardPrompt, useUnsavedGuard } from "@/components/confirm/use-unsaved-guard";
 import { FormRootError } from "@/components/forms/form-root-error";
@@ -132,6 +132,7 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 	}
 
 	const save = useActionMutation(saveDestination, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.auditStream.key()],
 		// The server's sentence stays in the form, beside the values it is about.
 		onRefusal: (error) => form.setError("root.server", { message: error.message }),
@@ -140,13 +141,14 @@ export function DestinationSheet({ open, onOpenChange, destination, bootstrap, r
 		onSuccess: (saved) => {
 			form.reset(form.getValues());
 			onOpenChange(false);
-			toast.success(isEdit ? t("saved", { name: saved.name }) : t("added", { name: saved.name }), {
-				description: isEdit
-					? t("savedDescription")
-					: saved.kind === "s3"
-						? t("startsNow")
-						: t("startsNowSecret", { secret: secretNoun(saved.kind, locale) }),
-			});
+			// The sheet closes onto the row, but what happens next (streaming starts, the secret is not
+			// shown again) is not on screen, so it is said once (row 3).
+			const said = isEdit
+				? t("saved", { name: saved.name })
+				: saved.kind === "s3"
+					? t("added", { name: saved.name })
+					: t("addedSecret", { name: saved.name, secret: secretNoun(saved.kind, locale) });
+			notify.done(said, { subject: `audit-stream:${saved.name}` });
 		},
 	});
 

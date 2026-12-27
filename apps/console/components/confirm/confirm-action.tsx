@@ -137,6 +137,12 @@ interface ConfirmActionBase {
 	 * names itself.
 	 */
 	gateLabel?: string;
+	/**
+	 * Why the last confirm did not go through, when it was not the person's doing (SPEC §2 row 6):
+	 * a `RegionNotice` or a `Notice tone="problem"`, shown above the buttons while the dialog stays
+	 * open. A `mutation` passed with `useActionMutation({ region })` writes it there.
+	 */
+	notice?: ReactNode;
 	/** True while something in `gate` still blocks the confirmation. */
 	blocked?: boolean;
 	/**
@@ -178,6 +184,7 @@ export function ConfirmAction<V = never>({
 	severity,
 	gate,
 	gateLabel,
+	notice,
 	blocked = false,
 	returnFocusTo,
 	mutation,
@@ -280,6 +287,7 @@ export function ConfirmAction<V = never>({
 						{gate}
 					</div>
 				) : null}
+				{notice}
 				{severity.level !== "confirm" ? (
 					<TypedConfirmation
 						subject={severity.subject}

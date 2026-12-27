@@ -37,7 +37,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Info, Lock } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { authClient } from "@/lib/auth/client";
 import type { SecondFactorRequirement } from "@/lib/rpc/procedures/account";
 import { AddPasskey, type PasskeyNameInput, passkeyNameSchema } from "./add-passkey";
@@ -333,8 +333,8 @@ export function SignInSecuritySection({ userId, open, onStep }: SignInSecuritySe
 				last={keys.length === 1}
 				app={appOn}
 				requirements={reqs}
+				// No toast: the confirmation closes onto the list the passkey has left (row 1).
 				onRemoved={() => {
-					toast.success("Passkey removed");
 					setRemovingPasskey(null);
 					refresh();
 				}}
@@ -545,8 +545,8 @@ export function SecurityStepView({ step, userId, email, onStep, onCodesSaved }: 
 		return (
 			<StepFrame back={back} title="Add a passkey or security key">
 				<AddPasskey
+					// No toast: the step closes onto the list, and the new passkey is in it (row 1).
 					onAdded={() => {
-						toast.success("Passkey added");
 						refresh();
 						onStep(null);
 					}}
@@ -572,8 +572,11 @@ export function SecurityStepView({ step, userId, email, onStep, onCodesSaved }: 
 					locked={factors.totp?.locked === true}
 					onProved={async (proof) => {
 						if (proof.via === "code" && proof.proof.recoveryCodesLeft !== null) {
+							// Few left asks for something (regenerate them), so it stays until read (rule 3).
 							const said = recoveryCodeUsedMessage(proof.proof.recoveryCodesLeft);
-							toast.info(said.title, { description: said.description });
+							if (said.description)
+								notify.problem(`${said.title} ${said.description}`, { subject: "account:recovery-codes" });
+							else notify.done(said.title, { subject: "account:recovery-codes" });
 						}
 						refresh();
 						const then = step.then;
@@ -582,8 +585,7 @@ export function SecurityStepView({ step, userId, email, onStep, onCodesSaved }: 
 							return;
 						}
 						const { error } = await authClient.passkey.deletePasskey({ id: then.passkey.id });
-						if (error) toast.error("Couldn't remove the passkey. Try again.");
-						else toast.success("Passkey removed");
+						if (error) notify.problem("Couldn't remove the passkey. Try again.", { subject: `passkey:${then.passkey.id}` });
 						refresh();
 						onStep(null);
 					}}
