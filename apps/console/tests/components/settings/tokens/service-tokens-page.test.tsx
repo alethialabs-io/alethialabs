@@ -90,7 +90,7 @@ describe("the service tokens list's answers", () => {
 		page.current = answered([]);
 		renderPage();
 		expect(screen.getByText("No service tokens")).toBeInTheDocument();
-		expect(screen.getByText("ALETHIA_TOKEN")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "How a service token is used" })).toHaveAttribute("href", "/docs/reference/cli/authentication");
 		expect(screen.getByRole("button", { name: "Create token" })).toBeInTheDocument();
 		expect(screen.queryByRole("searchbox")).toBeNull();
 	});
