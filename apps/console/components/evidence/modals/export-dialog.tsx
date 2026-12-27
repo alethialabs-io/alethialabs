@@ -51,6 +51,7 @@ export function ExportDialog({
 	const prepare = useActionMutation(prepareEvidenceExportAction, {
 		// Preparing a bundle changes nothing any list shows; the result is this window's ready state.
 		invalidates: [],
+		outcome: { on: "screen" },
 		onRefusal: (error) => setRefusal(error.message),
 	});
 	const ready = prepare.data ?? null;
