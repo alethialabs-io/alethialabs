@@ -61,6 +61,11 @@ export const ACTIONS = [
 	// channels/rules/deliveries vs mutate them.
 	"view_alerts",
 	"manage_alerts",
+	// Acting on a raised alert — acknowledge, snooze, resolve and their Undo — as opposed to
+	// configuring rules and destinations (alerts SPEC D4). Its own action because the people who
+	// answer a page are not the people who decide who gets paged: an operator holds it, a viewer
+	// does not. Costs no migration, for the reason `audit` gives below.
+	"respond_alerts",
 	// Queue an AUDIT job against a project: judge a plan JSON or a set of manifests and write a
 	// signed verify_result into the project's feed.
 	//
@@ -183,7 +188,7 @@ const MATRIX: Partial<Record<Resource, readonly Action[]>> = {
 	member: ["view", "manage_members"],
 	activity: ["view_activity", "export_activity"],
 	billing: ["manage_billing"],
-	alert: ["view_alerts", "manage_alerts"],
+	alert: ["view_alerts", "manage_alerts", "respond_alerts"],
 	fleet: ["view", "create", "edit", "destroy"],
 	support_case: ["view", "create", "reply", "manage_support"],
 	cluster: ["access_readonly", "access_admin"],
@@ -256,7 +261,7 @@ export const BUILTIN_ROLE_IDS: Record<BuiltInRole, string> = {
 export const BUILT_IN_ROLE_DESCRIPTIONS: Record<BuiltInRole, string> = {
 	owner: "Full control, including billing and member management.",
 	admin: "Everything except billing, agent policy, the license, taking a project out of git and releasing environments or runners.",
-	operator: "Operate infrastructure (plan/deploy/destroy) and read alerts.",
+	operator: "Operate infrastructure (plan/deploy/destroy), read alerts and respond to them.",
 	viewer: "Read-only access.",
 };
 
@@ -302,7 +307,8 @@ export const BUILT_IN_ROLES: Record<BuiltInRole, PermissionKey[] | "*"> = {
 	// `runner:release`) — each owner-only by default; see their entries in ACTIONS.
 	admin: ALL_KEYS.filter((k) => !k.startsWith("billing:") && !OWNER_ONLY_KEYS.includes(k)),
 	// Operate infrastructure (plan/deploy/destroy + view); not identities/members/billing.
-	// Also read alert config (operators care about ops alerts) but not mutate it, and read +
+	// Also read alert config (operators care about ops alerts) and respond to raised alerts
+	// (acknowledge, snooze, resolve: alerts SPEC D4), but not change the config; and read +
 	// export the org's Activity log (#3932 — the actions are spelled `view_activity` /
 	// `export_activity`, so the `view` selector above never reached them). The `activity`
 	// exclusion in the resource list is kept: it keeps any future activity action that happens
@@ -315,6 +321,7 @@ export const BUILT_IN_ROLES: Record<BuiltInRole, PermissionKey[] | "*"> = {
 			) &&
 				!["cloud_identity", "member", "billing", "activity", "fleet"].includes(p.resource)) ||
 			p.action === "view_alerts" ||
+			p.action === "respond_alerts" ||
 			(p.resource === "activity" && OPERATOR_ACTIVITY_ACTIONS.includes(p.action)) ||
 			(p.resource === "cluster" && OPERATOR_CLUSTER_ACTIONS.includes(p.action)) ||
 			(p.resource === "support_case" && SUPPORT_MEMBER_ACTIONS.includes(p.action)),

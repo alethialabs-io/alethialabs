@@ -7,9 +7,9 @@ import { describe, expect, it } from "vitest";
 import { ALERT_SIGNALS, isNotice, opensAlert, subjectKeyOf } from "@/lib/alerts/signals";
 
 describe("the alert catalogue", () => {
-	it("holds the 17 approved signals and the two built-in ones", () => {
-		expect(ALERT_SIGNALS.size).toBe(19);
-		for (const key of ["system.deploy.failed", "system.approval.waiting", "system.alerts.destination_failing"]) {
+	it("holds the 17 approved signals and the three built-in ones", () => {
+		expect(ALERT_SIGNALS.size).toBe(20);
+		for (const key of ["system.deploy.failed", "system.approval.waiting", "system.alerts.destination_failing", "system.alerts.paused"]) {
 			expect(opensAlert(key)).toBe(true);
 		}
 	});

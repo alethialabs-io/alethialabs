@@ -35,6 +35,7 @@ import { reminderDue } from "./reminders";
 import { getEnabledRules } from "./rule-cache";
 import { isNotice, opensAlert, subjectKeyOf } from "./signals";
 import { type AlertPipeline, emitDecisionAlert, emitSecurityEvent } from "./security-events";
+import { alertingAllowed } from "./plan-gate";
 import { log } from "@/lib/observability/log";
 
 /** The org's enabled rules that an event with this key and context matches (cached rules). */
@@ -114,6 +115,9 @@ async function deliverAlertEvent(
 
 	const matched = await matchedRules(orgId, eventKey, context);
 	if (matched.length === 0) return 0;
+	// A plan without alerting keeps its rules and sends nothing (./plan-gate.ts, SPEC D5). Asked only
+	// once a rule matched, so an org with no rule for the event never reads its plan.
+	if (!(await alertingAllowed(orgId))) return 0;
 
 	const db = getServiceDb();
 	const rows: NewAlertDelivery[] = [];

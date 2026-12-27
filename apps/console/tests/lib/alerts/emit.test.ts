@@ -25,6 +25,8 @@ vi.mock("@/lib/alerts/context", () => ({
 	enrichContext: async (c: unknown) => c,
 	alertsPageLink: async (_org: string, id?: string) => (id ? `https://console.test/acme/~/alerts?alert=${id}` : undefined),
 }));
+const planAllows = vi.fn<(orgId: string) => Promise<boolean>>();
+vi.mock("@/lib/alerts/plan-gate", () => ({ alertingAllowed: (orgId: string) => planAllows(orgId) }));
 vi.mock("@/lib/alerts/lifecycle", () => ({
 	raiseAlert: vi.fn(),
 	resolveAlert: vi.fn(),
@@ -124,11 +126,30 @@ beforeEach(() => {
 	port = standInPort();
 	getAdvancedAlertingPort.mockReturnValue(port);
 	entitled.mockResolvedValue(true);
+	planAllows.mockResolvedValue(true);
 	vi.mocked(raiseAlert).mockResolvedValue({ alert: { id: "a1" }, created: true, notify: true } as never);
 	vi.mocked(resolveAlert).mockResolvedValue({ resolved: [], deliveries: 2 });
 });
 
 describe("emitAlertEvent — matching", () => {
+	// SPEC D5: a plan without alerting keeps its rules and sends nothing. Asked only once a rule
+	// matched, so an org with no rule for the event never reads its plan.
+	it("delivers nothing when the plan no longer includes alerting", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([rule()] as never);
+		const { valuesSpy } = mockDb({ channels: [{ channel_id: "c1" }], inserted: [{ id: "d1" }] });
+		planAllows.mockResolvedValue(false);
+		expect(await emitAlertEvent("org-1", "system.job.succeeded", { title: "x" } as never)).toBe(0);
+		expect(planAllows).toHaveBeenCalledWith("org-1");
+		expect(valuesSpy).not.toHaveBeenCalled();
+		expect(dispatchDeliveries).not.toHaveBeenCalled();
+	});
+
+	it("does not read the plan when no rule matches", async () => {
+		vi.mocked(getEnabledRules).mockResolvedValue([] as never);
+		await emitAlertEvent("org-1", "system.job.succeeded", { title: "x" } as never);
+		expect(planAllows).not.toHaveBeenCalled();
+	});
+
 	it("returns 0 (no DB) when the org has no enabled rules", async () => {
 		vi.mocked(getEnabledRules).mockResolvedValue([] as never);
 		expect(await emitAlertEvent("org-1", "system.job.succeeded", { title: "x" } as never)).toBe(0);

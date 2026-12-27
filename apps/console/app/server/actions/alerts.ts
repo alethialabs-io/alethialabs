@@ -17,7 +17,7 @@
 // well — the PDP's `manage_alerts` is a decision about the org, not about the row — and a write that
 // matched nothing is NOT_FOUND, the same answer for a row that never existed and one of another org.
 
-import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult, FieldRefusal } from "@/lib/actions/result";
@@ -39,7 +39,7 @@ import {
 	overlapEndedSecret,
 	rotatedDestinationSecret,
 } from "@/lib/alerts/destination-write";
-import { missingRecommendedRules, OWNERS_AND_ADMINS_DESTINATION } from "@/lib/alerts/recommended";
+import { missingRecommendedRules, OWNERS_AND_ADMINS_DESTINATION, RECOMMENDED_RULES } from "@/lib/alerts/recommended";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
 import { ALERT_SNOOZE_MAX_MS, ALERT_TRIAGE_MAX } from "@/lib/alerts/triage";
 import { SsrfError, UNREACHABLE_DESTINATION } from "@/lib/net/ssrf-guard";
@@ -49,7 +49,8 @@ import { authorize } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { isCredEncryptionConfigured } from "@/lib/crypto/secrets";
 import { getServiceDb, type Tx } from "@/lib/db";
-import { alertChannels, alertRuleChannels, alertRules } from "@/lib/db/schema";
+import { alertChannels, alertDeliveries, alertRuleChannels, alertRules } from "@/lib/db/schema";
+import { dispatchDeliveries } from "@/lib/alerts/dispatch";
 import { ALERT_CHANNELS_MAX, ALERT_POLICIES_MAX } from "@/lib/queries/alerts-lists";
 import type {
 	AlertChannelType,
@@ -60,8 +61,10 @@ import type { AlertChannelConfig, AlertChannelRetiredReason, AlertRuleMatch, Web
 import {
 	type ChannelInput,
 	channelInputSchema,
+	NOTICE_ONLY_NEEDS_DESTINATION,
 	policyInputSchema,
 } from "@/lib/validations/alerts";
+import { isNotice } from "@/lib/alerts/signals";
 import { log } from "@/lib/observability/log";
 
 // ── DTOs (client-safe; never carry the encrypted secret envelope) ───────────────
@@ -144,7 +147,14 @@ function assertAlertingEntitled(actor: Actor): void {
 	}
 }
 
-/** `manage_alerts` (recording) + the plan gate: the preamble of every write here. */
+/** `respond_alerts` (recording) + the plan gate: the preamble of acting on a raised alert (SPEC D4). */
+async function respondingActor(): Promise<Actor> {
+	const actor = await authorize("respond_alerts", { type: "alert" });
+	assertAlertingEntitled(actor);
+	return actor;
+}
+
+/** `manage_alerts` (recording) + the plan gate: the preamble of every configuration write here. */
 async function managingActor(): Promise<Actor> {
 	const actor = await authorize("manage_alerts", { type: "alert" });
 	assertAlertingEntitled(actor);
@@ -443,16 +453,36 @@ async function storedWebhook(orgId: string, id: string): Promise<typeof alertCha
 }
 
 /** Deletes a channel (its policy bindings cascade; deliveries keep history via SET NULL). */
+/** The refusal of a delete of the built-in "Owners and admins" destination. */
+const BUILTIN_DESTINATION_MESSAGE = "Owners and admins is built in and cannot be deleted. Pause it instead.";
+
 export async function deleteChannel(raw: z.input<typeof idInput>): Promise<ActionResult<{ id: string }>> {
 	return defineAction({
 		input: idInput,
 		run: async ({ input }) => {
 			const actor = await managingActor();
-			const [row] = await getServiceDb()
+			const db = getServiceDb();
+			// "Owners and admins" is built in: the built-in rule and the recommended rules send to it,
+			// so it is never deleted (the console offers no Delete for it; this holds for any caller).
+			const [row] = await db
 				.delete(alertChannels)
-				.where(and(eq(alertChannels.id, input.id), eq(alertChannels.org_id, actor.orgId)))
+				.where(
+					and(
+						eq(alertChannels.id, input.id),
+						eq(alertChannels.org_id, actor.orgId),
+						sql`${alertChannels.config}->>'audience' is null`,
+					),
+				)
 				.returning({ id: alertChannels.id });
-			if (!row) throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+			if (!row) {
+				const [kept] = await db
+					.select({ id: alertChannels.id })
+					.from(alertChannels)
+					.where(and(eq(alertChannels.id, input.id), eq(alertChannels.org_id, actor.orgId)))
+					.limit(1);
+				if (kept) throw new ActionRefusal("conflict", BUILTIN_DESTINATION_MESSAGE);
+				throw new ActionRefusal("not-found", CHANNEL_NOT_FOUND);
+			}
 			// A deleted channel can leave a policy with no destination; the emit cache holds rules.
 			invalidateOrgRules(actor.orgId);
 			return row;
@@ -496,6 +526,44 @@ export async function setChannelEnabled(
 		},
 	})(raw);
 }
+
+/**
+ * Sends a given-up delivery once more, now ("Retry now"). It goes back to pending with ONE more attempt
+ * allowed, not a fresh set, so a destination that is still down is given up again after one try.
+ * Org-bound, and only a `dead` delivery: a pending or sent one is not touched.
+ */
+export async function retryDelivery(raw: z.input<typeof idInput>): Promise<ActionResult<{ id: string }>> {
+	return defineAction({
+		input: idInput,
+		run: async ({ input }) => {
+			const actor = await managingActor();
+			const [row] = await getServiceDb()
+				.update(alertDeliveries)
+				.set({
+					status: "pending",
+					next_attempt_at: null,
+					max_attempts: sql`${alertDeliveries.attempts} + 1`,
+				})
+				.where(
+					and(
+						eq(alertDeliveries.id, input.id),
+						eq(alertDeliveries.org_id, actor.orgId),
+						eq(alertDeliveries.status, "dead"),
+						isNotNull(alertDeliveries.channel_id),
+					),
+				)
+				.returning();
+			if (!row) throw new ActionRefusal("conflict", DELIVERY_NOT_RETRYABLE);
+			// Sent now rather than at the next minute's sweep; deliverOne claims the row, so a sweep
+			// that reaches it at the same moment does not send it twice.
+			await dispatchDeliveries([row]);
+			return { id: row.id };
+		},
+	})(raw);
+}
+
+/** The refusal of a retry of a delivery that is not given up, or whose destination was deleted. */
+const DELIVERY_NOT_RETRYABLE = "Only a given-up delivery to a destination that still exists can be retried.";
 
 /** Sends a synthetic test event through the channel and records the result. */
 export async function verifyChannel(raw: z.input<typeof idInput>): Promise<ActionResult<VerifyChannelOutcome>> {
@@ -608,6 +676,16 @@ function channelDestinationPresent(data: ChannelInput): boolean {
 
 // ── Recommended rules ───────────────────────────────────────────────────────────
 
+/** Which recommended rules to turn on, and where else they go. */
+const recommendedInput = z.object({
+	ids: z
+		.array(z.string().refine((id) => RECOMMENDED_RULES.some((r) => r.id === id), "Unknown recommended rule."))
+		.min(1)
+		.max(RECOMMENDED_RULES.length)
+		.optional(),
+	alsoTo: z.array(z.uuid()).max(ALERT_CHANNELS_MAX).optional(),
+});
+
 /** What turning on the recommended rules did. */
 export interface RecommendedRulesOutcome {
 	/** The rules created now (a recommended rule the org already has, by name, is left alone). */
@@ -621,18 +699,29 @@ export interface RecommendedRulesOutcome {
  * "Owners and admins" email destination, then creates each recommended rule the org does not have
  * yet, bound to it. All or nothing: when the org has no room for every missing rule, nothing is
  * created. Each rule is an ordinary rule afterwards.
+ *
+ * The dialog (`?recommended=1`) narrows it: `ids` picks which of the six (absent = all), and
+ * `alsoTo` adds the org's own destinations beside Owners and admins. Every `alsoTo` id must be the
+ * org's, as for any rule binding.
  */
-export async function turnOnRecommendedRules(): Promise<ActionResult<RecommendedRulesOutcome>> {
+export async function turnOnRecommendedRules(
+	raw: z.input<typeof recommendedInput> = {},
+): Promise<ActionResult<RecommendedRulesOutcome>> {
 	return defineAction({
-		input: z.object({}),
-		run: async () => {
+		input: recommendedInput,
+		run: async ({ input }) => {
 			const actor = await managingActor();
+			const alsoTo = [...new Set(input.alsoTo ?? [])];
+			await assertChannelsOwned(actor.orgId, alsoTo);
+			const picked = input.ids ? new Set(input.ids) : null;
 			const outcome = await getServiceDb().transaction(async (tx) => {
 				const existing = await tx
 					.select({ name: alertRules.name })
 					.from(alertRules)
 					.where(eq(alertRules.org_id, actor.orgId));
-				const missing = missingRecommendedRules(existing.map((r) => r.name));
+				const missing = missingRecommendedRules(existing.map((r) => r.name)).filter(
+					(r) => picked === null || picked.has(r.id),
+				);
 
 				const [found] = await tx
 					.select({ id: alertChannels.id })
@@ -685,15 +774,16 @@ export async function turnOnRecommendedRules(): Promise<ActionResult<Recommended
 						})),
 					)
 					.returning({ id: alertRules.id, name: alertRules.name });
+				const to = [destinationId, ...alsoTo.filter((id) => id !== destinationId)];
 				await tx
 					.insert(alertRuleChannels)
-					.values(rules.map((r) => ({ rule_id: r.id, channel_id: destinationId })));
+					.values(rules.flatMap((r) => to.map((channel_id) => ({ rule_id: r.id, channel_id }))));
 				return { created: rules.map((r) => r.name), destinationId };
 			});
 			invalidateOrgRules(actor.orgId);
 			return outcome;
 		},
-	})({});
+	})(raw);
 }
 
 // ── Policies ────────────────────────────────────────────────────────────────────
@@ -712,6 +802,17 @@ function assertPatternsAllowed(patterns: string[], advancedAlerting: boolean): v
 	}
 }
 
+/**
+ * Refuses a rule whose every pattern is a notice and that tells nobody: a notice never reaches
+ * in-app, so such a rule would send nothing. Any rule with an alert signal reaches in-app.
+ */
+function assertSendsSomewhere(patterns: readonly string[], channels: readonly unknown[]): void {
+	if (channels.length > 0) return;
+	if (patterns.length > 0 && patterns.every((p) => isNotice(p))) {
+		throw new FieldRefusal({ channels: [NOTICE_ONLY_NEEDS_DESTINATION] }, NOTICE_ONLY_NEEDS_DESTINATION);
+	}
+}
+
 /** Creates a policy and binds its channels. */
 export async function createPolicy(raw: z.input<typeof policyInputSchema>): Promise<ActionResult<{ id: string }>> {
 	return defineAction({
@@ -719,6 +820,7 @@ export async function createPolicy(raw: z.input<typeof policyInputSchema>): Prom
 		run: async ({ input: data }) => {
 			const actor = await managingActor();
 			assertPatternsAllowed(data.event_patterns, getEntitlements(actor).advancedAlerting);
+			assertSendsSomewhere(data.event_patterns, data.channels);
 
 			const db = getServiceDb();
 			await assertChannelsOwned(
@@ -745,7 +847,8 @@ export async function createPolicy(raw: z.input<typeof policyInputSchema>): Prom
 					})
 					.returning({ id: alertRules.id });
 
-				await tx.insert(alertRuleChannels).values(
+				if (data.channels.length > 0)
+					await tx.insert(alertRuleChannels).values(
 					data.channels.map((c) => ({
 						rule_id: created.id,
 						channel_id: c.id,
@@ -769,6 +872,7 @@ export async function updatePolicy(raw: z.input<typeof updatePolicyInput>): Prom
 		run: async ({ input: { id, ...data } }) => {
 			const actor = await managingActor();
 			assertPatternsAllowed(data.event_patterns, getEntitlements(actor).advancedAlerting);
+			assertSendsSomewhere(data.event_patterns, data.channels);
 
 			const db = getServiceDb();
 			await assertChannelsOwned(
@@ -805,7 +909,8 @@ export async function updatePolicy(raw: z.input<typeof updatePolicyInput>): Prom
 				if (!rule) throw new ActionRefusal("not-found", POLICY_NOT_FOUND);
 
 				await tx.delete(alertRuleChannels).where(eq(alertRuleChannels.rule_id, rule.id));
-				await tx.insert(alertRuleChannels).values(
+				if (data.channels.length > 0)
+					await tx.insert(alertRuleChannels).values(
 					data.channels.map((c) => ({
 						rule_id: rule.id,
 						channel_id: c.id,
@@ -864,6 +969,7 @@ export async function deletePolicy(raw: z.input<typeof idInput>): Promise<Action
 
 /** Guards that every bound channel belongs to the actor's org (no cross-org binding). */
 async function assertChannelsOwned(orgId: string, channelIds: string[]): Promise<void> {
+	if (channelIds.length === 0) return;
 	const owned = await getServiceDb()
 		.select({ id: alertChannels.id })
 		.from(alertChannels)
@@ -886,15 +992,15 @@ export interface TriageOutcome {
 }
 
 /**
- * Applies `change` to each alert in `ids` (deduplicated, in order) under the managing actor, and
- * reports which changed. Acting on alerts is part of running alerting, so it needs `manage_alerts`,
- * as configuring does; a member who may only view alerts sees them and acts on none.
+ * Applies `change` to each alert in `ids` (deduplicated, in order) under the responding actor, and
+ * reports which changed. Acting on a raised alert needs `respond_alerts` (SPEC D4), which operators
+ * hold as well as admins; a member who may only view alerts sees them and acts on none.
  */
 async function triage(
 	ids: readonly string[],
 	change: (orgId: string, id: string, userId: string) => Promise<AlertChange | { ok: false; reason: string }>,
 ): Promise<TriageOutcome> {
-	const actor = await managingActor();
+	const actor = await respondingActor();
 	const outcome: TriageOutcome = { changed: [], skipped: [] };
 	for (const id of new Set(ids)) {
 		const result = await change(actor.orgId, id, actor.userId);
