@@ -21,8 +21,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const logHook = vi.hoisted(() => ({ calls: [] as Array<{ jobId: string | null; finished: boolean | undefined }> }));
 
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
+vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	useParams: () => ({ org: "acme", id: JOB_ID }),
+	usePathname: () => "/acme/~/jobs",
+	useSearchParams: () => new URLSearchParams(),
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 	notFound: () => {
 		throw new Error("notFound");
@@ -44,7 +47,7 @@ import type { WorkspaceTab } from "@/components/jobs/workspace/use-workspace-par
 import { orpc } from "@/lib/rpc/client";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
-const ALL = { cancel: true, rerun: true, deploy: true };
+const ALL = { cancel: true, rerun: true, deploy: true, plan: true };
 
 /** A job of an environment; each case sets its kind, its status and what the reader may do. */
 function job(fields: Record<string, unknown> = {}) {
@@ -84,6 +87,7 @@ function newClient(): QueryClient {
 		defaultOptions: { queries: { retry: false, staleTime: Infinity, retryOnMount: false } },
 	});
 	client.setQueryData(orpc.jobs.logsHead.queryKey({ input: { id: JOB_ID } }), { lines: [], lastId: 0, final: true });
+	client.setQueryData(orpc.jobs.changes.queryKey({ input: { id: JOB_ID } }), null);
 	return client;
 }
 
