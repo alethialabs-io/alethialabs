@@ -96,10 +96,6 @@ entries:
     lifts: "#10094"
     lane: approvals
   - rule: F5
-    file: apps/console/i18n/messages/en/auth.json
-    count: 14
-    lifts: "#10094"
-  - rule: F5
     file: apps/console/i18n/messages/en/billing-settings.json
     count: 6
     lifts: "#10094"
@@ -110,10 +106,6 @@ entries:
   - rule: F5
     file: apps/console/i18n/messages/en/checkout.json
     count: 7
-    lifts: "#10094"
-  - rule: F5
-    file: apps/console/i18n/messages/en/cli.json
-    count: 2
     lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/connectors.json
@@ -134,18 +126,10 @@ entries:
     lifts: "#10094"
     lane: evidence
   - rule: F5
-    file: apps/console/i18n/messages/en/invites.json
-    count: 5
-    lifts: "#10094"
-  - rule: F5
     file: apps/console/i18n/messages/en/jobs.json
     count: 3
     lifts: "#10094"
     lane: jobs
-  - rule: F5
-    file: apps/console/i18n/messages/en/onboarding.json
-    count: 4
-    lifts: "#10094"
   - rule: F5
     file: apps/console/i18n/messages/en/overview.json
     count: 5
