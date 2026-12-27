@@ -72,9 +72,6 @@ export interface ApprovalBell {
 	waitingMore: boolean;
 }
 
-/** The longest a plan approval can wait for its decision, in milliseconds (the org window's ceiling). */
-const PLAN_DECISION_WINDOW_MS = MAX_APPROVAL_TTL_MINUTES * 60 * 1000;
-
 /**
  * The bell's approval entries for `actor`: what waits on them, and the recent decisions others made on
  * their requests. `projectIds` are the projects the actor may view (the caller asked the PDP), and `tx`
@@ -87,6 +84,9 @@ export async function readApprovalBell(
 	now: Date = new Date(),
 ): Promise<ApprovalBell> {
 	const since = new Date(now.getTime() - BELL_DECIDED_DAYS * 24 * 60 * 60 * 1000);
+	// The longest a plan approval can wait for its decision (the org window's ceiling). Read here, not
+	// at module load: a test that mocks ./context without this export must still be able to import us.
+	const planDecisionWindowMs = MAX_APPROVAL_TTL_MINUTES * 60 * 1000;
 	const [waiting, plans, access] = await Promise.all([
 		queryWaitingOnViewer(tx, actor, projectIds, BELL_WAITING_LIMIT, now),
 		projectIds.length
@@ -96,7 +96,7 @@ export async function readApprovalBell(
 					and(
 						...scopeConditions(actor.orgId, projectIds),
 						// A request is decided inside its window, so the org index's created_at range bounds the read.
-						gt(applyApprovals.created_at, new Date(since.getTime() - PLAN_DECISION_WINDOW_MS)),
+						gt(applyApprovals.created_at, new Date(since.getTime() - planDecisionWindowMs)),
 						eq(applyApprovals.requester_user_id, actor.userId),
 						inArray(applyApprovals.status, ["approved", "consumed", "rejected"]),
 						isNotNull(applyApprovals.approver_user_id),

@@ -191,7 +191,9 @@ export async function listDecidedAccessChangesFor(
 			and(
 				eq(accessChangeRequests.org_id, orgId),
 				inArray(accessChangeRequests.status, ["approved", "applied", "failed", "rejected"]),
-				gt(accessChangeRequests.created_at, new Date(since.getTime() - DECISION_WINDOW_MS)),
+				// The longest an access change waits for its decision (./request.ts), read at call time so
+				// a test that mocks ./request without it can still import this module.
+				gt(accessChangeRequests.created_at, new Date(since.getTime() - ACCESS_CHANGE_TTL_DAYS * 24 * 60 * 60 * 1000)),
 				eq(accessChangeRequests.requester_user_id, requesterId),
 				isNotNull(accessChangeRequests.approver_user_id),
 				ne(accessChangeRequests.approver_user_id, requesterId),
@@ -203,8 +205,6 @@ export async function listDecidedAccessChangesFor(
 	return itemsOf(orgId, rows, now);
 }
 
-/** The longest an access change can wait for its decision (./request.ts). */
-const DECISION_WINDOW_MS = ACCESS_CHANGE_TTL_DAYS * 24 * 60 * 60 * 1000;
 
 /** Access change `id` in `orgId` as the decision sheet reads it, or null when it is not in that org. */
 export async function readAccessChangeItem(
