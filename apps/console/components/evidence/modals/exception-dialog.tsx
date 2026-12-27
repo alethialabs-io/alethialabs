@@ -100,6 +100,8 @@ export function ExceptionDialog({
 	});
 	const withdraw = useActionMutation(withdrawRenewalAction, {
 		invalidates: [orpc.evidence.exceptionContext.key()],
+		// The renewal leaves this window: that is the answer.
+		outcome: { on: "screen" },
 		onRefusal: (error) => setRefusal(error.message),
 	});
 	// Each result is on screen (feedback SPEC row 1): an ended exception leaves the chain, a withdrawn

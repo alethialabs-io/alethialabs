@@ -102,15 +102,18 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 	const status = useInlineStatus();
 	const save = useActionMutation(setExceptionPolicyAction, {
 		invalidates: [orpc.evidence.exceptionPolicy.key(), orpc.evidence.exceptionContext.key()],
+		// An explicit-save form: "Saving…", then "Saved" or the failure, beside the button.
+		outcome: { on: "inline", status },
 		onRefusal: (error) => status.failed(error.message),
-		onSuccess: () => {
-			// What was saved is the new baseline: Save goes quiet until something changes again.
-			form.reset(form.getValues());
-			status.saved();
-		},
+		// What was saved is the new baseline: Save goes quiet until something changes again.
+		onSuccess: () => form.reset(form.getValues()),
 	});
 	useEffect(() => {
-		const sub = form.watch(() => status.reset());
+		// Only a person's edit clears "Saved": the reset to the saved baseline also notifies watchers,
+		// and it runs right after the hook says "Saved".
+		const sub = form.watch((_values, { type }) => {
+			if (type === "change") status.reset();
+		});
 		return () => sub.unsubscribe();
 	}, [form, status.reset]);
 	const [choice] = useWatch({ control: form.control, name: ["choice"] });
@@ -122,7 +125,6 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 
 	const submit = form.handleSubmit((v) => {
 		const hours = v.choice === "custom" ? Number(v.customHours) : Number(v.choice);
-		status.reset();
 		save.mutate({ maxHours: hours === DEFAULT_EXCEPTION_CAP_HOURS ? null : hours });
 	});
 
@@ -176,7 +178,7 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 					<>
 						{/* Pending follows the request itself, so an unexpected failure (said by the action's own
 						    message) never leaves "Saving…" behind. */}
-						<InlineStatus state={save.isPending ? "pending" : status.state} message={status.message} />
+						<InlineStatus state={status.state} message={status.message} />
 						<Button type="submit" size="sm" pending={save.isPending} disabled={!form.formState.isDirty}>
 							{t("save")}
 						</Button>

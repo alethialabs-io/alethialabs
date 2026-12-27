@@ -108,6 +108,8 @@ export function ExceptionRenew({
 	});
 	const renew = useActionMutation(renewExceptionAction, {
 		invalidates: [orpc.evidence.page.key(), orpc.evidence.exceptionContext.key()],
+		// The window returns to the exception, which now shows the pending renewal: that is the answer.
+		outcome: { on: "screen" },
 		onRefusal: (error) => setRefusal(error.message),
 		onSuccess: () => onRenewed(),
 	});
