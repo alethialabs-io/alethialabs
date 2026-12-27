@@ -38,7 +38,7 @@ func TestCivoProviderTfvars_Defaults(t *testing.T) {
 		"civo_node_size":    civoDefaultNodeSize,
 		"worker_count":      2,
 		"provision_network": true,
-		"network_cidr":      "10.0.0.0/16",
+		"network_cidr":      civoDefaultNetworkCIDR,
 		"cloud_dns_enabled": false,
 	}
 	for k, v := range want {
@@ -78,6 +78,53 @@ func TestCivoProviderTfvars_CarriesTheProjectsChoices(t *testing.T) {
 		if tfv[k] != v {
 			t.Errorf("%s = %v, want %v", k, tfv[k], v)
 		}
+	}
+}
+
+// TestCivoNetworkCIDR pins the two limits the floor proof of 2026-12-27 measured: the API takes only
+// a /22 to /28, and a node network inside 10.0.0.0/8 (Cilium's pod range) leaves the node NotReady.
+func TestCivoNetworkCIDR(t *testing.T) {
+	ok := map[string]string{
+		"":                 civoDefaultNetworkCIDR,
+		"10.0.0.0/16":      civoDefaultNetworkCIDR, // the console's column default means "unset"
+		" 10.0.0.0/16 ":    civoDefaultNetworkCIDR,
+		"192.168.8.0/22":   "192.168.8.0/22",
+		"172.16.0.0/12":    "172.16.0.0/22", // wider than /22: narrowed inside the chosen range
+		"192.168.4.7/24":   "192.168.4.0/24",
+		"192.168.100.0/28": "192.168.100.0/28",
+	}
+	for in, want := range ok {
+		got, err := civoNetworkCIDR(in)
+		if err != nil || got != want {
+			t.Errorf("civoNetworkCIDR(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"10.0.0.0/22", "10.42.0.0/24", "8.0.0.0/6", "192.168.1.0/29", "fd00::/64", "not-a-cidr"} {
+		if got, err := civoNetworkCIDR(in); err == nil {
+			t.Errorf("civoNetworkCIDR(%q) = %q, want a refusal", in, got)
+		}
+	}
+}
+
+// TestCivoValidateConfig_NetworkCIDR: a range Civo cannot use is refused before the plan when the
+// template would create the network, and ignored when an existing network is attached.
+func TestCivoValidateConfig_NetworkCIDR(t *testing.T) {
+	p := &civoProvider{}
+	inPods := realisticConfig()
+	inPods.Network.ProvisionNetwork = true
+	inPods.Network.CIDRBlock = "10.20.0.0/22"
+	if p.ValidateConfig(inPods) == nil {
+		t.Error("a node network inside Cilium's pod range was accepted")
+	}
+	attached := realisticConfig()
+	attached.Network.ProvisionNetwork = false
+	attached.Network.NetworkID = "net-1"
+	attached.Network.CIDRBlock = "10.20.0.0/22"
+	if err := p.ValidateConfig(attached); err != nil {
+		t.Errorf("an attached network's range was judged: %v", err)
+	}
+	if got := p.ProviderTfvars(realisticConfig())["network_cidr"]; got != civoDefaultNetworkCIDR {
+		t.Errorf("the console's default range reached the template as %v, want %s", got, civoDefaultNetworkCIDR)
 	}
 }
 

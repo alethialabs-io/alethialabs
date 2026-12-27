@@ -31,7 +31,7 @@ run "a_default_project_gets_its_own_network_and_a_closed_firewall" {
   command = plan
 
   assert {
-    condition     = length(civo_network.this) == 1 && civo_network.this[0].cidr_v4 == "10.0.0.0/16"
+    condition     = length(civo_network.this) == 1 && civo_network.this[0].cidr_v4 == "192.168.0.0/22"
     error_message = "provision_network defaults to true and must create one network on network_cidr."
   }
 
@@ -134,4 +134,27 @@ run "a_bucket_size_off_the_500_gb_grid_is_refused" {
   }
 
   expect_failures = [var.buckets]
+}
+
+# The Civo API refuses a network wider than /22 (floor proof, 2026-12-27).
+run "a_network_wider_than_a_22_is_refused" {
+  command = plan
+
+  variables {
+    network_cidr = "192.168.0.0/16"
+  }
+
+  expect_failures = [var.network_cidr]
+}
+
+# A node network inside 10.0.0.0/8 collides with Civo Cilium's pod range: the node goes NotReady
+# (floor proof, 2026-12-27).
+run "a_network_inside_the_pod_range_is_refused" {
+  command = plan
+
+  variables {
+    network_cidr = "10.0.0.0/22"
+  }
+
+  expect_failures = [var.network_cidr]
 }

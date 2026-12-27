@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 # Managed Civo Kubernetes
 
-**Status: unproven.** No apply of this template has run against a real Civo account. The catalog
-keeps `civo` hidden (`packages/core/catalog/catalog.json`), so no picker offers it, until a floor
-proof passes.
+**Status: the template applies, converges and destroys on a real Civo account** (floor proof of
+2026-12-27, below). The catalog still keeps `civo` hidden (`packages/core/catalog/catalog.json`), so
+no picker offers it: the proof covers this template, not the product's end-to-end run on Civo.
 
 One Civo Kubernetes cluster (k3s, Cilium) per environment, on its own Civo network behind an
 explicit firewall, with optional Object Store buckets and an optional Civo DNS domain. The runner
@@ -29,8 +29,10 @@ instances, as the Hetzner template does, would mean building and owning all of t
 - `cluster_type = "k3s"`: Civo documents Talos support on the managed service as being deprecated
   ([create a cluster](https://www.civo.com/docs/kubernetes/create-a-cluster)).
 - `cni = "cilium"`: the same page documents Flannel, the default, as being deprecated.
-- `applications = "-traefik2-nodeport,-metrics-server"`: Civo's default apps are removed because the
-  platform installs its own ingress and metrics-server through ArgoCD.
+- `applications` is not set: a cluster created without it gets neither Traefik nor metrics-server,
+  which the platform installs itself through ArgoCD. The removal string
+  `-traefik2-nodeport,-metrics-server` left a metrics-server running (floor proof, below).
+- The network is a /22 to /28 outside 10.0.0.0/8 (default `192.168.0.0/22`). See the floor proof.
 
 ## Credentials
 
@@ -53,10 +55,60 @@ fresh kubeconfig from the Civo API (`GET /v2/kubernetes/clusters/{id}?region=<re
 ## Teardown
 
 Civo documents that volumes created inside the cluster are **not** deleted with the cluster and stay
-billed ([delete a cluster](https://www.civo.com/docs/kubernetes/delete-a-cluster)). Whether the load
-balancers the cloud-controller-manager created are removed with the cluster is not documented. Until
-a real teardown proves it, delete LoadBalancer Services and PersistentVolumeClaims before destroying,
-and sweep for leftover volumes and load balancers by cluster afterwards.
+billed ([delete a cluster](https://www.civo.com/docs/kubernetes/delete-a-cluster)). The floor proof
+measured both halves:
+
+- A load balancer the cloud-controller-manager created for a `Service` of type `LoadBalancer` **was**
+  deleted with the cluster.
+- A `civo-volume` PersistentVolume **was not**. It stayed `available`, and it holds the network:
+  `tofu destroy` retried the network delete (`DatabaseNetworkInUseByVolumes`) for five minutes,
+  until the volume was deleted by hand. With a volume left behind, a destroy fails at the
+  network's 30-minute default timeout.
+
+So delete PersistentVolumeClaims before destroying, or sweep the cluster's volumes after the
+cluster and before the network. The `civo` provider 1.5.0 also drops a network from state when
+its list call fails without a response (`resourceNetworkRead`), and one proof destroy left the
+network behind that way. Sweep networks labelled with the cluster name after a destroy.
+
+## Floor proof, 2026-12-27
+
+Run by hand with OpenTofu 1.13.13 and the locked `civo/civo` 1.5.0, against the Alethia Civo
+account in FRA1, with a local backend in a scratch directory (no state was kept). Variables as
+`civoProvider.ProviderTfvars` writes them, with one `g4s.kube.medium` node (2 vCPU, 4 GB) and
+classification labels set.
+
+| Step | Result |
+|---|---|
+| `tofu plan` | 3 to add: network, firewall, cluster |
+| `tofu apply` | done in 2–3.5 min (cluster create 1m52s–3m15s); Kubernetes `1.36.7-k3s1` |
+| kubeconfig | read from `GET /v2/kubernetes/clusters/{id}?region=FRA1`, the call `ConfigureKubeconfig` makes |
+| Kubernetes API | answers; the node is `Ready` and stays `Ready`, with `cluster`, `project-id`, `environment-id` and the classification labels on it |
+| System pods | Cilium, Civo CCM, Civo CSI and CoreDNS running; no Traefik, no metrics-server |
+| `Service` type `LoadBalancer` | got a public address through the template's firewall and served HTTP |
+| PVC on `civo-volume` | bound and mounted |
+| Second `tofu plan` | no changes |
+| `tofu destroy` | 3 destroyed in about 25 s with no volumes left; see Teardown for the volume case |
+| Afterwards | the Civo API lists no cluster, network, firewall, volume, load balancer, object store or instance the proof created, in any region |
+
+What the proof changed in this template:
+
+1. **Network size.** The template created a `/16` by default. The Civo API refuses a network
+   wider than `/22` or narrower than `/28` (`invalid_v4_cidr_provided`), so the first apply failed.
+   The default is now a `/22`, and `network_cidr` validates the size.
+2. **Network range.** With `10.0.0.0/22`, the node turned `Ready` once and then went `NotReady`
+   for good, with any firewall and after a reboot. Control clusters isolated the cause: the same
+   cluster on `192.168.8.0/22` stayed `Ready`. Civo's Cilium allocates pod addresses from
+   `10.0.0.0/8` (`cluster-pool-ipv4-cidr` in `cilium-config`), so a node network there collides
+   with the pod range. The default is now `192.168.0.0/22`. `network_cidr` refuses `10.0.0.0/8`,
+   and `civoProvider.ValidateConfig` refuses it before the plan. The console's column default
+   `10.0.0.0/16`, which the project did not choose, becomes `192.168.0.0/22`; a range wider than
+   `/22` elsewhere is narrowed to its first `/22`.
+3. **`applications`.** Removed (see above).
+4. **`tags`.** The Civo API accepts cluster tags on create and on update, and returns none, so the
+   attribute showed as a change on every plan. Removed; the sweep handles are node labels.
+
+Not covered: the runner's own job (state proxy, `ConfigureKubeconfig` in Go, ArgoCD) on Civo. That
+is the e2e-nightly leg, which needs the account's key as a CI secret and its gate variable set.
 
 ## Not here yet
 

@@ -7,9 +7,11 @@
 # Choices, each from Civo's own documentation (https://www.civo.com/docs/kubernetes/create-a-cluster):
 #   - cluster_type "k3s": Civo documents Talos support on its managed service as being deprecated.
 #   - cni "cilium": Civo documents Flannel, its default CNI, as being deprecated.
-#   - applications: Civo installs Traefik (NodePort) and metrics-server by default. Alethia installs
-#     its own ingress and metrics-server through ArgoCD (infra/templates/argocd/), so both defaults
-#     are removed; a second ingress controller would race the platform's for every Ingress.
+#   - applications is NOT set. Alethia installs its own ingress and metrics-server through ArgoCD
+#     (infra/templates/argocd/). Measured on the floor proof of 2026-12-27: a cluster created with
+#     no applications gets neither Traefik nor metrics-server, while the removal string
+#     "-traefik2-nodeport,-metrics-server" left a metrics-server running, which would collide with
+#     the platform's own (one APIService, two owners).
 #   - write_kubeconfig is left false, so the admin kubeconfig is NOT written into state. The runner
 #     reads a fresh one from the Civo API at configure time (packages/core/cloud/civo_provider.go).
 
@@ -21,9 +23,10 @@ locals {
   base_labels    = { cluster = local.cluster_name }
   default_labels = merge(var.classification_tags, local.base_labels)
 
-  # Civo resources carry free-form string tags, not key/value labels. Render each label as
-  # `key=value` so the sweep handles survive on the cluster object itself.
-  cluster_tags = join(" ", sort([for k, v in local.default_labels : "${k}=${v}"]))
+  # The cluster carries no `tags`. Measured on the floor proof of 2026-12-27: the Civo API accepts
+  # them on create and on update and returns none, so the attribute changed nothing and showed as a
+  # change on every plan. The sweep handles live on the nodes as Kubernetes labels (the pool's
+  # `labels` below, read back on the node) and in the cluster name.
 }
 
 resource "civo_kubernetes_cluster" "this" {
@@ -34,8 +37,6 @@ resource "civo_kubernetes_cluster" "this" {
   cluster_type       = "k3s"
   cni                = "cilium"
   kubernetes_version = var.kubernetes_version != "" ? var.kubernetes_version : null
-  applications       = "-traefik2-nodeport,-metrics-server"
-  tags               = local.cluster_tags
   write_kubeconfig   = false
 
   pools {

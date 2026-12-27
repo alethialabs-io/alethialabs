@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -53,6 +54,50 @@ func civoRegion(region string) string {
 // provider's own default size.
 const civoDefaultNodeSize = "g4s.kube.medium"
 
+// civoDefaultNetworkCIDR is the range a civo network gets when the project names none, or names the
+// console's own column default (consoleDefaultNetworkCIDR), which Civo cannot use.
+const civoDefaultNetworkCIDR = "192.168.0.0/22"
+
+// consoleDefaultNetworkCIDR is the `cidr_block` column default every project is created with
+// (apps/console/lib/db/schema/project-components.ts). On civo it means "unset", because it is both
+// wider than Civo allows and inside the pod range (see civoNetworkCIDR).
+const consoleDefaultNetworkCIDR = "10.0.0.0/16"
+
+// civoPodRange is the range Civo's managed Cilium allocates pod addresses from (cluster-pool
+// 10.0.0.0/8; k3s also puts Services on 10.43.0.0/16).
+var civoPodRange = netip.MustParsePrefix("10.0.0.0/8")
+
+// civoNetworkCIDR maps a project's network range to one the Civo API accepts, or says why it cannot.
+// Two limits, both measured on the floor proof of 2026-12-27:
+//   - the API refuses a network wider than /22 or narrower than /28 (invalid_v4_cidr_provided). A
+//     wider range is narrowed to its first /22, which stays inside what the project chose;
+//   - a node network inside 10.0.0.0/8 collides with Cilium's pod range: the node turns Ready once,
+//     then NotReady for good. Such a range is refused, except the console's column default, which
+//     the project never chose and which becomes civoDefaultNetworkCIDR.
+//
+// An empty range is the default too.
+func civoNetworkCIDR(block string) (string, error) {
+	block = strings.TrimSpace(block)
+	if block == "" || block == consoleDefaultNetworkCIDR {
+		return civoDefaultNetworkCIDR, nil
+	}
+	p, err := netip.ParsePrefix(block)
+	if err != nil || !p.Addr().Is4() {
+		return "", fmt.Errorf("network CIDR %q is not an IPv4 CIDR such as %s", block, civoDefaultNetworkCIDR)
+	}
+	p = p.Masked()
+	if p.Overlaps(civoPodRange) {
+		return "", fmt.Errorf("network CIDR %s overlaps 10.0.0.0/8, which Civo's Cilium uses for pod addresses; choose a range outside it, such as %s", block, civoDefaultNetworkCIDR)
+	}
+	if p.Bits() > 28 {
+		return "", fmt.Errorf("network CIDR %s is narrower than /28, the smallest network Civo creates", block)
+	}
+	if p.Bits() < 22 {
+		p = netip.PrefixFrom(p.Addr(), 22)
+	}
+	return p.String(), nil
+}
+
 // civoSpotRefusal is why civo refuses `capacity_type = spot`.
 const civoSpotRefusal = "Civo sells no spot or interruptible nodes, so every node is on-demand; use on_demand or leave it unset"
 
@@ -89,6 +134,12 @@ func (p *civoProvider) ValidateConfig(config *types.ProjectConfig) error {
 	if err := validateCapacityType(config, civoSpotRefusal); err != nil {
 		return err
 	}
+	// The range matters only for a network this template creates; an attached one is Civo's own.
+	if config.Network.ProvisionNetwork || config.Network.NetworkID == "" {
+		if _, err := civoNetworkCIDR(config.Network.CIDRBlock); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -114,6 +165,13 @@ func (p *civoProvider) ProviderTfvars(config *types.ProjectConfig) map[string]in
 		provisionNetwork = true
 	}
 
+	// ValidateConfig has refused a range Civo cannot use; should one still arrive, it is passed through
+	// unchanged so the template's own validation refuses it before anything is created.
+	networkCIDR, err := civoNetworkCIDR(config.Network.CIDRBlock)
+	if err != nil {
+		networkCIDR = config.Network.CIDRBlock
+	}
+
 	tfvars := map[string]interface{}{
 		"project_name":                config.ProjectName,
 		"environment":                 config.EnvironmentStage,
@@ -123,7 +181,7 @@ func (p *civoProvider) ProviderTfvars(config *types.ProjectConfig) map[string]in
 		"civo_node_size":              nodeSize,
 		"provision_network":           provisionNetwork,
 		"network_id":                  config.Network.NetworkID,
-		"network_cidr":                orDefault(config.Network.CIDRBlock, "10.0.0.0/16"),
+		"network_cidr":                networkCIDR,
 		"network_allowed_cidr_blocks": ensureStringSlice(config.Network.AllowedCidrBlocks),
 		"cloud_dns_enabled":           config.DNS.Enabled && config.DNS.ZoneID == "",
 		"dns_main_domain":             config.DNS.DomainName,

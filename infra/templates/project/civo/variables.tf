@@ -12,7 +12,7 @@ variable "environment" {
 }
 
 variable "classification_tags" {
-  description = "Classification + sweep-handle labels. Stamped on every node as Kubernetes labels and on the cluster as key=value tags. Platform base labels override on conflict."
+  description = "Classification + sweep-handle labels. Stamped on every node as Kubernetes labels (Civo keeps no tags on a cluster). Platform base labels override on conflict."
   type        = map(string)
   default     = {}
 }
@@ -64,13 +64,29 @@ variable "network_id" {
 }
 
 variable "network_cidr" {
-  description = "IPv4 range of the network this template creates. Used only when provision_network is true."
+  description = "IPv4 range of the network this template creates (a /22 to /28 outside 10.0.0.0/8). Used only when provision_network is true."
   type        = string
-  default     = "10.0.0.0/16"
+  default     = "192.168.0.0/22"
 
   validation {
     condition     = can(cidrhost(var.network_cidr, 0))
-    error_message = "network_cidr must be a valid IPv4 CIDR (e.g. 10.0.0.0/16)."
+    error_message = "network_cidr must be a valid IPv4 CIDR (e.g. 192.168.0.0/22)."
+  }
+
+  # The Civo API refuses a network wider than /22 or narrower than /28 (invalid_v4_cidr_provided),
+  # measured on the floor proof of 2026-12-27.
+  validation {
+    condition     = !can(cidrhost(var.network_cidr, 0)) || (tonumber(split("/", var.network_cidr)[1]) >= 22 && tonumber(split("/", var.network_cidr)[1]) <= 28)
+    error_message = "network_cidr must be a /22 to /28: the Civo API refuses any other size."
+  }
+
+  # Civo's managed Cilium allocates pod addresses from 10.0.0.0/8 (cluster-pool) and k3s puts
+  # Services on 10.43.0.0/16. A node network inside 10.0.0.0/8 collides with the pod range: the node
+  # turns Ready once and then goes NotReady for good. Measured on the floor proof of 2026-12-27 with
+  # 10.0.0.0/22 (fails) against 192.168.8.0/22 (stays Ready).
+  validation {
+    condition     = !can(cidrhost(var.network_cidr, 0)) || !startswith(cidrhost(var.network_cidr, 0), "10.")
+    error_message = "network_cidr must be outside 10.0.0.0/8: Civo's Cilium gives pods addresses from that range."
   }
 }
 

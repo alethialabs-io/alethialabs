@@ -3,9 +3,9 @@
 #
 # Managed Civo Kubernetes (k3s) for one Alethia environment.
 #
-# UNPROVEN: no apply of this template has run against a real Civo account yet. The catalog keeps
-# `civo` hidden (packages/core/catalog/catalog.json) until a floor proof passes, so no picker
-# offers it. See README.md for the design and the open questions.
+# Applied, converged and destroyed on a real Civo account by hand on 2026-12-27 (README.md, "Floor
+# proof"). The catalog still keeps `civo` hidden (packages/core/catalog/catalog.json), so no picker
+# offers it until the product's own run on Civo is proven.
 
 terraform {
   required_version = "~> 1.13.0"
