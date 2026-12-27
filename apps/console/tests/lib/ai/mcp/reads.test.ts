@@ -236,6 +236,11 @@ describe("list_resources", () => {
 			{ id: "g1", client_id: "client-1", name: "agent client-1", verified: true, scopes: ["read"], project_ids: null, connected_at: "2026-12-26T10:00:00.000Z", current: true },
 			{ id: "g2", client_id: "client-2", name: "agent client-2", verified: true, scopes: ["read"], project_ids: null, connected_at: "2026-12-26T10:00:00.000Z", current: false },
 		]);
+		// Paged by the grant's own id, like every other kind.
+		const first = await call(deps({ listAgentConnections }), "list_resources", { kind: "agent_connection", filter: { limit: 1 } });
+		expect(first).toMatchObject({ truncated: true });
+		const next = await call(deps({ listAgentConnections }), "list_resources", { kind: "agent_connection", cursor: first.next_cursor, filter: { limit: 1 } });
+		expect(next).toMatchObject({ truncated: false, next_cursor: null, items: [expect.objectContaining({ id: "g2" })] });
 		const asToken: HandlerContext = { ...CTX, actor: { userId: "user-1", orgId: "org-1", credential: "service_token" } };
 		await expect(
 			createReadHandlers(deps({ listAgentConnections })).list_resources.call({ kind: "agent_connection" }, asToken),
