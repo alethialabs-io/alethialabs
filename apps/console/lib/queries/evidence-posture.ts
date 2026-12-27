@@ -10,12 +10,14 @@ import {
 	envExceptions,
 	envSortText,
 	isStateKey,
+	shownReceipt,
 	matchesSearch,
 	STATE_KEYS,
 	type StateKey,
 	stateKeysOf,
 } from "@/components/evidence/evidence-derive";
 import { CLOUD_FILTER_VALUES, OTHER_PROVIDER, providerKey } from "@/components/evidence/evidence-query";
+import { receiptAltered } from "@/lib/evidence/receipt-verify";
 import { type EvidenceEnvRow, type EvidenceWaiver, type OrgEvidence, queryOrgEvidence } from "./evidence";
 import {
 	type KeysetListPage,
@@ -112,12 +114,16 @@ function listRows(ev: OrgEvidence, now: number): EvidenceListRow[] {
 	return ev.rows
 		.map((row): EvidenceListRow => {
 			const exceptions = envExceptions(ev.waivers, row);
-			const attention = attentionOf(row, exceptions, now);
+			// Decided here, before the page is cut, so a broken signature ranks the row (see
+			// evidence-derive.ts); the full verdict (whose key, trusted or not) is added per page later.
+			const shown = shownReceipt(row);
+			const altered = shown ? receiptAltered(shown.receipt) : false;
+			const attention = attentionOf(row, exceptions, now, altered);
 			return {
 				...row,
 				id: row.environmentId,
 				attention,
-				states: stateKeysOf(row, exceptions),
+				states: stateKeysOf(row, exceptions, altered),
 				exceptions,
 				sortText: envSortText(row, attention),
 			};
@@ -128,6 +134,7 @@ function listRows(ev: OrgEvidence, now: number): EvidenceListRow[] {
 /** English State facet labels; the client names the known keys in the interface language. */
 const STATE_LABELS: Record<StateKey, string> = {
 	stopped: "Deploy stopped",
+	altered: "Signature doesn't match",
 	drift: "Drifted",
 	exception: "With an exception",
 	never: "Never verified",
