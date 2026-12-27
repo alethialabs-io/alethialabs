@@ -349,7 +349,10 @@ function ListPreview({
 		<div>
 			<p className="mb-2 text-ui-xs text-text-tertiary">{rows ? t("ghostCaptionKnown") : t("ghostCaption")}</p>
 			<div className="overflow-hidden rounded-[4px] border border-dashed border-border">
-				<Table scroll aria-label={t("ghostLabel")} className="min-w-[640px]">
+				{/* `scroll` makes the wrapper `overflow-x: auto`, which per spec computes `overflow-y` to `auto`
+				    too; the hatched row overhangs the box by a pixel or two, so the empty page carried a second,
+				    vertical scroll container that moved by 2px. Only the narrow-screen sideways scroll is meant. */}
+				<Table scroll containerClassName="overflow-y-hidden" aria-label={t("ghostLabel")} className="min-w-[640px]">
 					<TableHeader>
 						<TableRow>
 							<TableHead>{tColumns("environment")}</TableHead>
