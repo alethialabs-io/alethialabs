@@ -20,6 +20,7 @@
 // Pure: the server action reads, this assembles, the unit test reads the bytes.
 
 import { manifest, type ExportFile, zipStore } from "@/lib/billing/factura/export";
+import { slugifyOrEmpty } from "@/lib/utils/slugify";
 
 /** The bundle refuses above these, rather than build something nobody can open (BUILD-NOTES). */
 export const EXPORT_LIMITS = { environments: 100, receipts: 500, bytes: 64 * 1024 * 1024, driftChecksPerEnv: 100 } as const;
@@ -83,15 +84,9 @@ export interface EvidenceBundle {
 	receipts: number;
 }
 
-/** A path segment from a name: lower case, letters, digits and dashes only. */
+/** A path segment from a name: the console's one slugifier, capped at 60, never empty. */
 function slug(value: string): string {
-	return (
-		value
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, "-")
-			.replace(/^-+|-+$/g, "")
-			.slice(0, 60) || "unnamed"
-	);
+	return slugifyOrEmpty(value, 60) || "unnamed";
 }
 
 const README = `Alethia evidence bundle
