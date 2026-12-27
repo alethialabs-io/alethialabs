@@ -13,7 +13,12 @@
 //   - address + client network: the tight everyday bound. Hits from other networks do not count.
 //   - mailbox alone: a much higher ceiling that bounds how much mail one inbox can be sent, whoever
 //     asks. A "mailbox" is the address with its `+tag` dropped (and, for Gmail, its dots) — used for
-//     this count only, never to find an account.
+//     this count only, never to find an account. On the code route it counts only requests that
+//     MINT a new code: while a code is live, a request re-sends that same code (Better Auth's
+//     "reuse" strategy, lib/auth/index.ts) and is never refused by it, so requests from elsewhere
+//     cannot use up the owner's.
+//   - new codes per address per hour, from any network: one code allows three wrong guesses, so
+//     this bounds the guesses on an address however many networks ask.
 //   - client network alone: how much one network can ask for, across addresses.
 //
 // Code checks count only FAILED checks, per address + network, and a check is admitted only from a
@@ -49,22 +54,40 @@ export type EmailStepBucket =
 	| "request-network"
 	/** Codes emailed, per address + client network. Also says which networks may check a code. */
 	| "send-address-network"
-	/** Codes emailed, per mailbox, from any network. */
+	/** NEW codes minted (not re-sends of a live code), per mailbox, from any network. */
 	| "send-mailbox"
+	/** NEW codes minted, per address, from any network — bounds guesses per address per hour. */
+	| "new-code-address"
 	/** Codes emailed, per client network. */
 	| "send-network"
 	/** Failed code checks, per address + client network. */
 	| "verify-failed-address-network";
 
-/** Hits per {@link EMAIL_STEP_WINDOW_MS} each bucket admits. */
+/** Hits per window ({@link EMAIL_STEP_WINDOWS_MS}) each bucket admits. */
 export const EMAIL_STEP_LIMITS: Readonly<Record<EmailStepBucket, number>> = {
 	"request-address-network": 5,
 	"request-mailbox": 30,
 	"request-network": 20,
 	"send-address-network": 5,
 	"send-mailbox": 30,
+	"new-code-address": 10,
 	"send-network": 30,
 	"verify-failed-address-network": 10,
+};
+
+/**
+ * The window each bucket counts over. One code allows three wrong guesses, so the new-code
+ * ceiling bounds the wrong guesses on an address at three times its limit per hour.
+ */
+export const EMAIL_STEP_WINDOWS_MS: Readonly<Record<EmailStepBucket, number>> = {
+	"request-address-network": EMAIL_STEP_WINDOW_MS,
+	"request-mailbox": EMAIL_STEP_WINDOW_MS,
+	"request-network": EMAIL_STEP_WINDOW_MS,
+	"send-address-network": EMAIL_STEP_WINDOW_MS,
+	"send-mailbox": EMAIL_STEP_WINDOW_MS,
+	"send-network": EMAIL_STEP_WINDOW_MS,
+	"new-code-address": 60 * 60 * 1000,
+	"verify-failed-address-network": EMAIL_STEP_WINDOW_MS,
 };
 
 /** The machine-readable code a refused step answers with on the Better Auth routes. */
@@ -133,7 +156,7 @@ export async function admitEmailStep(bucket: EmailStepBucket, subject: string): 
 	const result = await checkRateLimit(
 		emailStepKey(bucket, subject),
 		EMAIL_STEP_LIMITS[bucket],
-		EMAIL_STEP_WINDOW_MS,
+		EMAIL_STEP_WINDOWS_MS[bucket],
 	);
 	return result.ok;
 }
@@ -144,7 +167,7 @@ export async function admitEmailStep(bucket: EmailStepBucket, subject: string): 
  */
 export async function emailStepFull(bucket: EmailStepBucket, subject: string): Promise<boolean> {
 	if (!emailStepLimitsEnabled()) return false;
-	const hits = await peekRateLimit(emailStepKey(bucket, subject), EMAIL_STEP_WINDOW_MS);
+	const hits = await peekRateLimit(emailStepKey(bucket, subject), EMAIL_STEP_WINDOWS_MS[bucket]);
 	return hits === null || hits >= EMAIL_STEP_LIMITS[bucket];
 }
 

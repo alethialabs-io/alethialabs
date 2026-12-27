@@ -5,7 +5,8 @@
 // numbers and the reasoning). The sign-in form and the step-up form both use these routes.
 //
 //   - `/email-otp/send-verification-otp` serves only the `sign-in` code — the one type the console's
-//     forms send — within the client network's, the address-on-network's and the mailbox's limits.
+//     forms send — within the client network's and the address-on-network's limits, and, when it
+//     would mint a NEW code, the mailbox's and the address's new-code ceilings.
 //   - `/sign-in/email-otp` is answered only for a network that asked for a code for that address
 //     recently, and only while that address-on-network has failed fewer than the limit. Only a FAILED
 //     check is counted, after the route answers.
@@ -23,6 +24,7 @@ import {
 	emailStepFull,
 	mailboxOf,
 	networkSubject,
+	normalizeAddress,
 } from "@/lib/auth/email-step-limits";
 import { trustedClientIp } from "@/lib/auth/trusted-ip";
 
@@ -47,6 +49,26 @@ function bodyAddress(body: unknown): string | null {
 /** The client network of a request, from the deployment's trusted client-address header. */
 function requestNetwork(headers: Headers | undefined): string | null {
 	return headers === undefined ? null : networkSubject(trustedClientIp(headers));
+}
+
+/** Wrong guesses one code allows — Better Auth's emailOTP `allowedAttempts`, set to this in lib/auth/index.ts. */
+export const SIGN_IN_CODE_ATTEMPTS = 3;
+
+/** The one read the guard needs from Better Auth's verification store. */
+interface VerificationReader {
+	findVerificationValue(identifier: string): Promise<{ value: string; expiresAt: Date } | null>;
+}
+
+/**
+ * Whether `address` holds a sign-in code that a request would re-send rather than replace: one
+ * that has not expired and has wrong guesses left. Mirrors Better Auth's "reuse" rule (its
+ * identifier is `sign-in-otp-<address lower-cased>`; the value ends `:<wrong guesses>`).
+ */
+async function liveCodeExists(store: VerificationReader, address: string): Promise<boolean> {
+	const row = await store.findVerificationValue(`sign-in-otp-${address.toLowerCase()}`);
+	if (row === null || row.expiresAt < new Date()) return false;
+	const used = Number.parseInt(row.value.slice(row.value.lastIndexOf(":") + 1) || "0", 10);
+	return Number.isFinite(used) && used < SIGN_IN_CODE_ATTEMPTS;
 }
 
 /** The 429 a refused step answers with. */
@@ -83,7 +105,11 @@ export const emailStepGuard = {
 					if (!(await admitEmailStep("send-address-network", addressOnNetwork(address, network)))) {
 						throw tooMany();
 					}
+					// A live code is re-sent, not replaced: nothing new is minted, so the mailbox and
+					// new-code ceilings do not apply and the owner always gets their code again.
+					if (await liveCodeExists(ctx.context.internalAdapter, address)) return;
 					if (!(await admitEmailStep("send-mailbox", mailboxOf(address)))) throw tooMany();
+					if (!(await admitEmailStep("new-code-address", normalizeAddress(address)))) throw tooMany();
 				}),
 			},
 			{

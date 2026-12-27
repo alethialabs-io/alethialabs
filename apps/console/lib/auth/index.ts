@@ -26,7 +26,7 @@ import { genericOAuthRedirectURI } from "@/lib/auth/generic-oauth-callback";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { provisionPrimaryOrg } from "@/lib/auth/onboarding";
 import { assertNewAccountAllowed, signupChallengePlugins } from "@/lib/auth/signup-guard";
-import { emailStepGuard } from "@/lib/auth/email-step-guard";
+import { emailStepGuard, SIGN_IN_CODE_ATTEMPTS } from "@/lib/auth/email-step-guard";
 import { getServiceDb } from "@/lib/db";
 import {
 	account,
@@ -212,6 +212,8 @@ const plugins: BetterAuthOptions["plugins"] = [
 		// code its owner is typing. Code checks are answered only for the networks that asked for one
 		// (lib/auth/email-step-guard.ts), so the code's three attempts belong to them.
 		resendStrategy: "reuse",
+		// The guard reads the same number to tell a live code from a used-up one.
+		allowedAttempts: SIGN_IN_CODE_ATTEMPTS,
 		async sendVerificationOTP({ email, otp, type }, ctx) {
 			try {
 				await sendSignInCodeEmail(email, otp);

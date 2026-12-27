@@ -43,14 +43,13 @@ export interface RequestEmailCodeResult {
 
 /**
  * Counts one request against the client network's bucket (when the trusted client address is
- * known), the address-on-this-network bucket and the mailbox's higher ceiling. False when any is
- * full or the store cannot answer.
+ * known) and the address-on-this-network bucket. False when either is full or the store cannot
+ * answer. The mailbox ceiling is counted only when an email is about to go out.
  */
 async function admitRequest(address: string): Promise<boolean> {
 	const network = networkSubject(trustedClientIp(await headers()));
 	if (network !== null && !(await admitEmailStep("request-network", network))) return false;
-	if (!(await admitEmailStep("request-address-network", addressOnNetwork(address, network)))) return false;
-	return admitEmailStep("request-mailbox", mailboxOf(address));
+	return admitEmailStep("request-address-network", addressOnNetwork(address, network));
 }
 
 /**
@@ -74,6 +73,11 @@ export async function requestEmailCode({
 
 	if (mode === "login" && !(await addressHasAccount(normalized))) {
 		const signupUrl = `${getAuthConfig().baseURL}/signup`;
+		// Over the mailbox's ceiling the answer is unchanged and the email is not sent: requests from
+		// elsewhere then only stop mail to that inbox, never anyone's sign-in.
+		if (!(await admitEmailStep("request-mailbox", mailboxOf(normalized)))) {
+			return { outcome: "no-account" };
+		}
 		after(() =>
 			sendNoAccountEmail(normalized, signupUrl).catch((e: unknown) =>
 				log.error("[auth] no-account email failed", { err: e }),

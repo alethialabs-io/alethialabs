@@ -220,16 +220,24 @@ describe("requestEmailCode limits", () => {
 		expect((await requestEmailCode({ email: "owner@test.dev", mode: "login" })).outcome).toBe("send-otp");
 	});
 
-	it("bounds one mailbox across networks and +tags at a higher ceiling", async () => {
+	it("bounds the mail one mailbox is sent across networks and +tags, without refusing anyone", async () => {
 		mockDb([]);
 		for (let i = 0; i < perMailbox; i++) {
 			h.ip = `198.51.100.${i + 1}`;
 			expect((await requestEmailCode({ email: `inbox+${i}@test.dev`, mode: "login" })).outcome).toBe("no-account");
 		}
+		await runAfterResponse();
+		vi.mocked(sendNoAccountEmail).mockClear();
+
+		// Over the ceiling the answer does not change; the email is just not sent.
 		h.ip = "198.51.100.200";
-		expect((await requestEmailCode({ email: "inbox+new@test.dev", mode: "login" })).outcome).toBe("rate-limited");
+		expect((await requestEmailCode({ email: "inbox+new@test.dev", mode: "login" })).outcome).toBe("no-account");
+		await runAfterResponse();
+		expect(sendNoAccountEmail).not.toHaveBeenCalled();
 		// A different mailbox is untouched.
 		expect((await requestEmailCode({ email: "other@test.dev", mode: "login" })).outcome).toBe("no-account");
+		await runAfterResponse();
+		expect(sendNoAccountEmail).toHaveBeenCalledTimes(1);
 	});
 
 	it("looks the account up by the address as typed, never by its mailbox", async () => {
@@ -239,6 +247,16 @@ describe("requestEmailCode limits", () => {
 
 		expect(whereSpy).toHaveBeenCalledTimes(1);
 		expect(sendNoAccountEmail).toHaveBeenCalledWith("someone+tag@test.dev", "https://app.test/signup");
+	});
+
+	it("never lets requests for an inbox from elsewhere refuse a registered owner", async () => {
+		mockDb([{ id: "user-1" }]);
+		for (let i = 0; i < perMailbox * 2; i++) {
+			h.ip = `198.51.100.${i + 1}`;
+			await requestEmailCode({ email: "owner@test.dev", mode: "login" });
+		}
+		h.ip = "203.0.113.50";
+		expect((await requestEmailCode({ email: "owner@test.dev", mode: "login" })).outcome).toBe("send-otp");
 	});
 
 	it("answers a registered and an unregistered address the same once over the limit", async () => {

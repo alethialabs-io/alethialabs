@@ -118,7 +118,7 @@ let windowIndex = 0;
 beforeEach(() => {
 	h.limitsOn = true;
 	vi.useFakeTimers({ toFake: ["Date"] });
-	windowIndex += 4;
+	windowIndex += 96; // a day per test: no test reaches another's windows
 	vi.setSystemTime(new Date(Date.UTC(2027, 0, 1) + windowIndex * EMAIL_STEP_WINDOW_MS));
 	for (const key of Object.keys(h.db)) delete h.db[key];
 	Object.assign(h.db, {
@@ -176,6 +176,48 @@ describe("sending a sign-in code", () => {
 		}
 		expect((await requestCode("i.n.b.o.x@gmail.com", otherNetwork(500))).status).toBe(429);
 		expect((await requestCode("someone-else@gmail.com", otherNetwork(500))).status).toBe(200);
+	});
+
+	it("re-sends the owner's live code while other networks hammer the address", async () => {
+		expect((await requestCode(KNOWN)).status).toBe(200);
+		const code = lastCodeFor(KNOWN);
+		for (let i = 0; i < perMailbox * 2; i++) {
+			vi.setSystemTime(new Date(Date.now() + 1000));
+			expect((await requestCode(KNOWN, otherNetwork(100 + i))).status).toBe(200);
+		}
+		h.send.mockClear();
+
+		expect((await requestCode(KNOWN)).status).toBe(200);
+		expect(lastCodeFor(KNOWN)).toBe(code);
+		expect((await tryCode(KNOWN, OWNER_IP, code)).status).toBe(200);
+	});
+
+	it("bounds the new codes, and so the wrong guesses, on one address per hour", async () => {
+		const perHour = EMAIL_STEP_LIMITS["new-code-address"];
+		const minted = new Set<string>();
+		let wrongGuessesOnRealCodes = 0;
+		// Each round: a fresh network asks for a code, then spends its three guesses on it.
+		for (let round = 0; round < perHour * 3; round++) {
+			vi.setSystemTime(new Date(Date.now() + 1000));
+			const net = otherNetwork(300 + round);
+			const sent = await requestCode(KNOWN, net);
+			if (sent.status !== 200) continue;
+			minted.add(lastCodeFor(KNOWN));
+			for (let g = 0; g < 3; g++) {
+				const res = await tryCode(KNOWN, net);
+				const body: unknown = await res.json();
+				if (res.status === 400 && JSON.stringify(body).includes("INVALID_OTP")) wrongGuessesOnRealCodes += 1;
+			}
+		}
+
+		expect(minted.size).toBeLessThanOrEqual(perHour);
+		expect(wrongGuessesOnRealCodes).toBeLessThanOrEqual(perHour * 3);
+
+		// The next hour mints again.
+		vi.setSystemTime(new Date(Date.now() + 60 * 60 * 1000));
+		h.send.mockClear();
+		expect((await requestCode(KNOWN, otherNetwork(900))).status).toBe(200);
+		expect(h.send).toHaveBeenCalledTimes(1);
 	});
 
 	it("bounds what one network can ask for across addresses", async () => {
