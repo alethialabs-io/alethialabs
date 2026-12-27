@@ -76,7 +76,7 @@ Log:
 
 - Route: `/[org]/~/jobs`; also `/[org]/~/jobs/[id]`, `/[org]/[project]/jobs`
 - Section: org · Plan: free · Stage: `building`
-- Web: list standard compliant (`useJobsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
+- Web: list standard compliant (`useJobsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty ok, error ok
 - Note: /[org]/~/jobs/[id] fails S2 in apps/console/route-states-baseline.yaml, as a recorded decision (the log runs edge to edge, the rest sits in a narrower column).
 - CLI: `jobs list`, `jobs get`, `jobs logs`, `jobs cancel`
 - MCP (remote): `get_job_logs`, `cancel_job`, `wait_for_job`
@@ -96,6 +96,7 @@ Log:
 - 2026-12-26 · designing — Three directions mocked: A (attention cards), B (review stream), C (split triage workspace).
 - 2026-12-26 · design-approved — Founder: take C, with A's Needs attention group on top of the list; the four tabs (Changes, Log, Approval, Details) rebuilt so each carries real content; every modal and hidden detail must work and nothing may sit taking up space.
 - 2026-12-26 · building — #10093: built in the design's eight steps, list first. The server work it needs (runner before-values without sensitive values, phase markers, apply progress, server-side log find and download, approval fields on deploys, requested_via on every job, who can decide, typical duration, re-run lineage) ships with the steps that use it.
+- 2026-12-27 · measured-ci — CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): the list and project list pass R1-R7, R9, F8-F10, T5 empty and T6 error; B1 fails on the Today/Yesterday day heading drawn after hydration (instrument, #10325). /jobs/[id]: B2 skeleton 1 column vs 4 and B4 content vanishes with no error surface when approvalReview/related/members fail (with the jobs lane). R11 no baselines yet.
 
 <a id="approvals"></a>
 
@@ -103,7 +104,7 @@ Log:
 
 - Route: `/[org]/~/approvals`; also `/[org]/~/approvals/[id]`, `/[org]/~/approvals/changes/[id]`
 - Section: org · Plan: free · Stage: `measuring`
-- Web: list standard compliant (`useApprovalsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
+- Web: list standard compliant (`useApprovalsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty ok, error ok
 - Overlays: alert-dialog (approve a destroy, a delete or a release; sign in again refused at the click; keyboard help)
 - Note: The inbox: the rail beside the open request, keyset paging per tab, selection in the URL (?selected=, ?change=). No side sheet.
 - Note: The full review is its own route, /{org}/~/approvals/<id> (and /changes/<id> for an access change): Conversation, Changes and Checks tabs. A destroy or project delete, a plan over 25 resources and a production second-person review are approved only there, enforced by the server (full_review_required).
@@ -127,6 +128,7 @@ Log:
 - 2026-12-26 · building — Build started (#10098): server reads first, then the inbox, the full review, step-up, the timeline and approve_url.
 - 2026-12-26 · waived — Deciding is console-only by the approved final design: no CLI command or MCP tool approves or denies.
 - 2026-12-27 · measuring — Built (#10105, #10113, #10118, #10120, #10125, #10128): the inbox, the full review route with server-enforced approve-in-review, sign in again before the click, the Conversation timeline, and approve_url choosing the route. Every state is to be measured on a running env next.
+- 2026-12-27 · measured-ci — CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): the inbox passes R1-R9, F8-F10, T5 empty, T6 error, B3-B5; B1 (open request read in the browser) and B2 (skeleton shape) fail, fix in #10327. The review routes /approvals/[id] and /changes/[id] were not reachable by the audit until #10324; measured there (run 52153415082): R1-R4, R7-R9 and T6 pass, R6 fails on a React #418 hydration mismatch, B1/B2 fail on both, B4 fails on [id]. R11 no baselines yet.
 
 <a id="evidence"></a>
 
@@ -134,7 +136,7 @@ Log:
 
 - Route: `/[org]/~/evidence`
 - Section: org · Plan: free · Stage: `building`
-- Web: list standard compliant (`useEvidenceFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
+- Web: list standard compliant (`useEvidenceFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty ok, error ok
 - Overlays: receipt dialog, checks dialog, drift dialog (redeploy step), exception dialog
 - CLI: `verify show`, `verify receipt`
 - MCP (remote): `get_evidence`
@@ -151,6 +153,7 @@ Log:
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
 - 2026-12-26 · design-approved — Founder approved design B (environment list plus chain of custody), with C's plain-language check names; the windows approved in content, to be raised in quality, and Renew ships in beta.
 - 2026-12-26 · building — #10095: the page on today's data first (two panes, the receipt, checks, drift and exception windows, signature verdicts decided on the server), then the chain reads, history, exceptions with a customizable length, the export bundle and Renew.
+- 2026-12-27 · measured-ci — CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): R1-R7, R9, F8-F10, T5 empty, T6 error, B1, B2 and B4 pass; R8 read 'Copy link to this chain' as inert, an instrument miss of an in-place confirmation (#10325). R11 no baselines yet. Modals (receipt, exception window, renew, export) go on the box walk.
 
 <a id="connectors"></a>
 
@@ -187,6 +190,7 @@ Log:
 - 2026-12-26 · waived — Founder ruling 2026-12-26: connecting a git provider is console-only by design, not a parity gap. Its sign-in is a browser OAuth flow, no agent tool takes a credential by design, and the CLI prints the console link.
 - 2026-12-26 · design-approved — Founder approved Direction A ("Your connections"), including its picker.
 - 2026-12-26 · building — Built in #10073 (issue #10055). Settings › Connected agents folded in; its route now redirects here and is covered by this entry.
+- 2026-12-27 · measured-ci — CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): R1-R7 and R9 pass, axe clean in both themes; F8-F10 (filter URL round trip) pass; T6 error and T7 permission-denied pass; R8 FAIL: the row 'Actions for ...' menu buttons read inert (cause not yet known, on the box walk); B1-B5 mostly not measured (the behaviour org's list is empty); R11 no baselines yet. Modals and the empty state go on the box walk.
 
 <a id="alerts"></a>
 
@@ -194,7 +198,7 @@ Log:
 
 - Route: `/[org]/~/alerts`
 - Section: org · Plan: pro · Stage: `building`
-- Web: list standard compliant (`useAlertOpenFilters`); URL state: Open now's filters in the URL through createFilterStore; each rule, destination, alert and delivery dialog is addressed in the URL; loading ok, empty unmeasured, error ok
+- Web: list standard compliant (`useAlertOpenFilters`); URL state: Open now's filters in the URL through createFilterStore; each rule, destination, alert and delivery dialog is addressed in the URL; loading ok, empty n/a, error ok
 - Overlays: dialog (rule, destination, alert, delivery)
 - Note: One live page: Open now, a keyset list, over the routing map. The old Policies, Channels and Activity sections and their sub-navigation are gone.
 - CLI: `alerts list`, `alerts create`, `alerts delete`, `alerts activity`, `alerts open`, `alerts show`, `channels list`, `channels create`, `channels delete`, `channels verify`
@@ -213,6 +217,7 @@ Log:
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
 - 2026-12-26 · design-approved — Founder approved mockup A with C and B, the 17-event catalogue and the destination list (email, webhook, PagerDuty, Microsoft Teams, Google Chat, Mattermost; Slack, Rocket.Chat and Discord removed).
 - 2026-12-26 · building — #10087 repair first: failed jobs alert by job type (deploy, destroy, plan); only events that fire are listed, Platform health only to the operator org; the AI-credit alert fires once per threshold per week; Slack, Rocket.Chat and Discord destinations turned off and kept, owners emailed once; Teams posts Adaptive Cards to a Workflows webhook and refuses retired connector URLs; webhooks signed per Standard Webhooks with a server-made secret shown once; email only to members; PagerDuty resolves where the source reports recovery.
+- 2026-12-27 · measured-ci — CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): R1-R9, F8-F10, T6 error and B1 pass; T5 N/A (the page always shows the catalogue, no empty state); B2 withheld (hosted-only render), B3-B5 not measured (no page reads of its own). R11 no baselines yet. Destinations, test sends and activity go on the box walk.
 
 <a id="runners"></a>
 
