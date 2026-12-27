@@ -51,7 +51,7 @@ import { receiptStatement } from "../modals/receipt-dialog";
 import { type ChainModel, chainModel, type ChainStep as Step } from "./chain-model";
 import { ChainLink, ChainStep } from "./chain-step";
 import { TickStrip } from "./tick-strip";
-import { useRelativeTime } from "@/components/time/relative-time";
+import { useDisplayZone, useRelativeTime } from "@/components/time/relative-time";
 
 /** A provider's display name, or the raw value for one the label map does not know. */
 export function cloudLabel(provider: string | null): string {
@@ -77,6 +77,7 @@ export function EnvChain({
 }) {
 	const t = useTranslations("evidence.chain");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const router = useRouter();
 	const model = chainModel(row, now);
 	const stillRunsId = useId();
@@ -194,7 +195,7 @@ export function EnvChain({
 			{model.stillRuns.length > 0 ? (
 				<section className="mt-10 border-t border-border pt-6" aria-labelledby={stillRunsId}>
 					<p id={stillRunsId} className="text-ui-md font-medium text-text-primary">
-						{t("stillRuns", { day: model.stillRunsAt ? formatDate(model.stillRunsAt, "date", undefined, locale) : "" })}
+						{t("stillRuns", { day: model.stillRunsAt ? formatDate(model.stillRunsAt, "date", zone, locale) : "" })}
 					</p>
 					<p className="mt-1 text-ui-sm text-text-secondary">{t("stillRunsWhy")}</p>
 					<ol className="mt-6" aria-labelledby={stillRunsId}>
@@ -232,8 +233,9 @@ function Truth({ model, row }: { model: ChainModel; row: EvidenceListRow }) {
 	const rel = useRelativeTime();
 	const t = useTranslations("evidence.truth");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const checkName = useCheckName();
-	const when = model.truthAt ? formatDate(model.truthAt, "date", undefined, locale) : "";
+	const when = model.truthAt ? formatDate(model.truthAt, "date", zone, locale) : "";
 	const values = {
 		when,
 		count: row.drift?.drifted ?? 0,
@@ -321,7 +323,8 @@ function StepView({
 	const t = useTranslations("evidence.chain");
 	const checkName = useCheckName();
 	const sr = useTranslations("evidence.chain.sr");
-	const time = (at: string | null) => (at ? formatDate(at, "datetime", undefined, locale) : undefined);
+	const zone = useDisplayZone();
+	const time = (at: string | null) => (at ? formatDate(at, "datetime", zone, locale) : undefined);
 
 	switch (step.kind) {
 		case "planned":

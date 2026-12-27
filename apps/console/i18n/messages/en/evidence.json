@@ -550,8 +550,9 @@
 		"sentence": "{count, plural, one {# drift check} other {# drift checks}}, oldest first: {matched} matched, {changed} found changes.",
 		"tickMatched": "{when}: matched",
 		"tickChanged": "{when}: {count, plural, one {# change} other {# changes}} found",
-		"summaryMatched": "{count, plural, one {# check matched} other {# checks matched}}",
-		"summaryChanged": "{matched} matched, then {changed} found changes"
+		"summaryMatched": "{count, plural, one {The one drift check since the apply matched} other {All # drift checks since the apply matched}}",
+		"summaryAllChanged": "{count, plural, one {The one drift check since the apply found changes} other {All # drift checks since the apply found changes}}",
+		"summaryChanged": "{changed} of {count} drift checks since the apply found changes"
 	},
 	"historyWindow": {
 		"title": "History",

@@ -52,6 +52,16 @@ export function useRelativeTime(): (at: Instant) => string {
 	return (at) => relativeText(at, hydrated, locale);
 }
 
+/**
+ * The zone an absolute time is printed in: UTC until hydration, then the browser's own. A client
+ * component is rendered on the server too, in the SERVER's zone, so `formatDate(at, "datetime")` with
+ * no zone printed 10:00 there and 11:00 in a browser in Rome, a hydration mismatch (React #418) that
+ * the dev overlay counts as an issue. Pass it as `formatDate`'s third argument.
+ */
+export function useDisplayZone(): string | undefined {
+	return useHydrated() ? undefined : "UTC";
+}
+
 /** Parses `at`, or null when it is not a time (a malformed string, Postgres `infinity`). */
 function instantOf(at: Instant): Date | null {
 	if (at === null || at === undefined) return null;
