@@ -11,7 +11,7 @@
 
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FakeCall, FakeHandler } from "@/tests/helpers/fake-orpc";
@@ -363,7 +363,8 @@ describe("EvidenceClient — the two panes", () => {
 		renderPage(result(1, [stopped]));
 		await settle();
 		const dialog = await screen.findByRole("dialog");
-		expect(dialog).toHaveTextContent("Deploy with an exception");
+		// The window opens at once and its form waits on its own context read: wait for the form.
+		await waitFor(() => expect(dialog).toHaveTextContent("Deploy with an exception"));
 		expect(dialog).toHaveTextContent("aws_iam_access_key.ci");
 		expect(screen.getByLabelText("Why it is acceptable")).toBeInTheDocument();
 		expect(dialog).toHaveTextContent("Your organization allows up to 7 days");
@@ -401,7 +402,8 @@ describe("EvidenceClient — the two panes", () => {
 		renderPage(result(1, [withException(ENDS_SOON)]));
 		await settle();
 		const dialog = await screen.findByRole("dialog");
-		expect(dialog).toHaveTextContent("Renew this exception");
+		// The window opens at once and its form waits on its own context read: wait for the form.
+		await waitFor(() => expect(dialog).toHaveTextContent("Renew this exception"));
 		expect(dialog).toHaveTextContent("Counted from the current end");
 		expect(screen.getByLabelText("Why it is still acceptable")).toHaveValue("Bucket replaced next week");
 		expect(screen.getByRole("button", { name: "24 hours" })).toBeInTheDocument();
