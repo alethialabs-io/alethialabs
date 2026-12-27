@@ -16,7 +16,7 @@
 		"policies": "Policies",
 		"policiesDescription": "A policy watches a set of events and routes them to channels.",
 		"channels": "Channels",
-		"channelsDescription": "Channels are where alerts go — webhooks, Slack, Rocket.Chat or email.",
+		"channelsDescription": "Channels are where alerts go — email, webhooks, PagerDuty, Microsoft Teams, Google Chat or Mattermost.",
 		"activity": "Activity",
 		"activityDescription": "The delivery ledger — every notification routed, with retry status.",
 		"docs": "Docs"
@@ -71,7 +71,7 @@
 		"add": "Add channel",
 		"loadFailed": "Couldn't load channels",
 		"emptyTitle": "No channels yet",
-		"emptyDescription": "Channels are where alerts get delivered — Slack, email, Rocket.Chat or a signed webhook. Add one to start.",
+		"emptyDescription": "Channels are where alerts get delivered — email, a signed webhook, PagerDuty or a chat channel. Add one to start.",
 		"searchPlaceholder": "Filter channels by name or transport…",
 		"configured": "Configured channels",
 		"noun": "channels",
@@ -105,7 +105,7 @@
 		"payloadUrl": "Payload URL",
 		"webhookUrl": "{name} webhook URL",
 		"signingSecret": "Signing secret",
-		"signingSecretHelp": "Optional. If set, Alethia signs each request body and sends <code>X-Alethia-Signature: sha256=…</code> so your receiver can verify the request came from Alethia.",
+		"signingSecretHelp": "Alethia generates the secret and signs every request per Standard Webhooks: <code>webhook-id</code>, <code>webhook-timestamp</code> and <code>webhook-signature</code>. Rotating it shows a new secret once; the old one keeps signing for 24 hours.",
 		"enabled": "Enabled",
 		"disabled": "Disabled",
 		"enabledHint": "Receiving alerts from the policies routed here.",
@@ -119,38 +119,42 @@
 		"disableTitle": "Disable this channel?",
 		"disableDescription": "Policies routing here stop delivering until you re-enable it. You can re-enable any time.",
 		"disable": "Disable",
-		"disabling": "Disabling…"
+		"disabling": "Disabling…",
+		"signingSecretGenerated": "Alethia generates the signing secret and shows it once, after the channel is added. Requests are signed per Standard Webhooks (<code>webhook-signature</code>).",
+		"rotateSecret": "Rotate signing secret",
+		"retiredType": "{name} destinations are no longer offered, so Alethia switched this one off. Its delivery history is kept. Delete it and add email, a webhook, PagerDuty or a chat destination instead.",
+		"retiredTeamsUrl": "Microsoft retired Office 365 connector webhooks in May 2026, so Alethia switched this destination off. In Teams, create a workflow from \"Send webhook alerts to a channel\", paste its URL above, save, and send a test."
 	},
 	"types": {
 		"slack": {
 			"transport": "Incoming webhook",
-			"desc": "Post alerts into a Slack channel via an incoming-webhook URL.",
+			"desc": "No longer offered.",
 			"placeholder": "https://hooks.slack.com/services/…",
-			"help": "In Slack: Apps → Incoming Webhooks → Add to a channel, then paste the webhook URL here."
+			"help": "Slack destinations are no longer offered."
 		},
 		"email": {
 			"transport": "SES relay",
 			"desc": "Deliver to people or a distribution list.",
 			"placeholder": "alerts@acme.cloud",
-			"help": "People or distribution lists that receive this channel. Type an address and press Enter or comma; paste a list to add several at once."
+			"help": "Members of this organization who receive this channel. Type an address and press Enter or comma; paste a list to add several at once."
 		},
 		"webhook": {
 			"transport": "HTTPS POST",
-			"desc": "Sign and POST a JSON payload to any HTTPS endpoint.",
+			"desc": "POST a JSON payload, signed per Standard Webhooks, to any HTTPS endpoint.",
 			"placeholder": "https://api.example.com/hooks/alethia",
-			"help": "Any HTTPS endpoint. Alethia POSTs a JSON event body to it."
+			"help": "Any HTTPS endpoint. Alethia POSTs a signed JSON event body to it."
 		},
 		"discord": {
 			"transport": "Webhook URL",
-			"desc": "Post alerts to a Discord channel via a webhook URL.",
+			"desc": "No longer offered.",
 			"placeholder": "https://discord.com/api/webhooks/…",
-			"help": "In Discord: Channel → Edit → Integrations → Webhooks → New Webhook, then copy the webhook URL."
+			"help": "Discord destinations are no longer offered."
 		},
 		"teams": {
-			"transport": "Incoming webhook",
-			"desc": "Post adaptive-card alerts to a Microsoft Teams channel.",
-			"placeholder": "https://….webhook.office.com/webhookb2/…",
-			"help": "In Microsoft Teams: add a Workflows / Incoming Webhook connector to the channel and paste its POST URL."
+			"transport": "Workflows webhook",
+			"desc": "Post adaptive-card alerts to a Microsoft Teams channel through a Workflows webhook.",
+			"placeholder": "https://….powerplatform.com/…/workflows/…",
+			"help": "In Microsoft Teams: create a workflow from the template \"Send webhook alerts to a channel\" and paste its URL. Office 365 connector URLs no longer work."
 		},
 		"mattermost": {
 			"transport": "Incoming webhook",
@@ -166,9 +170,9 @@
 		},
 		"rocketchat": {
 			"transport": "Incoming webhook",
-			"desc": "Post to a Rocket.Chat channel through an integration URL.",
+			"desc": "No longer offered.",
 			"placeholder": "https://chat.example.com/hooks/…",
-			"help": "In Rocket.Chat: Admin → Integrations → New → Incoming Webhook, enable it, then paste the generated URL."
+			"help": "Rocket.Chat destinations are no longer offered."
 		},
 		"pagerduty": {
 			"transport": "Events API v2",
@@ -183,8 +187,6 @@
 		"description": "Where alerts get delivered. Secrets are encrypted at rest.",
 		"name": "Name",
 		"whereToFind": "Where to find this",
-		"optional": "optional",
-		"signingSecretPlaceholder": "Sent as X-Alethia-Signature",
 		"routingKeyHelp": "Routing key",
 		"verifyNote": "Adding sends a one-off verification to this destination — the channel is only created if it succeeds.",
 		"cancel": "Cancel",
@@ -194,12 +196,9 @@
 		"discardDescription": "What you entered has not been saved."
 	},
 	"sheetHelp": {
-		"slack": "In Slack: <ui>Apps → Incoming Webhooks → Add to a channel</ui>, then paste the webhook URL. <link>Slack docs</link>",
-		"rocketchat": "In Rocket.Chat: <ui>Admin → Integrations → New → Incoming Webhook</ui>, enable it, then paste the generated URL.",
-		"webhook": "Any HTTPS endpoint. With a signing secret the body is signed <code>X-Alethia-Signature</code> so your receiver can verify it came from Alethia.",
-		"email": "Comma- or Enter-separated addresses. Delivery uses the server's SES if configured; otherwise it's logged.",
-		"discord": "In Discord: <ui>Channel → Edit → Integrations → Webhooks → New Webhook</ui>, then copy the webhook URL.",
-		"teams": "In Teams: the channel's <ui>Workflows / Incoming Webhook</ui> connector — create one and paste its POST URL.",
+		"webhook": "Any HTTPS endpoint. Alethia signs each request per Standard Webhooks and shows you the secret once, after the channel is added. <link>Standard Webhooks</link>",
+		"email": "Addresses of members of this organization, comma- or Enter-separated. Delivery uses the server's SES if configured; otherwise it's logged.",
+		"teams": "In Teams: create a workflow from the template <ui>Send webhook alerts to a channel</ui> (trigger: <em>When a Teams webhook request is received</em>) and paste its URL. <link>Microsoft's guide</link>",
 		"mattermost": "In Mattermost: <ui>Integrations → Incoming Webhooks → Add</ui>, then paste the URL.",
 		"googlechat": "In a Google Chat space: <ui>Apps & integrations → Webhooks</ui>, add one and copy its URL.",
 		"pagerduty": "In PagerDuty: a service's <ui>Integrations → Events API v2</ui> integration — copy its <em>Integration Key</em>. It's a send-only, revocable key (not an account token), encrypted at rest."
@@ -227,7 +226,6 @@
 		"remove": "Remove {name}"
 	},
 	"matrix": {
-		"soon": "soon",
 		"enterprise": "Ent",
 		"enterpriseHint": "Security (PDP) events require an Enterprise plan.",
 		"on": "On",
@@ -286,7 +284,7 @@
 		"enableOnCreate": "Enable on create",
 		"enableOnCreateHint": "Start routing matching events immediately.",
 		"events": "Events",
-		"eventsHelp": "Each event is a key (e.g. <code>system.job.failed</code>); the policy fires when any selected event occurs. Security (PDP) events require an Enterprise plan.",
+		"eventsHelp": "Each event is a key (e.g. <code>system.deploy.failed</code>); the policy fires when any selected event occurs. Security (PDP) events require an Enterprise plan.",
 		"selected": "{count} selected",
 		"routingHelpTitle": "Routing",
 		"routingHelp": "Bind one or more channels. Optionally give a channel a severity floor so it only receives, say, critical events.",
@@ -348,5 +346,14 @@
 		"notifyOnce": "Notify at most once per",
 		"securityFooter": "Security policy · PDP-sourced events",
 		"operationalFooter": "Operational policy"
+	},
+	"signingSecret": {
+		"title": "Signing secret",
+		"description": "Copy this secret now. It is shown only once and cannot be read again.",
+		"rotatedDescription": "Copy the new secret now; it is shown only once. The previous secret keeps signing for 24 hours, so update your receiver before then.",
+		"label": "Webhook signing secret",
+		"copy": "Copy secret",
+		"verify": "Your receiver verifies <code>webhook-signature</code> with it, as Standard Webhooks describes, and refuses a <code>webhook-timestamp</code> older than a few minutes.",
+		"done": "I've copied it"
 	}
 }

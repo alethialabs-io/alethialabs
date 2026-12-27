@@ -13,6 +13,7 @@
 // shape). Both paths now call this, in the order the status route has always used.
 
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { emitJobFailureAlert } from "@/lib/alerts/job-failure";
 import { finalizeChartScan } from "@/lib/addons/chart-scan-finalize";
 import { finalizeIacScan } from "@/lib/addons/iac-scan-finalize";
 import { type EnvStatusDb, type EnvTransitionContext, transitionEnv } from "@/lib/db/env-status";
@@ -54,7 +55,7 @@ async function refreshMergeSync(job: FailedJob, jlog: Logger): Promise<void> {
  * Runs the side effects of `job` (id `jobId`) ending FAILED with `errorMessage`. The caller has already
  * written `jobs.status = FAILED`. In order:
  *
- *  1. the `system.job.failed` alert, and `system.project.orphan_risk` when the runner flagged an
+ *  1. the failure alert keyed by job type (lib/alerts/job-failure.ts), and `system.project.orphan_risk` when the runner flagged an
  *     interrupted apply;
  *  2. the environment through the env-status CAS — DEPLOY `deployFailed`, DESTROY `destroyFailed`,
  *     PLAN `planFailed` — plus the BYO IaC source's FAILED status for DEPLOY/DESTROY; a pull
@@ -82,11 +83,16 @@ export async function recordJobFailed(
 			job_type: job.job_type,
 			project_id: job.project_id ?? undefined,
 		};
-		emitAlertEventSafe(job.org_id, "system.job.failed", {
-			title: `Job failed: ${job.job_type}`,
+		// Keyed by what failed (lib/alerts/job-failure.ts): DEPLOY, DESTROY or the environment's PLAN.
+		// Every other job type, and a pull request's candidate PLAN, raises no failure alert.
+		emitJobFailureAlert({
+			jobId,
+			jobType: job.job_type,
+			orgId: job.org_id,
+			projectId: job.project_id,
+			environmentId: job.environment_id,
+			pullRequestPlan: isPullRequestPlanJob(job),
 			summary: errorMessage || undefined,
-			severity: "critical",
-			...base,
 		});
 		// A non-cancel mid-apply interruption the runner observed (its 2h deadline or a graceful
 		// shutdown-drain) posts FAILED — not CANCELLED — but can still leave cloud resources outside

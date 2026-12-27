@@ -6,7 +6,8 @@ import { z } from "zod";
 import { getChannelSender } from "@/lib/alerts/channels";
 import { authorizeCli } from "@/lib/authz/guard";
 import { getEntitlements } from "@/lib/authz/entitlements";
-import { encryptSecret, isCredEncryptionConfigured } from "@/lib/crypto/secrets";
+import { isCredEncryptionConfigured } from "@/lib/crypto/secrets";
+import { destinationRefusal, newDestinationSecret } from "@/lib/alerts/destination-write";
 import { getServiceDb } from "@/lib/db";
 import { alertChannels } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
@@ -35,6 +36,16 @@ function toChannelWire(row: typeof alertChannels.$inferSelect) {
 	};
 }
 
+/** The destination fields of a validated body, as every destination write takes them. */
+function draftOf(body: CreateChannelBody) {
+	return {
+		type: body.type,
+		recipients: body.config.recipients,
+		url: body.config.url,
+		routingKey: body.config.routing_key,
+	};
+}
+
 /** True if the input carries a usable destination for its transport. */
 function destinationPresent(body: CreateChannelBody): boolean {
 	if (body.type === "email") return (body.config.recipients?.length ?? 0) > 0;
@@ -42,14 +53,6 @@ function destinationPresent(body: CreateChannelBody): boolean {
 	return Boolean(body.config.url);
 }
 
-/** Builds the encrypted secret envelope from the supplied plaintext fields, or null. */
-function buildSecret(body: CreateChannelBody) {
-	const fields: Record<string, string> = {};
-	if (body.config.url) fields.url = body.config.url;
-	if (body.config.signing_secret) fields.signingSecret = body.config.signing_secret;
-	if (body.config.routing_key) fields.routingKey = body.config.routing_key;
-	return Object.keys(fields).length > 0 ? encryptSecret(fields) : null;
-}
 
 /** Lists the active org's notification channels, newest first. */
 export async function GET(req: Request) {
@@ -87,7 +90,9 @@ async function handlePost(req: Request) {
 
 	const parsed = createChannelBody.safeParse(await req.json().catch(() => null));
 	if (!parsed.success) {
-		return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+		// A retired type is the one refusal worth naming: the caller is told what to use instead.
+		const typeIssue = parsed.error.issues.find((i) => i.path[0] === "type");
+		return NextResponse.json({ error: typeIssue ? typeIssue.message : "Invalid request body" }, { status: 400 });
 	}
 	const body = parsed.data;
 
@@ -95,7 +100,7 @@ async function handlePost(req: Request) {
 		return NextResponse.json(
 			{
 				error:
-					"Encryption is not configured, so webhook/Slack/RocketChat URLs can't be stored. " +
+					"Encryption is not configured, so destination URLs and keys can't be stored. " +
 					"Set ALETHIA_CRED_ENCRYPTION_KEY and restart. Email channels work without it.",
 			},
 			{ status: 400 },
@@ -108,7 +113,10 @@ async function handlePost(req: Request) {
 		);
 	}
 
-	const secret = buildSecret(body);
+	const refusal = await destinationRefusal(actor.orgId, draftOf(body));
+	if (refusal) return NextResponse.json({ error: refusal }, { status: 400 });
+
+	const { secret, signingSecret } = newDestinationSecret(draftOf(body));
 	const now = new Date();
 	const recipients = body.config.recipients ?? [];
 
@@ -123,6 +131,9 @@ async function handlePost(req: Request) {
 		enabled: true,
 		is_verified: false,
 		last_verified_at: null,
+		retired_reason: null,
+		retired_at: null,
+		owners_notified_at: null,
 		created_by: actor.userId,
 		created_at: now,
 		updated_at: now,
@@ -150,7 +161,12 @@ async function handlePost(req: Request) {
 			})
 			.returning();
 
-		return cliJson(cliChannelResponse, { channel: toChannelWire(row) }, { status: 201 });
+		// A new webhook's signing secret is returned here, once; no read ever carries it again.
+		return cliJson(
+			cliChannelResponse,
+			{ channel: toChannelWire(row), ...(signingSecret ? { signing_secret: signingSecret } : {}) },
+			{ status: 201 },
+		);
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });
