@@ -19,6 +19,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -74,6 +75,7 @@ func TestT2ProviderTableComplete(t *testing.T) {
 		"gcp":     {"europe-west3-a", "15m", 50 * time.Minute},
 		"azure":   {"swedencentral", "15m", 50 * time.Minute},
 		"alibaba": {"eu-central-1", "15m", 50 * time.Minute},
+		"civo":    {"FRA1", "10m", 30 * time.Minute},
 	}
 	if len(t2ProviderTable) != len(want) {
 		t.Fatalf("provider table has %d rows, want %d (%s)", len(t2ProviderTable), len(want), t2SupportedProviders())
@@ -831,5 +833,46 @@ func TestT2TeardownWindowExceedsTheDeployProvidersOwnCeilings(t *testing.T) {
 			t.Errorf("%s reserves only %s of the process deadline for teardown, want at least %s\n  %s",
 				cloud, reserved, minManagedWindow, b.Describe())
 		}
+	}
+}
+
+// TestFloorOnlyCloudsAreDeclared holds the floor-only exclusion to the place the money is. A cloud
+// in t2FloorOnly is skipped by every per-cloud test of the heavier dimensions, which is only honest
+// while nothing can run those dimensions on it: so each one must be a real table row with a stated
+// reason, and the nightly's provider gate must refuse every dimension but the floor for it before
+// anything is built or bought. Deleting that refusal from the workflow reds this test.
+func TestFloorOnlyCloudsAreDeclared(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(e2ePackageDir(t), "..", "..", ".github", "workflows", "e2e-nightly.yml"))
+	if err != nil {
+		t.Fatalf("read e2e-nightly.yml: %v", err)
+	}
+	wf := string(raw)
+	gate := strings.Index(wf, "name: Gate on the provider secret")
+	if gate < 0 {
+		t.Fatal("e2e-nightly.yml has no provider gate step — the floor-only refusal cannot be located")
+	}
+	for cloud, why := range t2FloorOnly {
+		if _, ok := t2LookupProvider(cloud); !ok {
+			t.Errorf("t2FloorOnly names %q, which is not in t2ProviderTable", cloud)
+		}
+		if strings.TrimSpace(why) == "" {
+			t.Errorf("t2FloorOnly[%q] carries no reason", cloud)
+		}
+		arm := regexp.MustCompile(`(?ms)^\s*` + regexp.QuoteMeta(cloud) + `\)(.*?);;`).FindStringSubmatch(wf[gate:])
+		if arm == nil {
+			t.Errorf("the provider gate has no `%s)` arm", cloud)
+			continue
+		}
+		if !strings.Contains(arm[1], `"$DIMENSION" != "floor"`) || !strings.Contains(arm[1], "exit 1") {
+			t.Errorf("the provider gate's `%s)` arm does not refuse a non-floor dimension (want a `\"$DIMENSION\" != \"floor\"` test that exits 1) — a heavier run would reach a cloud the harness has no columns for", cloud)
+		}
+	}
+	for _, name := range t2FullSurfaceProviderNames() {
+		if _, floorOnly := t2FloorOnly[name]; floorOnly {
+			t.Errorf("t2FullSurfaceProviderNames returned floor-only %q", name)
+		}
+	}
+	if len(t2FullSurfaceProviderNames())+len(t2FloorOnly) != len(t2ProviderTable) {
+		t.Errorf("full-surface (%d) + floor-only (%d) != table (%d)", len(t2FullSurfaceProviderNames()), len(t2FloorOnly), len(t2ProviderTable))
 	}
 }

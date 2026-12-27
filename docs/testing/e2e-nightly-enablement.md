@@ -66,6 +66,7 @@ descriptions. Check the workflow, not the prose — an output that named a varia
 | **azure** | `infra/azure-e2e` | `E2E_AZURE_CLIENT_ID` var | `E2E_AZURE_TENANT_ID`, `E2E_AZURE_SUBSCRIPTION_ID`, `ALETHIA_E2E_AZURE_ADMIN_GROUP_OBJECT_ID` vars |
 | **alibaba** | `infra/alibaba-e2e` | `E2E_ALIBABA_ROLE_ARN` var | `E2E_ALIBABA_OIDC_PROVIDER_ARN` var |
 | **hetzner** | *(none — token auth)* | `HCLOUD_TOKEN` **secret** | — |
+| **civo** | *(none — token auth)* | `CIVO_TOKEN` **secret** | — *(dispatch-only, floor only; see [civo](#civo))* |
 
 All the managed-cloud handles are repo **variables**, not secrets: an OIDC/WIF provider name, a client
 id, a role ARN. None is sensitive, and none is a long-lived credential — that is the point. Hetzner is
@@ -117,6 +118,25 @@ No stack — set the **`HCLOUD_TOKEN` repo secret**.
 > **The Hetzner account is shared with production.** Teardown is guaranteed and label-scoped, but this
 > is the one cloud where a sweeper bug can touch prod resources. Treat the kill-drill as mandatory, not
 > a formality.
+
+### civo
+
+No stack — set the **`CIVO_TOKEN` repo secret** (the Civo API key). Civo has no OIDC, so like
+Hetzner its ceiling is a token.
+
+Civo is `hidden` in the catalog, so its leg is **dispatch-only** (below) and proves the **floor
+only**: the gate refuses any other dimension before anything is built. Its spend control is
+`ALETHIA_SPEND_CIVO_NODE_SIZES`, a node-size allowlist (default `g4s.kube.small,g4s.kube.medium`;
+widen it with the `E2E_CIVO_NODE_SIZES` variable). The floor provisions one `g4s.kube.medium` node in
+`FRA1`; the template's hand-run floor proof of 2026-12-27 cost about USD 0.10 an hour of cluster.
+
+The teardown guarantee is `scripts/e2e/civo-cleanup.sh`, scoped to the run's exact cluster name. It
+also deletes the run's PersistentVolumeClaim volumes, which Civo keeps after the cluster is gone and
+which block the network delete.
+
+> **The Civo account has a personal card behind its credit.** A scheduled civo leg would also wait
+> for `vars.E2E_CIVO_NIGHTLY_ARMED == 1` (rule R7 of the spend guard), but no schedule reaches civo
+> while it is hidden. Dispatch it alone, watch it, and confirm the account is empty afterwards.
 
 ## Cross-cutting configuration
 
@@ -212,12 +232,13 @@ nightly that means three things, and the spend guard checks each:
 - It **keeps its spend control**, and its leg names it in `ALETHIA_ENABLE_HIDDEN_CLOUDS`, the setting
   that re-enables a hidden cloud for one process. No scheduled leg may set that.
 
-`alibaba` is in this state. A manual `alibaba` dispatch still resolves its gate
-(`E2E_ALIBABA_ROLE_ARN`) exactly as before; what changed is that nothing starts one overnight.
+`civo` is in this state (#10057). A hidden cloud qualifies when the catalog lists it as
+provisionable, or when a project template exists for it under `infra/templates/project/`, as civo's
+does. `alibaba` was in this state until 2026-12-10.
 
-The verdict table in a scheduled run's summary still prints an `alibaba` row, as `SKIP`:
-`scripts/e2e/nightly-rollup.sh` carries its own provider list and does not yet read the catalog.
-Read that row as "not scheduled", not as an unwired gate.
+The verdict table scores only the clouds the catalog offers (`scripts/e2e/nightly-rollup.sh` reads
+them through `scripts/e2e/lib/offered-clouds.sh`), so a hidden cloud's dispatch is judged by its own
+leg and its teardown verification, not by a row in that table.
 
 To put a hidden cloud back on the schedule: mark it `available` in the catalog, add it to the last
 literal of the matrix `provider:` expression, and remove its `ALETHIA_ENABLE_HIDDEN_CLOUDS` branch.

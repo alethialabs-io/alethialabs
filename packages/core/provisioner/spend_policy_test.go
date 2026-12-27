@@ -46,6 +46,12 @@ func TestSpendPolicyBlock(t *testing.T) {
 			map[string]any{"payment_type": payment, "instance_type": "Basic"}, map[string]any{})
 	}
 
+	civoCap := SpendPolicy{CivoNodeSizes: []string{"g4s.kube.small", "g4s.kube.medium"}}
+	civoCluster := func(size string, a tfjson.Actions) *tfjson.ResourceChange {
+		return rc("civo_kubernetes_cluster", "civo_kubernetes_cluster.this", a,
+			map[string]any{"pools": []any{map[string]any{"size": size, "node_count": 1}}}, map[string]any{"pools": []any{map[string]any{}}})
+	}
+
 	tests := []struct {
 		name        string
 		plan        *tfjson.Plan
@@ -87,7 +93,23 @@ func TestSpendPolicyBlock(t *testing.T) {
 		{name: "an existing subscription left alone is not refused", plan: planOf(crEE("Subscription", actNoop)), policy: prepaid, wantBlocked: false},
 		{name: "the prepaid check reads only alicloud resources", plan: planOf(rc("aws_instance", "aws_instance.x", actCreate, map[string]any{"payment_type": "Subscription"}, nil)), policy: prepaid, wantBlocked: false},
 
+		// Civo node-size cap — red.
+		{name: "a cluster pool above the cap is refused", plan: planOf(civoCluster("g4s.kube.xlarge", actCreate)), policy: civoCap, wantBlocked: true, wantMsgHas: `"g4s.kube.xlarge"`},
+		{name: "a separate node pool above the cap is refused", plan: planOf(rc("civo_kubernetes_node_pool", "civo_kubernetes_node_pool.x", actCreate, map[string]any{"size": "g4c.kube.large"}, map[string]any{})), policy: civoCap, wantBlocked: true, wantMsgHas: `"g4c.kube.large"`},
+		{name: "an update into a bigger pool is refused", plan: planOf(civoCluster("g4s.kube.large", actUpdate)), policy: civoCap, wantBlocked: true, wantMsgHas: "pools[0]"},
+		{name: "a pool size unknown until apply is refused", plan: planOf(rc("civo_kubernetes_cluster", "civo_kubernetes_cluster.this", actCreate, map[string]any{"pools": []any{map[string]any{}}}, map[string]any{"pools": []any{map[string]any{"size": true}}})), policy: civoCap, wantBlocked: true, wantMsgHas: "not known until apply"},
+		{name: "a pools block unknown until apply is refused", plan: planOf(rc("civo_kubernetes_cluster", "civo_kubernetes_cluster.this", actCreate, map[string]any{}, map[string]any{"pools": true})), policy: civoCap, wantBlocked: true, wantMsgHas: "not known until apply"},
+		{name: "a cluster with no pools is refused", plan: planOf(rc("civo_kubernetes_cluster", "civo_kubernetes_cluster.this", actCreate, map[string]any{}, map[string]any{})), policy: civoCap, wantBlocked: true, wantMsgHas: "no readable pools"},
+		{name: "a pool with no size is refused", plan: planOf(rc("civo_kubernetes_cluster", "civo_kubernetes_cluster.this", actCreate, map[string]any{"pools": []any{map[string]any{"node_count": 1}}}, map[string]any{})), policy: civoCap, wantBlocked: true, wantMsgHas: "no readable size"},
+		// Civo node-size cap — green.
+		{name: "the floor size is allowed", plan: planOf(civoCluster("g4s.kube.small", actCreate)), policy: civoCap, wantBlocked: false},
+		{name: "civo size match ignores case", plan: planOf(civoCluster("G4S.KUBE.MEDIUM", actCreate)), policy: civoCap, wantBlocked: false},
+		{name: "deleting an oversize civo cluster is not refused", plan: planOf(civoCluster("g4s.kube.xlarge", actDestroy)), policy: civoCap, wantBlocked: false},
+		{name: "the civo cap reads only civo pools", plan: planOf(rc("civo_firewall", "civo_firewall.this", actCreate, map[string]any{"size": "huge"}, nil)), policy: civoCap, wantBlocked: false},
+
 		// A control that is off does not fire on the other cloud's shape.
+		{name: "civo cap alone ignores an oversize hetzner server", plan: planOf(server("ccx63", actCreate)), policy: civoCap, wantBlocked: false},
+		{name: "hetzner cap alone ignores an oversize civo pool", plan: planOf(civoCluster("g4s.kube.xlarge", actCreate)), policy: capPolicy, wantBlocked: false},
 		{name: "cap alone ignores a subscription", plan: planOf(crEE("Subscription", actCreate)), policy: capPolicy, wantBlocked: false},
 		{name: "prepaid alone ignores an oversize server", plan: planOf(server("ccx63", actCreate)), policy: prepaid, wantBlocked: false},
 	}
@@ -118,5 +140,8 @@ func TestSpendPolicyEnabled(t *testing.T) {
 	}
 	if !(SpendPolicy{RefusePrepaid: true}).Enabled() {
 		t.Error("RefusePrepaid must enable the policy")
+	}
+	if !(SpendPolicy{CivoNodeSizes: []string{"g4s.kube.small"}}).Enabled() {
+		t.Error("a civo node-size cap must enable the policy")
 	}
 }

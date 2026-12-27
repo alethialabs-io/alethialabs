@@ -26,21 +26,27 @@ import (
 //     prepaid billing mode (`payment_type = "Subscription"` or `instance_charge_type = "PrePaid"`).
 //     A monthly-USD ceiling cannot see a prepaid resource at all: the money goes at purchase, and
 //     a teardown does not reliably return it (see modules/cr/main.tf, #2333).
+//   - CivoNodeSizes caps the Civo node shape. Every node pool that the plan creates or updates —
+//     the `pools` block of a `civo_kubernetes_cluster` and every `civo_kubernetes_node_pool` — must
+//     name one of these sizes. Infracost has no Civo pricing, so this is the only pre-apply control
+//     a Civo run has. Like the Hetzner cap it is an ALLOWLIST, and an unreadable size is refused.
 //
-// The zero value disables both checks. That is the default, so a real customer apply is never
-// affected. The e2e workflow opts in per cloud through ALETHIA_SPEND_HCLOUD_SERVER_TYPES and
-// ALETHIA_SPEND_REFUSE_PREPAID, and scripts/check-e2e-spend-guard.mjs fails CI when a cloud in
+// The zero value disables every check. That is the default, so a real customer apply is never
+// affected. The e2e workflow opts in per cloud through ALETHIA_SPEND_HCLOUD_SERVER_TYPES,
+// ALETHIA_SPEND_REFUSE_PREPAID and ALETHIA_SPEND_CIVO_NODE_SIZES, and scripts/check-e2e-spend-guard.mjs fails CI when a cloud in
 // the scheduled matrix has neither this control nor a cost ceiling.
 type SpendPolicy struct {
 	// HcloudServerTypes is the allowlist of Hetzner server types. Empty disables the check.
 	HcloudServerTypes []string `json:"hcloud_server_types,omitempty"`
 	// RefusePrepaid refuses prepaid Alibaba resources. False disables the check.
 	RefusePrepaid bool `json:"refuse_prepaid,omitempty"`
+	// CivoNodeSizes is the allowlist of Civo Kubernetes node sizes. Empty disables the check.
+	CivoNodeSizes []string `json:"civo_node_sizes,omitempty"`
 }
 
 // Enabled reports whether any check in the policy is switched on.
 func (p SpendPolicy) Enabled() bool {
-	return len(p.HcloudServerTypes) > 0 || p.RefusePrepaid
+	return len(p.HcloudServerTypes) > 0 || p.RefusePrepaid || len(p.CivoNodeSizes) > 0
 }
 
 // prepaidBilling lists, per billing attribute, the values that mean "paid up front". Matched
@@ -84,6 +90,9 @@ func spendPolicyBlock(plan *tfjson.Plan, p SpendPolicy) (bool, string) {
 		if p.RefusePrepaid && strings.HasPrefix(rc.Type, "alicloud_") {
 			findings = append(findings, prepaidFindings(rc.Address, after)...)
 		}
+		if len(p.CivoNodeSizes) > 0 {
+			findings = append(findings, civoNodeSizeFindings(rc.Type, rc.Address, after, unknown, p.CivoNodeSizes)...)
+		}
 	}
 	if len(findings) == 0 {
 		return false, ""
@@ -123,4 +132,55 @@ func prepaidFindings(address string, after map[string]any) []string {
 		}
 	}
 	return out
+}
+
+// civoNodeSizeFindings returns one refusal message for each Civo node pool whose size is outside
+// the allowlist, or cannot be read. A `civo_kubernetes_cluster` carries its pools as a `pools`
+// block list; a `civo_kubernetes_node_pool` carries one `size`. Every other type returns nil.
+func civoNodeSizeFindings(typ, address string, after, unknown map[string]any, allowed []string) []string {
+	switch typ {
+	case "civo_kubernetes_node_pool":
+		if f := civoSizeFinding(address, after, unknown, allowed); f != "" {
+			return []string{f}
+		}
+		return nil
+	case "civo_kubernetes_cluster":
+		if isUnknown, _ := unknown["pools"].(bool); isUnknown {
+			return []string{fmt.Sprintf("%s has pools that are not known until apply, so their sizes cannot be checked against the cap %v", address, allowed)}
+		}
+		pools, _ := after["pools"].([]any)
+		if len(pools) == 0 {
+			return []string{fmt.Sprintf("%s has no readable pools block, so its node size cannot be checked against the cap %v", address, allowed)}
+		}
+		unknownPools, _ := unknown["pools"].([]any)
+		var out []string
+		for i, raw := range pools {
+			pool, _ := raw.(map[string]any)
+			var poolUnknown map[string]any
+			if i < len(unknownPools) {
+				poolUnknown, _ = unknownPools[i].(map[string]any)
+			}
+			if f := civoSizeFinding(fmt.Sprintf("%s.pools[%d]", address, i), pool, poolUnknown, allowed); f != "" {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// civoSizeFinding returns a refusal message when one pool's `size` is outside the allowlist, or
+// cannot be read. It returns "" when the size is allowed.
+func civoSizeFinding(address string, after, unknown map[string]any, allowed []string) string {
+	if isUnknown, _ := unknown["size"].(bool); isUnknown {
+		return fmt.Sprintf("%s has a size that is not known until apply, so it cannot be checked against the cap %v", address, allowed)
+	}
+	got, _ := after["size"].(string)
+	if got == "" {
+		return fmt.Sprintf("%s has no readable size, so it cannot be checked against the cap %v", address, allowed)
+	}
+	if slices.Contains(allowed, strings.ToLower(strings.TrimSpace(got))) {
+		return ""
+	}
+	return fmt.Sprintf("%s uses node size %q, which is outside the cap %v (ALETHIA_SPEND_CIVO_NODE_SIZES)", address, got, allowed)
 }

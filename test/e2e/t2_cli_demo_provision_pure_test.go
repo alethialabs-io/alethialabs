@@ -174,7 +174,7 @@ func cliDemoConnectorFlagNames(t *testing.T, provider string) []string {
 // nobody had written; this says so first, for free.
 func TestCLIDemoConnectorBeatIsPerCloud(t *testing.T) {
 	beat := cliDemoBeatByID(t, "connector")
-	providers := t2ProviderNames()
+	providers := t2FullSurfaceProviderNames() // floor-only clouds never run the CLI demo (t2FloorOnly)
 	if len(providers) < 2 {
 		t.Fatalf("t2ProviderTable holds %d provider(s) — there is no cloud axis to vary, and this test "+
 			"would pass having compared nothing", len(providers))
@@ -211,7 +211,7 @@ func TestCLIDemoConnectorBeatIsPerCloud(t *testing.T) {
 // A flag genuinely shared by two clouds (aws and alibaba both take `--role-arn`) is not a borrowing,
 // so a name that appears in the row under test is never held against it.
 func TestCLIDemoConnectorRowsDoNotBorrowAnotherCloudsFlag(t *testing.T) {
-	providers := t2ProviderNames()
+	providers := t2FullSurfaceProviderNames() // floor-only clouds never run the CLI demo (t2FloorOnly)
 	if len(providers) < 2 {
 		t.Fatalf("only %d provider(s) — nothing to cross-check", len(providers))
 	}
@@ -250,7 +250,7 @@ func TestCLIDemoConnectorRowsDoNotBorrowAnotherCloudsFlag(t *testing.T) {
 // would refuse every dispatch and read as "there is nothing to run here" rather than as a broken
 // table. A guard's all-clear and its all-stop must both be reachable, or neither carries a signal.
 func TestCLIDemoIssuerTrustAnswersForEveryCloud(t *testing.T) {
-	providers := t2ProviderNames()
+	providers := t2FullSurfaceProviderNames() // floor-only clouds never run the CLI demo (t2FloorOnly)
 	if len(providers) == 0 {
 		t.Fatal("no providers — this test compared nothing")
 	}
