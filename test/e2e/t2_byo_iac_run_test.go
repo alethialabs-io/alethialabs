@@ -77,6 +77,14 @@ func runT2ByoIac(t *testing.T, ctx context.Context, cp *ControlPlane, p byoIacPa
 		return
 	}
 
+	if reason, skip := byoIacFloorOnlySkip(p.provider); skip {
+		t.Logf("byo-iac: SKIPPED on %s — %s", p.provider, reason)
+		if sp := os.Getenv(envByoIacSummary); sp != "" {
+			_ = writeByoIacSummary(sp, ByoIacSummary{Enabled: false, Provider: p.provider, Verdict: "byo-iac: skipped (floor-only cloud)"})
+		}
+		return
+	}
+
 	summary := &ByoIacSummary{Enabled: true, Provider: p.provider}
 	defer func() {
 		summary.Verdict = byoIacSummaryVerdict(*summary)
