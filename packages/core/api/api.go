@@ -967,6 +967,24 @@ func (c *Client) CancelJob(jobID string) error {
 	return c.doPost(endpoint, nil, nil)
 }
 
+// JobRerun is POST /api/cli/jobs/{id}/rerun: the job queued to run the original again.
+type JobRerun struct {
+	ID      string `json:"id"`
+	RerunOf string `json:"rerun_of"`
+}
+
+// RerunJob runs job jobID again, as the Jobs page's Re-plan does: a plan is planned again against
+// the same environment. A deploy is not run again (the control plane answers 409: plan again), and
+// nothing here applies, approves or destroys.
+func (c *Client) RerunJob(jobID string) (*JobRerun, error) {
+	endpoint := fmt.Sprintf("%s/cli/jobs/%s/rerun", c.baseURL, url.PathEscape(jobID))
+	var out JobRerun
+	if err := c.doPost(endpoint, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // --- Runners ---
 
 func (c *Client) GetRunners() ([]Runner, error) {

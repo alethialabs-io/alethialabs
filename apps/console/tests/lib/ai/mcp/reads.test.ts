@@ -354,7 +354,7 @@ describe("get_resource", () => {
 		const created = new Date("2026-11-24T10:00:00.000Z");
 		const getJob = vi.fn(async (id: string) =>
 			id === "j1"
-				? { id: "j1", type: "PLAN", status: "SUCCESS", error: null, project_id: "p1", created_at: created, completed_at: null }
+				? { id: "j1", type: "PLAN", status: "SUCCESS", error: null, project_id: "p1", environment_id: "e1", created_at: created, completed_at: null }
 				: { error: "Job not found." },
 		);
 		const getJobConnections = vi.fn(async () => null);
@@ -366,6 +366,7 @@ describe("get_resource", () => {
 				status: "SUCCESS",
 				error: null,
 				project_id: "p1",
+				environment_id: "e1",
 				created_at: "2026-11-24T10:00:00.000Z",
 				completed_at: null,
 			},
@@ -383,6 +384,7 @@ describe("get_resource", () => {
 			status: "FAILED",
 			error: "boom",
 			project_id: "p1",
+			environment_id: "e1",
 			created_at: new Date("2026-11-24T10:05:00.000Z"),
 			completed_at: null,
 		}));

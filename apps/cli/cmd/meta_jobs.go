@@ -53,6 +53,17 @@ var metaJobs = []cmdmeta.Meta{
 			{Cmd: "alethia jobs cancel --latest --dry-run", Note: "Show which job would be cancelled and cancel nothing."},
 		},
 	},
+	// Queues a new job (a plan, planned again); it never applies, approves or destroys, and each
+	// call queues another plan, so it is neither destructive nor idempotent.
+	{
+		Path: "alethia jobs rerun", Mutates: true,
+		DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia jobs rerun --latest", Note: "Plan again from the newest failed or cancelled job."},
+			{Cmd: "alethia jobs rerun --latest --type PLAN --project web", Note: "Re-plan the newest failed or cancelled plan of the project web."},
+			{Cmd: "alethia jobs rerun --latest --dry-run", Note: "Show which job would be run again and queue nothing."},
+		},
+	},
 	{Path: "alethia cluster", Group: groupInspect},
 	{
 		Path: "alethia cluster list", Idempotent: true, Output: cmdmeta.OutputTable,

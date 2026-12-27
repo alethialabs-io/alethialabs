@@ -41,7 +41,7 @@ rules and refusal codes.
 | Tool | Scope | Arguments | Returns |
 | --- | --- | --- | --- |
 | `scan_repo` | `plan` | `repo`, `idempotency_key` | The `job_id` of a scan of a repository. The repository is never run. |
-| `plan` | `plan` | `project_id`, `environment_id`, `destroy` (optional), `idempotency_key` | The `job_id` of a plan, or with `destroy: true` of a teardown. It changes nothing. |
+| `plan` | `plan` | `project_id`, `environment_id`, `destroy` (optional), `idempotency_key` | The `job_id` of a plan, or with `destroy: true` of a teardown. It changes nothing. To re-plan a failed or cancelled plan, pass the `project_id` and `environment_id` that `get_resource` returns for the job. |
 | `cancel_job` | `plan` | `job_id` | The job's status after the cancel. |
 | `send_feedback` | none | `text`, `missing_capability` (optional) | Whether the team received it (`false` when self-managed). |
 

@@ -85,6 +85,7 @@
     "alethia jobs get",
     "alethia jobs list",
     "alethia jobs logs",
+    "alethia jobs rerun",
     "alethia license check",
     "alethia license status",
     "alethia login",
