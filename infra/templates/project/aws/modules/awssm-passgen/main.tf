@@ -1,40 +1,53 @@
-resource "random_password" "password" {
-  for_each         = { for secret in var.custom_secrets : secret.secret_name => secret if !lookup(secret, "manual", false) }
-  length           = each.value.length
-  special          = lookup(each.value, "special", false)
-  override_special = lookup(each.value, "override_special", null)
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
 
-  # TWO ways to ask for the same rotation handle, and until #4320 only one of them was read.
-  #
-  # `var.secret_keepers` is a map keyed by secret name (the root's `custom_secret_keepers`); the
-  # `keepers` attribute on the secret object itself is the per-secret form, and it is declared by
-  # the root AND by this module's own `custom_secrets` type — so a caller could set it, it type-
-  # checked, and `random_password` never saw it. A rotation the caller asked for did not happen.
-  #
-  # Merged rather than chosen: the per-secret attribute is the more specific of the two, so it wins
-  # a key collision. It is `optional(map(string))` with no default, hence null-guarded rather than
-  # passed to `merge` directly — `merge(x, null)` is an error. Unset on both sides is `{}`, which is
-  # exactly what this line produced before, so no existing secret's keeper set changes.
-  keepers = merge(
-    lookup(var.secret_keepers, each.key, {}),
-    each.value.keepers == null ? {} : each.value.keepers,
-  )
+locals {
+  # What a manual secret stores until an operator replaces it.
+  manual_placeholder = "editme"
+
+  # Keyed by secret_name. The key is the instance key of every resource below.
+  secrets = { for s in var.custom_secrets : s.secret_name => s }
+
+  # The first value of each secret: an explicit value, else the placeholder for a manual secret,
+  # else the generated password. An empty explicit value counts as not given.
+  first_values = {
+    for name, s in local.secrets : name => (
+      s.value != null && s.value != "" ? s.value : (
+        s.manual ? local.manual_placeholder : random_password.password[name].result
+      )
+    )
+  }
 }
 
+# A password for every secret that is not manual. One is generated even when the entry also gives
+# an explicit value, so that giving or removing a value never adds or removes an instance here.
+resource "random_password" "password" {
+  for_each = { for name, s in local.secrets : name => s if !s.manual }
+
+  length           = each.value.length
+  special          = each.value.special
+  override_special = each.value.override_special
+  keepers          = merge(lookup(var.secret_keepers, each.key, {}), each.value.keepers)
+}
+
+# No recovery window: destroying an environment frees its secret names at once, so the environment
+# can be created again under the same names. The account's default Secrets Manager key encrypts.
 resource "aws_secretsmanager_secret" "secret" {
-  for_each                = { for secret in var.custom_secrets : secret.secret_name => secret }
-  name                    = "${var.secret_name_prefix}${each.value.secret_name}${var.secret_name_suffix}"
+  for_each = local.secrets
+
+  name                    = "${var.secret_name_prefix}${each.key}${var.secret_name_suffix}"
   recovery_window_in_days = 0
 }
 
+# The first value, written once as one version of the secret.
+#
+# This resource follows the single version it wrote, by that version's id. For a manual secret the
+# placeholder version is written once; a value set later by an operator is a newer version and is
+# left alone. The placeholder is a constant and the version's staging labels are left to Secrets
+# Manager, so neither is set from an input here (module_secrets.tftest.hcl checks both).
 resource "aws_secretsmanager_secret_version" "version" {
-  for_each = { for secret in var.custom_secrets : secret.secret_name => secret }
+  for_each = local.secrets
 
-  secret_id = aws_secretsmanager_secret.secret[each.key].id
-  secret_string = coalesce(
-    lookup(each.value, "value", null),
-    lookup(each.value, "manual", false) ? "editme" : null,
-    try(random_password.password[each.key].result, null)
-  )
+  secret_id     = aws_secretsmanager_secret.secret[each.key].id
+  secret_string = local.first_values[each.key]
 }
-
