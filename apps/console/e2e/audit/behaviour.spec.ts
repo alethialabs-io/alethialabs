@@ -67,6 +67,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Browser, type BrowserContext } from "@playwright/test";
 import { closeDb, orgIdBySlug } from "../helpers/db";
+import { seedAccessChangeRequest } from "../helpers/seed";
 import { seedFilterFixtures } from "../helpers/seed-filters";
 import {
 	behaviourControl,
@@ -274,6 +275,8 @@ test.beforeAll(async ({ browser }, testInfo) => {
 			const { orgSlug } = await signUpWithRetry(page, (i) => `e2e-audit-behaviour-${stamp}-${i}@alethia.test`, 3, "audit/B");
 			const owner = await resolveOwner(orgSlug);
 			const fixtures = await seedFilterFixtures(owner);
+			// The access change review needs a request; the filter fixtures write approvals but none.
+			const accessChange = await seedAccessChangeRequest(owner);
 			await signup.storageState({ path: STORAGE_FILE });
 			state = {
 				createdAt: Date.now(),
@@ -285,6 +288,8 @@ test.beforeAll(async ({ browser }, testInfo) => {
 					projectSlug: fixtures.project.slug,
 					jobId: fixtures.jobIds[0],
 					supportCaseId: fixtures.supportCaseIds[0],
+					approvalId: fixtures.approvalIds[0],
+					accessChangeId: accessChange.id,
 				},
 			};
 			saveState();
