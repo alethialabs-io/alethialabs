@@ -204,7 +204,7 @@ describe("an expired signed link (#8042)", () => {
 		await booted();
 		fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
 		await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/start the connection again from your app/i));
-		expect(screen.getByRole("alert").textContent).not.toMatch(/couldn't send the code/);
+		expect(screen.getByRole("alert").textContent).not.toMatch(/couldn't send the code/i);
 		expect(h.sendVerificationOtp).not.toHaveBeenCalled();
 	});
 });

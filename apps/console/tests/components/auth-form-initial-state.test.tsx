@@ -62,7 +62,7 @@ describe("AuthForm — the ?provider= hint", () => {
 		render(<AuthForm mode="login" />);
 
 		// The form's own sentence, naming the provider by its label — never the server's text (A-08).
-		expect(await screen.findByText("We couldn't start sign-in with GitHub — try again.")).toBeTruthy();
+		expect(await screen.findByText("Couldn't start sign-in with GitHub. Try again.")).toBeTruthy();
 		expect(screen.queryByText("nope")).toBeNull();
 		expect(screen.getByRole("button", { name: /^GitHub/ })).not.toBeDisabled();
 	});

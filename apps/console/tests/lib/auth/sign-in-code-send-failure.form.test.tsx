@@ -73,7 +73,7 @@ describe("AuthForm — a sign-in code that was not sent (#6109)", () => {
 
 		const alert = await screen.findByRole("alert");
 		// The form owns this copy; it is not whatever text the response carried.
-		expect(alert.textContent).toBe("We couldn't send the code — try again.");
+		expect(alert.textContent).toBe("Couldn't send the code. Try again.");
 		expect(screen.queryByText(/we sent a 6-digit code/i)).toBeNull();
 		expect(screen.getByRole("button", { name: /continue with email/i })).toBeTruthy();
 	});
