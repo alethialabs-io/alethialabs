@@ -286,7 +286,7 @@ export function PaymentMethodsCard() {
 			<SettingsSection
 				title={t("title")}
 				action={
-					<Button size="sm" onClick={openAddCard} disabled={addIntent.isPending || cards === null}>
+					<Button size="sm" onClick={openAddCard} disabled={cards === null} pending={addIntent.isPending}>
 						<Plus size={14} />
 						{addIntent.isPending ? t("loading") : t("add")}
 					</Button>

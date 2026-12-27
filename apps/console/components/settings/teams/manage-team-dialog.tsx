@@ -157,7 +157,8 @@ export function ManageTeamDialog({
 							<Button
 								size="sm"
 								onClick={() => add.submit({ userId: selected })}
-								disabled={!selected || add.isPending}
+								disabled={!selected}
+								pending={add.isPending}
 							>
 								{add.isPending ? t("adding") : t("add")}
 							</Button>

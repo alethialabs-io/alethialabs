@@ -26,6 +26,9 @@
 //       path has a segment ending in Toast, Failed, Error or Errors. One finding per string.
 //   F6  a `<Button` whose `disabled={…}` reads `isPending` and that has no `pending` prop: a button that
 //       goes grey with no motion and no verb (the extension of check:no-adhoc-spinner the spec names).
+//       Not a finding: a button labelled by one dismiss word (Cancel, Back, Discard, Dismiss, Keep
+//       editing, Not now — as a literal, a `t("…cancel")` key or a member path), read from its
+//       `aria-label`, `title` or children. It holds still while the action beside it runs.
 //
 // WHAT IS DELIBERATELY NOT MATCHED, so nobody reads this as more than it is (SPEC §7 "Stated limits"):
 //   · whether a result is visible on screen. F2 forces `outcome: { on: "screen" }` or `on: "elsewhere"`
@@ -37,6 +40,8 @@
 //     non-conforming, because the key cannot be read; that is the conservative answer, not a parse;
 //   · F6 reads only `isPending` (TanStack's flag, and the name every caller uses for it). A disabled
 //     button driven by a differently-named boolean is not seen;
+//   · F6's dismiss exemption reads the LABEL, not what the button does: a Cancel that in fact submits
+//     would be exempt, and a dismiss button labelled by a sentence or an icon alone is still a finding;
 //   · tests, e2e, stories, `.d.ts`, and anything outside the scanned directories.
 // The comment stripper is the tokenizer from check-toast-raw-error.mjs (itself check-single-keydown's):
 // an apostrophe in JSX text can be misread as a quote, which can hide the rest of THAT line.
@@ -322,7 +327,52 @@ function attributeExpression(attrs, name) {
 	return null;
 }
 
-/** F6: offsets of `<Button` tags disabled by `isPending` with no `pending` prop. */
+/**
+ * A label that dismisses rather than acts: the last segment of a catalogue key or member path, or a
+ * literal word, that IS or STARTS one of these words at a camelCase boundary — `cancel`,
+ * `create.cancel`, `detail.cancelRename`, `LICENSE.cancel`, `back`, `discard`, `Cancel`. `backup`
+ * and `closeAccount` do not match: `backup` has no boundary, and `close` is not in the list on
+ * purpose, because "Close account" acts.
+ */
+const DISMISS_LABEL = /^(?:cancel|back|discard|dismiss|keepEditing|notNow)(?:[A-Z]\w*)?$/;
+
+/**
+ * The label a `<Button>` is named by, reduced to one word: its `aria-label`/`title` expression or
+ * its children, when either is a single `t("…")` call, a member path or a literal word. Null for
+ * anything else (an icon plus text, a ternary, a sentence), which is then not exempted.
+ */
+function buttonLabelWord(code, start, attrs) {
+	const raw = code.slice(start, start + attrs.length);
+	/** The word a single label expression reduces to, or null. */
+	const word = (text) => {
+		const e = text.trim();
+		const key = /^[\w$.]*\(\s*["'`]([\w.]+)["'`]\s*(?:,[^)]*)?\)$/.exec(e);
+		if (key) return key[1].split(".").pop();
+		const member = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/.exec(e);
+		if (member) return e.split(".").pop();
+		const literal = /^[A-Za-z]+$/.exec(e);
+		if (literal) return e.charAt(0).toLowerCase() + e.slice(1);
+		return null;
+	};
+	for (const name of ["aria-label", "title"]) {
+		const expr = attributeExpression(raw, name);
+		if (expr !== null) return word(expr);
+		const quoted = new RegExp(`(?<![\\w-])${name}\\s*=\\s*"([^"]*)"`).exec(raw);
+		if (quoted) return word(quoted[1]);
+	}
+	if (/\/\s*$/.test(attrs)) return null;
+	const end = code.indexOf("</Button>", start + attrs.length + 1);
+	if (end === -1) return null;
+	const children = code.slice(start + attrs.length + 1, end).trim();
+	const braced = /^\{([^{}]*)\}$/.exec(children);
+	return word(braced ? braced[1] : children);
+}
+
+/**
+ * F6: offsets of `<Button` tags disabled by `isPending` with no `pending` prop. A button whose label
+ * dismisses ({@link DISMISS_LABEL}) is not the action that is running: it goes still while the
+ * action runs, and motion on it would say the wrong thing, so it is not a finding.
+ */
 export function findSilentPendingButtons(code) {
 	const out = [];
 	for (const m of code.matchAll(BUTTON_OPEN)) {
@@ -331,6 +381,8 @@ export function findSilentPendingButtons(code) {
 		const disabled = attributeExpression(attrs, "disabled");
 		if (disabled === null || !/(?<![\w$])isPending(?![\w$])/.test(disabled)) continue;
 		if (/(?<![\w-])pending(?=[\s=/>]|$)/.test(depthZero(attrs))) continue;
+		const label = buttonLabelWord(code, m.index, attrs);
+		if (label !== null && DISMISS_LABEL.test(label)) continue;
 		out.push(m.index);
 	}
 	return out;
@@ -596,6 +648,18 @@ function selfTest() {
 		["a > in an attribute string", C, '<Button title="a > b" disabled={isPending}>Go</Button>', ["F6"]],
 		["pending only inside an expression", C, "<Button onClick={() => pending(1)} disabled={isPending}>Go</Button>", ["F6"]],
 		["ButtonGroup is not Button", C, "<ButtonGroup disabled={isPending}>x</ButtonGroup>", []],
+		["a Cancel beside the running action", C, '<Button variant="ghost" disabled={m.isPending} onClick={close}>\n  {t("cancel")}\n</Button>', []],
+		["a nested cancel key", C, '<Button disabled={m.isPending}>{t("create.cancel")}</Button>', []],
+		["a member-path cancel", C, "<Button disabled={m.isPending}>{LICENSE.cancel}</Button>", []],
+		["a literal Cancel", C, "<Button disabled={save.isPending}>\n  Cancel\n</Button>", []],
+		["Back and Discard", C, '<Button disabled={m.isPending}>{t("back")}</Button><Button disabled={m.isPending}>{t("discard")}</Button>', []],
+		["an icon button named cancel", C, '<Button aria-label={t("detail.cancelRename")} disabled={m.isPending}><X /></Button>', []],
+		["a quoted aria-label", C, '<Button aria-label="Cancel" disabled={m.isPending}><X /></Button>', []],
+		["backup is not back", C, '<Button disabled={m.isPending}>{t("backup")}</Button>', ["F6"]],
+		["close is not exempt", C, '<Button disabled={m.isPending}>{t("closeAccount")}</Button>', ["F6"]],
+		["a cancel inside a sentence is not a label", C, '<Button disabled={m.isPending}><X /> {t("cancel")}</Button>', ["F6"]],
+		["a ternary label still needs pending", C, '<Button disabled={m.isPending}>{m.isPending ? t("saving") : t("cancel")}</Button>', ["F6"]],
+		["a self-closing button has no label", C, "<Button disabled={m.isPending} />", ["F6"]],
 		["a .ts file has no JSX", L, "const s = '<Button disabled={isPending}>';", []],
 		// Scope
 		["a test file is out of scope", "apps/console/components/x.test.tsx", 'toast.success("x");', []],
