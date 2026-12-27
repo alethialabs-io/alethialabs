@@ -25,8 +25,11 @@ describe("snoozeChoices", () => {
 			const now = new Date(2026, 11, 21 + day, 23, 59);
 			for (const c of snoozeChoices(now)) {
 				const ahead = c.until.getTime() - now.getTime();
-				expect(ahead, c.id).toBeGreaterThan(0);
-				expect(ahead, c.id).toBeLessThanOrEqual(ALERT_SNOOZE_MAX_MS);
+				expect({ id: c.id, future: ahead > 0, withinMax: ahead <= ALERT_SNOOZE_MAX_MS }).toEqual({
+					id: c.id,
+					future: true,
+					withinMax: true,
+				});
 			}
 		}
 	});
