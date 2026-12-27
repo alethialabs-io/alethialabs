@@ -4,9 +4,10 @@ module "valey" {
 
   count = var.create_elasticache_valkey ? 1 : 0
 
-  aws_region   = var.region
-  environment  = var.environment
-  product_name = var.project_name
+  aws_region      = var.region
+  aws_region_code = local.aws_regions_short[var.region]
+  environment     = var.environment
+  product_name    = var.project_name
 
   vpc_id     = try(module.common_vpc[0].vpc_id, null) != null ? module.common_vpc[0].vpc_id : var.vpc_id
   subnet_ids = local.cache_subnet_ids

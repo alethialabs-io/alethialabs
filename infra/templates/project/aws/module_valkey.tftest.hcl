@@ -296,3 +296,198 @@ run "the_root_exports_the_valkey_endpoints_under_the_shared_names" {
     error_message = "The reader endpoint is exported under the shared name too."
   }
 }
+
+################################################################################
+# Outputs, overrides and plan-time checks of the module
+################################################################################
+
+run "the_module_reports_where_the_credentials_are" {
+  command = plan
+
+  module {
+    source = "./modules/valkey"
+  }
+
+  variables {
+    aws_region                       = "us-east-1"
+    environment                      = "production"
+    product_name                     = "alethia-nl"
+    vpc_id                           = "vpc-0123456789abcdef0"
+    subnet_ids                       = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    redis_allowed_security_group_ids = ["sg-0123456789abcdef0"]
+  }
+
+  assert {
+    condition = alltrue([
+      output.user_name == "ue1-production-alethia-nl-valkey-user",
+      output.user_group_id == "ue1-production-alethia-nl-valkey-grp",
+      output.secret_name == "ue1-production-alethia-nl-valkey-user",
+    ])
+    error_message = "The module reports the user, its group and the secret that holds the credentials."
+  }
+}
+
+run "without_a_user_the_credential_outputs_are_null" {
+  command = plan
+
+  module {
+    source = "./modules/valkey"
+  }
+
+  variables {
+    aws_region                       = "us-east-1"
+    environment                      = "production"
+    product_name                     = "alethia-nl"
+    vpc_id                           = "vpc-0123456789abcdef0"
+    subnet_ids                       = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    redis_allowed_security_group_ids = []
+    create_valkey_user_and_secret    = false
+  }
+
+  assert {
+    condition     = output.user_name == null && output.user_group_id == null && output.secret_name == null && output.secret_arn == null
+    error_message = "With no user there is no user, group or secret to report."
+  }
+}
+
+run "the_security_group_name_and_access_string_can_be_set" {
+  command = plan
+
+  module {
+    source = "./modules/valkey"
+  }
+
+  variables {
+    aws_region                       = "us-east-1"
+    environment                      = "staging"
+    product_name                     = "alethia-nl"
+    vpc_id                           = "vpc-0123456789abcdef0"
+    subnet_ids                       = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    redis_allowed_security_group_ids = []
+    security_group_name              = "ue1-staging-alethia-nl-valkey-sg"
+    user_access_string               = "on ~app:* +@read +@write"
+  }
+
+  assert {
+    condition     = aws_security_group.valkey_sg.name == "ue1-staging-alethia-nl-valkey-sg" && aws_security_group.valkey_sg.tags["Name"] == "ue1-staging-alethia-nl-valkey-sg"
+    error_message = "security_group_name names the group and its Name tag, so two caches can share a VPC."
+  }
+
+  assert {
+    condition     = aws_elasticache_user.valkey_user[0].access_string == "on ~app:* +@read +@write"
+    error_message = "user_access_string reaches the cache user."
+  }
+}
+
+run "a_cache_name_over_40_characters_is_refused_at_plan_time" {
+  command = plan
+
+  module {
+    source = "./modules/valkey"
+  }
+
+  variables {
+    aws_region                       = "us-east-1"
+    environment                      = "production"
+    product_name                     = "a-product-name-that-is-too-long"
+    vpc_id                           = "vpc-0123456789abcdef0"
+    subnet_ids                       = ["subnet-0123456789abcdef0"]
+    redis_allowed_security_group_ids = []
+    create_valkey_user_and_secret    = false
+  }
+
+  expect_failures = [aws_security_group.valkey_sg]
+}
+
+# 'ue1-production-alethia-nl2345-valkey' is 36 characters and fits; the user id adds five more.
+run "a_user_id_over_40_characters_is_refused_at_plan_time" {
+  command = plan
+
+  module {
+    source = "./modules/valkey"
+  }
+
+  variables {
+    aws_region                       = "us-east-1"
+    environment                      = "production"
+    product_name                     = "alethia-nl2345"
+    vpc_id                           = "vpc-0123456789abcdef0"
+    subnet_ids                       = ["subnet-0123456789abcdef0"]
+    redis_allowed_security_group_ids = []
+  }
+
+  expect_failures = [aws_elasticache_user.valkey_user]
+}
+
+run "a_region_without_a_code_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/valkey"
+  }
+
+  variables {
+    aws_region                       = "ap-southeast-7"
+    environment                      = "production"
+    product_name                     = "alethia-nl"
+    vpc_id                           = "vpc-0123456789abcdef0"
+    subnet_ids                       = ["subnet-0123456789abcdef0"]
+    redis_allowed_security_group_ids = []
+    create_valkey_user_and_secret    = false
+  }
+
+  expect_failures = [aws_security_group.valkey_sg]
+}
+
+run "a_caller_region_code_names_the_user" {
+  command = plan
+
+  module {
+    source = "./modules/valkey"
+  }
+
+  variables {
+    aws_region                       = "ap-southeast-7"
+    aws_region_code                  = "as7"
+    environment                      = "production"
+    product_name                     = "alethia-nl"
+    vpc_id                           = "vpc-0123456789abcdef0"
+    subnet_ids                       = ["subnet-0123456789abcdef0"]
+    redis_allowed_security_group_ids = []
+  }
+
+  assert {
+    condition     = output.user_name == "as7-production-alethia-nl-valkey-user"
+    error_message = "aws_region_code replaces the table lookup in every deployed name."
+  }
+}
+
+run "module_inputs_outside_their_allowed_values_are_refused" {
+  command = plan
+
+  module {
+    source = "./modules/valkey"
+  }
+
+  variables {
+    aws_region                       = "us-east-1"
+    environment                      = "production"
+    product_name                     = "alethia-nl"
+    vpc_id                           = "vpc-0123456789abcdef0"
+    subnet_ids                       = []
+    redis_allowed_security_group_ids = ["not-a-group"]
+    engine_version                   = "7.2"
+    snapshot_time                    = "5:00"
+    snapshot_retention_limit         = 36
+    secret_recovery_window_in_days   = 3
+  }
+
+  expect_failures = [
+    var.subnet_ids,
+    var.redis_allowed_security_group_ids,
+    var.engine_version,
+    var.snapshot_time,
+    var.snapshot_retention_limit,
+    var.secret_recovery_window_in_days,
+  ]
+}

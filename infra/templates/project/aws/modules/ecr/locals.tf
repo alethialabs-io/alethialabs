@@ -1,5 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
 locals {
-  aws_regions_short = {
+  # Short region codes. They are part of deployed names and tags, so an existing code never
+  # changes. `ap-south-1` is `as0`, not a typo.
+  region_codes = {
+    "af-south-1"     = "fs1"
     "ap-east-1"      = "ae1"
     "ap-northeast-1" = "an1"
     "ap-northeast-2" = "an2"
@@ -14,7 +20,6 @@ locals {
     "eu-west-1"      = "ew1"
     "eu-west-2"      = "ew2"
     "eu-west-3"      = "ew3"
-    "af-south-1"     = "fs1"
     "me-south-1"     = "ms1"
     "sa-east-1"      = "se1"
     "us-east-1"      = "ue1"
@@ -23,48 +28,49 @@ locals {
     "us-west-2"      = "uw2"
   }
 
-  name_string = "${local.aws_regions_short[var.aws_region]}-${var.environment}-${var.project_name}"
+  # Empty when the region has no code; the `repository_names` output refuses to plan then.
+  region_code = var.aws_region_code != null ? var.aws_region_code : lookup(local.region_codes, var.aws_region, "")
 
-  # What a repository gets when `ecr_repo_settings` does not name it: the project-wide defaults,
-  # which are the template's own and which every repository built before #1811 already has.
-  ecr_repo_defaults = {
-    immutable_tags         = var.ecr_repository_image_tag_mutability == "IMMUTABLE"
-    vulnerability_scanning = var.ecr_repository_image_scan_on_push
+  name_tag = "${local.region_code}-${var.environment}-${var.project_name}"
+
+  # Deployed repository names. A changed name replaces the repository and loses its images.
+  repository_names = {
+    for key, base in var.ecr_names_map :
+    key => var.ecr_prefix_with_projectname ? "${var.project_name}-${base}" : base
   }
 
-  # One entry per repository: the base name, plus the two switches resolved against those defaults.
-  #
-  # `merge` and not a per-attribute `try(var.ecr_repo_settings[k].immutable_tags, …)`, deliberately.
-  # The offer-parity carrier probe counts a read of `.immutable_tags` anywhere in a `locals`, `module`
-  # or `resource` block on this chain, so resolving attribute-by-attribute HERE would satisfy the
-  # probe from this file — and ecr.tf could then hardcode the argument and still measure as carried.
-  # Written this way, the one and only `.immutable_tags` read on the chain is the one in ecr.tf that
-  # actually reaches the repository, so hardcoding it is caught. (Checked: `output` blocks are not
-  # scanned, which is why outputs.tf may spell the attribute freely.)
-  #
-  # An entry present in the map always carries BOTH attributes — the object type's `optional(bool,
-  # true)` fills whichever the caller omitted — so naming a repository at all opts it out of the
-  # project-wide defaults for both switches.
-  ecr_input = var.ecr_create_repository && length(var.ecr_names_map) > 0 ? {
-    for k, base in var.ecr_names_map : k => merge(
-      local.ecr_repo_defaults,
-      { repo_base = base },
-      try(var.ecr_repo_settings[k], {}),
-    )
-  } : {}
+  # Checked by the repository_names output, only for repositories that will be created.
+  invalid_repository_names = [
+    for key, name in local.repository_names : "${key} = \"${name}\""
+    if var.ecr_create_repository && (length(name) < 2 || length(name) > 256 || !can(regex("^(?:[a-z0-9]+(?:[._-][a-z0-9]+)*/)*[a-z0-9]+(?:[._-][a-z0-9]+)*$", name)))
+  ]
 
-  # Default ECR lifecycle policy. Two rules, in the order AWS evaluates them:
-  #   1. untagged images expire 14 days after push — build churn and orphaned layers,
-  #      which are pure storage cost and never pulled by a running workload.
-  #   2. keep only the newest 30 tagged images per repository — enough to roll back
-  #      several releases deep without retaining every tag ever pushed.
-  # A rulePriority must be unique and ascending; the `any` tagStatus rule has to sort
-  # last, because AWS requires the catch-all to be the highest priority in the document.
+  # One instance per logical key, and none while the create switch is off.
+  repositories = var.ecr_create_repository ? var.ecr_names_map : {}
+
+  # Image settings per repository. A repository named in ecr_repo_settings takes both settings from
+  # its entry (an omitted field is true); any other repository takes the project-wide defaults.
+  image_settings = {
+    for key in keys(var.ecr_names_map) : key => (
+      contains(keys(var.ecr_repo_settings), key)
+      ? {
+        image_tag_mutability = var.ecr_repo_settings[key].immutable_tags ? "IMMUTABLE" : "MUTABLE"
+        image_scan_on_push   = var.ecr_repo_settings[key].vulnerability_scanning
+      }
+      : {
+        image_tag_mutability = var.ecr_repository_image_tag_mutability == "IMMUTABLE" ? "IMMUTABLE" : "MUTABLE"
+        image_scan_on_push   = var.ecr_repository_image_scan_on_push
+      }
+    )
+  }
+
+  # The built-in lifecycle policy. Rule 1 expires untagged images 14 days after they were pushed.
+  # Rule 2 counts ALL images, tagged or untagged, and expires everything but the newest 30.
   default_lifecycle_policy = jsonencode({
     rules = [
       {
         rulePriority = 1
-        description  = "Expire untagged images 14 days after push"
+        description  = "Expire untagged images 14 days after they were pushed"
         selection = {
           tagStatus   = "untagged"
           countType   = "sinceImagePushed"
@@ -75,7 +81,7 @@ locals {
       },
       {
         rulePriority = 2
-        description  = "Keep only the 30 most recent images"
+        description  = "Keep the newest 30 images, tagged or untagged"
         selection = {
           tagStatus   = "any"
           countType   = "imageCountMoreThan"
@@ -86,11 +92,9 @@ locals {
     ]
   })
 
-  # coalesce() would treat "" as present; this must fall back on an EMPTY string too,
-  # since "" is exactly what the upstream module defaults to and what AWS rejects.
   lifecycle_policy = (
-    var.ecr_repository_lifecycle_policy == null || var.ecr_repository_lifecycle_policy == ""
-    ? local.default_lifecycle_policy
-    : var.ecr_repository_lifecycle_policy
+    var.ecr_repository_lifecycle_policy == null ? local.default_lifecycle_policy :
+    var.ecr_repository_lifecycle_policy == "" ? local.default_lifecycle_policy :
+    var.ecr_repository_lifecycle_policy
   )
 }

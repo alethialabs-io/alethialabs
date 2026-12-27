@@ -2,9 +2,10 @@ module "ecr" {
   source                = "./modules/ecr"
   ecr_create_repository = var.provision_ecr && var.registry_provider == "native"
 
-  aws_region   = var.region
-  environment  = var.environment
-  project_name = var.project_name
+  aws_region      = var.region
+  aws_region_code = local.aws_regions_short[var.region]
+  environment     = var.environment
+  project_name    = var.project_name
 
   ecr_repository_type                   = var.ecr_repository_type
   ecr_repository_read_write_access_arns = var.ecr_repository_read_write_access_arns
