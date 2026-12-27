@@ -194,7 +194,7 @@ const signInCodeSendFailure = {
 					if (!failedSignInCodeSends.has(ctx.context)) return;
 					throw new APIError("SERVICE_UNAVAILABLE", {
 						code: SIGN_IN_CODE_SEND_FAILED,
-						message: "We couldn't send the code — try again.",
+						message: "Couldn't send the code. Try again.",
 					});
 				}),
 			},
