@@ -1139,6 +1139,30 @@ export interface SecurityReport {
 	low: number;
 	report_count: number;
 	scanned: boolean;
+	/**
+	 * The most severe critical and high vulnerabilities, at most 20, one per (vulnerability,
+	 * package, image). Absent from a runner older than the list, and when nothing critical or high
+	 * was found.
+	 */
+	findings?: SecurityFinding[];
+	/** Every such pair before the cap, so "20 of 140" can be said. Absent with `findings`. */
+	findings_total?: number;
+}
+
+/**
+ * One critical or high vulnerability in one running image, as the Trivy scan reported it. Every
+ * string is the scanner's, clipped by the runner. Mirrors the Go `argocd.SecurityFinding`.
+ */
+export interface SecurityFinding {
+	id: string;
+	severity: "CRITICAL" | "HIGH";
+	package: string;
+	installed: string;
+	/** Absent when no fixed version exists. */
+	fixed?: string;
+	title?: string;
+	image: string;
+	workload: string;
 }
 
 // Why a refresh delta was dismissed rather than counted as drift.

@@ -5,7 +5,7 @@
 // lane adding a read edits only its own feature's file (#8859); ../registry.ts composes them, and
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
-import { type TenancyFeature, hasRow, listsEnvironment } from "../kit";
+import { type TenancyFeature, envOf, field, hasRow, listsEnvironment } from "../kit";
 
 /** The `evidence.*` procedures' fixtures. */
 export const feature: TenancyFeature = {
@@ -24,6 +24,13 @@ export const feature: TenancyFeature = {
 			kind: "org-scoped",
 			input: {},
 			markers: (out, s) => ({ x: hasRow(out, s.jobX), y: hasRow(out, s.jobY) }),
+		},
+		// One environment's vulnerability findings (S11), addressed by the environment's id. A visible
+		// environment with no scan answers `scanned: false` with its id, so the answer is the marker.
+		"evidence.findings": {
+			kind: "by-id",
+			input: (s, org) => ({ environmentId: envOf(s, org) }),
+			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
 		},
 	},
 };

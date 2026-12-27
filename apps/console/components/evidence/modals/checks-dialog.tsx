@@ -35,6 +35,7 @@ import {
 	VerdictBand,
 	WindowNote,
 } from "./evidence-dialog";
+import { VulnFindings } from "./vuln-findings";
 import { WindowEmpty } from "./window-states";
 
 /** What a row's result word is. */
@@ -212,6 +213,7 @@ export function ChecksDialog({
 								key={r.id}
 								row={r}
 								provider={row.provider}
+								environmentId={row.environmentId}
 								defaultOpen={r.result !== "passed" || (check !== null && r.key === check)}
 								exceptions={row.exceptions}
 								onViewException={onViewException}
@@ -242,6 +244,7 @@ export function ChecksDialog({
 function CheckRowItem({
 	row,
 	provider,
+	environmentId,
 	defaultOpen,
 	exceptions,
 	onViewException,
@@ -250,6 +253,8 @@ function CheckRowItem({
 }: {
 	row: CheckRow;
 	provider: string | null;
+	/** The environment whose image-scan findings the vulnerabilities row reads when it opens. */
+	environmentId: string;
 	defaultOpen: boolean;
 	exceptions: EvidenceListRow["exceptions"];
 	onViewException: (jobId: string) => void;
@@ -289,6 +294,15 @@ function CheckRowItem({
 			</button>
 			<div id={panelId} hidden={!open} className="space-y-3 px-4 pb-4">
 				{row.note ? <p className="text-ui-md text-text-primary">{row.note}</p> : null}
+				{/* Mounted only while open: the findings are read when someone looks, not with the window. */}
+				{row.key === "vulns" && row.result === "failed" && open ? (
+					<>
+						<VulnFindings environmentId={environmentId} />
+						<div className="rounded-md bg-surface-sunken px-3.5 py-3 text-ui-md leading-relaxed text-text-primary">
+							<span className="font-medium">{t("whatToDo")}</span> {t("findings.todo")}
+						</div>
+					</>
+				) : null}
 				{c ? (
 					<dl className="space-y-2.5">
 						{c.findings && c.findings.length > 0 ? (
