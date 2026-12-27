@@ -130,6 +130,38 @@ export async function raiseAlert(input: RaiseInput): Promise<RaisedAlert> {
 	return { alert: row, created: row.events === 1, notify: row.status === "open" };
 }
 
+/**
+ * Opens the alert for this condition only if none is unresolved; returns null when one is. The
+ * catch-up of a rule just turned on (./catch-up.ts) uses it: a condition the rule already has open is
+ * not an event, so it must not be counted onto that alert or told again.
+ */
+export async function openAlertIfAbsent(input: RaiseInput): Promise<Alert | null> {
+	const now = new Date();
+	const [row] = await getServiceDb()
+		.insert(alerts)
+		.values({
+			org_id: input.orgId,
+			rule_id: input.ruleId,
+			rule_key: input.ruleKey,
+			signal: input.signal,
+			subject_key: input.subjectKey,
+			project_id: input.context.project_id ?? null,
+			environment_id: input.context.environment_id ?? null,
+			severity: input.severity,
+			status: "open",
+			title: input.context.title,
+			context: input.context,
+			first_at: now,
+			last_at: now,
+		})
+		.onConflictDoNothing({
+			target: [alerts.org_id, alerts.rule_key, alerts.signal, alerts.subject_key],
+			where: sql`status <> 'resolved'`,
+		})
+		.returning();
+	return row ?? null;
+}
+
 /** Records that an alert's destinations were told (the opening send, a reminder, a wake-up). */
 export async function markNotified(alertIds: readonly string[]): Promise<void> {
 	if (alertIds.length === 0) return;
