@@ -308,6 +308,8 @@ func costCeilingFromEnv() float64 {
 //     Entries are trimmed and lower-cased; empty entries are dropped. Unset or empty ⇒ no cap.
 //   - ALETHIA_SPEND_REFUSE_PREPAID — 1/true/yes/on refuses prepaid Alibaba resources. Anything
 //     else ⇒ off.
+//   - ALETHIA_SPEND_CIVO_NODE_SIZES — a comma-separated allowlist of Civo node sizes, parsed like
+//     the Hetzner list. Unset or empty ⇒ no cap.
 //
 // Read in the parent so it can be carried across the sandbox boundary.
 func spendPolicyFromEnv() provisioner.SpendPolicy {
@@ -315,6 +317,11 @@ func spendPolicyFromEnv() provisioner.SpendPolicy {
 	for _, t := range strings.Split(os.Getenv("ALETHIA_SPEND_HCLOUD_SERVER_TYPES"), ",") {
 		if t = strings.ToLower(strings.TrimSpace(t)); t != "" {
 			p.HcloudServerTypes = append(p.HcloudServerTypes, t)
+		}
+	}
+	for _, s := range strings.Split(os.Getenv("ALETHIA_SPEND_CIVO_NODE_SIZES"), ",") {
+		if s = strings.ToLower(strings.TrimSpace(s)); s != "" {
+			p.CivoNodeSizes = append(p.CivoNodeSizes, s)
 		}
 	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("ALETHIA_SPEND_REFUSE_PREPAID"))) {

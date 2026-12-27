@@ -33,7 +33,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const poolPath = join(dirname(fileURLToPath(import.meta.url)), "region-pools.json");
-const REGION_RE = /^[a-z0-9-]+$/;
+// Letters, digits and hyphens only — the value reaches a shell and $GITHUB_ENV. Upper case is
+// allowed because Civo's region codes are upper case (FRA1, LON1; #10057).
+const REGION_RE = /^[A-Za-z0-9-]+$/;
 const SKU_RE = /^[A-Za-z0-9_.-]+$/;
 // Clouds whose orphan discovery is REGIONAL (e2e-orphan-reaper.yml sweeps one region for them).
 const REGIONAL_DISCOVERY = new Set(["aws", "alibaba"]);
