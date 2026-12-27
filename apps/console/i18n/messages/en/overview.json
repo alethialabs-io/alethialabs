@@ -8,8 +8,6 @@
 		"noun": "projects",
 		"loadFailedTitle": "Couldn't load projects",
 		"loadFailedDescription": "Something went wrong loading this organization's projects.",
-		"refreshFailed": "Couldn't refresh projects. This is the last list that loaded.",
-		"tryAgain": "Try again",
 		"refresh": "Refresh",
 		"refreshing": "Refreshing…",
 		"liveDisconnected": "Live updates are disconnected, so a project's status here may be out of date.",

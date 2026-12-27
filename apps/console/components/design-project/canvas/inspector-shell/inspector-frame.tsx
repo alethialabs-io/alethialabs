@@ -25,7 +25,7 @@
 
 import { ArrowLeft, X } from "lucide-react";
 import { createContext, useContext, useId, type ReactNode } from "react";
-import { Alert, AlertDescription } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
 import { SectionHeading } from "@repo/ui/section-heading";
@@ -148,9 +148,9 @@ export function InspectorFrame({
 					</div>
 				) : null}
 				{error ? (
-					<Alert variant="destructive" role="alert">
-						<AlertDescription>{error}</AlertDescription>
-					</Alert>
+					<Notice tone="problem" raised>
+						{error}
+					</Notice>
 				) : null}
 			</div>
 		) : null;

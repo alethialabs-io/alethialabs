@@ -38,6 +38,7 @@ import { organization } from "@/lib/db/schema";
 import { type OrgPrimaryAddress, withPrimaryAddress } from "@/lib/org/settings";
 import { ORG_SLUG_RESERVED_CODE, ORG_SLUG_RESERVED_MESSAGE } from "@/lib/routing";
 import { type OrgGeneralValues, orgGeneralSchema } from "@/lib/validations/org-general";
+import { sentence } from "@/i18n/sentences";
 
 // The by-id read (orgSettingsForOrg) lives in lib/org/settings.ts. It takes an org id and reads
 // through the service client with no session, so as an export of this `"use server"` file it
@@ -125,7 +126,7 @@ async function storedMetadata(orgId: string): Promise<Record<string, unknown>> {
 		.from(organization)
 		.where(eq(organization.id, orgId))
 		.limit(1);
-	if (!row) throw new ActionRefusal("not-found", "This organization no longer exists.");
+	if (!row) throw new ActionRefusal("not-found", sentence("organizationGone"));
 	if (!row.metadata) return {};
 	try {
 		const parsed: unknown = JSON.parse(row.metadata);
@@ -197,7 +198,7 @@ export async function saveOrgGeneral(
 async function writeOrgGeneral(input: OrgGeneralValues): Promise<OrgGeneralSaved> {
 	const actor = await currentActor();
 	if (actor.orgId === actor.userId) {
-		throw new ActionRefusal("not-found", "The personal workspace has no organization settings.");
+		throw new ActionRefusal("not-found", sentence("personalWorkspaceNoSettings"));
 	}
 	await decideOrgEdit();
 	const metadata = {
@@ -242,7 +243,7 @@ export async function deleteOrganization(raw: Record<string, never>): Promise<Ac
 async function removeOrganization(): Promise<{ deleted: true }> {
 	const actor = await currentActor();
 	if (actor.orgId === actor.userId) {
-		throw new ActionRefusal("not-found", "The personal workspace can't be deleted.");
+		throw new ActionRefusal("not-found", sentence("personalWorkspaceNotDeletable"));
 	}
 	await decideOrgEdit();
 	// Asked after the PDP, so only someone who may edit the org learns what is in it; and on the

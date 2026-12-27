@@ -5,7 +5,8 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { formatMonthlyRate, formatRelative } from "@repo/format";
-import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
+import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Skeleton } from "@repo/ui/skeleton";
@@ -86,11 +87,9 @@ export function ReviewPlanStep({ review }: { review: ReviewController }) {
 			)}
 
 			{review.planRefusal && (
-				<Alert variant="destructive">
-					<AlertDescription>
-						{t("notQueued", { reason: review.planRefusal })}
-					</AlertDescription>
-				</Alert>
+				<Notice tone="problem" raised>
+					{t("notQueued", { reason: review.planRefusal })}
+				</Notice>
 			)}
 			{review.draftMoved && (
 				<Alert>
@@ -145,14 +144,17 @@ export function ReviewPlanStep({ review }: { review: ReviewController }) {
 function RegionMoveAlert({ move, recreated }: { move: RegionMove; recreated: number | null }) {
 	const t = useTranslations("design.reviewPlan.regionMove");
 	return (
-		<Alert variant="destructive" data-testid="region-move-alert">
-			<AlertTitle>{t("title", { from: move.from, to: move.to })}</AlertTitle>
-			<AlertDescription>
-				{recreated === null
-					? t("uncounted", { from: move.from, to: move.to })
-					: t("counted", { count: recreated, from: move.from, to: move.to })}
-			</AlertDescription>
-		</Alert>
+		// A condition of the saved design, said before Deploy: it holds until the region is moved back.
+		<div data-testid="region-move-alert">
+			<Notice tone="condition">
+				<p className="font-medium">{t("title", { from: move.from, to: move.to })}</p>
+				<p className="text-text-secondary">
+					{recreated === null
+						? t("uncounted", { from: move.from, to: move.to })
+						: t("counted", { count: recreated, from: move.from, to: move.to })}
+				</p>
+			</Notice>
+		</div>
 	);
 }
 

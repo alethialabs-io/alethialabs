@@ -50,6 +50,7 @@ import {
 	SCIM_UPSELL,
 	scimTwoLiveRefusal,
 } from "@/lib/validations/scim";
+import { sentence } from "@/i18n/sentences";
 
 /** The activity log's resource type for a SCIM connection. */
 const ACTIVITY_RESOURCE = "scim_connection";
@@ -111,7 +112,7 @@ async function callScim(endpoint: ScimEndpointName, body: Record<string, unknown
 		return result;
 	} catch (error) {
 		if (isAPIError(error) && error.statusCode < 500) {
-			if (error.statusCode === 404) throw new ActionRefusal("not-found", "That SCIM connection was not found.");
+			if (error.statusCode === 404) throw new ActionRefusal("not-found", sentence("scimConnectionNotFound"));
 			throw new ActionRefusal("conflict", error.message);
 		}
 		throw error;

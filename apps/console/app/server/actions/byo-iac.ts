@@ -30,6 +30,7 @@ import { isByoIacEnabled } from "@/lib/addons/byo-iac-flag";
 import { iacSourceAttachSchema } from "@/lib/validations/byo-iac";
 import { notifyScaler } from "@/lib/scaler";
 import type { IacScanReport, IacVarValues } from "@/types/jsonb.types";
+import { sentence } from "@/i18n/sentences";
 
 /**
  * Resolves the Fabric a BYO-IaC source attaches to: the env's `fabric_id`. #839 moved the attach
@@ -55,7 +56,7 @@ async function resolveFabricId(
 	if (!env?.fabric_id) {
 		throw new ActionRefusal(
 			"conflict",
-			"This environment is not linked to a Fabric — cannot attach BYO-IaC.",
+			sentence("byoIacNoFabric"),
 		);
 	}
 	return env.fabric_id;
@@ -66,7 +67,7 @@ function assertByoIacEnabled(): void {
 	if (!isByoIacEnabled()) {
 		throw new ActionRefusal(
 			"conflict",
-			"Bring-your-own IaC is not enabled on this instance (set ALETHIA_BYO_IAC_ENABLED=true).",
+			sentence("byoIacDisabled"),
 		);
 	}
 }
@@ -153,7 +154,7 @@ export async function attachIacSource(input: {
 		if (existing) {
 			throw new ActionRefusal(
 				"conflict",
-				"This Fabric already has an IaC source attached — detach it before attaching another.",
+				sentence("byoIacSourceAttached"),
 			);
 		}
 
@@ -244,7 +245,7 @@ export async function detachIacSource(input: {
 		if (holdsDeployedState) {
 			throw new ActionRefusal(
 				"conflict",
-				"This environment has infrastructure deployed from its IaC source — destroy it before detaching.",
+				sentence("byoIacDeployed"),
 			);
 		}
 
@@ -334,9 +335,9 @@ export async function scanIacSource(input: {
 				),
 			)
 			.limit(1);
-		if (!row) throw new ActionRefusal("not-found", "IaC source not found (attach it before scanning).");
+		if (!row) throw new ActionRefusal("not-found", sentence("byoIacSourceNotFound"));
 		if (!row.enabled) {
-			throw new ActionRefusal("conflict", "This IaC source is disabled — enable it before scanning.");
+			throw new ActionRefusal("conflict", sentence("byoIacSourceDisabled"));
 		}
 
 		const [job] = await tx

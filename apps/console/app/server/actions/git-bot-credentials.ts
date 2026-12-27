@@ -22,6 +22,7 @@ import {
 	saveBitbucketBotCredential,
 	saveGitlabBotCredential,
 } from "@/lib/git/bot-token/store";
+import { sentence } from "@/i18n/sentences";
 
 /**
  * The save form's input: a GitLab access token (a group's, a project's, or a dedicated bot user's
@@ -123,7 +124,7 @@ export async function deleteGitBotCredential(raw: z.input<typeof deleteInput>): 
 async function runDeleteGitBotCredential(input: z.output<typeof deleteInput>): Promise<{ id: string }> {
 	const actor = await authorize("manage_connectors", { type: "connector" });
 	const removed = await deleteStoredCredential(actor.orgId, input.id);
-	if (!removed) throw new ActionRefusal("not-found", "That bot credential no longer exists.");
+	if (!removed) throw new ActionRefusal("not-found", sentence("botCredentialGone"));
 	recordActivity(actor, "git_bot_credential.removed", { type: RESOURCE, id: removed.id }, {
 		resourceName: botCredentialName(removed.provider, removed.namespace),
 		reason: removedReason(removed.provider, removed.kind, removed.revoked),

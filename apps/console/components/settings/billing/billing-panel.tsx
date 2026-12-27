@@ -23,7 +23,7 @@
 // billing permission; anyone else gets one note saying so, instead of four sections that refuse.
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -46,6 +46,7 @@ import {
 import { GuestPassesSection } from "@/components/gifts/billing/guest-passes-section";
 import { KeepProDialog } from "@/components/gifts/billing/keep-pro-dialog";
 import { manageReason } from "@/components/errors/manage-gate";
+import { Notice } from "@repo/ui/notice";
 import { RegionError } from "@repo/ui/region-error";
 import { CreateOrgSheet } from "@/components/org/create-org-sheet";
 import {
@@ -65,7 +66,6 @@ import { consumerPriceLabel } from "@repo/legal/commerce";
 import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { orpc } from "@/lib/rpc/client";
 import type { BillingSummary } from "@/lib/rpc/procedures/billing";
-import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -570,10 +570,17 @@ function PastDueNotice({
 		onSuccess: (data) => window.location.assign(data.url),
 	});
 	return (
-		<Alert variant="destructive" className="mb-[18px]" data-testid="billing-past-due">
-			<AlertTriangle />
-			<AlertTitle>{t("title")}</AlertTitle>
-			<AlertDescription>
+		// A condition of the subscription: it holds until the payment goes through, so it is not dismissible.
+		<div className="mb-[18px]" data-testid="billing-past-due">
+			<Notice
+				tone="condition"
+				action={
+					canUpdate && portal
+						? { label: t("update"), onSelect: () => openPortal.mutate({}), pending: openPortal.isPending }
+						: undefined
+				}
+			>
+				<p className="font-medium">{t("title")}</p>
 				{graceEndsAt ? (
 					<p>
 						{t.rich("grace", {
@@ -589,16 +596,7 @@ function PastDueNotice({
 				) : (
 					<p>{t("paused", { plan: planName })}</p>
 				)}
-				{canUpdate && portal ? (
-					<button
-						type="button"
-						disabled={openPortal.isPending}
-						onClick={() => openPortal.mutate({})}
-						className="font-medium text-text-primary underline underline-offset-4"
-					>
-						{t("update")}
-					</button>
-				) : canUpdate ? (
+				{canUpdate && portal ? null : canUpdate ? (
 					<a
 						href={`#${PAYMENT_METHODS_ANCHOR}`}
 						className="font-medium text-text-primary underline underline-offset-4"
@@ -608,8 +606,8 @@ function PastDueNotice({
 				) : (
 					<p>{t("askAdmin")}</p>
 				)}
-			</AlertDescription>
-		</Alert>
+			</Notice>
+		</div>
 	);
 }
 
