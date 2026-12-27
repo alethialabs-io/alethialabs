@@ -18,9 +18,12 @@ const { notFound } = vi.hoisted(() => ({
 	}),
 }));
 
+vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	notFound,
 	useParams: () => ({ org: "acme", id: JOB_ID }),
+	usePathname: () => "/acme/~/jobs",
+	useSearchParams: () => new URLSearchParams(),
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
@@ -40,6 +43,7 @@ function renderDetail(job: null) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 	client.setQueryData(orpc.jobs.detail.queryKey({ input: { id: JOB_ID } }), job);
 	client.setQueryData(orpc.jobs.logsHead.queryKey({ input: { id: JOB_ID } }), { lines: [], lastId: 0, final: true });
+	client.setQueryData(orpc.jobs.changes.queryKey({ input: { id: JOB_ID } }), null);
 	return render(
 		<QueryClientProvider client={client}>
 			<JobPane
