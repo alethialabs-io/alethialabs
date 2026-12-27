@@ -235,7 +235,7 @@ var alwaysRenderedArgoApps = []string{"external-secrets-operator"}
 // This MUST mirror the `if` in infra/templates/argocd/metrics-server.yaml.
 // TestMetricsServerGateMatchesTemplate pins the two together by parsing the template,
 // so the pair cannot drift silently.
-var metricsServerProviders = map[string]bool{"aws": true, "hetzner": true}
+var metricsServerProviders = map[string]bool{"aws": true, "hetzner": true, "civo": true}
 
 // DeriveExpectedArgoApps derives the ArgoCD Application names a successful deploy is
 // REQUIRED to have converged: the always-rendered platform apps

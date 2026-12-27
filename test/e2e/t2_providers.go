@@ -247,6 +247,21 @@ var t2ProviderTable = map[string]t2Provider{
 				"Alibaba credentials are unset — set ALICLOUD_ACCESS_KEY, or the keyless identity ALIBABA_CLOUD_OIDC_TOKEN_FILE + ALIBABA_CLOUD_ROLE_ARN + ALIBABA_CLOUD_OIDC_PROVIDER_ARN"
 		},
 	},
+	// Civo managed k3s (#10057). Hidden in the catalog, so the nightly runs it on DISPATCH only and
+	// for the FLOOR dimension only. One API key, CIVO_TOKEN, authenticates the civo provider, the
+	// runner's kubeconfig read and scripts/e2e/civo-cleanup.sh. The template's floor proof of
+	// 2026-12-27 measured a Ready node ~2 minutes after the create and a 30-second destroy, so these
+	// windows are generous rather than measured against a T2 run, which has not happened yet.
+	"civo": {
+		name:                "civo",
+		defaultRegion:       "FRA1",
+		clusterReadyTimeout: "10m",
+		waitTimeout:         30 * time.Minute,
+		teardownTimeout:     15 * time.Minute,
+		credsPresent: func() (bool, string) {
+			return t2AllEnvPresent([]string{"CIVO_TOKEN"}), "CIVO_TOKEN is unset (the Civo API key from repo secrets)"
+		},
+	},
 }
 
 // hetznerS3CredEnv is the SECOND Hetzner credential pair — the one that is not the Cloud API token.
@@ -313,6 +328,33 @@ func t2ProviderNames() []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// t2FloorOnly names the clouds the harness drives on the FLOOR dimension only, each with the
+// reason. A cloud here is in t2ProviderTable — so a floor run on it is a real, supported run — but
+// the surfaces that only a heavier dimension reaches (the max-config kinds, the fabric demo, BYO
+// IaC, the CLI demo) and the console-frozen fixtures have no entry for it yet, and the tests that
+// demand one per cloud iterate t2FullSurfaceProviderNames instead of t2ProviderNames. The nightly's
+// provider gate refuses every other dimension on these clouds before anything is bought, so the
+// exclusion is enforced where the money is, not only here.
+//
+// Leaving this map is how a cloud joins the full surface: delete its entry and every per-cloud
+// test that skipped it reds until its columns, profiles and fixtures exist.
+var t2FloorOnly = map[string]string{
+	"civo": "civo is hidden in the catalog and proven on the floor only (#10057): it has no max-config columns, " +
+		"fabric-demo or heavy profile, BYO-IaC or CLI-demo cell, and it is not in the console's EXPORT_CLOUDS " +
+		"(apps/console/lib/addons/catalog-export.ts), so no addon_catalog or t2_config_snapshot fixture is frozen for it",
+}
+
+// t2FullSurfaceProviderNames lists the table's providers that are NOT floor-only, sorted.
+func t2FullSurfaceProviderNames() []string {
+	out := make([]string, 0, len(t2ProviderTable))
+	for _, name := range t2ProviderNames() {
+		if _, floorOnly := t2FloorOnly[name]; !floorOnly {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // t2SupportedProviders lists the table's provider keys (sorted) for error messages.
@@ -540,7 +582,7 @@ func t2ValidateClusterName(provider, project, env, got string) error {
 		}
 		return nil
 	}
-	// Talos (hetzner) + ACK (alibaba): bare `<project>-<env>`, an exact match.
+	// Talos (hetzner), ACK (alibaba) and Civo: bare `<project>-<env>`, an exact match.
 	if want := project + "-" + env; got != want {
 		return fmt.Errorf("cluster_name = %q, want %q", got, want)
 	}
@@ -560,6 +602,8 @@ var t2CostShapeRequired = map[string]bool{
 	"gcp":     true,
 	"azure":   true,
 	"alibaba": true,
+	// The template default is two g4s.kube.medium nodes; the nightly pins one.
+	"civo": true,
 }
 
 // t2RequireCostShape enforces the cost-shape override for the expensive-default clouds: under
@@ -893,6 +937,7 @@ var t2SweeperScripts = map[string]string{
 	"gcp":     "gcp-cleanup.sh",
 	"azure":   "azure-cleanup.sh",
 	"alibaba": "alibaba-cleanup.sh",
+	"civo":    "civo-cleanup.sh",
 }
 
 func t2SweeperName(provider string) string {
