@@ -60,6 +60,8 @@ export interface OpenAlertRow {
 	snoozedUntil: string | null;
 	resolvedAt: string | null;
 	resolvedReason: string | null;
+	/** True when the alert was found already true as its rule was turned on (lib/alerts/catch-up.ts). */
+	caughtUp: boolean;
 	told: AlertTold[];
 }
 
@@ -181,7 +183,7 @@ const ROW_COLUMNS = {
 	snoozed_until: alerts.snoozed_until,
 	resolved_at: alerts.resolved_at,
 	resolved_reason: alerts.resolved_reason,
-	
+	caught_up: sql<boolean>`coalesce((${alerts.context}->>'caught_up')::boolean, false)`,
 };
 
 /** A row as {@link ROW_COLUMNS} selects it. */
@@ -205,6 +207,7 @@ interface SelectedRow {
 	snoozed_until: Date | null;
 	resolved_at: Date | null;
 	resolved_reason: OpenAlertRow["resolvedReason"];
+	caught_up: boolean;
 }
 
 /** A selected row with who was told, as the page reads it. */
@@ -229,6 +232,7 @@ function toOpenAlertRow(r: SelectedRow, told: OpenAlertRow["told"]): OpenAlertRo
 		snoozedUntil: iso(r.snoozed_until),
 		resolvedAt: iso(r.resolved_at),
 		resolvedReason: r.resolved_reason,
+		caughtUp: r.caught_up,
 		told,
 	};
 }

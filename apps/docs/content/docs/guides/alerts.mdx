@@ -80,6 +80,12 @@ To check a channel later, select **Verify** on it. Deleting a channel keeps its 
 
 A disabled policy keeps its settings and sends nothing.
 
+When you turn a policy on, or create one, some problems that already exist open an alert right away
+and notify its channels: drift in an environment, a cloud account that is cut off or missing
+permissions, a self-hosted runner that is offline, and an approval that is still waiting. The
+alert's history says the problem was already there when the policy was turned on. Other events, such
+as a failed deploy, open an alert only the next time they happen.
+
 ### Events
 
 Events come from the platform as things happen. Every event has a severity, which the message shows.
