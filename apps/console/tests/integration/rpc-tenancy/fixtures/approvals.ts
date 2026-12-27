@@ -6,11 +6,33 @@
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
 import { inArray } from "drizzle-orm";
-import { accessChangeRequests } from "@/lib/db/schema";
-import { type Org, type TenancyFeature, hasRow, isAccessChangeSheet, isApprovalSheet, isApprovalStory, listHas } from "../kit";
+import { accessChangeRequests, applyApprovals } from "@/lib/db/schema";
+import {
+	type Org,
+	type TenancyFeature,
+	hasRow,
+	isAccessChangeSheet,
+	isApprovalSheet,
+	isApprovalStory,
+	listHas,
+	projectOf,
+} from "../kit";
 
 /** EDN-P1's markers, written by `seed` below: each org's waiting access change, W-requested. */
 const accessChange: Record<Org, string> = { x: "", y: "" };
+
+/** The bell's markers, written by `seed` below: each org's request of the CALLER U that W denied. */
+const bellDecision: Record<Org, string> = { x: "", y: "" };
+
+/** Whether the bell's output (`{ entries }`) carries an entry for request `id`. */
+function bellHas(out: unknown, id: string): boolean {
+	if (typeof out !== "object" || out === null || !("entries" in out)) return false;
+	const entries: unknown = out.entries;
+	return (
+		Array.isArray(entries) &&
+		entries.some((e: unknown) => typeof e === "object" && e !== null && "id" in e && e.id === id)
+	);
+}
 
 /** The `approvals.*` procedures' fixtures. */
 export const feature: TenancyFeature = {
@@ -29,6 +51,13 @@ export const feature: TenancyFeature = {
 			kind: "org-scoped",
 			input: { view: "decided" },
 			markers: (out, s) => ({ x: hasRow(out, s.approvalX), y: hasRow(out, s.approvalY) }),
+		},
+		// The notifications bell (feedback-system SPEC §5.5): decisions on the CALLER's own requests. The
+		// seeded request per org is U's, denied by W a moment ago, so it is the addressed org's entry only.
+		"approvals.bell": {
+			kind: "org-scoped",
+			input: undefined,
+			markers: (out) => ({ x: bellHas(out, bellDecision.x), y: bellHas(out, bellDecision.y) }),
 		},
 		"approvals.get": {
 			kind: "by-id",
@@ -60,8 +89,9 @@ export const feature: TenancyFeature = {
 			ownerOfBoth: true,
 		},
 	},
-	// EDN-P1: one waiting access change per org, asked for by an agent of W.
-	async seed({ db, orgs, users }) {
+	// EDN-P1: one waiting access change per org, asked for by an agent of W. The bell: one request of U's
+	// per org that W denied — a project delete, which names no environment and runs no plan job.
+	async seed({ db, orgs, users, seeded }) {
 		for (const org of ["x", "y"] as const) {
 			const [r] = await db
 				.insert(accessChangeRequests)
@@ -79,9 +109,28 @@ export const feature: TenancyFeature = {
 				})
 				.returning({ id: accessChangeRequests.id });
 			accessChange[org] = r.id;
+			const [b] = await db
+				.insert(applyApprovals)
+				.values({
+					org_id: orgs[org],
+					project_id: projectOf(seeded, org),
+					project_name: `it-bell-${org}`,
+					operation: "delete_project",
+					plan_sha256: (org === "x" ? "c" : "d").repeat(64),
+					requester_user_id: users.u,
+					requester_credential: "cli_session",
+					status: "rejected",
+					approver_user_id: users.w,
+					decided_at: new Date(),
+					expires_at: new Date(Date.now() + 60 * 60_000),
+				})
+				.returning({ id: applyApprovals.id });
+			bellDecision[org] = b.id;
 		}
 	},
 	async cleanup({ db, orgs }) {
 		await db.delete(accessChangeRequests).where(inArray(accessChangeRequests.org_id, [orgs.x, orgs.y]));
+		const ids = [bellDecision.x, bellDecision.y].filter((id) => id !== "");
+		if (ids.length) await db.delete(applyApprovals).where(inArray(applyApprovals.id, ids));
 	},
 };

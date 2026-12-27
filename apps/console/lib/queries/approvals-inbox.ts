@@ -508,3 +508,21 @@ export async function queryInboxPage(
 	if (page.cursor) return keysetListPage(cut, null);
 	return keysetListPage(cut, await inboxFacets(tx, actor, projectIds, mayViewAccess));
 }
+
+/**
+ * The first `limit` rows of Waiting on you, and whether more wait: the notifications bell's read
+ * (feedback-system SPEC §5.5 item 2). The SAME tab membership as the inbox — the same scan, and the
+ * same decider functions the decision re-checks with — without the facet pass, which the bell never
+ * shows.
+ */
+export async function queryWaitingOnViewer(
+	tx: Tx,
+	actor: Actor,
+	projectIds: readonly string[],
+	limit: number,
+	now: Date = new Date(),
+): Promise<{ rows: InboxRow[]; more: boolean }> {
+	const mayViewAccess = await mayViewAccessChanges(actor);
+	const cut = await waitingPage(tx, actor, projectIds, narrow({}), "mine", { limit }, mayViewAccess, now);
+	return { rows: cut.rows, more: cut.nextCursor !== null };
+}
