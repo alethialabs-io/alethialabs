@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Brand glyphs for the alert-channel transports. Slack uses its 4-colour mark; Google Chat is
-// Google's own 2026 file; the other brand marks are single-path (brand colour). Webhook/Email/Teams fall back to lucide
+// Google's own 2026 file; the other brand marks are single-path (brand colour). Webhook/Email/Teams/incident.io fall back to lucide
 // glyphs (Teams has no open brand icon). A brand mark is ALWAYS in its owner's colours, verified or
 // not (trademark terms forbid recolouring; packages/assets/brand-marks.json, rule `mark-filter` in
 // scripts/check-brand-marks.mjs): an unverified channel says so in its status, not by greying the
 // mark. Only the lucide glyphs, which are not brands, are muted while inactive.
 
-import { Mail, MessagesSquare, Webhook } from "lucide-react";
+import { Mail, MessagesSquare, Siren, Webhook } from "lucide-react";
 import type { AlertChannelType } from "@/lib/db/schema/enums";
 import { cn } from "@repo/ui/utils";
 
@@ -48,6 +48,9 @@ const GLYPH: Partial<
 	webhook: { Icon: Webhook },
 	email: { Icon: Mail },
 	teams: { Icon: MessagesSquare, color: "#6264A7" },
+	// No verified incident.io mark in packages/assets/brand-marks.json yet, so a glyph in ink (not a
+	// brand colour): adding the real mark is an entry there, with its source.
+	incident_io: { Icon: Siren },
 };
 
 interface ChannelIconProps {

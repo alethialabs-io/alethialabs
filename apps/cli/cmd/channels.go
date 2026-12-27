@@ -113,6 +113,13 @@ var channelsCreateCmd = &cobra.Command{
   webhook, teams, googlechat,         a --url
   mattermost
   pagerduty                           a routing key
+  incident_io                         a --url: the HTTP alert source's URL, with its
+                                      secret token appended as ?token=…
+
+For incident.io, create an HTTP alert source (Alerts → Sources → Create source
+→ HTTP) and pass its URL with the secret token it shows appended as ?token=…
+The token is split off and stored apart from the URL, and sent in the
+Authorization header; it is never printed back.
 
 For Microsoft Teams, --url is a Teams Workflows webhook URL (the "Send webhook
 alerts to a channel" template). Office 365 connector URLs (*.webhook.office.com)
@@ -596,7 +603,7 @@ func init() {
 		"Channel type ("+strings.Join(channelTypeNames(), ", ")+")")
 	channelsCreateCmd.Flags().StringArrayVar(&channelRecipients, "recipient", nil, "Email recipient (repeatable; email channels)")
 	channelsCreateCmd.Flags().StringVar(&channelURL, "url", "",
-		"Destination URL (webhook, teams, googlechat, mattermost). For teams: a Teams Workflows webhook URL "+
+		"Destination URL (webhook, teams, googlechat, mattermost, incident_io). For incident_io: the HTTP alert source URL with its secret token appended as ?token=…. For teams: a Teams Workflows webhook URL "+
 			"(template \"Send webhook alerts to a channel\"); Office 365 connector URLs (*.webhook.office.com) no longer work")
 	channelsCreateCmd.Flags().StringVar(&channelRoutingKey, "routing-key", "",
 		"PagerDuty Events API routing key (prefer --routing-key-stdin: a flag lands in your shell history and the process list)")
