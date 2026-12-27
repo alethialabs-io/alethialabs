@@ -1,238 +1,127 @@
-# Custom WAF rules examples
-# Each rule maps directly to the Terraform aws_wafv2_web_acl rule statement schema.
-# Supported actions: "allow", "block", "count", "captcha", "challenge"
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Example rule inputs for the WAF module, written as root tfvars. At the root, the module's
+# `custom_rules` input is `waf_custom_rules` and `rate_limit_rules` is `waf_rate_limit_rules`.
+# The same rules go to both Web ACLs (regional and CloudFront), so names and priorities share one
+# space across all four rule inputs; the module refuses a repeated name or priority at plan time.
+#
+# A custom rule:
+#
+#   name               rule name, also its metric name unless visibility_config says otherwise
+#   priority           evaluation order, lowest first
+#   action             allow | block | count | captcha | challenge
+#   visibility_config  optional: cloudwatch_metrics_enabled, sampled_requests_enabled, metric_name
+#   statement          an object holding exactly ONE statement key
+#
+# Statement keys, by nesting level:
+#
+#   level 0 (a rule's statement)
+#     any match statement, rate_based_statement, and_statement, or_statement, not_statement
+#   level 1 (an and/or member, under `statements`; a not's `statement`; a `scope_down_statement`)
+#     any match statement, and_statement, or_statement, not_statement
+#   level 2 (a member of a level-1 and/or/not)
+#     byte_match_statement, geo_match_statement, ip_set_reference_statement, label_match_statement
+#
+# Match statements and their fields (optional ones are marked):
+#
+#   byte_match_statement                   search_string, positional_constraint, field_to_match, text_transformation
+#   geo_match_statement                    country_codes, forwarded_ip_config (optional)
+#   ip_set_reference_statement             arn, ip_set_forwarded_ip_config (optional)
+#   label_match_statement                  scope, key
+#   regex_match_statement                  regex_string, field_to_match, text_transformation
+#   regex_pattern_set_reference_statement  arn, field_to_match, text_transformation
+#   size_constraint_statement              comparison_operator, size, field_to_match, text_transformation
+#   sqli_match_statement                   field_to_match, text_transformation
+#   xss_match_statement                    field_to_match, text_transformation
+#
+# `text_transformation` is a list of { priority, type }. `field_to_match` holds exactly one of:
+# uri_path, query_string, method, all_query_arguments (each `{}`); single_header,
+# single_query_argument ({ name }); body ({ oversize_handling = "CONTINUE" by default});
+# json_body ({ match_scope, match_pattern = { all = {} or included_paths }, ... });
+# cookies and headers ({ match_scope, match_pattern = { all = {} or included_/excluded_ lists } });
+# ja3_fingerprint ({ fallback_behavior }); header_order ({}).
+#
+# rate_based_statement: limit; aggregate_key_type (default "IP"); evaluation_window_sec (default
+# 300); forwarded_ip_config (optional); scope_down_statement (optional, a level-1 statement).
 
-custom_rules = [
-
-  # ── IP Set Blocking ──
-  # Block requests from a known-bad IP set.
-  # Requires an aws_wafv2_ip_set resource created separately.
+waf_custom_rules = [
   {
-    name     = "block-bad-ips"
-    priority = 5
-    action   = "block"
-    statement = {
-      ip_set_reference_statement = {
-        arn = "arn:aws:wafv2:us-east-1:123456789012:regional/ipset/bad-ips/abcd1234-abcd-1234-abcd-1234abcd5678"
-      }
-    }
-  },
-
-  # ── Byte Match on URI Path ──
-  # Block access to /admin paths.
-  {
-    name     = "block-admin-path"
-    priority = 10
-    action   = "block"
-    statement = {
-      byte_match_statement = {
-        search_string         = "/admin"
-        positional_constraint = "STARTS_WITH"
-        field_to_match        = { uri_path = {} }
-        text_transformation   = [{ priority = 0, type = "LOWERCASE" }]
-      }
-    }
-  },
-
-  # ── SQL Injection Detection ──
-  # Block SQLi attempts in the request body.
-  {
-    name     = "detect-sqli-body"
-    priority = 15
-    action   = "block"
-    statement = {
-      sqli_match_statement = {
-        field_to_match      = { body = { oversize_handling = "CONTINUE" } }
-        text_transformation = [{ priority = 0, type = "URL_DECODE" }, { priority = 1, type = "HTML_ENTITY_DECODE" }]
-      }
-    }
-  },
-
-  # ── XSS Detection ──
-  # Block XSS attempts in query string.
-  {
-    name     = "detect-xss-query"
-    priority = 20
-    action   = "block"
-    statement = {
-      xss_match_statement = {
-        field_to_match      = { query_string = {} }
-        text_transformation = [{ priority = 0, type = "URL_DECODE" }, { priority = 1, type = "HTML_ENTITY_DECODE" }]
-      }
-    }
-  },
-
-  # ── Size Constraint ──
-  # Block requests with body larger than 8KB.
-  {
-    name     = "limit-body-size"
-    priority = 25
-    action   = "block"
-    statement = {
-      size_constraint_statement = {
-        comparison_operator = "GT"
-        size                = 8192
-        field_to_match      = { body = { oversize_handling = "CONTINUE" } }
-        text_transformation = [{ priority = 0, type = "NONE" }]
-      }
-    }
-  },
-
-  # ── Regex Match ──
-  # Count requests with suspicious user-agent patterns.
-  {
-    name     = "flag-suspicious-ua"
-    priority = 30
-    action   = "count"
-    statement = {
-      regex_match_statement = {
-        regex_string        = ".*(bot|crawler|spider).*"
-        field_to_match      = { single_header = { name = "user-agent" } }
-        text_transformation = [{ priority = 0, type = "LOWERCASE" }]
-      }
-    }
-  },
-
-  # ── Label Match ──
-  # Block requests labeled by a prior rule (e.g., AWS managed rule group).
-  {
-    name     = "block-labeled-bot"
-    priority = 35
-    action   = "block"
-    statement = {
-      label_match_statement = {
-        scope = "LABEL"
-        key   = "awswaf:managed:aws:bot-control:bot:unverified"
-      }
-    }
-  },
-
-  # ── Compound Rule: AND ──
-  # Block non-US traffic to /api paths.
-  {
-    name     = "block-non-us-api"
-    priority = 40
+    name     = "block-admin-from-outside"
+    priority = 100
     action   = "block"
     statement = {
       and_statement = {
         statements = [
           {
-            not_statement = {
-              statement = {
-                geo_match_statement = {
-                  country_codes = ["US"]
-                }
-              }
-            }
-          },
-          {
             byte_match_statement = {
-              search_string         = "/api"
+              search_string         = "/admin"
               positional_constraint = "STARTS_WITH"
               field_to_match        = { uri_path = {} }
               text_transformation   = [{ priority = 0, type = "LOWERCASE" }]
             }
-          }
-        ]
-      }
-    }
-  },
-
-  # ── Compound Rule: OR ──
-  # Captcha requests to either /login or /register.
-  {
-    name     = "captcha-auth-endpoints"
-    priority = 45
-    action   = "captcha"
-    statement = {
-      or_statement = {
-        statements = [
-          {
-            byte_match_statement = {
-              search_string         = "/login"
-              positional_constraint = "EXACTLY"
-              field_to_match        = { uri_path = {} }
-              text_transformation   = [{ priority = 0, type = "LOWERCASE" }]
-            }
           },
           {
-            byte_match_statement = {
-              search_string         = "/register"
-              positional_constraint = "EXACTLY"
-              field_to_match        = { uri_path = {} }
-              text_transformation   = [{ priority = 0, type = "LOWERCASE" }]
+            not_statement = {
+              statement = {
+                ip_set_reference_statement = {
+                  arn = "arn:aws:wafv2:eu-central-1:111122223333:regional/ipset/office/00000000-0000-0000-0000-000000000000"
+                }
+              }
             }
-          }
+          },
         ]
       }
     }
   },
-
-  # ── Rate-Based Rule with Custom Scope-Down ──
-  # Rate-limit POST requests to /api/login to 100 per 5 minutes.
   {
-    name     = "rate-limit-login"
-    priority = 50
+    name     = "login-rate-limit"
+    priority = 110
     action   = "block"
     statement = {
       rate_based_statement = {
-        limit              = 100
-        aggregate_key_type = "IP"
+        limit                 = 100
+        evaluation_window_sec = 60
         scope_down_statement = {
-          and_statement = {
-            statements = [
-              {
-                byte_match_statement = {
-                  search_string         = "/api/login"
-                  positional_constraint = "EXACTLY"
-                  field_to_match        = { uri_path = {} }
-                  text_transformation   = [{ priority = 0, type = "LOWERCASE" }]
-                }
-              },
-              {
-                byte_match_statement = {
-                  search_string         = "POST"
-                  positional_constraint = "EXACTLY"
-                  field_to_match        = { method = {} }
-                  text_transformation   = [{ priority = 0, type = "NONE" }]
-                }
-              }
-            ]
+          byte_match_statement = {
+            search_string         = "/login"
+            positional_constraint = "STARTS_WITH"
+            field_to_match        = { uri_path = {} }
+            text_transformation   = [{ priority = 0, type = "NONE" }]
           }
         }
       }
     }
   },
-
-  # ── Regex Pattern Set Reference ──
-  # Block requests matching a regex pattern set (created separately).
-  # Requires an aws_wafv2_regex_pattern_set resource.
   {
-    name     = "block-bad-paths"
-    priority = 55
+    name     = "sqli-in-query"
+    priority = 120
     action   = "block"
+    visibility_config = {
+      metric_name = "sqli"
+    }
     statement = {
-      regex_pattern_set_reference_statement = {
-        arn                 = "arn:aws:wafv2:us-east-1:123456789012:regional/regexpatternset/bad-paths/abcd1234-abcd-1234-abcd-1234abcd5678"
-        field_to_match      = { uri_path = {} }
-        text_transformation = [{ priority = 0, type = "LOWERCASE" }]
+      sqli_match_statement = {
+        field_to_match      = { query_string = {} }
+        text_transformation = [{ priority = 0, type = "URL_DECODE" }, { priority = 1, type = "HTML_ENTITY_DECODE" }]
       }
     }
   },
-
-  # ── Challenge Action ──
-  # Issue a silent challenge to requests with a specific header value.
   {
-    name     = "challenge-suspect-header"
-    priority = 60
-    action   = "challenge"
+    name     = "count-oversized-bodies"
+    priority = 130
+    action   = "count"
     statement = {
-      byte_match_statement = {
-        search_string         = "suspect-client"
-        positional_constraint = "EXACTLY"
-        field_to_match        = { single_header = { name = "x-client-type" } }
-        text_transformation   = [{ priority = 0, type = "LOWERCASE" }]
+      size_constraint_statement = {
+        comparison_operator = "GT"
+        size                = 8192
+        field_to_match      = { body = {} }
+        text_transformation = [{ priority = 0, type = "NONE" }]
       }
     }
   },
+]
+
+waf_rate_limit_rules = [
+  { name = "per-ip", priority = 200, limit = 2000 },
 ]
