@@ -9,7 +9,7 @@
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
-import { EVIDENCE_SPLIT } from "./layout";
+import { EVIDENCE_LIST, EVIDENCE_PANE, EVIDENCE_SPLIT } from "./layout";
 
 /** One placeholder list row: logo, name, sentence. */
 function RowSkeleton() {
@@ -47,7 +47,7 @@ export function EvidenceSkeleton({ rows = 5 }: { rows?: number }) {
 		<div data-slot="evidence-skeleton" aria-hidden className="pb-20">
 			<ListToolbarSkeleton facets={3} />
 			<div className={cn(EVIDENCE_SPLIT, "overflow-hidden rounded-lg border border-border bg-surface")}>
-				<div className="border-b border-border lg:border-r lg:border-b-0">
+				<div className={EVIDENCE_LIST}>
 					<div className="border-b border-border px-4 py-2.5">
 						<Skeleton className="h-2.5 w-28" />
 					</div>
@@ -55,7 +55,7 @@ export function EvidenceSkeleton({ rows = 5 }: { rows?: number }) {
 						<RowSkeleton key={i} />
 					))}
 				</div>
-				<div className="px-6 py-6 lg:px-8">
+				<div className={EVIDENCE_PANE}>
 					<Skeleton className="h-5 w-56" />
 					<Skeleton className="mt-2 h-3 w-40" />
 					<Skeleton className="mt-6 h-6 w-3/4" />
