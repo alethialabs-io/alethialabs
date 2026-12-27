@@ -102,19 +102,22 @@ Log:
 ### Approvals
 
 - Route: `/[org]/~/approvals`; also `/[org]/~/approvals/[id]`, `/[org]/~/approvals/changes/[id]`
-- Section: org · Plan: free · Stage: `building`
+- Section: org · Plan: free · Stage: `measuring`
 - Web: list standard compliant (`useApprovalsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty unmeasured, error ok
-- Overlays: alert-dialog (approve a destroy, a delete or a release; keyboard help)
+- Overlays: alert-dialog (approve a destroy, a delete or a release; sign in again refused at the click; keyboard help)
 - Note: The inbox: the rail beside the open request, keyset paging per tab, selection in the URL (?selected=, ?change=). No side sheet.
+- Note: The full review is its own route, /{org}/~/approvals/<id> (and /changes/<id> for an access change): Conversation, Changes and Checks tabs. A destroy or project delete, a plan over 25 resources and a production second-person review are approved only there, enforced by the server (full_review_required).
+- Note: A success is shown by the pane itself (outcome: screen); 'Signed in again' goes through notify.
 - CLI: `approve`, `approvals list`, `approvals get`
 - MCP (remote): `request_apply`, `wait_for_job`, `list_resources`, `get_resource`
 - MCP (local): `approvals_list`, `approvals_get`
 - Design: management/design/approvals-final-2026-12-26 (SPEC.md + mockup): the triage inbox, the four-step outcome for decided requests, the full review route /{org}/~/approvals/<id>, the one-line reason · Measurements: not measured · Tutorial: not written
-- Issues: #10061, #10098 · PRs: #10066, #10105, #10113, #10118
+- Issues: #10061, #10098 · PRs: #10066, #10105, #10113, #10118, #10120, #10125, #10128
 
 Parity gaps:
 
 - [x] No list of approval requests in the CLI or in MCP; `alethia approve` only opens the console page. (closed)
+- [x] No CLI command or MCP tool approves or denies a request. (waived 2026-12-26) — Console-only by design: deciding needs a person with a fresh sign-in, and an agent or token must never approve its own request (approvals final design 2026-12-26, approved by the founder that day). The CLI and MCP list and read requests, and print the approve_url.
 
 Log:
 
@@ -122,6 +125,8 @@ Log:
 - 2026-12-26 · parity — CLI `alethia approvals list|get` and MCP `list_resources`/`get_resource` kind `approval` read the page's requests through its own query (#10066). Deciding stays in the console.
 - 2026-12-26 · design-approved — Founder approved the final design (A as the page, C's four-step outcome and one-line reason, B's Changes and Checks as the full review). Supersedes 'no separate approval page'.
 - 2026-12-26 · building — Build started (#10098): server reads first, then the inbox, the full review, step-up, the timeline and approve_url.
+- 2026-12-26 · waived — Deciding is console-only by the approved final design: no CLI command or MCP tool approves or denies.
+- 2026-12-27 · measuring — Built (#10105, #10113, #10118, #10120, #10125, #10128): the inbox, the full review route with server-enforced approve-in-review, sign in again before the click, the Conversation timeline, and approve_url choosing the route. Every state is to be measured on a running env next.
 
 <a id="evidence"></a>
 

@@ -223,7 +223,7 @@
       ],
       "section": "org",
       "plan": "free",
-      "stage": "building",
+      "stage": "measuring",
       "web": {
         "list_standard": "compliant",
         "filter_stores": [
@@ -235,10 +235,12 @@
         "empty": "unmeasured",
         "error": "ok",
         "overlays": [
-          "alert-dialog (approve a destroy, a delete or a release; keyboard help)"
+          "alert-dialog (approve a destroy, a delete or a release; sign in again refused at the click; keyboard help)"
         ],
         "notes": [
-          "The inbox: the rail beside the open request, keyset paging per tab, selection in the URL (?selected=, ?change=). No side sheet."
+          "The inbox: the rail beside the open request, keyset paging per tab, selection in the URL (?selected=, ?change=). No side sheet.",
+          "The full review is its own route, /{org}/~/approvals/<id> (and /changes/<id> for an access change): Conversation, Changes and Checks tabs. A destroy or project delete, a plan over 25 resources and a production second-person review are approved only there, enforced by the server (full_review_required).",
+          "A success is shown by the pane itself (outcome: screen); 'Signed in again' goes through notify."
         ]
       },
       "cli": [
@@ -262,6 +264,12 @@
         {
           "gap": "No list of approval requests in the CLI or in MCP; `alethia approve` only opens the console page.",
           "status": "closed"
+        },
+        {
+          "gap": "No CLI command or MCP tool approves or denies a request.",
+          "status": "waived",
+          "waived_on": "2026-12-26",
+          "reason": "Console-only by design: deciding needs a person with a fresh sign-in, and an agent or token must never approve its own request (approvals final design 2026-12-26, approved by the founder that day). The CLI and MCP list and read requests, and print the approve_url."
         }
       ],
       "design": "management/design/approvals-final-2026-12-26 (SPEC.md + mockup): the triage inbox, the four-step outcome for decided requests, the full review route /{org}/~/approvals/<id>, the one-line reason",
@@ -273,7 +281,10 @@
         10066,
         10105,
         10113,
-        10118
+        10118,
+        10120,
+        10125,
+        10128
       ],
       "measurements": null,
       "tutorial": null,
@@ -300,6 +311,17 @@
           "event": "building",
           "stage": "building",
           "note": "Build started (#10098): server reads first, then the inbox, the full review, step-up, the timeline and approve_url."
+        },
+        {
+          "date": "2026-12-26",
+          "event": "waived",
+          "note": "Deciding is console-only by the approved final design: no CLI command or MCP tool approves or denies."
+        },
+        {
+          "date": "2026-12-27",
+          "event": "measuring",
+          "stage": "measuring",
+          "note": "Built (#10105, #10113, #10118, #10120, #10125, #10128): the inbox, the full review route with server-enforced approve-in-review, sign in again before the click, the Conversation timeline, and approve_url choosing the route. Every state is to be measured on a running env next."
         }
       ]
     },
