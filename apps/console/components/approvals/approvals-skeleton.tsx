@@ -32,8 +32,10 @@ export function ApprovalsSkeleton() {
 				{/* The open request as approval-pane.tsx draws a waiting one: a header, the changes beside
 				    the digest and note (two columns from xl, as the pane's own grid), and the decision. */}
 				<div className={cn(APPROVAL_PANE_MEASURE, "hidden overflow-hidden rounded-md border md:block")}>
+					{/* The byline ("requested … by … through …") wraps to two lines at the pane's width. */}
 					<div className="space-y-2 border-b p-5">
-						<Skeleton className="h-6 w-2/3" />
+						<Skeleton className="h-7 w-2/3" />
+						<Skeleton className="h-4 w-full" />
 						<Skeleton className="h-4 w-1/2" />
 					</div>
 					{/* The changes open on a framed summary, then lines of text; the digest beside them is a
