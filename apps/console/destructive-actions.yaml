@@ -43,8 +43,12 @@
 #   reach           optional opener chain the spec walks first: {menu: "<name>"} | {section: "<title>"}
 #                   | {select: "<row>"} | {open: "<control>"}
 #   control         the trigger, by accessible role + name (never a CSS class)
-#   confirm         alert-dialog | confirm-dialog | typed | popover | undo | staged | none — the census
-#                   refuses any other value
+#   confirm         alert-dialog | confirm-dialog | typed | popover | undo | staged | toggle | none — the
+#                   census refuses any other value
+#                   `toggle`: a SWITCH that runs at once and reverses in place (rung 0, `reversible:
+#                   true`, no `confirm_action`). The spec requires no dialog, the switch's
+#                   `aria-checked` to flip, a second click to flip it back, and the org's rows
+#                   unchanged in count once it is back. (#10094)
 #                   `typed`: a dialog whose `confirm_action` stays DISABLED until the subject's name
 #                   is typed (`ConfirmAction` at `severity: destroy`, or a form refining on the typed
 #                   name). The spec asserts the button is there and disabled, and never types. (#6830)
@@ -892,11 +896,9 @@ controls:
     surface: apps/console/components/settings/audit-stream/destination-row.tsx
     mutation: setAuditStreamDestinationEnabled
     control: { role: switch, name: "Streaming to audit stream" }
-    confirm: confirm-dialog
+    confirm: toggle
     rung: undo
-    rung_by: "#10094"
-    confirm_action: "Pause streaming"
-    dialog_title: "Pause streaming to “audit stream”?"
+    reversible: true
     fixture: audit-stream-destination
     persona: owner
     status: confirmed

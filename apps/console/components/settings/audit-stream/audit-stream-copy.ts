@@ -220,12 +220,6 @@ export function deletionDescription(
 	return t("deletion", { where: t(`where.${dest.kind}`), secret: t(`erased.${dest.kind}`) });
 }
 
-/** The pause confirmation's description. */
-export function pauseDescription(dest: Pick<AuditStreamDestinationView, "kind">, locale: Locale = "en"): string {
-	const t = copyIn(locale);
-	return t("pause", { datadog: dest.kind === "datadog" ? t("pauseDatadog") : "" });
-}
-
 /** The activity feed filtered to one destination's events, where its gaps are recorded (#8655 Q3). */
 export function gapsHref(orgSlug: string, name: string): string {
 	const query = new URLSearchParams({ eventTokens: "type:audit_stream_destination", search: name });

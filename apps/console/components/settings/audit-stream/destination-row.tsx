@@ -10,7 +10,9 @@
 // WHO MAY DO WHAT is decided by the server and only mirrored here: pausing and deleting are always
 // allowed to people who manage members, also after the plan lapses (Q20/Q36); resuming, editing and
 // re-validating need the `auditStream` entitlement, so on a lapsed organization they are DISABLED
-// WITH THE REASON, never hidden. Pause keeps a confirmation (#8655 Q4); resume runs at once.
+// WITH THE REASON, never hidden. Pause and resume are the Switch itself, with no confirmation and no
+// toast (#10094, SPEC §3 rung 0): resuming sends from where it stopped, so the Switch is its own undo,
+// and the paused row says what a pause means (#8655 Q4 is superseded on that point).
 //
 // Re-validating does not probe the destination — AWS, Splunk and Datadog answer only on the next
 // real send — so its copy promises "tried at once", never "works".
@@ -47,7 +49,6 @@ import {
 	deliveryFacts,
 	gapsHref,
 	KIND_LABEL,
-	pauseDescription,
 	targetOf,
 } from "./audit-stream-copy";
 
@@ -65,7 +66,7 @@ export interface DestinationRowProps {
 
 /** One destination row. */
 export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOpen }: DestinationRowProps) {
-	const [confirming, setConfirming] = useState<"pause" | "delete" | null>(null);
+	const [confirming, setConfirming] = useState<"delete" | null>(null);
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const keys = [orpc.auditStream.key()];
 	const t = useTranslations("access.audit.row");
@@ -98,14 +99,11 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 	const stopped = dest.enabled && dest.state === "invalid";
 	const failing = dest.enabled && dest.state === "failing";
 
-	/** The Switch: off asks first; on (resume) runs straight away. */
+	/** The Switch pauses or resumes at once: it reverses in place, so it asks nothing (rung 0). */
 	const onToggle = (next: boolean) => {
 		if (toggle.isPending) return;
-		if (!next) setConfirming("pause");
-		else {
-			setRefusal(null);
-			toggle.submit({ id: dest.id, enabled: true });
-		}
+		setRefusal(null);
+		toggle.submit({ id: dest.id, enabled: next });
 	};
 
 	const revalidateButton = (label: string) => (
@@ -244,17 +242,6 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 				</p>
 			) : null}
 
-			<ConfirmAction<{ id: string; enabled: boolean }>
-				open={confirming === "pause"}
-				onOpenChange={(open) => setConfirming(open ? "pause" : null)}
-				title={t("pauseTitle", { name: dest.name })}
-				description={pauseDescription(dest, locale)}
-				confirmLabel={t("pauseConfirm")}
-				pendingLabel={t("pausing")}
-				severity={{ level: "confirm" }}
-				mutation={toggle}
-				variables={confirming === "pause" ? { id: dest.id, enabled: false } : null}
-			/>
 			<ConfirmAction<{ id: string }>
 				open={confirming === "delete"}
 				onOpenChange={(open) => setConfirming(open ? "delete" : null)}
