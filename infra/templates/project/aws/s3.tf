@@ -4,6 +4,7 @@ module "s3_bucket" {
 
 
   region       = var.region
+  region_code  = local.aws_regions_short[var.region]
   environment  = var.environment
   project_name = var.project_name
 

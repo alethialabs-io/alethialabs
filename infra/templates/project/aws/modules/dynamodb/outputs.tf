@@ -1,32 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
 output "table_name" {
-  value = {
-    for table in var.table_configuration : table.table_name_suffix => module.dynamodb_table[table.table_name_suffix].table_name
-  }
-  description = "DynamoDB table name"
+  description = "Map of table_name_suffix to table name, for example `{ orders = \"ddb-ue1-production-orders\" }`."
+  value       = { for suffix, table in module.dynamodb_table : suffix => table.table_name }
 }
 
 output "table_id" {
-  value = {
-    for table in var.table_configuration : table.table_name_suffix => module.dynamodb_table[table.table_name_suffix].table_id
-  }
-  description = "DynamoDB table ID"
+  description = "Map of table_name_suffix to table id."
+  value       = { for suffix, table in module.dynamodb_table : suffix => table.table_id }
 }
 
 output "table_arn" {
-  value = {
-    for table in var.table_configuration : table.table_name_suffix => module.dynamodb_table[table.table_name_suffix].table_arn
-  }
-  description = "DynamoDB table ARN"
+  description = "Map of table_name_suffix to table ARN."
+  value       = { for suffix, table in module.dynamodb_table : suffix => table.table_arn }
 }
 
-# The exact expression dynamodb.tf line 26 hands the table, surfaced so the root can be tested. A
-# table that plans with deletion protection ON cannot be deleted, which fails `tofu destroy` on the
-# table and strands everything downstream of it (RDS/ElastiCache ENIs, then the subnets and VPC).
-# `modules/**/*.tftest.hcl` is silently never executed by `tofu test`, so the assertion has to live
-# at the root — and it can only reach this through an output.
 output "table_deletion_protection" {
-  value = {
-    for table in var.table_configuration : table.table_name_suffix => table.deletion_protection_enabled
-  }
-  description = "Per-table deletion_protection_enabled as materialised for the table resource."
+  description = "Map of table_name_suffix to the deletion protection setting given to the table."
+  value       = { for suffix, table in local.tables : suffix => table.deletion_protection_enabled }
 }

@@ -230,3 +230,190 @@ run "the_roots_default_bucket_has_no_user" {
     error_message = "With s3_create and nothing else, the root builds one bucket with suffix 'bkt' and no IAM user."
   }
 }
+
+################################################################################
+# Inputs, defaults and plan-time refusals of the module
+################################################################################
+
+run "the_module_builds_nothing_by_default" {
+  command = plan
+
+  module {
+    source = "./modules/s3"
+  }
+
+  variables {
+    region       = "us-east-1"
+    environment  = "production"
+    project_name = "alethia-nl"
+  }
+
+  assert {
+    condition     = length(module.s3_bucket) == 0 && output.bucket_name == []
+    error_message = "With no bucket_configuration the module builds no bucket."
+  }
+}
+
+run "a_given_region_code_names_the_bucket_and_the_key_defaults_to_ssm" {
+  command = plan
+
+  module {
+    source = "./modules/s3"
+  }
+
+  variables {
+    region       = "ap-southeast-5"
+    region_code  = "as5"
+    environment  = "production"
+    project_name = "alethia-nl"
+    bucket_configuration = [
+      {
+        bucket_name_suffix = "assets"
+        acl_type           = "private"
+        create_s3_user     = true
+        versioning_enabled = true
+        sse_algorithm      = "aws:kms"
+        cors_configuration = []
+      },
+    ]
+  }
+
+  assert {
+    condition     = output.user_name == { assets = "alethia-nl-s3-as5-production-assets" }
+    error_message = "region_code, when given, is the code in the bucket name. Got ${jsonencode(output.user_name)}."
+  }
+
+  assert {
+    condition     = output.access_key_id_ssm_path["assets"] == "/alethia-nl-s3-as5-production-s3-user/alethia-nl-s3-as5-production-assets/access_key_id"
+    error_message = "store_access_key_in_ssm defaults to true when an entry leaves it out."
+  }
+
+  assert {
+    condition = alltrue([
+      keys(output.bucket_name_by_suffix) == ["assets"],
+      keys(output.bucket_arn_by_suffix) == ["assets"],
+      keys(output.regional_domain_name_by_suffix) == ["assets"],
+    ])
+    error_message = "The *_by_suffix outputs are keyed by bucket_name_suffix."
+  }
+}
+
+run "a_region_without_a_code_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/s3"
+  }
+
+  variables {
+    region       = "ap-southeast-5"
+    environment  = "production"
+    project_name = "alethia-nl"
+  }
+
+  expect_failures = [var.region]
+}
+
+run "an_empty_suffix_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/s3"
+  }
+
+  variables {
+    region       = "us-east-1"
+    environment  = "production"
+    project_name = "alethia-nl"
+    bucket_configuration = [
+      { bucket_name_suffix = "", acl_type = "private", create_s3_user = false, versioning_enabled = true, sse_algorithm = "AES256", cors_configuration = [] },
+    ]
+  }
+
+  expect_failures = [var.bucket_configuration]
+}
+
+run "a_repeated_suffix_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/s3"
+  }
+
+  variables {
+    region       = "us-east-1"
+    environment  = "production"
+    project_name = "alethia-nl"
+    bucket_configuration = [
+      { bucket_name_suffix = "assets", acl_type = "private", create_s3_user = false, versioning_enabled = true, sse_algorithm = "AES256", cors_configuration = [] },
+      { bucket_name_suffix = "assets", acl_type = "private", create_s3_user = false, versioning_enabled = true, sse_algorithm = "AES256", cors_configuration = [] },
+    ]
+  }
+
+  expect_failures = [var.bucket_configuration]
+}
+
+run "a_name_over_63_characters_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/s3"
+  }
+
+  variables {
+    region       = "us-east-1"
+    environment  = "production"
+    project_name = "alethia-nl"
+    bucket_configuration = [
+      { bucket_name_suffix = "a-suffix-long-enough-to-push-the-name-past-the-limit", acl_type = "private", create_s3_user = false, versioning_enabled = true, sse_algorithm = "AES256", cors_configuration = [] },
+    ]
+  }
+
+  expect_failures = [var.bucket_configuration]
+}
+
+run "an_unknown_acl_or_algorithm_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/s3"
+  }
+
+  variables {
+    region       = "us-east-1"
+    environment  = "production"
+    project_name = "alethia-nl"
+    bucket_configuration = [
+      { bucket_name_suffix = "assets", acl_type = "Private", create_s3_user = false, versioning_enabled = true, sse_algorithm = "SHA256", cors_configuration = [] },
+    ]
+  }
+
+  expect_failures = [var.bucket_configuration]
+}
+
+run "privileged_principals_without_actions_are_refused" {
+  command = plan
+
+  module {
+    source = "./modules/s3"
+  }
+
+  variables {
+    region       = "us-east-1"
+    environment  = "production"
+    project_name = "alethia-nl"
+    bucket_configuration = [
+      {
+        bucket_name_suffix        = "assets"
+        acl_type                  = "private"
+        create_s3_user            = false
+        versioning_enabled        = true
+        sse_algorithm             = "AES256"
+        cors_configuration        = []
+        privileged_principal_arns = [{ "arn:aws:iam::111122223333:role/reader" = ["reports/"] }]
+      },
+    ]
+  }
+
+  expect_failures = [var.bucket_configuration]
+}
