@@ -45,7 +45,7 @@
 // the actor it is handed.
 
 import { randomUUID } from "node:crypto";
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { describeIfDb } from "./db";
@@ -58,6 +58,7 @@ vi.mock("@/lib/cli/project-access", async () => {
 	const { getServiceDb } = await import("@/lib/db");
 	const { projects } = await import("@/lib/db/schema");
 	return {
+		cliMayActOnProject: async () => true,
 		cliViewableProjectIds: async (actor: { orgId: string }) =>
 			(
 				await getServiceDb()
@@ -72,11 +73,12 @@ vi.mock("@/lib/authz/guard", () => ({
 	ensureCliOrgAccess: vi.fn(),
 }));
 
+import { GET as GET_ONE } from "@/app/api/cli/clusters/[id]/route";
 import { GET } from "@/app/api/cli/clusters/route";
 import { authorizeCli } from "@/lib/authz/guard";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, type PageInfo } from "@/lib/cli/paging";
 import { getServiceDb } from "@/lib/db";
-import { projects } from "@/lib/db/schema";
+import { projectCluster, projectEnvironments, projects } from "@/lib/db/schema";
 
 /** Small enough that a walk is several pages, large enough that a tie can straddle a boundary. */
 const PAGE_SIZE = 5;
@@ -370,6 +372,37 @@ describeIfDb("GET /api/cli/clusters — a joined scope, counted and walked (#367
 		expect(rows).toHaveLength(1);
 		// `production` is the default; `staging` exists on the same project and must not appear.
 		expect(rows[0].environment).toBe("production");
+	});
+
+	it("reports a cluster's OWN environment and region, in the list and in `cluster get`", async () => {
+		// A cluster placed in the project's non-default environment and in a region of its own must not
+		// be reported under the default environment and the project's region.
+		actingAs(USER_A, ORG_A);
+		const db = getServiceDb();
+		const [staging] = await db
+			.select({ id: projectEnvironments.id })
+			.from(projectEnvironments)
+			.where(and(eq(projectEnvironments.project_id, twoEnvProjectId), eq(projectEnvironments.name, "staging")));
+		const [cluster] = await db
+			.select({ id: projectCluster.id })
+			.from(projectCluster)
+			.where(eq(projectCluster.project_id, twoEnvProjectId));
+		await db.update(projectCluster).set({ environment_id: staging.id, region: "us-east-2" }).where(eq(projectCluster.id, cluster.id));
+		try {
+			const listed = (await get(`?limit=${ORG_A_CLUSTERS}`)).clusters.filter((c) => c.id === cluster.id);
+			expect(listed.map((c) => [c.environment, c.region])).toEqual([["staging", "us-east-2"]]);
+
+			const res = await GET_ONE(new Request(`http://console.test/api/cli/clusters/${cluster.id}`), {
+				params: Promise.resolve({ id: cluster.id }),
+			});
+			expect(res.status).toBe(200);
+			const one = z
+				.object({ cluster: z.object({ environment: z.string(), region: z.string() }) })
+				.parse(await res.json());
+			expect(one.cluster).toMatchObject({ environment: "staging", region: "us-east-2" });
+		} finally {
+			await db.update(projectCluster).set({ environment_id: null, region: null }).where(eq(projectCluster.id, cluster.id));
+		}
 	});
 
 	it("serves the WHOLE collection to a caller that asked for no page — the old-binary path", async () => {
