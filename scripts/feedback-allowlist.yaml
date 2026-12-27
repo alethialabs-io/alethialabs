@@ -42,52 +42,6 @@ entries:
     count: 1
     lifts: "#10094"
   - rule: F2
-    file: apps/console/components/alerts/channel-sheet.tsx
-    count: 1
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/channel-verify.tsx
-    count: 1
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/channels-panel.tsx
-    count: 4
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/open-now.tsx
-    count: 4
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/destination-dialogs.tsx
-    count: 7
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/rule-dialog.tsx
-    count: 6
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/policies-panel.tsx
-    count: 3
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/policy-sheet.tsx
-    file: apps/console/components/alerts/recommended-dialog.tsx
-    count: 1
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
-    file: apps/console/components/alerts/alerts-page.tsx
-    count: 1
-    lifts: "#10094"
-    lane: alerts
-  - rule: F2
     file: apps/console/components/connectors/api-key-connection.tsx
     count: 1
     lifts: "#10094"
