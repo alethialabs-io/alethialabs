@@ -216,7 +216,7 @@ export const NOT_CAUGHT_UP: ReadonlyMap<string, string> = new Map([
 	["system.promotion.blocked", "no stored reading of a blocked promotion yet"],
 	["system.project.cluster_unreachable", "reachability is probed, not stored"],
 	["system.project.cluster_missing", "found by a probe, not stored"],
-	["system.project.reap_gave_up", "recorded on the job, not as a standing state"],
+	["system.project.reap_gave_up", "recorded on the job, not kept as a standing state"],
 	["system.connector.token_failed", "a Git connector's failure is found on use, not stored"],
 	["system.gitops_credential.needs_attention", "not read yet"],
 	["system.audit_stream.state_changed", "not read yet"],

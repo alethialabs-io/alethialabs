@@ -74,22 +74,18 @@ To check a channel later, select **Verify** on it. Deleting a channel keeps its 
    - **Scope filters**: limit to some **Projects**, **Job types**, **Resource types** or **Actions**.
    - **Throttle & grouping**: **Notify at most once per** a time window, so repeats of the same
      event become one notification. A new policy starts at 5 minutes.
-5. Under **Routing**, turn on the channels to notify. A policy can notify several channels, and a
-   channel can serve several policies.
+5. Under **Routing**, turn on the channels to notify.
 6. Select **Create policy**.
 
 A disabled policy keeps its settings and sends nothing.
 
-When you turn a policy on, or create one, some problems that already exist open an alert right away
-and notify its channels: drift in an environment, a cloud account that is cut off or missing
-permissions, a self-hosted runner that is offline, and an approval that is still waiting. The
-alert's history says the problem was already there when the policy was turned on. Other events, such
-as a failed deploy, open an alert only the next time they happen.
+Turning a policy on also opens alerts for problems that already exist (drift, a failing cloud
+account, an offline self-hosted runner, a waiting approval), marked as already there. A failed
+deploy alerts only the next time it happens.
 
 ### Events
 
-Events come from the platform as things happen. Every event has a severity, which the message shows.
-The list shows only events that fire.
+Every event has a severity, which the message shows.
 
 | Category | Events |
 | --- | --- |
@@ -113,7 +109,7 @@ but nothing is sent.
 
 **Alerts → Activity** lists every notification: the event, the channel, the status, the attempts and
 any error. A delivery goes from `pending` to `sent`. One that fails is `failed`, and Alethia retries
-it with backoff. After the last retry it is `dead`. You do not need to schedule the retries.
+it with backoff. After the last retry it is `dead`.
 
 ## Check that it worked
 
