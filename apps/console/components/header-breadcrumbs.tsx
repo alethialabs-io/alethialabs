@@ -10,6 +10,7 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "@repo/ui/breadcrumb";
+import { useHydrated } from "@repo/ui/use-hydrated";
 import { useQuery } from "@tanstack/react-query";
 import { approvalTitle } from "@/components/approvals/approval-vocabulary";
 import { useApprovalWords } from "@/components/approvals/approval-words";
@@ -84,10 +85,23 @@ function reviewOf(pathname: string): { id: string; kind: "approval" | "access" }
 }
 
 /**
- * The title of the request a full review is about, read from the same cache entry the page reads (so no
- * second fetch); `fallback` until it is loaded or when it cannot be read. Mounted only on a review route.
+ * The title of the request a full review is about; `fallback` until it is loaded or when it cannot be
+ * read. Mounted only on a review route.
+ *
+ * The read is not even CREATED until hydration. This header renders above the page, and the page's
+ * request read is dehydrated by the page's own `HydrationBoundary`. A `useQuery` here, enabled or not,
+ * builds that query in the cache first; the boundary then finds it already there and, by TanStack's
+ * rule for existing queries, hydrates it in an effect instead of during render. So the hydrating page
+ * rendered its loading state over server HTML that held the request: React #418 on both review routes,
+ * and a first paint that was a skeleton (R6 and B1 in the UI audit).
  */
 function ReviewCrumbName({ review, fallback }: { review: { id: string; kind: "approval" | "access" }; fallback: string }) {
+	const hydrated = useHydrated();
+	return hydrated ? <ReviewCrumbTitle review={review} fallback={fallback} /> : fallback;
+}
+
+/** {@link ReviewCrumbName} once hydrated: reads the same cache entry the page reads, so no second fetch. */
+function ReviewCrumbTitle({ review, fallback }: { review: { id: string; kind: "approval" | "access" }; fallback: string }) {
 	const words = useApprovalWords();
 	const { data: approval } = useQuery({
 		...orpc.approvals.get.queryOptions({ input: { id: review.id } }),

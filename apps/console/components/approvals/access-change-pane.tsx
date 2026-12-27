@@ -50,7 +50,7 @@ import { requestedThrough } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { KeyCap } from "./approvals-keys";
 import { FullReviewLink, LinkCopy, type LinkCopyHandle } from "./link-copy";
-import { useRelativeTime } from "@/components/time/relative-time";
+import { useDisplayZone, useRelativeTime } from "@/components/time/relative-time";
 
 /** An access change request's status as a badge. */
 function AccessChangeStatusBadge({ status }: { status: AccessChangeItem["status"] }) {
@@ -190,8 +190,9 @@ export function RacedNotice({
 }) {
 	const t = useTranslations("approvals.pane");
 	const dateLocale = dateLocaleFor(useLocale());
+	const zone = useDisplayZone();
 	const decision = status === "rejected" ? "denied" : status === "expired" || status === "superseded" ? "ended" : "approved";
-	const when = at ? formatDate(at, "datetime", undefined, dateLocale) : "";
+	const when = at ? formatDate(at, "datetime", zone, dateLocale) : "";
 	return (
 		<div className="border-b p-5">
 			<Alert>
@@ -239,6 +240,7 @@ function AccessDecision({
 	const t = useTranslations("approvals.access");
 	const td = useTranslations("approvals.decision");
 	const dateLocale = dateLocaleFor(useLocale());
+	const zone = useDisplayZone();
 	const formatLocale = useFormatLocale();
 	const now = useSecondsClock();
 	const left = now === null ? null : remainingAt(request.expires_at, now);
@@ -308,7 +310,7 @@ function AccessDecision({
 		return (
 			<div role="status" className="space-y-3" data-decision="expired-while-open">
 				<p className="text-ui-md text-text-primary">
-					{t("expiredWhileOpen", { at: formatDate(request.expires_at, "datetime", undefined, dateLocale) })}
+					{t("expiredWhileOpen", { at: formatDate(request.expires_at, "datetime", zone, dateLocale) })}
 				</p>
 				{onNext ? (
 					<Button variant="outline" onClick={onNext}>

@@ -11,7 +11,7 @@ import { APPROVAL_PANE_MEASURE, APPROVAL_REVIEW_MEASURE, APPROVALS_SPLIT, WORKSP
 /**
  * The loading form of the approvals inbox, in the boxes it renders: the one-row `ListToolbar` (a search
  * and the three facets: Operation, Environment, Requested through; no count), then the rail (its tabs
- * and rows) beside the open request. Synchronous: it reads nothing.
+ * and rows) beside the open request in the pane's own shape. Synchronous: it reads nothing.
  */
 export function ApprovalsSkeleton() {
 	return (
@@ -29,11 +29,33 @@ export function ApprovalsSkeleton() {
 						</div>
 					))}
 				</div>
-				<div className={cn(APPROVAL_PANE_MEASURE, "hidden space-y-4 rounded-md border p-5 md:block")}>
-					<Skeleton className="h-6 w-2/3" />
-					<Skeleton className="h-4 w-1/2" />
-					<Skeleton className="h-32 w-full" />
-					<Skeleton className="h-10 w-full" />
+				{/* The open request as approval-pane.tsx draws a waiting one: a header, the changes beside
+				    the digest and note (two columns from xl, as the pane's own grid), and the decision. */}
+				<div className={cn(APPROVAL_PANE_MEASURE, "hidden overflow-hidden rounded-md border md:block")}>
+					{/* The byline ("requested … by … through …") wraps to two lines at the pane's width. */}
+					<div className="space-y-2 border-b p-5">
+						<Skeleton className="h-7 w-2/3" />
+						<Skeleton className="h-4 w-full" />
+						<Skeleton className="h-4 w-1/2" />
+					</div>
+					{/* The changes open on a framed summary, then lines of text; the digest beside them is a
+					    framed box. Each frame is one block, the lines are thin bars filling the column. */}
+					<div className="grid gap-6 p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
+						<div className="min-h-96 space-y-3">
+							<Skeleton className="h-28 w-full" />
+							{Array.from({ length: 7 }, (_, i) => (
+								<Skeleton key={i} className={cn("h-4", i % 3 === 2 ? "w-2/3" : "w-full")} />
+							))}
+						</div>
+						<div className="space-y-4">
+							<Skeleton className="h-28 w-full" />
+							<Skeleton className="h-4 w-3/4" />
+							<Skeleton className="h-4 w-1/2" />
+						</div>
+					</div>
+					<div className="border-t p-5">
+						<Skeleton className="h-10 w-full" />
+					</div>
 				</div>
 			</div>
 		</SkeletonRoot>
