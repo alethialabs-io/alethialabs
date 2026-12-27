@@ -13,9 +13,11 @@
 import { formatDate, formatDuration } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { CopyButton } from "@repo/ui/copy-button";
+import { Notice } from "@repo/ui/notice";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/table";
 import { useHydrated } from "@repo/ui/use-hydrated";
+import { useUiWords } from "@repo/ui/ui-words";
 import { cn } from "@repo/ui/utils";
 import { Braces, ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -71,6 +73,7 @@ export function DetailsTab({
 	org,
 	sections,
 	related,
+	onRetryRelated,
 	authorLabel,
 	onJson,
 }: {
@@ -79,6 +82,8 @@ export function DetailsTab({
 	/** The log's phases (S6); empty when the runner wrote no markers. */
 	sections: readonly LogSection[];
 	related: JobRelated | null;
+	/** Present only when the related read FAILED: the section then says so, with this retry. */
+	onRetryRelated?: () => void;
 	authorLabel: (userId: string) => string;
 	onJson: (which: "inputs" | "metadata") => void;
 }) {
@@ -86,6 +91,7 @@ export function DetailsTab({
 	const t = useTranslations("jobs.pane.details");
 	const tPhase = useTranslations("jobs.log.phases");
 	const tDetail = useTranslations("jobs.detail");
+	const uiWords = useUiWords();
 	const meta = job.execution_metadata;
 	const receipt = meta?.verify_receipt ?? null;
 	const via = parseRequestedVia(job.requested_via);
@@ -221,6 +227,15 @@ export function DetailsTab({
 					onOpen={() => onJson("inputs")}
 				/>
 			</section>
+
+			{onRetryRelated && (
+				<section className="space-y-2" data-slot="related-failed">
+					<SectionHeading level={3} title={t("related")} />
+					<Notice tone="problem" action={{ label: uiWords.tryAgain, onSelect: onRetryRelated }}>
+						{t("relatedFailed")}
+					</Notice>
+				</section>
+			)}
 
 			{related && (related.chain.length > 1 || related.rerun_of || related.rerun_as) && (
 				<section className="space-y-2">

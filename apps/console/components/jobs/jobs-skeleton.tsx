@@ -8,7 +8,11 @@
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
+import { useSearchParams } from "next/navigation";
+import { openingTab } from "@/components/jobs/workspace/pane-model";
+import { usePaneOpening } from "@/components/jobs/workspace/pane-opening";
 import { PaneSkeleton } from "@/components/jobs/workspace/pane-skeleton";
+import { asWorkspaceTab } from "@/components/jobs/workspace/use-workspace-params";
 import { JOB_VIEWPORT_HEIGHT } from "@/components/jobs/workspace/layout";
 
 /** How many row placeholders the skeleton draws: a screenful. */
@@ -70,8 +74,15 @@ export function JobsListSkeleton({ showProject = true }: { showProject?: boolean
 /**
  * The loading form of a job as a page (`/~/jobs/<id>`): the list as its 56px rail of type icons,
  * and the pane's skeleton beside it (`PaneSkeleton`, the pane's own loading form).
+ *
+ * The pane draws THIS job's tab row and the tab it opens on — the link's `?tab=` when the job has
+ * it, else its default — from the opening the route's layout read (`PaneOpeningProvider`). Without
+ * one (the job could not be read; the page then answers with its own refusal or 404) it is the
+ * full row over text lines.
  */
 export function JobsFocusSkeleton() {
+	const opening = usePaneOpening();
+	const asked = asWorkspaceTab(useSearchParams().get("tab"));
 	return (
 		<div
 			className={cn("-m-4 flex sm:-m-6 lg:-m-8 xl:-m-10", JOB_VIEWPORT_HEIGHT)}
@@ -87,7 +98,7 @@ export function JobsFocusSkeleton() {
 				))}
 			</div>
 			<div className="min-w-0 flex-1">
-				<PaneSkeleton />
+				{opening ? <PaneSkeleton tabs={opening.tabs} tab={openingTab(opening, asked)} /> : <PaneSkeleton />}
 			</div>
 		</div>
 	);

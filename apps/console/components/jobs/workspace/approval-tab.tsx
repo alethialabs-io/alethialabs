@@ -16,7 +16,7 @@ import { formatDate, formatMinutes } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { CopyButton } from "@repo/ui/copy-button";
 import { SectionHeading } from "@repo/ui/section-heading";
-import { Skeleton } from "@repo/ui/skeleton";
+import { RegionError } from "@repo/ui/region-error";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
@@ -35,11 +35,13 @@ import { jobHref, useSecondsClock } from "@/components/jobs/columns";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { PersonName } from "@/components/people/you-mark";
 import { useViewer } from "@/components/providers/viewer-provider";
+import { ApprovalTabSkeleton } from "@/components/jobs/workspace/pane-skeleton";
 import { dateLocaleFor } from "@/i18n/locales";
 import { approvalsPath } from "@/lib/approvals/paths";
 import type { Deciders } from "@/lib/approvals/deciders";
 import type { ApprovalDetail } from "@/lib/queries/approvals";
 import { orpc } from "@/lib/rpc/client";
+import { readRefusalOf } from "@/lib/rpc/refusal";
 import type { JobApproval } from "@/lib/rpc/procedures/jobs";
 
 /** The digest's leading characters, drawn large: what the agent shows where it asked. */
@@ -82,8 +84,24 @@ export function ApprovalTab({
 		...orpc.jobs.status.queryOptions({ input: { id: consumed ?? "" } }),
 		enabled: consumed !== null,
 	});
+	const tTab = useTranslations("jobs.approvalTab");
 	if (review.isPending) return <ApprovalTabSkeleton />;
-	// Without the review (an error, or a request the reader can no longer see), the standing alone.
+	// A review that FAILED is not a review the reader may not see: the standing (read with the job, so
+	// it is current) stays, and the steps, the digest and who can decide say they did not load, with a
+	// retry, in the place they would have been (RUBRIC B4). A refusal, or a request the reader can no
+	// longer see, is the standing alone — nothing failed.
+	if (review.isError && readRefusalOf(review.error) === null) {
+		return (
+			<div className="space-y-4">
+				<JobApprovalNotice approval={approval} org={org} />
+				<RegionError
+					title={tTab("reviewFailedTitle")}
+					description={tTab("reviewFailedDescription")}
+					onRetry={() => void review.refetch()}
+				/>
+			</div>
+		);
+	}
 	if (!review.data) return <JobApprovalNotice approval={approval} org={org} />;
 	const runFacts = run ?? (consumed && runStatus.data ? { id: consumed, status: runStatus.data.status } : null);
 	return (
@@ -99,21 +117,6 @@ export function ApprovalTab({
 			org={org}
 			run={runFacts}
 		/>
-	);
-}
-
-/** The tab's layout while the review loads: the sentence, the steps, the digest. */
-function ApprovalTabSkeleton() {
-	return (
-		<div className="space-y-4" aria-hidden>
-			<Skeleton className="h-4 w-4/5" />
-			<div className="grid grid-cols-4 gap-2">
-				{[0, 1, 2, 3].map((i) => (
-					<Skeleton key={i} className="h-16" />
-				))}
-			</div>
-			<Skeleton className="h-14 w-full" />
-		</div>
 	);
 }
 

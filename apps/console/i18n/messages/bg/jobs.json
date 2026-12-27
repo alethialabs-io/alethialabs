@@ -454,7 +454,8 @@
 			"jobId": "Job",
 			"planDigest": "Хеш на плана",
 			"appliedDigest": "Хеш на приложения план",
-			"traceId": "Trace"
+			"traceId": "Trace",
+			"relatedFailed": "Свързаните задачи и обичайното време за изпълнение не можаха да се заредят."
 		},
 		"json": {
 			"inputsTitle": "Входни данни",
@@ -506,7 +507,6 @@
 			"notRecorded": "Не е записано",
 			"nOfM": "{n} от {m}",
 			"costCaption": "Месечна цена",
-			"notPriced": "Без цена.",
 			"verifyCaption": "Проверка",
 			"verifyTeardown": "Не е пускана. Премахването не планира стойности.",
 			"verifyNone": "Не е пускана за този план",
@@ -606,7 +606,8 @@
 		"replanRunner": "Изпълнява се на",
 		"replanRunnerAny": "Всеки свободен runner",
 		"replanAfter": "След това",
-		"replanAfterProduction": "Това е продукционна среда: внедряването на новия план може да изисква одобрение."
+		"replanAfterProduction": "Това е продукционна среда: внедряването на новия план може да изисква одобрение.",
+		"authorsFailed": "Членовете на организацията не можаха да се заредят, затова хората се показват с идентификатора на акаунта си."
 	},
 	"approvalTab": {
 		"someone": "Някой",
@@ -670,7 +671,9 @@
 		"windowValue": "{minutes, plural, one {# минута} other {# минути}} (настройка на организацията)",
 		"openFull": "Отваряне на пълния преглед в „Одобрения“",
 		"decidersCount": "{count, plural, one {Един човек може да реши това.} other {# души могат да решат това.}}",
-		"decidersMore": "и още {count}"
+		"decidersMore": "и още {count}",
+		"reviewFailedTitle": "Прегледът на тази заявка не можа да се зареди",
+		"reviewFailedDescription": "Състоянието ѝ по-горе е актуално и нищо не е решено. Опитайте отново след малко."
 	},
 	"deployDialog": {
 		"title": "Да се внедри ли този план?",
