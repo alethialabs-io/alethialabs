@@ -530,32 +530,65 @@ describe("clusters.detail — one cluster by id, for a `?selected=` link (LST-3 
 	const C2 = "22222222-2222-4222-8222-222222222222";
 	const P2 = "44444444-4444-4444-8444-444444444444";
 
-	/** Two clusters: c1 of p1, and C2 of P2. */
-	function seedTwo() {
+	/** The database's answer to a by-id read: the one cluster C2 of P2. */
+	function seedOne() {
 		h.results = [
-			[baseRow({}), baseRow({ id: P2, project_name: "search", cluster_id: C2, cluster_environment_id: "e2" })],
+			[baseRow({ id: P2, project_name: "search", cluster_id: C2, cluster_environment_id: "e2" })],
 			[],
 			[],
-			[GCP_DEPLOY],
 			[GCP_DEPLOY],
 		];
 	}
 
-	it("answers the cluster from the SAME composed read as the page", async () => {
-		seedTwo();
+	it("answers the cluster, composed as the page composes it", async () => {
+		seedOne();
+		h.viewable = ["p1", P2];
 		const out = await client.detail({ clusterId: C2 });
 		expect(out?.project_cluster.id).toBe(C2);
 		expect(out?.project_name).toBe("search");
+		// The page's own per-card facts ride along: the same shape as a row of `clusters.page`.
+		expect(out).toHaveProperty("can_download_kubeconfig");
+		expect(out).toHaveProperty("classification");
+		expect(out).toHaveProperty("last_job_id");
 	});
 
-	it("a project scope that is not the cluster's answers null — never another project's cluster", async () => {
-		seedTwo();
+	it("narrows IN THE QUERY: the base read names the cluster id, after the org and visibility predicates", async () => {
+		seedOne();
+		h.viewable = ["p1", P2];
+		await client.detail({ clusterId: C2 });
+		const where = baseWhere();
+		expect(where.params).toContain("o1");
+		expect(where.params).toContain(C2);
+		expect(where.sql).toMatch(/"project_cluster"\."org_id" = \$1/);
+		expect(where.sql).toMatch(/"project_cluster"\."id" = \$\d+/);
+		// Only that one cluster's environment is read for its data services and evidence.
+		expect(h.evidenceAsked).toEqual([{ orgId: "o1", ids: ["e2"] }]);
+	});
+
+	it("a project scope is part of the query too", async () => {
+		seedOne();
+		h.viewable = ["p1", P2];
+		await client.detail({ clusterId: C2, projectId: P2 });
+		const where = baseWhere();
+		expect(where.params).toContain(C2);
+		expect(where.params).toContain(P2);
+		expect(where.sql).toMatch(/"project_cluster"\."project_id" = \$\d+/);
+	});
+
+	it("a cluster the read does not hold — unseen, of another project, or gone — answers null", async () => {
+		h.results = [[]];
+		expect(await client.detail({ clusterId: "66666666-6666-4666-8666-666666666666" })).toBeNull();
+		h.results = [[]];
+		h.selects = 0;
+		h.wheres = [];
 		expect(await client.detail({ clusterId: C2, projectId: "55555555-5555-4555-8555-555555555555" })).toBeNull();
 	});
 
-	it("a cluster the read does not hold answers null", async () => {
-		seedTwo();
-		expect(await client.detail({ clusterId: "66666666-6666-4666-8666-666666666666" })).toBeNull();
+	it("the list read stays unnarrowed: no cluster-id predicate without a selection", async () => {
+		h.results = [[baseRow({})], [], [], [GCP_DEPLOY]];
+		await readClusterList(ACTOR);
+		expect(baseWhere().params).not.toContain(C2);
+		expect(baseWhere().sql).not.toMatch(/"project_cluster"\."id" = /);
 	});
 
 	it("enforces project:view first, and refuses a malformed id before reading", async () => {
