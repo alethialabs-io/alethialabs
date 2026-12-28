@@ -316,7 +316,7 @@ run "the_external_dns_policy_names_a_placeholder_zone_when_none_is_given" {
     vpc_id                   = "vpc-0123456789abcdef0"
     subnet_ids               = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
     control_plane_subnet_ids = ["subnet-0123456789abcdef3", "subnet-0123456789abcdef4", "subnet-0123456789abcdef5"]
-    secrets_kms_key_arns     = ["*"]
+    secrets_kms_key_arns     = []
     secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:ue1-production-alethia-nl-*"]
   }
 
@@ -329,6 +329,55 @@ run "the_external_dns_policy_names_a_placeholder_zone_when_none_is_given" {
     condition     = length(output.cluster_access_entries) == 0
     error_message = "With no cluster admins and no access entries the module adds none; the apply identity is the cluster's admin."
   }
+}
+
+# With no secrets key the external-secrets role holds the read statement alone.
+run "the_secrets_operator_gets_no_decrypt_statement_without_a_key" {
+  command = plan
+
+  module {
+    source = "./modules/eks"
+  }
+
+  variables {
+    aws_region               = "us-east-1"
+    environment              = "production"
+    eks_cluster_name         = "eks-ue1-production-alethia-nl"
+    vpc_id                   = "vpc-0123456789abcdef0"
+    subnet_ids               = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
+    control_plane_subnet_ids = ["subnet-0123456789abcdef3", "subnet-0123456789abcdef4", "subnet-0123456789abcdef5"]
+    secrets_kms_key_arns     = []
+    secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:ue1-production-alethia-nl-*"]
+  }
+
+  assert {
+    condition = alltrue([
+      length(jsondecode(aws_iam_policy.secrets_operator.policy).Statement) == 1,
+      jsondecode(aws_iam_policy.secrets_operator.policy).Statement[0].Sid == "ReadProjectSecrets",
+    ])
+    error_message = "With no key the secrets operator policy holds the read statement only."
+  }
+}
+
+run "a_wildcard_secrets_key_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/eks"
+  }
+
+  variables {
+    eks_cluster_name         = "eks-ue1-production-alethia-nl"
+    vpc_id                   = "vpc-0123456789abcdef0"
+    subnet_ids               = ["subnet-0123456789abcdef0"]
+    control_plane_subnet_ids = ["subnet-0123456789abcdef3"]
+    secrets_kms_key_arns     = ["*"]
+    secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:ue1-production-alethia-nl-*"]
+  }
+
+  expect_failures = [
+    var.secrets_kms_key_arns,
+  ]
 }
 
 run "a_cluster_with_no_admin_at_all_is_refused" {
@@ -345,7 +394,7 @@ run "a_cluster_with_no_admin_at_all_is_refused" {
     vpc_id                   = "vpc-0123456789abcdef0"
     subnet_ids               = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
     control_plane_subnet_ids = ["subnet-0123456789abcdef3", "subnet-0123456789abcdef4", "subnet-0123456789abcdef5"]
-    secrets_kms_key_arns     = ["*"]
+    secrets_kms_key_arns     = []
     secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:ue1-production-alethia-nl-*"]
     enable_creator_admin     = false
   }
@@ -375,7 +424,7 @@ run "the_root_default_call_names_every_role_and_policy" {
     control_plane_subnet_ids = ["subnet-0123456789abcdef3", "subnet-0123456789abcdef4", "subnet-0123456789abcdef5"]
     eks_instance_types       = ["t3.large"]
     external_dns_zone_id     = "Z0000000000000000000"
-    secrets_kms_key_arns     = ["*"]
+    secrets_kms_key_arns     = []
     secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:ue1-production-alethia-nl-*"]
   }
 
@@ -474,7 +523,7 @@ run "refuses_a_long_cluster_name_a_repeated_admin_and_no_secret" {
     vpc_id                   = "vpc-0123456789abcdef0"
     subnet_ids               = ["subnet-0123456789abcdef0"]
     control_plane_subnet_ids = ["subnet-0123456789abcdef3"]
-    secrets_kms_key_arns     = ["*"]
+    secrets_kms_key_arns     = []
     secret_resource_arns     = []
     cluster_admins = [
       { username = "alice" },
@@ -502,7 +551,7 @@ run "refuses_a_34_character_cluster_name" {
     vpc_id                   = "vpc-0123456789abcdef0"
     subnet_ids               = ["subnet-0123456789abcdef0"]
     control_plane_subnet_ids = ["subnet-0123456789abcdef3"]
-    secrets_kms_key_arns     = ["*"]
+    secrets_kms_key_arns     = []
     secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:x-*"]
   }
 
@@ -522,7 +571,7 @@ run "accepts_a_33_character_cluster_name" {
     vpc_id                   = "vpc-0123456789abcdef0"
     subnet_ids               = ["subnet-0123456789abcdef0"]
     control_plane_subnet_ids = ["subnet-0123456789abcdef3"]
-    secrets_kms_key_arns     = ["*"]
+    secrets_kms_key_arns     = []
     secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:x-*"]
   }
 

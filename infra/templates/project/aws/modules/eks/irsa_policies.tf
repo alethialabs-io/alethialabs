@@ -77,20 +77,26 @@ resource "aws_iam_policy" "secrets_operator" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "ReadProjectSecrets"
-        Effect   = "Allow"
-        Action   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-        Resource = var.secret_resource_arns
-      },
-      {
-        Sid      = "KMSDecrypt"
-        Effect   = "Allow"
-        Action   = "kms:Decrypt"
-        Resource = var.secrets_kms_key_arns
-      },
-    ]
+    # The decrypt statement is there only when there is a key to name: a statement with no resource
+    # is refused by IAM.
+    Statement = concat(
+      [
+        {
+          Sid      = "ReadProjectSecrets"
+          Effect   = "Allow"
+          Action   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+          Resource = var.secret_resource_arns
+        },
+      ],
+      length(var.secrets_kms_key_arns) > 0 ? [
+        {
+          Sid      = "KMSDecrypt"
+          Effect   = "Allow"
+          Action   = "kms:Decrypt"
+          Resource = var.secrets_kms_key_arns
+        },
+      ] : [],
+    )
   })
 }
 
