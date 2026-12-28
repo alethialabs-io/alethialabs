@@ -124,7 +124,7 @@ variable "eks_cluster_version" {
 }
 
 variable "allow_long_names" {
-  type        = string
+  type        = bool
   default     = true
   description = "Whether IAM role names may use the cluster module's long form. Leave it true for new clusters; set it false only for a cluster created before the long form existed, so that its roles are not replaced."
 }
@@ -845,7 +845,7 @@ variable "valkey_create_valkey_user_and_secret" {
 # Queues: SQS queues, SNS topics and the identities that may use them.
 
 variable "provision_sqs" {
-  type        = string
+  type        = bool
   default     = false
   description = "Build the queues in sqs_queues and the topics in sns_topics."
 }
