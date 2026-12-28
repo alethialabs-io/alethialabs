@@ -10,7 +10,7 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "@repo/ui/breadcrumb";
-import { useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
 import { approvalTitle } from "@/components/approvals/approval-vocabulary";
 import { useApprovalWords } from "@/components/approvals/approval-words";
 import { JOB_TYPES } from "@/lib/jobs/format";
@@ -100,7 +100,14 @@ function ReviewCrumbName({ review, fallback }: { review: { id: string; kind: "ap
 	const queryClient = useQueryClient();
 	const approvalKey = useMemo(() => orpc.approvals.get.queryKey({ input: { id: review.id } }), [review.id]);
 	const changeKey = useMemo(() => orpc.approvals.accessChanges.get.queryKey({ input: { id: review.id } }), [review.id]);
-	const subscribe = useCallback((listener: () => void) => queryClient.getQueryCache().subscribe(listener), [queryClient]);
+	// The cache notifies synchronously, and the page's `HydrationBoundary` and `useQuery` write to it
+	// WHILE they render, so a bare listener made React update this crumb during another component's
+	// render ("Cannot update a component while rendering a different component"). `batchCalls` defers
+	// the notification through TanStack's own scheduler, as its observers do.
+	const subscribe = useCallback(
+		(listener: () => void) => queryClient.getQueryCache().subscribe(notifyManager.batchCalls(listener)),
+		[queryClient],
+	);
 	// The server snapshot is "nothing yet", so the server and the hydrating browser both print `fallback`.
 	const approval = useSyncExternalStore(subscribe, () => queryClient.getQueryData(approvalKey), () => undefined);
 	const change = useSyncExternalStore(subscribe, () => queryClient.getQueryData(changeKey), () => undefined);
