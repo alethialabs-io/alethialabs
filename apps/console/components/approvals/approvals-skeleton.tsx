@@ -2,16 +2,115 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+// The approvals routes' loading forms, box for box against what each page draws (RUBRIC B2). Every
+// line of copy is a line box at the copy's own rung (`SkeletonLine`), and every bordered box the page
+// draws — the pane, the digest, the note, a fact row, the readiness box — is the same bordered box
+// here with the same padding, so a block lands where the page's block will.
+//
+// What the audit measured before this (dev run 52205508524): the inbox's pane drew a framed summary
+// in the "what will change" column, where the page draws a heading, a line and three fact rows (0.078
+// against the 0.02 budget); the full review's readiness box was 232px tall over a 434px one (0.032);
+// and the access change review painted the plan review's tabs-and-side-panel frame over a page that is
+// one bordered card (0.113).
+
 import { cn } from "@repo/ui/utils";
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
+import type { ReactNode } from "react";
+import { SkeletonLine } from "@/components/skeleton/skeleton-line";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import { APPROVAL_PANE_MEASURE, APPROVAL_REVIEW_MEASURE, APPROVALS_SPLIT, WORKSPACE_LIST } from "./layout";
+import { useReviewOpening } from "./review-opening";
+
+/**
+ * `ApprovalDigest`: the label row, the eight characters at their display size, and the caption, which
+ * wraps to two lines in the 16rem column the pane and the side panel give it.
+ */
+function DigestSkeleton() {
+	return (
+		<div className="rounded-md border bg-surface p-4" data-part="digest">
+			<SkeletonLine className="text-ui-sm" bar="w-14" />
+			<SkeletonLine className="mt-2 font-mono text-display-xs" bar="w-40" />
+			<div className="mt-2">
+				<SkeletonLine className="text-ui-sm" />
+				<SkeletonLine className="text-ui-sm" bar="w-2/3" />
+			</div>
+		</div>
+	);
+}
+
+/** `ApprovalNote`: the dashed box, its "who wrote it · unverified" caption and `lines` lines of note. */
+function NoteSkeleton({ lines }: { lines: number }) {
+	return (
+		<div className="rounded-md border border-dashed p-4" data-part="note">
+			<SkeletonLine className="font-mono text-ui-2xs" bar="w-28" />
+			<div className="mt-2">
+				{Array.from({ length: lines }, (_, i) => (
+					<SkeletonLine key={i} className="text-ui-md" bar={i === lines - 1 ? "w-1/2" : undefined} />
+				))}
+			</div>
+		</div>
+	);
+}
+
+/** One `Fact` row (approval-sections.tsx): the term beside a value `lines` lines tall. */
+function FactSkeleton({ lines }: { lines: number }) {
+	return (
+		<div className="grid grid-cols-1 gap-1 py-2 sm:grid-cols-[9rem_1fr] sm:gap-4">
+			<SkeletonLine className="text-ui-sm" bar="w-20" />
+			<div>
+				{Array.from({ length: lines }, (_, i) => (
+					<SkeletonLine key={i} className="text-ui-md" bar={i === lines - 1 ? "w-2/3" : undefined} />
+				))}
+			</div>
+		</div>
+	);
+}
+
+/** A pane header (`SectionHeading` and the "requested … by … through …" byline under it). */
+function PaneHeaderSkeleton({ bylineLines }: { bylineLines: number }) {
+	return (
+		<div className="border-b p-5">
+			<SkeletonLine className="text-ui-lg" bar="w-1/2" />
+			<div className="mt-1">
+				{Array.from({ length: bylineLines }, (_, i) => (
+					<SkeletonLine key={i} className="text-ui-sm" bar={i === bylineLines - 1 ? "w-1/3" : "w-full"} />
+				))}
+			</div>
+		</div>
+	);
+}
+
+/** A decision footer: the sentence above the time left, Deny and Approve. */
+function DecisionFooterSkeleton({ lines }: { lines: number }) {
+	return (
+		<div className="border-t p-5">
+			<div className="space-y-3">
+				<div>
+					{Array.from({ length: lines }, (_, i) => (
+						<SkeletonLine key={i} className="text-ui-md" bar={i === lines - 1 ? "w-1/2" : undefined} />
+					))}
+				</div>
+				<div className="flex items-center gap-2">
+					<SkeletonLine className="mr-auto text-ui-sm" bar="w-16" />
+					<Skeleton className="h-10 w-24" />
+					<Skeleton className="h-10 w-40" />
+				</div>
+			</div>
+		</div>
+	);
+}
 
 /**
  * The loading form of the approvals inbox, in the boxes it renders: the one-row `ListToolbar` (a search
  * and the three facets: Operation, Environment, Requested through; no count), then the rail (its tabs
  * and rows) beside the open request in the pane's own shape. Synchronous: it reads nothing.
+ *
+ * The pane is a deploy request that waits, as approval-pane.tsx draws one: the header (the byline
+ * wraps to two lines at the pane's width), then "what will change" — its heading, the counts line and
+ * the cost, verification and plan rows, the cost row four lines tall in the narrow column beside the
+ * digest — beside the digest and the note, then the decision. The band a production or destroy request
+ * carries is not drawn: which request opens is not known here.
  */
 export function ApprovalsSkeleton() {
 	return (
@@ -29,59 +128,137 @@ export function ApprovalsSkeleton() {
 						</div>
 					))}
 				</div>
-				{/* The open request as approval-pane.tsx draws a waiting one: a header, the changes beside
-				    the digest and note (two columns from xl, as the pane's own grid), and the decision. */}
-				<div className={cn(APPROVAL_PANE_MEASURE, "hidden overflow-hidden rounded-md border md:block")}>
-					{/* The byline ("requested … by … through …") wraps to two lines at the pane's width. */}
-					<div className="space-y-2 border-b p-5">
-						<Skeleton className="h-7 w-2/3" />
-						<Skeleton className="h-4 w-full" />
-						<Skeleton className="h-4 w-1/2" />
-					</div>
-					{/* The changes open on a framed summary, then lines of text; the digest beside them is a
-					    framed box. Each frame is one block, the lines are thin bars filling the column. */}
+				<div className={cn(APPROVAL_PANE_MEASURE, "hidden overflow-hidden rounded-md border bg-surface md:block")}>
+					<PaneHeaderSkeleton bylineLines={2} />
 					<div className="grid gap-6 p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
-						<div className="min-h-96 space-y-3">
-							<Skeleton className="h-28 w-full" />
-							{Array.from({ length: 7 }, (_, i) => (
-								<Skeleton key={i} className={cn("h-4", i % 3 === 2 ? "w-2/3" : "w-full")} />
-							))}
+						<div className="min-w-0 space-y-3">
+							<SkeletonLine className="text-ui-lg" bar="w-32" />
+							<SkeletonLine className="text-ui-sm" bar="w-2/3" />
+							<div className="divide-y divide-border">
+								<FactSkeleton lines={4} />
+								<FactSkeleton lines={2} />
+								<FactSkeleton lines={2} />
+							</div>
 						</div>
 						<div className="space-y-4">
-							<Skeleton className="h-28 w-full" />
-							<Skeleton className="h-4 w-3/4" />
-							<Skeleton className="h-4 w-1/2" />
+							<DigestSkeleton />
+							<NoteSkeleton lines={3} />
 						</div>
 					</div>
-					<div className="border-t p-5">
-						<Skeleton className="h-10 w-full" />
-					</div>
+					<DecisionFooterSkeleton lines={3} />
 				</div>
 			</div>
 		</SkeletonRoot>
 	);
 }
 
+/** One event of the Conversation tab's story (`Timeline`): the round mark, the sentence, its detail. */
+function EventSkeleton({ last = false, children }: { last?: boolean; children: ReactNode }) {
+	return (
+		<div className={cn("flex gap-3.5", !last && "pb-5")}>
+			<Skeleton className="size-8 shrink-0 rounded-full" />
+			<div className="min-w-0 flex-1">
+				{/* The padding sits OUTSIDE the line box: `h-[1lh]` is a border-box height. */}
+				<div className="pt-1.5">
+					<SkeletonLine className="text-ui-md leading-normal" bar="w-3/4" />
+				</div>
+				<div className="mt-2.5">{children}</div>
+			</div>
+		</div>
+	);
+}
+
 /**
- * The loading form of a request's full review: the byline row, then the tabs and the changes beside the
- * readiness box. Synchronous: it reads nothing.
+ * The loading form of a request's full review (approval-review.tsx), drawn from how THIS request opens
+ * (`useReviewOpening`, read by the route's layout; without it, a waiting request with a note and no
+ * band): the band, the byline row with its two buttons, then the tabs over the Conversation story — the
+ * request with its note box (or the "no note" line), then the plan — beside the readiness box (its
+ * rows, the digest, the decision stacked) or, once decided, the digest alone. Reads nothing itself.
  */
 export function ApprovalReviewSkeleton() {
+	const { band, note, pending } = useReviewOpening() ?? { band: false, note: true, pending: true };
 	return (
 		<SkeletonRoot className={cn("space-y-4", APPROVAL_REVIEW_MEASURE)} data-skeleton="approval-review" inert>
-			<Skeleton className="h-5 w-2/3" />
+			{band ? <Skeleton className="h-[calc(1lh+1rem)] w-full font-mono text-ui-xs" data-part="band" /> : null}
+			<div className="flex items-center justify-between gap-4">
+				<SkeletonLine className="min-w-0 flex-1 text-ui-md" bar="w-2/3" />
+				<div className="flex items-center gap-1">
+					<Skeleton className="size-8" />
+					<Skeleton className="size-8" />
+				</div>
+			</div>
 			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-				<div className="space-y-4">
+				<div className="flex flex-col gap-2">
 					<Skeleton className="h-9 w-56" />
-					<Skeleton className="h-8 w-72" />
-					<Skeleton className="h-64 w-full" />
+					<div className="pt-4">
+						<EventSkeleton>{note ? <NoteSkeleton lines={1} /> : <SkeletonLine className="text-ui-sm" bar="w-24" />}</EventSkeleton>
+						<EventSkeleton last>
+							<SkeletonLine className="text-ui-sm" bar="w-1/2" />
+						</EventSkeleton>
+					</div>
 				</div>
-				<div className="space-y-4 rounded-md border p-4">
-					<Skeleton className="h-4 w-full" />
-					<Skeleton className="h-4 w-5/6" />
-					<Skeleton className="h-20 w-full" />
-					<Skeleton className="h-10 w-full" />
+				{pending ? (
+					<div className="space-y-4 rounded-md border bg-surface p-4" data-part="readiness">
+						<div className="space-y-2">
+							{[0, 1].map((i) => (
+								<div key={i} className="flex justify-between gap-3">
+									<SkeletonLine className="w-20 text-ui-sm" />
+									<SkeletonLine className="w-24 text-ui-sm" />
+								</div>
+							))}
+						</div>
+						<DigestSkeleton />
+						<div className="space-y-3">
+							<div>
+								<SkeletonLine className="text-ui-md" />
+								<SkeletonLine className="text-ui-md" />
+								<SkeletonLine className="text-ui-md" bar="w-1/2" />
+							</div>
+							<div className="flex flex-col gap-2">
+								<SkeletonLine className="text-ui-sm" bar="w-16" />
+								<Skeleton className="h-10 w-full" />
+								<Skeleton className="h-10 w-full" />
+							</div>
+						</div>
+					</div>
+				) : (
+					<DigestSkeleton />
+				)}
+			</div>
+		</SkeletonRoot>
+	);
+}
+
+/**
+ * The loading form of an access change's full review (access-change-review.tsx): the keys button's
+ * row, then ONE bordered card as `AccessChangePane` draws a waiting change — the header, the change
+ * (its heading, the summary and a fact row) beside the digest and the note, and the decision footer.
+ * Synchronous: it reads nothing.
+ */
+export function AccessChangeReviewSkeleton() {
+	return (
+		<SkeletonRoot className={cn("space-y-4", APPROVAL_REVIEW_MEASURE)} data-skeleton="access-change-review" inert>
+			<div className="flex justify-end">
+				<Skeleton className="size-8" />
+			</div>
+			<div className="rounded-md border bg-surface">
+				<PaneHeaderSkeleton bylineLines={1} />
+				<div className="grid gap-6 p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
+					<div className="min-w-0">
+						<div className="flex flex-col gap-1">
+							<SkeletonLine className="text-ui-lg" bar="w-24" />
+							<SkeletonLine className="text-ui-md" bar="w-2/3" />
+						</div>
+						<div className="mt-2">
+							<FactSkeleton lines={1} />
+						</div>
+					</div>
+					<div className="space-y-4">
+						<DigestSkeleton />
+						<NoteSkeleton lines={3} />
+					</div>
 				</div>
+				<DecisionFooterSkeleton lines={1} />
 			</div>
 		</SkeletonRoot>
 	);

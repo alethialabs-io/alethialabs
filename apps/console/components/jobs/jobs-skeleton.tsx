@@ -76,7 +76,8 @@ export function JobsListSkeleton({ showProject = true }: { showProject?: boolean
  * and the pane's skeleton beside it (`PaneSkeleton`, the pane's own loading form).
  *
  * The pane draws THIS job's tab row and the tab it opens on — the link's `?tab=` when the job has
- * it, else its default — from the opening the route's layout read (`PaneOpeningProvider`). Without
+ * it, else its default — from the opening the route's layout read (`PaneOpeningProvider`), with the
+ * requester's note box when it opens on a request that carries one (`PaneOpening.note`). Without
  * one (the job could not be read; the page then answers with its own refusal or 404) it is the
  * full row over text lines.
  */
@@ -98,7 +99,7 @@ export function JobsFocusSkeleton() {
 				))}
 			</div>
 			<div className="min-w-0 flex-1">
-				{opening ? <PaneSkeleton tabs={opening.tabs} tab={openingTab(opening, asked)} /> : <PaneSkeleton />}
+				{opening ? <PaneSkeleton tabs={opening.tabs} tab={openingTab(opening, asked)} note={opening.note} /> : <PaneSkeleton />}
 			</div>
 		</div>
 	);

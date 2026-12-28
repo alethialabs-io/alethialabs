@@ -76,11 +76,16 @@ describe("defaultTab", () => {
 
 describe("paneOpeningOf — what the job page's route skeleton draws (RUBRIC B2)", () => {
 	it("a request that waits opens on Approval, the tab with four steps side by side", () => {
-		expect(paneOpeningOf(job({ approval: waiting }), NOW)).toEqual({ tabs: ["changes", "log", "approval", "details"], tab: "approval" });
+		expect(paneOpeningOf(job({ approval: waiting }), NOW)).toEqual({ tabs: ["changes", "log", "approval", "details"], tab: "approval", note: false });
 	});
 	it("a finished plan opens on Changes, a failed one on Log — the same rule the pane follows", () => {
 		expect(paneOpeningOf(job(), NOW).tab).toBe(currentTab(job(), null, NOW));
-		expect(paneOpeningOf(job({ status: "FAILED", execution_metadata: null }), NOW)).toEqual({ tabs: ["log", "details"], tab: "log" });
+		expect(paneOpeningOf(job({ status: "FAILED", execution_metadata: null }), NOW)).toEqual({ tabs: ["log", "details"], tab: "log", note: false });
+	});
+	it("carries the review's note only for an Approval opening", () => {
+		expect(paneOpeningOf(job({ approval: waiting }), NOW, true).note).toBe(true);
+		// A note on a request that no longer opens the Approval tab draws nothing there.
+		expect(paneOpeningOf(job({ approval: { status: "pending", expires_at: inMinutes(-1) } }), NOW, true).note).toBe(false);
 	});
 	it("an expired request no longer opens on Approval", () => {
 		expect(paneOpeningOf(job({ approval: { status: "pending", expires_at: inMinutes(-1) } }), NOW).tab).toBe("changes");
