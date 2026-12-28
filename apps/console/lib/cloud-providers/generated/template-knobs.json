@@ -4065,7 +4065,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Id of an existing Route 53 hosted zone for the domain, used when the template does not create the zone. external-dns may change records only in this zone. The console always sets it.",
+			"description": "Id of an existing Route 53 hosted zone for the domain, used when the template does not create the zone. external-dns may change records only in this zone. Empty means no existing zone: external-dns may change no records, and a certificate then needs cloud_dns_enabled.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4078,7 +4078,7 @@
 			"reachable": false,
 			"ownedByProvider": true,
 			"typed": true,
-			"default": "Z2INQZ6AA9H9SI"
+			"default": ""
 		},
 		{
 			"cloud": "aws",

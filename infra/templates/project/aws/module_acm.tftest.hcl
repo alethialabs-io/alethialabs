@@ -167,6 +167,7 @@ run "the_root_exports_the_certificate_it_builds" {
   variables {
     acm_certificate_enable = true
     dns_main_domain        = "example.com"
+    dns_hosted_zone        = "Z0CALLERSZONE000001"
   }
 
   assert {

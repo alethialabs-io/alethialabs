@@ -204,3 +204,14 @@ run "the_root_creates_no_zone_when_dns_is_not_native" {
     error_message = "With no created zone, route53_zone_id is the caller's dns_hosted_zone."
   }
 }
+
+# With no zone created and none named, the template points at no zone: the output is empty rather
+# than some zone id the caller never chose, and the plan still holds with DNS off.
+run "the_root_names_no_zone_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(module.route53) == 0 && output.route53_zone_id == ""
+    error_message = "dns_hosted_zone defaults to empty: with no created zone, route53_zone_id is empty."
+  }
+}

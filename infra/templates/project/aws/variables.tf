@@ -1185,8 +1185,8 @@ variable "acm_certificate_enable" {
 
 variable "dns_hosted_zone" {
   type        = string
-  default     = "Z2INQZ6AA9H9SI"
-  description = "Id of an existing Route 53 hosted zone for the domain, used when the template does not create the zone. external-dns may change records only in this zone. The console always sets it."
+  default     = ""
+  description = "Id of an existing Route 53 hosted zone for the domain, used when the template does not create the zone. external-dns may change records only in this zone. Empty means no existing zone: external-dns may change no records, and a certificate then needs cloud_dns_enabled."
 }
 
 variable "dns_main_domain" {
