@@ -44,7 +44,7 @@ export default async function ProjectJobsRoute({
 	const selected = selectedJobOf(reader);
 	await Promise.all([
 		prefetchJobsList(queryClient, reader, projectId),
-		selected ? prefetchJobPane(queryClient, selected) : null,
+		selected ? prefetchJobPane(queryClient, selected, reader.get("tab")) : null,
 	]);
 
 	return (

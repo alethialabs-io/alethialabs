@@ -40,7 +40,7 @@ export default async function JobsRoute({
 	const reader = paramReader(await searchParams);
 	// The selected job's pane too (`?job=`), so a shared link paints the job beside the list.
 	const selected = selectedJobOf(reader);
-	await Promise.all([prefetchJobsList(queryClient, reader), selected ? prefetchJobPane(queryClient, selected) : null]);
+	await Promise.all([prefetchJobsList(queryClient, reader), selected ? prefetchJobPane(queryClient, selected, reader.get("tab")) : null]);
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>

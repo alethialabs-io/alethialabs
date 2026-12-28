@@ -113,7 +113,7 @@ describe("the job page's skeleton", () => {
 	// steps side by side, and the skeleton drew one column of text lines over them.
 	it("draws the job's own tabs and, for a request that waits, the Approval tab's four steps", () => {
 		const { container } = render(
-			<PaneOpeningProvider opening={{ tabs: ["log", "approval", "details"], tab: "approval" }}>
+			<PaneOpeningProvider opening={{ tabs: ["log", "approval", "details"], tab: "approval", note: false }}>
 				<JobDetailLoading />
 			</PaneOpeningProvider>,
 		);
@@ -127,9 +127,49 @@ describe("the job page's skeleton", () => {
 		expect(steps?.className).toContain("sm:grid-cols-4");
 	});
 
+	// RUBRIC B2, dev run 52205508524: the request's note is a full-width dashed box above the steps, and
+	// a skeleton without it put the four steps where the note lands (0.037 against 0.02). Whether there
+	// is one is the layout's read, so the box is drawn exactly when the opening says so.
+	it("draws the requester's note box above the steps exactly when the request carries a note", () => {
+		const withNote = render(
+			<PaneOpeningProvider opening={{ tabs: ["log", "approval", "details"], tab: "approval", note: true }}>
+				<JobDetailLoading />
+			</PaneOpeningProvider>,
+		);
+		const tab = withNote.container.querySelector('[data-slot="approval-tab-skeleton"]');
+		const note = tab?.querySelector('[data-part="note"]');
+		expect(note?.className).toContain("border-dashed");
+		// Above the steps, as the review draws it.
+		expect(Array.from(tab?.children ?? []).indexOf(note ?? document.body)).toBeLessThan(
+			Array.from(tab?.children ?? []).findIndex((c) => c.getAttribute("data-part") === "steps"),
+		);
+		withNote.unmount();
+
+		const without = render(
+			<PaneOpeningProvider opening={{ tabs: ["log", "approval", "details"], tab: "approval", note: false }}>
+				<JobDetailLoading />
+			</PaneOpeningProvider>,
+		);
+		expect(without.container.querySelector('[data-slot="approval-tab-skeleton"] [data-part="note"]')).toBeNull();
+	});
+
+	it("draws each step as the review's bordered three-line box, not a bare bar", () => {
+		const { container } = render(
+			<PaneOpeningProvider opening={{ tabs: ["log", "approval", "details"], tab: "approval", note: false }}>
+				<JobDetailLoading />
+			</PaneOpeningProvider>,
+		);
+		const steps = container.querySelectorAll('[data-slot="approval-tab-skeleton"] [data-part="steps"] > div');
+		expect(steps).toHaveLength(4);
+		for (const step of steps) {
+			expect(step.className).toContain("rounded-md border px-3 py-2");
+			expect(step.children).toHaveLength(3);
+		}
+	});
+
 	it("draws text lines for a job that opens on another tab", () => {
 		const { container } = render(
-			<PaneOpeningProvider opening={{ tabs: ["log", "details"], tab: "log" }}>
+			<PaneOpeningProvider opening={{ tabs: ["log", "details"], tab: "log", note: false }}>
 				<JobDetailLoading />
 			</PaneOpeningProvider>,
 		);

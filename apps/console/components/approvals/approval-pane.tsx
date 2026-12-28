@@ -40,6 +40,7 @@ import { useApprovalWords } from "./approval-words";
 import { FullReviewLink, LinkCopy, type LinkCopyHandle } from "./link-copy";
 import { personInSentence } from "./approval-person";
 import { useRelativeTime } from "@/components/time/relative-time";
+import { bandOf } from "./review-opening-model";
 
 /** The only id shape the reads accept; anything else is "not available" without a request. */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -214,14 +215,6 @@ function PlanPaneHost({ selection, orgSlug, href, decisionRef, copyRef, openedAt
 			/>
 		</div>
 	);
-}
-
-/** The band a serious waiting request carries: a destroy (or delete) above a production one. */
-export function bandOf(data: ApprovalSheet): "destroy" | "production" | null {
-	const { approval } = data;
-	if (approval.status !== "pending") return null;
-	if (approval.operation === "destroy" || approval.operation === "delete_project") return "destroy";
-	return approval.environment_stage === "production" ? "production" : null;
 }
 
 /** The loaded plan approval. */
