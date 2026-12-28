@@ -1,0 +1,10 @@
+{
+  "provider": "gcp",
+  "mode": "enforce",
+  "measured": true,
+  "drifted": [],
+  "planned": null,
+  "new": null,
+  "cleared": null,
+  "verdict": "idempotency: PASS — a re-plan right after apply changes nothing"
+}

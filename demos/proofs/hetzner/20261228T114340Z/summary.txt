@@ -1,0 +1,35 @@
+Starting deployment for project: alethia-nl (provider: hetzner)
+Verification gate: verdict=warn (pass=1 fail=0 warn=1 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 29e11986deda7bd6, plan sha256 ac248bc55237…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 18 added, 0 changed, 0 destroyed.
+Evidence receipt signed (key 29e11986deda7bd6, plan sha256 ac248bc55237…)
+Waiting for the cluster to become reachable (timeout 8m 0s)...
+Cluster API server is reachable.
+1/2 nodes Ready.
+ArgoCD installed.
+ArgoCD ready (no ingress on this cloud yet — access via port-forward; retrieve the admin password on-demand from argocd-initial-admin-secret).
+Deployment completed successfully.
+Starting deployment for project: alethia-nl (provider: hetzner)
+Verification gate: verdict=pass (pass=14 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 29e11986deda7bd6, plan sha256 7aa09adb6bbc…)
+Starting deployment for project: alethia-nl (provider: hetzner)
+Starting deployment for project: alethia-nl (provider: hetzner)
+Verification gate: verdict=pass (pass=2 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 29e11986deda7bd6, plan sha256 cbebbee51442…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+Evidence receipt signed (key 29e11986deda7bd6, plan sha256 cbebbee51442…)
+Deployment completed successfully.
+Starting deployment for project: alethia-nl (provider: hetzner)
+Verification gate: verdict=pass (pass=2 fail=0 warn=0 not_evaluable=0, catalog elench-controls-0.6.0)
+Evidence receipt signed (key 29e11986deda7bd6, plan sha256 ccb68f4f1eed…)
+Applying OpenTofu changes...
+Applying OpenTofu plan...
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+Evidence receipt signed (key 29e11986deda7bd6, plan sha256 ccb68f4f1eed…)
+Deployment completed successfully.
+   Skipping load-balancer release: the cluster is not reachable (no kubeconfig in Talos outputs: mint one from the state's talosconfig before configuring (the managed template stores none)).
+Destroy complete! Resources: 1 destroyed.
