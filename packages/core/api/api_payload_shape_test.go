@@ -702,3 +702,29 @@ func TestGetDestroyTree_AddressesTheEnvAndDecodesTheTree(t *testing.T) {
 		t.Fatalf("unexpected tree: %+v", tree)
 	}
 }
+
+func TestRerunJob_PostsToTheJobAndReadsTheNewID(t *testing.T) {
+	var got capture
+	client := newCapturingClient(t, &got, `{"id":"j2","rerun_of":"j1"}`)
+	out, err := client.RerunJob("j1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.path != "/api/cli/jobs/j1/rerun" {
+		t.Errorf("posted to %q", got.path)
+	}
+	if out.ID != "j2" || out.RerunOf != "j1" {
+		t.Errorf("got %+v", out)
+	}
+}
+
+// TestRerunJob_AFailedReRunIsReturned: a refusal (a deploy says plan again) comes back as the error.
+func TestRerunJob_AFailedReRunIsReturned(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"plan again"}`))
+	}))
+	if out, err := client.RerunJob("d1"); err == nil || out != nil {
+		t.Errorf("got %+v, %v", out, err)
+	}
+}

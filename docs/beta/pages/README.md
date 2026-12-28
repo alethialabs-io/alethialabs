@@ -78,15 +78,15 @@ Log:
 - Section: org · Plan: free · Stage: `building`
 - Web: list standard compliant (`useJobsFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty ok, error ok
 - Note: /[org]/~/jobs/[id] fails S2 in apps/console/route-states-baseline.yaml, as a recorded decision (the log runs edge to edge, the rest sits in a narrower column).
-- CLI: `jobs list`, `jobs get`, `jobs logs`, `jobs cancel`
+- CLI: `jobs list`, `jobs get`, `jobs logs`, `jobs cancel`, `jobs rerun`
 - MCP (remote): `get_job_logs`, `cancel_job`, `wait_for_job`
-- MCP (local): `jobs_list`, `jobs_get`, `jobs_logs`, `jobs_cancel`
+- MCP (local): `jobs_list`, `jobs_get`, `jobs_logs`, `jobs_cancel`, `jobs_rerun`
 - Design: management/design/jobs-final-2026-12-26 (direction C, the split triage workspace: Needs attention on top, four tabs, one primary action) · Measurements: not measured · Tutorial: not written
 - Issues: #10093 · PRs: none
 
 Parity gaps:
 
-- [ ] No CLI command or MCP tool re-plans a failed or cancelled job; the page's Re-plan has no agent counterpart.
+- [x] No CLI command or MCP tool re-plans a failed or cancelled job; the page's Re-plan has no agent counterpart. (closed)
 - [ ] `jobs list` and the MCP job list cannot ask for what needs attention (a waiting approval, an unanswered failure, a stuck queue, a drift finding) or for drift found.
 - [x] `jobs get` does not show a job's related jobs (plan, approval, deploy, later checks, re-run lineage) or its approval request. (closed)
 
