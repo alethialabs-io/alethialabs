@@ -245,6 +245,44 @@ export interface Observation {
 	excluded?: "unregistered-destructive" | "opens-file-chooser" | "control-list-moved" | "session-ending";
 	/** True when the page must be reloaded before the next control is activated. */
 	dirtied: boolean;
+	/**
+	 * For a control with no effect: what was on top at its centre when it was clicked, when that was
+	 * not the control. See `readHitTarget()`. Still a FAIL, because a person cannot reach the
+	 * control either, but the cause is different from a missing handler.
+	 */
+	unreached?: string;
+}
+
+/** What a click at a control's centre would land on. */
+export interface HitRead {
+	/** True when the topmost element there is the control or inside it. */
+	reached: boolean;
+	/** The topmost element, described for a report: tag, id, and accessible label if any. */
+	at: string;
+}
+
+/**
+ * Ask the browser what is on top at the centre of `locator`, after scrolling it into view.
+ *
+ * R8 clicks with `force`, which skips Playwright's hit test and dispatches at the control's centre
+ * whatever covers it. A control clipped by an `overflow: clip` ancestor, or covered by another
+ * layer, then reads exactly like a button with no handler: nothing happens, not even a mutation.
+ * The two have different fixes (layout against a missing handler), so a FAIL says which it was.
+ */
+export async function readHitTarget(locator: Locator): Promise<HitRead> {
+	await locator.scrollIntoViewIfNeeded({ timeout: READ_TIMEOUT_MS }).catch(() => {});
+	return locator.evaluate(
+		(el) => {
+			const box = el.getBoundingClientRect();
+			const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+			if (top === null) return { reached: false, at: "nothing: the centre is outside the viewport" };
+			const label = top.getAttribute("aria-label");
+			const at = `${top.tagName.toLowerCase()}${top.id ? `#${top.id}` : ""}${label ? ` "${label}"` : ""}`;
+			return { reached: top === el || el.contains(top), at };
+		},
+		undefined,
+		{ timeout: READ_TIMEOUT_MS },
+	);
 }
 
 /** Collapse whitespace so a two-line button label is one name. */
@@ -716,7 +754,11 @@ export interface ActivateOptions {
  * this click. A DOM mutation anywhere in `<main>` and a network request are not necessarily, so
  * they are checked last — see this file's header.
  */
-export async function activate(page: Page, locator: Locator, options: ActivateOptions): Promise<{ effect: Effect; fileChooser: boolean; dirtied: boolean }> {
+export async function activate(
+	page: Page,
+	locator: Locator,
+	options: ActivateOptions,
+): Promise<{ effect: Effect; fileChooser: boolean; dirtied: boolean; unreached?: string }> {
 	if ((await page.locator(CONFIRM_SELECTOR).count()) > 0) {
 		throw new Error(
 			"R8 refuses to activate a control while a dialog is open. Every click this instrument " +
@@ -726,6 +768,9 @@ export async function activate(page: Page, locator: Locator, options: ActivateOp
 	}
 
 	const beforeUrl = page.url();
+	// Read BEFORE the click, from the same clean state the click is made in: after it, a click that
+	// did land may have moved the page, and the question would be about a different layout.
+	const hit = await readHitTarget(locator).catch((): HitRead => ({ reached: true, at: "(unread)" }));
 	// Bounded so that a control which vanished after `resolve()` fails THIS read — a Playwright
 	// TimeoutError naming the locator's selector and index, which propagates out of the route as a
 	// test error — rather than surfacing as the whole route's test timeout with nothing said at all.
@@ -917,6 +962,7 @@ export async function activate(page: Page, locator: Locator, options: ActivateOp
 			// allowed to accumulate across controls.
 			// `already-current` moved nothing, so it does not force a reload.
 			dirtied: (effect !== null && effect !== "already-current") || fileChooser,
+			...(effect === null && !fileChooser && !hit.reached ? { unreached: hit.at } : {}),
 		};
 	} finally {
 		page.off("request", onRequest);
