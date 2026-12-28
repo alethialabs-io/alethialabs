@@ -12,6 +12,13 @@ inputs:
   working-directory:
     description: Directory to check (an OpenTofu stack or template root).
     required: true
+  tofu-test:
+    description: >-
+      Run `tofu test` where the directory ships *.tftest.hcl. "false" only for a caller that runs
+      the same suite itself in an earlier step of the same job (infra-templates.yml), so it is not
+      run twice.
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -124,6 +131,7 @@ runs:
     # STRINGs — permanently true, therefore useless — and a memory budget that had drifted
     # 3x from the measurement. A guard nobody has watched fail is not a guard.
     - name: tofu test (only where a stack ships tests)
+      if: inputs.tofu-test != 'false'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: |

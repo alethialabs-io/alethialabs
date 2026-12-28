@@ -242,6 +242,9 @@ jobs:
         uses: ./.github/actions/iac-checks
         with:
           working-directory: infra/templates/project/${{ matrix.cloud }}
+          # The `OpenTofu Test` step above already ran this directory's suite with the same engine
+          # and lock; running it again here doubled the job (about 28 minutes per pass on aws).
+          tofu-test: "false"
 
       # Last, so a stale lock does not hide what validate, test and the IaC checks say about the
       # same change: they all ran on the lock `init` resolved, which is the one in the artifact.
