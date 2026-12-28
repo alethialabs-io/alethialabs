@@ -10,8 +10,7 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "@repo/ui/breadcrumb";
-import { useHydrated } from "@repo/ui/use-hydrated";
-import { useQuery } from "@tanstack/react-query";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
 import { approvalTitle } from "@/components/approvals/approval-vocabulary";
 import { useApprovalWords } from "@/components/approvals/approval-words";
 import { JOB_TYPES } from "@/lib/jobs/format";
@@ -23,7 +22,7 @@ import { caseLabel as formatCaseLabel } from "@/lib/support/case-status";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Fragment, useCallback, useMemo } from "react";
+import { Fragment, useCallback, useMemo, useSyncExternalStore } from "react";
 
 /**
  * The crumbs the trail can produce, by their English label (`breadcrumb-trail.ts` is pure and writes
@@ -85,34 +84,33 @@ function reviewOf(pathname: string): { id: string; kind: "approval" | "access" }
 }
 
 /**
- * The title of the request a full review is about; `fallback` until it is loaded or when it cannot be
- * read. Mounted only on a review route.
+ * The title of the request a full review is about; `fallback` until the page's read of it is in the
+ * cache, or when it cannot be read. Mounted only on a review route.
  *
- * The read is not even CREATED until hydration. This header renders above the page, and the page's
- * request read is dehydrated by the page's own `HydrationBoundary`. A `useQuery` here, enabled or not,
- * builds that query in the cache first; the boundary then finds it already there and, by TanStack's
- * rule for existing queries, hydrates it in an effect instead of during render. So the hydrating page
- * rendered its loading state over server HTML that held the request: React #418 on both review routes,
- * and a first paint that was a skeleton (R6 and B1 in the UI audit).
+ * It only WATCHES the cache: it never creates the query, never fetches. The page dehydrates its read
+ * through its own `HydrationBoundary`, which sits below this header and behind the route's
+ * `loading.tsx` Suspense boundary, so it can hydrate AFTER the header has. A query created here first
+ * (by `useQuery`, enabled or not, even one mounted only once the header had hydrated) made the boundary
+ * find the entry already there and, by TanStack's rule for existing queries, hydrate it in an effect
+ * instead of during render. The page then rendered its loading state over server HTML that held the
+ * request: React #418 on the review routes, on whichever loads the header won that race.
  */
 function ReviewCrumbName({ review, fallback }: { review: { id: string; kind: "approval" | "access" }; fallback: string }) {
-	const hydrated = useHydrated();
-	return hydrated ? <ReviewCrumbTitle review={review} fallback={fallback} /> : fallback;
-}
-
-/** {@link ReviewCrumbName} once hydrated: reads the same cache entry the page reads, so no second fetch. */
-function ReviewCrumbTitle({ review, fallback }: { review: { id: string; kind: "approval" | "access" }; fallback: string }) {
 	const words = useApprovalWords();
-	const { data: approval } = useQuery({
-		...orpc.approvals.get.queryOptions({ input: { id: review.id } }),
-		enabled: review.kind === "approval",
-		retry: false,
-	});
-	const { data: change } = useQuery({
-		...orpc.approvals.accessChanges.get.queryOptions({ input: { id: review.id } }),
-		enabled: review.kind === "access",
-		retry: false,
-	});
+	const queryClient = useQueryClient();
+	const approvalKey = useMemo(() => orpc.approvals.get.queryKey({ input: { id: review.id } }), [review.id]);
+	const changeKey = useMemo(() => orpc.approvals.accessChanges.get.queryKey({ input: { id: review.id } }), [review.id]);
+	// The cache notifies synchronously, and the page's `HydrationBoundary` and `useQuery` write to it
+	// WHILE they render, so a bare listener made React update this crumb during another component's
+	// render ("Cannot update a component while rendering a different component"). `batchCalls` defers
+	// the notification through TanStack's own scheduler, as its observers do.
+	const subscribe = useCallback(
+		(listener: () => void) => queryClient.getQueryCache().subscribe(notifyManager.batchCalls(listener)),
+		[queryClient],
+	);
+	// The server snapshot is "nothing yet", so the server and the hydrating browser both print `fallback`.
+	const approval = useSyncExternalStore(subscribe, () => queryClient.getQueryData(approvalKey), () => undefined);
+	const change = useSyncExternalStore(subscribe, () => queryClient.getQueryData(changeKey), () => undefined);
 	if (review.kind === "approval") return approval?.approval.id === review.id ? approvalTitle(approval.approval, words) : fallback;
 	return change?.request.id === review.id ? change.request.feature_label : fallback;
 }
