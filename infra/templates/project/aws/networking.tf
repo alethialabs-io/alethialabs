@@ -115,10 +115,13 @@ locals {
   ])
 }
 
+# The managed VPC: three AZs, each with a public, a private and a database subnet from the plan
+# above. Load balancers find their subnets through the role tags; the shared cluster tag lets the
+# AWS load balancer controller use them for this cluster.
 module "common_vpc" {
+  count   = var.provision_vpc ? 1 : 0
   source  = "terraform-aws-modules/vpc/aws"
   version = "~> 5.5.1"
-  count   = var.provision_vpc ? 1 : 0
 
   name = local.vpc_name
   cidr = var.vpc_cidr
@@ -127,35 +130,37 @@ module "common_vpc" {
   # `length(azs)`, which must be known at PLAN time. Sourcing azs from
   # `data.aws_availability_zones` (see local.azs) — that data source is unknown at plan under the
   # runner's assume-role provider, which broke `tofu plan -out` (the T2 aws nightly, #551).
-  azs                    = local.azs
-  enable_dns_hostnames   = true
-  enable_dns_support     = true
-  enable_ipv6            = false
+  azs = local.azs
+
+  enable_dns_hostnames = true
+  enable_dns_support   = true
+  enable_ipv6          = false
+
+  # One NAT gateway per AZ by default; a single shared one when asked, which is cheaper but leaves
+  # egress in one AZ.
   enable_nat_gateway     = true
   single_nat_gateway     = var.vpc_single_nat_gateway
   one_nat_gateway_per_az = !var.vpc_single_nat_gateway
 
   ## Subnets — derived above, in local.vpc_*_subnet_cidrs, where the budget is argued and tested.
-  private_subnets                                 = local.vpc_private_subnet_cidrs
-  public_subnets                                  = local.vpc_public_subnet_cidrs
-  database_subnets                                = local.vpc_database_subnet_cidrs
+  private_subnets  = local.vpc_private_subnet_cidrs
+  public_subnets   = local.vpc_public_subnet_cidrs
+  database_subnets = local.vpc_database_subnet_cidrs
+
   database_subnet_assign_ipv6_address_on_creation = false
   map_public_ip_on_launch                         = false
+  create_database_subnet_route_table              = true
 
   public_subnet_tags = {
     "kubernetes.io/role/elb"                  = 1
     "kubernetes.io/cluster/${local.eks_name}" = "shared"
   }
-
   private_subnet_tags = {
     "kubernetes.io/role/internal-elb"         = 1
     "kubernetes.io/cluster/${local.eks_name}" = "shared"
   }
 
-  create_database_subnet_route_table = true
-
   tags = local.aws_default_tags
-
 }
 
 # The VPC's subnet and route-table ids, for every consumer, as lists whose LENGTH IS KNOWN AT PLAN
@@ -186,6 +191,8 @@ locals {
   cache_subnet_ids = var.provision_vpc ? slice(local.database_subnet_ids, 0, 2) : var.vpc_private_subnet_ids
 }
 
+# S3 gateway endpoint on the private route tables, so S3 traffic from the private subnets does not
+# pass through the NAT gateways. Only with a managed VPC.
 resource "aws_vpc_endpoint" "s3_gateway" {
   count = var.provision_vpc ? 1 : 0
 
@@ -193,5 +200,6 @@ resource "aws_vpc_endpoint" "s3_gateway" {
   service_name      = "com.amazonaws.${var.region}.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = local.private_route_table_ids
-  tags              = merge(local.aws_default_tags, { Name = "${local.vpc_s3_endpoint_name}" })
+
+  tags = merge(local.aws_default_tags, { Name = local.vpc_s3_endpoint_name })
 }
