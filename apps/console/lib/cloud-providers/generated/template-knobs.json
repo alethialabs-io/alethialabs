@@ -1480,7 +1480,7 @@
 			"kind": "list",
 			"typeExpr": "list(object({\n    bucket_name_suffix      = string\n    acl_type                = string\n    create_s3_user          = bool\n    versioning_enabled      = bool\n    sse_algorithm           = string\n    store_access_key_in_ssm = bool\n    logging_bucket_name     = optional(string)\n    block_public_acls       = optional(bool)\n    block_public_policy     = optional(bool)\n    ignore_public_acls      = optional(bool)\n    restrict_public_buckets = optional(bool)\n    cors_configuration = list(object({\n      allowed_headers = list(string)\n      allowed_methods = list(string)\n      allowed_origins = list(string)\n      expose_headers  = list(string)\n      max_age_seconds = number\n    }))\n    privileged_principal_arns    = optional(list(map(list(string))))\n    privileged_principal_actions = optional(list(string))\n  }))",
 			"required": false,
-			"description": "Values needed for the creation of a new S3 bucket. For the value of the argument 'bucket_name_prefix' it should be a value that has the service name and the purpose of that bucket.",
+			"description": "Buckets to build. Each has a name suffix (the module adds region code, environment and project), a canned ACL, an optional IAM user with its keys kept in SSM, versioning, the encryption algorithm, an optional access-log bucket, the four public access block switches (all on by default), CORS rules, and privileged principals with their actions.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1675,7 +1675,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Creation of a S3 bucket",
+			"description": "Build the S3 buckets listed in bucket_configuration.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1776,7 +1776,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": true,
-			"description": "If a new Elasticache Redis instance needs to be created",
+			"description": "Build a Redis replication group. The console sets this and create_elasticache_valkey from one engine choice, so at most one of them is true.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1795,7 +1795,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "",
+			"description": "Build a serverless Valkey cache instead of Redis.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1815,7 +1815,7 @@
 			"kind": "list",
 			"typeExpr": "list(any)",
 			"required": true,
-			"description": "List of CIDRs allowed on Redis security group rules",
+			"description": "CIDRs allowed to reach the cache port. The CIDR of the VPC is always added.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1834,7 +1834,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": true,
-			"description": "",
+			"description": "Security group ids allowed to reach the cache port. The Valkey cache uses the same list.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1855,7 +1855,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Automatic failover (Not available for T1/T2 instances)",
+			"description": "Promote a replica when the primary cache node fails. Not available on T1 and T2 node types.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1876,7 +1876,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": true,
-			"description": "Indicates whether you want to enable or disable streaming broker logs to Cloudwatch Logs. Threaded into modules/redis (#4320) — the module used to default it to true regardless, so setting it false now destroys the cache's CloudWatch log group.",
+			"description": "Deliver the slow and engine logs of the cache to CloudWatch. Turning it off on a live cache deletes the log group and the log events it kept.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1896,7 +1896,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": true,
-			"description": "Flag to enable/disable cluster mode. Threaded into modules/redis (#4320) — the module used to default it to true regardless, so turning it off is a topology change on an existing cache.",
+			"description": "Run the cache in sharded cluster mode. Turning it off on an existing cache is a topology change that replaces the cache, not an in-place update.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1916,7 +1916,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": true,
-			"description": "Number of nodes in cluster. Ignored when redis_cluster_mode_enabled == true",
+			"description": "Number of cache nodes when cluster mode is off. Ignored while redis_cluster_mode_enabled is true.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1936,7 +1936,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": true,
-			"description": "Redis engine version",
+			"description": "Redis engine version of the cache. It must match redis_family.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1956,7 +1956,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": true,
-			"description": "Redis family",
+			"description": "Parameter group family of the cache, for example redis7 for engine version 7.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1976,7 +1976,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": true,
-			"description": "Elastic cache instance type",
+			"description": "Node type of the cache, for example cache.t3.micro.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -1996,7 +1996,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Flag to enable/disable Multiple AZs",
+			"description": "Place cache replicas in different availability zones. Needs automatic failover.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2017,7 +2017,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "",
+			"description": "Create an access-controlled Valkey user and store its password in Secrets Manager.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2038,7 +2038,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": false,
-			"description": "",
+			"description": "Most data the Valkey cache may hold, in GB.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2059,7 +2059,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": false,
-			"description": "",
+			"description": "Most ElastiCache Processing Units the Valkey cache may use per second.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2080,7 +2080,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "",
+			"description": "Major engine version of the Valkey cache.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2101,7 +2101,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "",
+			"description": "Start time of the daily Valkey snapshot, as HH:MM in UTC.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2122,7 +2122,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Allows longer IAM role names without suffixes. Leave true for new clusters. Set to false for pre-existing clusters to avoid re-creation.",
+			"description": "Whether IAM role names may use the cluster module's long form. Leave it true for new clusters; set it false only for a cluster created before the long form existed, so that its roles are not replaced.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2143,7 +2143,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "CIDRs with access to the EKS cluster. Restricted to customer and Alethia",
+			"description": "CIDRs allowed to reach the public Kubernetes API endpoint of the cluster. At least one is required. The default, 0.0.0.0/0, leaves the endpoint open to the whole internet.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2166,7 +2166,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": false,
-			"description": "Cluster log retention in days",
+			"description": "Days the CloudWatch log group of the cluster control plane keeps log events.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2187,7 +2187,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Configure EC2 spot service role provisioning.",
+			"description": "Create the account-wide EC2 Spot service-linked role. Set it only when the account does not have one yet: the role is shared by every stack in the account, and destroying this stack deletes it.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2207,7 +2207,7 @@
 			"kind": "any",
 			"typeExpr": "any",
 			"required": false,
-			"description": "Map of access entries to add to the cluster",
+			"description": "Extra access entries handed unchanged to the cluster module, in that module's map shape, for principals other than the ones in eks_cluster_admins.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2228,7 +2228,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Default AMI type for the EKS worker nodes",
+			"description": "EKS AMI type of the default node group. Extra node pools take their OS family from it, so when extra_node_pools is not empty it must be one of the x86 AMI types the template maps.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2247,9 +2247,9 @@
 			"component": "cluster",
 			"name": "eks_cluster_admins",
 			"kind": "list",
-			"typeExpr": "list(\n    object({\n      username = string\n      path     = optional(string, \"/users/\")\n    })\n  )",
+			"typeExpr": "list(object({\n    username = string\n    path     = optional(string, \"/users/\")\n  }))",
 			"required": false,
-			"description": "",
+			"description": "IAM users given cluster-admin access entries, each named by user name and IAM path. The path defaults to /users/.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2270,7 +2270,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Desired Kubernetes cluster version",
+			"description": "Kubernetes minor version of the cluster, written like 1.35. The console sets it from the catalog; this default applies only when the template is run directly. A plan-time check refuses a version EKS does not support.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2291,7 +2291,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": false,
-			"description": "Disk size of the root volume attached to the EKS worker nodes",
+			"description": "Root volume size of each node in the default node group, in GiB. At least 20, and no more than cost_guard_max_disk_gb.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2312,7 +2312,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "EC2 instance types for the EKS worker nodes",
+			"description": "Instance types of the default node group, at least one. The default equals the catalog default. Large, expensive families are refused unless cost_guard_allow_large_instances is true.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2335,7 +2335,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "A list of IAM ARNs for [key users](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-default-allow-users)",
+			"description": "Extra IAM principal ARNs allowed to use the KMS key that encrypts the Kubernetes secrets of the cluster.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2356,7 +2356,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Capacity type for the EKS managed node group: ON_DEMAND (default) or SPOT",
+			"description": "Capacity type of the default node group: ON_DEMAND (the default) or SPOT. Changing it on a live cluster replaces the node group.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2377,7 +2377,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": false,
-			"description": "Desired number of the worker nodes in the node group",
+			"description": "Number of nodes the default node group starts with.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2398,7 +2398,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": false,
-			"description": "Maximum number of the worker nodes in the node group",
+			"description": "Largest number of nodes in the default node group. It must be at least eks_ng_min_size and no more than cost_guard_max_nodes.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2419,7 +2419,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": false,
-			"description": "Minimum number of the worker nodes in the node group",
+			"description": "Smallest number of nodes in the default node group.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2440,7 +2440,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": false,
-			"description": "Number of IOPs on the root EBS volumes",
+			"description": "Provisioned IOPS of the node root volumes, used by the gp3 and io volume types.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2461,7 +2461,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Type of the root EBS volume attached to the EKS worker nodes",
+			"description": "EBS volume type of the node root volumes.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2482,7 +2482,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "",
+			"description": "Build the AWS side of Karpenter (the interruption queue and its event rules) for the cluster. Needs provision_eks. The runner then applies the NodePools described by the outputs.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2729,7 +2729,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Enable creation of RDS IAM Policy",
+			"description": "Create the IAM role for the application's service account that lets it connect to the database as alethia_app through IAM authentication. Needs create_rds and a cluster.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2770,7 +2770,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": true,
-			"description": "AWS account to deploy resources",
+			"description": "The 12-digit id of the AWS account the stack is built in. The runner resolves it from the cloud connector, and it is part of every account-scoped ARN the template writes.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2790,7 +2790,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "List of CIDRs to be allowed to connect to the DB instance",
+			"description": "Extra CIDRs allowed to reach the database port, besides the cluster nodes.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2811,7 +2811,7 @@
 			"kind": "number",
 			"typeExpr": "number",
 			"required": false,
-			"description": "Number of days to retain backups for",
+			"description": "Days of automated database backups to keep, from 1 to 35.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2832,7 +2832,7 @@
 			"kind": "list",
 			"typeExpr": "list(object({\n    name         = string\n    value        = string\n    apply_method = string\n  }))",
 			"required": false,
-			"description": "",
+			"description": "Entries for the cluster parameter group, each a name, a value and an apply method (immediate or pending-reboot).",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2853,7 +2853,7 @@
 			"kind": "object",
 			"typeExpr": "object({\n    engine         = optional(string, \"aurora-postgresql\")\n    engine_version = optional(string, \"16.8\")\n    engine_mode    = optional(string, \"provisioned\")\n    cluster_family = optional(string, \"aurora-postgresql16\")\n    cluster_size   = optional(number, 1)\n    db_port        = optional(number, 5432)\n    db_name        = optional(string, \"\")\n  })",
 			"required": false,
-			"description": "Configuration for RDS resources",
+			"description": "Aurora cluster settings: engine, engine version, engine mode, parameter group family, number of instances, port and initial database name. The family must match the engine major version, which a plan-time check confirms.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2863,7 +2863,16 @@
 			"ceiling": false,
 			"reachable": true,
 			"ownedByProvider": false,
-			"typed": true
+			"typed": true,
+			"default": {
+				"engine": "aurora-postgresql",
+				"engine_version": "16.8",
+				"engine_mode": "provisioned",
+				"cluster_family": "aurora-postgresql16",
+				"cluster_size": 1,
+				"db_port": 5432,
+				"db_name": ""
+			}
 		},
 		{
 			"cloud": "aws",
@@ -2872,7 +2881,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "DB username",
+			"description": "Master user name of the database cluster. Its password is generated and stored in Secrets Manager.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2893,7 +2902,7 @@
 			"kind": "object",
 			"typeExpr": "object({\n    username = string\n    password = optional(string)\n    database = string\n  })",
 			"required": false,
-			"description": "Database extra credentials",
+			"description": "A second user name and database name stored as a secret for the application, with a generated password when none is given. The template only stores the secret; it does not create that user. The defaults are placeholders.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2917,7 +2926,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Specifies whether or mappings of AWS Identity and Access Management (IAM) accounts to database accounts is enabled",
+			"description": "Turn on IAM database authentication for the cluster. The keyless application identity needs it.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2938,7 +2947,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Instance type - can be changed to db.t2.small for a non-serverless db",
+			"description": "Instance class of the database cluster: db.serverless for Aurora Serverless v2, or a provisioned class such as db.r6g.large.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2959,7 +2968,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "List of log types to export to cloudwatch. Aurora MySQL: audit, error, general, slowquery. Aurora PostgreSQL: postgresql",
+			"description": "Database log types exported to CloudWatch: postgresql for PostgreSQL, or any of audit, error, general and slowquery for MySQL. A plan-time check confirms they fit the engine.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2982,7 +2991,7 @@
 			"kind": "object",
 			"typeExpr": "object({\n    min_capacity = number\n    max_capacity = number\n  })",
 			"required": false,
-			"description": "The minimum and maximum number of Aurora capacity units (ACUs) for a DB instance",
+			"description": "Aurora Serverless v2 capacity range in ACUs, in steps of 0.5, used when rds_instance_type is db.serverless. The maximum may not exceed cost_guard_max_rds_acu.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -2993,7 +3002,11 @@
 			"ceiling": false,
 			"reachable": true,
 			"ownedByProvider": false,
-			"typed": true
+			"typed": true,
+			"default": {
+				"min_capacity": 0.5,
+				"max_capacity": 2
+			}
 		},
 		{
 			"cloud": "aws",
@@ -3002,7 +3015,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Generate a validated acm cert",
+			"description": "Request a wildcard certificate for dns_main_domain and validate it through DNS. Works only with the native DNS provider.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3022,7 +3035,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Specifies whether WAF should be provisioned",
+			"description": "Build the regional web ACL for the load balancer. Its ARN is the waf_webacl_arn output, which the runner attaches to the ingress.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3043,7 +3056,7 @@
 			"kind": "any",
 			"typeExpr": "any",
 			"required": false,
-			"description": "",
+			"description": "AWS managed rule groups to turn on in both web ACLs, each with a name, a priority and optional rule overrides.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3105,7 +3118,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Specifies whether cloudfront for the WAF should be provisioned",
+			"description": "Build a CloudFront-scope web ACL, created in us-east-1. Its ARN is not exported.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3126,7 +3139,7 @@
 			"kind": "list",
 			"typeExpr": "list(any)",
 			"required": false,
-			"description": "",
+			"description": "Other rule groups to add to both web ACLs by ARN, such as marketplace rule groups or your own.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3147,7 +3160,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Domain Managed under the R53 Zone",
+			"description": "The domain the certificate and the DNS records are for.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3189,7 +3202,7 @@
 			"kind": "any",
 			"typeExpr": "any",
 			"required": false,
-			"description": "",
+			"description": "Full WAF rules with a statement tree for both web ACLs. Names and priorities share one space with every other rule. The grammar, with examples, is in modules/wafv2/examples/custom-rules.tfvars.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3210,7 +3223,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "allow or block - default action of WAF when a request hasn't matched any rules",
+			"description": "Action the web ACLs take on a request no rule matched: allow or block.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3231,7 +3244,7 @@
 			"kind": "any",
 			"typeExpr": "",
 			"required": true,
-			"description": "",
+			"description": "Days the WAF log group keeps log events.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3251,7 +3264,7 @@
 			"kind": "any",
 			"typeExpr": "",
 			"required": true,
-			"description": "",
+			"description": "Log the traffic of the web ACLs to a CloudWatch log group.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3271,7 +3284,7 @@
 			"kind": "list",
 			"typeExpr": "list(object({\n    name                  = string\n    priority              = number\n    limit                 = number\n    action                = optional(string, \"block\")\n    aggregate_key_type    = optional(string, \"IP\")\n    evaluation_window_sec = optional(number)\n  }))",
 			"required": false,
-			"description": "",
+			"description": "Short-form rate-based rules for both web ACLs: name, priority, request limit, action, aggregation key and evaluation window. Priorities are shared with every other rule; a rate limit with a scope-down statement belongs in waf_custom_rules.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3292,7 +3305,7 @@
 			"kind": "any",
 			"typeExpr": "",
 			"required": true,
-			"description": "",
+			"description": "Keep samples of the requests the web ACLs inspect.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3312,7 +3325,7 @@
 			"kind": "any",
 			"typeExpr": "",
 			"required": true,
-			"description": "",
+			"description": "Send CloudWatch metrics for the web ACLs and their rules.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3332,7 +3345,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "",
+			"description": "When true (the default), the template builds a VPC across three availability zones. When false, it uses the existing VPC named by vpc_id and the subnet and route table id lists.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3352,7 +3365,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "CIDR of VPC to be used by Resale common resources",
+			"description": "IPv4 CIDR of the managed VPC. It must be a /8 to /18 block so the subnet plan can be carved from it; the console sends 10.0.0.0/16 by default. Leave it empty only when using an existing VPC.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3372,7 +3385,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "External VPC private route table IDs",
+			"description": "Existing private route table ids, used when provision_vpc is false. No resource uses them at present: the S3 gateway endpoint is built only for a managed VPC.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3394,7 +3407,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "External VPC private subnet IDs",
+			"description": "Existing private subnet ids, used when provision_vpc is false. Cluster nodes run in them, and so do the database and the cache (the cache takes the first two). The default, one empty string, means none were given, which a plan-time check refuses.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3416,7 +3429,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "External VPC public subnet IDs",
+			"description": "Existing public subnet ids, used when provision_vpc is false, for the cluster control-plane network interfaces and internet-facing load balancers.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3438,7 +3451,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Wether to use just a single NAT gateway instead of a NAT GW per availability zone for HA and as recommended. This might be suitable for dev/test environments",
+			"description": "Use one shared NAT gateway instead of one per availability zone. It costs less, but outbound traffic loses zone redundancy. Changing it on a live VPC replaces the NAT gateways and their public IP addresses.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3479,7 +3492,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "If a DynomoDB table needs to be created",
+			"description": "Build the regional DynamoDB tables in ddb_table_configuration.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3499,7 +3512,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "If a DynomoDB global table needs to be created",
+			"description": "Build the global DynamoDB tables in ddb_global_table_configuration.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3519,7 +3532,7 @@
 			"kind": "list",
 			"typeExpr": "list(object({\n    table_type        = optional(string, \"regional\")\n    table_name_suffix = string\n    hash_key          = string\n    range_key         = string\n    hash_key_type     = string\n    range_key_type    = string\n    enable_autoscaler = optional(bool, false)\n    dynamodb_attributes = optional(list(object({\n      name = string\n      type = string\n    })), [])\n    global_secondary_index_map = optional(list(object({\n      hash_key           = string\n      name               = string\n      projection_type    = string\n      range_key          = string\n      non_key_attributes = optional(list(string), [])\n      read_capacity      = optional(number, 0)\n      write_capacity     = optional(number, 0)\n    })), [])\n    local_secondary_index_map = optional(list(object({\n      name               = string\n      projection_type    = string\n      range_key          = string\n      non_key_attributes = optional(list(string), [])\n    })), [])\n    replicas                      = optional(list(string), [])\n    tags_enabled                  = optional(bool, true)\n    billing_mode                  = optional(string, \"PAY_PER_REQUEST\")\n    enable_point_in_time_recovery = optional(bool, false)\n    ttl_enabled                   = optional(bool, false)\n    ttl_attribute                 = optional(string, \"\")\n\n   \n   \n   \n    deletion_protection_enabled = optional(bool, false)\n  }))",
 			"required": true,
-			"description": "List of objects to pass to the module for the creation of the global table.",
+			"description": "Global DynamoDB tables, in the same shape as ddb_table_configuration plus table_type. replicas lists the regions that hold a replica.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -3539,7 +3552,7 @@
 			"kind": "list",
 			"typeExpr": "list(object({\n    table_name_suffix = string\n    hash_key          = string\n    range_key         = string\n    hash_key_type     = string\n    range_key_type    = string\n    enable_autoscaler = optional(bool, false)\n    dynamodb_attributes = optional(list(object({\n      name = string\n      type = string\n    })), [])\n    global_secondary_index_map = optional(list(object({\n      hash_key           = string\n      name               = string\n      projection_type    = string\n      range_key          = string\n      non_key_attributes = optional(list(string), [])\n      read_capacity      = optional(number, 0)\n      write_capacity     = optional(number, 0)\n    })), [])\n    local_secondary_index_map = optional(list(object({\n      name               = string\n      projection_type    = string\n      range_key          = string\n      non_key_attributes = optional(list(string), [])\n    })), [])\n    replicas                      = optional(list(string), [])\n    tags_enabled                  = optional(bool, true)\n    billing_mode                  = optional(string, \"PAY_PER_REQUEST\")\n    enable_point_in_time_recovery = optional(bool, false)\n    ttl_enabled                   = optional(bool, false)\n    ttl_attribute                 = optional(string, \"\")\n\n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n   \n    deletion_protection_enabled = optional(bool, false)\n  }))",
 			"required": true,
-			"description": "List of objects to pass to the module for the creation of the table.",
+			"description": "Regional DynamoDB tables: name suffix (the module builds the full name), hash and range keys with their types, optional autoscaling, attributes, global and local secondary indexes, billing mode (on demand by default), point-in-time recovery, TTL, and deletion protection (off by default so the environment can be destroyed).",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4014,7 +4027,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "If a new RDS and Proxy needs to be created",
+			"description": "Build an Aurora database cluster, PostgreSQL by default.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4034,7 +4047,7 @@
 			"kind": "any",
 			"typeExpr": "any",
 			"required": false,
-			"description": "Object of custom values that can be used for extra terraform files outside of the template",
+			"description": "Free-form values for extra .tf files added to the template. Nothing in the template itself reads it.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [],
@@ -4052,7 +4065,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Managed R53 Zone ID",
+			"description": "Id of an existing Route 53 hosted zone for the domain, used when the template does not create the zone. external-dns may change records only in this zone. The console always sets it.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4074,7 +4087,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": true,
-			"description": "Environment in which the infrastructure is going to be deployed",
+			"description": "Environment stage name, such as dev, staging or production. It is part of the name of every resource the template builds.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4143,7 +4156,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": true,
-			"description": "Name of the project / client / product to be used in naming convention",
+			"description": "Project slug. It is part of the name of every resource the template builds, and the naming checks limit its length so those names stay within AWS limits.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4169,7 +4182,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "",
+			"description": "Build the EKS cluster. False gives a stack with no cluster (network and data services only); every role that needs a cluster, Karpenter and the registry pull identities are left out with it.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4189,7 +4202,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": true,
-			"description": "AWS region to deploy to",
+			"description": "AWS region to build in, for example eu-central-1. It must be listed in the template's short region-code table, because that code is part of deployed resource names.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4255,7 +4268,7 @@
 			"kind": "map",
 			"typeExpr": "map(string)",
 			"required": false,
-			"description": "A map of tags to add to all resources",
+			"description": "Extra tags meant for the registry resources. No resource reads it at present; the repositories carry the default tags.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [],
@@ -4291,7 +4304,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "External VPC ID",
+			"description": "Id of the existing VPC to use when provision_vpc is false. Ignored when the template builds the VPC.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4315,7 +4328,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "Enables creation of SQS/SNS resources",
+			"description": "Build the queues in sqs_queues and the topics in sns_topics.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4377,7 +4390,7 @@
 			"kind": "map",
 			"typeExpr": "map(any)",
 			"required": true,
-			"description": "",
+			"description": "Queues to build, keyed by name, each with its settings (FIFO, delays, retention, visibility timeout, dead-letter queue, encryption). The keys become part of the queue names, whose length a naming check limits.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4397,7 +4410,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "If not empty, created IAM User for usage with SQS for a more granular access",
+			"description": "When set, an IAM user of this name gets access limited to these queues and topics. It works with static keys, so prefer sqs_iam_role_name.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4418,7 +4431,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Determines whether a lifecycle policy will be created",
+			"description": "Attach a lifecycle policy to each repository: the document in ecr_repository_lifecycle_policy, or the template default when that is null.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4439,7 +4452,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Determines whether the registry scanning configuration will be managed",
+			"description": "Manage the registry scanning configuration. It applies to the whole account and region and cannot be fully removed once set, so it is off by default.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4460,7 +4473,7 @@
 			"kind": "map",
 			"typeExpr": "map(string)",
 			"required": false,
-			"description": "Map of repositories to create. Example: { r1 = \"myfirstrepo\", r2 = \"mysecondrepo\" }",
+			"description": "Repositories to create, mapping a logical name to the repository name. The logical name is the key the console, ecr_repo_settings and the outputs use.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4481,7 +4494,7 @@
 			"kind": "any",
 			"typeExpr": "any",
 			"required": false,
-			"description": "One or multiple blocks specifying scanning rules to determine which repository filters are used and at what frequency scanning will occur",
+			"description": "Registry scanning rules, used when ecr_manage_registry_scanning_configuration is true.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4502,7 +4515,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "the scanning type to set for the registry. Can be either `ENHANCED` or `BASIC`",
+			"description": "Registry scanning type, BASIC or ENHANCED, used when ecr_manage_registry_scanning_configuration is true.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4544,7 +4557,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "The encryption type for the repository. Must be one of: `KMS` or `AES256`. Defaults to `AES256`",
+			"description": "Encryption at rest of the repositories: AES256 or KMS.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4565,7 +4578,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "Indicates whether images are scanned after being pushed to the repository (`true`) or not scanned (`false`)",
+			"description": "Project-wide default for basic image scanning on push, used for every repository ecr_repo_settings does not name.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4586,7 +4599,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "The tag mutability setting for the repository. Must be one of: `MUTABLE` or `IMMUTABLE`. Defaults to `IMMUTABLE`",
+			"description": "Project-wide default for image tag mutability, IMMUTABLE or MUTABLE, used for every repository ecr_repo_settings does not name.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4628,7 +4641,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "The ARNs of the IAM users/roles that have read access to the repository",
+			"description": "Extra IAM principal ARNs given pull access in the repository policy.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4649,7 +4662,7 @@
 			"kind": "list",
 			"typeExpr": "list(string)",
 			"required": false,
-			"description": "The ARNs of the IAM users/roles that have read/write access to the repository",
+			"description": "Extra IAM principal ARNs given pull and push access in the repository policy.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4670,7 +4683,7 @@
 			"kind": "string",
 			"typeExpr": "string",
 			"required": false,
-			"description": "The type of repository to create. Either `public` or `private`",
+			"description": "Type of the repositories: private or public.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4691,7 +4704,7 @@
 			"kind": "bool",
 			"typeExpr": "bool",
 			"required": false,
-			"description": "",
+			"description": "Create ECR repositories and, when there is a cluster, the role build jobs use to push to them.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4733,7 +4746,7 @@
 			"kind": "map",
 			"typeExpr": "map(map(string))",
 			"required": false,
-			"description": "Map of keepers for the secrets",
+			"description": "Keeper values per secret. Changing a value generates that secret again.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4754,7 +4767,7 @@
 			"kind": "list",
 			"typeExpr": "list(object({\n    secret_name      = string\n    length           = optional(number)\n    special          = optional(bool)\n    override_special = optional(string)\n    keepers          = optional(map(string))\n    manual           = optional(bool, false)\n    value            = optional(string)\n  }))",
 			"required": true,
-			"description": "List of custom secrets to create",
+			"description": "Secrets to generate in Secrets Manager: name, length, whether to use special characters and which ones, keepers (change one to rotate), manual (seeded once, then owned by the operator) and an optional fixed value. Skipped when a secrets provider other than native is selected.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
@@ -4957,7 +4970,7 @@
 			"kind": "map",
 			"typeExpr": "map(any)",
 			"required": true,
-			"description": "",
+			"description": "SNS topics to build, keyed by name, each with its SQS subscriptions.",
 			"sensitive": false,
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
