@@ -1,36 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# The EKS cluster and its default managed node group. Nodes run in the private subnets; the control
+# plane's network interfaces sit in the public ones.
 module "eks" {
-  source = "./modules/eks"
-  count  = var.provision_eks ? 1 : 0
+  count     = var.provision_eks ? 1 : 0
+  source    = "./modules/eks"
+  providers = { aws = aws }
 
-  providers = {
-    aws = aws
-  }
-
-  aws_region  = var.region
-  environment = var.environment
-
+  aws_region          = var.region
+  environment         = var.environment
+  eks_cluster_name    = local.eks_name
   eks_cluster_version = var.eks_cluster_version
   allowed_cidr_blocks = var.vpc_allowed_cidr_blocks
-  eks_cluster_name    = local.eks_name
 
-  cluster_admins = var.eks_cluster_admins
-  access_entries = var.eks_access_entries
-
+  cluster_admins                       = var.eks_cluster_admins
+  access_entries                       = var.eks_access_entries
   cluster_endpoint_public_access_cidrs = var.cluster_endpoint_public_access_cidrs
-
-  cluster_log_retention_in_days = var.cluster_log_retention_in_days
+  cluster_log_retention_in_days        = var.cluster_log_retention_in_days
+  allow_long_names                     = var.allow_long_names
 
   vpc_id                   = try(module.common_vpc[0].vpc_id, null) != null ? module.common_vpc[0].vpc_id : var.vpc_id
   subnet_ids               = local.private_subnet_ids
   control_plane_subnet_ids = local.public_subnet_ids
 
-
-  eks_ami_type       = var.eks_ami_type
-  eks_disk_size      = var.eks_disk_size
-  eks_instance_types = var.eks_instance_types
-  eks_volume_type    = var.eks_volume_type
-  eks_volume_iops    = var.eks_volume_iops
-
+  eks_ami_type         = var.eks_ami_type
+  eks_instance_types   = var.eks_instance_types
+  eks_disk_size        = var.eks_disk_size
+  eks_volume_type      = var.eks_volume_type
+  eks_volume_iops      = var.eks_volume_iops
   eks_ng_min_size      = var.eks_ng_min_size
   eks_ng_max_size      = var.eks_ng_max_size
   eks_ng_desired_size  = var.eks_ng_desired_size
@@ -41,14 +39,16 @@ module "eks" {
   node_labels       = local.nodepool_contract_render.default.labels
   extra_node_groups = local.eks_extra_node_groups
 
-  eks_tags = local.aws_default_tags
+  eks_tags      = local.aws_default_tags
+  kms_key_users = var.eks_kms_key_users
 
-  kms_key_users        = var.eks_kms_key_users
+  # The external-secrets role decrypts with these keys and reads these secrets. The module needs a
+  # non-empty key list, so "*" stands in when there is no database and no Redis.
   secrets_kms_key_arns = length(local.secrets_kms_key_arns) > 0 ? local.secrets_kms_key_arns : ["*"]
   secret_resource_arns = local.eso_secret_arns
 
-  allow_long_names = var.allow_long_names
-
+  # external-dns may change records only in this zone: the template's own zone when it creates
+  # one, otherwise the caller's.
   external_dns_zone_id = try(module.route53[0].zone_id, null) != null ? module.route53[0].zone_id : var.dns_hosted_zone
 }
 

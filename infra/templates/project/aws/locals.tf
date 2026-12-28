@@ -1,12 +1,14 @@
-locals {
-  # Whether the EKS module is configured to exist — plan-known, and the LENGTH of rds.tf's cluster
-  # ingress list (see the note there). A local rather than `var.provision_eks` read in rds.tf because
-  # the template-knob generator attributes a variable to every component whose wiring reads it, and
-  # reading the cluster switch inside the database module call re-filed it as a DATABASE knob the
-  # console would offer on the database card.
-  eks_configured = var.provision_eks
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
 
+# Names, tags and the lists several files share. Deployed names are built from the region's short
+# code, the environment and the project name, so none of these formulas can change on a live stack.
+
+locals {
+  # Three-character region codes used in deployed names. A region missing here fails the plan.
+  # The same table is in modules/{s3,dynamodb,ecr,valkey,rds}; `ap-south-1` is `as0`, not a typo.
   aws_regions_short = {
+    "af-south-1"     = "fs1"
     "ap-east-1"      = "ae1"
     "ap-northeast-1" = "an1"
     "ap-northeast-2" = "an2"
@@ -21,7 +23,6 @@ locals {
     "eu-west-1"      = "ew1"
     "eu-west-2"      = "ew2"
     "eu-west-3"      = "ew3"
-    "af-south-1"     = "fs1"
     "me-south-1"     = "ms1"
     "sa-east-1"      = "se1"
     "us-east-1"      = "ue1"
@@ -30,60 +31,53 @@ locals {
     "us-west-2"      = "uw2"
   }
 
-  # Platform base tags. Classification + sweep-handle tags (var.classification_tags) are merged in
-  # UNDER these — base tags sit on the merge RHS so they always WIN a key collision, keeping the
-  # sweep handles and platform bookkeeping authoritative. This local fans out to ECR, EKS, the VPC,
-  # RDS, ElastiCache and SQS (see the `*_tags`/`resources_tags` module inputs), and via the EKS
-  # module into the EBS-CSI driver's extraVolumeTags for dynamically-provisioned volumes.
+  # Platform tags on every resource that is handed aws_default_tags. The classification tags sit
+  # underneath, so a classification key cannot override a platform key.
   aws_base_tags = {
-    "platform:environment" = "${var.environment}"
-    "platform:customer"    = "${var.project_name}"
-    "Project"              = "${var.project_name}"
-    "Environment"          = "${var.environment}"
-    "CostCenter"           = "n/a"
-    "Application"          = "alethia"
-    "ManagedBy"            = "opentofu"
+    "platform:environment" = var.environment
+    "platform:customer"    = var.project_name
+    Project                = var.project_name
+    Environment            = var.environment
+    CostCenter             = "n/a"
+    Application            = "alethia"
+    ManagedBy              = "opentofu"
   }
-
   aws_default_tags = merge(var.classification_tags, local.aws_base_tags)
 
+  # Mirrors var.provision_eks for rds.tf. gen-template-knobs.mjs files a variable under the
+  # component of every root file that reads it, so reading the cluster switch in rds.tf would list it
+  # on the database card too.
+  eks_configured = var.provision_eks
 
-  # Exactly three AZs, derived statically from the region (a/b/c) so `length(local.azs)` is known at
-  # PLAN time. The VPC module's NAT/subnet `count`s are `length(azs)`; sourcing azs from
-  # `data.aws_availability_zones` makes them unknown under the runner's assume-role provider (resolved
-  # only at apply) → `tofu plan -out` fails "Invalid count argument" (#551). The subnet lists are
-  # hardcoded to three, so three AZs is also the correct count (not the ~6 the data source returns).
-  azs = ["${var.region}a", "${var.region}b", "${var.region}c"]
+  # Exactly three AZs, named statically from the region. A data source would be unknown at plan
+  # under the runner's assumed role (#551), and the subnet plan in networking.tf is three wide.
+  azs = [for suffix in ["a", "b", "c"] : "${var.region}${suffix}"]
 
-  vpc_name = "vpc-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}-common"
-
+  vpc_name             = "vpc-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}-common"
   vpc_s3_endpoint_name = "s3-gateway-vpc-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}-common"
+  eks_name             = "eks-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}"
 
-  eks_name = "eks-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}"
-
-  # compact function will remove null elements from list to not interfere with jsonencode afterwards
+  # KMS keys the cluster's external-secrets role may decrypt with: the database credentials key and
+  # the Redis secret key, when those exist. eks.tf passes "*" when the list is empty.
   secrets_kms_key_arns = compact([
     try(module.rds_maindb[0].rds_credentials_kms_key_arn, null) != null ? module.rds_maindb[0].rds_credentials_kms_key_arn : null,
-    try(module.elasticache[0].redis_secret_kms_key_arn, null) != null ? module.elasticache[0].redis_secret_kms_key_arn : null
+    try(module.elasticache[0].redis_secret_kms_key_arn, null) != null ? module.elasticache[0].redis_secret_kms_key_arn : null,
   ])
 
-  # Secrets the external-secrets operator may read: the project's custom secrets (their names all
-  # share the awssm-passgen prefix, see custom_secrets.tf — the trailing * also covers the random
-  # 6-char suffix Secrets Manager appends to every ARN) plus the RDS credential secrets. This
-  # scopes the operator's IRSA policy to the project's secrets — never account-wide "*".
-  eso_secret_arns = concat(
-    ["arn:aws:secretsmanager:${var.region}:${var.aws_account_id}:secret:${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}-*"],
-    compact([
-      try(module.rds_maindb[0].rds_master_credentials_secret_arn, null) != null ? module.rds_maindb[0].rds_master_credentials_secret_arn : null,
-      try(module.rds_maindb[0].rds_extra_credentials_secret_arn, null) != null ? module.rds_maindb[0].rds_extra_credentials_secret_arn : null,
-    ])
-  )
+  # Secrets the external-secrets role may read: this project's custom secrets (the awssm-passgen
+  # prefix in custom_secrets.tf followed by a wildcard) and the database's two credential secrets.
+  # Scoped to the project, never the whole account.
+  eso_secret_arns = compact([
+    "arn:aws:secretsmanager:${var.region}:${var.aws_account_id}:secret:${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}-*",
+    try(module.rds_maindb[0].rds_master_credentials_secret_arn, null) != null ? module.rds_maindb[0].rds_master_credentials_secret_arn : null,
+    try(module.rds_maindb[0].rds_extra_credentials_secret_arn, null) != null ? module.rds_maindb[0].rds_extra_credentials_secret_arn : null,
+  ])
 
-  karpenter_queue_name           = "queue-${var.region}-${var.environment}-karpenter"
-  karpenter_namespace            = "karpenter"
-  karpenter_service_account_name = "karpenter"
+  # Karpenter's interruption queue. It uses the full region name, not the short code, and irsa.tf
+  # grants the controller access to a queue of exactly this name.
+  karpenter_queue_name = "queue-${var.region}-${var.environment}-karpenter"
+  karpenter_namespace  = "karpenter"
 
+  # The caller's CIDRs for the Redis port, plus the VPC's own range.
   redis_allowed_cidr_blocks = concat(var.redis_allowed_cidr_blocks, [var.vpc_cidr])
-
 }
-
