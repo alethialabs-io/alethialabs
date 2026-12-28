@@ -119,6 +119,19 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** An elapsed or remaining time in the console's short form: `0s`, `13m 7s`, `23h 45m`, `2d 4h`. */
 const DURATION = /\b\d+[dhms](?: \d+[hms])?\b/;
 
+/** How long ago, in words: "13 minutes ago", "an hour ago". The approvals inbox and review print these outside a `<time>`. */
+const AGO = /\b(?:\d+|an?) (?:second|minute|hour|day|week|month|year)s? ago\b/i;
+
+/**
+ * Eight hex characters standing alone: a seeded row's id or a plan digest the page shortens (the
+ * approval review's "Plan job 2c306659", "digest 0861ea90"). The audit seeds these rows itself, so
+ * their ids are not among the caller's run strings.
+ */
+const HEX8 = /\b[0-9a-f]{8}\b/i;
+
+/** The same digest as the approval review prints it for comparing by eye: "0861 ea90". */
+const SPLIT_DIGEST = /\b[0-9a-f]{4} [0-9a-f]{4}\b/i;
+
 /** The regions that change between runs, as locators on `page`. */
 function masksFor(page: Page, runStrings: readonly string[]): Locator[] {
 	const masks: Locator[] = [page.locator("time"), page.locator("img"), page.locator('[data-slot="avatar"]')];
@@ -134,6 +147,9 @@ function masksFor(page: Page, runStrings: readonly string[]): Locator[] {
 	// How long ago, how long left, how long it took: "23h 45m left", "Queued 13m 7s", "SUCCESS 0s".
 	// They move with the clock between any two runs, and none is a `<time>`.
 	masks.push(page.getByText(DURATION));
+	masks.push(page.getByText(AGO));
+	masks.push(page.getByText(HEX8));
+	masks.push(page.getByText(SPLIT_DIGEST));
 	return masks;
 }
 
