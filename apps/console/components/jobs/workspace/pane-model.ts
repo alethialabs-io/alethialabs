@@ -115,11 +115,19 @@ export function paneJobOf(job: JobDetail): PaneJob {
 export interface PaneOpening {
 	tabs: WorkspaceTab[];
 	tab: WorkspaceTab;
+	/**
+	 * The job opens on its Approval tab and the request carries the requester's note: the full-width
+	 * dashed box the tab draws above its four steps, which the skeleton has to draw too or every block
+	 * under it lands one box too high. Known only from the request's review (`jobs.approvalReview`), so
+	 * false for every other opening and for a review that could not be read.
+	 */
+	note: boolean;
 }
 
-/** The opening of `job` at `now`. */
-export function paneOpeningOf(job: PaneJob, now: number): PaneOpening {
-	return { tabs: tabsFor(job), tab: currentTab(job, null, now) };
+/** The opening of `job` at `now`; `note` is the review's answer, when the caller read it. */
+export function paneOpeningOf(job: PaneJob, now: number, note = false): PaneOpening {
+	const tab = currentTab(job, null, now);
+	return { tabs: tabsFor(job), tab, note: tab === "approval" && note };
 }
 
 /** The tab a skeleton draws: the link's, when the job has it, else the opening's. */

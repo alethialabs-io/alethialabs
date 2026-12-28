@@ -10,6 +10,7 @@ import {
 	DEFAULT_APPROVALS_FILTERS,
 	normalizeApprovalsQuery,
 } from "@/components/approvals/approvals-query";
+import { type ReviewOpening, reviewOpeningOf } from "@/components/approvals/review-opening-model";
 import type { ParamReader } from "@/lib/query/filter-url-codec";
 import { selectionFromUrl } from "@/lib/query/view-url-params";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
@@ -82,4 +83,16 @@ export async function prefetchApprovalsRoute(queryClient: QueryClient, params: P
 	const opened = [pristineFirst, linkFirst].filter((t): t is PaneTarget => t !== null);
 	const unique = opened.filter((t, i) => opened.findIndex((o) => o.id === t.id) === i);
 	await Promise.all(unique.map(pane));
+}
+
+/**
+ * How request `id`'s full review opens, for `/approvals/{id}`'s route skeleton (`ReviewOpening`); null
+ * for an id that cannot be a request, or one that could not be read — the skeleton then draws its
+ * default frame and the page answers for itself. It reads `approvals.get` into `queryClient` under the
+ * key the page reads, so the page's read in the same request is a cache hit, not a second read.
+ */
+export async function readReviewOpening(queryClient: QueryClient, id: string): Promise<ReviewOpening | null> {
+	if (!UUID.test(id)) return null;
+	const sheet = await queryClient.fetchQuery(serverOrpc().approvals.get.queryOptions({ input: { id }, retry: false })).catch(() => null);
+	return sheet ? reviewOpeningOf(sheet) : null;
 }

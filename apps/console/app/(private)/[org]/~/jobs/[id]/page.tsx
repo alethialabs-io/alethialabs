@@ -12,8 +12,9 @@ import { JobsClient } from "../jobs-client";
 /**
  * `/{org}/~/jobs/{id}` — one job as a page (Jobs final design §1, "Open as a page"): the jobs
  * workspace with its list collapsed to a rail. Prefetches EXACTLY what the client reads on first
- * paint — the job (`jobs.detail`), the head of its log (`jobs.logsHead`) and the rail's first page
- * under the filters the link carries — in-process through the read router, so the page paints
+ * paint — the job (`jobs.detail`), the head of its log (`jobs.logsHead`), its changes, the request's
+ * review when it opens on the Approval tab (`prefetchJobPane`), and the rail's first page under the
+ * filters the link carries — in-process through the read router, so the page paints
  * without a client fetch. An id that cannot be a job is a 404 here rather than a failed read.
  * `loading.tsx` covers the prefetch window.
  */
@@ -28,10 +29,8 @@ export default async function JobDetailRoute({
 	if (!z.uuid().safeParse(id).success) notFound();
 
 	const queryClient = getQueryClient();
-	await Promise.all([
-		prefetchJobPane(queryClient, id),
-		prefetchJobsList(queryClient, paramReader(await searchParams)),
-	]);
+	const reader = paramReader(await searchParams);
+	await Promise.all([prefetchJobPane(queryClient, id, reader.get("tab")), prefetchJobsList(queryClient, reader)]);
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>
