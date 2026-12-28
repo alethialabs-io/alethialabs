@@ -20,7 +20,7 @@ vi.mock("@/lib/cli/project-access", () => ({ cliViewableProjectIds: vi.fn() }));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(async (_actor: unknown, fn: (tx: string) => unknown) => fn("tx")) }));
 vi.mock("@/lib/queries/approvals", () => ({ queryApprovalsPage: vi.fn(), readApprovalDetail: vi.fn() }));
 vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsPage: vi.fn(), readAlert: vi.fn() }));
-vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobConnections: vi.fn(), readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobConnections: vi.fn(), readJobsAttention: vi.fn(), readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/agents", () => ({ readConnectedAgents: vi.fn() }));
 vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
@@ -67,7 +67,7 @@ import { cliViewableProjectIds } from "@/lib/cli/project-access";
 import { queryAlertsPage, readAlert } from "@/lib/queries/alerts-feed";
 import { queryApprovalsPage, readApprovalDetail } from "@/lib/queries/approvals";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
-import { readJobConnections, readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { readJobConnections, readJobsAttention, readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
 import { readConnectedAgents } from "@/lib/rpc/procedures/agents";
 
 beforeEach(() => vi.clearAllMocks());
@@ -151,6 +151,42 @@ describe("defaultReadDeps — the direct reads", () => {
 		expect(readJobsPage).toHaveBeenCalledWith({ projectId: "p1", envs: ["e1"] }, { cursor, limit: 20 });
 		await defaultReadDeps.listJobsPage({ projectId: undefined, environmentId: undefined, cursor: undefined, limit: 5 });
 		expect(readJobsPage).toHaveBeenLastCalledWith({ projectId: undefined }, { cursor: undefined, limit: 5 });
+		await defaultReadDeps.listJobsPage({ projectId: undefined, environmentId: undefined, cursor: undefined, limit: 5, driftFound: true });
+		expect(readJobsPage).toHaveBeenLastCalledWith({ projectId: undefined, statuses: ["drift"] }, { cursor: undefined, limit: 5 });
+	});
+
+	it("lists the jobs that need attention through the page's own group, each with its reason", async () => {
+		vi.mocked(readJobsAttention).mockResolvedValue([
+			{
+				row: {
+					id: "j1",
+					job_type: "PLAN",
+					status: "SUCCESS",
+					project_name: "api",
+					project_id: "p1",
+					environment_id: "e1",
+					cloud_provider: "aws",
+					created_at: new Date("2026-11-24T10:00:00.000Z"),
+					completed_at: null,
+				},
+				attention: { kind: "waiting", rank: 0 },
+			},
+		] as never);
+		expect(await defaultReadDeps.listJobsAttention({ projectId: "p1", environmentId: "e1" })).toEqual([
+			{
+				id: "j1",
+				type: "PLAN",
+				status: "SUCCESS",
+				project: "api",
+				project_id: "p1",
+				environment_id: "e1",
+				provider: "aws",
+				created_at: "2026-11-24T10:00:00.000Z",
+				completed_at: null,
+				attention: "waiting",
+			},
+		]);
+		expect(readJobsAttention).toHaveBeenCalledWith({ projectId: "p1", envs: ["e1"] });
 	});
 
 	it("reads the design through getProjectAsFormData, without a stored credential, and the revision as the caller", async () => {

@@ -24,7 +24,8 @@ import { approvalsPath } from "@/lib/approvals/paths";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
 import { readConnectedAgents } from "@/lib/rpc/procedures/agents";
 import { readDeleteBlockers } from "@/lib/rpc/procedures/deletion";
-import { readJobConnections, readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { readJobConnections, readJobsAttention, readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { JOB_DRIFT_STATUS, type JobListRow } from "@/lib/queries/jobs";
 import { readEnvironmentDesignRevision } from "./design-store";
 import { runInAppTool } from "./in-app";
 import { readPlanFacts } from "./plan-facts";
@@ -66,29 +67,42 @@ export function alertPath(slug: string | null, id: string): string {
 	return slug ? `/${slug}/~/${query}` : `/${query}`;
 }
 
+/** The jobs list query a `list_resources` job filter names: a project, an environment, drift found. */
+function jobsQueryOf(projectId: string | undefined, environmentId: string | undefined, driftFound: boolean | undefined) {
+	return {
+		projectId,
+		...(environmentId === undefined ? {} : { envs: [environmentId] }),
+		...(driftFound ? { statuses: [JOB_DRIFT_STATUS] } : {}),
+	};
+}
+
+/** One jobs-list row as `list_resources` summarises it. */
+function jobSummaryOf(j: JobListRow) {
+	return {
+		id: j.id,
+		type: j.job_type,
+		status: j.status,
+		project: j.project_name,
+		project_id: j.project_id,
+		environment_id: j.environment_id,
+		provider: j.cloud_provider,
+		created_at: isoOrNull(j.created_at),
+		completed_at: isoOrNull(j.completed_at),
+	};
+}
+
 export const defaultReadDeps: ReadDeps = {
 	listProjects: () => runInAppTool("list_projects", readTools().list_projects, {}),
 	// The jobs page's own keyset read: visibility, the project scope and the environment filter in
 	// SQL, `limit + 1` rows, never the whole history (lib/queries/jobs.ts).
-	listJobsPage: async ({ projectId, environmentId, cursor, limit }) => {
-		const page = await readJobsPage(
-			{ projectId, ...(environmentId === undefined ? {} : { envs: [environmentId] }) },
-			{ cursor, limit },
-		);
-		return {
-			items: page.rows.map((j) => ({
-				id: j.id,
-				type: j.job_type,
-				status: j.status,
-				project: j.project_name,
-				project_id: j.project_id,
-				environment_id: j.environment_id,
-				provider: j.cloud_provider,
-				created_at: isoOrNull(j.created_at),
-				completed_at: isoOrNull(j.completed_at),
-			})),
-			nextCursor: page.nextCursor,
-		};
+	listJobsPage: async ({ projectId, environmentId, cursor, limit, driftFound }) => {
+		const page = await readJobsPage(jobsQueryOf(projectId, environmentId, driftFound), { cursor, limit });
+		return { items: page.rows.map(jobSummaryOf), nextCursor: page.nextCursor };
+	},
+	// The page's own "Needs attention" group, ranked by its own rule; bounded, so never paged.
+	listJobsAttention: async ({ projectId, environmentId, driftFound }) => {
+		const group = await readJobsAttention(jobsQueryOf(projectId, environmentId, driftFound));
+		return group.map(({ row, attention }) => ({ ...jobSummaryOf(row), attention: attention.kind }));
 	},
 	// The approvals page's own read (lib/rpc/procedures/approvals.ts `list`): `view` on the org, then
 	// the requests of the projects the caller may view, in SQL, one keyset page. The project set is the

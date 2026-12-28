@@ -47,6 +47,7 @@ import { getServiceDb } from "@/lib/db";
 import { EnvStateConflictError } from "@/lib/db/env-status";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
 import { FabricHasLiveTenantsError } from "@/lib/queries/destroy-tree";
+import { driftFound, JOB_DRIFT_STATUS, queryJobsAttention } from "@/lib/queries/jobs";
 import { cloudIdentities, jobs, runners, projects } from "@/lib/db/schema";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
 import {
@@ -967,6 +968,9 @@ export async function GET(req: Request) {
 
 	const mine = parseMine(searchParams.get("mine"));
 	if (!mine.ok) return badRequest("mine must be true or false");
+	// The same spellings as `mine`: a bare `?attention` means yes.
+	const attention = parseMine(searchParams.get("attention"));
+	if (!attention.ok) return badRequest("attention must be true or false");
 	// `jobs` has no token-id column, so `?mine=true` under a service token would bind `user_id` to
 	// the MINTER: the minter's own interactive jobs plus every other token they minted for this
 	// org. Bounded inside the pin, so not a leak — and still a wrong answer, which is what this
@@ -991,7 +995,18 @@ export async function GET(req: Request) {
 		return badRequest("cursor and offset cannot be combined; use cursor");
 	}
 
+	if (attention.mine && (opts.after !== null || legacyOffset.offset > 0)) {
+		return badRequest("attention is one bounded group, not a paged list: it cannot be combined with cursor or offset");
+	}
+
 	const status = searchParams.get("status");
+	// "drift" is not a column value: a drift check that found drift is a SUCCESS that ran. It is the
+	// page's own derived status (JOB_DRIFT_STATUS), matched by the page's own predicate.
+	const statusPredicate: SQL | undefined = !status
+		? undefined
+		: status.trim().toLowerCase() === JOB_DRIFT_STATUS
+			? driftFound
+			: sql`${jobs.status}::text = ${status}`;
 	const db = getServiceDb();
 
 	// THE TENANCY BOUNDARY. These routes read through getServiceDb(), whose role bypasses RLS, so
@@ -1071,13 +1086,29 @@ export async function GET(req: Request) {
 		? sql`(${eq(jobs.user_id, actor.userId)} and ${scoped})`
 		: scoped;
 
-	const scope: [SQL, ...(SQL | undefined)[]] = [
-		visible,
-		// Job visibility follows project visibility (lib/jobs/visibility.ts), exactly as the console's
-		// jobs list: a job of a project the caller may not view is not listed, nor counted.
-		await jobVisibleTo(actor),
-		status ? sql`${jobs.status}::text = ${status}` : undefined,
-	];
+	// Job visibility follows project visibility (lib/jobs/visibility.ts), exactly as the console's
+	// jobs list: a job of a project the caller may not view is not listed, nor counted.
+	const visibleTo = await jobVisibleTo(actor);
+
+	if (attention.mine) {
+		// The page's "Needs attention" group, by the page's own rule (lib/jobs/attention.ts): a waiting
+		// approval, an unanswered failure, a stuck queue, a drift finding nobody answered. Bounded by
+		// ATTENTION_CANDIDATE_CAP, so it is one list with no cursor.
+		const group = await db.transaction((tx) =>
+			queryJobsAttention(tx, { visible: and(visible, visibleTo) }, status ? { statuses: [status.trim().toLowerCase() === JOB_DRIFT_STATUS ? JOB_DRIFT_STATUS : status.trim().toUpperCase()] } : {}),
+		);
+		const attentionJobs = group.map(({ row, attention: a }) => ({ ...row, attention: a.kind }));
+		const served = Math.max(attentionJobs.length, 1);
+		return cliJson(cliJobsPageResponse, {
+			jobs: attentionJobs,
+			total: attentionJobs.length,
+			limit: served,
+			offset: 0,
+			page: { mode: "exact", limit: served, total: attentionJobs.length, next_cursor: null },
+		});
+	}
+
+	const scope: [SQL, ...(SQL | undefined)[]] = [visible, visibleTo, statusPredicate];
 
 	const { items, page } = await paginate({
 		db,

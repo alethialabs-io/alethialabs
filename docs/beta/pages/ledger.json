@@ -157,7 +157,8 @@
         "remote": [
           "get_job_logs",
           "cancel_job",
-          "wait_for_job"
+          "wait_for_job",
+          "list_resources"
         ],
         "local": [
           "jobs_list",
@@ -175,7 +176,8 @@
         },
         {
           "gap": "`jobs list` and the MCP job list cannot ask for what needs attention (a waiting approval, an unanswered failure, a stuck queue, a drift finding) or for drift found.",
-          "status": "open"
+          "status": "closed",
+          "note": "`alethia jobs list --attention` lists the Jobs page's Needs attention group, ranked, each row with why (the local MCP serves it as jobs_list); `--status drift` lists the drift checks that found drift. Remote MCP: list_resources kind job with filter.needs_attention or filter.drift_found. One rule (lib/jobs/attention.ts) behind all three."
         },
         {
           "gap": "`jobs get` does not show a job's related jobs (plan, approval, deploy, later checks, re-run lineage) or its approval request.",
