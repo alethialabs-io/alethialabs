@@ -1,10 +1,20 @@
-#########################################################################
-##                     General Configuration Variables                 ##
-#########################################################################
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Root inputs of the AWS project template. The console writes most of them from the canvas
+# (packages/core/cloud/aws_provider.go); the rest keep their defaults unless a project sets them
+# through provider_config. Variables owned by a single feature file (connector providers, cost
+# guards, registry and Helm pull, cross-account secrets) are declared in that file instead.
+#
+# Readers outside OpenTofu parse this file as text: the knob generator harvests each description
+# only when it is ONE double-quoted line, and several Go tests and generators look up a variable by
+# its column-0 `variable "<name>" {` header. Keep both shapes when editing.
+
+# Identity: the target account, the region and the names every resource is built from.
 
 variable "aws_account_id" {
   type        = string
-  description = "AWS account to deploy resources"
+  description = "The 12-digit id of the AWS account the stack is built in. The runner resolves it from the cloud connector, and it is part of every account-scoped ARN the template writes."
 
   # FAIL CLOSED. This id is interpolated into account-scoped ARNs all over the template — the RDS
   # secret KMS key policy, every IRSA policy, the ECR repository ARNs, the DynamoDB assume-role.
@@ -24,17 +34,17 @@ variable "aws_account_id" {
 
 variable "region" {
   type        = string
-  description = "AWS region to deploy to"
+  description = "AWS region to build in, for example eu-central-1. It must be listed in the template's short region-code table, because that code is part of deployed resource names."
 }
 
 variable "environment" {
   type        = string
-  description = "Environment in which the infrastructure is going to be deployed"
+  description = "Environment stage name, such as dev, staging or production. It is part of the name of every resource the template builds."
 }
 
 variable "project_name" {
   type        = string
-  description = "Name of the project / client / product to be used in naming convention"
+  description = "Project slug. It is part of the name of every resource the template builds, and the naming checks limit its length so those names stay within AWS limits."
 }
 
 # Per-cloud classification tags emitted by the console (packages/core/cloud/tags.go, B1.2): the
@@ -48,30 +58,18 @@ variable "classification_tags" {
   default     = {}
 }
 
-variable "rds_iam_irsa" {
-  type        = bool
-  description = "Enable creation of RDS IAM Policy"
-  default     = false
-}
+# Network: a managed VPC, or the ids of an existing one.
 
-variable "allow_long_names" {
-  type        = string
-  default     = true
-  description = "Allows longer IAM role names without suffixes. Leave true for new clusters. Set to false for pre-existing clusters to avoid re-creation."
-}
-
-#########################################################################
-##                   Networking Variables                              ##
-#########################################################################
 variable "provision_vpc" {
-  type    = bool
-  default = true
+  type        = bool
+  default     = true
+  description = "When true (the default), the template builds a VPC across three availability zones. When false, it uses the existing VPC named by vpc_id and the subnet and route table id lists."
 }
 
 variable "vpc_cidr" {
   type        = string
-  description = "CIDR of VPC to be used by Resale common resources"
   default     = ""
+  description = "IPv4 CIDR of the managed VPC. It must be a /8 to /18 block so the subnet plan can be carved from it; the console sends 10.0.0.0/16 by default. Leave it empty only when using an existing VPC."
 
   validation {
     condition     = var.vpc_cidr == "" || can(cidrhost(var.vpc_cidr, 0))
@@ -81,50 +79,54 @@ variable "vpc_cidr" {
 
 variable "vpc_id" {
   type        = string
-  description = "External VPC ID"
   default     = ""
+  description = "Id of the existing VPC to use when provision_vpc is false. Ignored when the template builds the VPC."
 }
 
 variable "vpc_private_subnet_ids" {
-  description = "External VPC private subnet IDs"
   type        = list(string)
   default     = [""]
+  description = "Existing private subnet ids, used when provision_vpc is false. Cluster nodes run in them, and so do the database and the cache (the cache takes the first two). The default, one empty string, means none were given, which a plan-time check refuses."
 }
 
 variable "vpc_public_subnet_ids" {
-  description = "External VPC public subnet IDs"
   type        = list(string)
   default     = [""]
+  description = "Existing public subnet ids, used when provision_vpc is false, for the cluster control-plane network interfaces and internet-facing load balancers."
 }
 
 variable "vpc_private_route_table_ids" {
-  description = "External VPC private route table IDs"
   type        = list(string)
   default     = [""]
+  description = "Existing private route table ids, used when provision_vpc is false. No resource uses them at present: the S3 gateway endpoint is built only for a managed VPC."
 }
 
 variable "vpc_single_nat_gateway" {
   type        = bool
   default     = false
-  description = "Wether to use just a single NAT gateway instead of a NAT GW per availability zone for HA and as recommended. This might be suitable for dev/test environments"
+  description = "Use one shared NAT gateway instead of one per availability zone. It costs less, but outbound traffic loses zone redundancy. Changing it on a live VPC replaces the NAT gateways and their public IP addresses."
 }
 
-#########################################################################
-##                   EKS Variables                              ##
-#########################################################################
-
+# Cluster: the EKS control plane, its default managed node group and the extra node pools.
 
 variable "provision_eks" {
-  type    = bool
-  default = true
+  type        = bool
+  default     = true
+  description = "Build the EKS cluster. False gives a stack with no cluster (network and data services only); every role that needs a cluster, Karpenter and the registry pull identities are left out with it."
 }
 
 variable "eks_cluster_version" {
   type = string
   # NOTE: the managed path sets this from the catalog SSOT (catalog.json); this default is the
   # BYO-IaC fallback only. Keep both on the same standard minor.
-  description = "Desired Kubernetes cluster version"
+  description = "Kubernetes minor version of the cluster, written like 1.35. The console sets it from the catalog; this default applies only when the template is run directly. A plan-time check refuses a version EKS does not support."
   default     = "1.35"
+}
+
+variable "allow_long_names" {
+  type        = string
+  default     = true
+  description = "Whether IAM role names may use the cluster module's long form. Leave it true for new clusters; set it false only for a cluster created before the long form existed, so that its roles are not replaced."
 }
 
 # #1987. ADDITIVE, never restrictive: merged into the EKS node security group's rules alongside the
@@ -144,9 +146,9 @@ variable "vpc_allowed_cidr_blocks" {
 }
 
 variable "cluster_endpoint_public_access_cidrs" {
-  description = "CIDRs with access to the EKS cluster. Restricted to customer and Alethia"
   type        = list(string)
   default     = ["0.0.0.0/0"]
+  description = "CIDRs allowed to reach the public Kubernetes API endpoint of the cluster. At least one is required. The default, 0.0.0.0/0, leaves the endpoint open to the whole internet."
 
   validation {
     condition     = length(var.cluster_endpoint_public_access_cidrs) > 0 && alltrue([for c in var.cluster_endpoint_public_access_cidrs : can(cidrhost(c, 0))])
@@ -156,46 +158,41 @@ variable "cluster_endpoint_public_access_cidrs" {
 
 variable "cluster_log_retention_in_days" {
   type        = number
-  description = "Cluster log retention in days"
   default     = 14
+  description = "Days the CloudWatch log group of the cluster control plane keeps log events."
 }
 
 variable "eks_kms_key_users" {
-  description = "A list of IAM ARNs for [key users](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html#key-policy-default-allow-users)"
   type        = list(string)
   default     = []
+  description = "Extra IAM principal ARNs allowed to use the KMS key that encrypts the Kubernetes secrets of the cluster."
 }
 
 variable "eks_cluster_admins" {
-  type = list(
-    object({
-      username = string
-      path     = optional(string, "/users/")
-    })
-  )
-  default = []
+  type = list(object({
+    username = string
+    path     = optional(string, "/users/")
+  }))
+  default     = []
+  description = "IAM users given cluster-admin access entries, each named by user name and IAM path. The path defaults to /users/."
 }
 
 variable "eks_access_entries" {
   type        = any
-  description = "Map of access entries to add to the cluster"
   default     = {}
+  description = "Extra access entries handed unchanged to the cluster module, in that module's map shape, for principals other than the ones in eks_cluster_admins."
 }
 
-################################################################################
-# Node group defaults
-################################################################################
-
 variable "eks_ami_type" {
-  description = "Default AMI type for the EKS worker nodes"
   type        = string
   default     = "BOTTLEROCKET_x86_64"
+  description = "EKS AMI type of the default node group. Extra node pools take their OS family from it, so when extra_node_pools is not empty it must be one of the x86 AMI types the template maps."
 }
 
 variable "eks_disk_size" {
-  description = "Disk size of the root volume attached to the EKS worker nodes"
   type        = number
   default     = 50
+  description = "Root volume size of each node in the default node group, in GiB. At least 20, and no more than cost_guard_max_disk_gb."
 
   validation {
     condition     = var.eks_disk_size >= 20
@@ -204,10 +201,10 @@ variable "eks_disk_size" {
 }
 
 variable "eks_instance_types" {
+  type = list(string)
   # Equal to the catalog default (packages/core/catalog/catalog.json compute.aws.default_instance)
   # by rule: TestTemplateNodeDefaultsEqualTheCatalog fails when they differ (#5266).
-  description = "EC2 instance types for the EKS worker nodes"
-  type        = list(string)
+  description = "Instance types of the default node group, at least one. The default equals the catalog default. Large, expensive families are refused unless cost_guard_allow_large_instances is true."
   default     = ["t3.large"]
 
   validation {
@@ -217,27 +214,27 @@ variable "eks_instance_types" {
 }
 
 variable "eks_volume_type" {
-  description = "Type of the root EBS volume attached to the EKS worker nodes"
   type        = string
   default     = "gp3"
+  description = "EBS volume type of the node root volumes."
 }
 
 variable "eks_volume_iops" {
-  description = "Number of IOPs on the root EBS volumes"
   type        = number
   default     = 3000
+  description = "Provisioned IOPS of the node root volumes, used by the gp3 and io volume types."
 }
 
 variable "eks_ng_min_size" {
-  description = "Minimum number of the worker nodes in the node group"
   type        = number
   default     = 2
+  description = "Smallest number of nodes in the default node group."
 }
 
 variable "eks_ng_max_size" {
-  description = "Maximum number of the worker nodes in the node group"
   type        = number
   default     = 5
+  description = "Largest number of nodes in the default node group. It must be at least eks_ng_min_size and no more than cost_guard_max_nodes."
 
   validation {
     condition     = var.eks_ng_max_size >= var.eks_ng_min_size
@@ -246,18 +243,18 @@ variable "eks_ng_max_size" {
 }
 
 variable "eks_ng_desired_size" {
-  description = "Desired number of the worker nodes in the node group"
   type        = number
   default     = 2
+  description = "Number of nodes the default node group starts with."
 }
 
 variable "eks_ng_capacity_type" {
+  type = string
   # ON_DEMAND by default, Spot opt-in (#5266, maintainer decision): a cluster nobody asked to make
   # interruptible is not interruptible. The console carries the choice as project_cluster.capacity_type
   # and the aws provider writes this variable from it. Clusters provisioned while the default was SPOT
   # were pinned to SPOT by migration, so changing this default replaces no existing node group.
-  description = "Capacity type for the EKS managed node group: ON_DEMAND (default) or SPOT"
-  type        = string
+  description = "Capacity type of the default node group: ON_DEMAND (the default) or SPOT. Changing it on a live cluster replaces the node group."
   default     = "ON_DEMAND"
 
   validation {
@@ -440,537 +437,18 @@ variable "extra_node_pools" {
 
 }
 
-#########################################################################
-##                   RDS Variables                                     ##
-#########################################################################
-variable "create_rds" {
-  type        = bool
-  description = "If a new RDS and Proxy needs to be created"
-  default     = false
-}
-# The `engine_version` defaults below (there are TWO — the optional() one and the whole-object one)
-# are COUPLED to cloud.DefaultAuroraPostgresVersion in packages/core/cloud/aws_provider.go and are
-# asserted equal to it by TestAuroraVersionCouplings. Change them together or CI fails.
-#
-# They were 16.6 until AWS withdrew that minor and every full-bar aws nightly died at the cluster.
-# `cluster_family` tracks this version's MAJOR (Aurora PostgreSQL families are major-only).
-variable "rds_config" {
-  description = "Configuration for RDS resources"
-  type = object({
-    engine         = optional(string, "aurora-postgresql")
-    engine_version = optional(string, "16.8")
-    engine_mode    = optional(string, "provisioned")
-    cluster_family = optional(string, "aurora-postgresql16")
-    cluster_size   = optional(number, 1)
-    db_port        = optional(number, 5432)
-    db_name        = optional(string, "")
-  })
-  default = ({
-    engine         = "aurora-postgresql"
-    engine_version = "16.8"
-    engine_mode    = "provisioned"
-    cluster_family = "aurora-postgresql16"
-    cluster_size   = 1
-    db_port        = 5432
-    db_name        = ""
-  })
-}
-variable "rds_scaling_config" {
-  description = "The minimum and maximum number of Aurora capacity units (ACUs) for a DB instance"
-  type = object({
-    min_capacity = number
-    max_capacity = number
-  })
-  default = ({
-    min_capacity = 0.5
-    max_capacity = 2.0
-    }
-  )
-}
-variable "rds_default_username" {
-  type        = string
-  description = "DB username"
-  default     = "postgres"
-}
-variable "rds_iam_auth_enabled" {
-  type        = bool
-  description = "Specifies whether or mappings of AWS Identity and Access Management (IAM) accounts to database accounts is enabled"
-  default     = false
-}
-variable "rds_logs_exports" {
-  type        = list(string)
-  description = "List of log types to export to cloudwatch. Aurora MySQL: audit, error, general, slowquery. Aurora PostgreSQL: postgresql"
-  default     = ["postgresql"]
-}
-
-variable "rds_allowed_cidr_blocks" {
-  type        = list(string)
-  default     = []
-  description = "List of CIDRs to be allowed to connect to the DB instance"
-}
-
-variable "rds_extra_credentials" {
-  description = "Database extra credentials"
-  type = object({
-    username = string
-    password = optional(string)
-    database = string
-  })
-  default = {
-    username = "demouser"
-    database = "demodb"
-  }
-}
-variable "rds_instance_type" {
-  description = "Instance type - can be changed to db.t2.small for a non-serverless db"
-  type        = string
-  default     = "db.serverless"
-}
-#variable "bucket_to_export_name" {
-#  type        = string
-#  description = "Variable to set the name of the bucket in the policy to export data from the database to S3"
-#  default     = ""
-#}
-#
-#variable "enable_rds_s3_exports" {
-#  type        = bool
-#  description = "If a the s3 exports needs to be enabled"
-#  default     = false
-#}
-
-variable "rds_backup_retention_period" {
-  type        = number
-  default     = 5
-  description = "Number of days to retain backups for"
-}
-
-variable "rds_cluster_parameters" {
-  type = list(object({
-    name         = string
-    value        = string
-    apply_method = string
-  }))
-  default = []
-}
-#########################################################################
-##                   SQS Variables                                     ##
-#########################################################################
-
-variable "sqs_username" {
-  type        = string
-  default     = ""
-  description = "If not empty, created IAM User for usage with SQS for a more granular access"
-}
-variable "sqs_iam_role_name" {
-  type        = string
-  default     = ""
-  description = "If not empty, an IAM role with this name is created with access to the SQS queues and SNS topics. The role is assumed by the ServiceAccounts in sqs_iam_role_service_accounts through the cluster's OIDC provider, so it needs provision_eks and at least one ServiceAccount."
-
-  validation {
-    condition     = !var.provision_sqs || var.sqs_iam_role_name == "" || (var.provision_eks && length(var.sqs_iam_role_service_accounts) > 0)
-    error_message = "sqs_iam_role_name needs a cluster (provision_eks = true) and at least one entry in sqs_iam_role_service_accounts: the role trust names the cluster's OIDC provider and the ServiceAccounts."
-  }
-}
-variable "sqs_iam_role_service_accounts" {
-  type        = list(string)
-  default     = []
-  description = "The Kubernetes ServiceAccounts that may assume the role named by sqs_iam_role_name, each written `<namespace>:<serviceaccount>`, for example [\"default:orders-worker\"]. Each entry is one exact ServiceAccount; patterns are not accepted."
-}
-variable "sqs_queues" {
-  type = map(any)
-}
-variable "sns_topics" {
-  type = map(any)
-}
-variable "provision_sqs" {
-  type        = string
-  default     = false
-  description = "Enables creation of SQS/SNS resources"
-}
-
-#########################################################################
-##                   WAF Variables                                     ##
-#########################################################################
-variable "application_waf_enabled" {
-  type        = bool
-  description = "Specifies whether WAF should be provisioned"
-  default     = false
-}
-variable "cloudfront_waf_enabled" {
-  type        = bool
-  description = "Specifies whether cloudfront for the WAF should be provisioned"
-  default     = false
-}
-variable "waf_default_action" {
-  type        = string
-  default     = "allow"
-  description = "allow or block - default action of WAF when a request hasn't matched any rules"
-}
-
-# WIRED BY #4320. Declared, carried all the way to tfvars, and read by NO resource: modules/wafv2
-# had one rule input (`custom_rules`) and this list reached neither it nor the Web ACL, so a rate
-# limit a caller asked for was accepted and never built. It now has its own typed input and its own
-# rule block in modules/wafv2/web_acl.tf.
-#
-# Typed rather than left `list(any)`: `any` declares no shape at all, so a misspelt key used to be
-# dropped in silence — the same failure this knob already was, one level down.
-variable "waf_rate_limit_rules" {
-  description = <<-EOT
-    Rate-based WAF rules, short form. Applied to BOTH Web ACLs (regional + CloudFront), like every
-    other rule input here.
-
-    Priorities share one space with `waf_custom_rules` and the managed rule groups — WAFv2 rejects a
-    Web ACL with two rules at the same priority. `evaluation_window_sec` unset leaves WAF's own
-    300-second window.
-
-    A rate limit that needs a scope-down statement (limit only requests matching some other
-    statement tree) belongs in `waf_custom_rules` as `statement.rate_based_statement` instead; see
-    modules/wafv2/examples/custom-rules.tfvars.
-  EOT
-  type = list(object({
-    name                  = string
-    priority              = number
-    limit                 = number
-    action                = optional(string, "block")
-    aggregate_key_type    = optional(string, "IP")
-    evaluation_window_sec = optional(number)
-  }))
-  default = []
-}
-
-variable "waf_webacl_cloudwatch_enabled" {}
-variable "waf_sampled_requests_enabled" {}
-variable "waf_logging_enabled" {}
-variable "waf_log_retention_days" {}
-variable "aws_managed_waf_rule_groups" {
-  type    = any
-  default = []
-}
-
-variable "custom_managed_waf_rule_groups" {
-  type    = list(any)
-  default = []
-}
-
-variable "waf_custom_rules" {
-  description = <<-EOT
-    Custom WAF rules with a statement tree, applied to BOTH Web ACLs (regional + CloudFront). Each
-    rule is an object with `name`, `priority`, `action` (allow, block, count, captcha or challenge),
-    an optional `visibility_config` and a `statement` holding exactly one statement key. Logical
-    statements nest two levels deep.
-
-    Priorities and names share one space with `waf_rate_limit_rules` and the managed rule groups;
-    a repeated name or priority is refused at plan time. A plain rate limit fits
-    `waf_rate_limit_rules`; one that needs a scope-down statement belongs here as
-    `statement.rate_based_statement`. The grammar, with examples, is in
-    modules/wafv2/examples/custom-rules.tfvars.
-  EOT
-  type        = any
-  default     = []
-}
-
-
-#########################################################################
-##                   ECR Variables                                     ##
-#########################################################################
-
-variable "provision_ecr" {
-  type    = bool
-  default = false
-}
-
-variable "resources_tags" {
-  description = "A map of tags to add to all resources"
-  type        = map(string)
-  default     = {}
-}
-
-variable "ecr_repository_type" {
-  description = "The type of repository to create. Either `public` or `private`"
-  type        = string
-  default     = "private"
-}
-
-variable "ecr_names_map" {
-  type        = map(string)
-  default     = {}
-  description = "Map of repositories to create. Example: { r1 = \"myfirstrepo\", r2 = \"mysecondrepo\" }"
-}
-
-# Per-repository answers to the canvas's two registry switches, keyed by the SAME logical name as
-# `ecr_names_map` — the key the user typed, and the key `repository_urls_map` is keyed by.
-#
-# It is a map rather than the two scalars below because the canvas offers both switches PER registry
-# component and `aws_ecr_repository` accepts both PER repository: `image_tag_mutability` and
-# `image_scan_on_push` are repository properties, not registry-wide ones, and ecr.tf already
-# for_eaches. An earlier cut of #1811 OR-aggregated the components into the two scalars on the
-# grounds that "ECR expresses these registry-wide", which is not true of ECR — it was true only of
-# this template's own variable shape. The cost was silent: two registries with different answers
-# both got the safer one, so a user asking for MUTABLE was overruled without being told.
-#
-# An entry is OPTIONAL. A key absent from this map falls back to the two scalars below, which keep
-# the template's own defaults — so a project that emits nothing here plans exactly what it planned
-# before, and a live registry is never rewritten by a snapshot that simply predates the switch.
-variable "ecr_repo_settings" {
-  type = map(object({
-    immutable_tags         = optional(bool, true)
-    vulnerability_scanning = optional(bool, true)
-  }))
-  default     = {}
-  description = "Per-repository registry switches, keyed like ecr_names_map. Omitted repositories use ecr_repository_image_tag_mutability / ecr_repository_image_scan_on_push."
-}
-
-# The project-wide DEFAULT for tag mutability — the answer for any repository `ecr_repo_settings`
-# does not name. It stays IMMUTABLE: it is what every repository built so far already has, and it is
-# the safer position, so a snapshot that omits the key must not quietly downgrade a live registry.
-variable "ecr_repository_image_tag_mutability" {
-  description = "The tag mutability setting for the repository. Must be one of: `MUTABLE` or `IMMUTABLE`. Defaults to `IMMUTABLE`"
-  type        = string
-  default     = "IMMUTABLE"
-
-  validation {
-    condition     = contains(["MUTABLE", "IMMUTABLE"], var.ecr_repository_image_tag_mutability)
-    error_message = "ecr_repository_image_tag_mutability must be MUTABLE or IMMUTABLE."
-  }
-}
-
-variable "ecr_repository_encryption_type" {
-  description = "The encryption type for the repository. Must be one of: `KMS` or `AES256`. Defaults to `AES256`"
-  type        = string
-  default     = "AES256"
-}
-
-# The project-wide DEFAULT for scan-on-push, read the same way. This is ECR BASIC scanning, a
-# per-repository setting. It is deliberately NOT wired to
-# `aws_ecr_registry_scanning_configuration` (enhanced/Inspector scanning), which is account- AND
-# region-wide and, per its own provider docs, "can't be completely deleted" — a per-project switch
-# must not reach that far.
-variable "ecr_repository_image_scan_on_push" {
-  description = "Indicates whether images are scanned after being pushed to the repository (`true`) or not scanned (`false`)"
-  type        = bool
-  default     = true
-}
-
-variable "ecr_repository_read_access_arns" {
-  description = "The ARNs of the IAM users/roles that have read access to the repository"
-  type        = list(string)
-  default     = []
-}
-
-variable "ecr_repository_read_write_access_arns" {
-  description = "The ARNs of the IAM users/roles that have read/write access to the repository"
-  type        = list(string)
-  default     = []
-}
-
-variable "ecr_manage_registry_scanning_configuration" {
-  description = "Determines whether the registry scanning configuration will be managed"
-  type        = bool
-  default     = false
-}
-
-variable "ecr_registry_scan_type" {
-  description = "the scanning type to set for the registry. Can be either `ENHANCED` or `BASIC`"
-  type        = string
-  default     = "BASIC"
-}
-
-variable "ecr_registry_scan_rules" {
-  description = "One or multiple blocks specifying scanning rules to determine which repository filters are used and at what frequency scanning will occur"
-  type        = any
-  default     = []
-}
-
-variable "ecr_create_lifecycle_policy" {
-  description = "Determines whether a lifecycle policy will be created"
-  type        = bool
-  default     = true
-}
-
-# The DOCUMENT that goes with the flag above. It defaults on, so leaving this unset used to fail
-# every native-ECR apply outright (InvalidParameterException on an empty lifecyclePolicyText) —
-# not just in e2e: any tenant with provision_ecr + registry_provider == "native" hit it on their
-# first apply. Null keeps the module's default (expire untagged after 14d, keep the newest 30 images
-# of any tag) rather than meaning "no policy": an unbounded registry is a real, recurring storage bill.
-variable "ecr_repository_lifecycle_policy" {
-  description = "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the newest 30 images, tagged or untagged."
-  type        = string
-  default     = null
-}
-
-#########################################################################
-##                   Elasticache Redis cluster                         ##
-#########################################################################
-variable "create_elasticache_redis" {
-  type        = bool
-  description = "If a new Elasticache Redis instance needs to be created"
-}
-
-variable "redis_cluster_size" {
-  type        = number
-  description = "Number of nodes in cluster. Ignored when redis_cluster_mode_enabled == true"
-}
-
-# WIRED BY #4320, and the wire CHANGES A DEPLOYED CACHE. This was declared here, required, emitted
-# by the console as `false` (packages/core/cloud/aws_provider.go), and threaded into
-# modules/redis by nothing — so the module's own default, `true`, decided it. Every ElastiCache
-# this template has ever built is running with cluster mode ON against a caller that asked for OFF.
-#
-# Honouring the caller is the fix, and on an EXISTING replication group the flip from a sharded
-# cluster to a single node group is a TOPOLOGY change, not an in-place update. `redis_cluster_size`
-# is ignored while this is true, which is the other half of the same lie.
-variable "redis_cluster_mode_enabled" {
-  type        = bool
-  description = "Flag to enable/disable cluster mode. Threaded into modules/redis (#4320) — the module used to default it to true regardless, so turning it off is a topology change on an existing cache."
-}
-
-variable "redis_instance_type" {
-  type        = string
-  description = "Elastic cache instance type"
-}
-
-variable "redis_engine_version" {
-  type        = string
-  description = "Redis engine version"
-}
-
-variable "redis_family" {
-  type        = string
-  description = "Redis family"
-}
-
-variable "redis_allowed_cidr_blocks" {
-  type        = list(any)
-  description = "List of CIDRs allowed on Redis security group rules"
-}
-
-variable "redis_allowed_security_group_ids" {
-  type        = list(string)
-  description = <<-EOT
-    A list of IDs of Security Groups to allow access to the security group created by this module on Redis port.
-  EOT
-}
-
-variable "redis_multi_az_enabled" {
-  type        = bool
-  description = "Flag to enable/disable Multiple AZs"
-  default     = true
-}
-
-## Elasticache Redis - Logging variables
-
-# WIRED BY #4320, and the wire CHANGES A DEPLOYED CACHE — the same shape as
-# `redis_cluster_mode_enabled` above. Declared here, required, emitted by the console as `false`
-# (packages/core/cloud/aws_provider.go), threaded nowhere, so modules/redis' default of `true` won:
-# every cache this template has built is streaming slow-log and engine-log to CloudWatch against a
-# caller that asked for none.
-#
-# The consequence of honouring `false` is stated rather than softened: modules/redis creates
-# `aws_cloudwatch_log_group.redis` under `count = var.cloudwatch_logs_enabled ? 1 : 0`, so the first
-# apply after this wire DESTROYS that log group and the retained log events with it. The module
-# falls back to the firehose delivery configuration, which is itself off by default, so the cache
-# ends up delivering no logs at all — which is what `false` means.
-variable "redis_cloudwatch_logs_enabled" {
-  type        = bool
-  description = "Indicates whether you want to enable or disable streaming broker logs to Cloudwatch Logs. Threaded into modules/redis (#4320) — the module used to default it to true regardless, so setting it false now destroys the cache's CloudWatch log group."
-}
-
-variable "redis_automatic_failover_enabled" {
-  type        = bool
-  description = "Automatic failover (Not available for T1/T2 instances)"
-  default     = true
-}
-
-# Declared at the ROOT because NAMING-004 composes the default user's id from it
-# ("restricted-<environment>-<aws_elasticache_user_name>-user") and that name has to be derived
-# where `tofu test` can reach it. The default matches modules/redis/variables.tf so no existing
-# deploy changes; it is now passed explicitly rather than left to the module's own default, so the
-# value the name is built from and the value the resource uses cannot drift apart.
-variable "aws_elasticache_user_name" {
-  type        = string
-  description = "Username for the ElastiCache default user. Change this only if the default user already exists by other means. Feeds the NAMING-004 derivation of the default user's id."
-  default     = "default"
-}
-
-#########################################################################
-##                   Elasticache Valkey                                ##
-#########################################################################
-
-variable "create_elasticache_valkey" {
-  type    = bool
-  default = false
-}
-
-variable "valkey_snapshot_time" {
-  type    = string
-  default = "05:00"
-}
-
-variable "valkey_engine_version" {
-  type    = string
-  default = "7"
-}
-
-variable "valkey_data_storage_max" {
-  type    = number
-  default = 2
-}
-
-variable "valkey_ecpu_per_second_max" {
-  type    = number
-  default = 1000
-}
-
-variable "valkey_create_valkey_user_and_secret" {
-  type    = bool
-  default = true
-}
-
-#########################################################################
-##             AWS Certificate manager valid certificate               ##
-#########################################################################
-variable "acm_certificate_enable" {
-  type        = bool
-  description = "Generate a validated acm cert"
-  default     = false
-}
-variable "dns_hosted_zone" {
-  type        = string
-  description = "Managed R53 Zone ID"
-  default     = "Z2INQZ6AA9H9SI"
-}
-variable "dns_main_domain" {
-  type        = string
-  description = "Domain Managed under the R53 Zone"
-  default     = "example.com"
-}
-
-variable "cloud_dns_enabled" {
-  type        = bool
-  default     = false
-  description = "Create and manage the Route 53 hosted zone in-template (parity with GCP/Azure, which create their managed zone). When false, an existing zone id (dns_hosted_zone) is used."
-}
-
-variable "cloud_dns_zone_name" {
-  type        = string
-  default     = ""
-  description = "Optional Name-tag label for the created Route 53 hosted zone; defaults to the domain."
-}
-
-################################################################################
-# Karpenter
-################################################################################
-
+# Karpenter: its AWS side, and the NodePools the runner applies once the cluster is up.
 
 variable "enable_karpenter" {
-  type    = bool
-  default = false
+  type        = bool
+  default     = false
+  description = "Build the AWS side of Karpenter (the interruption queue and its event rules) for the cluster. Needs provision_eks. The runner then applies the NodePools described by the outputs."
 }
 
 variable "ec2_spot_service_role" {
   type        = bool
   default     = false
-  description = "Configure EC2 spot service role provisioning."
+  description = "Create the account-wide EC2 Spot service-linked role. Set it only when the account does not have one yet: the role is shared by every stack in the account, and destroying this stack deletes it."
 }
 
 # ── The Karpenter NodePool (#5527) ───────────────────────────────────────────────────────────────
@@ -1125,45 +603,474 @@ variable "karpenter_arm64_nodepool" {
   }
 }
 
-################################################################################
-# Custom Secrets Variables - Alethia tf-module-awssm-passgen
-################################################################################
+# Database: the Aurora cluster and the keyless application identity that connects to it.
 
+variable "create_rds" {
+  type        = bool
+  default     = false
+  description = "Build an Aurora database cluster, PostgreSQL by default."
+}
 
-variable "custom_secrets" {
-  description = "List of custom secrets to create"
+# The `engine_version` defaults below (there are TWO — the optional() one and the whole-object one)
+# are COUPLED to cloud.DefaultAuroraPostgresVersion in packages/core/cloud/aws_provider.go and are
+# asserted equal to it by TestAuroraVersionCouplings. Change them together or CI fails.
+#
+# They were 16.6 until AWS withdrew that minor and every full-bar aws nightly died at the cluster.
+# `cluster_family` tracks this version's MAJOR (Aurora PostgreSQL families are major-only).
+variable "rds_config" {
+  description = "Aurora cluster settings: engine, engine version, engine mode, parameter group family, number of instances, port and initial database name. The family must match the engine major version, which a plan-time check confirms."
+  type = object({
+    engine         = optional(string, "aurora-postgresql")
+    engine_version = optional(string, "16.8")
+    engine_mode    = optional(string, "provisioned")
+    cluster_family = optional(string, "aurora-postgresql16")
+    cluster_size   = optional(number, 1)
+    db_port        = optional(number, 5432)
+    db_name        = optional(string, "")
+  })
+  default = {
+    engine         = "aurora-postgresql"
+    engine_version = "16.8"
+    engine_mode    = "provisioned"
+    cluster_family = "aurora-postgresql16"
+    cluster_size   = 1
+    db_port        = 5432
+    db_name        = ""
+  }
+}
+
+variable "rds_scaling_config" {
+  type = object({
+    min_capacity = number
+    max_capacity = number
+  })
+  default = {
+    min_capacity = 0.5
+    max_capacity = 2.0
+  }
+  description = "Aurora Serverless v2 capacity range in ACUs, in steps of 0.5, used when rds_instance_type is db.serverless. The maximum may not exceed cost_guard_max_rds_acu."
+}
+
+variable "rds_default_username" {
+  type        = string
+  default     = "postgres"
+  description = "Master user name of the database cluster. Its password is generated and stored in Secrets Manager."
+}
+
+variable "rds_iam_auth_enabled" {
+  type        = bool
+  default     = false
+  description = "Turn on IAM database authentication for the cluster. The keyless application identity needs it."
+}
+
+variable "rds_iam_irsa" {
+  type        = bool
+  default     = false
+  description = "Create the IAM role for the application's service account that lets it connect to the database as alethia_app through IAM authentication. Needs create_rds and a cluster."
+}
+
+variable "rds_logs_exports" {
+  type        = list(string)
+  default     = ["postgresql"]
+  description = "Database log types exported to CloudWatch: postgresql for PostgreSQL, or any of audit, error, general and slowquery for MySQL. A plan-time check confirms they fit the engine."
+}
+
+variable "rds_allowed_cidr_blocks" {
+  type        = list(string)
+  default     = []
+  description = "Extra CIDRs allowed to reach the database port, besides the cluster nodes."
+}
+
+variable "rds_extra_credentials" {
+  type = object({
+    username = string
+    password = optional(string)
+    database = string
+  })
+  default = {
+    username = "demouser"
+    database = "demodb"
+  }
+  description = "A second user name and database name stored as a secret for the application, with a generated password when none is given. The template only stores the secret; it does not create that user. The defaults are placeholders."
+}
+
+variable "rds_instance_type" {
+  type        = string
+  default     = "db.serverless"
+  description = "Instance class of the database cluster: db.serverless for Aurora Serverless v2, or a provisioned class such as db.r6g.large."
+}
+
+variable "rds_backup_retention_period" {
+  type        = number
+  default     = 5
+  description = "Days of automated database backups to keep, from 1 to 35."
+}
+
+variable "rds_cluster_parameters" {
   type = list(object({
-    secret_name      = string
-    length           = optional(number)
-    special          = optional(bool)
-    override_special = optional(string)
-    keepers          = optional(map(string))
-    manual           = optional(bool, false)
-    value            = optional(string)
+    name         = string
+    value        = string
+    apply_method = string
   }))
+  default     = []
+  description = "Entries for the cluster parameter group, each a name, a value and an apply method (immediate or pending-reboot)."
 }
 
-variable "custom_secret_keepers" {
-  description = "Map of keepers for the secrets"
-  type        = map(map(string))
-  default     = {}
+# Cache: a Redis replication group, or a serverless Valkey cache. The console derives both switches
+# from one engine choice.
+
+variable "create_elasticache_redis" {
+  type        = bool
+  description = "Build a Redis replication group. The console sets this and create_elasticache_valkey from one engine choice, so at most one of them is true."
 }
-#########################################################################
-##           DynamoDB - Table Configuration Variables                  ##
-#########################################################################
+
+variable "redis_cluster_size" {
+  type        = number
+  description = "Number of cache nodes when cluster mode is off. Ignored while redis_cluster_mode_enabled is true."
+}
+
+# WIRED BY #4320, and the wire CHANGES A DEPLOYED CACHE. This was declared here, required, emitted
+# by the console as `false` (packages/core/cloud/aws_provider.go), and threaded into
+# modules/redis by nothing — so the module's own default, `true`, decided it. Every ElastiCache
+# this template has ever built is running with cluster mode ON against a caller that asked for OFF.
+#
+# Honouring the caller is the fix, and on an EXISTING replication group the flip from a sharded
+# cluster to a single node group is a TOPOLOGY change, not an in-place update. `redis_cluster_size`
+# is ignored while this is true, which is the other half of the same lie.
+variable "redis_cluster_mode_enabled" {
+  type        = bool
+  description = "Run the cache in sharded cluster mode. Turning it off on an existing cache is a topology change that replaces the cache, not an in-place update."
+}
+
+variable "redis_instance_type" {
+  type        = string
+  description = "Node type of the cache, for example cache.t3.micro."
+}
+
+variable "redis_engine_version" {
+  type        = string
+  description = "Redis engine version of the cache. It must match redis_family."
+}
+
+variable "redis_family" {
+  type        = string
+  description = "Parameter group family of the cache, for example redis7 for engine version 7."
+}
+
+variable "redis_allowed_cidr_blocks" {
+  type        = list(any)
+  description = "CIDRs allowed to reach the cache port. The CIDR of the VPC is always added."
+}
+
+variable "redis_allowed_security_group_ids" {
+  type        = list(string)
+  description = "Security group ids allowed to reach the cache port. The Valkey cache uses the same list."
+}
+
+variable "redis_multi_az_enabled" {
+  type        = bool
+  default     = true
+  description = "Place cache replicas in different availability zones. Needs automatic failover."
+}
+
+# WIRED BY #4320, and the wire CHANGES A DEPLOYED CACHE — the same shape as
+# `redis_cluster_mode_enabled` above. Declared here, required, emitted by the console as `false`
+# (packages/core/cloud/aws_provider.go), threaded nowhere, so modules/redis' default of `true` won:
+# every cache this template has built is streaming slow-log and engine-log to CloudWatch against a
+# caller that asked for none.
+#
+# The consequence of honouring `false` is stated rather than softened: modules/redis creates
+# `aws_cloudwatch_log_group.redis` under `count = var.cloudwatch_logs_enabled ? 1 : 0`, so the first
+# apply after this wire DESTROYS that log group and the retained log events with it. The module
+# falls back to the firehose delivery configuration, which is itself off by default, so the cache
+# ends up delivering no logs at all — which is what `false` means.
+variable "redis_cloudwatch_logs_enabled" {
+  type        = bool
+  description = "Deliver the slow and engine logs of the cache to CloudWatch. Turning it off on a live cache deletes the log group and the log events it kept."
+}
+
+variable "redis_automatic_failover_enabled" {
+  type        = bool
+  default     = true
+  description = "Promote a replica when the primary cache node fails. Not available on T1 and T2 node types."
+}
+
+# Declared at the ROOT because NAMING-004 composes the default user's id from it
+# ("restricted-<environment>-<aws_elasticache_user_name>-user") and that name has to be derived
+# where `tofu test` can reach it. The default matches modules/redis/variables.tf so no existing
+# deploy changes; it is now passed explicitly rather than left to the module's own default, so the
+# value the name is built from and the value the resource uses cannot drift apart.
+variable "aws_elasticache_user_name" {
+  type        = string
+  description = "Username for the ElastiCache default user. Change this only if the default user already exists by other means. Feeds the NAMING-004 derivation of the default user's id."
+  default     = "default"
+}
+
+variable "create_elasticache_valkey" {
+  type        = bool
+  default     = false
+  description = "Build a serverless Valkey cache instead of Redis."
+}
+
+variable "valkey_snapshot_time" {
+  type        = string
+  default     = "05:00"
+  description = "Start time of the daily Valkey snapshot, as HH:MM in UTC."
+}
+
+variable "valkey_engine_version" {
+  type        = string
+  default     = "7"
+  description = "Major engine version of the Valkey cache."
+}
+
+variable "valkey_data_storage_max" {
+  type        = number
+  default     = 2
+  description = "Most data the Valkey cache may hold, in GB."
+}
+
+variable "valkey_ecpu_per_second_max" {
+  type        = number
+  default     = 1000
+  description = "Most ElastiCache Processing Units the Valkey cache may use per second."
+}
+
+variable "valkey_create_valkey_user_and_secret" {
+  type        = bool
+  default     = true
+  description = "Create an access-controlled Valkey user and store its password in Secrets Manager."
+}
+
+# Queues: SQS queues, SNS topics and the identities that may use them.
+
+variable "provision_sqs" {
+  type        = string
+  default     = false
+  description = "Build the queues in sqs_queues and the topics in sns_topics."
+}
+
+variable "sqs_queues" {
+  type        = map(any)
+  description = "Queues to build, keyed by name, each with its settings (FIFO, delays, retention, visibility timeout, dead-letter queue, encryption). The keys become part of the queue names, whose length a naming check limits."
+}
+
+variable "sns_topics" {
+  type        = map(any)
+  description = "SNS topics to build, keyed by name, each with its SQS subscriptions."
+}
+
+variable "sqs_username" {
+  type        = string
+  default     = ""
+  description = "When set, an IAM user of this name gets access limited to these queues and topics. It works with static keys, so prefer sqs_iam_role_name."
+}
+
+variable "sqs_iam_role_name" {
+  type        = string
+  default     = ""
+  description = "If not empty, an IAM role with this name is created with access to the SQS queues and SNS topics. The role is assumed by the ServiceAccounts in sqs_iam_role_service_accounts through the cluster's OIDC provider, so it needs provision_eks and at least one ServiceAccount."
+
+  validation {
+    condition     = !var.provision_sqs || var.sqs_iam_role_name == "" || (var.provision_eks && length(var.sqs_iam_role_service_accounts) > 0)
+    error_message = "sqs_iam_role_name needs a cluster (provision_eks = true) and at least one entry in sqs_iam_role_service_accounts: the role trust names the cluster's OIDC provider and the ServiceAccounts."
+  }
+}
+
+variable "sqs_iam_role_service_accounts" {
+  type        = list(string)
+  default     = []
+  description = "The Kubernetes ServiceAccounts that may assume the role named by sqs_iam_role_name, each written `<namespace>:<serviceaccount>`, for example [\"default:orders-worker\"]. Each entry is one exact ServiceAccount; patterns are not accepted."
+}
+
+# Registry: ECR repositories and their policies.
+
+variable "provision_ecr" {
+  type        = bool
+  default     = false
+  description = "Create ECR repositories and, when there is a cluster, the role build jobs use to push to them."
+}
+
+variable "ecr_names_map" {
+  type        = map(string)
+  default     = {}
+  description = "Repositories to create, mapping a logical name to the repository name. The logical name is the key the console, ecr_repo_settings and the outputs use."
+}
+
+# Per-repository answers to the canvas's two registry switches, keyed by the SAME logical name as
+# `ecr_names_map` — the key the user typed, and the key `repository_urls_map` is keyed by.
+#
+# It is a map rather than the two scalars below because the canvas offers both switches PER registry
+# component and `aws_ecr_repository` accepts both PER repository: `image_tag_mutability` and
+# `image_scan_on_push` are repository properties, not registry-wide ones, and ecr.tf already
+# for_eaches. An earlier cut of #1811 OR-aggregated the components into the two scalars on the
+# grounds that "ECR expresses these registry-wide", which is not true of ECR — it was true only of
+# this template's own variable shape. The cost was silent: two registries with different answers
+# both got the safer one, so a user asking for MUTABLE was overruled without being told.
+#
+# An entry is OPTIONAL. A key absent from this map falls back to the two scalars below, which keep
+# the template's own defaults — so a project that emits nothing here plans exactly what it planned
+# before, and a live registry is never rewritten by a snapshot that simply predates the switch.
+variable "ecr_repo_settings" {
+  type = map(object({
+    immutable_tags         = optional(bool, true)
+    vulnerability_scanning = optional(bool, true)
+  }))
+  default     = {}
+  description = "Per-repository registry switches, keyed like ecr_names_map. Omitted repositories use ecr_repository_image_tag_mutability / ecr_repository_image_scan_on_push."
+}
+
+# The project-wide DEFAULT for tag mutability — the answer for any repository `ecr_repo_settings`
+# does not name. It stays IMMUTABLE: it is what every repository built so far already has, and it is
+# the safer position, so a snapshot that omits the key must not quietly downgrade a live registry.
+variable "ecr_repository_image_tag_mutability" {
+  type        = string
+  default     = "IMMUTABLE"
+  description = "Project-wide default for image tag mutability, IMMUTABLE or MUTABLE, used for every repository ecr_repo_settings does not name."
+
+  validation {
+    condition     = contains(["MUTABLE", "IMMUTABLE"], var.ecr_repository_image_tag_mutability)
+    error_message = "ecr_repository_image_tag_mutability must be MUTABLE or IMMUTABLE."
+  }
+}
+
+# The project-wide DEFAULT for scan-on-push, read the same way. This is ECR BASIC scanning, a
+# per-repository setting. It is deliberately NOT wired to
+# `aws_ecr_registry_scanning_configuration` (enhanced/Inspector scanning), which is account- AND
+# region-wide and, per its own provider docs, "can't be completely deleted" — a per-project switch
+# must not reach that far.
+variable "ecr_repository_image_scan_on_push" {
+  type        = bool
+  default     = true
+  description = "Project-wide default for basic image scanning on push, used for every repository ecr_repo_settings does not name."
+}
+
+variable "ecr_repository_type" {
+  type        = string
+  default     = "private"
+  description = "Type of the repositories: private or public."
+}
+
+variable "ecr_repository_encryption_type" {
+  type        = string
+  default     = "AES256"
+  description = "Encryption at rest of the repositories: AES256 or KMS."
+}
+
+variable "ecr_repository_read_access_arns" {
+  type        = list(string)
+  default     = []
+  description = "Extra IAM principal ARNs given pull access in the repository policy."
+}
+
+variable "ecr_repository_read_write_access_arns" {
+  type        = list(string)
+  default     = []
+  description = "Extra IAM principal ARNs given pull and push access in the repository policy."
+}
+
+variable "ecr_manage_registry_scanning_configuration" {
+  type        = bool
+  default     = false
+  description = "Manage the registry scanning configuration. It applies to the whole account and region and cannot be fully removed once set, so it is off by default."
+}
+
+variable "ecr_registry_scan_type" {
+  type        = string
+  default     = "BASIC"
+  description = "Registry scanning type, BASIC or ENHANCED, used when ecr_manage_registry_scanning_configuration is true."
+}
+
+variable "ecr_registry_scan_rules" {
+  type        = any
+  default     = []
+  description = "Registry scanning rules, used when ecr_manage_registry_scanning_configuration is true."
+}
+
+variable "ecr_create_lifecycle_policy" {
+  type        = bool
+  default     = true
+  description = "Attach a lifecycle policy to each repository: the document in ecr_repository_lifecycle_policy, or the template default when that is null."
+}
+
+# The DOCUMENT that goes with the flag above. It defaults on, so leaving this unset used to fail
+# every native-ECR apply outright (InvalidParameterException on an empty lifecyclePolicyText) —
+# not just in e2e: any tenant with provision_ecr + registry_provider == "native" hit it on their
+# first apply. Null keeps the module's default (expire untagged after 14d, keep the newest 30 images
+# of any tag) rather than meaning "no policy": an unbounded registry is a real, recurring storage bill.
+variable "ecr_repository_lifecycle_policy" {
+  description = "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the newest 30 images, tagged or untagged."
+  type        = string
+  default     = null
+}
+
+# Read by no resource: the repositories carry the provider's default tags instead. Listed in
+# infra/template-parity-exclusions.yaml and knob-exclusions.yaml for that reason.
+variable "resources_tags" {
+  type        = map(string)
+  default     = {}
+  description = "Extra tags meant for the registry resources. No resource reads it at present; the repositories carry the default tags."
+}
+
+# Storage: S3 buckets and DynamoDB tables.
+
+variable "s3_create" {
+  type        = bool
+  default     = false
+  description = "Build the S3 buckets listed in bucket_configuration."
+}
+
+variable "bucket_configuration" {
+  type = list(object({
+    bucket_name_suffix      = string
+    acl_type                = string
+    create_s3_user          = bool
+    versioning_enabled      = bool
+    sse_algorithm           = string
+    store_access_key_in_ssm = bool
+    logging_bucket_name     = optional(string)
+    block_public_acls       = optional(bool)
+    block_public_policy     = optional(bool)
+    ignore_public_acls      = optional(bool)
+    restrict_public_buckets = optional(bool)
+    cors_configuration = list(object({
+      allowed_headers = list(string)
+      allowed_methods = list(string)
+      allowed_origins = list(string)
+      expose_headers  = list(string)
+      max_age_seconds = number
+    }))
+    privileged_principal_arns    = optional(list(map(list(string))))
+    privileged_principal_actions = optional(list(string))
+  }))
+  default = [
+    {
+      bucket_name_suffix      = "bkt"
+      acl_type                = "log-delivery-write"
+      create_s3_user          = false
+      versioning_enabled      = true
+      sse_algorithm           = "AES256"
+      store_access_key_in_ssm = true
+      block_public_acls       = true
+      block_public_policy     = true
+      ignore_public_acls      = true
+      restrict_public_buckets = true
+      cors_configuration      = []
+    }
+  ]
+  description = "Buckets to build. Each has a name suffix (the module adds region code, environment and project), a canned ACL, an optional IAM user with its keys kept in SSM, versioning, the encryption algorithm, an optional access-log bucket, the four public access block switches (all on by default), CORS rules, and privileged principals with their actions."
+}
 
 variable "ddb_create" {
   type        = bool
-  description = "If a DynomoDB table needs to be created"
   default     = false
-
+  description = "Build the regional DynamoDB tables in ddb_table_configuration."
 }
 
 variable "ddb_global_create" {
   type        = bool
-  description = "If a DynomoDB global table needs to be created"
   default     = false
-
+  description = "Build the global DynamoDB tables in ddb_global_table_configuration."
 }
 
 variable "ddb_table_configuration" {
@@ -1222,7 +1129,7 @@ variable "ddb_table_configuration" {
     # (mergeProviderConfig) makes this field settable per table today for anyone who wants it on.
     deletion_protection_enabled = optional(bool, false)
   }))
-  description = "List of objects to pass to the module for the creation of the table."
+  description = "Regional DynamoDB tables: name suffix (the module builds the full name), hash and range keys with their types, optional autoscaling, attributes, global and local secondary indexes, billing mode (on demand by default), point-in-time recovery, TTL, and deletion protection (off by default so the environment can be destroyed)."
 }
 
 variable "ddb_global_table_configuration" {
@@ -1265,61 +1172,160 @@ variable "ddb_global_table_configuration" {
     # wedges the destroy in every replica region at once, not just the primary.
     deletion_protection_enabled = optional(bool, false)
   }))
-  description = "List of objects to pass to the module for the creation of the global table."
+  description = "Global DynamoDB tables, in the same shape as ddb_table_configuration plus table_type. replicas lists the regions that hold a replica."
 }
-#########################################################################
-##           S3 - Bucket Configuration Variables                       ##
-#########################################################################
 
-variable "s3_create" {
+# DNS and certificate: the Route 53 zone, the main domain and its wildcard certificate.
+
+variable "acm_certificate_enable" {
   type        = bool
-  description = "Creation of a S3 bucket"
   default     = false
-
+  description = "Request a wildcard certificate for dns_main_domain and validate it through DNS. Works only with the native DNS provider."
 }
 
+variable "dns_hosted_zone" {
+  type        = string
+  default     = "Z2INQZ6AA9H9SI"
+  description = "Id of an existing Route 53 hosted zone for the domain, used when the template does not create the zone. external-dns may change records only in this zone. The console always sets it."
+}
 
-variable "bucket_configuration" {
+variable "dns_main_domain" {
+  type        = string
+  default     = "example.com"
+  description = "The domain the certificate and the DNS records are for."
+}
+
+variable "cloud_dns_enabled" {
+  type        = bool
+  default     = false
+  description = "Create and manage the Route 53 hosted zone in-template (parity with GCP/Azure, which create their managed zone). When false, an existing zone id (dns_hosted_zone) is used."
+}
+
+variable "cloud_dns_zone_name" {
+  type        = string
+  default     = ""
+  description = "Optional Name-tag label for the created Route 53 hosted zone; defaults to the domain."
+}
+
+# WAF: a regional web ACL for the load balancer and a CloudFront one. Both get the same rule inputs,
+# and every rule in them shares one name and priority space.
+
+variable "application_waf_enabled" {
+  type        = bool
+  default     = false
+  description = "Build the regional web ACL for the load balancer. Its ARN is the waf_webacl_arn output, which the runner attaches to the ingress."
+}
+
+variable "cloudfront_waf_enabled" {
+  type        = bool
+  default     = false
+  description = "Build a CloudFront-scope web ACL, created in us-east-1. Its ARN is not exported."
+}
+
+variable "waf_default_action" {
+  type        = string
+  default     = "allow"
+  description = "Action the web ACLs take on a request no rule matched: allow or block."
+}
+
+# WIRED BY #4320. Declared, carried all the way to tfvars, and read by NO resource: modules/wafv2
+# had one rule input (`custom_rules`) and this list reached neither it nor the Web ACL, so a rate
+# limit a caller asked for was accepted and never built. It now has its own typed input and its own
+# rule block in modules/wafv2/web_acl.tf.
+#
+# Typed rather than left `list(any)`: `any` declares no shape at all, so a misspelt key used to be
+# dropped in silence — the same failure this knob already was, one level down.
+#
+# Rate-based WAF rules, short form. Applied to BOTH Web ACLs (regional + CloudFront), like every
+# other rule input here. Priorities share one space with `waf_custom_rules` and the managed rule
+# groups — WAFv2 rejects a Web ACL with two rules at the same priority. `evaluation_window_sec`
+# unset leaves WAF's own 300-second window. A rate limit that needs a scope-down statement (limit
+# only requests matching some other statement tree) belongs in `waf_custom_rules` as
+# `statement.rate_based_statement` instead; see modules/wafv2/examples/custom-rules.tfvars.
+variable "waf_rate_limit_rules" {
+  description = "Short-form rate-based rules for both web ACLs: name, priority, request limit, action, aggregation key and evaluation window. Priorities are shared with every other rule; a rate limit with a scope-down statement belongs in waf_custom_rules."
   type = list(object({
-    bucket_name_suffix      = string
-    acl_type                = string
-    create_s3_user          = bool
-    versioning_enabled      = bool
-    sse_algorithm           = string
-    store_access_key_in_ssm = bool
-    logging_bucket_name     = optional(string)
-    block_public_acls       = optional(bool)
-    block_public_policy     = optional(bool)
-    ignore_public_acls      = optional(bool)
-    restrict_public_buckets = optional(bool)
-    cors_configuration = list(object({
-      allowed_headers = list(string)
-      allowed_methods = list(string)
-      allowed_origins = list(string)
-      expose_headers  = list(string)
-      max_age_seconds = number
-    }))
-    privileged_principal_arns    = optional(list(map(list(string))))
-    privileged_principal_actions = optional(list(string))
+    name                  = string
+    priority              = number
+    limit                 = number
+    action                = optional(string, "block")
+    aggregate_key_type    = optional(string, "IP")
+    evaluation_window_sec = optional(number)
   }))
-  description = "Values needed for the creation of a new S3 bucket. For the value of the argument 'bucket_name_prefix' it should be a value that has the service name and the purpose of that bucket."
-  default = [{
-    bucket_name_suffix      = "bkt"
-    acl_type                = "log-delivery-write"
-    create_s3_user          = false
-    versioning_enabled      = true
-    sse_algorithm           = "AES256"
-    store_access_key_in_ssm = true
-    block_public_acls       = true
-    block_public_policy     = true
-    ignore_public_acls      = true
-    restrict_public_buckets = true
-    cors_configuration      = []
-  }]
+  default = []
 }
 
+variable "waf_webacl_cloudwatch_enabled" {
+  description = "Send CloudWatch metrics for the web ACLs and their rules."
+}
+
+variable "waf_sampled_requests_enabled" {
+  description = "Keep samples of the requests the web ACLs inspect."
+}
+
+variable "waf_logging_enabled" {
+  description = "Log the traffic of the web ACLs to a CloudWatch log group."
+}
+
+variable "waf_log_retention_days" {
+  description = "Days the WAF log group keeps log events."
+}
+
+variable "aws_managed_waf_rule_groups" {
+  type        = any
+  default     = []
+  description = "AWS managed rule groups to turn on in both web ACLs, each with a name, a priority and optional rule overrides."
+}
+
+variable "custom_managed_waf_rule_groups" {
+  type        = list(any)
+  default     = []
+  description = "Other rule groups to add to both web ACLs by ARN, such as marketplace rule groups or your own."
+}
+
+# Custom WAF rules with a statement tree, applied to BOTH Web ACLs (regional + CloudFront). Each
+# rule is an object with `name`, `priority`, `action` (allow, block, count, captcha or challenge),
+# an optional `visibility_config` and a `statement` holding exactly one statement key. Logical
+# statements nest two levels deep.
+#
+# Priorities and names share one space with `waf_rate_limit_rules` and the managed rule groups;
+# a repeated name or priority is refused at plan time. A plain rate limit fits
+# `waf_rate_limit_rules`; one that needs a scope-down statement belongs here as
+# `statement.rate_based_statement`. The grammar, with examples, is in
+# modules/wafv2/examples/custom-rules.tfvars.
+variable "waf_custom_rules" {
+  type        = any
+  default     = []
+  description = "Full WAF rules with a statement tree for both web ACLs. Names and priorities share one space with every other rule. The grammar, with examples, is in modules/wafv2/examples/custom-rules.tfvars."
+}
+
+# Secrets: generated values stored in Secrets Manager.
+
+variable "custom_secrets" {
+  type = list(object({
+    secret_name      = string
+    length           = optional(number)
+    special          = optional(bool)
+    override_special = optional(string)
+    keepers          = optional(map(string))
+    manual           = optional(bool, false)
+    value            = optional(string)
+  }))
+  description = "Secrets to generate in Secrets Manager: name, length, whether to use special characters and which ones, keepers (change one to rotate), manual (seeded once, then owned by the operator) and an optional fixed value. Skipped when a secrets provider other than native is selected."
+}
+
+variable "custom_secret_keepers" {
+  type        = map(map(string))
+  default     = {}
+  description = "Keeper values per secret. Changing a value generates that secret again."
+}
+
+# Extension: values for .tf files a user adds next to the template.
+
+# Read by nothing in the template on purpose: it gives files a user adds a place to take their own
+# inputs from without declaring new root variables.
 variable "custom_iac_vars" {
   type        = any
   default     = {}
-  description = "Object of custom values that can be used for extra terraform files outside of the template"
+  description = "Free-form values for extra .tf files added to the template. Nothing in the template itself reads it."
 }
