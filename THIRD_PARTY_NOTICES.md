@@ -13,7 +13,7 @@ reviewed from clean production artifacts before each public release.
 | Lucide | Interface icons | ISC | Retain copyright and licence notice |
 | Base UI / Radix / shadcn-derived components | UI primitives | Upstream permissive terms | Retain applicable notices and modification records |
 | Sharp / libvips runtime | Image processing | Mixed; libvips includes LGPL terms | Preserve notices and verify the distributed linking/source obligations |
-| Vendored Valkey Terraform module | Infrastructure template | Apache-2.0 | Retain Apache licence and upstream notices |
+| AWS Load Balancer Controller IAM policy, from `kubernetes-sigs/aws-load-balancer-controller` v2.7.1 (`docs/install/iam_policy.json`) | Infrastructure template; copied unmodified to `infra/templates/project/aws/modules/eks/policies/aws-load-balancer-controller-v2.7.1.json` | Apache-2.0 | Retain the Apache licence text (`LICENSES/Apache-2.0.txt`) and the file-level notice (`aws-load-balancer-controller-v2.7.1.json.license`); the upstream repository has no NOTICE file at that tag |
 
 ## Generated release inventory
 
