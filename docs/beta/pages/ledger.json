@@ -226,6 +226,11 @@
           "date": "2026-12-28",
           "event": "measured-ci",
           "note": "CI measured on dev 19718ee27 (release-gate run 52205508524, audit, fully green; run 52221562417, audit-interaction): the list and the project list pass R1-R9, R11, B1-B5, T5 empty, T6 error and F8-F10. /jobs/[id] passes R1-R9, R11 (retaken after #10329 in #10372, and at 1280px in #10379), B3-B5 and T6; T5 N/A; F8-F10 N/A (not a list). Open on /jobs/[id]: B1 (the held render differs from the answered one in skeleton, rows and content) and B2 (skeleton shape, worst block 0.037 against a 0.02 budget)."
+        },
+        {
+          "date": "2026-12-28",
+          "event": "measured-ci",
+          "note": "CI measured on the #10394 branch at bfd58c0c7 (release-gate run 52236437661, audit, green; the merged head 7e2095c99 only drops a temporary B2 frame log from the audit spec), now on dev as f8e06217b: /jobs/[id] B1 PASS (held and answered renders agree) and B2 PASS (worst block 0.0002 against a 0.02 budget, 4 columns in skeleton and final). Both opens of the 2026-12-28 line above are closed. Still open: the job page's modals have not had a box walk."
         }
       ]
     },
@@ -348,6 +353,11 @@
           "date": "2026-12-28",
           "event": "measured-ci",
           "note": "CI measured on dev 19718ee27 (release-gate run 52205508524, audit, fully green; run 52221562417, audit-interaction): the inbox, /approvals/[id] and /approvals/changes/[id] pass R1-R9, B1, B4 and T6. The inbox also passes T5 empty and F8-F10. On both review routes, R6 has been clean three runs in a row since #10373 (52201699700, 52205508524, 52209552126), with zero console messages in 10 hard reloads on a dev build. R11: baselines are in #10379 (not yet merged), so NOT MEASURED on this run. Open: B2 skeleton shape on all three routes (worst block 0.078 inbox, 0.032 [id], 0.113 changes/[id], budget 0.02). B3 and B5 NOT MEASURED (no page reads of its own once prefetched). Modals and decisions still go on the box walk."
+        },
+        {
+          "date": "2026-12-28",
+          "event": "measured-ci",
+          "note": "CI measured on the #10394 branch at bfd58c0c7 (release-gate run 52236437661, audit, green; the merged head 7e2095c99 only drops a temporary B2 frame log from the audit spec), now on dev as f8e06217b: B2 PASS on all three routes (worst block 0.0071 inbox, 0 [id], 0 changes/[id], budget 0.02), and B1 and B4 still pass on all three. R11 PASS on all three against the #10379 baselines. Still open: B3 and B5 NOT MEASURED on all three (no page reads of its own once prefetched); modals and decisions have not had a box walk."
         }
       ]
     },
@@ -605,6 +615,11 @@
           "date": "2026-12-28",
           "event": "measured-ci",
           "note": "CI measured on dev 19718ee27 (release-gate run 52205508524, audit, fully green; run 52221562417, audit-interaction): R1-R7, R9, R11 (light/dark, 1280/768), B2, T6 error and F8-F10 pass; T5 N/A (no empty state of its own on this route). R8 FAIL: the five row 'Actions for …' menus. The cause is a layout defect, not the instrument: the table's automatic layout let long names widen it past its overflow-x: clip wrapper, so at 1280px the menu column sat outside the viewport (R8 now reports this as unreached). Fix in #10382, not yet merged. B1, B3-B5 NOT MEASURED (the behaviour org's list is empty, and its reads are the shell's). Modals and the empty state still go on the box walk."
+        },
+        {
+          "date": "2026-12-28",
+          "event": "measured-ci",
+          "note": "CI measured on the #10382 branch at its merged head 394a3fb41 (release-gate run 52224818112, audit and audit-interaction, green), now on dev as 0d0718adc: R8 PASS, 31 of 31 enumerated controls activated, none inert or unreached. Still open: B1, B3-B5 NOT MEASURED (the behaviour org's list is empty); modals and the empty state have not had a box walk."
         }
       ]
     },
@@ -1153,6 +1168,11 @@
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-28",
+          "event": "measured-ci",
+          "note": "CI measured as a side reading of two proof runs for other pages (release-gate run 52224818112, audit-interaction, on the #10382 branch; run 52236437661, audit, on the #10394 branch; neither changes this page). Open on /[org]/[project]/settings/general: R8 FAIL (5 controls enumerated, 2 activated; the 'In the console' radio and 'Delete project' not activated as the control list moved, the 'destroy the environments first' link an undeclared destructive name, and one disabled control without a reason), B1 FAIL (held render differs in content) and B4 FAIL (content vanishes with no error surface when settings/designSource fails). Open on /[org]/~/settings/general: B1 FAIL (held render differs in skeleton and content). Not yet worked; no box walk."
         }
       ]
     },
