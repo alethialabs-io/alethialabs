@@ -42,9 +42,9 @@ module "eks" {
   eks_tags      = local.aws_default_tags
   kms_key_users = var.eks_kms_key_users
 
-  # The external-secrets role decrypts with these keys and reads these secrets. The module needs a
-  # non-empty key list, so "*" stands in when there is no database and no Redis.
-  secrets_kms_key_arns = length(local.secrets_kms_key_arns) > 0 ? local.secrets_kms_key_arns : ["*"]
+  # The external-secrets role decrypts with these keys and reads these secrets. With no database and
+  # no Redis there is no key, and the role gets no decrypt statement.
+  secrets_kms_key_arns = local.secrets_kms_key_arns
   secret_resource_arns = local.eso_secret_arns
 
   # external-dns may change records only in this zone: the template's own zone when it creates

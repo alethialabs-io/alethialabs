@@ -220,6 +220,7 @@ run "a_clusterless_project_plans" {
   assert {
     condition = alltrue([
       length(aws_iam_policy.irsa_karpenter) == 0,
+      length(aws_iam_policy.irsa_fluentbit_cloudwatch_logs) == 0,
     ])
     error_message = "An IAM policy whose only consumer dropped out is an orphan; the counts must match."
   }
@@ -384,8 +385,20 @@ run "a_cluster_still_creates_every_irsa_role" {
     condition = alltrue([
       length(aws_iam_policy.irsa_karpenter) == 1,
       length(aws_iam_policy.irsa_ecr_build) == 1,
+      length(aws_iam_policy.irsa_fluentbit_cloudwatch_logs) == 1,
     ])
     error_message = "The policies must be created alongside the roles that consume them."
+  }
+
+  # The fluent-bit role writes logs and nothing else: exactly the three CloudWatch Logs actions it
+  # has always held, through the template's own policy rather than a managed one.
+  assert {
+    condition = alltrue([
+      length(jsondecode(aws_iam_policy.irsa_fluentbit_cloudwatch_logs[0].policy).Statement) == 1,
+      toset(jsondecode(aws_iam_policy.irsa_fluentbit_cloudwatch_logs[0].policy).Statement[0].Action) == toset(["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]),
+      jsondecode(aws_iam_policy.irsa_fluentbit_cloudwatch_logs[0].policy).Statement[0].Effect == "Allow",
+    ])
+    error_message = "The fluent-bit policy must allow exactly logs:CreateLogGroup, logs:CreateLogStream and logs:PutLogEvents."
   }
 
   # The pair from section 2, the other way round.
@@ -595,6 +608,12 @@ run "keyless_rds_iam_accepts_a_fully_wired_cluster" {
   assert {
     condition     = length(module.rds_iam_auth) == 1 && length(aws_iam_policy.rds_iam_auth) == 1
     error_message = "A fully wired keyless RDS-IAM cluster must create both the IRSA role and its policy."
+  }
+
+  # The keyless wiring reads the role ARN from this one output (packages/core/manifests/keyless_aws.go).
+  assert {
+    condition     = output.rds_iam_auth_irsa_arn != null
+    error_message = "rds_iam_auth_irsa_arn must carry the keyless app's role ARN."
   }
 }
 

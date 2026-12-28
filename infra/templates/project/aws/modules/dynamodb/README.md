@@ -33,7 +33,6 @@ project name.
   read and write, query, scan and describe access to the table and its indexes and streams.
 - `null_resource.replica_deletion_protection` records a global table's deletion protection and
   replica regions. It creates nothing in AWS.
-- `assume_role_arn` is accepted and not used.
 
 ## Outputs
 
