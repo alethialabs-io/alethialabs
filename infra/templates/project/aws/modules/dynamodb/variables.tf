@@ -32,12 +32,6 @@ variable "environment" {
   }
 }
 
-variable "assume_role_arn" {
-  type        = string
-  default     = ""
-  description = "Not used. Accepted so that existing callers keep planning; the tables are created with the caller's provider configuration."
-}
-
 variable "table_configuration" {
   type = list(object({
     table_name_suffix = string
