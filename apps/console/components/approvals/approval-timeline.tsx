@@ -32,6 +32,7 @@ import { ApprovalNote } from "./approval-note";
 import { approvalSubject, requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { personInSentence } from "./approval-person";
+import { useDisplayZone } from "@/components/time/relative-time";
 
 /** A link inside a sentence. */
 const linkClass = "font-medium text-text-primary underline underline-offset-2";
@@ -60,6 +61,7 @@ export function ApprovalTimeline({
 	const words = useApprovalWords();
 	const formatLocale = useFormatLocale();
 	const dateLocale = dateLocaleFor(useLocale());
+	const zone = useDisplayZone();
 	const story = useQuery({
 		...orpc.approvals.events.queryOptions({ input: { id: approval.id } }),
 		retry: retryUnlessRefused,
@@ -201,7 +203,7 @@ export function ApprovalTimeline({
 				return {
 					key,
 					mark: <Clock aria-hidden />,
-					title: t("unused", { via, until: formatDate(e.until, "datetime", undefined, dateLocale) }),
+					title: t("unused", { via, until: formatDate(e.until, "datetime", zone, dateLocale) }),
 				};
 			case "expired":
 				return { key, at: e.at, mark: <Hourglass aria-hidden />, title: t("expired") };

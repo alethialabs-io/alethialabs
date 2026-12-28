@@ -39,6 +39,7 @@ import { dateLocaleFor } from "@/i18n/locales";
 import { DECIDER_SESSION_MAX_AGE_MS } from "@/lib/approvals/session-age";
 import { authClient } from "@/lib/auth/client";
 import { signInHref } from "@/lib/auth/sign-in-href";
+import { useDisplayZone } from "@/components/time/relative-time";
 
 /** The sessionStorage key of a request's kept denial reason. */
 const draftKey = (id: string) => `alethia.approvals.deny-draft.${id}`;
@@ -126,6 +127,7 @@ export function useSignInAge(freshUntil: string | null | undefined): { stale: bo
 export function ReauthCallout({ signedInAt, onSignIn, stacked = false }: { signedInAt: string | null; onSignIn: () => void; stacked?: boolean }) {
 	const t = useTranslations("approvals.reauth");
 	const dateLocale = dateLocaleFor(useLocale());
+	const zone = useDisplayZone();
 	const [leaving, setLeaving] = useState(false);
 	return (
 		<div className="space-y-3" data-decision="needs-reauth">
@@ -133,7 +135,7 @@ export function ReauthCallout({ signedInAt, onSignIn, stacked = false }: { signe
 				<LogIn aria-hidden />
 				<AlertTitle>{t("title")}</AlertTitle>
 				<AlertDescription>
-					{signedInAt ? t("bodyAt", { at: formatDate(signedInAt, "datetime", undefined, dateLocale) }) : t("body")}
+					{signedInAt ? t("bodyAt", { at: formatDate(signedInAt, "datetime", zone, dateLocale) }) : t("body")}
 				</AlertDescription>
 			</Alert>
 			<Button

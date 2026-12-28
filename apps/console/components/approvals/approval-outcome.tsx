@@ -16,6 +16,7 @@ import type { ReactNode } from "react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { ApprovalDetail } from "@/lib/queries/approvals";
 import { personInSentence } from "./approval-person";
+import { useDisplayZone } from "@/components/time/relative-time";
 
 /** One cell: a small uppercase step name, a first line, and what backs it. */
 function Step({ name, children, failed = false }: { name: string; children: ReactNode; failed?: boolean }) {
@@ -36,7 +37,8 @@ function Sub({ children }: { children: ReactNode }) {
 export function ApprovalOutcome({ approval, orgSlug, viewerId }: { approval: ApprovalDetail; orgSlug: string; viewerId: string | null }) {
 	const t = useTranslations("approvals.strip");
 	const locale = useFormatLocale();
-	const when = (iso: string | null) => formatDate(iso, "datetime", undefined, locale);
+	const zone = useDisplayZone();
+	const when = (iso: string | null) => formatDate(iso, "datetime", zone, locale);
 	const approver = personInSentence({ userId: approval.approver_user_id, name: approval.approver_name }, viewerId, { you: t("you"), fallback: t("aTeammate") });
 	const run = approval.outcome;
 	const ran = run !== null;
