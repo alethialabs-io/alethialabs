@@ -609,6 +609,12 @@ run "keyless_rds_iam_accepts_a_fully_wired_cluster" {
     condition     = length(module.rds_iam_auth) == 1 && length(aws_iam_policy.rds_iam_auth) == 1
     error_message = "A fully wired keyless RDS-IAM cluster must create both the IRSA role and its policy."
   }
+
+  # The keyless wiring reads the role ARN from this one output (packages/core/manifests/keyless_aws.go).
+  assert {
+    condition     = output.rds_iam_auth_irsa_arn != null
+    error_message = "rds_iam_auth_irsa_arn must carry the keyless app's role ARN."
+  }
 }
 
 # And the run that pins the added term ITSELF, which neither of the two above reaches — both set

@@ -177,11 +177,6 @@ output "rds_iam_auth_irsa_arn" {
   value       = try(module.rds_iam_auth[0].iam_role_arn, null) != null ? module.rds_iam_auth[0].iam_role_arn : null
 }
 
-output "irsa_rds_role_arn" {
-  description = "Same value as rds_iam_auth_irsa_arn."
-  value       = try(module.rds_iam_auth[0].iam_role_arn, null) != null ? module.rds_iam_auth[0].iam_role_arn : null
-}
-
 # Keyless DB auth (#722): the region the RDS auth-token refresher signs tokens for.
 output "aws_region" {
   description = "AWS region (used by the keyless RDS auth-token refresher sidecar)"
