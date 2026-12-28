@@ -221,6 +221,11 @@
           "date": "2026-12-27",
           "event": "measured-ci",
           "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): the list and project list pass R1-R7, R9, F8-F10, T5 empty and T6 error; B1 fails on the Today/Yesterday day heading drawn after hydration (instrument, #10325). /jobs/[id]: B2 skeleton 1 column vs 4 and B4 content vanishes with no error surface when approvalReview/related/members fail (with the jobs lane). R11 no baselines yet."
+        },
+        {
+          "date": "2026-12-28",
+          "event": "measured-ci",
+          "note": "CI measured on dev 19718ee27 (release-gate run 52205508524, audit, fully green; run 52221562417, audit-interaction): the list and the project list pass R1-R9, R11, B1-B5, T5 empty, T6 error and F8-F10. /jobs/[id] passes R1-R9, R11 (retaken after #10329 in #10372, and at 1280px in #10379), B3-B5 and T6; T5 N/A; F8-F10 N/A (not a list). Open on /jobs/[id]: B1 (the held render differs from the answered one in skeleton, rows and content) and B2 (skeleton shape, worst block 0.037 against a 0.02 budget)."
         }
       ]
     },
@@ -338,6 +343,11 @@
           "date": "2026-12-27",
           "event": "measured-ci",
           "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): the inbox passes R1-R9, F8-F10, T5 empty, T6 error, B3-B5; B1 (open request read in the browser) and B2 (skeleton shape) fail, fix in #10327. The review routes /approvals/[id] and /changes/[id] were not reachable by the audit until #10324; measured there (run 52153415082): R1-R4, R7-R9 and T6 pass, R6 fails on a React #418 hydration mismatch, B1/B2 fail on both, B4 fails on [id]. R11 no baselines yet."
+        },
+        {
+          "date": "2026-12-28",
+          "event": "measured-ci",
+          "note": "CI measured on dev 19718ee27 (release-gate run 52205508524, audit, fully green; run 52221562417, audit-interaction): the inbox, /approvals/[id] and /approvals/changes/[id] pass R1-R9, B1, B4 and T6. The inbox also passes T5 empty and F8-F10. On both review routes, R6 has been clean three runs in a row since #10373 (52201699700, 52205508524, 52209552126), with zero console messages in 10 hard reloads on a dev build. R11: baselines are in #10379 (not yet merged), so NOT MEASURED on this run. Open: B2 skeleton shape on all three routes (worst block 0.078 inbox, 0.032 [id], 0.113 changes/[id], budget 0.02). B3 and B5 NOT MEASURED (no page reads of its own once prefetched). Modals and decisions still go on the box walk."
         }
       ]
     },
@@ -429,6 +439,11 @@
           "date": "2026-12-27",
           "event": "measured-ci",
           "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): R1-R7, R9, F8-F10, T5 empty, T6 error, B1, B2 and B4 pass; R8 read 'Copy link to this chain' as inert, an instrument miss of an in-place confirmation (#10325). R11 no baselines yet. Modals (receipt, exception window, renew, export) go on the box walk."
+        },
+        {
+          "date": "2026-12-28",
+          "event": "measured-ci",
+          "note": "CI measured on dev 19718ee27 (release-gate run 52205508524, audit, fully green; run 52221562417, audit-interaction): R1-R9, R11, B1, B2, B4, T5 empty, T6 error and F8-F10 pass. R8 passes since #10325 (the in-place confirmation of 'Copy link to this chain'). B3 and B5 NOT MEASURED (no page reads of its own). Modals (receipt, exception window, renew, export) still go on the box walk."
         }
       ]
     },
@@ -585,6 +600,11 @@
           "date": "2026-12-27",
           "event": "measured-ci",
           "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): R1-R7 and R9 pass, axe clean in both themes; F8-F10 (filter URL round trip) pass; T6 error and T7 permission-denied pass; R8 FAIL: the row 'Actions for ...' menu buttons read inert (cause not yet known, on the box walk); B1-B5 mostly not measured (the behaviour org's list is empty); R11 no baselines yet. Modals and the empty state go on the box walk."
+        },
+        {
+          "date": "2026-12-28",
+          "event": "measured-ci",
+          "note": "CI measured on dev 19718ee27 (release-gate run 52205508524, audit, fully green; run 52221562417, audit-interaction): R1-R7, R9, R11 (light/dark, 1280/768), B2, T6 error and F8-F10 pass; T5 N/A (no empty state of its own on this route). R8 FAIL: the five row 'Actions for …' menus. The cause is a layout defect, not the instrument: the table's automatic layout let long names widen it past its overflow-x: clip wrapper, so at 1280px the menu column sat outside the viewport (R8 now reports this as unreached). Fix in #10382, not yet merged. B1, B3-B5 NOT MEASURED (the behaviour org's list is empty, and its reads are the shell's). Modals and the empty state still go on the box walk."
         }
       ]
     },
@@ -680,6 +700,11 @@
           "date": "2026-12-27",
           "event": "measured-ci",
           "note": "CI measured (release-gate run 52149859319 on dev de27a853 (audit, audit-interaction), R5 from run 52154681419 (#10332)): R1-R9, F8-F10, T6 error and B1 pass; T5 N/A (the page always shows the catalogue, no empty state); B2 withheld (hosted-only render), B3-B5 not measured (no page reads of its own). R11 no baselines yet. Destinations, test sends and activity go on the box walk."
+        },
+        {
+          "date": "2026-12-28",
+          "event": "measured-ci",
+          "note": "CI measured on dev 19718ee27 (release-gate run 52205508524, audit, fully green; run 52221562417, audit-interaction): R1-R9, R11, B1, T6 error and F8-F10 pass; T5 N/A (the page always shows the catalogue). B2 NOT MEASURED (hosted-only render); B3-B5 NOT MEASURED (no page reads of its own). Destinations, test sends and activity still go on the box walk."
         }
       ]
     },
