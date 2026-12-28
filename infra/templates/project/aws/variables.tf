@@ -1256,18 +1256,22 @@ variable "waf_rate_limit_rules" {
 }
 
 variable "waf_webacl_cloudwatch_enabled" {
+  type        = bool
   description = "Send CloudWatch metrics for the web ACLs and their rules."
 }
 
 variable "waf_sampled_requests_enabled" {
+  type        = bool
   description = "Keep samples of the requests the web ACLs inspect."
 }
 
 variable "waf_logging_enabled" {
+  type        = bool
   description = "Log the traffic of the web ACLs to a CloudWatch log group."
 }
 
 variable "waf_log_retention_days" {
+  type        = number
   description = "Days the WAF log group keeps log events."
 }
 
@@ -1278,7 +1282,13 @@ variable "aws_managed_waf_rule_groups" {
 }
 
 variable "custom_managed_waf_rule_groups" {
-  type        = list(any)
+  type = list(object({
+    name                    = string
+    priority                = number
+    action                  = string
+    rule_group_arn          = string
+    rules_override_to_count = optional(list(string), [])
+  }))
   default     = []
   description = "Other rule groups to add to both web ACLs by ARN, such as marketplace rule groups or your own."
 }
