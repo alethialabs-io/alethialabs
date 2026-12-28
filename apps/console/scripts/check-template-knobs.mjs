@@ -177,7 +177,7 @@ for (const d of deadKnobs) {
 	if (listed(deadLedger, d) || listed(reportedLedger, d) || listed(ceilingLedger, d)) continue;
 	fail(
 		`${d.cloud}/${d.component}: \`${d.name}\` is declared, reachable, and read by nothing`,
-		`Declared at ${d.declaredAt}. A user can set it and no resource or module argument consumes it — the template ` +
+		`Declared in ${d.declaredIn}. A user can set it and no resource or module argument consumes it — the template ` +
 			"advertises a knob it does not honour. Wire it into the module, DELETE the declaration, record it under " +
 			"`dead:` as backlog, or — if its only correct reader IS an output — under `reported:` as a decision, or — if " +
 			"the PROVIDER cannot honour it — under `ceiling:` with evidence. " +

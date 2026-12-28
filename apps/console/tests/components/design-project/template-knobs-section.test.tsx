@@ -276,7 +276,7 @@ describe("a sensitive knob's value is never rendered back", () => {
 		required: false,
 		description: "A seed token.",
 		sensitive: true,
-		declaredAt: "infra/templates/project/aws/variables.tf:1",
+		declaredIn: "infra/templates/project/aws/variables.tf",
 		readBy: ["infra/templates/project/aws"],
 		reportedByOutput: false,
 		ceiling: false,

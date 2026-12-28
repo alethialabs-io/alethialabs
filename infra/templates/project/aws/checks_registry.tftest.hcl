@@ -9,7 +9,8 @@
 # a module, so the assertions read `module.ecr.image_settings` — the values crossing the boundary
 # INTO it, exposed for exactly this reason, as `lifecycle_policy_document` already is. That the
 # upstream module puts them on `aws_ecr_repository.image_tag_mutability` and
-# `image_scanning_configuration.scan_on_push` is ecr.tf:18-19 handing them to that module's own
+# `image_scanning_configuration.scan_on_push` is ecr.tf's `module "ecr"` (`ecr_repository_image_scan_on_push`,
+# `ecr_repository_image_tag_mutability`) handing them to that module's own
 # passthrough arguments, and it is what the offer-parity guard's template check reads statically.
 #
 # The half no static reader can have is the one asserted here: that the ON and OFF positions produce

@@ -43,7 +43,7 @@ describe("the committed manifest", () => {
 	it("names a component and a declaration site on every knob", () => {
 		for (const knob of TEMPLATE_KNOBS.knobs) {
 			expect(knob.component).not.toBe("");
-			expect(knob.declaredAt).toMatch(/^infra\/templates\/project\/.+:\d+$/);
+			expect(knob.declaredIn).toMatch(/^infra\/templates\/project\/[^:]+\.tf$/);
 		}
 	});
 });
@@ -123,7 +123,7 @@ describe("offerableKnobs — a knob nothing reads is never offered (#4320)", () 
 		required: false,
 		description: "",
 		sensitive: false,
-		declaredAt: "infra/templates/project/gcp/variables.tf:1",
+		declaredIn: "infra/templates/project/gcp/variables.tf",
 		readBy: ["gcp"],
 		reportedByOutput: false,
 		ceiling: false,

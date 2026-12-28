@@ -857,8 +857,8 @@ func TestNodePoolContract_UnsettableKnobsFail(t *testing.T) {
 	cases := []struct {
 		name, old, replacement, want string
 	}{
-		{"not read by anything", "\"name\": \"node_labels\",\n      \"kind\": \"map\",\n      \"required\": false,\n      \"sensitive\": false,\n      \"declaredAt\": \"packages/core/cloud/testdata/nodepool/conforming/variables.tf:1\",\n      \"readBy\": [\n        \"fixture\"\n      ]",
-			"\"name\": \"node_labels\",\n      \"kind\": \"map\",\n      \"required\": false,\n      \"sensitive\": false,\n      \"declaredAt\": \"packages/core/cloud/testdata/nodepool/conforming/variables.tf:1\",\n      \"readBy\": []",
+		{"not read by anything", "\"name\": \"node_labels\",\n      \"kind\": \"map\",\n      \"required\": false,\n      \"sensitive\": false,\n      \"declaredIn\": \"packages/core/cloud/testdata/nodepool/conforming/variables.tf\",\n      \"readBy\": [\n        \"fixture\"\n      ]",
+			"\"name\": \"node_labels\",\n      \"kind\": \"map\",\n      \"required\": false,\n      \"sensitive\": false,\n      \"declaredIn\": \"packages/core/cloud/testdata/nodepool/conforming/variables.tf\",\n      \"readBy\": []",
 			"node_labels is not a settable cluster knob on fixture"},
 		{"filed under another component", "\"component\": \"cluster\",\n      \"name\": \"extra_node_pools\"", "\"component\": \"platform\",\n      \"name\": \"extra_node_pools\"",
 			`filed under component "platform"`},

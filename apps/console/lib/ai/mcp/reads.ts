@@ -24,6 +24,7 @@ import { ForbiddenError } from "@/lib/authz/types";
 import { deleteBlockedMessage } from "@/lib/deletion/blockers";
 import { blockerWire } from "@/lib/deletion/describe";
 import type { PlanIacEngine } from "@/lib/iac-engine/metadata";
+import type { AttentionKind } from "@/lib/jobs/attention";
 import type { PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
 import { type VouchedKey, verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
@@ -80,6 +81,8 @@ export interface JobSummary {
 	provider: string | null;
 	created_at: string | null;
 	completed_at: string | null;
+	/** Why the job needs attention; set only on the attention list. */
+	attention?: AttentionKind;
 }
 
 /** One approval request as the approvals page lists it, with the console path where a person decides it. */
@@ -128,7 +131,18 @@ export interface ReadDeps {
 		environmentId: string | undefined;
 		cursor: KeysetPosition | undefined;
 		limit: number;
+		/** Only the drift checks that found drift (the page's `drift` status). */
+		driftFound?: boolean;
 	}): Promise<{ items: JobSummary[]; nextCursor: string | null }>;
+	/**
+	 * The jobs that need attention, ranked by the Jobs page's own rule (`queryJobsAttention`), each with
+	 * its reason. Bounded by the rule's candidate cap, so never paged.
+	 */
+	listJobsAttention(query: {
+		projectId: string | undefined;
+		environmentId: string | undefined;
+		driftFound?: boolean;
+	}): Promise<JobSummary[]>;
 	/**
 	 * One page of the approval requests the caller may see, newest first: the approvals page's own
 	 * keyset read (`queryApprovalsPage`), over the projects the caller may view, narrowed to a project,
@@ -424,13 +438,20 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					if ((projectId && !uuid.safeParse(projectId).success) || (environmentId && !uuid.safeParse(environmentId).success)) {
 						return { kind, items: [], truncated: false, next_cursor: null };
 					}
+					const driftFound = filter?.drift_found === true;
+					if (filter?.needs_attention === true) {
+						// One bounded group, so a cursor names nothing in it.
+						if (cursor !== undefined) throw badCursor();
+						const items = await deps.listJobsAttention({ projectId, environmentId, driftFound });
+						return { kind, items: items.map(({ project_id: _projectId, ...job }) => job), truncated: false, next_cursor: null };
+					}
 					let after: KeysetPosition | undefined;
 					if (position !== undefined) {
 						after = decodeKeysetCursor(position, "uuid") ?? undefined;
 						if (after === undefined) throw badCursor();
 					}
 					// Paged in the database, newest first: only this page's rows are read.
-					const page = await deps.listJobsPage({ projectId, environmentId, cursor: after, limit });
+					const page = await deps.listJobsPage({ projectId, environmentId, cursor: after, limit, driftFound });
 					const next = page.nextCursor === null ? null : encodeListCursor(kind, page.nextCursor);
 					return {
 						kind,

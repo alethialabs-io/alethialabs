@@ -919,7 +919,7 @@ sweep_data_services() {
 # ── 9. Everything else the max-config fixture builds that nothing swept and nothing verified:
 #       DynamoDB, S3, ECR, Secrets Manager, SQS, SNS, KMS. None of them holds an ENI, so they run
 #       after the network teardown; all of them bill, and all of them carry the project-id tag via
-#       the provider `default_tags` block (aws/main.tf, `local.provider_default_tags`), which is what makes them tag-discoverable
+#       the provider `default_tags` block (aws/main.tf, `provider "aws"`), which is what makes them tag-discoverable
 #       at all. ──
 sweep_managed_services() {
 	assert_scope

@@ -178,7 +178,17 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 				description: "`true` (or bare `?mine`): only jobs the signed-in person started. Refused for a service token, because a job records its person, not its credential.",
 				schema: z.enum(["", "true", "1", "false", "0"]),
 			},
-			{ name: "status", description: "Only jobs in this status.", schema: z.string() },
+			{
+				name: "status",
+				description: "Only jobs in this status, or `drift`: the drift checks that found drift.",
+				schema: z.string(),
+			},
+			{
+				name: "attention",
+				description:
+					"`true` (or bare `?attention`): only the jobs that need attention, the Jobs page's group, ranked, each with its `attention` reason (waiting, failed, queued, drift). One bounded list: no cursor or offset.",
+				schema: z.enum(["", "true", "1", "false", "0"]),
+			},
 			{
 				name: "offset",
 				description: "Legacy offset pagination. Cannot be combined with `cursor`.",

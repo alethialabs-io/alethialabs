@@ -217,6 +217,11 @@ export const jobWire = createSelectSchema(jobs, {
 export const jobListItemWire = jobWire.extend({
 	project_name: z.string().nullable(),
 	runner_name: z.string().nullable(),
+	/**
+	 * Why the job needs attention (lib/jobs/attention.ts), present only on `GET /api/jobs?attention=true`:
+	 * waiting (an approval request waits), failed (not re-run), queued (no runner took it), drift (unanswered).
+	 */
+	attention: z.enum(["waiting", "failed", "queued", "drift"]).optional(),
 });
 
 /** A job log line (GET /api/cli/jobs/:id/logs). */

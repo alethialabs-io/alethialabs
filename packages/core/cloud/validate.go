@@ -249,7 +249,7 @@ const (
 	// bound is encoded: rule 1 at the top of this file says a rule may never be wider than the
 	// template, and the API's exact minimum is not derivable from the tree.
 	alibabaMaxNetworkPrefix = 32 - 4
-	// infra/templates/project/aws/networking.tf, `local.vpc_cidr_is_carvable` —
+	// infra/templates/project/aws/networking.tf, `local.vpc_cidr_is_carvable` — it is
 	// `prefix >= 8 && prefix <= 18`, and 18 is the number this mirrors.
 	//
 	// NOT re-derived here, deliberately. The template owns it (#1936 computed it from the subnet
