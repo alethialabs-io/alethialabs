@@ -1,9 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# The EC2 Spot service-linked role, only when asked. It is account-wide and may already exist, in
+# which case creating it again fails.
 resource "aws_iam_service_linked_role" "spot" {
   count            = var.ec2_spot_service_role ? 1 : 0
   aws_service_name = "spot.amazonaws.com"
 }
 
-## Karpenter
+# Karpenter's AWS side: the SQS interruption queue and the EventBridge rules that feed it. Nodes
+# use the default node group's role.
 module "karpenter" {
   # `enable_karpenter` was the WRONG flag on its own (#1772): every argument below reads
   # module.eks[0], so `enable_karpenter = true, provision_eks = false` failed at PLAN with
@@ -13,7 +19,8 @@ module "karpenter" {
   source  = "terraform-aws-modules/eks/aws//modules/karpenter"
   version = "21.30.2"
 
-  cluster_name              = try(module.eks[0].eks_cluster_id, null) != null ? module.eks[0].eks_cluster_id : ""
+  cluster_name = try(module.eks[0].eks_cluster_id, null) != null ? module.eks[0].eks_cluster_id : ""
+
   queue_name                = local.karpenter_queue_name
   queue_managed_sse_enabled = true
 
@@ -34,10 +41,10 @@ module "karpenter" {
   create_pod_identity_association = false
   iam_role_use_name_prefix        = false
 
-  # Error: creating EKS Access Entry ResourceInUseException: The specified access entry resource is already in use on this cluster.
+  # The node role already has an access entry from the default node group, so the submodule must not
+  # create a second one.
   create_access_entry = false
 }
-
 
 # The Karpenter NodePool the runner renders after the cluster is up (#5527). Nothing here builds an
 # AWS resource: the NodePool is a Kubernetes object, so the values travel to the runner through the
