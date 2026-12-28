@@ -73,11 +73,14 @@ alethia jobs list                              # page through the jobs, newest f
 alethia jobs list --status PROCESSING          # only what is running now
 alethia jobs list --limit 50 --offset 50       # the second page of 50
 alethia jobs list --all -o json                # every job, as one JSON object
+alethia jobs list --attention                  # only what needs attention, most urgent first
+alethia jobs list --status drift               # the drift checks that found drift
 ```
 
 | Flag | Required | Description |
 |------|----------|-------------|
-| `--status` | No | Filter by status — one of the STATUS lifecycle values below. |
+| `--status` | No | Filter by status — one of the STATUS lifecycle values below, or `drift` for the drift checks that found drift. |
+| `--attention` | No | Only the jobs that need attention, most urgent first: an approval request waiting, a failure nobody re-ran, a job queued with no runner taking it, drift nobody answered. Each row says why. Takes no `--offset` or `--all`. |
 | `-n`, `--limit` | No | Jobs per page (default `20`). The control plane serves at most `100` in one page. |
 | `--offset` | No | Skip this many of the newest matching jobs, to print a later page (default `0`). |
 | `--all` | No | Print every matching job. The CLI walks every page for you. |

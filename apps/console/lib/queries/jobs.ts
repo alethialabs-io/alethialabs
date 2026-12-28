@@ -162,8 +162,11 @@ const latestApproval = sql<LatestApproval | null>`(
 	limit 1
 )`;
 
-/** True when a drift check recorded drifted resources. Guarded, so a malformed value reads false, never a 500. */
-const driftFound = sql<boolean>`(case
+/**
+ * True when a drift check recorded drifted resources. Guarded, so a malformed value reads false, never a 500.
+ * Exported for `GET /api/jobs?status=drift`, so the CLI's "drift found" and the page's are one predicate.
+ */
+export const driftFound = sql<boolean>`(case
 	when jsonb_typeof("jobs"."execution_metadata" -> 'drift_posture' -> 'drifted') = 'number'
 	then ("jobs"."execution_metadata" -> 'drift_posture' ->> 'drifted')::numeric > 0
 	else false
@@ -405,14 +408,25 @@ export type JobListRow = ReturnType<typeof toListRow>;
  * in flight minus any job already pinned for attention (a job appears once).
  */
 async function pinnedPass(tx: Tx, scope: JobsScope, query: JobsFilterQuery, now: Date): Promise<JobsPinned> {
-	const [candidates, inFlight] = await Promise.all([attentionPass(tx, scope, query, now), runningPass(tx, scope, query)]);
-	const attention = attentionGroup(candidates.map(toListRow), now.getTime()).map(({ job, attention: a }) => ({
-		row: job,
-		attention: a,
-	}));
+	const [attention, inFlight] = await Promise.all([queryJobsAttention(tx, scope, query, now), runningPass(tx, scope, query)]);
 	const pinnedIds = new Set(attention.map((a) => a.row.id));
 	const running = inFlight.map(toListRow).filter((row) => !pinnedIds.has(row.id));
 	return { attention, running };
+}
+
+/**
+ * The "Needs attention" group on its own, ranked by the one rule (`attentionGroup`): the page's pinned
+ * group, and what `GET /api/jobs?attention=true` (`alethia jobs list --attention`) and the remote MCP's
+ * `list_resources` (kind job, filter.needs_attention) answer. Bounded by `ATTENTION_CANDIDATE_CAP`.
+ */
+export async function queryJobsAttention(
+	tx: Tx,
+	scope: JobsScope,
+	query: JobsFilterQuery,
+	now: Date = new Date(),
+): Promise<JobsPinned["attention"]> {
+	const candidates = await attentionPass(tx, scope, query, now);
+	return attentionGroup(candidates.map(toListRow), now.getTime()).map(({ job, attention: a }) => ({ row: job, attention: a }));
 }
 
 /**
