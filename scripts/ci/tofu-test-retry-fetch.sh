@@ -69,10 +69,13 @@ if [ "${1:-}" = "--self-test" ]; then
   mkdir -p "$tmp/bin"
   cat > "$tmp/bin/tofu" <<'STUB'
 #!/usr/bin/env bash
-echo "call" >> "$STUB_CALLS"
+echo "call $*" >> "$STUB_CALLS"
 n=$(grep -c . "$STUB_CALLS")
 case "$STUB_SCENARIO" in
   pass) echo "Success! 11 passed, 0 failed."; exit 0 ;;
+  fail_a)
+    case "$*" in *a.tftest.hcl*) echo 'Failure! 0 passed, 1 failed.'; exit 1 ;; esac
+    echo "Success! 1 passed, 0 failed."; exit 0 ;;
   render)
     echo 'checks_dns_and_network.tftest.hcl... fail'
     echo '  Error: Invalid value for variable'
@@ -134,6 +137,27 @@ STUB
   # Network-shaped, but the error is a provider download rather than a chart fetch.
   ok "a network error outside a chart fetch fails closed on attempt 1" 1 1 netonly
 
+  # One process per test file: the provider-process leak (opentofu/opentofu#4694) is reaped when
+  # each process exits, so a directory must never be run as one process when it has test files.
+  # And a failing file must not stop the files after it from running.
+  mkdir -p "$tmp/multi"
+  touch "$tmp/multi/a.tftest.hcl" "$tmp/multi/b.tftest.hcl"
+  for scenario in pass fail_a; do
+    : > "$tmp/calls"
+    out="$(cd "$tmp/multi" && env PATH="$tmp/bin:$PATH" STUB_CALLS="$tmp/calls" STUB_SCENARIO="$scenario" \
+      TOFU_TEST_FETCH_SLEEP_BASE=0 bash -e "$self" hetzner 2>&1)"; rc=$?
+    want_rc=0; [ "$scenario" = fail_a ] && want_rc=1
+    if [ "$rc" = "$want_rc" ] \
+      && [ "$(grep -c . "$tmp/calls")" = 2 ] \
+      && grep -qx 'call test -filter=a.tftest.hcl' "$tmp/calls" \
+      && grep -qx 'call test -filter=b.tftest.hcl' "$tmp/calls"; then
+      echo "ok   - each test file runs in its own process, and all of them run ($scenario)"; pass=$((pass + 1))
+    else
+      echo "FAIL - each test file runs in its own process ($scenario): rc=$rc (want $want_rc), calls: $(tr '\n' ';' < "$tmp/calls")"
+      fail=$((fail + 1))
+    fi
+  done
+
   # Losing the classifier must make it REFUSE, never retry everything.
   cp "$self" "$tmp/copy.sh"
   : > "$tmp/calls"
@@ -190,54 +214,97 @@ fi
 # being waved through as a known flake. Anything this does not match fails closed, on attempt 1.
 helm_ctx='helm_template|chart repository'
 
-attempt=1
-while :; do
-  # `set +e` around the pipeline is LOAD-BEARING. A `run:` step with no `shell:` gets GitHub's
-  # default `bash -e {0}`, and the body of a `while` is not an -e-exempt context — so a failing
-  # pipeline terminates the step on the spot and `rc=${PIPESTATUS[0]}` is never reached. An earlier
-  # version of this logic was inert for exactly that reason: under `bash -e` it made ONE attempt and
-  # never classified, warned or retried, while passing a harness that ran it under plain `bash`.
-  set +e
-  tofu test 2>&1 | tee "$log"
-  rc=${PIPESTATUS[0]}   # NOT $? — a pipeline reports the LAST command's status, and tee always succeeds.
-  set -e
+# ONE `tofu test` PROCESS PER TEST FILE, because the engine leaks provider processes within a
+# process. A `run` whose plan fails (an `expect_failures` run, when a resource depends on the
+# failing object) leaves the provider processes its plan started running until `tofu test` exits (opentofu/opentofu#4694, open, fixed
+# upstream only by the next major's new engine). In one process for the whole directory those pile
+# up across every file: on the aws template a run that fails its plan leaves a ~180 MB
+# terraform-provider-aws behind, nodepool_contract.tftest.hcl alone reached 66 of them and ~12 GB
+# of resident memory (measured on darwin_arm64, OpenTofu 1.13.11), and the files before it add
+# theirs on top. On a 16 GB hosted runner the job thrashed, doubled in length, then lost its runner
+# ("The runner has received a shutdown signal", exit 143) inside nodepool_contract. A process per
+# file reaps each file's leak when that file ends, so the peak is the largest single file, not the
+# sum. Files are run in order and all of them run; the step fails if any file failed.
+#
+# The retry below is per file: a chart-fetch flake re-runs that file, not the directory.
+run_suite() { # [file] — returns tofu's exit code for that file (or the whole directory)
+  local file="${1:-}" attempt=1 rc host backoff
+  local where="${cloud}${file:+ (${file})}"
+  while :; do
+    # `set +e` around the pipeline is LOAD-BEARING. A `run:` step with no `shell:` gets GitHub's
+    # default `bash -e {0}`, and the body of a `while` is not an -e-exempt context — so a failing
+    # pipeline terminates the step on the spot and `rc=${PIPESTATUS[0]}` is never reached. An earlier
+    # version of this logic was inert for exactly that reason: under `bash -e` it made ONE attempt and
+    # never classified, warned or retried, while passing a harness that ran it under plain `bash`.
+    set +e
+    tofu test ${file:+"-filter=$file"} 2>&1 | tee "$log"
+    rc=${PIPESTATUS[0]}   # NOT $? — a pipeline reports the LAST command's status, and tee always succeeds.
+    set -e
 
-  [ "$rc" -eq 0 ] && break
+    [ "$rc" -eq 0 ] && return 0
 
-  if ! grep -qEi "$fetch_err" "$log" || ! grep -qEi "$helm_ctx" "$log"; then
-    echo "::error title=tofu test failed::${cloud}: this is a TEST failure, not a chart-fetch failure — not retrying."
-    exit "$rc"
+    if ! grep -qEi "$fetch_err" "$log" || ! grep -qEi "$helm_ctx" "$log"; then
+      echo "::error title=tofu test failed::${where}: this is a TEST failure, not a chart-fetch failure — not retrying."
+      return "$rc"
+    fi
+
+    # `|| true` IS LOAD-BEARING, and its absence made this whole script silent.
+    #
+    # `set -e` is on from the line above (this script enables it after the tee pipeline), and
+    # `pipefail` is on from the top. A network error that names no scheme'd URL — the ordinary
+    # shape of a DNS failure, `dial tcp: lookup charts.hetzner.cloud …: no such host` — makes
+    # grep exit 1, so the pipeline exits 1, so the ASSIGNMENT fails, so errexit kills the script
+    # right here. Measured on the shipped version: one attempt, exit 1, and ZERO `::error` and
+    # ZERO `::warning` — no retry, no classification, no message of any kind.
+    #
+    # That is the exact failure this file exists to prevent, produced by the file itself: the
+    # reader gets a red step whose only content is tofu's own output, with nothing saying the
+    # host was unreachable. `${host:-…}` below could never fire, because the script was already
+    # dead.
+    #
+    # It went unnoticed because every fixture in the self-test emitted an error containing
+    # `https://charts.hetzner.cloud`. The stub covered the shape I had in front of me, not the
+    # shape space — a URL-less fetch error is now a case below.
+    host="$(grep -oE 'https://[a-zA-Z0-9._-]+' "$log" | head -1 || true)"
+    host="${host:-an upstream chart repository}"
+
+    if [ "$attempt" -ge "$attempts" ]; then
+      echo "::error title=chart fetch failed (#2489)::${where}: could not REACH ${host} in ${attempts} attempts. This is a FETCH failure — the template was never evaluated, so it says nothing about the template. See #2489."
+      return "$rc"
+    fi
+
+    # The backoff base is a variable ONLY so --self-test can drive it to zero. Nothing in CI sets
+    # it: a test that has to wait 30s to prove a retry is a test nobody runs.
+    backoff=$((attempt * ${TOFU_TEST_FETCH_SLEEP_BASE:-10}))
+    echo "::warning title=chart fetch flake (#2489)::${where}: attempt ${attempt}/${attempts} could not reach ${host} — a live third-party fetch, not a template failure. Retrying in ${backoff}s."
+    sleep "$backoff"
+    attempt=$((attempt + 1))
+  done
+}
+
+shopt -s nullglob
+files=(*.tftest.hcl tests/*.tftest.hcl)
+shopt -u nullglob
+
+# No test file found here: run the directory as before, so a caller that points this at a
+# directory with another test layout still runs what `tofu test` finds.
+if [ "${#files[@]}" -eq 0 ]; then
+  rc=0
+  run_suite || rc=$?
+  exit "$rc"
+fi
+
+status=0
+failed=()
+for f in "${files[@]}"; do
+  rc=0
+  run_suite "$f" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    [ "$status" -eq 0 ] && status=$rc
+    failed+=("$f")
   fi
-
-  # `|| true` IS LOAD-BEARING, and its absence made this whole script silent.
-  #
-  # `set -e` is on from the line above (this script enables it after the tee pipeline), and
-  # `pipefail` is on from the top. A network error that names no scheme'd URL — the ordinary
-  # shape of a DNS failure, `dial tcp: lookup charts.hetzner.cloud …: no such host` — makes
-  # grep exit 1, so the pipeline exits 1, so the ASSIGNMENT fails, so errexit kills the script
-  # right here. Measured on the shipped version: one attempt, exit 1, and ZERO `::error` and
-  # ZERO `::warning` — no retry, no classification, no message of any kind.
-  #
-  # That is the exact failure this file exists to prevent, produced by the file itself: the
-  # reader gets a red step whose only content is tofu's own output, with nothing saying the
-  # host was unreachable. `${host:-…}` below could never fire, because the script was already
-  # dead.
-  #
-  # It went unnoticed because every fixture in the self-test emitted an error containing
-  # `https://charts.hetzner.cloud`. The stub covered the shape I had in front of me, not the
-  # shape space — a URL-less fetch error is now a case below.
-  host="$(grep -oE 'https://[a-zA-Z0-9._-]+' "$log" | head -1 || true)"
-  host="${host:-an upstream chart repository}"
-
-  if [ "$attempt" -ge "$attempts" ]; then
-    echo "::error title=chart fetch failed (#2489)::${cloud}: could not REACH ${host} in ${attempts} attempts. This is a FETCH failure — the template was never evaluated, so it says nothing about the template. See #2489."
-    exit "$rc"
-  fi
-
-  # The backoff base is a variable ONLY so --self-test can drive it to zero. Nothing in CI sets
-  # it: a test that has to wait 30s to prove a retry is a test nobody runs.
-  backoff=$((attempt * ${TOFU_TEST_FETCH_SLEEP_BASE:-10}))
-  echo "::warning title=chart fetch flake (#2489)::${cloud}: attempt ${attempt}/${attempts} could not reach ${host} — a live third-party fetch, not a template failure. Retrying in ${backoff}s."
-  sleep "$backoff"
-  attempt=$((attempt + 1))
 done
+if [ "${#failed[@]}" -gt 0 ]; then
+  echo "::error title=tofu test failed::${cloud}: ${#failed[@]} of ${#files[@]} test file(s) failed: ${failed[*]}"
+fi
+exit "$status"
