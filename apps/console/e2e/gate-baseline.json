@@ -359,6 +359,10 @@
 				"Deploy jobs — environments, drift and promotion gates › New Environment opens its dialog": "passed",
 				"Deploy jobs — environments, drift and promotion gates › Edit rules opens the protection sheet with its three gates": "passed"
 			},
+			"flows/evidence-exceptions.spec.ts": {
+				"Evidence — verification exceptions › a stopped plan is deployed with an exception: the deploy carries the checks and the reason": "passed",
+				"Evidence — verification exceptions › an exception in force is renewed: the renewal waits for the next deploy, from the current end": "passed"
+			},
 			"flows/navigation-shell.negative.spec.ts": {
 				"Navigation shell — unknown routes (404) › an unknown project slug renders the PROJECT 404, which names the project": "passed",
 				"Navigation shell — unknown routes (404) › it is answered INSIDE the shell — the org resolved, so the sidebar is still there": "passed",

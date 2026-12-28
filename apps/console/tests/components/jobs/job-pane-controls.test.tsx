@@ -31,6 +31,20 @@ vi.mock("next/navigation", () => ({
 		throw new Error("notFound");
 	},
 }));
+// The Approval tab reads the viewer, which follows the live session. Left real, better-auth's session
+// atom mounts here and unmounts on nanostores' delayed timer, which can fire after the file's jsdom
+// window is gone: `target.removeEventListener is not a function`, an unhandled error that fails the
+// shard although every test passed. A session that never answers is all these controls need. `get`
+// returns ONE object: `useSyncExternalStore` re-renders whenever the snapshot is a new object.
+const PENDING_SESSION = vi.hoisted(() => ({ data: null, isPending: true, error: null, settled: false }));
+vi.mock("@/lib/auth/client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/auth/client")>()),
+	liveSession: {
+		subscribe: () => () => {},
+		get: () => PENDING_SESSION,
+		onPossibleChange: () => () => {},
+	},
+}));
 vi.mock("@/hooks/use-job-log-stream", () => ({
 	useJobLogStream: (jobId: string | null, _head: unknown, _settled: unknown, options?: { finished?: boolean }) => {
 		logHook.calls.push({ jobId, finished: options?.finished });
