@@ -63,12 +63,12 @@ Each cell is **settable / declared**. A `—` means the cloud declares nothing t
 
 ## Declared, reachable, read by nothing
 
-| Cloud | Component | Knob | Declared at |
+| Cloud | Component | Knob | Declared in |
 |---|---|---|---|
-| alibaba | dns | `alidns_managed_certificate` | infra/templates/project/alibaba/variables.tf:287 |
-| azure | dns | `azure_dns_zone_name` | infra/templates/project/azure/variables.tf:645 |
-| civo | dns | `dns_hosted_zone` | infra/templates/project/civo/variables.tf:116 |
-| hetzner | dns | `dns_hosted_zone` | infra/templates/project/hetzner/variables.tf:250 |
+| alibaba | dns | `alidns_managed_certificate` | infra/templates/project/alibaba/variables.tf |
+| azure | dns | `azure_dns_zone_name` | infra/templates/project/azure/variables.tf |
+| civo | dns | `dns_hosted_zone` | infra/templates/project/civo/variables.tf |
+| hetzner | dns | `dns_hosted_zone` | infra/templates/project/hetzner/variables.tf |
 
 ## Provider ceilings
 

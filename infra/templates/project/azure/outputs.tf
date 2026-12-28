@@ -133,7 +133,7 @@ output "azure_dns_name_servers" {
 }
 
 # The zone downstream bindings should use, resolved IDENTICALLY on both paths so a consumer never
-# has to know which one ran — the aws parity shape (outputs.tf:25, route53_zone_id). Without this
+# has to know which one ran — the aws parity shape (aws/outputs.tf, `output "route53_zone_id"`). Without this
 # there was no way to name the existing zone at all: the module output only ever described a zone
 # the template had just created (#1992).
 output "azure_dns_zone_name" {
