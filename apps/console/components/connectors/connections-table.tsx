@@ -170,13 +170,17 @@ export function ConnectionsTable({ rows, actions, pendingIds, highlightId, foote
 	const t = useTranslations("connectors");
 	return (
 		<div className="overflow-hidden rounded-md border border-border">
-			<Table>
+			{/* `table-fixed`, so the widths below bind and the cells' `truncate` truncates. In the default
+			    automatic layout a long name or identifier widened the table past its container, whose
+			    `overflow-x: clip` then cut off the last column: at 1280px the row menus sat outside the
+			    viewport, where nobody could click them. */}
+			<Table className="table-fixed">
 				<TableHeader>
 					<TableRow className="hover:bg-transparent">
 						<TableHead className="w-[38%]">{t("columns.connection")}</TableHead>
 						<TableHead>{t("columns.identifier")}</TableHead>
-						<TableHead className={ADDED_COLUMN}>{t("columns.added")}</TableHead>
-						<TableHead>{t("columns.state")}</TableHead>
+						<TableHead className={cn(ADDED_COLUMN, "w-32")}>{t("columns.added")}</TableHead>
+						<TableHead className="w-40">{t("columns.state")}</TableHead>
 						<TableHead className="w-12">
 							<span className="sr-only">{t("columns.actions")}</span>
 						</TableHead>
@@ -225,7 +229,7 @@ export function ConnectionsTable({ rows, actions, pendingIds, highlightId, foote
 											</button>
 										</div>
 									</TableCell>
-									<TableCell className="max-w-[16rem] truncate py-2 font-mono text-ui-sm text-text-secondary">
+									<TableCell className="truncate py-2 font-mono text-ui-sm text-text-secondary">
 										{row.identifier}
 										{row.personalLink ? (
 											<span className="ml-2 font-sans text-text-tertiary">· {t("row.yourLink")}</span>
@@ -255,7 +259,7 @@ export function ConnectionsTable({ rows, actions, pendingIds, highlightId, foote
 export function ConnectionsTableSkeleton({ groups = [3, 2] }: { groups?: readonly number[] }) {
 	return (
 		<div className="overflow-hidden rounded-md border border-border">
-			<Table>
+			<Table className="table-fixed">
 				<TableHeader>
 					<TableRow className="hover:bg-transparent">
 						<TableHead className="w-[38%]">
@@ -264,10 +268,10 @@ export function ConnectionsTableSkeleton({ groups = [3, 2] }: { groups?: readonl
 						<TableHead>
 							<Skeleton className="h-3 w-16" />
 						</TableHead>
-						<TableHead className={ADDED_COLUMN}>
+						<TableHead className={cn(ADDED_COLUMN, "w-32")}>
 							<Skeleton className="h-3 w-12" />
 						</TableHead>
-						<TableHead>
+						<TableHead className="w-40">
 							<Skeleton className="h-3 w-10" />
 						</TableHead>
 						<TableHead className="w-12" />

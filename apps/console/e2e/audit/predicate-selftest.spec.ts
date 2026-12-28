@@ -19,7 +19,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { layoutRpcReads, loadReadFloorProblems, manifestConsistencyProblems, readKey, readsOnLoad, shellClassifier, shellReadsFor, snapshotRegion, workersFromManifest, type BFloorRecord } from "./behaviour";
 import { errorStateSignature, rendersRegionError, rendersSharedErrorState } from "./error-state";
 import { CONTROL_FIXTURE as FILTERS_FIXTURE, filtersControl } from "./filters";
-import { accessibleName, activate, awaitReady, CONTROL_FIXTURE, emptinessProblems, STATUS_SELECTOR_WITHOUT_SONNER, endsTheSession, enumerateControls, interactionControl, isSameOrigin, LOADING_FIXTURE, namesDestructiveAction, preActivationExclusion, reloadBudgetProblems } from "./inert";
+import { accessibleName, activate, awaitReady, CONTROL_FIXTURE, emptinessProblems, STATUS_SELECTOR_WITHOUT_SONNER, endsTheSession, enumerateControls, interactionControl, isSameOrigin, LOADING_FIXTURE, namesDestructiveAction, preActivationExclusion, readHitTarget, recover, reloadBudgetProblems } from "./inert";
 import { hitTest } from "./overlays";
 import {
 	controlFixture,
@@ -640,6 +640,46 @@ test.describe("the live predicates fail when the page is wrong", () => {
 		await expect.poll(() => page.context().pages().length, { message: "and the tab it opened does not outlive the measurement" }).toBe(1);
 		const nowhere = await activate(page, page.locator("#nowhere"), { networkUsable: false });
 		expect(nowhere.effect, "a link that opens nothing is still inert").toBeNull();
+	});
+
+	test("R8 — a menu opened into a portal is an effect, and a click that never reached its control says what it hit", async ({ page }) => {
+		// Connectors' row menus read inert while a person on the box opened them. Four directions. A
+		// trigger that opens a `role="menu"` portalled to <body> and flips its own `aria-expanded` did
+		// something. The SAME trigger clipped by an `overflow-x: clip` ancestor gets the click at
+		// coordinates where it is not drawn: still a FAIL, because nobody can reach it, but it names
+		// what was on top. A button covered by another layer names the layer. A plain handler-less
+		// button that WAS reached stays a bare inert, with no `unreached` to excuse it.
+		const opener = (id: string) =>
+			`<button id="${id}" aria-haspopup="menu" aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');const m=document.createElement('div');m.setAttribute('role','menu');m.textContent='Manage';document.body.appendChild(m)">Actions for ${id}</button>`;
+		await page.setContent(`<!doctype html><html lang="en"><head><title>t</title></head><body style="margin:0"><main>
+			<div>${opener("open")}</div>
+			<div style="width:200px;overflow-x:clip"><div style="width:900px;display:flex;justify-content:flex-end">${opener("clipped")}</div></div>
+			<div style="position:relative;width:200px"><button id="covered" onclick="document.title='clicked'">Covered</button><div id="cover" style="position:absolute;inset:0"></div></div>
+			<button id="bare">Nothing happens</button>
+		</main></body></html>`);
+		const open = await activate(page, page.locator("#open"), { networkUsable: false });
+		expect(open.effect === "overlay" || open.effect === "aria-state", `the portalled menu counts (got ${String(open.effect)})`).toBe(true);
+		expect(open.unreached).toBeUndefined();
+		await recover(page);
+		await page.evaluate(() => {
+			for (const m of document.querySelectorAll('[role="menu"]')) m.remove();
+		});
+
+		const clipped = await activate(page, page.locator("#clipped"), { networkUsable: false });
+		expect(clipped.effect, "a clipped trigger did nothing a person could see").toBeNull();
+		expect(clipped.unreached, "and the report says the click landed elsewhere").toBeDefined();
+		expect(await page.locator('[role="menu"]').count(), "the instrument did not open it by other means").toBe(0);
+
+		const covered = await activate(page, page.locator("#covered"), { networkUsable: false });
+		expect(covered.effect).toBeNull();
+		expect(covered.unreached).toBe("div#cover");
+
+		const bare = await activate(page, page.locator("#bare"), { networkUsable: false });
+		expect(bare.effect).toBeNull();
+		expect(bare.unreached, "a reached control with no handler is not excused").toBeUndefined();
+
+		const hit = await readHitTarget(page.locator("#bare"));
+		expect(hit.reached).toBe(true);
 	});
 
 	test("R8 — a control that confirms in place, by rewriting its own label outside main, did something", async ({ page }) => {
