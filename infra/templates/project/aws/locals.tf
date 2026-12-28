@@ -78,6 +78,7 @@ locals {
   karpenter_queue_name = "queue-${var.region}-${var.environment}-karpenter"
   karpenter_namespace  = "karpenter"
 
-  # The caller's CIDRs for the Redis port, plus the VPC's own range.
-  redis_allowed_cidr_blocks = concat(var.redis_allowed_cidr_blocks, [var.vpc_cidr])
+  # The caller's CIDRs for the Redis port, plus the VPC's own range. An existing VPC may come with no
+  # vpc_cidr, and an empty string is not a CIDR a security group rule accepts, so empty entries go.
+  redis_allowed_cidr_blocks = compact(concat(var.redis_allowed_cidr_blocks, [var.vpc_cidr]))
 }
