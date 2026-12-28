@@ -283,10 +283,11 @@ answered. Each row says why. --status drift lists the drift checks that found dr
 			runSpinner("Fetching jobs that need attention...", func() {
 				result, err = fetchJobsAttention(api.NewClient(token), jobsListWireStatus(jobsListStatus))
 			})
-			if err != nil {
-				fail(err)
+			// A failed read and a failed write end the run the same way, so they share one exit.
+			if err == nil {
+				err = result.print(printerFor(cmd))
 			}
-			if err := result.print(printerFor(cmd)); err != nil {
+			if err != nil {
 				fail(err)
 			}
 			return
