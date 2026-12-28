@@ -32,6 +32,7 @@ import { scimCliContract, scimCliFixtures } from "@/lib/validations/cli-scim";
 import { signInPolicyCliContract, signInPolicyCliFixtures } from "@/lib/validations/cli-sign-in-policy";
 import { ssoPolicyCliContract, ssoPolicyCliFixtures } from "@/lib/validations/cli-sso-policy";
 import { licenseCliContract, licenseCliFixtures } from "@/lib/validations/cli-license";
+import { connectionsCliContract, connectionsCliFixtures } from "@/lib/validations/cli-connections";
 import { proposalsCliContract } from "@/lib/validations/cli-proposals";
 
 // The identity-governance features (EDN-P0, #8649) keep their wire schemas in their own modules, one
@@ -46,6 +47,8 @@ export * from "@/lib/validations/cli-sso-policy";
 export * from "@/lib/validations/cli-proposals";
 // The instance license (#8937) the same way.
 export * from "@/lib/validations/cli-license";
+// An organization's connections (`alethia connector list` / `show`).
+export * from "@/lib/validations/cli-connections";
 
 /**
  * The CLI wire contract — the single source of truth for every JSON shape the
@@ -214,6 +217,11 @@ export const jobWire = createSelectSchema(jobs, {
 export const jobListItemWire = jobWire.extend({
 	project_name: z.string().nullable(),
 	runner_name: z.string().nullable(),
+	/**
+	 * Why the job needs attention (lib/jobs/attention.ts), present only on `GET /api/jobs?attention=true`:
+	 * waiting (an approval request waits), failed (not re-run), queued (no runner took it), drift (unanswered).
+	 */
+	attention: z.enum(["waiting", "failed", "queued", "drift"]).optional(),
 });
 
 /** A job log line (GET /api/cli/jobs/:id/logs). */
@@ -730,8 +738,14 @@ export const cliInvitationResponse = z.object({ invitation: invitationWire });
 export const cliTeamResponse = z.object({ team: teamWire });
 /** GET /api/cli/channels result. */
 export const cliChannelsResponse = z.object({ channels: z.array(channelWire) });
-/** POST /api/cli/channels + POST /api/cli/channels/:id/verify result. */
-export const cliChannelResponse = z.object({ channel: channelWire });
+/**
+ * POST /api/cli/channels + POST /api/cli/channels/:id/verify result. `signing_secret` is present only
+ * on the create of a webhook: Alethia generated it, and this is the one time it is returned.
+ */
+export const cliChannelResponse = z.object({
+	channel: channelWire,
+	signing_secret: z.string().optional(),
+});
 /** GET /api/cli/alerts result. */
 export const cliAlertRulesResponse = z.object({
 	alert_rules: z.array(alertRuleWire),
@@ -1662,6 +1676,8 @@ export const cliContract = {
 	...proposalsCliContract,
 	// The instance license (#8937).
 	...licenseCliContract,
+	// An organization's connections, read from the Connectors page's own read.
+	...connectionsCliContract,
 } as const;
 
 export type CliContract = typeof cliContract;
@@ -1679,4 +1695,6 @@ export const identityCliFixtures = {
 	...signInPolicyCliFixtures,
 	// The instance license (#8937) is not an identity feature, but names its fixtures the same way.
 	...licenseCliFixtures,
+	// Connections are not an identity feature either; same convention.
+	...connectionsCliFixtures,
 };

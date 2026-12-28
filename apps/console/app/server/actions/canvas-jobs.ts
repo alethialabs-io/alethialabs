@@ -35,6 +35,7 @@ import {
 import type { KeysetListPage } from "@/lib/queries/keyset";
 import { notifyScaler } from "@/lib/scaler";
 import { withActorScope } from "@/lib/db";
+import { sentence } from "@/i18n/sentences";
 
 /** Jobs the environment is still working through. */
 const IN_FLIGHT = ["QUEUED", "CLAIMED", "PROCESSING"] as const;
@@ -87,7 +88,7 @@ async function assertEnvInOrg(
 			),
 		)
 		.limit(1);
-	if (!env) throw new ActionRefusal("not-found", "Environment not found.");
+	if (!env) throw new ActionRefusal("not-found", sentence("environmentNotFound"));
 }
 
 /**

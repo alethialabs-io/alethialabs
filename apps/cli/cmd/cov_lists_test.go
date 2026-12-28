@@ -118,6 +118,12 @@ func covListBody(p string, populated bool) (map[string]interface{}, bool) {
 			"id": "c1", "cluster_name": "prod", "cluster_version": "1.30", "status": "ACTIVE",
 			"project_name": "web", "environment": "production", "region": "eu-west-1",
 		})}, true
+	case p == "/api/cli/connections":
+		return map[string]interface{}{"connections": rows(map[string]interface{}{
+			"id": "ci1", "kind": "cloud", "method": "cloud_account", "provider": "aws",
+			"provider_name": "Amazon Web Services", "label": "prod-account", "name": nil, "state": "connected",
+			"detail": nil, "missing_permissions": []string{}, "scope": "org", "created_at": "2026-01-01T00:00:00Z",
+		}), "connectors_url": "https://console.example/acme/~/connectors"}, true
 	case p == "/api/cli/cloud-identities":
 		return map[string]interface{}{"cloud_identities": rows(map[string]interface{}{
 			"id": "ci1", "provider": "aws", "label": "prod-account", "created_at": "2026-01-01T00:00:00Z",

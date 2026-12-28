@@ -63,8 +63,8 @@ ceilingSelfCheck();
  *
  * A TRIPWIRE, not a target, and the same bargain check-config-carriage takes with `COLUMNS_FLOOR`:
  * chosen well under today's count so ordinary template churn does not trip it, and well over zero so
- * a reader that stopped matching does. Today: alibaba 63, aws 159, azure 90, gcp 104, hetzner 37. */
-const FLOORS = { alibaba: 50, aws: 130, azure: 75, gcp: 85, hetzner: 30 };
+ * a reader that stopped matching does. Today: alibaba 63, aws 159, azure 90, gcp 104, hetzner 37, civo 14. */
+const FLOORS = { alibaba: 50, aws: 130, azure: 75, civo: 10, gcp: 85, hetzner: 30 };
 
 const failures = [];
 /** Record one failure with the action that clears it — a finding whose fix is not stated gets
@@ -177,7 +177,7 @@ for (const d of deadKnobs) {
 	if (listed(deadLedger, d) || listed(reportedLedger, d) || listed(ceilingLedger, d)) continue;
 	fail(
 		`${d.cloud}/${d.component}: \`${d.name}\` is declared, reachable, and read by nothing`,
-		`Declared at ${d.declaredAt}. A user can set it and no resource or module argument consumes it — the template ` +
+		`Declared in ${d.declaredIn}. A user can set it and no resource or module argument consumes it — the template ` +
 			"advertises a knob it does not honour. Wire it into the module, DELETE the declaration, record it under " +
 			"`dead:` as backlog, or — if its only correct reader IS an output — under `reported:` as a decision, or — if " +
 			"the PROVIDER cannot honour it — under `ceiling:` with evidence. " +

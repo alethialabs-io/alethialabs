@@ -5,7 +5,8 @@
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal } from "@/lib/actions/result";
-import { authorize } from "@/lib/authz/guard";
+import { recordActivity } from "@/lib/authz/activity";
+import { authorize, authorizeDeferred } from "@/lib/authz/guard";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
 import { signedJob } from "@/lib/db/signed-job";
 import { assertRunnerInOrg } from "@/lib/authz/runner-org";
@@ -16,11 +17,16 @@ import { defaultInOrg, readOwnRunnerViews, type RunnerView } from "@/lib/rpc/pro
 import { generateRunnerToken } from "@/lib/runners/auth";
 import { unheldRunnerTokenHash } from "@/lib/runners/lifecycle-token";
 import {
+	RUNNER_TOKEN_ROTATE_ACTIVITY,
+	rotateRegisteredRunnerToken,
+} from "@/lib/runners/rotate-token";
+import {
 	isRunnerDeployProvider,
 	runnerDeployUnsupportedMessage,
 } from "@/lib/runners/deploy-providers";
 import { notifyScaler } from "@/lib/scaler";
 import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { sentence } from "@/i18n/sentences";
 
 /**
  * The org's own runners (no managed fleet), as the browser-safe view the read router serves — for
@@ -121,7 +127,7 @@ function runnerConsoleUrl(): string {
 	if (!origin)
 		throw new ActionRefusal(
 			"conflict",
-			"This instance has no public URL (NEXT_PUBLIC_APP_URL is unset), so a deployed runner would have no console to connect to. Set it and try again.",
+			sentence("runnerNoPublicUrl"),
 		);
 	return origin;
 }
@@ -159,7 +165,7 @@ export async function deployRunner(params: {
 			.where(eq(cloudIdentities.id, params.cloudIdentityId))
 			.limit(1);
 
-		if (!identity) throw new ActionRefusal("not-found", "Cloud identity not found");
+		if (!identity) throw new ActionRefusal("not-found", sentence("cloudIdentityNotFound"));
 		if (!isRunnerDeployProvider(identity.provider))
 			throw new ActionRefusal("conflict", runnerDeployUnsupportedMessage(identity.provider));
 
@@ -228,15 +234,15 @@ async function fetchDeployedRunner(
 
 		// Ownership: enforced by the caller's authorize() + the withActorScope RLS
 		// (a runner outside the actor's org is simply not returned above).
-		if (!runner) throw new ActionRefusal("not-found", "Runner not found");
+		if (!runner) throw new ActionRefusal("not-found", sentence("runnerNotFound"));
 		if (!runner.cloud_identity_id)
-			throw new ActionRefusal("conflict", "Runner has no cloud identity");
+			throw new ActionRefusal("conflict", sentence("runnerNoCloudIdentity"));
 
 		const deployConfig = runner.metadata?.deploy_config;
 		if (!deployConfig)
 			throw new ActionRefusal(
 				"conflict",
-				"Runner has no deploy config — it may not have been deployed successfully",
+				sentence("runnerNoDeployConfig"),
 			);
 
 		const [identity] = await tx
@@ -320,7 +326,7 @@ async function assertNoActiveLifecycleJob(
 	if (active.some((j) => j.config_snapshot?.runner_id === runnerId)) {
 		throw new ActionRefusal(
 			"conflict",
-			"A runner-lifecycle job is already in progress for this runner",
+			sentence("runnerLifecycleJobRunning"),
 		);
 	}
 }
@@ -400,7 +406,7 @@ export async function updateRunner(runnerId: string) {
 			.orderBy(desc(runnerReleases.released_at))
 			.limit(1);
 
-		if (!latestRelease) throw new ActionRefusal("conflict", "No runner releases found");
+		if (!latestRelease) throw new ActionRefusal("conflict", sentence("noRunnerReleases"));
 
 		await tx
 			.update(runners)
@@ -446,10 +452,31 @@ export async function removeRunner(runnerId: string) {
 			.limit(1);
 
 		// Ownership enforced by authorize() above + withActorScope RLS.
-		if (!runner) throw new ActionRefusal("not-found", "Runner not found");
+		if (!runner) throw new ActionRefusal("not-found", sentence("runnerNotFound"));
 
 		await tx.delete(runners).where(eq(runners.id, runnerId));
 	});
+}
+
+/**
+ * Rotates a registered runner's token and returns the new one, once. The old token stops working
+ * at once (lib/runners/rotate-token.ts); the runner keeps its id, name and history.
+ *
+ * Authorized as `destroy`, the permission that removes the runner: cutting off its credential is
+ * the same authority. The allow is recorded after the write, as a rotation rather than as the
+ * borrowed `destroy` (`authorizeDeferred`); a denial is recorded by the guard.
+ */
+export async function rotateRunnerToken(runnerId: string) {
+	const actor = await authorizeDeferred("destroy", { type: "runner", id: runnerId });
+	const rotation = await withActorScope(actor, (tx) => rotateRegisteredRunnerToken(tx, runnerId));
+	if (rotation.kind === "not-found") throw new ActionRefusal("not-found", sentence("runnerNotFound"));
+	if (rotation.kind === "not-registered") {
+		throw new ActionRefusal("conflict", sentence("runnerTokenRotateRegisteredOnly"));
+	}
+	recordActivity(actor, RUNNER_TOKEN_ROTATE_ACTIVITY, { type: "runner", id: runnerId }, {
+		resourceName: rotation.runner.name,
+	});
+	return { runnerId: rotation.runner.id, runner_token: rotation.token };
 }
 
 // ── The console's mutation contract (ADR 0005 D4, #6123) ────────────────────────────────────────
@@ -551,4 +578,9 @@ export async function removeRunnerAction(raw: z.input<typeof runnerInput>) {
 			return { runnerId: input.runnerId };
 		},
 	})(raw);
+}
+
+/** Rotates a registered runner's token; answers the new token, which the caller shows once. */
+export async function rotateRunnerTokenAction(raw: z.input<typeof runnerInput>) {
+	return defineAction({ input: runnerInput, run: ({ input }) => rotateRunnerToken(input.runnerId) })(raw);
 }

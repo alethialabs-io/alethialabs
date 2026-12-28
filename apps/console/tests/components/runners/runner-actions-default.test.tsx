@@ -82,7 +82,7 @@ describe("default runner star", () => {
 		const star = screen.getByRole("button", { name: "Set as default runner" });
 		expect(star).toBeEnabled();
 		await userEvent.click(star);
-		expect(setDefaultRunner).toHaveBeenCalledWith("r1", expect.anything());
+		expect(setDefaultRunner).toHaveBeenCalledWith("r1");
 	});
 
 	it("a personal-workspace runner listed from a team org is gated, with the reason, and fires nothing", async () => {
@@ -115,7 +115,7 @@ describe("removing a registered runner", () => {
 		expect(dialog.textContent).toContain("Remove runner \u201Cbuild-box\u201D?");
 		expect(dialog.textContent).not.toContain("database");
 		expect(removeRunner.mutate).not.toHaveBeenCalled();
-		await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Remove runner" }));
 		expect(removeRunner.mutate).toHaveBeenCalledWith("r1", expect.anything());
 	});
 });
@@ -145,7 +145,6 @@ describe("destroying a deployed runner", () => {
 		await waitFor(() =>
 			expect(destroyRunner.mutate).toHaveBeenCalledWith(
 				{ runnerId: "r1", assignedRunnerId: "r2" },
-				expect.anything(),
 			),
 		);
 	});

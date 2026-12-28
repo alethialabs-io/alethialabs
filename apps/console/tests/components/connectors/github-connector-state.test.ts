@@ -1,19 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The GitHub connector's one ladder (GIT-G3 canvas, "GitHub card · six states"): the words the card,
-// the row and the sheet print, the Status facet bucket, whether its action is "Install app", and the
-// notice the install callback's return shows.
+// The GitHub connector's states (GIT-G3 canvas, "GitHub card · six states"), as the Connectors page's
+// rows say them since the 2026-12-26 redesign: which rows GitHub contributes, the state each row
+// carries (none when healthy), whether its action is "Install app", and the notice the install
+// callback's return shows.
 
 import { describe, expect, it } from "vitest";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
-import {
-	connectorState,
-	GITHUB_APP_LABEL,
-	githubAppInstallHref,
-	githubConnectorState,
-	offersGitHubAppInstall,
-} from "@/components/connectors/connectors-query";
+import { buildConnectionRows } from "@/components/connectors/connections";
+import { githubAppInstallHref, offersGitHubAppInstall } from "@/components/connectors/connectors-query";
 import { githubAppNotice, parseGitHubAppReturn } from "@/components/connectors/github-app-notice";
 import type { GitHubAppInstallationView, GitHubAppState } from "@/lib/git/github-app/connector-state";
 
@@ -66,37 +62,42 @@ const pending: GitHubAppState = {
 	},
 };
 
-describe("githubConnectorState — the six card states", () => {
-	it("1 · nothing yet: Not connected, and the action is Install app", () => {
+/** The rows GitHub contributes, as [id, identifier, state]. */
+function rows(row: ConnectorWithConnection): [string, string | null, string][] {
+	return buildConnectionRows({ integrations: [row], agents: [], agentAccessEnabled: true }).map((r) => [
+		r.id,
+		r.identifier,
+		r.state,
+	]);
+}
+
+describe("GitHub's rows — the six states", () => {
+	it("1 · nothing yet: no row (the picker offers Install app)", () => {
 		const row = github({ github_app: notInstalled });
-		expect(connectorState(row)).toEqual({ health: "disconnected", label: "Not connected", destructive: false });
+		expect(rows(row)).toEqual([]);
 		expect(offersGitHubAppInstall(row)).toBe(true);
 	});
 
-	it("2 · linked before the app: says the App is missing, still offers Install app", () => {
-		const row = github({ github_app: notInstalled, connected: true, token_health: "healthy" });
-		expect(connectorState(row)).toEqual({
-			health: "attention",
-			label: GITHUB_APP_LABEL.linkedNotInstalled,
-			destructive: false,
-		});
+	it("2 · linked before the app: the person's link, saying the App is not installed", () => {
+		const row = github({ github_app: notInstalled, connected: true });
+		expect(rows(row)).toEqual([["git:github", "github.com", "not_installed"]]);
 		expect(offersGitHubAppInstall(row)).toBe(true);
 	});
 
 	it("2 · an expired link does not hide that the App is missing", () => {
-		const row = github({ github_app: notInstalled, connected: true, token_health: "expired" });
-		expect(connectorState(row).label).toBe(GITHUB_APP_LABEL.linkedNotInstalled);
+		expect(rows(github({ github_app: notInstalled, connected: true, token_health: "expired" }))).toEqual([
+			["git:github", "github.com", "not_installed"],
+		]);
 	});
 
-	it("3 · pending_owner: waiting, needs a human, no Install", () => {
-		const row = github({ github_app: pending });
-		expect(connectorState(row)).toEqual({ health: "attention", label: GITHUB_APP_LABEL.pendingOwner, destructive: false });
-		expect(offersGitHubAppInstall(row)).toBe(false);
+	it("3 · pending_owner: waiting on a GitHub owner, named by the account it was asked on", () => {
+		expect(rows(github({ github_app: pending }))).toEqual([["github:pending", "acme", "pending_owner"]]);
 	});
 
-	it("4 · active: Connected even when this person has no link of their own", () => {
-		const row = github({ github_app: { kind: "installed", installations: [installation()] } });
-		expect(connectorState(row)).toEqual({ health: "connected", label: "Connected", destructive: false });
+	it("4 · active: healthy (no state) even when this person has no link of their own", () => {
+		expect(rows(github({ github_app: { kind: "installed", installations: [installation()] } }))).toEqual([
+			["github:i-1", "acme", "ok"],
+		]);
 	});
 
 	it("4 · active with the person's own link expired: Needs reconnection, as on every git provider", () => {
@@ -105,23 +106,18 @@ describe("githubConnectorState — the six card states", () => {
 			connected: true,
 			token_health: "refresh_failed",
 		});
-		expect(connectorState(row).label).toBe("Needs reconnection");
+		expect(rows(row)).toEqual([["github:i-1", "acme", "expired"]]);
 	});
 
-	it("5 · suspended: the label says what is wrong", () => {
+	it("5 · suspended: the row says what is wrong", () => {
 		const row = github({ github_app: { kind: "installed", installations: [installation({ status: "suspended" })] } });
-		expect(connectorState(row)).toEqual({ health: "attention", label: GITHUB_APP_LABEL.suspended, destructive: false });
+		expect(rows(row)).toEqual([["github:i-1", "acme", "suspended"]]);
 	});
 
-	it("6 · no App on this instance: unavailable unless a link from before keeps it connected", () => {
-		expect(connectorState(github({ github_app: { kind: "not_configured" } })).health).toBe("unavailable");
-		expect(connectorState(github({ github_app: { kind: "not_configured" }, connected: true })).health).toBe("connected");
+	it("6 · no App on this instance: a link from before is a plain git link; no link, no row", () => {
+		expect(rows(github({ github_app: { kind: "not_configured" } }))).toEqual([]);
+		expect(rows(github({ github_app: { kind: "not_configured" }, connected: true }))).toEqual([["git:github", "github.com", "ok"]]);
 		expect(offersGitHubAppInstall(github({ github_app: { kind: "not_configured" } }))).toBe(false);
-	});
-
-	it("leaves every other connector, and a GitHub row without github_app, to the generic ladder", () => {
-		expect(githubConnectorState(github({}))).toBeNull();
-		expect(githubConnectorState(github({ slug: "gitlab", github_app: notInstalled }))).toBeNull();
 	});
 });
 

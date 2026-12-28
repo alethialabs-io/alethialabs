@@ -1,5 +1,17 @@
 # @repo/format
 
+## 0.5.1
+
+### Patch Changes
+
+- 64a52f0: `formatDate`'s time-zone note no longer says client components are safe without a zone: they are server-rendered too, so pass a stable zone until hydration.
+
+## 0.5.0
+
+### Minor Changes
+
+- 5954864: `formatDate` gains the `clock` style, `15:04`: a same-day time in a list, where a second is noise. Go's `packages/core/format` gets the same style, and the conformance table holds both to it.
+
 ## 0.4.0
 
 ### Minor Changes

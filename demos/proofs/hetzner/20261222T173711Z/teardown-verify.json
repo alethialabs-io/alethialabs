@@ -1,0 +1,14 @@
+{
+  "schema": "alethia.e2e.teardown-verify/1",
+  "provider": "hetzner",
+  "run_tag": "nightly-51115692602-1",
+  "scope": "run 51115692602-1",
+  "verdict": "CLEAN",
+  "reason": "the cloud was re-listed after the sweep and listed nothing for this run",
+  "exit_code": 0,
+  "unverifiable": [],
+  "unattributable": [],
+  "unverifiable_detail": [],
+  "findings": [],
+  "measured_at": "2026-12-22T17:38:40Z"
+}

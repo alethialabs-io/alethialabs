@@ -3,12 +3,17 @@
 
 // Display + input metadata for each alert-channel transport (the DB enum
 // `alert_channel_type`). `credential` tells the forms which input to render and how the
-// destination is stored: a URL secret, email recipients, or a PagerDuty routing key.
+// destination is stored: a URL secret, email recipients, a PagerDuty routing key, or an incident.io
+// alert source (its config ID or URL, and its secret token).
+//
+// The retired types (Slack, Rocket.Chat, Discord) keep a display entry so an existing, disabled row
+// still reads correctly; they are never offered (CREATABLE_CHANNEL_TYPES decides the gallery).
 
+import { CREATABLE_CHANNEL_TYPES, type CreatableChannelType } from "@/lib/alerts/destination-types";
 import type { AlertChannelType } from "@/lib/db/schema/enums";
 
 /** How a transport's destination is supplied/stored. */
-export type ChannelCredential = "url" | "email" | "routingKey";
+export type ChannelCredential = "url" | "email" | "routingKey" | "alertSource";
 
 export interface ChannelTypeMeta {
 	/** 2–3 char mono fallback label. */
@@ -26,8 +31,8 @@ export const CHANNEL_TYPE_META: Record<AlertChannelType, ChannelTypeMeta> = {
 		mono: "SLK",
 		name: "Slack",
 		transport: "Incoming webhook",
-		desc: "Post alerts into a Slack channel via an incoming-webhook URL.",
-		placeholder: "https://hooks.slack.com/services/…",
+		desc: "No longer offered.",
+		placeholder: "",
 		credential: "url",
 	},
 	email: {
@@ -42,7 +47,7 @@ export const CHANNEL_TYPE_META: Record<AlertChannelType, ChannelTypeMeta> = {
 		mono: "WH",
 		name: "Webhook",
 		transport: "HTTPS POST",
-		desc: "Sign and POST a JSON payload to any HTTPS endpoint.",
+		desc: "POST a JSON payload, signed per Standard Webhooks, to any HTTPS endpoint.",
 		placeholder: "https://api.example.com/hooks/alethia",
 		credential: "url",
 	},
@@ -50,16 +55,16 @@ export const CHANNEL_TYPE_META: Record<AlertChannelType, ChannelTypeMeta> = {
 		mono: "DSC",
 		name: "Discord",
 		transport: "Webhook URL",
-		desc: "Post alerts to a Discord channel via a webhook URL.",
-		placeholder: "https://discord.com/api/webhooks/…",
+		desc: "No longer offered.",
+		placeholder: "",
 		credential: "url",
 	},
 	teams: {
 		mono: "TMS",
 		name: "Microsoft Teams",
-		transport: "Incoming webhook",
-		desc: "Post adaptive-card alerts to a Microsoft Teams channel.",
-		placeholder: "https://….webhook.office.com/webhookb2/…",
+		transport: "Workflows webhook",
+		desc: "Post adaptive-card alerts to a Microsoft Teams channel through a Workflows webhook.",
+		placeholder: "https://….powerplatform.com/…/workflows/…",
 		credential: "url",
 	},
 	mattermost: {
@@ -82,8 +87,8 @@ export const CHANNEL_TYPE_META: Record<AlertChannelType, ChannelTypeMeta> = {
 		mono: "RC",
 		name: "Rocket.Chat",
 		transport: "Incoming webhook",
-		desc: "Post to a Rocket.Chat channel through an integration URL.",
-		placeholder: "https://chat.example.com/hooks/…",
+		desc: "No longer offered.",
+		placeholder: "",
 		credential: "url",
 	},
 	pagerduty: {
@@ -94,17 +99,23 @@ export const CHANNEL_TYPE_META: Record<AlertChannelType, ChannelTypeMeta> = {
 		placeholder: "Integration routing key",
 		credential: "routingKey",
 	},
+	incident_io: {
+		mono: "IIO",
+		name: "incident.io",
+		transport: "HTTP alert source",
+		desc: "Fire and resolve alerts in incident.io through an HTTP alert source.",
+		placeholder: "https://api.incident.io/v2/alert_events/http/…",
+		credential: "alertSource",
+	},
 };
 
-/** Order the type gallery presents the transports in. */
-export const CHANNEL_TYPE_ORDER: AlertChannelType[] = [
+/** The types a person can add, in the order the type gallery presents them. */
+export const CHANNEL_TYPE_ORDER: readonly CreatableChannelType[] = CREATABLE_CHANNEL_TYPES;
+
+/** Every type in display order — the creatable ones, then the retired ones — for lists and facets. */
+export const CHANNEL_TYPE_DISPLAY_ORDER: readonly AlertChannelType[] = [
+	...CREATABLE_CHANNEL_TYPES,
 	"slack",
-	"email",
-	"webhook",
-	"discord",
-	"teams",
-	"mattermost",
-	"googlechat",
 	"rocketchat",
-	"pagerduty",
+	"discord",
 ];

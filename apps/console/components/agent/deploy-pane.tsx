@@ -10,8 +10,6 @@
 import { ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { PANEL_EMPTY } from "@/components/agent/panel-empty";
-import { formatRelative } from "@repo/format";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { EmptyState } from "@repo/ui/empty";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import type {
@@ -21,6 +19,7 @@ import type {
 	GitopsDeployStatus,
 } from "@/lib/gitops/deploy-status";
 import type { ByoAdmissionNamespaceReport } from "@/types/jsonb.types";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** Maps an ArgoCD health string onto the grayscale status tiers. */
 function healthTier(health: string): StatusTier {
@@ -169,8 +168,8 @@ const CREDENTIAL_TIERS: Record<GitopsCredentialStatus["state"], StatusTier> = {
  * is renewed in-cluster, and what to do when it is not.
  */
 function CredentialRow({ credential }: { credential: GitopsCredentialStatus }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("agent.deploy.credential");
-	const formatLocale = useFormatLocale();
 	const tier = CREDENTIAL_TIERS[credential.state];
 	const detail =
 		credential.state === "expires"
@@ -180,7 +179,7 @@ function CredentialRow({ credential }: { credential: GitopsCredentialStatus }) {
 					? t(`reason.${credential.reason}`)
 					: t("refused")
 				: credential.lastRefreshAt
-					? t("lastRenewed", { when: formatRelative(credential.lastRefreshAt, undefined, formatLocale) })
+					? t("lastRenewed", { when: rel(credential.lastRefreshAt) })
 					: null;
 	return (
 		<div className="border-b border-border py-2 last:border-0">
@@ -315,8 +314,8 @@ function AdmissionRow({ ns }: { ns: ByoAdmissionNamespaceReport }) {
 
 /** The Deploy tab's content — null status means the read hasn't landed yet. */
 export function DeployPane({ status }: { status: GitopsDeployStatus | null }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("agent.deploy");
-	const formatLocale = useFormatLocale();
 	if (!status) {
 		return <EmptyState className={PANEL_EMPTY} title={t("loading")} />;
 	}
@@ -326,7 +325,7 @@ export function DeployPane({ status }: { status: GitopsDeployStatus | null }) {
 	// render carries a status: the artifact panel fetches it in an effect (null on the server),
 	// and the canvas inspector mounts only for a node the user opened. A mount that prefetches a
 	// status on the server must gate this behind `useHydrated()` (see `jobs/columns.tsx`).
-	const lastDeploy = status.lastDeployAt ? formatRelative(status.lastDeployAt, undefined, formatLocale) : null;
+	const lastDeploy = status.lastDeployAt ? rel(status.lastDeployAt) : null;
 
 	return (
 		<div className="space-y-4">

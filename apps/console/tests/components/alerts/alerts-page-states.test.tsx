@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// #6125 — the Alerts hub reads its settings over `alerts.settings`, and each answer is its own render
-// (RUBRIC B4): the hub with its sections; the no-access notice for a FORBIDDEN refusal; a region error
-// with a retry for a failure; the upsell when the plan no longer includes alerting. The route
-// prefetches the settings, so these are what a tab sees when a permission or a plan changes under it.
-// And with the reads in the cache — as the route's prefetch hands them over — the hub paints its rows
-// with no read issued on mount (B1).
+// #6125 — the Alerts page reads its settings over `alerts.settings`, and each answer is its own render
+// (RUBRIC B4): the page — Open now over the routing map, and nothing else; the no-access notice for a
+// FORBIDDEN refusal; a region error with a retry for a failure; the upsell when the plan no longer
+// includes alerting. The route prefetches the settings, so these are what a tab sees when a permission
+// or a plan changes under it. And with the reads in the cache — as the route's prefetch hands them
+// over — the page paints its rows with no read issued on mount (B1).
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -27,27 +27,27 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/server/actions/alerts", () =>
 	Object.fromEntries(
 		[
+			"acknowledgeAlerts",
 			"addChannel",
 			"createPolicy",
 			"deleteChannel",
 			"deletePolicy",
+			"reopenAlerts",
+			"resolveAlerts",
+			"retryDelivery",
+			"rotateChannelSecret",
 			"setChannelEnabled",
+			"snoozeAlerts",
 			"togglePolicy",
+			"turnOnRecommendedRules",
 			"updateChannel",
 			"updatePolicy",
 			"verifyChannel",
 		].map((name) => [name, vi.fn()]),
 	),
 );
-vi.mock("@/lib/query/use-classification-query", () => ({
-	useAssignmentsForKind: () => ({ data: {} }),
-	useAssignmentsQuery: () => ({ data: [], isLoading: false }),
-	useDimensionsQuery: () => ({ data: [], isLoading: false }),
-	useCanEditClassification: () => ({ data: false }),
-	useAssignmentMutations: () => ({ assign: vi.fn(), unassign: vi.fn() }),
-}));
-vi.mock("@/components/settings/upgrade/feature-upsell", () => ({
-	FeatureUpsell: ({ feature }: { feature: string }) => <div>upsell:{feature}</div>,
+vi.mock("@/components/alerts/alerts-upsell", () => ({
+	AlertsUpsell: () => <div>upsell:alerting</div>,
 }));
 
 import { ORPCError } from "@orpc/client";
@@ -57,16 +57,17 @@ const SETTINGS = {
 	alerting: true,
 	advancedAlerting: false,
 	canManage: false,
+	canRespond: false,
 	encryptionConfigured: true,
 	categories: [],
-	conditionOptions: { projects: [], jobTypes: [], resourceTypes: [], actions: [] },
+	conditionOptions: { projects: [], environments: [], jobTypes: [], resourceTypes: [], actions: [] },
 };
 
 /** An empty configuration list (policies, channels): the org holds none. */
 const EMPTY_PAGE = { rows: [], universeEmpty: true, facets: { status: [], kinds: [], channels: [], types: [] } };
 
-/** An empty first page of the delivery ledger — a keyset page since #7489. */
-const EMPTY_LEDGER = { rows: [], nextCursor: null, facets: { status: [] }, universeEmpty: true };
+const NO_ROUTING = { openBySignal: [], failing: [], noisyRuleIds: [] };
+const NO_OPEN_ALERTS = { rows: [], nextCursor: null, facets: { severity: [], project: [], signal: [] }, universeEmpty: true };
 
 /** Renders the hub over a fresh client; `seed` puts answers in the cache first, as the prefetch does. */
 function renderHub(seed?: (client: QueryClient) => void) {
@@ -84,14 +85,7 @@ function readPaths(): string[] {
 	return h.calls.map((c) => c.path);
 }
 
-// The hub's scroll-spy: jsdom has neither, and neither is under test here.
-vi.stubGlobal(
-	"IntersectionObserver",
-	class {
-		observe() {}
-		disconnect() {}
-	},
-);
+// The routing map's "show the open alerts" scroll: jsdom has none, and it is not under test here.
 Element.prototype.scrollIntoView = () => {};
 
 beforeEach(() => {
@@ -99,15 +93,22 @@ beforeEach(() => {
 	h.handlers["alerts.settings"] = async () => SETTINGS;
 	h.handlers["alerts.policies"] = async () => EMPTY_PAGE;
 	h.handlers["alerts.channels"] = async () => EMPTY_PAGE;
-	h.handlers["alerts.deliveries"] = async () => EMPTY_LEDGER;
+	h.handlers["alerts.open"] = async () => NO_OPEN_ALERTS;
+	h.handlers["alerts.routing"] = async () => NO_ROUTING;
+	h.handlers["alerts.ruleStats"] = async () => [];
 });
 
 describe("AlertsPage — the settings read's four answers", () => {
-	it("answered: the three sections, each with its own answer", async () => {
+	it("answered: Open now over the routing map, and no other section", async () => {
 		renderHub();
-		expect(await screen.findByText("No policies yet")).toBeInTheDocument();
-		expect(screen.getByText("No channels yet")).toBeInTheDocument();
-		expect(screen.getByText("No activity yet")).toBeInTheDocument();
+		expect(await screen.findByText("Nothing is watching yet")).toBeInTheDocument();
+		expect(screen.getByRole("heading", { level: 2, name: "Open now" })).toBeInTheDocument();
+		expect(screen.getByRole("heading", { level: 2, name: "How you get told" })).toBeInTheDocument();
+		// The old stacked sections are gone: no Policies, Channels or Activity heading, and no ledger read.
+		for (const name of ["Policies", "Channels", "Activity"]) {
+			expect(screen.queryByRole("heading", { name })).toBeNull();
+		}
+		expect(readPaths()).not.toContain("alerts.deliveries");
 	});
 
 	it("forbidden: the no-access notice — not an error, not empty", async () => {
@@ -117,7 +118,7 @@ describe("AlertsPage — the settings read's four answers", () => {
 		renderHub();
 		expect(await screen.findByText("You don't have access to alerts")).toBeInTheDocument();
 		expect(screen.queryByText("Couldn't load alerts")).toBeNull();
-		expect(screen.queryByText("No policies yet")).toBeNull();
+		expect(screen.queryByText("Nothing is watching yet")).toBeNull();
 	});
 
 	it("failed: a region error with a retry — not the no-access notice, not empty", async () => {
@@ -128,7 +129,7 @@ describe("AlertsPage — the settings read's four answers", () => {
 		expect(await screen.findByText("Couldn't load alerts")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
 		expect(screen.queryByText("You don't have access to alerts")).toBeNull();
-		expect(screen.queryByText("No policies yet")).toBeNull();
+		expect(screen.queryByText("Nothing is watching yet")).toBeNull();
 	});
 
 	it("plan gone: the upsell", async () => {
@@ -137,29 +138,31 @@ describe("AlertsPage — the settings read's four answers", () => {
 		expect(await screen.findByText("upsell:alerting")).toBeInTheDocument();
 	});
 
-	it("pending: the hub's skeleton, and no section's empty copy", () => {
+	it("pending: the page's skeleton, and no section's empty copy", () => {
 		h.handlers["alerts.settings"] = () => new Promise(() => {});
 		const { container } = renderHub();
 		expect(container.querySelector('[data-slot="alerts-panel-skeleton"]')).not.toBeNull();
-		expect(screen.queryByText("No policies yet")).toBeNull();
+		expect(screen.queryByText("Nothing is watching yet")).toBeNull();
 	});
 });
 
 describe("AlertsPage — first paint from the prefetched cache (B1)", () => {
-	it("paints every section from the cache and issues no read on mount", async () => {
+	it("paints both sections from the cache and issues no read on mount", async () => {
 		renderHub((client) => {
 			client.setQueryData([["alerts", "settings"], { input: undefined, type: "query" }], SETTINGS);
 			for (const list of ["policies", "channels"]) {
 				client.setQueryData([["alerts", list], { input: {}, type: "query" }], EMPTY_PAGE);
 			}
-			// The ledger is an infinite query holding its first page, as the route prefetches it.
-			client.setQueryData([["alerts", "deliveries"], { input: {}, type: "infinite" }], {
-				pages: [EMPTY_LEDGER],
+			client.setQueryData([["alerts", "routing"], { input: undefined, type: "query" }], NO_ROUTING);
+			client.setQueryData([["alerts", "ruleStats"], { input: undefined, type: "query" }], []);
+			// Open now is an infinite query holding its first page, as the route prefetches it.
+			client.setQueryData([["alerts", "open"], { input: { view: "open" }, type: "infinite" }], {
+				pages: [NO_OPEN_ALERTS],
 				pageParams: [null],
 			});
 		});
-		expect(screen.getByText("No policies yet")).toBeInTheDocument();
-		expect(screen.getByText("No activity yet")).toBeInTheDocument();
+		expect(screen.getByText("Nothing is watching yet")).toBeInTheDocument();
+		expect(screen.getByRole("heading", { level: 2, name: "How you get told" })).toBeInTheDocument();
 		// Give any mount effect a turn to fire a read.
 		await waitFor(() => expect(readPaths()).toEqual([]));
 	});

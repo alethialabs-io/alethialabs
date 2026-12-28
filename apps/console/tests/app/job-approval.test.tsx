@@ -19,6 +19,8 @@ const APPROVAL_ID = "33333333-3333-4333-8333-333333333333";
 function approval(fields: Partial<JobApproval> = {}): JobApproval {
 	return {
 		id: APPROVAL_ID,
+		plan_job_id: "11111111-1111-4111-8111-111111111111",
+		plan_sha256: "4e2d9b10".padEnd(64, "0"),
 		operation: "deploy",
 		status: "pending",
 		requested_at: REQUESTED.toISOString(),

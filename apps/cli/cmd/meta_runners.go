@@ -66,6 +66,16 @@ var metaRunners = []cmdmeta.Meta{
 			{Cmd: "alethia runner remove --runner my-box-1 --yes --output json", Note: "From a script, with the result as json"},
 		},
 	},
+	// Replaces a registered runner's token and prints the new one once. A second run is a second
+	// new token, and the first is refused from then on.
+	{
+		Path: "alethia runner rotate-token", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputSecret,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia runner rotate-token --runner my-box-1", Note: "Give the runner a new token; the old one stops working at once, and the new one is printed once"},
+			{Cmd: "alethia runner rotate-token --runner my-box-1 --no-input", Note: "From a script: stdout is the two KEY=value lines and nothing else, ready to redirect into an env file"},
+			{Cmd: "alethia runner rotate-token --runner my-box-1 --dry-run", Note: "Check the input and print the request, without rotating anything"},
+		},
+	},
 	{Path: "alethia fleet", Group: groupDeploy},
 	{
 		Path: "alethia fleet list", Idempotent: true, Output: cmdmeta.OutputTable,

@@ -7,16 +7,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SettingsNav } from "@/components/settings/settings-nav";
 import { SHELL_HEADER } from "@/components/shell/shell-metrics";
-import { ALERTS_SECTIONS, useAlertsSection } from "@/lib/stores/use-alerts-section";
-import { isEnumMember } from "@/lib/coerce";
 import { orgHref, projectHref } from "@/lib/routing";
-import {
-	type DrillDef,
-	globalSub,
-	isNavItemActive,
-	type NavItem,
-	settingsScope,
-} from "./nav-config";
+import { type DrillDef, isNavItemActive, settingsScope } from "./nav-config";
 import { NavRow, useNavLabel } from "./nav-row";
 
 /**
@@ -36,29 +28,6 @@ export function SidebarDrill({
 }) {
 	const pathname = usePathname();
 	const navLabel = useNavLabel();
-	const activeSection = useAlertsSection((s) => s.active);
-	const setActiveSection = useAlertsSection((s) => s.setActive);
-	const onAlertsRoute = globalSub(pathname) === "alerts";
-
-	// Alerts items anchor-scroll within the single-page hub. On the alerts route we
-	// intercept the click and smooth-scroll; from elsewhere the <Link> navigates to
-	// `…/alerts#<id>` and the page scrolls itself on mount.
-	const alertsItemProps = (item: NavItem) => {
-		if (!item.scrollId) return {};
-		const id = item.scrollId;
-		return {
-			active: activeSection === id,
-			onClick: (e: React.MouseEvent) => {
-				if (!onAlertsRoute) return;
-				e.preventDefault();
-				document
-					.getElementById(id)
-					?.scrollIntoView({ behavior: "smooth", block: "start" });
-				if (isEnumMember(id, ALERTS_SECTIONS)) setActiveSection(id);
-				history.replaceState(null, "", `#${id}`);
-			},
-		};
-	};
 
 	const headClassName =
 		"flex flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-ui-md font-semibold text-foreground transition-colors hover:bg-muted/60";
@@ -97,7 +66,6 @@ export function SidebarDrill({
 								key={item.label}
 								item={item}
 								active={isNavItemActive(item, pathname)}
-								{...alertsItemProps(item)}
 							/>
 						))}
 					</div>

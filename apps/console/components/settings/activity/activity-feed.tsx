@@ -16,12 +16,13 @@ import { type ReactNode, useMemo } from "react";
 import type { ActivityRow } from "@/app/server/actions/activity";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { userInitials } from "@/lib/user-display";
-import { type DateLocale, formatDate, formatRelative } from "@repo/format";
+import { type DateLocale, formatDate } from "@repo/format";
 import { EmptyState } from "@repo/ui/empty";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
 import { type ActivityContext, describeEvent } from "./humanize-event";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /**
  * Group rows into month buckets, preserving the incoming (newest-first) order. `timeZone` is "UTC"
@@ -68,6 +69,7 @@ export function ActivityFeed({
 	 */
 	footer?: ReactNode;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("settings.activity");
 	const dateLocale = dateLocaleFor(useLocale());
 	const hydrated = useHydrated();
@@ -79,10 +81,7 @@ export function ActivityFeed({
 	if (rows.length === 0) {
 		if (empty !== undefined) return <>{empty}</>;
 		return (
-			// The copy is unchanged on purpose. `components/alerts/activity-panel.tsx` says the
-			// same sentence for the same condition and `docs/qa/flow-catalog.md` pins it as a QA
-			// probe — rewording one of two agreeing pages is the defect §6 is about, arriving
-			// from the other direction.
+			// The copy is unchanged on purpose: `docs/qa/flow-catalog.md` pins it as a QA probe.
 			<EmptyState
 				className="bg-surface-sunken"
 				icon={<ScrollText />}
@@ -176,7 +175,7 @@ export function ActivityFeed({
 											{RELATIVE_SIZER}
 										</span>
 										<span className="col-start-1 row-start-1 text-right">
-											{hydrated ? formatRelative(row.ts, undefined, dateLocale) : null}
+											{hydrated ? rel(row.ts) : null}
 										</span>
 									</time>
 								</li>

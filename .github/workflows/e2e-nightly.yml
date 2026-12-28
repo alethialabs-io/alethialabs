@@ -78,7 +78,7 @@ on:
   workflow_dispatch:
     inputs:
       provider:
-        description: "Cloud to prove. Each green-skips until a maintainer wires its gate secret/var (hetzner: HCLOUD_TOKEN; aws: vars.E2E_AWS_ROLE_ARN; gcp: vars.E2E_GCP_WIF_PROVIDER; azure: vars.E2E_AZURE_CLIENT_ID; alibaba: vars.E2E_ALIBABA_ROLE_ARN) + applies its OIDC/WIF/RAM stack. alibaba is offered again (PROGRAMME.md D7) and is on the schedule, but its SCHEDULED leg also green-skips until vars.E2E_ALIBABA_NIGHTLY_ARMED is 1 — unarmed until Alibaba credits cover it. A dispatch of alibaba is not affected by that arm."
+        description: "Cloud to prove. Each green-skips until a maintainer wires its gate secret/var (hetzner: HCLOUD_TOKEN; aws: vars.E2E_AWS_ROLE_ARN; gcp: vars.E2E_GCP_WIF_PROVIDER; azure: vars.E2E_AZURE_CLIENT_ID; alibaba: vars.E2E_ALIBABA_ROLE_ARN) + applies its OIDC/WIF/RAM stack. alibaba is offered again (PROGRAMME.md D7) and is on the schedule, but its SCHEDULED leg also green-skips until vars.E2E_ALIBABA_NIGHTLY_ARMED is 1 — unarmed until Alibaba credits cover it. A dispatch of alibaba is not affected by that arm. civo (hidden in the catalog, so DISPATCH-ONLY) green-skips until secrets.CIVO_TOKEN is set, and proves the floor only."
         type: choice
         options:
           - hetzner
@@ -86,6 +86,7 @@ on:
           - gcp
           - azure
           - alibaba
+          - civo
         default: hetzner
       region:
         description: "Cloud region/location override (blank ⇒ the per-provider cheap default: hetzner nbg1, aws us-east-1, azure swedencentral, alibaba eu-central-1). hetzner: nbg1/fsn1/hel1. NOTE gcp takes a ZONE: a bare region makes the GKE cluster regional, which multiplies every node count by the zone count AND skips the capacity preflight — so a region is REFUSED here rather than accepted. gcp blank ⇒ one of vars.E2E_GCP_ZONES (default europe-west3-a/-b/-c) is chosen per run, rotating on run id + attempt so a GCE_STOCKOUT does not red the leg every night (#3855); naming a zone PINS it and disables the rotation."
@@ -552,9 +553,11 @@ jobs:
         # scripts/check-e2e-spend-guard.mjs fails the build when the copy and the catalog disagree
         # in either direction. A cloud the catalog marks `hidden` is DISPATCH-ONLY: it keeps its
         # entry in `options:` above, its gate and its spend control, and it is absent from the
-        # literal below. No cloud is in that state today: alibaba was, and was restored on
-        # 2026-12-10 (PROGRAMME.md D7). Its scheduled leg stays UNARMED behind
-        # vars.E2E_ALIBABA_NIGHTLY_ARMED (see the gate below; R7 of the spend guard holds it there).
+        # literal below. civo is in that state (#10057): the catalog marks it hidden, so it is a
+        # dispatch option and never a timer's. alibaba was, and was restored on 2026-12-10
+        # (PROGRAMME.md D7). Its scheduled leg stays UNARMED behind vars.E2E_ALIBABA_NIGHTLY_ARMED
+        # (see the gate below; R7 of the spend guard holds it there), and civo's carries the same
+        # arm, vars.E2E_CIVO_NIGHTLY_ARMED, for the day the catalog offers it.
         #
         # The cli-demo grid (#4227) is a DISPATCH-only third branch, in serial order, cheapest first;
         # alibaba is excluded by maintainer ruling. The scheduled set stays the LAST literal on this
@@ -632,11 +635,19 @@ jobs:
       # Rule R7 of scripts/check-e2e-spend-guard.mjs fails the build if this or the gate's use of it
       # goes away while alibaba is on the schedule.
       E2E_ALIBABA_NIGHTLY_ARMED: ${{ vars.E2E_ALIBABA_NIGHTLY_ARMED }}
+      # CIVO (#10057). The Civo API key, a repo SECRET, read by the civo provider, the runner and
+      # scripts/e2e/civo-cleanup.sh. Empty until the maintainer stores it, and then the civo leg
+      # green-skips at the gate below. The key belongs to an account with a credit AND a personal
+      # card behind it, so the leg is dispatch-only (civo is hidden in the catalog) and, should the
+      # catalog ever offer civo, its SCHEDULED leg still waits for vars.E2E_CIVO_NIGHTLY_ARMED == 1
+      # (R7 of scripts/check-e2e-spend-guard.mjs holds the gate to it).
+      CIVO_TOKEN: ${{ secrets.CIVO_TOKEN }}
+      E2E_CIVO_NIGHTLY_ARMED: ${{ vars.E2E_CIVO_NIGHTLY_ARMED }}
       # A DISPATCH-ONLY cloud is one the catalog marks hidden, and a hidden cloud is not accepted
       # for anything new unless the operator names it in ALETHIA_ENABLE_HIDDEN_CLOUDS. Its leg must
       # name itself there (`matrix.provider == '<c>' && '<c>' || ''`) and no other leg may. Rule R6
-      # of scripts/check-e2e-spend-guard.mjs holds the setting to the dispatch-only set, which is
-      # empty today, so the setting is absent and every leg runs as production does.
+      # of scripts/check-e2e-spend-guard.mjs holds the setting to the dispatch-only set: civo.
+      ALETHIA_ENABLE_HIDDEN_CLOUDS: ${{ matrix.provider == 'civo' && 'civo' || '' }}
       ALETHIA_DATABASE_URL: postgres://alethia:alethia-dev-secret@localhost:5432/alethia
       ALETHIA_APP_DATABASE_URL: postgres://alethia_app:alethia-app-dev-secret@localhost:5432/alethia
       ALETHIA_APP_DB_PASSWORD: alethia-app-dev-secret
@@ -683,6 +694,20 @@ jobs:
               # UNARMED on a timer (D7): no scheduled alibaba spend until the arm is exactly 1.
               if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$E2E_ALIBABA_NIGHTLY_ARMED" != "1" ]; then
                 TOKEN=""; SECRET_NAME="E2E_ALIBABA_NIGHTLY_ARMED (repo variable, must be 1 — arms the SCHEDULED alibaba leg; unarmed until Alibaba credits cover it, PROGRAMME.md D7)"
+              fi ;;
+            civo)
+              TOKEN="$CIVO_TOKEN";                SECRET_NAME="CIVO_TOKEN (repo secret — the Civo API key; #10057)"
+              # UNARMED on a timer, like alibaba: no scheduled civo spend until the arm is exactly 1.
+              # civo is dispatch-only today, so no schedule reaches this; it holds if one ever does.
+              if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$E2E_CIVO_NIGHTLY_ARMED" != "1" ]; then
+                TOKEN=""; SECRET_NAME="E2E_CIVO_NIGHTLY_ARMED (repo variable, must be 1 — arms a SCHEDULED civo leg; the account's backstop is a personal card)"
+              fi
+              # The floor is the only dimension proven for civo (#10057). Any other is refused HERE,
+              # before anything is built or bought, rather than half-run against a cloud whose
+              # add-on, data-service and GitOps paths have never been exercised.
+              if [ -n "$TOKEN" ] && [ "$DIMENSION" != "floor" ]; then
+                echo "::error::civo proves the floor dimension only (#10057); '$DIMENSION' was dispatched. Nothing was built or bought."
+                exit 1
               fi ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
@@ -865,6 +890,8 @@ jobs:
             # swedencentral among the 11 EU regions probed. Keep test/e2e/t2_providers.go in step.
             azure)   DEFAULT_REGION="swedencentral" ;;
             alibaba) DEFAULT_REGION="eu-central-1" ;;
+            # FRA1: where the template's floor proof of 2026-12-27 ran (infra/templates/project/civo).
+            civo)    DEFAULT_REGION="FRA1" ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
           REGION="${REGION_INPUT:-$DEFAULT_REGION}"
@@ -1127,6 +1154,10 @@ jobs:
             # Not yet proven on a real AKS apply on this subscription — list-skus is not AKS (above).
             azure)   SHAPE='{"instance_types":["Standard_D2s_v5"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":32}' ;;
             alibaba) SHAPE='{"instance_types":["ecs.e-c1m2.large"],"node_min_size":1,"node_max_size":2,"node_desired_size":1,"node_disk_size_gb":40}' ;;
+            # ONE g4s.kube.medium (2 vCPU, 4 GB) — the hetzner floor's cpx22 in Civo's terms, and the
+            # node the template's floor proof ran on. The template default is TWO of them; the
+            # shape pins one (t2CostShapeRequired). Civo bills the node only; the control plane is free.
+            civo)    SHAPE='{"instance_types":["g4s.kube.medium"],"node_min_size":1,"node_max_size":1,"node_desired_size":1}' ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
           # FULL-BAR: swap the floor shape for the provider's heavy profile. The fixture PATH is the
@@ -2679,6 +2710,11 @@ jobs:
           #    hatch above: a variable would wave the refusal through on every scheduled run. On
           #    `schedule` `inputs.*` is empty ⇒ `!inputs.x` is true ⇒ '1' ⇒ refusing.
           ALETHIA_SPEND_REFUSE_PREPAID: ${{ matrix.provider == 'alibaba' && !inputs.alibaba_allow_prepaid && '1' || '' }}
+          #    CIVO — an allowlist of node sizes (spend_policy.go civoNodeSizeFindings), read from the
+          #    pools of every civo_kubernetes_cluster and civo_kubernetes_node_pool the plan creates or
+          #    updates. Infracost has no Civo pricing. The default admits the two smallest general
+          #    sizes; the floor provisions g4s.kube.medium. A var widens it — a deliberate change.
+          ALETHIA_SPEND_CIVO_NODE_SIZES: ${{ matrix.provider == 'civo' && (vars.E2E_CIVO_NODE_SIZES || 'g4s.kube.small,g4s.kube.medium') || '' }}
           # The two outer rungs, passed in so t2budget can verify them against what this leg needs.
           # They are the SAME expressions as the step/job timeout-minutes above; if you change one,
           # change both — and t2budget will tell you if you got it wrong, on the next run.
@@ -2824,6 +2860,7 @@ jobs:
             gcp)     SCRIPT="./scripts/e2e/gcp-cleanup.sh" ;;
             azure)   SCRIPT="./scripts/e2e/azure-cleanup.sh" ;;
             alibaba) SCRIPT="./scripts/e2e/alibaba-cleanup.sh" ;;
+            civo)    SCRIPT="./scripts/e2e/civo-cleanup.sh" ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
           [ -x "$SCRIPT" ] || { echo "::error::$SCRIPT missing/not executable"; exit 1; }
@@ -3124,6 +3161,7 @@ jobs:
             gcp)     SCRIPT="./scripts/e2e/gcp-cleanup.sh" ;;
             azure)   SCRIPT="./scripts/e2e/azure-cleanup.sh" ;;
             alibaba) SCRIPT="./scripts/e2e/alibaba-cleanup.sh" ;;
+            civo)    SCRIPT="./scripts/e2e/civo-cleanup.sh" ;;
             *) echo "::error::unknown provider '$PROVIDER'"; exit 1 ;;
           esac
           if [ ! -x "$SCRIPT" ]; then
@@ -3220,6 +3258,7 @@ jobs:
               gcp)     SCRIPT="./scripts/e2e/gcp-cleanup.sh" ;;
               azure)   SCRIPT="./scripts/e2e/azure-cleanup.sh" ;;
               alibaba) SCRIPT="./scripts/e2e/alibaba-cleanup.sh" ;;
+              civo)    SCRIPT="./scripts/e2e/civo-cleanup.sh" ;;
               *) echo "::error::unknown provider '$PROVIDER'"; SCRIPT="" ;;
             esac
             if [ -z "$SCRIPT" ] || [ ! -x "$SCRIPT" ]; then
@@ -3834,7 +3873,8 @@ jobs:
       #    verdict derived from each leg's provision-summary.json (success⇒PASS, else FAIL), dimension
       #    from the same full-bar resolution as the provision job (full vs floor). Gate-off legs produced
       #    no bundle (nothing ran) so they contribute no row. The updated ledger is uploaded as an
-      #    artifact for a maintainer to commit — CI never pushes to the repo.
+      #    artifact. CI never pushes to the repo: when this run finishes, e2e-proof-pr.yml commits the
+      #    green legs' bundles and rows in a PR into dev (scripts/e2e/auto-commit-proofs.sh).
       #
       #    Rows come from the rollup script's ledger.tsv, NOT from a second copy of the discovery
       #    join. That duplicate join is why run 30341785056 appended nothing at all while the aws
@@ -3864,7 +3904,7 @@ jobs:
               ./scripts/e2e/provisioning-e2e.sh "$p" "$dim" \
               || echo "::warning::ledger RECORD_ONLY failed for ${p}/${dim} (continuing)."
           done < "${OUT_DIR}/ledger.tsv"
-          echo "::notice::appended provisioning-e2e ledger rows (dimension=${dim}) — upload for a maintainer to commit."
+          echo "::notice::appended provisioning-e2e ledger rows (dimension=${dim}) — e2e-proof-pr.yml commits the green legs in a PR into dev."
 
       # CONJOINED ON THE CHECKOUT (#4084, #4723). `if: always()` alone reached this step in a job
       # whose checkout never landed — a service container that fails to pull skips every real step —

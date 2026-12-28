@@ -128,7 +128,7 @@ export async function cliCloudIdentities(actor: Actor) {
 }
 
 /** The label the CLI shows for a cloud identity, and the one `cloud.account` in a design file names. */
-function cloudIdentityLabel(provider: string, credentials: CloudCredentials | null): string {
+export function cloudIdentityLabel(provider: string, credentials: CloudCredentials | null): string {
 	if (!credentials) return provider.toUpperCase();
 
 	switch (provider) {

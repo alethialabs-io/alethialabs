@@ -27,11 +27,11 @@
 		"projectTitle": "Something broke on our side.",
 		"projectDescription": "Nothing in your cloud changed.",
 		"clustersTitle": "Clusters didn't load",
-		"clustersDescription": "We couldn't read this project's clusters just now. The rest of the project still works, and your clusters are unaffected.",
+		"clustersDescription": "Couldn't read this project's clusters just now. The rest of the project still works, and your clusters are unaffected.",
 		"jobsTitle": "Jobs didn't load",
-		"jobsDescription": "We couldn't read this project's jobs just now. The rest of the project still works, and no job was started or cancelled.",
+		"jobsDescription": "Couldn't read this project's jobs just now. The rest of the project still works, and no job was started or cancelled.",
 		"environmentsTitle": "Environments didn't load",
-		"environmentsDescription": "We couldn't read this project's environments just now. The rest of the project still works, and nothing was deployed or changed."
+		"environmentsDescription": "Couldn't read this project's environments just now. The rest of the project still works, and nothing was deployed or changed."
 	},
 	"notFound": {
 		"title": "Nothing here.",
@@ -262,7 +262,7 @@
 			"rawValues": "Raw Helm values (YAML)",
 			"rawValuesHelp": "Overrides the options above; merged into the chart values.",
 			"removeTitle": "Remove this add-on?",
-			"removeClosed": "{name} is uninstalled from this environment on your next Deploy, along with anything its chart owns in the cluster. This cannot be undone: {name} no longer accepts new installs, so it cannot be re-enabled here. Move your traffic to {replacement} first.",
+			"removeClosed": "{name} is uninstalled from this environment on your next Deploy, along with anything its chart owns in the cluster. This can't be undone: {name} no longer accepts new installs, so it can't be re-enabled here. Move your traffic to {replacement} first.",
 			"removeOpen": "{name} is uninstalled from this environment on your next Deploy, along with anything its chart owns in the cluster. Its configuration is not kept — re-enabling it starts from the defaults.",
 			"removeConfirm": "Remove add-on",
 			"removing": "Removing…",
@@ -291,7 +291,7 @@
 		"descriptionFrom": "Copy <strong>{name}</strong> from {cloud} to a different cloud. Every service is translated to its native equivalent there.",
 		"targetAccount": "Target cloud account",
 		"thisProject": "this project",
-		"loadFailed": "Couldn’t load this project’s details.",
+		"loadFailed": "Couldn't load this project's details.",
 		"tryAgain": "Try again",
 		"noTargets": "No cloud account on another cloud is connected. <link>Connect one in Connectors</link> to duplicate across clouds.",
 		"selectAccount": "Select a cloud account",

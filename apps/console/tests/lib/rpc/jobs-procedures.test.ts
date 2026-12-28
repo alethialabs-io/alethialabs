@@ -46,6 +46,7 @@ import {
 	readJobStatus,
 	readJobsPage,
 	readPlanResult,
+	readJobChanges,
 	readProjectJobs,
 } from "@/lib/rpc/procedures/jobs";
 
@@ -55,7 +56,7 @@ const dialect = new PgDialect();
 /**
  * A drizzle-ish chain; each `await` resolves the next seeded result set. Records every `.where()`
  * and `.limit()` argument, in the order the queries were BUILT — which for `readJobsPage` is rows,
- * then (on the first page) facets.
+ * then (on the first page) facets, then the pinned attention and running passes.
  */
 function mockDb(resultSets: unknown[][]) {
 	const wheres: unknown[] = [];
@@ -106,13 +107,22 @@ describe("job visibility follows project visibility, in every jobs read", () => 
 		["readJob", () => readJob("job-1"), [[{ job: { id: "job-1" } }]], 1],
 		["readJobStatus", () => readJobStatus("job-1"), [[{ status: "QUEUED" }]], 1],
 		["readPlanResult", () => readPlanResult("job-1"), [[{ status: "SUCCESS" }]], 1],
+		// The Changes tab: the job, then the plan a deploy carried out — read under the same predicate,
+		// so a plan in a project the reader cannot see is absent rather than listed.
+		[
+			"readJobChanges",
+			() => readJobChanges("job-1"),
+			[[{ id: "job-1", job_type: "DEPLOY", status: "SUCCESS", destroy_plan: false, plan_job_id: "plan-1", environment_id: "e-1", created_at: new Date(0), execution_metadata: {} }], []],
+			2,
+		],
 		// The log read is gated by the job read before it; the log rows follow their job (RLS).
 		["readJobLogsHead", () => readJobLogsHead("job-1"), [[{ id: "job-1" }], []], 1],
 		["readProjectJobs", () => readProjectJobs("proj-1"), [[]], 1],
 		["readJobDetail", () => readJobDetail("job-1"), [[{ job: { id: "job-1", job_type: "DEPLOY", status: "QUEUED", project_id: null, environment_id: null, config_snapshot: {} } }]], 1],
-		// Both passes: the rows AND the facet counts, or a hidden project's name leaks as a facet and
-		// its jobs are counted.
-		["readJobsPage", () => readJobsPage({}), [[], []], 2],
+		// Every pass: the rows, the facet counts (or a hidden project's name leaks as a facet and its
+		// jobs are counted), and the first page's two pinned passes — Needs attention and Running now
+		// — which would otherwise draw a hidden project's failure above the list.
+		["readJobsPage", () => readJobsPage({}), [[], [], [], []], 4],
 	] as const)("%s filters by the reader's visible projects", async (_name, run, sets, jobsQueries) => {
 		const { wheres } = mockDb(sets.map((s) => [...s]));
 		await run();
@@ -151,6 +161,7 @@ describe("a job the reader cannot see is refused as not-found", () => {
 	it.each([
 		["readJobStatus", () => readJobStatus("job-x")],
 		["readPlanResult", () => readPlanResult("job-x")],
+		["readJobChanges", () => readJobChanges("job-x")],
 		["readJobLogsHead", () => readJobLogsHead("job-x")],
 	])("%s", async (_name, run) => {
 		mockDb([[]]);
@@ -163,6 +174,57 @@ describe("a job the reader cannot see is refused as not-found", () => {
 		vi.mocked(authorize).mockRejectedValueOnce(new Error("Forbidden"));
 		await expect(readJobStatus("job-1")).rejects.toThrow(/Forbidden/);
 		expect(withScope).not.toHaveBeenCalled();
+	});
+});
+
+describe("readJobChanges — what the Changes tab shows", () => {
+	const DEPLOY = {
+		id: "job-1",
+		job_type: "DEPLOY",
+		status: "SUCCESS",
+		destroy_plan: false,
+		plan_job_id: "plan-1",
+		environment_id: "e-1",
+		created_at: new Date("2026-12-26T12:00:00Z"),
+		execution_metadata: {},
+	};
+
+	it("reads a deploy's plan and answers its resources as applied, never the raw plan document", async () => {
+		mockDb([
+			[DEPLOY],
+			[
+				{
+					id: "plan-1",
+					status: "SUCCESS",
+					created_at: new Date("2026-12-26T11:00:00Z"),
+					execution_metadata: { plan_result: { resource_changes: [{ address: "aws_vpc.main", type: "aws_vpc", change: { actions: ["create"] } }] } },
+				},
+			],
+		]);
+		const out = await readJobChanges("job-1");
+		expect(out?.kind).toBe("apply");
+		if (out?.kind !== "apply") return;
+		expect(out.plan).toEqual({ id: "plan-1", status: "SUCCESS", created_at: "2026-12-26T11:00:00.000Z" });
+		expect(out.resources.map((r) => [r.address, r.apply?.state])).toEqual([["aws_vpc.main", "applied"]]);
+		expect(JSON.stringify(out)).not.toContain("resource_changes");
+	});
+
+	it("lists a deploy whose plan the reader cannot see with no resources", async () => {
+		mockDb([[DEPLOY], []]);
+		const out = await readJobChanges("job-1");
+		expect(out?.kind === "apply" && out.plan).toBeNull();
+		expect(out?.kind === "apply" && out.resources).toEqual([]);
+	});
+
+	it("reads the deploy that applied a plan, and a drift check's baseline deploy", async () => {
+		const ref = { id: "d-1", status: "SUCCESS", created_at: new Date("2026-12-26T13:00:00Z") };
+		mockDb([[{ ...DEPLOY, job_type: "PLAN", plan_job_id: null, execution_metadata: { plan_result: { resource_changes: [] } } }], [ref]]);
+		const plan = await readJobChanges("job-1");
+		expect(plan?.kind === "plan" && plan.appliedBy).toEqual({ id: "d-1", status: "SUCCESS", created_at: "2026-12-26T13:00:00.000Z" });
+
+		mockDb([[{ ...DEPLOY, job_type: "DETECT_DRIFT", plan_job_id: null, execution_metadata: { drift_posture: { in_sync: true, drifted: 0, unmanaged: 0, unmanaged_known: false } } }], [ref]]);
+		const drift = await readJobChanges("job-1");
+		expect(drift?.kind === "drift" && drift.baseline?.id).toBe("d-1");
 	});
 });
 
@@ -229,10 +291,11 @@ describe("readJobDetail — the job as its page reads it", () => {
 			environment_id: "e-1",
 			config_snapshot: {},
 			...ROW,
+			environment_stage: null,
 			cluster_id: null,
 			runner: null,
 			approval: null,
-			can: { cancel: true, rerun: true, deploy: false },
+			can: { cancel: true, rerun: true, deploy: false, plan: false },
 		});
 	});
 
@@ -260,12 +323,12 @@ describe("readJobDetail — the job as its page reads it", () => {
 		mockDb([[{ job: { id: "job-1", job_type: "PLAN", status: "SUCCESS", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }, ...ROW }], []]);
 		// May plan the project and edit jobs; may not deploy.
 		pdp.allowed = (check) => check.action !== "deploy";
-		expect((await readJobDetail("job-1"))?.can).toEqual({ cancel: true, rerun: true, deploy: false });
+		expect((await readJobDetail("job-1"))?.can).toEqual({ cancel: true, rerun: true, deploy: false, plan: false });
 	});
 
 	it("a destroy has no re-run to allow, and a job that is not a plan has nothing to deploy from", async () => {
 		mockDb([[{ job: { id: "job-1", job_type: "DESTROY", status: "FAILED", project_id: "p-1", environment_id: "e-1", config_snapshot: {} }, ...ROW }]]);
-		expect((await readJobDetail("job-1"))?.can).toEqual({ cancel: true, rerun: false, deploy: false });
+		expect((await readJobDetail("job-1"))?.can).toEqual({ cancel: true, rerun: false, deploy: false, plan: false });
 		expect(pdp.asked.map((c) => c.action)).toEqual(["edit", "destroy"]);
 	});
 
@@ -409,9 +472,11 @@ describe("readJobsPage", () => {
 		["a limit that is not a count", Number.NaN, 51],
 		["zero", 0, 51],
 	])("%s (%s) reads limit + 1 = %s rows", async (_name, limit, expected) => {
-		const { limits } = mockDb([[], []]);
+		const { limits } = mockDb([[], [], [], []]);
 		await readJobsPage({}, { limit });
-		expect(limits).toEqual([expected]);
+		// The rows pass reads the page plus one; the first page's pinned passes (attention, then
+		// running) read their own fixed caps, whatever page size was asked.
+		expect(limits).toEqual([expected, 50, 50]);
 	});
 
 	it("a later page runs the rows pass alone and answers no facets", async () => {

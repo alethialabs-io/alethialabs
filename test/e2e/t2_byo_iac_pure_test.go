@@ -412,9 +412,10 @@ func TestByoIacDefaultsResolvePerProvider(t *testing.T) {
 
 // TestByoIacProbeResourceTypeCoversEveryT2Provider is the cloud-parity ratchet: the leg must be
 // wired for every provider the T2 harness itself supports, or a cloud silently has no BYO proof
-// while the board reports the feature shipped.
+// while the board reports the feature shipped. A floor-only cloud (t2FloorOnly) is exempt: the
+// nightly gate refuses the byo-iac dimension there before anything is built.
 func TestByoIacProbeResourceTypeCoversEveryT2Provider(t *testing.T) {
-	for _, provider := range strings.Split(t2SupportedProviders(), ", ") {
+	for _, provider := range t2FullSurfaceProviderNames() {
 		provider = strings.TrimSpace(provider)
 		if provider == "" {
 			continue
@@ -558,5 +559,24 @@ func TestByoIacPostureDetail(t *testing.T) {
 
 	if got := (byoIacPosture{}).detail(); got != "[]" {
 		t.Errorf("an empty posture renders %q, want []", got)
+	}
+}
+
+// TestByoIacFloorOnlySkip: the leg stands down on exactly the floor-only clouds, with their reason,
+// and on no cloud that has a drift module wired.
+func TestByoIacFloorOnlySkip(t *testing.T) {
+	for name, reason := range t2FloorOnly {
+		got, skip := byoIacFloorOnlySkip(" " + strings.ToUpper(name) + " ")
+		if !skip || got != reason {
+			t.Errorf("%s: skip=%t reason=%q, want the t2FloorOnly reason", name, skip, got)
+		}
+		if _, wired := byoIacProbeResourceType[name]; wired {
+			t.Errorf("%s is floor-only yet has a BYO-IaC drift module wired; take it out of t2FloorOnly", name)
+		}
+	}
+	for cloud := range byoIacProbeResourceType {
+		if _, skip := byoIacFloorOnlySkip(cloud); skip {
+			t.Errorf("%s has a drift module but the leg skips it", cloud)
+		}
 	}
 }

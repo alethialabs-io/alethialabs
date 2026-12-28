@@ -10,16 +10,16 @@
 import { Box } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { formatMonthlyRate, formatRelative } from "@repo/format";
+import { formatMonthlyRate } from "@repo/format";
 import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { TableCell, TableRow } from "@repo/ui/table";
 import type { ProjectListItem } from "@/app/server/actions/projects";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { ClockSlot } from "@/components/overview/clock-slot";
 import { ProjectActionsMenu } from "@/components/overview/project-actions-menu";
 import { providerLabel } from "@/components/overview/project-cloud";
 import { orgHref, projectHref } from "@/lib/routing";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** A single project as a table row. */
 export function ProjectRow({
@@ -37,8 +37,8 @@ export function ProjectRow({
 	/** Why this project cannot be planned or deployed here (`cloudNotOfferedReason`), or `null`. */
 	cloudUnavailable: string | null;
 }) {
+	const rel = useRelativeTime();
 	const t = useTranslations("overview.card");
-	const formatLocale = useFormatLocale();
 	const href = project.slug
 		? projectHref(orgSlug, project.slug)
 		: orgHref(orgSlug);
@@ -96,7 +96,7 @@ export function ProjectRow({
 					<ClockSlot
 						sizer="less than a minute ago"
 						className="justify-items-end"
-						render={() => formatRelative(deployedAt, undefined, formatLocale)}
+						render={() => rel(deployedAt)}
 					/>
 				) : (
 					t("never")

@@ -18,7 +18,6 @@ func TestNewCloudProvider_ComingSoon(t *testing.T) {
 		wantContains string
 	}{
 		{"digitalocean coming soon", "digitalocean", true, "coming soon"},
-		{"civo coming soon", "civo", true, "coming soon"},
 		{"empty unsupported", "", true, "unsupported cloud provider"},
 		{"garbage unsupported", "not-a-cloud", true, "unsupported cloud provider"},
 		{"case sensitive unsupported", "AWS", true, "unsupported cloud provider"},

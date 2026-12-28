@@ -147,7 +147,7 @@ selection, command-palette visibility, the design canvas graph, the design-proje
 provider/identity/pricing selections, workspace/org context. Anything that is a
 *navigation-prefetched server-data list* belongs in a query hook. After the migration:
 
-- Keep (pure UI / session): `use-alerts-section`, `use-artifact-store`,
+- Keep (pure UI / session): `use-artifact-store`,
   `use-command-palette`, `use-workspace-store`, `use-setup-guide-store`.
 - The design canvas is `lib/canvas/store/` (#6764, #7129): a document store and a view store per
   board, one board per project:environment. It holds no server data: the cards the design does
@@ -421,6 +421,16 @@ EQUAL the measured one, both ways: a new site in a declared module fails, and so
 that overstates what is left. Bounded files sit under a ceiling in the script
 (`LIST_STANDARD_CEILINGS`).
 
+**A page that skips the machinery is read too (`url-filter`).** Every rule above starts from
+something the standard leaves behind — a `createFilterStore` call, a `DataTable`, a `useKeysetList`
+— so a page that hand-rolls `?search=` with `useSearchParams` and `history.replaceState` around a
+`useState` mirror was invisible to all of them (Settings › Classification, until 2026-12-26). The
+guard now flags a client module that reads the params, writes the URL, and handles a filter-like
+param itself (a literal or const-bound `search`/`statuses`/… read off the params, or a page-local
+`…FiltersFromUrl`/`…FiltersPatch` codec). `?selected=` and `?range=` through
+`lib/query/view-url-params.ts` are view state and pass. A module that cannot be fixed in place is a
+dated row in `URL_FILTER_DEBT` with its open issue, checked both ways.
+
 ## Realtime
 
 Job **logs** stream over Postgres `LISTEN`/`NOTIFY` → SSE on their own route and are unchanged.
@@ -440,13 +450,13 @@ org's QueryClient, so each refetch goes back through the read router (RLS + the 
 | `[project]/environments` | environments | query — the table's rows are the read's `page` (#6819) |
 | `~/` overview, switcher, palette | projects | query |
 | `[project]` | pricing + cloud resources | query |
-| `~/alerts` | settings · channels · policies · deliveries | query over GET (`alerts.*`), prefetched; live on the `alerts` topic (#6125) |
+| `~/alerts` | settings · open alerts · routing · channels · policies | query over GET (`alerts.*`), prefetched; live on the `alerts` topic (#6125) |
 | settings/* | teams · members · access · roles · sso · activity | RSC + `loading.tsx`; every filtered list is a query |
 | `~/connectors`, `~/new` | (server-rendered already) | RSC + `loading.tsx` |
 
-The alerts row is the one worth reading twice. There is no bootstrap any more (#6125): the hub's
-settings (the plan gate, `canManage`, the event catalog) are `alerts.settings`, and the universes
-the panels cross-reference against are the lists' PRISTINE pages — the same keys the panels read
-unfiltered. Every write invalidates `alertsKeys()` from the acting tab, and the `alerts` topic
-invalidates the same keys everywhere else, so nothing on the hub needs `router.refresh()` — the
+The alerts row is the one worth reading twice. There is no bootstrap any more (#6125): the page's
+settings (the plan gate, `canManage`, the event catalog) are `alerts.settings`, and the rules and
+destinations the routing map draws and the dialogs cross-reference against are the lists' PRISTINE
+pages (`{}`). Every write invalidates `alertsKeys()` from the acting tab, and the `alerts` topic
+invalidates the same keys everywhere else, so nothing on the page needs `router.refresh()` — the
 failure #2878 refused the first conversion over cannot recur.

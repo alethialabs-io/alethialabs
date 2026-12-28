@@ -17,6 +17,7 @@ import {
 } from "@/lib/openapi/operation-kit";
 import { AUDIT_STREAM_OPERATIONS } from "@/lib/openapi/operations-audit-stream";
 import { GROUP_MAPPING_OPERATIONS } from "@/lib/openapi/operations-group-mapping";
+import { CONNECTIONS_OPERATIONS } from "@/lib/openapi/operations-connections";
 import { LICENSE_OPERATIONS } from "@/lib/openapi/operations-license";
 import { ORGANIZATION_OPERATIONS } from "@/lib/openapi/operations-organization";
 import { PLATFORM_OPERATIONS } from "@/lib/openapi/operations-platform";
@@ -177,7 +178,17 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 				description: "`true` (or bare `?mine`): only jobs the signed-in person started. Refused for a service token, because a job records its person, not its credential.",
 				schema: z.enum(["", "true", "1", "false", "0"]),
 			},
-			{ name: "status", description: "Only jobs in this status.", schema: z.string() },
+			{
+				name: "status",
+				description: "Only jobs in this status, or `drift`: the drift checks that found drift.",
+				schema: z.string(),
+			},
+			{
+				name: "attention",
+				description:
+					"`true` (or bare `?attention`): only the jobs that need attention, the Jobs page's group, ranked, each with its `attention` reason (waiting, failed, queued, drift). One bounded list: no cursor or offset.",
+				schema: z.enum(["", "true", "1", "false", "0"]),
+			},
 			{
 				name: "offset",
 				description: "Legacy offset pagination. Cannot be combined with `cursor`.",
@@ -271,12 +282,119 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 	},
 	{
 		method: "get",
+		path: "/api/cli/approvals",
+		operationId: "listApprovals",
+		tag: "Jobs",
+		summary: "List approval requests",
+		description:
+			"One page of the approval requests the caller may see, newest first: the console's approvals list, with the same filters and the same keyset cursor. A request is listed when its project is one the caller may view. Each row carries its effective status, what it asks for, who asked and through which credential, the first 8 characters of its digest, and `approve_path`, the console path where a person decides it. Read-only: no API approves or rejects a request.",
+		permission: { action: "view", resource: "project" },
+		query: [
+			{
+				name: "status",
+				description:
+					"Only requests in these effective statuses: `pending`, `approved`, `rejected`, `expired`, `superseded`, `consumed`. Repeat it or separate values with commas. Omitted: every status.",
+				schema: z.string(),
+			},
+			{ name: "operation", description: "Only these operations: `deploy`, `destroy`, `release`, `delete_project`.", schema: z.string() },
+			{
+				name: "credential",
+				description: "Only requests made through these credential kinds: `session`, `cli_session`, `agent_oauth`, `agent_in_app`, `service_token`.",
+				schema: z.string(),
+			},
+			{ name: "environment", description: "Only requests for these environments, by id.", schema: z.string() },
+			{ name: "search", description: "Free text over the project name, the environment name and the digest prefix.", schema: z.string() },
+			{ name: "limit", description: "Page size, 1 to 100. Default 50. A larger value is refused, not clamped.", schema: z.string().regex(/^\d+$/) },
+			{ name: "cursor", description: "The `next_cursor` of the previous page. Omitted: the first page.", schema: z.string() },
+		],
+		responses: [
+			uncontracted("`approvals`, one page of requests, and `next_cursor`, null on the last page."),
+			badRequest,
+			serverError,
+		],
+	},
+	{
+		method: "get",
+		path: "/api/cli/evidence",
+		operationId: "listEvidence",
+		tag: "Jobs",
+		summary: "List environments' evidence posture",
+		description:
+			"One page of the Evidence page's environment list: each environment's latest verification verdict, the apply in force and whether its receipt's signature matches a vouched key, drift, security, and the exceptions in force on it. Same filters and keyset cursor as the page. Environments of projects the caller may not view are absent. Read-only.",
+		permission: { action: "view", resource: "org" },
+		query: [
+			{
+				name: "state",
+				description: "Only environments in these states: `stopped`, `altered`, `drift`, `exception`, `never`, `matches`. Repeat it or separate values with commas.",
+				schema: z.string(),
+			},
+			{ name: "project", description: "Only these projects, by id.", schema: z.string() },
+			{ name: "cloud", description: "Only these clouds (`aws`, `gcp`, `azure`, `hetzner`, …, or `other`).", schema: z.string() },
+			{ name: "search", description: "Free text over the project, environment, region and cloud.", schema: z.string() },
+			{ name: "limit", description: "Page size, 1 to 100. Default 50.", schema: z.string().regex(/^\d+$/) },
+			{ name: "cursor", description: "The `next_cursor` of the previous page. Omitted: the first page.", schema: z.string() },
+		],
+		responses: [
+			uncontracted("`environments`, one page, and `next_cursor`, null on the last page."),
+			badRequest,
+			serverError,
+		],
+	},
+	{
+		method: "get",
+		path: "/api/cli/evidence/exceptions",
+		operationId: "listEvidenceExceptions",
+		tag: "Jobs",
+		summary: "List verification exceptions",
+		description:
+			"One page of every verification exception the caller may see, in force or not, newest first, as the Evidence page lists them. `reason`, `by` and an ending note are text a person typed. Read-only: recording, renewing or ending an exception happens in the console.",
+		permission: { action: "view", resource: "org" },
+		query: [
+			{ name: "limit", description: "Page size, 1 to 100. Default 50.", schema: z.string().regex(/^\d+$/) },
+			{ name: "cursor", description: "The `next_cursor` of the previous page. Omitted: the first page.", schema: z.string() },
+		],
+		responses: [
+			uncontracted("`exceptions`, one page, and `next_cursor`, null on the last page."),
+			badRequest,
+			serverError,
+		],
+	},
+	{
+		method: "get",
+		path: "/api/cli/approvals/{id}",
+		operationId: "getApprovalRequest",
+		tag: "Jobs",
+		summary: "Get an approval request in full",
+		description:
+			"One approval request as the console's decision sheet reads it: the list row plus the requester's note and the decider's reason, both untrusted text, and `approve_path`. Read-only.",
+		permission: { action: "view", resource: "project" },
+		pathParameters: { id: "The approval's id, as `GET /api/cli/approvals` lists it." },
+		responses: [
+			uncontracted("`approval`, the request in full, and `approve_path`."),
+			{ status: 404, description: "The approval was not found in this organization, or the caller may not view its project." },
+			serverError,
+		],
+	},
+	{
+		method: "get",
 		path: "/api/cli/jobs/{id}",
 		operationId: "getJob",
 		tag: "Jobs",
 		summary: "Get a job",
 		permission: { action: "view", resource: "job" },
 		responses: [ok(jobWire, "The job."), notFound, serverError],
+	},
+	{
+		method: "get",
+		path: "/api/cli/jobs/{id}/related",
+		operationId: "getJobRelated",
+		tag: "Jobs",
+		summary: "Read what surrounds a job",
+		description:
+			"The job's related jobs and its approval request, as the Jobs page's Details and Approval tabs read them: `related` (the plan → deploy → drift-check `chain`, `rerun_of` and `rerun_as`, `typical_seconds` over `typical_runs`, and `design_since`) and `approval` (the request a succeeded plan carries or a deploy consumed, or null). Read-only: deciding a request stays in the console.",
+		permission: { action: "view", resource: "job" },
+		pathParameters: { id: "The job's id." },
+		responses: [uncontracted("`related` and `approval`."), notFound, serverError],
 	},
 	{
 		method: "get",
@@ -309,6 +427,23 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 			forbidden,
 			notFound,
 			{ status: 409, description: "The job's runner or project no longer exists." },
+			serverError,
+		],
+	},
+	{
+		method: "post",
+		path: "/api/cli/jobs/{id}/rerun",
+		operationId: "rerunJob",
+		tag: "Jobs",
+		summary: "Run a job again",
+		description:
+			"The Jobs page's Re-plan. A project's plan is planned again against the same environment, and recorded as a re-run of this job. A deploy queues nothing and says to plan again, since a deploy applies a current reviewed plan. A destroy is refused.",
+		permission: { action: "view", resource: "job" },
+		responses: [
+			uncontracted("Queued. The body is `{\"id\": <new job>, \"rerun_of\": <this job>}`; it is not part of the checked wire contract.", 201),
+			forbidden,
+			notFound,
+			{ status: 409, description: "The job cannot be run again as it was: a deploy (plan again), a destroy, a job in flight on the environment, or a job of another organization." },
 			serverError,
 		],
 	},
@@ -831,4 +966,5 @@ export const OPERATIONS: readonly OpenApiOperation[] = [
 	...SIGN_IN_POLICY_OPERATIONS,
 	...PROPOSAL_OPERATIONS,
 	...LICENSE_OPERATIONS,
+	...CONNECTIONS_OPERATIONS,
 ];

@@ -24,7 +24,7 @@ export interface AgentPolicy extends AgentPolicyToggles, StoredEnterpriseToggles
 
 /** The default approval TTL (decision D6) and its ceiling. */
 const DEFAULT_APPROVAL_TTL_MINUTES = 60;
-const MAX_APPROVAL_TTL_MINUTES = 24 * 60;
+export const MAX_APPROVAL_TTL_MINUTES = 24 * 60;
 
 /** The org's agent policy; a missing row is every column default. */
 export async function readAgentPolicy(db: Executor, orgId: string): Promise<AgentPolicy> {

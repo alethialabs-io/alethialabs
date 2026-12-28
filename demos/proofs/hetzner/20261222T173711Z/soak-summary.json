@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "provider": "hetzner",
+  "duration_seconds": 600,
+  "liveness_checks": 19,
+  "liveness_failures": 0,
+  "drift_job_status": "SUCCESS",
+  "drift_in_sync": true,
+  "drift_drifted": 0,
+  "drift_state_resources": 45,
+  "drift_state_reads": 3,
+  "pvc_checked": true,
+  "pvc_bound": true,
+  "pvc_volume_id": "107974759",
+  "pvc_sweep_tag_ok": true,
+  "addon_reread_ok": true,
+  "verdict": "✅ soak 600s: liveness 19/19 ok · drift SUCCESS baseline=0 final=0 NEW=0 (state=45 res, non-empty reads=3) · pvc bound=true sweep-tag=true (vol 107974759) · addons re-read=true"
+}

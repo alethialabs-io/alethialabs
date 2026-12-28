@@ -17,13 +17,20 @@ vi.mock("@/lib/authz/guard", () => ({
 vi.mock("@/lib/db", () => ({
 	getServiceDb: vi.fn(),
 	withScope: vi.fn(),
+	// The connections list reads the viewer's agent grants in their own scope; both reads are mocked below.
+	withActorScope: vi.fn(async (_actor: unknown, fn: (tx: unknown) => unknown) => fn({})),
 }));
+vi.mock("@/lib/agents/grants", () => ({ listConnectedAgents: vi.fn(async () => []) }));
+vi.mock("@/lib/approvals/context", () => ({ readAgentPolicy: vi.fn(async () => ({ agentAccessEnabled: true })) }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/authz", () => ({ getPdp: vi.fn() }));
 vi.mock("@/app/server/actions/identities", () => ({ getValidProviderToken: vi.fn() }));
 vi.mock("@/lib/git/github-app/install-requests", () => ({ readPendingInstallRequest: vi.fn(async () => null) }));
 // The org's GitLab/Bitbucket bot credentials (#9434) are read through their own store; none here.
 vi.mock("@/lib/git/bot-token/store", () => ({ listGitBotCredentials: vi.fn(async () => []) }));
+// The test-organization flag is its own read (lib/test-org/is-test-org.ts); none is flagged unless a
+// test says so, and it never consumes a seeded query result.
+vi.mock("@/lib/test-org/is-test-org", () => ({ isTestOrganization: vi.fn(async () => false) }));
 // The org's GitHub App (GIT-G3): no App on this console and no installation, unless a test says so.
 vi.mock("@/lib/git/github-app/credentials", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/git/github-app/credentials")>()),
@@ -44,10 +51,13 @@ import type { Actor } from "@/lib/authz/types";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
 import type { Connector } from "@/lib/db/schema";
 import {
+	readConnectionsPage,
 	readConnectorsBoard,
 	readConnectorsWithStatus,
 } from "@/lib/rpc/procedures/connectors";
 import { getServiceDb, withScope } from "@/lib/db";
+import { withHiddenConnectors } from "@/lib/connectors/listing";
+import { isTestOrganization } from "@/lib/test-org/is-test-org";
 
 /**
  * A drizzle-ish chain: every builder method returns the chain, and each terminal
@@ -499,6 +509,68 @@ describe("readConnectorsWithStatus", () => {
 		expect(row.token_health).toBe("healthy");
 	});
 
+	describe("which connectors are offered (lib/connectors/listing.ts)", () => {
+		const vault = connector({ id: "c-vault", slug: "vault", name: "HashiCorp Vault", category: "secrets", auth_method: "api_key" });
+		const dockerhub = connector({ id: "c-dh", slug: "dockerhub", name: "Docker Hub", category: "registry", auth_method: "api_key" });
+		const stub = connector({ id: "c-ecr", slug: "ecr-xacct", category: "registry", auth_method: "api_key", status: "coming_soon" });
+		const alibaba = connector({ id: "c-ali", slug: "alibaba", category: "cloud", auth_method: "ram_role" });
+
+		it("drops a row the catalog does not list, a coming-soon stub and a parked cloud; keeps a listed row", async () => {
+			dbh.setQueue([[vault, dockerhub, stub, alibaba], [], [], []]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => r.slug)).toEqual(["dockerhub"]);
+			expect(isTestOrganization).toHaveBeenCalledWith("org-1");
+		});
+
+		it("keeps an unlisted row the organization already connected, so it can be managed", async () => {
+			dbh.setQueue([[vault, dockerhub], [], [], [{ slug: "vault", is_verified: true, scope: "org" }]]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => [r.slug, r.connected])).toEqual([
+				["vault", true],
+				["dockerhub", false],
+			]);
+			// Nothing left to decide, so the test-organization flag is not read.
+			expect(isTestOrganization).not.toHaveBeenCalled();
+		});
+
+		it("keeps the parked cloud for an organization with a configured account on it", async () => {
+			const configured = {
+				id: "ci-ali",
+				name: "Alibaba Cloud (5123)",
+				provider: "alibaba",
+				credentials: { role_arn: "acs:ram::5123:role/x", account_id: "5123" },
+				scope: "org",
+				status: "connected",
+				last_error: null,
+				missing_permissions: [],
+			};
+			dbh.setQueue([[alibaba], [], [configured], []]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => [r.slug, r.connected])).toEqual([["alibaba", true]]);
+		});
+
+		it("shows every active unlisted row to a test organization, and still no stub", async () => {
+			vi.mocked(isTestOrganization).mockResolvedValueOnce(true);
+			dbh.setQueue([[vault, dockerhub, stub, alibaba], [], [], []]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => r.slug)).toEqual(["vault", "dockerhub", "alibaba"]);
+		});
+
+		it("shows an unlisted row the operator setting offers again", async () => {
+			dbh.setQueue([[vault, dockerhub], [], [], []]);
+			const rows = await withHiddenConnectors(["vault"], () => readConnectorsWithStatus());
+			expect(rows.map((r) => r.slug)).toEqual(["vault", "dockerhub"]);
+		});
+
+		it("a logged-out read lists only what the catalog offers, and asks about no organization", async () => {
+			vi.mocked(currentActor).mockRejectedValue(new Error("no session"));
+			dbh.setQueue([[vault, dockerhub, stub]]);
+			const rows = await readConnectorsWithStatus();
+			expect(rows.map((r) => r.slug)).toEqual(["dockerhub"]);
+			expect(isTestOrganization).not.toHaveBeenCalled();
+		});
+	});
+
 	it("falls back to a logged-out catalog (everything disconnected) when no actor", async () => {
 		vi.mocked(currentActor).mockRejectedValue(new Error("no session"));
 		// Only the public catalog query runs when scope is null.
@@ -635,15 +707,12 @@ describe("readConnectorsBoard", () => {
 		});
 	});
 
-	it("answers the filter it is given: matching rows, facets over the UNFILTERED catalog", async () => {
+	it("takes no filter: the catalogue is the same for every view of the page", async () => {
 		const git: Partial<Connector> = { id: "g", slug: "github", name: "GitHub", category: "git", auth_method: "oauth", status: "active", sort_order: 1 };
 		dbh.setQueue([[cloudCatalogRow, git], [], [configuredAws], []]);
-		const board = await readConnectorsBoard(actor, { groups: ["clouds"] });
-		expect(board.view.rows.map((r) => r.slug)).toEqual(["aws"]);
-		expect(board.view.total).toBe(2);
-		// The facet still offers the group the filter excluded — an option never disappears as it is picked.
-		expect(board.view.facets.groups.map((g) => g.value).sort()).toEqual(["clouds", "source"]);
-		expect(board.integrations).toHaveLength(2);
+		const board = await readConnectorsBoard(actor);
+		expect(board.integrations.map((i) => i.slug)).toEqual(["aws", "github"]);
+		expect(board).not.toHaveProperty("view");
 	});
 
 	it("reports canManage=false when the PDP grants neither manage action", async () => {
@@ -675,5 +744,27 @@ describe("readConnectorsBoard", () => {
 	it("a failed read is an error, never an empty board", async () => {
 		dbh.setQueue([new Error("db down")]);
 		await expect(readConnectorsBoard(actor)).rejects.toThrow("db down");
+	});
+
+	describe("readConnectionsPage — the Connectors page's keyset list", () => {
+		const git: Partial<Connector> = { id: "g", slug: "github", name: "GitHub", category: "git", auth_method: "oauth", status: "active", sort_order: 1 };
+
+		it("pages the rows the filter leaves, with facets over the UNFILTERED rows on the first page", async () => {
+			dbh.setQueue([[cloudCatalogRow, git], [], [configuredAws], []]);
+			const page = await readConnectionsPage(actor, { kind: ["source"] }, { limit: 50 });
+			// Nothing on GitHub is connected, so the filter leaves no row — and the Clouds option is still offered.
+			expect(page.rows).toEqual([]);
+			expect(page.facets?.kind).toEqual([{ value: "clouds", count: 1 }]);
+			expect(page.universeEmpty).toBe(false);
+		});
+
+		it("answers the same facets with and without a filter", async () => {
+			dbh.setQueue([[cloudCatalogRow, git], [], [configuredAws], []]);
+			const filtered = await readConnectionsPage(actor, { state: ["attention"] }, { limit: 50 });
+			dbh.setQueue([[cloudCatalogRow, git], [], [configuredAws], []]);
+			const all = await readConnectionsPage(actor, {}, { limit: 50 });
+			expect(filtered.facets).toEqual(all.facets);
+			expect(all.rows.map((r) => r.id)).toEqual([`cloud:${configuredAws.id}`]);
+		});
 	});
 });

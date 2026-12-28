@@ -4,7 +4,7 @@
 import "server-only";
 
 import { presetRange } from "@repo/ui/range";
-import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { JOB_FINISHED_STATUSES, JOB_LOG_SETTLE_MS } from "@/components/jobs/job-log-contract";
 import { ActionRefusal } from "@/lib/actions/result";
@@ -12,12 +12,21 @@ import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import type { Actor, BulkCheck } from "@/lib/authz/types";
 import { deploymentMode } from "@/lib/billing/config";
-import { getServiceDb, withScope } from "@/lib/db";
+import { getServiceDb, type Tx, withScope } from "@/lib/db";
 import { applyApprovals, jobLogs, jobs, projectCluster, projectEnvironments, projects, runners } from "@/lib/db/schema";
+import { buildJobChanges, type ChangeJobRef, type JobChanges } from "@/lib/jobs/changes";
 import { permissionToCancel, rerunRouteOf } from "@/lib/jobs/operation";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
+import { type JobRelated, readJobRelated, readJobRelatedAs } from "@/lib/jobs/related";
+import {
+	findInJobLog,
+	LOG_FIND_MAX_CHARS,
+	LOG_FIND_MIN_CHARS,
+	LOG_WINDOW_MAX_LINES,
+	readJobLogWindow,
+} from "@/lib/jobs/log-reads";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
-import { type JobsFilterQuery, queryJobsPage } from "@/lib/queries/jobs";
+import { type JobsFilterQuery, queryJobsAttention, queryJobsPage } from "@/lib/queries/jobs";
 import {
 	KEYSET_DEFAULT_LIMIT,
 	KEYSET_MAX_LIMIT,
@@ -25,6 +34,7 @@ import {
 	keysetPageInput,
 } from "@/lib/queries/keyset";
 import { query } from "@/lib/rpc/base";
+import { type ApprovalSheet, readApprovalSheet } from "@/lib/rpc/procedures/approvals";
 import { jobsPageInput } from "@/lib/rpc/inputs/jobs";
 
 // THE JOBS DOMAIN'S READS (ADR 0005 D1, #6121). The bodies live here, not in a `"use server"`
@@ -71,6 +81,17 @@ export async function readJobsPage(q: JobsQuery = {}, page: Partial<KeysetPageRe
 }
 
 /**
+ * The jobs that need attention (the page's pinned group, `queryJobsAttention`), under the same
+ * visibility scope and filters as {@link readJobsPage}. Bounded by the rule's candidate cap.
+ */
+export async function readJobsAttention(q: JobsQuery = {}) {
+	const actor = await authorize("view", { type: "job" });
+	const visible = await jobVisibleTo(actor);
+	const { projectId, ...filters } = q;
+	return withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) => queryJobsAttention(tx, { visible, projectId }, filters));
+}
+
+/**
  * One job by id, with its project's name and slug and its environment's name (the joins the list
  * uses), or null when there is no such job visible to the reader.
  */
@@ -101,13 +122,18 @@ export async function readJob(jobId: string) {
 }
 
 /**
- * The request to deploy or destroy from a reviewed plan, as the plan's own page shows it: what was
- * asked for, where the request stands, and until when a person can still decide it. The requester's
- * note is deliberately not here — it is untrusted text and this page has no use for it.
+ * The request to deploy or destroy from a reviewed plan, as the plan's page and the deploy it started
+ * show it: what was asked for, where the request stands, and until when a person can still decide it.
+ * Who asked, the requester's note and who decided are the Approval tab's own read
+ * (`jobs.approvalReview`), which only that tab pays for.
  */
 export interface JobApproval {
 	/** The request's id: the approvals page opens its decision sheet from it (`approvalsPath`). */
 	id: string;
+	/** The reviewed plan the request is for. */
+	plan_job_id: string | null;
+	/** The plan file's SHA-256 the run is bound to (seam S0). A digest, not a secret: the agent shows it too. */
+	plan_sha256: string;
 	operation: (typeof applyApprovals.$inferSelect)["operation"];
 	status: (typeof applyApprovals.$inferSelect)["status"];
 	requested_at: string;
@@ -129,6 +155,8 @@ export interface JobControls {
 	rerun: boolean;
 	/** `applyPlan`: `deploy` on the plan's project. */
 	deploy: boolean;
+	/** `planEnvironmentAction` from a drift check ("to put it back, re-plan"): `plan` on its project. */
+	plan: boolean;
 }
 
 /**
@@ -162,18 +190,23 @@ async function readJobControls(
 			? [{ action: "deploy", resource: { type: "project", id: job.project_id } }]
 			: null;
 
-	const groups = [cancelChecks, rerunChecks, deployChecks];
+	const planChecks: BulkCheck[] | null =
+		job.job_type === "DETECT_DRIFT" && job.project_id !== null && job.environment_id !== null
+			? [{ action: "plan", resource: { type: "project", id: job.project_id } }]
+			: null;
+
+	const groups = [cancelChecks, rerunChecks, deployChecks, planChecks];
 	const checks = groups.flatMap((group) => group ?? []);
 	const decisions = checks.length === 0 ? [] : await getPdp().bulkCheck(actor, checks);
 	// The decisions come back in the order asked; each group takes as many as it asked.
 	let next = 0;
-	const [cancel, rerun, deploy] = groups.map((group) => {
+	const [cancel, rerun, deploy, plan] = groups.map((group) => {
 		if (group === null) return false;
 		const answers = decisions.slice(next, next + group.length);
 		next += group.length;
 		return answers.length === group.length && answers.every((decision) => decision.allowed);
 	});
-	return { cancel: cancel === true, rerun: rerun === true, deploy: deploy === true };
+	return { cancel: cancel === true, rerun: rerun === true, deploy: deploy === true, plan: plan === true };
 }
 
 /**
@@ -238,6 +271,7 @@ export async function readJobDetail(jobId: string) {
 				project_name: projects.project_name,
 				project_slug: projects.slug,
 				environment_name: projectEnvironments.name,
+				environment_stage: projectEnvironments.stage,
 				runner_name: runners.name,
 				cluster_id: projectCluster.id,
 			})
@@ -263,35 +297,7 @@ export async function readJobDetail(jobId: string) {
 			.where(and(eq(jobs.id, jobId), visible))
 			.limit(1);
 		if (!row) return null;
-		let approval: JobApproval | null = null;
-		if (row.job.job_type === "PLAN" && row.job.status === "SUCCESS") {
-			// Reached only for a job the reader may see; the approval rows follow their plan (RLS).
-			const [request] = await tx
-				.select({
-					id: applyApprovals.id,
-					operation: applyApprovals.operation,
-					status: applyApprovals.status,
-					created_at: applyApprovals.created_at,
-					expires_at: applyApprovals.expires_at,
-					decided_at: applyApprovals.decided_at,
-					consumed_job_id: applyApprovals.consumed_job_id,
-				})
-				.from(applyApprovals)
-				.where(eq(applyApprovals.plan_job_id, jobId))
-				.orderBy(desc(applyApprovals.created_at))
-				.limit(1);
-			if (request) {
-				approval = {
-					id: request.id,
-					operation: request.operation,
-					status: request.status,
-					requested_at: request.created_at.toISOString(),
-					expires_at: request.expires_at.toISOString(),
-					decided_at: request.decided_at?.toISOString() ?? null,
-					consumed_job_id: request.consumed_job_id,
-				};
-			}
-		}
+		const approval = await readJobApprovalOf(tx, row.job);
 		return { row, approval };
 	});
 	if (found === null) return null;
@@ -303,11 +309,87 @@ export async function readJobDetail(jobId: string) {
 		project_name: found.row.project_name ?? null,
 		project_slug: found.row.project_slug ?? null,
 		environment_name: found.row.environment_name ?? null,
+		environment_stage: found.row.environment_stage ?? null,
 		cluster_id: found.row.cluster_id ?? null,
 		runner,
 		approval: found.approval,
 		can,
 	};
+}
+
+/**
+ * The approval request a job carries (Jobs S2): a succeeded plan reads the newest request made from
+ * it; a deploy or destroy reads the request it consumed; every other job reads null without a query.
+ * Call it only for a job the reader may see; the approval rows follow their plan (RLS).
+ */
+export async function readJobApprovalOf(
+	tx: Tx,
+	job: { id: string; job_type: string; status: string; approval_id: string | null },
+): Promise<JobApproval | null> {
+	const requestOf =
+		job.job_type === "PLAN" && job.status === "SUCCESS"
+			? eq(applyApprovals.plan_job_id, job.id)
+			: job.approval_id
+				? eq(applyApprovals.id, job.approval_id)
+				: null;
+	if (!requestOf) return null;
+	const [request] = await tx
+		.select({
+			id: applyApprovals.id,
+			plan_job_id: applyApprovals.plan_job_id,
+			plan_sha256: applyApprovals.plan_sha256,
+			operation: applyApprovals.operation,
+			status: applyApprovals.status,
+			created_at: applyApprovals.created_at,
+			expires_at: applyApprovals.expires_at,
+			decided_at: applyApprovals.decided_at,
+			consumed_job_id: applyApprovals.consumed_job_id,
+		})
+		.from(applyApprovals)
+		.where(requestOf)
+		.orderBy(desc(applyApprovals.created_at))
+		.limit(1);
+	if (!request) return null;
+	return {
+		id: request.id,
+		plan_job_id: request.plan_job_id,
+		plan_sha256: request.plan_sha256,
+		operation: request.operation,
+		status: request.status,
+		requested_at: request.created_at.toISOString(),
+		expires_at: request.expires_at.toISOString(),
+		decided_at: request.decided_at?.toISOString() ?? null,
+		consumed_job_id: request.consumed_job_id,
+	};
+}
+
+/**
+ * What surrounds a job, for a reader outside the page (`alethia jobs get`, the remote MCP's
+ * `get_resource`): its related jobs (`readJobRelatedAs`: the plan → deploy → drift chain, the re-run
+ * lineage, the typical duration, design writes since) and its approval request
+ * ({@link readJobApprovalOf}). Null when the job is not visible to `actor`. Read-only: nothing here
+ * decides a request.
+ */
+export async function readJobConnectionsAs(
+	actor: Actor,
+	jobId: string,
+): Promise<{ related: JobRelated; approval: JobApproval | null } | null> {
+	const visible = await jobVisibleTo(actor);
+	const found = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
+		const [job] = await tx
+			.select({ id: jobs.id, job_type: jobs.job_type, status: jobs.status, approval_id: jobs.approval_id })
+			.from(jobs)
+			.where(and(eq(jobs.id, jobId), visible))
+			.limit(1);
+		return job ? { approval: await readJobApprovalOf(tx, job) } : null;
+	});
+	if (found === null) return null;
+	return { related: await readJobRelatedAs(actor, jobId), approval: found.approval };
+}
+
+/** {@link readJobConnectionsAs} for the console session's actor. */
+export async function readJobConnections(jobId: string) {
+	return readJobConnectionsAs(await authorize("view", { type: "job", id: jobId }), jobId);
 }
 
 /** A job as the detail page reads it (see {@link readJobDetail}). */
@@ -345,6 +427,91 @@ export async function readPlanResult(jobId: string) {
 			.limit(1);
 		if (!row) throw jobNotFound();
 		return row;
+	});
+}
+
+/** A job row as a link target: its id, status and when it was created. */
+function jobRef(row: { id: string; status: string; created_at: Date | null } | undefined): ChangeJobRef | null {
+	return row ? { id: row.id, status: row.status, created_at: row.created_at?.toISOString() ?? null } : null;
+}
+
+/**
+ * What a job's Changes tab shows (lib/jobs/changes.ts), built here so the client receives the
+ * answer and never the stored plan document. A deploy or destroy reads the plan it carried out; a
+ * plan reads the newest deploy or destroy that carried it out; a drift check reads the
+ * environment's last successful deploy before it. Each of those is read under the same
+ * visibility predicate as the job, so a linked job the reader may not see is simply absent.
+ * Refuses (not-found) a job the reader cannot see.
+ */
+export async function readJobChanges(jobId: string): Promise<JobChanges> {
+	const actor = await authorize("view", { type: "job", id: jobId });
+	const visible = await jobVisibleTo(actor);
+	return withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
+		const [job] = await tx
+			.select({
+				id: jobs.id,
+				job_type: jobs.job_type,
+				status: jobs.status,
+				destroy_plan: jobs.destroy_plan,
+				plan_job_id: jobs.plan_job_id,
+				environment_id: jobs.environment_id,
+				created_at: jobs.created_at,
+				execution_metadata: jobs.execution_metadata,
+			})
+			.from(jobs)
+			.where(and(eq(jobs.id, jobId), visible))
+			.limit(1);
+		if (!job) throw jobNotFound();
+		const ref = { id: jobs.id, status: jobs.status, created_at: jobs.created_at };
+
+		let plan: { id: string; status: string; created_at: string | null; execution_metadata: unknown } | null = null;
+		if ((job.job_type === "DEPLOY" || job.job_type === "DESTROY") && job.plan_job_id) {
+			const [row] = await tx
+				.select({ ...ref, execution_metadata: jobs.execution_metadata })
+				.from(jobs)
+				.where(and(eq(jobs.id, job.plan_job_id), visible))
+				.limit(1);
+			if (row) {
+				plan = {
+					id: row.id,
+					status: row.status,
+					created_at: row.created_at?.toISOString() ?? null,
+					execution_metadata: row.execution_metadata,
+				};
+			}
+		}
+
+		let appliedBy: ChangeJobRef | null = null;
+		if (job.job_type === "PLAN" && job.status === "SUCCESS") {
+			const [row] = await tx
+				.select(ref)
+				.from(jobs)
+				.where(and(eq(jobs.plan_job_id, job.id), inArray(jobs.job_type, ["DEPLOY", "DESTROY"]), visible))
+				.orderBy(desc(jobs.created_at))
+				.limit(1);
+			appliedBy = jobRef(row);
+		}
+
+		let baseline: ChangeJobRef | null = null;
+		if (job.job_type === "DETECT_DRIFT" && job.status === "SUCCESS" && job.environment_id && job.created_at) {
+			const [row] = await tx
+				.select(ref)
+				.from(jobs)
+				.where(
+					and(
+						eq(jobs.environment_id, job.environment_id),
+						eq(jobs.job_type, "DEPLOY"),
+						eq(jobs.status, "SUCCESS"),
+						lt(jobs.created_at, job.created_at),
+						visible,
+					),
+				)
+				.orderBy(desc(jobs.created_at))
+				.limit(1);
+			baseline = jobRef(row);
+		}
+
+		return buildJobChanges({ job, plan, appliedBy, baseline });
 	});
 }
 
@@ -461,12 +628,41 @@ export function toJobsQuery(input: JobsPageFilters, now: Date = new Date()): Job
  * The readers the procedures below serve. The handlers call THROUGH this object, so a test of the
  * transport (tests/lib/rpc/route.test.ts) can stand in for the database without replacing the module.
  */
+/** What the Approval tab reads for a job's request (Jobs S2, S5). */
+export interface JobApprovalReview {
+	/** The request as Approvals' decision sheet reads it, and what the reader may do with it. */
+	sheet: ApprovalSheet;
+	/** The organization's approval window in minutes: how long the request was open for. */
+	window_minutes: number;
+}
+
+/**
+ * The Approval tab's read for job `jobId`: the request the job is about (its plan's newest, or the one
+ * a deploy consumed), through the same sheet Approvals decides with. Null when the job is not visible
+ * or has no request.
+ */
+async function readJobApprovalReview(jobId: string): Promise<JobApprovalReview | null> {
+	const job = await readJobDetail(jobId);
+	if (!job?.approval) return null;
+	const sheet = await readApprovalSheet(job.approval.id);
+	if (!sheet) return null;
+	const { approval } = sheet;
+	const window_minutes = Math.round((new Date(approval.expires_at).getTime() - new Date(approval.created_at).getTime()) / 60_000);
+	// Who can decide it rides on the sheet (`deciders`), asked once, as Approvals asks it.
+	return { sheet, window_minutes };
+}
+
 export const jobsReaders = {
 	page: readJobsPage,
 	detail: readJobDetail,
 	status: readJobStatus,
 	planResult: readPlanResult,
+	changes: readJobChanges,
 	logsHead: readJobLogsHead,
+	logFind: findInJobLog,
+	logWindow: readJobLogWindow,
+	approvalReview: readJobApprovalReview,
+	related: readJobRelated,
 	project: readProjectJobs,
 };
 
@@ -489,8 +685,22 @@ export const jobsRouter = {
 	status: query.input(byJob).handler(({ input }) => jobsReaders.status(input.id)),
 	/** A plan/deploy job's outcome. */
 	planResult: query.input(byJob).handler(({ input }) => jobsReaders.planResult(input.id)),
+	/** What a job's Changes tab shows: its resources, apply states, cost and checks, or its drift. */
+	changes: query.input(byJob).handler(({ input }) => jobsReaders.changes(input.id)),
 	/** The head of a job's log, for first paint. */
 	logsHead: query.input(byJob).handler(({ input }) => jobsReaders.logsHead(input.id)),
+	/** The numbers of the log lines that contain a text, over the whole log (Jobs S7). */
+	logFind: query
+		.input(byJob.extend({ text: z.string().trim().min(LOG_FIND_MIN_CHARS).max(LOG_FIND_MAX_CHARS) }))
+		.handler(({ input }) => jobsReaders.logFind(input.id, input.text)),
+	/** Up to 2,000 log lines from a line number on (Jobs S7). */
+	logWindow: query
+		.input(byJob.extend({ from: z.number().int().min(1), limit: z.number().int().min(1).max(LOG_WINDOW_MAX_LINES).default(LOG_WINDOW_MAX_LINES) }))
+		.handler(({ input }) => jobsReaders.logWindow(input.id, input.from, input.limit)),
+	/** The request a job is about, as the Approval tab shows it, with who can decide it (Jobs S2, S5). */
+	approvalReview: query.input(byJob).handler(({ input }) => jobsReaders.approvalReview(input.id)),
+	/** A job's plan → deploy → drift chain, its re-run lineage and its kind's typical run time (Jobs S9, S11). */
+	related: query.input(byJob).handler(({ input }) => jobsReaders.related(input.id)),
 	/** One project's jobs. */
 	project: query
 		.input(z.object({ projectId: z.uuid() }))

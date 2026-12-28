@@ -48,7 +48,7 @@ func govAnsweredTTY(t *testing.T) {
 // govAnsweredChannels is the org's channels for the tests below.
 func govAnsweredChannels() []api.Channel {
 	return []api.Channel{
-		{ID: "ch1", Name: "Ops Slack", Type: "slack", IsVerified: true, Enabled: true},
+		{ID: "ch1", Name: "Ops on-call", Type: "webhook", IsVerified: true, Enabled: true},
 		{ID: "ch2", Name: "On-call", Type: "pagerduty", Enabled: true},
 	}
 }
@@ -56,11 +56,11 @@ func govAnsweredChannels() []api.Channel {
 // govAnsweredResetChannelFlags restores the channel-create flag globals, which the resolver reads.
 func govAnsweredResetChannelFlags(t *testing.T) {
 	t.Helper()
-	pt, pr, pu, ps, pk := channelType, channelRecipients, channelURL, channelSigningSecret, channelRoutingKey
+	pt, pr, pu, pk := channelType, channelRecipients, channelURL, channelRoutingKey
 	t.Cleanup(func() {
-		channelType, channelRecipients, channelURL, channelSigningSecret, channelRoutingKey = pt, pr, pu, ps, pk
+		channelType, channelRecipients, channelURL, channelRoutingKey = pt, pr, pu, pk
 	})
-	channelType, channelRecipients, channelURL, channelSigningSecret, channelRoutingKey = "", nil, "", "", ""
+	channelType, channelRecipients, channelURL, channelRoutingKey = "", nil, "", ""
 }
 
 // ── channels create ───────────────────────────────────────────────────────────────────────────
@@ -75,18 +75,18 @@ func TestGovAnswered_ChannelCreateFormFillsTheDraft(t *testing.T) {
 	govAnsweredTTY(t)
 	govAnsweredResetChannelFlags(t)
 
-	// Form 1: the name, then the type select moved down once (webhook → email).
+	// Form 1: the name, then the type select moved down once (email → webhook).
 	// Form 2: the destination question the chosen type has.
-	name := authFormType("On-call mail")
+	name := authFormType("Ops hook")
 	name = authFormKey(name, tea.KeyEnter, tea.KeyDown, tea.KeyEnter)
-	recipients := authFormType("sre@example.com, lead@example.com")
-	recipients = authFormKey(recipients, tea.KeyEnter)
+	url := authFormType("https://hooks.example.com/alethia")
+	url = authFormKey(url, tea.KeyEnter)
 	scripts := authFormAnswer(t,
 		&authFormScript{keys: name},
-		&authFormScript{keys: recipients},
+		&authFormScript{keys: url},
 	)
 
-	draft, err := resolveChannelDraft(nil, channelSecrets{})
+	draft, err := resolveChannelDraft(nil, "")
 	if err != nil {
 		t.Fatalf("resolveChannelDraft: %v", err)
 	}
@@ -95,23 +95,23 @@ func TestGovAnswered_ChannelCreateFormFillsTheDraft(t *testing.T) {
 			t.Errorf("form #%d never opened", i+1)
 		}
 	}
-	if draft.Name != "On-call mail" {
+	if draft.Name != "Ops hook" {
 		t.Errorf("Name = %q, want the typed name", draft.Name)
 	}
-	if draft.Type != "email" {
-		t.Errorf("Type = %q, want the SECOND option (email) — a select left on its first option "+
+	if draft.Type != "webhook" {
+		t.Errorf("Type = %q, want the SECOND option (webhook) — a select left on its first option "+
 			"would also read as bound", draft.Type)
 	}
-	if len(draft.Recipients) != 2 || draft.Recipients[0] != "sre@example.com" {
-		t.Errorf("Recipients = %v, want both addresses split out of one answer", draft.Recipients)
+	// The destination question asked was the URL one. A form that had asked for recipients would
+	// leave URL empty, and the create would be refused by the server.
+	if draft.URL != "https://hooks.example.com/alethia" {
+		t.Errorf("URL = %q, want the typed URL", draft.URL)
 	}
-	// The destination question asked was the EMAIL one. A form that had asked for a URL would
-	// leave URL set and Recipients empty, and the create would be refused by the server.
-	if draft.URL != "" || draft.RoutingKey != "" {
-		t.Errorf("an email channel picked up a non-email destination: %+v", draft)
+	if len(draft.Recipients) != 0 || draft.RoutingKey != "" {
+		t.Errorf("a webhook channel picked up a non-URL destination: %+v", draft)
 	}
-	if _, ok := draft.config()["recipients"]; !ok {
-		t.Errorf("the payload carries no recipients: %v", draft.config())
+	if _, ok := draft.config()["url"]; !ok {
+		t.Errorf("the payload carries no url: %v", draft.config())
 	}
 }
 
@@ -124,23 +124,23 @@ func TestGovAnswered_ChannelCreateFormFillsTheDraft(t *testing.T) {
 func TestGovAnswered_ChannelCreateAsksOnlyForWhatIsMissing(t *testing.T) {
 	govAnsweredTTY(t)
 	govAnsweredResetChannelFlags(t)
-	channelType = "slack"
-	channelURL = "https://hooks.slack.com/services/XXX"
+	channelType = "teams"
+	channelURL = "https://hooks.example.com/teams"
 
-	keys := authFormKey(authFormType("Ops Slack"), tea.KeyEnter)
+	keys := authFormKey(authFormType("Ops Teams"), tea.KeyEnter)
 	scripts := authFormAnswer(t, &authFormScript{keys: keys})
 
-	draft, err := resolveChannelDraft(nil, channelSecrets{})
+	draft, err := resolveChannelDraft(nil, "")
 	if err != nil {
 		t.Fatalf("resolveChannelDraft: %v", err)
 	}
 	if !scripts[0].ran {
 		t.Error("the name question never opened")
 	}
-	if draft.Name != "Ops Slack" || draft.Type != "slack" {
+	if draft.Name != "Ops Teams" || draft.Type != "teams" {
 		t.Errorf("draft = %+v, want the typed name and the flagged type", draft)
 	}
-	if draft.URL != "https://hooks.slack.com/services/XXX" {
+	if draft.URL != "https://hooks.example.com/teams" {
 		t.Errorf("the flagged URL was lost: %+v", draft)
 	}
 }
@@ -155,7 +155,7 @@ func TestGovAnswered_ChannelCreateNameFromThePositionalOpensNoNameQuestion(t *te
 	keys := authFormKey(authFormType("R0UT1NGKEY"), tea.KeyEnter)
 	authFormAnswer(t, &authFormScript{keys: keys})
 
-	draft, err := resolveChannelDraft([]string{"PD"}, channelSecrets{})
+	draft, err := resolveChannelDraft([]string{"PD"}, "")
 	if err != nil {
 		t.Fatalf("resolveChannelDraft: %v", err)
 	}
@@ -171,17 +171,17 @@ func TestGovAnswered_ChannelCreateNameFromThePositionalOpensNoNameQuestion(t *te
 func TestGovAnswered_ChannelCreateWebhookAsksForAURL(t *testing.T) {
 	govAnsweredTTY(t)
 	govAnsweredResetChannelFlags(t)
-	channelType = "discord"
+	channelType = "mattermost"
 
-	keys := authFormKey(authFormType("https://discord.example/hook"), tea.KeyEnter)
+	keys := authFormKey(authFormType("https://chat.example/hooks/abc"), tea.KeyEnter)
 	authFormAnswer(t, &authFormScript{keys: keys})
 
-	draft, err := resolveChannelDraft([]string{"Chat"}, channelSecrets{})
+	draft, err := resolveChannelDraft([]string{"Chat"}, "")
 	if err != nil {
 		t.Fatalf("resolveChannelDraft: %v", err)
 	}
-	if draft.URL != "https://discord.example/hook" {
-		t.Errorf("a discord channel was not asked for a URL: %+v", draft)
+	if draft.URL != "https://chat.example/hooks/abc" {
+		t.Errorf("a mattermost channel was not asked for a URL: %+v", draft)
 	}
 }
 
@@ -191,14 +191,14 @@ func TestGovAnswered_ChannelCreateScriptedNamesTheMissingValue(t *testing.T) {
 	hygCliConfirmSetNoInput(t, true)
 	govAnsweredResetChannelFlags(t)
 
-	if _, err := resolveChannelDraft(nil, channelSecrets{}); err != errChannelNameRequired {
+	if _, err := resolveChannelDraft(nil, ""); err != errChannelNameRequired {
 		t.Errorf("no name scripted: got %v, want errChannelNameRequired", err)
 	}
-	if _, err := resolveChannelDraft([]string{"n"}, channelSecrets{}); err != errChannelTypeRequired {
+	if _, err := resolveChannelDraft([]string{"n"}, ""); err != errChannelTypeRequired {
 		t.Errorf("no type scripted: got %v, want errChannelTypeRequired", err)
 	}
 	channelType = "email"
-	_, err := resolveChannelDraft([]string{"n"}, channelSecrets{})
+	_, err := resolveChannelDraft([]string{"n"}, "")
 	if err == nil || !strings.Contains(err.Error(), "--recipient") {
 		t.Errorf("no destination scripted: got %v, want the email destination refusal", err)
 	}
@@ -209,18 +209,22 @@ func TestGovAnswered_ChannelCreateScriptedNamesTheMissingValue(t *testing.T) {
 func TestGovAnswered_ChannelCreateFullyFlaggedAsksNothing(t *testing.T) {
 	govAnsweredTTY(t)
 	govAnsweredResetChannelFlags(t)
-	channelType = "slack"
+	channelType = "webhook"
 	channelURL = "https://x/y"
 
 	// No scripts: authFormAnswer reports any form that opens.
 	authFormAnswer(t)
 
-	draft, err := resolveChannelDraft([]string{"Ops"}, channelSecrets{SigningSecret: "s3cr3t"})
+	draft, err := resolveChannelDraft([]string{"Ops"}, "")
 	if err != nil {
 		t.Fatalf("resolveChannelDraft: %v", err)
 	}
-	if draft.config()["signing_secret"] != "s3cr3t" {
-		t.Errorf("the signing secret did not reach the payload: %v", draft.config())
+	if draft.config()["url"] != "https://x/y" {
+		t.Errorf("the URL did not reach the payload: %v", draft.config())
+	}
+	// The signing secret is the server's to generate; the payload never carries one.
+	if _, ok := draft.config()["signing_secret"]; ok {
+		t.Errorf("the payload carries a signing secret: %v", draft.config())
 	}
 }
 
@@ -229,12 +233,12 @@ func TestGovAnswered_ChannelCreateFullyFlaggedAsksNothing(t *testing.T) {
 // govAnsweredResetAlertFlags restores the alert-create flag globals.
 func govAnsweredResetAlertFlags(t *testing.T) {
 	t.Helper()
-	pe, pc, ps := alertEventPatterns, alertChannelRefs, alertSeverity
-	t.Cleanup(func() { alertEventPatterns, alertChannelRefs, alertSeverity = pe, pc, ps })
-	alertEventPatterns, alertChannelRefs, alertSeverity = nil, nil, "warning"
+	pe, pc, ps, pt := alertEventPatterns, alertChannelRefs, alertSeverity, alertThrottle
+	t.Cleanup(func() { alertEventPatterns, alertChannelRefs, alertSeverity, alertThrottle = pe, pc, ps, pt })
+	alertEventPatterns, alertChannelRefs, alertSeverity, alertThrottle = nil, nil, "warning", defaultAlertThrottleSeconds
 }
 
-// TestGovAnswered_AlertCreateFormFillsTheDraft drives all four questions, including the
+// TestGovAnswered_AlertCreateFormFillsTheDraft drives all five questions, including the
 // multi-select over the org's channels.
 //
 // The multi-select is toggled with a SPACE on the second option, so the assertion distinguishes
@@ -247,7 +251,7 @@ func TestGovAnswered_AlertCreateFormFillsTheDraft(t *testing.T) {
 
 	keys := authFormType("Job failures")
 	keys = authFormKey(keys, tea.KeyEnter)
-	keys = append(keys, authFormType("system.job.failed, authz.*.denied")...)
+	keys = append(keys, authFormType("system.deploy.failed, authz.*.denied")...)
 	keys = authFormKey(keys, tea.KeyEnter)
 	// The multi-select: move to the second channel, toggle it, move on.
 	keys = authFormKey(keys, tea.KeyDown)
@@ -255,6 +259,10 @@ func TestGovAnswered_AlertCreateFormFillsTheDraft(t *testing.T) {
 	keys = authFormKey(keys, tea.KeyEnter)
 	// The severity select: move down twice (info → warning → critical).
 	keys = authFormKey(keys, tea.KeyDown, tea.KeyDown, tea.KeyEnter)
+	// The throttle: clear the default and type 60.
+	keys = authFormKey(keys, tea.KeyBackspace, tea.KeyBackspace, tea.KeyBackspace)
+	keys = append(keys, authFormType("60")...)
+	keys = authFormKey(keys, tea.KeyEnter)
 	authFormAnswer(t, &authFormScript{keys: keys})
 
 	draft, err := resolveAlertDraft(c, alertsCreateCmd, nil)
@@ -273,6 +281,9 @@ func TestGovAnswered_AlertCreateFormFillsTheDraft(t *testing.T) {
 	if draft.Severity != "critical" {
 		t.Errorf("Severity = %q, want critical (two moves down the generated set)", draft.Severity)
 	}
+	if draft.ThrottleSeconds != 60 {
+		t.Errorf("ThrottleSeconds = %d, want the typed 60", draft.ThrottleSeconds)
+	}
 	if _, err := canonicalOneOf("severity", draft.Severity, alertSeverityNames()); err != nil {
 		t.Errorf("the form produced a severity the server would refuse: %v", err)
 	}
@@ -283,8 +294,8 @@ func TestGovAnswered_AlertCreateFormFillsTheDraft(t *testing.T) {
 func TestGovAnswered_AlertCreateResolvesChannelNamesFromTheFlag(t *testing.T) {
 	hygCliConfirmSetNoInput(t, true)
 	govAnsweredResetAlertFlags(t)
-	alertEventPatterns = []string{"system.job.failed"}
-	alertChannelRefs = []string{"Ops Slack", "ch2"}
+	alertEventPatterns = []string{"system.deploy.failed"}
+	alertChannelRefs = []string{"Ops on-call", "ch2"}
 	c := &fakeClient{channels: govAnsweredChannels()}
 
 	draft, err := resolveAlertDraft(c, alertsCreateCmd, []string{"Job failures"})
@@ -299,6 +310,9 @@ func TestGovAnswered_AlertCreateResolvesChannelNamesFromTheFlag(t *testing.T) {
 	// alert_severity enum would refuse.
 	if draft.Severity != "warning" {
 		t.Errorf("Severity = %q, want the flag default", draft.Severity)
+	}
+	if draft.ThrottleSeconds != defaultAlertThrottleSeconds {
+		t.Errorf("ThrottleSeconds = %d, want the flag default", draft.ThrottleSeconds)
 	}
 }
 
@@ -321,7 +335,7 @@ func TestGovAnswered_AlertCreateResolvesChannelNamesFromTheFlag(t *testing.T) {
 func TestGovAnswered_AlertSeverityReachesTheDraftCanonical(t *testing.T) {
 	hygCliConfirmSetNoInput(t, true)
 	govAnsweredResetAlertFlags(t)
-	alertEventPatterns = []string{"system.job.failed"}
+	alertEventPatterns = []string{"system.deploy.failed"}
 	alertChannelRefs = []string{"ch2"}
 	c := &fakeClient{channels: govAnsweredChannels()}
 
@@ -724,7 +738,7 @@ func TestGovAnswered_AbandonedFormsAreReportedNotIgnored(t *testing.T) {
 	runHuhForm = func(...*huh.Group) error { return huh.ErrUserAborted }
 	t.Cleanup(func() { runHuhForm = prev })
 
-	if _, err := resolveChannelDraft(nil, channelSecrets{}); err == nil {
+	if _, err := resolveChannelDraft(nil, ""); err == nil {
 		t.Error("an abandoned channel form produced a draft")
 	}
 	if _, err := resolveGovRef(channelSelect, govRefsFromChannels(govAnsweredChannels()), nil); err == nil {
@@ -749,7 +763,7 @@ func TestGovAnswered_AbandonedDestinationAndAlertFormsAreReported(t *testing.T) 
 	runHuhForm = func(...*huh.Group) error { return huh.ErrUserAborted }
 	t.Cleanup(func() { runHuhForm = prev })
 
-	for _, channelType := range []string{"email", "pagerduty", "slack"} {
+	for _, channelType := range []string{"email", "pagerduty", "webhook"} {
 		t.Run("destination/"+channelType, func(t *testing.T) {
 			govAnsweredTTY(t)
 			if _, err := askChannelDestination(channelDraft{Name: "n", Type: channelType}); err == nil {
@@ -793,12 +807,13 @@ func TestGovAnswered_AlertFormKeepsAFlaggedSeverity(t *testing.T) {
 		_ = f.Value.Set(f.DefValue)
 		f.Changed = false
 	})
-	alertEventPatterns = []string{"system.job.failed"}
+	alertEventPatterns = []string{"system.deploy.failed"}
 	alertChannelRefs = []string{"ch1"}
 	c := &fakeClient{channels: govAnsweredChannels()}
 
-	// Only the NAME is missing, so exactly one question may open.
-	keys := authFormKey(authFormType("Job failures"), tea.KeyEnter)
+	// Only the NAME is missing, so exactly one form may open: the name, and the throttle that
+	// rides along because --throttle was not passed (Enter keeps its default).
+	keys := authFormKey(authFormType("Job failures"), tea.KeyEnter, tea.KeyEnter)
 	authFormAnswer(t, &authFormScript{keys: keys})
 
 	draft, err := resolveAlertDraft(c, alertsCreateCmd, nil)
@@ -822,7 +837,7 @@ func TestGovAnswered_AnEmptyAnswerIsStillAMissingValue(t *testing.T) {
 	c := &fakeClient{channels: govAnsweredChannels()}
 
 	// Enter through every question, typing nothing and toggling no channel.
-	keys := authFormKey(nil, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	keys := authFormKey(nil, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
 	authFormAnswer(t, &authFormScript{keys: keys})
 
 	_, err := resolveAlertDraft(c, alertsCreateCmd, nil)

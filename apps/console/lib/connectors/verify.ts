@@ -11,6 +11,13 @@
 // endpoints. Connectors whose endpoint is customer-internal (e.g. Vault) are NOT
 // verified here; their credential is validated on the runner (inside the customer
 // network) at provision time, like grafana.
+//
+// The same holds for the registries and chart repositories a customer hosts themselves —
+// "Other registry" (generic-cr), "Helm repository" (helm-https) and "OCI chart registry"
+// (oci-generic-cr). Their host is not even part of the credential: it is set per project on the
+// canvas node (provider_config.registry_url / repo_url / registry_host), so at connect time there is
+// no host to check, and checking one would mean calling an address the user chose. Their username
+// and password are checked by the runner when it first pulls with them.
 
 export interface VerifyResult {
 	ok: boolean;
@@ -36,6 +43,7 @@ const DATADOG_SITES = new Set([
 // The ONLY hosts the console may call. Anything else fails closed in timedFetch.
 const ALLOWED_HOSTS: ReadonlySet<string> = new Set<string>([
 	"api.cloudflare.com",
+	"api.github.com",
 	"hub.docker.com",
 	...Array.from(DATADOG_SITES, (s) => `api.${s}`),
 ]);
@@ -90,6 +98,47 @@ const VERIFIERS: Record<string, Verifier> = {
 		return { ok: false, message: `Docker Hub rejected the credentials (HTTP ${res.status}).` };
 	},
 
+	/**
+	 * GitHub Container Registry: ghcr.io accepts only a classic personal access token, and pulls
+	 * need its read:packages scope. GitHub reports a classic token's scopes in X-OAuth-Scopes on
+	 * any authenticated API call, so one GET of the fixed /user endpoint answers all three
+	 * questions: does the token work, does it belong to the username given (the pull secret sends
+	 * both), and can it read packages. write:packages implies read:packages.
+	 */
+	ghcr: async (f) => {
+		const res = await timedFetch("https://api.github.com/user", {
+			headers: {
+				Authorization: `Bearer ${f.password ?? ""}`,
+				Accept: "application/vnd.github+json",
+				"X-GitHub-Api-Version": "2022-11-28",
+			},
+		});
+		if (!res.ok) {
+			return { ok: false, message: `GitHub rejected the token (HTTP ${res.status}).` };
+		}
+		const scopesHeader = res.headers.get("x-oauth-scopes");
+		if (scopesHeader === null) {
+			return {
+				ok: false,
+				message:
+					"GitHub Container Registry needs a classic personal access token with the read:packages scope; this token is not one.",
+			};
+		}
+		const scopes = new Set(scopesHeader.split(",").map((s) => s.trim()));
+		if (!scopes.has("read:packages") && !scopes.has("write:packages")) {
+			return { ok: false, message: "The token works, but it lacks the read:packages scope." };
+		}
+		const body: unknown = await res.json();
+		const login =
+			typeof body === "object" && body !== null && "login" in body && typeof body.login === "string"
+				? body.login
+				: "";
+		if (login.toLowerCase() !== (f.username ?? "").trim().toLowerCase()) {
+			return { ok: false, message: "The token belongs to a different GitHub user than the username given." };
+		}
+		return { ok: true };
+	},
+
 	/** Datadog API key validation — site is allowlisted so the host stays fixed. */
 	datadog: async (f) => {
 		const site = (f.site || "datadoghq.com").trim().toLowerCase();
@@ -110,8 +159,9 @@ const VERIFIERS: Record<string, Verifier> = {
 
 /**
  * Verifies a credential for a connector slug. Providers with no registered
- * verifier (vault, grafana) are accepted optimistically — a bad
- * credential surfaces at provision time instead.
+ * verifier (vault, grafana, and the self-hosted registries and chart repositories
+ * named at the top of this file) are accepted optimistically — a bad credential
+ * surfaces at provision time instead.
  */
 export async function verifyConnectorCredential(
 	slug: string,

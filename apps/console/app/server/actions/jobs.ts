@@ -7,6 +7,7 @@
 // what stays here is the unfiltered list the shell reads, and the writes.
 
 import { z } from "zod";
+import type { JobRerunAuditChanges } from "@/types/jsonb.types";
 import { tryPlanProject, tryProvisionProject } from "@/app/server/actions/projects";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
@@ -16,6 +17,7 @@ import { projectOrgRefusal } from "@/lib/projects/project-org";
 import { withScope } from "@/lib/db";
 import { ENV_TRANSITIONS, EnvStateConflictError } from "@/lib/db/env-status";
 import {
+	auditLog,
 	cloudIdentities,
 	jobs,
 	projectEnvironments,
@@ -26,9 +28,13 @@ import { assertJobQuotaAllowed } from "@/lib/billing/job-quota";
 import { assertUsageAllowed, UsageLimitError } from "@/lib/billing/usage-guard";
 import { cancelJobAs } from "@/lib/jobs/cancel";
 import { rerunRouteOf } from "@/lib/jobs/operation";
+import { JOB_RERUN_COMPONENT } from "@/lib/jobs/related";
 import { redactJobRow } from "@/lib/jobs/redact-snapshot";
+import { resolveExceptionEnd } from "@/lib/evidence/exception-policy";
+import { readExceptionCapHours } from "@/lib/evidence/pending-exception";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { snapshotWithoutRunnerToken } from "@/lib/runners/lifecycle-token";
+import { log } from "@/lib/observability/log";
 import { newTraceparent } from "@/lib/observability/trace";
 import { readJob } from "@/lib/rpc/procedures/jobs";
 import { notifyScaler } from "@/lib/scaler";
@@ -186,6 +192,8 @@ async function rerun(jobId: string): Promise<{ id: string }> {
 		}
 		const result = await tryPlanProject(route.projectId, null, route.environmentId);
 		if (!result.ok) throw new ActionRefusal("conflict", result.error);
+		// The lineage row (Jobs S11): the new plan is a re-run of this job.
+		await recordRerun(actor, route.projectId, result.jobId, jobId);
 		return { id: result.jobId };
 	}
 
@@ -210,6 +218,36 @@ async function rerun(jobId: string): Promise<{ id: string }> {
 	);
 	notifyScaler();
 	return copy;
+}
+
+/**
+ * Records that `newJobId` re-runs `originalId`, on `projectId`'s audit trail (Jobs S11). Best effort
+ * AFTER the job is queued: a lineage row that cannot be written loses the "re-planned as" link, never
+ * the re-run itself.
+ */
+async function recordRerun(
+	actor: { userId: string; orgId: string },
+	projectId: string,
+	newJobId: string,
+	originalId: string,
+): Promise<void> {
+	const changes: JobRerunAuditChanges = { event: "job.rerun", rerun_of: originalId };
+	try {
+		await withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) =>
+			tx.insert(auditLog).values({
+				project_id: projectId,
+				user_id: actor.userId,
+				// PROVISIONED, as every queued job's row is: CREATED and UPDATED are design writes, and
+				// would move the environment's design revision (lib/projects/design-revision.ts).
+				action: "PROVISIONED",
+				component_type: JOB_RERUN_COMPONENT,
+				component_id: newJobId,
+				changes,
+			}),
+		);
+	} catch (error) {
+		log.warn("jobs: could not record the re-run's lineage", { newJobId, originalId, err: error });
+	}
 }
 
 /** A job addressed by id, as the client sends it. */
@@ -249,9 +287,13 @@ async function cancel(jobId: string): Promise<null> {
 		case "no-target":
 			throw new ActionRefusal("not-found", "This job's runner or project no longer exists, so it can't be cancelled here.");
 		case "not-cancellable":
+			// The usual way here is a race: the job finished between the dialog opening and the click
+			// (Jobs design §4). Say that plainly; anything else keeps the status-named refusal.
 			throw new ActionRefusal(
 				"conflict",
-				`This job is ${outcome.status.toLowerCase()} — only a queued or running job can be cancelled.`,
+				["SUCCESS", "FAILED", "CANCELLED"].includes(outcome.status)
+					? "It had already finished, so nothing was cancelled."
+					: `This job is ${outcome.status.toLowerCase()} — only a queued or running job can be cancelled.`,
 			);
 	}
 }
@@ -296,7 +338,7 @@ async function apply(planJobId: string, runnerId: string | null): Promise<{ jobI
  * fail-closed gate so a deliberate, accountable waiver can let an apply proceed
  * despite a failing control — disabling the gate wholesale is never an option.
  * `by` is stamped server-side to the authorizing actor; the waiver expires after
- * `ttlHours` (default 24). Requires edit authority on the job, and only a job of the addressed
+ * `ttlHours` (default 24), bounded by the exception policy (lib/evidence/exception-policy.ts). Requires edit authority on the job, and only a job of the addressed
  * org that the actor can see is written.
  */
 export async function recordVerifyOverride(
@@ -313,7 +355,11 @@ export async function recordVerifyOverride(
 	}
 	const actor = await authorize("edit", { type: "job", id: jobId });
 	const owner = actor.userId;
-	const expiry = new Date(Date.now() + ttlHours * 3_600_000).toISOString();
+	// The same length policy as the console's exceptions: at least an hour, at most the org's maximum.
+	const capHours = await withScope({ ownerId: owner, orgId: actor.orgId }, (tx) => readExceptionCapHours(tx, actor.orgId));
+	const end = resolveExceptionEnd({ hours: ttlHours }, { now: new Date(), capHours });
+	if (!end.ok) throw new Error(`A verification override's length is out of bounds (${end.reason})`);
+	const expiry = end.endsAt.toISOString();
 	// Bound to the addressed org explicitly (RLS also admits the caller's own personal org) and to
 	// job visibility, as cancel and re-run are: a job outside either is "not found".
 	const target = and(eq(jobs.id, jobId), eq(jobs.org_id, actor.orgId), await jobVisibleTo(actor));

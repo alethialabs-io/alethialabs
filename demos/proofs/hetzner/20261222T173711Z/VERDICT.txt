@@ -1,0 +1,19 @@
+hetzner: ✅ apply(36 added)→node Ready (T2-asserted)→ArgoCD Healthy+Synced (34/34 asserted)→destroyed(1)
+dimension: full
+cluster:   alethia-nl-51115692602-1 (nbg1)
+run:       nightly-51115692602-1 @ 9324de3
+receipt:   signed=true sha256=e246323a3860
+teardown:  destroyed=true (1 resources)
+duration:  2215s
+soak:      ✅ soak 600s: liveness 19/19 ok · drift SUCCESS baseline=0 final=0 NEW=0 (state=45 res, non-empty reads=3) · pvc bound=true sweep-tag=true (vol 107974759) · addons re-read=true
+day2-access: ✅ day2-access: endpoint surfaced=true · kube reachable=true authorized=true (can-i * / *) · nodes ready=7 · argocd-url: n/a (no ingress on this cloud yet — access via port-forward)
+kubeaccess-mint: ✅ kubeconfig-mint (runner-channel): readonly/static PASS (expires 2026-12-22T17:36:15Z via token-exp-claim) · admin/static PASS (expires 2026-12-22T18:21:44Z via client-cert-not-after) · private_endpoint=false · canary clean=true
+day2offer: n/a (day-2 offer postures off or not reached)
+fabric-demo: n/a (#845 Fabric placement gate off or not reached)
+acm-cert: n/a (#1773 ACM certificate gate off or not reached)
+byo-iac:   ✅ byo-iac on hetzner: iac/drift/hetzner@d47365763d00… https://github.com/alethialabs-io/alethia-examples · gate-blocks-bad=true · pinned-clone-logged=true · receipt=1e524fb4c851… · state-on-proxy=true(1 res) · no-cluster-output=true · ctx=alethia-nl/51115692602-1 · drift baseline-in-sync=true → induced(alethia-byo-e2e51115)=1[hcloud_placement_group] → healed-in-sync=true · destroy=SUCCESS state-cleared=true
+templates: n/a (#4113 starter templates off or not reached)
+xacct:     n/a (#1268 cross-account secrets off or not reached)
+keyless-db: n/a (#1511 keyless DB auth off or not reached)
+xacct-registry: n/a (#1047 cross-account registry off or not reached)
+argocd:    34 of 34 expected Applications Healthy+Synced

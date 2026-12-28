@@ -74,6 +74,8 @@ export interface DataTableQuery {
 	isError: boolean;
 	/** The query's data, read only for presence: present means a failure is a stale refresh. */
 	data?: unknown;
+	/** When that data was answered (TanStack's `dataUpdatedAt`): the time a stale notice names. */
+	dataUpdatedAt?: number;
 	refetch: () => unknown;
 }
 
@@ -164,7 +166,7 @@ type DataTableProps<TData extends { id?: string }, TValue> =
  *   them, so a table built on them directly inherits the same padding, borders, hover and
  *   selected states. Compose them directly only for the shapes TanStack's flat row model cannot
  *   express: interleaved group header rows, or server-side filtering that must not be re-run
- *   client-side. `components/evidence/evidence-table.tsx` is the worked example and says why.
+ *   client-side.
  * - **A `<div className="grid">` is not a table.** There is no third option.
  *
  * It renders four distinct bodies, and a page reaches every one of them by passing its query
@@ -346,7 +348,12 @@ export function DataTable<TData extends { id?: string }, TValue>(props: DataTabl
 		<div className={cn("space-y-3", className)}>
 			<div className={DATA_TABLE_FRAME} data-state={bodyState}>
 				{staleRefresh ? (
-					<StaleRefreshNotice slot="data-table-stale" onRetry={retry} className="border-b px-4 py-1.5" />
+					<StaleRefreshNotice
+						slot="data-table-stale"
+						updatedAt={query?.dataUpdatedAt}
+						onRetry={retry}
+						className="border-b px-4 py-1.5"
+					/>
 				) : null}
 				{scrollHeight ? (
 					<ScrollArea className={scrollHeight}>{tableEl}</ScrollArea>

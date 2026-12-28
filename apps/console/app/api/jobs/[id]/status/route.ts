@@ -38,6 +38,10 @@ import { destroyPlanFileDigest, receiptPlanDigest } from "@/lib/approvals/plan-b
 import { anchorReceipt } from "@/lib/evidence/receipt-anchor";
 import { gitopsStatusReportSchema } from "@/lib/gitops/deploy-status";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { applyDriftScan } from "@/lib/alerts/drift-alerts";
+import { resolveJobSuccess } from "@/lib/alerts/job-failure";
+import { resolveAlertSafe } from "@/lib/alerts/lifecycle";
+import { checkRunnerMinutesThreshold } from "@/lib/billing/runner-minutes-alert";
 import { reportJobUsageOnce } from "@/lib/billing/meter";
 import { getServiceDb } from "@/lib/db";
 import {
@@ -279,6 +283,7 @@ export async function PUT(
 					project_id: job.project_id ?? undefined,
 				});
 				if (orphanRisk) {
+					// Event only, one alert per interrupted job: a person reconciles it and resolves it.
 					emitAlertEventSafe(job.org_id, "system.project.orphan_risk", {
 						title: "Possible orphaned resources after cancel",
 						summary:
@@ -287,6 +292,8 @@ export async function PUT(
 						job_id: jobId,
 						job_type: job.job_type,
 						project_id: job.project_id ?? undefined,
+						environment_id: job.environment_id ?? undefined,
+						subject_key: `job:${jobId}`,
 					});
 				}
 			}
@@ -317,6 +324,7 @@ export async function PUT(
 					job_id: jobId,
 					job_type: job.job_type,
 					project_id: job.project_id ?? undefined,
+					environment_id: job.environment_id ?? undefined,
 				};
 				// Legacy terminal DEPLOY event hook. The server analytics boundary deliberately no-ops
 				// it because this callback cannot prove the browser user's analytics consent. The
@@ -329,13 +337,29 @@ export async function PUT(
 						{ job_id: jobId, provider: job.provider ?? undefined },
 					);
 				}
+				// A finished job adds to the period's managed runner minutes: crossing 80% or 100% of the
+				// included minutes is told once (lib/billing/runner-minutes-alert.ts). Best-effort.
+				void checkRunnerMinutesThreshold(job.org_id);
 				// FAILED's alerts are raised by recordJobFailed below, with the rest of a failure's side
 				// effects — the same helper the claim-time refusals call.
 				if (status === "SUCCESS") {
-					emitAlertEventSafe(job.org_id, "system.job.succeeded", {
-						title: `Job succeeded: ${job.job_type}`,
-						severity: "info",
-						...base,
+					// "Deploy succeeded" is a notice (lib/alerts/signals.ts): told to the rules that ask, never
+					// an alert. Only a DEPLOY tells it — the catalogue names it a deploy, and a probe, a drift
+					// scan or a plan succeeding every few minutes is not news to anyone.
+					if (job.job_type === "DEPLOY") {
+						emitAlertEventSafe(job.org_id, "system.job.succeeded", {
+							title: "Deploy succeeded",
+							severity: "info",
+							...base,
+						});
+					}
+					// The next success of a lifecycle job resolves its type's failure on the environment
+					// (and a deploy or destroy ends "Cluster missing"; a destroy, "Auto-teardown gave up").
+					resolveJobSuccess({
+						orgId: job.org_id,
+						jobType: job.job_type,
+						environmentId: job.environment_id ?? null,
+						pullRequestPlan: isPullRequestPlanJob(job),
 					});
 					if (job.job_type === "DESTROY") {
 						emitAlertEventSafe(job.org_id, "system.project.destroyed", {
@@ -607,6 +631,17 @@ export async function PUT(
 						jlog.error("auto-heal error", { err }),
 					);
 				}
+				// "Drift detected": each drifted condition raises, a clean one resolves (lib/alerts/drift-alerts.ts).
+				if (job.org_id && job.environment_id) {
+					applyDriftScan({
+						orgId: job.org_id,
+						projectId: job.project_id,
+						environmentId: job.environment_id,
+						jobId,
+						infra: posture ? { inSync: posture.in_sync, drifted: posture.drifted } : undefined,
+						deliverySync: gitops.success ? gitops.data.app_health?.sync : undefined,
+					});
+				}
 				// Continuous day-2 refresh (Phase 4): the drift job also inspected the live
 				// cluster (ArgoCD add-on health + Trivy security), posted alongside the posture.
 				// Persist them so the Add-ons page + Evidence Security tab stay current between
@@ -653,7 +688,7 @@ export async function PUT(
 					try {
 						// probed_at is the server clock at ingest — the honest "when the console learned
 						// it" axis (the runner's ProbeResult carries no timestamp).
-						const { becameUnreachable } = await recordProbeResult({
+						const { becameUnreachable, becameReachable } = await recordProbeResult({
 							projectId: job.project_id,
 							environmentId: job.environment_id,
 							reachable: probe.reachable,
@@ -681,7 +716,13 @@ export async function PUT(
 								job_id: jobId,
 								job_type: job.job_type,
 								project_id: job.project_id,
+								environment_id: job.environment_id,
+								subject_key: `env:${job.environment_id}`,
 							});
+						}
+						// The cluster answers again: its "Cluster unreachable" alert resolves.
+						if (becameReachable && job.org_id) {
+							resolveAlertSafe(job.org_id, "system.project.cluster_unreachable", `env:${job.environment_id}`);
 						}
 						// A probe the cloud answered "not found" can turn the cluster missing (#6736).
 						if (job.org_id) {

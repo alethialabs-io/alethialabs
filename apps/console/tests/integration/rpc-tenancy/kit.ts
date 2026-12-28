@@ -43,6 +43,9 @@ export interface Seeded {
 	ruleY: string;
 	channelX: string;
 	channelY: string;
+	/** One open alert per org, raised by its rule, with one delivery that rule sent (the bell, rule stats). */
+	alertX: string;
+	alertY: string;
 	/** Each project's default environment (#6119's board reads name the environment they answer for). */
 	envX: string;
 	envY: string;
@@ -82,6 +85,9 @@ export interface Seeded {
 	activityY: string;
 	/** AGT-L2: one approval per org, on its project's default environment (W requested, W denied). */
 	approvalX: string;
+	/** The plan each org's seeded approval was requested from (the Jobs Approval tab's read). */
+	approvalPlanX: string;
+	approvalPlanY: string;
 	approvalY: string;
 	/** AGT-L2: one connected agent of the CALLER U per org — a grant is only ever its own person's. */
 	grantX: string;
@@ -255,6 +261,12 @@ export function isApprovalSheet(out: unknown, id: string): boolean {
 	return typeof approval === "object" && approval !== null && "id" in approval && approval.id === id;
 }
 
+/** Whether a request's story (`{ id, events: [...] }`) is the one of the approval with this id, and tells something. */
+export function isApprovalStory(out: unknown, id: string): boolean {
+	if (typeof out !== "object" || out === null || !("id" in out) || !("events" in out)) return false;
+	return out.id === id && Array.isArray(out.events) && out.events.length > 0;
+}
+
 /** The request TTL in an agent-policy read (`{ settings: { approvalTtlMinutes } }`), or null. */
 export function policyTtl(out: unknown): number | null {
 	if (typeof out !== "object" || out === null || !("settings" in out)) return null;
@@ -321,11 +333,9 @@ export function stringField(out: unknown, field: string): string | undefined {
 	return typeof value === "string" ? value : undefined;
 }
 
-/** Whether an evidence page (`{ rows: [{ rows: [{ environmentId }] }] }` — project groups) lists this environment. */
+/** Whether an evidence page (`{ rows: [{ environmentId }] }`, one row per environment) lists this environment. */
 export function listsEnvironment(out: unknown, environmentId: string): boolean {
-	const groups = field(out, "rows");
-	if (!Array.isArray(groups)) return false;
-	return groups.some((g: unknown) => hasElement(field(g, "rows"), "environmentId", environmentId));
+	return hasElement(field(out, "rows"), "environmentId", environmentId);
 }
 
 /** The seeded project of `org`. */

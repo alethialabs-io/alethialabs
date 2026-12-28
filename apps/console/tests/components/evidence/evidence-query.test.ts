@@ -59,13 +59,13 @@ describe("normalizeEvidenceQuery", () => {
 	it("sorts and dedupes selections so equivalent states produce identical keys", () => {
 		const a = normalizeEvidenceQuery({
 			...DEFAULT_EVIDENCE_FILTERS,
-			providers: ["gcp", "aws", "gcp"],
-			stages: ["staging", "production"],
+			cloud: ["gcp", "aws", "gcp"],
+			state: ["stopped", "drift"],
 		});
 		const b = normalizeEvidenceQuery({
 			...DEFAULT_EVIDENCE_FILTERS,
-			providers: ["aws", "gcp"],
-			stages: ["production", "staging"],
+			cloud: ["aws", "gcp"],
+			state: ["drift", "stopped"],
 		});
 		expect(a).toEqual(b);
 		// Key-identity is what the query cache compares — assert it directly.

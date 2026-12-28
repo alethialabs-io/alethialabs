@@ -187,17 +187,27 @@ run "no_irsa_subject_list_in_the_template_is_a_pattern" {
     error_message = "An IRSA subject list in the AWS template contains `*` or `?`; name the exact namespace:serviceaccount instead."
   }
 
-  # The scan above passes vacuously if its regex stops matching. EXACTLY seven literal lists exist
-  # today: registry-pull.tf, helm-repo-pull.tf, and five in modules/eks/irsa.tf (karpenter.tf's left
-  # with EKS module v21, #9052). The
-  # count is exact, not a floor, so a list that turns non-literal (and drops out of the scan) cannot
-  # hide behind a newly added one. When you add, remove or route a list through a local, update the 7
-  # here AND the inventory in this comment, in the same change.
+  # The scan above passes vacuously if its regex stops matching, and it cannot see a list that is not
+  # written literally. So every subject-list argument in the template must be either a literal list
+  # (seen by the scan) or a read of local.irsa_service_accounts (pinned by run 1 and 2), and at least
+  # one literal list must be found. The number of lists is derived from the files, not fixed here, so
+  # adding a role or moving one to another file is not an edit to this test.
+  assert {
+    condition = alltrue([
+      for f in concat(tolist(fileset(path.module, "*.tf")), tolist(fileset(path.module, "modules/*/*.tf"))) :
+      length(regexall("(?m)^\\s*(?:irsa_)?namespace_service_accounts\\s*=", file("${path.module}/${f}"))) == (
+        length(regexall("(?m)^\\s*(?:irsa_)?namespace_service_accounts\\s*=\\s*\\[[^\\]]*\\]", file("${path.module}/${f}"))) +
+        length(regexall("(?m)^\\s*namespace_service_accounts\\s*=\\s*local\\.irsa_service_accounts\\.", file("${path.module}/${f}")))
+      )
+    ])
+    error_message = "An IRSA subject list in the AWS template is neither a literal list nor a read of local.irsa_service_accounts, so neither the wildcard scan nor the pinned map sees it."
+  }
+
   assert {
     condition = length(flatten([
       for f in concat(tolist(fileset(path.module, "*.tf")), tolist(fileset(path.module, "modules/*/*.tf"))) :
-      regexall("namespace_service_accounts\\s*=\\s*\\[([^\\]]*)\\]", file("${path.module}/${f}"))
-    ])) == 7
-    error_message = "The wildcard scan did not match exactly the seven literal IRSA subject lists this file inventories. Either the template's lists changed (update the count and the inventory) or the scan went blind."
+      regexall("(?m)^\\s*(?:irsa_)?namespace_service_accounts\\s*=\\s*\\[[^\\]]*\\]", file("${path.module}/${f}"))
+    ])) > 0
+    error_message = "The wildcard scan found no literal IRSA subject list in the template; the scan went blind."
   }
 }

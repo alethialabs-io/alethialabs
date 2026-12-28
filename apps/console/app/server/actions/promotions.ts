@@ -21,6 +21,7 @@
 // the promote dialog's preview) are GET procedures in `lib/rpc/procedures/environments.ts`.
 
 import { and, eq, inArray } from "drizzle-orm";
+import { resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
@@ -59,6 +60,7 @@ import {
 	reconcileEnvironmentComponents,
 	tryPlanProject,
 } from "./projects";
+import { sentence } from "@/i18n/sentences";
 
 /** Stage rank — promotions may only move to an equal or higher stage. */
 const STAGE_ORDER: Record<EnvironmentStage, number> = {
@@ -112,7 +114,7 @@ async function promote(
 		.limit(1);
 	const orgRefusal = project ? projectOrgRefusal(project.org_id, scope) : null;
 	if (!project || (orgRefusal && project.org_id !== scope.userId))
-		throw new ActionRefusal("not-found", "Project not found.");
+		throw new ActionRefusal("not-found", sentence("projectNotFound"));
 	if (orgRefusal) throw new ActionRefusal("conflict", orgRefusal);
 
 	const actor = await authorize("deploy", { type: "project", id: projectId });
@@ -121,7 +123,7 @@ async function promote(
 	// project that is the file's to say, so it is refused before anything is recorded (decision M18).
 	await guardComponentWrite(actor, projectId, "edit");
 	if (sourceEnvId === targetEnvId)
-		throw new ActionRefusal("conflict", "Source and target environments must differ.");
+		throw new ActionRefusal("conflict", sentence("promotionSameEnvironment"));
 
 	// Validate both environments belong to the project + check stage order and target state.
 	const { source, target } = await withActorScope(actor, async (tx) => {
@@ -140,9 +142,9 @@ async function promote(
 		};
 	});
 	if (!source || !target)
-		throw new ActionRefusal("not-found", "Environment not found for this project");
+		throw new ActionRefusal("not-found", sentence("environmentNotFoundInProject"));
 	if (STAGE_ORDER[target.stage] < STAGE_ORDER[source.stage])
-		throw new ActionRefusal("conflict", "A promotion can only target an equal or higher stage.");
+		throw new ActionRefusal("conflict", sentence("promotionStageOrder"));
 	if (["QUEUED", "PROVISIONING", "DESTROYING", "DESTROYED"].includes(target.status))
 		throw new ActionRefusal(
 			"conflict",
@@ -157,7 +159,7 @@ async function promote(
 	if (diffIsEmpty(diff))
 		throw new ActionRefusal(
 			"conflict",
-			"No structural changes to promote between these environments.",
+			sentence("promotionNothingToPromote"),
 		);
 	const merged = mergeChangeset(sourceDesign, targetDesign, includeRemovals);
 	const candidateHash = structuralHash(sourceDesign);
@@ -186,7 +188,7 @@ async function promote(
 		if (err instanceof Error && /unique|duplicate|one_active_per_target/i.test(err.message))
 			throw new ActionRefusal(
 				"conflict",
-				"A promotion into this environment is already in progress.",
+				sentence("promotionInProgress"),
 			);
 		throw err;
 	}
@@ -255,7 +257,7 @@ const decisionInput = z.object({
 async function approve(promotionId: string, comment?: string): Promise<null> {
 	const { actor, promotion, orgId, rulesRow } = await loadForDecision(promotionId);
 	if (promotion.status !== "PENDING_APPROVAL")
-		throw new ActionRefusal("conflict", "This promotion is not awaiting approval.");
+		throw new ActionRefusal("conflict", sentence("promotionNotAwaitingApproval"));
 	await assertApprover(actor, orgId, rulesRow);
 	// Authorization done → run the shared service-role approval body (claim slot + re-evaluate gates).
 	await applyPromotionApproval(promotionId, actor.userId, comment);
@@ -276,7 +278,7 @@ export async function approvePromotion(
 async function reject(promotionId: string, comment?: string): Promise<null> {
 	const { actor, promotion, orgId, rulesRow } = await loadForDecision(promotionId);
 	if (!promotionEventAllowed("reject", promotion.status))
-		throw new ActionRefusal("conflict", "This promotion is not awaiting approval.");
+		throw new ActionRefusal("conflict", sentence("promotionNotAwaitingApproval"));
 	await assertApprover(actor, orgId, rulesRow);
 	const db = getServiceDb();
 	// The `reject` event first: only while it still waits for approval. A promotion that a
@@ -286,7 +288,9 @@ async function reject(promotionId: string, comment?: string): Promise<null> {
 		error_message: comment ? `Rejected: ${comment}` : "Rejected",
 		completed_at: new Date(),
 	});
-	if (!moved) throw new ActionRefusal("conflict", "This promotion is no longer awaiting approval.");
+	if (!moved) throw new ActionRefusal("conflict", sentence("promotionNoLongerAwaitingApproval"));
+	// Rejected: nobody is waiting on a person for it any more.
+	resolveApprovalWaiting(orgId, "promotion", promotionId);
 	const [open] = await db
 		.select()
 		.from(promotionApprovals)
@@ -319,13 +323,14 @@ export async function rejectPromotion(
 async function cancel(promotionId: string): Promise<null> {
 	const { promotion } = await loadForDecision(promotionId);
 	if (!promotionEventAllowed("cancel", promotion.status))
-		throw new ActionRefusal("conflict", "Only an in-flight promotion can be cancelled.");
+		throw new ActionRefusal("conflict", sentence("promotionCancelInFlightOnly"));
 	// The `cancel` event: a promotion that ended between the read above and this write is refused,
 	// never rewritten to CANCELLED.
 	const moved = await transitionPromotion(getServiceDb(), eq(environmentPromotions.id, promotionId), "cancel", {
 		completed_at: new Date(),
 	});
-	if (!moved) throw new ActionRefusal("conflict", "Only an in-flight promotion can be cancelled.");
+	if (!moved) throw new ActionRefusal("conflict", sentence("promotionCancelInFlightOnly"));
+	if (promotion.org_id) resolveApprovalWaiting(promotion.org_id, "promotion", promotionId);
 	// A DEPLOYING promotion's DEPLOY that no runner has claimed yet is withdrawn with it, so a cancelled
 	// promotion deploys nothing (digest #9419). Read after the CAS: a gate evaluation may have set the
 	// DEPLOY between the read above and the cancel. One a runner already holds keeps running — stopping a
@@ -396,5 +401,5 @@ async function assertApprover(
 	}
 	// A refusal with its sentence, not a bare permission error: the person can see the promotion and
 	// may deploy, so "you don't have permission" would not tell them it is the approver list.
-	throw new ActionRefusal("conflict", "You are not an approver for this environment.");
+	throw new ActionRefusal("conflict", sentence("notApproverForEnvironment"));
 }

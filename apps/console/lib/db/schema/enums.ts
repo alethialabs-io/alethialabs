@@ -14,6 +14,7 @@ export const cloudProvider = pgEnum("cloud_provider", [
 	"digitalocean",
 	"hetzner",
 	"civo",
+	"ovh",
 ]);
 
 export const logStreamType = pgEnum("log_stream_type", [
@@ -435,6 +436,12 @@ export const capabilitySyncAxis = pgEnum("capability_sync_axis", [
 
 // Alerting (dataroom/spec/mvp/25-alerting-notifications.md). Delivery channels, event
 // sources, severity, and the deliveries-ledger lifecycle.
+//
+// `slack`, `rocketchat` and `discord` are RETIRED: no destination of those types can be created or
+// re-enabled (lib/alerts/destination-types.ts decides that for every write path), and the rows that
+// existed were disabled and kept (alert_channels.retired_reason). The values stay in the type because
+// Postgres cannot drop a value from an enum in place — it would need a new type, a rewrite of every
+// row and column that uses it, and a swap — and the kept rows still carry them.
 export const alertChannelType = pgEnum("alert_channel_type", [
 	"webhook",
 	"email",
@@ -445,6 +452,8 @@ export const alertChannelType = pgEnum("alert_channel_type", [
 	"mattermost",
 	"googlechat",
 	"pagerduty",
+	// incident.io's HTTP alert source (0225): firing and resolved events, deduplicated by alert id.
+	"incident_io",
 ]);
 // Event keys are TEXT, not a DB enum — the catalog is code-derived from the PDP
 // registry (lib/alerts/catalog.ts) so a new alertable action/event is code-only.
@@ -452,6 +461,15 @@ export const alertSeverity = pgEnum("alert_severity", [
 	"info",
 	"warning",
 	"critical",
+]);
+// The lifecycle of one alert (alerts.status): a condition opens it, repeats bump it, a person
+// acknowledges or snoozes it, and the condition ending (or a person, or a rule change) resolves it.
+// A snoozed alert whose time is up returns to `open` (lib/alerts/lifecycle.ts).
+export const alertStatus = pgEnum("alert_status", [
+	"open",
+	"acknowledged",
+	"snoozed",
+	"resolved",
 ]);
 export const alertDeliveryStatus = pgEnum("alert_delivery_status", [
 	"pending",
@@ -661,6 +679,7 @@ export type BillingStatus = (typeof billingStatus.enumValues)[number];
 export type InvoiceStatus = (typeof invoiceStatus.enumValues)[number];
 export type AlertChannelType = (typeof alertChannelType.enumValues)[number];
 export type AlertSeverity = (typeof alertSeverity.enumValues)[number];
+export type AlertStatus = (typeof alertStatus.enumValues)[number];
 export type CredentialScope = (typeof credentialScope.enumValues)[number];
 export type CloudIdentityStatus =
 	(typeof cloudIdentityStatus.enumValues)[number];

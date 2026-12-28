@@ -47,7 +47,7 @@
 // close confirmation says which of the two this tab has.
 
 import { QueryObserver, type QueryClient, type QueryKey, skipToken } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { z } from "zod";
 import {
 	attachTaxIdToCustomer,
@@ -99,7 +99,7 @@ export const SLUG_TAKEN = "That slug is taken — try another.";
 
 /** What a run that failed says when no sheet is open to show it: the payment is safe, and where to finish. */
 export const UNATTENDED_FAILURE =
-	"Your payment went through, but we couldn't finish setting up your organization. Open Create an organization to finish.";
+	"Your payment went through, but your organization isn't set up yet. Open Create an organization to finish.";
 
 /** What a slug refused after payment says when no sheet is open to show it. */
 export const UNATTENDED_SLUG_REFUSAL =
@@ -155,11 +155,11 @@ export const PAID_SETUP_COPY_EN: PaidSetupCopy = {
 	orgExistsNotMember:
 		"Your payment went through and an organization was already created for it, but this account isn't in it. Contact support with the time of the payment.",
 	retryableFailure:
-		"Your payment went through, but we couldn't finish setting up the organization. Retry to complete setup.",
+		"Your payment went through, but the organization isn't set up yet. Retry to complete setup.",
 	taxIdNotSaved: "Couldn't save the tax id — add it later in billing.",
 	addressNotSaved: "Couldn't save the billing address as the organization's address — set it in settings.",
 	detailsNotKept: (fields, reason) =>
-		`We couldn't keep ${fields} for finishing this setup from another tab (${reason}). This tab still has it.`,
+		`Couldn't keep ${fields} for finishing this setup from another tab (${reason}). This tab still has it.`,
 	refusedReason: "refused",
 	fieldLabels: {
 		slug: "the organization URL",
@@ -463,10 +463,11 @@ export function finishPaidSetup(
 						: outcome.retryable
 							? copy.unattendedFailure
 							: outcome.message;
-				toast.error(message, { duration: Number.POSITIVE_INFINITY });
+				// A problem never times out, so this stays until the customer dismisses it (SPEC §2 row 7).
+				notify.problem(message, { subject: `org-setup:${start.subscriptionId}` });
 			} else if (outcome.kind === "failed" && outcome.retryable) {
 				// A non-retryable outcome is shown by the watching sheet's stopped panel, once.
-				toast.error(outcome.message);
+				notify.problem(outcome.message, { subject: `org-setup:${start.subscriptionId}` });
 			}
 		}
 		return outcome;
@@ -587,11 +588,12 @@ async function runSteps(
 				billing: record.billing,
 			});
 			if (!saved.ok) {
-				toast.warning(
+				notify.problem(
 					copy.detailsNotKept(
 						saved.refused.map((r) => fieldLabel(r.field, copy)).join(", "),
 						saved.refused[0]?.message ?? copy.refusedReason,
 					),
+					{ subject: `org-setup:${record.subscriptionId}:details` },
 				);
 			}
 		} catch {
@@ -615,7 +617,7 @@ async function runSteps(
 							value: record.billing.taxValue,
 						});
 					} catch {
-						toast.warning(copy.taxIdNotSaved);
+						notify.problem(copy.taxIdNotSaved, { subject: `org-setup:${record.subscriptionId}:tax-id` });
 					}
 				}
 			}
@@ -728,7 +730,7 @@ async function runSteps(
 			// The org just created — ambient here is the page's org.
 			await updateOrgPrimaryAddress(billingAddressFrom(record.billing), finishedOrgId);
 		} catch {
-			toast.warning(copy.addressNotSaved);
+			notify.problem(copy.addressNotSaved, { subject: `org-setup:${record.subscriptionId}:address` });
 		}
 	}
 	// Says what the server reported, not what a finished setup is assumed to mean (#5522): only an
@@ -737,11 +739,13 @@ async function runSteps(
 	const planState = report?.planState ?? "unconfirmed";
 	const paymentUrl = report?.paymentUrl ?? null;
 	const planCopy = NEW_ORG_PLAN_COPY[planState];
-	if (planState === "active") toast.success(planCopy.toast);
-	else if (SETTLING_PLAN_STATES.has(planState)) toast.info(planCopy.toast);
+	// A purchase confirmed is the result elsewhere (SPEC §2 row 3); a state that asks something of
+	// the customer is a problem, which never times out.
+	const subject = `org-setup:${record.subscriptionId}`;
+	if (planState === "active" || SETTLING_PLAN_STATES.has(planState)) notify.done(planCopy.toast, { subject });
 	else {
 		const next = planState === "action_needed" ? ` ${actionNeededNextStep(paymentUrl)}` : "";
-		toast.warning(`${planCopy.toast}${next}`, { duration: Number.POSITIVE_INFINITY });
+		notify.problem(`${planCopy.toast}${next}`, { subject });
 	}
 	return {
 		kind: "done",

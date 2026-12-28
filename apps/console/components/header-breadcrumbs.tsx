@@ -10,7 +10,11 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "@repo/ui/breadcrumb";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
+import { approvalTitle } from "@/components/approvals/approval-vocabulary";
+import { useApprovalWords } from "@/components/approvals/approval-words";
 import { JOB_TYPES } from "@/lib/jobs/format";
+import { orpc } from "@/lib/rpc/client";
 import { buildCrumbs } from "@/components/shell/breadcrumb-trail";
 import { useRecentJobsQuery } from "@/lib/query/use-jobs-query";
 import { useSupportCasesQuery } from "@/lib/query/use-support-cases-query";
@@ -18,7 +22,7 @@ import { caseLabel as formatCaseLabel } from "@/lib/support/case-status";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Fragment, useCallback, useMemo } from "react";
+import { Fragment, useCallback, useMemo, useSyncExternalStore } from "react";
 
 /**
  * The crumbs the trail can produce, by their English label (`breadcrumb-trail.ts` is pure and writes
@@ -54,6 +58,7 @@ const CRUMB_KEYS = {
 	"Overview": "overview",
 	"Job": "job",
 	"Case": "case",
+	"Request": "request",
 	"Approvals": "approvals",
 	"Architecture": "architecture",
 	"Classification": "classification",
@@ -67,6 +72,48 @@ const CRUMB_KEYS = {
 } as const;
 
 type CrumbLabel = keyof typeof CRUMB_KEYS;
+
+/** A UUID: the only id the request reads accept. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The request a full-review pathname names (`/{org}/~/approvals/<id>`, `…/changes/<id>`), else null. */
+function reviewOf(pathname: string): { id: string; kind: "approval" | "access" } | null {
+	const m = /^\/[^/]+\/~\/approvals\/(changes\/)?([^/]+)$/.exec(pathname);
+	if (!m || !UUID.test(m[2])) return null;
+	return { id: m[2], kind: m[1] ? "access" : "approval" };
+}
+
+/**
+ * The title of the request a full review is about; `fallback` until the page's read of it is in the
+ * cache, or when it cannot be read. Mounted only on a review route.
+ *
+ * It only WATCHES the cache: it never creates the query, never fetches. The page dehydrates its read
+ * through its own `HydrationBoundary`, which sits below this header and behind the route's
+ * `loading.tsx` Suspense boundary, so it can hydrate AFTER the header has. A query created here first
+ * (by `useQuery`, enabled or not, even one mounted only once the header had hydrated) made the boundary
+ * find the entry already there and, by TanStack's rule for existing queries, hydrate it in an effect
+ * instead of during render. The page then rendered its loading state over server HTML that held the
+ * request: React #418 on the review routes, on whichever loads the header won that race.
+ */
+function ReviewCrumbName({ review, fallback }: { review: { id: string; kind: "approval" | "access" }; fallback: string }) {
+	const words = useApprovalWords();
+	const queryClient = useQueryClient();
+	const approvalKey = useMemo(() => orpc.approvals.get.queryKey({ input: { id: review.id } }), [review.id]);
+	const changeKey = useMemo(() => orpc.approvals.accessChanges.get.queryKey({ input: { id: review.id } }), [review.id]);
+	// The cache notifies synchronously, and the page's `HydrationBoundary` and `useQuery` write to it
+	// WHILE they render, so a bare listener made React update this crumb during another component's
+	// render ("Cannot update a component while rendering a different component"). `batchCalls` defers
+	// the notification through TanStack's own scheduler, as its observers do.
+	const subscribe = useCallback(
+		(listener: () => void) => queryClient.getQueryCache().subscribe(notifyManager.batchCalls(listener)),
+		[queryClient],
+	);
+	// The server snapshot is "nothing yet", so the server and the hydrating browser both print `fallback`.
+	const approval = useSyncExternalStore(subscribe, () => queryClient.getQueryData(approvalKey), () => undefined);
+	const change = useSyncExternalStore(subscribe, () => queryClient.getQueryData(changeKey), () => undefined);
+	if (review.kind === "approval") return approval?.approval.id === review.id ? approvalTitle(approval.approval, words) : fallback;
+	return change?.request.id === review.id ? change.request.feature_label : fallback;
+}
 
 /** Narrows a crumb label to one the catalogue translates. */
 function isCrumbLabel(label: string): label is CrumbLabel {
@@ -104,6 +151,10 @@ export function HeaderBreadcrumbs() {
 		[cases],
 	);
 
+	// A request's full review: its last crumb is the request's title ({@link ReviewCrumbName}), never its
+	// id. The trail itself carries the "Request" fallback.
+	const review = reviewOf(pathname);
+
 	const crumbs = useMemo(
 		() => buildCrumbs(pathname, jobLabel, caseLabel),
 		[pathname, jobLabel, caseLabel],
@@ -140,7 +191,11 @@ export function HeaderBreadcrumbs() {
 								</BreadcrumbLink>
 							) : (
 								<BreadcrumbPage className="truncate max-w-[120px] sm:max-w-[180px]">
-									{text(crumb.label)}
+									{review && i === crumbs.length - 1 ? (
+										<ReviewCrumbName review={review} fallback={text(crumb.label)} />
+									) : (
+										text(crumb.label)
+									)}
 								</BreadcrumbPage>
 							)}
 						</BreadcrumbItem>

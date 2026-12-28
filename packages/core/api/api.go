@@ -178,6 +178,9 @@ type ProvisionJob struct {
 	// List-only display fields (GET /api/jobs); absent on the single-job GET.
 	ProjectName string `json:"project_name,omitempty"`
 	RunnerName  string `json:"runner_name,omitempty"`
+	// Attention is why the job needs attention — waiting, failed, queued or drift — and is set only
+	// on the list GetJobsAttention returns (the Jobs page's "Needs attention" group).
+	Attention string `json:"attention,omitempty"`
 }
 
 // JobsPage is one page of GET /api/jobs.
@@ -925,6 +928,24 @@ func (c *Client) GetJobs(status string, limit, offset int) (*JobsPage, error) {
 	return &page, nil
 }
 
+// GetJobsAttention returns the jobs that need attention, ranked by the Jobs page's own rule: an
+// approval request waiting, a failure nobody re-ran, a job queued with no runner taking it, a drift
+// finding nobody answered. Each job's Attention says which. One bounded list, never paged. status, when
+// set, narrows it (a job status, or "drift").
+func (c *Client) GetJobsAttention(status string) (*JobsPage, error) {
+	params := url.Values{}
+	params.Set("attention", "true")
+	if status != "" {
+		params.Set("status", status)
+	}
+	endpoint := fmt.Sprintf("%s/jobs?%s", c.baseURL, params.Encode())
+	var page JobsPage
+	if err := c.doGet(endpoint, &page); err != nil {
+		return nil, fmt.Errorf("failed to get jobs that need attention: %w", err)
+	}
+	return &page, nil
+}
+
 func (c *Client) GetJob(jobID string) (*ProvisionJob, error) {
 	endpoint := fmt.Sprintf("%s/cli/jobs/%s", c.baseURL, url.PathEscape(jobID))
 	var job ProvisionJob
@@ -967,6 +988,24 @@ func (c *Client) CancelJob(jobID string) error {
 	return c.doPost(endpoint, nil, nil)
 }
 
+// JobRerun is POST /api/cli/jobs/{id}/rerun: the job queued to run the original again.
+type JobRerun struct {
+	ID      string `json:"id"`
+	RerunOf string `json:"rerun_of"`
+}
+
+// RerunJob runs job jobID again, as the Jobs page's Re-plan does: a plan is planned again against
+// the same environment. A deploy is not run again (the control plane answers 409: plan again), and
+// nothing here applies, approves or destroys.
+func (c *Client) RerunJob(jobID string) (*JobRerun, error) {
+	endpoint := fmt.Sprintf("%s/cli/jobs/%s/rerun", c.baseURL, url.PathEscape(jobID))
+	var out JobRerun
+	if err := c.doPost(endpoint, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // --- Runners ---
 
 func (c *Client) GetRunners() ([]Runner, error) {
@@ -986,6 +1025,18 @@ func (c *Client) RemoveRunner(runnerID string) error {
 		return fmt.Errorf("failed to remove runner: %w", err)
 	}
 	return nil
+}
+
+// RotateRunnerToken replaces the token of a runner registered with RegisterRunner and returns the
+// runner with its new token. The old token is refused from the next request on, and the new one is
+// returned ONCE — only its SHA-256 is stored. A deployed or managed runner is refused (409).
+func (c *Client) RotateRunnerToken(runnerID string) (*RunnerRegistration, error) {
+	endpoint := fmt.Sprintf("%s/cli/runners/%s/rotate-token", c.baseURL, url.PathEscape(runnerID))
+	var resp RunnerRegistration
+	if err := c.doPost(endpoint, map[string]string{}, &resp); err != nil {
+		return nil, fmt.Errorf("failed to rotate runner token: %w", err)
+	}
+	return &resp, nil
 }
 
 // RunnerRegistration is the response to RegisterRunner: the created runner plus its bearer token.
@@ -1534,11 +1585,13 @@ func (c *Client) RemoveTeamMember(orgID, teamID, userID string) error {
 // --- Notifications: Channels, Alert rules, Activity ---
 //
 // These mirror the wire contract in apps/console/lib/validations/cli-contract.ts
-// (channelWire, alertRuleWire, activityWire). Channel secrets (webhook/Slack URLs,
-// PagerDuty routing keys) are AES-encrypted server-side and never returned — only
-// HasSecret / Recipients surface. All are scoped to the active org.
+// (channelWire, alertRuleWire, activityWire). Channel secrets (webhook URLs, PagerDuty
+// routing keys, webhook signing secrets) are AES-encrypted server-side and never listed —
+// only HasSecret / Recipients surface. The one exception is a webhook's signing secret,
+// which the server generates and returns once, in the create response. All are scoped
+// to the active org.
 
-// Channel is a notification delivery destination (webhook, email, Slack, …). The
+// Channel is a notification delivery destination (email, webhook, PagerDuty, …). The
 // encrypted secret envelope is never on the wire; HasSecret reports its presence.
 type Channel struct {
 	ID             string   `json:"id"`
@@ -1591,18 +1644,25 @@ func (c *Client) ListChannels() ([]Channel, error) {
 	return successResp.Channels, nil
 }
 
+// CreatedChannel is the create response: the new channel, and — for a webhook only — the
+// signing secret the server generated for it. The secret is returned on create and never again,
+// so a caller that drops it cannot recover it.
+type CreatedChannel struct {
+	Channel       *Channel `json:"channel"`
+	SigningSecret string   `json:"signing_secret,omitempty"`
+}
+
 // CreateChannel creates a notification channel. `config` carries the email
-// recipients and/or the transport destination (url / signing_secret / routing_key).
-func (c *Client) CreateChannel(name, channelType string, config map[string]interface{}) (*Channel, error) {
+// recipients and/or the transport destination (url / routing_key). A webhook's signing
+// secret is generated by the server and comes back on the result, never sent.
+func (c *Client) CreateChannel(name, channelType string, config map[string]interface{}) (*CreatedChannel, error) {
 	endpoint := fmt.Sprintf("%s/cli/channels", c.baseURL)
 	payload := map[string]interface{}{"name": name, "type": channelType, "config": config}
-	var successResp struct {
-		Channel *Channel `json:"channel"`
-	}
+	var successResp CreatedChannel
 	if err := c.doPost(endpoint, payload, &successResp); err != nil {
 		return nil, fmt.Errorf("failed to create channel: %w", err)
 	}
-	return successResp.Channel, nil
+	return &successResp, nil
 }
 
 // DeleteChannel deletes a notification channel.
@@ -1639,14 +1699,16 @@ func (c *Client) ListAlertRules() ([]AlertRule, error) {
 	return successResp.AlertRules, nil
 }
 
-// CreateAlertRule creates an alert rule binding event patterns to channels.
-func (c *Client) CreateAlertRule(name string, eventPatterns, channelIDs []string, severity string) (*AlertRule, error) {
+// CreateAlertRule creates an alert rule binding event patterns to channels. throttleSeconds is
+// the minimum gap between two deliveries of the rule (0 delivers every match).
+func (c *Client) CreateAlertRule(name string, eventPatterns, channelIDs []string, severity string, throttleSeconds int) (*AlertRule, error) {
 	endpoint := fmt.Sprintf("%s/cli/alerts", c.baseURL)
 	payload := map[string]interface{}{
-		"name":           name,
-		"event_patterns": eventPatterns,
-		"channel_ids":    channelIDs,
-		"severity":       severity,
+		"name":             name,
+		"event_patterns":   eventPatterns,
+		"channel_ids":      channelIDs,
+		"severity":         severity,
+		"throttle_seconds": throttleSeconds,
 	}
 	var successResp struct {
 		AlertRule *AlertRule `json:"alert_rule"`

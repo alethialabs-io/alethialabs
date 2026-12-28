@@ -130,7 +130,7 @@ describe("sending a sign-in code (#6109)", () => {
 		expect(res.status).toBe(503);
 		expect(await res.json()).toMatchObject({
 			code: "SIGN_IN_CODE_SEND_FAILED",
-			message: "We couldn’t send the code — try again.",
+			message: "Couldn't send the code. Try again.",
 		});
 	});
 
@@ -175,13 +175,14 @@ describe("sending a sign-in code (#6109)", () => {
 		expect(res.status).toBe(200);
 	});
 
-	it("leaves the other OTP types as Better Auth answers them", async () => {
-		// These skip the send for an unknown address, so surfacing their failures WOULD say
-		// which addresses are registered. Only "sign-in" is surfaced.
+	it("does not serve the other OTP types, so none of their sends can fail", async () => {
+		// Better Auth skips those sends for an unknown address, so surfacing their failures WOULD
+		// say which addresses are registered. The route refuses them before anything is read
+		// (lib/auth/email-step-guard.ts), the same for every address.
 		providerDown();
 		const res = await requestCode(KNOWN, "email-verification");
 
-		expect(res.status).toBe(200);
-		expect(h.send).toHaveBeenCalled();
+		expect(res.status).toBe(400);
+		expect(h.send).not.toHaveBeenCalled();
 	});
 });

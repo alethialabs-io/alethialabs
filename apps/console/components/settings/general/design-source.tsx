@@ -72,7 +72,11 @@ function SwitchToGitForm({ projectId, orgSlug, settings }: { projectId: string; 
 			const { switchProjectToGit } = await import("@/app/server/actions/git/management-mode");
 			return switchProjectToGit({ projectId, target });
 		},
-		{ invalidates: designSourceKeys(), form: { instance: form, fields: ["repoRowId", "branch", "path"] } },
+		{
+			invalidates: designSourceKeys(),
+			outcome: { on: "screen" },
+			form: { instance: form, fields: ["repoRowId", "branch", "path"] },
+		},
 	);
 
 	if (settings.repositories.length === 0) {
@@ -160,7 +164,7 @@ function SwitchWaiting({ projectId, settings, view }: { projectId: string; setti
 			const { cancelProjectModeSwitch } = await import("@/app/server/actions/git/management-mode");
 			return cancelProjectModeSwitch(input);
 		},
-		{ invalidates: designSourceKeys(), successMessage: t("cancelledToast") },
+		{ invalidates: designSourceKeys(), outcome: { on: "screen" } },
 	);
 	const { management } = settings;
 	const n = management.switch?.pull_request_number ?? null;
@@ -212,7 +216,7 @@ function ManagedInGit({ projectId, settings }: { projectId: string; settings: De
 			const { switchProjectToUi } = await import("@/app/server/actions/git/management-mode");
 			return switchProjectToUi(input);
 		},
-		{ invalidates: designSourceKeys() },
+		{ invalidates: designSourceKeys(), outcome: { on: "screen" } },
 	);
 	const { management } = settings;
 	const synced = management.last_synced_sha
@@ -263,7 +267,7 @@ function RescanSwitch({ projectId, settings }: { projectId: string; settings: De
 			const { setRescanOnPush } = await import("@/app/server/actions/git/management-mode");
 			return setRescanOnPush(input);
 		},
-		{ invalidates: [orpc.settings.designSource.key()] },
+		{ invalidates: [orpc.settings.designSource.key()], outcome: { on: "screen" } },
 	);
 	return (
 		<SettingsField

@@ -7,6 +7,7 @@ import { signedJob } from "@/lib/db/signed-job";
 import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import type { Db } from "@/lib/db";
 import {
+	alerts,
 	auditLog,
 	cloudIdentities,
 	environmentCost,
@@ -54,6 +55,7 @@ import {
 	receipt,
 	verifyReport,
 } from "./catalog";
+import { teardownApprovals } from "./approvals";
 import { makeIds } from "./ids";
 
 export interface SeedCtx {
@@ -384,6 +386,9 @@ export async function seedJobsAndEvidence(
 					config_snapshot: snapshot,
 					runner_id: runnerId,
 					assigned_runner_id: runnerId,
+					// Dated with its run, not with the seed: an approval's plan is current only while
+					// nothing ran after it, and `created_at` is what decides that (lib/approvals/binding.ts).
+					created_at: minsAgo(184),
 					claimed_at: minsAgo(184),
 					started_at: minsAgo(184),
 					completed_at: minsAgo(182),
@@ -414,6 +419,7 @@ export async function seedJobsAndEvidence(
 					runner_id: runnerId,
 					assigned_runner_id: runnerId,
 					plan_job_id: planId,
+					created_at: minsAgo(180),
 					claimed_at: minsAgo(180),
 					started_at: minsAgo(180),
 					completed_at: minsAgo(168),
@@ -454,7 +460,7 @@ export async function seedJobsAndEvidence(
 		const driftId = ctx.id(`job:${p.key}/drift`);
 		await db
 			.insert(jobs)
-			.values(signedJob({ id: driftId, user_id: ownerId, org_id: orgId, project_id: projectId, environment_id: defaultEnv.envId, cloud_identity_id: connectors[provider], job_type: "DETECT_DRIFT", provider, status: "SUCCESS", config_snapshot: {}, runner_id: runnerId, claimed_at: minsAgo(32), started_at: minsAgo(32), completed_at: minsAgo(30), execution_metadata: { drift_posture: { in_sync: defaultEnv.env.drifted === 0, drifted: defaultEnv.env.drifted, unmanaged: 0, unmanaged_known: true, scanned_at: minsAgo(30).toISOString() } } satisfies ExecutionMetadata }))
+			.values(signedJob({ id: driftId, user_id: ownerId, org_id: orgId, project_id: projectId, environment_id: defaultEnv.envId, cloud_identity_id: connectors[provider], job_type: "DETECT_DRIFT", provider, status: "SUCCESS", config_snapshot: {}, runner_id: runnerId, created_at: minsAgo(32), claimed_at: minsAgo(32), started_at: minsAgo(32), completed_at: minsAgo(30), execution_metadata: { drift_posture: { in_sync: defaultEnv.env.drifted === 0, drifted: defaultEnv.env.drifted, unmanaged: 0, unmanaged_known: true, scanned_at: minsAgo(30).toISOString() } } satisfies ExecutionMetadata }))
 			.onConflictDoNothing();
 	}
 
@@ -467,7 +473,7 @@ export async function seedJobsAndEvidence(
 			.onConflictDoNothing();
 		await db
 			.insert(jobs)
-			.values(signedJob({ id: ctx.id("job:processing"), user_id: ownerId, org_id: orgId, project_id: first.projectId, environment_id: first.envs[0].envId, job_type: "AUDIT", provider: first.project.provider, status: "PROCESSING", config_snapshot: {}, claimed_at: minsAgo(4), started_at: minsAgo(4) }))
+			.values(signedJob({ id: ctx.id("job:processing"), user_id: ownerId, org_id: orgId, project_id: first.projectId, environment_id: first.envs[0].envId, job_type: "AUDIT", provider: first.project.provider, status: "PROCESSING", config_snapshot: {}, created_at: minsAgo(4), claimed_at: minsAgo(4), started_at: minsAgo(4) }))
 			.onConflictDoNothing();
 	}
 }
@@ -507,9 +513,78 @@ export async function seedFleet(ctx: SeedCtx): Promise<void> {
 	await db.insert(fleetActions).values({ id: f.actions[1], provider: "aws", action: "drain", runner_id: f.runners[2], count: 1, reason: "rollout to 1.9.0" }).onConflictDoNothing();
 }
 
+/**
+ * Two alerts so the Alerts page has something to show: data-platform's production drift, open, and
+ * a payments-api staging deploy that failed and has since resolved. An alert opens only when an event
+ * matches a rule that is on (lib/alerts/emit.ts), and the seed emits no events, so without these a
+ * demo org's Open now is empty however much drift or failure the seed carries. They name no rule:
+ * the seed leaves the recommended rules for the person to turn on.
+ */
+export async function seedAlerts(
+	ctx: SeedCtx,
+	seeded: { project: ProjectSpec; projectId: string; envs: { env: EnvSpec; envId: string }[] }[],
+): Promise<void> {
+	const { db, orgId, now } = ctx;
+	const minsAgo = (m: number) => new Date(now.getTime() - m * 60 * 1000);
+	const envOf = (key: string, stage: string) => {
+		const p = seeded.find((s) => s.project.key === key);
+		const e = p?.envs.find((x) => x.env.stage === stage);
+		return p && e ? { projectId: p.projectId, envId: e.envId } : null;
+	};
+	const drifted = envOf("data-platform", "production");
+	if (drifted) {
+		const title = "Drift on data-platform / production";
+		await db
+			.insert(alerts)
+			.values({
+				id: ctx.id("alert:drift"),
+				org_id: orgId,
+				rule_key: "demo:seed",
+				signal: "system.project.drift",
+				subject_key: `env:${drifted.envId}`,
+				project_id: drifted.projectId,
+				environment_id: drifted.envId,
+				severity: "warning",
+				status: "open",
+				title,
+				events: 2,
+				first_at: minsAgo(90),
+				last_at: minsAgo(30),
+				context: { title, summary: "2 resources changed outside Alethia.", severity: "warning", environment_stage: "production" },
+			})
+			.onConflictDoNothing();
+	}
+	const failed = envOf("payments-api", "staging");
+	if (failed) {
+		const title = "Deploy failed: payments-api / staging";
+		await db
+			.insert(alerts)
+			.values({
+				id: ctx.id("alert:deploy"),
+				org_id: orgId,
+				rule_key: "demo:seed",
+				signal: "system.deploy.failed",
+				subject_key: `env:${failed.envId}`,
+				project_id: failed.projectId,
+				environment_id: failed.envId,
+				severity: "critical",
+				status: "resolved",
+				title,
+				first_at: minsAgo(300),
+				last_at: minsAgo(300),
+				resolved_at: minsAgo(240),
+				resolved_reason: "auto",
+				context: { title, summary: "tofu apply exited 1; the next deploy succeeded.", severity: "critical", environment_stage: "staging" },
+			})
+			.onConflictDoNothing();
+	}
+}
+
 /** Deletes all data for a demo-marked org (safety: caller verifies the marker). */
-export async function teardownOrg(db: Db, orgId: string, id: (name: string) => string): Promise<void> {
+export async function teardownOrg(db: Db, orgId: string, id: (name: string) => string, slug: string): Promise<void> {
 	const f = fleetIds(id);
+	await teardownApprovals(db, orgId, slug);
+	await db.delete(alerts).where(eq(alerts.org_id, orgId));
 	await db.delete(jobs).where(eq(jobs.org_id, orgId)); // cascades job_logs
 	await db.delete(projects).where(eq(projects.org_id, orgId)); // cascades envs, components, drift/security/cost, audit, changes
 	await db.delete(resourceHierarchy).where(eq(resourceHierarchy.parent_id, orgId));

@@ -9,12 +9,11 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { ServiceTokenListItem } from "@/lib/queries/service-tokens";
-import { type DateLocale, formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { scopeWords, TOKEN_STATUS } from "./token-vocab";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The `settings.tokens` translator the non-hook column builder is handed. */
 export type TokensT = ReturnType<typeof useTranslations<"settings.tokens">>;
@@ -44,8 +43,15 @@ function TokenStatus({ token }: { token: ServiceTokenListItem }) {
 }
 
 /** "Last used": relative, or "Never". */
-function lastUsed(token: ServiceTokenListItem, t: TokensT, locale: DateLocale = "en-GB"): string {
-	return token.lastUsedAt ? formatRelative(token.lastUsedAt, undefined, locale) : t("never");
+function lastUsed(token: ServiceTokenListItem, t: TokensT, rel: (at: string) => string): string {
+	return token.lastUsedAt ? rel(token.lastUsedAt) : t("never");
+}
+
+/** The "Last used" cell: its own component, so it can read the hydration-safe relative time. */
+function LastUsedCell({ token }: { token: ServiceTokenListItem }) {
+	const t = useTranslations("settings.tokens");
+	const rel = useRelativeTime();
+	return <>{lastUsed(token, t, rel)}</>;
 }
 
 /** The Edit and Revoke buttons, for an active token only: a revoked or expired one has nothing to change. */
@@ -93,7 +99,6 @@ function Wraps({ children }: { children: ReactNode }) {
 export function buildTokenColumns(
 	actions: TokenRowActions,
 	t: TokensT,
-	locale: DateLocale = "en-GB",
 ): ColumnDef<ServiceTokenListItem>[] {
 	return [
 		{
@@ -116,7 +121,7 @@ export function buildTokenColumns(
 		{
 			id: "lastUsed",
 			header: t("columns.lastUsed"),
-			cell: ({ row }) => <span className="text-text-secondary">{lastUsed(row.original, t, locale)}</span>,
+			cell: ({ row }) => <span className="text-text-secondary"><LastUsedCell token={row.original} /></span>,
 		},
 		{ id: "status", header: t("columns.status"), cell: ({ row }) => <TokenStatus token={row.original} /> },
 		{
@@ -130,7 +135,7 @@ export function buildTokenColumns(
 /** The phone's stacked list: the same fields as the table, one item per token. */
 export function TokenStackedList({ rows, actions }: { rows: readonly ServiceTokenListItem[]; actions: TokenRowActions }) {
 	const t = useTranslations("settings.tokens");
-	const formatLocale = useFormatLocale();
+	const rel = useRelativeTime();
 	return (
 		<ul aria-label={t("listLabel")} className="divide-y divide-border rounded-sm border border-border">
 			{rows.map((token) => (
@@ -150,7 +155,7 @@ export function TokenStackedList({ rows, actions }: { rows: readonly ServiceToke
 								: t("noneLower"),
 						})}
 					</span>
-					<span className="text-text-tertiary">{t("stackedLastUsed", { when: lastUsed(token, t, formatLocale) })}</span>
+					<span className="text-text-tertiary">{t("stackedLastUsed", { when: lastUsed(token, t, rel) })}</span>
 					<RowActions token={token} actions={actions} />
 				</li>
 			))}

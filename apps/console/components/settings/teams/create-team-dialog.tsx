@@ -54,7 +54,7 @@ export function CreateTeamDialog({
 		({ name }: TeamNameInput) => viaAuth(() => authClient.organization.createTeam({ name })),
 		{
 			invalidates: TEAM_READS,
-			successMessage: t("createdToast"),
+			outcome: { on: "screen" },
 			closes: (next) => {
 				form.reset({ name: "" });
 				onOpenChange(next);
@@ -120,7 +120,7 @@ export function CreateTeamDialog({
 						>
 							{t("cancel")}
 						</Button>
-						<Button type="submit" size="sm" disabled={create.isPending} aria-busy={create.isPending}>
+						<Button type="submit" size="sm" pending={create.isPending}>
 							{create.isPending ? t("creating") : t("create")}
 						</Button>
 					</DialogFooter>

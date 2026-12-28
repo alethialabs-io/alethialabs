@@ -19,7 +19,7 @@
 // the scaler. The console actions run under `runWithActor`, as the read router binds an actor.
 
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ user: "", org: "" }));
@@ -34,6 +34,13 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 vi.mock("@/lib/scaler", () => ({ notifyScaler: vi.fn() }));
 
 import { POST as cliCancel } from "@/app/api/cli/jobs/[id]/cancel/route";
+import { POST as cliRerun } from "@/app/api/cli/jobs/[id]/rerun/route";
+import {
+	deployWithExceptionAction,
+	endExceptionAction,
+	renewExceptionAction,
+	withdrawRenewalAction,
+} from "@/app/server/actions/evidence-exceptions";
 import { cancelJob, recordVerifyOverride, rerunJob } from "@/app/server/actions/jobs";
 import { runWithActor } from "@/lib/authz/actor-context";
 import { ensureMemberGrant } from "@/lib/authz/grants";
@@ -42,10 +49,12 @@ import { getTupleSync } from "@/lib/authz/tuple-sync";
 import { getServiceDb } from "@/lib/db";
 import {
 	authzActivityLog,
+	environmentPendingExceptions,
 	grants,
 	jobs,
 	member,
 	organization,
+	projectEnvironments,
 	projects,
 	resourceHierarchy,
 	user,
@@ -70,6 +79,16 @@ async function cliCancelAs(userId: string, jobId: string): Promise<number> {
 	h.user = userId;
 	h.org = ORG;
 	const res = await cliCancel(new Request(`https://console.test/api/cli/jobs/${jobId}/cancel`, { method: "POST" }), {
+		params: Promise.resolve({ id: jobId }),
+	});
+	return res.status;
+}
+
+/** Re-runs `jobId` from the CLI (`alethia jobs rerun`) as `userId`; returns the HTTP status. */
+async function cliRerunAs(userId: string, jobId: string): Promise<number> {
+	h.user = userId;
+	h.org = ORG;
+	const res = await cliRerun(new Request(`https://console.test/api/cli/jobs/${jobId}/rerun`, { method: "POST" }), {
 		params: Promise.resolve({ id: jobId }),
 	});
 	return res.status;
@@ -151,6 +170,7 @@ describeIfDb("acting on a project's job takes the project's permission for its o
 
 	afterAll(async () => {
 		const db = getServiceDb();
+		await db.delete(environmentPendingExceptions).where(eq(environmentPendingExceptions.org_id, ORG));
 		await db.delete(jobs).where(eq(jobs.org_id, ORG));
 		await db.delete(resourceHierarchy).where(eq(resourceHierarchy.parent_id, ORG));
 		await db.delete(projects).where(eq(projects.org_id, ORG));
@@ -169,6 +189,26 @@ describeIfDb("acting on a project's job takes the project's permission for its o
 			error: { kind: "forbidden" },
 		});
 		expect(await jobsOnP()).toBe(before);
+	});
+
+	it("…nor from the CLI's re-run, which is the same rerunJob", async () => {
+		const finished = await deployOfP("SUCCESS");
+		const before = await jobsOnP();
+		expect(await cliRerunAs(NO_DEPLOY, finished)).toBe(403);
+		expect(await jobsOnP()).toBe(before);
+	});
+
+	it("a member who may deploy P is told from the CLI to plan again, and nothing is queued", async () => {
+		const finished = await deployOfP("SUCCESS");
+		const before = await jobsOnP();
+		expect(await cliRerunAs(OPERATOR, finished)).toBe(409);
+		expect(await jobsOnP()).toBe(before);
+	});
+
+	it("a job of a project the member may not view is not found from the CLI's re-run", async () => {
+		const finished = await deployOfP("SUCCESS");
+		expect(await cliRerunAs(NO_VIEW, finished)).toBe(404);
+		expect(await cliRerunAs(OPERATOR, "not-a-uuid")).toBe(404);
 	});
 
 	it("…nor cancel it, in the console", async () => {
@@ -221,6 +261,177 @@ describeIfDb("acting on a project's job takes the project's permission for its o
 		// Positive control: the same role without the deny writes it.
 		await actAs(OPERATOR, () => recordVerifyOverride(queued, ["c-1"], "waived"));
 		expect(await overrideOf()).toMatchObject({ controls: ["c-1"], by: OPERATOR });
+	});
+
+	it("ending a verification exception takes deploy on its project; it is recorded, and ends once", async () => {
+		const expiry = new Date(Date.now() + 7 * 86_400_000).toISOString();
+		const applied = await seedJob(ADMIN, ORG, {
+			project_id: P,
+			job_type: "DEPLOY",
+			status: "SUCCESS",
+			verify_override: { controls: ["KEYLESS-001"], reason: "migrating", by: ADMIN, expiry },
+		});
+		const overrideOf = async () =>
+			(await getServiceDb().select({ v: jobs.verify_override }).from(jobs).where(eq(jobs.id, applied)))[0]?.v;
+
+		// Not visible: not found, and nothing written.
+		expect(await actAs(NO_VIEW, () => endExceptionAction({ jobId: applied }))).toMatchObject({
+			ok: false,
+			error: { kind: "not-found" },
+		});
+		// Visible, but no deploy on P: refused, and nothing written.
+		expect(await actAs(NO_DEPLOY, () => endExceptionAction({ jobId: applied }))).toMatchObject({ ok: false });
+		expect((await overrideOf())?.ended_at).toBeUndefined();
+
+		// May deploy P: ended, keeping the record of what was allowed and adding who ended it and why.
+		expect(await actAs(OPERATOR, () => endExceptionAction({ jobId: applied, note: "  fixed in the design  " }))).toMatchObject({
+			ok: true,
+		});
+		expect(await overrideOf()).toMatchObject({
+			controls: ["KEYLESS-001"],
+			reason: "migrating",
+			by: ADMIN,
+			expiry,
+			ended_by: OPERATOR,
+			ended_note: "fixed in the design",
+		});
+		expect(Date.parse((await overrideOf())?.ended_at ?? "")).toBeGreaterThan(Date.now() - 60_000);
+
+		// A second end is a conflict, not a second record.
+		expect(await actAs(OPERATOR, () => endExceptionAction({ jobId: applied }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict" },
+		});
+	});
+
+	it("an exception covers only checks the plan failed, for no longer than the organization allows", async () => {
+		const plan = await seedJob(ADMIN, ORG, {
+			project_id: P,
+			job_type: "PLAN",
+			status: "SUCCESS",
+			execution_metadata: {
+				verify_result: {
+					verdict: "fail",
+					catalog_version: "1",
+					provider: "aws",
+					summary: { pass: 1, fail: 1, warn: 0, not_evaluable: 0 },
+					controls: [
+						{ id: "KEYLESS-001", title: "Keyless", severity: "high", status: "fail", provider: "aws" },
+						{ id: "ENCRYPT-001", title: "Encryption", severity: "high", status: "pass", provider: "aws" },
+					],
+				},
+			},
+		});
+		const jobsBefore = await jobsOnP();
+		// A check the plan passed is not the attempt's to waive.
+		expect(
+			await actAs(OPERATOR, () => deployWithExceptionAction({ jobId: plan, controls: ["ENCRYPT-001"], reason: "r", hours: 24 })),
+		).toMatchObject({ ok: false, error: { kind: "conflict" } });
+		// Past the 7-day default maximum.
+		expect(
+			await actAs(OPERATOR, () => deployWithExceptionAction({ jobId: plan, controls: ["KEYLESS-001"], reason: "r", hours: 169 })),
+		).toMatchObject({ ok: false, error: { kind: "conflict" } });
+		// No reason.
+		expect(
+			await actAs(OPERATOR, () => deployWithExceptionAction({ jobId: plan, controls: ["KEYLESS-001"], reason: "   ", hours: 24 })),
+		).toMatchObject({ ok: false });
+		// Not visible: not found.
+		expect(
+			await actAs(NO_VIEW, () => deployWithExceptionAction({ jobId: plan, controls: ["KEYLESS-001"], reason: "r", hours: 24 })),
+		).toMatchObject({ ok: false });
+		// Nothing was queued by any of them.
+		expect(await jobsOnP()).toBe(jobsBefore);
+	});
+
+	it("renewing takes deploy on the project, counts from the current end, and waits for the next deploy", async () => {
+		const [env] = await getServiceDb()
+			.insert(projectEnvironments)
+			.values({ project_id: P, user_id: ADMIN, org_id: ORG, name: `it-renew-${randomUUID().slice(0, 8)}`, is_default: true })
+			.returning({ id: projectEnvironments.id });
+		if (!env) throw new Error("environment not seeded");
+		const currentEnd = new Date(Date.now() + 2 * 86_400_000);
+		const applied = await seedJob(ADMIN, ORG, {
+			project_id: P,
+			environment_id: env.id,
+			job_type: "DEPLOY",
+			status: "SUCCESS",
+			verify_override: { controls: ["KEYLESS-001"], reason: "migrating", by: ADMIN, expiry: currentEnd.toISOString() },
+		});
+		const open = () =>
+			getServiceDb()
+				.select()
+				.from(environmentPendingExceptions)
+				.where(
+					and(
+						eq(environmentPendingExceptions.environment_id, env.id),
+						isNull(environmentPendingExceptions.consumed_at),
+						isNull(environmentPendingExceptions.cancelled_at),
+					),
+				);
+
+		// Not visible: not found. Visible without deploy on P: refused. Nothing waits after either.
+		expect(await actAs(NO_VIEW, () => renewExceptionAction({ jobId: applied, reason: "r", hours: 24 }))).toMatchObject({
+			ok: false,
+			error: { kind: "not-found" },
+		});
+		expect(await actAs(NO_DEPLOY, () => renewExceptionAction({ jobId: applied, reason: "r", hours: 24 }))).toMatchObject({
+			ok: false,
+		});
+		// Counted from the current end (48 h away): +168 h reaches 216 h from now, past the 7-day limit.
+		expect(await actAs(OPERATOR, () => renewExceptionAction({ jobId: applied, reason: "r", hours: 168 }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict" },
+		});
+		expect(await open()).toHaveLength(0);
+
+		// Renewed: the same checks, the new reason, the end 24 h after the current one.
+		expect(await actAs(OPERATOR, () => renewExceptionAction({ jobId: applied, reason: "vendor late", hours: 24 }))).toMatchObject({
+			ok: true,
+		});
+		const [first] = await open();
+		expect(first).toMatchObject({ controls: ["KEYLESS-001"], reason: "vendor late", created_by: OPERATOR, renews_job_id: applied });
+		expect(first?.expiry.getTime()).toBe(currentEnd.getTime() + 24 * 3_600_000);
+
+		// Renewing again replaces it: one waits, and the first is kept as cancelled.
+		expect(await actAs(OPERATOR, () => renewExceptionAction({ jobId: applied, reason: "vendor later", hours: 72 }))).toMatchObject({
+			ok: true,
+		});
+		const waiting = await open();
+		expect(waiting.map((r) => r.reason)).toEqual(["vendor later"]);
+
+		// Withdrawn once; a second withdraw is a conflict.
+		const id = waiting[0]?.id ?? "";
+		expect(await actAs(OPERATOR, () => withdrawRenewalAction({ renewalId: id }))).toMatchObject({ ok: true });
+		expect(await actAs(OPERATOR, () => withdrawRenewalAction({ renewalId: id }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict" },
+		});
+		expect(await open()).toHaveLength(0);
+
+		// Ending the exception withdraws a renewal of it that was waiting.
+		expect(await actAs(OPERATOR, () => renewExceptionAction({ jobId: applied, reason: "again", hours: 24 }))).toMatchObject({
+			ok: true,
+		});
+		expect(await actAs(OPERATOR, () => endExceptionAction({ jobId: applied }))).toMatchObject({ ok: true });
+		expect(await open()).toHaveLength(0);
+		// And an ended exception cannot be renewed.
+		expect(await actAs(OPERATOR, () => renewExceptionAction({ jobId: applied, reason: "r", hours: 24 }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict" },
+		});
+	});
+
+	it("an exception that already expired cannot be ended", async () => {
+		const lapsed = await seedJob(ADMIN, ORG, {
+			project_id: P,
+			job_type: "DEPLOY",
+			status: "SUCCESS",
+			verify_override: { controls: ["KEYLESS-001"], reason: "r", by: ADMIN, expiry: new Date(Date.now() - 60_000).toISOString() },
+		});
+		expect(await actAs(OPERATOR, () => endExceptionAction({ jobId: lapsed }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict" },
+		});
 	});
 
 	it("a finished job is not rewritten by a cancel, from either surface", async () => {

@@ -33,7 +33,7 @@ flowchart TD
 | `member` | A member of the organization | `view`, `manage_members` |
 | `activity` | The Activity log | `view_activity`, `export_activity` |
 | `billing` | The subscription | `manage_billing` |
-| `alert` | Alert channels, rules and deliveries | `view_alerts`, `manage_alerts` |
+| `alert` | Alert destinations, rules, deliveries and raised alerts | `view_alerts`, `manage_alerts`, `respond_alerts` (acknowledge, snooze and resolve a raised alert) |
 | `fleet` | Managed warm-pool settings, which create real VMs | `view`, `create`, `edit`, `destroy` |
 | `support_case` | A support case | `view`, `create`, `reply`, `manage_support` |
 | `cluster` | A provisioned cluster you can get a kubeconfig for | `access_readonly`, `access_admin` |
@@ -60,7 +60,7 @@ install one. A role grants it only on an instance with one organization; see
 | --- | --- |
 | `owner` | Every permission. The creator of an organization, and every Community user in their personal organization, is an owner. |
 | `admin` | Everything except billing, `org:manage_agents`, `license:manage`, `project:leave_git_mode`, `project:release` and `runner:release`. |
-| `operator` | `view`, `create`, `edit`, `plan`, `deploy`, `destroy` and `audit` on projects, runners, jobs and the organization's settings, `view` on connectors, read access to alerts, the Activity log with export, read-only cluster access, and their own support cases. Not cloud identities, members, billing, the fleet or tokens. |
+| `operator` | `view`, `create`, `edit`, `plan`, `deploy`, `destroy` and `audit` on projects, runners, jobs and the organization's settings, `view` on connectors, read access to alerts and `respond_alerts` (acknowledge, snooze and resolve them, but not change rules or destinations), the Activity log with export, read-only cluster access, and their own support cases. Not cloud identities, members, billing, the fleet or tokens. |
 | `viewer` | `view` on everything, alerts and the Activity log (no export), and their own support cases. |
 
 | Role | Infrastructure | Cloud identities | Connectors | Members | Alerts | Fleet | Activity | Cluster access | Billing |

@@ -10,6 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
+vi.mock("@/lib/alerts/runner-alerts", () => ({
+	raiseRunnersOffline: vi.fn(async () => 0),
+	resolveRunnersBack: vi.fn(async () => 0),
+}));
 vi.mock("@/lib/db/env-status", () => ({ transitionEnv: vi.fn().mockResolvedValue(undefined) }));
 const settleLoopJobById = vi.fn(async (_jobId: string, _status: string) => ({ pullRequestPlan: false }));
 vi.mock("@/lib/git/pr-loop/job-ended", () => ({
@@ -34,6 +38,7 @@ import { recoverStaleJobs, startStaleJobRecovery } from "@/lib/jobs/recovery";
 import { transitionEnv } from "@/lib/db/env-status";
 import { getServiceDb } from "@/lib/db";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { raiseRunnersOffline, resolveRunnersBack } from "@/lib/alerts/runner-alerts";
 
 const G = globalThis as unknown as { __alethiaJobRecovery?: unknown };
 const ORIGINAL_URL = process.env.ALETHIA_DATABASE_URL;
@@ -74,7 +79,7 @@ describe("startStaleJobRecovery — guards", () => {
 });
 
 describe("startStaleJobRecovery — tick body", () => {
-	it("runs the recovery SQL and emits an alert per swept runner (skipping org-less rows)", async () => {
+	it("runs the recovery SQL and hands the swept runners to the offline alert", async () => {
 		const execute = vi
 			.fn()
 			// recover / gc-pending resolve to nothing; sweep resolves rows.
@@ -92,12 +97,13 @@ describe("startStaleJobRecovery — tick body", () => {
 		await new Promise((r) => setTimeout(r, 0)); // flush the void promises
 
 		expect(execute).toHaveBeenCalledTimes(3); // recover + gc + sweep (connection tests are server-side now)
-		expect(emitAlertEventSafe).toHaveBeenCalledTimes(1); // only the org-bearing runner
-		expect(emitAlertEventSafe).toHaveBeenCalledWith(
-			"o1",
-			"system.runner.offline",
-			expect.objectContaining({ resource_type: "runner", resource_id: "r1", severity: "warning" }),
-		);
+		// The swept runners go to "Runner offline" (lib/alerts/runner-alerts.ts, which keeps the
+		// self-hosted, org-bearing ones), and the runners heard from again are resolved after.
+		expect(raiseRunnersOffline).toHaveBeenCalledWith(expect.anything(), [
+			{ runner_id: "r1", org_id: "o1", runner_name: "alpha" },
+			{ runner_id: "r2", org_id: null, runner_name: "orphan" },
+		]);
+		expect(resolveRunnersBack).toHaveBeenCalledTimes(1);
 	});
 });
 

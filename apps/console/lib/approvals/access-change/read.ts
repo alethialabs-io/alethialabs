@@ -7,14 +7,23 @@
 // the viewer's tenancy scope and names the org as well; whether the viewer may see access changes at
 // all is the caller's question (`mayDecideAccessChanges`, ./decide.ts).
 
-import { and, asc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { CredentialKind } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
+import { likeTerm } from "@/lib/db/like";
 import { accessChangeRequests, cliServiceTokens, oauthClient, user } from "@/lib/db/schema";
 import type { AccessChangeJson, AccessChangeRow } from "@/lib/db/schema/access-change";
+import {
+	type KeysetPosition,
+	keysetAfter,
+	keysetAscAfter,
+	keysetAscOrderBy,
+	keysetOrderBy,
+	keysetSortKey,
+} from "@/lib/queries/keyset";
 import type { Executor } from "../binding";
 import { digestPrefix } from "./change";
-import { ACCESS_CHANGE_PENDING_MAX } from "./request";
+import { ACCESS_CHANGE_PENDING_MAX, ACCESS_CHANGE_TTL_DAYS } from "./request";
 import { ACCESS_FEATURE_LABEL, type AccessChangeRequestStatus } from "./vocabulary";
 
 /** One access change as the approvals surface shows it. Never carries a secret: the row holds none. */
@@ -159,6 +168,44 @@ export async function listPendingAccessChanges(db: Executor, orgId: string, now:
 	return itemsOf(orgId, rows, now);
 }
 
+/**
+ * The access changes `requesterId` asked for (an agent acting for them, or themselves) that someone
+ * ELSE decided after `since`, newest decision first, at most `limit`: the decisions the notifications
+ * bell tells the requester about (feedback-system SPEC §5.5 item 3). A request waits at most
+ * `ACCESS_CHANGE_TTL_DAYS` for its decision, so `created_at` is bounded too and the org's
+ * `(org_id, status, created_at)` index carries the read. Whether the viewer may see access changes is
+ * the caller's question.
+ */
+export async function listDecidedAccessChangesFor(
+	db: Executor,
+	orgId: string,
+	requesterId: string,
+	since: Date,
+	limit: number,
+	now: Date = new Date(),
+): Promise<AccessChangeItem[]> {
+	const rows = await db
+		.select()
+		.from(accessChangeRequests)
+		.where(
+			and(
+				eq(accessChangeRequests.org_id, orgId),
+				inArray(accessChangeRequests.status, ["approved", "applied", "failed", "rejected"]),
+				// The longest an access change waits for its decision (./request.ts), read at call time so
+				// a test that mocks ./request without it can still import this module.
+				gt(accessChangeRequests.created_at, new Date(since.getTime() - ACCESS_CHANGE_TTL_DAYS * 24 * 60 * 60 * 1000)),
+				eq(accessChangeRequests.requester_user_id, requesterId),
+				isNotNull(accessChangeRequests.approver_user_id),
+				ne(accessChangeRequests.approver_user_id, requesterId),
+				gt(accessChangeRequests.decided_at, since),
+			),
+		)
+		.orderBy(desc(accessChangeRequests.decided_at), desc(accessChangeRequests.id))
+		.limit(limit);
+	return itemsOf(orgId, rows, now);
+}
+
+
 /** Access change `id` in `orgId` as the decision sheet reads it, or null when it is not in that org. */
 export async function readAccessChangeItem(
 	db: Executor,
@@ -174,4 +221,78 @@ export async function readAccessChangeItem(
 	if (!row) return null;
 	const [item] = await itemsOf(orgId, [row], now);
 	return item ?? null;
+}
+
+/** What the approvals inbox asks of the access changes (lib/queries/approvals-inbox.ts). */
+export interface AccessChangeInboxQuery {
+	/** The waiting tabs (pending and inside their window, soonest expiry first) or Decided (newest first). */
+	waiting: boolean;
+	/** The previous page's last row, in this read's own order. */
+	cursor?: KeysetPosition;
+	limit: number;
+	/** Requested through: credential kinds. Empty or absent is every kind. */
+	credential?: readonly CredentialKind[];
+	/** Free text over the summary, the tool and the digest prefix (already trimmed). */
+	search?: string;
+}
+
+/** A waiting access change: pending, and inside its window at `now`. */
+function waitingAt(now: Date): SQL | undefined {
+	return and(eq(accessChangeRequests.status, "pending"), gt(accessChangeRequests.expires_at, now));
+}
+
+/**
+ * The access changes of `orgId` as rows of the approvals inbox (approvals final design §9 item 3): the
+ * waiting ones ordered by `(expires_at, id)` ascending, or the rest by `(created_at, id)` descending, each
+ * after the cursor, at most `limit` — so the inbox merges them with the plan approvals under the same
+ * keyset. Whether the viewer may see access changes at all is the caller's question, as for every read
+ * here; a waiting org holds at most `ACCESS_CHANGE_PENDING_MAX` of them.
+ */
+export async function listAccessChangesForInbox(
+	db: Executor,
+	orgId: string,
+	query: AccessChangeInboxQuery,
+	now: Date = new Date(),
+): Promise<AccessChangeItem[]> {
+	const like = query.search ? likeTerm(query.search) : undefined;
+	const expiresKey = keysetSortKey(accessChangeRequests.expires_at);
+	const createdKey = keysetSortKey(accessChangeRequests.created_at);
+	const waiting = waitingAt(now);
+	const rows = await db
+		.select()
+		.from(accessChangeRequests)
+		.where(
+			and(
+				eq(accessChangeRequests.org_id, orgId),
+				query.waiting ? waiting : waiting ? not(waiting) : undefined,
+				query.credential?.length ? inArray(accessChangeRequests.requester_credential, [...query.credential]) : undefined,
+				like
+					? or(
+							ilike(accessChangeRequests.summary, like),
+							ilike(accessChangeRequests.tool, like),
+							sql`left(${accessChangeRequests.change_sha256}, 8) ilike ${like}`,
+						)
+					: undefined,
+				query.waiting
+					? keysetAscAfter(expiresKey, accessChangeRequests.id, query.cursor)
+					: keysetAfter(createdKey, accessChangeRequests.id, query.cursor),
+			),
+		)
+		.orderBy(
+			...(query.waiting
+				? keysetAscOrderBy(expiresKey, accessChangeRequests.id)
+				: keysetOrderBy(createdKey, accessChangeRequests.id)),
+		)
+		.limit(query.limit);
+	return itemsOf(orgId, rows, now);
+}
+
+/** The access changes' share of the inbox's facet pass: how many there are, by credential kind. */
+export async function accessChangeFacetCounts(db: Executor, orgId: string): Promise<Map<CredentialKind, number>> {
+	const groups = await db
+		.select({ credential: accessChangeRequests.requester_credential, n: count() })
+		.from(accessChangeRequests)
+		.where(eq(accessChangeRequests.org_id, orgId))
+		.groupBy(accessChangeRequests.requester_credential);
+	return new Map(groups.map((g) => [g.credential, Number(g.n)]));
 }

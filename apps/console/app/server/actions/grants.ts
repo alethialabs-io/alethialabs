@@ -28,6 +28,7 @@ import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { grants, role, user } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
+import { sentence } from "@/i18n/sentences";
 
 const VALID_KEYS: ReadonlySet<string> = new Set(PERMISSIONS.map((p) => p.key));
 
@@ -42,7 +43,7 @@ async function requireAccessAdmin() {
 	if (!getEntitlements(actor).customRoles) {
 		throw new ActionRefusal(
 			"entitlement",
-			"Access management requires an Enterprise license.",
+			sentence("accessNeedsEnterprise"),
 			"customRoles",
 		);
 	}
@@ -124,10 +125,10 @@ async function writeGrant(input: AssignGrantInput): Promise<void> {
 	const hasRole = Boolean(input.roleId);
 	const hasPerm = Boolean(input.permissionKey);
 	if (hasRole === hasPerm) {
-		throw new ActionRefusal("conflict", "Provide exactly one of a role or a single permission.");
+		throw new ActionRefusal("conflict", sentence("grantRoleOrPermission"));
 	}
 	if (input.permissionKey && !VALID_KEYS.has(input.permissionKey)) {
-		throw new ActionRefusal("conflict", "Unknown permission.");
+		throw new ActionRefusal("conflict", sentence("unknownPermission"));
 	}
 	// The org kind with an id, an unrecognised kind (#4734) and an empty id are all refused here,
 	// and what comes back is the typed scope everything below is built from — so there is no

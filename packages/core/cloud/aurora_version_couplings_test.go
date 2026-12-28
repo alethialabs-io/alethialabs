@@ -9,13 +9,16 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
 
-// The Aurora PostgreSQL version used to exist as four uncoupled literals: this package's provider
-// fallback, the template's `rds_config` variable (BOTH its optional() default and its whole-object
-// default), and the rds module's default. Nothing tied them together, and the root/module copies had
-// already drifted apart on `cluster_size` and `rds_scaling_config` — proof the hazard was live, not
-// theoretical.
+// The Aurora PostgreSQL version exists as three literals: this package's provider fallback and the
+// template's `rds_config` variable (BOTH its optional() default and its whole-object default). The
+// root passes every field of `rds_config` into modules/rds, so the version and family a cluster gets
+// are decided at the root; the module's own default for that variable is never used by the template
+// and is not read here.
 //
 // The tests below make that drift a build failure. They are the cheap half of the guard: they run on
 // every PR with no cloud credentials and catch the copies disagreeing. They CANNOT catch AWS
@@ -55,6 +58,74 @@ func readCouplingSource(t *testing.T, root, rel string) string {
 	return string(b)
 }
 
+// TestAuroraVersionIsDecidedAtTheRoot asserts what lets the two coupling tests below read the root
+// only: every module call into modules/rds passes `rds_config.engine_version` and
+// `rds_config.cluster_family` straight from the root's `var.rds_config`, so no module default can
+// decide either one.
+func TestAuroraVersionIsDecidedAtTheRoot(t *testing.T) {
+	root := repoRootForCouplings(t)
+	if root == "" {
+		t.Skip("go.work not found; not in a monorepo checkout — skipping template scrape")
+	}
+	files, err := filepath.Glob(filepath.Join(root, auroraTemplateBase, "*.tf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	for _, path := range files {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, diags := hclsyntax.ParseConfig(src, path, hcl.InitialPos)
+		if diags.HasErrors() {
+			t.Fatal(diags)
+		}
+		for _, b := range f.Body.(*hclsyntax.Body).Blocks {
+			if b.Type != "module" || len(b.Labels) != 1 {
+				continue
+			}
+			srcAttr, ok := b.Body.Attributes["source"]
+			if !ok {
+				continue
+			}
+			v, d := srcAttr.Expr.Value(nil)
+			if d.HasErrors() || v.AsString() != "./modules/rds" {
+				continue
+			}
+			calls++
+			got := map[string]string{}
+			if a, ok := b.Body.Attributes["rds_config"]; ok {
+				expr := a.Expr
+				for {
+					p, ok := expr.(*hclsyntax.ParenthesesExpr)
+					if !ok {
+						break
+					}
+					expr = p.Expression
+				}
+				if obj, ok := expr.(*hclsyntax.ObjectConsExpr); ok {
+					for _, item := range obj.Items {
+						key := hcl.ExprAsKeyword(item.KeyExpr)
+						if ref, ok := traversalString(item.ValueExpr); ok {
+							got[key] = ref
+						}
+					}
+				}
+			}
+			for _, field := range []string{"engine_version", "cluster_family"} {
+				if want := "var.rds_config." + field; got[field] != want {
+					t.Errorf("%s: module %q does not pass rds_config.%s = %s, so the module's own default "+
+						"could decide it and the coupling tests here would not see it", filepath.Base(path), b.Labels[0], field, want)
+				}
+			}
+		}
+	}
+	if calls == 0 {
+		t.Fatalf("no module call into ./modules/rds under %s: the template moved, re-anchor this test", auroraTemplateBase)
+	}
+}
+
 // TestAuroraVersionCouplings asserts every checked-in Aurora PostgreSQL version default equals
 // DefaultAuroraPostgresVersion. Change one and this fails, naming the file that drifted.
 func TestAuroraVersionCouplings(t *testing.T) {
@@ -64,14 +135,13 @@ func TestAuroraVersionCouplings(t *testing.T) {
 	}
 
 	rootVars := auroraTemplateBase + "/variables.tf"
-	moduleVars := auroraTemplateBase + "/modules/rds/variables.tf"
 
 	// Both `engine_version = "<v>"` and `engine_version = optional(string, "<v>")` forms, so the
 	// scrape survives either being rewritten into the other.
 	engineVersionRE := regexp.MustCompile(
 		`(?m)^\s*engine_version\s*=\s*(?:optional\(string,\s*)?"([^"]+)"`)
 
-	for _, rel := range []string{rootVars, moduleVars} {
+	for _, rel := range []string{rootVars} {
 		src := readCouplingSource(t, root, rel)
 		matches := engineVersionRE.FindAllStringSubmatch(src, -1)
 		if len(matches) == 0 {
@@ -85,8 +155,8 @@ func TestAuroraVersionCouplings(t *testing.T) {
 		}
 	}
 
-	// Non-vacuity: the root variable declares the pin TWICE (optional() + whole-object default) and
-	// the module once. If a refactor collapses them, this count tells us to re-check the guard
+	// Non-vacuity: the root variable declares the pin TWICE (optional() + whole-object default). If a
+	// refactor collapses them, this count tells us to re-check the guard
 	// rather than let it silently assert nothing.
 	rootMatches := engineVersionRE.FindAllString(readCouplingSource(t, root, rootVars), -1)
 	if len(rootMatches) != 2 {
@@ -122,10 +192,7 @@ func TestAuroraClusterFamilyTracksVersion(t *testing.T) {
 	familyRE := regexp.MustCompile(
 		`(?m)^\s*cluster_family\s*=\s*(?:optional\(string,\s*)?"([^"]+)"`)
 
-	for _, rel := range []string{
-		auroraTemplateBase + "/variables.tf",
-		auroraTemplateBase + "/modules/rds/variables.tf",
-	} {
+	for _, rel := range []string{auroraTemplateBase + "/variables.tf"} {
 		src := readCouplingSource(t, root, rel)
 		matches := familyRE.FindAllStringSubmatch(src, -1)
 		if len(matches) == 0 {

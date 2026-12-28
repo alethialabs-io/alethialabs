@@ -121,14 +121,19 @@ interface ControlEntry {
 	/** The dialog's way out when it is not named Cancel/No/Keep — pressed exactly as Cancel is. */
 	cancel_action?: string;
 	dialog_title?: string;
-	/** For `confirm: undo`: the key chord that takes the action back (`Meta+Z`). */
-	undo?: { shortcut?: string };
+	/**
+	 * For `confirm: undo`: the key chord that takes the action back (`Meta+Z`), and — for an action
+	 * that changes its subject's state rather than removing it — `shows`, the fragments (in order) of
+	 * the accessible name of a button that exists only while the action holds (a rule turned off is named
+	 * "<rule>: …. Off" on the routing map). See {@link observeUndo}.
+	 */
+	undo?: { shortcut?: string; shows?: string[] };
 	/**
 	 * For `confirm: staged`: the save bar's two buttons — the one that decides, and the way out —
 	 * and `table`, the table the save REWRITES IN PLACE. The row-count fingerprint cannot see an
 	 * update, so the spec hashes this table's rows for the org before the click and after Discard.
 	 */
-	staged?: { save?: string; discard?: string; table?: string };
+	staged?: { save?: string; discard?: string | string[]; table?: string; /** A flow scalar reads as the string "true". */ closes?: boolean | string };
 	fixture?: string;
 	persona?: string;
 	status?: string;
@@ -219,23 +224,6 @@ const SEEDABLE_FIXTURES: ReadonlySet<string> = new Set(FIXTURE_SEEDERS.keys());
  * edited. A unit that fixes an entry deletes its line in the same PR (#5640, #5659 did).
  */
 const UNREACHED: ReadonlyMap<string, string> = new Map([
-	// ── the two alerts switches: reached, and one name for two controls ──────────────────────────
-	//
-	// #4800 removed their prose `select:` steps — each rail pre-selects its first row, so both
-	// details render on arrival — and that is exactly what makes them unmeasurable: the Policies and
-	// Channels sections are stacked on ONE route (`alerts-page.tsx`), each detail renders a switch
-	// whose accessible name is "Enabled" (`policies-panel.tsx:512`, `channels-panel.tsx:529`), and the
-	// audit seeds a policy AND a channel. `resolveTrigger` counts page-wide, so {switch: "Enabled"}
-	// matches two controls and is withheld as ambiguous, correctly. The fix is a distinguishing name
-	// on each switch ("Policy enabled" / "Channel enabled") with the registry following it; no reach
-	// step can narrow a page-wide count.
-	...(["alerts.channel.disable", "alerts.policy.disable"] as const).map((id): [string, string] => [
-		id,
-		'the trigger {switch: "Enabled"} names TWO controls on /[org]/~/alerts — the policy detail\'s ' +
-			"(`policies-panel.tsx:512`) and the channel detail's (`channels-panel.tsx:529`), both rendered on arrival " +
-			"because each rail pre-selects its first row and the audit seeds a policy and a channel. The entry is " +
-			"reached; the name cannot say which switch it means. Give each switch a distinguishing accessible name.",
-	]),
 	[
 		"canvas.discard-staged",
 		'its reach step is {open: "add a node so the pending-changes bar renders"} — a sentence of ' +
@@ -1256,8 +1244,26 @@ async function clickForConfirmation(page: Page, trigger: Locator, settleMs = CON
  * "Back" is the element the chain's first `select:` step clicked. That step named the thing the
  * control acts on, and it is the only name the entry gives it. An entry with no `select:` step
  * cannot be checked this way, and it is `missing` with the reason in the assertion message.
+ *
+ * An action that changes its subject's state instead of removing it (a rule turned off) names
+ * `undo.shows`: the name its button carries while it holds. That button must appear after the
+ * click and be gone after the chord.
  */
 async function observeUndo(page: Page, entry: ControlEntry): Promise<Observed> {
+	const shows = entry.undo?.shows;
+	if (shows && shows.length > 0) {
+		// A state change, not a removal: the label that exists only while the action holds must
+		// APPEAR (the click did something), and must be GONE after the chord (it was taken back at
+		// the server, since the label is drawn from the refetched row). A label that was already
+		// there before the click never leaves, so stale state fails here rather than passing.
+		// The subject is a control (a routing-map rule node is a button), asked for by role.
+		const marked = page.getByRole("button", { name: new RegExp(shows.map(escapeRe).join(".*")) });
+		const held = await marked.first().waitFor({ state: "visible", timeout: 10_000 }).then(() => true).catch(() => false);
+		if (!held) return "missing";
+		await page.keyboard.press(entry.undo?.shortcut ?? "ControlOrMeta+Z");
+		const reversed = await expect(marked).toHaveCount(0, { timeout: 10_000 }).then(() => true).catch(() => false);
+		return reversed ? "confirmed" : "missing";
+	}
 	const subject = (entry.reach ?? []).map((step) => step.select).find((name): name is string => typeof name === "string");
 	if (!subject) return "missing";
 	const node = page.getByLabel(new RegExp(escapeRe(subject), "i")).first();
@@ -1267,6 +1273,36 @@ async function observeUndo(page: Page, entry: ControlEntry): Promise<Observed> {
 	await page.keyboard.press(entry.undo?.shortcut ?? "ControlOrMeta+Z");
 	const restored = await node.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
 	return restored ? "confirmed" : "missing";
+}
+
+/** How long a toggle is given to show its new state once the click has fired. */
+const TOGGLE_FLIP_MS = 10_000;
+
+/**
+ * Measure a `confirm: toggle` control (#10094, rung 0): a switch that runs at once and reverses in
+ * place. The click has already fired, and the switch's `aria-checked` was read before it.
+ *
+ * The switch is held to what makes "no dialog" safe: a dialog must NOT have opened (one that did is
+ * `confirmed` in the old sense, and the registry is stale); the state must flip, or the click did
+ * nothing; and a second click must flip it back, or the control is not its own undo. Afterwards the
+ * caller requires the org's row counts unchanged, so the round trip left nothing behind that it can
+ * see. What it cannot see is the bound every count has: an update in place, here the flag itself.
+ */
+async function observeToggle(trigger: Locator, checkedBefore: string | null, dialogAppeared: boolean, entry: ControlEntry): Promise<Observed> {
+	expect(dialogAppeared, `${entry.id}: the registry says this switch runs at once (\`confirm: toggle\`), and a dialog opened — flip the entry, or remove the dialog`).toBe(false);
+	expect(checkedBefore, `${entry.id}: a toggle is a switch, and the control has no aria-checked to read`).not.toBeNull();
+	const flipped = checkedBefore === "true" ? "false" : "true";
+	const moved = await expect(trigger)
+		.toHaveAttribute("aria-checked", flipped, { timeout: TOGGLE_FLIP_MS })
+		.then(() => true)
+		.catch(() => false);
+	if (!moved) return "missing";
+	await trigger.click();
+	const back = await expect(trigger)
+		.toHaveAttribute("aria-checked", String(checkedBefore), { timeout: TOGGLE_FLIP_MS })
+		.then(() => true)
+		.catch(() => false);
+	return back ? "confirmed" : "missing";
 }
 
 /**
@@ -1284,13 +1320,25 @@ async function observeUndo(page: Page, entry: ControlEntry): Promise<Observed> {
 async function observeStaged(page: Page, entry: ControlEntry, trigger: Locator): Promise<Observed> {
 	const save = entry.staged?.save;
 	const discard = entry.staged?.discard;
-	if (!save || !discard) return "missing";
+	if (!save || !discard || discard.length === 0) return "missing";
 	const saveButton = assertNeverPressed(page.getByRole("button", { name: controlNameMatcher(save) }).first(), entry.id);
 	const staged = await saveButton.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
 	if (!staged) return "missing";
-	await page.getByRole("button", { name: controlNameMatcher(discard) }).first().click();
-	const restored = await trigger.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
+	// The way out, pressed in order: a draft in a dialog asks once more before it drops what was
+	// staged ("Cancel", then the discard question's "Discard"). Every step must be there.
+	for (const step of typeof discard === "string" ? [discard] : discard) {
+		const button = page.getByRole("button", { name: controlNameMatcher(step) }).first();
+		const present = await button.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
+		if (!present) return "missing";
+		await button.click();
+	}
 	const barGone = await saveButton.waitFor({ state: "hidden", timeout: 5_000 }).then(() => true).catch(() => false);
+	// A save bar beside the page restores the control in place. A draft held in a dialog
+	// (`closes: true`) is dropped whole: the dialog, its Save and the staged control all go, and the
+	// content hash the caller takes after this is what proves nothing was persisted.
+	const restored = String(entry.staged?.closes) === "true"
+		? await trigger.waitFor({ state: "hidden", timeout: 5_000 }).then(() => true).catch(() => false)
+		: await trigger.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
 	return restored && barGone ? "confirmed" : "missing";
 }
 
@@ -1677,6 +1725,8 @@ for (const entry of CONTROLS) {
 		// inside the assistant modal). The snapshot, the click and the lookup are ONE seam so the
 		// self-tests drive this exact sequence — see `clickForConfirmation`. There is no fallback
 		// locator: with nothing new, there is no dialog to read.
+		// A toggle's state is read BEFORE the click, so the flip and the flip back can be required.
+		const checkedBefore = entry.confirm === "toggle" ? await trigger.getAttribute("aria-checked") : null;
 		const opened = await clickForConfirmation(page, trigger);
 		const dialogAppeared = opened !== null;
 
@@ -1730,6 +1780,8 @@ for (const entry of CONTROLS) {
 			observed = await observeUndo(page, entry);
 		} else if (entry.confirm === "staged") {
 			observed = await observeStaged(page, entry, trigger);
+		} else if (entry.confirm === "toggle") {
+			observed = await observeToggle(trigger, checkedBefore, dialogAppeared, entry);
 		} else {
 			// `none` / `popover`: the registry records that a bare click fires. The spec asserts the
 			// RECORDED state — a dialog appearing here is stale evidence, and the lane that added it
@@ -1755,6 +1807,15 @@ for (const entry of CONTROLS) {
 		if (stagedTable) {
 			const stagedAfter = await stagedContent(stagedTable, ctx.owner.orgId);
 			expect(stagedAfter?.hash, `${entry.id}: Discard was pressed and the org's \`${stagedTable}\` rows still changed — the staged edit was persisted before Save`).toBe(stagedBefore?.hash);
+		}
+		// A toggle's round trip ends where it started, so it is held to the same "no row moved" as a
+		// cancelled dialog: the counts see an insert or a delete the pause or the resume left behind.
+		// The activity log is the exception the toggle is ALLOWED — each flip records itself through
+		// `recordActivity` (lib/audit-stream/destinations.ts) — so it is the one table not required to
+		// stand still for this shape.
+		if (entry.confirm === "toggle") {
+			const unexpected = moved.filter((m) => !m.startsWith("authz_activity_log "));
+			expect(unexpected, `${entry.id}: the switch was flipped and flipped back, and rows still moved: ${unexpected.join(", ")}`).toEqual([]);
 		}
 		if (expectsDialog || entry.confirm === "staged") {
 			// ── WHAT EACH OBSERVATION CAN AND CANNOT PROVE ──────────────────────────────────

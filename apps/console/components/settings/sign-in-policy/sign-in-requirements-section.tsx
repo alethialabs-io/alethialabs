@@ -23,7 +23,7 @@
 //
 // The server decides every rule; a control disabled here carries the reason, and the write re-checks.
 
-import { Alert, AlertDescription } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
@@ -37,7 +37,6 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
 import { z } from "zod";
 import { updateSignInPolicy } from "@/app/server/actions/sign-in-policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
@@ -292,6 +291,7 @@ export function SignInRequirementsEditor({
 	const idleChoice = useWatch({ control: form.control, name: "idle" });
 
 	const save = useActionMutation(updateSignInPolicy, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.signInPolicy.key(), orpc.account.secondFactorRequirements.key()],
 		onRefusal: (error) => {
 			setIntent(null);
@@ -303,10 +303,8 @@ export function SignInRequirementsEditor({
 			setLifetimeIntent(null);
 			setRefusal({ message, code: null, plan: true });
 		},
-		onSuccess: () => {
-			setRefusal(null);
-			toast.success(t("saved"));
-		},
+		// No toast: the switch or the saved form shows the new policy (SPEC §2 row 1).
+		onSuccess: () => setRefusal(null),
 	});
 
 	// Who turning passkeys-only on steps up, counted under that setting (Q11). Read only while its
@@ -420,20 +418,20 @@ export function SignInRequirementsEditor({
 	return (
 		<div className="space-y-3" data-slot="sign-in-requirements">
 			{refusal ? (
-				<Alert variant="destructive" data-slot="sign-in-policy-refusal">
-					<AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-						<span>{refusal.message}</span>
-						{ownerAction ? (
-							<Button size="sm" variant="outline" onClick={() => setAccountOpen(true)}>
-								{ownerAction}
-							</Button>
-						) : refusal.plan ? (
+				<div data-slot="sign-in-policy-refusal">
+					<Notice
+						tone="problem"
+						raised
+						action={ownerAction ? { label: ownerAction, onSelect: () => setAccountOpen(true) } : undefined}
+					>
+						{refusal.message}{" "}
+						{!ownerAction && refusal.plan ? (
 							<Link href={`/${orgSlug}/~/settings/billing`} className="underline underline-offset-2">
 								{t("upgrade")}
 							</Link>
 						) : null}
-					</AlertDescription>
-				</Alert>
+					</Notice>
+				</div>
 			) : null}
 
 			<div className="divide-y divide-border rounded-lg border border-border bg-surface shadow-sm">

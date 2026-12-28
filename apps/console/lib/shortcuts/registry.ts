@@ -86,6 +86,24 @@ export const SHORTCUT_PALETTE_TOGGLE = "palette.toggle";
 export const SHORTCUT_ENVIRONMENT_NEXT = "environment.next";
 /** Focus the list page's search (answered by `useListSearchShortcut`, #7737). */
 export const SHORTCUT_LIST_SEARCH = "list.search";
+/** Undo the newest removal a toast offers to undo (feedback system, #10094; SPEC §6 a11y 6). */
+export const SHORTCUT_TOAST_UNDO = "toast.undo";
+/**
+ * The next entry of the list page that is mounted: a request in the approvals inbox, a job in the
+ * jobs workspace. ONE row for every list page, because J and K mean the same thing on each, and two
+ * rows in the list scope may not answer the same chord.
+ */
+export const SHORTCUT_LIST_NEXT = "list.next";
+/** The previous entry of the mounted list page (see SHORTCUT_LIST_NEXT). */
+export const SHORTCUT_LIST_PREVIOUS = "list.previous";
+/** Approvals: approve the open request (never a destroy or a release on its own: each opens its dialog). */
+export const SHORTCUT_APPROVALS_APPROVE = "approvals.approve";
+/** Approvals: deny the open request (opens the reason field). */
+export const SHORTCUT_APPROVALS_DENY = "approvals.deny";
+/** Approvals: copy the open request's link. */
+export const SHORTCUT_APPROVALS_COPY = "approvals.copy";
+/** Approvals: the keyboard help. */
+export const SHORTCUT_APPROVALS_HELP = "approvals.help";
 
 /** The scopes in which a binding may be a bare key, with no ⌘/Ctrl or ⌥/Alt held. */
 const BARE_KEY_SCOPES: readonly ShortcutScope[] = ["list", "canvas"];
@@ -254,10 +272,29 @@ registerShortcuts([
 		label: "Next environment",
 	},
 	{
+		id: SHORTCUT_TOAST_UNDO,
+		// Answered only while an Undo toast is on screen (`ToastUndoShortcut` enables it then), and
+		// never in a field, where ⌘Z is the field's own. On the board the canvas's own ⌘Z outranks it,
+		// and that undo stack reverses the same removal.
+		chord: { key: "z", mod: true, shift: false },
+		scope: "global",
+		label: "Undo the last removal",
+	},
+	{
 		id: SHORTCUT_LIST_SEARCH,
 		// Shift is not read: on many keyboard layouts `/` is itself a shifted key.
 		chord: { key: "/" },
 		scope: "list",
 		label: "Search this list",
 	},
+	// Every list page's J and K: the approvals inbox and the jobs workspace answer them.
+	{ id: SHORTCUT_LIST_NEXT, chord: { key: "j", mod: false, alt: false }, scope: "list", label: "Next in the list" },
+	{ id: SHORTCUT_LIST_PREVIOUS, chord: { key: "k", mod: false, alt: false }, scope: "list", label: "Previous in the list" },
+	// The approvals inbox's own keys. Bare keys, so the list scope; none acts while a field has focus,
+	// and none completes a destroy or a release — each opens its own dialog, which then owns the keyboard.
+	{ id: SHORTCUT_APPROVALS_APPROVE, chord: { key: "a", mod: false, alt: false }, scope: "list", label: "Approve" },
+	{ id: SHORTCUT_APPROVALS_DENY, chord: { key: "d", mod: false, alt: false }, scope: "list", label: "Deny" },
+	{ id: SHORTCUT_APPROVALS_COPY, chord: { key: "c", mod: false, alt: false }, scope: "list", label: "Copy link" },
+	// Shift is not read: `?` is itself a shifted key on most layouts.
+	{ id: SHORTCUT_APPROVALS_HELP, chord: { key: "?" }, scope: "list", label: "Keyboard help" },
 ]);

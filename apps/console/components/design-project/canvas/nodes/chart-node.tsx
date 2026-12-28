@@ -84,7 +84,7 @@ export function ChartNode({ id, selected }: NodeProps<CanvasNode<"chart">>) {
 	// read settles, and until then a second press would detach a chart that is already gone.
 	const detachChart = useActionMutation(detachByoChartAction, {
 		invalidates: [orpc.canvas.byoCharts.key(), orpc.canvas.chartWorkloads.key()],
-		successMessage: (data) => `Chart "${data.id}" detached.`,
+		outcome: { on: "screen" },
 	});
 	const detaching = detachChart.isPending || detachChart.isSuccess;
 	const marks = useBoardMarks();
@@ -176,8 +176,8 @@ export function ChartNode({ id, selected }: NodeProps<CanvasNode<"chart">>) {
 							type="button"
 							onClick={() => setConfirmDetach(true)}
 							disabled={detaching}
-							title="Detach chart"
-							aria-label="Detach chart"
+							title="Detach chart…"
+							aria-label="Detach chart…"
 							className="ml-auto grid h-6 w-6 place-items-center rounded-none border border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
 						>
 							<X className="h-3 w-3" />
@@ -186,17 +186,16 @@ export function ChartNode({ id, selected }: NodeProps<CanvasNode<"chart">>) {
 				</div>
 			</div>
 
-			{/* `confirmLabel` is "Detach", NOT "Detach chart": that second string is the TRIGGER's
-			    accessible name, and two buttons sharing one name make
-			    `getByRole("button", { name: "Detach chart" })` ambiguous the moment the dialog is open.
-			    The destructive-action registry reaches the trigger by `control.name` and the confirm by
-			    `confirm_action`, so the two must not collide. */}
+			{/* The trigger reads "Detach chart…" — the ellipsis says a question follows — so the confirm
+			    button can repeat the title's verb and noun without the two sharing one accessible name
+			    (the destructive-action registry reaches the trigger by `control.name` and the confirm by
+			    `confirm_action`). */}
 			<ConfirmAction
 				open={confirmDetach}
 				onOpenChange={setConfirmDetach}
 				title="Detach this chart?"
 				description="The chart's ArgoCD Application and everything it deployed are removed from the cluster. Re-attaching means entering the repository, path and ref again."
-				confirmLabel="Detach"
+				confirmLabel="Detach chart"
 				pendingLabel="Detaching…"
 				severity={{ level: "confirm" }}
 				mutation={detachChart}

@@ -21,7 +21,7 @@ import type {
 } from "@/app/server/actions/alerts";
 import {
 	CHANNEL_TYPE_META,
-	CHANNEL_TYPE_ORDER,
+	CHANNEL_TYPE_DISPLAY_ORDER,
 } from "@/components/alerts/channel-meta";
 import { getServiceDb } from "@/lib/db";
 import { likeTerm } from "@/lib/db/like";
@@ -83,9 +83,20 @@ export function toChannelDTO(row: typeof alertChannels.$inferSelect): ChannelDTO
 		enabled: row.enabled,
 		is_verified: row.is_verified,
 		recipients: row.config.recipients ?? [],
+		audience: row.config.audience ?? null,
 		has_secret: Boolean(row.secret),
 		last_verified_at: row.last_verified_at?.toISOString() ?? null,
+		retired_reason: row.retired_reason ?? null,
+		format: row.type === "webhook" ? (row.config.format ?? "standard") : null,
+		signing_overlap_until: overlapEnd(row.config.signing_overlap_until),
 	};
+}
+
+/** A rotation overlap's end when it is still ahead, else null (a past end signs nothing). */
+function overlapEnd(until: string | undefined, now: Date = new Date()): string | null {
+	if (!until) return null;
+	const at = Date.parse(until);
+	return Number.isFinite(at) && at > now.getTime() ? until : null;
 }
 
 /** Maps a rule row + its channel bindings to the policy DTO. */
@@ -124,6 +135,7 @@ export function toDeliveryDTO(
 		last_error: row.last_error,
 		created_at: row.created_at.toISOString(),
 		sent_at: row.sent_at?.toISOString() ?? null,
+		channel_id: row.channel_id ?? null,
 	};
 }
 
@@ -134,7 +146,7 @@ export const CHANNEL_STATUSES = ["verified", "unverified", "paused"] as const;
 
 export type ChannelStatus = (typeof CHANNEL_STATUSES)[number];
 
-/** The Channels panel's normalized query (the `normalizeChannelsQuery()` output). */
+/** The `alerts.channels` filter: sorted, deduped, empty fields absent (`{}` is the whole list). */
 export interface AlertChannelsQuery {
 	/** Contains-match over the channel name and its transport (slug or display name). */
 	search?: string;
@@ -166,7 +178,7 @@ export interface AlertChannelsPage {
 	};
 }
 
-/** The status bucket a channel row falls in — the mirror of the client's `channelStatusKey`. */
+/** The status bucket a channel row falls in: paused before verified, so a paused one never reads "verified". */
 function channelStatusOf(row: { enabled: boolean; is_verified: boolean }): ChannelStatus {
 	if (!row.enabled) return "paused";
 	return row.is_verified ? "verified" : "unverified";
@@ -185,14 +197,14 @@ function channelStatusPredicate(status: ChannelStatus): SQL | undefined {
 }
 
 /**
- * Channel types whose DISPLAY name (or slug) contains `term`. The panel renders "Rocket.Chat"
- * for `rocketchat`, so a search for "rocket chat" has to reach the row — the label is a
+ * Channel types whose DISPLAY name (or slug) contains `term`. The panel renders "Google Chat"
+ * for `googlechat`, so a search for "google chat" has to reach the row — the label is a
  * constant in the transport catalog, not a column, so it is resolved to a VALUE LIST here and
  * matched in SQL. No row is filtered in JS.
  */
 function typesMatchingLabel(term: string): AlertChannelType[] {
 	const needle = term.toLowerCase();
-	return CHANNEL_TYPE_ORDER.filter(
+	return CHANNEL_TYPE_DISPLAY_ORDER.filter(
 		(type) =>
 			type.includes(needle) ||
 			CHANNEL_TYPE_META[type].name.toLowerCase().includes(needle),
@@ -253,7 +265,7 @@ export async function queryAlertChannelsPage(
 		universeEmpty: facetRows.length === 0,
 		facets: {
 			// Every type the org actually uses, in the transport catalog's order.
-			types: CHANNEL_TYPE_ORDER.filter((t) => (typeCounts.get(t) ?? 0) > 0).map(
+			types: CHANNEL_TYPE_DISPLAY_ORDER.filter((t) => (typeCounts.get(t) ?? 0) > 0).map(
 				(value) => ({
 					value,
 					label: CHANNEL_TYPE_META[value].name,
@@ -288,7 +300,7 @@ const IS_SECURITY_POLICY = sql<boolean>`exists (
 	where pattern like 'authz.%'
 )`;
 
-/** The Policies panel's normalized query (the `normalizePoliciesQuery()` output). */
+/** The `alerts.policies` filter: sorted, deduped, empty fields absent (`{}` is the whole list). */
 export interface AlertPoliciesQuery {
 	/** Contains-match over the policy name and description. */
 	search?: string;
@@ -445,12 +457,17 @@ const DELIVERY_STATUS_ORDER: AlertDeliveryStatus[] = [
 	"dead",
 ];
 
-/** The Activity panel's normalized query (the `normalizeActivityQuery()` output). */
+/** The `alerts.deliveries` filter: sorted, deduped, empty fields absent (`{}` is every delivery). */
 export interface AlertDeliveriesQuery {
 	/** Contains-match over the rendered title and the event key. */
 	search?: string;
 	/** Restrict to these delivery statuses; empty/unknown = all. */
 	status?: string[];
+	/**
+	 * One destination's own ledger (its detail dialog). A SCOPE, not a filter: the facets count that
+	 * destination's deliveries only, because the dialog offers no way to leave it.
+	 */
+	channel?: string;
 }
 
 /** The facet options behind the Activity filter bar. */
@@ -486,7 +503,9 @@ export async function queryAlertDeliveriesPage(
 	const like = search ? likeTerm(search) : undefined;
 	const statuses = narrowTo(alertDeliveryStatus.enumValues, query.status);
 	const sortKey = keysetSortKey(alertDeliveries.created_at);
-	const scope = eq(alertDeliveries.org_id, orgId);
+	const scope = query.channel
+		? and(eq(alertDeliveries.org_id, orgId), eq(alertDeliveries.channel_id, query.channel))
+		: eq(alertDeliveries.org_id, orgId);
 
 	const filterConditions = [
 		statuses ? inArray(alertDeliveries.status, statuses) : undefined,

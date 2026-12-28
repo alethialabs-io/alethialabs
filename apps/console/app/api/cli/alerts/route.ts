@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { catchUpRules } from "@/lib/alerts/catch-up";
 import { invalidateOrgRules } from "@/lib/alerts/rule-cache";
 import { authorizeCli } from "@/lib/authz/guard";
 import { getEntitlements } from "@/lib/authz/entitlements";
@@ -119,6 +120,7 @@ async function handlePost(req: Request) {
 				name: body.name,
 				event_patterns: body.event_patterns,
 				severity: body.severity,
+				throttle_seconds: body.throttle_seconds,
 				enabled: true,
 				created_by: actor.userId,
 			})
@@ -129,6 +131,7 @@ async function handlePost(req: Request) {
 			.values(body.channel_ids.map((channel_id) => ({ rule_id: rule.id, channel_id })));
 
 		invalidateOrgRules(actor.orgId);
+		await catchUpRules(actor.orgId, [rule]);
 		return cliJson(
 			cliAlertRuleResponse,
 			{ alert_rule: toAlertRuleWire(rule, body.channel_ids) },

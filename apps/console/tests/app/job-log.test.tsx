@@ -13,7 +13,9 @@
 // jsdom has no layout, so scrolling is driven by setting the scroller's three measurements and
 // firing the event; what is pinned is the decision the pane takes from them.
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JobLog, type JobLogProps, LOG_WINDOW, RUNNER_WAIT_NOTICE_MS } from "@/app/(private)/[org]/~/jobs/[id]/job-log";
 import type { JobLogEntry } from "@/hooks/use-job-log-stream";
@@ -43,12 +45,21 @@ function renderLog(props: Partial<JobLogProps> = {}) {
 			onReconnect={onReconnect}
 			{...props}
 		/>,
+		{ wrapper },
 	);
 	return { ...view, onReconnect };
 }
 
+/** The query client the log's find and the queued panel's runner list read through. */
+const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+/** Wraps the log in {@link client}. */
+function wrapper({ children }: { children: ReactNode }) {
+	return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
 /** The scrollable log region. */
-const scroller = (): HTMLElement => screen.getByRole("region", { name: "Job log" });
+const scroller = (): HTMLElement => screen.getByRole("log", { name: "Job log" });
 
 /** Puts the scroller at `top` of a `height`-tall content in a 400px pane, and fires the scroll. */
 function scrollTo(top: number, height = 4_000): void {
@@ -95,8 +106,11 @@ describe("a job that has written nothing says what its status means", () => {
 	});
 
 	it("finished with no output: no logs were recorded", () => {
-		renderLog({ status: "SUCCESS", active: false, stream: null });
+		const { container } = renderLog({ status: "SUCCESS", active: false, stream: null });
 		expect(screen.getByText("No logs recorded for this job.")).toBeInTheDocument();
+		// Nothing to count, find, wrap or download: the strip is not drawn, so no "0 lines" beside the empty state.
+		expect(container.querySelector('[data-slot="job-log-strip"]')).toBeNull();
+		expect(screen.queryByText("0 lines")).toBeNull();
 	});
 });
 

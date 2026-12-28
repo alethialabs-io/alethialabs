@@ -49,3 +49,18 @@ func TestUnwaived_ExpiredOverrideIgnored(t *testing.T) {
 		t.Fatalf("expired override must not waive anything, got %v", got)
 	}
 }
+
+// TestCovers_EndedOverrideIgnored: an exception ended early stops covering its controls at once,
+// whatever its expiry still says — ending is a one-way door.
+func TestCovers_EndedOverrideIgnored(t *testing.T) {
+	ended := time.Now().Add(-time.Minute)
+	ov := &Override{Controls: []string{"LEASTPRIV-001"}, Expiry: time.Now().Add(24 * time.Hour), EndedAt: &ended}
+	if ov.Covers("LEASTPRIV-001") {
+		t.Fatal("an ended override must not cover its control")
+	}
+	later := time.Now().Add(time.Hour)
+	ov.EndedAt = &later
+	if !ov.Covers("LEASTPRIV-001") {
+		t.Fatal("an end time still in the future must not end the override yet")
+	}
+}

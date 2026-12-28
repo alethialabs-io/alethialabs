@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -757,7 +758,7 @@ func TestReadSecurityPostureAggregates(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		got := ReadSecurityPosture(&stdout, &stderr)
 		want := SecurityPosture{Critical: 6, High: 8, Medium: 10, Low: 12, ReportCount: 2, Scanned: true}
-		if got != want {
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("ReadSecurityPosture() = %+v, want %+v", got, want)
 		}
 	})

@@ -201,8 +201,8 @@ describe("EnvironmentsView — deleting an environment (#6800)", () => {
 		const dialog = await openDelete(user);
 		await confirmDelete(user, dialog);
 
-		await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Deleted production"));
 		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+		expect(h.toast.success).not.toHaveBeenCalled(); // the screen is the confirmation (#10094)
 		expect(h.toast.error).not.toHaveBeenCalled();
 	});
 
@@ -216,7 +216,7 @@ describe("EnvironmentsView — deleting an environment (#6800)", () => {
 		await waitFor(() =>
 			// The second argument is the toast's Retry action (#7741).
 			expect(h.toast.error).toHaveBeenCalledWith(
-				"Something went wrong on our side. Reference: ab12cd34",
+				"Couldn't complete that. The problem is on Alethia's side. Try again. Reference: ab12cd34",
 				expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }),
 			),
 		);

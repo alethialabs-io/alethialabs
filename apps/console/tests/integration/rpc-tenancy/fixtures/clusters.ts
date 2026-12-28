@@ -5,7 +5,7 @@
 // lane adding a read edits only its own feature's file (#8859); ../registry.ts composes them, and
 // rpc-tenancy.shared.ts runs every fixture through both entry points in both editions.
 
-import { type TenancyFeature, field, hasCluster } from "../kit";
+import { type TenancyFeature, field, hasCluster, projectOf } from "../kit";
 
 /** The `clusters.*` procedures' fixtures. */
 export const feature: TenancyFeature = {
@@ -35,6 +35,13 @@ export const feature: TenancyFeature = {
 			kind: "by-id",
 			input: (s, org) => ({ clusterId: org === "x" ? s.clusterX : s.clusterY }),
 			reveals: (out, s, org) => hasCluster([out], org === "x" ? s.clusterX : s.clusterY),
+		},
+		// A project's path to its first cluster (its Clusters page's empty state). Asked for another
+		// org's project it answers null, never that project's facts.
+		"clusters.firstRun": {
+			kind: "by-id",
+			input: (s, org) => ({ projectId: projectOf(s, org) }),
+			reveals: (out, s, org) => field(field(out, "project"), "id") === projectOf(s, org),
 		},
 	},
 };

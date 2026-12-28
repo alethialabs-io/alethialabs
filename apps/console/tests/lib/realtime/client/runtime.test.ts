@@ -23,6 +23,11 @@ vi.mock("@/lib/rpc/client", () => {
 				detail: { key: () => ["jobs-orpc", "detail"] },
 				status: { key: () => ["jobs-orpc", "status"] },
 				planResult: { key: () => ["jobs-orpc", "planResult"] },
+				changes: { key: () => ["jobs-orpc", "changes"] },
+				logFind: { key: () => ["jobs-orpc", "logFind"] },
+				logWindow: { key: () => ["jobs-orpc", "logWindow"] },
+				approvalReview: { key: () => ["jobs-orpc", "approvalReview"] },
+				related: { key: () => ["jobs-orpc", "related"] },
 				project: { key: () => ["jobs-orpc", "project"] },
 			},
 			// The support pages' reads (#6130).
@@ -92,8 +97,9 @@ vi.mock("@/lib/rpc/client", () => {
 				transactions: proc("billing.transactions"),
 				planHistory: proc("billing.planHistory"),
 			},
-			// The clusters grid rides the clusters and environments topics (#6122).
-			clusters: { key: () => ["clusters-orpc"] },
+			// The clusters grid rides the clusters and environments topics (#6122); a project's path to
+			// its first cluster also rides the jobs topic.
+			clusters: { key: () => ["clusters-orpc"], firstRun: proc("clusters.firstRun") },
 			// The runners page's reads ride the runners, fleet and jobs topics (#6123).
 			runners: {
 				list: proc("runners.list"),

@@ -30,6 +30,68 @@ describe("verifyConnectorCredential — unknown slug", () => {
 	});
 });
 
+describe("verifyConnectorCredential — self-hosted registries and chart repositories", () => {
+	it("accepts generic-cr, helm-https and oci-generic-cr without calling any host", async () => {
+		for (const slug of ["generic-cr", "helm-https", "oci-generic-cr"]) {
+			expect(await verifyConnectorCredential(slug, { username: "u", password: "p" })).toEqual({ ok: true });
+		}
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+});
+
+/** A GitHub /user response: status, the X-OAuth-Scopes header (null = absent) and a login. */
+const githubUser = (status: number, scopes: string | null, login: string) => ({
+	ok: status >= 200 && status < 300,
+	status,
+	headers: new Headers(scopes === null ? {} : { "X-OAuth-Scopes": scopes }),
+	json: async () => ({ login }),
+});
+
+describe("verifyConnectorCredential — ghcr", () => {
+	it("calls the fixed GitHub /user endpoint with the token and accepts read:packages", async () => {
+		fetchMock.mockResolvedValue(githubUser(200, "repo, read:packages", "Octocat"));
+		expect(await verifyConnectorCredential("ghcr", { username: "octocat", password: "ghp_x" })).toEqual({ ok: true });
+		const [url, init] = fetchMock.mock.calls[0];
+		expect((url as URL).href).toBe("https://api.github.com/user");
+		expect((init as RequestInit).headers).toMatchObject({ Authorization: "Bearer ghp_x" });
+	});
+
+	it("accepts write:packages, which implies read", async () => {
+		fetchMock.mockResolvedValue(githubUser(200, "write:packages", "octocat"));
+		expect(await verifyConnectorCredential("ghcr", { username: "octocat", password: "t" })).toEqual({ ok: true });
+	});
+
+	it("refuses a token GitHub rejects", async () => {
+		fetchMock.mockResolvedValue(githubUser(401, null, ""));
+		expect(await verifyConnectorCredential("ghcr", { username: "octocat", password: "bad" })).toEqual({
+			ok: false,
+			message: "GitHub rejected the token (HTTP 401).",
+		});
+	});
+
+	it("refuses a token that is not a classic PAT (no scopes header)", async () => {
+		fetchMock.mockResolvedValue(githubUser(200, null, "octocat"));
+		const res = await verifyConnectorCredential("ghcr", { username: "octocat", password: "github_pat_x" });
+		expect(res.ok).toBe(false);
+		expect(res.message).toContain("classic personal access token");
+	});
+
+	it("refuses a classic PAT without read:packages", async () => {
+		fetchMock.mockResolvedValue(githubUser(200, "repo, workflow", "octocat"));
+		expect(await verifyConnectorCredential("ghcr", { username: "octocat", password: "t" })).toEqual({
+			ok: false,
+			message: "The token works, but it lacks the read:packages scope.",
+		});
+	});
+
+	it("refuses a token that belongs to another user", async () => {
+		fetchMock.mockResolvedValue(githubUser(200, "read:packages", "someone-else"));
+		const res = await verifyConnectorCredential("ghcr", { username: "octocat", password: "t" });
+		expect(res.ok).toBe(false);
+		expect(res.message).toContain("different GitHub user");
+	});
+});
+
 describe("verifyConnectorCredential — cloudflare", () => {
 	it("calls the fixed verify endpoint with a Bearer header and returns ok on 200", async () => {
 		fetchMock.mockResolvedValue(httpResponse(true, 200));

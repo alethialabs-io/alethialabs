@@ -308,6 +308,8 @@ func costCeilingFromEnv() float64 {
 //     Entries are trimmed and lower-cased; empty entries are dropped. Unset or empty ⇒ no cap.
 //   - ALETHIA_SPEND_REFUSE_PREPAID — 1/true/yes/on refuses prepaid Alibaba resources. Anything
 //     else ⇒ off.
+//   - ALETHIA_SPEND_CIVO_NODE_SIZES — a comma-separated allowlist of Civo node sizes, parsed like
+//     the Hetzner list. Unset or empty ⇒ no cap.
 //
 // Read in the parent so it can be carried across the sandbox boundary.
 func spendPolicyFromEnv() provisioner.SpendPolicy {
@@ -315,6 +317,11 @@ func spendPolicyFromEnv() provisioner.SpendPolicy {
 	for _, t := range strings.Split(os.Getenv("ALETHIA_SPEND_HCLOUD_SERVER_TYPES"), ",") {
 		if t = strings.ToLower(strings.TrimSpace(t)); t != "" {
 			p.HcloudServerTypes = append(p.HcloudServerTypes, t)
+		}
+	}
+	for _, s := range strings.Split(os.Getenv("ALETHIA_SPEND_CIVO_NODE_SIZES"), ",") {
+		if s = strings.ToLower(strings.TrimSpace(s)); s != "" {
+			p.CivoNodeSizes = append(p.CivoNodeSizes, s)
 		}
 	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("ALETHIA_SPEND_REFUSE_PREPAID"))) {
@@ -390,6 +397,8 @@ func runDeployStage(ctx context.Context, p stageDeployPayload, sec stageSecrets,
 		// interrupted apply (orphan risk) from a pre-apply cancel. Shared by the
 		// Passthrough (same process) and container child (RW-mounted workdir) paths.
 		PhaseFile:      deployPhaseFile(workDir),
+		Phase:          phaseHook(stdout),
+		ApplyProgress:  applyHook(stdout),
 		Stdout:         stdout,
 		Stderr:         stderr,
 		VerifyOverride: p.VerifyOverride,
@@ -427,6 +436,8 @@ func runDestroyStage(ctx context.Context, p stageDestroyPayload, sec stageSecret
 		TemplatesDir:  p.TemplatesDir,
 		CategoriesDir: p.CategoriesDir,
 		StateBackend:  &cloud.HTTPBackendConfig{ConsoleURL: p.StateConsoleURL, JobID: p.JobID, Token: sec.StateToken},
+		Phase:         phaseHook(stdout),
+		ApplyProgress: applyHook(stdout),
 		Stdout:        stdout,
 		Stderr:        stderr,
 		// Output-free host-conn resolver for a vcluster/namespace teardown (mirrors the deploy path);
@@ -459,6 +470,7 @@ func runDestroyPlanStage(ctx context.Context, p stageDestroyPayload, sec stageSe
 		TemplatesDir:  p.TemplatesDir,
 		CategoriesDir: p.CategoriesDir,
 		StateBackend:  &cloud.HTTPBackendConfig{ConsoleURL: p.StateConsoleURL, JobID: p.JobID, Token: sec.StateToken},
+		Phase:         phaseHook(stdout),
 		Stdout:        stdout,
 		Stderr:        stderr,
 	})
@@ -637,6 +649,7 @@ func runDriftStage(ctx context.Context, p stageDriftPayload, sec stageSecrets, w
 		CategoriesDir:  p.CategoriesDir,
 		StateBackend:   &cloud.HTTPBackendConfig{ConsoleURL: p.StateConsoleURL, JobID: p.JobID, Token: sec.StateToken},
 		GitAccessToken: sec.GitToken,
+		Phase:          phaseHook(stdout),
 		Stdout:         stdout,
 		Stderr:         stderr,
 	}

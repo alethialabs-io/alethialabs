@@ -82,6 +82,12 @@ export interface CreateOrgState {
 	readonly declaring: boolean;
 	/** The gate's own sentence for a refused declaration, shown on the declaration step. */
 	readonly refusal: string | null;
+	/**
+	 * A failure of the step the customer just took that is not the declaration's (a check that did
+	 * not answer, a currency switch, an invite): said inside the sheet above its body (SPEC §2 row 6,
+	 * #10094), never in a toast that leaves with the sheet. Cleared when a step starts again.
+	 */
+	readonly problem: string | null;
 	readonly createdSlug: string;
 	/** The org this sheet created (paid or trial). Invites NAME it, never the session's active org. */
 	readonly createdOrgId: string | null;
@@ -131,6 +137,7 @@ export const INITIAL_CREATE_ORG_STATE: CreateOrgState = {
 	declaration: null,
 	declaring: false,
 	refusal: null,
+	problem: null,
 	createdSlug: "",
 	createdOrgId: null,
 	recovered: null,
@@ -188,6 +195,8 @@ export type CreateOrgEvent =
 	/** The server has been asked about what the tab held; it is not asked twice per open. */
 	| { readonly type: "recovery-asked" }
 	| { readonly type: "refusal-set"; readonly message: string | null }
+	/** The sheet's own problem notice: a sentence, or null to clear it. */
+	| { readonly type: "problem-set"; readonly message: string | null }
 	/** Name and slug passed; `trial` sends a trial-eligible account to the trial panel. */
 	| { readonly type: "name-accepted"; readonly name: string; readonly trial: boolean }
 	| { readonly type: "declare-started" }
@@ -354,6 +363,8 @@ export function createOrgReducer(state: CreateOrgState, event: CreateOrgEvent): 
 			return { ...state, recoverFrom: null };
 		case "refusal-set":
 			return { ...state, refusal: event.message };
+		case "problem-set":
+			return { ...state, problem: event.message };
 		case "name-accepted":
 			if (event.trial) return { ...state, view: "pay" };
 			return { ...state, checkoutOrgName: event.name, refusal: null, view: "declare" };

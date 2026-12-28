@@ -1,5 +1,25 @@
 # @repo/legal
 
+## 0.13.5
+
+### Patch Changes
+
+- Updated dependencies [64a52f0]
+  - @repo/format@0.5.1
+
+## 0.13.4
+
+### Patch Changes
+
+- Updated dependencies [5954864]
+  - @repo/format@0.5.0
+
+## 0.13.3
+
+### Patch Changes
+
+- @repo/plan-catalog@2.1.3
+
 ## 0.13.2
 
 ### Patch Changes

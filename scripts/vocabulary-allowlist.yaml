@@ -30,7 +30,7 @@
 entries:
   - file: apps/console/components/alerts/channel-meta.ts
     phrase: "integration"
-    count: 3
+    count: 2
     reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
   - file: apps/console/components/alerts/channel-meta.ts
     phrase: "team"
@@ -54,12 +54,8 @@ entries:
     reason: "an owning team as a classification axis: the customer's own org chart"
   - file: apps/console/components/cloud-connect/use-cloud-connect.tsx
     phrase: "identity"
-    count: 2
+    count: 1
     reason: "the clouds' own terms (Workload Identity Federation, federated identity credentials)"
-  - file: apps/console/components/cloud-connect/use-cloud-connect.tsx
-    phrase: "infrastructure"
-    count: 3
-    reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/components/connectors/aws-connection.tsx
     phrase: "Apply"
     count: 1
@@ -164,14 +160,6 @@ entries:
     phrase: "team"
     count: 1
     reason: "the Teams object (its breadcrumb, keyed by the trail's English label)"
-  - file: apps/console/components/settings/connected/connected-agents-board.ts
-    phrase: "identity"
-    count: 1
-    reason: "a connected agent's identity, not a cloud account"
-  - file: apps/console/components/settings/connected/manage-agent-sheet.tsx
-    phrase: "identity"
-    count: 1
-    reason: "a connected app's identity, not a cloud account"
   - file: apps/console/components/settings/members/members-table.tsx
     phrase: "team"
     count: 1
@@ -282,7 +270,7 @@ entries:
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/i18n/messages/en/alerts.json
     phrase: "Integrations"
-    count: 8
+    count: 4
     reason: "a menu path inside a third-party product (Rocket.Chat, Discord, Mattermost, PagerDuty), not the Connectors page"
   - file: apps/console/i18n/messages/en/alerts.json
     phrase: "configuration"
@@ -290,11 +278,11 @@ entries:
     reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
   - file: apps/console/i18n/messages/en/alerts.json
     phrase: "integration"
-    count: 19
+    count: 14
     reason: "third-party products' own term (Rocket.Chat, Discord, Mattermost, Google Chat, PagerDuty integrations), not a connected cloud account"
   - file: apps/console/i18n/messages/en/alerts.json
     phrase: "team"
-    count: 3
+    count: 7
     reason: "Microsoft Teams, the alert channel"
   - file: apps/console/i18n/messages/en/evidence.json
     phrase: "infrastructure"
@@ -361,6 +349,10 @@ entries:
     count: 42
     reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"
   - file: apps/console/i18n/messages/en/connectors.json
+    phrase: "identity"
+    count: 1
+    reason: "a connected agent app's identity (its client metadata document), not a cloud account"
+  - file: apps/console/i18n/messages/en/connectors.json
     phrase: "configuration"
     count: 2
     reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
@@ -386,8 +378,8 @@ entries:
     reason: "a job type's one-line description, moved unchanged from lib/jobs (outside the scan); the type's label beside it is Deploy"
   - file: apps/console/i18n/messages/en/jobs.json
     phrase: "configuration"
-    count: 4
-    reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
+    count: 9
+    reason: "the settings of a thing (a job snapshot, a job's inputs and their hash, an environment, a channel, a trust policy, a CLI, the IaC a drift check compares against, an attribute's field), not a name for the project record"
   - file: apps/console/i18n/messages/en/jobs.json
     phrase: "infrastructure"
     count: 5
@@ -404,3 +396,7 @@ entries:
     phrase: "workspace"
     count: 5
     reason: "a Bitbucket workspace, Bitbucket's own name for the account that owns repositories (bitbucket.org/<workspace>), not an Alethia organization"
+  - file: apps/console/i18n/messages/en/evidence.json
+    phrase: "identity"
+    count: 6
+    reason: "the clouds' own product names in a failed check's fix (GCP Workload Identity, an Azure federated identity credential, a workload identity pool) — not a name for a connected cloud account"

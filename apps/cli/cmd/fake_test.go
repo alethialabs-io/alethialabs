@@ -43,6 +43,7 @@ type fakeClient struct {
 	removedTeamMember [2]string
 	channels          []api.Channel
 	createdChan       *api.Channel
+	createdChanSecret string
 	verifiedCh        *api.Channel
 	alertRules        []api.AlertRule
 	createdRule       *api.AlertRule
@@ -109,21 +110,22 @@ type fakeClient struct {
 	err error // returned by every method when non-nil
 
 	// recorded calls
-	invitedEmail   string
-	invitedRole    string
-	removedMember  string
-	createdName    string
-	deletedTeam    string
-	createdChType  string
-	createdChCfg   map[string]interface{}
-	deletedChannel string
-	verifiedChID   string
-	createdRuleN   string
-	createdRulePat []string
-	createdRuleCh  []string
-	createdRuleSev string
-	deletedRule    string
-	activityLimit  int
+	invitedEmail        string
+	invitedRole         string
+	removedMember       string
+	createdName         string
+	deletedTeam         string
+	createdChType       string
+	createdChCfg        map[string]interface{}
+	deletedChannel      string
+	verifiedChID        string
+	createdRuleN        string
+	createdRulePat      []string
+	createdRuleCh       []string
+	createdRuleSev      string
+	createdRuleThrottle int
+	deletedRule         string
+	activityLimit       int
 	// The promotion list call's arguments. `promotion get`'s picker narrows by the SAME --env the
 	// list command uses, and a picker showing a different set from the list beside it is a second
 	// opinion about what the project contains — so the narrowing has to be observable.
@@ -334,15 +336,18 @@ func (f *fakeClient) GetSigningKeys() ([]api.SigningKey, error) {
 
 func (f *fakeClient) ListChannels() ([]api.Channel, error) { return f.channels, f.err }
 
-func (f *fakeClient) CreateChannel(name, channelType string, config map[string]interface{}) (*api.Channel, error) {
+func (f *fakeClient) CreateChannel(name, channelType string, config map[string]interface{}) (*api.CreatedChannel, error) {
 	f.createdName, f.createdChType, f.createdChCfg = name, channelType, config
 	if f.err != nil {
 		return nil, f.err
 	}
 	if f.createdChan != nil {
-		return f.createdChan, nil
+		return &api.CreatedChannel{Channel: f.createdChan, SigningSecret: f.createdChanSecret}, nil
 	}
-	return &api.Channel{ID: "ch1", Name: name, Type: channelType, IsVerified: true}, nil
+	return &api.CreatedChannel{
+		Channel:       &api.Channel{ID: "ch1", Name: name, Type: channelType, IsVerified: true},
+		SigningSecret: f.createdChanSecret,
+	}, nil
 }
 
 func (f *fakeClient) DeleteChannel(channelID string) error {
@@ -363,8 +368,9 @@ func (f *fakeClient) VerifyChannel(channelID string) (*api.Channel, error) {
 
 func (f *fakeClient) ListAlertRules() ([]api.AlertRule, error) { return f.alertRules, f.err }
 
-func (f *fakeClient) CreateAlertRule(name string, eventPatterns, channelIDs []string, severity string) (*api.AlertRule, error) {
+func (f *fakeClient) CreateAlertRule(name string, eventPatterns, channelIDs []string, severity string, throttleSeconds int) (*api.AlertRule, error) {
 	f.createdRuleN, f.createdRulePat, f.createdRuleCh, f.createdRuleSev = name, eventPatterns, channelIDs, severity
+	f.createdRuleThrottle = throttleSeconds
 	if f.err != nil {
 		return nil, f.err
 	}

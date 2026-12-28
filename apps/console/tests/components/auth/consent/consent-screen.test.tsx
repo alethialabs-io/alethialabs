@@ -100,7 +100,7 @@ describe("1 · default, verified app, two orgs", () => {
 		expect(within(orgs).getAllByRole("radio")).toHaveLength(2);
 		expect(within(orgs).getByText("Your role: Admin")).toBeTruthy();
 		expect(screen.getByText("Claude Code can only see the one you choose. Connect again to use another.")).toBeTruthy();
-		expect(screen.getByText(/also gets your name and email/).textContent).toContain("Settings → Connected agents");
+		expect(screen.getByText(/also gets your name and email/).textContent).toContain("Connectors → Agents");
 	});
 
 	it("ticks every requested permission the role can use except Ask to destroy", () => {
@@ -363,7 +363,7 @@ describe("15–18 · submitting, network error, denied, allowed", () => {
 			),
 		).toBeTruthy();
 		expect(screen.getByRole("link", { name: "Return to Claude Code" }).getAttribute("href")).toBe("https://app.example/cb?code=c");
-		expect(screen.getByRole("link", { name: "Manage connections" }).getAttribute("href")).toBe("/acme/~/settings/connected");
+		expect(screen.getByRole("link", { name: "Manage connections" }).getAttribute("href")).toBe("/acme/~/connectors?kind=agents");
 		expect(h.navigate).toHaveBeenCalledWith("https://app.example/cb?code=c");
 	});
 
@@ -372,14 +372,14 @@ describe("15–18 · submitting, network error, denied, allowed", () => {
 		show(ready());
 		fireEvent.click(screen.getByRole("radio", { name: /globex/ }));
 		await act(async () => fireEvent.click(allow()));
-		expect(screen.getByRole("link", { name: "Manage connections" }).getAttribute("href")).toBe("/globex/~/settings/connected");
+		expect(screen.getByRole("link", { name: "Manage connections" }).getAttribute("href")).toBe("/globex/~/connectors?kind=agents");
 	});
 
 	it("18 · Manage connections opens the personal workspace's connected apps", async () => {
 		h.answer.mockResolvedValue({ ok: true, data: { outcome: "redirect", url: "https://app.example/cb?code=c" } });
 		show(ready({ orgs: [org("user-1", { name: "Personal", slug: null, personal: true, roleLabel: "Owner", projects: [] })] }));
 		await act(async () => fireEvent.click(allow()));
-		expect(screen.getByRole("link", { name: "Manage connections" }).getAttribute("href")).toBe("/~/~/settings/connected");
+		expect(screen.getByRole("link", { name: "Manage connections" }).getAttribute("href")).toBe("/~/~/connectors?kind=agents");
 	});
 
 	it("18 · offers no Manage connections link for an org with no address, rather than another org's", async () => {

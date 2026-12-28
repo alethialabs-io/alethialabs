@@ -1,0 +1,50 @@
+    t2_provision_test.go:181: A0.6: ArgoCD-with-repos ENABLED — apps repo "https://github.com/alethialabs-io/alethia-e2e-apps" + BYO chart repo "https://github.com/alethialabs-io/alethia-e2e-chart" will be wired and asserted
+    t2_provision_test.go:201: #1268: cross-account keyless secrets SKIPPED — set ALETHIA_E2E_SECRETS_XACCT (+ its target vars) to enable.
+    t2_provision_test.go:222: #1773: ACM certificate NOT RUN on hetzner — not attempted on a max-config dimension. The two are mutually exclusive — this scenario brings a zone id, which makes cloud_dns_enabled false, so the max-config `dns` kind would report Missing — and e2e-nightly.yml withholds ALETHIA_E2E_ACM_CERT here for that reason. The certificate was NOT proven by this run; prove it on a floor night
+    t2_provision_test.go:257: #1511: keyless DB auth SKIPPED — set ALETHIA_E2E_KEYLESS_DB (+ its engine vars) to enable.
+    t2_provision_test.go:380: A0.5: seeded console graph (project=990129f1-1b79-4268-9210-638362219950 env=71b85b4b-2b7d-4a0f-809d-551c3aa8b976) + loaded the hetzner fidelity fixture; enforce=false real_snapshot=false
+    t2_provision_test.go:469: A0.5: no divergence across the 2 key(s) this compares [addons provider] against the hetzner fixture — NOT a statement about the other 33 fixture key(s), which the seed does not carry; addons compared element-wise by id: 1 of 19 [reloader], NOT compared (absent from the canonical fixture, guarded instead by addon_catalog.hetzner.json): argo-rollouts external-dns falco goldilocks harbor ingress-nginx keda kube-prometheus-stack kyverno loki minio opentelemetry-collector sealed-secrets tempo traefik trivy-operator vault velero
+    t2_provision_test.go:840: asserting ArgoCD Applications reach Healthy+Synced: [addon-argo-rollouts addon-byo-e2e addon-cache-sessions addon-cnpg-operator addon-db-appdb addon-external-dns addon-falco addon-goldilocks addon-harbor addon-ingress-nginx addon-keda addon-kube-prometheus-stack addon-kyverno addon-loki addon-minio addon-nosql-items addon-opentelemetry-collector addon-queue-jobs addon-registry-app-images addon-reloader addon-scylla-operator addon-sealed-secrets addon-secrets-vault addon-tempo addon-topic-events addon-traefik addon-trivy-operator addon-vault addon-velero apps cert-manager external-dns external-secrets-operator metrics-server]
+    t2_provision_test.go:875: A0.6: repo-apps (apps) + repo-byo (addon-byo-e2e) derived + credentialed; converging (BYO auto-syncs, unaided)...
+    t2_provision_test.go:895: A0.6: ArgoCD-with-repos proven — repo-apps + repo-byo Applications Healthy+Synced and managing real resources on real infra
+    t2_provision_test.go:908: all 34 asserted ArgoCD Applications are Healthy+Synced (0 withheld)
+    t2_provision_test.go:966: A0.5: replayed real finalizeDeployment; shim: finalizeDeployment(b032c29f-30ca-4b93-a7c3-89d3cf3cf0ce) completed
+    t2_provision_test.go:966: A0.5: env 71b85b4b-2b7d-4a0f-809d-551c3aa8b976 is ACTIVE (real finalizeDeployment)
+    t2_provision_test.go:966: A0.5: persisted reloader health row: health="Healthy" status="ACTIVE"
+    t2_provision_test.go:966: A0.5: persisted Trivy security-posture row present (bonus)
+    t2_provision_test.go:1044: A0.3 soak: ENABLED for 10m0s — day-2 window hetzner (deadline 2026-12-22T17:31:47Z)
+    t2_provision_test.go:1044: A0.3 drift: deploy state records 45 managed resource instances
+    t2_provision_test.go:1044: A0.3 drift: seeded DETECT_DRIFT job 9b919f5c-20a5-423c-81a4-b0805e04c08a (state aliased to deploy job b032c29f-30ca-4b93-a7c3-89d3cf3cf0ce)
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_firewall.this
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.control_plane_ipv4[0]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[0]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[1]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[2]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[3]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[4]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[5]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (empty_collection): minio_s3_bucket_cors.bucket["assets"]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (empty_collection): minio_s3_bucket_versioning.bucket["assets"]
+    t2_provision_test.go:1044: A0.3 drift [baseline]: DETECT_DRIFT SUCCESS — 0 drifted, 10 normalized, over 45 real resources, 3 non-empty state read(s)
+    t2_provision_test.go:1044: A0.3 pvc: soak-pvc Bound to PV pvc-049318f3-4206-484b-82f2-b579b9cfea8e
+    t2_provision_test.go:1044: A0.3 pvc: backing hcloud volume 107974759 (pvc-049318f3-4206-484b-82f2-b579b9cfea8e) carries the sweep tag cluster=alethia-nl-51115692602-1 — reclaimable, no leak
+    t2_provision_test.go:1044: A0.3 addon re-read: all 34 expected ArgoCD Applications still Healthy+Synced
+    t2_provision_test.go:1044: A0.3 soak: completed 10m0s window — 19 liveness checks, all OK
+    t2_provision_test.go:1044: A0.3 drift: deploy state records 45 managed resource instances
+    t2_provision_test.go:1044: A0.3 drift: seeded DETECT_DRIFT job 1c399d25-1246-4e21-91ac-22c654a5fa73 (state aliased to deploy job b032c29f-30ca-4b93-a7c3-89d3cf3cf0ce)
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_firewall.this
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.control_plane_ipv4[0]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[0]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[1]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[2]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[3]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[4]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (assignment_back_reference): hcloud_primary_ip.worker_ipv4[5]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (empty_collection): minio_s3_bucket_cors.bucket["assets"]
+    t2_provision_test.go:1044: A0.3 drift: dismissed as representational (empty_collection): minio_s3_bucket_versioning.bucket["assets"]
+    t2_provision_test.go:1044: A0.3 drift [final]: DETECT_DRIFT SUCCESS — 0 drifted, 10 normalized, over 45 real resources, 3 non-empty state read(s)
+    t2_provision_test.go:1044: A0.3 drift: nothing new drifted during the 10m0s window (baseline 0 entr(ies), final 0)
+    t2_soak_run_test.go:82: A0.3 soak summary: ✅ soak 600s: liveness 19/19 ok · drift SUCCESS baseline=0 final=0 NEW=0 (state=45 res, non-empty reads=3) · pvc bound=true sweep-tag=true (vol 107974759) · addons re-read=true
+--- PASS: TestT2RealCloudProvisioning (2030.31s)
+PASS
+ok  	github.com/alethialabs-io/alethialabs/test/e2e	2030.328s

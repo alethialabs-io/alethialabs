@@ -67,7 +67,7 @@ function nullableString(v: unknown): string | null {
 
 function dateStyle(v: unknown): fmt.DateStyle {
 	const style = s(v);
-	if (style === "date" || style === "datetime" || style === "month" || style === "time") return style;
+	if (style === "date" || style === "datetime" || style === "month" || style === "time" || style === "clock") return style;
 	throw new TypeError(`unknown DateStyle ${JSON.stringify(style)}`);
 }
 

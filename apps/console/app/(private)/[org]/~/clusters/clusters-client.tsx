@@ -18,14 +18,10 @@
 // and data services are `environments` hints; both invalidate every `clusters.*` key — a prefix of
 // this list's infinite key (lib/query/topics.ts) — so the loaded pages are re-read from page one.
 
-import { Button } from "@repo/ui/button";
-import { EmptyState } from "@repo/ui/empty";
 import { FilterEmpty } from "@repo/ui/filter-bar";
 import { ListToolbar } from "@repo/ui/list-toolbar";
 import { cn } from "@repo/ui/utils";
-import { Server } from "lucide-react";
-import Link from "next/link";
-import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
@@ -36,6 +32,7 @@ import {
 	clusterRows,
 } from "@/components/clusters/cluster-columns";
 import { ClusterDetailSheet } from "@/components/clusters/cluster-detail";
+import { ClustersFirstRunRegion } from "@/components/clusters/clusters-first-run";
 import { clusterPosture } from "@/components/clusters/cluster-posture";
 import { clusterToolbarFacets } from "@/components/clusters/clusters-facets";
 import { DEFAULT_CLUSTER_FILTERS, normalizeClustersQuery } from "@/components/clusters/clusters-query";
@@ -72,7 +69,7 @@ const FILTER_RESET_PARAMS: readonly string[] = [SELECTION_PARAM];
  *
  * Six distinct renders, so nothing reads as something it is not (RUBRIC B3/B4): pending is the
  * skeleton, a refusal says the viewer lacks access, a failure says it failed and offers a retry, no
- * clusters in scope is the empty state with its next action, clusters the filters exclude is "no
+ * clusters in scope is the path to a first cluster (components/clusters/clusters-first-run.tsx), clusters the filters exclude is "no
  * match" with a way back, and clusters are the table. A refresh that fails after data arrived keeps
  * the rows under the table's own notice; a later page that fails keeps them above the footer's retry.
  */
@@ -80,7 +77,6 @@ export function ClustersClient({ projectId }: { projectId?: string }) {
 	const orgSlug = useActiveOrgSlug();
 	const t = useTranslations("environments.clusters");
 	const tAll = useTranslations("environments");
-	const params = useParams<{ project?: string }>();
 	const router = useRouter();
 	const pathname = usePathname();
 	const searchParams = useSearchParams();
@@ -149,28 +145,9 @@ export function ClustersClient({ projectId }: { projectId?: string }) {
 
 	const facets = list.facets ?? undefined;
 	if (list.universeEmpty === true) {
-		// Nothing in scope at all — onboarding, never "no match". Each scope names its own next step:
-		// a project's clusters come from deploying it, so its action stays IN the project.
-		const architecture = params.project ? `/${orgSlug}/${params.project}/architecture` : null;
-		return (
-			<EmptyState
-				className={CLUSTERS_REGION}
-				icon={<Server />}
-				title={projectId ? t("projectEmptyTitle") : t("emptyTitle")}
-				description={projectId ? t("projectEmptyDescription") : t("emptyDescription")}
-				action={
-					projectId && architecture ? (
-						<Button variant="outline" size="sm" nativeButton={false} render={<Link href={architecture} />}>
-							{t("openArchitecture")}
-						</Button>
-					) : (
-						<Button variant="outline" size="sm" nativeButton={false} render={<Link href={`/${orgSlug}/~/new`} />}>
-							{t("createProject")}
-						</Button>
-					)
-				}
-			/>
-		);
+		// Nothing in scope at all — onboarding, never "no match": the path to a first cluster from
+		// where the org (or this project) stands, read from the setup guide's server facts.
+		return <ClustersFirstRunRegion orgSlug={orgSlug} projectId={projectId} />;
 	}
 
 	// BUSY while what the table shows may not answer the URL and the bar: before the link has been

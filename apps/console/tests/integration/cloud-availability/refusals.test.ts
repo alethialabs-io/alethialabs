@@ -22,6 +22,7 @@ import { afterAll, expect, it, vi } from "vitest";
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 
 import { CloudNotOfferedError, withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { withHiddenConnectors } from "@/lib/connectors/listing";
 import {
 	type CloudProvider,
 	disconnectIdentity,
@@ -45,6 +46,9 @@ const ORG = randomUUID();
 const USER = randomUUID();
 const SCOPE = { userId: USER, orgId: ORG };
 
+// Every cloud the deployment offers. Alibaba is offered but parked — unlisted in the connectors
+// catalog (lib/connectors/listing.ts) — so a NEW account on it is opened here through the operator
+// setting; its plans and deploys are not affected by the park.
 const OFFERED = ["aws", "gcp", "azure", "alibaba", "hetzner"] as const;
 const HIDDEN = ["digitalocean", "civo"] as const;
 
@@ -148,7 +152,7 @@ describeIfDb("a cloud this deployment does not offer — refused for anything ne
 
 	it.each(OFFERED)("initIdentity starts a pending row for %s", async (cloud) => {
 		await clearIdentitiesOn(cloud);
-		const { identityId } = await initIdentity(SCOPE, cloud);
+		const { identityId } = await withHiddenConnectors(["alibaba"], () => initIdentity(SCOPE, cloud));
 		const rows = await identitiesOn(cloud);
 		expect(rows.map((r) => r.id)).toEqual([identityId]);
 		expect(rows[0]?.is_verified).toBe(false);

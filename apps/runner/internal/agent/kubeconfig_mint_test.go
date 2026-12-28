@@ -58,8 +58,8 @@ type staticKubeconfig struct {
 // credential, the cloud's pinned endpoint and CA, and the TRUE expiry for that path.
 func TestMintKubeconfig_EveryCloudTierAndShape(t *testing.T) {
 	ttl := time.Hour
-	for _, provider := range []string{"aws", "gcp", "azure", "alibaba", "hetzner"} {
-		certCloud := provider == "alibaba" || provider == "hetzner"
+	for _, provider := range []string{"aws", "gcp", "azure", "alibaba", "hetzner", "civo"} {
+		certCloud := provider == "alibaba" || provider == "hetzner" || provider == "civo"
 		for _, tier := range []types.KubeconfigMintTier{types.KubeconfigMintTierReadonly, types.KubeconfigMintTierAdmin} {
 			for _, shape := range []types.KubeconfigMintShape{types.KubeconfigMintShapeExec, types.KubeconfigMintShapeStatic} {
 				if certCloud && shape == types.KubeconfigMintShapeExec {
@@ -176,11 +176,11 @@ func TestMintKubeconfig_ACKDurationFollowsTheTier(t *testing.T) {
 // TestMintKubeconfig_CertificateCloudsRefuseExec enforces decision 4 on the runner too: Talos and ACK
 // credentials are certificates, which no exec plugin can re-mint.
 func TestMintKubeconfig_CertificateCloudsRefuseExec(t *testing.T) {
-	for _, p := range []string{"alibaba", "hetzner"} {
+	for _, p := range []string{"alibaba", "hetzner", "civo"} {
 		f := newMintFixture(t, types.KubeconfigMintTierAdmin, types.KubeconfigMintShapeExec, "x")
 		err := runMint(t, f, mintSnapshot(p))
 		assertMintFailed(t, f, err, mintReasonShape)
-		if len(f.ackMins) != 0 {
+		if len(f.ackMins) != 0 || len(f.civoAsked) != 0 {
 			t.Fatalf("%s: a refused shape still reached the cloud", p)
 		}
 	}
@@ -282,6 +282,20 @@ func mintFailureCases() []struct {
 		{"talos admin cert outlives the 8h cap", "hetzner", adm, st, func(f *mintFixture, _ string) {
 			f.pki = newTestPKI(f.t, 24*time.Hour) // the managed hetzner template's certLifetime
 		}, nil, mintReasonAdminLifetime},
+		{"civo cluster not found", "civo", ro, st, func(f *mintFixture, s string) {
+			f.seams.civoKubeconfig = func(context.Context, string, string) (string, error) {
+				return "", fmt.Errorf("%w: %s", cloud.ErrCivoClusterNotFound, s)
+			}
+		}, nil, mintReasonNotFound},
+		{"civo API refuses", "civo", ro, st, func(f *mintFixture, s string) {
+			f.seams.civoKubeconfig = func(context.Context, string, string) (string, error) { return "", leak(s) }
+		}, nil, mintReasonRefused},
+		{"civo answers garbage", "civo", ro, st, func(f *mintFixture, s string) {
+			f.seams.civoKubeconfig = func(context.Context, string, string) (string, error) { return "not: [a kubeconfig " + s, nil }
+		}, nil, mintReasonRefused},
+		{"civo k3s admin cert outlives the 8h cap", "civo", adm, st, func(f *mintFixture, _ string) {
+			f.pki = newTestPKI(f.t, 365*24*time.Hour) // k3s issues its admin client certificate for a year
+		}, nil, mintReasonAdminLifetime},
 		{"talos answers a token kubeconfig", "hetzner", adm, st, func(f *mintFixture, s string) {
 			f.seams.talosKubeconfig = func(context.Context, string) ([]byte, error) {
 				return []byte("clusters:\n- name: c\n  cluster:\n    server: https://203.0.113.10\n    certificate-authority-data: Q0E=\nusers:\n- name: u\n  user:\n    token: " + s + "\n"), nil
@@ -373,6 +387,8 @@ func TestMintKubeconfig_AdminLifetimeCap(t *testing.T) {
 		{"talos 8h1m", "hetzner", adm, types.KubeconfigMintShapeStatic, 8*time.Hour + time.Minute, 0, true},
 		{"talos 24h (the template default before #5330)", "hetzner", adm, types.KubeconfigMintShapeStatic, 24 * time.Hour, 0, true},
 		{"talos 24h read-only setup cert", "hetzner", ro, types.KubeconfigMintShapeStatic, 24 * time.Hour, 0, false},
+		{"civo k3s 1y admin cert", "civo", adm, types.KubeconfigMintShapeStatic, 365 * 24 * time.Hour, 0, true},
+		{"civo k3s 1y read-only setup cert", "civo", ro, types.KubeconfigMintShapeStatic, 365 * 24 * time.Hour, 0, false},
 		{"gcp token 1h", "gcp", adm, types.KubeconfigMintShapeExec, time.Hour, time.Hour, false},
 		{"azure token 9h", "azure", adm, types.KubeconfigMintShapeExec, time.Hour, 9 * time.Hour, true},
 	} {
@@ -632,7 +648,7 @@ func TestAssertMintServerDialable(t *testing.T) {
 func TestDefaultMintSeams_WireTheRealMinters(t *testing.T) {
 	s := defaultMintSeams()
 	if s.readOutputs == nil || s.eksConn == nil || s.eksToken == nil || s.gkeConn == nil || s.gkeToken == nil ||
-		s.aksConn == nil || s.aksToken == nil || s.ackKubeconfig == nil || s.talosKubeconfig == nil ||
+		s.aksConn == nil || s.aksToken == nil || s.ackKubeconfig == nil || s.talosKubeconfig == nil || s.civoKubeconfig == nil ||
 		s.newKube == nil || s.lookupIP == nil || s.resolver == nil {
 		t.Fatal("a production seam is unwired")
 	}
@@ -647,5 +663,23 @@ func TestDefaultMintSeams_WireTheRealMinters(t *testing.T) {
 	w := NewWithAPI(Config{RunnerID: "r"}, api)
 	if _, err := s.readOutputs(context.Background(), w, &Job{ID: "j"}, &types.ProjectConfig{}, nil, nil); err == nil {
 		t.Fatal("a state-token failure must surface from the outputs read")
+	}
+}
+
+// TestMintKubeconfig_CivoReadsTheNamedClusterInItsRegion: a civo mint asks Civo for the cluster the
+// snapshot names, in the snapshot's region, once, and sets up the read-only identity with the
+// certificate Civo returned.
+func TestMintKubeconfig_CivoReadsTheNamedClusterInItsRegion(t *testing.T) {
+	f := newMintFixture(t, types.KubeconfigMintTierReadonly, types.KubeconfigMintShapeStatic, "x")
+	snap := mintSnapshot("civo")
+	snap["region"] = "FRA1"
+	if err := runMint(t, f, snap); err != nil {
+		t.Fatalf("mint: %v", err)
+	}
+	if len(f.civoAsked) != 1 || f.civoAsked[0] != "FRA1/c1" {
+		t.Fatalf("civo seam asked for %v, want [FRA1/c1]", f.civoAsked)
+	}
+	if f.kubeConn.ClientCertData != f.pki.certData {
+		t.Fatal("the read-only setup did not authenticate with the certificate Civo returned")
 	}
 }

@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useHydrated } from "@repo/ui/use-hydrated";
+import { useCliInstallStore } from "@/lib/stores/use-cli-install-store";
 
 type OS = "mac" | "linux" | "windows";
 
@@ -39,7 +40,8 @@ function detectOS(): OS {
 
 /**
  * Header action that opens a popover with the one-line install command for the
- * detected OS (switchable) plus a link to the full installation docs.
+ * detected OS (switchable) plus a link to the full installation docs. Its open state is shared
+ * (`useCliInstallStore`), so the setup guide's "Install the CLI" step opens this same popover.
  */
 export function DownloadCliButton() {
   // The OS the person picked, if they switched; otherwise the browser's, read only once
@@ -47,12 +49,14 @@ export function DownloadCliButton() {
   const t = useTranslations("shell.cli");
   const [os, setOs] = useState<OS | null>(null);
   const hydrated = useHydrated();
+  const open = useCliInstallStore((s) => s.open);
+  const setOpen = useCliInstallStore((s) => s.setOpen);
 
   const active = os ?? (hydrated ? detectOS() : "mac");
   const { command } = COMMANDS[active];
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={(next) => setOpen(next)}>
       <PopoverTrigger
         render={
           <Button

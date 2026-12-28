@@ -1,6 +1,6 @@
 ---
 title: Add a container registry
-description: Create private image repositories in your cloud's registry or in Docker Hub, with immutable tags and vulnerability scanning.
+description: Create private image repositories in your cloud's registry, with immutable tags and vulnerability scanning, and pull private images from Docker Hub or another registry.
 ---
 
 Create a private repository for your container images. You can add as many as you need, for
@@ -8,8 +8,8 @@ example one each for `api`, `frontend` and `worker`.
 
 ## Before you begin
 
-- To use Docker Hub instead of your cloud's registry, connect it as a
-  [pluggable connector](/guides/connectors/pluggable), with a username and an access token.
+- To pull private images from Docker Hub, GitHub Container Registry or another registry, connect it
+  first as a [connector](/guides/connectors/pluggable).
 
 ## Add a repository
 
@@ -21,11 +21,15 @@ example one each for `api`, `frontend` and `worker`.
 
 ## Choose the registry
 
-One environment pushes and pulls through one registry.
+Each environment has one registry setting.
 
 1. Select the environment's name at the start of the toolbar.
-2. On **Settings**, under **Container registry**, choose **Cloud native** or Docker Hub. For Docker
-   Hub, you can set a namespace or organization; it defaults to the username.
+2. On **Settings**, under **Container registry**, choose **Cloud native** or a connected registry.
+   For Docker Hub, you can set a namespace or organization; it defaults to the username.
+
+A connected registry is added beside your cloud's registry. It does not replace it. Alethia still
+pushes the images it builds to the cloud's registry, and adds a pull secret so your workloads can
+also pull private images from the connected one.
 
 | Registry | What Alethia creates |
 | --- | --- |
@@ -34,7 +38,7 @@ One environment pushes and pulls through one registry.
 | Azure | ACR repositories |
 | Alibaba Cloud | Container Registry Enterprise Edition repositories |
 | Hetzner | A Harbor registry in your cluster, with a scoped robot account for pulls |
-| Docker Hub | No repository. Alethia adds an `imagePullSecret` so workloads can pull from Docker Hub. **Immutable tags** and **Vulnerability scanning** are not shown. |
+| A connected registry | No repository in that registry. Alethia adds an `imagePullSecret` so workloads can pull from it. **Immutable tags** and **Vulnerability scanning** are not shown. |
 
 On AWS, GCP and Azure, nodes pull from the project's registry with their own cloud identity, so no
 pull secret is needed.

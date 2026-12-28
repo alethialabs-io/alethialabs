@@ -26,6 +26,9 @@ import { sweepDriftSchedule } from "@/lib/drift/dispatch";
 import { runEnterpriseSweep } from "@/lib/enterprise-plan/sweep";
 import { sweepElenchDrafts } from "@/lib/elench/drafts-sweep";
 import { sweepExpiredKubeconfigMints } from "@/lib/kubeconfig-mint/sweep";
+import { sweepSilentRefreshers } from "@/lib/alerts/gitops-credential-alerts";
+import { checkNoisyRules } from "@/lib/alerts/rule-stats";
+import { sweepCloudReverify } from "@/lib/cloud-providers/reverify-sweep";
 import { sweepExpiredPairings } from "@/lib/connectors/pairing-sweep";
 import { sweepProbeSchedule } from "@/lib/probes/dispatch";
 import { sweepExpiredRateLimitBuckets } from "@/lib/rate-limit";
@@ -114,6 +117,16 @@ const INTERVALS = {
 	// next job on that state object waits behind it: the wait is the drain window plus at most one
 	// gap between runs here (lib/reconcile/state-locks.ts).
 	"release-cancelled-state-locks": 60_000,
+	// 1h — the daily cloud re-verify (alert catalogue #12): each pass re-verifies the connected accounts
+	// the database says were last tested over a day ago, a bounded batch at a time
+	// (lib/cloud-providers/reverify-sweep.ts). Hourly so a large fleet spreads across the day.
+	"cloud-reverify": 60 * 60_000,
+	// 5m — a GitOps credential refresher that never renewed is past waiting for 15 minutes after its
+	// keys were recorded, so a 5-minute pass raises it within 20 (lib/alerts/gitops-credential-alerts.ts).
+	"gitops-refresher-silence": 5 * 60_000,
+	// 1h — the noisy-rule check compares the last hour with the 14 days before it
+	// (lib/alerts/rule-stats.ts).
+	"alerts-noisy-rules": 60 * 60_000,
 } as const;
 
 declare global {
@@ -202,6 +215,19 @@ export async function tick(now: Date = new Date()): Promise<void> {
 		// Rate-limit bucket expiry (#5309): delete every lib/rate-limit.ts window that has ended.
 		if (isDue("rate-limit-sweep", INTERVALS["rate-limit-sweep"], now)) {
 			await runTask("rate-limit-sweep", () => sweepExpiredRateLimitBuckets(db));
+		}
+		// Daily cloud re-verify: a role or trust changed in the cloud raises "Cloud account failing".
+		if (isDue("cloud-reverify", INTERVALS["cloud-reverify"], now)) {
+			await runTask("cloud-reverify", () => sweepCloudReverify(db));
+		}
+		// A GitOps credential refresher that never renewed raises "GitOps credential needs attention".
+		if (isDue("gitops-refresher-silence", INTERVALS["gitops-refresher-silence"], now)) {
+			await runTask("gitops-refresher-silence", async () => ({ raised: await sweepSilentRefreshers(db) }));
+		}
+		// A rule that sent far more than usual in the last hour raises "Rule is noisy"; one that calmed
+		// down resolves it.
+		if (isDue("alerts-noisy-rules", INTERVALS["alerts-noisy-rules"], now)) {
+			await runTask("alerts-noisy-rules", async () => ({ noisy: await checkNoisyRules(db) }));
 		}
 		// Connector pairing expiry: delete pairings an hour past their redeem window.
 		if (isDue("connector-pairing-sweep", INTERVALS["connector-pairing-sweep"], now)) {

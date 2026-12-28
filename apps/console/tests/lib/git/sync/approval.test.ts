@@ -10,6 +10,8 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/alerts/approval-alerts", () => ({ raiseApprovalWaiting: vi.fn(), resolveApprovalWaiting: vi.fn() }));
+
 const state: { updated: Array<Record<string, unknown>>; returned: Array<{ id: string }> } = { updated: [], returned: [] };
 
 /** The fake transaction: records the approval update. */

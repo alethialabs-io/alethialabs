@@ -564,7 +564,17 @@ variable "sqs_username" {
 variable "sqs_iam_role_name" {
   type        = string
   default     = ""
-  description = "If not empty, created IAM Role for usage with SQS for a more granular access"
+  description = "If not empty, an IAM role with this name is created with access to the SQS queues and SNS topics. The role is assumed by the ServiceAccounts in sqs_iam_role_service_accounts through the cluster's OIDC provider, so it needs provision_eks and at least one ServiceAccount."
+
+  validation {
+    condition     = !var.provision_sqs || var.sqs_iam_role_name == "" || (var.provision_eks && length(var.sqs_iam_role_service_accounts) > 0)
+    error_message = "sqs_iam_role_name needs a cluster (provision_eks = true) and at least one entry in sqs_iam_role_service_accounts: the role trust names the cluster's OIDC provider and the ServiceAccounts."
+  }
+}
+variable "sqs_iam_role_service_accounts" {
+  type        = list(string)
+  default     = []
+  description = "The Kubernetes ServiceAccounts that may assume the role named by sqs_iam_role_name, each written `<namespace>:<serviceaccount>`, for example [\"default:orders-worker\"]. Each entry is one exact ServiceAccount; patterns are not accepted."
 }
 variable "sqs_queues" {
   type = map(any)
@@ -600,7 +610,7 @@ variable "waf_default_action" {
 # WIRED BY #4320. Declared, carried all the way to tfvars, and read by NO resource: modules/wafv2
 # had one rule input (`custom_rules`) and this list reached neither it nor the Web ACL, so a rate
 # limit a caller asked for was accepted and never built. It now has its own typed input and its own
-# rule loop in modules/wafv2/webacl.tf.
+# rule block in modules/wafv2/web_acl.tf.
 #
 # Typed rather than left `list(any)`: `any` declares no shape at all, so a misspelt key used to be
 # dropped in silence — the same failure this knob already was, one level down.
@@ -644,8 +654,16 @@ variable "custom_managed_waf_rule_groups" {
 
 variable "waf_custom_rules" {
   description = <<-EOT
-    Custom WAF rules passed to tf-module-wafv2 (name, priority, action, statement map).
-    For rate limiting, use statement.rate_based_statement — there is no separate rate_limit_rules input.
+    Custom WAF rules with a statement tree, applied to BOTH Web ACLs (regional + CloudFront). Each
+    rule is an object with `name`, `priority`, `action` (allow, block, count, captcha or challenge),
+    an optional `visibility_config` and a `statement` holding exactly one statement key. Logical
+    statements nest two levels deep.
+
+    Priorities and names share one space with `waf_rate_limit_rules` and the managed rule groups;
+    a repeated name or priority is refused at plan time. A plain rate limit fits
+    `waf_rate_limit_rules`; one that needs a scope-down statement belongs here as
+    `statement.rate_based_statement`. The grammar, with examples, is in
+    modules/wafv2/examples/custom-rules.tfvars.
   EOT
   type        = any
   default     = []
@@ -772,10 +790,10 @@ variable "ecr_create_lifecycle_policy" {
 # The DOCUMENT that goes with the flag above. It defaults on, so leaving this unset used to fail
 # every native-ECR apply outright (InvalidParameterException on an empty lifecyclePolicyText) —
 # not just in e2e: any tenant with provision_ecr + registry_provider == "native" hit it on their
-# first apply. Null keeps the module's default (expire untagged after 14d, keep the last 30
-# tagged) rather than meaning "no policy": an unbounded registry is a real, recurring storage bill.
+# first apply. Null keeps the module's default (expire untagged after 14d, keep the newest 30 images
+# of any tag) rather than meaning "no policy": an unbounded registry is a real, recurring storage bill.
 variable "ecr_repository_lifecycle_policy" {
-  description = "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the last 30 tagged images."
+  description = "ECR lifecycle policy document (JSON). Null ⇒ the template default: expire untagged after 14 days, keep the newest 30 images, tagged or untagged."
   type        = string
   default     = null
 }

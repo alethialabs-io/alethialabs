@@ -155,7 +155,16 @@ describe("rerunJob — a project's operation runs again through its own entry po
 		expect(await rerunJob({ jobId: JOB })).toEqual({ ok: true, data: { id: "new-job" } });
 		expect(tryPlanProject).toHaveBeenCalledWith("proj-1", null, "env-1");
 		// Nothing is copied: the entry point builds the job from the project's current configuration.
-		expect(valuesSpy).not.toHaveBeenCalled();
+		// The one write is the lineage row (Jobs S11), which is not a design write.
+		expect(valuesSpy).toHaveBeenCalledTimes(1);
+		expect(valuesSpy).toHaveBeenCalledWith(
+			expect.objectContaining({
+				action: "PROVISIONED",
+				component_type: "job",
+				component_id: "new-job",
+				changes: { event: "job.rerun", rerun_of: JOB },
+			}),
+		);
 		// Its permission is the operation's on the project (inside the entry point), not `create` on job.
 		expect(authorize).toHaveBeenCalledWith("view", { type: "job", id: JOB });
 		expect(authorize).not.toHaveBeenCalledWith("create", { type: "job" });
@@ -310,7 +319,8 @@ describe("cancelJob — the shared cancel, mapped to the mutation contract", () 
 
 	it.each([
 		[{ kind: "not-found" }, { kind: "not-found", message: "Job not found." }],
-		[{ kind: "not-cancellable", status: "SUCCESS" }, { kind: "conflict", message: "This job is success — only a queued or running job can be cancelled." }],
+		[{ kind: "not-cancellable", status: "SUCCESS" }, { kind: "conflict", message: "It had already finished, so nothing was cancelled." }],
+		[{ kind: "not-cancellable", status: "PENDING_APPROVAL" }, { kind: "conflict", message: "This job is pending_approval — only a queued or running job can be cancelled." }],
 		[{ kind: "no-target" }, { kind: "not-found", message: "This job's runner or project no longer exists, so it can't be cancelled here." }],
 	] as const)("maps %o to a refusal the user can read", async (outcome, error) => {
 		vi.mocked(cancelJobAs).mockResolvedValue(outcome);

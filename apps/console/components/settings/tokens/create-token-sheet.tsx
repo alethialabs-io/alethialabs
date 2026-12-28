@@ -98,6 +98,7 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 	const { choices, projects } = useTokenEnvironments(limitedTo, open);
 
 	const create = useActionMutation(createConsoleServiceToken, {
+		outcome: { on: "screen" },
 		invalidates: SERVICE_TOKEN_READS,
 		form: { instance: form, fields: ["name"] },
 		onRefusal: (error) => setRefusal(error.message),
@@ -159,7 +160,7 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 						<Button type="button" variant="ghost" size="sm" disabled={create.isPending} onClick={() => handleOpenChange(false)}>
 							{t("create.cancel")}
 						</Button>
-						<Button type="submit" form="create-service-token" size="sm" disabled={create.isPending} aria-busy={create.isPending}>
+						<Button type="submit" form="create-service-token" size="sm" pending={create.isPending}>
 							{create.isPending ? t("create.creating") : t("createButton")}
 						</Button>
 					</div>

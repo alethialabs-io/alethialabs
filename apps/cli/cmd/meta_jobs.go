@@ -53,6 +53,17 @@ var metaJobs = []cmdmeta.Meta{
 			{Cmd: "alethia jobs cancel --latest --dry-run", Note: "Show which job would be cancelled and cancel nothing."},
 		},
 	},
+	// Queues a new job (a plan, planned again); it never applies, approves or destroys, and each
+	// call queues another plan, so it is neither destructive nor idempotent.
+	{
+		Path: "alethia jobs rerun", Mutates: true,
+		DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia jobs rerun --latest", Note: "Plan again from the newest failed or cancelled job."},
+			{Cmd: "alethia jobs rerun --latest --type PLAN --project web", Note: "Re-plan the newest failed or cancelled plan of the project web."},
+			{Cmd: "alethia jobs rerun --latest --dry-run", Note: "Show which job would be run again and queue nothing."},
+		},
+	},
 	{Path: "alethia cluster", Group: groupInspect},
 	{
 		Path: "alethia cluster list", Idempotent: true, Output: cmdmeta.OutputTable,
@@ -104,6 +115,22 @@ var metaJobs = []cmdmeta.Meta{
 		Examples: []cmdmeta.Example{
 			{Cmd: "alethia verify show --latest --status SUCCESS", Note: "The per-control report of the newest finished plan or deploy."},
 			{Cmd: "alethia verify show --latest --type PLAN --project web -o json", Note: "The whole report as JSON."},
+		},
+	},
+	{
+		Path: "alethia verify list", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia verify list", Note: "Every environment's verdict, signature, drift and exceptions."},
+			{Cmd: "alethia verify list --state stopped,altered,drift", Note: "Only the environments that need attention for a stopped deploy, a signature or drift."},
+			{Cmd: "alethia verify list --project web --all -o json", Note: "Every environment of the project web, as one JSON document."},
+		},
+	},
+	// Reads only. Recording, renewing and ending an exception stay in the console.
+	{
+		Path: "alethia verify exceptions", Idempotent: true, Output: cmdmeta.OutputTable,
+		Examples: []cmdmeta.Example{
+			{Cmd: "alethia verify exceptions", Note: "The newest verification exceptions, in force and ended."},
+			{Cmd: "alethia verify exceptions --all -o json", Note: "Every exception, as one JSON document."},
 		},
 	},
 }

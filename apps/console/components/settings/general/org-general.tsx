@@ -39,6 +39,7 @@ import { OrgLogoUpload } from "@/components/org/org-logo-upload";
 import { GeneralRefusal } from "@/components/settings/general/general-states";
 import { viaAuth } from "@/components/settings/members/auth-action";
 import { OrgGeneralSkeleton } from "@/components/settings/general/org-general-skeleton";
+import { ExceptionLimitSection } from "@/components/settings/general/exception-limit";
 import {
   SettingsCardFoot,
   SettingsColumns,
@@ -242,7 +243,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
     // refusal before the navigation lands. The new address is a new tenant cache, filled by its own
     // server render, so nothing is invalidated here then; otherwise every key showing the org is.
     invalidates: (saved) => (saved && saved.slug !== settings.slug ? [] : orgKeys),
-    successMessage: t("updatedToast"),
+    outcome: { on: "screen" },
     form: { instance: form, fields: FORM_FIELDS },
     onSuccess: (saved, variables) => {
       // The baseline is what was SAVED, so Save re-disables and the slug field shows the finished
@@ -261,7 +262,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
     // The org is gone, so nothing under this address can be read again; `/dashboard` resolves the
     // next org and its own cache. Invalidating here would only refetch into a refusal.
     invalidates: [],
-    successMessage: t("deletedToast"),
+    outcome: { on: "elsewhere", say: () => t("deletedToast") },
     onSuccess: () => router.push("/dashboard"),
   });
 
@@ -274,7 +275,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
       // The membership is gone, so this org's reads would only answer with a refusal; the
       // destination's own server render fills its cache. Nothing here is invalidated.
       invalidates: [],
-      successMessage: t("leftToast", { name: settings.name }),
+      outcome: { on: "elsewhere", say: () => t("leftToast", { name: settings.name }) },
       onSuccess: () => router.push(leaveTarget),
     },
   );
@@ -422,6 +423,8 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
         </fieldset>
       </form>
 
+      <ExceptionLimitSection />
+
       <SettingsSection title={t("sections.danger")} className="mb-0">
         <SettingsPanel danger>
           <SettingsDangerRow
@@ -453,7 +456,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                 variant="outline"
                 size="sm"
                 aria-label={t("leaveLabel")}
-                disabled={leave.isPending}
+                pending={leave.isPending}
                 onClick={() => setConfirmingLeave(true)}
               >
                 {leave.isPending ? t("leaving") : t("leave")}
@@ -481,7 +484,7 @@ function OrgGeneralForm({ settings }: { settings: OrgSettings }) {
                 variant="outline"
                 size="sm"
                 aria-label={t("deleteLabel")}
-                disabled={remove.isPending}
+                pending={remove.isPending}
                 onClick={() => setConfirmingDelete(true)}
               >
                 {remove.isPending ? t("deleting") : t("delete")}

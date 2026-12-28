@@ -10,10 +10,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/alerts/channels", () => ({ getChannelSender: vi.fn() }));
+vi.mock("@/lib/alerts/attempts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/alerts/attempts")>()),
+	recordAttempt: vi.fn(async () => {}),
+}));
+vi.mock("@/lib/alerts/builtin", () => ({
+	raiseDestinationFailing: vi.fn(async () => {}),
+	resolveDestinationFailing: vi.fn(async () => {}),
+}));
 
 import { deliverOne, sweepDueDeliveries } from "@/lib/alerts/dispatch";
 import { getServiceDb } from "@/lib/db";
 import { getChannelSender } from "@/lib/alerts/channels";
+import { recordAttempt } from "@/lib/alerts/attempts";
+import { raiseDestinationFailing, resolveDestinationFailing } from "@/lib/alerts/builtin";
+import { DestinationHttpError } from "@/lib/alerts/channels/types";
 import { SsrfError } from "@/lib/net/ssrf-guard";
 import { log } from "@/lib/observability/log";
 
@@ -45,10 +56,13 @@ function mockDb(opts: {
 /** A claimed delivery row (status-update target). */
 const claim = (over: Record<string, unknown> = {}) => ({
 	id: "d1",
+	org_id: "org-1",
 	channel_id: "c1",
 	attempts: 0,
 	max_attempts: 3,
 	context: { title: "x" },
+	event_key: "system.deploy.failed",
+	created_at: new Date("2026-12-26T10:00:00Z"),
 	...over,
 });
 
@@ -85,7 +99,7 @@ describe("deliverOne — channel gone / disabled → dead", () => {
 	});
 
 	it("marks dead when the channel is disabled", async () => {
-		const { sets } = mockDb({ claimed: claim(), channel: { id: "c1", enabled: false, type: "slack" } });
+		const { sets } = mockDb({ claimed: claim(), channel: { id: "c1", enabled: false, type: "webhook" } });
 		await deliverOne(claim() as never);
 		expect(sets.at(-1)).toMatchObject({ status: "dead", last_error: "channel disabled" });
 	});
@@ -93,12 +107,14 @@ describe("deliverOne — channel gone / disabled → dead", () => {
 
 describe("deliverOne — send outcomes", () => {
 	it("marks sent on a successful send", async () => {
-		const { sets } = mockDb({ claimed: claim(), channel: { id: "c1", enabled: true, type: "slack" } });
+		const { sets } = mockDb({ claimed: claim(), channel: { id: "c1", enabled: true, type: "webhook" } });
 		const sender = mockSender(async () => {});
 		await deliverOne(claim() as never);
+		// The delivery's id, key and time are the message identity a receiver sees on every retry.
 		expect(sender.send).toHaveBeenCalledWith(
-			{ id: "c1", enabled: true, type: "slack" },
+			{ id: "c1", enabled: true, type: "webhook" },
 			{ title: "x" },
+			{ id: "d1", eventKey: "system.deploy.failed", occurredAt: new Date("2026-12-26T10:00:00Z") },
 		);
 		expect(sets.at(-1)).toMatchObject({ status: "sent", attempts: 1, last_error: null, next_attempt_at: null });
 	});
@@ -106,7 +122,7 @@ describe("deliverOne — send outcomes", () => {
 	it("marks failed + schedules a backoff retry when under max attempts", async () => {
 		const { sets } = mockDb({
 			claimed: claim({ attempts: 0, max_attempts: 3 }),
-			channel: { id: "c1", enabled: true, type: "slack" },
+			channel: { id: "c1", enabled: true, type: "webhook" },
 		});
 		mockSender(async () => {
 			throw new Error("boom");
@@ -115,16 +131,17 @@ describe("deliverOne — send outcomes", () => {
 		await deliverOne(claim() as never);
 		const last = sets.at(-1)!;
 		expect(last).toMatchObject({ status: "failed", attempts: 1, last_error: "boom" });
-		// backoff for attempt 1 = min(60s·2¹, 1h) = 120s out.
+		// The retry schedule waits 1 minute after the first failed attempt.
 		const delay = (last.next_attempt_at as Date).getTime() - before;
-		expect(delay).toBeGreaterThanOrEqual(120_000);
-		expect(delay).toBeLessThan(130_000);
+		expect(delay).toBeGreaterThanOrEqual(60_000);
+		expect(delay).toBeLessThan(70_000);
+		expect(raiseDestinationFailing).not.toHaveBeenCalled();
 	});
 
 	it("marks dead (no retry) once attempts hit max_attempts", async () => {
 		const { sets } = mockDb({
 			claimed: claim({ attempts: 2, max_attempts: 3 }), // this attempt = 3 = max
-			channel: { id: "c1", enabled: true, type: "slack" },
+			channel: { id: "c1", enabled: true, type: "webhook" },
 		});
 		mockSender(async () => {
 			throw new Error("boom");
@@ -167,5 +184,47 @@ describe("deliverOne — a destination the outbound guard refuses (#6125 review)
 			err: refusal,
 		});
 		warn.mockRestore();
+	});
+});
+
+describe("deliverOne — the attempt ledger and the built-in Destination failing alert", () => {
+	const channel = { id: "c1", org_id: "org-1", name: "Ops hook", enabled: true, type: "webhook" };
+
+	it("records a sent attempt with its latency and a redacted excerpt, and resolves Destination failing", async () => {
+		mockDb({ claimed: claim(), channel });
+		mockSender(async () => {});
+		await deliverOne(claim() as never);
+		expect(recordAttempt).toHaveBeenCalledWith(
+			expect.objectContaining({
+				delivery_id: "d1",
+				org_id: "org-1",
+				attempt: 1,
+				outcome: "sent",
+				request_excerpt: "webhook system.deploy.failed: x",
+			}),
+		);
+		expect(resolveDestinationFailing).toHaveBeenCalledWith("org-1", "c1");
+	});
+
+	it("records a failed attempt with the destination's status code", async () => {
+		mockDb({ claimed: claim(), channel });
+		mockSender(async () => {
+			throw new DestinationHttpError("webhook", 503, "Service Unavailable");
+		});
+		await deliverOne(claim() as never);
+		expect(recordAttempt).toHaveBeenCalledWith(
+			expect.objectContaining({ outcome: "failed", status_code: 503, error: "webhook responded 503 Service Unavailable" }),
+		);
+		expect(resolveDestinationFailing).not.toHaveBeenCalled();
+	});
+
+	it("a delivery given up after its last attempt raises Destination failing for the destination", async () => {
+		mockDb({ claimed: claim({ attempts: 4, max_attempts: 5 }), channel });
+		mockSender(async () => {
+			throw new Error("connection reset");
+		});
+		await deliverOne(claim() as never);
+		expect(recordAttempt).toHaveBeenCalledWith(expect.objectContaining({ attempt: 5, status_code: null }));
+		expect(raiseDestinationFailing).toHaveBeenCalledWith(channel, "connection reset");
 	});
 });

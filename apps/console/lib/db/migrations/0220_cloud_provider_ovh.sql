@@ -1,0 +1,1 @@
+ALTER TYPE "public"."cloud_provider" ADD VALUE 'ovh';

@@ -340,6 +340,24 @@ const catalogRows = [...builtin, ...providers];
 // Every emitted icon_url must resolve, or be a declared null. Collect ALL offenders before
 // failing so a manifest with eleven of them is one fix, not eleven runs.
 const { icons, failures: iconFailures } = gateIcons(catalogRows, assetsRoot);
+// ── listing gate ──────────────────────────────────────────────────────────────
+// `listed` is optional and defaults to true. `listed: false` must say why (`hidden_reason`), and a
+// reason on a listed row is a contradiction — both are refused here so the generated map below is
+// the whole truth about which rows the picker does not offer.
+const listingFailures = [];
+for (const row of catalogRows) {
+	if (row.listed !== undefined && typeof row.listed !== "boolean") {
+		listingFailures.push(`${row.slug}: listed must be true or false, got ${JSON.stringify(row.listed)}`);
+	} else if (row.listed === false && (typeof row.hidden_reason !== "string" || row.hidden_reason.trim() === "")) {
+		listingFailures.push(`${row.slug}: listed is false but hidden_reason is missing`);
+	} else if (row.listed !== false && row.hidden_reason !== undefined) {
+		listingFailures.push(`${row.slug}: hidden_reason is set on a listed row`);
+	}
+}
+if (listingFailures.length > 0) {
+	console.error(`✗ catalog listing fields are inconsistent:\n${listingFailures.map((f) => `  ${f}`).join("\n")}`);
+	process.exit(1);
+}
 if (iconFailures.length > 0) {
 	console.error(
 		`✗ ${iconFailures.length} ${iconFailures.length === 1 ? "connector declares" : "connectors declare"} an icon_url that does not resolve:\n` +
@@ -376,6 +394,12 @@ export interface ConnectorProviderMeta {
 	icon_url: string | null;
 	docs_url?: string;
 	status: "active" | "coming_soon";
+	/**
+	 * Whether the Connectors picker offers this provider for a NEW connection. An unlisted provider
+	 * keeps its code and stays visible to an organisation that already connected it — the rule is
+	 * lib/connectors/listing.ts.
+	 */
+	listed: boolean;
 	sort_order: number;
 	modulePath: string;
 	credentialFields: ConnectorField[];
@@ -396,6 +420,7 @@ ${providers
 		icon_url: ${JSON.stringify(icons.get(p.slug) ?? null)},
 		docs_url: ${js(p.docs_url)},
 		status: ${js(p.status)},
+		listed: ${p.listed !== false},
 		sort_order: ${p.sort_order},
 		modulePath: ${js(p.module_path)},
 		credentialFields: ${JSON.stringify(cred)},
@@ -405,7 +430,20 @@ ${providers
 	.join("\n")}
 ];
 
-/** Pluggable providers offered for a category (excludes the cloud-native default). */
+/**
+ * Every catalog row — built-in clouds and git providers included — that the Connectors picker does
+ * NOT offer for a new connection, with the reason the catalog gives (\`listed: false\`). Read only
+ * through lib/connectors/listing.ts, which adds the exceptions (already connected, test organisation,
+ * the operator setting).
+ */
+export const UNLISTED_CONNECTORS: Readonly<Record<string, string>> = {
+${catalogRows
+	.filter((p) => p.listed === false)
+	.map((p) => `	${js(p.slug)}: ${js(p.hidden_reason)},`)
+	.join("\n")}
+};
+
+/** Pluggable providers in a category, listed or not (excludes the cloud-native default). */
 export function getProvidersForCategory(category: PluggableCategory): ConnectorProviderMeta[] {
 	return CONNECTOR_PROVIDERS.filter((p) => p.category === category);
 }

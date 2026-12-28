@@ -1,5 +1,34 @@
 # @repo/ui
 
+## 0.12.1
+
+### Patch Changes
+
+- aa6331a: The copy button and the shared UI words follow the failure rules: "Couldn't copy. Select the text and copy it yourself." in place of an em-dash fragment.
+
+## 0.12.0
+
+### Minor Changes
+
+- 4195886: notify.problem takes an optional view, so a job you started that failed off-page can offer View job (used when there is no Retry or Check).
+
+## 0.11.0
+
+### Minor Changes
+
+- 2ef411e: Dialog: framed `lg` (680 px) and `xl` (880 px) sizes, whose header and footer draw as bars around a new `DialogBody` that scrolls on its own.
+- 687f18c: notify, the one way to tell a person an action's result (done, undoable, problem), the toast stack bottom-left with de-duplication and pause-on-hover, and the InlineStatus, Notice and SystemBanner primitives.
+
+## 0.10.0
+
+### Minor Changes
+
+- 7856c0a: Add `CommandLine`: one shell command with a `$` prompt and a copy button. The prompt is never copied. The line truncates, or wraps with `wrap`.
+
+### Patch Changes
+
+- 854a223: OVHcloud is listed as a hidden cloud: its catalog entry, provider label and mark.
+
 ## 0.9.0
 
 ### Minor Changes

@@ -85,6 +85,7 @@ const (
 	CloudProviderDigitalocean CloudProvider = "digitalocean"
 	CloudProviderHetzner      CloudProvider = "hetzner"
 	CloudProviderCivo         CloudProvider = "civo"
+	CloudProviderOvh          CloudProvider = "ovh"
 )
 
 // AllCloudProviders is every cloud_provider value, in schema order.
@@ -96,6 +97,7 @@ var AllCloudProviders = []CloudProvider{
 	CloudProviderDigitalocean,
 	CloudProviderHetzner,
 	CloudProviderCivo,
+	CloudProviderOvh,
 }
 
 // EnvironmentStage mirrors the environment_stage enum (lib/db/schema/enums.ts).
@@ -353,6 +355,7 @@ const (
 	AlertChannelTypeMattermost AlertChannelType = "mattermost"
 	AlertChannelTypeGooglechat AlertChannelType = "googlechat"
 	AlertChannelTypePagerduty  AlertChannelType = "pagerduty"
+	AlertChannelTypeIncidentIo AlertChannelType = "incident_io"
 )
 
 // AllAlertChannelTypes is every alert_channel_type value, in schema order.
@@ -366,6 +369,7 @@ var AllAlertChannelTypes = []AlertChannelType{
 	AlertChannelTypeMattermost,
 	AlertChannelTypeGooglechat,
 	AlertChannelTypePagerduty,
+	AlertChannelTypeIncidentIo,
 }
 
 // AlertSeverity mirrors the alert_severity enum (lib/db/schema/enums.ts).

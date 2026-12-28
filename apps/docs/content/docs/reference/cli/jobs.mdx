@@ -1,6 +1,6 @@
 ---
 title: Job Commands
-description: List jobs, read one, follow its log to the end, and cancel it.
+description: List jobs, read one, follow its log to the end, cancel it, and run it again.
 ---
 
 Monitor and manage provision jobs from the terminal. For how jobs work internally, see [Job queue](/concepts/job-queue).
@@ -73,11 +73,14 @@ alethia jobs list                              # page through the jobs, newest f
 alethia jobs list --status PROCESSING          # only what is running now
 alethia jobs list --limit 50 --offset 50       # the second page of 50
 alethia jobs list --all -o json                # every job, as one JSON object
+alethia jobs list --attention                  # only what needs attention, most urgent first
+alethia jobs list --status drift               # the drift checks that found drift
 ```
 
 | Flag | Required | Description |
 |------|----------|-------------|
-| `--status` | No | Filter by status — one of the STATUS lifecycle values below. |
+| `--status` | No | Filter by status — one of the STATUS lifecycle values below, or `drift` for the drift checks that found drift. |
+| `--attention` | No | Only the jobs that need attention, most urgent first: an approval request waiting, a failure nobody re-ran, a job queued with no runner taking it, drift nobody answered. Each row says why. Takes no `--offset` or `--all`. |
 | `-n`, `--limit` | No | Jobs per page (default `20`). The control plane serves at most `100` in one page. |
 | `--offset` | No | Skip this many of the newest matching jobs, to print a later page (default `0`). |
 | `--all` | No | Print every matching job. The CLI walks every page for you. |
@@ -149,6 +152,19 @@ to name one.
 Shows: type, status, assigned Runner, all timestamps, the Elench `verify_result` summary on
 PLAN/DEPLOY jobs, the monthly cost estimate, and the error message (if failed). Add `-o json` for
 the full execution metadata (OpenTofu outputs, cost data).
+
+It also shows what surrounds the job, as the console's Details and Approval tabs do:
+
+- **Approval**: the request a succeeded plan was asked for, or the one a deploy or destroy used, with
+  its status (and when a pending one expires). Reading it never decides it; that happens in the
+  console.
+- **Re-run of** and **Re-run as**: the job this one re-ran, and the newest job that re-ran it.
+- **Chain**: the plan, the deploy or destroy that applied it, and the drift checks after it.
+- **Typical duration**: the median of recent successful runs like this one.
+- **Design changed since**: design changes since the job was queued, which a re-plan would pick up.
+
+`-o json` carries the same in `related` and `approval`. They are left out when the control plane
+cannot serve them; the job itself still prints.
 
 ### Deploy warnings
 
@@ -277,6 +293,48 @@ A job that has already finished cannot be cancelled. The command exits `7` and p
 ```
 
 With `--dry-run`, `action` is `unchanged`, `dry_run` is `true` and `object` is `null`.
+
+## `alethia jobs rerun`
+
+Run a failed or cancelled job again. This is Re-plan on the console's Jobs page.
+
+```bash
+alethia jobs rerun --latest                      # the newest failed or cancelled job
+alethia jobs rerun --latest --type PLAN --project web
+alethia jobs rerun --latest --dry-run            # name the job; queue nothing
+```
+
+The job id is optional. See [Choosing the job](#choosing-the-job). Without an explicit `--status`,
+`--latest` and the picker consider only failed and cancelled jobs. The job the command resolved is
+named on stderr before it is run again.
+
+What runs again depends on the job:
+
+- **A plan** is planned again against the same project and environment, with the project's design as
+  it is now. The new plan is recorded as a re-run of the old one, so `alethia jobs get` shows
+  **Re-run as** on the old job and **Re-run of** on the new one. Planning changes nothing in the
+  cloud.
+- **A deploy** is not run again. A deploy applies a current reviewed plan, so the command exits `7`
+  and tells you to plan again.
+- **A destroy** is refused. Start a destroy from the environment.
+
+Nothing here applies, approves or destroys.
+
+`-o json` prints the new job:
+
+```json
+{
+  "id": "0b6d1f52-3c8e-4a2b-9f71-2d5e8c40a913",
+  "kind": "job",
+  "action": "created",
+  "job": null,
+  "dry_run": false,
+  "object": { "id": "0b6d1f52-3c8e-4a2b-9f71-2d5e8c40a913", "rerun_of": "8f3c2a1e-9d40-4b1e-b0a7-5c2f6e83d411" }
+}
+```
+
+With `--dry-run`, `id` is the job that would be run again, `action` is `unchanged`, `dry_run` is
+`true` and `object` is `null`. Follow the new job with `alethia jobs logs --latest --follow`.
 
 ## Waiting for jobs
 

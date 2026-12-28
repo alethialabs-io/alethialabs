@@ -9,10 +9,12 @@
 
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { resolveAlertSafe } from "@/lib/alerts/lifecycle";
 import { getServiceDb } from "@/lib/db";
 import { connectorHealth } from "@/lib/db/schema";
 import type { ConnectorHealthKind } from "@/lib/db/schema/enums";
 import { log } from "@/lib/observability/log";
+import type { AlertEventContext } from "@/types/jsonb.types";
 
 export interface HealthScope {
 	userId: string;
@@ -80,27 +82,44 @@ export async function markFailed(
 			.returning({ id: connectorHealth.id });
 
 		if (claimed) {
-			emitAlertEventSafe(scope.orgId, "system.connector.token_failed", {
-				title: `Connector credential failed: ${provider}`,
-				summary: error,
-				severity: "warning",
-				actor_id: scope.userId,
-				connector_slug: provider,
-			});
+			emitAlertEventSafe(scope.orgId, CONNECTOR_TOKEN_FAILED_KEY, connectorFailedContext(provider, scope.userId, error));
 		}
 	} catch (err) {
 		log.error("[connector-health] markFailed failed for provider", { provider, err });
 	}
 }
 
-/** Clears a previously-failed credential back to healthy (writes only on recovery). */
+/** The emit key of a rejected git credential (alert catalogue #13). */
+export const CONNECTOR_TOKEN_FAILED_KEY = "system.connector.token_failed";
+
+/** The alert of one person's failed credential for one git provider. */
+export function connectorFailedContext(provider: string, userId: string, error?: string | null): AlertEventContext {
+	return {
+		title: `Connector credential failed: ${provider}`,
+		summary: error ?? undefined,
+		severity: "warning",
+		actor_id: userId,
+		connector_slug: provider,
+		subject_key: connectorCredentialSubject(provider, userId),
+	};
+}
+
+/** The condition key of one person's credential for one git provider. */
+export function connectorCredentialSubject(provider: string, userId: string): string {
+	return `connector:${provider}:${userId}`;
+}
+
+/**
+ * Clears a previously-failed credential back to healthy (writes only on recovery), and resolves its
+ * alert on that edge.
+ */
 export async function markHealthy(
 	scope: HealthScope,
 	kind: ConnectorHealthKind,
 	provider: string,
 ): Promise<void> {
 	try {
-		await getServiceDb()
+		const recovered = await getServiceDb()
 			.update(connectorHealth)
 			.set({
 				status: "healthy",
@@ -116,7 +135,12 @@ export async function markHealthy(
 					eq(connectorHealth.provider, provider),
 					eq(connectorHealth.status, "failed"),
 				),
-			);
+			)
+			.returning({ id: connectorHealth.id });
+		// The edge out of failed: the credential's "Git sign-in rejected" alert resolves.
+		if (recovered.length > 0) {
+			resolveAlertSafe(scope.orgId, CONNECTOR_TOKEN_FAILED_KEY, connectorCredentialSubject(provider, scope.userId));
+		}
 	} catch (err) {
 		log.error("[connector-health] markHealthy failed for provider", { provider, err });
 	}

@@ -49,20 +49,36 @@ export interface GitHubConnectorTarget {
  * scope (and for an org with no slug, which the console addresses the same way).
  */
 export async function githubConnectorTarget(actor: { userId: string; orgId: string }): Promise<GitHubConnectorTarget> {
-	let slug: string | null = null;
-	if (actor.orgId !== actor.userId) {
-		const [row] = await getServiceDb()
-			.select({ slug: organization.slug })
-			.from(organization)
-			.where(eq(organization.id, actor.orgId))
-			.limit(1);
-		slug = row?.slug ?? null;
-	}
-	const base = getAuthConfig().baseURL.replace(/\/+$/, "");
+	const slug = await orgSlugFor(actor);
 	return {
-		url: `${base}${globalHref(slug ?? PERSONAL_ORG_SEGMENT, "connectors")}?connect=github`,
+		url: `${connectorsUrlFor(slug)}?connect=github`,
 		orgLabel: slug ?? "your personal account",
 	};
+}
+
+/** The organization's slug, or null for the personal scope and for an org with no slug. */
+async function orgSlugFor(actor: { userId: string; orgId: string }): Promise<string | null> {
+	if (actor.orgId === actor.userId) return null;
+	const [row] = await getServiceDb()
+		.select({ slug: organization.slug })
+		.from(organization)
+		.where(eq(organization.id, actor.orgId))
+		.limit(1);
+	return row?.slug ?? null;
+}
+
+/** `<console>/<org>/~/connectors` for an org segment ({@link githubConnectorTarget}'s rule). */
+function connectorsUrlFor(slug: string | null): string {
+	const base = getAuthConfig().baseURL.replace(/\/+$/, "");
+	return `${base}${globalHref(slug ?? PERSONAL_ORG_SEGMENT, "connectors")}`;
+}
+
+/**
+ * The organization's Connectors page, `<console>/<org>/~/connectors`. A connection made in a browser
+ * (a git sign-in, the GitHub App's install) is handed off there with `?connect=<provider>`.
+ */
+export async function connectorsPageUrl(actor: { userId: string; orgId: string }): Promise<string> {
+	return connectorsUrlFor(await orgSlugFor(actor));
 }
 
 /** The address of the org's GitHub connector ({@link githubConnectorTarget}). */

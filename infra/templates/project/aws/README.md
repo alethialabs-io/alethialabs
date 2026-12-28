@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 # AWS project template — tagging (label-at-source) & money-guards
 
 This is the AWS EKS + VPC + RDS + ECR project template. The rest of the config is documented inline
-(one file per concern) and in the per-module READMEs under `modules/`. This README covers the two
+(one file per concern). This README covers the two
 cross-cutting guarantees the BYOC real-apply campaign depends on: **label-at-source tagging** (so a
 guarded sweeper can reclaim exactly one environment) and **plan-failing money-guards** (so an
 automated apply can't accidentally provision an expensive estate).
@@ -27,7 +27,7 @@ tagging paths, not one:
 | Most taggable resources (VPC, S3, DynamoDB, Route53, WAF, SQS, IAM, …) | provider `default_tags` fan-out | `main.tf` (B1.3) |
 | ECR repositories | `resources_tags = local.aws_default_tags` | `ecr.tf` (B1.3) |
 | EKS cluster + managed node group | `eks_tags = local.aws_default_tags` | `eks.tf` (B1.3) |
-| **EBS volumes dynamically provisioned for PVCs** | EBS-CSI addon `controller.extraVolumeTags` | `modules/eks/eks.tf` (B1.3) — **unproven, see below** |
+| **EBS volumes dynamically provisioned for PVCs** | EBS-CSI addon `controller.extraVolumeTags` | `modules/eks/addons.tf` (B1.3) — **unproven, see below** |
 | **Karpenter-launched EC2 / EBS** | `EC2NodeClass spec.tags` ← `karpenter_node_tags` output | `outputs.tf` (**A1.2**) |
 
 ### Karpenter (A1.2)
@@ -43,7 +43,7 @@ by the A1.3 sweeper / an A0.3-style cloud-side check on a real apply — not by 
 
 ### EBS-CSI `extraVolumeTags` — UNPROVEN until A0.3 is green
 
-`controller.extraVolumeTags` (`modules/eks/eks.tf`) is the only lever that stamps the tags onto every
+`controller.extraVolumeTags` (`modules/eks/addons.tf`) is the only lever that stamps the tags onto every
 dynamically-provisioned `pvc-*` volume — but it is **only observable after a real apply with live
 PVCs**. It is wired but **not yet verified** against a real volume in this program; A0.3's cloud-side
 sweep-tag check on a Bound volume is what upgrades it from "wired" to "proven". **Fallback** if it

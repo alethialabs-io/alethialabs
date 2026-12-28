@@ -26,8 +26,7 @@
 // than one that says it can't change yet. While the entitlement is unknown (`null`, the first paint)
 // neither the value's consequence nor the upsell is shown.
 
-import { formatRelative } from "@repo/format";
-import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { EmptyState } from "@repo/ui/empty";
@@ -36,13 +35,11 @@ import { SectionHeading } from "@repo/ui/section-heading";
 import { Switch } from "@repo/ui/switch";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, Lock, Power } from "lucide-react";
+import { Bot, Power } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { updateAgentPolicy } from "@/app/server/actions/agents/policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { AgentPolicySkeleton } from "@/components/settings/agents/agent-policy-skeleton";
 import { useEntitlement } from "@/components/settings/enterprise-gate";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -52,6 +49,7 @@ import { orpc } from "@/lib/rpc/client";
 import type { AgentPolicyRead } from "@/lib/rpc/procedures/agents";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
+import { useRelativeTime } from "@/components/time/relative-time";
 
 /** The policy page's translator. */
 type PolicyT = ReturnType<typeof useTranslations<"agent.policy">>;
@@ -82,14 +80,6 @@ function noProdConsequence(on: boolean, t: PolicyT): Consequence {
 function differentApproverConsequence(entitled: boolean, on: boolean, t: PolicyT): Consequence {
 	if (!entitled) return { lead: t("availableOnEnterpriseLead"), text: t("differentApproverNotEntitled") };
 	return { lead: on ? t("on") : t("off"), text: on ? t("differentApproverOn") : t("differentApproverOff") };
-}
-
-/** The toast after each kind of change. */
-function savedMessage(change: { agentAccessEnabled?: boolean; approvalTtlMinutes?: number }, t: PolicyT): string {
-	if (change.agentAccessEnabled === true) return t("savedAccessOn");
-	if (change.agentAccessEnabled === false) return t("savedAccessOff");
-	if (change.approvalTtlMinutes !== undefined) return t("savedTtl");
-	return t("saved");
 }
 
 /**
@@ -235,8 +225,8 @@ function AccessOffBanner({ org, onTurnOn, busy }: { org: string; onTurnOn: (() =
 
 /** The agent policy page: the read's states, the banner, the three sections and the footer. */
 export function AgentPolicyPage() {
+	const rel = useRelativeTime();
 	const t = useTranslations("agent.policy");
-	const formatLocale = useFormatLocale();
 	const options = orpc.agents.policy.queryOptions({ input: undefined, retry: retryUnlessRefused });
 	const read = useQuery(options);
 	const entitled = useEntitlement("agentPolicy");
@@ -245,9 +235,9 @@ export function AgentPolicyPage() {
 	const [confirmingOff, setConfirmingOff] = useState(false);
 
 	const save = useActionMutation(updateAgentPolicy, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.agents.key()],
 		optimistic: [{ key: options.queryKey, update: (current, patch) => withPolicyPatch(current, patch) }],
-		onSuccess: (_settings, patch) => toast.success(savedMessage(patch, t)),
 	});
 
 	if (readRefusalOf(read.error) === "forbidden") {
@@ -282,7 +272,7 @@ export function AgentPolicyPage() {
 	const allowed = settings.allowedOauthClientIds;
 	const changed = lastChangedLine(
 		settings.updatedBy?.name ?? null,
-		settings.updatedAt ? formatRelative(settings.updatedAt, undefined, formatLocale) : null,
+		settings.updatedAt ? rel(settings.updatedAt) : null,
 		t,
 	);
 
@@ -291,13 +281,11 @@ export function AgentPolicyPage() {
 			{on ? null : <AccessOffBanner org={org} onTurnOn={canManage ? turnOn : null} busy={busy} />}
 
 			{canManage ? null : (
-				<Alert role="status">
-					<Lock aria-hidden />
-					<AlertTitle>{t("readOnlyTitle")}</AlertTitle>
-					<AlertDescription>
-						<p>{t("readOnlyBody", { org })}</p>
-					</AlertDescription>
-				</Alert>
+				// A read-only role on the whole page (SPEC §2 row 23): one notice at the top, not a reason per control.
+				<Notice tone="info">
+					<p className="font-medium">{t("readOnlyTitle")}</p>
+					<p className="text-text-secondary">{t("readOnlyBody", { org })}</p>
+				</Notice>
 			)}
 
 			<section aria-labelledby="agent-access-heading" className="space-y-3">

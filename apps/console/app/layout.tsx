@@ -8,7 +8,6 @@ import { brandFontVariables } from "@repo/brand/fonts";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import { ThemeProvider } from "next-themes";
-import { Toaster } from "@repo/ui/sonner";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -73,10 +72,6 @@ export default async function RootLayout({
 					<NextIntlClientProvider>
 						<Providers>{children}</Providers>
 					</NextIntlClientProvider>
-					{/* Bottom-center keeps toasts clear of the bottom-right floating chrome (setup
-					    guide card + assistant button) without a brittle fixed offset. Sonner already
-					    sits above everything (z-index ~1e9), so this is purely positional. */}
-					<Toaster position="bottom-center" closeButton />
 				</ThemeProvider>
 			</body>
 		</html>

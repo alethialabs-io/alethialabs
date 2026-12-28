@@ -12,11 +12,12 @@
 // instance, a conflict) is said inside the sheet above its footer, where the person can act on it.
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Notice } from "@repo/ui/notice";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { DetailSheet } from "@repo/ui/detail-sheet";
 import { cn } from "@repo/ui/utils";
-import { CircleAlert, Info } from "lucide-react";
+import { Info } from "lucide-react";
 import { createTranslator, useLocale, useTranslations } from "next-intl";
 import { useId, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -82,6 +83,7 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 	const provider = typedName.trim() || t("yourIdp");
 
 	const create = useActionMutation(createScimConnection, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.scim.key()],
 		form: { instance: form, fields: ["name", "authMode", "expiresInDays", "scopes"] },
 		onRefusal: (error) => setRefusal(error.message),
@@ -122,11 +124,9 @@ export function CreateScimSheet({ open, onOpenChange, orgName, verifiedDomains, 
 			footer={
 				<div className="flex w-full flex-col gap-3">
 					{refusal ? (
-						<Alert variant="destructive">
-							<CircleAlert aria-hidden />
-							<AlertTitle>{t("notCreated")}</AlertTitle>
-							<AlertDescription>{refusal}</AlertDescription>
-						</Alert>
+						<Notice tone="problem" raised>
+							{t("notCreated")} {refusal}
+						</Notice>
 					) : null}
 					<FormRootError form={form} />
 					<div className="flex justify-end gap-2">

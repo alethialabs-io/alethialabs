@@ -291,6 +291,7 @@ product is two products.**
 | A table | `DataTable`, or `@repo/ui/table` for shapes it cannot express | a `<div className="grid">` |
 | A layer above the page | a `--z-*` token from `packages/brand/src/tokens.css` | a bare `z-50` or `z-[95]` |
 | A list page: filters and paging | the console list standard, **both halves** — server-side filters and facets, and keyset paging (`useKeysetList` + `ListFooter`, or `DataTable keyset=`) | a per-page filter language; page numbers, `?page=`, "Show more" windows, a count pill |
+| Telling the person an action's result | `outcome` on `useActionMutation` (`{ on: "screen" }` when the screen already shows it), `@repo/ui/notify` for the few toasts left, `Notice` / `InlineStatus` in place | `import … from "sonner"`, a success toast for what the screen shows, a toast that times out on an error |
 
 Four of those deserve their reason stated, because the reason is what makes them stick:
 
@@ -331,6 +332,10 @@ marked `data-list-item`. `pnpm check:filter-standard` enforces both halves; an u
 allowed only as a `bounded` decision in `apps/console/list-standard/` naming its server-side cap.
 
 No stat-card strips.
+
+The feedback row is `pnpm check:feedback` (rules F1–F6, debt in `scripts/feedback-allowlist.yaml`,
+which can only fall); the rule behind it is "tell the person once, where they are looking, for as
+long as it stays true".
 
 `pnpm check:shared-surface` mechanises **seven of the first nine rows above, plus the stat-card ban**.
 The tenth row, a loading state, is enforced separately by `pnpm check:no-adhoc-spinner`, which has no
@@ -474,6 +479,7 @@ canonical `.claude/skills/` directories. Update the canonical skill and run
 | Topic | Source |
 |---|---|
 | **The MVP programme — what is proven, what is next, what is blocked on the maintainer** | **`PROGRAMME.md`** (read it first; its status half is generated, never typed) |
+| The beta page ledger — each console page's stage (audited → frozen → tutorial) and its CLI/MCP parity | `docs/beta/pages/README.md` (generated from `docs/beta/pages/ledger.json` by `pnpm gen:page-ledger`) |
 | Running the app, envs, the box | `.claude/skills/dev/SKILL.md`, `../harness/infra/sandbox/README.md` |
 | Claiming work, the board, the autonomous loop | `.claude/COORDINATION.md` |
 | DB pipeline, JSONB, drizzle-zod | `.claude/skills/db-pipeline/SKILL.md` |

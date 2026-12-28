@@ -26,6 +26,7 @@
 //   · records an activity-log row naming the actor and the evidence it was decided on.
 
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { resolveEnvironmentDestroyed } from "@/lib/alerts/job-failure";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal } from "@/lib/actions/result";
@@ -54,6 +55,7 @@ import {
 	projects,
 } from "@/lib/db/schema";
 import type { CloudProvider, ComponentStatus } from "@/lib/db/schema/enums";
+import { sentence } from "@/i18n/sentences";
 
 /** The activity-log action a "Mark as destroyed" records. */
 const MARK_DESTROYED_ACTION = "mark_destroyed";
@@ -102,7 +104,7 @@ async function markDestroyed(projectId: string, environmentId: string): Promise<
 	// Re-derived server-side, inside the actor's org; an environment of another project is not found.
 	const observed = await readEnvironmentObservation(actor.orgId, environmentId);
 	if (!observed || observed.projectId !== projectId) {
-		throw new ActionRefusal("not-found", "Environment not found.");
+		throw new ActionRefusal("not-found", sentence("environmentNotFound"));
 	}
 	if (observed.observation.kind !== "missing") throw new ActionRefusal("conflict", NOT_MISSING_REFUSAL);
 	const evidence = missingEvidence(observed.observation);
@@ -198,6 +200,8 @@ async function markDestroyed(projectId: string, environmentId: string): Promise<
 	// The authz half of the record: an org's "Sensitive action allowed" rule sees this as the destroy
 	// permission it was decided on.
 	emitActionEvent(actor, "destroy", { type: "project", id: projectId }, true);
+	// DESTROYED: "Cluster missing", "Auto-teardown gave up" and every other condition of it resolve.
+	resolveEnvironmentDestroyed(actor.orgId, environmentId);
 	return { environmentId };
 }
 

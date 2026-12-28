@@ -53,6 +53,7 @@ vi.mock("@/app/server/actions/org-settings", () => ({
 	saveOrgGeneral: vi.fn(),
 	deleteOrganization: vi.fn(),
 }));
+vi.mock("@/app/server/actions/exception-policy", () => ({ setExceptionPolicyAction: vi.fn() }));
 vi.mock("@/app/server/actions/preview", () => ({
 	savePreviewConfig: vi.fn(),
 }));
@@ -202,9 +203,6 @@ const UNSWEPT = [
 	"components/addons/addon-config-card.tsx",
 	"components/ai-elements/code-block.tsx",
 	"components/ai-elements/prompt-input.tsx",
-	"components/alerts/channel-routing.tsx",
-	"components/alerts/policy-conditions.tsx",
-	"components/alerts/throttle-field.tsx",
 	"components/billing/billing-checkout-form.tsx",
 	"components/connectors/provider-config-fields.tsx",
 	"components/create-project/cloud-field.tsx",
@@ -242,8 +240,9 @@ describe("the sweep's subject set is derived, not typed", () => {
 	});
 
 	it("keeps the unswept ledger shrink-only", () => {
-		// 28 at #3756. Lower it when a sweep takes one over; never raise it.
-		expect(UNSWEPT.length).toBeLessThanOrEqual(28);
+		// 28 at #3756; 25 once the old Alerts sections were deleted. Lower it when a sweep takes one
+		// over; never raise it.
+		expect(UNSWEPT.length).toBeLessThanOrEqual(25);
 	});
 });
 

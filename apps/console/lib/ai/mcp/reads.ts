@@ -24,10 +24,16 @@ import { ForbiddenError } from "@/lib/authz/types";
 import { deleteBlockedMessage } from "@/lib/deletion/blockers";
 import { blockerWire } from "@/lib/deletion/describe";
 import type { PlanIacEngine } from "@/lib/iac-engine/metadata";
+import type { AttentionKind } from "@/lib/jobs/attention";
 import type { PlanCostUnpricedReason } from "@/types/jsonb.types";
 import type { DeleteBlockersView, deleteBlockersInput } from "@/lib/rpc/procedures/deletion";
 import { type VouchedKey, verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import type { SignedReceipt } from "@/types/jsonb.types";
+import type { ConnectedAgent } from "@/lib/agents/grants";
+import type { AlertRecord } from "@/lib/queries/alerts-feed";
+import type { JobRelated } from "@/lib/jobs/related";
+import type { JobApproval } from "@/lib/rpc/procedures/jobs";
+import type { ApprovalDetail, ApprovalListItem } from "@/lib/queries/approvals";
 import { decodeKeysetCursor, type KeysetPosition } from "@/lib/queries/keyset";
 import { decodeListCursor, encodeListCursor, seekPage } from "./list-cursor";
 import { capList, capObjectLists, jsonBytes, RESULT_FIELD_BYTES } from "./result-cap";
@@ -75,6 +81,28 @@ export interface JobSummary {
 	provider: string | null;
 	created_at: string | null;
 	completed_at: string | null;
+	/** Why the job needs attention; set only on the attention list. */
+	attention?: AttentionKind;
+}
+
+/** One approval request as the approvals page lists it, with the console path where a person decides it. */
+export type ApprovalSummary = ApprovalListItem & { approve_path: string };
+
+/** One approval request as the decision sheet reads it, with the same path. */
+export type ApprovalRecord = ApprovalDetail & { approve_path: string };
+
+/** One alert, with the console path where a person acknowledges, snoozes or resolves it. */
+export type AlertSummary = AlertRecord & { alert_path: string };
+
+/** The alert statuses `filter.status` may name for kind alert. */
+const ALERT_STATUSES = ["open", "acknowledged", "snoozed", "resolved"] as const;
+
+/** One of {@link ALERT_STATUSES}. */
+type AlertStatusName = (typeof ALERT_STATUSES)[number];
+
+/** Whether `value` is an alert status. */
+function isAlertStatus(value: string): value is AlertStatusName {
+	return ALERT_STATUSES.some((s) => s === value);
 }
 
 /** A console page a capped document points to for the whole of it. */
@@ -103,13 +131,62 @@ export interface ReadDeps {
 		environmentId: string | undefined;
 		cursor: KeysetPosition | undefined;
 		limit: number;
+		/** Only the drift checks that found drift (the page's `drift` status). */
+		driftFound?: boolean;
 	}): Promise<{ items: JobSummary[]; nextCursor: string | null }>;
+	/**
+	 * The jobs that need attention, ranked by the Jobs page's own rule (`queryJobsAttention`), each with
+	 * its reason. Bounded by the rule's candidate cap, so never paged.
+	 */
+	listJobsAttention(query: {
+		projectId: string | undefined;
+		environmentId: string | undefined;
+		driftFound?: boolean;
+	}): Promise<JobSummary[]>;
+	/**
+	 * One page of the approval requests the caller may see, newest first: the approvals page's own
+	 * keyset read (`queryApprovalsPage`), over the projects the caller may view, narrowed to a project,
+	 * an environment (both UUIDs) and statuses. READ-ONLY: nothing reachable from here decides one.
+	 */
+	listApprovalsPage(query: {
+		projectId: string | undefined;
+		environmentId: string | undefined;
+		status: string[] | undefined;
+		cursor: KeysetPosition | undefined;
+		limit: number;
+	}): Promise<{ items: ApprovalSummary[]; nextCursor: string | null }>;
+	/** Approval request `id` as the decision sheet reads it, or null when the caller cannot see it. */
+	getApproval(id: string): Promise<ApprovalRecord | null>;
+	/**
+	 * One page of the caller's organization's alerts, latest activity first (`queryAlertsPage`),
+	 * narrowed to a project, an environment (both UUIDs) and statuses. READ-ONLY: nothing reachable
+	 * from here acknowledges, snoozes or resolves one.
+	 */
+	listAlertsPage(query: {
+		projectId: string | undefined;
+		environmentId: string | undefined;
+		status: AlertStatusName[] | undefined;
+		cursor: KeysetPosition | undefined;
+		limit: number;
+	}): Promise<{ items: AlertSummary[]; nextCursor: string | null }>;
+	/** Alert `id` of the caller's organization, or null when it has none by that id. */
+	getAlert(id: string): Promise<AlertSummary | null>;
 	listRunners(): Promise<ReadOut<"list_runners">>;
 	listClusters(): Promise<ReadOut<"list_clusters">>;
 	listConnectors(): Promise<ReadOut<"list_connectors">>;
 	listCloudIdentities(): Promise<ReadOut<"list_cloud_identities">>;
+	/**
+	 * The person's live connected-agent grants in the org (`readConnectedAgents`, the Connectors
+	 * page's board and `alethia agent connections list`). Read-only: no tool revokes a grant.
+	 */
+	listAgentConnections(): Promise<ConnectedAgent[]>;
 	getProject(projectId: string): Promise<ReadOut<"get_project">>;
 	getJob(jobId: string): Promise<ReadOut<"get_job">>;
+	/**
+	 * What surrounds a job (`readJobConnections`): its related jobs and its approval request. Null when
+	 * the job is not visible. Read-only.
+	 */
+	getJobConnections(jobId: string): Promise<{ related: JobRelated; approval: JobApproval | null } | null>;
 	getDrift(projectId: string, environmentId: string | undefined): Promise<ReadOut<"get_drift_posture">>;
 	getCloudInventory(cloudIdentityId: string): Promise<ReadOut<"get_cached_resources">>;
 	getScan(jobId: string): Promise<InferToolOutput<ScannerToolSet["get_scan_result"]>>;
@@ -288,10 +365,58 @@ function deleteBlockersTarget(input: z.output<(typeof EXTERNAL_TOOLS)["list_dele
 	}
 }
 
+/** An approval request under the contract's names, with the absolute page where a person decides it. */
+function approvalSummary(a: ApprovalSummary, ctx: HandlerContext) {
+	return {
+		id: a.id,
+		status: a.status,
+		operation: a.operation,
+		project_id: a.project_id,
+		project: a.project_name,
+		environment_id: a.environment_id,
+		environment: a.environment_name,
+		plan_job_id: a.plan_job_id,
+		digest_prefix: a.digest_prefix,
+		requested_by: a.requester_name,
+		requested_through: a.requester_credential,
+		requested_through_name: a.requester_credential_name,
+		created_at: a.created_at,
+		expires_at: a.expires_at,
+		decided_at: a.decided_at,
+		decided_by: a.approver_name,
+		consumed_job_id: a.consumed_job_id,
+		approve_url: new URL(a.approve_path, ctx.appOrigin).toString(),
+	};
+}
+
+/** An alert under the contract's names, with the absolute console page where a person acts on it. */
+function alertSummary(a: AlertSummary, ctx: HandlerContext) {
+	return {
+		id: a.id,
+		signal: a.signal,
+		title: a.title,
+		severity: a.severity,
+		status: a.status,
+		subject: a.subjectKey,
+		events: a.events,
+		project_id: a.projectId,
+		project: a.projectName,
+		environment_id: a.environmentId,
+		environment: a.environmentName,
+		first_at: a.firstAt,
+		last_at: a.lastAt,
+		acknowledged_at: a.acknowledgedAt,
+		snoozed_until: a.snoozedUntil,
+		resolved_at: a.resolvedAt,
+		resolved_reason: a.resolvedReason,
+		console_url: new URL(a.alert_path, ctx.appOrigin).toString(),
+	};
+}
+
 /** The declared read handlers, over `deps`. */
 export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, HandledTool> {
 	return {
-		list_resources: served(EXTERNAL_TOOLS.list_resources, async ({ kind, cursor, filter }) => {
+		list_resources: served(EXTERNAL_TOOLS.list_resources, async ({ kind, cursor, filter }, ctx) => {
 			const projectId = filter?.project_id;
 			const limit = filter?.limit ?? DEFAULT_LIST_LIMIT;
 			const position = cursor === undefined ? undefined : (decodeListCursor(cursor, kind) ?? undefined);
@@ -313,17 +438,78 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					if ((projectId && !uuid.safeParse(projectId).success) || (environmentId && !uuid.safeParse(environmentId).success)) {
 						return { kind, items: [], truncated: false, next_cursor: null };
 					}
+					const driftFound = filter?.drift_found === true;
+					if (filter?.needs_attention === true) {
+						// One bounded group, so a cursor names nothing in it.
+						if (cursor !== undefined) throw badCursor();
+						const items = await deps.listJobsAttention({ projectId, environmentId, driftFound });
+						return { kind, items: items.map(({ project_id: _projectId, ...job }) => job), truncated: false, next_cursor: null };
+					}
 					let after: KeysetPosition | undefined;
 					if (position !== undefined) {
 						after = decodeKeysetCursor(position, "uuid") ?? undefined;
 						if (after === undefined) throw badCursor();
 					}
 					// Paged in the database, newest first: only this page's rows are read.
-					const page = await deps.listJobsPage({ projectId, environmentId, cursor: after, limit });
+					const page = await deps.listJobsPage({ projectId, environmentId, cursor: after, limit, driftFound });
 					const next = page.nextCursor === null ? null : encodeListCursor(kind, page.nextCursor);
 					return {
 						kind,
 						items: page.items.map(({ project_id: _projectId, ...job }) => job),
+						truncated: next !== null,
+						next_cursor: next,
+					};
+				}
+				case "approval": {
+					const environmentId = filter?.environment_id;
+					// An id that is not a UUID names no project or environment: no request matches it.
+					if ((projectId && !uuid.safeParse(projectId).success) || (environmentId && !uuid.safeParse(environmentId).success)) {
+						return { kind, items: [], truncated: false, next_cursor: null };
+					}
+					let after: KeysetPosition | undefined;
+					if (position !== undefined) {
+						after = decodeKeysetCursor(position, "uuid") ?? undefined;
+						if (after === undefined) throw badCursor();
+					}
+					// The approvals page's own read, paged in the database, newest first.
+					const page = await deps.listApprovalsPage({
+						projectId,
+						environmentId,
+						status: filter?.status,
+						cursor: after,
+						limit,
+					});
+					const next = page.nextCursor === null ? null : encodeListCursor(kind, page.nextCursor);
+					return {
+						kind,
+						items: page.items.map((a) => approvalSummary(a, ctx)),
+						truncated: next !== null,
+						next_cursor: next,
+					};
+				}
+				case "alert": {
+					const environmentId = filter?.environment_id;
+					// A status that is not an alert status (an approval's) matches no alert.
+					const status = filter?.status?.filter(isAlertStatus);
+					const unmatched = filter?.status !== undefined && status?.length === 0;
+					// An id that is not a UUID names no project or environment: no alert matches it.
+					if (
+						unmatched ||
+						(projectId && !uuid.safeParse(projectId).success) ||
+						(environmentId && !uuid.safeParse(environmentId).success)
+					) {
+						return { kind, items: [], truncated: false, next_cursor: null };
+					}
+					let after: KeysetPosition | undefined;
+					if (position !== undefined) {
+						after = decodeKeysetCursor(position, "uuid") ?? undefined;
+						if (after === undefined) throw badCursor();
+					}
+					const page = await deps.listAlertsPage({ projectId, environmentId, status, cursor: after, limit });
+					const next = page.nextCursor === null ? null : encodeListCursor(kind, page.nextCursor);
+					return {
+						kind,
+						items: page.items.map((a) => alertSummary(a, ctx)),
 						truncated: next !== null,
 						next_cursor: next,
 					};
@@ -341,8 +527,32 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					return {
 						kind,
 						...pageOf(
-							connectors.map((c) => ({ ...c, token_health: c.token_health ?? null })),
+							connectors.map((c) => ({ ...c, token_health: c.token_health ?? null, health: c.health ?? null })),
 							(c) => c.slug,
+						),
+					};
+				}
+				case "agent_connection": {
+					// A person's connected agents are the person's, not the organization's: a service token,
+					// which acts for the organization, is refused, as `alethia agent connections list` is.
+					if (ctx.actor.credential === "service_token") {
+						throw new McpToolRefusal("forbidden", "Connected agents belong to a person; a service token cannot list them.");
+					}
+					const grants = await deps.listAgentConnections();
+					return {
+						kind,
+						...pageOf(
+							grants.map((g) => ({
+								id: g.grantId,
+								client_id: g.clientId,
+								name: g.identity.name,
+								verified: g.verified,
+								scopes: [...g.scopes],
+								project_ids: g.projectIds,
+								connected_at: g.connectedAt,
+								current: ctx.actor.credential === "agent_oauth" && ctx.actor.credentialRef === g.clientId,
+							})),
+							(g) => g.id,
 						),
 					};
 				}
@@ -388,12 +598,14 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 					const job = await deps.getJob(id);
 					// The in-app read answers a missing job with `{ error }` alone; a found job has an id.
 					if (job.id === undefined) throw notFound("job");
+					const connections = await deps.getJobConnections(id);
 					return {
 						kind,
 						resource: {
 							...job,
 							created_at: isoOrNull(job.created_at),
 							completed_at: isoOrNull(job.completed_at),
+							...(connections === null ? {} : { related: connections.related, approval: connections.approval }),
 						},
 					};
 				}
@@ -439,6 +651,27 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 							console_url: inventory.omitted > 0 ? await consoleUrl(deps, ctx, { kind: "connectors" }) : null,
 						},
 					};
+				}
+				case "approval": {
+					// An id that is not a UUID names no request, exactly like another organization's.
+					if (!uuid.safeParse(id).success) throw notFound("approval request");
+					const approval = await deps.getApproval(id);
+					if (!approval) throw notFound("approval request");
+					return {
+						kind,
+						resource: {
+							...approvalSummary(approval, ctx),
+							note: approval.note,
+							decision_reason: approval.decision_reason,
+						},
+					};
+				}
+				case "alert": {
+					// An id that is not a UUID names no alert, exactly like another organization's.
+					if (!uuid.safeParse(id).success) throw notFound("alert");
+					const alert = await deps.getAlert(id);
+					if (!alert) throw notFound("alert");
+					return { kind, resource: { ...alertSummary(alert, ctx), summary: alert.summary } };
 				}
 				case "scan": {
 					const scan = await deps.getScan(id);

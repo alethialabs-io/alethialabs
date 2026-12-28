@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { sql } from "drizzle-orm";
-import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { raiseRunnersOffline, resolveRunnersBack, type SweptRunner } from "@/lib/alerts/runner-alerts";
+import { emitJobFailureAlert } from "@/lib/alerts/job-failure";
 import { getServiceDb } from "@/lib/db";
 import {
 	type EnvTransitionContext,
@@ -20,11 +21,6 @@ import { JOB_EVENTS } from "@/lib/state-machines/job";
 const rlog = log.child({ component: "job-recovery" });
 
 /** A runner flipped to OFFLINE by the sweep (the durable alert signal). */
-type SweptRunner = {
-	runner_id: string;
-	org_id: string | null;
-	runner_name: string;
-};
 
 /**
  * Why recover_stale_jobs failed a job terminally instead of requeueing it: `max_attempts` is the
@@ -131,13 +127,14 @@ export async function recoverStaleJobs(db: ReturnType<typeof getServiceDb>): Pro
 			);
 		}
 		if (j.org_id) {
-			emitAlertEventSafe(j.org_id, "system.job.failed", {
-				title: `Job failed: ${j.job_type}`,
+			emitJobFailureAlert({
+				jobId: j.job_id,
+				jobType: j.job_type,
+				orgId: j.org_id,
+				projectId: j.project_id,
+				environmentId: j.environment_id,
+				pullRequestPlan: loop.pullRequestPlan,
 				summary: staleFailSummary(j.reason),
-				severity: "critical",
-				job_id: j.job_id,
-				job_type: j.job_type,
-				project_id: j.project_id ?? undefined,
 			});
 		}
 	}
@@ -191,19 +188,11 @@ export async function runRecoveryTick(
 		// sweep_offline_runners() flips dead runners to OFFLINE + closes their usage sessions.
 		db
 			.execute<SweptRunner>(sql`select * from sweep_offline_runners()`)
-			.then((rows) => {
-				// Emit a `system.runner.offline` alert per flipped runner (best-effort;
-				// the rule throttle collapses repeats if instances race).
-				for (const r of rows) {
-					if (!r.org_id) continue;
-					emitAlertEventSafe(r.org_id, "system.runner.offline", {
-						title: `Runner offline: ${r.runner_name}`,
-						severity: "warning",
-						resource_type: "runner",
-						resource_id: r.runner_id,
-					});
-				}
-			}),
+			// "Runner offline" for each SELF-HOSTED runner flipped, then resolve it for each runner heard
+			// from again (lib/alerts/runner-alerts.ts). One alert per runner, so instances racing the
+			// sweep converge on it.
+			.then((rows) => raiseRunnersOffline(db, [...rows]))
+			.then(() => resolveRunnersBack(db)),
 	]);
 	const failed = results.filter((r) => r.status === "rejected");
 	if (failed.length > 0) {

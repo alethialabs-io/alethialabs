@@ -236,7 +236,7 @@ describe("setting up", () => {
 		expect(within(dialog).getAllByText("ba_scim_credential_Vn7cT1mQe4Rb.secret-value")).toHaveLength(1);
 		await userEvent.click(within(dialog).getByRole("button", { name: "I've copied it" }));
 		await waitFor(() => expect(screen.queryByText("ba_scim_credential_Vn7cT1mQe4Rb.secret-value")).toBeNull());
-		expect(h.toast.success).toHaveBeenCalledWith("Entra ID is connected", expect.anything());
+		expect(h.toast.success).toHaveBeenCalledWith(expect.stringMatching(/^Entra ID is connected\. It starts provisioning when you turn it on in /));
 	});
 
 	it("refuses an empty name in the form, and says the server's refusal inside the sheet", async () => {
@@ -252,8 +252,8 @@ describe("setting up", () => {
 		});
 		await userEvent.type(screen.getByLabelText("Name"), "Okta");
 		await userEvent.click(screen.getByRole("button", { name: "Create connection" }));
-		expect(await screen.findByText("The connection wasn't created")).toBeTruthy();
-		expect(screen.getByText(SCIM_UPSELL)).toBeTruthy();
+		// One sentence in one raised Notice: what did not happen, then the server's reason.
+		expect(await screen.findByText(`The connection wasn't created. ${SCIM_UPSELL}`)).toBeTruthy();
 	});
 
 	it("shows a bearer connection Okta's values, not OAuth's", async () => {
@@ -321,7 +321,7 @@ describe("a connection's sheet", () => {
 		await userEvent.click(within(sheet).getByRole("button", { name: "Disconnect" }));
 		const confirm = await screen.findByRole("alertdialog", { name: "Disconnect Okta?" });
 		expect(within(confirm).getByText("The 214 members Okta added stay in acme. You manage them by hand from now on.")).toBeTruthy();
-		expect(within(confirm).getByRole("button", { name: "Disconnect" })).toBeDisabled();
+		expect(within(confirm).getByRole("button", { name: "Disconnect connection" })).toBeDisabled();
 	});
 
 	it("a lapsed plan keeps Revoke and Disconnect, and disables Issue with the plan's sentence", () => {

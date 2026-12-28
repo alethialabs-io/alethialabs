@@ -630,11 +630,12 @@ export const NODE_REGISTRY: NodeRegistry = {
 		label: "Container registry",
 		icon: Package,
 		card: {
-			// Two different registries, so two different fact sets. A pluggable connector REPLACES the
-			// cloud's registry (categories/compose.go sets registry_provider, which switches the native
-			// ECR/AR/ACR off), so a card that kept printing "Service: ECR" for a Docker Hub registry
-			// would name a service this project does not use — and Tags/Scanning are ECR/GAR/ACR
-			// features that the connector's registry does not honour either.
+			// Two different registries, so two different fact sets. A row set to a connector is a pull
+			// credential for that registry and gets no ECR/AR/ACR repository of its own (the cloud's
+			// registry stays, beside it, for what Alethia builds — categories/compose.go), so a card
+			// that kept printing "Service: ECR" for a Docker Hub row would name a repository that does
+			// not exist — and Tags/Scanning are ECR/GAR/ACR features the connector's registry does not
+			// honour either.
 			facts: ({ config, provider }) =>
 				isPluggable(config.provider)
 					? [

@@ -17,6 +17,7 @@
 //     server's sentence and which group it follows.
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Notice } from "@repo/ui/notice";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
@@ -27,7 +28,7 @@ import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { z } from "zod";
 import { linkTeamToGroup } from "@/app/server/actions/sso-group-mapping";
 import { SettingsSelect, settingsControl, settingsControlSize } from "@/components/settings/settings-ui";
@@ -139,6 +140,7 @@ function LinkTeamForm({
 	const removals = data?.wouldRemove ?? [];
 
 	const link = useActionMutation(linkTeamToGroup, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		onRefusal: (error) => {
 			if (error.code === PREVIEW_STALE) {
@@ -151,12 +153,16 @@ function LinkTeamForm({
 		},
 		closes: () => onDone(),
 		onSuccess: (result) => {
-			toast.success(t("linked", { team: teamName, group: groupOption?.name ?? t("theGroup") }), {
-				description: t("linkedDescription", {
+			// What it changed lands on the team's members, not here (row 3).
+			notify.done(
+				t("linked", {
+					team: teamName,
+					group: groupOption?.name ?? t("theGroup"),
 					count: String(result.removed),
 					summary: reconcileSummary(result.reconciled, locale),
 				}),
-			});
+				{ subject: `team-link:${teamName}` },
+			);
 		},
 	});
 
@@ -180,16 +186,14 @@ function LinkTeamForm({
 			</DialogHeader>
 
 			{stale ? (
-				<Alert variant="destructive">
-					<AlertDescription>
-						{t("stale", { message: stale.message })}
-					</AlertDescription>
-				</Alert>
+				<Notice tone="problem" raised>
+					{t("stale", { message: stale.message })}
+				</Notice>
 			) : null}
 			{refusal ? (
-				<Alert variant="destructive">
-					<AlertDescription>{refusal}</AlertDescription>
-				</Alert>
+				<Notice tone="problem" raised>
+					{refusal}
+				</Notice>
 			) : null}
 
 			<div className="grid gap-3 sm:grid-cols-2">
@@ -256,11 +260,9 @@ function LinkTeamForm({
 			{teamId !== "" && source !== null ? (
 				<section aria-label={t("whatChanges")} aria-live="polite" className="space-y-3">
 					{preview.isError && !data ? (
-						<Alert variant="destructive">
-							<AlertDescription>
-								{preview.error instanceof Error ? preview.error.message : t("previewFailed")}
-							</AlertDescription>
-						</Alert>
+						<Notice tone="problem">
+							{preview.error instanceof Error ? preview.error.message : t("previewFailed")}
+						</Notice>
 					) : !data || (preview.isFetching && !stale) ? (
 						<div className="space-y-2" data-state="loading">
 							<p className="text-ui-sm text-text-secondary">{t("working")}</p>

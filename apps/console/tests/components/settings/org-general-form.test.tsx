@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const saveOrgGeneral = vi.fn();
+const setExceptionPolicyAction = vi.fn();
 const deleteOrganization = vi.fn();
 const toastError = vi.fn();
 const toastSuccess = vi.fn();
@@ -37,6 +38,9 @@ vi.mock("@/app/server/actions/org-settings", () => ({
 	saveOrgGeneral: (...a: unknown[]) => saveOrgGeneral(...a),
 	deleteOrganization: (...a: unknown[]) => deleteOrganization(...a),
 }));
+vi.mock("@/app/server/actions/exception-policy", () => ({
+	setExceptionPolicyAction: (...a: unknown[]) => setExceptionPolicyAction(...a),
+}));
 vi.mock("@/components/org/org-logo-upload", () => ({ OrgLogoUpload: () => null }));
 vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io" }));
 
@@ -47,6 +51,7 @@ import type { WorkspaceContext } from "@/lib/rpc/procedures/workspace";
 import { ORG_NAME_MAX_LENGTH } from "@/lib/validations/org-general";
 import {
 	ACME,
+	EXCEPTION_POLICY,
 	failRead,
 	mountOrgGeneral,
 	renderOrgGeneral,
@@ -111,7 +116,7 @@ describe("#7147 — no Defaults section", () => {
 	it("renders the profile and the danger zone, and no data region, default environment or Terraform version", () => {
 		renderOrgGeneral();
 		const headings = screen.getAllByRole("heading").map((h) => h.textContent);
-		expect(headings).toEqual(["Organization profile", "Danger zone"]);
+		expect(headings).toEqual(["Organization profile", "Verification exceptions", "Danger zone"]);
 		expect(screen.queryByText("Data region")).toBeNull();
 		expect(screen.queryByText("Default Project environment")).toBeNull();
 		expect(screen.queryByText("Terraform version")).toBeNull();
@@ -217,7 +222,7 @@ describe("F015 — a save is one save, however many clicks", () => {
 			expect(button).toHaveTextContent("Saving…");
 		}
 		await act(async () => finish({ ok: true, data: { name: "Acme", slug: "acme" } }));
-		await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(saveButtons()[0]).not.toHaveTextContent("Saving…"));
 		expect(saveOrgGeneral).toHaveBeenCalledTimes(1);
 	});
 });
@@ -238,9 +243,9 @@ describe("F040 — a save refreshes every place that shows the org", () => {
 		await user.type(name, "Acme Corp");
 		await user.click(saveButtons()[0]);
 
-		await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Organization updated."));
+		await waitFor(() => expect(client.getQueryState(orpc.settings.org.queryKey())?.isInvalidated).toBe(true));
 		expect(saveOrgGeneral).toHaveBeenCalledWith(expect.objectContaining({ name: "Acme Corp" }));
-		expect(client.getQueryState(orpc.settings.org.queryKey())?.isInvalidated).toBe(true);
+		expect(toastSuccess).not.toHaveBeenCalled(); // the saved screen is the confirmation (#10094)
 		expect(client.getQueryState(orpc.workspace.context.queryKey())?.isInvalidated).toBe(true);
 		// The saved value is the new baseline: Save is disabled again.
 		for (const button of saveButtons()) expect(button).toBeDisabled();
@@ -268,7 +273,8 @@ describe("F040 — a save refreshes every place that shows the org", () => {
 		renderOrgGeneral();
 		await user.type(screen.getByRole("textbox", { name: "Description" }), "x");
 		await user.click(saveButtons()[0]);
-		await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+		await waitFor(() => expect(saveOrgGeneral).toHaveBeenCalled());
+		await waitFor(() => expect(saveButtons()[0]).not.toHaveTextContent("Saving…"));
 		expect(replace).not.toHaveBeenCalled();
 	});
 });
@@ -491,5 +497,45 @@ describe("E-17 — unsaved profile edits", () => {
 		await user.click(save);
 		await waitFor(() => expect(screen.queryByText("You have unsaved changes")).toBeNull());
 		expect(leaving()).toBe(false);
+	});
+});
+
+describe("the exception limit (#10095 S4)", () => {
+	it("a member without the permission sees the limit and why they cannot change it", () => {
+		renderOrgGeneral();
+		expect(screen.getByText("The default: 7 days.")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "7 days" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Save limit" })).toBeDisabled();
+	});
+
+	it("an owner picks a preset and saves it; the default saves as no choice", async () => {
+		const user = userEvent.setup();
+		const client = seededClient();
+		client.setQueryData(orpc.settings.org.queryKey(), { scope: "organization", settings: ACME });
+		client.setQueryData(orpc.evidence.exceptionPolicy.queryKey(), { ...EXCEPTION_POLICY, canManage: true });
+		setExceptionPolicyAction.mockResolvedValue({ ok: true, data: { maxHours: 720, capHours: 720, updatedAt: null } });
+		mountOrgGeneral(client);
+		const save = screen.getByRole("button", { name: "Save limit" });
+		expect(save).toBeDisabled();
+		await user.click(screen.getByRole("button", { name: "30 days" }));
+		expect(save).toBeEnabled();
+		await user.click(save);
+		await waitFor(() => expect(setExceptionPolicyAction).toHaveBeenCalledWith({ maxHours: 720 }));
+		// Said beside the button, not in a toast; what was saved is the new baseline, so Save goes quiet.
+		expect(await screen.findByText("Saved")).toBeInTheDocument();
+		expect(save).toBeDisabled();
+	});
+
+	it("a custom limit outside 1 to 2160 hours is refused before it is sent", async () => {
+		const user = userEvent.setup();
+		const client = seededClient();
+		client.setQueryData(orpc.settings.org.queryKey(), { scope: "organization", settings: ACME });
+		client.setQueryData(orpc.evidence.exceptionPolicy.queryKey(), { ...EXCEPTION_POLICY, canManage: true });
+		mountOrgGeneral(client);
+		await user.click(screen.getByRole("button", { name: "Custom" }));
+		await user.type(screen.getByRole("spinbutton", { name: "Longest an exception may last, in hours" }), "3000");
+		await user.click(screen.getByRole("button", { name: "Save limit" }));
+		expect(await screen.findByText("Choose a whole number of hours from 1 to 2160.")).toBeInTheDocument();
+		expect(setExceptionPolicyAction).not.toHaveBeenCalled();
 	});
 });

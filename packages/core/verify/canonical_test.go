@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -234,7 +235,11 @@ func TestForwardReceiptAnchorDigestAndVerifyAnchor(t *testing.T) {
 
 // Every receipt committed under demos/proofs was signed by a released runner and has been through
 // the console's jsonb, so its keys are no longer in signing order. Each must still verify, carry
-// no unknown field, and canonicalize to exactly what plain encoding/json produced before #9069.
+// no unknown field, and keep its receipt-1 part in exactly the bytes plain encoding/json produced
+// before #9069. A receipt signed after #9069 may also carry later top-level fields (post_apply,
+// tofu_version_*); plain encoding/json never placed those, so the lock compares the receipt-1
+// projection and then requires the full canonical form to be that projection followed by the
+// later keys (rule 2).
 func TestCommittedProofReceiptsStillVerify(t *testing.T) {
 	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "demos", "proofs", "*", "*", "receipt.json"))
 	if err != nil {
@@ -256,20 +261,64 @@ func TestCommittedProofReceiptsStillVerify(t *testing.T) {
 			if u := sr.Receipt.UnknownFields(); len(u) > 0 {
 				t.Errorf("unexpected unknown fields %v", u)
 			}
+			proj, later := receipt1Projection(t, b)
 			type plain Receipt
-			legacy, err := json.Marshal(plain(sr.Receipt))
+			legacy, err := json.Marshal(plain(proj))
 			if err != nil {
 				t.Fatal(err)
+			}
+			projBytes, err := canonicalBytes(proj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(projBytes, legacy) {
+				t.Errorf("canonical bytes changed for the receipt-1 part of a receipt:\n got %s\nwant %s", projBytes, legacy)
 			}
 			got, err := canonicalBytes(sr.Receipt)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(got, legacy) {
-				t.Errorf("canonical bytes changed for a receipt-1 receipt:\n got %s\nwant %s", got, legacy)
+			if later == 0 {
+				if !bytes.Equal(got, legacy) {
+					t.Errorf("canonical bytes changed for a receipt-1 receipt:\n got %s\nwant %s", got, legacy)
+				}
+				return
+			}
+			prefix := bytes.TrimSuffix(legacy, []byte("}"))
+			if !bytes.HasPrefix(got, prefix) || len(got) <= len(prefix) || got[len(prefix)] != ',' {
+				t.Errorf("canonical form does not keep the receipt-1 keys first, in receipt-1 order:\n got %s\nwant prefix %s", got, prefix)
 			}
 		})
 	}
+}
+
+// receipt1Projection decodes the receipt inside a committed envelope with every top-level key
+// that is not a receipt-1 key removed, and reports how many it removed.
+func receipt1Projection(t *testing.T, envelope []byte) (Receipt, int) {
+	t.Helper()
+	var env struct {
+		Receipt map[string]json.RawMessage `json:"receipt"`
+	}
+	if err := json.Unmarshal(envelope, &env); err != nil {
+		t.Fatal(err)
+	}
+	order := receipt1Order[reflect.TypeFor[Receipt]()]
+	removed := 0
+	for k := range env.Receipt {
+		if !slices.Contains(order, k) {
+			delete(env.Receipt, k)
+			removed++
+		}
+	}
+	raw, err := json.Marshal(env.Receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Receipt
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatal(err)
+	}
+	return r, removed
 }
 
 // receipt1Order is frozen, so a receipt-1 field must never be renamed or removed: an old receipt

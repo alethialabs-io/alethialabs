@@ -93,6 +93,8 @@ export function computePlatformConfigured(): Record<string, boolean> {
 		hetzner: true,
 		digitalocean: true,
 		civo: true,
+		// OVHcloud cannot be connected yet: the console has no save path for its service account.
+		ovh: false,
 	};
 	for (const slug of CONNECTABLE_CLOUDS) {
 		clouds[slug] = clouds[slug] && offered.includes(slug);

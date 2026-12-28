@@ -377,6 +377,7 @@ export function CreateProjectScreen({
 	};
 
 	const create = useActionMutation(createAction, {
+		outcome: { on: "screen" },
 		invalidates: projectsChangedKeys(),
 		form: { target: wizard },
 		onSuccess: ({ project, seed }) => {
@@ -700,7 +701,7 @@ export function CreateProjectScreen({
 					/>
 				</div>
 			</form>
-			{cloudConnect.sheets}
+			{cloudConnect.dialog}
 		</FormProvider>
 	);
 }

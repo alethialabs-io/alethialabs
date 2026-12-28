@@ -19,12 +19,21 @@ vi.mock("@/lib/queries/alerts-lists", () => ({
 	queryAlertPoliciesPage: vi.fn(),
 	queryAlertDeliveriesPage: vi.fn(),
 }));
+vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsFeed: vi.fn() }));
+vi.mock("@/lib/queries/alerts-routing", () => ({ queryAlertsRouting: vi.fn(), queryAlertEnvironments: vi.fn(async () => []) }));
+vi.mock("@/lib/queries/alerts-open", () => ({ queryOpenAlertsPage: vi.fn() }));
+vi.mock("@/lib/alerts/rule-stats", () => ({ queryRuleStats: vi.fn() }));
+vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(() => ({})) }));
 
 import { getProjects } from "@/app/server/actions/projects";
-import { CATEGORIES } from "@/lib/alerts/catalog";
+import { catalogFor } from "@/lib/alerts/catalog";
 import { getPdp } from "@/lib/authz";
 import { authorize } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
+import { queryRuleStats } from "@/lib/alerts/rule-stats";
+import { queryAlertsFeed } from "@/lib/queries/alerts-feed";
+import { queryOpenAlertsPage } from "@/lib/queries/alerts-open";
+import { queryAlertsRouting } from "@/lib/queries/alerts-routing";
 import { queryAlertDeliveriesPage } from "@/lib/queries/alerts-lists";
 import { encodeKeysetCursor } from "@/lib/queries/keyset";
 import { alertsRouter, readAlertsSettings } from "@/lib/rpc/procedures/alerts";
@@ -49,12 +58,14 @@ describe("alerts.settings", () => {
 		const settings = await readAlertsSettings();
 		expect(authorize).toHaveBeenCalledWith("view_alerts", { type: "alert" });
 		expect(can).toHaveBeenCalledWith(expect.anything(), "manage_alerts", { type: "alert" });
+		expect(can).toHaveBeenCalledWith(expect.anything(), "respond_alerts", { type: "alert" });
 		expect(settings).toMatchObject({
 			alerting: true,
 			advancedAlerting: true,
 			canManage: true,
+			canRespond: true,
 			encryptionConfigured: false,
-			categories: CATEGORIES,
+			categories: catalogFor("org-1"),
 		});
 		expect(settings.conditionOptions.projects).toEqual([{ value: "p-1", label: "payments" }]);
 		expect(settings.conditionOptions.jobTypes.length).toBeGreaterThan(0);
@@ -66,11 +77,18 @@ describe("alerts.settings", () => {
 		expect((await readAlertsSettings()).canManage).toBe(false);
 	});
 
+	// SPEC D4: an operator answers pages without deciding who gets paged.
+	it("someone who may respond but not configure gets canRespond without canManage", async () => {
+		vi.mocked(authorize).mockResolvedValue(actor(true) as never);
+		can.mockImplementation(async (_actor: unknown, action: string) => ({ allowed: action === "respond_alerts" }));
+		expect(await readAlertsSettings()).toMatchObject({ canManage: false, canRespond: true });
+	});
+
 	it("below the plan gate it is data, not a refusal — and it reads no projects for an editor nobody sees", async () => {
 		vi.mocked(authorize).mockResolvedValue(actor(false) as never);
 		const settings = await readAlertsSettings();
 		expect(settings.alerting).toBe(false);
-		expect(settings.conditionOptions).toEqual({ projects: [], jobTypes: [], resourceTypes: [], actions: [] });
+		expect(settings.conditionOptions).toEqual({ projects: [], environments: [], jobTypes: [], resourceTypes: [], actions: [] });
 		expect(getProjects).not.toHaveBeenCalled();
 	});
 
@@ -125,5 +143,60 @@ describe("alerts.deliveries — the keyset paging contract at the boundary", () 
 	it("a limit above 100 is refused, not clamped — the old 200-row ask is gone", async () => {
 		await expect(client().deliveries({ limit: 200 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(queryAlertDeliveriesPage).not.toHaveBeenCalled();
+	});
+});
+
+describe("alerts.feed and alerts.ruleStats — the bell and the rules map", () => {
+	const client = () =>
+		createRouterClient(alertsRouter, { context: { actor: { credential: "session", userId: "u", orgId: "o" } } });
+
+	it("each asks for view_alerts and reads the actor's own org", async () => {
+		vi.mocked(authorize).mockResolvedValue(actor(true) as never);
+		vi.mocked(queryAlertsFeed).mockResolvedValue({ items: [], openCount: 0 });
+		vi.mocked(queryRuleStats).mockResolvedValue(
+			new Map([["r1", { ruleId: "r1", fired7d: 2, sent7d: 4, today: 1, daily: [] }]]),
+		);
+		expect(await client().feed()).toEqual({ items: [], openCount: 0 });
+		expect(await client().ruleStats()).toEqual([{ ruleId: "r1", fired7d: 2, sent7d: 4, today: 1, daily: [] }]);
+		expect(authorize).toHaveBeenCalledWith("view_alerts", { type: "alert" });
+		expect(queryAlertsFeed).toHaveBeenCalledWith("org-1");
+		expect(queryRuleStats).toHaveBeenCalledWith(expect.anything(), "org-1");
+	});
+
+	it("a reader without view_alerts is refused before anything is read", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("view_alerts", { type: "alert" }));
+		await expect(client().feed()).rejects.toBeInstanceOf(ORPCError);
+		expect(queryAlertsFeed).not.toHaveBeenCalled();
+	});
+});
+
+describe("alerts.open and alerts.routing — Open now and the routing map", () => {
+	const client = () =>
+		createRouterClient(alertsRouter, { context: { actor: { credential: "session", userId: "u", orgId: "o" } } });
+	const empty = { rows: [], nextCursor: null, facets: null, universeEmpty: null };
+
+	it("each asks for view_alerts and reads the actor's own org", async () => {
+		vi.mocked(authorize).mockResolvedValue(actor(true) as never);
+		vi.mocked(queryOpenAlertsPage).mockResolvedValue(empty);
+		vi.mocked(queryAlertsRouting).mockResolvedValue({ openBySignal: [], failing: [], noisyRuleIds: [] });
+		expect(await client().open({ view: "open" })).toEqual(empty);
+		expect(queryOpenAlertsPage).toHaveBeenCalledWith("org-1", { view: "open" }, { cursor: undefined, limit: 50 });
+		expect(await client().routing()).toEqual({ openBySignal: [], failing: [], noisyRuleIds: [] });
+		expect(queryAlertsRouting).toHaveBeenCalledWith("org-1");
+		expect(authorize).toHaveBeenCalledWith("view_alerts", { type: "alert" });
+	});
+
+	it("a view other than open or resolved is refused before anything is read", async () => {
+		vi.mocked(authorize).mockResolvedValue(actor(true) as never);
+		await expect(client().open({ view: "all" as never })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(queryOpenAlertsPage).not.toHaveBeenCalled();
+	});
+
+	it("a reader without view_alerts is refused before anything is read", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("view_alerts", { type: "alert" }));
+		await expect(client().routing()).rejects.toBeInstanceOf(ORPCError);
+		await expect(client().open({ view: "open" })).rejects.toBeInstanceOf(ORPCError);
+		expect(queryAlertsRouting).not.toHaveBeenCalled();
+		expect(queryOpenAlertsPage).not.toHaveBeenCalled();
 	});
 });

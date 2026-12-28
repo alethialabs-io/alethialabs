@@ -7,7 +7,7 @@
 // auto-provisioned primary org by writing the `organization` table directly
 // (mirroring provisionPrimaryOrg) rather than via authClient.organization.*.
 
-import { and, count, eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { unstable_rethrow } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { z } from "zod";
@@ -36,13 +36,15 @@ import {
 } from "@/lib/billing/eligibility";
 import { isUsStateCode } from "@/lib/billing/tax-ids";
 import { getServiceDb } from "@/lib/db";
+import { type CloudProvider, organization } from "@/lib/db/schema";
+import { cliViewableProjectIds } from "@/lib/cli/project-access";
+import { offeredClouds } from "@/lib/cloud-providers/availability";
 import {
-	cloudIdentities,
-	jobs,
-	member,
-	organization,
-	projects,
-} from "@/lib/db/schema";
+	type CloudAccountFact,
+	type CloudStep,
+	type ProjectFirstRun,
+	readOrgSetupFacts,
+} from "@/lib/onboarding/first-run";
 import { log } from "@/lib/observability/log";
 import { RESERVED_SLUGS } from "@/lib/routing";
 import { ORG_SLUG_TOO_LONG_CODE, orgSlugShapeRefusal } from "@repo/org-slug";
@@ -389,62 +391,62 @@ export async function markOnboardingComplete(): Promise<void> {
 	await completeOnboarding(userId);
 }
 
-/** Real-data progress for the in-product "Get started" first-run checklist. */
+/**
+ * Real-data progress for the setup guide (the topbar pill and its panel) and the Clusters page's
+ * empty state, which read this one answer so they cannot disagree about the next step. Every field
+ * is a server fact (lib/onboarding/first-run.ts); nothing here is click-tracked.
+ */
 export interface GettingStartedState {
+	/** A verified cloud account exists in the org. */
 	hasCloud: boolean;
+	/** Where the cloud connection stands; `verifying` while a check runs on an unverified account. */
+	cloud: CloudStep;
+	/** The verified account, else the one being checked; null with `cloud: "none"`. */
+	cloudAccount: CloudAccountFact | null;
+	/** The clouds this deployment offers (lib/cloud-providers/availability.ts), in catalog order. */
+	offeredClouds: CloudProvider[];
 	hasProject: boolean;
+	/** A PLAN job succeeded in the org. */
+	hasPreviewed: boolean;
 	/** A project has been provisioned at least once (a DEPLOY job succeeded). */
 	hasProvisioned: boolean;
+	/** The project the next steps point at (among those the viewer may see); null when none. */
+	focus: ProjectFirstRun | null;
+	/** The org's GitHub App: an active installation, or one waiting for an owner's approval. */
+	git: "none" | "pending" | "active";
+	/** An agent or the CLI works in the org (see lib/onboarding/first-run.ts for what this sees). */
+	terminal: boolean;
 	/** Inviting teammates is a paid (Pro+) entitlement. */
 	canInvite: boolean;
 	/** Active members in the org (>1 means a teammate has joined). */
 	memberCount: number;
+	/** Invitations sent and not yet answered. */
+	pendingInvites: number;
 }
 
 /**
- * Derives the "Get started" checklist completion from the active org's real state —
- * connected clouds, projects, members — so steps tick off as the user actually
- * does them (Stripe-style), rather than tracking a wizard.
+ * Derives the setup guide's progress from the active org's real state — connected clouds,
+ * projects, previews and deploys, git, agents, members — so steps tick off as the user actually does
+ * them (Stripe-style), rather than tracking a wizard. One read, prefetched by the `[org]` layout and
+ * refreshed by the jobs, projects, connectors and members topics (lib/query/topics.ts).
  */
 export async function getGettingStartedState(): Promise<GettingStartedState> {
 	const actor = await currentActor();
-	const orgId = actor.orgId;
-	const db = getServiceDb();
-	const [ci, sp, dep, mc] = await Promise.all([
-		// Only a *verified* cloud counts as "connected" — a pending/failed placeholder (initIdentity
-		// pre-creates one per provider just by viewing the connectors page) must not tick the step.
-		db
-			.select({ n: count() })
-			.from(cloudIdentities)
-			.where(
-				and(
-					eq(cloudIdentities.org_id, orgId),
-					eq(cloudIdentities.is_verified, true),
-				),
-			),
-		db.select({ n: count() }).from(projects).where(eq(projects.org_id, orgId)),
-		// Ever provisioned: a deploy job that reached SUCCESS (permanent record —
-		// still counts even if the environment was later destroyed).
-		db
-			.select({ n: count() })
-			.from(jobs)
-			.where(
-				and(
-					eq(jobs.org_id, orgId),
-					eq(jobs.status, "SUCCESS"),
-					eq(jobs.job_type, "DEPLOY"),
-				),
-			),
-		db
-			.select({ n: count() })
-			.from(member)
-			.where(eq(member.organizationId, orgId)),
-	]);
+	const viewable = await cliViewableProjectIds(actor);
+	const facts = await readOrgSetupFacts(getServiceDb(), actor.orgId, viewable);
 	return {
-		hasCloud: (ci[0]?.n ?? 0) > 0,
-		hasProject: (sp[0]?.n ?? 0) > 0,
-		hasProvisioned: (dep[0]?.n ?? 0) > 0,
+		hasCloud: facts.cloud === "verified",
+		cloud: facts.cloud,
+		cloudAccount: facts.cloudAccount,
+		offeredClouds: [...offeredClouds()],
+		hasProject: facts.hasProject,
+		hasPreviewed: facts.hasPreviewed,
+		hasProvisioned: facts.hasProvisioned,
+		focus: facts.focus,
+		git: facts.git,
+		terminal: facts.terminal,
 		canInvite: getEntitlements(actor).organizations,
-		memberCount: mc[0]?.n ?? 0,
+		memberCount: facts.memberCount,
+		pendingInvites: facts.pendingInvites,
 	};
 }

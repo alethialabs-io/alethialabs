@@ -19,7 +19,6 @@ import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { CreatedServiceToken } from "@/app/server/actions/agents/service-tokens";
 import { DataTable } from "@/components/data-table";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { RegionError } from "@repo/ui/region-error";
 import { ListFooter } from "@/components/list/list-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -38,7 +37,7 @@ import { CreateTokenSheet } from "./create-token-sheet";
 import { EditTokenSheet } from "./edit-token-sheet";
 import { RevokeTokenDialog } from "./revoke-token-dialog";
 import { buildTokenColumns, TokenStackedList } from "./token-columns";
-import { TokenCreatedDialog } from "./token-created-dialog";
+import { SERVICE_TOKEN_GUIDE, TokenCreatedDialog } from "./token-created-dialog";
 import { TokensFilterBar } from "./tokens-filter-bar";
 import { DEFAULT_SERVICE_TOKEN_FILTERS, normalizeServiceTokensQuery } from "./tokens-filters";
 import { TokensNoAccess } from "./tokens-no-access";
@@ -46,7 +45,6 @@ import { TokensNoAccess } from "./tokens-no-access";
 /** The service tokens page. `canManageAgents` is the PDP's answer, asked by the route. */
 export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolean }) {
 	const t = useTranslations("settings.tokens");
-	const formatLocale = useFormatLocale();
 	const filters = useServiceTokenFilters((s) => s.filters);
 	const set = useServiceTokenFilters((s) => s.set);
 	const reset = useServiceTokenFilters((s) => s.reset);
@@ -66,8 +64,8 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 	);
 
 	const columns = useMemo(
-		() => buildTokenColumns({ onEdit: setEditing, onRevoke: setRevoking }, t, formatLocale),
-		[t, formatLocale],
+		() => buildTokenColumns({ onEdit: setEditing, onRevoke: setRevoking }, t),
+		[t],
 	);
 
 	const firstRun = !list.isPending && list.universeEmpty === true;
@@ -102,7 +100,11 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 					level={2}
 					title={t("emptyTitle")}
 					description={t.rich("emptyDescription", {
-						code: (chunks) => <span className="font-mono">{chunks}</span>,
+						docs: (chunks) => (
+							<a href={SERVICE_TOKEN_GUIDE} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+								{chunks}
+							</a>
+						),
 					})}
 					action={createButton}
 				/>

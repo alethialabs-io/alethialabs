@@ -16,7 +16,7 @@
 // The hit test does not.
 
 import { expect, test, type Page } from "@playwright/test";
-import { layoutRpcReads, loadReadFloorProblems, manifestConsistencyProblems, readKey, readsOnLoad, shellClassifier, shellReadsFor, workersFromManifest, type BFloorRecord } from "./behaviour";
+import { layoutRpcReads, loadReadFloorProblems, manifestConsistencyProblems, readKey, readsOnLoad, shellClassifier, shellReadsFor, snapshotRegion, workersFromManifest, type BFloorRecord } from "./behaviour";
 import { errorStateSignature, rendersRegionError, rendersSharedErrorState } from "./error-state";
 import { CONTROL_FIXTURE as FILTERS_FIXTURE, filtersControl } from "./filters";
 import { accessibleName, activate, awaitReady, CONTROL_FIXTURE, emptinessProblems, STATUS_SELECTOR_WITHOUT_SONNER, endsTheSession, enumerateControls, interactionControl, isSameOrigin, LOADING_FIXTURE, namesDestructiveAction, preActivationExclusion, reloadBudgetProblems } from "./inert";
@@ -642,6 +642,24 @@ test.describe("the live predicates fail when the page is wrong", () => {
 		expect(nowhere.effect, "a link that opens nothing is still inert").toBeNull();
 	});
 
+	test("R8 — a control that confirms in place, by rewriting its own label outside main, did something", async ({ page }) => {
+		// The evidence chain's "Copy link to this chain" menu item answers in its own words ("Link
+		// copied") inside the menu's portal: no overlay, no toast, no aria flip, and no mutation in
+		// `main`. Both directions: the label arm must fire on the control's OWN words, and must not
+		// turn a control that rewrites some OTHER node outside `main` into a pass.
+		await page.setContent(`<!doctype html><html lang="en"><head><title>t</title></head><body><main></main>
+			<div role="menu">
+				<div role="menuitem" id="copy" tabindex="0" onclick="this.querySelector('span').textContent='Link copied'"><span>Copy link</span></div>
+				<div role="menuitem" id="elsewhere" tabindex="0" onclick="document.getElementById('note').textContent='changed'">Elsewhere</div>
+			</div>
+			<p id="note">unchanged</p>
+		</body></html>`);
+		const copy = await activate(page, page.locator("#copy"), { networkUsable: false });
+		expect(copy.effect, "the control's own words changed").toBe("own-label");
+		const elsewhere = await activate(page, page.locator("#elsewhere"), { networkUsable: false });
+		expect(elsewhere.effect, "another node's words outside main are not this control's effect").toBeNull();
+	});
+
 	test("R8 — the one control it may not press is the one that ends the run's own session", () => {
 		expect(endsTheSession("Sign out")).toBe(true);
 		expect(endsTheSession("Log out")).toBe(true);
@@ -813,6 +831,17 @@ test("the region-level error render is recognised, and nothing else is", async (
 	expect(await rendersRegionError(page), "an alert OUTSIDE main is not a region's error").toBe(false);
 	await page.setContent(fixture('<main><div data-slot="empty">No runners yet</div></main>'));
 	expect(await rendersRegionError(page), "an empty state is not an error").toBe(false);
+});
+
+// Family B counts empty states by markup. A pane's selection prompt ("Choose a job to read it here")
+// shares the primitive but says nothing about the data, so it carries `data-empty="prompt"`; read as
+// empty, it withheld B1 and B3 on the jobs workspace, B1's reference page. Both directions.
+test("family B counts an empty state, and not a pane's selection prompt", async ({ page }) => {
+	const fixture = (body: string) => `<!doctype html><html><body>${body}</body></html>`;
+	await page.setContent(fixture('<main><div data-slot="empty">No jobs yet</div></main>'));
+	expect((await snapshotRegion(page)).empty, "an empty state").toBe(1);
+	await page.setContent(fixture('<main><div role="listbox"><div role="option">Plan</div></div><div data-slot="empty" data-empty="prompt">Choose a job</div></main>'));
+	expect((await snapshotRegion(page)).empty, "a selection prompt beside the list").toBe(0);
 });
 
 // Family B's "read" (#6116): what B1 holds, B4 fails and B5 fails alone. The change stream and its

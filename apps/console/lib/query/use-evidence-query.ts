@@ -30,7 +30,7 @@ import {
 	normalizeEvidenceQuery,
 } from "@/components/evidence/evidence-query";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import type { EvidenceFacets, EvidenceGroupRow } from "@/lib/queries/evidence-posture";
+import type { EvidenceFacets, EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { type KeysetList, useKeysetList } from "@/lib/query/use-keyset-list";
 import { orpc } from "@/lib/rpc/client";
 import { useEvidenceFilters } from "@/lib/stores/use-evidence-filters";
@@ -38,14 +38,14 @@ import { useEvidenceFilters } from "@/lib/stores/use-evidence-filters";
 const SEARCH_DEBOUNCE = 300;
 
 /**
- * The posture table's keyset walk for the current filter state (server-side filtering and paging).
+ * The environment list's keyset walk for the current filter state (server-side filtering and paging).
  * A typed refusal is not retried and a failure is retried once (`useKeysetList`).
  *
  * `urlRead` is what the page's `useFilterUrlSync(useEvidenceFilters, …)` returned. It is required,
  * not optional, because forgetting it is silent: the hook still works, one debounce late, with the
  * unfiltered rows on screen in between.
  */
-export function useEvidenceQuery(urlRead: boolean): KeysetList<EvidenceGroupRow, EvidenceFacets> {
+export function useEvidenceQuery(urlRead: boolean): KeysetList<EvidenceListRow, EvidenceFacets> {
 	const searchParams = useSearchParams();
 	const filters = useEvidenceFilters((s) => s.filters);
 	const search = useDebouncedValue(filters.search, SEARCH_DEBOUNCE, { urlRead });

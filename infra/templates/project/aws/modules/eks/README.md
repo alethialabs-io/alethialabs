@@ -1,93 +1,148 @@
-# Elastic Kubernetes Service
+<!--
+SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+SPDX-License-Identifier: AGPL-3.0-only
+-->
 
+# modules/eks
 
+Creates one EKS cluster through `terraform-aws-modules/eks/aws` (pinned to 21.30.2): the control
+plane with an IAM OIDC provider, Kubernetes secrets encrypted with a customer-managed KMS key,
+control-plane logging, the cluster and node security groups, the core add-ons, the managed node
+groups and the cluster access entries. Beside it the module installs the EBS CSI driver add-on and
+five workload roles (`terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks`,
+pinned to 5.34.0) with the four IAM policies they carry. It refuses to plan a cluster that no
+identity could administer.
 
-## Getting started
+The root calls it as `module.eks[0]` when `provision_eks` is true. The labels, sources and versions
+of the upstream calls decide the state addresses of everything beneath them, and so do the map keys
+this module passes to them: the add-on keys, the security-group rule keys, the node-group keys
+(`eks_workers` and each key of `extra_node_groups`), the keys of `eks_node_additional_policies` and
+the `role_policy_arns` keys of each role. The root's Karpenter call uses the same cluster module at
+the same version; bump them together.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+| File | Holds |
+|---|---|
+| `cluster.tf` | the cluster module call |
+| `node_groups.tf` | the shared node-group settings and the group map |
+| `access.tf` | the cluster-admin access entries and the no-admin guard |
+| `addons.tf` | the core add-on settings and the EBS CSI add-on |
+| `irsa.tf` | the five workload roles, each with its trusted ServiceAccounts written literally |
+| `irsa_policies.tf` | the four policies those roles carry |
+| `policies/` | the AWS Load Balancer Controller's IAM policy, by controller version |
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## Names
 
-## Add your files
+With `allow_long_names` true (the default). Set it false only for a cluster that was created that
+way: the cluster role and every node role then become name prefixes, and switching replaces them.
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+| Thing | Name |
+|---|---|
+| Cluster | `eks_cluster_name` |
+| Cluster role | `<cluster>-cluster` |
+| Cluster encryption policy | prefix `<cluster>-cluster-ClusterEncryption` |
+| Secrets key alias | `alias/eks/<cluster>` |
+| Control-plane log group | `/aws/eks/<cluster>/cluster` |
+| Cluster security group | prefix `<cluster>-sg-` |
+| Node security group | prefix `<cluster>-node-` |
+| eks_workers node group | prefix `<cluster>-ng-` |
+| eks_workers node role | `<cluster>-ng-eks-node-group` |
+| eks_workers launch template | prefix `eks_workers-` |
+| Extra group | node group and launch template prefix `<name>-`, node role `<name>-eks-node-group` |
+| Workload roles | `AmazonEKS-VPC-CNI-<cluster>`, `AmazonEKS-EBS-CSI-<cluster>`, `<cluster>-secrets-operator`, `<cluster>-external-dns`, `aws-load-balancer-controller-<cluster>` |
 
-```
-cd existing_repo
-git remote add origin https://gitlab.alethia.com/rnd/app-platform/iac-modules/elastic-kubernetes-service.git
-git branch -M main
-git push -uf origin main
-```
+`eks_cluster_name` may be at most 33 characters: the eks_workers node group name prefix
+`<cluster>-ng-` may carry 37, and the longest workload role, `aws-load-balancer-controller-<cluster>`,
+must fit IAM's 64. The module states both limits as plan-time errors.
 
-## Integrate with your tools
+## Cluster
 
-- [ ] [Set up project integrations](https://gitlab.alethia.com/rnd/app-platform/iac-modules/elastic-kubernetes-service/-/settings/integrations)
+Kubernetes `eks_cluster_version` (default `1.35`); authentication mode `API_AND_CONFIG_MAP`; the
+private endpoint on, and the public endpoint on for `cluster_endpoint_public_access_cidrs` (default
+`0.0.0.0/0`); IPv4; control-plane interfaces in `control_plane_subnet_ids`, the data plane and every
+node group in `subnet_ids`. Control-plane logs `cluster_enabled_log_types` (all five by default) are
+kept `cluster_log_retention_in_days` days (default 14). The secrets key keeps the account's default
+key-policy statement unless `kms_key_enable_default_policy` is false, and `kms_key_users` may use it.
+`eks_tags` go on everything the cluster module creates. The EKS-owned primary security group is not
+tagged.
 
-## Collaborate with your team
+Security-group rules beyond the cluster module's defaults:
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+| Group | Key | Rule |
+|---|---|---|
+| Cluster | `egress_nodes_ephemeral_ports_tcp` | egress TCP 1025-65535 to the node group |
+| Node | `ingress_self_all` | ingress, every protocol and port, from itself |
+| Node | `ingress_operator_allow_list` | only when `allowed_cidr_blocks` is non-empty: ingress, every protocol and port, from all of those ranges in one rule |
 
-## Test and Deploy
+## Node groups
 
-Use the built-in continuous integration in GitLab.
+Every group is built from three layers, later ones winning:
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+1. shared defaults (output `managed_node_group_defaults`): `eks_ami_type`, `eks_instance_types`,
+   `eks_disk_size`, the CNI policy on the node role, `eks_node_additional_policies` (default: the
+   AWS-managed `AmazonSSMManagedInstanceCore`), one encrypted root volume `/dev/xvda` of
+   `eks_disk_size` GiB, `eks_volume_type`, `eks_volume_iops` IOPS and 150 MiB/s, detailed monitoring
+   on, the AMI release kept as created, and no per-group security group;
+2. isolation: role naming by `allow_long_names`, EBS-optimised, IMDSv2 required with a hop limit of
+   1, and `subnet_ids`;
+3. the group's own settings. `eks_workers`: name `<cluster>-ng`, the `eks_ng_*` sizes and capacity
+   type, and `node_labels` (none when empty). Each `extra_node_groups` entry: its resolved name (also
+   its launch template's), instance types, AMI type, capacity type, sizes, labels and taints.
 
-***
+Output `managed_node_groups` is the input each group is built from; `managed_node_group_render` is
+the labels and taints of each planned node group.
 
-# Editing this README
+## Add-ons
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+`coredns`, `kube-proxy` and `vpc-cni` take the most recent version for the cluster's Kubernetes
+version and overwrite conflicting fields when created. `vpc-cni` is created before the node groups,
+runs under its workload role, and enforces Kubernetes NetworkPolicy.
 
-## Suggestions for a good README
+`aws-ebs-csi-driver` is a resource of this module: the most recent version for
+`eks_cluster_version`, its workload role, conflicts overwritten when created, created after the node
+groups. The driver stamps `eks_tags` on every volume it creates, and the add-on carries `eks_tags`
+plus `eks_addon = ebs_csi`.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Cluster access
 
-## Name
-Choose a self-explaining name for your project.
+- The apply identity is a cluster admin when `enable_creator_admin` is true (the default).
+- Each `cluster_admins` entry is the IAM user `<path><username>` (path default `/users/`) of the apply
+  account, as an access entry keyed by username with `AmazonEKSClusterAdminPolicy` at cluster scope.
+  A username may appear once.
+- `access_entries` is merged over those, in the cluster module's access-entry shape.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+Output `cluster_access_entries` is that merged map. The plan stops when the cluster would have no
+administrator at all.
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+## Workload roles
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+Each role trusts the cluster's OIDC provider for exactly the ServiceAccounts in its block, matched
+with `StringEquals` on the token's subject and on the audience `sts.amazonaws.com`. Path `/`, no
+permissions boundary.
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+| Role | ServiceAccounts | Policies |
+|---|---|---|
+| VPC CNI | `kube-system:aws-node` | the IPv4 CNI policy the role module writes; `ec2:DescribeSubnets` for subnet discovery |
+| EBS CSI | `kube-system:ebs-csi-controller-sa` | AWS-managed `AmazonEBSCSIDriverPolicy` |
+| External Secrets Operator | `external-secrets-operator:external-secrets-operator-sa` | read `secret_resource_arns`; `kms:Decrypt` with `secrets_kms_key_arns` |
+| DNS | `external-dns:external-dns-sa`, `external-dns:addon-external-dns`, `cert-manager:cert-manager` | change and list records in `external_dns_zone_id` only (a placeholder zone when empty); get changes and list zones and tags account-wide |
+| AWS Load Balancer Controller | `kube-system:aws-load-balancer-controller-sa` | the controller's IAM policy for the version the ArgoCD Application installs (`policies/aws-load-balancer-controller-v2.7.1.json`, chart 1.7.1) |
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+`secret_resource_arns` must not be empty. `secrets_kms_key_arns` may be `["*"]`, which allows any key
+whose key policy admits the role; the root passes that when the project has no secrets key.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+When the controller chart is bumped, add the policy file for the new controller version and change
+`aws_load_balancer_controller_version` in `irsa_policies.tf`; the policy is updated in place.
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+## Outputs
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+| Output | Value |
+|---|---|
+| `eks_cluster_id` | cluster name |
+| `eks_cluster_arn`, `eks_cluster_endpoint`, `eks_cluster_certificate_authority_data`, `eks_cluster_version` | the cluster's |
+| `oidc_provider_arn` | the cluster's IAM OIDC provider |
+| `node_security_group_id` | the shared node security group |
+| `node_iam_role_name`, `node_iam_role_arn` | the eks_workers node role |
+| `eks_irsa_external_dns_arn`, `eks_irsa_external_secrets_arn`, `eks_irsa_alb_controller_arn` | workload role ARNs |
+| `cluster_access_entries`, `managed_node_group_defaults`, `managed_node_groups`, `managed_node_group_render` | described above |
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+`aws_region` and `environment` are accepted and not read.

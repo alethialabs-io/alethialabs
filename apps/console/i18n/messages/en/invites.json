@@ -12,13 +12,13 @@
 		"body": "This organization only admits verified addresses. Verify {email}, then open the invitation link again."
 	},
 	"failed": {
-		"title": "We couldn’t load this invitation",
-		"body": "Something went wrong on our side or with the connection. Your invitation is unchanged."
+		"title": "Couldn't load this invitation",
+		"body": "The problem is on our side or with the connection. Your invitation is unchanged."
 	},
 	"tryAgain": "Try again",
 	"declined": {
 		"title": "Invitation declined",
-		"body": "You won’t join {org}. {inviter} can invite you again if this was a mistake."
+		"body": "You won't join {org}. {inviter} can invite you again if this was a mistake."
 	},
 	"title": "You've been invited to join {org}",
 	"sub": "<b>{inviter}</b> invited you as {role}. You'll join signed in as <b>{email}</b>.",
@@ -26,17 +26,17 @@
 	"accept": "Accept invitation",
 	"wrong": {
 		"title": "This invitation is for another account",
-		"bodyKnown": "It was sent to {invited}, and you’re signed in as {email}. Sign out and sign in as {invited} to accept it.",
-		"bodyUnknown": "You’re signed in as {email}, which is not the address it was sent to. Sign out and sign in with the invited address to accept it.",
+		"bodyKnown": "It was sent to {invited}, and you're signed in as {email}. Sign out and sign in as {invited} to accept it.",
+		"bodyUnknown": "You're signed in as {email}, which is not the address it was sent to. Sign out and sign in with the invited address to accept it.",
 		"action": "Sign out and switch account"
 	},
 	"goToAlethia": "Go to Alethia",
 	"errors": {
-		"notRecipient": "This invitation was sent to a different address than the one you’re signed in with.",
-		"gone": "This invitation is no longer valid — it has expired, been used, or been withdrawn.",
+		"notRecipient": "This invitation was sent to a different address than the one you're signed in with.",
+		"gone": "This invitation is no longer valid. It has expired, been used, or been withdrawn.",
 		"verify": "Verify your email address before answering this invitation.",
 		"noSeats": "This organization has no free seats. Ask the person who invited you to make room.",
-		"acceptFailed": "We couldn’t accept the invitation. Try again.",
-		"declineFailed": "We couldn’t decline the invitation. Try again."
+		"acceptFailed": "Couldn't accept the invitation. Try again.",
+		"declineFailed": "Couldn't decline the invitation. Try again."
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
 	"github.com/alethialabs-io/alethialabs/packages/core/categories"
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
+	"github.com/alethialabs-io/alethialabs/packages/core/jobctl"
 	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
@@ -34,8 +35,14 @@ type DestroyParams struct {
 	// StateBackend points at the console's per-job http state proxy (the same
 	// backend the deploy wrote). Required.
 	StateBackend *cloud.HTTPBackendConfig
-	Stdout       io.Writer
-	Stderr       io.Writer
+	// Phase, when set, is told each phase the work enters (jobctl.Note): the runner turns it into a
+	// phase marker on the job's log (Jobs S6).
+	Phase func(slug string)
+	// ApplyProgress, when set, receives the apply record (jobctl.ApplyResult as JSON) while the apply
+	// runs and once when it ends (Jobs S8); the runner merges it into execution_metadata.apply_result.
+	ApplyProgress func(doc []byte)
+	Stdout        io.Writer
+	Stderr        io.Writer
 	// ApiClient, when set, unregisters the cluster from Alethia before teardown.
 	ApiClient *api.Client
 	// GitAccessToken authorizes the BYO IaC clone (only used when ProjectConfig
@@ -201,12 +208,27 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 	}
 	prepareAWSNetworkForDestroy(ctx, out, awsScope)
 
+	// Civo: the volumes the cluster's storage driver created outlive the cluster and hold its
+	// network, so they are deleted alongside the destroy (destroy_civo_volumes.go). The scope is read
+	// from the state, which a failed apply leaves complete where it leaves the outputs empty.
+	civoScope := civoVolumeScope{}
+	if params.Provider == "civo" {
+		st, serr := wd.tf.ShowStateJSON(ctx)
+		if serr != nil {
+			fmt.Fprintf(out, "   Warning: could not read the state to find the cluster's Civo volumes: %v\n", serr)
+		}
+		civoScope = civoVolumeScopeFromState(params.Provider, st)
+	}
+
 	if params.PlanFile != "" {
 		// The reviewed teardown, and only it. No retry: tofu refuses to apply a saved plan twice once
 		// the state has moved, and the only other way to retry is a fresh `tofu destroy`, which is a
 		// teardown nobody reviewed. A failure here is reported, and the remedy is a new destroy plan.
 		fmt.Fprintln(out, "   Destroying Cloud Resources from the reviewed destroy plan (this may take 10-15 mins)...")
-		err = wd.tf.Apply(ctx, params.PlanFile)
+		jobctl.Note(params.Phase, jobctl.PhaseApply)
+		err = destroyWithCivoVolumeSweep(ctx, out, civoScope, false, func() error {
+			return applyRecorded(ctx, wd.tf, params.PlanFile, out, nil, params.ApplyProgress)
+		})
 		if err := destroyOutcomeError(rel, err); err != nil {
 			return err
 		}
@@ -217,7 +239,8 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 	}
 
 	fmt.Fprintln(out, "   Destroying Cloud Resources (this may take 10-15 mins)...")
-	err = wd.tf.Destroy(ctx, wd.varFile)
+	jobctl.Note(params.Phase, jobctl.PhaseApply)
+	err = destroyWithCivoVolumeSweep(ctx, out, civoScope, true, func() error { return wd.tf.Destroy(ctx, wd.varFile) })
 	err = retryDestroyAfterCNIReap(ctx, out, awsScope, err, func() error { return wd.tf.Destroy(ctx, wd.varFile) })
 
 	// ONE RETRY, AND ONLY AFTER THE BLOCKER WAS ACTUALLY CLEARED.
@@ -235,7 +258,9 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 		func() releaseOutcome {
 			return releaseLoadBalancersBeforeDestroy(ctx, provider, vc, params.Provider, params.TalosMint, wd, out)
 		},
-		func() error { return wd.tf.Destroy(ctx, wd.varFile) })
+		func() error {
+			return destroyWithCivoVolumeSweep(ctx, out, civoScope, false, func() error { return wd.tf.Destroy(ctx, wd.varFile) })
+		})
 	if err := destroyOutcomeError(rel, err); err != nil {
 		return err
 	}
@@ -486,6 +511,7 @@ func RunDestroyPlan(ctx context.Context, params DestroyParams) (*tfjson.Plan, er
 	defer wd.cleanup()
 
 	planFile := filepath.Join(wd.dir, "tofu.destroy.plan")
+	jobctl.Note(params.Phase, jobctl.PhasePlan)
 	if _, err := wd.tf.PlanDestroy(ctx, wd.varFile, planFile); err != nil {
 		return nil, fmt.Errorf("tofu plan -destroy failed: %w", err)
 	}

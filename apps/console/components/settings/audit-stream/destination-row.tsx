@@ -10,7 +10,9 @@
 // WHO MAY DO WHAT is decided by the server and only mirrored here: pausing and deleting are always
 // allowed to people who manage members, also after the plan lapses (Q20/Q36); resuming, editing and
 // re-validating need the `auditStream` entitlement, so on a lapsed organization they are DISABLED
-// WITH THE REASON, never hidden. Pause keeps a confirmation (#8655 Q4); resume runs at once.
+// WITH THE REASON, never hidden. Pause and resume are the Switch itself, with no confirmation and no
+// toast (#10094, SPEC §3 rung 0): resuming sends from where it stopped, so the Switch is its own undo,
+// and the paused row says what a pause means (#8655 Q4 is superseded on that point).
 //
 // Re-validating does not probe the destination — AWS, Splunk and Datadog answer only on the next
 // real send — so its copy promises "tried at once", never "works".
@@ -31,7 +33,7 @@ import { MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import {
 	deleteAuditStreamDestination,
 	revalidateAuditStreamDestination,
@@ -47,7 +49,6 @@ import {
 	deliveryFacts,
 	gapsHref,
 	KIND_LABEL,
-	pauseDescription,
 	targetOf,
 } from "./audit-stream-copy";
 
@@ -65,7 +66,7 @@ export interface DestinationRowProps {
 
 /** One destination row. */
 export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOpen }: DestinationRowProps) {
-	const [confirming, setConfirming] = useState<"pause" | "delete" | null>(null);
+	const [confirming, setConfirming] = useState<"delete" | null>(null);
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const keys = [orpc.auditStream.key()];
 	const t = useTranslations("access.audit.row");
@@ -74,21 +75,21 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 
 	const revalidate = useActionMutation(revalidateAuditStreamDestination, {
 		invalidates: keys,
+		outcome: { on: "screen" }, // the row's status shows the check's answer
 		// The check's refusal (the address now resolves privately, the plan lapsed) stays on the row.
 		onRefusal: (error) => setRefusal(error.message),
 		onEntitlement: (_feature, message) => setRefusal(message),
-		onSuccess: () => {
-			setRefusal(null);
-			toast.success(t("revalidated", { name: dest.name }), { description: t("revalidatedDescription") });
-		},
+		// No toast: the row's status is the answer (SPEC §2 row 1).
+		onSuccess: () => setRefusal(null),
 	});
 	const toggle = useActionMutation(setAuditStreamDestinationEnabled, {
 		invalidates: keys,
+		outcome: { on: "screen" },
 		onEntitlement: (_feature, message) => setRefusal(message),
 	});
 	const remove = useActionMutation(deleteAuditStreamDestination, {
 		invalidates: keys,
-		successMessage: t("deleted", { name: dest.name }),
+		outcome: { on: "screen" },
 	});
 
 	const badge = badgeOf(dest, locale);
@@ -98,14 +99,11 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 	const stopped = dest.enabled && dest.state === "invalid";
 	const failing = dest.enabled && dest.state === "failing";
 
-	/** The Switch: off asks first; on (resume) runs straight away. */
+	/** The Switch pauses or resumes at once: it reverses in place, so it asks nothing (rung 0). */
 	const onToggle = (next: boolean) => {
 		if (toggle.isPending) return;
-		if (!next) setConfirming("pause");
-		else {
-			setRefusal(null);
-			toggle.submit({ id: dest.id, enabled: true });
-		}
+		setRefusal(null);
+		toggle.submit({ id: dest.id, enabled: next });
 	};
 
 	const revalidateButton = (label: string) => (
@@ -172,7 +170,11 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 							<DropdownMenuItem
 								onSelect={() => {
 									void copyText(dest.id).then((ok) =>
-										ok ? toast.success(t("idCopied")) : toast.error(t("idCopyFailed")),
+										// The menu closes on select, so there is no control left to turn into a check
+										// mark (row 4); the copy is said once, briefly.
+										ok
+											? notify.done(t("idCopied"), { subject: `copy:${dest.id}` })
+											: notify.problem(t("idCopyFailed"), { subject: `copy:${dest.id}` }),
 									);
 								}}
 							>
@@ -240,17 +242,6 @@ export function DestinationRow({ destination: dest, entitled, orgSlug, now, onOp
 				</p>
 			) : null}
 
-			<ConfirmAction<{ id: string; enabled: boolean }>
-				open={confirming === "pause"}
-				onOpenChange={(open) => setConfirming(open ? "pause" : null)}
-				title={t("pauseTitle", { name: dest.name })}
-				description={pauseDescription(dest, locale)}
-				confirmLabel={t("pauseConfirm")}
-				pendingLabel={t("pausing")}
-				severity={{ level: "confirm" }}
-				mutation={toggle}
-				variables={confirming === "pause" ? { id: dest.id, enabled: false } : null}
-			/>
 			<ConfirmAction<{ id: string }>
 				open={confirming === "delete"}
 				onOpenChange={(open) => setConfirming(open ? "delete" : null)}

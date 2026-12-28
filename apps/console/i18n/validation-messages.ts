@@ -33,7 +33,6 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 		"Webhook, Splunk или Datadog дестинацията има нужда от своя secret; S3 дестинацията не приема такъв.",
 	"An S3 destination takes no secret.": "S3 дестинацията не приема secret.",
 	"An organization name is required.": "Въведете име на организацията.",
-	"Bind at least one channel.": "Свържете поне един канал.",
 	"Binding target is required": "Изберете цел за свързването",
 	"Bucket name is required": "Въведете име на bucket-а",
 	"Change at least one setting.": "Променете поне една настройка.",
@@ -74,6 +73,9 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 	"Must be an https:// issuer URL": "Трябва да е https:// issuer URL",
 	"Name the claim or attribute that carries the groups": "Посочете claim-а или атрибута, който носи групите",
 	"Name your role": "Дайте име на ролята",
+	"Notices never appear in-app. Choose where to send them.":
+		"Съобщенията никога не се показват в приложението. Изберете къде да се изпращат.",
+	"Pick a cloud, or say which one you need": "Изберете облак или напишете кой Ви трябва",
 	"Pick a slug.": "Изберете slug.",
 	"Pick at least one event.": "Изберете поне едно събитие.",
 	"Project name is required": "Въведете име на проекта",

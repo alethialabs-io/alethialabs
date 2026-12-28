@@ -1,5 +1,11 @@
 # @repo/cloud-catalog
 
+## 0.2.1
+
+### Patch Changes
+
+- 854a223: OVHcloud is listed as a hidden cloud: its catalog entry, provider label and mark.
+
 ## 0.2.0
 
 ### Minor Changes

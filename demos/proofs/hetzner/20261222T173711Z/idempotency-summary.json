@@ -1,0 +1,9 @@
+{
+  "provider": "hetzner",
+  "mode": "measure",
+  "measured": false,
+  "drifted": null,
+  "new": null,
+  "cleared": null,
+  "verdict": "idempotency: not measured"
+}

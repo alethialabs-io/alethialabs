@@ -1,0 +1,6 @@
+{
+	"_doc": "Clouds PARKED out of the beta's scored set (docs/beta/README.md, 'Parked clouds'). A parked cloud stays offered by the catalog, so its templates, provider code, existing connections and dispatch-only e2e leg keep working; the programme rollup (scripts/programme-rollup.mjs) only stops counting it: no grid row, no per-cloud cell in B2/B3/B4/B9, and B1 measures the offered set without it. Every entry needs the date it was parked, the reason and the ruling. To bring a cloud back, delete its line and run `pnpm gen:programme`. An absent file parks nothing.",
+	"parked": [
+		{ "cloud": "alibaba", "since": "2026-12-26", "ruling": "founder ruling 2026-12-26: score four clouds", "reason": "provider account pending; returns to the scored set when approved" }
+	]
+}

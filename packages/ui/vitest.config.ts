@@ -62,6 +62,8 @@ export default defineConfig({
 				"src/view-toggle.tsx",
 				"src/provider-icon.tsx",
 				"src/copy-button.tsx",
+				// Authored: a command with its prompt and copy button (the setup guide, the Clusters page).
+				"src/command-line.tsx",
 				"src/copy-text.ts",
 				"src/command-search.ts",
 				"src/status-badge.tsx",
@@ -116,6 +118,13 @@ export default defineConfig({
 				// Authored behaviour: the primitives' own words, English by default and the app's
 				// language under a provider. tests/ui-words.test.tsx proves both.
 				"src/ui-words.tsx",
+				// Authored behaviour (#10094): the feedback system's primitives. tests/notify.test.tsx,
+				// inline-status, notice and system-banner prove each; sonner.tsx is the stack's host.
+				"src/notify.tsx",
+				"src/inline-status.tsx",
+				"src/notice.tsx",
+				"src/system-banner.tsx",
+				"src/sonner.tsx",
 			],
 			// These shadcn/Radix wrappers are deliberately proved through the composed-component
 			// suites that mount them, rather than counted in the authored-logic unit badge. Naming

@@ -6,9 +6,12 @@
 // agent can approve its own request. When the org requires a different approver and holds the
 // enterprise entitlement for it, the requester's own person is refused too (enterprise-policy.ts); in
 // core a person may approve what their own agent asked (decision D6). Approving also re-reads the
-// org's agent policy (decidable.ts), and a deny may carry the person's reason.
+// org's agent policy (decidable.ts), and a deny may carry the person's reason. A request that is
+// approved only in the full review (review-kind.ts: a destroy or project delete, a plan over 25
+// resources, a production second-person review) is refused unless the review route sent the approve.
 
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
 import { getPdp } from "@/lib/authz";
 import type { Actor } from "@/lib/authz/types";
 import { applyApprovals } from "@/lib/db/schema";
@@ -18,14 +21,13 @@ import { bindingStaleReason, type Executor, staleMessage } from "./binding";
 import { readAgentPolicy, readApprovalTarget } from "./context";
 import { DECISION_REASON_MAX, resolveApproveBlock } from "./decidable";
 import { enterpriseAgentPolicy } from "./enterprise-policy";
+import { readPlanCounts } from "./full-review";
 import { approvalVerb } from "./policy";
 import { ApprovalError } from "./refusal";
+import { DECIDER_SESSION_MAX_AGE_MS } from "./session-age";
+import { changedResources, FULL_REVIEW_RESOURCE_THRESHOLD, type ReviewKind, reviewKind } from "./review-kind";
 
-/**
- * How old a console sign-in may be and still decide: one day, Better Auth's own default for a "fresh"
- * session (the age its sensitive endpoints require).
- */
-export const DECIDER_SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export { DECIDER_SESSION_MAX_AGE_MS } from "./session-age";
 
 /** The person deciding, as `decideApplyApproval` (app/server/actions/approvals.ts) reads them from the console session. */
 export interface Decider {
@@ -45,6 +47,13 @@ export interface DecisionInput {
 	confirmEnvironmentName?: string | null;
 	/** Why the person denied it (optional, at most 500 characters). Ignored on approve. */
 	reason?: string | null;
+	/**
+	 * The approve was made in the full review (`/{org}/~/approvals/<id>`), which only that route sends.
+	 * A request {@link reviewKind} names is refused without it (`full_review_required`). It is an
+	 * acknowledgement that the person was shown the complete form, not a permission: every other check
+	 * still runs. Ignored on reject.
+	 */
+	fullReview?: boolean;
 }
 
 /** The reason to store for `input`: a trimmed, non-empty reason on a reject, else null. */
@@ -96,10 +105,14 @@ export async function decideApproval(
 		throw new ApprovalError("not_pending", `That approval is ${approval.status}, not pending.`);
 	}
 	if (approval.expires_at.getTime() <= now.getTime()) {
+		resolveApprovalWaiting(approval.org_id, "apply", approval.id, "expired");
 		return { ok: false, error: await markVoid(db, approval.id, "expire", "That approval expired before it was decided.") };
 	}
 	const stale = await bindingStaleReason(db, approval);
-	if (stale) return { ok: false, error: await markVoid(db, approval.id, "supersede", staleMessage(stale, approval.operation)) };
+	if (stale) {
+		resolveApprovalWaiting(approval.org_id, "apply", approval.id);
+		return { ok: false, error: await markVoid(db, approval.id, "supersede", staleMessage(stale, approval.operation)) };
+	}
 
 	if (input.decision === "approve") {
 		// The org's policy, read again now (G14): a request that waited while agent access was turned
@@ -107,13 +120,31 @@ export async function decideApproval(
 		// can only be denied; the enterprise different-approver rule is asked here too.
 		const policy = await readAgentPolicy(db, approval.org_id);
 		const target = await readApprovalTarget(db, approval);
+		const enterprise = await enterpriseAgentPolicy();
 		const block = await resolveApproveBlock(
 			approval,
 			{ policy, stage: target?.stage ?? "production", deciderUserId: actor.userId },
-			await enterpriseAgentPolicy(),
+			enterprise,
 		);
 		if (block) {
 			throw new ApprovalError(block.reason === "self_approval" ? "self_approval" : "policy_refused", block.message);
+		}
+		// Approved only in the full review (approvals final design 2026-12-26 §2): the review route says
+		// so with `fullReview`; any other surface — the inbox pane, the in-app card — is refused here, so
+		// a hidden button is never the only control. The plan's counts are read from the plan job.
+		if (!input.fullReview) {
+			const kind = reviewKind({
+				operation: approval.operation,
+				status: "pending",
+				canApprove: true,
+				resourceCount: changedResources(await readPlanCounts(db, approval.plan_job_id)),
+				stage: target?.stage ?? null,
+				secondPersonRule: enterprise
+					? await enterprise.sessionApplyNeedsSecondPerson(approval.org_id, policy, "deploy", "production")
+					: false,
+				deciderIsRequester: approval.requester_user_id === actor.userId,
+			});
+			if (kind) throw new ApprovalError("full_review_required", FULL_REVIEW_MESSAGE[kind]);
 		}
 		if (approval.operation === "destroy") {
 			if (!target || input.confirmEnvironmentName?.trim() !== target.name) {
@@ -140,8 +171,17 @@ export async function decideApproval(
 		.where(and(eq(applyApprovals.id, approval.id), eq(applyApprovals.status, "pending")))
 		.returning();
 	if (!decided) throw new ApprovalError("not_pending", "That approval was decided by someone else first.");
+	// Decided: nobody is waiting on a person any more (lib/alerts/approval-alerts.ts).
+	resolveApprovalWaiting(decided.org_id, "apply", decided.id);
 	return { ok: true, approval: decided };
 }
+
+/** The sentence a `full_review_required` refusal says, by why the request needs the full review. */
+const FULL_REVIEW_MESSAGE: Record<ReviewKind, string> = {
+	destroy: "A destroy or a project delete is approved in its full review, where everything it removes is listed.",
+	big_plan: `A plan that changes more than ${FULL_REVIEW_RESOURCE_THRESHOLD} resources is approved in its full review, where every change is listed.`,
+	second_person: "A production request under the second-approver rule is approved in its full review.",
+};
 
 /**
  * Voids the approval `id` by the machine's `expire` or `supersede` (lib/state-machines/apply-approval.ts)

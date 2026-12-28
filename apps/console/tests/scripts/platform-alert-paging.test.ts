@@ -32,7 +32,7 @@ import {
 } from "../../scripts/ops/platform-alert-paging-core";
 import { channelLabel, parseCli } from "../../scripts/ops/platform-alert-paging";
 
-const SECRET_URL = "https://hooks.slack.com/services/T000/B000/very-secret-token";
+const SECRET_URL = "https://hooks.example.com/services/T000/B000/very-secret-token";
 const OPS_ORG: OrgRow = { id: "00000000-0000-4000-8000-0000000000a1", name: "Alethia Operations", slug: "alethia-ops" };
 
 /** The platform events of the real catalog, the derivation's ground truth. */
@@ -133,7 +133,7 @@ function memoryVault(initial: Record<string, string> = {}): PagingVault & { data
 function options(over: Partial<PagingOptions> = {}): PagingOptions {
 	return {
 		org: { by: "slug", slug: "alethia-ops" },
-		channel: { type: "slack", name: "Platform on-call", recipients: [], secret: SECRET_URL },
+		channel: { type: "webhook", name: "Platform on-call", recipients: [], secret: SECRET_URL },
 		dryRun: false,
 		writeVault: true,
 		testAlert: true,
@@ -169,7 +169,7 @@ describe("deriveRuleSet", () => {
 	it("picks up a new platform event without an edit to the script", () => {
 		const extended: CatalogCategory[] = CATEGORIES.map((c) =>
 			c.id === "platform"
-				? { ...c, events: [...c.events, { id: "platform.new_thing", key: "system.platform.new_thing", label: "New thing", severity: "critical", live: true }] }
+				? { ...c, events: [...c.events, { id: "platform.new_thing", key: "system.platform.new_thing", label: "New thing", severity: "critical" }] }
 				: c,
 		);
 		const rules = deriveRuleSet(extended);
@@ -186,7 +186,7 @@ describe("deriveRuleSet", () => {
 	});
 
 	it("refuses a glob key in the platform group", () => {
-		const globbed: CatalogCategory[] = [{ id: "platform", label: "P", icon: "Cpu", events: [{ id: "p.any", key: "system.platform.*", label: "Any", severity: "info", live: true }] }];
+		const globbed: CatalogCategory[] = [{ id: "platform", label: "P", icon: "Cpu", events: [{ id: "p.any", key: "system.platform.*", label: "Any", severity: "info" }] }];
 		expect(() => deriveRuleSet(globbed)).toThrow(/glob/);
 	});
 });
@@ -257,9 +257,9 @@ describe("planRules", () => {
 });
 
 describe("planChannel", () => {
-	const ch: ExistingChannel = { id: "c", type: "slack", name: "Platform on-call", enabled: true, is_verified: true };
+	const ch: ExistingChannel = { id: "c", type: "webhook", name: "Platform on-call", enabled: true, is_verified: true };
 	it("reuses the named channel of that type", () => {
-		expect(planChannel([ch], "slack", "Platform on-call")).toEqual({ kind: "reuse", channel: ch });
+		expect(planChannel([ch], "webhook", "Platform on-call")).toEqual({ kind: "reuse", channel: ch });
 	});
 	it("plans to create a missing one", () => {
 		expect(planChannel([], "email", "Ops mail")).toEqual({ kind: "create", type: "email", name: "Ops mail" });
@@ -284,7 +284,7 @@ describe("runPaging", () => {
 		expect(report.writes).toBe(0);
 		expect(text).toContain("PLAN (dry run, nothing written)");
 		expect(text).toContain("reuse    Alethia Operations (alethia-ops");
-		expect(text).toContain('create   slack "Platform on-call"');
+		expect(text).toContain('create   webhook "Platform on-call"');
 		for (const d of desired) expect(text).toContain(d.key);
 		expect(text).toContain("would set ALETHIA_PLATFORM_ALERT_ORG_ID in alethia/prod/env (eu-central-1) (currently unset)");
 		expect(text).toContain(`would emit a [TEST] ${pickTestRule(desired).key}`);
@@ -335,7 +335,7 @@ describe("runPaging", () => {
 
 	it("refuses a channel to create with no destination, naming the creds step", async () => {
 		const f = fixture();
-		const opts = options({ channel: { type: "slack", name: "x", recipients: [], secret: undefined } });
+		const opts = options({ channel: { type: "webhook", name: "x", recipients: [], secret: undefined } });
 		await expect(runPaging(opts, desired, memoryStore(f), null, undefined)).rejects.toThrow(/pnpm creds --set platform-alert-paging/);
 		expect(f.writes).toEqual([]);
 	});
@@ -356,16 +356,16 @@ describe("runPaging", () => {
 
 describe("parseCli", () => {
 	it("reads the destination from the environment, never from argv", () => {
-		const cli = parseCli(["--org-slug", "alethia-ops", "--channel-type", "slack", "--channel-name", "On-call"], { ALETHIA_PAGING_CHANNEL_SECRET: SECRET_URL });
+		const cli = parseCli(["--org-slug", "alethia-ops", "--channel-type", "webhook", "--channel-name", "On-call"], { ALETHIA_PAGING_CHANNEL_SECRET: SECRET_URL });
 		expect(cli.opts?.channel.secret).toBe(SECRET_URL);
 		expect(channelLabel(cli.opts?.channel ?? options().channel)).not.toContain(SECRET_URL);
 		expect(cli.opts?.testAlert).toBe(true);
 	});
 
 	it("refuses both or neither org selectors, and recipients on a non-email channel", () => {
-		expect(() => parseCli(["--channel-type", "slack", "--channel-name", "x"], {})).toThrow(/exactly one/);
-		expect(() => parseCli(["--org-slug", "a", "--org-id", OPS_ORG.id, "--channel-type", "slack", "--channel-name", "x"], {})).toThrow(/exactly one/);
-		expect(() => parseCli(["--org-slug", "a", "--channel-type", "slack", "--channel-name", "x", "--recipients", "a@b.co"], {})).toThrow(/email channel only/);
+		expect(() => parseCli(["--channel-type", "webhook", "--channel-name", "x"], {})).toThrow(/exactly one/);
+		expect(() => parseCli(["--org-slug", "a", "--org-id", OPS_ORG.id, "--channel-type", "webhook", "--channel-name", "x"], {})).toThrow(/exactly one/);
+		expect(() => parseCli(["--org-slug", "a", "--channel-type", "webhook", "--channel-name", "x", "--recipients", "a@b.co"], {})).toThrow(/email channel only/);
 		expect(() => parseCli(["--org-slug", "a", "--channel-type", "sms", "--channel-name", "x"], {})).toThrow(/--channel-type/);
 	});
 

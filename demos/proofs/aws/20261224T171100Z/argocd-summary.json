@@ -1,0 +1,11 @@
+{
+  "asserted_at": "2026-12-24T16:43:56Z",
+  "assertion": "AssertArgoAppsHealthy",
+  "outcome": "converged",
+  "expected_total": 24,
+  "healthy_synced": 24,
+  "observed_total": 26,
+  "losers": null,
+  "timeout_seconds": 2190,
+  "verdict": "24 of 24 expected Applications Healthy+Synced"
+}

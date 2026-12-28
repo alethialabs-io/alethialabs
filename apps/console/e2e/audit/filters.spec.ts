@@ -70,6 +70,25 @@ function recordOutcome(route: string, url: string, predicate: "F8" | "F9" | "F10
 	else report.notMeasured({ route, url, predicate, reason: outcome.reason, evidence: outcome.evidence });
 }
 
+/**
+ * Routes whose module closure owns a filter surface the page does NOT draw. The subject set is static:
+ * `/[org]/~/jobs/[id]` imports the same `JobsClient` as the list, so it is credited the list's bar,
+ * but the job as a page (Jobs final design §1, "Open as a page") collapses the list to a 56px rail
+ * with no toolbar. Each entry is CHECKED on every run, not believed: the page is visited and must
+ * draw no filter control in `main`, or it is measured like any other route.
+ */
+const UNDRAWN_BAR: Readonly<Record<string, string>> = {
+	"/[org]/~/jobs/[id]": "the job as a page: the list is a rail and no filter bar is drawn",
+};
+
+/** Whether the page at `url` draws any filter control (search, facet, range) in `main`. */
+async function drawsFilterBar(page: Page, url: string): Promise<boolean> {
+	await page.goto(url, { waitUntil: "domcontentloaded" });
+	await page.locator("main [data-list-item]").first().waitFor({ state: "attached", timeout: 30_000 });
+	const controls = page.locator('main [data-slot="filter-search"], main [data-slot="facet-filter"], main [data-slot="list-toolbar"]');
+	return (await controls.count()) > 0;
+}
+
 /** Score one route: N/A without a visit when it owns no surface, otherwise measured. */
 async function auditRoute(route: string, page: Page): Promise<void> {
 	const owned = subjectFor(route);
@@ -81,10 +100,16 @@ async function auditRoute(route: string, page: Page): Promise<void> {
 	let url: string;
 	try {
 		if (record === undefined) throw new Error("the route is not in the manifest");
-		url = materialize(record, { ...ctx, projectSlug: fixtures?.project.slug });
+		url = materialize(record, { ...ctx, projectSlug: fixtures?.project.slug, jobId: fixtures?.jobIds[0] });
 	} catch (err) {
 		const reason = `the route could not be materialised: ${err instanceof Error ? err.message : String(err)}`;
 		for (const id of ["F8", "F9", "F10"] as const) report.notMeasured({ route, url: route, predicate: id, reason });
+		return;
+	}
+	const undrawn = UNDRAWN_BAR[route];
+	if (undrawn !== undefined && !(await drawsFilterBar(page, url))) {
+		for (const id of ["F8", "F9", "F10"] as const) report.record({ route, url, predicate: id, verdict: "N/A", reason: "not-a-list-page" });
+		console.log(`${route}: N/A — ${undrawn} (checked at ${url})`);
 		return;
 	}
 	const result = await measureRoute(page, url, owned.surfaces, () => page.context().newPage());

@@ -185,9 +185,9 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   # a page is open across a deploy. Generated once into the vault by bootstrap-secrets.sh.
   emit NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
   emit CLI_JWT_SECRET
-  # Auth brute-force rate-limit kill-switch (default on; set =0 in the vault to disable).
-  # Emit so the disable path actually reaches the console.
-  emit ALETHIA_AUTH_RATE_LIMIT
+  # ALETHIA_AUTH_RATE_LIMIT is deliberately NOT emitted: this is a hosted production deployment,
+  # which refuses to start with the sign-in rate limits switched off (apps/console/lib/config/auth.ts
+  # assertAuthRateLimitSetting). Emitting it would only let one vault value stop a deploy.
   emit ALETHIA_CRED_ENCRYPTION_KEY
   # config_snapshot authenticity HMAC (lib/runners/snapshot-sig.ts). Absent → signing off.
   emit ALETHIA_SNAPSHOT_HMAC_KEY

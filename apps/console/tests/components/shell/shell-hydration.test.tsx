@@ -73,6 +73,7 @@ function seeded(): QueryClient {
 	c.setQueryData(orpc.workspace.recentJobs.queryKey(), [
 		{
 			id: "job-1",
+			user_id: "user-1",
 			job_type: "DEPLOY",
 			status: "SUCCESS",
 			created_at: NOW,
@@ -106,10 +107,18 @@ function seeded(): QueryClient {
 	]);
 	c.setQueryData(orpc.workspace.setupGuide.queryKey(), {
 		hasCloud: false,
+		cloud: "none",
+		cloudAccount: null,
+		offeredClouds: ["aws"],
 		hasProject: false,
+		hasPreviewed: false,
 		hasProvisioned: false,
+		focus: null,
+		git: "none",
+		terminal: false,
 		canInvite: false,
 		memberCount: 1,
+		pendingInvites: 0,
 	});
 	return c;
 }

@@ -747,6 +747,15 @@ jobs:
             echo "full run (ts_filter='${TS_FILTER}')"
             pnpm exec turbo run check-types lint --concurrency=2
           fi
+      # THE CLI DEMO-TOKEN SEED LOADS OUTSIDE NEXT. The seed runs under tsx (substrate 2 of the CLI
+      # matrix, the e2e nightly's CLI demo leg), where `import "server-only"` cannot resolve unless the
+      # seed registers scripts/lib/server-only.ts first. Its import graph runs through authz, alerts and
+      # billing, so a change anywhere in the console can break it — #10211 did, from lib/alerts, and both
+      # nightlies were red for a day while every required check stayed green. `--check-imports` loads
+      # exactly what the seed mints with and exits; it touches no database. Unfiltered, because the
+      # break is never in the seed's own files.
+      - name: The CLI demo-token seed loads its server modules outside Next
+        run: pnpm -F console exec tsx scripts/seed-cli-demo-token.mts --check-imports
 
   # ── THE CONSOLE'S UNIT SUITE, SHARDED ACROSS RUNNERS ───────────────────────────────────────────────
   #
@@ -2239,6 +2248,16 @@ jobs:
       - name: ...and that check is not silently blind
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-toast-raw-error.mjs --self-test
+      # The feedback system (#10094): toasts go through `notify`, every useActionMutation declares
+      # its `outcome`, toast copy comes from the catalogue, durations live in one place, the English
+      # catalogue carries none of the banned failure phrases, and a pending button shows it. The
+      # ledger records today's drift per rule and file; it can only fall.
+      - name: Feedback follows the system (notify, outcome, catalogue copy, pending buttons)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:feedback
+      - name: ...and that check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/check-feedback.mjs --self-test
       # One word per concept: apps/console/lib/copy/vocabulary.ts lists, per concept, the words the
       # console does not use for it ("canvas" for Architecture, "Log in" for Sign in). This reads JSX
       # text and string literals under apps/console/app/ and components/ for those words. Several are
@@ -2971,6 +2990,22 @@ jobs:
       - name: Docs describe a repo that exists (paths · scripts · blocked commands)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/check-docs-contract.mjs
+      # The beta page ledger (founder ruling 2026-12-26): one entry per console page, its stage and
+      # its CLI/MCP parity. docs/beta/pages/README.md is rendered from ledger.json, so this fails on a
+      # stale README, on a schema break (a frozen page with open gaps or no measurements, a tutorial
+      # before freeze), and on a console route, CLI command, MCP tool or filter store the ledger names
+      # wrongly or misses. Pure Node over committed files, under a second. Do NOT pipe it.
+      - name: The beta page ledger covers every console page and its README is current
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm check:page-ledger
+      - name: ...and that ledger check is not silently blind
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/gen-page-ledger.mjs --self-test
+      # The cross-page status (pages frozen, one row per page, unplaced CLI commands) is not committed
+      # in the README, because it made every two page PRs conflict; it is written here instead.
+      - name: The beta page ledger's status, in the job summary
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/gen-page-ledger.mjs --status >> "$GITHUB_STEP_SUMMARY"
       # The GCP template page named `cloudsql.tf` and `vpn.tf`, which never existed (#5560). This
       # fails when an infrastructure-template docs page names a `.tf` file or a `modules/<name>/`
       # directory that is not in the template directory the page describes.
@@ -3344,6 +3379,13 @@ jobs:
       - name: hcloud sweeper reports what it cannot attribute (imager upload helpers)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/e2e/hcloud-cleanup.sh --self-test
+      # The civo sweeper (#10057): scope refused unless it is one run's exact cluster name, the run's
+      # PVC volumes deleted (Civo keeps them after the cluster goes, and they block the network),
+      # nothing of another run touched, VERIFY_ONLY deletes nothing, and a list that did not answer
+      # is exit 4, never clean. Hermetic: `curl` is stubbed.
+      - name: civo sweeper (scope, volumes, verify-only, unanswered lists)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/e2e/civo-cleanup.sh --self-test
       # ── The four-state probe contract, and the reason all five sweepers are asserted here now.
       #
       # Every cloud verified teardown with `<cli> … 2>/dev/null | tr | grep -v '^$' || true`. Three
@@ -3642,6 +3684,16 @@ jobs:
       - name: A bundle that measured nothing cannot promote a cell (#3281)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash demos/proofs/check-proof-integrity.sh --self-test
+      # The same gate, run by a bot: e2e-proof-pr.yml commits a green nightly's bundle with no human
+      # reading commit-proof.sh's output first. These pin that a red, cancelled, unreviewed-branch,
+      # non-CLEAN-teardown or tripwire-flagged leg never reaches the tree, that a re-run changes
+      # nothing, that an open proof PR's bundles are carried rather than dropped, and the 14-day
+      # refresh rule and ledger-baseline pruning. Hermetic — `gh` is a stub, no cloud, no network.
+      - name: A green nightly's proof PR commits only what it should
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          node scripts/e2e/proof-pr.mjs --self-test
+          bash scripts/e2e/auto-commit-proofs-test.sh
       # PROGRAMME.md is the one file a session reads to know where the MVP programme stands, so its
       # status half is DERIVED and diff-gated — the numbers cannot be typed. This is the guard's own
       # guard (fixtures for RETRACTED supersession, an expiring CI run tag masquerading as a proof,

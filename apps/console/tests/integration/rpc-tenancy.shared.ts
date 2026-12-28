@@ -76,6 +76,7 @@ import {
 	alertChannels,
 	alertDeliveries,
 	alertRules,
+	alerts,
 	applyApprovals,
 	authzActivityLog,
 	classificationAssignment,
@@ -93,6 +94,7 @@ import {
 	organization,
 	organizationBilling,
 	orgAgentPolicy,
+	orgExceptionPolicy,
 	projectCluster,
 	projectEnvironments,
 	projectFabrics,
@@ -167,6 +169,8 @@ export async function runRpcTenancySuite(opts: {
 		ruleY: "",
 		channelX: "",
 		channelY: "",
+		alertX: "",
+		alertY: "",
 		envX: "",
 		envY: "",
 		identityX: "",
@@ -194,6 +198,8 @@ export async function runRpcTenancySuite(opts: {
 		activityX: randomUUID(),
 		activityY: randomUUID(),
 		approvalX: "",
+		approvalPlanX: "",
+		approvalPlanY: "",
 		approvalY: "",
 		grantX: "",
 		grantY: "",
@@ -316,20 +322,43 @@ export async function runRpcTenancySuite(opts: {
 			seeded.deliveryY = deliveries.find((d) => d.org === ORG_Y)?.id ?? "";
 			expect(seeded.deliveryX && seeded.deliveryY).toBeTruthy();
 
-			// #6125: one policy and one channel per org (W authors), the Alerts hub's list markers.
-			const seedAlerting = async (orgId: string): Promise<{ rule: string; channel: string }> => {
+			// #6125: one policy and one channel per org (W authors), the Alerts hub's list markers. Each
+			// rule also has one open alert (the bell's `alerts.feed` marker) and one delivery it sent
+			// (the `alerts.ruleStats` marker: a rule that sent nothing is absent from the stats).
+			const seedAlerting = async (orgId: string): Promise<{ rule: string; channel: string; alert: string }> => {
 				const [rule] = await db
 					.insert(alertRules)
-					.values({ org_id: orgId, name: `it-6125 ${orgId.slice(0, 8)}`, event_patterns: ["system.job.failed"], created_by: W })
+					.values({ org_id: orgId, name: `it-6125 ${orgId.slice(0, 8)}`, event_patterns: ["system.deploy.failed"], created_by: W })
 					.returning({ id: alertRules.id });
 				const [channel] = await db
 					.insert(alertChannels)
 					.values({ org_id: orgId, type: "email", name: `it-6125 ${orgId.slice(0, 8)}`, created_by: W })
 					.returning({ id: alertChannels.id });
-				return { rule: rule.id, channel: channel.id };
+				const [alert] = await db
+					.insert(alerts)
+					.values({
+						org_id: orgId,
+						rule_id: rule.id,
+						rule_key: rule.id,
+						signal: "system.deploy.failed",
+						subject_key: `it-6125:${orgId}`,
+						severity: "warning",
+						title: `it-6125 ${orgId.slice(0, 8)}`,
+						context: { title: `it-6125 ${orgId.slice(0, 8)}` },
+					})
+					.returning({ id: alerts.id });
+				await db.insert(alertDeliveries).values({
+					org_id: orgId,
+					rule_id: rule.id,
+					alert_id: alert.id,
+					event_key: "system.deploy.failed",
+					context: { title: `it-6125 ${orgId.slice(0, 8)}` },
+					status: "sent",
+				});
+				return { rule: rule.id, channel: channel.id, alert: alert.id };
 			};
-			({ rule: seeded.ruleX, channel: seeded.channelX } = await seedAlerting(ORG_X));
-			({ rule: seeded.ruleY, channel: seeded.channelY } = await seedAlerting(ORG_Y));
+			({ rule: seeded.ruleX, channel: seeded.channelX, alert: seeded.alertX } = await seedAlerting(ORG_X));
+			({ rule: seeded.ruleY, channel: seeded.channelY, alert: seeded.alertY } = await seedAlerting(ORG_Y));
 
 			// #6123: one self runner per org, registered by W — U reaches each only through the org arm.
 			const seededRunners = await db
@@ -521,7 +550,7 @@ export async function runRpcTenancySuite(opts: {
 			// AGT-L2's markers. An approval per org on its project's default environment — decided, so its
 			// read needs no plan binding — and a distinct request TTL in each org's agent policy. And one
 			// connected agent of U per org: a grant is its own person's, so U must hold it to see it.
-			const seedAgents = async (orgId: string, org: Org): Promise<{ approval: string; grant: string }> => {
+			const seedAgents = async (orgId: string, org: Org): Promise<{ approval: string; plan: string; grant: string }> => {
 				const env = org === "x" ? seeded.envX : seeded.envY;
 				const project = org === "x" ? seeded.projectX : seeded.projectY;
 				const plan = await seedJob(W, orgId, {
@@ -548,6 +577,8 @@ export async function runRpcTenancySuite(opts: {
 					})
 					.returning({ id: applyApprovals.id });
 				await db.insert(orgAgentPolicy).values({ org_id: orgId, approval_ttl_minutes: org === "x" ? 15 : 240 });
+				// The exception limit (#10095 S4): X allows 48 hours, Y 720 — each org's marker.
+				await db.insert(orgExceptionPolicy).values({ org_id: orgId, max_hours: org === "x" ? 48 : 720 });
 				const clientId = `https://it-agt-l2-${org}-${orgId.slice(0, 8)}.example.test/client.json`;
 				await db.insert(oauthClient).values({ clientId, name: `it-agt-l2-${org}`, redirectUris: ["https://example.test/cb"] });
 				const [c] = await db
@@ -558,10 +589,10 @@ export async function runRpcTenancySuite(opts: {
 					.insert(agentOauthGrants)
 					.values({ consent_id: c.id, org_id: orgId, user_id: U, client_id: clientId, scopes: ["read"] })
 					.returning({ id: agentOauthGrants.id });
-				return { approval: a.id, grant: g.id };
+				return { approval: a.id, plan, grant: g.id };
 			};
-			({ approval: seeded.approvalX, grant: seeded.grantX } = await seedAgents(ORG_X, "x"));
-			({ approval: seeded.approvalY, grant: seeded.grantY } = await seedAgents(ORG_Y, "y"));
+			({ approval: seeded.approvalX, plan: seeded.approvalPlanX, grant: seeded.grantX } = await seedAgents(ORG_X, "x"));
+			({ approval: seeded.approvalY, plan: seeded.approvalPlanY, grant: seeded.grantY } = await seedAgents(ORG_Y, "y"));
 			// #6127's markers, on the billing records #6118 seeded above (both on a live Team plan): an AI
 			// cap and a distinct paid period per org; then one invoice per org and one more project in X.
 			// U's `manage_billing` in X is granted per read (`billingAdminInX`), never suite-wide.
@@ -617,6 +648,7 @@ export async function runRpcTenancySuite(opts: {
 			const db = getServiceDb();
 			await db.delete(jobs).where(inArray(jobs.org_id, [ORG_X, ORG_Y]));
 			await db.delete(alertDeliveries).where(inArray(alertDeliveries.org_id, [ORG_X, ORG_Y]));
+			await db.delete(alerts).where(inArray(alerts.org_id, [ORG_X, ORG_Y]));
 			await db.delete(alertRules).where(inArray(alertRules.org_id, [ORG_X, ORG_Y]));
 			await db.delete(alertChannels).where(inArray(alertChannels.org_id, [ORG_X, ORG_Y]));
 			await db.delete(runners).where(inArray(runners.org_id, [ORG_X, ORG_Y]));
@@ -641,6 +673,7 @@ export async function runRpcTenancySuite(opts: {
 			await db.delete(ssoProvider).where(inArray(ssoProvider.organizationId, [ORG_X, ORG_Y]));
 			await db.delete(role).where(inArray(role.organization_id, [ORG_X, ORG_Y]));
 			await db.delete(orgAgentPolicy).where(inArray(orgAgentPolicy.org_id, [ORG_X, ORG_Y]));
+			await db.delete(orgExceptionPolicy).where(inArray(orgExceptionPolicy.org_id, [ORG_X, ORG_Y]));
 			await db.delete(agentOauthGrants).where(inArray(agentOauthGrants.org_id, [ORG_X, ORG_Y]));
 			await db.delete(oauthConsent).where(eq(oauthConsent.userId, U));
 			await db.delete(oauthClient).where(like(oauthClient.clientId, "https://it-agt-l2-%"));

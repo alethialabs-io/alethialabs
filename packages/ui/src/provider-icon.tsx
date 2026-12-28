@@ -13,6 +13,7 @@ export type Provider =
 	| "digitalocean"
 	| "hetzner"
 	| "civo"
+	| "ovh"
 	| "github"
 	| "gitlab"
 	| "bitbucket"
@@ -26,6 +27,7 @@ export const PROVIDER_LABELS: Record<Provider, string> = {
 	digitalocean: "DigitalOcean",
 	hetzner: "Hetzner",
 	civo: "Civo",
+	ovh: "OVHcloud",
 	github: "GitHub",
 	gitlab: "GitLab",
 	bitbucket: "Bitbucket",
@@ -40,6 +42,7 @@ const CLOUD_PROVIDERS: Set<string> = new Set([
 	"digitalocean",
 	"hetzner",
 	"civo",
+	"ovh",
 ]);
 const GIT_PROVIDERS: Set<string> = new Set(["github", "gitlab", "bitbucket"]);
 

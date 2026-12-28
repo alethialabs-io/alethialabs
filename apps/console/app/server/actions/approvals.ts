@@ -26,6 +26,8 @@ const decisionInput = z.object({
 	confirmEnvironmentName: z.string().max(200).nullish(),
 	/** For a deny: the person's optional reason, shown to the requester and their agent as data. */
 	reason: z.string().trim().max(DECISION_REASON_MAX).nullish(),
+	/** Sent only by the full review route: the approve was made where every change is in view (decide.ts). */
+	fullReview: z.literal(true).optional(),
 });
 
 /** The refusal an {@link ApprovalError} is shown as: its sentence, and its code for the sheet to branch on. */
@@ -46,7 +48,12 @@ async function decide(input: z.output<typeof decisionInput>): Promise<ApprovalVi
 				tx,
 				{ actor, sessionId: session.session.id, sessionCreatedAt: new Date(session.session.createdAt) },
 				input.approvalId,
-				{ decision: input.decision, confirmEnvironmentName: input.confirmEnvironmentName, reason: input.reason },
+				{
+					decision: input.decision,
+					confirmEnvironmentName: input.confirmEnvironmentName,
+					reason: input.reason,
+					fullReview: input.fullReview === true,
+				},
 			);
 			// An expired or superseded approval is marked so in this transaction, which commits; the
 			// refusal is raised after it.

@@ -400,7 +400,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 		expect(await screen.findByLabelText(/organization name/i)).toBeInTheDocument();
 		expect(screen.queryByText(/your payment went through/i)).not.toBeInTheDocument();
 		await vi.waitFor(() =>
-			expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/couldn.t read/i)),
+			expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/couldn.t be read/i)),
 		);
 	});
 
@@ -430,7 +430,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 
 		first.unmount();
 		render(<CreateOrgSheet open onOpenChange={vi.fn()} />, { wrapper: QuietQueryClient });
-		expect(await screen.findByText(/couldn.t finish setting up/i)).toBeInTheDocument();
+		expect(await screen.findByText(/isn.t set up yet/i)).toBeInTheDocument();
 		createOrg.mockResolvedValue({ data: { id: "org-new", slug: "acme-cloud" }, error: null });
 		await user.click(screen.getByRole("button", { name: /complete setup/i }));
 
@@ -500,7 +500,7 @@ describe("CreateOrgSheet — closing an unfinished paid setup", () => {
 		await act(async () => {
 			held.resolve({ data: { id: "org-made", slug: "acme-cloud" }, error: null });
 		});
-		expect(await screen.findByText(/couldn.t finish setting up/i)).toBeInTheDocument();
+		expect(await screen.findByText(/isn.t set up yet/i)).toBeInTheDocument();
 		expect(stored()).toMatchObject({ createdOrgId: "org-made", linked: false });
 
 		await user.click(screen.getByRole("button", { name: /complete setup/i }));
@@ -631,14 +631,14 @@ describe("CreateOrgSheet — the server, not the record, says how far a paid set
 			arrange: () => {},
 			settle: { data: null, error: { message: "Organization already exists" } },
 			expectToast: () =>
-				expect(toast.error).toHaveBeenCalledWith(UNATTENDED_SLUG_REFUSAL, expect.anything()),
+				expect(toast.error).toHaveBeenCalledWith(UNATTENDED_SLUG_REFUSAL),
 		},
 		{
 			name: "a failure",
 			arrange: () => linkSubscription.mockRejectedValueOnce(new Error("Stripe is unavailable")),
 			settle: { data: { id: "org-new", slug: "acme-cloud" }, error: null },
 			expectToast: () =>
-				expect(toast.error).toHaveBeenCalledWith(UNATTENDED_FAILURE, expect.anything()),
+				expect(toast.error).toHaveBeenCalledWith(UNATTENDED_FAILURE),
 		},
 	])("a run that ends in $name after 'Close for now' says so in a toast", async ({ arrange, settle, expectToast }) => {
 		arrange();
@@ -867,8 +867,8 @@ describe("CreateOrgSheet — a charge the page never heard about is not replaced
 		expect(linkSubscription).toHaveBeenCalledWith(
 			expect.objectContaining({ subscriptionId: "sub_1", customerId: "cus_1", orgId: "org-new" }),
 		);
-		expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/earlier payment for .* went through/i));
-		expect(toast.info).not.toHaveBeenCalledWith(expect.stringMatching(/charged (again|twice)/i));
+		expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/earlier payment for .* went through/i));
+		expect(toast.success).not.toHaveBeenCalledWith(expect.stringMatching(/charged (again|twice)/i));
 		expect(screen.queryByRole("button", { name: "Pay" })).not.toBeInTheDocument();
 	});
 
@@ -906,7 +906,7 @@ describe("CreateOrgSheet — a charge the page never heard about is not replaced
 
 		await vi.waitFor(() => expect(createOrg).toHaveBeenCalled());
 		expect(createOrg).toHaveBeenCalledWith(expect.objectContaining({ name: "Acme Cloud GmbH" }));
-		expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("Acme Cloud GmbH"));
+		expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Acme Cloud GmbH"));
 	});
 
 	// #5455 blocker: when the prior's payment may be under way, the server starts nothing and says why.

@@ -1,0 +1,70 @@
+{
+  "enabled": true,
+  "provider": "aws",
+  "duration_seconds": 600,
+  "liveness_checks": 19,
+  "liveness_failures": 0,
+  "drift_job_status": "SUCCESS",
+  "drift_in_sync": false,
+  "drift_drifted": 3,
+  "drift_state_resources": 231,
+  "drift_state_reads": 4,
+  "drift_details": [
+    {
+      "address": "module.elasticache[0].aws_elasticache_user_group.redis_tenants",
+      "kind": "modified",
+      "attributes": [
+        "tags",
+        "user_ids"
+      ]
+    },
+    {
+      "address": "module.rds_maindb[0].module.aurora_serverless_v2.aws_rds_cluster.primary[0]",
+      "kind": "modified",
+      "attributes": [
+        "auto_minor_version_upgrade",
+        "cluster_members"
+      ]
+    },
+    {
+      "address": "module.s3_bucket[0].module.s3_bucket[\"assets\"].aws_s3_bucket.default[0]",
+      "kind": "modified",
+      "attributes": [
+        "cors_rule",
+        "versioning[0].enabled"
+      ]
+    }
+  ],
+  "drift_baseline": [
+    {
+      "address": "module.elasticache[0].aws_elasticache_user_group.redis_tenants",
+      "kind": "modified",
+      "attributes": [
+        "tags",
+        "user_ids"
+      ]
+    },
+    {
+      "address": "module.rds_maindb[0].module.aurora_serverless_v2.aws_rds_cluster.primary[0]",
+      "kind": "modified",
+      "attributes": [
+        "auto_minor_version_upgrade",
+        "cluster_members"
+      ]
+    },
+    {
+      "address": "module.s3_bucket[0].module.s3_bucket[\"assets\"].aws_s3_bucket.default[0]",
+      "kind": "modified",
+      "attributes": [
+        "cors_rule",
+        "versioning[0].enabled"
+      ]
+    }
+  ],
+  "pvc_checked": false,
+  "pvc_bound": false,
+  "pvc_volume_id": "",
+  "pvc_sweep_tag_ok": false,
+  "addon_reread_ok": true,
+  "verdict": "✅ soak 600s: liveness 19/19 ok · drift SUCCESS baseline=3 final=3 NEW=0 (state=231 res, non-empty reads=4) · pvc: n/a (provider cloud-side check not wired) · addons re-read=true"
+}

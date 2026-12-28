@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The custom-role editor Sheet: an AccordionForm (Identity → Permissions → Classification →
-// Review) with a persistent footer submit. Mirrors the alerts policy-sheet chrome. Sub-editors
+// Review) with a persistent footer submit. Sub-editors
 // are form-driven (PermissionMatrix via form.setValue) so collapsing a section never loses state.
 //
 // #6129: the save goes through `useActionMutation` (pending, one toast policy, field errors under
@@ -120,7 +120,7 @@ export function RoleSheet({
 
 	const save = useActionMutation(saveRole, {
 		invalidates: [orpc.members.key()],
-		successMessage: () => (isEdit ? t("updated") : t("created")),
+		outcome: { on: "screen" },
 		form: { instance: form, fields: ROLE_FIELDS },
 		onSuccess: () => {
 			form.reset(form.getValues());
@@ -315,7 +315,8 @@ export function RoleSheet({
 							type="button"
 							size="sm"
 							// An edit with nothing changed has nothing to save; a create always does.
-							disabled={!canManage || save.isPending || (isEdit && !dirty)}
+							disabled={!canManage || (isEdit && !dirty)}
+							pending={save.isPending}
 							onClick={() => void form.handleSubmit(onSubmit)()}
 						>
 							{save.isPending ? t("saving") : isEdit ? t("saveChanges") : t("create")}

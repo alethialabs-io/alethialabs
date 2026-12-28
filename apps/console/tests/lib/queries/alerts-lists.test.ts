@@ -141,6 +141,7 @@ describe("toDeliveryDTO", () => {
 			last_error: null,
 			created_at: "2026-08-01T12:00:00.000Z",
 			sent_at: null,
+			channel_id: null,
 		});
 	});
 });
@@ -169,9 +170,9 @@ describe("queryAlertChannelsPage", () => {
 			{ value: "unverified", label: null, count: 1 },
 			{ value: "paused", label: null, count: 1 },
 		]);
-		// Types are listed in the transport CATALOG's order (slack before email), not
+		// Types are listed in the transport CATALOG's order (email before a retired slack), not
 		// alphabetically and not by count — and only the ones in use appear at all.
-		expect(page.facets.types.map((o) => o.value)).toEqual(["slack", "email"]);
+		expect(page.facets.types.map((o) => o.value)).toEqual(["email", "slack"]);
 		expect(page.facets.types.every((o) => typeof o.label === "string")).toBe(true);
 		expect(page.facets.types.find((o) => o.value === "slack")?.count).toBe(2);
 	});

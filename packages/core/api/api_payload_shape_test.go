@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
@@ -488,6 +489,35 @@ func TestGetJobs_PaginationQuery(t *testing.T) {
 	}
 }
 
+// TestGetJobsAttention_Query: the attention list always asks for attention=true, with a status only
+// when one is given, and decodes each job's reason.
+func TestGetJobsAttention_Query(t *testing.T) {
+	tests := []struct {
+		name      string
+		status    string
+		wantQuery string
+	}{
+		{name: "every status", wantQuery: "attention=true"},
+		{name: "drift found", status: "drift", wantQuery: "attention=true&status=drift"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got capture
+			client := newCapturingClient(t, &got, `{"jobs":[{"id":"j1","status":"FAILED","attention":"failed"}],"total":1,"limit":1,"offset":0}`)
+			page, err := client.GetJobsAttention(tt.status)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.query != tt.wantQuery {
+				t.Errorf("expected query %q, got %q", tt.wantQuery, got.query)
+			}
+			if len(page.Jobs) != 1 || page.Jobs[0].Attention != "failed" {
+				t.Errorf("expected one job whose attention is failed, got %+v", page.Jobs)
+			}
+		})
+	}
+}
+
 // TestListActivity_LimitQuery covers the optional activity page-size branch.
 func TestListActivity_LimitQuery(t *testing.T) {
 	tests := []struct {
@@ -700,5 +730,42 @@ func TestGetDestroyTree_AddressesTheEnvAndDecodesTheTree(t *testing.T) {
 	}
 	if len(tree) != 1 || !tree[0].OwnsFabric || tree[0].WaitingOn[0].Status != "FAILED" {
 		t.Fatalf("unexpected tree: %+v", tree)
+	}
+}
+
+func TestRerunJob_PostsToTheJobAndReadsTheNewID(t *testing.T) {
+	var got capture
+	client := newCapturingClient(t, &got, `{"id":"j2","rerun_of":"j1"}`)
+	out, err := client.RerunJob("j1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.path != "/api/cli/jobs/j1/rerun" {
+		t.Errorf("posted to %q", got.path)
+	}
+	if out.ID != "j2" || out.RerunOf != "j1" {
+		t.Errorf("got %+v", out)
+	}
+}
+
+// TestRerunJob_AFailedReRunIsReturned: a refusal (a deploy says plan again) comes back as the error.
+func TestRerunJob_AFailedReRunIsReturned(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"plan again"}`))
+	}))
+	if out, err := client.RerunJob("d1"); err == nil || out != nil {
+		t.Errorf("got %+v, %v", out, err)
+	}
+}
+
+// TestGetJobsAttention_AFailedReadSaysWhatItWasReading: the error names the attention list.
+func TestGetJobsAttention_AFailedReadSaysWhatItWasReading(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"attention must be true or false"}`))
+	}))
+	if _, err := client.GetJobsAttention(""); err == nil || !strings.Contains(err.Error(), "jobs that need attention") {
+		t.Errorf("err = %v", err)
 	}
 }

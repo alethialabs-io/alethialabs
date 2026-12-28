@@ -47,6 +47,30 @@ export interface UiWords {
 	sortBy: string;
 	/** A field help popover's docs link. */
 	learnMore: string;
+	/** The toast stack's accessible name. "Messages", never "Notifications": that is the bell. */
+	messages: string;
+	/** Shown once per session in the first toast: how the keyboard reaches the stack. */
+	messagesHint: string;
+	/** A toast's Undo button. Must differ from the word for Cancel (SPEC §4). */
+	undo: string;
+	/** A failed action's Retry button. */
+	retry: string;
+	/** An unconfirmed action's Check button: re-read what the server holds. */
+	check: string;
+	/** A toast's View button: open the place the result can be seen. */
+	view: string;
+	/** Raised when an Undo's server reversal did not take. */
+	undoFailed: string;
+	/** Before a support reference: "Reference R-7F3K9Q". */
+	referenceLabel: string;
+	/** After a support reference. */
+	referenceHelp: string;
+	/** An inline status while a save runs. */
+	saving: string;
+	/** An inline status once a save has landed. */
+	saved: string;
+	/** A notice's or banner's dismiss button. */
+	dismiss: string;
 }
 
 /** The primitives' own English — the default, and what they said before the provider existed. */
@@ -55,9 +79,9 @@ export const ENGLISH_UI_WORDS: UiWords = {
 	more: "More",
 	tryAgain: "Try again",
 	regionErrorTitle: "Couldn't load this",
-	regionErrorDescription: "Something went wrong while loading.",
+	regionErrorDescription: "Couldn't load this part of the page.",
 	copy: "Copy to clipboard",
-	copyFailed: "Couldn't copy — select and copy manually",
+	copyFailed: "Couldn't copy. Select the text and copy it yourself.",
 	commandTitle: "Command Palette",
 	commandDescription: "Search for a command to run...",
 	noMatches: "No matches.",
@@ -68,6 +92,18 @@ export const ENGLISH_UI_WORDS: UiWords = {
 	groupBy: "Group by",
 	sortBy: "Sort by",
 	learnMore: "Learn more",
+	messages: "Messages",
+	messagesHint: "Alt+T moves to these messages",
+	undo: "Undo",
+	retry: "Retry",
+	check: "Check",
+	view: "View",
+	undoFailed: "Couldn't undo that. Make the change again from the page.",
+	referenceLabel: "Reference",
+	referenceHelp: "send it to support if this happens again",
+	saving: "Saving…",
+	saved: "Saved",
+	dismiss: "Dismiss",
 };
 
 const UiWordsContext = createContext<UiWords>(ENGLISH_UI_WORDS);

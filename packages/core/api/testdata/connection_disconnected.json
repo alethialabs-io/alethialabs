@@ -1,0 +1,6 @@
+{
+	"disconnected": {
+		"id": "string",
+		"provider": "string"
+	}
+}

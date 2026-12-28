@@ -40,7 +40,7 @@
 		},
 		"check-types": {
 			"dependsOn": ["^check-types"],
-			"inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!**/*.mdx"]
+			"inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!**/*.mdx", "$TURBO_ROOT$/scripts/check-sql-date-params.mjs"]
 		},
 		"test": {
 			"dependsOn": ["^build"],

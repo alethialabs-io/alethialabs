@@ -100,9 +100,9 @@ tier_separation:
   # asserted twelve things and nobody could see which were true. Per-file entries make each claim
   # separately checkable and separately falsifiable, which is what this manifest then re-reads.
   - path: lib/queries/classification.ts
-    suite: [tests/integration/classification-snapshot.test.ts, tests/integration/classification-usage.test.ts, tests/integration/org-bound-decisions.test.ts]
-    symbols: [listAssignmentsFor, countAssignmentsByKindForValue, countAssignmentsByValue, countResourcesByDimension, getEnforcingValuesForEnvironment]
-    reason: Assignment reads, the per-dimension counting joins and the org-bound enforcing-value join, verified against real Postgres.
+    suite: [tests/integration/classification-snapshot.test.ts, tests/integration/classification-usage.test.ts, tests/integration/org-bound-decisions.test.ts, tests/integration/classification-dimensions-page.test.ts]
+    symbols: [listAssignmentsFor, countAssignmentsByKindForValue, countAssignmentsByValue, countResourcesByDimension, getEnforcingValuesForEnvironment, queryClassificationDimensionsPage, dimensionSortText]
+    reason: Assignment reads, the per-dimension counting joins, the org-bound enforcing-value join, and the Settings rail's keyset page (order across a cursor walk, search through a value, both empty states), verified against real Postgres.
 
   - path: lib/queries/cluster-for-env.ts
     suite: [tests/integration/cluster-for-env.test.ts]
@@ -113,6 +113,16 @@ tier_separation:
     suite: [tests/integration/evidence-query.test.ts, tests/integration/evidence-waivers-page.test.ts]
     symbols: [queryOrgEvidence, queryEvidenceWaiversPage]
     reason: The org evidence roll-up across drift, security and job rows, and the keyset waivers page, verified against real Postgres.
+
+  - path: lib/evidence/pending-exception.ts
+    suite: [tests/integration/evidence-pending-exception.test.ts]
+    symbols: [readExceptionCapHours, readExceptionPolicy, writeExceptionPolicy, readPendingRenewal, writePendingRenewal, cancelPendingRenewal, takePendingRenewal, settlePendingRenewal]
+    reason: The exception limit and the renewal the next deploy carries — the default and its reset, one open renewal per environment, an ended renewal shown but never carried, consumed by the deploy that took it or cancelled by one that named its own — verified against real Postgres.
+
+  - path: lib/queries/evidence-export.ts
+    suite: [tests/integration/evidence-export-query.test.ts]
+    symbols: [queryExportEnvironments, queryExportReceipts, queryExportDriftChecks, queryExportExceptions]
+    reason: The export bundle's reads — scope and visibility over environments, receipts as stored text from successful deploys, drift checks and recorded exceptions, each bound to the addressed org — verified against real Postgres.
 
   - path: lib/queries/projects.ts
     suite:

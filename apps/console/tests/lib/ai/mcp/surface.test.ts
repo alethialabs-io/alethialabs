@@ -148,6 +148,29 @@ function actorFixture(): Actor {
 /** The groups that have a core tool: every group but `access`, whose tools the parity units add. */
 const CORE_GROUPS = TOOL_GROUPS.filter((group) => group !== ACCESS_GROUP);
 
+
+/** An alert as list_resources and get_resource answer it. */
+const ALERT_SAMPLE = {
+	id: "al1",
+	signal: "system.deploy.failed",
+	title: "Deploy failed",
+	severity: "critical",
+	status: "open",
+	subject: "env:e1",
+	events: 2,
+	project_id: "p1",
+	project: "shop",
+	environment_id: "e1",
+	environment: "prod",
+	first_at: "2026-12-26T10:00:00Z",
+	last_at: "2026-12-26T10:30:00Z",
+	acknowledged_at: null,
+	snoozed_until: null,
+	resolved_at: null,
+	resolved_reason: null,
+	console_url: "https://console.example/acme/~/alerts?alert=al1",
+};
+
 describe("external tool contract — the live surface", () => {
 	it("has a handler for every declared tool, and none for anything undeclared", () => {
 		const access: readonly string[] = ACCESS_TOOL_NAMES;
@@ -513,8 +536,40 @@ describe("external tool contract — schemas", () => {
 				status: "available",
 				connected: false,
 				token_health: null,
+				health: null,
 			},
 			cloud_identity: { id: "ci1", name: "prod", display_id: "1234", provider: "aws" },
+			approval: {
+				id: "a1",
+				status: "pending",
+				operation: "destroy",
+				project_id: "p1",
+				project: "api",
+				environment_id: null,
+				environment: null,
+				plan_job_id: null,
+				digest_prefix: "abcd1234",
+				requested_by: null,
+				requested_through: "service_token",
+				requested_through_name: "ci",
+				created_at: "2026-12-26T10:00:00Z",
+				expires_at: "2026-12-26T11:00:00Z",
+				decided_at: null,
+				decided_by: null,
+				consumed_job_id: null,
+				approve_url: "https://console.example/approvals/a1",
+			},
+			alert: ALERT_SAMPLE,
+			agent_connection: {
+				id: "g1",
+				client_id: "client-1",
+				name: "Claude Code",
+				verified: true,
+				scopes: ["read", "plan"],
+				project_ids: null,
+				connected_at: "2026-12-26T10:00:00Z",
+				current: true,
+			},
 		} satisfies Record<keyof typeof LIST_ITEM_SCHEMAS, object>;
 
 		expect(Object.keys(samples).sort()).toEqual(Object.keys(LIST_ITEM_SCHEMAS).sort());
@@ -559,6 +614,7 @@ describe("external tool contract — schemas", () => {
 				status: "FAILED",
 				error: "boom",
 				project_id: "p1",
+				environment_id: "e1",
 				created_at: "2026-11-17T10:00:00Z",
 				completed_at: "2026-11-17T10:02:00Z",
 			},
@@ -573,6 +629,29 @@ describe("external tool contract — schemas", () => {
 			},
 			cloud_inventory: { cloud_identity_id: "ci1", inventory: { networks: [] }, truncated: false, omitted: 0, console_url: null },
 			scan: { scan_status: "PENDING", stack: null, proposed: null },
+			approval: {
+				id: "a1",
+				status: "pending",
+				operation: "deploy",
+				project_id: "p1",
+				project: "shop",
+				environment_id: "e1",
+				environment: "prod",
+				plan_job_id: "j1",
+				digest_prefix: "abcd1234",
+				requested_by: "Ada",
+				requested_through: "agent_oauth",
+				requested_through_name: "Claude Code",
+				created_at: "2026-12-26T10:00:00Z",
+				expires_at: "2026-12-26T11:00:00Z",
+				decided_at: null,
+				decided_by: null,
+				consumed_job_id: null,
+				approve_url: "https://console.example/acme/~/approvals?selected=a1",
+				note: "ship it",
+				decision_reason: null,
+			},
+			alert: { ...ALERT_SAMPLE, summary: "The deploy failed at apply." },
 		} satisfies Record<keyof typeof RESOURCE_SCHEMAS, object>;
 
 		expect(Object.keys(samples).sort()).toEqual(Object.keys(RESOURCE_SCHEMAS).sort());

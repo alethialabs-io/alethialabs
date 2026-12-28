@@ -293,6 +293,7 @@ describe("get_job", () => {
 			status: "failed",
 			error_message: "boom",
 			project_id: "p1",
+			environment_id: "e1",
 			created_at: "t",
 			completed_at: null,
 		} as never);
@@ -303,6 +304,7 @@ describe("get_job", () => {
 			status: "failed",
 			error: "boom",
 			project_id: "p1",
+			environment_id: "e1",
 			created_at: "t",
 			completed_at: null,
 		});
@@ -465,6 +467,7 @@ describe("list_connectors", () => {
 				status: "connected",
 				connected: true,
 				token_health: "ok",
+				health: "connected",
 			},
 		]);
 	});

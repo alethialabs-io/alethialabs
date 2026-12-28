@@ -1,0 +1,7 @@
+{
+	"connected": {
+		"provider": "string",
+		"verified": false,
+		"message": "string"
+	}
+}

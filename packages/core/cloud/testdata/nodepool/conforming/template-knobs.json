@@ -7,7 +7,7 @@
       "kind": "map",
       "required": false,
       "sensitive": false,
-      "declaredAt": "packages/core/cloud/testdata/nodepool/conforming/variables.tf:1",
+      "declaredIn": "packages/core/cloud/testdata/nodepool/conforming/variables.tf",
       "readBy": [
         "fixture"
       ],
@@ -24,7 +24,7 @@
       "kind": "list",
       "required": false,
       "sensitive": false,
-      "declaredAt": "packages/core/cloud/testdata/nodepool/conforming/variables.tf:1",
+      "declaredIn": "packages/core/cloud/testdata/nodepool/conforming/variables.tf",
       "readBy": [
         "fixture"
       ],
@@ -41,7 +41,7 @@
       "kind": "list",
       "required": false,
       "sensitive": false,
-      "declaredAt": "packages/core/cloud/testdata/nodepool/conforming/variables.tf:1",
+      "declaredIn": "packages/core/cloud/testdata/nodepool/conforming/variables.tf",
       "readBy": [
         "fixture"
       ],
@@ -58,7 +58,7 @@
       "kind": "number",
       "required": false,
       "sensitive": false,
-      "declaredAt": "packages/core/cloud/testdata/nodepool/conforming/variables.tf:1",
+      "declaredIn": "packages/core/cloud/testdata/nodepool/conforming/variables.tf",
       "readBy": [
         "fixture"
       ],

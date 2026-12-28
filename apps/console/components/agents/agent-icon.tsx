@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The brand marks of the agent apps (AGT-L2, SPEC §5a "Brand marks"), shared by every surface that
-// names one: the connected-agents board (Settings → Connected agents) and the approvals list and
+// names one: the Agents group on Connectors and the approvals list and
 // decision sheet ("Requested through"). It lives outside both features' folders so neither imports
 // from the other.
 //

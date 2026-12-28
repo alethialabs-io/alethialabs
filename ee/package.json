@@ -12,7 +12,7 @@
   },
   "scripts": {
     "build": "esbuild src/index.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/index.js",
-    "check-types": "tsc -p tsconfig.json --noEmit",
+    "check-types": "tsc -p tsconfig.json --noEmit && node ../scripts/check-sql-date-params.mjs .",
     "test": "vitest run --coverage"
   },
   "peerDependencies": {

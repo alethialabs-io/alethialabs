@@ -61,6 +61,11 @@ export const ACTIONS = [
 	// channels/rules/deliveries vs mutate them.
 	"view_alerts",
 	"manage_alerts",
+	// Acting on a raised alert — acknowledge, snooze, resolve and their Undo — as opposed to
+	// configuring rules and destinations (alerts SPEC D4). Its own action because the people who
+	// answer a page are not the people who decide who gets paged: an operator holds it, a viewer
+	// does not. Costs no migration, for the reason `audit` gives below.
+	"respond_alerts",
 	// Queue an AUDIT job against a project: judge a plan JSON or a set of manifests and write a
 	// signed verify_result into the project's feed.
 	//
@@ -158,6 +163,15 @@ export const ACTIONS = [
 	// A role grant is ONE of the two ways to hold it, and only on an instance with one organization;
 	// see lib/license/manage.ts for why an org role cannot stand for the instance on a multi-org one.
 	"manage",
+	// The organization's limit on verification exceptions (#10095, S4): the longest an exception that
+	// lets a deploy past failing checks may run, 1 to 2160 hours. Granting, renewing and ending one
+	// stay `project:deploy`; this is the bound they all live inside.
+	//
+	// ITS OWN ACTION and OWNER-ONLY by default, like `org:manage_agents`: raising it widens how long
+	// anyone may ship past a failing control, a risk decision for the organization, not a setting an
+	// admin should change in passing. A custom role can carry it. Reading the limit needs `org:view`.
+	// Costs no migration, as for `audit`.
+	"manage_exceptions",
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -174,7 +188,7 @@ export interface PermissionDef {
 /** Which actions are valid on which resource (the matrix). Default-deny: a pair
  *  not listed here is not a permission and can never be granted. */
 const MATRIX: Partial<Record<Resource, readonly Action[]>> = {
-	org: ["view", "edit", "manage_billing", "manage_tokens", "manage_agents"],
+	org: ["view", "edit", "manage_billing", "manage_tokens", "manage_agents", "manage_exceptions"],
 	project: ["view", "create", "edit", "plan", "deploy", "destroy", "audit", "leave_git_mode", "release"],
 	runner: ["view", "create", "edit", "destroy", "deploy", "release"],
 	cloud_identity: ["view", "manage_identities", "test"],
@@ -183,7 +197,7 @@ const MATRIX: Partial<Record<Resource, readonly Action[]>> = {
 	member: ["view", "manage_members"],
 	activity: ["view_activity", "export_activity"],
 	billing: ["manage_billing"],
-	alert: ["view_alerts", "manage_alerts"],
+	alert: ["view_alerts", "manage_alerts", "respond_alerts"],
 	fleet: ["view", "create", "edit", "destroy"],
 	support_case: ["view", "create", "reply", "manage_support"],
 	cluster: ["access_readonly", "access_admin"],
@@ -214,6 +228,8 @@ const DESCRIPTIONS: Partial<Record<PermissionKey, string>> = {
 	// infrastructure keeps running in the customer's cloud. Owner-only for the same reasons.
 	"runner:release":
 		"Release a runner Alethia deployed: Alethia stops managing its infrastructure and destroys nothing, so it keeps running in your cloud",
+	"org:manage_exceptions":
+		"Set the longest a verification exception may let a deploy past failing checks",
 	"license:manage":
 		"See who this instance's license is issued to, check a license and read how to install it",
 };
@@ -233,6 +249,7 @@ const ALL_KEYS = PERMISSIONS.map((p) => p.key);
 /** Keys that fall to the built-in owner role alone, beyond billing: admin is everything else. */
 const OWNER_ONLY_KEYS: readonly PermissionKey[] = [
 	"org:manage_agents",
+	"org:manage_exceptions",
 	"project:leave_git_mode",
 	"project:release",
 	"runner:release",
@@ -256,7 +273,7 @@ export const BUILTIN_ROLE_IDS: Record<BuiltInRole, string> = {
 export const BUILT_IN_ROLE_DESCRIPTIONS: Record<BuiltInRole, string> = {
 	owner: "Full control, including billing and member management.",
 	admin: "Everything except billing, agent policy, the license, taking a project out of git and releasing environments or runners.",
-	operator: "Operate infrastructure (plan/deploy/destroy) and read alerts.",
+	operator: "Operate infrastructure (plan/deploy/destroy), read alerts and respond to them.",
 	viewer: "Read-only access.",
 };
 
@@ -302,7 +319,8 @@ export const BUILT_IN_ROLES: Record<BuiltInRole, PermissionKey[] | "*"> = {
 	// `runner:release`) — each owner-only by default; see their entries in ACTIONS.
 	admin: ALL_KEYS.filter((k) => !k.startsWith("billing:") && !OWNER_ONLY_KEYS.includes(k)),
 	// Operate infrastructure (plan/deploy/destroy + view); not identities/members/billing.
-	// Also read alert config (operators care about ops alerts) but not mutate it, and read +
+	// Also read alert config (operators care about ops alerts) and respond to raised alerts
+	// (acknowledge, snooze, resolve: alerts SPEC D4), but not change the config; and read +
 	// export the org's Activity log (#3932 — the actions are spelled `view_activity` /
 	// `export_activity`, so the `view` selector above never reached them). The `activity`
 	// exclusion in the resource list is kept: it keeps any future activity action that happens
@@ -315,6 +333,7 @@ export const BUILT_IN_ROLES: Record<BuiltInRole, PermissionKey[] | "*"> = {
 			) &&
 				!["cloud_identity", "member", "billing", "activity", "fleet"].includes(p.resource)) ||
 			p.action === "view_alerts" ||
+			p.action === "respond_alerts" ||
 			(p.resource === "activity" && OPERATOR_ACTIVITY_ACTIONS.includes(p.action)) ||
 			(p.resource === "cluster" && OPERATOR_CLUSTER_ACTIONS.includes(p.action)) ||
 			(p.resource === "support_case" && SUPPORT_MEMBER_ACTIONS.includes(p.action)),

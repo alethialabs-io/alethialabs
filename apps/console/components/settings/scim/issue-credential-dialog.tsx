@@ -9,7 +9,7 @@
 // the CLI) inside the dialog. The secret goes straight to the show-once dialog.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
+import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
 import {
 	Dialog,
@@ -19,7 +19,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@repo/ui/dialog";
-import { CircleAlert } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useId, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -64,6 +63,7 @@ export function IssueCredentialDialog({ target, onClose, onIssued }: IssueCreden
 	const days = useWatch({ control: form.control, name: "expiresInDays" });
 
 	const issue = useActionMutation(issueScimCredential, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.scim.key()],
 		form: { instance: form, fields: ["expiresInDays", "scopes"] },
 		onRefusal: (error) => setRefusal(error.message),
@@ -99,11 +99,9 @@ export function IssueCredentialDialog({ target, onClose, onIssued }: IssueCreden
 				</DialogHeader>
 				{refusal ? (
 					// A refusal replaces the form: nothing was issued, and the way on is to revoke one.
-					<Alert variant="destructive">
-						<CircleAlert aria-hidden />
-						<AlertTitle>{t("nothingIssued")}</AlertTitle>
-						<AlertDescription>{refusal}</AlertDescription>
-					</Alert>
+					<Notice tone="problem" raised>
+						{t("nothingIssued")} {refusal}
+					</Notice>
 				) : (
 					<form id="issue-scim-credential" noValidate onSubmit={(e) => void submit(e)} className="grid gap-5">
 						<FormField

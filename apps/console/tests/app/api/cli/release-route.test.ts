@@ -14,6 +14,8 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/alerts/approval-alerts", () => ({ raiseApprovalWaiting: vi.fn(), resolveApprovalWaiting: vi.fn() }));
+
 vi.mock("server-only", () => ({}));
 const db = vi.hoisted(() => ({
 	withActorScope: vi.fn(async (_actor: unknown, fn: (tx: unknown) => unknown) => fn({ tx: true })),

@@ -31,17 +31,8 @@ export interface TokenCreatedDialogProps {
 	onClose: () => void;
 }
 
-/**
- * The pipeline line the dialog suggests. It names a real environment when the token has one it
- * deploys to without approval; otherwise it shows the shape with the flags left to the reader.
- * `alethia project deploy` takes the project and the environment by NAME, and `--yes` because a
- * pipeline cannot answer its question.
- */
-export function pipelineLine(autoApprove: readonly ServiceTokenEnvironmentRef[]): string {
-	const first = autoApprove[0];
-	const target = first ? ` --project ${first.projectName} --env ${first.name}` : "";
-	return `ALETHIA_TOKEN=… alethia project deploy${target} --yes`;
-}
+/** The docs page that shows a pipeline using a service token. */
+export const SERVICE_TOKEN_GUIDE = "/docs/reference/cli/authentication";
 
 /** The "Copy your new token" dialog. */
 export function TokenCreatedDialog({ token, autoApprove, onClose }: TokenCreatedDialogProps) {
@@ -64,12 +55,20 @@ export function TokenCreatedDialog({ token, autoApprove, onClose }: TokenCreated
 							</code>
 							<CopyButton text={token.token} className="shrink-0" />
 						</div>
-						<div className="grid gap-1.5">
-							<span className="text-ui-sm font-medium text-text-primary">{t("usePipeline")}</span>
-							<code className="block rounded-sm border border-border bg-surface-sunken p-2 font-mono text-ui-sm text-text-primary [overflow-wrap:anywhere]">
-								{pipelineLine(autoApprove)}
-							</code>
-						</div>
+						<p className="text-ui-sm text-text-secondary">
+							{t.rich("usePipeline", {
+								docs: (chunks) => (
+									<a
+										href={SERVICE_TOKEN_GUIDE}
+										target="_blank"
+										rel="noopener noreferrer"
+										className="underline underline-offset-2"
+									>
+										{chunks}
+									</a>
+								),
+							})}
+						</p>
 						<RuleList>
 							{autoApprove.length > 0 ? (
 								<li>

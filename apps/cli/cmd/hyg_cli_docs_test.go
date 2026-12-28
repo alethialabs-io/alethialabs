@@ -88,6 +88,8 @@ var docsGroups = map[string]string{
 	"proposal": "proposal",
 	// The instance license of a self-managed instance (#8937): status and check.
 	"license": "license",
+	// Approval requests, read-only (CLI/console parity, 2026-12-26): list and get.
+	"approvals": "approvals",
 }
 
 // docsRepoRoot is the repo root as seen from apps/cli/cmd.
@@ -232,7 +234,7 @@ func docsFencedExamples(page string) []string {
 // docsTokens splits a documented invocation into the tokens a shell would hand the process.
 //
 // strings.Fields is not that splitter, and the difference is not cosmetic: `alethia channels
-// delete "Ops Slack"` is ONE argument, and Fields makes it two, so ValidateArgs rejects a
+// delete "Ops on-call"` is ONE argument, and Fields makes it two, so ValidateArgs rejects a
 // perfectly good example for having an arity the command "does not accept". Every example naming a
 // record by its human name — which is the whole point of not making readers copy ids — hits this.
 //

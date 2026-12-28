@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The feedback system's ledger, read by scripts/check-feedback.mjs (`pnpm check:feedback`, #10094).
+#
+# The rules (the guard's header says exactly what each matches and what it does not):
+#   F1  importing "sonner" outside packages/ui/src/notify.tsx and sonner.tsx. Use `notify`.
+#   F2  a useActionMutation call with no `outcome`, or with `successMessage`.
+#   F3  a toast or notify call whose first argument is a literal, not a catalogue sentence.
+#   F4  a toast duration chosen by the caller, toast.loading, toast.promise.
+#   F5  a banned phrase in the English catalogue ("Something went wrong", "Please", "Failed to",
+#       "We couldn't", "cannot be undone", "Recorded in Activity", a curly apostrophe, an em dash
+#       in an error or toast sentence).
+#   F6  a <Button disabled={…isPending…}> with no `pending` prop.
+#
+# Two kinds of row, as in apps/console/shared-surface-allowlist.yaml:
+#   reason: a DECISION that the matches are correct. There are none at the start.
+#   lifts:  measured DEBT, naming the issue that removes it, quoted because a bare # opens a YAML
+#           comment. `lane:` names the page lane that owns the file when another lane is redesigning
+#           that page (jobs, approvals, evidence, alerts, connectors); that lane pays the debt.
+#
+# `count` is checked exactly, in both directions: more fails (new drift), fewer fails (lower the
+# count; delete the row at zero), and a row for a clean file is stale. A new row, or a count that goes
+# UP, is the thing for review to stop. Each rule's total is derived from the rows and printed by the
+# guard, never stored here: a stored total made two PRs that lowered different rows collide in the
+# merge queue, and a `totals:` block is now refused.
+#
+# The rows were measured on dev 312009095 (2026-12-26), when the guard landed.
+entries:
+  - rule: F1
+    file: apps/console/components/connectors/connectors-page.tsx
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F1
+    file: apps/console/components/connectors/github-app-setup.tsx
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F2
+    file: apps/console/components/connectors/api-key-connection.tsx
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F2
+    file: apps/console/components/connectors/git-bot-credential-section.tsx
+    count: 2
+    lifts: "#10094"
+    lane: connectors
+  - rule: F2
+    file: apps/console/components/connectors/use-connection-test.ts
+    count: 1
+    lifts: "#10094"
+    lane: connectors
+  - rule: F3
+    file: apps/console/components/account/security/sign-in-security.tsx
+    count: 2
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/components/account/security/step-up/step-up-screens.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/components/connectors/github-app-setup.tsx
+    count: 3
+    lifts: "#10094"
+    lane: connectors
+  - rule: F3
+    file: apps/console/components/design-project/canvas/inspector/danger-zone.tsx
+    count: 1
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/components/org/pending-paid-setup.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F3
+    file: apps/console/hooks/use-support-toasts.ts
+    count: 1
+    lifts: "#10094"
+  - rule: F5
+    file: apps/console/i18n/messages/en/alerts.json
+    count: 4
+    lifts: "#10094"
+    lane: alerts
+  - rule: F5
+    file: apps/console/i18n/messages/en/connectors.json
+    count: 3
+    lifts: "#10094"
+    lane: connectors
+  - rule: F5
+    file: apps/console/i18n/messages/en/jobs.json
+    count: 2
+    lifts: "#10094"
+    lane: jobs
+  - rule: F6
+    file: apps/console/components/settings/sso-group-mapping/link-team-dialog.tsx
+    count: 1
+    reason: "Preview again is held still while the link runs; it is not the action that is pending, so motion on it would say the wrong thing (its label is not a dismiss word, so the exemption cannot see it)."

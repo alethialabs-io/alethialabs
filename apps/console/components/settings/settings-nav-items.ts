@@ -13,7 +13,6 @@ import {
 	KeyRound,
 	KeySquare,
 	Network,
-	Plug,
 	ScrollText,
 	Settings2,
 	ShieldCheck,
@@ -71,7 +70,8 @@ export interface SettingsNavItem {
 // Access (grants on this project), and Activity (this project's events); org-wide concerns
 // (Billing/Members/Teams/Roles/SSO) stay org-only. The project order follows this list: General ·
 // Access · Activity. The three agent surfaces (AGT-L2) sit together after Access: Agents (the org's
-// policy), Service tokens and Connected agents. Each is visible to anyone with `org:view`; each page
+// policy) and Service tokens; the third, Connected agents, moved onto Connectors as its Agents group
+// (2026-12-26). Each is visible to anyone with `org:view`; each page
 // decides editability from the PDP's answer, never the nav.
 //
 // ONE instance filter (#6939, design signed off 2026-12-06): Billing where plans are sold and License
@@ -93,7 +93,6 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
 	{ label: "Access", sub: "access", icon: Network, scopes: ["org", "project"] },
 	{ label: "Agents", sub: "agents", icon: Bot, scopes: ["org"] },
 	{ label: "Service tokens", sub: "tokens", icon: KeySquare, scopes: ["org"] },
-	{ label: "Connected agents", sub: "connected", icon: Plug, scopes: ["org"] },
 	{ label: "Single Sign-On", sub: "sso", icon: KeyRound, scopes: ["org"] },
 	{ label: "Classification", sub: "classification", icon: Tags, scopes: ["org"] },
 	{ label: "Activity", sub: "activity", icon: ScrollText, scopes: ["org", "project"] },

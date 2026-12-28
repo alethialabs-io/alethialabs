@@ -110,8 +110,10 @@ describe("PaymentMethodsCard — 3-D Secure return", () => {
 			"/acme/~/settings/billing?setup_intent=seti_1&setup_intent_client_secret=seti_1_secret_x&redirect_status=failed",
 		);
 		renderWithReads(<PaymentMethodsCard />);
-		await waitFor(() => expect(toast.error).toHaveBeenCalledWith(SETUP_FAILED_MESSAGE));
-		expect(await screen.findByRole("dialog", { name: "Add payment method" })).toBeInTheDocument();
+		const dialog = await screen.findByRole("dialog", { name: "Add payment method" });
+		// Said inside the reopened dialog, where the next card goes — not in a toast (#10094).
+		await waitFor(() => expect(dialog).toHaveTextContent(SETUP_FAILED_MESSAGE));
+		expect(toast.error).not.toHaveBeenCalled();
 		expect(screen.getByTestId("stripe-elements")).toHaveAttribute(
 			"data-client-secret",
 			"seti_1_secret_x",

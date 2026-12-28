@@ -15,6 +15,7 @@ import { OrgGeneral } from "@/components/settings/general/org-general";
 import { ProjectGeneral } from "@/components/settings/general/project-general";
 import type { OrgSettings } from "@/lib/org/settings";
 import { orpc } from "@/lib/rpc/client";
+import type { ExceptionPolicyRead } from "@/lib/rpc/procedures/evidence";
 import type { OrgGeneralRead, ProjectGeneral as ProjectGeneralRow } from "@/lib/rpc/procedures/settings";
 
 /** The org the fixtures render. */
@@ -38,6 +39,9 @@ export const MY_APP: ProjectGeneralRow = {
 	canDelete: true,
 };
 
+/** The exception-limit section's read as a member without the permission sees it, at the default. */
+export const EXCEPTION_POLICY: ExceptionPolicyRead = { maxHours: null, capHours: 168, updatedAt: null, canManage: false };
+
 /** A client that never refetches on its own, so what a test seeds is what the page renders. */
 export function seededClient(): QueryClient {
 	return new QueryClient({
@@ -59,6 +63,8 @@ export function renderOrgGeneral(
 	client: QueryClient = seededClient(),
 ) {
 	client.setQueryData(orpc.settings.org.queryKey(), read);
+	// The exception-limit section reads its own policy; a viewer's answer, at the default.
+	client.setQueryData(orpc.evidence.exceptionPolicy.queryKey(), EXCEPTION_POLICY);
 	return mountOrgGeneral(client);
 }
 

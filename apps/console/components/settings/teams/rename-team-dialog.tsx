@@ -74,7 +74,7 @@ export function RenameTeamDialog({
 			viaAuth(() => authClient.organization.updateTeam({ teamId: id, data: { name } })),
 		{
 			invalidates: TEAM_READS,
-			successMessage: t("renamedToast"),
+			outcome: { on: "screen" },
 			closes: onOpenChange,
 			onRefusal: (error) => setRefusal(error.message),
 		},
@@ -139,7 +139,7 @@ export function RenameTeamDialog({
 						>
 							{t("cancel")}
 						</Button>
-						<Button type="submit" size="sm" disabled={rename.isPending} aria-busy={rename.isPending}>
+						<Button type="submit" size="sm" pending={rename.isPending}>
 							{rename.isPending ? t("saving") : t("saveName")}
 						</Button>
 					</DialogFooter>

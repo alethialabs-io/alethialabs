@@ -23,6 +23,7 @@
 import type {
 	AlertSeverity,
 	CloudProvider,
+	EnvironmentStage,
 	ProjectStatus,
 	ServiceBindingFacet,
 	ServiceBindingKind,
@@ -113,6 +114,14 @@ export interface CloudCredentials {
 	// leave them null, so those connections keep working unchanged.
 	s3_access_key?: EncryptedSecret | null;
 	s3_secret_key?: EncryptedSecret | null;
+	// OVHcloud — an OAuth2 service account whose IAM policy is scoped to one Public Cloud project
+	// (#10062). Its client id is `client_id` above; the project it works in is `ovh_project_id` (its
+	// own key, because a GCP project id is a different identifier and `project_id` is how a GCP
+	// connection is recognised); `ovh_endpoint` is the API region (ovh-eu, ovh-ca or ovh-us). The
+	// client secret is stored ENCRYPTED at rest, like `token`. No save path writes these yet.
+	ovh_project_id?: string | null;
+	ovh_endpoint?: string | null;
+	ovh_client_secret?: EncryptedSecret | null;
 	// Self-managed mode (token clouds only): no token is stored in Alethia at all — the
 	// customer's self-hosted runner supplies it from its own environment (HCLOUD_TOKEN,
 	// CIVO_TOKEN, DIGITALOCEAN_ACCESS_TOKEN). The honest zero-trust path for clouds with
@@ -745,6 +754,17 @@ export interface AuditChanges {
 }
 
 /**
+ * `audit_log.changes` for a re-run (Jobs S11, lib/jobs/related.ts). Written when a person re-plans a
+ * project's job from the Jobs page, on the NEW job's row (`component_type` "job", `component_id` the
+ * new job), so the old job can say "re-planned as" and the new one "re-run of".
+ */
+export interface JobRerunAuditChanges extends AuditChanges {
+	event: "job.rerun";
+	/** The job that was re-run. */
+	rerun_of: string;
+}
+
+/**
  * `audit_log.changes` for a kubeconfig mint (#5281; lib/kubeconfig-mint/audit.ts). One row when the
  * mint is REQUESTED (written in the same transaction as the job, so before any credential exists)
  * and one when its sealed result is DELIVERED (written in the same transaction as the read-once
@@ -1130,6 +1150,30 @@ export interface SecurityReport {
 	low: number;
 	report_count: number;
 	scanned: boolean;
+	/**
+	 * The most severe critical and high vulnerabilities, at most 20, one per (vulnerability,
+	 * package, image). Absent from a runner older than the list, and when nothing critical or high
+	 * was found.
+	 */
+	findings?: SecurityFinding[];
+	/** Every such pair before the cap, so "20 of 140" can be said. Absent with `findings`. */
+	findings_total?: number;
+}
+
+/**
+ * One critical or high vulnerability in one running image, as the Trivy scan reported it. Every
+ * string is the scanner's, clipped by the runner. Mirrors the Go `argocd.SecurityFinding`.
+ */
+export interface SecurityFinding {
+	id: string;
+	severity: "CRITICAL" | "HIGH";
+	package: string;
+	installed: string;
+	/** Absent when no fixed version exists. */
+	fixed?: string;
+	title?: string;
+	image: string;
+	workload: string;
 }
 
 // Why a refresh delta was dismissed rather than counted as drift.
@@ -1261,6 +1305,12 @@ export interface VerifyOverrideInput {
 	reason: string;
 	by: string;
 	expiry?: string;
+	/** Who ended the waiver before its expiry (user id), when someone did (Go `EndedBy`). */
+	ended_by?: string;
+	/** When it was ended early, RFC3339 (Go `EndedAt`): from then on it covers nothing. */
+	ended_at?: string;
+	/** The optional reason given for ending it (Go `EndedNote`). */
+	ended_note?: string;
 }
 
 // Mirrors the Go `verify.Receipt` — the per-apply evidence record.
@@ -1417,12 +1467,32 @@ export interface RepoDigest {
 // ── Alerting (dataroom/spec/mvp/25-alerting-notifications.md) ────────────────────────────
 
 // alert_channels.config — non-secret channel settings. The sensitive material
-// (webhook/Slack/RocketChat URL, optional webhook signing secret) lives in the
+// (a destination URL, the webhook signing secrets, a routing key or token) lives in the
 // encrypted `secret` column, never here.
 export interface AlertChannelConfig {
 	// email channel: who receives the alert.
 	recipients?: string[];
+	/**
+	 * email channel: send to a group of members resolved at each send instead of `recipients`.
+	 * `owners_and_admins` is the organization's owners and admins (lib/alerts/recipients.ts), the
+	 * destination the recommended rules use (lib/alerts/recommended.ts).
+	 */
+	audience?: "owners_and_admins";
+	/**
+	 * webhook channel: the body it is sent. `standard` (the default) is Alethia's own versioned body;
+	 * `alertmanager` is Prometheus Alertmanager's webhook body (version 4), for receivers already
+	 * written against it. Both are signed the same way.
+	 */
+	format?: WebhookFormat;
+	/**
+	 * webhook channel: when the previous signing secret stops signing after a rotation (ISO 8601).
+	 * Not a secret — the console shows it, and "End now" clears it with the previous secret.
+	 */
+	signing_overlap_until?: string;
 }
+
+/** The body a webhook destination is sent (AlertChannelConfig.format). */
+export type WebhookFormat = "standard" | "alertmanager";
 
 // alert_rules.match — field-equality narrowing of an event type. Empty = "all
 // events of this type". Compound/boolean expressions are an ee/ capability.
@@ -1432,7 +1502,41 @@ export interface AlertRuleMatch {
 	resource_types?: string[];
 	actions?: string[];
 	min_severity?: AlertSeverity;
+	/** Only events about these environments (by id). Empty or absent = every environment. */
+	environment_ids?: string[];
+	/**
+	 * Only events about environments in these stages. `production` is the production stage;
+	 * `nonprod` is every other stage. An event that names no stage (an org-level signal such as a
+	 * runner or a usage threshold) passes this filter only when it is absent or empty.
+	 */
+	stages?: AlertRuleStage[];
+	/**
+	 * Tell the rule's destinations again while an alert stays open and unacknowledged: `once`
+	 * (default) never repeats; `1h` and `4h` send a reminder at that interval.
+	 */
+	repeat?: AlertRepeat;
+	/**
+	 * Tell chat, email and webhook destinations when the alert resolves. On-call destinations
+	 * (PagerDuty, incident.io) are always told, because their incident must close.
+	 */
+	notify_on_resolve?: boolean;
 }
+
+/** The stage filter of a rule: the production stage, or every other stage. */
+export type AlertRuleStage = "production" | "nonprod";
+
+/** How often a rule reminds its destinations about an open, unacknowledged alert. */
+export type AlertRepeat = "once" | "1h" | "4h";
+
+/**
+ * Why an alert was resolved (alerts.resolved_reason): the condition ended on its own (`auto`), it
+ * ran out unanswered (`expired`, an approval nobody decided), a person resolved it (`person`), or
+ * the rule that opened it was changed or deleted (`rule_changed`).
+ */
+export type AlertResolvedReason = "auto" | "expired" | "person" | "rule_changed";
+
+/** How one delivery attempt ended (alert_delivery_attempts.outcome). */
+export type AlertDeliveryAttemptOutcome = "sent" | "failed";
 
 // alert_deliveries.context — the rendered event payload captured at emit time, so
 // a delivery is replayable and the Activity view is self-describing. Fields are
@@ -1453,9 +1557,47 @@ export interface AlertEventContext {
 	project_id?: string;
 	// connector source
 	connector_slug?: string;
+	// The environment a job, drift or cluster event is about, and its stage.
+	environment_id?: string;
+	environment_stage?: EnvironmentStage;
+	// The specific thing the event is about, when it is one of these.
+	cluster_id?: string;
+	runner_id?: string;
+	connection_id?: string;
+	approval_id?: string;
+	promotion_id?: string;
 	// deep link into the console
 	link?: string;
+	/**
+	 * A stable identity for the condition this event reports (for example
+	 * `audit-stream:<destination id>`). On-call destinations use it as their dedup key, so a
+	 * repeat updates one incident and a `resolved` event closes it.
+	 */
+	subject_key?: string;
+	/**
+	 * The alert this delivery tells about (alerts.id), set by the pipeline, never by an emit site.
+	 * On-call destinations prefer it as their dedup key: one alert is one incident.
+	 */
+	alert_id?: string;
+	/**
+	 * True when this event reports that the condition named by `subject_key` has ended. PagerDuty
+	 * then sends `resolve` for that dedup key instead of opening an incident, and incident.io sends
+	 * `status: "resolved"`.
+	 */
+	resolved?: boolean;
+	/**
+	 * True when this alert was not raised by an event but found already true when its rule was turned
+	 * on (lib/alerts/catch-up.ts). The alert's timeline says so; the condition itself is real.
+	 */
+	caught_up?: boolean;
 }
+
+/**
+ * Why a destination was switched off by Alethia rather than by its owner (alert_channels.retired_reason):
+ * its type is no longer offered (Slack, Rocket.Chat, Discord), or it is a Microsoft Teams destination
+ * still pointing at an Office 365 connector URL, which Microsoft retired in May 2026.
+ */
+export type AlertChannelRetiredReason = "type_removed" | "teams_connector_url";
 
 // email_suppression.detail — the salient bits of the SES bounce/complaint
 // notification that produced the suppression, kept for audit/debugging.

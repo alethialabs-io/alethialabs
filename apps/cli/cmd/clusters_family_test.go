@@ -410,3 +410,29 @@ func TestKubeExecClouds_FollowsTheOfferedSet(t *testing.T) {
 		t.Errorf("every offered cloud is listed as issuing tokens (%v of %v); a certificate cloud is missing from the exception set", names, offered)
 	}
 }
+
+// TestClusterGet_ReportsTheClustersOwnPlacement: `cluster get` prints the environment and region
+// the server reports for THAT cluster (its own placement, apps/console/lib/cli/cluster-placement.ts),
+// never one borrowed from a sibling cluster of the same project.
+func TestClusterGet_ReportsTheClustersOwnPlacement(t *testing.T) {
+	env := newKCEnv(t)
+	env.console.clusters = []map[string]any{
+		{"id": kcClusterID, "cluster_name": "web-production", "project_name": "web", "environment": "production", "region": "eu-central-1", "status": "ACTIVE"},
+		{"id": kcOtherID, "cluster_name": "web-staging", "project_name": "web", "environment": "staging", "region": "us-east-2", "status": "ACTIVE"},
+	}
+	stdout, stderr, code := env.runCode("cluster", "get", "web-staging", "-o", "json", "--no-input")
+	if code != 0 {
+		t.Fatalf("get: exit %d\n%s", code, stderr)
+	}
+	var one struct {
+		ID          string `json:"id"`
+		Environment string `json:"environment"`
+		Region      string `json:"region"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &one); err != nil {
+		t.Fatalf("cluster get -o json: %v\n%s", err, stdout)
+	}
+	if one.ID != kcOtherID || one.Environment != "staging" || one.Region != "us-east-2" {
+		t.Errorf("cluster get reported %+v, want the staging cluster's own environment and region", one)
+	}
+}

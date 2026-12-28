@@ -14,6 +14,10 @@
 #
 # Usage: scripts/e2e/commit-proof.sh <run_id> <cloud>
 #
+# .github/workflows/e2e-proof-pr.yml now runs this (strict, below) for every
+# green leg of a finished nightly, through scripts/e2e/auto-commit-proofs.sh. By hand it is for a
+# leg the bot refused or skipped — a red leg, an integrity override, a run of a feature branch.
+#
 # A `templates` row (#4113) additionally splits the bundle's templates-summary.json into ONE proof
 # directory PER STARTER TEMPLATE — demos/proofs/templates/{apps,chart,ai}/<stamp>/ — each holding that
 # template's own verdict, commit and Applications, beside a copy of the run's provision-summary.json
@@ -23,6 +27,20 @@
 #
 # Run it once PER CLOUD of a multi-cloud nightly: each call commits that leg's bundle, carries its
 # post-teardown verification receipt into it when the run has one, and appends that leg's row.
+#
+# STRICT MODE (`ALETHIA_PROOF_STRICT=1`) is what .github/workflows/e2e-proof-pr.yml runs, with no
+# human reading the output before the PR queues. Every soft path above becomes a refusal, and every
+# check runs BEFORE anything is written:
+#   - the row's verdict must be PASS and the bundle's `outcome` must be `success`;
+#   - the bundle must not be quarantined, must hold only regular files, and must weigh under
+#     ALETHIA_PROOF_MAX_KB (default 2048 — the largest committed bundle is ~1 MB);
+#   - demos/proofs/scrub.sh's tripwire (`assert_grep_clean`) must pass over it;
+#   - the post-teardown receipt must exist and say CLEAN — the manual path only reports it;
+#   - ALETHIA_ACCEPT_UNMEASURED is refused: an override is a human's call, never a bot's.
+#
+# IN BOTH MODES the row's `git sha` is the one the bundle says the run executed. The rollup job takes
+# `git rev-parse HEAD` on its own checkout, so a merge landing between leg and rollup puts a commit
+# in the row that the run never executed, and programme-rollup.mjs then fails on it (#2718).
 #
 # It is deliberately NOT idempotent-by-guessing: every ambiguity (no bundle carrying this run's
 # run_tag, more than one, no row naming this leg's artifact, more than one, a bundle or row already
@@ -133,6 +151,36 @@ committed_ref="\`demos/proofs/${cloud}/${stamp}\`"
 # (The row was SELECTED by containing the artifact reference, so it always has one to rewrite.)
 row="${row//$artifact_ref/$committed_ref}"
 
+# The row's sha becomes the commit the bundle says the run executed (see the header). Only a real
+# short sha replaces it; `unknown` or an empty field leaves the row as written.
+bundle_sha="$(jq -r '.git_sha // empty' "$src/provision-summary.json")"
+row_sha="$(printf '%s' "$row" | awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $3); print $3}')"
+if [[ "$bundle_sha" =~ ^[0-9a-f]{7,40}$ ]] && [[ "$row_sha" != "$bundle_sha"* ]] && [[ "$bundle_sha" != "$row_sha"* ]]; then
+  echo "commit-proof: the row names ${row_sha}, but the bundle says the run executed ${bundle_sha} — recording ${bundle_sha}" >&2
+  row="$(printf '%s' "$row" | awk -F'|' -v s=" ${bundle_sha} " 'BEGIN { OFS = "|" } { $3 = s; print }')"
+fi
+
+# ── STRICT MODE: the checks a human would otherwise make by reading this script's output. ──
+strict="${ALETHIA_PROOF_STRICT:-}"
+refuse() { echo "commit-proof: REFUSED (strict): $*" >&2; exit 1; }
+if [ -n "$strict" ]; then
+  verdict="$(printf '%s' "$row" | awk -F'|' '{v = $6; gsub(/[* \t]/, "", v); print v}')"
+  [ "$verdict" = "PASS" ] || refuse "the ledger row's verdict is '${verdict}', not PASS — only a green leg is committed automatically"
+  outcome="$(jq -r '.outcome // empty' "$src/provision-summary.json")"
+  [ "$outcome" = "success" ] || refuse "the bundle's outcome is '${outcome:-absent}', not success"
+  [ "$(jq -r '.quarantined // false' "$src/provision-summary.json")" != "true" ] || refuse "the bundle is QUARANTINED by the scrub tripwire at capture"
+  [ -z "${ALETHIA_ACCEPT_UNMEASURED:-}" ] || refuse "ALETHIA_ACCEPT_UNMEASURED is set; an integrity override is a human's decision"
+  odd="$(find "$src" ! -type f ! -type d | head -5)"
+  [ -z "$odd" ] || refuse "the bundle holds something that is not a regular file: ${odd//$'\n'/, }"
+  max_kb="${ALETHIA_PROOF_MAX_KB:-2048}"
+  kb="$(du -sk "$src" | awk '{print $1}')"
+  [ "$kb" -le "$max_kb" ] || refuse "the bundle weighs ${kb} KB, over the ${max_kb} KB bound"
+  # shellcheck source=/dev/null
+  source "$root/demos/proofs/scrub.sh"
+  declare -F assert_grep_clean >/dev/null || refuse "demos/proofs/scrub.sh defines no assert_grep_clean — the tripwire cannot run"
+  assert_grep_clean "$src" >&2 || refuse "the scrub tripwire flagged the bundle (keys above); rotate anything real, then commit by hand"
+fi
+
 # ── INTEGRITY GATE (#3281). The ledger row and the committed path are what PROGRAMME.md counts,
 #    and neither looks inside the bundle. A hetzner/addons run that drove 22 Applications to
 #    Healthy+Synced shipped a bundle recording `argocd_assert_outcome: unmeasured`, and the cell
@@ -171,6 +219,25 @@ if [ -n "$integrity_reason" ]; then
     *) echo "commit-proof: the row already carries a note; not overwriting it. Add the override reason by hand:" >&2
        echo "  $integrity_reason" >&2 ;;
   esac
+fi
+
+# ── TEARDOWN EVIDENCE. The post-teardown verification receipt (#4398) is a SEPARATE artifact, and
+#    like every artifact it expires in 30 days. Carried verbatim into the bundle it becomes the only
+#    durable record of whether this run left anything behind. On the manual path it is not a gate on
+#    the row — the row claims provisioning, and a measured leak is filed by the rollup as its own
+#    issue — so a missing or non-CLEAN receipt is REPORTED, never hidden and never refused. In strict
+#    mode nobody reads that report before the PR queues, so anything but CLEAN refuses.
+#    Fetched here, BEFORE anything is written, so a strict refusal leaves the tree as it was.
+teardown_json=""
+if [ -n "$teardown_id" ]; then
+  gh api "repos/$repo/actions/artifacts/$teardown_id/zip" > "$tmp/teardown.zip"
+  unzip -oq "$tmp/teardown.zip" -d "$tmp/teardown"
+  if [ -f "$tmp/teardown/teardown-verify.json" ]; then teardown_json="$tmp/teardown/teardown-verify.json"; fi
+fi
+if [ -n "$strict" ]; then
+  [ -n "$teardown_json" ] || refuse "no teardown-verify.json in e2e-teardown-verify-${cloud}-${run_id} — teardown is not verified"
+  td_verdict="$(jq -r '.verdict // empty' "$teardown_json")"
+  [ "$td_verdict" = "CLEAN" ] || refuse "teardown-verify says '${td_verdict:-nothing}', not CLEAN: $(jq -r '.reason // ""' "$teardown_json")"
 fi
 
 # ── STARTER TEMPLATES (#4113): decide every per-template directory BEFORE writing anything, so a
@@ -213,20 +280,11 @@ for t in "${templates_pass[@]+"${templates_pass[@]}"}"; do
   echo "commit-proof: filed demos/proofs/templates/$t/$stamp ($(jq -r '"\(.commit[0:12]) · \(.applications | length) Application(s)"' "$tdir/template-summary.json"))"
 done
 
-# ── TEARDOWN EVIDENCE. The post-teardown verification receipt (#4398) is a SEPARATE artifact, and
-#    like every artifact it expires in 30 days. Carried verbatim into the bundle it becomes the only
-#    durable record of whether this run left anything behind. It is not a gate on the row — the
-#    row claims provisioning, and a measured leak is filed by the rollup as its own issue — so a
-#    missing or non-CLEAN receipt is REPORTED, never hidden and never refused.
-if [ -n "$teardown_id" ]; then
-  gh api "repos/$repo/actions/artifacts/$teardown_id/zip" > "$tmp/teardown.zip"
-  unzip -oq "$tmp/teardown.zip" -d "$tmp/teardown"
-  if [ -f "$tmp/teardown/teardown-verify.json" ]; then
-    cp "$tmp/teardown/teardown-verify.json" "$dest/$stamp/teardown-verify.json"
-    echo "commit-proof: teardown-verify: $(jq -r '"\(.verdict) — \(.reason); unverifiable=\(.unverifiable|length) unattributable=\(.unattributable|join(",") | if .=="" then "none" else . end)"' "$dest/$stamp/teardown-verify.json")"
-  else
-    echo "commit-proof: WARNING: e2e-teardown-verify-${cloud}-${run_id} holds no teardown-verify.json — teardown is NOT verified for this bundle" >&2
-  fi
+if [ -n "$teardown_json" ]; then
+  cp "$teardown_json" "$dest/$stamp/teardown-verify.json"
+  echo "commit-proof: teardown-verify: $(jq -r '"\(.verdict) — \(.reason); unverifiable=\(.unverifiable|length) unattributable=\(.unattributable|join(",") | if .=="" then "none" else . end)"' "$dest/$stamp/teardown-verify.json")"
+elif [ -n "$teardown_id" ]; then
+  echo "commit-proof: WARNING: e2e-teardown-verify-${cloud}-${run_id} holds no teardown-verify.json — teardown is NOT verified for this bundle" >&2
 else
   echo "commit-proof: WARNING: no e2e-teardown-verify-${cloud}-${run_id} artifact — teardown is NOT verified for this bundle" >&2
 fi

@@ -1,139 +1,120 @@
-# AWS Elasticache Redis Terraform Module
+<!--
+SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+SPDX-License-Identifier: AGPL-3.0-only
+-->
 
-AWS Elasticache Redis Terraform module. Based on:
+# modules/redis
 
-- CloudPosse Elasticache Redis cluster module: https://registry.terraform.io/modules/cloudposse/elasticache-redis/aws/latest
+Creates one ElastiCache replication group running Redis, through
+`cloudposse/elasticache-redis/aws` (pinned to 2.0.0), behind a security group of its own and
+encrypted with a key of its own. Access is role based: a switched-off user named `default`, one
+password user whose credentials are stored in Secrets Manager (`lgallard/secrets-manager/aws`,
+pinned to 0.6.2) under a second key, and optionally IAM-authenticated tenant users with a connect
+policy each. The slow log and the engine log go to CloudWatch Logs, or to Kinesis Data Firehose and
+S3.
 
-## Usage
+The root calls it as `module.elasticache[0]` when `create_elasticache_redis` is true. Both upstream
+module calls hold resources at addresses the upstream modules choose, so their sources and versions
+are part of the state layout.
 
-Use this module by adding a `module` configuration block, setting the `source` parameter to this repository, updating the `local_module_name` and `module_version`, then defining values for the environment variables in .tfvars files:
+| File | Holds |
+|---|---|
+| `locals.tf` | the short-code table, the name stem and every name composed from it, the log delivery entries |
+| `network.tf` | the security group |
+| `cache.tf` | the cache key and the replication group |
+| `redis-authnz.tf` | the users, the user group, the pause, every user group association, tenant IAM |
+| `secret.tf` | the password, the secret key and the credential secret |
+| `logging.tf` | the log group and the Firehose path |
 
-```hcl
-module "local_module_name" {
-    
-  source  = "git::git@gitlab.alethia.com:rnd/app-platform/iac-modules/aws-elasticache-redis"
-  version = "<latest_version>" # e.g "1.0.1"
+## Names
 
-  aws_region                 = var.aws_region
-  environment                = var.environment
-  product_name               = var.product_name
+The four identifiers `redis_name` (replication group id), `redis_user_name` (password user id and
+name, and the secret's name), `redis_user_group_name` and `redis_default_user_id` are derived by
+the caller and used as given; the root derives them in `checks_naming.tf`.
 
-  vpc_id                     = var.vpc_id
-  subnet_ids                 = var.subnet_ids
-  cluster_size               = var.redis_cluster_size
-  instance_type              = var.redis_instance_type
-  automatic_failover_enabled = var.redis_automatic_failover_enabled
-  engine_version             = var.redis_engine_version
-  family                     = var.redis_family
-  allowed_cidr_blocks        = var.redis_allowed_cidr_blocks
-  allowed_security_group_ids = var.redis_allowed_security_group_ids
-  s3_log_bucket_name         = aws_s3_bucket.engine_logs.id
+Everything else is composed from the stem `<region code>-<environment>-<product_name>`, for example
+`ue1-production-demo`. The region code comes from `aws_region_code` when given (the root passes its
+own), otherwise from the table in `locals.tf`; a region with no code stops the plan. The root's
+derivation uses the same stem, so it must not change.
 
-  redis_tenants               = var.redis_tenants
+| Thing | Name |
+|---|---|
+| Security group | `<stem>-redis-cluster` |
+| Replication group description | `Redis instance <stem>`, unless `description` is set |
+| Subnet group (created upstream) | `alethia-<region code>-<environment>-<product_name>` |
+| Parameter group (created upstream) | the subnet group's name, a dash, `family` with dots turned into dashes |
+| Default user | id `redis_default_user_id`, name `aws_elasticache_user_name` (`default`) |
+| Tenant user | id and name = the tenant key |
+| Tenant policy | `<redis_name>-tenant-<tenant>-policy` |
+| Log group | `/aws/redis/redis-<stem>` |
+| Firehose role, S3 policy, stream | `role-<stem>`, `policy-firehose-s3-<stem>`, `firehose-<stem>` |
 
-}
+The replication group id, the users' ids and names, the user group id, the subnet group and
+parameter group names, the security group's description and the secret's name are fixed when each
+is created: a different value replaces it.
 
-```
+## Replication group
 
-**NOTE**:
+Node type `instance_type`, `cluster_size` nodes (or `cluster_mode_num_node_groups` shards of
+`cluster_mode_replicas_per_node_group` replicas in cluster mode), Multi-AZ and automatic failover
+from their inputs, engine `redis` at `engine_version`, a parameter group of `family` with
+`parameter`, on `port`, in the subnet group created from `subnet_ids` (or the existing
+`elasticache_subnet_group_name`; one of the two is required). Encrypted at rest with the cache key
+and in transit, with no auth token: clients authenticate as a user of the module's user group.
+Changes apply immediately. `snapshot_retention_limit` defaults to 0, which takes no automatic
+snapshots. The upstream module creates no security group of its own; the replication group gets
+the module's group plus `additional_security_group_ids_to_associate`.
 
-## Requirements
+## Security group
 
-| Name | Version |
-|------|---------|
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.1.9 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 4.0 |
+TCP `port` from `allowed_cidr_blocks` and, as a second rule, from `allowed_security_group_ids`;
+each rule exists only when its list is non-empty. No egress rule is declared. The rules are inline,
+so the group owns all of its rules. The root always adds the VPC's own range.
 
-## Providers
+## Users, user group and secret
 
-| Name | Version |
-|------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 4.0 |
+- The default user is switched off (`aws_elasticache_user_permission`, default `off -@all`) and
+  needs no password. ElastiCache refuses a user group without a user named `default`, so a created
+  default user must have that name; with `aws_existing_default_user` the module creates none and
+  puts `redis_default_user_id` in the group as it is.
+- The password user has `redis_user_access_string` (default `on ~* +@all`: every key and every
+  command) and a 20-character password whose special characters come from `!&#^<>-`. The password
+  is generated once, never rotated, and kept in the state and in the secret.
+- Each tenant in `redis_tenants` is a user with the tenant's access string that authenticates
+  through IAM. With `attach_policy_to_tenant_roles` (default) it also gets a policy allowing
+  `elasticache:Connect` on the replication group as that user, attached to its `role_name`.
+- The user group is created holding only the default user; associations add the others, one at a
+  time after a pause behind the replication group (`packages/core/cloud/aws_redis_user_group_chain_test.go`
+  holds them to that chain). The tenant associations are the last link and run concurrently with
+  each other, so the root does not pass `redis_tenants`.
+- The secret is named after the password user, holds JSON with `username` and `password`, is
+  encrypted with the secret key (rotating, its policy delegating to IAM in the caller's account),
+  and has a recovery window of 0.
 
-## Modules
+## Logging
 
-| Name | Source | Version |
-|------|--------|---------|
-| <a name="module_redis"></a> [redis](#module\_redis) | cloudposse/elasticache-redis/aws | 0.52.0 |
-
-## Resources
-
-| Name | Type |
-|------|------|
-| [aws_cloudwatch_log_group.redis](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
-| [aws_elasticache_user.default_user](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elasticache_user) | resource |
-| [aws_elasticache_user.iam_tenants](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elasticache_user) | resource |
-| [aws_elasticache_user_group.redis_tenants](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elasticache_user_group) | resource |
-| [aws_elasticache_user_group_association.redis_associate_users_to_tenants_group](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/elasticache_user_group_association) | resource |
-| [aws_iam_policy.redis_authnz_policies](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy) | resource |
-| [aws_iam_policy.s3_firehose_policy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy) | resource |
-| [aws_iam_role.firehose_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
-| [aws_iam_role_policy_attachment.attach_s3_policy_to_firehose_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
-| [aws_iam_role_policy_attachment.redis_attach_to_tenant](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
-| [aws_kinesis_firehose_delivery_stream.redis](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kinesis_firehose_delivery_stream) | resource |
-| [aws_kms_key.redis](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kms_key) | resource |
-| [aws_security_group.redis_cluster_sg](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
-| [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
-| [aws_iam_policy_document.firehose_s3_policy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
-| [aws_iam_policy_document.redis_authnz_policy_documents](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
-| [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
-| [aws_s3_bucket.engine_logs](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/s3_bucket) | data source |
-
-## Inputs
-
-| Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
-| <a name="input_additional_security_group_ids_to_associate"></a> [additional\_security\_group\_ids\_to\_associate](#input\_additional\_security\_group\_ids\_to\_associate) | A list of IDs of additional security groups to associate with created Elasticache Redis resource. Must provide all the required access | `list(string)` | `[]` | no |
-| <a name="input_allowed_cidr_blocks"></a> [allowed\_cidr\_blocks](#input\_allowed\_cidr\_blocks) | List of CIDRs allowed by the security group | `list(any)` | n/a | yes |
-| <a name="input_allowed_security_group_ids"></a> [allowed\_security\_group\_ids](#input\_allowed\_security\_group\_ids) | A list of IDs of Security Groups to allow access to the security group created by this module on Redis port. | `list(string)` | `[]` | no |
-| <a name="input_at_rest_encryption_enabled"></a> [at\_rest\_encryption\_enabled](#input\_at\_rest\_encryption\_enabled) | Enable encryption at rest | `bool` | `true` | no |
-| <a name="input_attach_policy_to_tenant_roles"></a> [attach\_policy\_to\_tenant\_roles](#input\_attach\_policy\_to\_tenant\_roles) | Attach needed authorization policy to tenant role. 'role\_name' has to be provided in redis\_tenants map | `bool` | `true` | no |
-| <a name="input_automatic_failover_enabled"></a> [automatic\_failover\_enabled](#input\_automatic\_failover\_enabled) | Automatic failover (Not available for T1/T2 instances) | `bool` | `true` | no |
-| <a name="input_aws_elasticache_user_name"></a> [aws\_elasticache\_user\_name](#input\_aws\_elasticache\_user\_name) | Username for the default user. Its mandatory to have at least one default user. Change this only if you already have the default user created by other means | `string` | `"default"` | no |
-| <a name="input_aws_elasticache_user_permission"></a> [aws\_elasticache\_user\_permission](#input\_aws\_elasticache\_user\_permission) | Permissions (access\_string) for the default user | `string` | `"off -@all"` | no |
-| <a name="input_aws_existing_default_user"></a> [aws\_existing\_default\_user](#input\_aws\_existing\_default\_user) | Is there an existing default user | `bool` | `false` | no |
-| <a name="input_aws_region"></a> [aws\_region](#input\_aws\_region) | AWS region to deploy to | `string` | n/a | yes |
-| <a name="input_cloudwatch_log_group_retention_in_days"></a> [cloudwatch\_log\_group\_retention\_in\_days](#input\_cloudwatch\_log\_group\_retention\_in\_days) | Specifies the number of days you want to retain log events in the log group | `number` | `0` | no |
-| <a name="input_cloudwatch_logs_enabled"></a> [cloudwatch\_logs\_enabled](#input\_cloudwatch\_logs\_enabled) | Indicates whether you want to enable or disable streaming Redis logs to Cloudwatch Logs.<br>If default 'opinionated' logging is in use, this parameter takes precedence over 'firehose\_logs\_enabled'<br>in case is set to true and log will be shipped to CloudWatch Logs. | `bool` | `true` | no |
-| <a name="input_cluster_mode_enabled"></a> [cluster\_mode\_enabled](#input\_cluster\_mode\_enabled) | Flag to enable/disable creation of a native redis cluster. automatic\_failover\_enabled must be set to true. Only 1 cluster\_mode block is allowed | `bool` | `true` | no |
-| <a name="input_cluster_mode_num_node_groups"></a> [cluster\_mode\_num\_node\_groups](#input\_cluster\_mode\_num\_node\_groups) | Number of node groups (shards) for this Redis replication group. Changing this number will trigger an online resizing operation before other settings modifications | `number` | `1` | no |
-| <a name="input_cluster_mode_replicas_per_node_group"></a> [cluster\_mode\_replicas\_per\_node\_group](#input\_cluster\_mode\_replicas\_per\_node\_group) | Number of replica nodes in each node group. Valid values are 0 to 5. Changing this number will force a new resource | `number` | `1` | no |
-| <a name="input_cluster_size"></a> [cluster\_size](#input\_cluster\_size) | Number of nodes in cluster. Ignored when cluster\_mode\_enabled == true | `number` | `1` | no |
-| <a name="input_description"></a> [description](#input\_description) | Elastic cache instance description | `string` | `""` | no |
-| <a name="input_elasticache_subnet_group_name"></a> [elasticache\_subnet\_group\_name](#input\_elasticache\_subnet\_group\_name) | Subnet group name for the ElastiCache instance | `string` | `""` | no |
-| <a name="input_engine_version"></a> [engine\_version](#input\_engine\_version) | Redis engine version | `string` | `"7.0"` | no |
-| <a name="input_environment"></a> [environment](#input\_environment) | Environment in which resources are deployed | `string` | n/a | yes |
-| <a name="input_family"></a> [family](#input\_family) | Redis family | `string` | `"redis7"` | no |
-| <a name="input_firehose_logs_enabled"></a> [firehose\_logs\_enabled](#input\_firehose\_logs\_enabled) | Indicates whether you want to enable or disable streaming Redis logs to kinesis firehose.<br>If default 'opinionated' logging is in use, parameter 'cloudwatch\_logs\_enabled' if set to true takes precedence<br>and logs will be shipped to CloudWatch Logs. | `bool` | `false` | no |
-| <a name="input_instance_type"></a> [instance\_type](#input\_instance\_type) | Elastic cache instance type | `string` | `"cache.t3.micro"` | no |
-| <a name="input_log_delivery_configuration"></a> [log\_delivery\_configuration](#input\_log\_delivery\_configuration) | The log\_delivery\_configuration block allows the streaming of Redis SLOWLOG or Redis Engine Log<br>to CloudWatch Logs or Kinesis Data Firehose. Max of 2 blocks.<br>Not specifying this variable is equivalent to use default 'Opinionated' Logging provided by this module.<br>Specifying this variable will disable the default 'opinionated' logging provided by this module.<br>CloudWatch Logs or Kinesis Data Firehose needed resources have to be provided by end user. | `list(map(any))` | `[]` | no |
-| <a name="input_log_format"></a> [log\_format](#input\_log\_format) | Format type for Redis logs in  default 'opinionated' logging. One of 'text' or 'json' | `string` | `"text"` | no |
-| <a name="input_multi_az_enabled"></a> [multi\_az\_enabled](#input\_multi\_az\_enabled) | Multi AZ (Automatic Failover must also be enabled. If Cluster Mode is enabled, Multi AZ is on by default, and this setting is ignored) | `bool` | `true` | no |
-| <a name="input_parameter"></a> [parameter](#input\_parameter) | A list of Redis parameters to apply. Note that parameters may differ from one Redis family to another | <pre>list(object({<br>    name  = string<br>    value = string<br>  }))</pre> | `[]` | no |
-| <a name="input_parameter_group_description"></a> [parameter\_group\_description](#input\_parameter\_group\_description) | Managed by Terraform | `string` | `null` | no |
-| <a name="input_port"></a> [port](#input\_port) | Redis port | `number` | `6379` | no |
-| <a name="input_product_name"></a> [product\_name](#input\_product\_name) | Bango platform instance (same as provided tag in default\_tags) | `string` | n/a | yes |
-| <a name="input_redis_tenants"></a> [redis\_tenants](#input\_redis\_tenants) | List of tenants and relevant specs for this Redis cluster | <pre>map(object({<br>    access_string = string<br>    role_name     = string<br>  }))</pre> | `{}` | no |
-| <a name="input_s3_log_bucket_name"></a> [s3\_log\_bucket\_name](#input\_s3\_log\_bucket\_name) | Name of the S3 bucket to deliver logs to in default 'opinionated' logging.<br>Needed if `s3_logs_enabled` or `firehose_logs_enabled` are set to `true` | `string` | `""` | no |
-| <a name="input_s3_logs_enabled"></a> [s3\_logs\_enabled](#input\_s3\_logs\_enabled) | Indicates whether you want to stream Redis logs to S3 in default 'opinionated' logging.<br>This is requiring 'firehose\_logs\_enabled' to be set to true as well. | `bool` | `false` | no |
-| <a name="input_s3_logs_prefix"></a> [s3\_logs\_prefix](#input\_s3\_logs\_prefix) | Prefix to prepend to the S3 folder name logs are delivered to in default 'opinionated' logging | `string` | `""` | no |
-| <a name="input_subnet_ids"></a> [subnet\_ids](#input\_subnet\_ids) | Subnet IDs to use for this Elasticache Redis deployment | `list(string)` | `[]` | no |
-| <a name="input_transit_encryption_enabled"></a> [transit\_encryption\_enabled](#input\_transit\_encryption\_enabled) | Set true to enable encryption in transit. Forced true if var.auth\_token is set | `bool` | `true` | no |
-| <a name="input_vpc_id"></a> [vpc\_id](#input\_vpc\_id) | VPC to be used by Elasticache Redis cluster | `string` | n/a | yes |
+- `cloudwatch_logs_enabled` (default true): a log group keeping events for
+  `cloudwatch_log_group_retention_in_days` (default 0, forever) receives both logs in `log_format`.
+- Otherwise `firehose_logs_enabled`: both logs go to a Firehose stream that writes to the existing
+  bucket `s3_log_bucket_name` under `s3_logs_prefix` (default
+  `elasticachelogs/AWSLogs/<account id>/RedisLogs/<region>/`). Firehose needs `s3_logs_enabled` and
+  the bucket name, and `s3_logs_enabled` needs Firehose; anything else stops the plan.
+- A non-empty `log_delivery_configuration` is passed to the replication group in place of the
+  module's own entries.
 
 ## Outputs
 
-| Name | Description |
-|------|-------------|
-| <a name="output_redis_engine_version_actual"></a> [redis\_engine\_version\_actual](#output\_redis\_engine\_version\_actual) | The running version of the cache engine |
-| <a name="output_redis_host"></a> [redis\_host](#output\_redis\_host) | Redis hostname |
-| <a name="output_redis_member_clusters"></a> [redis\_member\_clusters](#output\_redis\_member\_clusters) | Redis cluster members |
-| <a name="output_redis_policy_documents_for_tenants"></a> [redis\_policy\_documents\_for\_tenants](#output\_redis\_policy\_documents\_for\_tenants) | Policy documents for Redis tenants |
-| <a name="output_redis_port"></a> [redis\_port](#output\_redis\_port) | Redis port |
-| <a name="output_redis_primary_endpoint_address"></a> [redis\_primary\_endpoint\_address](#output\_redis\_primary\_endpoint\_address) | Redis primary or configuration endpoint, whichever is appropriate for the given cluster mode |
-| <a name="output_redis_reader_endpoint_address"></a> [redis\_reader\_endpoint\_address](#output\_redis\_reader\_endpoint\_address) | The address of the endpoint for the reader node in the replication group, if the cluster mode is disabled. |
-| <a name="output_redis_replication_group_arn"></a> [redis\_replication\_group\_arn](#output\_redis\_replication\_group\_arn) | Elasticache Redis replication Group ARN |
-| <a name="output_redis_replication_group_cluster_name"></a> [redis\_replication\_group\_cluster\_name](#output\_redis\_replication\_group\_cluster\_name) | Elasticache Redis cluster name |
-| <a name="output_redis_security_group_id"></a> [redis\_security\_group\_id](#output\_redis\_security\_group\_id) | The ID of the created security group |
-| <a name="output_redis_security_group_name"></a> [redis\_security\_group\_name](#output\_redis\_security\_group\_name) | The name of the created security group |
+| Output | Value |
+|---|---|
+| `redis_primary_endpoint_address` | configuration endpoint in cluster mode, primary endpoint otherwise |
+| `redis_reader_endpoint_address` | reader endpoint, or the primary when there is none |
+| `redis_port` | port |
+| `redis_replication_group_arn`, `redis_replication_group_cluster_name` | ARN and id of the replication group |
+| `redis_member_clusters`, `redis_engine_version_actual`, `redis_host` | as the upstream module reports them |
+| `redis_security_group_id`, `redis_security_group_name` | the module's security group |
+| `redis_policy_documents_for_tenants` | each tenant's connect policy JSON, keyed by tenant |
+| `redis_user_name` | the password user's name |
+| `redis_secret_name`, `redis_secret_arn` | the credential secret |
+| `redis_secret_kms_key_arn` | the key a reader of the secret needs to decrypt with |
 
+The password itself is never an output.

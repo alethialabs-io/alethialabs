@@ -153,7 +153,7 @@ const UNITS: Readonly<Record<DateLocale, { min: string; h: string; m: string; s:
 };
 
 /** How much of a timestamp to show. */
-export type DateStyle = "date" | "datetime" | "month" | "time";
+export type DateStyle = "date" | "datetime" | "month" | "time" | "clock";
 
 const DATE_OPTS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
 	date: { day: "numeric", month: "short", year: "numeric" },
@@ -163,6 +163,9 @@ const DATE_OPTS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
 	// repeating it is noise, but the second matters. `hourCycle: "h23"` rather than
 	// `hour12: false`, which is the option that renders midnight as 24:00 in some locales.
 	time: { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" },
+	// `clock` is a same-day time in a LIST: a row that already sits under its day ("Today") needs the
+	// hour and minute, and a second there is noise. `time` stays for the log gutter and a precise timeline.
+	clock: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
 };
 
 /**
@@ -174,8 +177,10 @@ const DATE_OPTS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
  * TIME ZONE. With no `timeZone` this renders in the runtime's zone, which is what a user wants
  * (a job that ran at 15:00 their time should say 15:00). The trap is React: rendered in a server
  * component it uses the SERVER's zone, and re-rendered on the client it uses the BROWSER's — a
- * hydration mismatch that surfaces as a flicker or a console error, not as a wrong date. Use the
- * `datetime` style in client components, or pass an explicit `timeZone` when it must be stable.
+ * hydration mismatch that surfaces as a flicker or a console error, not as a wrong date. A client
+ * component is server-rendered too, so it is not exempt: pass `useDisplayZone()` (the console's
+ * components/time/relative-time.tsx: UTC until hydration, then the browser's) or an explicit
+ * `timeZone` when the text must be stable.
  *
  * LANGUAGE. Every console surface reads `en-GB`, which is the default and why no existing caller
  * passes one. The one other language is Bulgarian, for documents addressed to a Bulgarian consumer

@@ -1,5 +1,12 @@
 # @repo/assets
 
+## 0.3.1
+
+### Patch Changes
+
+- 02697c6: Add the Helm mark (CNCF artwork, Linux Foundation trademark guidelines) for the Helm repository connector.
+- 854a223: OVHcloud is listed as a hidden cloud: its catalog entry, provider label and mark.
+
 ## 0.3.0
 
 ### Minor Changes

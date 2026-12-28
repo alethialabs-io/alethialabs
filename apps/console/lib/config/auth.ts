@@ -41,6 +41,39 @@ function provider(idKey: string, secretKey: string): ProviderCredentials | null 
 	return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
+/** The environment the auth rate-limit setting is judged against. */
+export type AuthRateLimitEnv = Readonly<Record<string, string | undefined>>;
+
+/**
+ * Whether this process is a hosted production deployment: a production build that declares
+ * `ALETHIA_DEPLOYMENT_MODE=hosted`. CI and end-to-end runs are production builds too, and never
+ * declare hosted, which is why the build alone does not decide.
+ */
+export function isHostedProduction(env: AuthRateLimitEnv): boolean {
+	return env.NODE_ENV === "production" && env.ALETHIA_DEPLOYMENT_MODE === "hosted";
+}
+
+/**
+ * What the boot check says about `ALETHIA_AUTH_RATE_LIMIT`: "refuse" in a hosted production
+ * deployment that sets it to 0, "warn" in any other production build that does, "ok" otherwise.
+ */
+export function authRateLimitSetting(env: AuthRateLimitEnv): "ok" | "warn" | "refuse" {
+	if (env.ALETHIA_AUTH_RATE_LIMIT !== "0" || env.NODE_ENV !== "production") return "ok";
+	return isHostedProduction(env) ? "refuse" : "warn";
+}
+
+/**
+ * Throws when this process must not start with its auth rate-limit setting: a hosted production
+ * deployment with `ALETHIA_AUTH_RATE_LIMIT=0`. Run once at boot (instrumentation.ts).
+ */
+export function assertAuthRateLimitSetting(env: AuthRateLimitEnv): void {
+	if (authRateLimitSetting(env) !== "refuse") return;
+	throw new Error(
+		"ALETHIA_AUTH_RATE_LIMIT=0 is not allowed on a hosted production deployment: it would switch " +
+			"off the sign-in rate limits. Remove it from the environment.",
+	);
+}
+
 /**
  * Rate-limit policy for the Better Auth HTTP surface (/api/auth/* — sign-in,
  * email-OTP send+verify, OAuth callbacks, session). DB-backed (storage:"database")
@@ -50,8 +83,10 @@ function provider(idKey: string, secretKey: string): ProviderCredentials | null 
  *
  * Enabled by default in EVERY environment: Better Auth otherwise only enforces rate
  * limiting in production, so we force it on. Set ALETHIA_AUTH_RATE_LIMIT=0 to disable
- * (e.g. load testing). Unset/empty ⇒ enabled — `!== "0"` (not `=== "1"`) so the prod
- * empty-string env trap (unset vars emitted as "") still resolves to on.
+ * (e.g. load testing, the end-to-end suites) — never on a hosted production deployment, which
+ * refuses to start with it and ignores it (assertAuthRateLimitSetting). Unset/empty ⇒
+ * enabled — `!== "0"` (not `=== "1"`) so the prod empty-string env trap (unset vars
+ * emitted as "") still resolves to on.
  *
  * The global window/max stays lenient enough for normal auth traffic (session polling,
  * OAuth callbacks); `customRules` clamp only the brute-force-sensitive paths — a
@@ -59,6 +94,10 @@ function provider(idKey: string, secretKey: string): ProviderCredentials | null 
  *  - /sign-in/email-otp                — passwordless login = the OTP-guessing target
  *  - /email-otp/send-verification-otp  — OTP issuance (email-bomb + fresh-guess surface)
  *  - /email-otp/verify-email           — email-confirmation OTP verify
+ *
+ * These buckets are per client address. The per-EMAIL-address bounds on sending and checking a
+ * code, and the limits on the sign-in request action, are lib/auth/email-step-limits.ts; they obey
+ * the same `enabled` switch.
  *
  * NOTE: this only covers paths served by Better Auth's catch-all handler
  * (/api/auth/[...all]). The custom CLI device-code routes (/api/auth/cli/{exchange,
@@ -73,7 +112,14 @@ function provider(idKey: string, secretKey: string): ProviderCredentials | null 
  */
 export function getAuthRateLimit(): NonNullable<BetterAuthOptions["rateLimit"]> {
 	return {
-		enabled: env("ALETHIA_AUTH_RATE_LIMIT") !== "0",
+		// The switch is honoured everywhere except a hosted production deployment, which refuses to
+		// boot with it (assertAuthRateLimitSetting) and ignores it here as well.
+		enabled:
+			env("ALETHIA_AUTH_RATE_LIMIT") !== "0" ||
+			isHostedProduction({
+				NODE_ENV: process.env.NODE_ENV,
+				ALETHIA_DEPLOYMENT_MODE: env("ALETHIA_DEPLOYMENT_MODE"),
+			}),
 		storage: "database",
 		// Global bucket: 100 requests / 60s per IP+path.
 		window: 60,

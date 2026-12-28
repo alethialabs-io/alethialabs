@@ -17,11 +17,14 @@ import type { CredentialScope } from "@/lib/db/schema/enums";
 import { encryptSecret } from "@/lib/crypto/secrets";
 import { offeredClouds } from "@/lib/cloud-providers/availability";
 import { connectorCloudOffered } from "@/lib/connectors/cloud-dependence";
+import { assertConnectorOffered, ConnectorNotOfferedError } from "@/lib/connectors/listing";
+import { isTestOrganization } from "@/lib/test-org/is-test-org";
 import { getConnectorProviderBySlug } from "@/lib/connectors/registry.generated";
 import { verifyConnectorCredential as pingConnector } from "@/lib/connectors/verify";
 import type { ConnectorCredentials } from "@/types/jsonb.types";
 import type { GitHubAppState } from "@/lib/git/github-app/connector-state";
 import type { GitBotCredentialSummary } from "@/lib/git/bot-token/store";
+import type { ConnectionAdded } from "@/components/connectors/connections";
 
 export type ConnectorCategory = Connector["category"];
 export type ConnectorAuthMethod = Connector["auth_method"];
@@ -87,6 +90,12 @@ export type CloudAccount = {
 	 * filled in for THIS account. Identifiers only — never a token or a sealed credential.
 	 */
 	setup?: CloudAccountSetup;
+	/** Who connected this account and when (the connections list's Added column). */
+	added?: ConnectionAdded;
+	/** Who the account is shared with: the organization, or only the person who connected it. */
+	scope?: CredentialScope;
+	/** When the account was connected (ISO 8601). */
+	createdAt?: string;
 };
 
 /** The connect-form values a keyless account was set up with (see `CloudAccount.setup`). */
@@ -138,6 +147,8 @@ export type ConnectorWithConnection = Connector & {
 	missing_permissions?: string[];
 	/** The cloud identity to re-verify (for a failed/testing/degraded cloud connector). */
 	reverify_identity_id?: string;
+	/** Who stored a connected api_key credential and when (the connections list's Added column). */
+	added?: ConnectionAdded;
 };
 
 /** What saving an api_key credential tells the connect form. */
@@ -183,6 +194,41 @@ async function refuseConnectorOnHiddenCloud(slug: string, name: string): Promise
 }
 
 /**
+ * Refuses, with a `conflict`, a NEW connection to a connector that is not offered to this
+ * organization (lib/connectors/listing.ts) — one the catalog does not list, or a `coming_soon` stub —
+ * by the same rule the board lists by. Re-saving a credential the organization already has is
+ * managing it and is allowed; so is any active connector for a test organization. Only a connector
+ * that is not offered costs a query.
+ */
+async function refuseConnectorNotOffered(
+	actor: { userId: string; orgId: string },
+	connectorId: string,
+	provider: { slug: string; name: string; status: "active" | "coming_soon" },
+): Promise<void> {
+	try {
+		await assertConnectorOffered({
+			slug: provider.slug,
+			name: provider.name,
+			status: provider.status,
+			alreadyConnected: async () => {
+				const rows = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, (tx) =>
+					tx
+						.select({ id: connectorCredentials.id })
+						.from(connectorCredentials)
+						.where(eq(connectorCredentials.connector_id, connectorId))
+						.limit(1),
+				);
+				return rows.length > 0;
+			},
+			testOrganization: () => isTestOrganization(actor.orgId),
+		});
+	} catch (err) {
+		if (err instanceof ConnectorNotOfferedError) throw new ActionRefusal("conflict", err.message);
+		throw err;
+	}
+}
+
+/**
  * The api_key connect form's input: the connector and its fields. Each field the provider's
  * registry entry marks required must be filled — reported per field (`fields.<key>`), so the form
  * shows it under the input.
@@ -222,6 +268,7 @@ async function runSaveConnectorCredential(input: z.output<typeof saveConnectorCr
 	if (!provider) throw new ActionRefusal("not-found", `Unknown connector: ${input.slug}`);
 	const connectorId = await catalogConnectorId(input.slug);
 	await refuseConnectorOnHiddenCloud(input.slug, provider.name);
+	await refuseConnectorNotOffered(actor, connectorId, provider);
 
 	// Partition into non-secret (stored plaintext) and secret (AEAD-encrypted).
 	const plain: Record<string, string> = {};

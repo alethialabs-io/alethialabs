@@ -10,9 +10,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/server/actions/projects", () => ({ getProjectAsFormData: vi.fn() }));
-vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn(), authorize: vi.fn() }));
-vi.mock("@/lib/approvals/http", () => ({ orgSlugOf: vi.fn() }));
-vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
+vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn(), authorize: vi.fn(), authorizeQuiet: vi.fn() }));
+vi.mock("@/lib/approvals/http", () => ({
+	orgSlugOf: vi.fn(),
+	approvePath: (id: string) => `/approve/${id}`,
+	approvePathForOrg: vi.fn(async (_org: string, id: string) => `/acme/~/approvals?selected=${id}`),
+}));
+vi.mock("@/lib/cli/project-access", () => ({ cliViewableProjectIds: vi.fn() }));
+vi.mock("@/lib/db", () => ({ withActorScope: vi.fn(async (_actor: unknown, fn: (tx: string) => unknown) => fn("tx")) }));
+vi.mock("@/lib/queries/approvals", () => ({ queryApprovalsPage: vi.fn(), readApprovalDetail: vi.fn() }));
+vi.mock("@/lib/queries/alerts-feed", () => ({ queryAlertsPage: vi.fn(), readAlert: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobConnections: vi.fn(), readJobsAttention: vi.fn(), readJobsPage: vi.fn(), readPlanResult: vi.fn() }));
+vi.mock("@/lib/rpc/procedures/agents", () => ({ readConnectedAgents: vi.fn() }));
 vi.mock("@/lib/evidence/trusted-keys", () => ({ readTrustedSigningKeys: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({ readEnvironmentDesignRevision: vi.fn() }));
 vi.mock("@/lib/ai/mcp/plan-facts", () => ({ readPlanFacts: vi.fn() }));
@@ -51,11 +60,15 @@ vi.mock("@/lib/ai/tools/scanner", () => ({ scannerTools: named("get_scan_result"
 import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { readEnvironmentDesignRevision } from "@/lib/ai/mcp/design-store";
 import { readPlanFacts } from "@/lib/ai/mcp/plan-facts";
-import { defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
+import { alertPath, defaultReadDeps, offeredCloud } from "@/lib/ai/mcp/read-deps";
 import { orgSlugOf } from "@/lib/approvals/http";
-import { authorize, currentActor } from "@/lib/authz/guard";
+import { authorize, authorizeQuiet, currentActor } from "@/lib/authz/guard";
+import { cliViewableProjectIds } from "@/lib/cli/project-access";
+import { queryAlertsPage, readAlert } from "@/lib/queries/alerts-feed";
+import { queryApprovalsPage, readApprovalDetail } from "@/lib/queries/approvals";
 import { readTrustedSigningKeys } from "@/lib/evidence/trusted-keys";
-import { readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { readJobConnections, readJobsAttention, readJobsPage, readPlanResult } from "@/lib/rpc/procedures/jobs";
+import { readConnectedAgents } from "@/lib/rpc/procedures/agents";
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -138,6 +151,42 @@ describe("defaultReadDeps — the direct reads", () => {
 		expect(readJobsPage).toHaveBeenCalledWith({ projectId: "p1", envs: ["e1"] }, { cursor, limit: 20 });
 		await defaultReadDeps.listJobsPage({ projectId: undefined, environmentId: undefined, cursor: undefined, limit: 5 });
 		expect(readJobsPage).toHaveBeenLastCalledWith({ projectId: undefined }, { cursor: undefined, limit: 5 });
+		await defaultReadDeps.listJobsPage({ projectId: undefined, environmentId: undefined, cursor: undefined, limit: 5, driftFound: true });
+		expect(readJobsPage).toHaveBeenLastCalledWith({ projectId: undefined, statuses: ["drift"] }, { cursor: undefined, limit: 5 });
+	});
+
+	it("lists the jobs that need attention through the page's own group, each with its reason", async () => {
+		vi.mocked(readJobsAttention).mockResolvedValue([
+			{
+				row: {
+					id: "j1",
+					job_type: "PLAN",
+					status: "SUCCESS",
+					project_name: "api",
+					project_id: "p1",
+					environment_id: "e1",
+					cloud_provider: "aws",
+					created_at: new Date("2026-11-24T10:00:00.000Z"),
+					completed_at: null,
+				},
+				attention: { kind: "waiting", rank: 0 },
+			},
+		] as never);
+		expect(await defaultReadDeps.listJobsAttention({ projectId: "p1", environmentId: "e1" })).toEqual([
+			{
+				id: "j1",
+				type: "PLAN",
+				status: "SUCCESS",
+				project: "api",
+				project_id: "p1",
+				environment_id: "e1",
+				provider: "aws",
+				created_at: "2026-11-24T10:00:00.000Z",
+				completed_at: null,
+				attention: "waiting",
+			},
+		]);
+		expect(readJobsAttention).toHaveBeenCalledWith({ projectId: "p1", envs: ["e1"] });
 	});
 
 	it("reads the design through getProjectAsFormData, without a stored credential, and the revision as the caller", async () => {
@@ -174,6 +223,13 @@ describe("defaultReadDeps — the direct reads", () => {
 		expect(await defaultReadDeps.consolePath("org-1", { kind: "evidence" })).toBeNull();
 	});
 
+	it("reads what surrounds a job through the Jobs page's own reader, as the caller", async () => {
+		const connections = { related: { chain: [], rerun_of: null, rerun_as: null, typical_seconds: null, typical_runs: 0, design_since: null }, approval: null };
+		vi.mocked(readJobConnections).mockResolvedValueOnce(connections as never);
+		expect(await defaultReadDeps.getJobConnections("j1")).toEqual(connections);
+		expect(readJobConnections).toHaveBeenCalledWith("j1");
+	});
+
 	it("reads a job's receipt through readPlanResult, which authorizes the caller for the job", async () => {
 		const receipt = { receipt: { version: "1", plan_sha256: "a".repeat(64) }, algorithm: "none" };
 		vi.mocked(readPlanResult).mockResolvedValueOnce({
@@ -196,5 +252,95 @@ describe("defaultReadDeps — the direct reads", () => {
 		expect(await defaultReadDeps.trustedSigningKeys()).toEqual([]);
 		expect(authorize).toHaveBeenCalledWith("view", { type: "org" });
 		expect(readTrustedSigningKeys).toHaveBeenCalledWith(actor);
+	});
+
+	it("lists approval requests through the approvals page's read, over the projects the caller may view", async () => {
+		const actor = { userId: "u1", orgId: "org-1" };
+		vi.mocked(authorizeQuiet).mockResolvedValue(actor as never);
+		vi.mocked(cliViewableProjectIds).mockResolvedValue(["p1", "p2"]);
+		const row = { id: "a1" };
+		vi.mocked(queryApprovalsPage).mockResolvedValue({ rows: [row], nextCursor: "next" } as never);
+		vi.mocked(orgSlugOf).mockResolvedValue("acme");
+		const cursor = { at: "2026-12-26T10:00:00.000Z", id: "a0" };
+
+		const all = await defaultReadDeps.listApprovalsPage({ projectId: undefined, environmentId: undefined, status: ["pending"], cursor, limit: 5 });
+		expect(authorizeQuiet).toHaveBeenCalledWith("view", { type: "org" });
+		expect(queryApprovalsPage).toHaveBeenLastCalledWith("tx", "org-1", ["p1", "p2"], { status: ["pending"], environment: undefined }, { cursor, limit: 5 });
+		expect(all).toEqual({ items: [{ id: "a1", approve_path: "/acme/~/approvals?selected=a1" }], nextCursor: "next" });
+
+		// A project narrows the viewable set and never widens it; without a slug the legacy path answers.
+		vi.mocked(orgSlugOf).mockResolvedValue(null);
+		const one = await defaultReadDeps.listApprovalsPage({ projectId: "p2", environmentId: "e1", status: undefined, cursor: undefined, limit: 5 });
+		expect(queryApprovalsPage).toHaveBeenLastCalledWith("tx", "org-1", ["p2"], { status: undefined, environment: ["e1"] }, { cursor: undefined, limit: 5 });
+		expect(one.items).toEqual([{ id: "a1", approve_path: "/approve/a1" }]);
+		await defaultReadDeps.listApprovalsPage({ projectId: "elsewhere", environmentId: undefined, status: undefined, cursor: undefined, limit: 5 });
+		expect(vi.mocked(queryApprovalsPage).mock.lastCall?.[2]).toEqual([]);
+
+		// An empty page reads no slug.
+		vi.mocked(orgSlugOf).mockClear();
+		vi.mocked(queryApprovalsPage).mockResolvedValue({ rows: [], nextCursor: null } as never);
+		expect(await defaultReadDeps.listApprovalsPage({ projectId: undefined, environmentId: undefined, status: undefined, cursor: undefined, limit: 5 })).toEqual({
+			items: [],
+			nextCursor: null,
+		});
+		expect(orgSlugOf).not.toHaveBeenCalled();
+	});
+
+	it("reads one approval request through the decision sheet's read, or null when the caller cannot see it", async () => {
+		const actor = { userId: "u1", orgId: "org-1" };
+		vi.mocked(authorizeQuiet).mockResolvedValue(actor as never);
+		vi.mocked(cliViewableProjectIds).mockResolvedValue(["p1"]);
+		vi.mocked(readApprovalDetail).mockResolvedValue({ id: "a1", note: "n" } as never);
+		expect(await defaultReadDeps.getApproval("a1")).toEqual({ id: "a1", note: "n", approve_path: "/acme/~/approvals?selected=a1" });
+		expect(readApprovalDetail).toHaveBeenLastCalledWith("tx", "org-1", ["p1"], "a1");
+		vi.mocked(readApprovalDetail).mockResolvedValue(null);
+		expect(await defaultReadDeps.getApproval("a2")).toBeNull();
+	});
+
+	it("lists the org's alerts through the Alerts page's read, under view_alerts", async () => {
+		vi.mocked(authorizeQuiet).mockResolvedValue({ userId: "u1", orgId: "org-1" } as never);
+		vi.mocked(orgSlugOf).mockResolvedValue("acme");
+		vi.mocked(queryAlertsPage).mockResolvedValue({ rows: [{ id: "al1" }], nextCursor: "next" } as never);
+		const cursor = { at: "2026-12-26T10:00:00.000Z", id: "al0" };
+		const page = await defaultReadDeps.listAlertsPage({ projectId: "p1", environmentId: undefined, status: ["open"], cursor, limit: 5 });
+		expect(authorizeQuiet).toHaveBeenCalledWith("view_alerts", { type: "alert" });
+		expect(queryAlertsPage).toHaveBeenLastCalledWith(
+			"org-1",
+			{ projectId: "p1", environmentId: undefined, status: ["open"] },
+			{ cursor, limit: 5 },
+		);
+		expect(page).toEqual({ items: [{ id: "al1", alert_path: "/acme/~/alerts?alert=al1" }], nextCursor: "next" });
+
+		// An empty page reads no slug.
+		vi.mocked(orgSlugOf).mockClear();
+		vi.mocked(queryAlertsPage).mockResolvedValue({ rows: [], nextCursor: null } as never);
+		expect(
+			await defaultReadDeps.listAlertsPage({ projectId: undefined, environmentId: undefined, status: undefined, cursor: undefined, limit: 5 }),
+		).toEqual({ items: [], nextCursor: null });
+		expect(orgSlugOf).not.toHaveBeenCalled();
+	});
+
+	it("reads one alert of the org, or null when it has none by that id", async () => {
+		vi.mocked(authorizeQuiet).mockResolvedValue({ userId: "u1", orgId: "org-1" } as never);
+		vi.mocked(orgSlugOf).mockResolvedValue(null);
+		vi.mocked(readAlert).mockResolvedValue({ id: "al1", summary: "s" } as never);
+		expect(await defaultReadDeps.getAlert("al1")).toEqual({ id: "al1", summary: "s", alert_path: "/alerts?alert=al1" });
+		expect(readAlert).toHaveBeenLastCalledWith("org-1", "al1");
+		vi.mocked(readAlert).mockResolvedValue(null);
+		expect(await defaultReadDeps.getAlert("al2")).toBeNull();
+	});
+
+	it("an alert's console path names the org's Alerts page when it has a slug", () => {
+		expect(alertPath("acme", "a b")).toBe("/acme/~/alerts?alert=a%20b");
+		expect(alertPath(null, "x")).toBe("/alerts?alert=x");
+	});
+
+	it("reads the connected agents through the Connectors board's own read, for the bound actor under org:view", async () => {
+		const actor = { userId: "u1", orgId: "o1", credential: "agent_oauth", credentialRef: "client-1" };
+		vi.mocked(authorizeQuiet).mockResolvedValueOnce(actor as never);
+		vi.mocked(readConnectedAgents).mockResolvedValueOnce({ connected: [{ grantId: "g1" }], catalog: [], agentAccessEnabled: true } as never);
+		expect(await defaultReadDeps.listAgentConnections()).toEqual([{ grantId: "g1" }]);
+		expect(authorizeQuiet).toHaveBeenCalledWith("view", { type: "org" });
+		expect(readConnectedAgents).toHaveBeenCalledWith(actor);
 	});
 });

@@ -1,0 +1,144 @@
+# SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Commit a finished e2e-nightly run's GREEN proof bundles, as one PR into dev.
+#
+# WHY. PROGRAMME.md counts a cell proven, and B4 counts a full bar, only for a bundle COMMITTED under
+# demos/proofs/<cloud>/. e2e-nightly.yml uploads each leg's bundle as an artifact that expires after
+# 30 days, and committing it was scripts/e2e/commit-proof.sh, run by hand. Nobody ran it from
+# 2026-10-01 to 2026-12-26: three green full bars (aws, azure, hetzner) were days from expiring when
+# PR #10052 committed them by hand.
+#
+# WHAT. scripts/e2e/auto-commit-proofs.sh does the work and its header lists every check. In short,
+# a leg is committed only when its job concluded `success`, its ledger row says PASS, its bundle
+# passes check-proof-integrity.sh, the scrub.sh tripwire and a CLEAN teardown receipt
+# (commit-proof.sh in strict mode), and it changes what the ledger can claim: the cell has no PASS,
+# or its PASS is at least 14 days old (scripts/e2e/proof-pr.mjs explains 14). The stale
+# ledger-baseline.json records are dropped, PROGRAMME.md is regenerated, and the rollup must report
+# no new integrity failure. Anything refused is named, with the reason, in this job's summary. The
+# artifact is still there for 30 days, so a refused leg can be committed by hand after review.
+#
+# ONE PR, ON A STABLE BRANCH. `chore/e2e-proof-commit` is rebuilt from dev on every update, so the
+# script first carries over the proofs already on that branch (rows dev lacks, and their bundles).
+# Two nights' proofs therefore land in one PR instead of two PRs that conflict on the ledger's last
+# line. Re-running for a run id already handled changes nothing and does not touch the PR.
+#
+# IT OPENS A PR; IT NEVER PUSHES TO DEV. Same as programme.yml: the PR is authored by the CI GitHub
+# App (TAP_APP_ID / TAP_APP_PRIVATE_KEY, also used by programme.yml, release-please.yml and
+# release-cli.yml), because a PR opened with GITHUB_TOKEN gets no CI runs (they wait at
+# `action_required`, see programme.yml #3476), and Mergify queues only PRs whose checks pass. Unlike
+# programme.yml there is no GITHUB_TOKEN fallback: a proof PR that needs a manual approval click is
+# the hand-run step this workflow replaces, and leaving GITHUB_TOKEN at `contents: read` keeps this
+# job from writing anything itself. If the App token cannot be minted, the job goes red, and the
+# artifacts are still there for a re-run (workflow_dispatch with the run id).
+#
+# WHICH RUNS. Only e2e-nightly runs of dev or main from this repository: an unreviewed branch's
+# dispatch must not land a proof on its own. A cancelled run is skipped. A `failure` run is read leg
+# by leg, because one red cloud must not throw away the other clouds' green legs.
+#
+# ⚠️ `workflow_run:` RUNS THE DEFAULT BRANCH'S COPY OF THIS FILE (like programme-live.yml and
+# release-chart.yml). Nothing fires until a promotion carries it to `main`; until then, run it by
+# dispatch with a run id.
+#
+# COST: zero. A GitHub-hosted runner on a public repository, a few `gh` calls, Node. No cloud.
+
+name: E2E proof PR (commit a green nightly's bundles)
+
+on:
+  workflow_run:
+    workflows: ["E2E Nightly (T2 · real cloud)"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "The e2e-nightly run id whose green legs to commit (the number in its URL)."
+        required: true
+        type: string
+
+# One at a time: two jobs rebuilding the same branch would race. Not cancel-in-progress — a run in
+# flight finishes its PR update before the next starts.
+concurrency:
+  group: e2e-proof-pr
+  cancel-in-progress: false
+
+permissions:
+  # The checkout. The branch push and the PR use the App token below.
+  contents: read
+  # The nightly run's jobs and artifacts (bundles, teardown receipts, ledger).
+  actions: read
+
+jobs:
+  commit:
+    name: Commit the run's green proof bundles
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+       (github.event.workflow_run.head_branch == 'dev' || github.event.workflow_run.head_branch == 'main') &&
+       (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PROOF_BRANCH: chore/e2e-proof-commit
+    steps:
+      # dev, like programme.yml: the PR goes into dev, so the ledger and the rollup it is judged by
+      # are dev's. Nothing from the nightly's tree is executed; only its artifacts are read.
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # The open proof PR's branch, so its proofs are carried onto the rebuilt branch. Absent is normal.
+      - name: Fetch the open proof PR's branch
+        run: |
+          if git fetch --depth=1 origin "+refs/heads/${PROOF_BRANCH}:refs/remotes/origin/${PROOF_BRANCH}"; then
+            echo "carrying the proofs already on ${PROOF_BRANCH}"
+          else
+            echo "no ${PROOF_BRANCH} branch yet"
+          fi
+
+      - name: Bring the run's green legs into the tree
+        id: proofs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALETHIA_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          CARRY_REF: refs/remotes/origin/${{ env.PROOF_BRANCH }}
+          PROOF_PR_OUT: ${{ runner.temp }}/proof-pr
+        run: bash scripts/e2e/auto-commit-proofs.sh "$RUN_ID"
+
+      - name: Mint the proof-PR token (GitHub App)
+        id: app_token
+        if: steps.proofs.outputs.changed == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.TAP_APP_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: alethialabs-io
+          repositories: alethialabs
+
+      - name: Open or update the proof PR
+        if: steps.proofs.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          base: dev
+          branch: ${{ env.PROOF_BRANCH }}
+          add-paths: |
+            demos/proofs/**
+            PROGRAMME.md
+          title: "test(e2e): commit the proof bundles of green nightly legs"
+          commit-message: |
+            test(e2e): commit the proof bundles of green nightly legs
+
+            Auto-generated by .github/workflows/e2e-proof-pr.yml from e2e-nightly run
+            ${{ github.event.workflow_run.id || inputs.run_id }}. Each bundle passed
+            check-proof-integrity.sh, the scrub.sh tripwire and a CLEAN teardown receipt.
+          body-path: ${{ runner.temp }}/proof-pr/pr-body.md
+          labels: |
+            wave:hygiene
+            lane:tests
+            class:backend
+          delete-branch: false

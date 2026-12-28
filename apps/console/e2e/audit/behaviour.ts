@@ -233,6 +233,7 @@ export interface RegionSnapshot {
 	 * Empty states, recognised by their MARKUP, never by their wording: `@repo/ui/empty`
 	 * (`data-slot="empty"`) and `DataTable`'s empty row — the one body row whose single cell spans
 	 * the table. A phrase matcher read labels such as "No limit" as empty copy.
+	 * A selection prompt (`data-empty="prompt"`: "Choose a job to read it here") is not one.
 	 */
 	empty: number;
 	/**
@@ -259,7 +260,8 @@ export interface RegionSnapshot {
 	/**
 	 * The leaves that read as CONTENT — at least four letters, no digit, no relative time. What it
 	 * leaves out is exactly the text a correct page renders only after hydration: a clock or a date
-	 * (`ClockSlot` waits for `useHydrated()`), "3 minutes ago", an avatar's initials. B1 compares
+	 * (`ClockSlot` waits for `useHydrated()`), "3 minutes ago", a "Today" / "Yesterday" day heading
+	 * (it depends on the reader's clock, so the jobs list draws it after hydration), an avatar's initials. B1 compares
 	 * this, never `leaves`, because its subject is the server render (see `judgeB1`).
 	 */
 	contentLeaves: number;
@@ -270,7 +272,7 @@ export interface RegionSnapshot {
 }
 
 /** Relative times — "3 minutes ago" on one load is "4 minutes ago" on the next, and is not data. */
-const RELATIVE_TIME = String.raw`\b(?:about |almost |over |less than )?(?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s?(?: ago)?\b|\bjust now\b|\bin (?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s?\b`;
+const RELATIVE_TIME = String.raw`\b(?:about |almost |over |less than )?(?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s?(?: ago)?\b|\bjust now\b|\btoday\b|\byesterday\b|\bin (?:a|an|\d+) (?:second|minute|hour|day|week|month|year)s?\b`;
 
 /**
  * What a REGION of a page is, to the instrument: a `<section>` (the overview's cards are
@@ -317,7 +319,13 @@ export async function snapshotRegion(page: Page): Promise<RegionSnapshot> {
 					.trim();
 			const timeRe = new RegExp(relativeTime, "gi");
 			// `RegionError` is built on the empty-state primitives; inside an error surface nothing is empty copy.
-			const emptySlotEls = all.filter((el) => el.getAttribute("data-slot") === "empty" && !inError(el));
+			// A pane's "choose one to read it here" is drawn with the empty-state primitives but says
+			// nothing about the data — the list beside it answered — so it carries `data-empty="prompt"`
+			// and is not an empty state. Without this the jobs workspace, B1's reference page, read
+			// "answered-empty" on every load once the list and the pane shared the route.
+			const emptySlotEls = all.filter(
+				(el) => el.getAttribute("data-slot") === "empty" && el.getAttribute("data-empty") !== "prompt" && !inError(el),
+			);
 			// `DataTable`'s empty row: a body row with ONE cell spanning the table (`colSpan` ≥ 2).
 			const isEmptyRow = (el: Element): boolean =>
 				el instanceof HTMLTableRowElement && el.closest("tbody") !== null && el.cells.length === 1 && el.cells[0].colSpan >= 2;

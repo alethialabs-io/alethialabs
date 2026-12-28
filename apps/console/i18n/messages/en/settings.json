@@ -17,9 +17,7 @@
 		"exporting": "Exporting…",
 		"exportCsv": "Export CSV",
 		"loadFailedTitle": "Couldn't load activity",
-		"loadFailedDescription": "Something went wrong fetching the activity log. Check your connection and try again.",
-		"refreshFailed": "Couldn't refresh the activity log; showing what was loaded.",
-		"tryAgain": "Try again",
+		"loadFailedDescription": "Couldn't load the activity log. Check your connection and try again.",
 		"noMatchTitle": "No activity matches these filters.",
 		"noMatchDescription": "Clear the filters to see every event in this time range.",
 		"clearFilters": "Clear filters",
@@ -164,11 +162,11 @@
 			"leaveTitle": "Leave organization",
 			"leaveDescription": "Remove yourself from this organization. You lose access to its Projects until someone invites you again. Its only active owner cannot leave.",
 			"deleteTitle": "Delete organization",
-			"deleteDescription": "Permanently delete <name></name> and all its Projects. Deleting destroys no cloud resources, so it is refused while any environment is live or in flight — destroy those first. Cannot be undone."
+			"deleteDescription": "Permanently delete <name></name> and all its Projects. Deleting destroys no cloud resources, so it is refused while any environment is live or in flight. Destroy those first. This can't be undone."
 		},
 		"editRefused": "Only the organization's owner can change these settings",
 		"deleteRefused": "Only the organization's owner can delete it",
-		"deleteRule": "An organization with a live or in-flight environment cannot be deleted: destroy those environments first. This cannot be undone.",
+		"deleteRule": "An organization with a live or in-flight environment cannot be deleted: destroy those environments first. This can't be undone.",
 		"leaveSoleOwner": "You are this organization's only active owner. Make another active member an owner before you leave.",
 		"leaveChecking": "Checking whether another active owner remains",
 		"leaveUnknownOrg": "Reload the page to leave this organization",
@@ -196,7 +194,23 @@
 		"delete": "Delete",
 		"deleteConfirmTitle": "Delete this organization?",
 		"leaveConfirmTitle": "Leave {name}?",
-		"refusalSubject": "these settings"
+		"refusalSubject": "these settings",
+		"exceptionLimit": {
+			"title": "Verification exceptions",
+			"label": "Longest an exception may last",
+			"hint": "An exception lets a deploy past checks that failed. Every one ends within this, counted from when it is granted or renewed. Lowering it ends nothing already granted.",
+			"days": "{count, plural, one {# day} other {# days}}",
+			"hours": "{count, plural, one {# hour} other {# hours}}",
+			"custom": "Custom",
+			"customLabel": "Longest an exception may last, in hours",
+			"hoursUnit": "hours",
+			"hoursRange": "Choose a whole number of hours from {min} to {max}.",
+			"defaultNote": "The default: {limit}.",
+			"changedNote": "Last changed {when}.",
+			"save": "Save limit",
+			"refused": "Changing it needs the Manage exceptions permission, which owners have.",
+			"loadFailed": "Couldn't read the exception limit"
+		}
 	},
 	"license": {
 		"today": "today",
@@ -272,12 +286,12 @@
 		"howLicensingWorks": "How licensing works",
 		"askOrgOwner": "Only someone who runs this instance can install a license. Ask an owner of {org}.",
 		"askInstanceAdmin": "Only someone who runs this instance can install a license. Ask an instance admin: {emails}.",
-		"askNobody": "Only an instance admin can install a license, and this instance names none. Whoever runs it sets ALETHIA_INSTANCE_ADMINS to the admins' emails.",
+		"askNobody": "Only an instance admin can install a license, and this instance names none. Ask whoever runs the instance to name its admins.",
 		"endsHeading": "When a license ends",
 		"endsBody1": "Nothing is deleted. For {count, plural, one {# day} other {# days}} after the end date everything keeps working.",
 		"endsBody2": "After that, teams, roles, access grants and SSO keep working as they are, but they can't be changed until a new license is installed. Owners can always sign in with an email code.",
 		"readFailedTitle": "Couldn't load the license",
-		"readFailedBody": "Something went wrong reading the license status. Enterprise features are not affected by this page.",
+		"readFailedBody": "Couldn't read the license status. Enterprise features are not affected by this page.",
 		"sheetTitle": "Check a license",
 		"sheetDescription": "Paste the license you received. It is checked on this instance and not saved.",
 		"field": "License",
@@ -328,9 +342,6 @@
 			"suspendTitle": "Suspend this member?",
 			"suspendDescription": "{who} keeps their membership and role but loses every access grant until they are reactivated. Anything they have running is unaffected; they simply cannot reach it.",
 			"suspendLabel": "Suspend member",
-			"reactivateTitle": "Reactivate this member?",
-			"reactivateDescription": "{who} regains the access grants their role carries and can reach this organization again.",
-			"reactivateLabel": "Reactivate member",
 			"bulkRemoveTitle": "Remove the selected people?",
 			"bulkRemoveDescription": "{count, plural, one {# selected row} other {# selected rows}} — members lose access to this organization and pending invitations are revoked. Owners in the selection are skipped. This runs row by row and is not undone by closing the page.",
 			"bulkRemoveLabel": "Remove selected",
@@ -340,7 +351,6 @@
 		},
 		"roleLabel": "Role",
 		"selectLabel": "Select {name}",
-		"you": "You",
 		"expired": "expired {when}",
 		"expires": "expires {when}",
 		"link": "Link {state}",
@@ -526,7 +536,7 @@
 		"goneDescription": "It was deleted, or its address changed, while this page was open."
 	},
 	"project": {
-		"deleteRule": "This permanently deletes the project. This cannot be undone.",
+		"deleteRule": "This permanently deletes the project. This can't be undone.",
 		"deleteConsequenceRemoved": "Its environments, design, and promotion history are removed.",
 		"deleteConsequenceCloud": "Provisioned cloud resources are not touched — destroy the environments first, from each one's menu on the Environments page.",
 		"loadFailed": "Couldn't load project settings",
@@ -547,7 +557,7 @@
 		"save": "Save changes",
 		"danger": "Danger zone",
 		"deleteTitle": "Delete project",
-		"deleteDescription": "Permanently delete <name></name>, its environments, design, and history. This destroys no cloud resources — <environments>destroy the environments first</environments>. Cannot be undone.",
+		"deleteDescription": "Permanently delete <name></name>, its environments, design, and history. This destroys no cloud resources: <environments>destroy the environments first</environments>. This can't be undone.",
 		"deleteLabel": "Delete project",
 		"deleting": "Deleting…",
 		"delete": "Delete",
@@ -582,7 +592,7 @@
 		"emptyTitle": "No teams yet",
 		"emptyDescription": "Create one to grant access to a group of members at once.",
 		"deleteTitle": "Delete team “{name}”?",
-		"deleteDescription": "The team and its membership are removed. Grants made to the team are revoked; its members keep their own roles. This cannot be undone.",
+		"deleteDescription": "The team and its membership are removed. Grants made to the team are revoked; its members keep their own roles. This can't be undone.",
 		"deleting": "Deleting…",
 		"nameRequired": "Name the team",
 		"nameTooLong": "Use 120 characters or fewer",
@@ -617,7 +627,7 @@
 	"tokens": {
 		"noAccessTitle": "You can't manage service tokens",
 		"noAccessDescription": "Listing and creating them needs the Manage tokens permission, which your role doesn't include. Ask someone who manages roles if you need it.",
-		"revokedToast": "Token revoked. Recorded in Activity.",
+		"revokedToast": "Token revoked",
 		"revokeTitle": "Revoke {name}?",
 		"revokeTitleFallback": "Revoke this token?",
 		"revokeDescription": "Anything using this token stops working at once. This can't be undone; create a new token to replace it.",
@@ -659,7 +669,7 @@
 		"rules": {
 			"production": "Production environments always need a person.",
 			"destroy": "Destroys always need a person, everywhere.",
-			"recorded": "Every automatic deploy is recorded in Activity with this token's name."
+			"recorded": "Every automatic deploy is written to the activity log with this token's name."
 		},
 		"stage": {
 			"development": "Development",
@@ -692,9 +702,9 @@
 		"stackedLastUsed": "Last used: {when}",
 		"createButton": "Create token",
 		"loadFailedTitle": "Couldn't load service tokens",
-		"loadFailedDescription": "Something went wrong fetching this organization's tokens. Your tokens keep working; try again.",
+		"loadFailedDescription": "Couldn't load this organization's tokens. Your tokens keep working. Try again.",
 		"emptyTitle": "No service tokens",
-		"emptyDescription": "Create one for your CI pipeline. Use it as <code>ALETHIA_TOKEN</code> with the Alethia CLI.",
+		"emptyDescription": "Create one for a CI pipeline or an agent that works in this organization. <docs>How a service token is used</docs>",
 		"noun": "tokens",
 		"create": {
 			"title": "Create a service token",
@@ -719,7 +729,7 @@
 			"projectsRequired": "Choose at least one project."
 		},
 		"editSheet": {
-			"savedToast": "Saved. Recorded in Activity.",
+			"savedToast": "Token saved",
 			"title": "Edit {name}",
 			"titleFallback": "Edit token",
 			"description": "The token itself doesn't change. Pipelines using it keep working.",
@@ -755,7 +765,7 @@
 			"title": "Copy your new token",
 			"description": "This is the only time it's shown. Alethia stores a fingerprint, never the token.",
 			"tokenLabel": "Service token {name}",
-			"usePipeline": "Use it in your pipeline",
+			"usePipeline": "Store it as a secret in your pipeline. <docs>How a service token is used</docs>",
 			"deploysTo": "Deploys to <envs></envs> go ahead without approval.",
 			"elseWaits": "Everything else this token asks to deploy waits for a person in Approvals.",
 			"allWait": "Every deploy this token asks for waits for a person in Approvals.",
@@ -767,7 +777,7 @@
 	},
 	"usage": {
 		"loadFailedTitle": "Couldn't load usage",
-		"loadFailedDescription": "Something went wrong loading this organization's plan and usage.",
+		"loadFailedDescription": "Couldn't load this organization's plan and usage.",
 		"noOrgTitle": "No organization yet",
 		"noOrgDescription": "Usage is metered per organization. Create one to track seats, runner minutes, and AI against a plan.",
 		"createOrg": "Create organization",
@@ -777,7 +787,7 @@
 		"manageBilling": "Manage billing",
 		"planLimits": "Plan & limits",
 		"periodFailedTitle": "Couldn't load this period's usage",
-		"periodFailedDescription": "Something went wrong reading runner minutes and concurrency.",
+		"periodFailedDescription": "Couldn't read runner minutes and concurrency.",
 		"seats": "Seats",
 		"seatsAvailable": "{count} seats available",
 		"seatsMembers": "members in this organization",
@@ -792,7 +802,7 @@
 		"overTime": "Usage over time",
 		"resources": "Resources",
 		"resourcesFailedTitle": "Couldn't load resources",
-		"resourcesFailedDescription": "Something went wrong counting this organization's projects and clusters.",
+		"resourcesFailedDescription": "Couldn't count this organization's projects and clusters.",
 		"projects": "Projects",
 		"clusters": "Clusters",
 		"underManagement": "under management",
@@ -800,7 +810,7 @@
 		"billedSeparately": "Your cloud-resource spend is billed separately by your provider.",
 		"selfManagedTitle": "Self-managed deployment",
 		"selfManagedDescription": "This instance isn't connected to hosted billing, so usage isn't metered here.",
-		"projectLoadFailed": "Something went wrong fetching this project's usage. Check your connection and try again.",
+		"projectLoadFailed": "Couldn't load this project's usage. Check your connection and try again.",
 		"viewOrgUsage": "View organization usage",
 		"meteredThisPeriod": "Metered usage this period",
 		"runnerJobMinutes": "Runner job-minutes",
@@ -830,14 +840,14 @@
 			"aiCredits": "AI credits"
 		},
 		"overTimeUnavailable": "Usage over time is unavailable",
-		"windowFailed": "We couldn't load this window.",
-		"windowFailedPick": "We couldn't load this window. Pick the range again to retry.",
+		"windowFailed": "Couldn't load this window.",
+		"windowFailedPick": "Couldn't load this window. Pick the range again to retry.",
 		"noUsageTitle": "No usage in this range",
 		"noUsageDescription": "No {noun} in the window you picked.",
 		"ai": {
 			"title": "AI plan & usage",
 			"loadFailedTitle": "Couldn't load AI usage",
-			"loadFailedDescription": "Something went wrong reading this organization's AI plan and usage.",
+			"loadFailedDescription": "Couldn't read this organization's AI plan and usage.",
 			"atLimit": "At limit · ",
 			"buyCredits": "Buy credits",
 			"upgrade": "Upgrade AI plan",
@@ -854,13 +864,6 @@
 			"saved": "Spend limits saved.",
 			"noLimit": "No limit",
 			"upTo": "Up to {max} a week"
-		}
-	},
-	"connected": {
-		"card": {
-			"notConnected": "Not connected",
-			"paused": "Paused · agent access off",
-			"connected": "Connected {when}"
 		}
 	}
 }

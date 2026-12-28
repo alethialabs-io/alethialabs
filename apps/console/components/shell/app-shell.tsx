@@ -21,10 +21,12 @@ import { AnalyticsIdentity } from "@/components/analytics/analytics-identity";
 import { SetupGuideCard } from "@/components/onboarding/setup-guide";
 import { AppSidebar } from "./app-sidebar";
 import { CommandPalette } from "./command-palette";
-import { CONTENT_FRAME } from "./content-frame";
+import { CONTENT_FRAME, isFullBleedOrgRoute } from "./content-frame";
 import { CRUMB_STRIP_VARS, MAIN_COLUMN_VARS, MAIN_UNDER_CRUMB_STRIP } from "./crumb-strip";
 import { JobToaster } from "./job-toaster";
 import { RealtimeMount } from "./realtime-mount";
+import { SystemBannerSlot } from "@repo/ui/system-banner";
+import { SystemConditions } from "@/components/feedback/system-conditions";
 import { RouteProgress } from "./route-progress";
 import type { ShellEdition } from "./shell-edition";
 import { ShellEditionProvider } from "./shell-edition-provider";
@@ -101,6 +103,8 @@ function ShellFrame({
 	// anything with a second segment that is not `~` is the workspace.
 	const segments = usePathname().split("/").filter(Boolean);
 	const isProjectWorkspace = segments.length >= 2 && segments[1] !== "~";
+	// An org-level workspace (Jobs: the list beside the open job) is full-bleed for the same reason.
+	const unframed = isProjectWorkspace || isFullBleedOrgRoute(segments);
 
 	// Settle the workspace store (the entitlement gates) from the context the `[org]` layout
 	// prefetched and hydrated — no request of its own (#6114).
@@ -146,6 +150,9 @@ function ShellFrame({
 
 			{/* Main column */}
 			<div className={cn("flex min-w-0 flex-1 flex-col", MAIN_COLUMN_VARS)}>
+				{/* The one system banner (offline, new version, live updates paused): in the flow, above
+				    the top bar, so it pushes the page down rather than covering it (#10094). */}
+				<SystemBannerSlot />
 				<Topbar onOpenSidebar={() => setMobileOpen(true)} />
 				{notice}
 				{/* The route hairline, pinned to the top edge of the content area: under the topbar, and
@@ -161,7 +168,7 @@ function ShellFrame({
 				<main className={cn("flex-1 overflow-y-auto", MAIN_UNDER_CRUMB_STRIP)}>
 					<Suspense fallback={<MainPending />}>
 						<div className="p-4 sm:p-6 lg:p-8 xl:p-10">
-							{isProjectWorkspace ? (
+							{unframed ? (
 								children
 							) : (
 								<div className={CONTENT_FRAME}>{children}</div>
@@ -192,8 +199,11 @@ function ShellFrame({
 			{/* Single support-reply toast driver (staff/AI reply → "New reply on CASE-…"). */}
 			<SupportToaster />
 
-			{/* The org's change stream (ADR 0005 D3, #6115) and its connection notice: a fixed live region, no layout. */}
+			{/* The org's change stream (ADR 0005 D3, #6115); its "paused" condition goes to the banner slot. */}
 			<RealtimeMount />
+
+			{/* Offline and new-version conditions, raised into the banner slot. Headless. */}
+			<SystemConditions />
 
 			{/* First-run "Setup guide" — toggled from the topbar button, floats bottom-right. */}
 			<SetupGuideCard />

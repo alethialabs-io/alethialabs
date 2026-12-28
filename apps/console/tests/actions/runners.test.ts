@@ -11,7 +11,8 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn() }));
+vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn(), authorizeDeferred: vi.fn() }));
+vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/billing/job-quota", () => ({ assertJobQuotaAllowed: vi.fn() }));
 vi.mock("@/lib/billing/config", () => ({ deploymentMode: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn(), withActorScope: vi.fn() }));
@@ -31,6 +32,8 @@ import {
 	registerRunnerAction,
 	removeRunner,
 	removeRunnerAction,
+	rotateRunnerToken,
+	rotateRunnerTokenAction,
 	setDefaultRunner,
 	setDefaultRunnerAction,
 	updateRunner,
@@ -38,7 +41,8 @@ import {
 } from "@/app/server/actions/runners";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
 import { ForbiddenError } from "@/lib/authz/types";
-import { authorize } from "@/lib/authz/guard";
+import { recordActivity } from "@/lib/authz/activity";
+import { authorize, authorizeDeferred } from "@/lib/authz/guard";
 import { deploymentMode } from "@/lib/billing/config";
 import { getServiceDb, withActorScope } from "@/lib/db";
 import { assertJobQuotaAllowed } from "@/lib/billing/job-quota";
@@ -97,6 +101,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mock = makeDb();
 	vi.mocked(authorize).mockResolvedValue({ userId: "user-1" } as never);
+	vi.mocked(authorizeDeferred).mockResolvedValue({ userId: "user-1", orgId: "org-1" } as never);
 	// withActorScope just runs the callback against our shared chain.
 	vi.mocked(withActorScope).mockImplementation(
 		((_actor: { userId: string; orgId: string }, fn: (tx: unknown) => unknown) =>
@@ -572,6 +577,86 @@ describe("removeRunner", () => {
 		mock.queue.push([]); // no runner
 		await expect(removeRunner("nope")).rejects.toThrow(/Runner not found/);
 		expect(mock.deleteSpy).not.toHaveBeenCalled();
+	});
+});
+
+describe("rotateRunnerToken", () => {
+	const R = "0b7e2d4c-1a3f-4c5e-9d8b-7a6f5e4d3c2b";
+	const registered = { name: "edge-1", operator: "self", provisioning: "registered" };
+
+	it("writes a new token hash for a registered runner and returns the new token once", async () => {
+		mock.queue.push([registered]); // the lookup
+		mock.queue.push([{ id: R, name: "edge-1" }]); // the update's returning row
+		const res = await rotateRunnerToken(R);
+
+		expect(authorizeDeferred).toHaveBeenCalledWith("destroy", { type: "runner", id: R });
+		expect(mock.setSpy).toHaveBeenCalledWith({ token_hash: "tok-hash" });
+		expect(res).toEqual({ runnerId: R, runner_token: "tok-plain" });
+	});
+
+	it("records the event as a rotation, not as the borrowed destroy, after the write", async () => {
+		mock.queue.push([registered]);
+		mock.queue.push([{ id: R, name: "edge-1" }]);
+		await rotateRunnerToken(R);
+
+		expect(recordActivity).toHaveBeenCalledTimes(1);
+		expect(recordActivity).toHaveBeenCalledWith(
+			{ userId: "user-1", orgId: "org-1" },
+			"rotate",
+			{ type: "runner", id: R },
+			{ resourceName: "edge-1" },
+		);
+	});
+
+	it("a caller without the remove permission is refused before anything is read or written", async () => {
+		vi.mocked(authorizeDeferred).mockRejectedValueOnce(new ForbiddenError("destroy", { type: "runner", id: R }));
+		await expect(rotateRunnerToken(R)).rejects.toBeInstanceOf(ForbiddenError);
+		expect(withActorScope).not.toHaveBeenCalled();
+		expect(mock.setSpy).not.toHaveBeenCalled();
+		expect(recordActivity).not.toHaveBeenCalled();
+	});
+
+	it("a runner the caller cannot see is not found, and nothing is written or recorded", async () => {
+		mock.queue.push([]);
+		await expect(rotateRunnerToken(R)).rejects.toThrow(/Runner not found/);
+		expect(mock.setSpy).not.toHaveBeenCalled();
+		expect(recordActivity).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["a deployed runner", { name: "aws-1", operator: "self", provisioning: "deployed" }],
+		["a managed runner", { name: "fleet-1", operator: "managed", provisioning: null }],
+	])("%s is refused as a conflict and keeps its token", async (_label, row) => {
+		mock.queue.push([row]);
+		await expect(rotateRunnerToken(R)).rejects.toThrow(/registered with `alethia runner register`/);
+		expect(mock.setSpy).not.toHaveBeenCalled();
+		expect(recordActivity).not.toHaveBeenCalled();
+	});
+
+	it("through the action: ok with the new token; a deployed runner is a conflict result; a denial is forbidden", async () => {
+		mock.queue.push([registered]);
+		mock.queue.push([{ id: R, name: "edge-1" }]);
+		expect(await rotateRunnerTokenAction({ runnerId: R })).toEqual({
+			ok: true,
+			data: { runnerId: R, runner_token: "tok-plain" },
+		});
+
+		mock.queue.push([{ name: "aws-1", operator: "self", provisioning: "deployed" }]);
+		const conflict = await rotateRunnerTokenAction({ runnerId: R });
+		expect(conflict.ok).toBe(false);
+		if (!conflict.ok) expect(conflict.error.kind).toBe("conflict");
+
+		vi.mocked(authorizeDeferred).mockRejectedValueOnce(new ForbiddenError("destroy", { type: "runner", id: R }));
+		const denied = await rotateRunnerTokenAction({ runnerId: R });
+		expect(denied.ok).toBe(false);
+		if (!denied.ok) expect(denied.error.kind).toBe("forbidden");
+	});
+
+	it("through the action: a malformed id is a validation result, and nothing is authorized", async () => {
+		const res = await rotateRunnerTokenAction({ runnerId: "nope" });
+		expect(res.ok).toBe(false);
+		if (!res.ok) expect(res.error.kind).toBe("validation");
+		expect(authorizeDeferred).not.toHaveBeenCalled();
 	});
 });
 

@@ -46,6 +46,15 @@ Get job logs (same format as the Runner API).
 ### `POST /api/cli/jobs/{id}/cancel`
 Cancel a QUEUED, CLAIMED, or PROCESSING job.
 
+### `POST /api/cli/jobs/{id}/rerun`
+Run a job again, as the Jobs page's Re-plan does. A plan is planned again against the same project and environment, and the answer is `201` with `{"id": <new job>, "rerun_of": <this job>}`. A deploy is not run again: it answers `409` and says to plan again. A destroy is refused.
+
+### `GET /api/cli/evidence`
+One page of the Evidence page's environment list: the verdict, the signature, drift, security and the exceptions in force, for each environment. It takes the filters `state`, `project`, `cloud` and `search`, and pages with `cursor` and `limit`.
+
+### `GET /api/cli/evidence/exceptions`
+One page of the recorded verification exceptions, newest first. Read-only.
+
 ## Runners
 
 ### `GET /api/cli/runners`

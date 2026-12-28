@@ -8,6 +8,7 @@
 import type {
 	AlertEventContext,
 	AlertRuleMatch,
+	AlertRuleStage,
 } from "@/types/jsonb.types";
 import type { AlertSeverity } from "@/lib/db/schema/enums";
 
@@ -44,10 +45,27 @@ export function matchesRule(
 	if (match.min_severity && !meetsSeverity(severity, match.min_severity)) {
 		return false;
 	}
+	// A rule's project and environment scope narrows the events ABOUT an environment. An event about
+	// the organization (a cloud account, a runner, usage) names neither, and always matches: the rule
+	// form says so ("organization-wide; always matches"), so a rule that mixes the two kinds still
+	// hears about the organization while it is narrowed to production.
+	const orgLevel = context.project_id === undefined && context.environment_id === undefined;
 	return (
 		passesSet(match.job_types, context.job_type) &&
-		passesSet(match.project_ids, context.project_id) &&
+		(orgLevel || passesSet(match.project_ids, context.project_id)) &&
+		(orgLevel || passesSet(match.environment_ids, context.environment_id)) &&
+		(orgLevel || passesSet(match.stages, stageOf(context))) &&
 		passesSet(match.resource_types, context.resource_type) &&
 		passesSet(match.actions, context.action)
 	);
+}
+
+/**
+ * The rule-stage an event is about: `production` for the production stage, `nonprod` for any other
+ * stage, and nothing for an event that names no environment stage. An event about the organization
+ * passes a rule's stage scope anyway (see {@link matchesRule}).
+ */
+export function stageOf(context: AlertEventContext): AlertRuleStage | undefined {
+	if (!context.environment_stage) return undefined;
+	return context.environment_stage === "production" ? "production" : "nonprod";
 }

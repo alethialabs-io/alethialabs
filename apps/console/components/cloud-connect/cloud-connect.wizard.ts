@@ -403,3 +403,32 @@ export const civoConnectWizard = defineWizard<TokenConnectValues, TokenConnectIn
 	steps: [{ id: "civo", label: "Civo", fields: ["token"], schema: tokenFields }],
 	draft: null,
 });
+
+// ── OVHcloud ─────────────────────────────────────────────────────────────────────────────────
+
+/** An OVHcloud Public Cloud project id: 32 lowercase hex characters, as the control panel shows it. */
+const OVH_PROJECT_ID = /^[0-9a-f]{32}$/;
+
+const ovhFields = z.object({
+	projectId: z.string().trim().regex(OVH_PROJECT_ID, "A Public Cloud project ID is 32 lowercase hex characters."),
+	endpoint: z.enum(["ovh-eu", "ovh-ca", "ovh-us"]),
+	clientId: z.string().trim().min(1, "Enter the service account's client ID."),
+	clientSecret: z.string().trim().min(16, "Enter the service account's client secret."),
+});
+
+/** The OVHcloud form as typed. */
+export type OvhConnectValues = z.input<typeof ovhFields>;
+/** The OVHcloud form as submitted. */
+export type OvhConnectInput = z.output<typeof ovhFields>;
+
+/**
+ * Connect OVHcloud: an OAuth2 service account whose IAM policy is scoped to one Public Cloud project.
+ * The draft keeps the project id and the API region, never the client id or secret.
+ */
+export const ovhConnectWizard = defineWizard<OvhConnectValues, OvhConnectInput>({
+	id: CLOUD_CONNECT_WIZARD_ID,
+	presentation: "overlay",
+	schema: ovhFields,
+	steps: [{ id: "ovh", label: "OVHcloud", fields: ["projectId", "endpoint", "clientId", "clientSecret"], schema: ovhFields }],
+	draft: { version: 1, schema: z.object({ projectId: z.string(), endpoint: z.string() }), ttlMinutes: DRAFT_TTL_MINUTES },
+});

@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Input validators for the alerting server actions (drizzle-zod over the alerts
-// schema, refined for the form shape). Secrets (webhook/Slack/RocketChat URL +
-// optional signing secret) arrive as plaintext fields and are encrypted in the
-// action; the JSONB `match`/`config` shapes are validated against their interfaces.
+// schema, refined for the form shape). Destination secrets (a URL, a PagerDuty routing key, an incident.io token) arrive as
+// plaintext fields and are encrypted in the action; a webhook's signing secret is never an input —
+// Alethia generates it (lib/alerts/webhook-signing.ts). The JSONB `match`/`config` shapes are
+// validated against their interfaces.
 
 import { z } from "zod";
-import { alertChannelType, alertSeverity } from "@/lib/db/schema/enums";
+import { CREATABLE_CHANNEL_TYPES, RETIRED_TYPE_MESSAGE } from "@/lib/alerts/destination-types";
+import { alertSeverity } from "@/lib/db/schema/enums";
 
-const channelTypeEnum = z.enum(alertChannelType.enumValues);
+// Only the creatable types: a retired type (Slack, Rocket.Chat, Discord) is refused with what to use.
+const channelTypeEnum = z.enum(CREATABLE_CHANNEL_TYPES, { error: RETIRED_TYPE_MESSAGE });
 const severityEnum = z.enum(alertSeverity.enumValues);
 
 // An event-key pattern: dot-separated segments, lowercase, with `*` wildcards
@@ -23,9 +26,10 @@ const eventPatternSchema = z
 const channelSecretSchema = z
 	.object({
 		url: z.string().url().optional(),
-		signingSecret: z.string().min(1).optional(),
 		// PagerDuty Events API v2 integration routing key (no URL).
 		routingKey: z.string().min(1).optional(),
+		// incident.io HTTP alert source secret token (its URL is `url`).
+		token: z.string().min(1).optional(),
 	})
 	.partial();
 
@@ -40,9 +44,14 @@ export const channelInputSchema = z.object({
 	enabled: z.boolean().default(true),
 	recipients: z.array(z.string().email()).optional(),
 	secret: channelSecretSchema.optional(),
+	/** A webhook's body: Alethia's own (`standard`, the default) or Prometheus Alertmanager's. */
+	format: z.enum(["standard", "alertmanager"]).optional(),
 });
 
 export type ChannelInput = z.infer<typeof channelInputSchema>;
+
+/** The default re-alert window of a rule, in seconds, on every surface (console, CLI, API). */
+export const DEFAULT_THROTTLE_SECONDS = 300;
 
 /** The field-equality match shape (mirrors AlertRuleMatch). */
 export const ruleMatchSchema = z
@@ -52,6 +61,10 @@ export const ruleMatchSchema = z
 		resource_types: z.array(z.string()).optional(),
 		actions: z.array(z.string()).optional(),
 		min_severity: severityEnum.optional(),
+		environment_ids: z.array(z.string().uuid()).optional(),
+		stages: z.array(z.enum(["production", "nonprod"])).optional(),
+		repeat: z.enum(["once", "1h", "4h"]).optional(),
+		notify_on_resolve: z.boolean().optional(),
 	})
 	.default({});
 
@@ -62,21 +75,26 @@ export const policyInputSchema = z.object({
 	event_patterns: z.array(eventPatternSchema).min(1, "Pick at least one event."),
 	match: ruleMatchSchema,
 	severity: severityEnum.default("warning"),
-	// Re-alert/dedupe window in seconds (0 = every event); capped at 7 days.
-	throttle_seconds: z.number().int().min(0).max(604_800).default(0),
+	// Re-alert/dedupe window in seconds (0 = every event); capped at 7 days. 300 matches the console
+	// form and the CLI's --throttle default, so a rule means the same whichever surface made it.
+	throttle_seconds: z.number().int().min(0).max(604_800).default(DEFAULT_THROTTLE_SECONDS),
 	// ee/ on-call routing (stored, inert until escalation ships).
 	escalate: z.boolean().default(false),
 	recipient: z.string().max(120).optional(),
 	enabled: z.boolean().default(true),
-	// Channel bindings with an optional per-channel severity floor (null/absent = all).
-	channels: z
-		.array(
-			z.object({
-				id: z.string().uuid(),
-				min_severity: severityEnum.optional(),
-			}),
-		)
-		.min(1, "Bind at least one channel."),
+	// Channel bindings with an optional per-channel severity floor (null/absent = all). None is
+	// allowed: every alert reaches in-app (this page and the bell) whatever else is bound. A rule
+	// that watches notices only must bind one, because notices skip in-app — the actions check
+	// that ({@link NOTICE_ONLY_NEEDS_DESTINATION}), since a refinement here would stop `extend`.
+	channels: z.array(
+		z.object({
+			id: z.string().uuid(),
+			min_severity: severityEnum.optional(),
+		}),
+	),
 });
+
+/** The refusal of a notices-only rule with no destination. */
+export const NOTICE_ONLY_NEEDS_DESTINATION = "Notices never appear in-app. Choose where to send them.";
 
 export type PolicyInput = z.infer<typeof policyInputSchema>;

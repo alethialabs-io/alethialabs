@@ -25,6 +25,7 @@ import { authorizeDeferred } from "@/lib/authz/guard";
 import type { Actor } from "@/lib/authz/types";
 import { ForbiddenError } from "@/lib/authz/types";
 import { mintServiceToken, revokeServiceToken } from "@/lib/cli/service-token";
+import { sentence } from "@/i18n/sentences";
 
 const createInput = z.object({
 	name: z.string().trim().min(1, "A token needs a name.").max(120),
@@ -137,11 +138,11 @@ export async function updateServiceTokenAutoApprove(
 			const actor = await authorizeDeferred("manage_tokens", { type: "org" });
 			await requireManageAgents(actor);
 			const token = await activeTokenLimits(actor.orgId, input.tokenId);
-			if (!token) throw new ActionRefusal("not-found", "That token isn't active in this organization.");
+			if (!token) throw new ActionRefusal("not-found", sentence("serviceTokenInactive"));
 			const environmentIds = [...new Set(input.environmentIds)];
 			await checkAutoApprove(actor, environmentIds, token);
 			if (!(await writeAutoApprove(actor.orgId, token.id, environmentIds))) {
-				throw new ActionRefusal("not-found", "That token isn't active in this organization.");
+				throw new ActionRefusal("not-found", sentence("serviceTokenInactive"));
 			}
 			recordActivity(actor, "set_token_auto_approve", { type: "service_token", id: token.id }, {
 				resourceName: token.name,
@@ -162,7 +163,7 @@ export async function revokeConsoleServiceToken(raw: z.input<typeof revokeInput>
 			const actor = await authorizeDeferred("manage_tokens", { type: "org" });
 			const token = await activeTokenLimits(actor.orgId, input.tokenId);
 			if (!token || !(await revokeServiceToken({ id: input.tokenId, organizationId: actor.orgId }))) {
-				throw new ActionRefusal("not-found", "That token isn't active in this organization.");
+				throw new ActionRefusal("not-found", sentence("serviceTokenInactive"));
 			}
 			recordAllowed(actor, "manage_tokens", { type: "org", id: actor.orgId }, {
 				recordAs: "revoke_service_token",

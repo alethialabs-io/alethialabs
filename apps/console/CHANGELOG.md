@@ -1,5 +1,65 @@
 # console
 
+## 0.2.44
+
+### Patch Changes
+
+- Updated dependencies [64a52f0]
+  - @repo/format@0.5.1
+  - @repo/legal@0.13.5
+  - @repo/nra@0.1.11
+  - @repo/brand@0.7.6
+
+## 0.2.43
+
+### Patch Changes
+
+- Updated dependencies [aa6331a]
+  - @repo/ui@0.12.1
+  - @repo/brand@0.7.5
+
+## 0.2.42
+
+### Patch Changes
+
+- Updated dependencies [5954864]
+  - @repo/format@0.5.0
+  - @repo/legal@0.13.4
+  - @repo/nra@0.1.10
+  - @repo/brand@0.7.4
+
+## 0.2.41
+
+### Patch Changes
+
+- Updated dependencies [4195886]
+  - @repo/ui@0.12.0
+  - @repo/brand@0.7.3
+
+## 0.2.40
+
+### Patch Changes
+
+- Updated dependencies [2ef411e]
+- Updated dependencies [687f18c]
+  - @repo/ui@0.11.0
+  - @repo/brand@0.7.2
+
+## 0.2.39
+
+### Patch Changes
+
+- Updated dependencies [7856c0a]
+- Updated dependencies [02697c6]
+- Updated dependencies [854a223]
+  - @repo/ui@0.10.0
+  - @repo/assets@0.3.1
+  - @repo/cloud-catalog@0.2.1
+  - @repo/brand@0.7.1
+  - @repo/plan-catalog@2.1.3
+  - @repo/legal@0.13.3
+  - @repo/nra@0.1.9
+
 ## 0.2.38
 
 ### Patch Changes

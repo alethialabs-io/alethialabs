@@ -20,7 +20,7 @@ import {
 
 describe("the cloud sets", () => {
 	it("lists every cloud in catalog order", () => {
-		expect(ALL_CLOUDS).toEqual(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo"]);
+		expect(ALL_CLOUDS).toEqual(["aws", "gcp", "azure", "alibaba", "digitalocean", "hetzner", "civo", "ovh"]);
 	});
 
 	it("offers the five launch clouds", () => {
@@ -28,7 +28,7 @@ describe("the cloud sets", () => {
 	});
 
 	it("hides DigitalOcean and Civo", () => {
-		expect(HIDDEN_CLOUDS).toEqual(["digitalocean", "civo"]);
+		expect(HIDDEN_CLOUDS).toEqual(["digitalocean", "civo", "ovh"]);
 	});
 
 	it("can provision on every offered cloud and on no hidden one", () => {

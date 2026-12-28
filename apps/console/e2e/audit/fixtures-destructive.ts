@@ -250,28 +250,15 @@ export const FIXTURE_SEEDERS: ReadonlyMap<string, FixtureSeeder> = new Map<strin
 	// shortcut past `personas.ts`'s rule that a member is built through the REAL invite→accept flow:
 	// that rule is about an ACTOR — an account that signs in and whose access must be provisioned —
 	// and `seed-rbac.ts`'s own header states the distinction ("the specs drive it as a ROW, never as
-	// an actor"). These fixtures need a ROW in the members table and nothing else. `seedOrgMember`'s
-	// doc comment already anticipated this unit: "pass `status: \"suspended\"` for the Reactivate
-	// control's fixture".
+	// an actor"). These fixtures need a ROW in the members table and nothing else. There is no
+	// suspended-member fixture: Reactivate destroys nothing and asks nothing, so it left the registry
+	// (#10124, feedback system #10094) and its row has no control to raise.
 	[
 		"member-row",
 		{
 			writes: "one active `member` row (+ its `user`) — the row whose Manage menu carries Remove and Suspend",
 			seed: async (scope) => {
 				await seedOrgMember(scope.owner, { label: `audit-active-${unique()}`, name: "Audit Active Colleague" });
-			},
-		},
-	],
-	[
-		"suspended-member-row",
-		{
-			writes: "one SUSPENDED `member` row — the only row kind whose menu offers Reactivate instead of Suspend",
-			seed: async (scope) => {
-				await seedOrgMember(scope.owner, {
-					label: `audit-suspended-${unique()}`,
-					name: "Audit Suspended Colleague",
-					status: "suspended",
-				});
 			},
 		},
 	],
@@ -358,7 +345,7 @@ export const FIXTURE_SEEDERS: ReadonlyMap<string, FixtureSeeder> = new Map<strin
 	[
 		"alert-channel",
 		{
-			writes: "one verified email `alert_channels` row — the rail row both Delete channel and the Enabled switch hang off",
+			writes: "one verified email `alert_channels` row — the routing map's destination node whose dialog holds Delete and Pause",
 			seed: async (scope) => {
 				await seedChannel(scope.owner, { name: `audit-channel-${unique()}` });
 			},
@@ -367,7 +354,7 @@ export const FIXTURE_SEEDERS: ReadonlyMap<string, FixtureSeeder> = new Map<strin
 	[
 		"alert-policy",
 		{
-			writes: "one enabled `alert_rules` row — the rail row both Delete policy and the Enabled switch hang off",
+			writes: "one enabled `alert_rules` row, bound to nothing — the routing map's rule node whose dialog holds Delete rule and Turn off",
 			seed: async (scope) => {
 				await seedRule(scope.owner, { name: `audit-policy-${unique()}` });
 			},
@@ -1234,8 +1221,8 @@ export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 		"a connected agent is three rows better-auth's OAuth provider writes together — an `oauth_client` registered " +
 			"from a Client ID Metadata Document, the person's `oauth_consent`, and the `agent_oauth_grants` row bound to " +
 			"that consent — and the page reads the client's verified CIMD metadata. Writing those rows by hand would " +
-			"fixture a shape the provider never produces, so a pass would measure the fixture. `settings.connected-agent." +
-			"disconnect`'s confirmation is covered by the page's component tests (connected-agents-page.test.tsx) until " +
+			"fixture a shape the provider never produces, so a pass would measure the fixture. `connectors.agent." +
+			"disconnect`'s confirmation is covered by the page's component tests (tests/components/connectors/connectors-page.test.tsx) until " +
 			"the gate can complete a real OAuth consent.",
 	],
 	[
@@ -1262,8 +1249,9 @@ export const UNSEEDABLE: ReadonlyMap<string, string> = new Map([
 	[
 		"terminal-job",
 		"`/[org]/~/jobs/[id]` is materialised with the audit's ONE job id (`e2e/audit/context.ts` → `valueFor`), and the " +
-			"`active-job` seeder flips that same row to QUEUED so `jobs.cancel` can be measured. Re-run renders only for a " +
-			"terminal job (`isTerminal` in job-detail.tsx) and Cancel only for an active one, so the one row this route can " +
+			"`active-job` seeder flips that same row to QUEUED so `jobs.cancel` can be measured. Re-plan is the header action " +
+			"only for a failed or cancelled job (`primaryAction`, components/jobs/workspace/pane-model.ts) and Cancel only for " +
+			"an active one, so the one row this route can " +
 			"reach cannot satisfy both entries; a second, finished job would sit under an id no route this spec visits resolves.",
 	],
 	[

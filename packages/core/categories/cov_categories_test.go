@@ -482,10 +482,11 @@ func TestCat_ComposeObservability(t *testing.T) {
 	}
 }
 
-// TestCat_ComposeCredentialRegistrySetsGuardWithoutAModule pins the credential-based registry leg:
-// it flips registry_provider (switching the cloud template's native registry off) and composes NO
-// tofu module, because its only artifact is the runner-seeded dockerconfigjson.
-func TestCat_ComposeCredentialRegistrySetsGuardWithoutAModule(t *testing.T) {
+// TestCat_ComposeCredentialRegistryLeavesNativeGuardWithoutAModule pins the credential-based
+// registry leg: it composes NO tofu module, because its only artifact is the runner-seeded
+// dockerconfigjson, and it leaves registry_provider "native", because a connected registry sits
+// BESIDE the cloud's own registry (#10068) — Alethia still pushes the images it builds there.
+func TestCat_ComposeCredentialRegistryLeavesNativeGuardWithoutAModule(t *testing.T) {
 	vc := dockerhubProject(map[string]string{"username": "alice", "access_token": "tok"})
 	tfvars := map[string]any{}
 	var log bytes.Buffer
@@ -497,8 +498,8 @@ func TestCat_ComposeCredentialRegistrySetsGuardWithoutAModule(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("composed modules = %d, want 0 (a pluggable registry has no tofu module)", n)
 	}
-	if tfvars["registry_provider"] != "dockerhub" {
-		t.Fatalf("registry_provider = %v, want dockerhub", tfvars["registry_provider"])
+	if tfvars["registry_provider"] != "native" {
+		t.Fatalf("registry_provider = %v, want native (a connected registry must not switch the native one off)", tfvars["registry_provider"])
 	}
 	if tfvars["registry_pull_provider"] != "native" {
 		t.Fatalf("registry_pull_provider = %v, want native (a static registry is not keyless)", tfvars["registry_pull_provider"])

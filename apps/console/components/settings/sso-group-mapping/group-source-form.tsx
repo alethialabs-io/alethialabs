@@ -21,7 +21,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import type { z } from "zod";
 import { updateGroupMappingSettings } from "@/app/server/actions/sso-group-mapping";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
@@ -79,12 +79,14 @@ export function GroupSourceForm({ bootstrap, hasMappings }: GroupSourceFormProps
 	const source = useWatch({ control: form.control, name: "groupSource" });
 
 	const save = useActionMutation(updateGroupMappingSettings, {
+		outcome: { on: "screen" },
 		invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 		form: { instance: form, fields: ["groupSource", "groupClaim"] },
 		onSuccess: (result) => {
 			setPreview(null);
 			setPending(null);
-			toast.success(t("saved"), { description: reconcileSummary(result.reconciled, locale) });
+			// What it changed lands on Members (row 3).
+			notify.done(t("saved", { summary: reconcileSummary(result.reconciled, locale) }), { subject: "group-mapping:source" });
 		},
 	});
 

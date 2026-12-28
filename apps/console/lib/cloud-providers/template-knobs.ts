@@ -36,8 +36,9 @@ const KnobSchema = z.object({
 	required: z.boolean(),
 	description: z.string(),
 	sensitive: z.boolean(),
-	/** `<path>:<line>` of the declaration, so a knob can be traced to the template that makes it. */
-	declaredAt: z.string(),
+	/** Repo-relative path of the file that declares it, so a knob can be traced to the template that
+	 * makes it. The file, not the line: a line number would rewrite the manifest on every edit above it. */
+	declaredIn: z.string(),
 	/** The template directories whose resource or module arguments consume it. EMPTY means the knob is
 	 * declared and read by nothing — the `gke_spot` shape, which `check:template-knobs` fails on. */
 	readBy: z.array(z.string()),

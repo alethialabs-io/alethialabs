@@ -15,7 +15,7 @@ import { cn } from "@repo/ui/utils";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
-import { toast } from "sonner";
+import { notify } from "@repo/ui/notify";
 import { z } from "zod";
 import { createRoleMapping } from "@/app/server/actions/sso-group-mapping";
 import { FormRootError } from "@/components/forms/form-root-error";
@@ -61,6 +61,7 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 	const create = useActionMutation(
 		(input: RoleMappingInput & { source: MappingSource }) => createRoleMapping({ source: input.source, role: input.role }),
 		{
+			outcome: { on: "screen" },
 			invalidates: [orpc.ssoGroupMapping.key(), orpc.members.key()],
 			onRefusal: (error) => form.setError(ROOT_SERVER_ERROR, { message: error.message }),
 			closes: () => {
@@ -69,8 +70,9 @@ export function RoleMappingDialog({ open, onOpenChange, orgName, groups, groupsH
 			},
 			onSuccess: (result, input) => {
 				const name = groups.find((g) => g.value === input.group)?.name ?? t("theGroup");
-				toast.success(t("created", { name, role: roleLabel(input.role, locale) }), {
-					description: reconcileSummary(result.reconciled, locale),
+				// What it changed lands on Members, not here (row 3).
+				notify.done(t("created", { name, role: roleLabel(input.role, locale), summary: reconcileSummary(result.reconciled, locale) }), {
+					subject: `group-mapping:${input.group}`,
 				});
 			},
 		},

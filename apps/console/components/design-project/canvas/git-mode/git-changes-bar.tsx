@@ -220,6 +220,7 @@ export function GitChangesBar({
 	const merged = mergeSummary(state.lastMerge, bannerState(state.management));
 
 	const open = useActionMutation((input: PullRequestInput & { revision: string }) => sink.open(input), {
+		outcome: { on: "screen" },
 		invalidates: [gitBoardKey()],
 		onSuccess: (data, variables) => {
 			if (data.ok) {
@@ -437,7 +438,7 @@ export function GitChangesBar({
 					discardAll();
 				}}
 				title="Discard staged changes?"
-				description={`This puts the board back to ${target.path} as it was last synced and drops ${countOf(changes.length, "staged change")}. It cannot be undone.`}
+				description={`This puts the board back to ${target.path} as it was last synced and drops ${countOf(changes.length, "staged change")}. This can't be undone.`}
 				confirmLabel="Discard"
 			/>
 		</div>
