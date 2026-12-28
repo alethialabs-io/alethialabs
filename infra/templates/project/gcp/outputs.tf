@@ -159,7 +159,7 @@ output "cloud_dns_name_servers" {
 }
 
 # Resolves from EITHER source, because `cloud_dns_enabled` is the CREATE gate and not "a zone
-# exists" (#2294, mirroring azure/outputs.tf:126 and aws/outputs.tf:26). A brought zone leaves the
+# exists" (#2294, mirroring azure/outputs.tf `azure_dns_zone_name` and aws/outputs.tf `route53_zone_id`). A brought zone leaves the
 # module absent, and returning null here is not a harmless empty: CertManagerSolver() fails closed
 # when this output is missing — the cloudDNS solver is rendered with an explicit `hostedZoneName`
 # precisely because the zone-scoped IAM grant carries no `dns.managedZones.list` permission to find

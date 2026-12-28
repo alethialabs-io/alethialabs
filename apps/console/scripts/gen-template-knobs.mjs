@@ -583,7 +583,9 @@ for (const cloud of CLOUDS) {
 			required: v.required,
 			description: v.description,
 			sensitive: v.sensitive,
-			declaredAt: `${relative(ROOT, v.path)}:${v.line}`,
+			// The declaring FILE, never the line: a line number moves with every edit above it, and an edit
+			// near the top of a `variables.tf` would otherwise rewrite every entry below it in this manifest.
+			declaredIn: relative(ROOT, v.path),
 			readBy: consumingDirs(wiring, v.name).map((d) => relative(TEMPLATES, d)),
 			// An `output` references it — the brought-resource contract (#4531). Emitted so the console
 			// can tell that shape from a knob nothing reads: both have an empty `readBy`, and only the
@@ -621,7 +623,7 @@ for (const cloud of CLOUDS) {
 					required: meta.required,
 					description: "",
 					sensitive: false,
-					declaredAt: `${relative(ROOT, decl.path)}:${decl.line}`,
+					declaredIn: relative(ROOT, decl.path),
 					readBy: wiring.readDirsOf(root, attr, false).map((d) => relative(TEMPLATES, d)),
 					// An output echoes a ROOT variable; an attribute of one entry is never what it names.
 					reportedByOutput: false,
@@ -760,9 +762,9 @@ function renderDoc() {
 	L.push("");
 	if (!deadKnobs.length) L.push("None. Every reachable knob is consumed by at least one resource or module argument.");
 	else {
-		L.push("| Cloud | Component | Knob | Declared at |");
+		L.push("| Cloud | Component | Knob | Declared in |");
 		L.push("|---|---|---|---|");
-		for (const d of deadKnobs) L.push(`| ${d.cloud} | ${d.component} | \`${d.name}\` | ${d.declaredAt} |`);
+		for (const d of deadKnobs) L.push(`| ${d.cloud} | ${d.component} | \`${d.name}\` | ${d.declaredIn} |`);
 	}
 	L.push("");
 	L.push("## Provider ceilings");
