@@ -520,15 +520,6 @@ test.describe("phase 2 · B1–B4 on every route, in a seeded organisation of it
 						}
 					}
 					put(route, url, "B2", judgeB2Worst(swaps));
-					// TEMPORARY DIAGNOSTIC — removed before the PR leaves draft.
-					if (/approvals|jobs\/\[id\]/.test(route.route)) {
-						for (const sw of swaps) {
-							if (sw.kind !== "measured") continue;
-							const blocks = (cs: readonly { box: { x: number; y: number; w: number; h: number }; block: boolean; list: boolean }[]) =>
-								cs.filter((c) => c.block).map((c) => [Math.round(c.box.x), Math.round(c.box.y), Math.round(c.box.w), Math.round(c.box.h * 2) / 2, c.list ? "L" : ""]);
-							console.log(`B2DIAG ${route.route} ${JSON.stringify({ skeleton: blocks(sw.skeleton), final: blocks(sw.final) })}`);
-						}
-					}
 				});
 			}
 		});
