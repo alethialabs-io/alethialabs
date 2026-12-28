@@ -316,7 +316,7 @@ Work is claimed from the board, never hand-picked: `scripts/coordinate.sh --repo
 
 **Parked, not scored:** `alibaba` since 2026-12-26 — provider account pending; returns to the scored set when approved (founder ruling 2026-12-26: score four clouds). The catalog still offers it, so the organizations using it keep working, but it has no cell in any predicate below: a per-cloud predicate met on all 4 is not met on 5. It returns to the scored set when its line is deleted from `docs/beta/parked-clouds.json`.
 
-The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **10**.
+The predicates are defined in `docs/beta/README.md`; this section only evaluates them. `not measured` is not met: it means the instrument does not exist yet, or reads something the tree and the snapshot do not carry. Evidence records read: **11**.
 
 | # | predicate | state |
 |---|---|:---:|
@@ -368,7 +368,7 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - beta terms: ✅ met — `terms` 2026-12-07 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
 - **B7** ✅ met
   - off-box backup: ✅ met — newest complete copy `20261227T023436Z` finished 2026-12-27T02:34:40Z, 13.1 h before 2026-12-27T15:42:56Z (backup-status.yml run 52117162303 at 2026-12-27T13:41:54Z)
-  - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-21-restore-drill.md` (2026-12-21T16:09:50Z) · 187s · tombstones replayed
+  - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-28-restore-drill.md` (2026-12-28T17:15:19Z) · 183s · tombstones replayed
   - public hosts: ✅ met — every check passed, including installer and status-page — 13/13 checks against https://alethialabs.io at 2026-12-26T01:31:46.268Z, 1.5 d before 2026-12-27T15:42:56Z (deploy-console.yml run 51876260299 at 2026-12-26T01:31:50Z, 2201557)
 - **B8** ❌ not met
   - hosted: ❌ not met — derived from B2 and B7: B2 not met (clouds: aws unmet, gcp unmet, azure unmet)
