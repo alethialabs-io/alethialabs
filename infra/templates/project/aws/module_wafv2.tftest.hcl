@@ -1430,3 +1430,22 @@ run "the_root_plans_custom_managed_rule_groups" {
     error_message = "Both Web ACLs must plan with a custom managed rule group set at the root."
   }
 }
+
+# The root list carries the module's element type, so entries may differ in their optional fields:
+# one names rule overrides and one leaves them out. An untyped list could not unify the two.
+run "the_root_accepts_custom_managed_rule_groups_with_and_without_overrides" {
+  command = plan
+
+  variables {
+    application_waf_enabled = true
+    custom_managed_waf_rule_groups = [
+      { name = "own-regional", priority = 50, action = "none", rule_group_arn = "arn:aws:wafv2:us-east-1:270587882865:regional/rulegroup/own/33333333-3333-3333-3333-333333333333", rules_override_to_count = ["NoUserAgent_HEADER"] },
+      { name = "own-regional-2", priority = 51, action = "count", rule_group_arn = "arn:aws:wafv2:us-east-1:270587882865:regional/rulegroup/own2/44444444-4444-4444-4444-444444444444" },
+    ]
+  }
+
+  assert {
+    condition     = output.waf_webacl_arn != null
+    error_message = "Two custom managed rule groups, one without overrides, must plan through the root."
+  }
+}

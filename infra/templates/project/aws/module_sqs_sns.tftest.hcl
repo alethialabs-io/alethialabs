@@ -753,6 +753,22 @@ run "the_root_builds_no_queue_module_when_queues_are_off" {
   }
 }
 
+# The switch is a bool. A caller that writes it as the string "true" (a tfvars file or a passthrough
+# value) is converted, so it still builds the queues.
+run "the_root_accepts_the_queue_switch_written_as_a_string" {
+  command = plan
+
+  variables {
+    provision_sqs = "true"
+    sqs_queues    = { orders = {} }
+  }
+
+  assert {
+    condition     = length(module.sqs_dev) == 1
+    error_message = "provision_sqs = \"true\" must convert to true and build the queue module."
+  }
+}
+
 # The role is assumed through the cluster's OIDC provider by named ServiceAccounts. These runs have
 # no cluster, so a role name is refused before anything is planned; so is a role with a cluster but
 # no ServiceAccount. checks_cluster_optional.tftest.hcl plans the role with a cluster.

@@ -1,0 +1,6 @@
+SPDX-License-Identifier: Apache-2.0
+
+aws-load-balancer-controller-v2.7.1.json is docs/install/iam_policy.json of
+https://github.com/kubernetes-sigs/aws-load-balancer-controller at tag v2.7.1,
+copied unmodified. Licensed under the Apache License, Version 2.0; the licence
+text is LICENSES/Apache-2.0.txt.

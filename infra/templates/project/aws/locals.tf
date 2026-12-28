@@ -58,7 +58,7 @@ locals {
   eks_name             = "eks-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}"
 
   # KMS keys the cluster's external-secrets role may decrypt with: the database credentials key and
-  # the Redis secret key, when those exist. eks.tf passes "*" when the list is empty.
+  # the Redis secret key, when those exist. The list is empty when neither exists.
   secrets_kms_key_arns = compact([
     try(module.rds_maindb[0].rds_credentials_kms_key_arn, null) != null ? module.rds_maindb[0].rds_credentials_kms_key_arn : null,
     try(module.elasticache[0].redis_secret_kms_key_arn, null) != null ? module.elasticache[0].redis_secret_kms_key_arn : null,
@@ -78,6 +78,7 @@ locals {
   karpenter_queue_name = "queue-${var.region}-${var.environment}-karpenter"
   karpenter_namespace  = "karpenter"
 
-  # The caller's CIDRs for the Redis port, plus the VPC's own range.
-  redis_allowed_cidr_blocks = concat(var.redis_allowed_cidr_blocks, [var.vpc_cidr])
+  # The caller's CIDRs for the Redis port, plus the VPC's own range. An existing VPC may come with no
+  # vpc_cidr, and an empty string is not a CIDR a security group rule accepts, so empty entries go.
+  redis_allowed_cidr_blocks = compact(concat(var.redis_allowed_cidr_blocks, [var.vpc_cidr]))
 }
