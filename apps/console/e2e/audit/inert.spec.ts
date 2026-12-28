@@ -179,7 +179,8 @@ function declaresControl(entry: LedgerControl, name: string): boolean {
 interface RouteEvidence {
 	enumerated: number;
 	activated: number;
-	inert: { control: string; origin: string }[];
+	/** `unreached` names what covered the control when the click never landed on it (`readHitTarget`). */
+	inert: { control: string; origin: string; unreached?: string }[];
 	notActivated: { control: string; why: string }[];
 	disabled: { withReason: number; noReason: number };
 	external: number;
@@ -223,6 +224,7 @@ async function driveControls(page: Page, route: string, url: string, controls: E
 			control,
 			effect: seen.effect,
 			...(seen.fileChooser ? { excluded: "opens-file-chooser" as const } : {}),
+			...(seen.unreached === undefined ? {} : { unreached: seen.unreached }),
 			dirtied: seen.dirtied,
 		});
 		const clean = await recover(page);
@@ -331,7 +333,11 @@ async function auditRoute(route: RouteRecord, page: Page): Promise<void> {
 	const evidence: RouteEvidence = {
 		enumerated: all.length,
 		activated: all.filter((o) => o.excluded === undefined).length,
-		inert: inert.map((o) => ({ control: `${o.control.role} "${o.control.name}"`, origin: o.control.origin })),
+		inert: inert.map((o) => ({
+			control: `${o.control.role} "${o.control.name}"`,
+			origin: o.control.origin,
+			...(o.unreached === undefined ? {} : { unreached: o.unreached }),
+		})),
 		notActivated: all
 			.filter((o) => o.excluded !== undefined)
 			.map((o) => ({ control: `${o.control.role} "${o.control.name}"`, why: String(o.excluded) })),
@@ -402,7 +408,13 @@ async function driveMenus(page: Page, route: string, url: string, observations: 
 				continue;
 			}
 			const seen = await activate(page, itemLocator, { networkUsable, overlaySelector: OVERLAY_SELECTOR_WITHOUT_MENUS });
-			out.push({ control: withOpener, effect: seen.effect, ...(seen.fileChooser ? { excluded: "opens-file-chooser" as const } : {}), dirtied: seen.dirtied });
+			out.push({
+				control: withOpener,
+				effect: seen.effect,
+				...(seen.fileChooser ? { excluded: "opens-file-chooser" as const } : {}),
+				...(seen.unreached === undefined ? {} : { unreached: seen.unreached }),
+				dirtied: seen.dirtied,
+			});
 			await recover(page);
 		}
 		await page.goto(url, { waitUntil: "domcontentloaded" });
