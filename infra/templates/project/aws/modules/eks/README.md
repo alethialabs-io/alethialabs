@@ -127,8 +127,9 @@ permissions boundary.
 | DNS | `external-dns:external-dns-sa`, `external-dns:addon-external-dns`, `cert-manager:cert-manager` | change and list records in `external_dns_zone_id` only (a placeholder zone when empty); get changes and list zones and tags account-wide |
 | AWS Load Balancer Controller | `kube-system:aws-load-balancer-controller-sa` | the controller's IAM policy for the version the ArgoCD Application installs (`policies/aws-load-balancer-controller-v2.7.1.json`, chart 1.7.1) |
 
-`secret_resource_arns` must not be empty. `secrets_kms_key_arns` may be `["*"]`, which allows any key
-whose key policy admits the role; the root passes that when the project has no secrets key.
+`secret_resource_arns` must not be empty. `secrets_kms_key_arns` names keys by ARN; when it is empty
+the role gets no `kms:Decrypt` statement, which is what the root passes when the project has no
+secrets key.
 
 When the controller chart is bumped, add the policy file for the new controller version and change
 `aws_load_balancer_controller_version` in `irsa_policies.tf`; the policy is updated in place.

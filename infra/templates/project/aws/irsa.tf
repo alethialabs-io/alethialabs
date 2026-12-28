@@ -161,8 +161,31 @@ resource "aws_iam_policy" "rds_iam_auth" {
 
 # fluent-bit CloudWatch identity
 
-# A role only, with an AWS managed policy attached. Nothing in the platform installs fluent-bit; the
-# role ARN is published as output `fluentbit_sa_role_arn` for a customer-installed chart.
+# A role and the one policy it needs. Nothing in the platform installs fluent-bit; the role ARN is
+# published as output `fluentbit_sa_role_arn` for a customer-installed chart.
+
+# Write to CloudWatch Logs: create a log group and its streams, and put events into them. These are
+# the three actions the role has always held, now in a policy of the template's own that says what
+# it is for.
+resource "aws_iam_policy" "irsa_fluentbit_cloudwatch_logs" {
+  # Same count as the role that consumes it (below), so neither is left without the other (#1772).
+  count = var.provision_eks ? 1 : 0
+
+  name_prefix = "irsa_fluentbit_cloudwatch_logs"
+  description = "CloudWatch Logs write for the fluent-bit ServiceAccount of cluster ${local.eks_name}"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "WriteLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "*"
+      },
+    ]
+  })
+}
+
 module "irsa_fluentbit_cloudwatch" {
   source = "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks"
   # No cluster, no OIDC provider to federate to — see the note on module.rds_iam_auth (#1772).
@@ -173,7 +196,7 @@ module "irsa_fluentbit_cloudwatch" {
   create_role                = true
   role_name                  = "irsa-fluentbit-cloudwatch-${local.eks_name}"
   role_policy_arns = {
-    aws_managed_policy = "arn:aws:iam::aws:policy/service-role/AWSAppSyncPushToCloudWatchLogs"
+    cloudwatch_logs_write = one(aws_iam_policy.irsa_fluentbit_cloudwatch_logs[*].arn)
   }
   oidc_providers = {
     main = {

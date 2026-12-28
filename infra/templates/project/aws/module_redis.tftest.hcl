@@ -953,3 +953,36 @@ run "the_root_passes_its_region_code_and_reports_the_credentials" {
     error_message = "Through the root the names follow the root's derivation and the credential secret is reported."
   }
 }
+
+# The VPC's range is added to the caller's Redis CIDRs. On an existing VPC with no vpc_cidr there
+# is no range to add, and no empty entry may reach the security group rules.
+run "the_root_adds_the_vpc_range_to_the_redis_cidrs" {
+  command = plan
+
+  variables {
+    redis_allowed_cidr_blocks = ["10.1.0.0/16"]
+  }
+
+  assert {
+    condition     = jsonencode(local.redis_allowed_cidr_blocks) == jsonencode(["10.1.0.0/16", "10.0.0.0/16"])
+    error_message = "With a managed VPC the Redis CIDRs are the caller's, then the VPC's range."
+  }
+}
+
+run "the_root_adds_no_empty_cidr_on_an_existing_vpc" {
+  command = plan
+
+  variables {
+    provision_vpc             = false
+    vpc_cidr                  = ""
+    vpc_id                    = "vpc-0123456789abcdef0"
+    vpc_private_subnet_ids    = ["subnet-0aaaaaaaaaaaaaaaa", "subnet-0bbbbbbbbbbbbbbbb"]
+    vpc_public_subnet_ids     = ["subnet-0cccccccccccccccc", "subnet-0dddddddddddddddd"]
+    redis_allowed_cidr_blocks = ["10.1.0.0/16"]
+  }
+
+  assert {
+    condition     = jsonencode(local.redis_allowed_cidr_blocks) == jsonencode(["10.1.0.0/16"])
+    error_message = "With no vpc_cidr the Redis CIDRs are the caller's alone, with no empty entry."
+  }
+}

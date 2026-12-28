@@ -124,7 +124,7 @@ variable "eks_cluster_version" {
 }
 
 variable "allow_long_names" {
-  type        = string
+  type        = bool
   default     = true
   description = "Whether IAM role names may use the cluster module's long form. Leave it true for new clusters; set it false only for a cluster created before the long form existed, so that its roles are not replaced."
 }
@@ -845,7 +845,7 @@ variable "valkey_create_valkey_user_and_secret" {
 # Queues: SQS queues, SNS topics and the identities that may use them.
 
 variable "provision_sqs" {
-  type        = string
+  type        = bool
   default     = false
   description = "Build the queues in sqs_queues and the topics in sns_topics."
 }
@@ -1185,8 +1185,8 @@ variable "acm_certificate_enable" {
 
 variable "dns_hosted_zone" {
   type        = string
-  default     = "Z2INQZ6AA9H9SI"
-  description = "Id of an existing Route 53 hosted zone for the domain, used when the template does not create the zone. external-dns may change records only in this zone. The console always sets it."
+  default     = ""
+  description = "Id of an existing Route 53 hosted zone for the domain, used when the template does not create the zone. external-dns may change records only in this zone. Empty means no existing zone: external-dns may change no records, and a certificate then needs cloud_dns_enabled."
 }
 
 variable "dns_main_domain" {
@@ -1256,18 +1256,22 @@ variable "waf_rate_limit_rules" {
 }
 
 variable "waf_webacl_cloudwatch_enabled" {
+  type        = bool
   description = "Send CloudWatch metrics for the web ACLs and their rules."
 }
 
 variable "waf_sampled_requests_enabled" {
+  type        = bool
   description = "Keep samples of the requests the web ACLs inspect."
 }
 
 variable "waf_logging_enabled" {
+  type        = bool
   description = "Log the traffic of the web ACLs to a CloudWatch log group."
 }
 
 variable "waf_log_retention_days" {
+  type        = number
   description = "Days the WAF log group keeps log events."
 }
 
@@ -1278,7 +1282,13 @@ variable "aws_managed_waf_rule_groups" {
 }
 
 variable "custom_managed_waf_rule_groups" {
-  type        = list(any)
+  type = list(object({
+    name                    = string
+    priority                = number
+    action                  = string
+    rule_group_arn          = string
+    rules_override_to_count = optional(list(string), [])
+  }))
   default     = []
   description = "Other rule groups to add to both web ACLs by ARN, such as marketplace rule groups or your own."
 }

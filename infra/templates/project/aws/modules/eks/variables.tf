@@ -363,10 +363,11 @@ variable "secret_resource_arns" {
 
 variable "secrets_kms_key_arns" {
   type        = list(string)
-  description = "KMS key ARNs the external-secrets role may decrypt with. `[\"*\"]` allows any key whose key policy admits the role."
+  default     = []
+  description = "KMS key ARNs the external-secrets role may decrypt with. Empty gives the role no kms:Decrypt statement."
 
   validation {
-    condition     = length(var.secrets_kms_key_arns) > 0
-    error_message = "secrets_kms_key_arns must name at least one key, or [\"*\"]."
+    condition     = !contains(var.secrets_kms_key_arns, "*")
+    error_message = "secrets_kms_key_arns must name keys by ARN; a wildcard is refused. Pass an empty list when there is no key."
   }
 }
