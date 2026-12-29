@@ -28,7 +28,7 @@ export function StatCard({
 	return (
 		<div className="flex h-full flex-col justify-center px-3 py-3">
 			<div className="vx-eyebrow text-ui-3xs">{title}</div>
-			<div className="mt-1 truncate font-mono text-2xl font-semibold tracking-tight text-foreground">
+			<div className="mt-1 truncate font-mono text-2xl font-semibold tracking-title text-foreground">
 				{value}
 			</div>
 			{sub && <div className="mt-0.5 truncate text-ui-xs text-muted-foreground">{sub}</div>}

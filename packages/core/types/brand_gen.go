@@ -7,7 +7,7 @@
 // Source of truth: packages/brand/src/tokens.css (the values) and apps/console/scripts/lib/brand-projection.ts (the decisions).
 //
 // Every custom property declared in the stylesheet appears in BrandProjections below with
-// exactly one of exact / lossy / none. 65 exact, 20 lossy, 89 none — 174 tokens, no gaps.
+// exactly one of exact / lossy / none. 65 exact, 20 lossy, 92 none — 177 tokens, no gaps.
 // The generator refuses to emit if a declared token has no decision, so a token added to the
 // console fails CI until somebody says what the CLI does with it. A "none" entry is a real
 // answer, not an omission: a spinner has no easing curve and a CLI cannot set a font.
@@ -49,6 +49,8 @@ var BrandProjections = []BrandProjection{
 	{Token: "--font-mono", Kind: BrandNone, Target: "", Note: "the CLI cannot set a font — and a terminal is already monospaced, so the one thing this token buys the console it gets for free."},
 	{Token: "--font-display", Kind: BrandNone, Target: "", Note: "the CLI cannot set a font. The display voice projects as EmphasisDisplay (weight and case), not as a face."},
 	{Token: "--font-grotesk", Kind: BrandNone, Target: "", Note: "the CLI cannot set a font. Space Grotesk is the display lockup's face; in the terminal the lockup is the [·] mark and the eyebrow device."},
+	{Token: "--font-wordmark", Kind: BrandNone, Target: "", Note: "the CLI cannot set a font. This is the logo's wordmark face; in the terminal the logo is the [·] mark."},
+	{Token: "--font-wordmark-tag", Kind: BrandNone, Target: "", Note: "the CLI cannot set a font. This is the logo's LABS tag face; a terminal is already monospaced."},
 	{Token: "--color-sidebar-ring", Kind: BrandNone, Target: "", Note: "Tailwind `@theme inline` utility binding for --sidebar-ring — it exists so `bg-…`/`text-…` compile, and holds no value of its own. --sidebar-ring projects to nothing either; its own entry says why."},
 	{Token: "--color-sidebar-border", Kind: BrandNone, Target: "", Note: "Tailwind `@theme inline` utility binding for --sidebar-border — it exists so `bg-…`/`text-…` compile, and holds no value of its own. --sidebar-border projects to nothing either; its own entry says why."},
 	{Token: "--color-sidebar-accent-foreground", Kind: BrandNone, Target: "", Note: "Tailwind `@theme inline` utility binding for --sidebar-accent-foreground — it exists so `bg-…`/`text-…` compile, and holds no value of its own. --sidebar-accent-foreground projects to nothing either; its own entry says why."},
@@ -204,6 +206,7 @@ var BrandProjections = []BrandProjection{
 	{Token: "--text-display-xs", Kind: BrandLossy, Target: "EmphasisBand", Note: "24px — display voice rendered INSIDE the console shell: a plan name, a price, an onboarding or purchase heading. It collapses onto the SAME constant as --text-display-sm because the browser separates them by four pixels and a terminal cannot: both are the quiet display step, normal weight in primary ink, and inventing a fourth emphasis constant to carry a size difference the terminal has no cells to spend would publish a distinction the CLI cannot draw."},
 	{Token: "--text-display-2xs", Kind: BrandLossy, Target: "EmphasisBand", Note: "21px — a statement set in display voice inside a console pane (Evidence's truth sentence). The same quiet display step as --text-display-xs and -sm, for the same reason: the three are separated by pixels a terminal cell does not have."},
 	{Token: "--tracking-display", Kind: BrandNone, Target: "", Note: "negative tracking. The eyebrow's positive tracking projects because a cell can be ADDED; there is no sub-cell to remove, so tightening a display headline has nothing to spend."},
+	{Token: "--tracking-title", Kind: BrandNone, Target: "", Note: "negative tracking on a title. As with --tracking-display, there is no sub-cell to remove."},
 	{Token: "--leading-display", Kind: BrandNone, Target: "", Note: "line-height 0.96. A terminal row is one row; there is no leading to compress."},
 	{Token: "--text-ui-3xs", Kind: BrandNone, Target: "", Note: "9px — a mono eyebrow or a badge caption, the smallest thing on a console screen. A terminal cell has one size, and the CLI's eyebrow device is already its own treatment (case and tracking, at --tracking-eyebrow); what makes this ink quiet in the console is --text-tertiary, which is projected exactly."},
 	{Token: "--text-ui-2xs", Kind: BrandNone, Target: "", Note: "10px — a mono label over a value, or a column header. Same answer as --text-ui-3xs: the terminal separates a label from its value by INK and not by size, and that ink is projected exactly at --text-tertiary."},
