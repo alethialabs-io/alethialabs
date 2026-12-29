@@ -113,6 +113,24 @@
 //     you `refs/pull/N/merge` — the head merged into the CURRENT base tip. On a file this hot,
 //     diffing that against the merge base attributes `dev`'s own landed slices to the PR.
 //
+// ── A MERGIFY BATCH IS NOT ONE PULL REQUEST ──────────────────────────────────────────────────
+//
+// The dev queue tests PRs in batches (`.mergify.yml`, `batch_size`) on a `mergify/merge-queue/*`
+// draft that Mergify opens, and `CI required` is a merge condition evaluated on THAT draft. Its diff
+// is every PR of the batch together, stacked on the batches queued ahead. Judged as one PR, R4 ("the
+// whole diff is the baseline") can never hold there, so a ledger-only PR — the remediation R4 exists
+// for — was dequeued the moment it shared a batch with anything (#10470, batch #10480, 2026-12-29),
+// and a slice could equally be excused by R1 because a DIFFERENT member touched the spec.
+//
+// So on a batch draft every member is judged on its OWN diff, exactly as its own run judges it, and
+// the batch passes only if every member does. The members come from the batch metadata Mergify
+// writes as a git note (`refs/notes/mergify/<head branch>`, keyed by the head commit), and — while
+// it exists (Mergify removes it on 2027-06-30) — the YAML block in the draft's body, read only when
+// the note cannot be. A draft is a batch only if MERGIFY opened it from this repository: a fork can
+// name a branch `mergify/merge-queue/x`, but not open a PR as `mergify[bot]`. A batch whose members
+// cannot be named fails; it is never judged as one PR instead. The PRs queued AHEAD of a batch are
+// not its members; each is judged as a member of its own batch.
+//
 // ── A READ THAT FAILED IS NOT A FILE THAT IS ABSENT (#6396) ──────────────────────────────────
 //
 // Both sides of the ledger come from `gh api repos/<repo>/contents/<BASELINE>?ref=<sha>`. That
@@ -497,17 +515,129 @@ export function ghRead(args, what, { run = gh, pause = sleepSync, notFoundIsAbse
 	);
 }
 
+/** `owner/name` of the repository under test, or a throw: without it no API path can be built. */
+function repoName() {
+	const repo = process.env.GITHUB_REPOSITORY;
+	if (!repo) throw new Error("GITHUB_REPOSITORY is unset, so the API paths cannot be built.");
+	return repo;
+}
+
+/**
+ * A pull request's metadata. The metadata reads get the same single retry: a 503 here took the
+ * first CI run of #6396 down.
+ * @param {number} pr
+ * @param {(args: string[]) => string} [run]
+ */
+function readPullMeta(pr, run = gh) {
+	return parse(ghRead(["api", `repos/${repoName()}/pulls/${pr}`], `pulls/${pr}`, { run }), `pulls/${pr}`);
+}
+
+/** The head branch prefix of the drafts Mergify opens to test a batch of the dev queue. */
+export const MERGIFY_BATCH_PREFIX = "mergify/merge-queue/";
+
+/** The account Mergify opens its batch drafts as. */
+export const MERGIFY_BOT = "mergify[bot]";
+
+/**
+ * Is this pull request a Mergify batch draft? Only when Mergify itself opened it, from this
+ * repository, on a merge-queue branch — the branch name alone is something any fork can choose.
+ * @param {any} meta the `pulls/<n>` response
+ * @returns {boolean}
+ */
+export function isMergifyBatch(meta) {
+	const ref = meta?.head?.ref;
+	return (
+		typeof ref === "string" &&
+		ref.startsWith(MERGIFY_BATCH_PREFIX) &&
+		meta?.user?.login === MERGIFY_BOT &&
+		typeof meta?.head?.repo?.full_name === "string" &&
+		meta.head.repo.full_name === meta?.base?.repo?.full_name
+	);
+}
+
+/**
+ * The pull request numbers a Mergify batch tests, from its metadata (YAML; the git note's content,
+ * or the draft body's fenced block). Strict on purpose: no block-style `pull_requests:` list, an
+ * empty one, or a member that is not a positive integer throws — a batch whose members cannot be
+ * named cannot be judged.
+ * @param {string} text
+ * @returns {number[]}
+ */
+export function parseBatchMetadata(text) {
+	const lines = text.replace(/\r/g, "").split("\n");
+	const start = lines.findIndex((l) => /^pull_requests:\s*$/.test(l));
+	if (start === -1) throw new Error("the Mergify batch metadata has no block-style top-level `pull_requests:` list.");
+	const members = [];
+	for (const line of lines.slice(start + 1)) {
+		if (/^\S/.test(line)) break; // the next top-level key ends the list
+		const m = /^\s*-\s*number:\s*(\S+)\s*$/.exec(line);
+		if (!m) continue;
+		const n = Number(m[1]);
+		if (!Number.isInteger(n) || n <= 0) {
+			throw new Error(`the Mergify batch metadata names a member that is not a pull request number: ${JSON.stringify(m[1])}.`);
+		}
+		members.push(n);
+	}
+	if (members.length === 0) throw new Error("the Mergify batch metadata's `pull_requests:` list names no pull request.");
+	return members;
+}
+
+/**
+ * The members of a Mergify batch draft: from the git note Mergify writes on the batch's head commit,
+ * else from the YAML block in the draft's body. Both failing throws, naming both.
+ * @param {any} meta the batch draft's `pulls/<n>` response
+ * @param {(args: string[]) => string} [run]
+ * @returns {number[]}
+ */
+function readBatchMembers(meta, run = gh) {
+	const repo = repoName();
+	const ref = `notes/mergify/${meta.head.ref}`;
+	let noteError;
+	try {
+		const refDoc = parse(ghRead(["api", `repos/${repo}/git/ref/${ref}`], ref, { run }), ref);
+		const commit = parse(ghRead(["api", `repos/${repo}/git/commits/${refDoc.object.sha}`], `${ref} commit`, { run }), `${ref} commit`);
+		const tree = parse(ghRead(["api", `repos/${repo}/git/trees/${commit.tree.sha}?recursive=1`], `${ref} tree`, { run }), `${ref} tree`);
+		// A notes tree may fan out (`ab/cdef…`); the path without its slashes is the annotated commit.
+		const entry = (tree.tree ?? []).find((e) => e.type === "blob" && e.path.replaceAll("/", "") === meta.head.sha);
+		if (!entry) throw new Error(`${ref} carries no note for the batch head ${meta.head.sha}`);
+		const text = ghRead(["api", `repos/${repo}/git/blobs/${entry.sha}`, "-H", "Accept: application/vnd.github.raw"], `${ref} note`, { run });
+		return parseBatchMetadata(text ?? "");
+	} catch (err) {
+		noteError = err instanceof Error ? err.message : String(err);
+	}
+	const block = /```yaml\n([\s\S]*?)```/.exec(typeof meta.body === "string" ? meta.body.replace(/\r/g, "") : "");
+	try {
+		if (!block) throw new Error("the draft's body has no ```yaml block");
+		return parseBatchMetadata(block[1]);
+	} catch (err) {
+		throw new Error(
+			`could not name the members of Mergify batch draft #${meta.number}: the git note failed (${noteError}), and so did ` +
+				`the body's metadata block (${err instanceof Error ? err.message : String(err)}). A batch is not judged as one pull request.`,
+		);
+	}
+}
+
+/**
+ * A batch's verdict from its members' own verdicts: every finding and note, each naming its PR.
+ * @param {{pr: number, findings: string[], notes: string[]}[]} members
+ * @returns {{findings: string[], notes: string[]}}
+ */
+export function combineBatch(members) {
+	return {
+		findings: members.flatMap((m) => m.findings.map((f) => `#${m.pr}: ${f}`)),
+		notes: members.flatMap((m) => m.notes.map((n) => `#${m.pr}: ${n}`)),
+	};
+}
+
 /**
  * Both sides of the comparison, from the API, at the SAME two commits `gh pr diff` uses.
  * @param {number} pr
  * @param {(args: string[]) => string} [run] shells out to `gh`
+ * @param {any} [meta] the `pulls/<n>` response, when the caller has already read it
  * @returns {{before: unknown, after: unknown, changedFiles: string[]}}
  */
-function fromPullRequest(pr, run = gh) {
-	const repo = process.env.GITHUB_REPOSITORY;
-	if (!repo) throw new Error("GITHUB_REPOSITORY is unset, so the API paths cannot be built.");
-	// The metadata reads get the same single retry: a 503 here took the first CI run of #6396 down.
-	const meta = parse(ghRead(["api", `repos/${repo}/pulls/${pr}`], `pulls/${pr}`, { run }), `pulls/${pr}`);
+function fromPullRequest(pr, run = gh, meta = readPullMeta(pr, run)) {
+	const repo = repoName();
 	const cmp = parse(ghRead(["api", `repos/${repo}/compare/${meta.base.sha}...${meta.head.sha}`], "compare", { run }), "compare");
 	const mergeBase = cmp?.merge_base_commit?.sha;
 	if (typeof mergeBase !== "string") throw new Error("the compare endpoint named no merge_base_commit — refusing to diff against the wrong base.");
@@ -580,10 +710,31 @@ export function main(argv) {
 			console.log("check-gate-baseline-slice-ownership: not a pull_request run — there is no PR diff to read, so there is nothing to compare. The TITLE_SOURCES ledger was still checked.");
 			return ledgerProblems.length > 0 ? 1 : 0;
 		}
-		inputs = fromPullRequest(pr);
+		const meta = readPullMeta(pr);
+		if (isMergifyBatch(meta)) {
+			const members = readBatchMembers(meta);
+			if (members.includes(pr)) throw new Error(`Mergify batch draft #${pr} names itself as a member.`);
+			console.log(
+				`check-gate-baseline-slice-ownership: #${pr} is a Mergify batch testing ${members.map((n) => `#${n}`).join(", ")}. ` +
+					`Ownership is a property of ONE pull request, so each is judged on its own diff.`,
+			);
+			const verdict = combineBatch(members.map((n) => ({ pr: n, ...analyse({ ...fromPullRequest(n) }) })));
+			return report(verdict, ledgerProblems, `${members.length} batch member(s)`);
+		}
+		inputs = fromPullRequest(pr, gh, meta);
 	}
 
-	const { findings, notes } = analyse({ ...inputs });
+	return report(analyse({ ...inputs }), ledgerProblems, `${inputs.changedFiles.length} changed file(s)`);
+}
+
+/**
+ * Print a verdict and return the exit code.
+ * @param {{findings: string[], notes: string[]}} verdict
+ * @param {string[]} ledgerProblems
+ * @param {string} judged what was judged, for the closing line
+ * @returns {number}
+ */
+function report({ findings, notes }, ledgerProblems, judged) {
 	for (const n of notes) console.log(`check-gate-baseline-slice-ownership: ${n}`);
 	for (const f of findings) console.error(`::error::check-gate-baseline-slice-ownership: ${f}`);
 	const total = findings.length + ledgerProblems.length;
@@ -594,7 +745,7 @@ export function main(argv) {
 		);
 		return 1;
 	}
-	console.log(`check-gate-baseline-slice-ownership: ${inputs.changedFiles.length} changed file(s); every ledger slice this PR moves is one it has earned.`);
+	console.log(`check-gate-baseline-slice-ownership: ${judged}; every ledger slice this PR moves is one it has earned.`);
 	return 0;
 }
 
@@ -692,6 +843,51 @@ function selfTest() {
 	ok("R4 …and the note states the guard cannot separate it from the defect", r4.notes.some((n) => /cannot separate/.test(n)));
 	const r4b = run({ qa: { [QA_B]: { "B › y": "passed" } } }, { qa: { [QA_B]: { "B › y": "failed" } } }, [BASELINE, "README.md"]);
 	ok("R4 …and ONE more file in the diff ends the exemption", r4b.findings.length === 1, JSON.stringify(r4b.findings));
+
+	// ── A MERGIFY BATCH. The incident: #10470 changed nothing but the ledger (R4) and was batched
+	// with #10460, which changed code. Judged as ONE diff the batch reds; judged per member it passes.
+	const ledgerOnly = { pr: 10470, ...run({ qa: { [QA_B]: { "B › y": "passed" } } }, { qa: { [QA_B]: { "B › y": "passed", "B › z": "passed" } } }, [BASELINE]) };
+	const codeOnly = { pr: 10460, ...run({ qa: { [QA_B]: { "B › y": "passed" } } }, { qa: { [QA_B]: { "B › y": "passed" } } }, ["README.md"]) };
+	const asOne = run({ qa: { [QA_B]: { "B › y": "passed" } } }, { qa: { [QA_B]: { "B › y": "passed", "B › z": "passed" } } }, [BASELINE, "README.md"]);
+	ok("BATCH judged as ONE diff, a ledger-only member reds the batch (the defect)", asOne.findings.length === 1, JSON.stringify(asOne.findings));
+	const batch = combineBatch([codeOnly, ledgerOnly]);
+	ok("BATCH judged per member, the ledger-only member is R4 and the batch passes", batch.findings.length === 0, JSON.stringify(batch.findings));
+	ok("BATCH …and each note names its pull request", batch.notes.some((n) => n.startsWith("#10470: ") && /R4/.test(n)), JSON.stringify(batch.notes));
+	// …and per-member judgment does not LEND one member's spec edit to another's slice (R1 across PRs).
+	const specEdit = { pr: 1, ...run({ qa: { [QA_B]: { "B › y": "passed" } } }, { qa: { [QA_B]: { "B › y": "passed" } } }, [SPEC_B]) };
+	const unearned = { pr: 2, ...run({ qa: { [QA_B]: { "B › y": "passed" } } }, { qa: { [QA_B]: { "B › y": "failed" } } }, [BASELINE, "README.md"]) };
+	const lent = combineBatch([specEdit, unearned]);
+	ok("BATCH a member's unearned slice is a finding even when ANOTHER member edits the spec", lent.findings.length === 1 && lent.findings[0].startsWith("#2: "), JSON.stringify(lent.findings));
+
+	// The metadata, captured verbatim from the note on batch draft #10485 and the body of #10480.
+	const NOTE_10485 = "all_scopes: false\nchecking_base_sha: 4caf5b7eb0661082bac1f90cd24eda2673befb61\nprevious_check_retries: []\nprevious_failed_batches: []\npull_requests:\n  - number: 10457\n    scopes: []\nqueue_base_sha: d035451b26282bc5511fbb9305ee88197d89eb44\nscopes: []\n";
+	ok("BATCH metadata: the captured note names its one member", JSON.stringify(parseBatchMetadata(NOTE_10485)) === "[10457]");
+	const BODY_10480 = "---\nall_scopes: false\nchecking_base_sha: 8db32569da75cb27c17c146b27535bebd34f0148\nprevious_check_retries: []\nprevious_failed_batches: []\npull_requests:\n  - number: 10460\n    scopes: []\n  - number: 10470\n    scopes: []\nqueue_base_sha: 26adcdc2c4c66d6e49f0bc681dcad9649bdbfa49\nscopes: []\n...\n";
+	ok("BATCH metadata: the captured body block names both members", JSON.stringify(parseBatchMetadata(BODY_10480)) === "[10460,10470]");
+	const throwsOn = (text) => {
+		try {
+			parseBatchMetadata(text);
+			return false;
+		} catch {
+			return true;
+		}
+	};
+	ok("BATCH metadata: no `pull_requests:` list is a refusal", throwsOn("all_scopes: false\nscopes: []\n"));
+	ok("BATCH metadata: an inline empty list is a refusal", throwsOn("pull_requests: []\n"));
+	ok("BATCH metadata: a list naming nobody is a refusal", throwsOn("pull_requests:\nscopes: []\n"));
+	ok("BATCH metadata: a member that is not a number is a refusal", throwsOn("pull_requests:\n  - number: abc\n"));
+	ok("BATCH metadata: a `number:` under a LATER key is not a member", JSON.stringify(parseBatchMetadata("pull_requests:\n  - number: 7\nprevious_failed_batches:\n  - number: 9\n")) === "[7]");
+
+	const META = (over = {}) => ({
+		head: { ref: "mergify/merge-queue/a-b", repo: { full_name: "o/r" } },
+		base: { repo: { full_name: "o/r" } },
+		user: { login: MERGIFY_BOT },
+		...over,
+	});
+	ok("BATCH detection: Mergify's own merge-queue draft is a batch", isMergifyBatch(META()));
+	ok("BATCH detection: the branch name alone is not (anyone may choose it)", !isMergifyBatch(META({ user: { login: "someone" } })));
+	ok("BATCH detection: a fork's branch is not", !isMergifyBatch(META({ head: { ref: "mergify/merge-queue/a-b", repo: { full_name: "fork/r" } } })));
+	ok("BATCH detection: an ordinary branch is not", !isMergifyBatch(META({ head: { ref: "feat/x", repo: { full_name: "o/r" } } })));
 
 	// ── R5  generated titles.
 	const TS = {
