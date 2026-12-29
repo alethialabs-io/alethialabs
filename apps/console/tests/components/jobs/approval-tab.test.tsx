@@ -82,7 +82,7 @@ function detail(fields: Partial<ApprovalDetail> = {}): ApprovalDetail {
 }
 
 /** Who can decide, as the decision sheet answers it for a reader who cannot. */
-const DECIDERS: Deciders = { names: ["Dana Petrova"], more: 2, partial: false, viewerAt: null };
+const DECIDERS: Deciders = { names: ["Dana Petrova"], more: 2, partial: false, viewerAt: null, refused: null };
 
 /** Draws the review with the defaults of a waiting request the reader can decide. */
 function draw(props: Partial<Parameters<typeof ApprovalReview>[0]> = {}) {
@@ -154,13 +154,13 @@ describe("the Approval tab", () => {
 	});
 
 	it("gives a count, not names, to a reader who may not see the members", () => {
-		draw({ canDecide: false, deciders: { names: [], more: 3, partial: false, viewerAt: null } });
+		draw({ canDecide: false, deciders: { names: [], more: 3, partial: false, viewerAt: null, refused: null } });
 		expect(screen.getByText("3 people can decide this.")).toBeInTheDocument();
 		expect(screen.queryByRole("list", { name: "Who can decide" })).toBeNull();
 	});
 
 	it("says so when nobody holds the access", () => {
-		draw({ canDecide: false, deciders: { names: [], more: 0, partial: false, viewerAt: null } });
+		draw({ canDecide: false, deciders: { names: [], more: 0, partial: false, viewerAt: null, refused: null } });
 		expect(screen.getByText("Nobody in this organization has that access yet.")).toBeInTheDocument();
 	});
 
@@ -226,13 +226,46 @@ describe("the Approval tab, when the reader is in it", () => {
 	});
 
 	it("the reader can decide: their name in who can decide carries the YOU mark, read as part of the name", () => {
-		draw({ viewerId: "dana", deciders: { names: ["Dana Petrova", "Jonas Weber"], more: 0, partial: false, viewerAt: 0 } });
+		draw({ viewerId: "dana", deciders: { names: ["Dana Petrova", "Jonas Weber"], more: 0, partial: false, viewerAt: 0, refused: null } });
 		const people = within(screen.getByRole("list", { name: "Who can decide" })).getAllByRole("listitem");
 		expect(people[0]).toHaveTextContent("Dana Petrova, you");
 		expect(people[0]?.querySelector('[data-slot="you-mark"]')).toHaveAttribute("aria-hidden");
 		expect(people[1]?.querySelector('[data-slot="you-mark"]')).toBeNull();
 		// The requester is someone else, so the lede keeps their name.
 		expect(document.querySelector('[data-slot="job-approval-tab"]')).toHaveTextContent("Jonas Weber asked through");
+	});
+
+	it("the reader who can decide is listed first, and the sentence names only the others", () => {
+		draw({
+			viewerId: "dana",
+			deciders: { names: ["Dana Petrova", "Ivo Marinov"], more: 0, partial: false, viewerAt: 0, refused: null },
+		});
+		const people = within(screen.getByRole("list", { name: "Who can decide" })).getAllByRole("listitem");
+		expect(people[0]).toHaveTextContent("Dana Petrova, you");
+		expect(screen.getByText("You can decide this.")).toBeInTheDocument();
+	});
+
+	it("a reader with no name on record is listed as You", () => {
+		draw({ viewerId: "dana", deciders: { names: ["", "Ivo Marinov"], more: 0, partial: false, viewerAt: 0, refused: null } });
+		const people = within(screen.getByRole("list", { name: "Who can decide" })).getAllByRole("listitem");
+		expect(people[0]).toHaveTextContent(/^You$/);
+		expect(people[1]).toHaveTextContent("Ivo Marinov");
+	});
+
+	it("the requester the different-approver rule refuses is drawn apart, struck out, as asked for it", () => {
+		draw({
+			viewerId: "jonas",
+			canDecide: false,
+			block: "This organization requires a different person to approve a request than the one it was made for.",
+			selfRequested: true,
+			deciders: { names: ["Dana Petrova", "Ivo Marinov"], more: 0, partial: false, viewerAt: null, refused: { name: "Jonas Weber", you: true } },
+		});
+		const refused = document.querySelector('[data-decider="refused"]');
+		expect(refused).toHaveTextContent("Jonas Weber");
+		expect(refused).toHaveTextContent("asked for it");
+		expect(refused?.querySelector("s")).toHaveTextContent("Jonas Weber");
+		expect(refused?.querySelector('[data-slot="you-mark"]')).not.toBeNull();
+		expect(screen.getByText("Dana Petrova, Ivo Marinov can.")).toBeInTheDocument();
 	});
 
 	it("the reader decided: the steps say you, the decided-by fact marks the name", () => {
