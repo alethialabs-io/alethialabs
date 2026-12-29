@@ -102,8 +102,11 @@ export const SHORTCUT_APPROVALS_APPROVE = "approvals.approve";
 export const SHORTCUT_APPROVALS_DENY = "approvals.deny";
 /** Approvals: copy the open request's link. */
 export const SHORTCUT_APPROVALS_COPY = "approvals.copy";
-/** Approvals: the keyboard help. */
-export const SHORTCUT_APPROVALS_HELP = "approvals.help";
+/**
+ * The mounted list page's keyboard help: the approvals inbox and review, and the jobs workspace. One
+ * row, as J and K are, because two rows in the list scope may not answer the same chord.
+ */
+export const SHORTCUT_LIST_HELP = "list.help";
 
 /** The scopes in which a binding may be a bare key, with no ⌘/Ctrl or ⌥/Alt held. */
 const BARE_KEY_SCOPES: readonly ShortcutScope[] = ["list", "canvas"];
@@ -296,5 +299,5 @@ registerShortcuts([
 	{ id: SHORTCUT_APPROVALS_DENY, chord: { key: "d", mod: false, alt: false }, scope: "list", label: "Deny" },
 	{ id: SHORTCUT_APPROVALS_COPY, chord: { key: "c", mod: false, alt: false }, scope: "list", label: "Copy link" },
 	// Shift is not read: `?` is itself a shifted key on most layouts.
-	{ id: SHORTCUT_APPROVALS_HELP, chord: { key: "?" }, scope: "list", label: "Keyboard help" },
+	{ id: SHORTCUT_LIST_HELP, chord: { key: "?" }, scope: "list", label: "Keyboard help" },
 ]);

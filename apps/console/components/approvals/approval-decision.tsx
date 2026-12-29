@@ -282,6 +282,16 @@ function PendingDecision({
 	);
 
 	const stacked = host === "review";
+	// What is left of the window: the footer row's first item, in the decision bar and in the sign-in step.
+	const timeLeft = left ? (
+		<span
+			className={cn("mr-auto inline-flex items-center gap-1.5 font-mono text-ui-sm", left.soon ? "text-text-primary" : "text-text-secondary")}
+			data-soon={left.soon || undefined}
+		>
+			{left.soon ? <Clock aria-hidden className="size-3.5" /> : null}
+			{t("timeLeft", { time: formatMinutes(Math.max(1, Math.ceil(left.ms / 60_000)), formatLocale) })}
+		</span>
+	) : null;
 
 	if (!canDecide) {
 		const names = sheet.deciders?.names ?? [];
@@ -315,7 +325,7 @@ function PendingDecision({
 	if (needsReauth) {
 		return (
 			<>
-				<ReauthCallout signedInAt={signIn.signedInAt} stacked={stacked} onSignIn={goSignIn} />
+				<ReauthCallout signedInAt={signIn.signedInAt} stacked={stacked} onSignIn={goSignIn} timeLeft={timeLeft} />
 				<ReauthRefusedDialog open={refusedAtClick} onOpenChange={setRefusedAtClick} onSignIn={goSignIn} />
 			</>
 		);
@@ -404,47 +414,41 @@ function PendingDecision({
 					<li>{t("destroyBullet3")}</li>
 				</ul>
 			) : null}
-			<div className={cn("flex gap-2", stacked ? "flex-col" : "flex-wrap items-center")}>
-				{left ? (
-					<span
-						className={cn(
-							"mr-auto inline-flex items-center gap-1.5 font-mono text-ui-sm",
-							left.soon ? "text-text-primary" : "text-text-secondary",
-						)}
-						data-soon={left.soon || undefined}
-					>
-						{left.soon ? <Clock aria-hidden className="size-3.5" /> : null}
-						{t("timeLeft", { time: formatMinutes(Math.max(1, Math.ceil(left.ms / 60_000)), formatLocale) })}
-					</span>
-				) : (
-					<span className="mr-auto" />
-				)}
-				<Button
-					variant="ghost"
-					size="lg"
-					aria-keyshortcuts="d"
-					disabled={decide.isPending}
-					pending={decide.isPending && decide.variables?.decision === "reject"}
-					onClick={() => setDenying(true)}
-				>
-					{t("deny")} <KeyCap inButton>D</KeyCap>
-				</Button>
-				{reviewOnly && !block && reviewHref ? (
-					<Button size="lg" aria-keyshortcuts="Enter" nativeButton={false} render={<Link href={reviewHref} />}>
-						{t("openFullReview")} <KeyCap inButton>↵</KeyCap>
-					</Button>
-				) : (
+			{/* In the review's narrow box the time left takes its own line and Deny and Approve sit side by
+			    side under it, Approve taking the rest (the mockup's review; re-audit 2: they were stacked). */}
+			<div className="flex flex-wrap items-center gap-2">
+				{stacked ? timeLeft !== null && <div className="basis-full">{timeLeft}</div> : (timeLeft ?? <span className="mr-auto" />)}
+				{/* Stacked, the two buttons share one row that never wraps; outside it the wrapper is `contents`. */}
+				<div className={stacked ? "flex min-w-0 basis-full gap-2" : "contents"}>
 					<Button
+						variant="ghost"
 						size="lg"
-						disabled={block !== null || decide.isPending}
-						aria-describedby={block ? blockId : undefined}
-						pending={decide.isPending && !confirming && !releasing}
-						aria-keyshortcuts="a"
-						onClick={approve}
+						className={cn(stacked && "shrink-0 px-3")}
+						aria-keyshortcuts="d"
+						disabled={decide.isPending}
+						pending={decide.isPending && decide.variables?.decision === "reject"}
+						onClick={() => setDenying(true)}
 					>
-						{approveLabel} <KeyCap inButton>A</KeyCap>
+						{t("deny")} <KeyCap inButton>D</KeyCap>
 					</Button>
-				)}
+					{reviewOnly && !block && reviewHref ? (
+						<Button size="lg" className={cn(stacked && "min-w-0 flex-1 px-3")} aria-keyshortcuts="Enter" nativeButton={false} render={<Link href={reviewHref} />}>
+							{t("openFullReview")} <KeyCap inButton>↵</KeyCap>
+						</Button>
+					) : (
+						<Button
+							size="lg"
+							className={cn(stacked && "min-w-0 flex-1 px-3")}
+							disabled={block !== null || decide.isPending}
+							aria-describedby={block ? blockId : undefined}
+							pending={decide.isPending && !confirming && !releasing}
+							aria-keyshortcuts="a"
+							onClick={approve}
+						>
+							{approveLabel} <KeyCap inButton>A</KeyCap>
+						</Button>
+					)}
+				</div>
 			</div>
 			{block?.reason === "self_approval" ? <LinkCopy href={copyHref} variant="label" /> : null}
 			{isProjectDelete && typedName !== null ? (
@@ -588,11 +592,11 @@ export function DenyForm({
 						</FormItem>
 					)}
 				/>
-				<div className={cn("flex gap-2", stacked ? "flex-col" : "justify-end")}>
+				<div className="flex justify-end gap-2">
 					<Button type="button" variant="ghost" disabled={pending} onClick={onBack}>
 						{t("back")} <KeyCap inButton>Esc</KeyCap>
 					</Button>
-					<Button type="submit" pending={pending} disabled={pending}>
+					<Button type="submit" className={cn(stacked && "flex-1")} pending={pending} disabled={pending}>
 						{pending ? t("denying") : t("denyRequest")} <KeyCap inButton>⌘↵</KeyCap>
 					</Button>
 				</div>

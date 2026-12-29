@@ -23,7 +23,8 @@ const CONFIRM_MS = 2000;
 
 /**
  * Copies `href` (a path; the origin is added in the browser) and says so on the button itself.
- * `variant="label"` is the "Copy link for a teammate" form; the default is the header's icon.
+ * `variant="label"` is the "Copy link for a teammate" form; `variant="text"` is the full review's quiet
+ * "Copy link" button (approvals mockup `.rv-meta`); the default is the header's icon.
  */
 export function LinkCopy({
 	href,
@@ -32,7 +33,7 @@ export function LinkCopy({
 }: {
 	href: string;
 	handleRef?: Ref<LinkCopyHandle>;
-	variant?: "icon" | "label";
+	variant?: "icon" | "label" | "text";
 }) {
 	const t = useTranslations("approvals.copy");
 	const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
@@ -57,6 +58,11 @@ export function LinkCopy({
 			{variant === "icon" ? (
 				<Button variant="ghost" size="icon-sm" aria-label={said ?? t("copyLink")} onClick={copy} data-state={state}>
 					{icon}
+				</Button>
+			) : variant === "text" ? (
+				<Button variant="ghost" size="sm" onClick={copy} data-state={state}>
+					{icon}
+					{said ?? t("copyLink")}
 				</Button>
 			) : (
 				<Button variant="outline" className="w-full" onClick={copy} data-state={state}>

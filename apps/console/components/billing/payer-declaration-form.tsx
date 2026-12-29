@@ -10,8 +10,8 @@
 // waive. Until #4633 nothing in the product asked, so `declarePayer` had no caller and the refusal
 // was unliftable from inside the app.
 //
-// This is the form that asks. It renders in BOTH purchase sheets, in the slot the currency toggle
-// already occupies, and it is a STEP rather than a panel beside the card fields because the
+// This is the form that asks. It renders in BOTH purchase sheets, before the card fields, and it is a
+// STEP rather than a panel beside the card fields because the
 // declaration is an INPUT to creating the subscription intent — the upgrade sheet used to open the
 // intent from a `useEffect` on mount, before any form could have collected anything.
 //

@@ -101,7 +101,7 @@
 		"emptyTitle": "No jobs yet",
 		"emptyDescription": "A job is one run of a plan, a deploy or a destroy. Your first appears here when you plan or deploy a project.",
 		"createProject": "Create a project",
-		"searchPlaceholder": "Filter by project, environment, or error…",
+		"searchPlaceholder": "Search jobs, projects, errors…",
 		"searchLabel": "Search jobs",
 		"noun": "jobs",
 		"listLabel": "Jobs",
@@ -133,7 +133,8 @@
 			"queued": "Queued {duration} · no runner can take it",
 			"drift": "{count, plural, one {# resource drifted} other {# resources drifted}} from the last deploy",
 			"driftStatus": "Drift found"
-		}
+		},
+		"searchPlaceholderProject": "Search jobs, errors…"
 	},
 	"facets": {
 		"author": "Started by",
@@ -208,7 +209,14 @@
 		"cancelFactNothing": "Nothing. What was applied stays applied.",
 		"cancelFactAfter": "Afterwards",
 		"cancelFactReplan": "Re-plan to see what is left to do.",
-		"cancelAcknowledge": "I understand this leaves {environment} partly changed until it is planned and deployed again."
+		"cancelAcknowledge": "I understand this leaves {environment} partly changed until it is planned and deployed again.",
+		"failedSub": {
+			"phaseLine": "Failed after {duration} in {phase}, at line {line}.",
+			"line": "Failed after {duration}, at line {line}.",
+			"plain": "Failed after {duration}.",
+			"kept": "What it created before the error stays in place.",
+			"none": "Nothing was changed."
+		}
 	},
 	"approval": {
 		"waitingTitle": "Waiting for approval",
@@ -402,9 +410,9 @@
 		"missingDescription": "It may have been removed, or you may not have access to it. The list is unchanged.",
 		"missingAction": "Close",
 		"chooseTitle": "Choose a job to read it here.",
-		"chooseDescription": "Its changes, log and approval open in this pane. The list stays where it is. J and K move through the list.",
+		"chooseDescription": "Its changes, log and approval open in this pane. The list stays where it is.",
 		"quietTitle": "Nothing is running, and nothing needs anyone.",
-		"quietDescription": "Choose any job to read it here. J and K move through the list.",
+		"quietDescription": "Choose any job to read it here.",
 		"details": {
 			"found": "What it found",
 			"run": "Run",
@@ -418,10 +426,7 @@
 			"viaAgent": "{name}, a connected agent",
 			"type": "Type",
 			"runner": "Runner",
-			"runnerHosted": "A hosted runner",
 			"runnerNone": "Not taken by a runner yet",
-			"operatorSelf": "your own runner",
-			"operatorManaged": "run by Alethia",
 			"cloud": "Cloud",
 			"attempts": "Attempts",
 			"attemptsValue": "{attempt} of {max}",
@@ -594,7 +599,13 @@
 				"inapplicable_field": "A field that does not apply to this resource's configuration.",
 				"kubernetes_owned": "Changed by the cluster itself, within its own bounds. A real change, owned by Kubernetes."
 			},
-			"unmanagedNotChecked": "Not checked: resources created in the cloud outside OpenTofu. A refresh-only plan cannot see them."
+			"unmanagedNotChecked": "Not checked: resources created in the cloud outside OpenTofu. A refresh-only plan cannot see them.",
+			"noneRecorded": {
+				"applied": "No resource changes were recorded for this deploy.",
+				"destroyed": "No destroyed resources were recorded for this run."
+			},
+			"noneRecordedShort": "None recorded",
+			"checkedAfterNotChecked": "Not checked"
 		},
 		"replanDriftDescription": "Queues a plan of {environment} from the project's current configuration. It shows exactly what a deploy would restore; nothing changes until you deploy it.",
 		"thisEnvironment": "this environment",
@@ -607,7 +618,14 @@
 		"replanRunnerAny": "Any available runner",
 		"replanAfter": "Afterwards",
 		"replanAfterProduction": "This is production: deploying the new plan may need an approval.",
-		"authorsFailed": "Couldn't load your organization's members, so people show by their account id."
+		"authorsFailed": "Couldn't load your organization's members, so people show by their account id.",
+		"waitingForApproval": "Waiting for approval",
+		"timeLeft": "{time} left",
+		"forThrough": "{who} through <mark></mark> {via}",
+		"throughVia": "through {via}",
+		"you": "you",
+		"someone": "Someone",
+		"openCluster": "Open the cluster"
 	},
 	"approvalTab": {
 		"someone": "Someone",
@@ -639,9 +657,8 @@
 			"failed": "Failed",
 			"cancelled": "Cancelled"
 		},
-		"afterPending": "Result",
-		"afterWhenEnds": "Known when the run ends",
-		"afterNothing": "Nothing to show",
+		"afterPending": "Checks after apply",
+		"afterWhenEnds": "when the deploy ends",
 		"afterApplied": "Applied",
 		"afterAppliedDetail": "Its receipt is signed",
 		"afterDestroyed": "Nothing left",
@@ -673,7 +690,8 @@
 		"decidersCount": "{count, plural, one {One person can decide this.} other {# people can decide this.}}",
 		"decidersMore": "and {count} more",
 		"reviewFailedTitle": "Couldn't load this request's review",
-		"reviewFailedDescription": "Its standing above is current, and nothing was decided. Try again in a moment."
+		"reviewFailedDescription": "Its standing above is current, and nothing was decided. Try again in a moment.",
+		"noteCaption": "The requester's note, written by the agent. Not verified."
 	},
 	"deployDialog": {
 		"title": "Deploy this plan?",
@@ -700,5 +718,21 @@
 		"keep": "Not now",
 		"deploy": "Deploy",
 		"deploying": "Queuing…"
+	},
+	"keys": {
+		"open": "Keyboard shortcuts",
+		"title": "Keyboard shortcuts",
+		"description": "No key acts while you are typing in a field.",
+		"key": {
+			"move": "Next and previous job",
+			"tabs": "The pane's tabs",
+			"page": "Open as a page, or back to the list",
+			"find": "Find in the log",
+			"search": "Search jobs",
+			"help": "These shortcuts"
+		},
+		"hintMove": "move",
+		"hintSearch": "search",
+		"hintAll": "all shortcuts"
 	}
 }

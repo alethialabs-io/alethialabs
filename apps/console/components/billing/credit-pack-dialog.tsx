@@ -43,7 +43,9 @@ import {
 import { PaymentForm } from "@/components/billing/payment-form";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
 import { track } from "@/lib/analytics/track";
-import { AI_CREDIT_PACKS, type CreditPack } from "@/lib/billing/ai-credits";
+import { AI_CREDIT_PACKS, type CreditPack, packAmountMinor } from "@/lib/billing/ai-credits";
+import { rpcClient } from "@/lib/rpc/client";
+import type { SupportedCurrency } from "@repo/plan-catalog";
 import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
 import { IMMEDIATE_START_CONSENT, type ImmediateStartConsent } from "@/lib/billing/immediate-start";
 import {
@@ -77,22 +79,20 @@ interface CreditPackDialogProps {
 }
 
 /**
- * Format a USD-cent amount as a plain dollar figure (packs are billed in USD).
+ * A pack's price in `currency` — the organization's billing currency, which the server decides (EUR
+ * in the EU/EEA, USD elsewhere) and invoices the pack in (`createCreditPackIntent`).
  *
- * `formatMoney` rather than a local `$${cents / 100}`: the hand-rolled form dropped a trailing
- * zero, so a $12.50 pack read `$12.5` here and `$12.50` on the invoice for the same purchase.
- *
- * USD because the pack's invoice is raised in USD: `createCreditPackIntent` pins `currency: "usd"`
- * on both the draft invoice and its line (`app/server/actions/billing.ts`). `locale` is the interface
- * language's (`useFormatLocale`), so a Bulgarian screen reads `12,50 $`.
+ * `formatMoney` rather than a hand-rolled figure: that form dropped a trailing zero, so a 12.50 pack
+ * read `12.5` here and `12.50` on the invoice for the same purchase. `locale` is the interface
+ * language's (`useFormatLocale`), so a Bulgarian screen reads `17,00 €`.
  */
-function usd(cents: number, locale: DateLocale): string {
-	return formatMoney(cents, "USD", locale);
+function packPrice(pack: CreditPack, currency: SupportedCurrency, locale: DateLocale): string {
+	return formatMoney(money(packAmountMinor(pack, currency), currency), locale);
 }
 
-/** The pack with the lowest $/credit (the "Best value" badge). */
+/** The pack with the lowest price per credit (the "Best value" badge) — the same in every currency. */
 const BEST_VALUE_PACK_ID = AI_CREDIT_PACKS.reduce((best, p) =>
-	p.amountCents / p.credits < best.amountCents / best.credits ? p : best,
+	p.amount.usd / p.credits < best.amount.usd / best.credits ? p : best,
 ).id;
 
 /**
@@ -121,6 +121,10 @@ export function CreditPackDialog({
 	const [ask, setAsk] = useState<ImmediateStartAsk | null | undefined>(undefined);
 	// The consumer chose a pack and is on the consent step: no invoice exists yet.
 	const [awaitingConsent, setAwaitingConsent] = useState(false);
+	// The organization's billing currency (`billing.salesOpen`, decided on the server): the packs are
+	// priced and invoiced in it. Null until answered; asked with the plain RPC client because the chat's
+	// budget card mounts this dialog outside any QueryClientProvider.
+	const [currency, setCurrency] = useState<SupportedCurrency | null>(null);
 
 	useEffect(() => {
 		if (!open) return;
@@ -129,6 +133,14 @@ export function CreditPackDialog({
 			.then((s) => alive && setSummary(s))
 			.catch(() => {
 				/* best-effort — the list just shows skeletons */
+			});
+		rpcClient.billing
+			.salesOpen()
+			.then((answer) => alive && setCurrency(answer.currency))
+			.catch(() => {
+				// Unknown: the invoice is still raised in the server's currency, and the order summary shows
+				// the invoice's own figures; the list prices in USD meanwhile.
+				if (alive) setCurrency("usd");
 			});
 		getDeclaredPayer()
 			.then((p) => alive && setAsk(immediateStartAskFor(p.capacity, p.billingCountry, "oneTime")))
@@ -196,6 +208,11 @@ export function CreditPackDialog({
 				next.id,
 				immediateStart ? { immediateStart } : undefined,
 			);
+			// A refusal the server put in words (the currency could not be confirmed): shown as it is.
+			if ("error" in intent) {
+				setError(intent.error);
+				return;
+			}
 			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 		} catch (e) {
@@ -225,7 +242,7 @@ export function CreditPackDialog({
 					<DialogTitle>{pack ? t("titleConfirm") : t("titleBuy")}</DialogTitle>
 					<DialogDescription>
 						{pack
-							? t("descriptionPack", { credits: pack.credits, price: usd(pack.amountCents, formatLocale) })
+							? t("descriptionPack", { credits: pack.credits, price: packPrice(pack, currency ?? "usd", formatLocale) })
 							: freeTier
 								? t("descriptionFree")
 								: t("descriptionList")}
@@ -244,6 +261,7 @@ export function CreditPackDialog({
 				) : pack ? (
 					<PurchaseStep
 						pack={pack}
+						currency={currency ?? "usd"}
 						ask={ask ?? null}
 						clientSecret={clientSecret}
 						quote={quote}
@@ -266,7 +284,8 @@ export function CreditPackDialog({
 					/>
 				) : (
 					<PackList
-						summary={ask === undefined ? null : summary}
+						summary={ask === undefined || currency === null ? null : summary}
+						currency={currency ?? "usd"}
 						paidTiersEnabled={paidTiersEnabled}
 						onChoose={choose}
 					/>
@@ -295,10 +314,13 @@ function UpgradeFirst({ onUpgrade }: { onUpgrade: () => void }) {
 /** The pack picker — a row per pack, gated behind `paidTiersEnabled` ("Coming soon"). */
 function PackList({
 	summary,
+	currency,
 	paidTiersEnabled,
 	onChoose,
 }: {
 	summary: AiUsageSummary | null;
+	/** The organization's billing currency, which the packs are priced in. */
+	currency: SupportedCurrency;
 	paidTiersEnabled: boolean;
 	onChoose: (pack: CreditPack) => void;
 }) {
@@ -351,7 +373,7 @@ function PackList({
 								</Badge>
 							)}
 							<span className="font-mono text-ui-md text-text-secondary">
-								{usd(p.amountCents, formatLocale)}
+								{packPrice(p, currency, formatLocale)}
 							</span>
 						</span>
 					</button>
@@ -422,6 +444,7 @@ function ConsentStep({
 /** The confirm step — our order summary and the shared embedded PaymentForm for the raised invoice. */
 function PurchaseStep({
 	pack,
+	currency,
 	ask,
 	clientSecret,
 	quote,
@@ -431,6 +454,8 @@ function PurchaseStep({
 	onBack,
 }: {
 	pack: CreditPack;
+	/** The currency the pack is invoiced in, until the invoice's own figures arrive. */
+	currency: SupportedCurrency;
 	/** A consumer's ask: the order button then carries the payment-obligation label. */
 	ask: ImmediateStartAsk | null;
 	clientSecret: string | null;
@@ -472,12 +497,12 @@ function PurchaseStep({
 					onSuccess={onSuccess}
 					onError={onError}
 				>
-					{/* USD: the pack's invoice is raised in USD (createCreditPackIntent). */}
-					<CheckoutOrderSummary quote={quote} fallbackNet={money(pack.amountCents, "usd")}>
+					{/* The invoice's own figures once raised; the decided currency's list amount until then. */}
+					<CheckoutOrderSummary quote={quote} fallbackNet={money(packAmountMinor(pack, currency), currency)}>
 						<SummaryProductRow
 							label={t("summaryLabel", { credits: pack.credits })}
 							detail={t("summaryDetail")}
-							amount={quote?.net ?? money(pack.amountCents, "usd")}
+							amount={quote?.net ?? money(packAmountMinor(pack, currency), currency)}
 						/>
 					</CheckoutOrderSummary>
 				</PaymentForm>

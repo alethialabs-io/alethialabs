@@ -37,7 +37,6 @@ import { describeIfDb } from "./db";
 
 // The write under test is the database statement; its neighbours reach Stripe or mail, so they
 // are stubbed. Price→plan resolution is stubbed to two fixed prices: one org plan, one AI tier.
-vi.mock("@/lib/billing/credit-grants", () => ({ ensureIncludedCredit: vi.fn() }));
 vi.mock("@/lib/email/billing-email", () => ({
 	sendPlanWelcomeEmail: vi.fn(),
 	sendCreditPackReceiptEmail: vi.fn(),

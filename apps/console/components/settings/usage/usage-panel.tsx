@@ -334,7 +334,8 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
 									// `overageCost` is a `Money` in MINOR units and carries its own currency
 									// (#4176 part b), so neither the `* 100` this line used to apply nor the
 									// `"USD"` literal it used to name is written here any more. The currency
-									// is decided once, where the rate is (`OVERAGE_RATE_PER_MIN`).
+									// is the organization's billing currency, decided on the server
+									// (`getOrgUsage` → `orgSaleCurrency`): EUR in the EU/EEA, USD elsewhere.
 									? t("overage", {
 											minutes: formatMinutes(report.overageMinutes),
 											cost: formatMoney(report.overageCost, dateLocale),

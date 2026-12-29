@@ -502,9 +502,10 @@ controls:
   # REAL CONTROLS (#6830; redesign 2026-12-26). The path a person takes: the connection's row in the
   # connections table — its name button, named by the provider and the account (`Amazon Web Services
   # Audit AWS account`) — opens the manage window (connector-manage.tsx); there a cloud account
-  # carries its own icon button `Disconnect <account>`, and a git link or an api_key connector one
-  # footer button `Disconnect <connector>`. The `open:` step names the ACCOUNT, which only that row's
-  # button carries.
+  # carries its own "…" menu `Actions for <account>` holding Disconnect (connectors redesign A,
+  # fidelity audit CON-2), and a git link or an api_key connector one footer button
+  # `Disconnect <connector>`. The `open:` step names the ACCOUNT, which only that row's button
+  # carries; the `menu:` step names the account too, so the one open menu's "Disconnect" is unique.
   #
   # The control names are the FIXTURE's names, literally: `connected-cloud-identity` writes one
   # account per cloud named `Audit <PROVIDER> account` (e2e/audit/fixtures-destructive.ts), and the
@@ -537,8 +538,8 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: disconnectCloudAccount
-    reach: [{ open: "Audit AWS account" }]
-    control: { role: button, name: "Disconnect Audit AWS account" }
+    reach: [{ open: "Audit AWS account" }, { menu: "Actions for Audit AWS account" }]
+    control: { role: menuitem, name: "Disconnect" }
     confirm: alert-dialog
     rung: typed-consequences
     rung_by: "#10094"
@@ -556,8 +557,8 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: disconnectCloudAccount
-    reach: [{ open: "Audit GCP account" }]
-    control: { role: button, name: "Disconnect Audit GCP account" }
+    reach: [{ open: "Audit GCP account" }, { menu: "Actions for Audit GCP account" }]
+    control: { role: menuitem, name: "Disconnect" }
     confirm: alert-dialog
     rung: typed-consequences
     rung_by: "#10094"
@@ -575,8 +576,8 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: disconnectCloudAccount
-    reach: [{ open: "Audit AZURE account" }]
-    control: { role: button, name: "Disconnect Audit AZURE account" }
+    reach: [{ open: "Audit AZURE account" }, { menu: "Actions for Audit AZURE account" }]
+    control: { role: menuitem, name: "Disconnect" }
     confirm: alert-dialog
     rung: typed-consequences
     rung_by: "#10094"
@@ -616,8 +617,8 @@ controls:
     route: /[org]/~/connectors
     surface: apps/console/components/connectors/connectors-page.tsx
     mutation: disconnectCloudAccount
-    reach: [{ open: "Audit HETZNER account" }]
-    control: { role: button, name: "Disconnect Audit HETZNER account" }
+    reach: [{ open: "Audit HETZNER account" }, { menu: "Actions for Audit HETZNER account" }]
+    control: { role: menuitem, name: "Disconnect" }
     confirm: alert-dialog
     rung: confirm
     label_by: "#10094"

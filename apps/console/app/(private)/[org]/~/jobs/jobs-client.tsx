@@ -27,8 +27,9 @@ import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { JobList } from "@/components/jobs/workspace/job-list";
 import { JobPane } from "@/components/jobs/workspace/job-pane";
+import { JobsKeyHints, JobsKeys } from "@/components/jobs/workspace/jobs-keys";
 import { patchWorkspaceParams, useWorkspaceParams, type WorkspaceConfirm } from "@/components/jobs/workspace/use-workspace-params";
-import { JOB_VIEWPORT_HEIGHT } from "@/components/jobs/workspace/layout";
+import { JOB_VIEWPORT_HEIGHT, JOBS_TOOLBAR, WORKSPACE_CARD_MARGIN, WORKSPACE_INSET_TOP, WORKSPACE_INSET_X, WORKSPACE_LIST_WIDTH } from "@/components/jobs/workspace/layout";
 import { ListFooter } from "@/components/list/list-footer";
 import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { JobsRangeControls, jobsToolbarFacets } from "@/components/jobs/jobs-facets";
@@ -259,12 +260,13 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 					    "Counts") and no description line (polish-wave spec §3). Not on the page
 					    route: there the list is a rail, and the filters it carries are the link's. */}
 					{!focus && (
-					<div className="shrink-0 border-b border-border/40 px-4 py-3 sm:px-6">
+					<div className={cn("shrink-0 pb-3", WORKSPACE_INSET_X, WORKSPACE_INSET_TOP)}>
 					<ListToolbar
+						className={JOBS_TOOLBAR}
 						search={{
 							value: filters.search,
 							onChange: (v) => set("search", v),
-							placeholder: t("searchPlaceholder"),
+							placeholder: projectId ? t("searchPlaceholderProject") : t("searchPlaceholder"),
 							ariaLabel: t("searchLabel"),
 							inputRef,
 							shortcut,
@@ -272,6 +274,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 						facets={jobsToolbarFacets({ filters, set, facets, authorLabel, showProject: !projectId, t: tFacets })}
 						dateRange={<JobsRangeControls filters={filters} set={set} range={range} />}
 						reset={{ count: countActiveFilters(filters, DEFAULT_JOBS_FILTERS), onReset: reset }}
+						actions={<JobsKeys />}
 					/>
 					</div>
 					)}
@@ -279,7 +282,17 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 					{noMatch && !focus ? (
 						<FilterEmpty className="min-h-[50vh]" level={2} noun={t("noun")} onClear={reset} />
 					) : (
-						<div className="flex min-h-0 flex-1">
+						// ONE bordered card holding the list and the pane (the approved mockup's `.ws`, fidelity
+						// audit JOB-4), inset from the sidebar and below the toolbar; not a sheet glued to the
+						// sidebar. On the page route the toolbar is gone, so the card takes the top inset itself.
+						<div
+							className={cn(
+								"flex min-h-0 flex-1 overflow-hidden rounded-lg border bg-surface",
+								WORKSPACE_CARD_MARGIN,
+								focus && WORKSPACE_INSET_TOP,
+							)}
+							data-slot="jobs-card"
+						>
 							{/* The list: 372px at 1440, 300px at 1024, a 56px rail on the page route,
 							    and the whole width on a phone until a job is chosen. keepPreviousData:
 							    the previous filters' rows stay visible, dimmed, while a filter change
@@ -287,7 +300,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 							<div
 								className={cn(
 									"flex min-h-0 shrink-0 flex-col border-r border-border/40 transition-opacity",
-									focus ? "w-14" : "w-full md:w-[300px] xl:w-[372px] 2xl:w-[440px]",
+									focus ? "w-14" : WORKSPACE_LIST_WIDTH,
 									selectedId && !focus && "max-md:hidden",
 									focus && "max-md:hidden",
 									list.isPlaceholderData && "opacity-60",
@@ -347,19 +360,20 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 
 /**
  * The pane before a job is chosen: what choosing one does — or, when nothing runs and nothing needs
- * anyone, that the list is quiet. The keys are named so a keyboard reader knows the list answers J/K.
+ * anyone, that the list is quiet — as the approved mockup's `.pn-empty` draws it (fidelity audit
+ * JOB-10): a plain centred sentence, one line under it, and the keys that move through the list.
  */
 function PaneEmpty({ quiet }: { quiet: boolean }) {
 	const t = useTranslations("jobs.pane");
 	return (
 		<EmptyState
-			className="h-full"
+			className="h-full [&_[data-slot=empty-description]]:max-w-[46ch] [&_[data-slot=empty-description]]:text-ui-md [&_[data-slot=empty-title]]:text-ui-lg"
 			// Not "nothing here": the list beside it answered. The audit's family B reads this marker.
 			data-empty="prompt"
 			level={2}
-			icon={<ClipboardList />}
 			title={quiet ? t("quietTitle") : t("chooseTitle")}
 			description={quiet ? t("quietDescription") : t("chooseDescription")}
+			action={<JobsKeyHints />}
 		/>
 	);
 }

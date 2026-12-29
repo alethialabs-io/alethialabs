@@ -18,7 +18,7 @@ import {
 	SHORTCUT_APPROVALS_APPROVE,
 	SHORTCUT_APPROVALS_COPY,
 	SHORTCUT_APPROVALS_DENY,
-	SHORTCUT_APPROVALS_HELP,
+	SHORTCUT_LIST_HELP,
 } from "@/lib/shortcuts/registry";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { AccessChangePane } from "./access-change-pane";
@@ -51,7 +51,7 @@ export function AccessChangeReview({ changeId, orgSlug }: { changeId: string; or
 	useShortcut(SHORTCUT_APPROVALS_APPROVE, () => decisionRef.current?.approve());
 	useShortcut(SHORTCUT_APPROVALS_DENY, () => decisionRef.current?.deny());
 	useShortcut(SHORTCUT_APPROVALS_COPY, () => copyRef.current?.copy());
-	useShortcut(SHORTCUT_APPROVALS_HELP, () => setKeysOpen(true));
+	useShortcut(SHORTCUT_LIST_HELP, () => setKeysOpen(true));
 
 	if (!valid || !data) return <ReadStates valid={valid} error={read.error} refetch={() => void read.refetch()} />;
 	return (
