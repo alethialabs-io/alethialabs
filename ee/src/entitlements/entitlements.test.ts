@@ -85,10 +85,24 @@ describe("planEntitlements — the ladder", () => {
 
   it("takes the baseline and the allowances from its inputs, not from a copy of its own", () => {
     const community: Entitlements = { ...COMMUNITY, quotas: { ...COMMUNITY.quotas, priorityLevel: 1 } };
-    const quotas = vi.fn<(plan: BillingPlan) => PlanQuotas>(() => ({ ...COMMUNITY.quotas, includedRunnerMinutes: 7 }));
-    expect(planEntitlements("community", { community, quotas })).toBe(community);
+    const quotas = vi.fn<(plan: BillingPlan, version?: string | null) => PlanQuotas>(() => ({
+      ...COMMUNITY.quotas,
+      includedRunnerMinutes: 7,
+    }));
+    expect(planEntitlements("community", { community, quotas })).toEqual({
+      ...community,
+      quotas: { ...COMMUNITY.quotas, includedRunnerMinutes: 7 },
+    });
     expect(planEntitlements("pro", { community, quotas }).quotas.includedRunnerMinutes).toBe(7);
-    expect(quotas).toHaveBeenCalledWith("pro");
+    expect(quotas).toHaveBeenCalledWith("pro", undefined);
+    planEntitlements("enterprise", { community, quotas }, "1");
+    expect(quotas).toHaveBeenCalledWith("enterprise", "1");
+  });
+
+  it("reads a named catalog version, and grants the baseline for a version it does not know", () => {
+    expect(planEntitlements("pro", PLANS, "1")).toEqual(PRO);
+    expect(planEntitlements("enterprise", PLANS, "1")).toEqual(ENTERPRISE);
+    expect(planEntitlements("enterprise", PLANS, "999")).toBe(COMMUNITY_ENTITLEMENTS);
   });
 });
 

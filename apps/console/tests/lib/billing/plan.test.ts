@@ -60,6 +60,16 @@ describe("planQuotas", () => {
 			activityRetentionDays: 365,
 		});
 	});
+
+	it("reads a named catalog version the same as the current one while each plan has one", () => {
+		for (const plan of ["community", "pro", "enterprise"] as const) {
+			expect(planQuotas(plan, "1")).toEqual(planQuotas(plan));
+		}
+	});
+
+	it("answers the community baseline for a catalog version this build does not know", () => {
+		expect(planQuotas("enterprise", "999")).toEqual(COMMUNITY_ENTITLEMENTS.quotas);
+	});
 });
 
 describe("isBillingActive", () => {
