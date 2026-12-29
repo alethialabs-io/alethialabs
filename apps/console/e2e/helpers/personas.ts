@@ -239,7 +239,12 @@ export async function signUpTeamTrial(page: Page, email: string): Promise<{ orgS
 	await page.goto(`/${orgSlug}?start=pro`);
 	const dialog = page.getByRole("dialog", { name: "Start Pro" });
 	const startTrial = dialog.getByRole("button", { name: /start .*free trial/i });
-	if (!(await startTrial.isVisible({ timeout: 15_000 }).catch(() => false))) {
+	// `isVisible` answers at once (its timeout is ignored), so wait for the modal to render first.
+	const offered = await startTrial
+		.waitFor({ state: "visible", timeout: 15_000 })
+		.then(() => true)
+		.catch(() => false);
+	if (!offered) {
 		return { orgSlug, plan: "community" };
 	}
 	await startTrial.click();
