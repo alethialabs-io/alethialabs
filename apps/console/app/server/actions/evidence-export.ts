@@ -36,7 +36,10 @@ import {
 	queryExportExceptions,
 	queryExportReceipts,
 } from "@/lib/queries/evidence-export";
+import { queryOrgEvidence } from "@/lib/queries/evidence";
 import { getOrgSigningKeys } from "@/lib/queries/signing";
+import { exportCut } from "@/lib/evidence/as-of";
+import { summarySheet, summarySheetCsv } from "@/lib/evidence/summary-sheet";
 import { storage } from "@/lib/storage";
 import {
 	EVIDENCE_EXPORT_BUCKET,
@@ -52,6 +55,10 @@ const exportInput = z
 	.object({
 		scope: z.enum(["env", "prod", "all"]),
 		environmentId: z.string().uuid().optional(),
+		/** "As of" a day: the day as the reader named it, and the instant it ends in their time zone. */
+		asOf: z
+			.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), at: z.string().datetime({ offset: true }) })
+			.optional(),
 	})
 	.refine((v) => v.scope !== "env" || v.environmentId !== undefined, { message: "Choose an environment." });
 
@@ -64,13 +71,19 @@ export async function prepareEvidenceExportAction(raw: z.input<typeof exportInpu
 			const rate = await checkRateLimit(`evidence-export:${actor.orgId}:${actor.userId}`, EXPORTS_PER_HOUR, 3_600_000);
 			if (!rate.ok) throw new ActionRefusal("conflict", "You have prepared 10 bundles in the last hour. Try again later.");
 			const projectIds = await viewableProjectIds(actor);
+			// As of a day: what had happened by its end. A day not yet over reads as of now. The label is
+			// decided here from the cut itself, never taken from the browser as written.
+			const now = new Date();
+			const cut = exportCut(input.asOf, now);
+			if (!cut) throw new ActionRefusal("conflict", "That date does not match the moment it ends. Choose the date again.");
+			const at = cut.at;
 			const envs = await queryExportEnvironments(actor.orgId, projectIds, input.scope, input.environmentId ?? null);
 			if (envs.length === 0) throw new ActionRefusal("not-found", "There is nothing to export in this scope.");
 			if (envs.length > EXPORT_LIMITS.environments) {
 				throw new ActionRefusal("conflict", "That is more than 100 environments. Export one environment, or production only.");
 			}
 			const ids = envs.map((e) => e.environmentId);
-			const receiptRows = await queryExportReceipts(actor.orgId, ids);
+			const receiptRows = await queryExportReceipts(actor.orgId, ids, at);
 			if (receiptRows.length > EXPORT_LIMITS.receipts) {
 				throw new ActionRefusal("conflict", "That is more than 500 receipts. Export one environment, or production only.");
 			}
@@ -83,14 +96,25 @@ export async function prepareEvidenceExportAction(raw: z.input<typeof exportInpu
 			}
 			const environments: BundleEnvironment[] = [];
 			for (const e of envs) {
-				const drift = await queryExportDriftChecks(actor.orgId, e.environmentId);
+				const drift = await queryExportDriftChecks(actor.orgId, e.environmentId, at);
 				environments.push({ ...e, receipts: byEnv.get(e.environmentId) ?? [], driftChecks: drift.checks, driftChecksCapped: drift.capped });
 			}
-			const [exceptions, trusted, orgKeys] = await Promise.all([
-				queryExportExceptions(actor.orgId, ids),
+			const inScope = new Set(ids);
+			const [exceptions, trusted, orgKeys, standing] = await Promise.all([
+				queryExportExceptions(actor.orgId, ids, at),
 				readTrustedSigningKeys(actor),
 				withActorScope(actor, (tx) => getOrgSigningKeys(tx, actor.orgId)),
+				// The summary sheet's read: the same roll-up the page and its "as of" view read.
+				queryOrgEvidence(actor.orgId, projectIds, at ?? now),
 			]);
+			const asOfDay = cut.day;
+			const summaryCsv = summarySheetCsv(
+				summarySheet(
+					standing.rows.filter((r) => inScope.has(r.environmentId)),
+					standing.waivers,
+				),
+				asOfDay,
+			);
 			const dates = new Map(orgKeys.map((k) => [k.keyId, k]));
 			const keys = trusted.map((k) => {
 				const d = dates.get(k.key_id);
@@ -103,8 +127,15 @@ export async function prepareEvidenceExportAction(raw: z.input<typeof exportInpu
 				};
 			});
 
-			const now = new Date();
-			const bundle = buildEvidenceBundle({ scope: input.scope, generatedAt: now, environments, exceptions, keys });
+			const bundle = buildEvidenceBundle({
+				scope: input.scope,
+				generatedAt: now,
+				asOf: { day: asOfDay, at: (at ?? now).toISOString() },
+				summaryCsv,
+				environments,
+				exceptions,
+				keys,
+			});
 			if (bundle.zip.byteLength > EXPORT_LIMITS.bytes) {
 				throw new ActionRefusal("conflict", "That bundle would be over 64 MiB. Export one environment, or production only.");
 			}
@@ -113,7 +144,7 @@ export async function prepareEvidenceExportAction(raw: z.input<typeof exportInpu
 			await storage.put(EVIDENCE_EXPORT_BUCKET, exportObjectKey(actor.orgId, actor.userId, token), bundle.zip, "application/zip");
 
 			recordActivity(actor, "evidence.exported", { type: "org", id: actor.orgId }, {
-				reason: `${input.scope}: ${bundle.environments} environments, ${bundle.receipts} receipts`,
+				reason: `${input.scope} as of ${(at ?? now).toISOString()}: ${bundle.environments} environments, ${bundle.receipts} receipts`,
 			});
 			return {
 				token,

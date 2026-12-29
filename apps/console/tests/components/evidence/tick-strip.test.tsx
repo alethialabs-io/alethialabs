@@ -5,7 +5,7 @@
 // reads beside "2 resources no longer match the apply" — never a running counter such as
 // "0 matched, then 1 found changes", which read as a contradiction on the sandbox (2026-12-27).
 
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -43,7 +43,7 @@ describe("TickStrip — the line beside the ticks", () => {
 	it("prints each tick's time in UTC on the server, so the browser's first render matches it", () => {
 		// The server's zone and the reader's differ; until hydration both sides print UTC (React #418).
 		const html = renderToString(<TickStrip checks={[check(1, 0)]} />);
-		const utc = formatDate("2026-12-21T10:00:00.000Z", "datetime", "UTC");
+		const utc = formatRecentDate("2026-12-21T10:00:00.000Z", "datetime", undefined, "UTC");
 		expect(html).toContain(`${utc}: matched`);
 	});
 

@@ -25,7 +25,7 @@
 // and handed in as a boolean, so this module stays free of server code.
 
 import { compareSortText } from "@/lib/queries/keyset";
-import type { EvidenceApplied, EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
+import type { EvidenceApplied, EvidenceEnvRow, EvidencePlan, EvidenceWaiver } from "@/lib/queries/evidence";
 import type { SignedReceipt, VerifyReport } from "@/types/jsonb.types";
 
 /** Grayscale-first semantic tone (the design-canvas scan cards read it too). */
@@ -80,6 +80,10 @@ export interface InForce {
 	report: VerifyReport;
 	appliedBy: string | null;
 	approval: EvidenceApplied["approval"];
+	/** The plan it ran, when the read names one. */
+	plan: EvidencePlan | null;
+	/** Who operates the runner that applied it, when the read says. */
+	runnerOperator?: "managed" | "self" | null;
 }
 
 /**
@@ -91,12 +95,12 @@ export function inForceOf(row: EvidenceEnvRow): InForce | null {
 	if (row.applied !== undefined) {
 		const a = row.applied;
 		return a
-			? { jobId: a.jobId, at: a.appliedAt, receipt: a.receipt, report: a.receipt.receipt.report, appliedBy: a.appliedBy, approval: a.approval }
+			? { jobId: a.jobId, at: a.appliedAt, receipt: a.receipt, report: a.receipt.receipt.report, appliedBy: a.appliedBy, approval: a.approval, plan: a.plan ?? null, runnerOperator: a.runnerOperator ?? null }
 			: null;
 	}
 	const v = row.verify;
-	if (v?.jobType !== "DEPLOY" || !v.receipt || v.verdict === "fail") return null;
-	return { jobId: v.jobId, at: v.evaluatedAt, receipt: v.receipt, report: v.receipt.receipt.report, appliedBy: null, approval: null };
+	if (v?.jobType !== "DEPLOY" || !v.receipt || isStopVerdict(v)) return null;
+	return { jobId: v.jobId, at: v.evaluatedAt, receipt: v.receipt, report: v.receipt.receipt.report, appliedBy: null, approval: null, plan: null };
 }
 
 /**
@@ -110,9 +114,21 @@ export function shownReceipt(row: EvidenceEnvRow): { jobId: string; receipt: Sig
 	return v?.receipt ? { jobId: v.jobId, receipt: v.receipt } : null;
 }
 
+/**
+ * Whether a verdict is a STOP: a failed check on the plan, which (checks are fail-closed) kept the
+ * deploy from changing anything. Two failing verdicts are not stops: a deploy that went through on an
+ * exception (the report keeps its failure, packages/core/verify/override.go, and the receipt records
+ * the exception) and a report judged after an apply (`phase: "applied"`), whose apply already ran.
+ */
+export function isStopVerdict(v: EvidenceEnvRow["verify"]): boolean {
+	if (!v || v.verdict !== "fail") return false;
+	if (v.report.phase === "applied") return false;
+	return !v.receipt?.receipt.exception;
+}
+
 /** Whether the row's latest plan or deploy was stopped by a failed check. */
 export function isStopped(row: EvidenceEnvRow): boolean {
-	return row.verify?.verdict === "fail";
+	return isStopVerdict(row.verify);
 }
 
 /** Whether the row's last drift check found changes outside Alethia. */

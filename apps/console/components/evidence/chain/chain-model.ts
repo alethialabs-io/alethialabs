@@ -14,9 +14,10 @@
 // approval step is drawn only when an approval was recorded: a console deploy needs none, and a step
 // that cannot be true is not drawn at all rather than drawn empty.
 
+import type { EvidenceApproval, EvidencePlan } from "@/lib/queries/evidence";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import type { DriftDetail, SignedReceipt, VerifyControlResult, VerifyReport } from "@/types/jsonb.types";
-import { type InForce, inForceOf, isEnding, soonestEnding } from "../evidence-derive";
+import { type InForce, inForceOf, isEnding, isStopVerdict, soonestEnding } from "../evidence-derive";
 
 /** The one primary action a state offers (SPEC §1 table). */
 export type PrimaryAction = "seeFailed" | "reviewChanges" | "reviewException" | "previewDeploy";
@@ -40,7 +41,15 @@ export type StepNode = "done" | "warn" | "stop" | "break" | "ghost";
 
 /** One step of the chain. */
 export type ChainStep =
-	| { kind: "planned"; node: StepNode; at: string; jobId: string; digest: string | null }
+	| {
+			kind: "planned";
+			node: StepNode;
+			at: string;
+			jobId: string;
+			digest: string | null;
+			/** The plan job, who planned it and what it changes — when the read names the plan (S5). */
+			plan: EvidencePlan | null;
+	  }
 	| {
 			kind: "checkedBefore";
 			node: StepNode;
@@ -51,10 +60,19 @@ export type ChainStep =
 			exceptionJobId: string | null;
 	  }
 	| { kind: "notHappened"; node: "ghost"; step: "approval" | "apply" }
-	| { kind: "approved"; node: StepNode; at: string | null; by: string | null }
+	| { kind: "approved"; node: StepNode; at: string | null; by: string | null; approval: EvidenceApproval }
+	| { kind: "noApproval"; node: StepNode; at: string; by: string | null }
 	| { kind: "applied"; node: StepNode; at: string; jobId: string; receipt: SignedReceipt }
 	| { kind: "checkedAfter"; node: StepNode; at: string | null; report: VerifyReport; rejudged: string[] }
-	| { kind: "keptChecking"; node: StepNode; at: string }
+	| { kind: "afterNotRecorded"; node: "ghost" }
+	| {
+			kind: "keptChecking";
+			node: StepNode;
+			at: string;
+			/** On a drifted environment: this step holds only the checks that matched, before the break. */
+			matchedOnly: boolean;
+	  }
+	| { kind: "neverChecked"; node: "ghost" }
 	| { kind: "driftBreak"; node: "break"; at: string; count: number; resources: DriftDetail[] };
 
 /** Everything the right pane draws for one environment. */
@@ -62,6 +80,8 @@ export interface ChainModel {
 	truth: TruthKey;
 	/** When the truth sentence's date is (the apply, the plan, the drift check). */
 	truthAt: string | null;
+	/** When the apply in force was applied, for the sentences that name it; null when nothing was. */
+	appliedAt?: string | null;
 	primary: PrimaryAction | null;
 	steps: ChainStep[];
 	/**
@@ -108,15 +128,24 @@ export function rejudgedAfterApply(before: VerifyReport | null, after: VerifyRep
 }
 
 /** The steps of an apply: approved (when recorded), applied, checked after apply. */
-function appliedSteps(live: InForce, before: VerifyReport | null): ChainStep[] {
+function appliedSteps(live: InForce, before: VerifyReport | null, nodeOf: (verdict: VerifyReport["verdict"]) => StepNode): ChainStep[] {
 	const steps: ChainStep[] = [];
-	if (live.approval) steps.push({ kind: "approved", node: "done", at: live.approval.decidedAt, by: live.approval.approvedBy });
+	// Always a step: an approval recorded, or "No approval needed" in words — a console deploy needs
+	// none (deploy permission is the gate), and a chain with the step missing reads as a gap.
+	steps.push(
+		live.approval
+			? { kind: "approved", node: "done", at: live.approval.decidedAt, by: live.approval.approvedBy, approval: live.approval }
+			: { kind: "noApproval", node: "done", at: live.at, by: live.appliedBy },
+	);
 	steps.push({ kind: "applied", node: "done", at: live.at, jobId: live.jobId, receipt: live.receipt });
 	const post = live.receipt.receipt.post_apply;
-	if (post) {
+	if (!post) {
+		// A receipt sealed before post-apply checks existed: said, not left out.
+		steps.push({ kind: "afterNotRecorded", node: "ghost" });
+	} else {
 		steps.push({
 			kind: "checkedAfter",
-			node: verdictNode(post.verdict),
+			node: nodeOf(post.verdict),
 			at: post.evaluated_at ?? null,
 			report: post.report,
 			rejudged: rejudgedAfterApply(before, post.report),
@@ -129,33 +158,66 @@ function appliedSteps(live: InForce, before: VerifyReport | null): ChainStep[] {
 function inForceSteps(row: EvidenceListRow, live: InForce, exceptionJobId: string | null): ChainStep[] {
 	const sealed = live.receipt.receipt;
 	const before = sealed.report;
+	// A failure that went through on a sealed exception is a warning on this chain, never a stop.
+	const excepted = (verdict: VerifyReport["verdict"]): StepNode =>
+		sealed.exception && verdict === "fail" ? "warn" : verdictNode(verdict);
 	return [
-		{ kind: "planned", node: "done", at: sealed.evaluated_at ?? live.at, jobId: live.jobId, digest: sealed.plan_sha256 || null },
+		{
+			kind: "planned",
+			node: "done",
+			at: live.plan?.at ?? sealed.evaluated_at ?? live.at,
+			jobId: live.plan?.jobId ?? live.jobId,
+			digest: sealed.plan_sha256 || null,
+			plan: live.plan,
+		},
 		{
 			kind: "checkedBefore",
-			node: verdictNode(before.verdict),
+			node: excepted(before.verdict),
 			at: sealed.evaluated_at ?? live.at,
 			report: before,
 			failed: firstFailure(before),
 			exceptionJobId: sealed.exception ? exceptionJobId : null,
 		},
-		...appliedSteps(live, before),
+		...appliedSteps(live, before, excepted),
 		...driftSteps(row),
 	];
+}
+
+/**
+ * The chain as it stood at the end of a past day (SPEC §2.6), from an "as of" read's row: planned,
+ * checked before apply, approved, applied and signed. Later applies and drift checks are left out, so
+ * the steps after the apply are not drawn. Empty when nothing had been applied by then.
+ */
+export function asOfSteps(row: EvidenceListRow): ChainStep[] {
+	const live = inForceOf(row);
+	if (!live) return [];
+	const exceptionJobId = soonestEnding(row.exceptions)?.jobId ?? row.exceptions[0]?.jobId ?? null;
+	return inForceSteps(row, live, exceptionJobId).filter(
+		(s) => s.kind === "planned" || s.kind === "checkedBefore" || s.kind === "approved" || s.kind === "noApproval" || s.kind === "applied",
+	);
 }
 
 /** The drift step: kept checking, or the break, or nothing when drift was never checked. */
 function driftSteps(row: EvidenceListRow): ChainStep[] {
 	const drift = row.drift;
-	if (!drift) return [];
+	if (!drift) return [{ kind: "neverChecked", node: "ghost" }];
 	if (!drift.inSync) {
-		return [{ kind: "driftBreak", node: "break", at: drift.scannedAt, count: drift.drifted, resources: drift.details }];
+		return [
+			{ kind: "keptChecking", node: "done", at: drift.scannedAt, matchedOnly: true },
+			{ kind: "driftBreak", node: "break", at: drift.scannedAt, count: drift.drifted, resources: drift.details },
+		];
 	}
-	return [{ kind: "keptChecking", node: "done", at: drift.scannedAt }];
+	return [{ kind: "keptChecking", node: "done", at: drift.scannedAt, matchedOnly: false }];
 }
 
 /** Derives the chain for one environment row at `now` (epoch ms). */
 export function chainModel(row: EvidenceListRow, now: number): ChainModel {
+	const model = deriveChain(row, now);
+	return { ...model, appliedAt: row.destroyed ? null : (inForceOf(row)?.at ?? null) };
+}
+
+/** The chain without the apply date (see {@link chainModel}). */
+function deriveChain(row: EvidenceListRow, now: number): ChainModel {
 	const v = row.verify;
 	const ending = soonestEnding(row.exceptions);
 	const exceptionJobId = ending?.jobId ?? row.exceptions[0]?.jobId ?? null;
@@ -170,11 +232,11 @@ export function chainModel(row: EvidenceListRow, now: number): ChainModel {
 	}
 
 	// The latest attempt stopped before apply: draw the attempt, then what still runs.
-	if (v && v.verdict === "fail") {
+	if (v && isStopVerdict(v)) {
 		const before = planReport(row);
 		const failed = firstFailure(before);
 		const steps: ChainStep[] = [
-			{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 ?? null },
+			{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 || v.planSha || null, plan: v.plan ?? null },
 		];
 		if (before) {
 			steps.push({ kind: "checkedBefore", node: "stop", at: v.evaluatedAt, report: before, failed, exceptionJobId: null });
@@ -223,7 +285,7 @@ export function chainModel(row: EvidenceListRow, now: number): ChainModel {
 	}
 	const before = planReport(row);
 	const steps: ChainStep[] = [
-		{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 ?? null },
+		{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 || v.planSha || null, plan: v.plan ?? null },
 	];
 	if (before) {
 		steps.push({

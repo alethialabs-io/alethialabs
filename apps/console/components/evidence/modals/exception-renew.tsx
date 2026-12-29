@@ -2,24 +2,28 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// "Renew this exception" (S4, MODALS.md): the Exception window's `renew` step. Three questions — why
-// it is still acceptable, how much longer, and what happens — and one primary action that names the
-// new end.
+// "Renew the exception" (S4, MODALS.md): the Exception window's `renew` step, as the approved mockup
+// draws it — a callout that says the check still fails on this design and when the current exception
+// ends, why it is still acceptable, "Ends after" (24 hours / 3 days / 7 days, counted from the current
+// end), the Owner, and one primary action that names the new end.
 //
 // What happens is said as it is: an exception is read at a deploy's gate, so the one already sealed
 // into this deploy's receipt keeps its end. Renewing sets the exception the environment's NEXT deploy
 // carries (lib/evidence/pending-exception.ts). The length is counted from the current end and bounded
 // by the organization's maximum measured from now; the form previews that rule and the server decides
-// it again.
+// it again. An exact end is offered only when the maximum leaves no preset after the current end.
+//
+// "Still fails on this design" is judged on the plan-time report of the apply in force — the design
+// that runs and that the exception covers. When a newer plan passes the check, the callout says that
+// too, with its date: the next deploy may be of that plan.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
 import { SegmentedControl } from "@repo/ui/segmented-control";
 import { Textarea } from "@repo/ui/textarea";
 import { cn } from "@repo/ui/utils";
-import { RefreshCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -37,13 +41,10 @@ import {
 	EvidenceDialogBody,
 	EvidenceDialogFooter,
 	EvidenceDialogHeader,
-	Fact,
-	FactGroup,
-	GROUP_LABEL,
-	VerdictBand,
 	useCheckName,
 } from "./evidence-dialog";
 import { localInputValue } from "./exception-new";
+import { Callout, FIELD_LABEL, OwnerField, sentenceCase } from "./exception-parts";
 
 /** The form: a reason, and the length as a preset or an exact local end. */
 function formSchema(reasonRequired: string, reasonTooLong: string, endRequired: string) {
@@ -65,6 +66,8 @@ export function ExceptionRenew({
 	waiver,
 	context,
 	stillFails,
+	finding,
+	newerPassesAt,
 	now,
 	onBack,
 	onClose,
@@ -75,10 +78,14 @@ export function ExceptionRenew({
 	waiver: EvidenceWaiver & { expiry: string };
 	context: ExceptionContext;
 	/**
-	 * What the environment's latest check said about these checks: true when it still fails one, false
-	 * when it passes them all, null when there is no check to say (nothing is claimed then).
+	 * Whether the design that runs still fails these checks — the apply in force's plan-time report:
+	 * true when it fails one, false when it passes them all, null when there is no report to say.
 	 */
 	stillFails: boolean | null;
+	/** What the check found on that design, when the report says; opens the callout's second line. */
+	finding: string | null;
+	/** When a newer plan that passes these checks ran; null when there is none. */
+	newerPassesAt: string | null;
 	now: number;
 	onBack: () => void;
 	onClose: () => void;
@@ -89,6 +96,7 @@ export function ExceptionRenew({
 	const tw = useTranslations("evidence.exceptionWindow");
 	const locale = useFormatLocale();
 	const zone = useDisplayZone();
+	const day = (iso: string) => formatRecentDate(iso, "date", undefined, zone, locale);
 	const checkName = useCheckName();
 	const reasonId = useId();
 	const reasonHelpId = useId();
@@ -123,16 +131,17 @@ export function ExceptionRenew({
 				? resolveExceptionEnd({ endsAt: new Date(customEnd).toISOString() }, { now: new Date(), from: currentEnd, capHours })
 				: null
 			: resolveExceptionEnd({ hours: Number(length) }, { now: new Date(), from: currentEnd, capHours });
-	const when = (iso: string) => formatDate(iso, "datetime", zone, locale);
+	const when = (iso: string) => formatRecentDate(iso, "datetime", undefined, zone, locale);
 	const endLabel = preview?.ok ? when(preview.endsAt.toISOString()) : null;
 	const presetLabel = (h: number) =>
 		h === 24 ? tn("preset.24") : h === 72 ? tn("preset.72") : h === 168 ? tn("preset.168") : tn("capHours", { count: h });
+	const checks = [...new Set(waiver.controls.map((id) => checkName(id)))].join(", ");
 	const capLabel = capHours % 24 === 0 ? tn("capDays", { count: capHours / 24 }) : tn("capHours", { count: capHours });
 	const errors = form.formState.errors;
 
 	return (
 		<EvidenceDialog onClose={onClose}>
-			<EvidenceDialogHeader provider={provider} title={t("title")} scope={scope} back={{ label: tw("back"), onBack }} />
+			<EvidenceDialogHeader provider={provider} title={t("title")} scope={scope} />
 			<form
 				className="flex min-h-0 flex-1 flex-col"
 				noValidate
@@ -146,37 +155,27 @@ export function ExceptionRenew({
 				})}
 			>
 				<EvidenceDialogBody>
-					<VerdictBand
-						seal="holds"
-						icon={<RefreshCcw />}
-						title={t("lead")}
-						detail={t("detail", { when: when(waiver.expiry) })}
-					/>
-					{stillFails !== null ? (
-						<p className="rounded-md border border-border px-4 py-2.5 text-ui-md text-text-secondary">
-							{stillFails ? t("stillFails") : t("nowPasses")}
-						</p>
-					) : null}
-					<FactGroup>
-						<Fact term={tn("whatLabel")}>
-							{waiver.controls.map((id) => (
-								<span key={id} className="block">
-									{checkName(id)} <span className="font-mono text-ui-sm text-text-tertiary">{id}</span>
-								</span>
-							))}
-						</Fact>
-					</FactGroup>
+					{stillFails === false ? (
+						<Callout tier="active" title={t("passesTitle", { check: checks })}>
+							{t("currentEnds", { when: when(waiver.expiry) })}
+						</Callout>
+					) : stillFails === null ? (
+						<Callout tier="caution" title={t("unknownTitle", { check: checks })}>
+							{t("currentEnds", { when: when(waiver.expiry) })}
+						</Callout>
+					) : (
+						<Callout tier="caution" title={t("stillFailsTitle", { check: checks })}>
+							{finding ? `${sentenceCase(finding, locale)}. ` : ""}
+							{t("currentEnds", { when: when(waiver.expiry) })}
+							{newerPassesAt ? ` ${t("newerPasses", { when: day(newerPassesAt) })}` : ""}
+						</Callout>
+					)}
 
-					{/* 1 — Why it is still acceptable. */}
+					{/* Why it is still acceptable. */}
 					<div className="space-y-1.5">
-						<div className="flex items-baseline justify-between gap-3">
-							<label htmlFor={reasonId} className={GROUP_LABEL}>
-								{t("whyLabel")}
-							</label>
-							<span className="text-ui-sm tabular-nums text-text-tertiary" aria-hidden>
-								{reason.trim().length}/{EXCEPTION_REASON_MAX}
-							</span>
-						</div>
+						<label htmlFor={reasonId} className={FIELD_LABEL}>
+							{t("whyLabel")}
+						</label>
 						<Textarea
 							id={reasonId}
 							rows={3}
@@ -186,14 +185,14 @@ export function ExceptionRenew({
 							aria-describedby={reasonHelpId}
 							{...form.register("reason")}
 						/>
-						<p id={reasonHelpId} className={cn("text-ui-sm", errors.reason ? "text-destructive" : "text-text-secondary")}>
-							{errors.reason?.message ?? t("whyHelp")}
+						<p id={reasonHelpId} className={cn("text-ui-xs", errors.reason ? "text-destructive" : "text-text-tertiary")}>
+							{errors.reason?.message ?? t("whyHelp", { count: reason.trim().length, max: EXCEPTION_REASON_MAX })}
 						</p>
 					</div>
 
-					{/* 2 — How much longer: counted from the current end, within the maximum from now. */}
-					<div className="space-y-2" role="group" aria-labelledby={lengthLabelId}>
-						<p id={lengthLabelId} className={GROUP_LABEL}>
+					{/* Ends after: counted from the current end, within the maximum from now. */}
+					<div className="space-y-1.5" role="group" aria-labelledby={lengthLabelId}>
+						<p id={lengthLabelId} className={FIELD_LABEL}>
 							{t("howLongLabel")}
 						</p>
 						<Controller
@@ -201,25 +200,18 @@ export function ExceptionRenew({
 							name="length"
 							render={({ field }) => (
 								<SegmentedControl
+									className="self-start"
 									label={t("howLongLabel")}
 									value={field.value}
-									onChange={(v) => {
-										field.onChange(v);
-										if (v === "custom" && !form.getValues("customEnd")) {
-											form.setValue(
-												"customEnd",
-												localInputValue(Math.min(currentEnd.getTime() + 24 * 3_600_000, now + capHours * 3_600_000)),
-											);
-										}
-									}}
-									options={[
-										...presets.map((h) => ({ value: String(h), label: presetLabel(h) })),
-										{ value: "custom", label: tn("presetCustom") },
-									]}
+									onChange={field.onChange}
+									options={
+										presets.length > 0
+											? presets.map((h) => ({ value: String(h), label: presetLabel(h) }))
+											: [{ value: "custom", label: tn("presetCustom") }]
+									}
 								/>
 							)}
 						/>
-						<p className="text-ui-sm text-text-secondary">{t("fromLine", { when: when(waiver.expiry) })}</p>
 						{length === "custom" ? (
 							<div className="space-y-1">
 								<label htmlFor={endId} className="text-ui-sm text-text-secondary">
@@ -236,7 +228,7 @@ export function ExceptionRenew({
 								/>
 							</div>
 						) : null}
-						<p className={cn("text-ui-sm", preview && !preview.ok ? "text-destructive" : "text-text-secondary")}>
+						<p className={cn("text-ui-xs", preview && !preview.ok ? "text-destructive" : "text-text-tertiary")}>
 							{preview && !preview.ok
 								? preview.reason === "over-cap"
 									? t("lengthRefused.over-cap", { cap: capLabel })
@@ -244,17 +236,17 @@ export function ExceptionRenew({
 										? t("lengthRefused.too-short")
 										: t("lengthRefused.invalid")
 								: endLabel
-									? t("endsLine", { when: endLabel, cap: capLabel })
+									? t("endsHelp", { when: endLabel })
 									: presets.length === 0
 										? t("noPresets", { cap: capLabel })
 										: (errors.customEnd?.message ?? t("capLine", { cap: capLabel }))}
 						</p>
 					</div>
 
+					<OwnerField />
+
 					{renewal ? (
-						<p className="rounded-md border border-border px-4 py-2.5 text-ui-md text-text-secondary">
-							{t("replaces", { when: when(renewal.expiry) })}
-						</p>
+						<p className="text-ui-sm leading-relaxed text-text-secondary">{t("replaces", { when: when(renewal.expiry) })}</p>
 					) : null}
 					{refusal ? (
 						<p role="alert" className="text-ui-md text-destructive">
@@ -262,12 +254,12 @@ export function ExceptionRenew({
 						</p>
 					) : null}
 				</EvidenceDialogBody>
-				<EvidenceDialogFooter aside={t("recordedAsYou")}>
-					<Button type="button" variant="outline" onClick={onBack}>
+				<EvidenceDialogFooter>
+					<Button type="button" variant="ghost" onClick={onBack}>
 						{tw("back")}
 					</Button>
 					<Button type="submit" pending={renew.isPending} disabled={preview !== null && !preview.ok}>
-						{endLabel ? t("submitEnds", { when: endLabel }) : t("submit")}
+						{preview?.ok ? t("submitEnds", { when: day(preview.endsAt.toISOString()) }) : t("submit")}
 					</Button>
 				</EvidenceDialogFooter>
 			</form>

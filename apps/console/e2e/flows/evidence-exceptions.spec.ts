@@ -120,8 +120,8 @@ test.describe("Evidence — verification exceptions", () => {
 		await expect(dialog).toContainText(FAILED_CHECK);
 
 		const reason = `e2e: replaced next week (${Date.now()})`;
-		await dialog.getByLabel("Why it is acceptable").fill(reason);
-		await dialog.getByRole("button", { name: /^Queue deploy · ends / }).click();
+		await dialog.getByLabel("Why is this acceptable?").fill(reason);
+		await dialog.getByRole("button", { name: "Queue deploy with exception" }).click();
 
 		await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Deploy queued with an exception" })).toBeVisible({
 			timeout: 20_000,
@@ -176,9 +176,9 @@ test.describe("Evidence — verification exceptions", () => {
 		await page.goto(evidenceUrl(owner.orgSlug, project, `open=exception&job=${deploy.id}&mode=renew`));
 		await expect(page).not.toHaveURL(/\/login/);
 		const dialog = page.getByRole("dialog");
-		await expect(dialog).toContainText("Renew this exception", { timeout: 30_000 });
+		await expect(dialog).toContainText("Renew the exception", { timeout: 30_000 });
 		// The reason carries over; it is the next deploy's receipt that will read it.
-		await expect(dialog.getByLabel("Why it is still acceptable")).toHaveValue("e2e: bucket replaced next week");
+		await expect(dialog.getByLabel("Why is it still acceptable?")).toHaveValue("e2e: bucket replaced next week");
 
 		await dialog.getByRole("button", { name: "24 hours" }).click();
 		await dialog.getByRole("button", { name: /^Renew until / }).click();

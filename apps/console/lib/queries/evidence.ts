@@ -9,13 +9,17 @@ import { ENV_ID_COLUMN, tornDownSql } from "@/lib/db/env-status";
 import type { EnvironmentStage } from "@/lib/db/schema/enums";
 import {
 	applyApprovals,
+	cliServiceTokens,
 	cloudIdentities,
 	environmentDrift,
 	environmentSecurity,
 	jobs,
+	member,
+	oauthClient,
 	projectAddons,
 	projectEnvironments,
 	projects,
+	runners,
 	user,
 } from "@/lib/db/schema";
 import {
@@ -28,6 +32,8 @@ import {
 	keysetPage,
 	keysetSortKey,
 } from "./keyset";
+import type { PlanCounts } from "./approvals";
+import { countsOf, planCountsSqlOf } from "./plan-counts";
 import type {
 	DriftDetail,
 	ExecutionMetadata,
@@ -72,6 +78,14 @@ export interface EvidenceVerify {
 	report: VerifyReport;
 	/** The signed evidence receipt sealed to this report, if any (drawer Receipt tab). */
 	receipt: SignedReceipt | null;
+	/**
+	 * The plan this job ran, as the job itself records it — who started it, its digest and what it
+	 * changes — so a stopped attempt's Planned step can say as much as an apply's. Absent on a payload
+	 * read before it was added.
+	 */
+	plan?: EvidencePlan | null;
+	/** The plan digest the job recorded (`jobs.plan_sha256`); null when it recorded none. */
+	planSha?: string | null;
 }
 
 /**
@@ -87,11 +101,51 @@ export interface EvidenceApplied extends EvidenceVerify {
 	appliedAt: string;
 	/** The name of the person whose deploy it was, when it was a person's. */
 	appliedBy: string | null;
+	/** Who operates the runner that applied it: Alethia (`managed`) or the organization (`self`); absent when unknown. */
+	runnerOperator?: "managed" | "self" | null;
 	/**
 	 * The approval that admitted the apply (S5), when one did. A console deploy needs none (deploy
 	 * permission is the gate), so `null` is the common case and says only that none was recorded.
 	 */
-	approval: { approvedBy: string | null; decidedAt: string | null } | null;
+	approval: EvidenceApproval | null;
+	/**
+	 * The plan the apply ran (S5): its job, who planned it, when, and what it changed. Null when the
+	 * deploy names no plan of this org; absent on a payload read before it was added.
+	 */
+	plan?: EvidencePlan | null;
+}
+
+/** Who approved an apply, whose request it was, and through which client it was asked. */
+export interface EvidenceApproval {
+	approvedBy: string | null;
+	decidedAt: string | null;
+	/** The person the request was made for. */
+	requestedBy?: string | null;
+	/**
+	 * How the request was made: `agent` (a registered agent client, named in `client`), `token` (a
+	 * service token, named), `cli`, `console`, or another credential the schema names, verbatim.
+	 */
+	via?: string;
+	/** The agent client's or the service token's name, when the request came through one. */
+	client?: string | null;
+}
+
+/** The plan job an apply ran. */
+export interface EvidencePlan {
+	jobId: string;
+	by: string | null;
+	at: string;
+	/** The plan's resource counts; null when it stored no readable plan. */
+	counts: PlanCounts | null;
+}
+
+/** How a request's credential reads in a chain step. */
+function viaOf(credential: string | null): string {
+	if (credential === "agent_oauth" || credential === "agent_in_app") return "agent";
+	if (credential === "service_token") return "token";
+	if (credential === "cli_session") return "cli";
+	if (credential === "session" || credential === null) return "console";
+	return credential;
 }
 
 /** The current drift posture for an environment (latest DETECT_DRIFT scan). */
@@ -164,6 +218,8 @@ export interface EvidenceWaiver {
 	controls: string[];
 	reason: string;
 	by: string;
+	/** The name of the person `by` names, when it is a member's id; null for a CLI-recorded name or a gone account. */
+	byName?: string | null;
 	/** RFC3339 expiry, or null for an open-ended waiver. */
 	expiry: string | null;
 	/** Still in force: not ended, and no expiry or one that parses and is in the future (`waiverInForce`). */
@@ -245,6 +301,23 @@ const waiverInForce = sql<boolean>`(case
 end)`;
 
 /**
+ * Whether a waiver was in force at `at` (an "as of" read, SPEC §2.6): recorded by then, not ended by
+ * then, and with no expiry or one after it. The same `CASE` guard as {@link waiverInForce}.
+ */
+function waiverInForceAt(at: Date): SQL<boolean> {
+	const iso = at.toISOString();
+	return sql<boolean>`(case
+	when ${jobs.created_at} > ${iso}::timestamptz then false
+	when coalesce(${jobs.verify_override} ->> 'ended_at', '') <> ''
+		and pg_input_is_valid(${jobs.verify_override} ->> 'ended_at', 'timestamptz')
+		and (${jobs.verify_override} ->> 'ended_at')::timestamptz <= ${iso}::timestamptz then false
+	when coalesce(${overrideExpiry}, '') = '' then true
+	when pg_input_is_valid(${overrideExpiry}, 'timestamptz') then (${overrideExpiry})::timestamptz > ${iso}::timestamptz
+	else false
+end)`;
+}
+
+/**
  * The waiver scope: jobs of `orgId` carrying an override, on a visible project — or org-level (no
  * project AND no environment), as an org-level job is visible org-wide (the job visibility rule,
  * #6121). Joined to `projects` (left), which this predicate reads.
@@ -257,8 +330,21 @@ function waiverScope(orgId: string, projectIds: readonly string[]): SQL | undefi
 	);
 }
 
+/** Who recorded a waiver, by the member id the console stores in `verify_override.by`. */
+const waiverOwner = alias(user, "waiver_owner");
+
+/**
+ * Joins a waiver read to the member its override names: the person whose id `by` holds, and only when
+ * they are a member of the job's organization (none when `by` is not this org's member's id).
+ */
+export const waiverOwnerJoin = and(
+	sql`${waiverOwner.id}::text = (${jobs.verify_override} ->> 'by')`,
+	sql`exists (select 1 from ${member} where ${member.userId} = ${waiverOwner.id} and ${member.organizationId} = ${jobs.org_id})`,
+);
+
 /** The projection both waiver reads select: the override, its labels, its time and its verdict. */
 const waiverColumns = {
+	ownerName: waiverOwner.name,
 	jobId: jobs.id,
 	environmentId: jobs.environment_id,
 	override: jobs.verify_override,
@@ -277,6 +363,7 @@ interface WaiverRead {
 	environmentName: string | null;
 	createdAt: Date;
 	active: boolean;
+	ownerName: string | null;
 }
 
 /**
@@ -294,6 +381,7 @@ function toWaiver(w: WaiverRead): EvidenceWaiver {
 		controls: o?.controls ?? [],
 		reason: o?.reason ?? "",
 		by: o?.by ?? "",
+		byName: w.ownerName ?? null,
 		expiry: o?.expiry ? o.expiry : null,
 		active: w.active,
 		createdAt: w.createdAt.toISOString(),
@@ -324,6 +412,7 @@ export async function queryEvidenceWaiversPage(
 		.from(jobs)
 		.leftJoin(projects, eq(jobs.project_id, projects.id))
 		.leftJoin(projectEnvironments, eq(jobs.environment_id, projectEnvironments.id))
+		.leftJoin(waiverOwner, waiverOwnerJoin)
 		.where(and(waiverScope(orgId, projectIds), keysetAfter(waiverSortKey, jobs.id, page.cursor)))
 		.orderBy(...keysetOrderBy(waiverSortKey, jobs.id))
 		.limit(keysetFetchLimit(page.limit));
@@ -340,8 +429,13 @@ export async function queryEvidenceWaiversPage(
 export async function queryOrgEvidence(
 	orgId: string,
 	projectIds: readonly string[],
+	asOf: Date | null = null,
 ): Promise<OrgEvidence> {
 	const db = getServiceDb();
+	// "As of" (SPEC §2.6): only what had happened by `asOf` — jobs created by then, the drift check and
+	// the scan that were latest then, the exceptions in force then. Null reads now.
+	const atIso = asOf?.toISOString() ?? null;
+	const byThen = atIso ? sql`${jobs.created_at} <= ${atIso}::timestamptz` : undefined;
 	// The visible projects, AS PROJECTS OF THIS ORG: every pass below joins through this pair.
 	const visibleProject = visibleProjectOf(orgId, projectIds);
 	// The environments of those projects — the only environments a verify row may come from.
@@ -353,7 +447,11 @@ export async function queryOrgEvidence(
 
 	const approver = alias(user, "evidence_approver");
 	const deployer = alias(user, "evidence_deployer");
-	const [envs, verifyRows, driftRows, securityRows, waiverRows, scannerRows, appliedRows] =
+	const requester = alias(user, "evidence_requester");
+	const planner = alias(user, "evidence_planner");
+	const planJob = alias(jobs, "evidence_plan_job");
+	const verifier = alias(user, "evidence_verify_by");
+	const [envs, verifyRows, currentDriftRows, securityRows, waiverRows, scannerRows, appliedRows, driftJobRows] =
 		await Promise.all([
 		// Every environment across the org's projects (+ the connected identity's
 		// provider for the row logo, and the effective region).
@@ -388,14 +486,19 @@ export async function queryOrgEvidence(
 				jobType: jobs.job_type,
 				meta: jobs.execution_metadata,
 				createdAt: jobs.created_at,
+				planSha: jobs.plan_sha256,
+				startedBy: verifier.name,
+				planCounts: planCountsSqlOf(jobs),
 			})
 			.from(jobs)
+			.leftJoin(verifier, eq(jobs.user_id, verifier.id))
 			.where(
 				and(
 					eq(jobs.org_id, orgId),
 					inArray(jobs.job_type, ["PLAN", "DEPLOY"]),
 					inArray(jobs.environment_id, visibleEnvironments),
 					sql`${jobs.execution_metadata} -> 'verify_result' is not null`,
+					byThen,
 				),
 			)
 			.orderBy(jobs.environment_id, desc(jobs.created_at)),
@@ -435,7 +538,8 @@ export async function queryOrgEvidence(
 				projectEnvironments,
 				eq(jobs.environment_id, projectEnvironments.id),
 			)
-			.where(and(waiverScope(orgId, projectIds), waiverInForce))
+			.leftJoin(waiverOwner, waiverOwnerJoin)
+			.where(and(waiverScope(orgId, projectIds), asOf ? waiverInForceAt(asOf) : waiverInForce))
 			.orderBy(desc(jobs.created_at), desc(jobs.id)),
 		// The environments that have the security scanner installed.
 		db
@@ -456,11 +560,37 @@ export async function queryOrgEvidence(
 				approvalId: applyApprovals.id,
 				approverName: approver.name,
 				decidedAt: applyApprovals.decided_at,
+				requesterName: requester.name,
+				credential: applyApprovals.requester_credential,
+				clientName: oauthClient.name,
+				tokenName: cliServiceTokens.name,
+				planJobId: planJob.id,
+				plannerName: planner.name,
+				planAt: planJob.created_at,
+				planCounts: planCountsSqlOf(planJob),
+				runnerOperator: runners.operator,
 			})
 			.from(jobs)
+			.leftJoin(runners, eq(jobs.runner_id, runners.id))
 			.leftJoin(deployer, eq(jobs.user_id, deployer.id))
 			.leftJoin(applyApprovals, and(eq(jobs.approval_id, applyApprovals.id), eq(applyApprovals.org_id, orgId)))
 			.leftJoin(approver, eq(applyApprovals.approver_user_id, approver.id))
+			.leftJoin(requester, eq(applyApprovals.requester_user_id, requester.id))
+			.leftJoin(
+				oauthClient,
+				and(eq(applyApprovals.requester_credential, "agent_oauth"), eq(oauthClient.clientId, applyApprovals.requester_credential_ref)),
+			)
+			.leftJoin(
+				cliServiceTokens,
+				and(
+					eq(applyApprovals.requester_credential, "service_token"),
+					sql`${cliServiceTokens.id}::text = ${applyApprovals.requester_credential_ref}`,
+					eq(cliServiceTokens.organization_id, orgId),
+				),
+			)
+			// The plan the deploy ran, in this org (a plan id is never read across orgs).
+			.leftJoin(planJob, and(eq(jobs.plan_job_id, planJob.id), eq(planJob.org_id, orgId)))
+			.leftJoin(planner, eq(planJob.user_id, planner.id))
 			.where(
 				and(
 					eq(jobs.org_id, orgId),
@@ -469,9 +599,31 @@ export async function queryOrgEvidence(
 					inArray(jobs.environment_id, visibleEnvironments),
 					sql`${jobs.execution_metadata} -> 'verify_receipt' is not null`,
 					sql`${jobs.execution_metadata} -> 'verify_result' is not null`,
+					atIso ? sql`coalesce(${jobs.completed_at}, ${jobs.created_at}) <= ${atIso}::timestamptz` : undefined,
 				),
 			)
 			.orderBy(jobs.environment_id, desc(jobs.created_at)),
+		// As of a date, the drift check that was latest then (the posture row holds only the newest).
+		atIso
+			? db
+					.selectDistinctOn([jobs.environment_id], {
+						environmentId: jobs.environment_id,
+						meta: jobs.execution_metadata,
+						createdAt: jobs.created_at,
+					})
+					.from(jobs)
+					.where(
+						and(
+							eq(jobs.org_id, orgId),
+							eq(jobs.job_type, "DETECT_DRIFT"),
+							eq(jobs.status, "SUCCESS"),
+							inArray(jobs.environment_id, visibleEnvironments),
+							sql`${jobs.execution_metadata} -> 'drift_posture' is not null`,
+							byThen,
+						),
+					)
+					.orderBy(jobs.environment_id, desc(jobs.created_at))
+			: Promise.resolve([]),
 	]);
 	const scannerEnvs = new Set(scannerRows.map((r) => r.environmentId));
 
@@ -480,9 +632,22 @@ export async function queryOrgEvidence(
 	for (const r of verifyRows) {
 		if (r.environmentId) verifyByEnv.set(r.environmentId, r);
 	}
-	const driftByEnv = new Map<string, (typeof driftRows)[number]>();
-	for (const r of driftRows) {
-		if (r.environmentId) driftByEnv.set(r.environmentId, r);
+	// Now: the posture rows. As of a date: the posture row when it was taken by then (nothing newer
+	// replaced it), else the drift check that was latest then.
+	const driftByEnv = new Map<string, (typeof currentDriftRows)[number]>();
+	for (const r of currentDriftRows) {
+		if (r.environmentId && (!asOf || r.scannedAt <= asOf)) driftByEnv.set(r.environmentId, r);
+	}
+	for (const r of driftJobRows) {
+		const p = r.meta?.drift_posture;
+		if (!r.environmentId || !p || driftByEnv.has(r.environmentId)) continue;
+		driftByEnv.set(r.environmentId, {
+			environmentId: r.environmentId,
+			inSync: p.in_sync,
+			drifted: p.drifted,
+			details: p.details ?? [],
+			scannedAt: p.scanned_at && !Number.isNaN(Date.parse(p.scanned_at)) ? new Date(p.scanned_at) : r.createdAt,
+		});
 	}
 	const appliedByEnv = new Map<string, EvidenceApplied>();
 	for (const r of appliedRows) {
@@ -500,12 +665,25 @@ export async function queryOrgEvidence(
 			receipt,
 			appliedAt: (r.completedAt ?? r.createdAt).toISOString(),
 			appliedBy: r.deployerName ?? null,
-			approval: r.approvalId ? { approvedBy: r.approverName ?? null, decidedAt: r.decidedAt?.toISOString() ?? null } : null,
+			runnerOperator: r.runnerOperator ?? null,
+			approval: r.approvalId
+				? {
+						approvedBy: r.approverName ?? null,
+						decidedAt: r.decidedAt?.toISOString() ?? null,
+						requestedBy: r.requesterName ?? null,
+						via: viaOf(r.credential),
+						client: r.clientName ?? r.tokenName ?? null,
+					}
+				: null,
+			plan: r.planJobId && r.planAt
+				? { jobId: r.planJobId, by: r.plannerName ?? null, at: r.planAt.toISOString(), counts: countsOf(r.planCounts) }
+				: null,
 		});
 	}
 	const securityByEnv = new Map<string, (typeof securityRows)[number]>();
+	// Only the latest scan is kept, so as of a date before it there is no scan to show.
 	for (const r of securityRows) {
-		if (r.environmentId) securityByEnv.set(r.environmentId, r);
+		if (r.environmentId && (!asOf || r.scannedAt <= asOf)) securityByEnv.set(r.environmentId, r);
 	}
 
 	const rows: EvidenceEnvRow[] = envs.map((env) => {
@@ -523,6 +701,8 @@ export async function queryOrgEvidence(
 						summary: report.summary ?? null,
 						report,
 						receipt: meta?.verify_receipt ?? null,
+						plan: { jobId: v.jobId, by: v.startedBy ?? null, at: v.createdAt.toISOString(), counts: countsOf(v.planCounts) },
+						planSha: v.planSha || null,
 					}
 				: null;
 		const destroyed = env.tornDown === true || env.envStatus === "DESTROYED";
