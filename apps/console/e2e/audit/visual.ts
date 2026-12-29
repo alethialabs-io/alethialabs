@@ -178,12 +178,30 @@ async function normalizeRunText(page: Page): Promise<void> {
 	await page.evaluate(() => {
 		const runKey = /e2e-\d{3,}(?:-\d+)*/g;
 		const millis = /\d{13}/g;
-		const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-		for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		/** Rewrite one text node in place, if it carries a run-generated shape. */
+		const fix = (node: Node): void => {
 			const text = node.nodeValue ?? "";
 			const next = text.replace(runKey, "e2e-0000000000000-00000").replace(millis, "0000000000000");
 			if (next !== text) node.nodeValue = next;
-		}
+		};
+		/** Rewrite every text node under `root`. */
+		const sweep = (root: Node): void => {
+			if (root.nodeType === Node.TEXT_NODE) return fix(root);
+			const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+			for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) fix(node);
+		};
+		sweep(document.body);
+		// React can re-render a row between this sweep and the shot (a refetch, a ticking time) and
+		// put the real name back, which is how one run passed and the next failed on the approvals
+		// inbox. A MutationObserver's callback runs before the next paint, so anything React writes
+		// is rewritten before the screenshot can see it. A navigation drops the observer with the
+		// document; each shot loads its page afresh and installs a new one.
+		new MutationObserver((records) => {
+			for (const r of records) {
+				if (r.type === "characterData") fix(r.target);
+				for (const added of r.addedNodes) sweep(added);
+			}
+		}).observe(document.body, { subtree: true, childList: true, characterData: true });
 	});
 }
 
