@@ -42,12 +42,16 @@ export interface FeatureSpec {
 	readonly class: FeatureClass;
 	/** The unit of a limit; absent on a switch. */
 	readonly unit?: FeatureUnit;
-	/** Whether an experiment may vary it (only upward). Always false for a `security` feature. */
+	/**
+	 * Whether an experiment may vary it (only upward). Always false for a protected feature, the security
+	 * class included: ending an experiment takes back what it added, and a sign-in, offboarding, audit or
+	 * access control an organization set up must not vanish with it.
+	 */
 	readonly experimentable: boolean;
 	/**
-	 * A sign-in, offboarding or audit control ({@link PROTECTED_FEATURE_KEYS}): once an organization's
-	 * plan includes it, neither a staff switch-off nor an experiment can take it away. The plan still
-	 * decides whether it is included.
+	 * A sign-in, offboarding, audit or access-revocation control ({@link PROTECTED_FEATURE_KEYS}): once an
+	 * organization's plan includes it, a staff switch-off cannot take it away, and no experiment ever
+	 * adds or removes it. The plan alone decides whether it is included.
 	 */
 	readonly protected: boolean;
 	/** The features this one does not work without. A protected feature depends only on protected ones. */
@@ -63,13 +67,15 @@ export const SECURITY_FEATURE_KEYS = ["agentPolicy", "enforcedSso", "sessionPoli
 export type SecurityFeatureKey = (typeof SECURITY_FEATURE_KEYS)[number];
 
 /**
- * The PROTECTED features: every sign-in, offboarding and audit control, the security class included.
- * Each stays plan-gated, but no staff switch-off and no experiment removes one from an organization
- * whose plan includes it.
+ * The PROTECTED features: every sign-in, offboarding, audit and access-revocation control, the security
+ * class included. Each stays plan-gated: no staff switch-off removes one from an organization whose
+ * plan includes it, and no experiment adds one (ending the experiment would take it away again).
  *
  *  - sign-in: `sso`, `enforcedSso`, `sessionPolicy`, `requireSecondFactor`
  *  - offboarding and access: `scim` (deprovisioning), `groupMapping` (the identity provider decides the
- *    role), `agentPolicy` (a different approver for destructive work)
+ *    role), `agentPolicy` (a different approver for destructive work), `customRoles` (revoking a grant
+ *    and adding a deny grant are gated on it today, so switching it off would leave existing grants
+ *    unrevocable)
  *  - audit: `auditStream`, `activityExport`, `advancedAlerting` (alerts on access decisions)
  */
 export const PROTECTED_FEATURE_KEYS = [
@@ -77,6 +83,7 @@ export const PROTECTED_FEATURE_KEYS = [
 	"sso",
 	"scim",
 	"groupMapping",
+	"customRoles",
 	"auditStream",
 	"activityExport",
 	"advancedAlerting",
@@ -93,8 +100,8 @@ export function isRemovableFeature(key: FeatureKey): key is RemovableFeatureKey 
 	return !FEATURES[key].protected;
 }
 
-/** A switch an experiment may turn on: any registered switch outside the security class. */
-export type ExperimentSwitchKey = Exclude<PlanSwitchKey | AiSwitchKey, SecurityFeatureKey>;
+/** A switch an experiment may turn on: any registered switch that is not protected. */
+export type ExperimentSwitchKey = Exclude<PlanSwitchKey | AiSwitchKey, ProtectedFeatureKey>;
 
 /** A limit an experiment may raise. */
 export type ExperimentLimitKey = PlanLimitKey | AiLimitKey;
@@ -197,9 +204,13 @@ export type AiLimitKey = keyof AiLimits;
 /** Every registered feature. */
 export type FeatureKey = PlanSwitchKey | PlanLimitKey | AiSwitchKey | AiLimitKey;
 
-/** A registry entry for `K`: `protected` is `true` exactly for the protected keys, and a security key is security. */
+/**
+ * A registry entry for `K`: `protected` is `true` exactly for the protected keys, a protected key is
+ * never `experimentable`, and a security key is security.
+ */
 type FeatureSpecFor<K extends FeatureKey> = FeatureSpec & {
 	readonly protected: K extends ProtectedFeatureKey ? true : false;
+	readonly experimentable: K extends ProtectedFeatureKey ? false : boolean;
 	readonly class: K extends SecurityFeatureKey ? "security" : Exclude<FeatureClass, "security">;
 };
 
@@ -208,19 +219,19 @@ function paidSwitch(description: string): FeatureSpec & { protected: false; clas
 	return { kind: "switch", scope: "plan", class: "paid", experimentable: true, protected: false, dependsOn: [], description };
 }
 
-/** A paid organization-plan switch that is PROTECTED: plan-gated, never removed once included. */
+/** A paid organization-plan switch that is PROTECTED: plan-gated, never removed once included, never experimented on. */
 function protectedSwitch(
 	description: string,
 	dependsOn: readonly FeatureKey[] = [],
-): FeatureSpec & { protected: true; class: "paid" } {
-	return { kind: "switch", scope: "plan", class: "paid", experimentable: true, protected: true, dependsOn, description };
+): FeatureSpec & { protected: true; experimentable: false; class: "paid" } {
+	return { kind: "switch", scope: "plan", class: "paid", experimentable: false, protected: true, dependsOn, description };
 }
 
 /** A security organization-plan switch: read from the plan baseline only, and protected. */
 function securitySwitch(
 	description: string,
 	dependsOn: readonly FeatureKey[] = [],
-): FeatureSpec & { protected: true; class: "security" } {
+): FeatureSpec & { protected: true; experimentable: false; class: "security" } {
 	return { kind: "switch", scope: "plan", class: "security", experimentable: false, protected: true, dependsOn, description };
 }
 
@@ -238,7 +249,7 @@ export const FEATURES: { readonly [K in FeatureKey]: FeatureSpecFor<K> } = {
 	organizations: paidSwitch("Organizations: invite members and work in a shared workspace"),
 	teams: paidSwitch("Teams: create teams and scope access grants to them"),
 	sso: protectedSwitch("Single sign-on through the organization's identity provider (OIDC, SAML)"),
-	customRoles: paidSwitch("Custom roles with granular permissions"),
+	customRoles: protectedSwitch("Custom roles with granular permissions; revoking and denying grants"),
 	activityExport: protectedSwitch("CSV export of the Activity log"),
 	alerting: paidSwitch("Alert policies, channels and their delivery log"),
 	advancedAlerting: protectedSwitch("Alerts on access decisions and grant changes"),

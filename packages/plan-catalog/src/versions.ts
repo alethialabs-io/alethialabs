@@ -175,14 +175,42 @@ function newest<T>(versions: readonly [T, ...T[]]): T {
 	return versions.at(-1) ?? versions[0];
 }
 
+/**
+ * A plan or AI tier name that is not a catalog line. The types rule it out; a value read from storage or
+ * the network that slipped past them answers this named error (never a lower plan, never a grant).
+ */
+export class UnknownCatalogLineError extends Error {
+	/** The name that is not a line. */
+	readonly line: string;
+	constructor(line: string) {
+		super(`"${line}" is not a plan catalog line.`);
+		this.name = "UnknownCatalogLineError";
+		this.line = line;
+	}
+}
+
+/** The published organization-plan versions of `line`; throws {@link UnknownCatalogLineError} for a name that is not one. */
+function planLineVersions(line: CatalogPlanId): (typeof PLAN_CATALOG_VERSIONS)[CatalogPlanId] {
+	const versions: (typeof PLAN_CATALOG_VERSIONS)[CatalogPlanId] | undefined = PLAN_CATALOG_VERSIONS[line];
+	if (!versions) throw new UnknownCatalogLineError(String(line));
+	return versions;
+}
+
+/** The published AI-tier versions of `line`; throws {@link UnknownCatalogLineError} for a name that is not one. */
+function aiLineVersions(line: AiPlanId): (typeof AI_CATALOG_VERSIONS)[AiPlanId] {
+	const versions: (typeof AI_CATALOG_VERSIONS)[AiPlanId] | undefined = AI_CATALOG_VERSIONS[line];
+	if (!versions) throw new UnknownCatalogLineError(String(line));
+	return versions;
+}
+
 /** The organization-plan version on sale now for `line`. */
 export function currentPlanCatalogVersion(line: CatalogPlanId): PlanCatalogVersion {
-	return newest(PLAN_CATALOG_VERSIONS[line]);
+	return newest(planLineVersions(line));
 }
 
 /** The AI-tier version on sale now for `line`. */
 export function currentAiCatalogVersion(line: AiPlanId): AiCatalogVersion {
-	return newest(AI_CATALOG_VERSIONS[line]);
+	return newest(aiLineVersions(line));
 }
 
 /**
@@ -197,11 +225,11 @@ export function currentAiCatalogVersion(line: AiPlanId): AiCatalogVersion {
  */
 export function planCatalogVersion(line: CatalogPlanId, version?: string | null): PlanCatalogVersion | null {
 	if (version == null) return currentPlanCatalogVersion(line);
-	return PLAN_CATALOG_VERSIONS[line].find((v) => v.version === version) ?? null;
+	return planLineVersions(line).find((v) => v.version === version) ?? null;
 }
 
 /** A published AI-tier version, or `null` when `line` has no version with that id. See {@link planCatalogVersion}. */
 export function aiCatalogVersion(line: AiPlanId, version?: string | null): AiCatalogVersion | null {
 	if (version == null) return currentAiCatalogVersion(line);
-	return AI_CATALOG_VERSIONS[line].find((v) => v.version === version) ?? null;
+	return aiLineVersions(line).find((v) => v.version === version) ?? null;
 }

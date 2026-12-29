@@ -15,7 +15,7 @@
 import type { Entitlements } from "@/lib/authz/types";
 import type { OrgPlanStanding, PlanQuotas } from "@/lib/billing/plan";
 import type { BillingPlan } from "@/lib/db/schema/enums";
-import { entitlementSwitches, planSwitches } from "./versions";
+import { entitlementSwitches, planSwitches, type ResolvedPlanSwitches, UnknownPlanError } from "./versions";
 
 /**
  * What the ladder composes a grant from: core's community baseline and its per-plan allowances
@@ -30,6 +30,11 @@ export interface PlanLadderInputs {
    * version this build knows for the same plan.
    */
   unknownVersion?: (plan: BillingPlan, version: string) => void;
+  /**
+   * Called when a billing record names a plan that is not a catalog line; the resolution then throws
+   * {@link UnknownPlanError}, so the request fails and nothing is granted.
+   */
+  unknownPlan?: (plan: string) => void;
 }
 
 /** The ladder inputs plus the billing read the per-organization resolution needs. */
@@ -54,7 +59,13 @@ export function planEntitlements(
   inputs: PlanLadderInputs,
   version?: string | null,
 ): Entitlements {
-  const resolved = planSwitches(plan, version);
+  let resolved: ResolvedPlanSwitches;
+  try {
+    resolved = planSwitches(plan, version);
+  } catch (error) {
+    if (error instanceof UnknownPlanError) inputs.unknownPlan?.(error.plan);
+    throw error;
+  }
   if (!resolved.known && version != null) inputs.unknownVersion?.(plan, version);
   return {
     ...inputs.community,

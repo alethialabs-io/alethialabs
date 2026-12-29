@@ -11,16 +11,23 @@
 //  1. INVENTORY. The source (`SCANNED`, below) is scanned outside comments and tests for:
 //     - `x === "<plan or tier>"`, `x !== …` and the reversed forms, in any quote (', " or `);
 //     - `case "<plan or tier>":`;
-//     - drizzle `eq(x, "<plan or tier>")`, `ne(…)`, `inArray(x, ["…", …])` and `notInArray(…)`;
-//     - raw SQL `plan = '…'`, `ai_tier <> '…'` (any table prefix);
-//     - Go `x == "<plan or tier>"`, `x != …` and `case "…":` (apps/cli, apps/runner, packages/core).
+//     - drizzle `eq(x, "<plan or tier>")`, `ne(…)`, `inArray(x, ["…", …])` and `notInArray(…)`, also
+//       when the call is split across lines;
+//     - raw SQL `plan = '…'`, `ai_tier <> '…'` (any table prefix) and `plan IN ('…', …)` / `NOT IN`, in
+//       a string or a drizzle `sql` template (`${t.plan} = 'pro'`);
+//     - Go `x == "<plan or tier>"`, `x != …` and `case "…":` (apps/cli, apps/runner, packages/core);
+//     - any of the comparisons above made through a NAMED CONSTANT that holds a plan name
+//       (`const ENTERPRISE_PLAN = "enterprise"`, then `row.plan === ENTERPRISE_PLAN`). The constants are
+//       collected from the scanned tree (an UPPER_CASE TypeScript `const`, a Go `const`), and the
+//       comparison is read as the literal the constant holds.
 //     Every comparison found must be listed in `INVENTORY` below, in its file, and every listed one
 //     must still be there. A new comparison fails here until it is classified.
 //
 //     Two plan-name shapes are NOT comparisons and are ledgered separately, by count per file, so they
 //     cannot grow silently either (`PLAN_LISTS`, `PLAN_KEYED_TABLES`): a list literal of plan names
-//     (`["pro", "enterprise"]`, a `z.enum`, the operand of `.includes(plan)`), and a table keyed by plan
-//     name (`{ community: …, pro: …, enterprise: … }`, read as `TABLE[plan]`). Neither can be proven by
+//     (`["pro", "enterprise"]`, a `z.enum`, the operand of `.includes(plan)`, a Go `{"pro", …}`), and a
+//     table keyed by plan name (`{ community: …, pro: …, enterprise: … }`, read as `TABLE[plan]`, and a
+//     Go `map[…]…{"pro": …}`). Neither can be proven by
 //     reading its text: what a list or table decides depends on how its caller reads it. They are the
 //     call sites the ledger work moves table by table.
 //
@@ -29,7 +36,11 @@
 //     - `node_modules`, `dist`, `build`, `.next`: not our source, or a build of it;
 //     - the private admin app (web repository): another repository, outside this test's reach;
 //     - a plan name built at run time (string concatenation, a computed key): no such site exists, and
-//       none can be found by reading text.
+//       none can be found by reading text;
+//     - a constant in camelCase or a local variable holding a plan name (`const plan = "pro"` and later
+//       `=== plan`): telling a plan-name variable from the plan being compared needs types, not text.
+//       The repository names its constants in UPPER_CASE, so the plan constants are found;
+//     - a comparison inside a comment, or a trailing part of a line after a block comment opens.
 //  2. CLASS. Each listed decision is one of:
 //     - `feature`: it decides what the plan unlocks. It is proven equal to the feature's baseline in
 //       the version on sale now (a switch, or "the limit is above zero"), for every plan or tier.
@@ -250,6 +261,13 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
     paid('row.plan === "community"', "inverse"),
     plan('billing?.plan === "pro"', "whether the organization pays for Pro"),
     plan('orgPlanLabel(row, now) === "enterprise"', "Enterprise is activated once"),
+    plan("row.plan === ENTERPRISE_PLAN", "names the plan the row holds"),
+  ],
+  "apps/console/lib/enterprise-plan/activations.ts": [
+    plan("billing?.plan === ENTERPRISE_PLAN", "an Enterprise plan already running refuses a pilot"),
+  ],
+  "apps/console/lib/enterprise-plan/plan.ts": [
+    plan("row.plan === ENTERPRISE_PLAN", "the row still holds the Enterprise plan an activation wrote"),
   ],
   "apps/console/lib/enterprise.ts": [edition('edition === "community"'), edition('edition !== "enterprise"')],
   "apps/console/lib/gifts/banner.ts": [paid('row.plan !== "community"', "same")],
@@ -293,7 +311,7 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
  * diff (where a reviewer sees it), and a removed one fails until it is lowered. Raising it needs a reason
  * in the review: an unproven entry is a plan read nothing checks.
  */
-const UNPROVEN_COUNTS: Readonly<Record<UnprovenClass, number>> = { plan: 35, display: 21, edition: 15 };
+const UNPROVEN_COUNTS: Readonly<Record<UnprovenClass, number>> = { plan: 38, display: 21, edition: 15 };
 
 /** Per file, the plan-name LIST literals it holds (`["pro", "enterprise"]`); see the header. Pinned. */
 const PLAN_LISTS: Readonly<Record<string, number>> = {
@@ -353,10 +371,23 @@ const REVERSED = new RegExp(String.raw`${Q}(${LITERALS})${Q}\s*(===|!==)\s*(${OP
 const CASE = new RegExp(String.raw`^\s*case ${Q}(${LITERALS})${Q}:`);
 const DRIZZLE = new RegExp(String.raw`\b(eq|ne)\(\s*(${OPERAND})\s*,\s*${Q}(${LITERALS})${Q}\s*\)`, "g");
 const DRIZZLE_LIST = new RegExp(String.raw`\b(inArray|notInArray)\(\s*(${OPERAND})\s*,\s*\[([^\]]*)\]`, "g");
-const SQL = new RegExp(String.raw`\b((?:\w+\.)?(?:plan|ai_tier))\s*(=|<>|!=)\s*'(${LITERALS})'`, "g");
+/** A plan column in SQL: `plan`, `b.ai_tier`, or a drizzle `sql` template's `${t.plan}` / `${t.aiTier}`. */
+const SQL_COLUMN = String.raw`(?:\b(?:\w+\.)?(?:plan|ai_tier)\b|\$\{[\w.?]*\b(?:plan|aiTier|ai_tier)\})`;
+const SQL = new RegExp(String.raw`(${SQL_COLUMN})\s*(=|<>|!=)\s*'(${LITERALS})'`, "g");
+const SQL_IN = new RegExp(
+  String.raw`(${SQL_COLUMN})\s+((?:NOT\s+)?IN)\s*\(\s*('(?:${LITERALS})'(?:\s*,\s*'(?:${LITERALS})')*)\s*\)`,
+  "gi",
+);
 const GO_FORWARD = new RegExp(String.raw`(==|!=)\s*"(${LITERALS})"`, "g");
 const GO_REVERSED = new RegExp(String.raw`"(${LITERALS})"\s*(==|!=)\s*(${OPERAND})`, "g");
 const LIST = new RegExp(String.raw`\[\s*${Q}(?:${LITERALS})${Q}(?:\s*,\s*${Q}(?:${LITERALS})${Q})+\s*,?\s*\]`, "g");
+const GO_LIST = new RegExp(String.raw`\{\s*"(?:${LITERALS})"(?:\s*,\s*"(?:${LITERALS})")+\s*,?\s*\}`, "g");
+/** A TypeScript constant holding a plan name: `export const ENTERPRISE_PLAN = "enterprise";`. */
+const TS_CONST = new RegExp(
+  String.raw`\bconst\s+([A-Z][A-Z0-9_]*)\s*(?::\s*[\w.<>|\[\] ]+)?=\s*${Q}(${LITERALS})${Q}\s*(?:as const)?\s*;?\s*$`,
+);
+/** A Go constant holding a plan name, in a `const` line or a `const ( … )` block. */
+const GO_CONST = new RegExp(String.raw`^\s*(?:const\s+)?([A-Za-z_]\w*)(?:\s+[\w.]+)?\s*=\s*"(${LITERALS})"\s*$`);
 /** A table entry keyed by a plan name: at the start of a line, or after `{` or `,` (a one-line table). */
 const KEYED = new RegExp(String.raw`(?:^|[{,])\s*${Q}?(?:${LITERALS})${Q}?\s*:(?!:)`, "g");
 
@@ -380,9 +411,70 @@ function isComment(line: string): boolean {
   return trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*");
 }
 
-/** The plan-name comparisons on one line of code, written as the inventory writes them. */
+/** A file's lines with every comment line blanked (so line numbers and multi-line calls survive). */
+function codeLines(file: string): string[] {
+  return readFileSync(path.join(ROOT, file), "utf8")
+    .split("\n")
+    .map((line) => (isComment(line) ? "" : line));
+}
+
+/** Every scanned file, relative to the root, with `/` separators. */
+function scannedFiles(): string[] {
+  return SCANNED.flatMap((dir) => sourceFiles(dir)).map((file) => file.split(path.sep).join("/"));
+}
+
+/**
+ * The named constants that hold a plan name, across the scanned tree: name → the literals it holds. A
+ * name holding two different plan names in two files is ambiguous, and {@link parse} refuses it.
+ */
+function planConstants(): Map<string, Set<string>> {
+  const constants = new Map<string, Set<string>>();
+  const add = (name: string, literal: string) => {
+    const held = constants.get(name) ?? new Set<string>();
+    held.add(literal);
+    constants.set(name, held);
+  };
+  for (const file of scannedFiles()) {
+    const go = file.endsWith(".go");
+    let inConstBlock = false;
+    for (const line of codeLines(file)) {
+      if (go) {
+        if (/^\s*const\s*\($/.test(line)) {
+          inConstBlock = true;
+          continue;
+        }
+        if (inConstBlock && /^\s*\)/.test(line)) {
+          inConstBlock = false;
+          continue;
+        }
+        const m = inConstBlock || /^\s*const\s/.test(line) ? line.match(GO_CONST) : null;
+        if (m?.[1] && m[2]) add(m[1], m[2]);
+      } else {
+        const m = line.match(TS_CONST);
+        if (m?.[1] && m[2]) add(m[1], m[2]);
+      }
+    }
+  }
+  return constants;
+}
+
+const PLAN_CONSTANTS = planConstants();
+
+/** The comparison shapes through a plan constant, built from the constants found (none: match nothing). */
+function constantMatchers(): { forward: RegExp; reversed: RegExp; drizzle: RegExp } {
+  const names = PLAN_CONSTANTS.size > 0 ? [...PLAN_CONSTANTS.keys()].join("|") : "(?!)";
+  return {
+    forward: new RegExp(String.raw`(===|!==|==|!=)\s*(${names})\b(?![.(])`, "g"),
+    reversed: new RegExp(String.raw`\b(${names})\s*(===|!==|==|!=)\s*(${OPERAND})`, "g"),
+    drizzle: new RegExp(String.raw`\b(eq|ne)\(\s*(${OPERAND})\s*,\s*(${names})\s*\)`, "g"),
+  };
+}
+
+const CONSTANT = constantMatchers();
+
+/** The comparisons on one line of code (comment lines are already blank), as the inventory writes them. */
 function comparisonsOn(line: string, go: boolean): string[] {
-  if (isComment(line)) return [];
+  if (!line) return [];
   const found: string[] = [];
   if (go) {
     for (const m of line.matchAll(GO_FORWARD)) {
@@ -396,29 +488,44 @@ function comparisonsOn(line: string, go: boolean): string[] {
       found.push(`${operand} ${m[1]} "${m[2]}"`);
     }
     for (const m of line.matchAll(REVERSED)) found.push(`"${m[1]}" ${m[2]} ${m[3]}`);
-    for (const m of line.matchAll(DRIZZLE)) found.push(`${m[1]}(${m[2]}, "${m[3]}")`);
-    for (const m of line.matchAll(DRIZZLE_LIST)) {
-      const items = [...(m[3] ?? "").matchAll(new RegExp(String.raw`${Q}(${LITERALS})${Q}`, "g"))].map((x) => `"${x[1]}"`);
-      if (items.length > 0) found.push(`${m[1]}(${m[2]}, [${items.join(", ")}])`);
-    }
     for (const m of line.matchAll(SQL)) found.push(`${m[1]} ${m[2]} '${m[3]}'`);
+    for (const m of line.matchAll(SQL_IN)) {
+      const items = [...(m[3] ?? "").matchAll(new RegExp(String.raw`'(${LITERALS})'`, "g"))].map((x) => `'${x[1]}'`);
+      found.push(`${m[1]} ${(m[2] ?? "").toUpperCase().replace(/\s+/, " ")} (${items.join(", ")})`);
+    }
   }
+  for (const m of line.matchAll(CONSTANT.forward)) {
+    const operand = line.slice(0, m.index).match(LEFT_OPERAND)?.[0].trim() ?? "?";
+    found.push(`${operand} ${m[1]} ${m[2]}`);
+  }
+  for (const m of line.matchAll(CONSTANT.reversed)) found.push(`${m[1]} ${m[2]} ${m[3]}`);
   const c = line.match(CASE);
   if (c) found.push(`case "${c[1]}"`);
   return found;
 }
 
-/** The scan: every file with at least one comparison, and its comparisons in source order. */
+/** The drizzle comparisons in a file's code, read over the whole text so a call split across lines is found. */
+function drizzleComparisons(code: string): string[] {
+  const found: string[] = [];
+  const flat = (operand: string | undefined) => (operand ?? "").replace(/\s+/g, "");
+  for (const m of code.matchAll(DRIZZLE)) found.push(`${m[1]}(${flat(m[2])}, "${m[3]}")`);
+  for (const m of code.matchAll(CONSTANT.drizzle)) found.push(`${m[1]}(${flat(m[2])}, ${m[3]})`);
+  for (const m of code.matchAll(DRIZZLE_LIST)) {
+    const items = [...(m[3] ?? "").matchAll(new RegExp(String.raw`${Q}(${LITERALS})${Q}`, "g"))].map((x) => `"${x[1]}"`);
+    if (items.length > 0) found.push(`${m[1]}(${flat(m[2])}, [${items.join(", ")}])`);
+  }
+  return found;
+}
+
+/** The scan: every file with at least one comparison, and its comparisons. */
 function scan(): Map<string, string[]> {
   const result = new Map<string, string[]>();
-  for (const dir of SCANNED) {
-    for (const file of sourceFiles(dir)) {
-      const go = file.endsWith(".go");
-      const found = readFileSync(path.join(ROOT, file), "utf8")
-        .split("\n")
-        .flatMap((line) => comparisonsOn(line, go));
-      if (found.length > 0) result.set(file.split(path.sep).join("/"), found);
-    }
+  for (const file of scannedFiles()) {
+    const go = file.endsWith(".go");
+    const lines = codeLines(file);
+    const found = lines.flatMap((line) => comparisonsOn(line, go));
+    if (!go) found.push(...drizzleComparisons(lines.join("\n")));
+    if (found.length > 0) result.set(file, found);
   }
   return result;
 }
@@ -427,20 +534,17 @@ function scan(): Map<string, string[]> {
 function scanShapes(): { lists: Map<string, number>; keyed: Map<string, number> } {
   const lists = new Map<string, number>();
   const keyed = new Map<string, number>();
-  for (const dir of SCANNED) {
-    for (const file of sourceFiles(dir)) {
-      if (file.endsWith(".go")) continue;
-      let l = 0;
-      let k = 0;
-      for (const line of readFileSync(path.join(ROOT, file), "utf8").split("\n")) {
-        if (isComment(line)) continue;
-        l += [...line.matchAll(LIST)].length;
-        k += [...line.matchAll(KEYED)].length;
-      }
-      const key = file.split(path.sep).join("/");
-      if (l > 0) lists.set(key, l);
-      if (k > 0) keyed.set(key, k);
+  for (const file of scannedFiles()) {
+    const go = file.endsWith(".go");
+    let l = 0;
+    let k = 0;
+    for (const line of codeLines(file)) {
+      if (!line) continue;
+      l += [...line.matchAll(go ? GO_LIST : LIST)].length;
+      k += [...line.matchAll(KEYED)].length;
     }
+    if (l > 0) lists.set(file, l);
+    if (k > 0) keyed.set(file, k);
   }
   return { lists, keyed };
 }
@@ -457,6 +561,19 @@ function parse(expr: string): { op: "===" | "!=="; literals: string[] } {
   if (list) {
     const literals = [...(list[2] ?? "").matchAll(/"(\w+)"/g)].map((x) => x[1] ?? "");
     return { op: list[1] === "notInArray" ? "!==" : "===", literals };
+  }
+  const sqlIn = expr.match(/ (NOT IN|IN) \((.*)\)$/);
+  if (sqlIn) {
+    const literals = [...(sqlIn[2] ?? "").matchAll(/'(\w+)'/g)].map((x) => x[1] ?? "");
+    return { op: sqlIn[1] === "NOT IN" ? "!==" : "===", literals };
+  }
+  const constant = expr.match(/^(?:(eq|ne)\(.*, ([A-Za-z_]\w*)\)|.* (===|!==|==|!=) ([A-Za-z_]\w*)|([A-Za-z_]\w*) (===|!==|==|!=) .*)$/);
+  const constantName = constant?.[2] ?? constant?.[4] ?? constant?.[5];
+  if (constant && constantName && PLAN_CONSTANTS.has(constantName)) {
+    const held = [...(PLAN_CONSTANTS.get(constantName) ?? [])];
+    if (held.length !== 1) throw new Error(`The constant ${constantName} holds ${held.length} plan names`);
+    const op = constant[1] ?? constant[3] ?? constant[6] ?? "";
+    return { op: op === "ne" || op.startsWith("!") ? "!==" : "===", literals: held };
   }
   const sql = expr.match(/ (=|<>|!=) '(\w+)'$/);
   if (sql) return { op: sql[1] === "=" ? "===" : "!==", literals: [sql[2] ?? ""] };
@@ -503,6 +620,28 @@ function planBaseline(key: PlanSwitchKey | PlanLimitKey, p: CatalogPlanId): bool
 }
 
 // ── the tests ─────────────────────────────────────────────────────────────────────────────────
+
+describe("plan-name comparisons: the scan reads each shape", () => {
+  it("a comparison through a named plan constant, read as the literal it holds", () => {
+    expect(PLAN_CONSTANTS.get("ENTERPRISE_PLAN")).toEqual(new Set(["enterprise"]));
+    expect(comparisonsOn("  return row.plan === ENTERPRISE_PLAN ? 1 : 2;", false)).toEqual(["row.plan === ENTERPRISE_PLAN"]);
+    expect(parse("row.plan === ENTERPRISE_PLAN")).toEqual({ op: "===", literals: ["enterprise"] });
+    expect(parse("eq(t.plan, GUEST_PASS_PLAN)")).toEqual({ op: "===", literals: ["pro"] });
+  });
+
+  it("a drizzle sql template, and SQL IN / NOT IN", () => {
+    const column = ["$", "{t.plan}"].join(""); // a template placeholder, written so it is not one here
+    expect(comparisonsOn(`  .where(sql\`${column} = 'pro'\`)`, false)).toEqual([`${column} = 'pro'`]);
+    expect(comparisonsOn("  WHERE b.plan IN ('pro', 'enterprise')", false)).toEqual(["b.plan IN ('pro', 'enterprise')"]);
+    expect(comparisonsOn("  and ai_tier not in ('ai_plus')", false)).toEqual(["ai_tier NOT IN ('ai_plus')"]);
+    expect(parse("b.plan IN ('pro', 'enterprise')")).toEqual({ op: "===", literals: ["pro", "enterprise"] });
+    expect(parse("ai_tier NOT IN ('ai_plus')")).toEqual({ op: "!==", literals: ["ai_plus"] });
+  });
+
+  it("a drizzle call split across lines", () => {
+    expect(drizzleComparisons('and(\n  eq(\n    ob.plan,\n    "pro"\n  ),\n)')).toEqual(['eq(ob.plan, "pro")']);
+  });
+});
 
 describe("plan-name comparisons: the inventory", () => {
   const scanned = scan();

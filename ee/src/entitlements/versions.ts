@@ -104,6 +104,20 @@ export const PLAN_SWITCH_VERSIONS: {
   enterprise: [{ version: "1", switches: ENTERPRISE_V1 }],
 };
 
+/**
+ * A plan name with no switch table. The billing_plan column rules it out; a value that slipped past it
+ * answers this named error, so the request fails and nothing is granted.
+ */
+export class UnknownPlanError extends Error {
+  /** The name that is not a plan. */
+  readonly plan: string;
+  constructor(plan: string) {
+    super(`"${plan}" is not a billing plan.`);
+    this.name = "UnknownPlanError";
+    this.plan = plan;
+  }
+}
+
 /** A plan's switch table as resolved for one version. */
 export interface ResolvedPlanSwitches {
   readonly switches: PlanSwitches;
@@ -121,9 +135,15 @@ export interface ResolvedPlanSwitches {
  * past it). It answers the NEWEST version this build knows FOR THE SAME PLAN, with `known: false` so the
  * caller raises an alert. It never answers a lower plan: dropping an Enterprise organization to Hobby
  * would switch off its security controls (`agentPolicy`, `enforcedSso`, …) until the roll-forward.
+ * The newest known table can be MORE generous than the unknown version (say that version removed a
+ * paid feature): generous rather than unsafe, and the alert asks for the roll-forward.
+ *
+ * A plan with no switch table throws {@link UnknownPlanError}.
  */
 export function planSwitches(plan: BillingPlan, version?: string | null): ResolvedPlanSwitches {
-  const versions = PLAN_SWITCH_VERSIONS[plan];
+  const versions: (typeof PLAN_SWITCH_VERSIONS)[BillingPlan] | undefined = PLAN_SWITCH_VERSIONS[plan];
+  // A plan name outside the enum (it cannot pass the billing_plan column) is a named error, never a grant.
+  if (!versions) throw new UnknownPlanError(String(plan));
   const newest = versions.at(-1) ?? versions[0];
   if (version == null) return { switches: newest.switches, version: newest.version, known: true };
   const match = versions.find((v) => v.version === version);

@@ -11,6 +11,7 @@ import type { Entitlements } from "@/lib/authz/types";
 import { COMMUNITY_ENTITLEMENTS, type OrgPlanStanding, type PlanQuotas, planQuotas } from "@/lib/billing/plan";
 import type { BillingPlan } from "@/lib/db/schema/enums";
 import { planEntitlements, resolveOrgEntitlements } from "./index";
+import { UnknownPlanError } from "./versions";
 
 const PLANS = { community: COMMUNITY_ENTITLEMENTS, quotas: planQuotas };
 
@@ -135,6 +136,16 @@ describe("planEntitlements — the ladder", () => {
     expect(planEntitlements("pro", PLANS, "999").requireSecondFactor).toBe(true);
     // Without a reporter (a licence path) it still never drops to a lower plan.
     expect(planEntitlements("enterprise", PLANS, "999")).not.toEqual(COMMUNITY_ENTITLEMENTS);
+  });
+
+  it("a plan that is not a billing plan is a named error, reported, and grants nothing", () => {
+    // Read from storage past the column's enum: the type cannot rule it out at run time.
+    const garbage: BillingPlan = JSON.parse('"platinum"');
+    const unknownPlan = vi.fn<(plan: string) => void>();
+    expect(() => planEntitlements(garbage, { ...PLANS, unknownPlan })).toThrow(UnknownPlanError);
+    expect(unknownPlan.mock.calls).toEqual([["platinum"]]);
+    // Without a reporter it still throws rather than answering a plan.
+    expect(() => planEntitlements(garbage, PLANS, "1")).toThrow(UnknownPlanError);
   });
 });
 
