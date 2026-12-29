@@ -94,7 +94,7 @@ test.describe("Projects — create validation", () => {
 		await expect(owner.page).toHaveURL(/\/~\/new/);
 	});
 
-	test("a name that slugs away entirely is refused (needs a letter or number)", async ({
+	test("a name that slugs away entirely is refused (needs an address)", async ({
 		owner,
 	}) => {
 		await owner.page.goto(`/${owner.orgSlug}/~/new?scratch=blank`);
@@ -102,11 +102,11 @@ test.describe("Projects — create validation", () => {
 		await expect(name).toBeVisible({ timeout: 45_000 });
 		await name.fill("!!! @@@ ###");
 		await owner.page.getByRole("button", { name: /create project/i }).click();
-		// The schema's second rule — `.refine(hasLetterOrDigit, "Enter at least one letter or number")`.
+		// The schema's content rule — `refineProjectName`: no Latin, Cyrillic or Greek letter or digit.
 		// Before #4269 the Configure step ran neither, and this name created a project whose slug
 		// came from `slugify`'s FALLBACK: `/{org}/project`. Read from the field's description for
 		// the same reason as above: the toast repeats the sentence.
-		await expect(name).toHaveAccessibleDescription(/enter at least one letter or number/i, {
+		await expect(name).toHaveAccessibleDescription(/add at least one latin, cyrillic or greek letter or a digit/i, {
 			timeout: 15_000,
 		});
 		expect(await projectCount(owner.orgId!, "!!! @@@ ###")).toBe(0);

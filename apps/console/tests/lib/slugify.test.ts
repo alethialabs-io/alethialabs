@@ -13,8 +13,6 @@ import { describe, expect, it } from "vitest";
 
 import {
 	SLUG_MAX_LENGTH,
-	canSlugify,
-	hasLetterOrDigit,
 	finishSlugDraft,
 	slugify,
 	slugifyDraft,
@@ -102,46 +100,6 @@ describe("slugify", () => {
 	});
 });
 
-describe("transliteration", () => {
-	it("gives a non-Latin name a Latin address through the one table", () => {
-		expect(slugify("Плащания", "project")).toBe("plashtaniya");
-		expect(slugify("Щъркел API 2", "project")).toBe("shtarkel-api-2");
-		// `й` is a row of its own: NFKD would split it into `и` and a stripped mark.
-		expect(slugify("Май", "project")).toBe("may");
-		expect(slugify("Ψηφιακή Πύλη", "project")).toBe("psifiaki-pyli");
-		expect(slugify("Straße", "project")).toBe("strasse");
-	});
-
-	it("leaves Latin and accented Latin as they were", () => {
-		expect(slugify("José's API", "project")).toBe("joses-api");
-		expect(slugify("Zürich", "project")).toBe("zurich");
-	});
-
-	it("still slugs a script with no table to nothing, so the fallback applies", () => {
-		expect(slugify("支付", "project")).toBe("project");
-	});
-
-	it("caps a transliterated name at 63 without a trailing dash", () => {
-		expect(slugify("щ".repeat(30), "project")).toHaveLength(SLUG_MAX_LENGTH);
-	});
-});
-
-describe("hasLetterOrDigit", () => {
-	it("accepts a letter or digit in any script and refuses symbols and space", () => {
-		for (const name of ["Acme", "1", "Плащания", "支付", "Ψ"]) expect(hasLetterOrDigit(name)).toBe(true);
-		for (const name of ["", "   ", "@#$%", "🚀", "---"]) expect(hasLetterOrDigit(name)).toBe(false);
-	});
-});
-
-describe("canSlugify", () => {
-	it("answers the question a form refinement is asking", () => {
-		expect(canSlugify("Acme")).toBe(true);
-		expect(canSlugify("1")).toBe(true);
-		expect(canSlugify("@#$%")).toBe(false);
-		expect(canSlugify("")).toBe(false);
-	});
-});
-
 // #5453 — the org URL fields re-slug their own value on every keystroke. With `slugifyOrEmpty`
 // that trimmed the trailing dash, so `acme-` became `acme` and the next letter made `acmec`: a
 // hyphen could not be typed. The keystroke normaliser keeps it; submission finishes it.
@@ -201,5 +159,22 @@ describe("the server's slug format check — unchanged by #5453", () => {
 describe("the slugifier's length is the org-slug rule's", () => {
 	it("cuts to exactly the org-slug cap", () => {
 		expect(SLUG_MAX_LENGTH).toBe(ORG_SLUG_MAX_LENGTH);
+	});
+});
+
+// The rule every slug but a NEW project's keeps: byte-for-byte what it was before project slugs
+// learned to transliterate. Moving any of these would move a stored or matched name.
+describe("slugifyOrEmpty is unchanged by project transliteration", () => {
+	it.each([
+		["Плащания", ""],
+		["Shop Плащания", "shop"],
+		["Straße", "stra-e"],
+		["Łódź", "odz"],
+		["Ærø", "r"],
+		["Søren's API", "s-rens-api"],
+		["Đakovo", "akovo"],
+		["Test Ж", "test"],
+	])("%s → %s", (input, want) => {
+		expect(slugifyOrEmpty(input)).toBe(want);
 	});
 });

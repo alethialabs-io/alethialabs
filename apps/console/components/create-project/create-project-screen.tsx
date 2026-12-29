@@ -23,7 +23,7 @@ import { canvasHandoffHref, type CanvasSeed } from "@/lib/projects/canvas-handof
 import type { ConnectedAccount } from "@/lib/projects/connected-account";
 import { projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
-import { slugify } from "@/lib/utils/slugify";
+import { projectSlug } from "@/lib/utils/slugify";
 import { projectSchema } from "@/lib/validations/project-form.schema";
 import { useWizard } from "@/lib/wizard/use-wizard";
 import { Input } from "@repo/ui/input";
@@ -495,7 +495,7 @@ export function CreateProjectScreen({
 	const provider = values.provider;
 	const cloudName = PROVIDERS[provider].shortName;
 	const regionDeduced = deduceRegion({ provider, scanRegion: null, projects: existing, timeZone, account: accountRegions });
-	const slug = availability?.slug ?? slugify(values.name, "project");
+	const slug = availability?.slug ?? projectSlug(values.name);
 	const taken =
 		errors.name === undefined && availability?.available === false
 			? t("nameTaken", { name: values.name.trim() })

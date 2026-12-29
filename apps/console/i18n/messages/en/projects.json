@@ -341,7 +341,8 @@
 		"errors": {
 			"nameRequired": "A project name is required",
 			"nameTooLong": "Project name must be {max} characters or fewer",
-			"nameNeedsAlnum": "Enter at least one letter or number",
+			"nameNeedsAlnum": "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address.",
+			"nameInvisible": "Remove the invisible or control characters from the name.",
 			"selectAccount": "Select a cloud account",
 			"selectRegion": "Select a region"
 		}

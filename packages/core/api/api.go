@@ -243,8 +243,11 @@ type ClusterSummary struct {
 	CreatedAt            string   `json:"created_at"`
 	UpdatedAt            string   `json:"updated_at"`
 	ProjectName          string   `json:"project_name"`
-	Environment          string   `json:"environment"`
-	Region               string   `json:"region"`
+	// ResourceName is projects.resource_name (the slug, frozen at create); empty for a project
+	// created before it existed. kubeaccess.Target takes it so the context name follows the slug.
+	ResourceName string `json:"resource_name,omitempty"`
+	Environment  string `json:"environment"`
+	Region       string `json:"region"`
 }
 
 // ClusterGitops is the compact ArgoCD/GitOps posture for a cluster's default environment,

@@ -48,7 +48,7 @@ import { globalHref, projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import type { DuplicateCategory } from "@/lib/rpc/procedures/projects";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
-import { hasLetterOrDigit } from "@/lib/utils/slugify";
+import { refineProjectName } from "@/lib/validations/project-name-rule";
 import { PROJECT_NAME_MAX_LENGTH } from "@/lib/validations/project-form.schema";
 import { Button } from "@repo/ui/button";
 import {
@@ -102,10 +102,11 @@ const duplicateFormSchema = (t: DuplicateT) =>
 	z.object({
 		projectName: z
 			.string()
+			.normalize("NFC")
 			.trim()
 			.min(1, t("errors.nameRequired"))
 			.max(PROJECT_NAME_MAX_LENGTH, t("errors.nameTooLong", { max: PROJECT_NAME_MAX_LENGTH }))
-			.refine((v) => hasLetterOrDigit(v), t("errors.nameNeedsAlnum")),
+			.superRefine(refineProjectName({ invisible: t("errors.nameInvisible"), noAddress: t("errors.nameNeedsAlnum") })),
 		cloudIdentityId: z.string().min(1, t("errors.selectAccount")),
 		region: z.string().min(1, t("errors.selectRegion")),
 	});

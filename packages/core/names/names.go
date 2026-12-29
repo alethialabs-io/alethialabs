@@ -60,46 +60,9 @@ func utf16Len(s string) int {
 	return n
 }
 
-// transliteration is the console's TRANSLITERATION table (apps/console/lib/utils/slugify.ts), row
-// for row: the letters NFKD cannot fold to Latin — Cyrillic (Bulgarian official system), Greek
-// (ELOT 743 without digraphs), and the Latin letters with no decomposition. It is applied to the
-// lowercased input before NFKD, as in TypeScript; `й`, `ё` and `ї` are rows because NFKD would
-// otherwise split them into a base letter and a stripped mark. The generated conformance table holds
-// the two copies together.
-var transliteration = map[rune]string{
-	// Cyrillic
-	'а': "a", 'б': "b", 'в': "v", 'г': "g", 'д': "d", 'е': "e", 'ж': "zh", 'з': "z", 'и': "i", 'й': "y",
-	'к': "k", 'л': "l", 'м': "m", 'н': "n", 'о': "o", 'п': "p", 'р': "r", 'с': "s", 'т': "t", 'у': "u",
-	'ф': "f", 'х': "h", 'ц': "ts", 'ч': "ch", 'ш': "sh", 'щ': "sht", 'ъ': "a", 'ь': "y", 'ю': "yu", 'я': "ya",
-	'ё': "yo", 'ы': "y", 'э': "e", 'є': "ye", 'і': "i", 'ї': "yi", 'ґ': "g", 'ђ': "dj", 'ј': "j", 'љ': "lj",
-	'њ': "nj", 'ћ': "c", 'џ': "dz", 'ѕ': "dz", 'ў': "u",
-	// Greek
-	'α': "a", 'β': "v", 'γ': "g", 'δ': "d", 'ε': "e", 'ζ': "z", 'η': "i", 'θ': "th", 'ι': "i", 'κ': "k",
-	'λ': "l", 'μ': "m", 'ν': "n", 'ξ': "x", 'ο': "o", 'π': "p", 'ρ': "r", 'σ': "s", 'ς': "s", 'τ': "t",
-	'υ': "y", 'φ': "f", 'χ': "ch", 'ψ': "ps", 'ω': "o",
-	// Latin letters with no decomposition
-	'ß': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'đ': "d", 'ð': "d", 'þ': "th", 'ł': "l", 'ı': "i", 'ħ': "h",
-	'ŧ': "t", 'ŋ': "n", 'ĸ': "k",
-}
-
-// transliterate lowercases raw and replaces every rune of the transliteration table with its ASCII
-// form, leaving every other rune as it was. Mirrors the TypeScript `transliterate`.
-func transliterate(raw string) string {
-	var out strings.Builder
-	out.Grow(len(raw))
-	for _, r := range strings.ToLower(raw) {
-		if latin, ok := transliteration[r]; ok {
-			out.WriteString(latin)
-			continue
-		}
-		out.WriteRune(r)
-	}
-	return out.String()
-}
-
 // SlugifyOrEmpty normalizes a free-text name into a slug, which MAY be empty.
 //
-// Transliterates (`Плащания` → `plashtaniya`), NFKD-folds accents (`José` → `jose`), drops apostrophes, collapses every other run of
+// NFKD-folds accents (`José` → `jose`), drops apostrophes, collapses every other run of
 // non-alphanumerics to a single dash, trims the ends, and caps at maxLength — re-trimming a
 // trailing dash the cut exposes. A maxLength of zero or less means SlugMaxLength.
 //
@@ -110,15 +73,13 @@ func SlugifyOrEmpty(raw string, maxLength int) string {
 	}
 	var folded strings.Builder
 	folded.Grow(len(raw))
-	for _, r := range norm.NFKD.String(transliterate(raw)) {
+	for _, r := range norm.NFKD.String(raw) {
 		if isCombiningMark(r) || isApostrophe(r) {
 			continue
 		}
 		folded.WriteRune(r)
 	}
-	// The table's second pass: the base letters NFKD exposed from a precomposed accented one
-	// (`ή` → `η` + mark). transliterate lowercases, so it stands in for the ToLower here.
-	s := strings.Trim(nonSlugRun.ReplaceAllString(transliterate(folded.String()), "-"), "-")
+	s := strings.Trim(nonSlugRun.ReplaceAllString(strings.ToLower(folded.String()), "-"), "-")
 	// s is now pure ASCII [a-z0-9-], so a byte slice is a character slice and matches what
 	// JavaScript's String.prototype.slice would cut.
 	if len(s) > maxLength {

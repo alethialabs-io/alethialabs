@@ -638,7 +638,9 @@ describe("createProject", () => {
 	it.each([
 		["", "A project name is required"],
 		["   ", "A project name is required"],
-		["!!!", "Enter at least one letter or number"],
+		["!!!", "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address."],
+		["支付", "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address."],
+		["a\u202Eb", "Remove the invisible or control characters from the name."],
 		["x".repeat(101), "Project name must be 100 characters or fewer"],
 	])(
 		"refuses %j server-side with the sentence the form shows, writing nothing",
@@ -3023,7 +3025,9 @@ describe("updateProjectName", () => {
 	it.each([
 		["", "A project name is required"],
 		["   ", "A project name is required"],
-		["!!!", "Enter at least one letter or number"],
+		["!!!", "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address."],
+		["支付", "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address."],
+		["a\u202Eb", "Remove the invisible or control characters from the name."],
 		["x".repeat(101), "Project name must be 100 characters or fewer"],
 	])("REFUSES %j with the same sentence the create path gives", async (name, error) => {
 		const { setSpy } = setupDb({});

@@ -46,7 +46,13 @@ import {
 	namespaceProblem,
 	normalizeEnvironmentName,
 } from "@/lib/validations/names";
-import { SLUG_MAX_LENGTH, slugifyOrEmpty } from "@/lib/utils/slugify";
+import {
+	SLUG_MAX_LENGTH,
+	normalizeProjectName,
+	projectNameProblem,
+	projectSlugOrEmpty,
+	slugifyOrEmpty,
+} from "@/lib/utils/slugify";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** apps/console/scripts -> the repo root is three levels up. */
@@ -93,18 +99,12 @@ const SLUG_CASES: SlugCase[] = [
 	// U+0130 decomposes to I + U+0307; the mark is in the stripped block, so the dot does not
 	// survive into a dash. JavaScript's toLowerCase would re-introduce it if the order were wrong.
 	{ id: "dotted-capital-i", in: "\u0130stanbul" },
-	// Transliteration: the letters NFKD cannot fold, through the one table both sides carry.
-	{ id: "translit-bulgarian", in: "Плащания" },
-	{ id: "translit-bulgarian-mixed", in: "Щъркел API 2" },
-	{ id: "translit-short-i-not-folded", in: "Май" },
-	{ id: "translit-russian-yo", in: "Ёлка" },
-	{ id: "translit-ukrainian", in: "Київ" },
-	{ id: "translit-serbian", in: "Љубљана Ђурђевак" },
-	{ id: "translit-greek", in: "Ψηφιακή Πύλη" },
-	{ id: "translit-greek-final-sigma", in: "ΟΔΟΣ" },
-	{ id: "translit-sharp-s", in: "Straße" },
-	{ id: "translit-latin-no-decomposition", in: "Ærø Łódź Đakovo Þór" },
-	{ id: "translit-cap-63", in: "щ".repeat(30) },
+	// The rule for every slug but a NEW project's is unchanged by transliteration: these are what an
+	// environment name, an org slug or a runtime re-derivation of an existing name still gets.
+	{ id: "unchanged-cyrillic-drops-out", in: "Плащания" },
+	{ id: "unchanged-mixed-keeps-latin", in: "Shop Плащания" },
+	{ id: "unchanged-sharp-s", in: "Straße" },
+	{ id: "unchanged-latin-no-decomposition", in: "Ærø Łódź Đakovo" },
 	{ id: "non-latin-script-drops-out", in: "中文" },
 	{ id: "emoji-becomes-a-separator", in: "team 🚀 rocket" },
 	{ id: "astral-only", in: "🚀🚀" },
@@ -119,6 +119,62 @@ const SLUG_CASES: SlugCase[] = [
 	{ id: "cap-not-reached", in: "repo", max: 25 },
 	{ id: "cap-addon-id-budget", in: `${"chart-".repeat(12)}name`, max: ADDON_ID_MAX_LENGTH },
 	{ id: "cap-environment-budget", in: "a very long environment name that keeps going and going", max: ENVIRONMENT_NAME_MAX_LENGTH },
+];
+
+/** NEW-project slug inputs (`projectSlugOrEmpty`): the slug rows above stay the rule for every
+ *  other slug, and these add transliteration and NFC on top. The slug section's `unchanged-*` rows
+ *  pin the OLD rule's answer for the same kind of input, so a reviewer sees both. */
+const PROJECT_SLUG_CASES: SlugCase[] = [
+	{ id: "plain", in: "Acme Cloud" },
+	{ id: "accent-folds-jose-api", in: "José's API" },
+	// Transliteration: the letters NFKD cannot fold, through the one table both sides carry.
+	{ id: "translit-bulgarian", in: "Плащания" },
+	{ id: "translit-bulgarian-mixed", in: "Щъркел API 2" },
+	{ id: "translit-short-i-not-folded", in: "Май" },
+	{ id: "translit-russian-yo", in: "Ёлка" },
+	{ id: "translit-ukrainian", in: "Київ" },
+	{ id: "translit-serbian", in: "Љубљана Ђурђевак" },
+	{ id: "translit-greek", in: "Ψηφιακή Πύλη" },
+	{ id: "translit-greek-final-sigma", in: "ΟΔΟΣ" },
+	{ id: "translit-sharp-s", in: "Straße" },
+	{ id: "translit-latin-no-decomposition", in: "Ærø Łódź Đakovo Þór" },
+	{ id: "translit-cap-63", in: "щ".repeat(30) },
+	{ id: "translit-kazakh", in: "Қазақстан" },
+	{ id: "translit-capital-sharp-s", in: "ẞtraße" },
+	{ id: "nfd-short-i", in: "\u041c\u0430\u0438\u0306" },
+	{ id: "nfd-yo", in: "Ёлка".normalize("NFD") },
+	{ id: "nfd-ukrainian", in: "Київ".normalize("NFD") },
+	{ id: "nfkd-ligature", in: "\uFB01le" },
+	{ id: "nfkd-vulgar-fraction", in: "½" },
+	{ id: "zero-width-space", in: "a\u200bb" },
+	{ id: "bidi-override", in: "\u202eevil\u202c" },
+	{ id: "cjk-has-no-address", in: "支付" },
+	{ id: "georgian-has-no-address", in: "ქართული" },
+];
+
+/** Project NAME rule inputs (`projectNameProblem`). */
+const PROJECT_NAME_CASES: { id: string; in: string }[] = [
+	{ id: "plain", in: "Acme Cloud" },
+	{ id: "cyrillic", in: "Плащания" },
+	{ id: "greek", in: "Πύλη" },
+	{ id: "digit-only", in: "1" },
+	{ id: "trimmed", in: "  api  " },
+	{ id: "nfd-is-stored-nfc", in: "\u041c\u0430\u0438\u0306" },
+	{ id: "bom-is-trimmed", in: "\uFEFFapi" },
+	{ id: "empty", in: "" },
+	{ id: "spaces-only", in: "   " },
+	{ id: "hangul-filler", in: "\u3164" },
+	{ id: "nul", in: "\u0000a" },
+	{ id: "bidi-override", in: "a\u202Eb" },
+	{ id: "zero-width-space", in: "ab\u200B" },
+	{ id: "line-separator", in: "a\u2028b" },
+	{ id: "cjk-only", in: "支付" },
+	{ id: "arabic-only", in: "مرحبا" },
+	{ id: "hebrew-only", in: "שלום" },
+	{ id: "georgian-only", in: "ქართული" },
+	{ id: "cjk-with-latin", in: "支付 v2" },
+	{ id: "symbols-only", in: "@#$%" },
+	{ id: "emoji-only", in: "🚀" },
 ];
 
 /** Namespace inputs. `dev-` and `1dev` are the two the old grammars got backwards. */
@@ -157,6 +213,9 @@ const ENVIRONMENT_NAME_CASES: { id: string; in: string }[] = [
 	{ id: "reserved-architecture-is-refused", in: "architecture" },
 	{ id: "over-input-limit-is-refused", in: "a".repeat(ENVIRONMENT_NAME_INPUT_MAX_LENGTH + 1) },
 	{ id: "long-but-readable-truncates", in: "staging environment for the european region" },
+	// Environment names keep the rule they always had: project transliteration does not reach them.
+	{ id: "cyrillic-only-is-refused", in: "Тест" },
+	{ id: "sharp-s-unchanged", in: "Straße" },
 ];
 
 // `chartSlug` is NOT in this table. It is a TypeScript-only rule — Go has no caller that derives an
@@ -185,6 +244,18 @@ function build(): Table {
 			id: c.id,
 			in: c.in,
 			wantProblem: namespaceProblem(c.in) ?? "",
+		})),
+		projectSlug: PROJECT_SLUG_CASES.map((c) => ({
+			id: c.id,
+			in: c.in,
+			max: c.max ?? SLUG_MAX_LENGTH,
+			want: projectSlugOrEmpty(c.in, c.max ?? SLUG_MAX_LENGTH),
+		})),
+		projectName: PROJECT_NAME_CASES.map((c) => ({
+			id: c.id,
+			in: c.in,
+			wantNormalized: normalizeProjectName(c.in),
+			wantProblem: projectNameProblem(c.in) ?? "",
 		})),
 		environmentName: ENVIRONMENT_NAME_CASES.map((c) => ({
 			id: c.id,

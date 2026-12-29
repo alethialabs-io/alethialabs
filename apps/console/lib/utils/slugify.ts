@@ -14,8 +14,6 @@
 //                              `café` slugged to `cafe` in TS and `caf` in Go
 //
 // The rules, settled in #3612:
-//   - transliterate the letters NFKD cannot fold (Cyrillic, Greek, and the Latin letters with no
-//     decomposition such as `ß` or `ø`) through one fixed table, so `Плащания` → `plashtaniya`;
 //   - NFKD-fold accents, so `José's API` → `joses-api` on BOTH surfaces;
 //   - collapse any run of non-alphanumerics to a single dash;
 //   - cap at 63 characters (the DNS-1123 label limit — a slug that is not a legal Kubernetes
@@ -39,80 +37,18 @@ const COMBINING_MARKS = /[\u0300-\u036f]/g;
 const APOSTROPHES = /['\u2019\u02bc`]+/g;
 
 /**
- * The transliteration table: lowercase letter → ASCII, for the letters NFKD leaves un-Latin.
- *
- * Cyrillic follows the Bulgarian official system (Transliteration Act 2009: `щ` → `sht`, `ъ` → `a`),
- * because Bulgarian is the console's second language; the letters other Cyrillic alphabets add
- * (`ё`, `ы`, `э`, `є`, `ї`, `ђ`, `љ`, …) take their common Latin forms. Greek follows ELOT 743
- * without its digraph rules. Accented Greek and Cyrillic letters that NFKD splits (`ά`, `ѓ`) need
- * no row; `й`, `ё` and `ї` do, because NFKD would split them into a base letter and a mark and the
- * mark would be stripped (`й` → `и` → `i` instead of `y`).
- *
- * It is applied to LOWERCASED input before NFKD. It is DATA, mirrored byte for byte in
- * packages/core/names (and held there by the generated conformance table): add a row here and
- * there in the same change. No ICU, no locale: the same name gives the same slug everywhere.
- */
-const TRANSLITERATION: Readonly<Record<string, string>> = {
-	// Cyrillic
-	а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ж: "zh", з: "z", и: "i", й: "y",
-	к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u",
-	ф: "f", х: "h", ц: "ts", ч: "ch", ш: "sh", щ: "sht", ъ: "a", ь: "y", ю: "yu", я: "ya",
-	ё: "yo", ы: "y", э: "e", є: "ye", і: "i", ї: "yi", ґ: "g", ђ: "dj", ј: "j", љ: "lj",
-	њ: "nj", ћ: "c", џ: "dz", ѕ: "dz", ў: "u",
-	// Greek
-	α: "a", β: "v", γ: "g", δ: "d", ε: "e", ζ: "z", η: "i", θ: "th", ι: "i", κ: "k",
-	λ: "l", μ: "m", ν: "n", ξ: "x", ο: "o", π: "p", ρ: "r", σ: "s", ς: "s", τ: "t",
-	υ: "y", φ: "f", χ: "ch", ψ: "ps", ω: "o",
-	// Latin letters with no decomposition
-	ß: "ss", æ: "ae", œ: "oe", ø: "o", đ: "d", ð: "d", þ: "th", ł: "l", ı: "i", ħ: "h",
-	ŧ: "t", ŋ: "n", ĸ: "k",
-};
-
-/** `raw` lowercased, with every letter of {@link TRANSLITERATION} replaced by its ASCII form. */
-function transliterate(raw: string): string {
-	let out = "";
-	for (const ch of raw.toLowerCase()) out += TRANSLITERATION[ch] ?? ch;
-	return out;
-}
-
-/**
- * `raw` lowercased, transliterated and accent-folded: the shared first half of every slug.
- *
- * The table is applied twice, on purpose. Before NFKD it catches the letters NFKD would split into a
- * base and a stripped mark (`й` must be `y`, not `и` → `i`); after it, it catches the base letters
- * NFKD exposes from a precomposed accented one (`ή` → `η` + mark → `i`). Both passes leave ASCII as
- * it was.
- */
-function fold(raw: string): string {
-	return transliterate(
-		transliterate(raw)
-			.normalize("NFKD") // split accented letters into base char + combining mark
-			.replace(COMBINING_MARKS, ""), // strip the marks: José → Jose
-	);
-}
-
-/** Any letter or digit, in any script. */
-const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-
-/**
- * Whether `raw` contains a letter or a digit in ANY script — the rule a project NAME is held to.
- * Unlike {@link canSlugify} it accepts a name whose slug is empty (`支付`): the address then takes
- * the caller's fallback, and the name is still the person's own.
- */
-export function hasLetterOrDigit(raw: string): boolean {
-	return LETTER_OR_DIGIT.test(raw);
-}
-
-/**
  * Normalizes a free-text name into a slug, which may be the empty string.
  *
  * Prefer {@link slugify}: the empty case is the live bug this module exists to close
  * (`resolveTargetEnvironment` fed the result straight into an ArgoCD destination namespace).
  * Use this one only where an empty answer is the correct answer — an as-you-type slug preview,
- * or {@link canSlugify}'s "would this name survive slugification?" question.
+ * or a "would this name survive slugification?" question.
  */
 export function slugifyOrEmpty(raw: string, maxLength: number = SLUG_MAX_LENGTH): string {
-	const s = fold(raw) // Плащания → plashtaniya, José → jose
+	const s = raw
+		.normalize("NFKD") // split accented letters into base char + combining mark
+		.replace(COMBINING_MARKS, "") // strip the marks: José → Jose
+		.toLowerCase()
 		.replace(APOSTROPHES, "") // bob's → bobs (not bob-s)
 		.replace(/[^a-z0-9]+/g, "-") // any other non-alphanumeric run → a single dash
 		.replace(/^-+|-+$/g, ""); // trim leading/trailing dashes
@@ -133,7 +69,10 @@ export function slugifyOrEmpty(raw: string, maxLength: number = SLUG_MAX_LENGTH)
  * skipped. A leading dash is still dropped here, because nothing typed after it can make it legal.
  */
 export function slugifyDraft(raw: string, maxLength: number = SLUG_MAX_LENGTH): string {
-	return fold(raw)
+	return raw
+		.normalize("NFKD")
+		.replace(COMBINING_MARKS, "")
+		.toLowerCase()
 		.replace(APOSTROPHES, "")
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-+/, "")
@@ -174,9 +113,96 @@ export function slugify(
 	);
 }
 
-/** Whether `raw` survives slugification — i.e. contains at least one letter or digit that
- *  {@link slugifyOrEmpty} keeps. The question a form's "enter at least one letter or number"
- *  refinement is asking. */
-export function canSlugify(raw: string, maxLength: number = SLUG_MAX_LENGTH): boolean {
-	return slugifyOrEmpty(raw, maxLength).length > 0;
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// PROJECT slugs (D2, 2026-12-29). A NEW project's address is derived by `projectSlugOrEmpty`, which
+// also transliterates the letters NFKD cannot fold, so `Плащания` gets `plashtaniya` rather than
+// the fallback. Everything above is UNCHANGED and stays the rule for every other slug (environment
+// names, org slugs, chart ids, classification keys) and for every runtime re-derivation: changing
+// it would move names that already exist. A stored project slug is never recomputed.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The scripts a project name can take its address from, as the name rule's sentence says them. */
+export const PROJECT_ADDRESS_SCRIPTS = "Latin, Cyrillic or Greek";
+
+/**
+ * The transliteration table: lowercase letter → ASCII, for the letters NFKD leaves un-Latin.
+ *
+ * Cyrillic follows the Bulgarian official table, without its word-final `-ия` → `-ia` rule (the
+ * founder's decision: `Плащания` → `plashtaniya`); the letters other Cyrillic alphabets add (`ё`,
+ * `ы`, `є`, `ї`, `ђ`, `љ`, Kazakh `қ`, …) take their common Latin forms. Greek follows ELOT 743
+ * without its digraph rules. Accented letters NFKD splits (`ά`, `ѓ`) need no row; `й`, `ё` and `ї`
+ * do, because NFKD would split them into a base letter and a mark that is then stripped.
+ *
+ * DATA, mirrored byte for byte in packages/core/names and held there by the generated conformance
+ * table: add a row here and there in the same change.
+ */
+const TRANSLITERATION: Readonly<Record<string, string>> = {
+	// Cyrillic
+	а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ж: "zh", з: "z", и: "i", й: "y",
+	к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u",
+	ф: "f", х: "h", ц: "ts", ч: "ch", ш: "sh", щ: "sht", ъ: "a", ь: "y", ю: "yu", я: "ya",
+	ё: "yo", ы: "y", э: "e", є: "ye", і: "i", ї: "yi", ґ: "g", ђ: "dj", ј: "j", љ: "lj",
+	њ: "nj", ћ: "c", џ: "dz", ѕ: "dz", ў: "u",
+	ғ: "gh", қ: "q", ң: "ng", ү: "u", ұ: "u", һ: "h", ә: "a", ө: "o",
+	// Greek
+	α: "a", β: "v", γ: "g", δ: "d", ε: "e", ζ: "z", η: "i", θ: "th", ι: "i", κ: "k",
+	λ: "l", μ: "m", ν: "n", ξ: "x", ο: "o", π: "p", ρ: "r", σ: "s", ς: "s", τ: "t",
+	υ: "y", φ: "f", χ: "ch", ψ: "ps", ω: "o",
+	// Latin letters with no decomposition
+	ß: "ss", æ: "ae", œ: "oe", ø: "o", đ: "d", ð: "d", þ: "th", ł: "l", ı: "i", ħ: "h",
+	ŧ: "t", ŋ: "n", ĸ: "k",
+};
+
+/** `raw` lowercased, with every letter of {@link TRANSLITERATION} replaced by its ASCII form. */
+function transliterate(raw: string): string {
+	let out = "";
+	for (const ch of raw.toLowerCase()) out += TRANSLITERATION[ch] ?? ch;
+	return out;
+}
+
+/**
+ * A project name as it is validated, compared and stored: trimmed and in Unicode NFC, so a name
+ * typed on one keyboard and pasted from a decomposed (NFD) source are the same name with one
+ * address.
+ */
+export function normalizeProjectName(raw: string): string {
+	return raw.normalize("NFC").trim();
+}
+
+/**
+ * A NEW project's slug, which may be empty: NFC, transliterated, accent-folded, then the shared
+ * pipeline of {@link slugifyOrEmpty}. The table runs twice: before NFKD for the letters NFKD would
+ * split (`й`), after it for the base letters NFKD exposes from a precomposed one (`ή` → `η`).
+ */
+export function projectSlugOrEmpty(raw: string, maxLength: number = SLUG_MAX_LENGTH): string {
+	const folded = transliterate(
+		transliterate(raw.normalize("NFC")).normalize("NFKD").replace(COMBINING_MARKS, ""),
+	);
+	return slugifyOrEmpty(folded, maxLength);
+}
+
+/** A NEW project's slug, never empty: the name rule refuses a name with no address, so `fallback`
+ *  is reached only by a caller that skipped it. */
+export function projectSlug(raw: string, fallback = "project"): string {
+	return projectSlugOrEmpty(raw) || slugify(fallback, "project");
+}
+
+/** Control, format (bidi overrides, zero-width), line and paragraph separator characters. */
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/u;
+
+/** Why a project name is refused, or null. Applied to the {@link normalizeProjectName} form. */
+export type ProjectNameProblem = "empty" | "invisible" | "no-address";
+
+/**
+ * The project name rule's content half (the length cap is the schema's): something must be typed,
+ * nothing invisible or controlling (a bidi override, a zero-width space, NUL, a Hangul filler), and
+ * the name must give the project an address — a Latin, Cyrillic or Greek letter, or a digit.
+ * The Go mirror is `names.ProjectNameProblem`, held to the generated conformance table.
+ */
+export function projectNameProblem(raw: string): ProjectNameProblem | null {
+	const name = normalizeProjectName(raw);
+	if (name === "") return "empty";
+	if (INVISIBLE.test(name)) return "invisible";
+	if (projectSlugOrEmpty(name) === "") return "no-address";
+	return null;
 }

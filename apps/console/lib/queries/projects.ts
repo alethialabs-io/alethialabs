@@ -43,7 +43,7 @@ import {
 } from "@/lib/queries/keyset";
 import { repoLabel } from "@/lib/repos/repo-label";
 import { pickFreeSlug, RESERVED_PROJECT_CHILD_SLUGS } from "@/lib/routing";
-import { slugify } from "@/lib/utils/slugify";
+import { normalizeProjectName, projectSlug } from "@/lib/utils/slugify";
 import {
 	environmentNameProblem,
 	namespaceProblem,
@@ -405,6 +405,9 @@ export async function insertProjectWithDefaultFabric(
 	// This is the one insert path for a project, so it covers the console create, the duplicate
 	// (which creates through the same action) and the CLI route.
 	if (input.cloud_identity_id) await assertIdentityCloudOffered(tx, input.cloud_identity_id);
+	// The name as it is compared and stored: NFC and trimmed, so two encodings of one name are one
+	// name with one address (`normalizeProjectName`).
+	const projectName = normalizeProjectName(input.project_name);
 
 	// One org-scoped read serves both uniqueness questions, and they are answered DIFFERENTLY on
 	// purpose (#3145). The slug is DERIVED, so a collision is de-duplicated silently — that is what
@@ -420,9 +423,9 @@ export async function insertProjectWithDefaultFabric(
 	// Case-insensitive, matching `projects_org_id_project_name_key` (UNIQUE on
 	// (org_id, lower(project_name))). Checking with a different predicate than the index enforces
 	// is how a friendly message gets skipped and a raw 23505 reaches the user instead.
-	const wanted = input.project_name.toLowerCase();
+	const wanted = projectName.toLowerCase();
 	if (existing.some((r) => r.project_name.toLowerCase() === wanted)) {
-		throw new ProjectNameTakenError(input.project_name);
+		throw new ProjectNameTakenError(projectName);
 	}
 
 	// Unique-per-org URL slug, skipping reserved project-child segments (e.g. "settings") so a
@@ -431,7 +434,7 @@ export async function insertProjectWithDefaultFabric(
 		...existing.map((r) => r.slug).filter((s): s is string => Boolean(s)),
 		...RESERVED_PROJECT_CHILD_SLUGS,
 	];
-	const slug = pickFreeSlug(slugify(input.project_name, "project"), takenSlugs);
+	const slug = pickFreeSlug(projectSlug(projectName), takenSlugs);
 
 	// Both checks above are read-then-write inside the caller's transaction, which at READ
 	// COMMITTED is optimistic: two concurrent creates of "api" both read the same rows and both
@@ -461,7 +464,7 @@ export async function insertProjectWithDefaultFabric(
 		tx
 			.insert(projects)
 			.values({
-				project_name: input.project_name,
+				project_name: projectName,
 				region: input.region,
 				iac_version: input.iac_version,
 				cloud_identity_id: input.cloud_identity_id ?? null,
@@ -469,6 +472,8 @@ export async function insertProjectWithDefaultFabric(
 					input.webhook_ca_consumers,
 				),
 				slug: withSlug,
+				// Cloud and cluster objects are named from the slug, frozen here (see the column).
+				resource_name: withSlug,
 				user_id: input.owner,
 				org_id: input.orgId,
 			})
@@ -480,7 +485,7 @@ export async function insertProjectWithDefaultFabric(
 		inserted = await insertProject(slug);
 	} catch (err) {
 		if (violates(err, "projects_org_id_project_name_key")) {
-			throw new ProjectNameTakenError(input.project_name);
+			throw new ProjectNameTakenError(projectName);
 		}
 		throw err;
 	}
@@ -497,14 +502,14 @@ export async function insertProjectWithDefaultFabric(
 			.where(eq(projects.org_id, input.orgId));
 		try {
 			inserted = await insertProject(
-				pickFreeSlug(slugify(input.project_name, "project"), [
+				pickFreeSlug(projectSlug(projectName), [
 					...now.map((r) => r.slug).filter((s): s is string => Boolean(s)),
 					...RESERVED_PROJECT_CHILD_SLUGS,
 				]),
 			);
 		} catch (err) {
 			if (violates(err, "projects_org_id_project_name_key")) {
-				throw new ProjectNameTakenError(input.project_name);
+				throw new ProjectNameTakenError(projectName);
 			}
 			throw err;
 		}
