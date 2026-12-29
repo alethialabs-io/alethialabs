@@ -15,13 +15,14 @@
 import { Button } from "@repo/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@repo/ui/command";
 import { groupResults, useCommandSearch } from "@repo/ui/command-search";
+import { cn } from "@repo/ui/utils";
+import { ChevronRight, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { AgentIcon } from "@/components/agents/agent-icon";
 import {
 	ConnectDialogBody,
-	ConnectDialogFooter,
 	ConnectDialogHeader,
 } from "@/components/connectors/connect-dialog-parts";
 import { ConnectorIcon } from "@/components/connectors/connector-icon";
@@ -72,6 +73,46 @@ function entryAside(t: ConnectorsT, entry: PickerEntry, rows: readonly Connectio
 	if (mine.length === 0) return null;
 	const attention = mine.find((r) => r.state !== "ok");
 	return attention ? (stateBadge(t, attention.state)?.label ?? null) : t("picker.connected");
+}
+
+/** The `connectors.picker.how.*` keys: the one-line "how" under an entry. */
+type HowKey =
+	| "aws"
+	| "gcp"
+	| "azure"
+	| "hetzner"
+	| "alibaba"
+	| "github"
+	| "gitlab"
+	| "bitbucket"
+	| "claudeCode"
+	| "claude"
+	| "cursor"
+	| "copilot"
+	| "codex";
+
+/** Which entries (by picker key) have a "how" line of their own; the rest use the catalogue's description. */
+const HOW_KEYS: ReadonlyMap<string, HowKey> = new Map<string, HowKey>([
+	["aws", "aws"],
+	["gcp", "gcp"],
+	["azure", "azure"],
+	["hetzner", "hetzner"],
+	["alibaba", "alibaba"],
+	["github", "github"],
+	["gitlab", "gitlab"],
+	["bitbucket", "bitbucket"],
+	["agent:claude-code", "claudeCode"],
+	["agent:claude", "claude"],
+	["agent:cursor", "cursor"],
+	["agent:github-copilot", "copilot"],
+	["agent:codex", "codex"],
+]);
+
+/** The line under an entry's name: how it connects, in the catalogue's words for the rest. */
+function entryHow(t: ConnectorsT, entry: PickerEntry): string | null {
+	const key = HOW_KEYS.get(entry.key);
+	if (key) return t(`picker.how.${key}`);
+	return entry.type === "connector" ? entry.integration.description || null : null;
 }
 
 /** An entry's mark. */
@@ -144,6 +185,7 @@ export function ConnectorPicker({ entries, rows, orgName, onPick, onRequestCloud
 							>
 								{items.map((entry) => {
 									const aside = entryAside(t, entry, rows);
+									const how = entryHow(t, entry);
 									return (
 										<CommandItem
 											key={entry.key}
@@ -157,43 +199,55 @@ export function ConnectorPicker({ entries, rows, orgName, onPick, onRequestCloud
 											>
 												<EntryMark entry={entry} />
 											</span>
-											<span className="min-w-0 flex-1 truncate text-ui-md text-text-primary">{entry.name}</span>
+											<span className="min-w-0 flex-1">
+												<span className="block truncate font-medium text-text-primary">{entry.name}</span>
+												{how ? <span className="block truncate text-ui-sm text-text-secondary">{how}</span> : null}
+											</span>
 											{aside ? <span className="shrink-0 text-ui-sm text-text-tertiary">{aside}</span> : null}
+											<ChevronRight className="size-3.5 shrink-0 text-text-tertiary" aria-hidden />
 										</CommandItem>
 									);
 								})}
+								{/* The clouds Alethia does not connect yet: the last row of Clouds (connectors redesign A). */}
+								{group === "clouds" && !typing ? (
+									<div className="flex items-center gap-3 rounded-sm px-2 py-2">
+										<span
+											aria-hidden
+											className="flex size-7 shrink-0 items-center justify-center rounded-sm border border-dashed border-border-strong text-text-tertiary"
+										>
+											<Plus className="size-3.5" />
+										</span>
+										<span className="min-w-0 flex-1">
+											<span className="block font-medium text-text-primary">{t("picker.needCloudTitle")}</span>
+											<span className="block truncate text-ui-sm text-text-secondary">{t("picker.needCloudList")}</span>
+										</span>
+										{onRequestCloud ? (
+											<Button variant="outline" size="sm" onClick={onRequestCloud}>
+												{t("picker.requestCloud")}
+											</Button>
+										) : null}
+									</div>
+								) : null}
 							</CommandGroup>
 						))}
+						{/* The optional kinds wait behind one row at the end (connectors redesign A). */}
+						{hasOptional && !typing ? (
+							<button
+								type="button"
+								aria-expanded={showOptional}
+								onClick={() => setShowOptional((v) => !v)}
+								className="mt-1 flex w-full items-center gap-3 rounded-sm border-t border-border px-2 pt-3 pb-2 text-left text-ui-sm text-text-secondary outline-none hover:text-text-primary focus-visible:underline"
+							>
+								<ChevronRight
+									className={cn("size-3.5 shrink-0 transition-transform", showOptional && "rotate-90")}
+									aria-hidden
+								/>
+								{showOptional ? t("picker.hideOptional") : t("picker.optional")}
+							</button>
+						) : null}
 					</CommandList>
 				</ConnectDialogBody>
 			</Command>
-			<ConnectDialogFooter
-				start={
-					hasOptional && !typing ? (
-						<Button
-							variant="link"
-							size="sm"
-							className="h-auto max-w-[60%] whitespace-normal px-0 text-left text-ui-sm text-text-secondary"
-							aria-expanded={showOptional}
-							onClick={() => setShowOptional((v) => !v)}
-						>
-							{showOptional ? t("picker.hideOptional") : t("picker.optional")}
-						</Button>
-					) : undefined
-				}
-			>
-				<span className="text-right text-ui-sm text-text-tertiary">
-					{t("picker.needCloud")}
-					{onRequestCloud ? (
-						<>
-							{" · "}
-							<Button variant="link" size="sm" className="h-auto px-0 text-ui-sm" onClick={onRequestCloud}>
-								{t("picker.requestCloud")}
-							</Button>
-						</>
-					) : null}
-				</span>
-			</ConnectDialogFooter>
 		</>
 	);
 }

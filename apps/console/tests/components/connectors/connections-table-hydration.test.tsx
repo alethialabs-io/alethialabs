@@ -3,19 +3,19 @@
 
 // The connections table must hydrate the server's HTML for a connection added seconds ago.
 //
-// The Added cell says how long ago a connection was added. Read during the server render, a
-// connection added 20 seconds before the request reads "just now"; by the time the
-// browser hydrates it can read "1 min ago", the texts disagree, and React reports #418 and throws
-// the page's server HTML away. The release gate's org sweep caught exactly that on /connectors,
-// whose e2e connections are created seconds before the sweep visits it.
+// The Added cell once said how long ago a connection was added. Read during the server render, a
+// connection added 20 seconds before the request read "just now"; by the time the browser hydrated
+// it could read "1 min ago", the texts disagreed, and React reported #418 and threw the page's
+// server HTML away. The release gate's org sweep caught exactly that on /connectors, whose e2e
+// connections are created seconds before the sweep visits it.
 //
-// So the server render carries who added the connection and NO relative time, and the time arrives
-// in the commit after hydration. The test renders on the "server", moves the clock across the
-// boundary, hydrates, and asserts React reported nothing.
+// The cell now says who added the connection and on which DAY (connectors redesign A: "You · 21
+// Dec"), pinned to the display zone — UTC until hydration — so the server text and the first client
+// text are the same string. The test renders on the "server", moves the clock on, hydrates, and
+// asserts React reported nothing.
 //
-// Mutation check (done when this was written): reading `formatRelative` during the render again (no
-// `useHydrated` gate) fails both tests — the server HTML carries "just now", and
-// hydration reports "Hydration failed because the server rendered text didn't match the client".
+// Mutation check: going back to a relative time read during the render makes the server HTML say
+// "just now" and fails the first test.
 
 import { act } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
@@ -70,17 +70,16 @@ afterEach(() => {
 });
 
 describe("the connections table's Added cell (#418 on /connectors)", () => {
-	it("the server render says who added the connection and carries no relative time", () => {
+	it("the server render says who added the connection and on which day, never how long ago", () => {
 		const server = document.createElement("div");
 		server.innerHTML = renderToString(table());
-		// The visible text is the <time>; the invisible sizer beside it (aria-hidden) only holds the width.
 		const time = server.querySelector(`time[datetime="${ROW.added.at}"]`);
-		expect(time?.textContent).toBe("You");
+		expect(time?.textContent).toBe("You · 27 Dec");
 	});
 
-	it("hydrates without a mismatch when the clock crosses a boundary, then says how long ago", async () => {
+	it("hydrates without a mismatch when the clock moves on, and keeps the day", async () => {
 		const serverHtml = renderToString(table());
-		// 40 seconds later the row is a minute old: "just now" would now read "1 min ago".
+		// 40 seconds later the row is a minute old: a relative time would now read differently.
 		vi.setSystemTime(new Date(SERVER_NOW.getTime() + 40_000));
 
 		container = document.createElement("div");
@@ -94,6 +93,6 @@ describe("the connections table's Added cell (#418 on /connectors)", () => {
 
 		expect(recoverable).toEqual([]);
 		const time = target.querySelector(`time[datetime="${ROW.added.at}"]`);
-		expect(time?.textContent).toBe("You · 1 min ago");
+		expect(time?.textContent).toBe("You · 27 Dec");
 	});
 });

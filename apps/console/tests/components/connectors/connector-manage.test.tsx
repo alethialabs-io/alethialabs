@@ -49,7 +49,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "@repo/ui/dialog";
 import type { CloudAccount, ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { ConnectDialogContent } from "@/components/connectors/connect-dialog-parts";
-import { ConnectorManageView, type ManageConnectorActions } from "@/components/connectors/connector-manage";
+import { ConnectorManageView, lastCheckPhrase, type ManageConnectorActions } from "@/components/connectors/connector-manage";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { unnamedControls } from "../../support/accessible-names";
 
@@ -174,10 +174,22 @@ function expectNamedWithoutTitleFallback(name: string): HTMLElement {
 	return control;
 }
 
+/** Opens one account's "…" menu (connectors redesign A: Rename, Re-verify, Re-run setup, Disconnect). */
+async function openAccountMenu(user: ReturnType<typeof userEvent.setup>, account: string): Promise<void> {
+	await user.click(screen.getByRole("button", { name: `Actions for ${account}` }));
+	await screen.findByRole("menu");
+}
+
 describe("Connector manage window — account row controls are reachable by accessible name", () => {
-	it("names Rename, Disconnect, Classify and Re-verify per account, independent of title", async () => {
+	it("names each account's menu and Classify per account, independent of title", async () => {
+		const user = userEvent.setup();
 		const { container } = renderSheet();
 
+		// No standing tag control in an account block (fidelity re-audit CON-2): the picker is
+		// reached from the account's menu, and only then is its "Classify <account>" trigger drawn.
+		expect(screen.queryByRole("button", { name: "Classify Prod AWS" })).toBeNull();
+		await openAccountMenu(user, "Prod AWS");
+		await user.click(screen.getByRole("menuitem", { name: "Classify…" }));
 		// `ClassificationControl`'s `showPicker` gate depends on `useCanEditClassification`, an
 		// async query — the compact "Classify" trigger isn't in the tree until it resolves.
 		await waitFor(() =>
@@ -186,23 +198,25 @@ describe("Connector manage window — account row controls are reachable by acce
 			).toBeInTheDocument(),
 		);
 
-		// Two accounts, so "Rename"/"Disconnect"/"Classify" alone would be ambiguous — each name
-		// carries the account, same as the board's Connect/Manage controls (#4439).
-		expectNamedWithoutTitleFallback("Rename Prod AWS");
-		expectNamedWithoutTitleFallback("Disconnect Prod AWS");
+		// Two accounts, so "Actions"/"Classify" alone would be ambiguous — each name carries the
+		// account, same as the board's Connect/Manage controls (#4439).
+		expectNamedWithoutTitleFallback("Actions for Prod AWS");
 		expectNamedWithoutTitleFallback("Classify Prod AWS");
-		expectNamedWithoutTitleFallback("Rename Staging AWS");
-		expectNamedWithoutTitleFallback("Disconnect Staging AWS");
-		expectNamedWithoutTitleFallback("Classify Staging AWS");
+		expectNamedWithoutTitleFallback("Actions for Staging AWS");
 
-		// Every account can be re-verified (#6816), not only one that already failed: a role
-		// changed in the cloud is checked from here.
+		// The failing account carries Re-verify in place, named for it.
 		expectNamedWithoutTitleFallback("Re-verify Staging AWS");
-		expectNamedWithoutTitleFallback("Re-verify Prod AWS");
 
 		// The sweep, so the next icon-only control this sheet grows doesn't ship silently unnamed
 		// just because nobody added it to the list above.
 		expect(unnamedControls(container)).toEqual([]);
+
+		// Every account can be re-verified (#6816), not only one that already failed: a role
+		// changed in the cloud is checked from its menu.
+		await openAccountMenu(user, "Prod AWS");
+		for (const item of ["Rename", "Re-verify", "Disconnect"]) {
+			expect(screen.getByRole("menuitem", { name: item })).toBeInTheDocument();
+		}
 	});
 
 	it("names Save name and Cancel rename once a row enters edit mode, independent of title", async () => {
@@ -215,17 +229,18 @@ describe("Connector manage window — account row controls are reachable by acce
 			screen.queryByRole("button", { name: "Save name" }),
 		).not.toBeInTheDocument();
 
-		await user.click(screen.getByRole("button", { name: "Rename Prod AWS" }));
+		await openAccountMenu(user, "Prod AWS");
+		await user.click(screen.getByRole("menuitem", { name: "Rename" }));
 
 		// Exactly one row can be editing (`editingId` is a single id, not a set), so these two
 		// names need no account in them to stay unique on the page.
 		expectNamedWithoutTitleFallback("Save name");
 		expectNamedWithoutTitleFallback("Cancel rename");
 
-		// Let `useCanEditClassification` settle before the sweep, so it judges the same tree a
-		// manager actually sees (picker rendered) rather than a transient loading one. Staging AWS,
-		// not Prod AWS: the row being edited swaps its whole right-hand side for the Input +
-		// Save/Cancel pair, so Prod AWS's own Classify trigger is unmounted while editingId holds it.
+		// The sweep judges the tree with the classification picker drawn too: Staging AWS's, from its
+		// menu, once `useCanEditClassification` settles.
+		await openAccountMenu(user, "Staging AWS");
+		await user.click(screen.getByRole("menuitem", { name: "Classify…" }));
 		await waitFor(() =>
 			expect(
 				screen.getByRole("button", { name: "Classify Staging AWS" }),
@@ -241,7 +256,8 @@ describe("Connector manage window — renaming a cloud account (#6816)", () => {
 		renameCloudAccount.mockReset();
 		renderSheet();
 
-		await user.click(screen.getByRole("button", { name: "Rename Prod AWS" }));
+		await openAccountMenu(user, "Prod AWS");
+		await user.click(screen.getByRole("menuitem", { name: "Rename" }));
 		const field = screen.getByRole("textbox", { name: "Account name" });
 		await user.clear(field);
 		await user.click(screen.getByRole("button", { name: "Save name" }));
@@ -258,7 +274,8 @@ describe("Connector manage window — renaming a cloud account (#6816)", () => {
 		renameCloudAccount.mockResolvedValue({ ok: true, data: { identityId: "acc-1", name: "Production" } });
 		renderSheet();
 
-		await user.click(screen.getByRole("button", { name: "Rename Prod AWS" }));
+		await openAccountMenu(user, "Prod AWS");
+		await user.click(screen.getByRole("menuitem", { name: "Rename" }));
 		const field = screen.getByRole("textbox", { name: "Account name" });
 		await user.clear(field);
 		await user.type(field, "  Production {Enter}");
@@ -281,7 +298,8 @@ describe("Connector manage window — renaming a cloud account (#6816)", () => {
 		});
 		renderSheet();
 
-		await user.click(screen.getByRole("button", { name: "Rename Prod AWS" }));
+		await openAccountMenu(user, "Prod AWS");
+		await user.click(screen.getByRole("menuitem", { name: "Rename" }));
 		const field = screen.getByRole("textbox", { name: "Account name" });
 		await user.clear(field);
 		await user.type(field, "Another{Enter}");
@@ -295,7 +313,8 @@ describe("Connector manage window — renaming a cloud account (#6816)", () => {
 		renameCloudAccount.mockReset();
 		renderSheet();
 
-		await user.click(screen.getByRole("button", { name: "Rename Prod AWS" }));
+		await openAccountMenu(user, "Prod AWS");
+		await user.click(screen.getByRole("menuitem", { name: "Rename" }));
 		await user.click(screen.getByRole("button", { name: "Save name" }));
 
 		await waitFor(() =>
@@ -306,15 +325,11 @@ describe("Connector manage window — renaming a cloud account (#6816)", () => {
 });
 
 describe("Connector manage window — a viewer who may not manage connections (#6816)", () => {
-	it("draws every changing control disabled with the reason, and says the window is read-only", () => {
+	it("draws every changing control disabled with the reason, and says the window is read-only", async () => {
+		const user = userEvent.setup();
 		const { container } = renderSheet({ canManage: false });
 
-		for (const name of [
-			"Re-verify Prod AWS",
-			"Rename Prod AWS",
-			"Disconnect Prod AWS",
-			"Add another account",
-		]) {
+		for (const name of ["Re-verify Staging AWS", "Add another account"]) {
 			const control = screen.getByRole("button", { name });
 			expect(control).toBeDisabled();
 			expect(control).toHaveAccessibleDescription(MANAGE_DENIED_REASON);
@@ -322,26 +337,35 @@ describe("Connector manage window — a viewer who may not manage connections (#
 		expect(container.ownerDocument.querySelector('[data-slot="connector-read-only"]')).toHaveTextContent(
 			MANAGE_DENIED_REASON,
 		);
+		// The menu still opens, so the reader sees what exists; every item in it is disabled, and the
+		// read-only line above says why.
+		await openAccountMenu(user, "Prod AWS");
+		for (const item of ["Rename", "Re-verify", "Disconnect"]) {
+			expect(screen.getByRole("menuitem", { name: item })).toHaveAttribute("aria-disabled", "true");
+		}
 	});
 });
 
 describe("Connector manage window — a cloud that takes no new connection (#6816)", () => {
-	it("says why once, keeps the account's controls, and offers no way to add an account", () => {
+	it("says why once, keeps the account's controls, and offers no way to add an account", async () => {
+		const user = userEvent.setup();
 		const { container } = renderSheet({ offered: false });
 
 		expect(container.ownerDocument.querySelector('[data-slot="connector-not-offered"]')).toHaveTextContent(
 			"AWS is not available for new projects in this release.",
 		);
-		expect(screen.getByRole("button", { name: "Re-verify Prod AWS" })).toBeEnabled();
-		expect(screen.getByRole("button", { name: "Rename Prod AWS" })).toBeEnabled();
-		expect(screen.getByRole("button", { name: "Disconnect Prod AWS" })).toBeEnabled();
 		expect(screen.queryByRole("button", { name: "Add another account" })).not.toBeInTheDocument();
+		await openAccountMenu(user, "Prod AWS");
+		for (const item of ["Rename", "Re-verify", "Disconnect"]) {
+			expect(screen.getByRole("menuitem", { name: item })).not.toHaveAttribute("aria-disabled", "true");
+		}
 	});
 });
 
-// A keyless account whose trust still names the earlier shared subject (`needsResetup`) offers
-// "Re-run setup" on its own row, and pressing it hands THAT account to the host (which opens the
-// connect flow filled in for it). Any other account offers no such action.
+// A failing account (or one whose trust still names the earlier shared subject, `needsResetup`)
+// offers "Re-run setup" on its own row, and pressing it hands THAT account to the host (which opens
+// the connect flow filled in for it). A healthy account offers no such action. The callout says
+// what failed in plain words; the provider's own error stays behind "Show the provider's error".
 const LEGACY: CloudAccount = {
 	identityId: "acc-legacy",
 	name: "Prod AWS",
@@ -367,17 +391,75 @@ describe("Connector manage window — Re-run setup", () => {
 		await userEvent.click(button);
 		expect(onResetup).toHaveBeenCalledTimes(1);
 		expect(onResetup).toHaveBeenCalledWith(LEGACY);
-		expect(screen.getByText(LEGACY.lastError ?? "")).toBeInTheDocument();
+		expect(screen.getAllByText("Alethia could not sign in through this role. Re-run the setup to recreate it, then re-verify.").length).toBe(2);
 	});
 
-	it("offers it on no account that does not need it", () => {
+	it("offers it on every failing account, and on no healthy one", () => {
 		renderSheet({ accounts: [OTHER_FAILURE, HEALTHY] });
-		expect(screen.queryByRole("button", { name: /Re-run setup/ })).toBeNull();
+		expect(screen.getByRole("button", { name: "Re-run setup for Staging AWS" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Re-run setup for Dev AWS" })).toBeNull();
+	});
+
+	it("names the missing permissions, says when verification failed, and never says verified", () => {
+		renderSheet({
+			accounts: [
+				{
+					...OTHER_FAILURE,
+					missingPermissions: ["eks:CreateCluster", "iam:PassRole"],
+					testedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+				},
+			],
+		});
+		expect(
+			screen.getByText(/missing 2 permissions Alethia needs to provision/),
+		).toBeInTheDocument();
+		expect(screen.getByText("eks:CreateCluster")).toBeInTheDocument();
+		expect(screen.queryByText(/verified/)).toBeNull();
+		// The raw provider error is kept, collapsed.
+		expect(screen.getByText("Show the provider's error")).toBeInTheDocument();
 	});
 
 	it("is drawn disabled for a viewer who may not manage connections", () => {
 		const onResetup = vi.fn();
 		renderSheet({ accounts: [LEGACY], actions: { onResetup }, canManage: false });
 		expect(screen.getByRole("button", { name: "Re-run setup for Prod AWS" })).toBeDisabled();
+	});
+});
+
+// The "last checked" phrase under an account (fidelity re-audit 3): a healthy account read
+// "verified in almost 10 years" from a timestamp ahead of the reader's clock. A future time prints
+// nothing; a degraded account says when it was checked; a failing one when it failed.
+describe("an account's last-check phrase", () => {
+	const NOW = Date.parse("2026-12-29T12:00:00.000Z");
+	const past = "2026-12-29T11:56:00.000Z";
+
+	it("says verified, failed or checked by the account's state", () => {
+		expect(lastCheckPhrase({ status: "connected", testedAt: past }, NOW)).toBe("verified");
+		expect(lastCheckPhrase({ status: "failed", testedAt: past }, NOW)).toBe("failedAt");
+		expect(lastCheckPhrase({ status: "degraded", testedAt: past }, NOW)).toBe("checkedAt");
+		expect(lastCheckPhrase({ status: "testing", testedAt: past }, NOW)).toBeNull();
+	});
+
+	it("prints nothing for a time in the future, an unreadable one, or none", () => {
+		expect(lastCheckPhrase({ status: "connected", testedAt: "2036-09-01T00:00:00.000Z" }, NOW)).toBeNull();
+		expect(lastCheckPhrase({ status: "connected", testedAt: "not a time" }, NOW)).toBeNull();
+		expect(lastCheckPhrase({ status: "connected" }, NOW)).toBeNull();
+	});
+
+	it("shows a degraded account's check and its provider error, collapsed", () => {
+		renderSheet({
+			accounts: [
+				{
+					identityId: "acc-lim",
+					name: "Limited AWS",
+					status: "degraded",
+					missingPermissions: ["iam:PassRole"],
+					lastError: "AccessDenied: iam:PassRole",
+					testedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+				},
+			],
+		});
+		expect(screen.getAllByText(/\bchecked\b/).length).toBeGreaterThan(0);
+		expect(screen.getByText("Show the provider's error")).toBeInTheDocument();
 	});
 });
