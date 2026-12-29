@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import type { JobRunner } from "@/lib/rpc/procedures/jobs";
 
 /**
- * Who ran this job, as the job page's header names it (#9322): whether the org's own runner or an
+ * Who ran this job, as the Details tab names it (#9322): whether the org's own runner or an
  * Alethia-operated one ran it, the runner's name when the reader may see it, and the short id as the
  * secondary detail it always was.
  *
@@ -18,19 +18,19 @@ import type { JobRunner } from "@/lib/rpc/procedures/jobs";
  * name here by design (`readJobDetail` withholds it), so it reads "Alethia-hosted" and the id.
  */
 export function JobRunnerLabel({ runnerId, runner }: { runnerId: string; runner: JobRunner | null }) {
-	// What the header calls the party that operates a runner — the org itself, or Alethia.
+	// What the Details tab calls the party that operates a runner — the org itself, or Alethia.
 	const t = useTranslations("jobs.detail.runnerOperator");
 	const operator = runner ? t(runner.operator) : t("unknown");
+	// "eu-runner-1 · Alethia-hosted 46fbd6dd": no leading separator, so a caller's own "·" is never
+	// doubled into "· ·" (fidelity audit JOB-2).
 	return (
 		<span>
-			· {operator}
-			{runner?.name && (
+			{runner?.name ? (
 				<>
-					{" "}
-					<span className="text-text-primary">{runner.name}</span>
+					<span className="text-text-primary">{runner.name}</span> ·{" "}
 				</>
-			)}{" "}
-			<span className="font-mono">{runnerId.slice(0, 8)}</span>
+			) : null}
+			{operator} <span className="font-mono text-ui-sm text-text-tertiary">{runnerId.slice(0, 8)}</span>
 		</span>
 	);
 }

@@ -127,9 +127,10 @@ describe("the job page's skeleton", () => {
 		expect(steps?.className).toContain("sm:grid-cols-4");
 	});
 
-	// RUBRIC B2, dev run 52205508524: the request's note is a full-width dashed box above the steps, and
-	// a skeleton without it put the four steps where the note lands (0.037 against 0.02). Whether there
-	// is one is the layout's read, so the box is drawn exactly when the opening says so.
+	// RUBRIC B2, dev run 52205508524: the request's note sits above the steps, and a skeleton without it
+	// put the four steps where the note lands (0.037 against 0.02). Whether there is one is the layout's
+	// read, so it is drawn exactly when the opening says so — since the fidelity pass (JOB-8) as the
+	// quoted sentence and its caption, two lines, not a dashed box.
 	it("draws the requester's note box above the steps exactly when the request carries a note", () => {
 		const withNote = render(
 			<PaneOpeningProvider opening={{ tabs: ["log", "approval", "details"], tab: "approval", note: true }}>
@@ -138,7 +139,8 @@ describe("the job page's skeleton", () => {
 		);
 		const tab = withNote.container.querySelector('[data-slot="approval-tab-skeleton"]');
 		const note = tab?.querySelector('[data-part="note"]');
-		expect(note?.className).toContain("border-dashed");
+		expect(note?.children).toHaveLength(2);
+		expect(note?.className).not.toContain("border");
 		// Above the steps, as the review draws it.
 		expect(Array.from(tab?.children ?? []).indexOf(note ?? document.body)).toBeLessThan(
 			Array.from(tab?.children ?? []).findIndex((c) => c.getAttribute("data-part") === "steps"),
@@ -153,7 +155,7 @@ describe("the job page's skeleton", () => {
 		expect(without.container.querySelector('[data-slot="approval-tab-skeleton"] [data-part="note"]')).toBeNull();
 	});
 
-	it("draws each step as the review's bordered three-line box, not a bare bar", () => {
+	it("draws the steps as the review's one strip of three-line cells, not bare bars", () => {
 		const { container } = render(
 			<PaneOpeningProvider opening={{ tabs: ["log", "approval", "details"], tab: "approval", note: false }}>
 				<JobDetailLoading />
@@ -161,8 +163,9 @@ describe("the job page's skeleton", () => {
 		);
 		const steps = container.querySelectorAll('[data-slot="approval-tab-skeleton"] [data-part="steps"] > div');
 		expect(steps).toHaveLength(4);
+		expect(container.querySelector('[data-slot="approval-tab-skeleton"] [data-part="steps"]')?.className).toContain("rounded-lg border");
 		for (const step of steps) {
-			expect(step.className).toContain("rounded-md border px-3 py-2");
+			expect(step.className).toContain("bg-surface px-3 pt-2.5 pb-3");
 			expect(step.children).toHaveLength(3);
 		}
 	});

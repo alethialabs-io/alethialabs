@@ -80,9 +80,19 @@ export function ApprovalRail({ tab, decides, onTab, list, selectedId, viewerId, 
 		<div className="overflow-hidden rounded-md border bg-surface" data-slot="approval-rail">
 			<Tabs value={tab} onValueChange={(next) => onTab(tabs.find((x) => x.value === next)?.value ?? "decided")}>
 				<div className="border-b p-2">
-					<TabsList className="w-full" aria-label={t("tabsLabel")}>
+					{/* The mockup's `.seg2`: a sunken, bordered segmented control whose pressed segment is the
+					    surface with a hairline shadow, no corner marks (`data-marks="none"`, tokens.css). */}
+					<TabsList
+						className="w-full gap-0.5 rounded-md border bg-surface-sunken p-0.5"
+						data-marks="none"
+						aria-label={t("tabsLabel")}
+					>
 						{tabs.map((x) => (
-							<TabsTrigger key={x.value} value={x.value}>
+							<TabsTrigger
+								key={x.value}
+								value={x.value}
+								className="h-7 rounded-sm px-1.5 text-ui-sm data-[active]:bg-surface data-[active]:shadow-xs"
+							>
 								{x.label}
 							</TabsTrigger>
 						))}
@@ -158,7 +168,9 @@ function RailRow({
 			data-list-item
 			data-row-id={row.id}
 			className={cn(
-				"cursor-pointer space-y-1 border-l-2 border-l-transparent px-4 py-3 hover:bg-surface-sunken",
+				// The approved mockup's `.qi` row: 11/12/11/14 padding, the second and third lines indented
+				// under the title past the requester's mark.
+				"cursor-pointer border-l-2 border-l-transparent py-[11px] pr-3 pl-3 hover:bg-surface-sunken",
 				selected && "border-l-foreground bg-surface-sunken",
 			)}
 			onClick={() => onOpen(row)}
@@ -175,35 +187,38 @@ function RailRow({
 				}
 			}}
 		>
-			<p className="flex min-w-0 items-center gap-2 text-ui-md text-text-primary">
-				<RequesterMark approval={row} />
+			<p className={cn("flex min-w-0 items-center gap-2 text-ui-md text-text-primary", outcome ? "font-normal" : "font-medium")}>
+				<RequesterMark approval={row} size={16} />
 				<span className="truncate">{title}</span>
 			</p>
 			{outcome ? (
-				<p className="flex items-center gap-1.5 text-ui-sm text-text-secondary" data-outcome={`${outcome.decision}:${outcome.after}`}>
-					{t(`short.${outcome.decision}`)}
-					<ArrowRight aria-label={t("then")} className="size-3" />
-					{outcome.failed ? <span aria-hidden className="size-1.5 rounded-full border border-text-primary" /> : null}
-					<span className={outcome.failed ? "text-text-primary" : undefined}>{t(`after.${outcome.after}`)}</span>
-				</p>
-			) : reason ? (
-				<p className="flex min-w-0 items-center gap-1.5 text-ui-sm text-text-primary" data-reason={reason.kind}>
-					<span aria-hidden className="size-1.5 shrink-0 bg-foreground" />
-					<span className="truncate">
-						<Reason reason={reason} />
+				// A decided row is two lines (fidelity audit APR-8): the title, then the short outcome with
+				// when it was decided on the right. Who decided is in the pane's four steps.
+				<p className="mt-1 flex min-w-0 items-center gap-1.5 pl-6 text-ui-sm text-text-secondary" data-outcome={`${outcome.decision}:${outcome.after}`}>
+					<span className="flex min-w-0 items-center gap-1.5 truncate">
+						{t(`short.${outcome.decision}`)}
+						<ArrowRight aria-label={t("then")} className="size-3 shrink-0 text-text-tertiary" />
+						{outcome.failed ? <span aria-hidden className="size-1.5 shrink-0 rounded-full border border-text-primary" /> : null}
+						<span className={outcome.failed ? "text-text-primary" : undefined}>{t(`after.${outcome.after}`)}</span>
 					</span>
+					<span className="ml-auto shrink-0 text-text-tertiary">{rel(row.decided_at ?? row.created_at)}</span>
 				</p>
-			) : null}
-			<p className="flex items-center justify-between gap-2 text-ui-sm text-text-secondary">
-				<span className="truncate">
-					{outcome ? who : `${who} · ${rel(row.created_at)}`}
-				</span>
-				{outcome ? (
-					<span className="shrink-0">{rel(row.decided_at ?? row.created_at)}</span>
-				) : (
-					<TimeLeft expiresAt={row.expires_at} />
-				)}
-			</p>
+			) : (
+				<>
+					{reason ? (
+						<p className="mt-[5px] flex min-w-0 items-center gap-[7px] pl-6 text-ui-sm text-text-primary" data-reason={reason.kind}>
+							<span aria-hidden className="size-[5px] shrink-0 rounded-[1px] bg-foreground" />
+							<span className="truncate">
+								<Reason reason={reason} />
+							</span>
+						</p>
+					) : null}
+					<p className="mt-1 flex items-center justify-between gap-2 pl-6 text-ui-sm text-text-secondary">
+						<span className="truncate">{`${who} · ${rel(row.created_at)}`}</span>
+						<TimeLeft expiresAt={row.expires_at} />
+					</p>
+				</>
+			)}
 		</li>
 	);
 }

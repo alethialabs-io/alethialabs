@@ -19,9 +19,13 @@ export function ApprovalNote({ note, via, className }: { note: string | null; vi
 	return (
 		<figure data-slot="approval-note" data-untrusted className={cn("rounded-md border border-dashed p-4", className)}>
 			<figcaption className="flex items-center justify-between gap-2 font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
-				<span>{via}</span>
+				{/* "Note from Claude Code", as the mockup's `.note .nh` words it, on one line: a long app name is
+				    cut with an ellipsis rather than wrapping the label in the narrow side column (re-audit 2). */}
+				<span className="min-w-0 truncate" title={t("from", { via })}>
+					{t("from", { via })}
+				</span>
 				<Popover>
-					<PopoverTrigger className="inline-flex items-center gap-1 uppercase hover:text-text-primary" aria-label={t("whatUnverified")}>
+					<PopoverTrigger className="inline-flex shrink-0 items-center gap-1 uppercase hover:text-text-primary" aria-label={t("whatUnverified")}>
 						{t("unverified")}
 						<Info aria-hidden className="size-3" />
 					</PopoverTrigger>

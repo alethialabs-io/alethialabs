@@ -20,10 +20,10 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { approvalsPath } from "@/lib/approvals/paths";
 import { changedResources } from "@/lib/approvals/review-kind";
@@ -35,7 +35,7 @@ import {
 	SHORTCUT_APPROVALS_APPROVE,
 	SHORTCUT_APPROVALS_COPY,
 	SHORTCUT_APPROVALS_DENY,
-	SHORTCUT_APPROVALS_HELP,
+	SHORTCUT_LIST_HELP,
 } from "@/lib/shortcuts/registry";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { RacedNotice } from "./access-change-pane";
@@ -43,17 +43,18 @@ import { ApprovalChangesFull } from "./approval-changes-full";
 import { ApprovalChecks } from "./approval-checks";
 import { ApprovalDecision, type DecisionHandle } from "./approval-decision";
 import { ApprovalDigest } from "./approval-digest";
+import { planFactsOf } from "./approval-sections";
 import { ApprovalStatusBadge, RequesterMark } from "./approval-marks";
 import { ReadStates, UUID, useExpiryReread, useRaced } from "./approval-pane";
 import { bandOf } from "./review-opening-model";
 import { ApprovalTimeline } from "./approval-timeline";
-import { requesterName } from "./approval-vocabulary";
+import { OPERATION_VERB, requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { ApprovalsKeys } from "./approvals-keys";
 import { LinkCopy, type LinkCopyHandle } from "./link-copy";
 import { personInSentence } from "./approval-person";
 import { useRelativeTime } from "@/components/time/relative-time";
-import { APPROVAL_REVIEW_MEASURE } from "./layout";
+import { APPROVAL_REVIEW_MEASURE, DIGEST_IN_BOX, REVIEW_GRID } from "./layout";
 
 /** The review's tabs; the first is the default and is left out of the URL. */
 const REVIEW_TABS = ["conversation", "changes", "checks"] as const;
@@ -128,54 +129,66 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 	useShortcut(SHORTCUT_APPROVALS_APPROVE, () => decisionRef.current?.approve());
 	useShortcut(SHORTCUT_APPROVALS_DENY, () => decisionRef.current?.deny());
 	useShortcut(SHORTCUT_APPROVALS_COPY, () => copyRef.current?.copy());
-	useShortcut(SHORTCUT_APPROVALS_HELP, () => setKeysOpen(true));
+	useShortcut(SHORTCUT_LIST_HELP, () => setKeysOpen(true));
 
 	return (
 		<div className={cn("space-y-4", APPROVAL_REVIEW_MEASURE)} data-testid="approval-review" data-status={approval.status}>
 			{band ? (
 				<div
 					data-band={band}
-					className="flex items-center gap-2 rounded-md bg-foreground px-4 py-2 font-mono text-ui-xs uppercase tracking-wide text-background"
+					className="flex items-center gap-2 rounded-md bg-foreground px-6 py-[7px] font-mono text-ui-xs uppercase tracking-wide text-background"
 				>
 					<AlertTriangle aria-hidden className="size-3.5" />
 					{band === "destroy" ? tp("bandDestroy") : tp("bandProduction")}
 				</div>
 			) : null}
-			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+			{/* The meta row (approvals mockup `.rv-meta`, fidelity audit APR-6): the standing as a pill, the
+			    requester's mark, "Claude Code for Dana Petrova · 9 min ago", and Copy link as words. */}
+			<div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
 				<p className="flex min-w-0 flex-wrap items-center gap-2 text-ui-md text-text-secondary">
-					<ApprovalStatusBadge status={approval.status} />
+					<ApprovalStatusBadge status={approval.status} pill />
 					<RequesterMark approval={approval} />
-					{tp("requestedBy", { when: rel(approval.created_at), who, through: via })}
+					<span>
+						{t.rich("meta", {
+							via,
+							who,
+							when: rel(approval.created_at),
+							b: (chunks) => <b className="font-medium text-text-primary">{chunks}</b>,
+						})}
+					</span>
 				</p>
-				<div className="flex items-center gap-1">
-					<LinkCopy href={inboxHref} handleRef={copyRef} />
+				<div className="ml-auto flex items-center gap-1">
+					<LinkCopy href={inboxHref} handleRef={copyRef} variant="text" />
 					<ApprovalsKeys open={keysOpen} onOpenChange={setKeysOpen} />
 				</div>
 			</div>
 			{raced ? <RacedNotice approver={approval.approver_name} at={approval.decided_at} status={approval.status} /> : null}
-			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+			<div className={cn("grid items-start gap-6", REVIEW_GRID)}>
 				<Tabs value={tab} onValueChange={(next) => openTab(tabOf(String(next)))}>
-					<TabsList aria-label={t("tabsLabel")}>
-						<TabsTrigger value="conversation">{tl("tab")}</TabsTrigger>
-						<TabsTrigger value="changes">{t("tabChanges")}</TabsTrigger>
-						{checkable ? <TabsTrigger value="checks">{t("tabChecks")}</TabsTrigger> : null}
-					</TabsList>
-					<TabsContent value="conversation" className="pt-4">
+					{/* Underline tabs, as the Jobs pane draws them (fidelity audit APR-5): one tab vocabulary. */}
+					<div className="border-b">
+						<TabsList variant="line" className="-mb-px" aria-label={t("tabsLabel")}>
+							<TabsTrigger value="conversation">{tl("tab")}</TabsTrigger>
+							<TabsTrigger value="changes">{t("tabChanges")}</TabsTrigger>
+							{checkable ? <TabsTrigger value="checks">{t("tabChecks")}</TabsTrigger> : null}
+						</TabsList>
+					</div>
+					<TabsContent value="conversation" className="pt-3">
 						<ApprovalTimeline approval={approval} orgSlug={orgSlug} viewerId={viewerId} fresh={raced} onTab={openTab} />
 					</TabsContent>
-					<TabsContent value="changes" className="pt-4">
+					<TabsContent value="changes" className="pt-3">
 						<ApprovalChangesFull approval={approval} orgSlug={orgSlug} />
 					</TabsContent>
 					{checkable ? (
-						<TabsContent value="checks" className="pt-4">
+						<TabsContent value="checks" className="pt-3">
 							<ApprovalChecks sheet={data} />
 						</TabsContent>
 					) : null}
 				</Tabs>
 				<aside className="space-y-4" aria-label={t("sideLabel")}>
 					{pending ? (
-						<section aria-label={t("readinessTitle")} className={cn("space-y-4 rounded-md border bg-surface p-4", band && "border-foreground")}>
-							<Readiness data={data} />
+						<section aria-label={t("readinessTitle")} className="overflow-hidden rounded-lg border border-border-strong bg-surface">
+							<Readiness data={data} onTab={openTab} />
 							<ApprovalDigest
 								prefix={approval.digest_prefix}
 								via={via}
@@ -184,8 +197,9 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 								requesterName={approval.requester_name}
 								secondPerson={data.reviewKind === "second_person"}
 								flash={flash}
+								className={DIGEST_IN_BOX}
 							/>
-							<div role="group" aria-label={tp("decision")} data-slot="approval-decision">
+							<div role="group" aria-label={tp("decision")} data-slot="approval-decision" className="border-t bg-background px-4 py-3.5">
 								<ApprovalDecision
 									sheet={data}
 									orgSlug={orgSlug}
@@ -218,50 +232,132 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 	);
 }
 
-/** What to know before approving, one row each: verification, removes / replaces, a destroy, the rules. */
-function Readiness({ data }: { data: ApprovalSheet }) {
+/** A readiness row's mark: done (filled check), worth a look (outlined "!"), or refused (empty outline). */
+function ReadyMark({ tone }: { tone: "ok" | "warn" | "no" }) {
+	return (
+		<span
+			aria-hidden
+			data-tone={tone}
+			className={cn(
+				"mt-px inline-flex size-[18px] shrink-0 items-center justify-center rounded-full text-ui-2xs font-semibold",
+				tone === "ok" && "bg-foreground text-background",
+				tone === "warn" && "border-[1.5px] border-text-primary text-text-primary",
+				tone === "no" && "border-[1.5px] border-border-strong",
+			)}
+		>
+			{tone === "ok" ? <Check className="size-[11px]" strokeWidth={3} /> : tone === "warn" ? "!" : null}
+		</span>
+	);
+}
+
+/** One readiness row: its mark, the sentence, and the tab it points at. */
+interface ReadyRow {
+	key: string;
+	tone: "ok" | "warn" | "no";
+	sentence: ReactNode;
+	tab?: ReviewTab;
+}
+
+/**
+ * What to know before approving (approvals mockup `.mbox`, fidelity audit APR-4): a heading that says
+ * where the decision stands, then one sentence per fact, each with a link to the tab that backs it —
+ * verification, what it removes or replaces, a destroy, and the rules.
+ */
+function Readiness({ data, onTab }: { data: ApprovalSheet; onTab: (tab: ReviewTab) => void }) {
 	const t = useTranslations("approvals.review");
+	const td = useTranslations("approvals.decision");
+	const words = useApprovalWords();
 	const { approval } = data;
 	const counts = approval.plan_counts;
 	const total = changedResources(counts);
-	const rows: { key: string; term: string; value: string; marked: boolean }[] = [];
+	// The control count is the plan job's own verification report; the Checks tab reads the same query.
+	const plan = useQuery({
+		...orpc.jobs.planResult.queryOptions({ input: { id: approval.plan_job_id ?? "" } }),
+		enabled: approval.plan_job_id !== null,
+		retry: retryUnlessRefused,
+	});
+	const controls = plan.data ? planFactsOf(plan.data.execution_metadata).controls : null;
+	const via = requesterName(approval, words);
+	const b = (chunks: ReactNode) => <b className="font-medium text-text-primary">{chunks}</b>;
+	const block = data.approveBlock;
+	const head = !data.canDecide
+		? t("ready.head.noAccess")
+		: block?.reason === "self_approval"
+			? t("ready.head.self")
+			: block
+				? t("ready.head.blocked")
+				: data.reviewKind === "second_person"
+					? t("ready.head.second")
+					: t("ready.head.ready");
+	const rows: ReadyRow[] = [];
 	if (approval.operation === "deploy" || approval.operation === "destroy") {
 		const verdict = approval.verify_verdict ?? "not_evaluable";
-		rows.push({
-			key: "verification",
-			term: t("ready.verification"),
-			value: t(`verdict.${verdict === "pass" || verdict === "warn" || verdict === "fail" ? verdict : "not_evaluable"}`),
-			marked: verdict === "warn" || verdict === "fail",
-		});
+		rows.push(
+			verdict === "pass"
+				? { key: "verification", tone: "ok", tab: "checks", sentence: controls ? t.rich("ready.verifyPassControls", { b, count: controls }) : t.rich("ready.verifyPass", { b }) }
+				: verdict === "warn"
+					? { key: "verification", tone: "warn", tab: "checks", sentence: t.rich("ready.verifyWarn", { b, count: Math.max(1, approval.verify_warnings) }) }
+					: verdict === "fail"
+						? { key: "verification", tone: "no", tab: "checks", sentence: t.rich("ready.verifyFail", { b }) }
+						: { key: "verification", tone: "no", tab: "checks", sentence: t.rich("ready.verifyNone", { b }) },
+		);
 	}
-	if (approval.operation === "deploy" && counts) {
+	if (approval.operation === "deploy" && counts && counts.delete + counts.replace > 0) {
 		rows.push({
 			key: "removes",
-			term: t("ready.removes"),
-			value: t("ready.removesValue", { removes: counts.delete, replaces: counts.replace }),
-			marked: counts.delete + counts.replace > 0,
+			tone: "warn",
+			tab: "changes",
+			sentence:
+				counts.delete > 0 && counts.replace > 0
+					? t.rich("ready.removesAndReplaces", { b, removes: counts.delete, replaces: counts.replace })
+					: counts.delete > 0
+						? t.rich("ready.removesOnly", { b, count: counts.delete })
+						: t.rich("ready.replacesOnly", { b, count: counts.replace }),
 		});
 	}
 	if (approval.operation === "destroy") {
-		rows.push({ key: "destroy", term: t("ready.destroy"), value: total !== null ? t("ready.destroyCount", { count: total }) : t("ready.destroyAll"), marked: true });
+		rows.push({ key: "destroy", tone: "warn", tab: "changes", sentence: total !== null ? t.rich("ready.destroyCount", { b, count: total }) : t.rich("ready.destroyAll", { b }) });
 	}
 	if (approval.operation === "delete_project") {
-		rows.push({ key: "destroy", term: t("ready.destroy"), value: t("ready.deleteProject"), marked: true });
+		rows.push({ key: "destroy", tone: "warn", sentence: t.rich("ready.deleteProject", { b }) });
 	}
-	rows.push({
-		key: "rules",
-		term: t("ready.rules"),
-		value: data.reviewKind === "second_person" ? t("ready.rulesSecond") : data.approveBlock ? t("ready.rulesBlocked") : t("ready.rulesNone"),
-		marked: data.reviewKind === "second_person" || data.approveBlock !== null,
-	});
+	rows.push(
+		block && block.reason !== "self_approval"
+			? { key: "rules", tone: "no", sentence: b(td(`block.${block.reason}.title`, { via, verb: OPERATION_VERB[approval.operation] })) }
+			: block?.reason === "self_approval"
+				? { key: "rules", tone: "warn", sentence: t.rich("ready.rulesSelf", { b }) }
+				: data.reviewKind === "second_person"
+					? { key: "rules", tone: "ok", sentence: t.rich("ready.rulesSecond", { b }) }
+					: { key: "rules", tone: "ok", sentence: t.rich("ready.rulesNone", { b }) },
+	);
 	return (
-		<dl className="space-y-2 text-ui-sm" aria-label={t("readinessTitle")}>
-			{rows.map((r) => (
-				<div key={r.key} className="flex items-baseline justify-between gap-3" data-ready={r.key} data-marked={r.marked || undefined}>
-					<dt className="text-text-secondary">{r.term}</dt>
-					<dd className={cn("text-right", r.marked ? "font-medium text-text-primary" : "text-text-primary")}>{r.value}</dd>
-				</div>
-			))}
-		</dl>
+		<div data-slot="readiness">
+			<p className="px-4 py-3.5 text-ui-lg font-medium text-text-primary" data-ready="head">
+				{head}
+			</p>
+			<ul aria-label={t("readinessTitle")}>
+				{rows.map((r) => (
+					<li
+						key={r.key}
+						className="flex items-start gap-2.5 border-t px-4 py-[11px] text-ui-md leading-[1.45] text-text-secondary"
+						data-ready={r.key}
+						data-marked={r.tone !== "ok" || undefined}
+					>
+						<ReadyMark tone={r.tone} />
+						<span className="min-w-0">
+							{r.sentence}
+							{r.tab ? (
+								<>
+									{" "}
+									<button type="button" className="text-text-primary underline underline-offset-2" onClick={() => onTab(r.tab ?? "conversation")}>
+										{r.tab === "checks" ? t("tabChecks") : t("tabChanges")}
+									</button>
+								</>
+							) : null}
+						</span>
+					</li>
+				))}
+			</ul>
+		</div>
 	);
 }

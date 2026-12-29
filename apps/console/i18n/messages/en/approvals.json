@@ -78,7 +78,7 @@
 		"changesFailed": "Couldn't read the plan's changes. Open the plan to see them.",
 		"noChanges": "The plan reported no changes.",
 		"cost": "Cost",
-		"noEstimate": "No estimate for this plan",
+		"noEstimate": "Not priced",
 		"verification": "Verification",
 		"verdictPass": "Passed",
 		"verdictWarn": "Passed with warnings",
@@ -96,10 +96,10 @@
 			"replace": "replaced",
 			"delete": "removed"
 		},
-		"andMore": "{count, plural, one {and # more in the plan} other {and # more in the plan}}",
+		"andMore": "{count, plural, one {# more in the full review} other {# more in the full review}}",
 		"changedTitle": "What the plan changed",
 		"willChangeTitle": "What will change",
-		"afterThisDeploy": "a month after this deploy",
+		"afterThisDeploy": "after this deploy",
 		"controls": "{count, plural, one {, # control} other {, # controls}}",
 		"warnings": "{count, plural, one {, # warning} other {, # warnings}}",
 		"planLink": "Plan job {id}"
@@ -214,7 +214,8 @@
 		"unverified": "Unverified",
 		"whatUnverified": "What unverified means",
 		"helpWho": "{via} wrote this. Alethia checks nothing in it.",
-		"helpChecks": "What would run is read from the plan job, not from this note. Decide on the plan."
+		"helpChecks": "What would run is read from the plan job, not from this note. Decide on the plan.",
+		"from": "Note from {via}"
 	},
 	"strip": {
 		"label": "What happened",
@@ -240,11 +241,12 @@
 		"jobLink": "Job {id}",
 		"notUsedYet": "Not used yet",
 		"nothingRan": "Nothing ran",
-		"failedAfter": "The run stopped with an error",
 		"receiptSigned": "Receipt signed",
 		"receiptSub": "Verification sealed",
 		"noReceipt": "No receipt",
-		"nothingToRecord": "Nothing to record"
+		"nothingToRecord": "—",
+		"nothingHalfApplied": "Nothing was left half-applied.",
+		"appliedStays": "What it applied before the error stays. The job log has the rest."
 	},
 	"keys": {
 		"open": "Keyboard shortcuts",
@@ -395,8 +397,8 @@
 		"checksFailed": "The checks couldn't be read. Open the plan job to see them.",
 		"notChecked": "This plan was not checked against any controls.",
 		"costTitle": "Cost",
-		"costAfter": "a month after this deploy",
-		"noEstimate": "No estimate for this plan.",
+		"costAfter": "after this deploy",
+		"noEstimate": "Not priced. The plan carries no cost estimate.",
 		"rulesTitle": "Your rules",
 		"rules": {
 			"needsPerson": "A person approves what {via} asks to run.",
@@ -413,18 +415,29 @@
 			}
 		},
 		"ready": {
-			"verification": "Verification",
-			"removes": "Removes / replaces",
-			"removesValue": "{removes} / {replaces}",
-			"destroy": "Destroy",
-			"destroyCount": "{count, plural, one {# resource, with its data} other {# resources, with their data}}",
-			"destroyAll": "Every resource, with its data",
-			"deleteProject": "The project and its environments",
-			"rules": "Your rules",
-			"rulesSecond": "Second person on production",
-			"rulesBlocked": "A rule blocks approving",
-			"rulesNone": "Nothing extra"
-		}
+			"head": {
+				"ready": "Ready for your decision",
+				"second": "Ready · you're the second person",
+				"self": "Needs a second person",
+				"blocked": "Approving is blocked by a rule",
+				"noAccess": "Waiting on someone with access"
+			},
+			"verifyPass": "<b>Verification passed.</b>",
+			"verifyPassControls": "<b>Verification passed</b>, {count, plural, one {# control} other {# controls}}.",
+			"verifyWarn": "<b>Passed with {count, plural, one {# warning} other {# warnings}}.</b>",
+			"verifyFail": "<b>Verification failed.</b>",
+			"verifyNone": "<b>Not verified.</b> No checks ran on this plan.",
+			"removesOnly": "<b>Removes {count, plural, one {# existing resource} other {# existing resources}}.</b>",
+			"replacesOnly": "<b>Replaces {count, plural, one {# existing resource} other {# existing resources}}.</b>",
+			"removesAndReplaces": "<b>Removes {removes} and replaces {replaces}</b> existing resources.",
+			"destroyCount": "<b>Deletes {count, plural, one {# resource} other {# resources}}</b> and the data in them. You'll type the name.",
+			"destroyAll": "<b>Deletes every resource,</b> with its data. You'll type the name.",
+			"deleteProject": "<b>Deletes the project and its environments.</b> You'll type the name.",
+			"rulesSecond": "<b>Allowed by your rules.</b> Production needs a second person: you are one.",
+			"rulesSelf": "<b>Your rules need a second person.</b> You started this one.",
+			"rulesNone": "<b>Allowed by your rules.</b> One person decides this."
+		},
+		"meta": "<b>{via}</b> for {who} · {when}"
 	},
 	"reauth": {
 		"title": "Sign in again to decide",
@@ -460,7 +473,8 @@
 		"verifiedWarn": "{count, plural, one {Verification passed with <b># warning</b>.} other {Verification passed with <b># warnings</b>.}}",
 		"verifiedFail": "{count, plural, one {Verification failed <b># control</b>.} other {Verification failed <b># controls</b>.}}",
 		"verifiedNotEvaluable": "Verification couldn't evaluate this plan.",
-		"costTo": "Cost goes to <mono>{cost}</mono> a month.",
+		"costTo": "Cost goes to <mono>{cost}</mono>.",
+		"costToDelta": "Cost goes to <mono>{cost}</mono>, <mono>{delta}</mono>.",
 		"seeChecks": "See the checks",
 		"supersededBy": "Replaced by a newer request, <link></link>",
 		"supersededVoided": "No longer usable: its plan, design or state changed",
