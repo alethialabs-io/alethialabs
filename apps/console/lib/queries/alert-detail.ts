@@ -100,27 +100,36 @@ function subjectId(subjectKey: string, prefix: string): string | null {
 	return subjectKey.startsWith(`${prefix}:`) ? subjectKey.slice(prefix.length + 1) || null : null;
 }
 
-/** Where alert `id` of org `orgId` is fixed, from its signal, its subject and its context. */
-async function queryAlertFix(orgId: string, alert: OpenAlertRow): Promise<AlertFix | null> {
-	const [row] = await getServiceDb()
-		.select({
-			jobId: sql<string | null>`${alerts.context}->>'job_id'`,
-			clusterId: sql<string | null>`${alerts.context}->>'cluster_id'`,
-		})
-		.from(alerts)
-		.where(and(eq(alerts.org_id, orgId), eq(alerts.id, alert.id)))
-		.limit(1);
-	if (!row) return null;
-	if (alert.signal === DRIFT_KEY) {
-		// Infrastructure drift only: delivery drift (`delivery:<env>`) is an ArgoCD sync, not a plan.
-		const environmentId = subjectId(alert.subjectKey, "env");
-		if (!environmentId || !alert.projectId) return null;
-		const [scan] = await getServiceDb()
-			.select({ scannedAt: environmentDrift.scanned_at, details: environmentDrift.details })
-			.from(environmentDrift)
-			.innerJoin(projects, and(eq(projects.id, environmentDrift.project_id), eq(projects.org_id, orgId)))
-			.where(and(eq(environmentDrift.project_id, alert.projectId), eq(environmentDrift.environment_id, environmentId)))
-			.limit(1);
+/** What an alert's context names that its fix can open: its job and its cluster. */
+export interface AlertFixContext {
+	jobId: string | null;
+	clusterId: string | null;
+}
+
+/** An environment's latest drift scan, as the drift fix lists it. */
+export interface AlertDriftScan {
+	scannedAt: Date;
+	details: DriftDetail[] | null;
+}
+
+/** The environment an infrastructure drift alert names (`env:<id>`), or null for any other alert. */
+export function driftEnvironmentOf(alert: Pick<OpenAlertRow, "signal" | "subjectKey" | "projectId">): string | null {
+	// Delivery drift (`delivery:<env>`) is an ArgoCD sync, not a plan, so it has no drift fix.
+	if (alert.signal !== DRIFT_KEY || !alert.projectId) return null;
+	return subjectId(alert.subjectKey, "env");
+}
+
+/**
+ * Where an alert is fixed, from its signal, its subject, what its context names and (for a drift
+ * alert) its environment's latest scan. Pure, so each signal's answer is pinned by a unit test.
+ */
+export function alertFixFrom(
+	alert: Pick<OpenAlertRow, "signal" | "subjectKey" | "projectId" | "lastAt">,
+	ctx: AlertFixContext,
+	scan: AlertDriftScan | null,
+): AlertFix | null {
+	const environmentId = driftEnvironmentOf(alert);
+	if (environmentId && alert.projectId) {
 		return {
 			kind: "drift",
 			projectId: alert.projectId,
@@ -129,8 +138,9 @@ async function queryAlertFix(orgId: string, alert: OpenAlertRow): Promise<AlertF
 			details: scan?.details ?? [],
 		};
 	}
-	if (JOB_FIX_SIGNALS.has(alert.signal) && row.jobId) return { kind: "job", jobId: row.jobId };
-	if (CLUSTER_FIX_SIGNALS.has(alert.signal) && row.clusterId) return { kind: "cluster", clusterId: row.clusterId };
+	if (alert.signal === DRIFT_KEY) return null;
+	if (JOB_FIX_SIGNALS.has(alert.signal) && ctx.jobId) return { kind: "job", jobId: ctx.jobId };
+	if (CLUSTER_FIX_SIGNALS.has(alert.signal) && ctx.clusterId) return { kind: "cluster", clusterId: ctx.clusterId };
 	const approvalId = subjectId(alert.subjectKey, "approval");
 	if (approvalId) return { kind: "approval", param: "selected", id: approvalId };
 	const changeId = subjectId(alert.subjectKey, "access_change");
@@ -140,6 +150,31 @@ async function queryAlertFix(orgId: string, alert: OpenAlertRow): Promise<AlertF
 		if (channelId) return { kind: "destination", channelId };
 	}
 	return null;
+}
+
+/** Where alert `alert` of org `orgId` is fixed: reads its context and, for drift, its scan. */
+async function queryAlertFix(orgId: string, alert: OpenAlertRow): Promise<AlertFix | null> {
+	const [ctx] = await getServiceDb()
+		.select({
+			jobId: sql<string | null>`${alerts.context}->>'job_id'`,
+			clusterId: sql<string | null>`${alerts.context}->>'cluster_id'`,
+		})
+		.from(alerts)
+		.where(and(eq(alerts.org_id, orgId), eq(alerts.id, alert.id)))
+		.limit(1);
+	if (!ctx) return null;
+	const environmentId = driftEnvironmentOf(alert);
+	let scan: AlertDriftScan | null = null;
+	if (environmentId && alert.projectId) {
+		const [row] = await getServiceDb()
+			.select({ scannedAt: environmentDrift.scanned_at, details: environmentDrift.details })
+			.from(environmentDrift)
+			.innerJoin(projects, and(eq(projects.id, environmentDrift.project_id), eq(projects.org_id, orgId)))
+			.where(and(eq(environmentDrift.project_id, alert.projectId), eq(environmentDrift.environment_id, environmentId)))
+			.limit(1);
+		scan = row ?? null;
+	}
+	return alertFixFrom(alert, ctx, scan);
 }
 
 /** The most messages the detail lists; an alert that sent more is summarised by its newest. */
