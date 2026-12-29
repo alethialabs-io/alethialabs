@@ -15,6 +15,7 @@ import { Button } from "@repo/ui/button";
 import { Skeleton } from "@repo/ui/skeleton";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import { authClient } from "@/lib/auth/client";
+import { toPdpRole } from "@/lib/authz/org-access-control";
 import { useViewer } from "@/components/providers/viewer-provider";
 import { writePrefillEmail } from "@/components/auth/prefill-email";
 import { hardNavigate } from "@/components/shell/hard-navigate";
@@ -234,7 +235,11 @@ function InvitationCard({
 				<p className="mt-1.5 text-sm text-text-secondary">
 					{t.rich("sub", {
 						inviter: invitation.inviterEmail,
-						role: invitation.role,
+						// The role in the console's words ("as a Viewer"), never the stored id: Better Auth's
+						// `member` reads as the Viewer it grants, a comma-joined value as its most privileged
+						// part (toPdpRole). A value no built-in role resolves prints as stored.
+						role: toPdpRole(invitation.role) ?? "other",
+						roleName: invitation.role,
 						email: viewerEmail,
 						b: (chunks) => <span className="font-medium text-text-primary">{chunks}</span>,
 					})}
