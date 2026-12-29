@@ -11,6 +11,7 @@
 // Org-wide pill, no description. A healthy row's State cell is empty; only a state that wants a person
 // says anything.
 
+import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import {
 	DropdownMenu,
@@ -22,10 +23,9 @@ import {
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/table";
-import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
 import { MoreHorizontal } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { AgentIcon } from "@/components/agents/agent-icon";
 import { ConnectorIcon } from "@/components/connectors/connector-icon";
@@ -37,7 +37,8 @@ import {
 	connectionGroupOf,
 } from "@/components/connectors/connections";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
-import { useRelativeTime } from "@/components/time/relative-time";
+import { useDisplayZone } from "@/components/time/relative-time";
+import { dateLocaleFor } from "@/i18n/locales";
 
 /** The Added column is hidden below this width; the table keeps its other four columns. */
 const ADDED_COLUMN = "hidden min-[1180px]:table-cell";
@@ -51,39 +52,28 @@ function ConnectionMark({ row, size = 18 }: { row: ConnectionRow; size?: number 
 	return <ConnectorIcon src={row.iconUrl} name={row.title} size={size} />;
 }
 
-/** The widest relative time the Added cell prints, so its slot is that wide before the clock is read. */
-const RELATIVE_SIZER = "less than a minute ago";
-
-/** "You · 3 days ago", "Maria · 3 days ago", "3 days ago", or nothing when neither is known. */
+/** "You · 21 Dec 2026", "Maria · 3 Dec 2026", the date alone, or nothing when neither is known. */
 function addedText(t: ConnectorsT, who: string | null, when: string | null): string {
 	if (who && when) return t("added.byWhen", { who, when });
 	return who ?? when ?? "";
 }
 
 /**
- * A row's Added cell. Who added it is the same on the server and in the browser, so it renders at
- * once; how long ago is read against the browser's clock only after hydration. Read during the
- * server render, a connection added seconds earlier crosses a boundary ("less than a minute ago" →
- * "1 minute ago") before the browser hydrates, the texts disagree, and React throws the page's
- * server HTML away (#418 — the release gate's org sweep caught it on /connectors). Until then an
- * invisible sizer holds the width the text will take, so the column does not move when it arrives.
+ * A row's Added cell: who added it and on which day (connectors redesign A: "You · 21 Dec"). A
+ * calendar date, not a relative time: in a table of month-old connections "5 minutes ago" is noise.
+ * Pinned to the display zone (UTC until hydration, then the browser's), so the server render and
+ * the first client render agree.
  */
 function AddedCell({ row }: { row: ConnectionRow }) {
-	const rel = useRelativeTime();
 	const t = useTranslations("connectors");
-	const hydrated = useHydrated();
+	const zone = useDisplayZone();
+	const locale = dateLocaleFor(useLocale());
 	const who = row.added.by ? (row.added.by.self ? t("added.you") : row.added.by.name) : null;
 	if (!row.added.at) return <>{addedText(t, who, null)}</>;
-	const when = hydrated ? rel(row.added.at) : null;
 	return (
-		<span className="inline-grid whitespace-nowrap">
-			<span aria-hidden className="invisible col-start-1 row-start-1">
-				{addedText(t, who, RELATIVE_SIZER)}
-			</span>
-			<time dateTime={row.added.at} className="col-start-1 row-start-1">
-				{addedText(t, who, when)}
-			</time>
-		</span>
+		<time dateTime={row.added.at} className="whitespace-nowrap">
+			{addedText(t, who, formatDate(row.added.at, "date", zone, locale))}
+		</time>
 	);
 }
 
@@ -143,11 +133,11 @@ function GroupRow({ group }: { group: ConnectionGroup }) {
 			<TableHead
 				scope="rowgroup"
 				colSpan={5}
-				className="h-[34px] bg-muted/30 px-4 text-ui-xs font-medium uppercase tracking-wide text-text-tertiary"
+				className="h-[34px] bg-muted/30 px-4 text-ui-sm font-medium text-text-secondary"
 			>
 				{t(`groups.${group}`)}
 				{group === "agents" ? (
-					<span className="ml-2 font-normal normal-case tracking-normal">· {t("groups.agentsNote")}</span>
+					<span className="ml-2 font-normal text-text-tertiary">· {t("groups.agentsNote")}</span>
 				) : null}
 			</TableHead>
 		</TableRow>
@@ -177,10 +167,14 @@ export function ConnectionsTable({ rows, actions, pendingIds, highlightId, foote
 			<Table className="table-fixed">
 				<TableHeader>
 					<TableRow className="hover:bg-transparent">
-						<TableHead className="w-[38%]">{t("columns.connection")}</TableHead>
+						{/* Widths from the mockup at 1440 (Connection 377 · Identifier 279 · Added 208 · state and
+						    menu the rest). The state column has no visible heading: it is empty while a row is healthy. */}
+						<TableHead className="w-[34%]">{t("columns.connection")}</TableHead>
 						<TableHead>{t("columns.identifier")}</TableHead>
-						<TableHead className={cn(ADDED_COLUMN, "w-32")}>{t("columns.added")}</TableHead>
-						<TableHead className="w-40">{t("columns.state")}</TableHead>
+						<TableHead className={cn(ADDED_COLUMN, "w-52")}>{t("columns.added")}</TableHead>
+						<TableHead className="w-36">
+							<span className="sr-only">{t("columns.state")}</span>
+						</TableHead>
 						<TableHead className="w-12">
 							<span className="sr-only">{t("columns.actions")}</span>
 						</TableHead>

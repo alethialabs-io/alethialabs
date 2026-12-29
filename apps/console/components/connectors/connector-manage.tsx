@@ -24,8 +24,15 @@ import { Input } from "@repo/ui/input";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
-import { Check, Pencil, Plus, Power, RefreshCw, RotateCcw, Unlink, X } from "lucide-react";
-import { useTranslations } from "next-intl";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuSeparator,
+	DropdownMenuTrigger,
+} from "@repo/ui/dropdown-menu";
+import { Check, MoreHorizontal, Pencil, Plus, Power, RefreshCw, RotateCcw, Unlink, X } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -38,7 +45,6 @@ import {
 	ConnectDialogFooter,
 	ConnectDialogHeader,
 	ConnectorMark,
-	connectorDocsHref,
 } from "@/components/connectors/connect-dialog-parts";
 import { type ConnectorsT, stateBadge } from "@/components/connectors/connections-copy";
 import { type ConnectionState, agentGrantOf } from "@/components/connectors/connections";
@@ -53,6 +59,8 @@ import type { ConnectedAgent } from "@/lib/agents/grants";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { AgentScope } from "@/lib/approvals/types";
 import { useAssignmentsForKind } from "@/lib/query/use-classification-query";
+import { useDisplayZone, useRelativeTime } from "@/components/time/relative-time";
+import { dateLocaleFor } from "@/i18n/locales";
 
 /** A cloud account's status as a connection state, for its badge. */
 const ACCOUNT_STATE: Record<CloudAccount["status"], ConnectionState> = {
@@ -152,6 +160,14 @@ function AccountRenameForm({ account, onDone }: { account: CloudAccount; onDone:
 	);
 }
 
+/** A project the viewer can see, as the manage window names it (`orpc.workspace.projects`). */
+export interface ManageProject {
+	id: string;
+	project_name: string;
+	/** The cloud account it deploys through, for that account's "Used by". */
+	cloud_identity_id?: string | null;
+}
+
 /** What the connector manage window can ask the page to do. */
 export interface ManageConnectorActions {
 	/** Add another account to a cloud, or connect a connector that is not connected. */
@@ -167,132 +183,230 @@ export interface ManageConnectorActions {
 	onClose: () => void;
 }
 
-/** One cloud account in the manage window. */
+/** One cloud account's actions menu (connectors redesign A: Rename, Re-verify, Re-run setup, Disconnect). */
+function AccountMenu({
+	account,
+	canManage,
+	reverifying,
+	onRename,
+	onReverify,
+	actions,
+}: {
+	account: CloudAccount;
+	canManage: boolean;
+	reverifying: boolean;
+	onRename: () => void;
+	onReverify: () => void;
+	actions: ManageConnectorActions;
+}) {
+	const t = useTranslations("connectors");
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label={t("detail.accountMenu", { name: account.name })}
+						pending={reverifying}
+					>
+						<MoreHorizontal aria-hidden />
+					</Button>
+				}
+			/>
+			<DropdownMenuContent align="end">
+				<DropdownMenuItem disabled={!canManage} onSelect={onRename}>
+					<Pencil aria-hidden />
+					{t("detail.renameItem")}
+				</DropdownMenuItem>
+				<DropdownMenuItem disabled={!canManage || account.status === "testing"} onSelect={onReverify}>
+					<RefreshCw aria-hidden />
+					{t("row.reverify")}
+				</DropdownMenuItem>
+				<DropdownMenuItem disabled={!canManage} onSelect={() => actions.onResetup(account)}>
+					<RotateCcw aria-hidden />
+					{t("detail.resetup")}
+				</DropdownMenuItem>
+				<DropdownMenuSeparator />
+				<DropdownMenuItem variant="destructive" disabled={!canManage} onSelect={() => actions.onDisconnect(account.identityId)}>
+					<Unlink aria-hidden />
+					{t("row.disconnect")}
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+/**
+ * One cloud account in the manage window (connectors redesign A, `.acct`): its name and, only when it
+ * is not healthy, its state; then the account id, the role it signs in through, who added it and when
+ * Alethia last verified it, and the projects that use it. A failing account carries its error, the
+ * permissions it lacks, and Re-verify / Re-run setup in place.
+ */
 function AccountRow({
 	account,
 	highlighted,
 	canManage,
 	actions,
 	classes,
+	usedBy,
 }: {
 	account: CloudAccount;
 	highlighted: boolean;
 	canManage: boolean;
 	actions: ManageConnectorActions;
 	classes: Parameters<typeof ClassificationControl>[0]["initialAssignments"];
+	/** The names of the projects (that the viewer can see) deploying through this account; null while unknown. */
+	usedBy: readonly string[] | null;
 }) {
 	const t = useTranslations("connectors");
+	const rel = useRelativeTime();
+	const zone = useDisplayZone();
+	const locale = dateLocaleFor(useLocale());
 	const [editing, setEditing] = useState(false);
 	const [reverifying, setReverifying] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
 	const denied = canManage ? null : MANAGE_DENIED_REASON;
 	const badge = stateBadge(t, ACCOUNT_STATE[account.status]);
+	const unhealthy = account.status === "failed" || account.status === "degraded" || account.needsResetup === true;
 
 	// `?account=` names this one: bring it into view once.
 	useEffect(() => {
 		if (highlighted) ref.current?.scrollIntoView({ block: "nearest" });
 	}, [highlighted]);
 
+	/** Re-verifies this account, its menu showing pending until it settles. */
+	const reverify = async () => {
+		setReverifying(true);
+		try {
+			await actions.onReverify(account.identityId);
+		} finally {
+			setReverifying(false);
+		}
+	};
+
+	const who = account.added?.by ? (account.added.by.self ? t("added.you") : account.added.by.name) : null;
+	const addedAt = account.added?.at ?? account.createdAt ?? null;
+	const added = addedAt
+		? who
+			? t("detail.addedBy", { who, date: formatDate(addedAt, "date", zone, locale) })
+			: t("detail.addedOn", { date: formatDate(addedAt, "date", zone, locale) })
+		: null;
+	const verified = account.verifiedAt ? t("detail.verified", { when: rel(account.verifiedAt) }) : null;
+	const facts = [added, verified].filter((f): f is string => f !== null);
+
 	return (
 		<div
 			ref={ref}
 			data-account={account.identityId}
 			className={cn(
-				"flex items-start gap-2 rounded-sm border border-border px-3 py-2.5",
+				"space-y-2 rounded-md border border-border px-3.5 py-3",
 				highlighted && "border-border-strong bg-muted/40",
 			)}
 		>
 			{editing ? (
 				<AccountRenameForm account={account} onDone={() => setEditing(false)} />
 			) : (
-				<>
-					<div className="min-w-0 flex-1 space-y-1">
-						<div className="flex flex-wrap items-center gap-2">
-							<span className="truncate text-ui-md font-medium text-text-primary">{account.name}</span>
-							{badge ? <StatusBadge status={account.status} tier={badge.tier} label={badge.label} /> : null}
-						</div>
-						{account.label ? <div className="truncate font-mono text-ui-sm text-text-secondary">{account.label}</div> : null}
-						{account.status === "failed" && account.lastError ? (
-							<p className="text-ui-sm leading-relaxed text-destructive">{account.lastError}</p>
-						) : null}
-						{account.status === "degraded" && (account.missingPermissions?.length ?? 0) > 0 ? (
-							<p className="text-ui-sm leading-relaxed text-text-secondary">
-								{t("detail.missing")} <span className="font-mono">{account.missingPermissions?.join(", ")}</span>
-							</p>
-						) : null}
-						{account.needsResetup ? (
-							<DisabledReason reason={denied} className="flex pt-1">
-								<Button
-									size="sm"
-									title={t("detail.resetupTitle", { name: account.name })}
-									aria-label={t("detail.resetupLabel", { name: account.name })}
-									data-slot="account-resetup"
-									onClick={() => actions.onResetup(account)}
-								>
-									<RotateCcw aria-hidden />
-									{t("detail.resetup")}
-								</Button>
-							</DisabledReason>
-						) : null}
-						<ClassificationControl
-							kind="cloud_identity"
-							id={account.identityId}
-							canEdit={canManage}
-							initialAssignments={classes}
-							className="pt-1"
-							compact
-							label={account.name}
-						/>
-					</div>
-					{/* Each icon button names THAT account: a cloud can hold several. */}
-					<DisabledReason reason={denied}>
-						<Button
-							size="icon-sm"
-							variant="ghost"
-							title={t("detail.reverifyTitle", { name: account.name })}
-							aria-label={
-								reverifying
-									? t("detail.reverifyingLabel", { name: account.name })
-									: t("detail.reverifyLabel", { name: account.name })
-							}
-							pending={reverifying}
-							disabled={account.status === "testing"}
-							onClick={async () => {
-								setReverifying(true);
-								try {
-									await actions.onReverify(account.identityId);
-								} finally {
-									setReverifying(false);
-								}
-							}}
-						>
-							<RefreshCw aria-hidden />
-						</Button>
-					</DisabledReason>
-					<DisabledReason reason={denied}>
-						<Button
-							size="icon-sm"
-							variant="ghost"
-							title={t("detail.rename", { name: account.name })}
-							aria-label={t("detail.rename", { name: account.name })}
-							onClick={() => setEditing(true)}
-						>
-							<Pencil aria-hidden />
-						</Button>
-					</DisabledReason>
-					<DisabledReason reason={denied}>
-						<Button
-							size="icon-sm"
-							variant="ghost"
-							title={t("detail.disconnect", { name: account.name })}
-							aria-label={t("detail.disconnect", { name: account.name })}
-							onClick={() => actions.onDisconnect(account.identityId)}
-						>
-							<Unlink aria-hidden />
-						</Button>
-					</DisabledReason>
-				</>
+				<div className="flex items-center gap-2">
+					<span className="min-w-0 truncate text-ui-lg font-medium text-text-primary">{account.name}</span>
+					{badge ? <StatusBadge status={account.status} tier={badge.tier} label={badge.label} /> : null}
+					<span className="flex-1" />
+					<AccountMenu
+						account={account}
+						canManage={canManage}
+						reverifying={reverifying}
+						onRename={() => setEditing(true)}
+						onReverify={() => void reverify()}
+						actions={actions}
+					/>
+				</div>
 			)}
+			<div className="space-y-1 text-ui-xs">
+				{account.label ? <div className="truncate font-mono text-text-primary">{account.label}</div> : null}
+				{account.setup?.roleArn ? (
+					<div className="truncate font-mono text-text-secondary" title={account.setup.roleArn}>
+						{account.setup.roleArn}
+					</div>
+				) : null}
+				{facts.length > 0 ? <div className="text-text-secondary">{facts.join(" · ")}</div> : null}
+				{usedBy !== null ? (
+					<div className="text-text-secondary">
+						{usedBy.length > 0 ? (
+							<>
+								{t("detail.usedBy")} <span className="text-text-primary">{usedBy.join(", ")}</span>
+							</>
+						) : (
+							t("detail.usedByNone")
+						)}
+					</div>
+				) : null}
+				<div className="flex items-center gap-1 text-text-secondary">
+					<span>{t("detail.classification")}</span>
+					<ClassificationControl
+						kind="cloud_identity"
+						id={account.identityId}
+						canEdit={canManage}
+						initialAssignments={classes}
+						compact
+						label={account.name}
+					/>
+				</div>
+			</div>
+			{unhealthy ? (
+				<div className="space-y-2 rounded-md border border-border-strong bg-muted/40 px-3 py-2.5">
+					{account.status === "failed" && account.lastError ? (
+						<p className="text-ui-sm leading-relaxed text-text-primary">{account.lastError}</p>
+					) : null}
+					{(account.missingPermissions?.length ?? 0) > 0 ? (
+						<div className="space-y-1.5">
+							<p className="text-ui-sm text-text-secondary">{t("detail.missing")}</p>
+							<ul className="flex flex-wrap gap-1.5">
+								{account.missingPermissions?.map((perm) => (
+									<li
+										key={perm}
+										className="rounded-sm border border-border bg-background px-1.5 py-0.5 font-mono text-ui-2xs text-text-primary"
+									>
+										{perm}
+									</li>
+								))}
+							</ul>
+						</div>
+					) : null}
+					<div className="flex flex-wrap items-center gap-2">
+						<DisabledReason reason={denied}>
+							<Button
+								size="sm"
+								variant="outline"
+								title={t("detail.reverifyTitle", { name: account.name })}
+								aria-label={
+									reverifying
+										? t("detail.reverifyingLabel", { name: account.name })
+										: t("detail.reverifyLabel", { name: account.name })
+								}
+								pending={reverifying}
+								disabled={account.status === "testing"}
+								onClick={() => void reverify()}
+							>
+								<RefreshCw aria-hidden />
+								{t("row.reverify")}
+							</Button>
+						</DisabledReason>
+						<DisabledReason reason={denied}>
+							<Button
+								size="sm"
+								variant={account.needsResetup ? "outline" : "ghost"}
+								title={t("detail.resetupTitle", { name: account.name })}
+								aria-label={t("detail.resetupLabel", { name: account.name })}
+								data-slot="account-resetup"
+								onClick={() => actions.onResetup(account)}
+							>
+								<RotateCcw aria-hidden />
+								{t("detail.resetup")}
+							</Button>
+						</DisabledReason>
+					</div>
+				</div>
+			) : null}
 		</div>
 	);
 }
@@ -303,6 +417,8 @@ function ManageConnectorView({
 	canManage,
 	offered,
 	accountId,
+	orgName,
+	projects,
 	actions,
 }: {
 	integration: ConnectorWithConnection;
@@ -311,6 +427,9 @@ function ManageConnectorView({
 	offered: boolean;
 	/** The account `?account=` names, outlined and scrolled to. */
 	accountId: string | null;
+	orgName: string;
+	/** The projects the viewer can see, for each account's "Used by"; undefined while they load. */
+	projects: readonly ManageProject[] | undefined;
 	actions: ManageConnectorActions;
 }) {
 	const t = useTranslations("connectors");
@@ -326,12 +445,22 @@ function ManageConnectorView({
 		integration.github_app && integration.github_app.kind !== "not_configured" ? integration.github_app : null;
 
 	let footer: React.ReactNode = null;
+	let start: React.ReactNode = null;
+	const close = (
+		<Button variant="ghost" onClick={actions.onClose}>
+			{t("dialog.close")}
+		</Button>
+	);
+	// Each account's projects: the ones that deploy through it (`cloud_identity_id`).
+	const usedByOf = (identityId: string): readonly string[] | null =>
+		projects ? projects.filter((p) => p.cloud_identity_id === identityId).map((p) => p.project_name) : null;
 	if (githubApp) {
 		footer = <GitHubAppSheetFooter app={githubApp} denied={denied} onInstall={actions.onInstallGitHub} />;
 	} else if (isCloud && accounts.length > 0) {
-		footer = offered ? (
+		// "+ Add another account" on the left, Close on the right (connectors redesign A).
+		start = offered ? (
 			<DisabledReason reason={denied}>
-				<Button variant="outline" onClick={actions.onConnect}>
+				<Button variant="outline" size="sm" onClick={actions.onConnect}>
 					<Plus aria-hidden />
 					{t("detail.addAccount")}
 				</Button>
@@ -344,9 +473,10 @@ function ManageConnectorView({
 			</DisabledReason>
 		) : null;
 	} else if (!isCloud) {
-		footer = (
+		// Disconnect on the left, Close on the right (connectors redesign A).
+		start = (
 			<DisabledReason reason={denied}>
-				<Button variant="outline" onClick={() => actions.onDisconnect(null)}>
+				<Button variant="outline" size="sm" onClick={() => actions.onDisconnect(null)}>
 					<Unlink aria-hidden />
 					{t("detail.disconnect", { name: integration.name })}
 				</Button>
@@ -359,8 +489,15 @@ function ManageConnectorView({
 			<ConnectDialogHeader
 				mark={<ConnectorMark integration={integration} />}
 				title={integration.name}
-				description={integration.organization}
-				docsHref={integration.docs_url ?? connectorDocsHref(integration)}
+				description={
+					isCloud && accounts.length > 0
+						? t("detail.headerAccounts", { n: accounts.length, org: orgName })
+						: integration.connected
+							? integration.slug === "gitlab" || integration.slug === "bitbucket"
+								? t("detail.headerPersonal")
+								: t("detail.headerShared", { org: orgName })
+							: undefined
+				}
 			/>
 			<ConnectDialogBody className="space-y-6">
 				{!offered ? (
@@ -404,6 +541,7 @@ function ManageConnectorView({
 									canManage={canManage}
 									actions={actions}
 									classes={classMap[account.identityId]}
+									usedBy={usedByOf(account.identityId)}
 								/>
 							))}
 						</div>
@@ -417,15 +555,14 @@ function ManageConnectorView({
 					</section>
 				) : null}
 			</ConnectDialogBody>
-			<ConnectDialogFooter
-				start={
-					<Button variant="ghost" onClick={actions.onClose}>
-						{t("dialog.close")}
-					</Button>
-				}
-			>
-				{footer}
-			</ConnectDialogFooter>
+			{githubApp ? (
+				<ConnectDialogFooter start={close}>{footer}</ConnectDialogFooter>
+			) : (
+				<ConnectDialogFooter start={start}>
+					{close}
+					{footer}
+				</ConnectDialogFooter>
+			)}
 		</>
 	);
 }
@@ -570,7 +707,7 @@ export function ConnectorManageView({
 	offeredClouds: readonly string[];
 	agents: AgentsRead | undefined;
 	agentsPending: boolean;
-	projects: readonly { id: string; project_name: string }[] | undefined;
+	projects: readonly ManageProject[] | undefined;
 	orgName: string;
 	orgSlug: string;
 	actions: ManageConnectorActions;
@@ -603,6 +740,8 @@ export function ConnectorManageView({
 				canManage={canManage}
 				offered={acceptsNewConnections(integration, offeredClouds)}
 				accountId={accountId}
+				orgName={orgName}
+				projects={projects}
 				actions={actions}
 			/>
 		);

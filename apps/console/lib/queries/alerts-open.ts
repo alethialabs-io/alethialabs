@@ -12,7 +12,16 @@
 import "server-only";
 import { and, count, eq, gte, ilike, inArray, or, type SQL, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
-import { alertChannels, alertDeliveries, alerts, projectEnvironments, projects, user } from "@/lib/db/schema";
+import {
+	alertChannels,
+	alertDeliveries,
+	alerts,
+	environmentDrift,
+	projectEnvironments,
+	projects,
+	runners,
+	user,
+} from "@/lib/db/schema";
 import type { AlertChannelType, AlertSeverity, AlertStatus } from "@/lib/db/schema/enums";
 import {
 	type KeysetListPage,
@@ -24,6 +33,9 @@ import {
 	keysetSortKey,
 } from "./keyset";
 import { asOptions, type FacetOption, orderedOptions } from "./facets";
+import { JOB_FAILURE_KEYS } from "@/lib/alerts/catalog";
+import { DRIFT_KEY } from "@/lib/alerts/drift-alerts";
+import { RUNNER_OFFLINE_KEY } from "@/lib/alerts/runner-alerts";
 
 /** How far back the resolved disclosure reaches. */
 export const RESOLVED_WINDOW_DAYS = 7;
@@ -38,6 +50,17 @@ export interface AlertTold {
 	at: string;
 	deliveryId: string;
 }
+
+/**
+ * What one alert is about, beside its signal's name (alerts final design, row and header: "Deploy
+ * failed · Job 7f3c1e2a", "Drift detected · 3 resources changed"). Structured, so the page words it
+ * in the reader's language; null when the alert names nothing more than its signal and its place.
+ */
+export type AlertSubject =
+	| { kind: "job"; id: string }
+	| { kind: "resources"; n: number }
+	| { kind: "apps" }
+	| { kind: "runner"; name: string };
 
 /** One alert as the Open now list renders it. */
 export interface OpenAlertRow {
@@ -62,6 +85,8 @@ export interface OpenAlertRow {
 	resolvedReason: string | null;
 	/** True when the alert was found already true as its rule was turned on (lib/alerts/catch-up.ts). */
 	caughtUp: boolean;
+	/** What it is about, beside its signal's name; see {@link AlertSubject}. */
+	subject: AlertSubject | null;
 	told: AlertTold[];
 }
 
@@ -160,6 +185,28 @@ function filterWhere(filter: OpenAlertsFilter): (SQL | undefined)[] {
 	];
 }
 
+/**
+ * The environment's latest drift scan, for an infrastructure drift alert (its subject is
+ * `env:<environment id>`, lib/alerts/drift-alerts.ts). One row per environment: the table is unique
+ * on (project, environment), and an alert names one of each.
+ */
+function subjectDriftJoin(): SQL | undefined {
+	return and(
+		eq(alerts.signal, DRIFT_KEY),
+		eq(environmentDrift.environment_id, alerts.environment_id),
+		eq(environmentDrift.project_id, alerts.project_id),
+	);
+}
+
+/** The runner a Runner offline alert names (its subject is `runner:<runner id>`), in this org only. */
+function subjectRunnerJoin(orgId: string): SQL | undefined {
+	return and(
+		eq(alerts.signal, RUNNER_OFFLINE_KEY),
+		eq(runners.org_id, orgId),
+		sql`${alerts.subject_key} = 'runner:' || ${runners.id}::text`,
+	);
+}
+
 /** The columns of one row of the list (and of one alert's detail). */
 const ROW_COLUMNS = {
 	id: alerts.id,
@@ -184,6 +231,11 @@ const ROW_COLUMNS = {
 	resolved_at: alerts.resolved_at,
 	resolved_reason: alerts.resolved_reason,
 	caught_up: sql<boolean>`coalesce((${alerts.context}->>'caught_up')::boolean, false)`,
+	// What the alert is about (AlertSubject): the job a job signal names, how many resources the
+	// environment's latest drift scan found, and the runner a runner signal names.
+	job_id: sql<string | null>`${alerts.context}->>'job_id'`,
+	drifted: environmentDrift.drifted,
+	runner_name: runners.name,
 };
 
 /** A row as {@link ROW_COLUMNS} selects it. */
@@ -208,6 +260,29 @@ interface SelectedRow {
 	resolved_at: Date | null;
 	resolved_reason: OpenAlertRow["resolvedReason"];
 	caught_up: boolean;
+	job_id: string | null;
+	drifted: number | null;
+	runner_name: string | null;
+}
+
+/** The job signals: each names the job it is about. */
+const JOB_SIGNALS: ReadonlySet<string> = new Set([
+	JOB_FAILURE_KEYS.DEPLOY,
+	JOB_FAILURE_KEYS.DESTROY,
+	JOB_FAILURE_KEYS.PLAN,
+	"system.project.orphan_risk",
+	"system.job.waiting_for_runner",
+]);
+
+/** What a selected row is about (see {@link AlertSubject}), or null when it names nothing more. */
+export function alertSubjectOf(r: Pick<SelectedRow, "signal" | "subject_key" | "job_id" | "drifted" | "runner_name">): AlertSubject | null {
+	if (JOB_SIGNALS.has(r.signal) && r.job_id) return { kind: "job", id: r.job_id };
+	if (r.signal === DRIFT_KEY) {
+		if (r.subject_key.startsWith("delivery:")) return { kind: "apps" };
+		return r.drifted !== null && r.drifted > 0 ? { kind: "resources", n: r.drifted } : null;
+	}
+	if (r.signal === RUNNER_OFFLINE_KEY && r.runner_name) return { kind: "runner", name: r.runner_name };
+	return null;
 }
 
 /** A selected row with who was told, as the page reads it. */
@@ -233,6 +308,7 @@ function toOpenAlertRow(r: SelectedRow, told: OpenAlertRow["told"]): OpenAlertRo
 		resolvedAt: iso(r.resolved_at),
 		resolvedReason: r.resolved_reason,
 		caughtUp: r.caught_up,
+		subject: alertSubjectOf(r),
 		told,
 	};
 }
@@ -245,6 +321,8 @@ export async function queryOpenAlert(orgId: string, id: string): Promise<OpenAle
 		.leftJoin(projects, and(eq(projects.id, alerts.project_id), eq(projects.org_id, orgId)))
 		.leftJoin(projectEnvironments, eq(projectEnvironments.id, alerts.environment_id))
 		.leftJoin(user, eq(user.id, alerts.acknowledged_by))
+		.leftJoin(environmentDrift, subjectDriftJoin())
+		.leftJoin(runners, subjectRunnerJoin(orgId))
 		.where(and(eq(alerts.org_id, orgId), eq(alerts.id, id)))
 		.limit(1);
 	if (!row) return null;
@@ -270,6 +348,8 @@ export async function queryOpenAlertsPage(
 		.leftJoin(projects, and(eq(projects.id, alerts.project_id), eq(projects.org_id, orgId)))
 		.leftJoin(projectEnvironments, eq(projectEnvironments.id, alerts.environment_id))
 		.leftJoin(user, eq(user.id, alerts.acknowledged_by))
+		.leftJoin(environmentDrift, subjectDriftJoin())
+		.leftJoin(runners, subjectRunnerJoin(orgId))
 		.where(and(viewScope(orgId, filter.view), ...filterWhere(filter), keysetAfter(sortKey, alerts.id, page.cursor)))
 		.orderBy(...keysetOrderBy(sortKey, alerts.id))
 		.limit(keysetFetchLimit(page.limit));

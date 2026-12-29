@@ -266,7 +266,8 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 	const agents = useQuery(
 		orpc.agents.connected.queryOptions({ input: undefined, enabled: agentGrantId !== null || agentDisconnectId !== null }),
 	);
-	const projects = useQuery(orpc.workspace.projects.queryOptions({ enabled: agentGrantId !== null }));
+	// An agent's projects, and each cloud account's "Used by" in its manage window.
+	const projects = useQuery(orpc.workspace.projects.queryOptions({ enabled: connectorParam !== null }));
 	const agentDisconnecting = agents.data?.connected.find((g) => g.grantId === agentDisconnectId) ?? null;
 	const disconnectAgentMutation = useActionMutation(disconnectAgent, {
 		invalidates: [orpc.agents.connected.key(), orpc.connectors.key()],

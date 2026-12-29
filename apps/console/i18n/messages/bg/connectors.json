@@ -235,7 +235,17 @@
 		"classification": "Класификация",
 		"addAccount": "Добавете още един акаунт",
 		"reverifyLabel": "Проверете пак {name}",
-		"reverifyingLabel": "Проверяваме пак {name}…"
+		"reverifyingLabel": "Проверяваме пак {name}…",
+		"accountMenu": "Действия за {name}",
+		"renameItem": "Преименувайте",
+		"addedBy": "Добавен от {who} на {date}",
+		"addedOn": "Добавен на {date}",
+		"verified": "проверен {when}",
+		"usedBy": "Използван от",
+		"usedByNone": "Още не се използва от проект",
+		"headerAccounts": "{n, plural, one {Един акаунт} other {Акаунти}} · споделени с всички в {org}",
+		"headerShared": "Споделено с всички в {org}",
+		"headerPersonal": "Вашата лична връзка"
 	},
 	"repositorySelector": {
 		"tryAgain": "Опитайте отново",

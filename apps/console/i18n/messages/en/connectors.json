@@ -235,7 +235,17 @@
 		"classification": "Classification",
 		"addAccount": "Add another account",
 		"reverifyLabel": "Re-verify {name}",
-		"reverifyingLabel": "Re-verifying {name}…"
+		"reverifyingLabel": "Re-verifying {name}…",
+		"accountMenu": "Actions for {name}",
+		"renameItem": "Rename",
+		"addedBy": "Added by {who} on {date}",
+		"addedOn": "Added on {date}",
+		"verified": "verified {when}",
+		"usedBy": "Used by",
+		"usedByNone": "No project uses it yet",
+		"headerAccounts": "{n, plural, one {One account} other {Accounts}} · shared with everyone in {org}",
+		"headerShared": "Shared with everyone in {org}",
+		"headerPersonal": "Your personal link"
 	},
 	"repositorySelector": {
 		"tryAgain": "Try again",
