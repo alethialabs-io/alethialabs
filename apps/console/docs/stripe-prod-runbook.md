@@ -60,7 +60,7 @@ pnpm creds stripe-live -- pnpm -C apps/console run stripe:check -- --live \
 |---|---|---|
 | Products Alethia Pro, runner minutes, AI Plus, AI Max (found by `metadata.alethia`) | name, and tax code `txcd_10103001` (SaaS, business use) | updated in place |
 | Prices `alethia_pro_monthly`, `alethia_runner_minutes_pro`, `alethia_ai_plus_monthly`, `alethia_ai_max_monthly` (found by lookup key) | the planned amounts in `@repo/plan-catalog`, USD with an EUR option, no discount; `tax_behavior: exclusive` in USD and on the EUR option (list prices exclude VAT; Checkout adds it before payment; `lib/billing/stripe-tax-behavior.ts` says why) | **replaced**: a price cannot change, so a new price takes the lookup key and the old one is archived. Existing subscriptions keep the old price |
-| Every price on those products, current or archived (found by product) | `metadata.alethia_line` = the product's tag (`pro`, `runner_minutes`, `ai_plus`, `ai_max`) and `metadata.alethia_catalog_version` (`1` until versioned catalogs exist). The console places a subscription by this tag (`lib/billing/price-line.ts`), and falls back to the `STRIPE_PRICE_*` ids only for an untagged price. A live subscription on a price it cannot place keeps its billing row unchanged and raises the operator alert | tagged in place (metadata is editable on a price, archived or not). A wrong line is corrected; a catalog version already present is kept |
+| Every price on those products, active or archived, on an active or archived product (found by product; Stripe lists archived prices only when asked, so both are read) | `metadata.alethia_line` = the product's tag (`pro`, `runner_minutes`, `ai_plus`, `ai_max`) and `metadata.alethia_catalog_version` (`1` until versioned catalogs exist). The console places a subscription by an exact `STRIPE_PRICE_*` id first, and by this tag for a price the env does not name (`lib/billing/price-line.ts`). A live subscription on a price it cannot place keeps its billing row unchanged and raises the operator alert once per subscription and price; see "Re-sync one subscription" below | tagged in place (metadata is editable on a price, archived or not), and ONLY on a price this tool created (its nickname starts with the product's name). Blocking, for a person: a price carrying a DIFFERENT tag (never overwritten), and an untagged price this tool did not create (a hand-made price: check what it sells, then set `alethia_line` by hand, or `alethia_line=unmanaged` for a custom price that is not a catalog line, which is then left alone). A catalog version already present is kept |
 | Billing meter `alethia_runner_minutes` | sum, by `stripe_customer_id` | created if missing; a meter with other settings is blocking (meters cannot change) |
 | Tax settings | head office from `LEGAL_ENTITY` (Sofia, BG), default tax code `txcd_10103001`, default behaviour `exclusive`, status `active` | updated. Status not `active` once those match is blocking, with the fields Stripe says are missing |
 | Tax registration (`DESIRED_TAX_REGISTRATION`) | exactly one live registration in Bulgaria: domestic (`standard`), **small-seller** place-of-supply scheme, so EU consumers pay BG VAT while EU cross-border B2C stays under EUR 10,000 a year | created (active from now) if there is none. A BG registration of another type or scheme, or two, is blocking: a registration cannot be edited, and leaving the small-seller scheme is a tax decision (change the constant, expire the old one by hand, register for OSS) |
@@ -96,6 +96,29 @@ gh variable set STRIPE_TEST_PRICE_PRO --body price_…
 ```
 
 Price ids are not secrets.
+
+### Re-sync one subscription (`billing:resync`)
+
+The operator alert "Subscription on an unrecognised Stripe price" means a LIVE subscription is on a price
+the console cannot place: no `alethia_line` tag, not a configured price, no `metadata.plan`. Its events
+were answered and recorded as done without writing the billing row, so the row may show the org without
+the plan it pays for (after a failed renewal that was then paid, it reads `community`). Stripe will not
+redeliver those events, and tagging a price emits no subscription event, so:
+
+1. Decide what the price sells. Tag it: `stripe:setup --plan`, then `--apply`, when it is a price this
+   tool created; otherwise set `metadata.alethia_line` on the price by hand in the dashboard. For a
+   custom-priced subscription, set `metadata.plan` on the subscription instead.
+2. Apply it now, from the same environment as `billing:payment-holds` (§7: the console's service database
+   and Stripe key):
+
+```sh
+pnpm -C apps/console billing:resync <subscription_id> --reason "<why>" --operator <your user id>
+```
+
+It reads the subscription from Stripe and runs the webhook's own sync with no event time, so it can only
+hold or raise the row's state for the subscription the row names, never undo a newer one. A second run
+writes the same row. It logs the audit event `billing.subscription.resynced`, and exits 0 only when the
+row was written. "Still on a price the console cannot place" means step 1 is not done.
 
 ## 2. Values for the production env (`alethia/prod/env`)
 

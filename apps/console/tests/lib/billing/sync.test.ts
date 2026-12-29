@@ -27,6 +27,7 @@ vi.mock("@/lib/billing/config", () => ({
 import {
 	aiTierForPrice,
 	isOrgPlanSubscription,
+	unplacedAlertKey,
 	mapStatus,
 	planForPrice,
 	planFromSubscription,
@@ -468,16 +469,64 @@ describe("price metadata (alethia_line)", () => {
 		expect(writeSubscriptionToBilling).toHaveBeenCalledWith(expect.objectContaining({ plan: "pro" }));
 	});
 
-	it("an old price WITHOUT the tag on a live subscription: the row is left alone and an operator is told", async () => {
+	it("an old price WITHOUT the tag on a live subscription: `unplaced`, the row is left alone and an operator is told", async () => {
 		const outcome = await syncSubscriptionToBilling(sub(lineItem("price_pro_2026_01")));
-		expect(outcome).toBe("ignored");
+		expect(outcome).toBe("unplaced");
 		expect(writeSubscriptionToBilling).not.toHaveBeenCalled();
 		expect(applyAiSubscriptionToBilling).not.toHaveBeenCalled();
 		expect(alertOperator).toHaveBeenCalledTimes(1);
 		const [alert] = vi.mocked(alertOperator).mock.calls[0] ?? [];
 		expect(alert?.subject).toEqual({ type: "stripe_subscription", id: "sub_old" });
 		expect(alert?.summary).toContain("price_pro_2026_01");
-		expect(alert?.summary).toContain("left unchanged");
+		expect(alert?.summary).toContain("billing:resync sub_old");
+		// Once per (subscription, price): the emit latch, not the rule's throttle, holds back the repeats.
+		expect(alert?.once).toBe(unplacedAlertKey("sub_old", "price_pro_2026_01"));
+	});
+
+	it("repeated events for one subscription and price carry the SAME once-only key; another price gets its own", async () => {
+		await syncSubscriptionToBilling(sub(lineItem("price_pro_2026_01")));
+		await syncSubscriptionToBilling(sub(lineItem("price_pro_2026_01"), { status: "trialing" }));
+		await syncSubscriptionToBilling(sub(lineItem("price_pro_2025_06")));
+		const keys = vi.mocked(alertOperator).mock.calls.map(([a]) => a.once);
+		expect(keys).toEqual([
+			"unplaced-price:sub_old:price_pro_2026_01",
+			"unplaced-price:sub_old:price_pro_2026_01",
+			"unplaced-price:sub_old:price_pro_2025_06",
+		]);
+	});
+
+	it.each(["trialing", "active"] as const)("an unplaced price while %s writes nothing", async (status) => {
+		expect(await syncSubscriptionToBilling(sub(lineItem("price_unknown"), { status }))).toBe("unplaced");
+		expect(writeSubscriptionToBilling).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["past_due", "past_due"],
+		["unpaid", "past_due"],
+		["paused", "none"],
+		["incomplete", "none"],
+		["incomplete_expired", "canceled"],
+	] as const)("an unplaced price while %s still writes community (nothing paid is held)", async (status, stored) => {
+		expect(await syncSubscriptionToBilling(sub(lineItem("price_unknown"), { status }))).toBe("applied");
+		expect(writeSubscriptionToBilling).toHaveBeenCalledWith(expect.objectContaining({ plan: "community", status: stored }));
+		expect(alertOperator).not.toHaveBeenCalled();
+	});
+
+	it("an untagged old flat price beside a meter, the meter listed FIRST: unplaced, never placed from the meter", async () => {
+		const meterFirst = sub(lineItem("price_pro_2026_01"), {
+			items: {
+				data: [
+					{
+						id: "si_meter",
+						price: { id: "price_meter_old", recurring: { usage_type: "metered" }, metadata: { alethia_line: "runner_minutes" } },
+					},
+					lineItem("price_pro_2026_01"),
+				],
+			},
+		} as unknown as Partial<Stripe.Subscription>);
+		expect(await syncSubscriptionToBilling(meterFirst)).toBe("unplaced");
+		expect(vi.mocked(alertOperator).mock.calls[0]?.[0].summary).toContain("price_pro_2026_01");
+		expect(writeSubscriptionToBilling).not.toHaveBeenCalled();
 	});
 
 	it("an unknown price on a subscription that has ENDED still writes community: nothing is being paid for", async () => {
@@ -505,24 +554,48 @@ describe("price metadata (alethia_line)", () => {
 		expect(writeSubscriptionToBilling).not.toHaveBeenCalled();
 	});
 
-	it("a tag wins over the env map: a price tagged AI is never read as a plan", () => {
-		vi.mocked(planForPriceId).mockReturnValue("pro");
-		const price = { id: "price_pro_now", metadata: { alethia_line: "ai_plus" } };
-		expect(planForPrice(price)).toBeNull();
-		expect(aiTierForPrice(price)).toBe("ai_plus");
+	// ORDER: an exact configured price id decides first; the tag places only a price the env does not name.
+	it("an exact env match decides over the tag: the configured Enterprise price is Enterprise even if tagged pro", () => {
+		vi.mocked(planForPriceId).mockImplementation((id) => (id === "price_ent_now" ? "enterprise" : null));
+		expect(planForPrice({ id: "price_ent_now", metadata: { alethia_line: "pro" } })).toBe("enterprise");
+		expect(aiTierForPrice({ id: "price_ent_now", metadata: { alethia_line: "ai_plus" } })).toBeNull();
+	});
+
+	it("a tag that disagrees with an env match of the OTHER kind places nothing", () => {
+		// The env sells this id as AI Plus; a `pro` tag on it is not a plan, and is still AI.
+		expect(planForPrice({ id: "price_ai_plus_now", metadata: { alethia_line: "pro" } })).toBeNull();
+		expect(aiTierForPrice({ id: "price_ai_plus_now", metadata: { alethia_line: "pro" } })).toBe("ai_plus");
+		// The env sells this id as Pro; an `ai_max` tag on it is not AI, and it is still Pro.
+		expect(aiTierForPrice({ id: "price_pro_now", metadata: { alethia_line: "ai_max" } })).toBeNull();
+		expect(planForPrice({ id: "price_pro_now", metadata: { alethia_line: "ai_max" } })).toBe("pro");
+	});
+
+	it("for a price the env does not name, the tag decides, and a meter or AI tag is not a plan", () => {
+		expect(planForPrice({ id: "x", metadata: { alethia_line: "pro" } })).toBe("pro");
 		expect(planForPrice({ id: "x", metadata: { alethia_line: "runner_minutes" } })).toBeNull();
+		expect(planForPrice({ id: "x", metadata: { alethia_line: "ai_plus" } })).toBeNull();
+		expect(aiTierForPrice({ id: "x", metadata: { alethia_line: "ai_max" } })).toBe("ai_max");
 		expect(aiTierForPrice({ id: "x", metadata: { alethia_line: "pro" } })).toBeNull();
 	});
 
-	it("an unrecognised tag value falls back to the env, like no tag", () => {
-		expect(planForPrice({ id: "price_pro_now", metadata: { alethia_line: "pro_v9" } })).toBe("pro");
+	it.each(["pro_v9", "", "Pro", "enterprise", "unmanaged"])("tag value %j is not a line: it reads as untagged", (tag) => {
+		expect(planForPrice({ id: "price_pro_now", metadata: { alethia_line: tag } })).toBe("pro");
+		expect(planForPrice({ id: "x", metadata: { alethia_line: tag } })).toBeNull();
+		expect(aiTierForPrice({ id: "x", metadata: { alethia_line: tag } })).toBeNull();
+	});
+
+	it("a custom Enterprise price tagged `pro` by mistake still follows metadata.plan when the subscription carries it", async () => {
+		await syncSubscriptionToBilling(
+			sub(lineItem("price_custom_ent", "pro"), { metadata: { organization_id: "org_1", plan: "enterprise" } }),
+		);
+		expect(writeSubscriptionToBilling).toHaveBeenCalledWith(expect.objectContaining({ plan: "enterprise" }));
 	});
 
 	it("an old untagged AI price on the AI subscription: never an org-plan write; live keeps the tier and alerts", async () => {
 		const ai = sub(lineItem("price_ai_plus_2026_01"), {
 			metadata: { organization_id: "org_1", product_type: "ai_subscription" },
 		});
-		expect(await syncSubscriptionToBilling(ai)).toBe("ignored");
+		expect(await syncSubscriptionToBilling(ai)).toBe("unplaced");
 		expect(writeSubscriptionToBilling).not.toHaveBeenCalled();
 		expect(applyAiSubscriptionToBilling).not.toHaveBeenCalled();
 		expect(alertOperator).toHaveBeenCalledTimes(1);

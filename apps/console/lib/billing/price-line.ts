@@ -26,6 +26,13 @@ export const PRICE_CATALOG_VERSION_METADATA_KEY = "alethia_catalog_version";
  */
 export const INITIAL_CATALOG_VERSION = "1";
 
+/**
+ * The tag value that says "this Price is not one of the catalog's lines" (a hand-made custom price placed
+ * on a catalog product). `stripe:setup` leaves such a Price alone, and the console reads it as untagged, so
+ * only `metadata.plan` or an exact configured price id can place it.
+ */
+export const UNMANAGED_PRICE_LINE = "unmanaged";
+
 /** Every line a Price can be tagged with. */
 export const PRICE_LINES = ["pro", "runner_minutes", "ai_plus", "ai_max"] as const;
 

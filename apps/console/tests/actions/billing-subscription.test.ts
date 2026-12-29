@@ -3406,6 +3406,54 @@ describe("changeSubscriptionPlan", () => {
 		}
 	});
 
+	it("refuses, writing nothing, a subscription with two meter lines rather than leaving one on its old price", async () => {
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		stripe.subscriptions.update.mockClear();
+		stripe.subscriptions.retrieve.mockResolvedValue({
+			items: {
+				data: [
+					{ id: "si_flat", price: { id: "price_pro" } },
+					{ id: "si_m1", price: { id: "meter_a", recurring: { usage_type: "metered" } } },
+					{ id: "si_m2", price: { id: "meter_b", metadata: { alethia_line: "runner_minutes" } } },
+				],
+			},
+		} as never);
+		await expect(changeSubscriptionPlan("enterprise" as never)).rejects.toThrow(/more than one runner-minutes line/);
+		expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+	});
+
+	it("a flat price mis-tagged runner_minutes leaves no plan line: refused, nothing written", async () => {
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		stripe.subscriptions.update.mockClear();
+		stripe.subscriptions.retrieve.mockResolvedValue({
+			items: { data: [{ id: "si_flat", price: { id: "price_pro", metadata: { alethia_line: "runner_minutes" } } }] },
+		} as never);
+		await expect(changeSubscriptionPlan("enterprise" as never)).rejects.toThrow(/no plan line item/);
+		expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+	});
+
+	it("an untagged licensed item whose id is a configured meter id is the meter (the env fallback)", async () => {
+		vi.mocked(meterPriceIdForPlan).mockImplementation((p: string) => (p === "pro" ? "meter_pro" : "meter_ent"));
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		stripe.subscriptions.update.mockClear();
+		stripe.subscriptions.retrieve.mockResolvedValue({
+			items: {
+				data: [
+					{ id: "si_meter", price: { id: "meter_pro", recurring: { usage_type: "licensed" } } },
+					{ id: "si_flat", price: { id: "price_pro" } },
+				],
+			},
+		} as never);
+		await changeSubscriptionPlan("enterprise" as never);
+		expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
+			items: [
+				{ id: "si_flat", price: "price_enterprise" },
+				{ id: "si_meter", price: "meter_ent" },
+			],
+			proration_behavior: "create_prorations",
+		});
+	});
+
 	it("refuses an upgrade while the Stripe subscription is trialing, with the trial's end date (#8128)", async () => {
 		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_pro" ? "pro" : null));
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);

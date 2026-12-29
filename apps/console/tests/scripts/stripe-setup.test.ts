@@ -23,6 +23,8 @@ import {
 	DEFAULT_TAX_BEHAVIOR,
 	DESIRED_PAYMENT_METHODS,
 	DESIRED_PORTAL,
+	DESIRED_PRICES,
+	DESIRED_PRODUCTS,
 	DESIRED_TAX_REGISTRATION,
 	HEAD_OFFICE,
 	modeRefusal,
@@ -284,15 +286,16 @@ describe("--apply", () => {
 		expect(byKey.get("alethia_runner_minutes_pro")?.metadata.alethia_eur_tiers).toBe("500:0|inf:1.1");
 	});
 
-	it("backfills the tag onto untagged prices, current and archived, in place: no price is created or archived", async () => {
+	it("backfills the tag onto untagged prices it created, current and archived, in place: no price is created or archived", async () => {
 		const acct = emptyAccount();
 		await run(acct, ["--apply"]);
 		const current = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
 		const ai = acct.prices.find((p) => p.lookup_key === "alethia_ai_plus_monthly");
 		if (!current || !ai) throw new Error("no prices");
-		// A price created before the tag existed, and an earlier Pro price that was since replaced.
+		// A price created before the tag existed, an earlier Pro price since replaced (ARCHIVED: Stripe lists it
+		// only when asked for `active: false`, which the fake enforces), and a price missing only its version.
 		current.metadata = {};
-		ai.metadata = { alethia_line: "pro", alethia_catalog_version: "7" };
+		ai.metadata = { alethia_line: "ai_plus" };
 		acct.prices.push({ ...current, id: "price_old_pro", active: false, lookup_key: null, unit_amount: 1, metadata: {} });
 		const priceCount = acct.prices.length;
 
@@ -301,9 +304,7 @@ describe("--apply", () => {
 		const out = lines.join("\n");
 		expect(out).toContain(`~ price ${current.id}: metadata alethia_line (none) → pro, alethia_catalog_version (none) → 1`);
 		expect(out).toContain("~ price price_old_pro (archived): metadata alethia_line (none) → pro");
-		// A wrong line is corrected; a version already recorded is kept.
-		expect(out).toContain(`~ price ${ai.id}: metadata alethia_line "pro" → ai_plus`);
-		expect(out).not.toContain(`${ai.id}: metadata alethia_line "pro" → ai_plus, alethia_catalog_version`);
+		expect(out).toContain(`~ price ${ai.id}: metadata alethia_catalog_version (none) → 1`);
 		expect(out).toContain("0 to replace");
 
 		lines = [];
@@ -314,10 +315,63 @@ describe("--apply", () => {
 			active: false,
 			metadata: { alethia_line: "pro", alethia_catalog_version: "1" },
 		});
-		expect(ai.metadata).toEqual({ alethia_line: "ai_plus", alethia_catalog_version: "7" });
+		expect(ai.metadata).toEqual({ alethia_line: "ai_plus", alethia_catalog_version: "1" });
 		expect(current.metadata).toMatchObject({ alethia_line: "pro", alethia_catalog_version: "1" });
 		const plan = computePlan(await readState(fakeClient(acct), undefined));
 		expect(plan.actions).toEqual([]);
+	});
+
+	it("tags a price held by an ARCHIVED catalog product too", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const pro = acct.products.find((p) => p.metadata.alethia === "pro");
+		const current = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+		if (!pro || !current) throw new Error("no pro");
+		acct.products.push({ ...pro, id: "prod_old_pro", active: false, metadata: { alethia: "pro" } });
+		acct.prices.push({ ...current, id: "price_on_old_product", product: "prod_old_pro", active: false, lookup_key: null, metadata: {} });
+		lines = [];
+		expect(await run(acct, ["--apply"])).toBe(0);
+		expect(acct.prices.find((p) => p.id === "price_on_old_product")?.metadata).toMatchObject({ alethia_line: "pro" });
+	});
+
+	it("never overwrites a different tag: it is a blocking error, and nothing is written", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const ai = acct.prices.find((p) => p.lookup_key === "alethia_ai_plus_monthly");
+		if (!ai) throw new Error("no ai plus price");
+		ai.metadata = { alethia_line: "pro", alethia_catalog_version: "7" };
+		const writes = acct.writes.length;
+		lines = [];
+		expect(await run(acct, ["--apply"])).toBe(1);
+		expect(acct.writes.length).toBe(writes);
+		expect(ai.metadata).toEqual({ alethia_line: "pro", alethia_catalog_version: "7" });
+		expect(lines.join("\n")).toContain(`price ${ai.id} on product ai_plus carries alethia_line="pro", not "ai_plus"`);
+	});
+
+	it("never tags a hand-made price on a catalog product (a custom Enterprise price): a person decides", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const current = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+		if (!current) throw new Error("no pro price");
+		acct.prices.push({ ...current, id: "price_enterprise_custom", lookup_key: null, nickname: "Acme Enterprise", metadata: {} });
+		lines = [];
+		expect(await run(acct, ["--plan"])).toBe(1);
+		expect(lines.join("\n")).toContain("price price_enterprise_custom on product pro has no alethia_line and was not created by this tool");
+		const enterprise = acct.prices.find((p) => p.id === "price_enterprise_custom");
+		if (!enterprise) throw new Error("no custom price");
+		// Marked as not a catalog line, it is left alone and no longer blocks.
+		enterprise.metadata = { alethia_line: "unmanaged" };
+		lines = [];
+		expect(await run(acct, ["--apply"])).toBe(0);
+		expect(enterprise.metadata).toEqual({ alethia_line: "unmanaged" });
+		expect(lines.join("\n")).toContain("price_enterprise_custom on product pro marked alethia_line=unmanaged; left alone");
+	});
+
+	it("names every price it creates after its product, which is how a later run knows it made it", () => {
+		for (const d of DESIRED_PRICES) {
+			const product = DESIRED_PRODUCTS.find((p) => p.tag === d.productTag);
+			expect(d.nickname.startsWith(`${product?.name} — `)).toBe(true);
+		}
 	});
 
 	it("updates a product's tax code in place", async () => {

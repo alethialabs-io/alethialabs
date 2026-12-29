@@ -4347,8 +4347,11 @@ export async function changeSubscriptionPlan(
 	let flatItemId: string | undefined;
 	let meterItemId: string | undefined;
 	for (const it of sub.items.data) {
-		if (isMeterPrice(it.price, meterIds)) meterItemId = it.id;
-		else flatItemId = it.id;
+		if (!isMeterPrice(it.price, meterIds)) flatItemId = it.id;
+		// Two meter lines is not a shape the platform creates; swapping one would leave the other billing on
+		// its old price, so the change is refused rather than half made.
+		else if (meterItemId) throw new Error("Subscription has more than one runner-minutes line item.");
+		else meterItemId = it.id;
 	}
 	if (!flatItemId) throw new Error("Subscription has no plan line item.");
 	const trialing = sub.status === "trialing";

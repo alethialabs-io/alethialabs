@@ -21,10 +21,15 @@
 //     in every currency: lib/billing/stripe-tax-behavior.ts says why). A price is immutable, so a price
 //     that differs is REPLACED: a new one takes the lookup key and the old one is archived. Existing
 //     subscriptions keep the old price.
-//   • Every price on a managed product, current or archived, tagged with the line it sells
-//     (`metadata.alethia_line`, the product's tag) and its catalog version (`metadata.alethia_catalog_version`).
-//     The console places a subscription by that tag (lib/billing/price-line.ts), so a subscription on an
-//     earlier price is never misread. Metadata is editable on a price, so a missing tag is added in place.
+//   • Every price on a managed product (active or archived product, active or archived price) tagged with
+//     the line it sells (`metadata.alethia_line`, the product's tag) and its catalog version
+//     (`metadata.alethia_catalog_version`). The console places a subscription on a price the env does not
+//     name by that tag (lib/billing/price-line.ts), so a subscription on an earlier price is never
+//     misread. Metadata is editable on a price, so a missing tag is added in place, but ONLY to a price
+//     this tool created (its nickname starts with the product's name). A price with a different tag, or an
+//     untagged price this tool did not create, is a blocking error for a person to decide: this tool never
+//     overwrites a tag and never guesses what a hand-made price sells. `alethia_line=unmanaged` marks a
+//     price that is not a catalog line (a custom Enterprise price on the Pro product); it is left alone.
 //   • The runner-minutes Billing Meter (`alethia_runner_minutes`).
 //   • Stripe Tax ON: tax settings with the head office from LEGAL_ENTITY, the default tax code and the
 //     `exclusive` default behaviour, and a status of `active`.
@@ -76,6 +81,7 @@ import {
 	PRICE_LINE_METADATA_KEY,
 	PRICE_LINES,
 	type PriceLine,
+	UNMANAGED_PRICE_LINE,
 } from "../lib/billing/price-line";
 import { TAX_BEHAVIOR_BY_CURRENCY } from "../lib/billing/stripe-tax-behavior";
 
@@ -471,6 +477,7 @@ export interface PriceView {
 	tiers?: TierView[];
 	currency_options?: { [currency: string]: { unit_amount: number | null; tax_behavior: string | null } };
 	metadata: Record<string, string>;
+	nickname?: string | null;
 }
 
 /** The meter fields compared. */
@@ -671,7 +678,7 @@ export interface Observed {
 	meter: MeterView | null;
 	/** The price holding each lookup key (active or not), or null. */
 	prices: Map<string, PriceView | null>;
-	/** Every price, active or archived, on each managed product, by the product's tag. */
+	/** Every price, active or archived, on every product (active or archived) carrying a managed tag, by that tag. */
 	productPrices: Map<string, PriceView[]>;
 	tax: TaxSettingsView;
 	/** The account's registrations that are active or scheduled (not expired). */
@@ -720,17 +727,25 @@ export async function readState(client: StripeClient, webhookUrl: string | undef
 		prices.set(desired.lookupKey, found.data[0] ?? null);
 	}
 
-	// Archived prices too: a subscription sold on a price that was later replaced still bills on it.
+	// Archived prices too: a subscription sold on a price that was later replaced still bills on it. Stripe
+	// lists only ACTIVE prices when `active` is omitted (docs.stripe.com/api/prices/list), so both states are
+	// listed explicitly. Archived products are read as well: a product re-created or archived by hand can
+	// still hold the price a subscription bills on.
+	const archivedProducts = await listAll((after) =>
+		client.products.list({ active: false, limit: 100, ...(after ? { starting_after: after } : {}) }),
+	);
 	const productPrices = new Map<string, PriceView[]>();
-	for (const [tag, list] of products) {
-		const product = list[0];
-		if (!product || list.length !== 1) continue;
-		productPrices.set(
-			tag,
-			await listAll((after) =>
-				client.prices.list({ product: product.id, limit: 100, ...(after ? { starting_after: after } : {}) }),
-			),
-		);
+	for (const product of [...allProducts, ...archivedProducts]) {
+		const tag = product.metadata.alethia;
+		if (!tag) continue;
+		const byId = new Map((productPrices.get(tag) ?? []).map((p) => [p.id, p]));
+		for (const active of [true, false]) {
+			const page = await listAll((after) =>
+				client.prices.list({ product: product.id, active, limit: 100, ...(after ? { starting_after: after } : {}) }),
+			);
+			for (const p of page) byId.set(p.id, p);
+		}
+		productPrices.set(tag, [...byId.values()]);
 	}
 
 	const tax = await client.tax.settings.retrieve();
@@ -896,9 +911,18 @@ export function priceTag(line: PriceLine): { [key: string]: string } {
 }
 
 /**
- * The metadata a price on the product tagged `line` lacks (empty when it is tagged). A wrong line is
- * corrected to the product's; a catalog version already present is kept, because it records what the price
- * was created for.
+ * Whether this tool created `p`: every price it creates is named `<product name> — …` (DESIRED_PRICES'
+ * nicknames). Only such a price is tagged without a person; a hand-made price on a catalog product (a
+ * custom Enterprise price, say) is not assumed to sell the product's line.
+ */
+export function createdByThisTool(p: PriceView, product: DesiredProduct): boolean {
+	return (p.nickname ?? "").startsWith(`${product.name} — `);
+}
+
+/**
+ * The metadata a price on the product tagged `line` lacks (empty when it is tagged). Called only for a
+ * price whose line is absent or already `line` (a different tag is a blocking error, never overwritten); a
+ * catalog version already present is kept, because it records what the price was created for.
  */
 export function priceTagDrift(p: PriceView, line: PriceLine): { [key: string]: string } {
 	const out: { [key: string]: string } = {};
@@ -1142,9 +1166,28 @@ export function computePlan(obs: Observed): Plan {
 
 	for (const [tag, list] of obs.productPrices) {
 		const line = PRICE_LINES.find((l) => l === tag);
-		if (!line) continue;
+		const product = DESIRED_PRODUCTS.find((d) => d.tag === tag);
+		if (!line || !product) continue;
 		let tagged = 0;
 		for (const p of list) {
+			const label = `price ${p.id}${p.active ? "" : " (archived)"} on product ${tag}`;
+			const has = p.metadata[PRICE_LINE_METADATA_KEY];
+			if (has === UNMANAGED_PRICE_LINE) {
+				plan.ok.push(`${label} marked ${PRICE_LINE_METADATA_KEY}=${UNMANAGED_PRICE_LINE}; left alone`);
+				continue;
+			}
+			if (has && has !== line) {
+				plan.errors.push(
+					`${label} carries ${PRICE_LINE_METADATA_KEY}=${show(has)}, not "${line}". This tool never overwrites a tag: check which plan the price sells and correct it by hand (${PRICE_LINE_METADATA_KEY}=${UNMANAGED_PRICE_LINE} if it is not a catalog line).`,
+				);
+				continue;
+			}
+			if (!has && !createdByThisTool(p, product)) {
+				plan.errors.push(
+					`${label} has no ${PRICE_LINE_METADATA_KEY} and was not created by this tool (nickname ${show(p.nickname)}). Check which plan it sells, then set ${PRICE_LINE_METADATA_KEY}=${line} (or ${UNMANAGED_PRICE_LINE}) on it by hand.`,
+				);
+				continue;
+			}
 			const missing = priceTagDrift(p, line);
 			if (Object.keys(missing).length === 0) {
 				tagged += 1;

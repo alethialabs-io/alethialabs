@@ -798,12 +798,39 @@ describeIfDb("billing sync: a subscription on an earlier price keeps its plan", 
 			subscription({ id: y, orgId: org, status: "active", seats: 9, priceId: "price_it_pro_previous" }),
 			at(2),
 		);
-		expect(outcome).toBe("ignored");
+		expect(outcome).toBe("unplaced");
 		const r = await row(org);
 		expect(r?.plan).toBe("pro");
 		expect(r?.status).toBe("active");
 		expect(r?.seats).toBe(3);
 		expect(errors).toHaveBeenCalledWith(expect.stringContaining("price_it_pro_previous"));
+		errors.mockRestore();
+	});
+
+	it("a failed renewal then paid on an UNTAGGED old price strands the row; tagging plus an operator re-sync restores it", async () => {
+		const org = await freshOrg();
+		const y = subId("renewal");
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		await syncSubscriptionToBilling(subscription({ id: y, orgId: org, status: "active", seats: 2 }), at(1));
+		// The env moved on to a new price; this subscription stays on the old, untagged one.
+		const old = { priceId: "price_it_pro_previous", seats: 2 } as const;
+		// The renewal fails: past_due is not a paid plan, so the row reads community (as for any price).
+		await syncSubscriptionToBilling(subscription({ id: y, orgId: org, status: "past_due", ...old }), at(2));
+		expect((await row(org))?.plan).toBe("community");
+		// The retry succeeds: active on a price nobody can place, so nothing is written.
+		expect(await syncSubscriptionToBilling(subscription({ id: y, orgId: org, status: "active", ...old }), at(3))).toBe(
+			"unplaced",
+		);
+		expect((await row(org))?.status).toBe("past_due");
+		// The operator tags the price and runs billing:resync, which syncs the live read with NO event time.
+		const outcome = await syncSubscriptionToBilling(
+			subscription({ id: y, orgId: org, status: "active", ...old, priceMetadata: { alethia_line: "pro" } }),
+		);
+		expect(outcome).toBe("applied");
+		const r = await row(org);
+		expect(r?.plan).toBe("pro");
+		expect(r?.status).toBe("active");
+		expect(r?.stripeSubscriptionId).toBe(y);
 		errors.mockRestore();
 	});
 
