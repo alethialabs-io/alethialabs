@@ -1,5 +1,11 @@
 # @repo/privacy
 
+## 0.1.5
+
+### Patch Changes
+
+- 8bc382e: The consent banner's and sheet's headings use the `font-grotesk` display role instead of naming `--font-space-grotesk`, so they follow the app's display face: Space Grotesk on the site and in the docs, as before, and IBM Plex Sans in the console.
+
 ## 0.1.4
 
 ### Patch Changes
