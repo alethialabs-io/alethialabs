@@ -12,12 +12,11 @@
 // What happens is said as it is: a console deploy waits for no approval, so none is promised.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
 import { Input } from "@repo/ui/input";
 import { SegmentedControl } from "@repo/ui/segmented-control";
-import { StatusBadge } from "@repo/ui/status-badge";
 import { Textarea } from "@repo/ui/textarea";
 import { cn } from "@repo/ui/utils";
 import { useParams } from "next/navigation";
@@ -45,6 +44,7 @@ import {
 	GROUP_LABEL,
 	useCheckName,
 } from "./evidence-dialog";
+import { isStopVerdict } from "../evidence-derive";
 import { WindowEmpty } from "./window-states";
 
 /** A `datetime-local` value (local wall time, minutes) for `ms`. */
@@ -95,7 +95,7 @@ export function ExceptionNew({
 	const lengthLabelId = useId();
 	const [refusal, setRefusal] = useState<string | null>(null);
 
-	const attempt = row.verify && row.verify.verdict === "fail" ? row.verify : null;
+	const attempt = row.verify && isStopVerdict(row.verify) ? row.verify : null;
 	const failing = attempt ? attempt.report.controls.filter((c) => c.status === "fail") : [];
 	const presets = presetsWithin(capHours);
 	const form = useForm<FormValues>({
@@ -140,7 +140,7 @@ export function ExceptionNew({
 				? resolveExceptionEnd({ endsAt: new Date(customEnd).toISOString() }, { now: new Date(), capHours })
 				: null
 			: resolveExceptionEnd({ hours: Number(length) }, { now: new Date(), capHours });
-	const endLabel = preview?.ok ? formatDate(preview.endsAt.toISOString(), "datetime", zone, locale) : null;
+	const endLabel = preview?.ok ? formatRecentDate(preview.endsAt.toISOString(), "datetime", undefined, zone, locale) : null;
 	const presetLabel = (h: number) =>
 		h === 24 ? t("preset.24") : h === 72 ? t("preset.72") : h === 168 ? t("preset.168") : t("capHours", { count: h });
 	const capLabel = capHours % 24 === 0 ? t("capDays", { count: capHours / 24 }) : t("capHours", { count: capHours });
@@ -152,7 +152,6 @@ export function ExceptionNew({
 				provider={row.provider}
 				title={t("title")}
 				scope={scope}
-				status={<StatusBadge status="failed" tier="failed" label={t("badgeFailed")} />}
 			/>
 			<form
 				className="flex min-h-0 flex-1 flex-col"
@@ -193,7 +192,7 @@ export function ExceptionNew({
 												/>
 												<label htmlFor={boxId} className="min-w-0 flex-1">
 													<span className="block text-ui-md text-text-primary">
-														{checkName(c.id)} <span className="font-mono text-ui-sm text-text-tertiary">{c.id}</span>
+														{checkName(c.id, c.title)} <span className="font-mono text-ui-sm text-text-tertiary">{c.id}</span>
 													</span>
 													{finding ? (
 														<span className="mt-0.5 block text-ui-sm text-text-secondary">

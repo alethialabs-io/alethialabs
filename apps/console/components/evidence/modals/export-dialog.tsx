@@ -8,7 +8,7 @@
 // and bounded on the server; when it is ready the body is replaced by one file card and Download.
 // The summary sheet (the grid as a PDF) is a later step and is not promised here.
 
-import { formatBytes, formatDate } from "@repo/format";
+import { formatBytes, formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { cn } from "@repo/ui/utils";
 import { FileArchive } from "lucide-react";
@@ -73,7 +73,7 @@ export function ExportDialog({
 								{formatBytes(ready.sizeBytes)}
 							</p>
 							<p className="mt-1 text-ui-sm text-text-secondary">
-								{t("readyExpires", { when: formatDate(ready.expiresAt, "datetime", zone, locale) })}
+								{t("readyExpires", { when: formatRecentDate(ready.expiresAt, "datetime", undefined, zone, locale) })}
 							</p>
 						</div>
 					</div>

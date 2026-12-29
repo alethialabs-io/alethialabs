@@ -4,6 +4,8 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { makeIds, uuidv5 } from "@/lib/seed/ids";
+import { platformSigningKey } from "@/lib/evidence/platform-key";
+import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import { signReceipt } from "@/lib/seed/receipt-sign";
 import type { VerifyReceiptBody } from "@/types/jsonb.types";
 
@@ -72,5 +74,25 @@ describe("signReceipt", () => {
 		expect(r1.signature).toBeTruthy();
 		// Deterministic — same body + key ⇒ identical signature.
 		expect(r1.signature).toBe(r2.signature);
+	});
+
+	it("carries its public key, so the Evidence page verifies it as signed with the platform key (EVI-1)", () => {
+		const priv = generateKeyPairSync("ed25519").privateKey;
+		const jwk = priv.export({ format: "jwk" }) as { d: string; x: string };
+		process.env.ALETHIA_RECEIPT_SIGNING_KEY = Buffer.concat([
+			Buffer.from(jwk.d, "base64url"),
+			Buffer.from(jwk.x, "base64url"),
+		]).toString("base64");
+
+		const r = signReceipt(sampleBody());
+		const platform = platformSigningKey();
+		expect(r.public_key).toBe(platform?.publicKey);
+		expect(r.key_id).toBe(platform?.keyId);
+		const trusted = platform ? [{ key_id: platform.keyId, public_key: platform.publicKey, source: "platform" }] : [];
+		const verdict = verifyReceiptSignature(r, trusted);
+		expect(verdict).toMatchObject({ verified: true, trust: "platform" });
+		// Without the embedded key the same receipt reads as altered: the verifier is not loosened.
+		const { public_key: _dropped, ...stripped } = r;
+		expect(verifyReceiptSignature(stripped, trusted).verified).toBe(false);
 	});
 });

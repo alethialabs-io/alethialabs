@@ -222,11 +222,15 @@ export function WindowNote({ children }: { children: ReactNode }) {
 	);
 }
 
-/** The plain name of a check for a control id (en + bg, `evidence.checks`), or the id when unknown. */
-export function useCheckName(): (controlId: string) => string {
+/**
+ * The plain name of a check for a control id (en + bg, `evidence.checks`). A control the name map does
+ * not know reads by the title the report gave it, and only by its bare id when it has none: an id is
+ * what the catalog calls it, not what a person does.
+ */
+export function useCheckName(): (controlId: string, title?: string) => string {
 	const t = useTranslations("evidence.checks");
-	return (controlId) => {
+	return (controlId, title) => {
 		const key = checkKey(controlId);
-		return key ? t(`${key}.name`) : controlId;
+		return key ? t(`${key}.name`) : title?.trim() || controlId;
 	};
 }

@@ -24,10 +24,11 @@
 
 import { ORPCError } from "@orpc/client";
 import { FilterEmpty } from "@repo/ui/filter-bar";
+import { Button } from "@repo/ui/button";
 import { ListToolbar } from "@repo/ui/list-toolbar";
 import { RegionError } from "@repo/ui/region-error";
 import { cn } from "@repo/ui/utils";
-import { Activity, Cloud, FolderGit2 } from "lucide-react";
+import { Activity, Cloud, FolderGit2, PackageOpen } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ListFooter } from "@/components/list/list-footer";
@@ -165,6 +166,16 @@ export function EvidenceClient() {
 					},
 				]}
 				reset={{ count: activeFilters, onReset: reset }}
+				// The page's one export (SPEC §1): every environment you can see, as of today. The ⋯ menu
+				// offers the open environment alone as a scope of the same window.
+				actions={
+					selected ? (
+						<Button variant="outline" size="sm" onClick={() => open("export", { scope: "all" })}>
+							<PackageOpen aria-hidden />
+							{t("exportProof")}
+						</Button>
+					) : null
+				}
 			/>
 
 			{isError ? (

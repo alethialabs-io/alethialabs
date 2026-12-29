@@ -124,7 +124,15 @@ describeIfDb("the demo seed's approvals", () => {
 	it("keeps every waiting request bound to its environment's current plan", async () => {
 		const waiting = [...(await inbox("mine")).rows, ...(await inbox("others")).rows].filter((r) => r.kind === "approval");
 		expect(waiting.map((r) => r.id).sort()).toEqual(
-			[id("approval:destroy-dev"), id("approval:checkout-rollout"), id("approval:prod-read-replica"), id("approval:storefront-tls")].sort(),
+			[
+				id("approval:destroy-dev"),
+				id("approval:checkout-rollout"),
+				id("approval:prod-read-replica"),
+				id("approval:storefront-tls"),
+				id("approval:data-prod-agent-blocked"),
+				id("approval:data-staging-expiring"),
+				id("approval:storefront-release"),
+			].sort(),
 		);
 		expect(waiting.every((r) => r.status === "pending")).toBe(true);
 	});
@@ -132,10 +140,13 @@ describeIfDb("the demo seed's approvals", () => {
 	it("lists the used, denied and expired requests as decided, the used one with its run", async () => {
 		const page = await inbox("decided");
 		const rows = approvals(page.rows);
+		// Newest request first: the two used ones were asked when the applies in force were planned
+		// (lib/seed/evidence.ts), two and three days ago.
 		expect(page.rows.filter((r) => r.kind === "approval").map((r) => r.id)).toEqual([
 			id("approval:data-prod-denied"),
-			id("approval:staging-deploy-used"),
 			id("approval:dev-expired"),
+			id("approval:prod-deploy-used"),
+			id("approval:staging-deploy-used"),
 		]);
 		expect(rows.get(id("approval:staging-deploy-used"))?.outcome).toMatchObject({
 			job_id: id("job:payments-api/staging/deploy"),

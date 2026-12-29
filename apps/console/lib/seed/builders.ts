@@ -7,7 +7,6 @@ import { signedJob } from "@/lib/db/signed-job";
 import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
 import type { Db } from "@/lib/db";
 import {
-	alerts,
 	auditLog,
 	cloudIdentities,
 	environmentCost,
@@ -52,9 +51,10 @@ import {
 	deployLog,
 	planLog,
 	planSha,
-	receipt,
-	verifyReport,
+	stoppedLog,
 } from "./catalog";
+import { envEvidenceRows } from "./evidence";
+import { teardownAlerts } from "./alerts";
 import { teardownApprovals } from "./approvals";
 import { makeIds } from "./ids";
 
@@ -258,6 +258,8 @@ export async function seedProjects(
 		for (const env of p.environments) {
 			const envId = ctx.id(`project:${p.key}/env/${env.stage}`);
 			const factor = env.monthlyCost / prodCost;
+			// An environment created and never deployed has no infrastructure: no components, no deploy time.
+			const deployed = env.evidence.appliedHoursAgo !== null;
 			await db
 				.insert(projectEnvironments)
 				.values({
@@ -267,16 +269,16 @@ export async function seedProjects(
 					org_id: orgId,
 					name: env.stage,
 					stage: env.stage,
-					status: "ACTIVE",
+					status: deployed ? "ACTIVE" : "DRAFT",
 					is_default: env.isDefault,
 					region: p.region,
 					lifecycle: "persistent",
 					auto_heal: env.stage === "production",
-					deployed_config_hash: planSha(`${p.key}/${env.stage}`).slice(0, 16),
-					last_deployed_at: new Date(now.getTime() - 3 * 3600 * 1000),
+					deployed_config_hash: deployed ? planSha(`${p.key}/${env.stage}`).slice(0, 16) : undefined,
+					last_deployed_at: env.evidence.appliedHoursAgo !== null ? new Date(now.getTime() - env.evidence.appliedHoursAgo * 3600 * 1000) : undefined,
 				})
 				.onConflictDoNothing();
-			await seedComponents(ctx, p, pid, envId, factor);
+			if (deployed) await seedComponents(ctx, p, pid, envId, factor);
 			envs.push({ env, envId });
 		}
 		out.push({ project: p, projectId: pid, envs });
@@ -347,7 +349,7 @@ async function seedComponents(ctx: SeedCtx, p: ProjectSpec, projectId: string, e
 	}
 }
 
-/** Jobs (+ logs), evidence (verify_result + receipt), drift, security, cost. */
+/** Jobs (+ logs), evidence (plans, deploys, receipts, drift checks), security, cost: lib/seed/evidence.ts. */
 export async function seedJobsAndEvidence(
 	ctx: SeedCtx,
 	seeded: { project: ProjectSpec; projectId: string; envs: { env: EnvSpec; envId: string }[] }[],
@@ -355,113 +357,111 @@ export async function seedJobsAndEvidence(
 ): Promise<void> {
 	const { db, ownerId, orgId, now } = ctx;
 	const minsAgo = (m: number) => new Date(now.getTime() - m * 60 * 1000);
+	const userOf = (email: string | undefined) => (email ? ctx.id(`user:${email}`) : ownerId);
+	const managedRunner = ctx.id("runner:eu-1");
+	const selfRunner = ctx.id("runner:hetzner-1");
 
 	for (const { project: p, projectId, envs } of seeded) {
 		const provider = p.provider;
-		const runnerId = ctx.id("runner:eu-1");
-		const addCount = 30 + p.components.databases.length * 6 + p.components.caches.length * 4;
-
 		for (const { env, envId } of envs) {
-			const report = verifyReport(provider, env.verdict);
-			const evalAt = minsAgo(180).toISOString();
-			const rcpt = receipt(report, provider, `${p.key}/${env.stage}`, evalAt);
-
-			const planId = ctx.id(`job:${p.key}/${env.stage}/plan`);
-			const deployId = ctx.id(`job:${p.key}/${env.stage}/deploy`);
+			const rows = envEvidenceRows({ project: p, env, now, id: ctx.id, userOf, ownerId });
 			const snapshot = { provider, region: p.region, environment_stage: env.stage, environment_id: envId, cluster: { cluster_name: p.components.cluster.name, cluster_version: p.components.cluster.version } };
+			const base = { org_id: orgId, project_id: projectId, environment_id: envId, cloud_identity_id: connectors[provider], provider, config_snapshot: snapshot };
+			/** The timing columns of a job that ran from `start` to `done` minutes ago, on `runner`. */
+			const ran = (start: number, done: number, runner: string) => ({
+				runner_id: runner,
+				assigned_runner_id: runner,
+				created_at: minsAgo(start),
+				claimed_at: minsAgo(start),
+				started_at: minsAgo(start),
+				completed_at: minsAgo(done),
+			});
 
-			// PLAN (SUCCESS) — carries verify_result + receipt + cost.
-			await db
-				.insert(jobs)
-				.values(signedJob({
-					id: planId,
-					user_id: ownerId,
-					org_id: orgId,
-					project_id: projectId,
-					environment_id: envId,
-					cloud_identity_id: connectors[provider],
-					job_type: "PLAN",
-					provider,
-					status: "SUCCESS",
-					config_snapshot: snapshot,
-					runner_id: runnerId,
-					assigned_runner_id: runnerId,
-					// Dated with its run, not with the seed: an approval's plan is current only while
-					// nothing ran after it, and `created_at` is what decides that (lib/approvals/binding.ts).
-					created_at: minsAgo(184),
-					claimed_at: minsAgo(184),
-					started_at: minsAgo(184),
-					completed_at: minsAgo(182),
-					execution_metadata: {
-						plan_result: { add: addCount, change: 0, destroy: 0 },
-						cost_breakdown: { total_monthly: env.monthlyCost },
-						verify_result: report,
-						verify_receipt: rcpt,
-					} satisfies ExecutionMetadata,
-				}))
-				.onConflictDoNothing();
-			await insertLogs(db, planId, planLog(p, addCount));
+			for (const e of rows.earlier) {
+				await db.insert(jobs).values(signedJob({ ...base, id: e.planId, user_id: e.by, job_type: "PLAN", status: "SUCCESS", plan_sha256: e.sha, ...ran(e.minutesAgo + 14, e.minutesAgo + 12, managedRunner), execution_metadata: e.planMeta })).onConflictDoNothing();
+				await db.insert(jobs).values(signedJob({ ...base, id: e.deployId, user_id: e.by, job_type: "DEPLOY", status: "SUCCESS", plan_job_id: e.planId, plan_sha256: e.sha, ...ran(e.minutesAgo + 8, e.minutesAgo, managedRunner), execution_metadata: e.deployMeta })).onConflictDoNothing();
+			}
 
-			// DEPLOY (SUCCESS) — the latest verify per env; carries gitops + security + receipt.
-			await db
-				.insert(jobs)
-				.values(signedJob({
-					id: deployId,
-					user_id: ownerId,
-					org_id: orgId,
-					project_id: projectId,
-					environment_id: envId,
-					cloud_identity_id: connectors[provider],
-					job_type: "DEPLOY",
-					provider,
-					status: "SUCCESS",
-					config_snapshot: snapshot,
-					runner_id: runnerId,
-					assigned_runner_id: runnerId,
-					plan_job_id: planId,
-					created_at: minsAgo(180),
-					claimed_at: minsAgo(180),
-					started_at: minsAgo(180),
-					completed_at: minsAgo(168),
-					verify_override: env.waiver ? { controls: env.waiver.controls, reason: env.waiver.reason, by: DEMO.ownerEmail } : undefined,
-					execution_metadata: {
-						cluster_name: p.components.cluster.name,
-						cluster_endpoint: p.components.cluster.endpoint,
-						cluster_ready: true,
-						argocd_url: p.components.cluster.argocd_url,
-						verify_result: report,
-						verify_receipt: rcpt,
-						security_report: { critical: 0, high: env.stage === "production" ? 0 : 1, medium: 2, low: 5, report_count: 8, scanned: true },
-						addon_status: Object.fromEntries(p.components.addons.map((a) => [a.addon_id, { health: "Healthy", sync: "Synced" }])),
-						gitops_status: { mode: "gitops", apps_repo: `github.com/acme/${p.key}-gitops`, argocd_app: p.key, revision: planSha(`${p.key}/${env.stage}`).slice(0, 7), app_health: { health: "Healthy", sync: "Synced" } },
-					} satisfies ExecutionMetadata,
-				}))
-				.onConflictDoNothing();
-			await insertLogs(db, deployId, deployLog(p));
+			if (rows.plan && rows.deploy) {
+				const runner = rows.deploy.runner === "self" ? selfRunner : managedRunner;
+				const addCount = rows.plan.meta.plan_result ? planCountsOf(rows.plan.meta.plan_result) : 0;
+				// PLAN (SUCCESS): the plan, its verdict, its cost.
+				await db
+					.insert(jobs)
+					.values(signedJob({ ...base, id: rows.plan.id, user_id: rows.plan.by, job_type: "PLAN", status: "SUCCESS", plan_sha256: rows.plan.sha, ...ran(rows.plan.minutesAgo, rows.plan.done, runner), execution_metadata: rows.plan.meta }))
+					.onConflictDoNothing();
+				await insertLogs(db, rows.plan.id, planLog(p, addCount, minsAgo(rows.plan.minutesAgo)));
 
-			// Day-2 posture rows.
-			await db
-				.insert(environmentDrift)
-				.values({ project_id: projectId, environment_id: envId, in_sync: env.drifted === 0, drifted: env.drifted, details: env.drifted > 0 ? Array.from({ length: env.drifted }, (_, i) => ({ address: `module.cluster.node[${i}]`, type: "kubernetes_node", kind: "modified" })) : [], scanned_at: minsAgo(30) })
-				.onConflictDoNothing();
-			await db
-				.insert(environmentSecurity)
-				.values({ project_id: projectId, environment_id: envId, critical: 0, high: env.stage === "production" ? 0 : 1, medium: 2, low: 5, report_count: 8, scanned: true, scanned_at: minsAgo(168) })
-				.onConflictDoNothing();
-			const resources: CostResourceLine[] = [
-				{ address: "module.cluster", resourceType: "kubernetes_cluster", monthlyCost: Math.round(env.monthlyCost * 0.55) },
-				...p.components.databases.map((d) => ({ address: `module.database.${d.name}`, resourceType: d.engine, monthlyCost: Math.round(d.cost * (env.monthlyCost / (p.environments[0].monthlyCost || 1))) })),
-			];
-			await db.insert(environmentCost).values({ project_id: projectId, environment_id: envId, plan_job_id: planId, total_monthly: env.monthlyCost, currency: "USD", resources, captured_at: minsAgo(182) }).onConflictDoNothing();
+				// DEPLOY (SUCCESS): the apply in force, with its receipt, cluster, gitops and security facts.
+				await db
+					.insert(jobs)
+					.values(
+						signedJob({
+							...base,
+							id: rows.deploy.id,
+							user_id: rows.deploy.by,
+							job_type: "DEPLOY",
+							status: "SUCCESS",
+							plan_job_id: rows.plan.id,
+							plan_sha256: rows.deploy.sha,
+							verify_override: rows.deploy.override ?? undefined,
+							...ran(rows.deploy.minutesAgo, rows.deploy.done, runner),
+							execution_metadata: {
+								...rows.deploy.meta,
+								cluster_name: p.components.cluster.name,
+								cluster_endpoint: p.components.cluster.endpoint,
+								cluster_ready: true,
+								argocd_url: p.components.cluster.argocd_url,
+								security_report: { critical: 0, high: env.stage === "production" ? 0 : 1, medium: 2, low: 5, report_count: 8, scanned: true },
+								addon_status: Object.fromEntries(p.components.addons.map((a) => [a.addon_id, { health: "Healthy", sync: "Synced" }])),
+								gitops_status: { mode: "gitops", apps_repo: `github.com/acme/${p.key}-gitops`, argocd_app: p.key, revision: planSha(`${p.key}/${env.stage}`).slice(0, 7), app_health: { health: "Healthy", sync: "Synced" } },
+							} satisfies ExecutionMetadata,
+						}),
+					)
+					.onConflictDoNothing();
+				await insertLogs(
+					db,
+					rows.deploy.id,
+					deployLog(p, rows.deploy.runner === "self" ? "demo-runner-hetzner-1" : "demo-runner-eu-1", !env.evidence.unsigned, minsAgo(rows.deploy.minutesAgo)),
+				);
+
+				await db
+					.insert(environmentSecurity)
+					.values({ project_id: projectId, environment_id: envId, critical: 0, high: env.stage === "production" ? 0 : 1, medium: 2, low: 5, report_count: 8, scanned: true, scanned_at: minsAgo(rows.deploy.done) })
+					.onConflictDoNothing();
+				const resources: CostResourceLine[] = [
+					{ address: "module.cluster", resourceType: "kubernetes_cluster", monthlyCost: Math.round(env.monthlyCost * 0.55) },
+					...p.components.databases.map((d) => ({ address: `module.database.${d.name}`, resourceType: d.engine, monthlyCost: Math.round(d.cost * (env.monthlyCost / (p.environments[0].monthlyCost || 1))) })),
+				];
+				await db.insert(environmentCost).values({ project_id: projectId, environment_id: envId, plan_job_id: rows.plan.id, total_monthly: env.monthlyCost, currency: "USD", resources, captured_at: minsAgo(rows.plan.done) }).onConflictDoNothing();
+			}
+
+			// A later deploy a check stopped before it changed anything (FAILED, no receipt).
+			if (rows.stopped) {
+				const s = rows.stopped;
+				await db
+					.insert(jobs)
+					.values(signedJob({ ...base, id: s.id, user_id: s.by, job_type: "DEPLOY", status: "FAILED", error_message: s.error, ...ran(s.minutesAgo, s.minutesAgo - 3, managedRunner), execution_metadata: s.meta }))
+					.onConflictDoNothing();
+				await insertLogs(db, s.id, stoppedLog(p, s.error, minsAgo(s.minutesAgo)));
+			}
+
+			// One drift check per cadence since the apply, and the posture the newest one wrote.
+			for (const [i, c] of rows.drift.entries()) {
+				const posture = { in_sync: c.inSync, drifted: c.details.length, ...(c.details.length ? { details: c.details } : {}), unmanaged: 0, unmanaged_known: false, scanned_at: minsAgo(c.minutesAgo).toISOString() };
+				await db
+					.insert(jobs)
+					.values(signedJob({ ...base, id: ctx.id(`job:${p.key}/${env.stage}/drift/${i}`), user_id: ownerId, job_type: "DETECT_DRIFT", status: "SUCCESS", config_snapshot: {}, ...ran(c.minutesAgo + 2, c.minutesAgo, managedRunner), execution_metadata: { drift_posture: posture } satisfies ExecutionMetadata }))
+					.onConflictDoNothing();
+			}
+			const last = rows.drift.at(-1);
+			if (last) {
+				await db
+					.insert(environmentDrift)
+					.values({ project_id: projectId, environment_id: envId, in_sync: last.inSync, drifted: last.details.length, details: last.details, scanned_at: minsAgo(last.minutesAgo) })
+					.onConflictDoNothing();
+			}
 		}
-
-		// One drift-detection job at project level (SUCCESS) + a live-spectrum pair.
-		const defaultEnv = envs.find((e) => e.env.isDefault) ?? envs[0];
-		const driftId = ctx.id(`job:${p.key}/drift`);
-		await db
-			.insert(jobs)
-			.values(signedJob({ id: driftId, user_id: ownerId, org_id: orgId, project_id: projectId, environment_id: defaultEnv.envId, cloud_identity_id: connectors[provider], job_type: "DETECT_DRIFT", provider, status: "SUCCESS", config_snapshot: {}, runner_id: runnerId, created_at: minsAgo(32), claimed_at: minsAgo(32), started_at: minsAgo(32), completed_at: minsAgo(30), execution_metadata: { drift_posture: { in_sync: defaultEnv.env.drifted === 0, drifted: defaultEnv.env.drifted, unmanaged: 0, unmanaged_known: true, scanned_at: minsAgo(30).toISOString() } } satisfies ExecutionMetadata }))
-			.onConflictDoNothing();
 	}
 
 	// A couple of jobs in-flight/terminal across the org for the Jobs list spectrum.
@@ -478,9 +478,19 @@ export async function seedJobsAndEvidence(
 	}
 }
 
+/** How many resources a stored plan changes (every non-no-op entry), for the plan log's count line. */
+function planCountsOf(planResult: Record<string, unknown>): number {
+	const changes = Reflect.get(planResult, "resource_changes");
+	return Array.isArray(changes) ? changes.length : 0;
+}
+
 async function insertLogs(db: Db, jobId: string, lines: string[]): Promise<void> {
 	if (lines.length === 0) return;
-	await db.insert(jobLogs).values(lines.map((l) => ({ job_id: jobId, log_chunk: l, stream_type: "STDOUT" as const }))).onConflictDoNothing();
+	// The runner writes its phase markers on the SYSTEM stream (lib/jobs/log-phases.ts); the rest is the tool's output.
+	await db
+		.insert(jobLogs)
+		.values(lines.map((l) => ({ job_id: jobId, log_chunk: l, stream_type: l.startsWith("::phase ") ? ("SYSTEM" as const) : ("STDOUT" as const) })))
+		.onConflictDoNothing();
 }
 
 /** Runner releases, a mixed runner fleet, warm pools, usage sessions, fleet ledger. */
@@ -513,78 +523,11 @@ export async function seedFleet(ctx: SeedCtx): Promise<void> {
 	await db.insert(fleetActions).values({ id: f.actions[1], provider: "aws", action: "drain", runner_id: f.runners[2], count: 1, reason: "rollout to 1.9.0" }).onConflictDoNothing();
 }
 
-/**
- * Two alerts so the Alerts page has something to show: data-platform's production drift, open, and
- * a payments-api staging deploy that failed and has since resolved. An alert opens only when an event
- * matches a rule that is on (lib/alerts/emit.ts), and the seed emits no events, so without these a
- * demo org's Open now is empty however much drift or failure the seed carries. They name no rule:
- * the seed leaves the recommended rules for the person to turn on.
- */
-export async function seedAlerts(
-	ctx: SeedCtx,
-	seeded: { project: ProjectSpec; projectId: string; envs: { env: EnvSpec; envId: string }[] }[],
-): Promise<void> {
-	const { db, orgId, now } = ctx;
-	const minsAgo = (m: number) => new Date(now.getTime() - m * 60 * 1000);
-	const envOf = (key: string, stage: string) => {
-		const p = seeded.find((s) => s.project.key === key);
-		const e = p?.envs.find((x) => x.env.stage === stage);
-		return p && e ? { projectId: p.projectId, envId: e.envId } : null;
-	};
-	const drifted = envOf("data-platform", "production");
-	if (drifted) {
-		const title = "Drift on data-platform / production";
-		await db
-			.insert(alerts)
-			.values({
-				id: ctx.id("alert:drift"),
-				org_id: orgId,
-				rule_key: "demo:seed",
-				signal: "system.project.drift",
-				subject_key: `env:${drifted.envId}`,
-				project_id: drifted.projectId,
-				environment_id: drifted.envId,
-				severity: "warning",
-				status: "open",
-				title,
-				events: 2,
-				first_at: minsAgo(90),
-				last_at: minsAgo(30),
-				context: { title, summary: "2 resources changed outside Alethia.", severity: "warning", environment_stage: "production" },
-			})
-			.onConflictDoNothing();
-	}
-	const failed = envOf("payments-api", "staging");
-	if (failed) {
-		const title = "Deploy failed: payments-api / staging";
-		await db
-			.insert(alerts)
-			.values({
-				id: ctx.id("alert:deploy"),
-				org_id: orgId,
-				rule_key: "demo:seed",
-				signal: "system.deploy.failed",
-				subject_key: `env:${failed.envId}`,
-				project_id: failed.projectId,
-				environment_id: failed.envId,
-				severity: "critical",
-				status: "resolved",
-				title,
-				first_at: minsAgo(300),
-				last_at: minsAgo(300),
-				resolved_at: minsAgo(240),
-				resolved_reason: "auto",
-				context: { title, summary: "tofu apply exited 1; the next deploy succeeded.", severity: "critical", environment_stage: "staging" },
-			})
-			.onConflictDoNothing();
-	}
-}
-
 /** Deletes all data for a demo-marked org (safety: caller verifies the marker). */
 export async function teardownOrg(db: Db, orgId: string, id: (name: string) => string, slug: string): Promise<void> {
 	const f = fleetIds(id);
 	await teardownApprovals(db, orgId, slug);
-	await db.delete(alerts).where(eq(alerts.org_id, orgId));
+	await teardownAlerts(db, orgId);
 	await db.delete(jobs).where(eq(jobs.org_id, orgId)); // cascades job_logs
 	await db.delete(projects).where(eq(projects.org_id, orgId)); // cascades envs, components, drift/security/cost, audit, changes
 	await db.delete(resourceHierarchy).where(eq(resourceHierarchy.parent_id, orgId));

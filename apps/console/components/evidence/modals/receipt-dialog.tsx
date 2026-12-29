@@ -5,15 +5,16 @@
 // The Receipt window (`open=receipt`; SPEC §2.1, MODALS.md "Receipt"). Verdict first: who signed it
 // and whether the signature holds, said honestly from the server's verdict (S6) — Alethia's runner
 // key today; "not signed" is its own state with a dashed seal; a signature that does not match is
-// said plainly. Then the facts in three small groups, the auditor-only detail behind two
-// disclosures, and one action: Download receipt. No CLI text anywhere.
+// said plainly. Then the facts as one definition list in the mockup's order (what ran, applied,
+// approved, digest, checks, exception, signature, log, versions), "How to check this yourself" behind
+// one disclosure (left out when there is no signature to check), and Close + Download receipt, with
+// whether this apply is the one in force at the footer's left. No CLI text anywhere.
 
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/collapsible";
 import { notify } from "@repo/ui/notify";
-import { StatusBadge } from "@repo/ui/status-badge";
-import { ArrowUpRight, BadgeCheck, ChevronDown, Download, FileQuestion, PenLine, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, ChevronDown, Download, FileQuestion, KeyRound, PenLine, ShieldAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { saveAsFile } from "@/components/clusters/kubeconfig-download/flow";
@@ -22,6 +23,7 @@ import { useDisplayZone } from "@/components/time/relative-time";
 import { rekorEntryUrl } from "@/lib/evidence/rekor-url";
 import type { EvidenceListRow, ReceiptSignature } from "@/lib/queries/evidence-posture";
 import type { SignedReceipt } from "@/types/jsonb.types";
+import { useApprovedText, useCountsText } from "../chain/chain-words";
 import { inForceOf, shownReceipt } from "../evidence-derive";
 import { downloadReceipt } from "../receipt-download";
 import {
@@ -94,6 +96,8 @@ export function ReceiptDialog({
 	const locale = useFormatLocale();
 	const zone = useDisplayZone();
 	const checkName = useCheckName();
+	const countsText = useCountsText();
+	const approvedText = useApprovedText();
 	// The apply in force, else the latest verdict's own receipt — the one the server judged the
 	// signature of (`shownReceipt`, lib/rpc/procedures/evidence.ts), so the statement matches it.
 	const shown = historical ? { jobId: historical.jobId, receipt: historical.receipt } : shownReceipt(row);
@@ -116,10 +120,12 @@ export function ReceiptDialog({
 	const body = signed.receipt;
 	const statement = receiptStatement(signed, historical ? historical.signature : row.signature);
 	const isDeploy = historical ? true : live?.jobId === jobId;
+	/** Whether this is the apply in force, whose plan, approval and deployer the row carries. */
+	const current = isDeploy && live?.jobId === jobId;
 	const at = historical
 		? historical.at
 		: ((isDeploy ? live?.at : undefined) ?? body.evaluated_at ?? row.verify?.evaluatedAt ?? null);
-	const day = formatDate(at, "date", zone, locale);
+	const day = formatRecentDate(at, "date", undefined, zone, locale);
 	const post = body.post_apply;
 	const rekor = signed.rekor;
 	const exception = body.exception;
@@ -150,18 +156,9 @@ export function ReceiptDialog({
 		<EvidenceDialog onClose={onClose}>
 			<EvidenceDialogHeader
 				provider={row.provider}
-				title={isDeploy ? t("titleApply", { day }) : t("titlePlan", { day })}
+				title={isDeploy ? t(current ? "titleApply" : "titleApplyEarlier", { day }) : t("titlePlan", { day })}
 				scope={scope}
 				back={back}
-				status={
-					statement === "unsigned" ? (
-						<StatusBadge status="unsigned" tier="idle" label={t("badgeUnsigned")} />
-					) : statement === "altered" ? (
-						<StatusBadge status="altered" tier="failed" label={t("badgeAltered")} />
-					) : (
-						<StatusBadge status="signed" tier="active" label={t("badgeSigned")} />
-					)
-				}
 			/>
 			<EvidenceDialogBody>
 				<VerdictBand
@@ -172,30 +169,44 @@ export function ReceiptDialog({
 					chip={signed.key_id ? <MonoId value={signed.key_id} keep={14} /> : null}
 				/>
 
-				<FactGroup label={t("groupHappened")}>
+				<FactGroup>
 					<Fact term={t("ran")}>
-						{isDeploy ? t("ranDeploy") : t("ranPlan")}{" "}
-						<MonoId value={jobId} keep={4} copy={false} />
+						{current && live?.plan?.counts ? `${countsText(live.plan.counts)} · ` : ""}
+						{isDeploy ? t("ranDeploy") : t("ranPlan")} <MonoId value={jobId} keep={4} copy={false} />
 					</Fact>
-					<Fact term={t("when")}>{formatDate(at, "datetime", zone, locale)}</Fact>
-					{body.runner ? <Fact term={t("runner")}>{body.runner}</Fact> : null}
-				</FactGroup>
-
-				<FactGroup label={t("groupBinds")}>
+					<Fact term={isDeploy ? t("applied") : t("when")}>
+						{formatRecentDate(at, "datetime", undefined, zone, locale)}
+						{current && live?.appliedBy ? ` ${t("by", { name: live.appliedBy })}` : ""}
+						{body.runner ? (
+							<>
+								{" "}
+								{t("onRunner")} <code className="font-mono text-ui-sm">{body.runner}</code>
+							</>
+						) : null}
+					</Fact>
+					{current ? (
+						<Fact term={t("approved")}>
+							{live?.approval ? (
+								`${approvedText(live.approval)} ${t("boundBelow")}`
+							) : (
+								<span className="text-text-secondary">{t("notRequired")}</span>
+							)}
+						</Fact>
+					) : null}
 					<Fact term={t("digest")}>
 						<MonoId value={body.plan_sha256} keep={10} />
 					</Fact>
 					<Fact term={t("checks")}>
 						<span>
 							{t(`verdict.${body.verdict}`)}
-							{post ? ` · ${t("afterApply", { verdict: t(`verdict.${post.verdict}`) })}` : ""}
+							{post ? `; ${t("afterApply", { verdict: t(`verdictAfter.${post.verdict}`) })}` : ""}.
 						</span>{" "}
 						{/* The Checks window reads the apply in force; an earlier apply's checks are the receipt's own. */}
 						{historical && historical.jobId !== live?.jobId ? null : (
 							<button
 								type="button"
 								onClick={() => onShowChecks("before")}
-								className="ml-1 text-ui-md text-text-primary underline decoration-border-strong underline-offset-4 hover:decoration-text-primary"
+								className="text-ui-md text-text-primary underline decoration-border-strong underline-offset-4 hover:decoration-text-primary"
 							>
 								{t("showChecks")}
 							</button>
@@ -203,24 +214,25 @@ export function ReceiptDialog({
 					</Fact>
 					{exception ? (
 						<Fact term={t("exception")}>
-							<span className="block">{exception.controls.map(checkName).join(", ")}</span>
+							<span className="block">
+								{exception.controls.map((id) => checkName(id)).join(", ")}
+								{exception.expiry
+									? `, ${t("exceptionUntil", { when: formatRecentDate(exception.expiry, "datetime", undefined, zone, locale) })}`
+									: ""}
+								. {t("exceptionSealed")}
+							</span>
 							<q className="mt-1 block text-text-secondary">{exception.reason}</q>
-							{exception.expiry ? (
-								<span className="mt-1 block text-ui-sm text-text-secondary">
-									{t("exceptionEnds", { when: formatDate(exception.expiry, "datetime", zone, locale) })}
-								</span>
-							) : null}
 						</Fact>
 					) : null}
-				</FactGroup>
-
-				{rekor ? (
-					<FactGroup label={t("groupPublic")}>
+					{signed.signature ? (
+						<Fact term={t("signature")}>
+							<MonoId value={signed.signature} keep={10} />
+						</Fact>
+					) : null}
+					{rekor ? (
 						<Fact term={t("log")}>
 							{t("logEntry", { index: String(rekor.log_index) })}
-							{rekor.integrated_time
-								? `, ${formatDate(rekor.integrated_time * 1000, "datetime", zone, locale)}`
-								: ""}
+							{rekor.integrated_time ? `, ${formatRecentDate(rekor.integrated_time * 1000, "datetime", undefined, zone, locale)}` : ""}
 							.{" "}
 							<a
 								href={rekorEntryUrl(rekor.log_url, rekor.log_index)}
@@ -233,38 +245,33 @@ export function ReceiptDialog({
 								<span className="sr-only">{t("opensNewTab")}</span>
 							</a>
 						</Fact>
-					</FactGroup>
-				) : null}
+					) : null}
+					<Fact term={t("versions")}>
+						{t("versionsValue", { tofu: body.tofu_version ?? "—", catalog: body.catalog_version })}
+					</Fact>
+				</FactGroup>
 
-				<Disclosure label={t("groupDetail")}>
-					<dl className="divide-y divide-border rounded-md border border-border">
-						{signed.signature ? (
-							<Fact term={t("signature")}>
-								<MonoId value={signed.signature} keep={10} />
-							</Fact>
-						) : null}
-						<Fact term={t("versions")}>
-							{t("versionsValue", { tofu: body.tofu_version ?? "—", catalog: body.catalog_version })}
-						</Fact>
-						<Fact term={t("receiptVersion")}>{body.version}</Fact>
-					</dl>
-				</Disclosure>
-
-				<Disclosure label={t("howTitle")}>
-					<div className="space-y-2 text-ui-md leading-relaxed text-text-secondary">
-						<p>{t("how1")}</p>
-						<p>{t("how2")}</p>
-						<p>{t("how3")}</p>
+				{/* An unsigned receipt has nothing to check: the mockup leaves the section out. */}
+				{statement === "unsigned" ? null : (
+					<Disclosure label={t("howTitle")}>
+						<ol className="list-decimal space-y-2 pl-5 text-ui-md leading-relaxed text-text-secondary">
+							<li>{t("how1")}</li>
+							<li>{t("how2")}</li>
+							{rekor ? <li>{t("how3", { day })}</li> : null}
+						</ol>
 						{signed.public_key ? (
-							<Button variant="outline" size="sm" className="mt-1" onClick={downloadKey}>
-								<Download aria-hidden />
+							<Button variant="outline" size="sm" className="mt-3" onClick={downloadKey}>
+								<KeyRound aria-hidden />
 								{t("downloadKey")}
 							</Button>
 						) : null}
-					</div>
-				</Disclosure>
+					</Disclosure>
+				)}
 			</EvidenceDialogBody>
-			<EvidenceDialogFooter>
+			<EvidenceDialogFooter aside={isDeploy ? (current ? t("inForce") : t("replaced")) : null}>
+				<Button variant="ghost" onClick={onClose}>
+					{t("close")}
+				</Button>
 				<Button onClick={download}>
 					<Download aria-hidden />
 					{t("download")}
