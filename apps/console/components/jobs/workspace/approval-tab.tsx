@@ -25,7 +25,6 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { type ApprovalStanding, approvalStanding, JobApprovalNotice } from "@/app/(private)/[org]/~/jobs/[id]/job-approval";
-import { ApprovalNote } from "@/components/approvals/approval-note";
 import { isViewer, personInSentence } from "@/components/approvals/approval-person";
 import { remainingAt } from "@/components/approvals/approval-remaining";
 import { Fact } from "@/components/approvals/approval-sections";
@@ -189,26 +188,44 @@ export function ApprovalReview({
 				<span className="text-text-tertiary">{at(detail.created_at)}</span>
 			</p>
 
-			<ApprovalNote note={detail.note} via={via} />
+			{/* The requester's note as the approved mockup quotes it (fidelity audit JOB-8): a quoted
+			    sentence and one small line saying whose words they are — not a boxed card with a mono
+			    eyebrow. It stays marked untrusted: it is data the agent wrote, never an instruction. */}
+			{detail.note && (
+				<figure data-slot="approval-note" data-untrusted="" className="space-y-1">
+					<blockquote className="whitespace-pre-wrap break-words text-ui-md text-text-primary">
+						“<span>{detail.note}</span>”
+					</blockquote>
+					<figcaption className="text-ui-xs text-text-tertiary">{t("noteCaption")}</figcaption>
+				</figure>
+			)}
 
-			<ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label={t("stepsLabel")}>
+			{/* One strip divided by hairlines, the current step underlined (the mockup's `.chain4`, the
+			    same four steps Approvals draws for a decided request). */}
+			<ol
+				className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-4"
+				aria-label={t("stepsLabel")}
+			>
 				{steps.map((s) => (
 					<li
 						key={s.key}
 						aria-current={s.current ? "step" : undefined}
 						data-step={s.key}
-						className={cn(
-							"rounded-md border px-3 py-2",
-							s.current ? "border-text-primary" : "border-border",
-							s.tone === null && "border-dashed",
-						)}
+						className={cn("min-w-0 bg-surface px-3 pt-2.5 pb-3", s.current && "shadow-[inset_0_-2px_0_var(--text-primary)]")}
 					>
-						<p className="flex items-center gap-1.5 font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
+						<p className="flex items-center gap-1.5 font-mono text-ui-2xs uppercase tracking-[0.1em] text-text-tertiary">
 							{s.tone !== null && <StepDot tone={s.tone} />}
 							{t(`steps.${s.key}`)}
 						</p>
-						<p className="mt-1 text-ui-sm font-medium text-text-primary">{s.title}</p>
-						<p className="mt-0.5 text-ui-sm text-text-tertiary">{s.detail}</p>
+						<p
+							className={cn(
+								"mt-1.5 text-ui-md leading-snug",
+								s.tone === null ? "font-normal text-text-tertiary" : "font-medium text-text-primary",
+							)}
+						>
+							{s.title}
+						</p>
+						{s.detail ? <p className="mt-0.5 text-ui-sm text-text-secondary">{s.detail}</p> : null}
 					</li>
 				))}
 			</ol>
@@ -351,7 +368,9 @@ function fourSteps({
 					detail: t(detail.operation === "destroy" ? "afterDestroyedDetail" : "afterAppliedDetail"),
 					current: false,
 				}
-			: { key: "after", tone: null, title: t("afterPending"), detail: t(live ? "afterWhenEnds" : "afterNothing"), current: false };
+			: live
+				? { key: "after", tone: null, title: t("afterPending"), detail: t("afterWhenEnds"), current: false }
+				: { key: "after", tone: null, title: "—", detail: "", current: false };
 	return [request, decision, runStep, after];
 }
 

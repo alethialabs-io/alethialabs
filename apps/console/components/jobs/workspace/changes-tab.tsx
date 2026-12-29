@@ -167,7 +167,10 @@ function ApplyView({
 	const t = useTranslations("jobs.pane.changes");
 	const total = changes.resources.length;
 	const destroy = changes.operation === "destroy";
-	const state = changes.outcome === "succeeded" && total > 0 ? "all" : "partial";
+	// The sentence follows the job's STATUS, never how much data happened to be recorded: a deploy that
+	// succeeded is never "0 of 0 … so far" or "not reached" (fidelity audit JOB-3).
+	const succeeded = changes.outcome === "succeeded";
+	const state = succeeded ? (total > 0 ? "all" : "none") : "partial";
 	return (
 		<>
 			<p className="text-ui-md text-text-primary">
@@ -180,7 +183,9 @@ function ApplyView({
 			</p>
 			<FactsStrip columns={destroy ? 2 : 3}>
 				<Fact caption={destroy ? t("destroyedCaption") : t("appliedCaption")}>
-					{changes.applied === null ? (
+					{state === "none" ? (
+						<span className="text-text-secondary">{t("noneRecordedShort")}</span>
+					) : changes.applied === null ? (
 						<span className="text-text-secondary">{t("notRecorded")}</span>
 					) : (
 						<span className="tabular-nums">{t("nOfM", { n: changes.applied, m: total })}</span>
@@ -192,11 +197,14 @@ function ApplyView({
 						{t("verifyTeardown")}
 					</Fact>
 				) : (
-					<VerifyFact verification={changes.verification} phase="applied" />
+					<VerifyFact verification={changes.verification} phase="applied" succeeded={succeeded} />
 				)}
 			</FactsStrip>
 			{total === 0 ? (
-				<p className="text-ui-sm text-text-secondary">{changes.plan ? t("planEmpty") : t("planUnavailable")}</p>
+				// The lede already says nothing was recorded; the plan line says why only when it adds to that.
+				state === "none" && !changes.plan ? null : (
+					<p className="text-ui-sm text-text-secondary">{changes.plan ? t("planEmpty") : t("planUnavailable")}</p>
+				)
 			) : (
 				<ResourceGroups resources={changes.resources} beforeKnown={changes.beforeKnown} readFirst={false} />
 			)}
@@ -209,11 +217,12 @@ function ApplyView({
 function applySentence(
 	t: ReturnType<typeof useTranslations<"jobs.pane.changes">>,
 	changes: ApplyChanges,
-	state: "all" | "partial",
+	state: "all" | "none" | "partial",
 ): string {
 	const total = changes.resources.length;
 	const verb = changes.operation === "destroy" ? "destroyed" : "applied";
 	if (state === "all") return t(`allDone.${verb}`, { count: total });
+	if (state === "none") return t(`noneRecorded.${verb}`);
 	// A runner that records no per-resource progress: say what is known, never a guessed count.
 	if (changes.applied === null) return t(`notRecordedLede.${changes.outcome}`, { count: total });
 	const reason = changes.outcome === "failed" ? "beforeError" : changes.outcome === "cancelled" ? "beforeCancel" : "soFar";
@@ -292,13 +301,24 @@ function CostFact({
 }
 
 /** The verification fact; a button that scrolls to the control list when there is one. */
-function VerifyFact({ verification, phase }: { verification: ChangeVerification | null; phase: "plan" | "applied" }) {
+function VerifyFact({
+	verification,
+	phase,
+	succeeded = false,
+}: {
+	verification: ChangeVerification | null;
+	phase: "plan" | "applied";
+	/** The apply succeeded: no checks then means they were not run, not that the run never got there. */
+	succeeded?: boolean;
+}) {
 	const t = useTranslations("jobs.pane.changes");
 	const caption = phase === "applied" ? t("checkedAfterCaption") : t("verifyCaption");
 	if (!verification) {
 		return (
 			<Fact caption={caption}>
-				<span className="text-text-secondary">{phase === "applied" ? t("checkedAfterNone") : t("verifyNone")}</span>
+				<span className="text-text-secondary">
+					{phase === "applied" ? (succeeded ? t("checkedAfterNotChecked") : t("checkedAfterNone")) : t("verifyNone")}
+				</span>
 			</Fact>
 		);
 	}

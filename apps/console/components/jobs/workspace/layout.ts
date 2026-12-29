@@ -31,3 +31,16 @@ export const JOB_VIEWPORT_HEIGHT = "h-[calc(100dvh-53px)]";
  * place whatever the stream is doing.
  */
 export const JOB_LOG_STRIP = "flex h-9 shrink-0 items-center justify-between gap-4 border-b border-border/40 px-5";
+
+/**
+ * The workspace's own insets inside its full-bleed frame (the approved mockup's `.ws-host`: 20px 28px,
+ * 16px at 1024 and below): the toolbar and the card sit this far from the sidebar and the topbar.
+ */
+export const WORKSPACE_INSET_X = "px-4 lg:px-7";
+/** The inset above the first thing in the workspace: the toolbar, or the card on the page route. */
+export const WORKSPACE_INSET_TOP = "pt-4 lg:pt-5";
+/** The card's margins: the side insets, and the bottom one. */
+export const WORKSPACE_CARD_MARGIN = "mx-4 mb-4 lg:mx-7 lg:mb-5";
+
+/** The list's column inside the card: 372px at 1440, 300px at 1024 (the mockup's `.ws` grid). */
+export const WORKSPACE_LIST_WIDTH = "w-full md:w-[300px] xl:w-[372px]";

@@ -12,13 +12,14 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ChevronDown, ChevronRight, ChevronUp, Clock, Download, Pause, Play, Terminal, WrapText, X } from "lucide-react";
+import { ArrowDown, ChevronDown, ChevronRight, ChevronUp, Clock, Download, Pause, Play, Search, Terminal, WrapText, X } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { memo, type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSecondsClock } from "@/components/jobs/columns";
 import { JOB_LOG_STRIP } from "@/components/jobs/workspace/layout";
 import { SHORTCUT_JOBS_FIND } from "@/components/jobs/workspace/shortcuts";
+import { ShortcutHint } from "@/components/shell/shortcut-hint";
 import type { EventStreamState } from "@/hooks/use-event-stream";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { JobLogEntry } from "@/hooks/use-job-log-stream";
@@ -81,23 +82,24 @@ const LogBlock = memo(
 							data-line={number}
 							data-match={matches.has(number) ? "" : undefined}
 							className={cn(
-								"group flex gap-4 rounded px-2 py-0.5 transition-colors hover:bg-muted/40",
+								// The mockup's `.ln`: number and time tight on the left, no gutter before them (JOB-11).
+								"group flex pr-4 transition-colors hover:bg-muted/40",
 								matches.has(number) && "bg-muted/60",
 								current === number && "ring-1 ring-inset ring-ring",
 							)}
 						>
-							<span className="w-12 shrink-0 select-none text-right text-text-tertiary">{number}</span>
-							<span className="w-[85px] shrink-0 select-none text-text-tertiary">
+							<span className="w-[62px] shrink-0 select-none pr-3 text-right text-text-disabled">{number}</span>
+							<span className="w-[70px] shrink-0 select-none text-text-tertiary">
 								{/* The browser's timezone, so after hydration only; the span holds the width. */}
 								{hydrated ? formatDate(line.created_at, "time") : null}
 							</span>
 							<span
 								className={cn(
-									"leading-relaxed",
+									"min-w-0",
 									wrap ? "whitespace-pre-wrap break-all" : "whitespace-pre",
 									line.stream_type === "STDERR" || line.stream_type === "stderr"
 										? "text-destructive"
-										: "text-muted-foreground",
+										: "text-text-primary",
 								)}
 							>
 								{line.text}
@@ -308,24 +310,34 @@ function FindField({
 	const searching = text.trim().length >= FIND_MIN_CHARS;
 	return (
 		<div className="flex items-center gap-1" data-slot="job-log-find">
-			<Input
-				ref={inputRef}
-				value={text}
-				onChange={(e) => onText(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") {
-						e.preventDefault();
-						onStep(e.shiftKey ? -1 : 1);
-					} else if (e.key === "Escape" && text !== "") {
-						e.preventDefault();
-						e.stopPropagation();
-						onText("");
-					}
-				}}
-				placeholder={t("findPlaceholder")}
-				aria-label={t("findLabel")}
-				className="h-6 w-44 px-2 text-ui-sm"
-			/>
+			{/* The mockup's `.findbox`: a search mark, the field, and the F key that reaches it. */}
+			<div className="relative">
+				<Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-text-tertiary" aria-hidden />
+				<Input
+					ref={inputRef}
+					value={text}
+					onChange={(e) => onText(e.target.value)}
+					onKeyDown={(e) => {
+						if (e.key === "Enter") {
+							e.preventDefault();
+							onStep(e.shiftKey ? -1 : 1);
+						} else if (e.key === "Escape" && text !== "") {
+							e.preventDefault();
+							e.stopPropagation();
+							onText("");
+						}
+					}}
+					placeholder={t("findPlaceholder")}
+					aria-label={t("findLabel")}
+					aria-keyshortcuts="F"
+					className="h-7 w-[180px] pr-7 pl-7 text-ui-sm lg:w-[250px]"
+				/>
+				{text === "" && (
+					<span className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2" aria-hidden>
+						<ShortcutHint id={SHORTCUT_JOBS_FIND} />
+					</span>
+				)}
+			</div>
 			{/* Polite: the count is read when it settles, not on every keystroke. */}
 			<span aria-live="polite" className="min-w-16 tabular-nums text-text-tertiary">
 				{searching && total !== null
@@ -726,7 +738,7 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 			    find, wrap or download, no stream to watch. The empty state below says it once. */}
 			{(lines.length > 0 || active) && (
 			<div className={cn(JOB_LOG_STRIP, "gap-3 font-sans text-ui-sm text-text-tertiary")} data-slot="job-log-strip">
-				{lines.length > 0 && <span className="tabular-nums">{t("lines", { count: lines.length })}</span>}
+				{lines.length > 0 && <span className="font-mono text-ui-xs tabular-nums">{t("lines", { count: lines.length })}</span>}
 				{jobId !== undefined && lines.length > 0 && (
 					<FindField
 						text={findText}
@@ -747,15 +759,18 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 						</Button>
 					)}
 					{lines.length > 0 && (
-						<Button variant="ghost" size="xs" onClick={toggleWrap} aria-pressed={wrap}>
+						<Button variant="ghost" size="icon-xs" onClick={toggleWrap} aria-pressed={wrap} aria-label={t("wrap")} title={t("wrap")}>
 							<WrapText className="size-3.5" aria-hidden />
-							{t("wrap")}
 						</Button>
 					)}
 					{download !== null && lines.length > 0 && (
-						<Button variant="ghost" size="xs" nativeButton={false} render={<a href={download} download />}>
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							nativeButton={false}
+							render={<a href={download} download aria-label={t("download")} title={t("download")} />}
+						>
 							<Download className="size-3.5" aria-hidden />
-							{t("download")}
 						</Button>
 					)}
 				</span>
@@ -772,7 +787,7 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 					aria-live="off"
 					aria-label={t("label")}
 					className={cn(
-						"h-full overflow-y-auto p-6 pr-4 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+						"h-full overflow-y-auto bg-surface py-1.5 font-mono text-ui-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
 						!wrap && "overflow-x-auto",
 					)}
 				>

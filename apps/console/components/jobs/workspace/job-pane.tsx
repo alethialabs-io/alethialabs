@@ -22,12 +22,11 @@
 import { planEnvironmentAction } from "@/app/server/actions/canvas-writes";
 import { applyPlan, cancelJob, rerunJob } from "@/app/server/actions/jobs";
 import { JobLog } from "@/app/(private)/[org]/~/jobs/[id]/job-log";
-import { DeployWarnings, JobOutcome } from "@/app/(private)/[org]/~/jobs/[id]/job-outcome";
-import { JobRunnerLabel } from "@/app/(private)/[org]/~/jobs/[id]/job-runner";
+import { DeployWarnings } from "@/app/(private)/[org]/~/jobs/[id]/job-outcome";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { RegionRefusal } from "@/components/errors/region-refusal";
-import { ClockSlot, JOB_TYPES, JobDuration, useSecondsClock } from "@/components/jobs/columns";
+import { JOB_TYPES, useSecondsClock } from "@/components/jobs/columns";
 import { EngineVersion } from "@/components/jobs/engine-version";
 import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
 import { type JobsT, jobTypeLabel } from "@/components/jobs/jobs-facets";
@@ -41,8 +40,9 @@ import { expandLogLines } from "@/lib/jobs/log-lines";
 import { buildLogSections, type LogPhase, type LogSection, tickKindOf } from "@/lib/jobs/log-phases";
 import { RERUN_DESTROY, type RerunRoute, rerunRouteOf } from "@/lib/jobs/operation";
 import { qk } from "@/lib/query/keys";
-import { evidenceReceiptHref, projectHref } from "@/lib/routing";
+import { clusterHref, evidenceReceiptHref, projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
+import type { JobChanges } from "@/lib/jobs/changes";
 import type { JobDetail as JobDetailRow } from "@/lib/rpc/procedures/jobs";
 import { readRefusalOf } from "@/lib/rpc/refusal";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
@@ -64,7 +64,7 @@ import { Notice } from "@repo/ui/notice";
 import { RegionError } from "@repo/ui/region-error";
 import { useUiWords } from "@repo/ui/ui-words";
 import { SectionHeading } from "@repo/ui/section-heading";
-import { StatusBadge } from "@repo/ui/status-badge";
+import { ProviderIcon } from "@repo/ui/provider-icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
 import { TooltipProvider } from "@repo/ui/tooltip";
 import { useHydrated } from "@repo/ui/use-hydrated";
@@ -81,6 +81,7 @@ import {
 	Minimize2,
 	MoreHorizontal,
 	RotateCcw,
+	Server,
 	ShieldCheck,
 	XCircle,
 } from "lucide-react";
@@ -90,6 +91,7 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
 import { ShortcutHint } from "@/components/shell/shortcut-hint";
 import { ApprovalTab } from "./approval-tab";
+import { PaneMeta } from "./pane-meta";
 import { ChangesTab } from "./changes-tab";
 import { DeployDialog } from "./deploy-dialog";
 import { DetailsTab } from "./details-tab";
@@ -108,7 +110,6 @@ import {
 const TAB_SHORTCUTS = [SHORTCUT_JOBS_TAB_1, SHORTCUT_JOBS_TAB_2, SHORTCUT_JOBS_TAB_3, SHORTCUT_JOBS_TAB_4];
 import { asWorkspaceTab, useWorkspaceParams, type WorkspaceConfirm, type WorkspaceTab } from "./use-workspace-params";
 import { RelativeTime, useRelativeTime } from "@/components/time/relative-time";
-import { StartedByText } from "./job-list";
 
 /**
  * Every query key that shows a job this pane changes: the jobs reads, the shell's job list, and —
@@ -322,6 +323,9 @@ function LoadedPane({
 		if (next) chooseTab(next);
 	};
 
+	// The Changes tab's count (fidelity audit JOB-14): the tab's own read, so the two cannot disagree.
+	const changes = useQuery({ ...orpc.jobs.changes.queryOptions({ input: { id: job.id } }), enabled: tabs.includes("changes") });
+	const changeCount = changeCountOf(changes.data ?? null);
 	const info = JOB_TYPES[job.job_type];
 	const Icon = info?.icon;
 	const production = job.environment_stage === "production";
@@ -396,7 +400,7 @@ function LoadedPane({
 
 	return (
 		<Tabs value={tab} onValueChange={onTabChange} className="flex h-full min-h-0 flex-col gap-0" data-slot="job-pane">
-			<header className="shrink-0 border-b border-border/40 px-5 pt-3">
+			<header className="shrink-0 border-b border-border/40 px-[18px] pt-3.5">
 				<div className="flex items-start gap-3">
 					<Button
 						variant="ghost"
@@ -407,23 +411,26 @@ function LoadedPane({
 					>
 						<ArrowLeft className="size-4" />
 					</Button>
-					<div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 pt-1 text-ui-lg">
-						{Icon && <Icon className="size-4 shrink-0 self-center text-text-tertiary" aria-hidden />}
-						<span className="font-medium text-text-primary">
+					{/* The mockup's `.pn-h` first line (fidelity audit JOB-13): the type, the cloud's mark, the
+					    project in full ink and the environment in mono, and the production pill. */}
+					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 pt-1">
+						{Icon && <Icon className="size-4 shrink-0 text-text-secondary" aria-hidden />}
+						<span className="text-ui-lg font-medium text-text-primary">
 							{jobTypeLabel(tJobs, job.job_type)}
 							{job.destroy_plan && <span className="font-normal text-text-tertiary"> {t("destroySuffix")}</span>}
 						</span>
+						{job.provider && <ProviderIcon provider={job.provider} size={14} decorative className="shrink-0" />}
 						{job.project_slug && (
-							<span className="min-w-0 truncate text-text-secondary">
-								<Link href={projectHref(org, job.project_slug)} className="underline-offset-4 hover:underline">
+							<span className="min-w-0 truncate text-ui-md">
+								<Link href={projectHref(org, job.project_slug)} className="text-text-primary underline-offset-4 hover:underline">
 									{job.project_name ?? job.project_slug}
 								</Link>
 								{job.environment_name && (
 									<>
-										{" / "}
+										<span className="text-text-tertiary">{" / "}</span>
 										<Link
 											href={`/${org}/${job.project_slug}/environments`}
-											className="underline-offset-4 hover:underline"
+											className="font-mono text-ui-sm text-text-secondary underline-offset-4 hover:underline"
 										>
 											{job.environment_name}
 										</Link>
@@ -433,7 +440,7 @@ function LoadedPane({
 						)}
 						{production && (
 							<span
-								className="shrink-0 rounded-sm border border-border px-1 font-mono text-ui-3xs uppercase tracking-wider text-text-tertiary max-lg:hidden"
+								className="shrink-0 rounded-[2px] border border-border-strong px-1 font-mono text-ui-3xs uppercase leading-[14px] tracking-wider text-text-secondary"
 								title={t("prodTitle")}
 							>
 								{tJobs("list.prod")}
@@ -479,7 +486,7 @@ function LoadedPane({
 										<Braces className="size-3.5" />
 										{t("viewInputs")}
 									</DropdownMenuItem>
-									{(menuReplan || job.job_type === "DESTROY" || hasReceipt(pane) || job.project_slug) && <DropdownMenuSeparator />}
+									{(menuReplan || job.job_type === "DESTROY" || hasReceipt(pane) || job.project_slug || job.cluster_id) && <DropdownMenuSeparator />}
 									{menuReplan && (
 										<DropdownMenuItem
 											disabledReason={job.can.rerun ? null : MANAGE_DENIED_REASON}
@@ -501,6 +508,14 @@ function LoadedPane({
 											{t("openEvidence")}
 										</DropdownMenuItem>
 									)}
+									{/* What a deploy produced is reached from here, not from a box under its changes (the approved
+									    mockup has none; fidelity audit JOB-17). */}
+									{job.job_type === "DEPLOY" && job.status === "SUCCESS" && job.cluster_id && (
+										<DropdownMenuItem onSelect={() => router.push(clusterHref(org, job.cluster_id ?? ""))}>
+											<Server className="size-3.5" />
+											{t("openCluster")}
+										</DropdownMenuItem>
+									)}
 									{job.project_slug && (
 										<DropdownMenuItem onSelect={() => router.push(projectHref(org, job.project_slug ?? ""))}>
 											<FolderOpen className="size-3.5" />
@@ -513,29 +528,9 @@ function LoadedPane({
 					</TooltipProvider>
 				</div>
 
-				{/* The state, who started it and when — the breadcrumb carries none of these. */}
-				<div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-text-secondary">
-					<StatusBadge status={job.status} />
-					<JobDuration job={job} detail />
-					<span aria-hidden>·</span>
-					<span>
-						<StartedByText job={job} authorLabel={authorLabel} />
-					</span>
-					{job.runner_id && (
-						<>
-							<span aria-hidden>·</span>
-							<JobRunnerLabel runnerId={job.runner_id} runner={job.runner} />
-						</>
-					)}
-					{job.created_at && (
-						<>
-							<span aria-hidden>·</span>
-							<RelativeTime at={job.created_at} />
-						</>
-					)}
-					{/* The short id: the anchor that says this is THAT job, as the list's links do. */}
-					<span className="font-mono text-ui-xs text-text-tertiary">{job.id.slice(0, 8)}</span>
-				</div>
+				{/* The state, who it is for and when — the breadcrumb carries none of these, and the runner and
+				    the id are the Details tab's (fidelity audit JOB-2). */}
+				<PaneMeta job={job} waiting={isWaiting(pane, at)} now={now} authorLabel={authorLabel} />
 				{onRetryAuthors && (
 					<Notice tone="problem" className="mt-2" action={{ label: uiWords.tryAgain, onSelect: onRetryAuthors }}>
 						{t("authorsFailed")}
@@ -552,6 +547,11 @@ function LoadedPane({
 									className="flex-none px-2.5 text-ui-md"
 								>
 									{t(`tabs.${key}`)}
+									{key === "changes" && changeCount !== null && (
+										<span className="font-mono text-ui-2xs text-text-tertiary" data-slot="tab-count">
+											{changeCount}
+										</span>
+									)}
 									{key === "approval" && isWaiting(pane, at) && (
 										<span className="size-1.5 rounded-full bg-foreground" role="img" aria-label={t("waiting")} />
 									)}
@@ -576,7 +576,6 @@ function LoadedPane({
 						jobHref={jobHref}
 						selfHostedRunner={job.runner?.operator === "self"}
 						onReplan={driftPlan ? () => onConfirm("replan") : undefined}
-						footer={job.job_type === "DEPLOY" && job.status === "SUCCESS" ? <DeployProduced job={job} org={org} /> : undefined}
 					/>
 				</TabsContent>
 				<TabsContent value="log" className="flex min-h-0 flex-col" data-jobs-reading="">
@@ -834,17 +833,6 @@ function LiveVerdict({
 	);
 }
 
-/** What a successful deploy produced: the cluster, the receipt, the board (under its changes). */
-function DeployProduced({ job, org }: { job: JobDetailRow; org: string }) {
-	return (
-		<JobOutcome
-			job={{ job_type: job.job_type, status: job.status, execution_metadata: job.execution_metadata }}
-			target={{ org, projectSlug: job.project_slug, environmentId: job.environment_id, clusterId: job.cluster_id }}
-			selfHostedRunner={job.runner?.operator === "self"}
-		/>
-	);
-}
-
 /** What a mid-apply cancel leaves behind, and — in production — the acknowledgement it asks for. */
 function CancelApplyFacts({
 	job,
@@ -927,4 +915,11 @@ function ReplanFacts({ job, designSince }: { job: JobDetailRow; designSince: { w
 			)}
 		</dl>
 	);
+}
+
+/** How many resources the Changes tab lists, for its tab label; null when it lists none or has not read. */
+function changeCountOf(changes: JobChanges | null): number | null {
+	if (changes === null) return null;
+	const n = changes.kind === "drift" ? changes.drifted.length : changes.resources.length;
+	return n > 0 ? n : null;
 }

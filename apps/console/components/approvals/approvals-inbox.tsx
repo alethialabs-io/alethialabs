@@ -43,7 +43,7 @@ import {
 	SHORTCUT_APPROVALS_APPROVE,
 	SHORTCUT_APPROVALS_COPY,
 	SHORTCUT_APPROVALS_DENY,
-	SHORTCUT_APPROVALS_HELP,
+	SHORTCUT_LIST_HELP,
 	SHORTCUT_LIST_NEXT,
 	SHORTCUT_LIST_PREVIOUS,
 } from "@/lib/shortcuts/registry";
@@ -211,7 +211,7 @@ export function ApprovalsInbox() {
 	useShortcut(SHORTCUT_APPROVALS_APPROVE, () => decisionRef.current?.approve());
 	useShortcut(SHORTCUT_APPROVALS_DENY, () => decisionRef.current?.deny());
 	useShortcut(SHORTCUT_APPROVALS_COPY, () => copyRef.current?.copy());
-	useShortcut(SHORTCUT_APPROVALS_HELP, () => setKeysOpen(true));
+	useShortcut(SHORTCUT_LIST_HELP, () => setKeysOpen(true));
 
 	const firstPageFailed = list.query.isError && list.query.data === undefined;
 	const refusal = firstPageFailed ? readRefusalOf(list.query.error) : null;

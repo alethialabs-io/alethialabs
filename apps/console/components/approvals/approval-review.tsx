@@ -35,7 +35,7 @@ import {
 	SHORTCUT_APPROVALS_APPROVE,
 	SHORTCUT_APPROVALS_COPY,
 	SHORTCUT_APPROVALS_DENY,
-	SHORTCUT_APPROVALS_HELP,
+	SHORTCUT_LIST_HELP,
 } from "@/lib/shortcuts/registry";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { RacedNotice } from "./access-change-pane";
@@ -129,7 +129,7 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 	useShortcut(SHORTCUT_APPROVALS_APPROVE, () => decisionRef.current?.approve());
 	useShortcut(SHORTCUT_APPROVALS_DENY, () => decisionRef.current?.deny());
 	useShortcut(SHORTCUT_APPROVALS_COPY, () => copyRef.current?.copy());
-	useShortcut(SHORTCUT_APPROVALS_HELP, () => setKeysOpen(true));
+	useShortcut(SHORTCUT_LIST_HELP, () => setKeysOpen(true));
 
 	return (
 		<div className={cn("space-y-4", APPROVAL_REVIEW_MEASURE)} data-testid="approval-review" data-status={approval.status}>

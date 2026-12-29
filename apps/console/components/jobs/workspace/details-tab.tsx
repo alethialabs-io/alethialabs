@@ -20,6 +20,8 @@ import { useHydrated } from "@repo/ui/use-hydrated";
 import { useUiWords } from "@repo/ui/ui-words";
 import { cn } from "@repo/ui/utils";
 import { Braces, ExternalLink } from "lucide-react";
+import { PROVIDER_LABELS, ProviderIcon } from "@repo/ui/provider-icon";
+import { JobRunnerLabel } from "@/app/(private)/[org]/~/jobs/[id]/job-runner";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -33,7 +35,6 @@ import type { LogSection } from "@/lib/jobs/log-phases";
 import type { JobRelated } from "@/lib/jobs/related";
 import { evidenceReceiptHref } from "@/lib/routing";
 import type { JobDetail } from "@/lib/rpc/procedures/jobs";
-import { Fact, FactList } from "@/components/settings/usage/usage-primitives";
 import { hasReceipt } from "./pane-model";
 import { StartedByText } from "./job-list";
 
@@ -49,6 +50,36 @@ function Copyable({ value, mono = true }: { value: string; mono?: boolean }) {
 		</span>
 	);
 }
+
+/**
+ * A section's facts as the approved mockup's `.kv3` sets them (fidelity audit JOB-5): the label in a
+ * 150px column and the value IMMEDIATELY beside it, in the body's sans — not a bordered box with the
+ * value pushed ~650px to the right edge, which made the eye cross the pane for every fact.
+ */
+function FactList({ children }: { children: ReactNode }) {
+	return <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-ui-md sm:grid-cols-[150px_minmax(0,1fr)]">{children}</dl>;
+}
+
+/** One fact: its label, its value, and an optional qualifier under the value. */
+function Fact({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+	return (
+		<>
+			<dt className="text-text-secondary">{label}</dt>
+			<dd className="min-w-0 text-text-primary">
+				{value}
+				{sub ? <span className="block text-ui-sm text-text-tertiary">{sub}</span> : null}
+			</dd>
+		</>
+	);
+}
+
+/** A cloud's display name ("AWS"), or the slug as written for one the mark set does not know. */
+function cloudLabel(provider: string): string {
+	return Object.entries(PROVIDER_LABELS).find(([slug]) => slug === provider)?.[1] ?? provider;
+}
+
+/** The Details tab's section headings: the mockup's 13px/500, under the pane's own 15px title. */
+const DETAILS_HEADING = "[&_[data-slot=section-heading-title]]:text-ui-md";
 
 /** Widest text {@link LocalDateTime} prints, so its slot is that wide before hydration. */
 const DATETIME_SIZER = "Sep 30, 2026, 12:00 PM";
@@ -120,7 +151,7 @@ export function DetailsTab({
 		<div className="space-y-6" data-slot="job-details-tab">
 			{FINDING_KINDS.has(job.job_type) && job.status === "SUCCESS" && (
 				<section className="space-y-2">
-					<SectionHeading level={3} title={t("found")} />
+					<SectionHeading level={3} className={DETAILS_HEADING} title={t("found")} />
 					<JobOutcome
 						job={{ job_type: job.job_type, status: job.status, execution_metadata: job.execution_metadata }}
 						target={{ org, projectSlug: job.project_slug, environmentId: job.environment_id, clusterId: job.cluster_id }}
@@ -129,26 +160,34 @@ export function DetailsTab({
 			)}
 
 			<section className="space-y-1">
-				<SectionHeading level={3} title={t("run")} />
-				<div className="overflow-hidden rounded-md border border-border">
+				<SectionHeading level={3} className={DETAILS_HEADING} title={t("run")} />
 					<FactList>
 						<Fact label={t("startedBy")} value={<StartedByText job={job} authorLabel={authorLabel} />} />
 						<Fact label={t("through")} value={viaText} />
 						<Fact label={t("type")} value={jobTypeLabel(tJobs, job.job_type)} />
+						<Fact label={t("runner")} value={job.runner_id ? <JobRunnerLabel runnerId={job.runner_id} runner={job.runner} /> : t("runnerNone")} />
+						{job.provider && (
+							<Fact
+								label={t("cloud")}
+								value={
+									<span className="inline-flex items-center gap-1.5">
+										<ProviderIcon provider={job.provider} size={14} decorative />
+										{cloudLabel(job.provider)}
+									</span>
+								}
+							/>
+						)}
+						{/* A job that started has had at least its first attempt, whatever the retry counter says
+						    ("0 of 5" on a job that ran, fidelity audit JOB-5). */}
 						<Fact
-							label={t("runner")}
-							value={job.runner?.name ?? (job.runner_id ? t("runnerHosted") : t("runnerNone"))}
-							sub={job.runner?.operator ? t(job.runner.operator === "self" ? "operatorSelf" : "operatorManaged") : undefined}
+							label={t("attempts")}
+							value={t("attemptsValue", { attempt: Math.max(job.attempts, job.started_at ? 1 : 0), max: job.max_attempts })}
 						/>
-						{job.provider && <Fact label={t("cloud")} value={job.provider} />}
-						<Fact label={t("attempts")} value={t("attemptsValue", { attempt: job.attempts, max: job.max_attempts })} />
 					</FactList>
-				</div>
 			</section>
 
 			<section className="space-y-1">
-				<SectionHeading level={3} title={t("time")} />
-				<div className="overflow-hidden rounded-md border border-border">
+				<SectionHeading level={3} className={DETAILS_HEADING} title={t("time")} />
 					<FactList>
 						<Fact label={t("created")} value={<LocalDateTime at={job.created_at} />} />
 						<Fact label={t("waited")} value={waited === null ? t("notYet") : formatDuration(waited)} />
@@ -162,7 +201,6 @@ export function DetailsTab({
 							}
 						/>
 					</FactList>
-				</div>
 				{timed.length > 0 && total > 0 && (
 					<div className="space-y-2 pt-2">
 						{/* The bar is the table below drawn to scale; the table carries it for a screen reader. */}
@@ -199,27 +237,23 @@ export function DetailsTab({
 			</section>
 
 			<section className="space-y-2">
-				<SectionHeading level={3} title={t("versions")} />
+				<SectionHeading level={3} className={DETAILS_HEADING} title={t("versions")} />
 				<EngineVersion metadata={meta} />
 				{providers.length > 0 && (
-					<div className="overflow-hidden rounded-md border border-border">
 						<FactList>
 							{providers.map(([name, version]) => (
 								<Fact key={name} label={name} value={<span className="font-mono">{version}</span>} />
 							))}
 							{receipt && <Fact label={t("checksCatalogue")} value={receipt.receipt.catalog_version} />}
 						</FactList>
-					</div>
 				)}
 			</section>
 
 			<section className="space-y-2">
-				<SectionHeading level={3} title={t("inputs")} />
-				<div className="overflow-hidden rounded-md border border-border">
+				<SectionHeading level={3} className={DETAILS_HEADING} title={t("inputs")} />
 					<FactList>
 						{job.configuration_hash && <Fact label={t("configHash")} value={<Copyable value={job.configuration_hash} />} />}
 					</FactList>
-				</div>
 				<PayloadButton
 					value={job.config_snapshot}
 					absent={tDetail("noConfig")}
@@ -230,7 +264,7 @@ export function DetailsTab({
 
 			{onRetryRelated && (
 				<section className="space-y-2" data-slot="related-failed">
-					<SectionHeading level={3} title={t("related")} />
+					<SectionHeading level={3} className={DETAILS_HEADING} title={t("related")} />
 					<Notice tone="problem" action={{ label: uiWords.tryAgain, onSelect: onRetryRelated }}>
 						{t("relatedFailed")}
 					</Notice>
@@ -239,7 +273,7 @@ export function DetailsTab({
 
 			{related && (related.chain.length > 1 || related.rerun_of || related.rerun_as) && (
 				<section className="space-y-2">
-					<SectionHeading level={3} title={t("related")} />
+					<SectionHeading level={3} className={DETAILS_HEADING} title={t("related")} />
 					<ol className="space-y-1" aria-label={t("related")}>
 						{related.rerun_of && (
 							<li className="text-ui-sm">
@@ -278,8 +312,7 @@ export function DetailsTab({
 
 			{hasReceipt(job) && receipt && (
 				<section className="space-y-2">
-					<SectionHeading level={3} title={t("evidence")} />
-					<div className="overflow-hidden rounded-md border border-border">
+					<SectionHeading level={3} className={DETAILS_HEADING} title={t("evidence")} />
 						<FactList>
 							<Fact
 								label={t("signed")}
@@ -296,7 +329,6 @@ export function DetailsTab({
 							/>
 							<Fact label={t("seals")} value={t("sealsValue")} />
 						</FactList>
-					</div>
 					{job.environment_id && (
 						<Button
 							variant="ghost"
@@ -312,8 +344,7 @@ export function DetailsTab({
 			)}
 
 			<section className="space-y-2">
-				<SectionHeading level={3} title={t("ids")} />
-				<div className="overflow-hidden rounded-md border border-border">
+				<SectionHeading level={3} className={DETAILS_HEADING} title={t("ids")} />
 					<FactList>
 						<Fact label={t("jobId")} value={<Copyable value={job.id} />} />
 						{appliedDigest && (
@@ -324,7 +355,6 @@ export function DetailsTab({
 						)}
 						{job.traceparent && <Fact label={t("traceId")} value={<Copyable value={traceIdOf(job.traceparent)} />} />}
 					</FactList>
-				</div>
 				<PayloadButton value={meta} absent={tDetail("noMetadata")} label={t("viewMetadata")} onOpen={() => onJson("metadata")} />
 			</section>
 		</div>
