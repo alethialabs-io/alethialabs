@@ -24,9 +24,10 @@ vi.mock("@/lib/projects/created-audit", async (importOriginal) => {
 	};
 });
 
-import { getServiceDb } from "@/lib/db";
+import { getServiceDb, withScope } from "@/lib/db";
 import { auditLog, projects, resourceHierarchy } from "@/lib/db/schema";
 import { CreateKeyReusedError, createProjectFromRequest, type CreateKey } from "@/lib/projects/create";
+import { CreateKeyTakenError, insertProjectWithDefaultFabric } from "@/lib/queries/projects";
 import type { Actor } from "@/lib/authz/types";
 import { APP_ROLE_DISTINCT, describeIfDb } from "./db";
 
@@ -95,6 +96,25 @@ describeIfAppRole("project create — one key, one project, one CREATED row", ()
 		expect(refused).toHaveLength(1);
 		expect(refused[0]?.status === "rejected" && refused[0].reason).toBeInstanceOf(CreateKeyReusedError);
 		expect((await projectsNamed("billing")).length + (await projectsNamed("payments")).length).toBe(1);
+	});
+
+	it("refuses a second insert that claims a key the org already holds, as CreateKeyTakenError", async () => {
+		const key = freshKey();
+		await create("first-holder", key);
+		await expect(
+			withScope({ ownerId: USER, orgId: ORG }, (tx) =>
+				insertProjectWithDefaultFabric(tx, {
+					project_name: "second-holder",
+					region: "eu-west-1",
+					iac_version: "1.11.4",
+					environment_stage: "development",
+					owner: USER,
+					orgId: ORG,
+					createKey: key,
+				}),
+			),
+		).rejects.toBeInstanceOf(CreateKeyTakenError);
+		expect(await projectsNamed("second-holder")).toHaveLength(0);
 	});
 
 	it("leaves no project when the CREATED row cannot be written", async () => {

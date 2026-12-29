@@ -438,7 +438,7 @@ describe("createProject", () => {
 			insert: new Map<unknown, RowsResolver>([
 				[
 					projects,
-					[{ id: "p1", org_id: "org-1", slug: "my-app-2", user_id: "user-1" }],
+					[{ id: "p1", org_id: "org-1", slug: "my-app-2", user_id: "user-1", project_name: "My App" }],
 				],
 				[projectFabrics, [{ id: "fabric-1" }]],
 				[projectEnvironments, [{ id: "env-1" }, { id: "env-preview" }]],
