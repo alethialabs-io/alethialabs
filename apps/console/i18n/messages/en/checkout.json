@@ -196,6 +196,7 @@
 	},
 	"outcome": {
 		"title": "Payment result",
+		"description": "Where a card payment confirmed by your bank comes back to.",
 		"succeeded": "Pro is on for {org}.",
 		"processing": "Your bank is still confirming the payment. Pro starts as soon as it does.",
 		"failed": "Your bank didn't confirm the payment. Nothing was charged, and {org} stays on Hobby."

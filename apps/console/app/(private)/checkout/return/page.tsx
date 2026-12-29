@@ -12,7 +12,7 @@ const FORWARDED = ["payment_intent", "payment_intent_client_secret", "redirect_s
 /** The route's title, for the moment before the redirect lands (and for any crawler that reads it). */
 export async function generateMetadata(): Promise<Metadata> {
 	const t = await getTranslations("checkout.outcome");
-	return pageMetadata({ title: t("title") });
+	return pageMetadata({ title: t("title"), description: t("description") });
 }
 
 /**
