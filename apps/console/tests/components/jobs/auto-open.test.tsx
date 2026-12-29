@@ -44,9 +44,12 @@ describe("useAutoOpenAttention", () => {
 	it("opens once: a later close (the link loses its job) does not reopen it", () => {
 		layout(true);
 		const open = vi.fn();
-		const { rerender } = renderHook((props: { selected: string | null }) =>
-			useAutoOpenAttention({ selected: props.selected, ready: true, firstAttention: TOP, focus: false }, open),
-		{ initialProps: { selected: null } });
+		const initialProps: { selected: string | null } = { selected: null };
+		const { rerender } = renderHook(
+			(props: { selected: string | null }) =>
+				useAutoOpenAttention({ selected: props.selected, ready: true, firstAttention: TOP, focus: false }, open),
+			{ initialProps },
+		);
 		expect(open).toHaveBeenCalledTimes(1);
 		expect(open).toHaveBeenCalledWith(TOP);
 		rerender({ selected: TOP });
@@ -57,9 +60,12 @@ describe("useAutoOpenAttention", () => {
 	it("decides only once the list is ready, then sticks to that decision", () => {
 		layout(true);
 		const open = vi.fn();
-		const { rerender } = renderHook((props: { ready: boolean; first: string | null }) =>
-			useAutoOpenAttention({ selected: null, ready: props.ready, firstAttention: props.first, focus: false }, open),
-		{ initialProps: { ready: false, first: null as string | null } });
+		const initialProps: { ready: boolean; first: string | null } = { ready: false, first: null };
+		const { rerender } = renderHook(
+			(props: { ready: boolean; first: string | null }) =>
+				useAutoOpenAttention({ selected: null, ready: props.ready, firstAttention: props.first, focus: false }, open),
+			{ initialProps },
+		);
 		expect(open).not.toHaveBeenCalled();
 		// The first page lands with nothing needing attention: the empty pane stays…
 		rerender({ ready: true, first: null });
