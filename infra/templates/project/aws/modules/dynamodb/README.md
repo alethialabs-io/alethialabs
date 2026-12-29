@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+
 # modules/dynamodb
 
 Creates one DynamoDB table per entry of `table_configuration`, through the published
