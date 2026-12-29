@@ -112,7 +112,7 @@ export type ExperimentLimitKey = PlanLimitKey | AiLimitKey;
  * a raise is applied only when it is above the baseline ({@link experimentAdds}).
  */
 export type ExperimentChange =
-	| { readonly key: ExperimentSwitchKey; readonly on: true }
+	| { readonly key: ExperimentSwitchKey; readonly on: boolean }
 	| { readonly key: ExperimentLimitKey; readonly raiseTo: number | null };
 
 /**
