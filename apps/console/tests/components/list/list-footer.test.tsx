@@ -7,7 +7,8 @@
 //     under prefers-reduced-data, where only the button pages;
 //   - loading: the button stays, disabled and aria-busy, and the sentinel stands down;
 //   - failed: "Couldn't load more · Try again", and Try again asks for the page again;
-//   - the end: `END OF LIST` in mono once there are rows (nothing for an empty list) — never a count.
+//   - the end: `END OF LIST` in mono once a second page has loaded (nothing for an empty list, nor for
+//     a list that fit on its first page) — never a count.
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -130,7 +131,7 @@ describe("ListFooter", () => {
 	});
 
 	it("the end: END OF LIST in mono — no count, no 'that's all', and no footer controls", () => {
-		const { container } = render(<ListFooter list={state({ hasMore: false })} />);
+		const { container } = render(<ListFooter list={state({ hasMore: false, pagesLoaded: 2 })} />);
 		const end = container.querySelector('[data-slot="list-end"]');
 		expect(end).toHaveTextContent(/^End of list$/);
 		expect(end?.className).toContain("font-mono");
@@ -141,8 +142,19 @@ describe("ListFooter", () => {
 		expect(screen.queryByRole("button")).toBeNull();
 	});
 
+	// The approved mockups draw no end marker under a list that never paged (three connections, four
+	// approvals); the Jobs mockup draws it after Load more. A hand-built list with no page count reads
+	// as one page, so a bounded list gets nothing by default.
+	it("a list that fit on its first page renders nothing at its end", () => {
+		for (const pagesLoaded of [undefined, 0, 1]) {
+			const { container, unmount } = render(<ListFooter list={state({ hasMore: false, pagesLoaded })} />);
+			expect(container).toBeEmptyDOMElement();
+			unmount();
+		}
+	});
+
 	it("the end of an empty list renders nothing — that is the empty state's job", () => {
-		const { container } = render(<ListFooter list={state({ hasMore: false, rows: [] })} />);
+		const { container } = render(<ListFooter list={state({ hasMore: false, rows: [], pagesLoaded: 2 })} />);
 		expect(container).toBeEmptyDOMElement();
 	});
 });

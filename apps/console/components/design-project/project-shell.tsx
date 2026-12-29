@@ -13,7 +13,7 @@
 import { usePathname } from "next/navigation";
 import type { CloudIdentityOption } from "@/app/server/actions/aws/identities";
 import { CONTENT_FRAME } from "@/components/shell/content-frame";
-import { SHELL_VIEWPORT } from "@/components/shell/shell-metrics";
+import { SHELL_BLEED, SHELL_GUTTER, SHELL_VIEWPORT } from "@/components/shell/shell-metrics";
 import { cn } from "@repo/ui/utils";
 
 /** The project workspace frame: full-bleed on Architecture, the content frame elsewhere. */
@@ -50,12 +50,13 @@ export function ProjectShell({
 			    Un-pinned, the document flows in `<main>` exactly as every `/[org]/~/…` route does,
 			    which is the console's one scrolling pattern rather than a second one.
 
-			    The `-m-4 … -m-10` / `p-4 … p-10` round trip stays on both branches: it cancels
+			    The `SHELL_BLEED` / `SHELL_GUTTER` round trip stays on both branches: it cancels
 			    AppShell's gutter (which the canvas needs gone) and re-applies it for a document, so
 			    the two branches share one frame and a document's gutter is the console's. */}
 			<div
 				className={cn(
-					"-m-4 flex sm:-m-6 lg:-m-8 xl:-m-10",
+					"flex",
+					SHELL_BLEED,
 					onArchitecture && SHELL_VIEWPORT,
 				)}
 			>
@@ -67,7 +68,7 @@ export function ProjectShell({
 					{onArchitecture ? (
 						<div className="h-full">{children}</div>
 					) : (
-						<div className="p-4 sm:p-6 lg:p-8 xl:p-10">
+						<div className={SHELL_GUTTER}>
 							<div className={CONTENT_FRAME}>{children}</div>
 						</div>
 					)}

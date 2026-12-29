@@ -29,7 +29,13 @@ import { cn } from "./utils"
 const ROW_CLAMP_MARK = [
   "[&_[data-slot=table-row]>:first-child]:before:pointer-events-none",
   "[&_[data-slot=table-row]>:first-child]:before:absolute",
-  "[&_[data-slot=table-row]>:first-child]:before:inset-[calc(-1*var(--cl-gap))]",
+  // Vertically the marks sit `--cl-gap` outside the row, as `.vx-clamp` draws them. Horizontally
+  // they stay on the row's edges and never reach past it: the row is as wide as the table's
+  // container, so anything outside it on x is scrollable overflow of an `overflow-x-auto` container
+  // (it drew a scrollbar under every one-row table and measured the table 2px over its wrapper —
+  // fidelity re-audit 2026-12-29, R3), or is clipped anyway in the `overflow-x-clip` mode.
+  "[&_[data-slot=table-row]>:first-child]:before:inset-y-[calc(-1*var(--cl-gap))]",
+  "[&_[data-slot=table-row]>:first-child]:before:inset-x-0",
   "[&_[data-slot=table-row]>:first-child]:before:border",
   "[&_[data-slot=table-row]>:first-child]:before:border-[color:var(--cl-ink)]",
   "[&_[data-slot=table-row]>:first-child]:before:opacity-0",
@@ -37,7 +43,8 @@ const ROW_CLAMP_MARK = [
   "[&_[data-slot=table-row]>:first-child]:before:[transition:opacity_var(--dur-1)_var(--ease),scale_var(--dur-2)_var(--ease-out)]",
   // The resting reach is motion, so it is only taken when motion is welcome: under
   // `prefers-reduced-motion` the marks arrive already clamped, as `.vx-clamp` does.
-  "motion-safe:[&_[data-slot=table-row]>:first-child]:before:[scale:var(--cl-reach)]",
+  // y only, for the same reason the x inset is 0: a horizontal reach overflows the container.
+  "motion-safe:[&_[data-slot=table-row]>:first-child]:before:[scale:1_var(--cl-reach)]",
   "[&_[data-slot=table-row]:hover>:first-child]:before:opacity-[var(--cl-op)]",
   "[&_[data-slot=table-row]:hover>:first-child]:before:[scale:1]",
   "[&_[data-slot=table-row]:focus-visible>:first-child]:before:opacity-[var(--cl-op)]",
@@ -48,6 +55,12 @@ const ROW_CLAMP_MARK = [
 
 /**
  * A table, in a wrapper that does NOT trap a sticky header.
+ *
+ * THE TYPE AND THE GUTTER are the approved mockups' `.tbl` (Connectors, Jobs, Approvals, Evidence and
+ * Alerts, 2026-12-26 — all five agree): body cells at `--text-ui-md` (13px), header cells at
+ * `--text-ui-sm` (12px) and medium weight, 12px of horizontal padding. This used to be shadcn's
+ * `text-sm` (14px) on the whole table with nothing on the header, so every column label rendered at
+ * 14px, a rung LOUDER than the rows it labels (fidelity audit 2026-12-29, CON-6).
  *
  * The wrapper used to be `overflow-x-auto`, and per spec `overflow-x: auto` computes `overflow-y`
  * to `auto` as well. That made it a vertical scroll container which never scrolls — so
@@ -86,7 +99,7 @@ function Table({
     >
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-sm", ROW_CLAMP_MARK, className)}
+        className={cn("w-full caption-bottom text-ui-md", ROW_CLAMP_MARK, className)}
         {...props}
       />
     </div>
@@ -148,7 +161,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "text-muted-foreground h-10 px-4 text-left align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+        "text-muted-foreground h-10 px-3 text-left align-middle text-ui-sm font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
         className
       )}
       {...props}
@@ -161,7 +174,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "px-4 py-3 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+        "px-3 py-3 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
         className
       )}
       {...props}

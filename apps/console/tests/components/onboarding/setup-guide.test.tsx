@@ -213,7 +213,7 @@ describe("getSetupSteps — the seven steps", () => {
 			"deploy",
 		);
 		expect(running.phase).toBe("running");
-		expect(running.description).toBe("Deploying boutique / staging, started 6 minutes ago. Your cluster is listed once it succeeds.");
+		expect(running.description).toBe("Deploying boutique / staging, started 6 min ago. Your cluster is listed once it succeeds.");
 		expect(running.action).toMatchObject({ label: "Open job", href: "/acme/~/jobs/job-deploy", emphasis: "secondary" });
 		expect(running.command).toBe("alethia jobs logs --latest --follow");
 

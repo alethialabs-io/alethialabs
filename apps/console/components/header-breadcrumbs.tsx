@@ -190,7 +190,11 @@ export function HeaderBreadcrumbs() {
 									{text(crumb.label)}
 								</BreadcrumbLink>
 							) : (
-								<BreadcrumbPage className="truncate max-w-[120px] sm:max-w-[180px]">
+								// The current page's crumb gets more room than the links above it from xl: on a
+								// review route it IS the page's title ("Deploy · data-platform / prod-eu"), and at
+								// 180px it was cut mid-word where the approved mockup prints it whole (fidelity
+								// audit 2026-12-29, APR-7). Below xl the topbar has no width to give it.
+								<BreadcrumbPage className="truncate max-w-[120px] sm:max-w-[180px] xl:max-w-[320px]">
 									{review && i === crumbs.length - 1 ? (
 										<ReviewCrumbName review={review} fallback={text(crumb.label)} />
 									) : (
