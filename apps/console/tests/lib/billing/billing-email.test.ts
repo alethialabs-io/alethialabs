@@ -42,7 +42,10 @@ vi.mock("@repo/email/config", () => ({
 		configSet: { general: "general" },
 	}),
 }));
-vi.mock("@repo/plan-catalog", () => ({ planMeta: vi.fn() }));
+vi.mock("@repo/plan-catalog", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@repo/plan-catalog")>()),
+	planMeta: vi.fn(),
+}));
 vi.mock("@/lib/email/guard", () => ({ sendGuardedEmail: vi.fn() }));
 
 // The react-email templates are stubbed to identity fns: this suite asserts the PROPS each
@@ -122,6 +125,7 @@ function sub(
 	return {
 		id: "sub_1",
 		status: "active",
+		currency: "usd",
 		customer: { id: "cus_1", email: "owner@example.test" },
 		metadata: { organization_id: "org-1", ...over.metadata },
 		items: { data: items },

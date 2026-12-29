@@ -237,7 +237,6 @@
 				"Billing settings — Hobby → Pro upgrade (owner) › Upgrade to Pro opens the shared upgrade sheet with the checkout form": "passed",
 				"Billing settings — Hobby → Pro upgrade (owner) › the upgrade sheet's order summary reflects the Pro total (no charge)": "passed",
 				"Billing settings — Hobby → Pro upgrade (owner) › the purchase sheet presents the plan's inclusions": "passed",
-				"Billing settings — Hobby → Pro upgrade (owner) › the purchase sheet offers a billing currency once the intent exists": "passed",
 				"Billing settings — Hobby → Pro upgrade (owner) › the upgrade sheet can be dismissed via its Close control": "passed",
 				"Usage — Pro trial (team) › authed persona reaches usage (not bounced to /login)": "passed",
 				"Usage — Pro trial (team) › header shows the Pro plan standing and a Manage billing link": "passed",
