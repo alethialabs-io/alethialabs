@@ -24,7 +24,7 @@ import {
 	type PaidPlan,
 	priceIdForPlan,
 } from "@/lib/billing/config";
-import { creditPack } from "@/lib/billing/ai-credits";
+import { creditPack, packAmountMinor } from "@/lib/billing/ai-credits";
 import {
 	cardOnlyInvoicePaymentSettings,
 	cardOnlyPaymentMethodTypes,
@@ -47,8 +47,6 @@ import {
 	checkoutTaxParams,
 	creditPackLineTaxParams,
 	invoiceTaxParams,
-	pinnedSaleCurrency,
-	saleCurrencyPinned,
 	subscriptionTaxParams,
 	trialTaxParams,
 } from "@/lib/billing/stripe-tax";
@@ -87,7 +85,8 @@ import {
 	planMeta,
 	planUnitAmountCents,
 } from "@repo/plan-catalog";
-import { currencyFromRequest } from "@/lib/billing/currency";
+import { currencyFromRequest, orgSaleCurrency } from "@/lib/billing/currency";
+import { saleCurrency } from "@/lib/billing/sale-currency";
 import { currencyChangeNote, validatedShownCurrency } from "@/lib/billing/shown-currency";
 import { personTrialAvailable, releaseTrial, reserveTrial, trialSalesOpen } from "@/lib/billing/trial";
 import { startLocalTrial } from "@/lib/billing/trial/local";
@@ -1344,9 +1343,12 @@ export async function createCheckoutSession(
 	const openSetup = await openSetupRefusal(actor);
 	if (openSetup) throw new Error(openSetup);
 	// The row predicate (ADR 0004 D5, D7), on a row read after the guard, before the lock and any Stripe write.
-	const rowRefusal = orgRowBlocksNewPlan(await getOrgBilling(actor.orgId));
+	const checkoutRow = await getOrgBilling(actor.orgId);
+	const rowRefusal = orgRowBlocksNewPlan(checkoutRow);
 	if (rowRefusal) throw new Error(rowRefusal);
-	await gatePaidConversion(actor, catalogSale(() => planUnitAmountCents(plan, "usd"), "usd"));
+	// The gate judges the sale in the currency it will be charged in (lib/billing/sale-currency.ts).
+	const gateCurrency = await orgSaleCurrency(checkoutRow, checkoutRow?.billingCountry);
+	await gatePaidConversion(actor, catalogSale(() => planUnitAmountCents(plan, gateCurrency), gateCurrency));
 	// The same two org-plan keys `createSubscriptionIntent` takes, in the same order (ADR 0004 D3,
 	// `withOrgPlanPurchaseKeys`): an intent and a Checkout in two tabs run one after another, so the second
 	// one's live check runs after the first one's Stripe writes. That orders them; it does not stop a double
@@ -1424,11 +1426,11 @@ async function startCheckoutSession(
 	// Stripe Tax (lib/billing/stripe-tax.ts): automatic tax, a required billing address, and the tax-ID
 	// field for a buyer declared outside the EU only (an EU VAT number comes from the declaration).
 	const tax = checkoutTaxParams(order.billingCountry);
-	// The buyer is charged the currency the pricing page showed them (else the request's geo default),
-	// always passed explicitly so Stripe's own IP lookup cannot pick a different one. An EU consumer is
-	// still pinned to EUR, the tax-inclusive price (stripe-tax.ts `pinnedSaleCurrency`); when that pin
-	// changes what they were shown, Checkout says so beside the pay button (`currencyChangeNote`).
-	const currency = pinnedSaleCurrency(order, shown ?? (await currencyFromRequest()));
+	// The currency is decided from the DECLARED billing country (EUR in the EU/EEA, USD elsewhere —
+	// lib/billing/sale-currency.ts), always passed explicitly so Stripe's own IP lookup cannot pick a
+	// different one. When that differs from what the pricing page showed, Checkout says so beside the
+	// pay button (`currencyChangeNote`).
+	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
 	const note = currencyChangeNote(shown, currency);
 	// THE MINT DEADLINE (§4.4 rule 2), as before `subscriptions.create`: the session is the payable artifact.
 	await fenceFor(lease, mintDeadlineMs())();
@@ -1533,7 +1535,6 @@ async function closeOutCheckoutSession(sessionId: string, orgId: string): Promis
 /** What the org-plan and AI intents take from the browser, besides the plan. */
 interface IntentOpts {
 	billingEmail?: string;
-	currency?: SupportedCurrency;
 	billingAddress?: OrderBillingAddressInput;
 	immediateStart?: ImmediateStartConsent;
 }
@@ -1542,14 +1543,11 @@ interface IntentOpts {
 export interface SubscriptionIntent {
 	clientSecret: string;
 	subscriptionId: string;
-	/** The currency the subscription was created in (Stripe locks it) — drives the UI toggle. */
-	currency: SupportedCurrency;
 	/**
-	 * True when `currency` was decided for this buyer whatever they asked for — an EU consumer while
-	 * Stripe Tax is on (stripe-tax.ts `saleCurrencyPinned`). The sheet then offers no currency toggle:
-	 * a USD request would be minted in EUR all the same.
+	 * The currency the subscription was created in (Stripe locks it), decided by the server from the
+	 * declared billing country (lib/billing/sale-currency.ts). The sheet prices its summary in it.
 	 */
-	currencyPinned: boolean;
+	currency: SupportedCurrency;
 	/**
 	 * The first invoice's net, VAT and total — the order summary beside the card (lib/billing/
 	 * checkout-quote.ts). Null only when Stripe's invoice carried no totals.
@@ -1568,7 +1566,6 @@ export async function createSubscriptionIntent(
 	plan: PaidPlan,
 	opts?: {
 		billingEmail?: string;
-		currency?: SupportedCurrency;
 		/**
 		 * The billing address the declaration step collected (#7324), written to the customer BEFORE
 		 * the subscription so its first invoice carries it. Omitted, the customer's existing address
@@ -1590,14 +1587,16 @@ export async function createSubscriptionIntent(
 		return intentRefusal(sentence("createOrgBeforeSubscribing"));
 	}
 	// The row predicate (ADR 0004 D5, D7), before the lock and any Stripe call.
-	const rowRefusal = orgRowBlocksNewPlan(await getOrgBilling(actor.orgId));
+	const intentRow = await getOrgBilling(actor.orgId);
+	const rowRefusal = orgRowBlocksNewPlan(intentRow);
 	if (rowRefusal) return intentRefusal(rowRefusal);
 	// After the row predicate (so a live plan still reads "change the plan instead"), before any
 	// Stripe write (#5714): the org's unlinked paid setup must not get a second plan beside it.
 	const openSetup = await openSetupRefusal(actor);
 	if (openSetup) return intentRefusal(openSetup);
-	const saleCurrency = opts?.currency ?? "usd";
-	await gatePaidConversion(actor, catalogSale(() => planUnitAmountCents(plan, saleCurrency), saleCurrency));
+	// The gate judges the sale in the currency it will be charged in (lib/billing/sale-currency.ts).
+	const gateCurrency = await orgSaleCurrency(intentRow, intentRow?.billingCountry);
+	await gatePaidConversion(actor, catalogSale(() => planUnitAmountCents(plan, gateCurrency), gateCurrency));
 	// One purchase per org at a time (#5489): two tabs that each read "nothing in flight" before either
 	// minted would otherwise each mint a payable subscription. ADR 0004 D3: the advisory key, then the
 	// `org-plan:<org>` lease inside it (`withOrgPlanPurchaseKeys`).
@@ -1668,11 +1667,10 @@ async function startOrgSubscription(
 	// org that already has a team is billed for them at subscribe time. Enterprise is flat.
 	const quantity =
 		plan === "pro" ? Math.max(1, await countBillableSeats(actor.orgId)) : 1;
-	// Resolve the billing currency BEFORE creating the subscription (Stripe locks it): an
-	// explicit checkout selection wins, else the request's geo (Cloudflare CF-IPCountry) — except that
-	// an EU consumer is pinned to EUR, the tax-inclusive price (stripe-tax.ts `pinnedSaleCurrency`).
-	// The Price must carry this currency's option (scripts/stripe-setup.ts).
-	const currency = pinnedSaleCurrency(order, opts?.currency ?? (await currencyFromRequest()));
+	// Resolve the billing currency BEFORE creating the subscription (Stripe locks it), from the declared
+	// billing country: EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts). The buyer does
+	// not choose. The Price must carry this currency's option (scripts/stripe-setup.ts).
+	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
 	// THE MINT DEADLINE (§4.4 rule 2), as the create-a-team mint has it: the renewal right before the mint
 	// must leave the lease more than `mintDeadlineMs()`. A mint that outlives the lease anyway is caught by
 	// the artifact gate below (rule 3).
@@ -1733,7 +1731,6 @@ async function startOrgSubscription(
 		clientSecret,
 		subscriptionId: sub.id,
 		currency,
-		currencyPinned: saleCurrencyPinned(order),
 		quote: quoteFromInvoice(invoice, "month"),
 	};
 }
@@ -1750,7 +1747,6 @@ export async function createAiSubscriptionIntent(
 	tier: PaidAiTier,
 	opts?: {
 		billingEmail?: string;
-		currency?: SupportedCurrency;
 		/** As `createSubscriptionIntent`'s: written to the customer before the mint (#7324). */
 		billingAddress?: OrderBillingAddressInput;
 		/** As `createSubscriptionIntent`'s: required of a consumer, before the mint. */
@@ -1774,8 +1770,10 @@ export async function createAiSubscriptionIntent(
 			"This organization already has an active AI subscription — change it instead.",
 		);
 	}
-	const saleCurrency = opts?.currency ?? "usd";
-	await gatePaidConversion(actor, catalogSale(() => aiPlanUnitAmountCents(tier, saleCurrency), saleCurrency));
+	// In the currency the sale will be charged in: a live plan subscription's (Stripe will not mix
+	// currencies on one customer), else the declared billing country's (lib/billing/sale-currency.ts).
+	const gateCurrency = await orgSaleCurrency(existing, existing?.billingCountry);
+	await gatePaidConversion(actor, catalogSale(() => aiPlanUnitAmountCents(tier, gateCurrency), gateCurrency));
 	// The AI purchase's own lock (ADR 0002 §10.2 F2), not the org-plan one: the AI subscription writes the
 	// org's AI slot only, and the org-plan sweep never touches it. Two AI purchases of one org run one after
 	// another. This flow has no sweep and no live check of its own (ADR 0002 C22), so the lock orders the
@@ -1810,10 +1808,10 @@ async function startAiSubscription(
 	// A consumer's immediate-start request and acknowledgement, before the mint (immediate-start.ts).
 	const performance = requireOrderPerformance(order.capacity, opts?.immediateStart);
 	const taxParam = subscriptionTaxParams();
-	// Resolve the billing currency before creating the sub (Stripe locks it): an explicit
-	// selection wins, else the request's geo; an EU consumer is pinned to EUR (`pinnedSaleCurrency`).
-	// The AI Price must carry this currency's option (scripts/stripe-setup.ts provisions USD + EUR).
-	const currency = pinnedSaleCurrency(order, opts?.currency ?? (await currencyFromRequest()));
+	// Resolve the billing currency before creating the sub (Stripe locks it): a live plan
+	// subscription's, else the declared billing country's (lib/billing/sale-currency.ts). The AI Price
+	// must carry this currency's option (scripts/stripe-setup.ts provisions USD + EUR).
+	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
 	const sub = await getStripe().subscriptions.create({
 		customer: customerId,
 		items: [{ price: aiPriceIdForTier(tier), quantity: 1 }],
@@ -1847,7 +1845,6 @@ async function startAiSubscription(
 		clientSecret,
 		subscriptionId: sub.id,
 		currency,
-		currencyPinned: saleCurrencyPinned(order),
 		quote: quoteFromInvoice(invoice, "month"),
 	};
 }
@@ -1898,7 +1895,6 @@ async function recordOrderOrCancel(
  * back if no subscription was created.
  */
 export async function startProTrial(opts?: {
-	currency?: SupportedCurrency;
 	/**
 	 * The org to start the trial ON, when it is not the ambient one.
 	 *
@@ -1977,7 +1973,7 @@ export async function startProTrial(opts?: {
 	let run: LeaseRun<void>;
 	try {
 		run = await runUnderPurchaseLease(`org-plan:${actor.orgId}`, (lease) =>
-			startOrgTrial(actor, opts?.currency, lease, () => {
+			startOrgTrial(actor, lease, () => {
 				minted.done = true;
 			}),
 		);
@@ -2025,7 +2021,6 @@ async function trialTaxLocation(
  */
 async function startOrgTrial(
 	actor: { orgId: string; userId: string },
-	requestedCurrency: SupportedCurrency | undefined,
 	lease: PurchaseLease,
 	onMinted: () => void,
 ): Promise<void> {
@@ -2034,13 +2029,10 @@ async function startOrgTrial(
 	const customerId = await ensureCustomer(actor.orgId, actor.userId);
 	// The declared payer (the gate already required it) decides the currency pin and the tax location.
 	const declared = await getOrgBilling(actor.orgId);
-	// Pin the currency now so the trial's eventual paid invoice bills correctly (Stripe
-	// locks it at creation); explicit selection wins, else the request geo — and an EU consumer is
-	// pinned to EUR, the tax-inclusive price (`pinnedSaleCurrency`).
-	const currency = pinnedSaleCurrency(
-		{ capacity: declared?.payerCapacity, billingCountry: declared?.billingCountry },
-		requestedCurrency ?? (await currencyFromRequest()),
-	);
+	// Decide the currency now so the trial's eventual paid invoice bills correctly (Stripe locks it
+	// at creation): from the declared billing country, EUR in the EU/EEA, USD elsewhere
+	// (lib/billing/sale-currency.ts).
+	const currency = await orgSaleCurrency(declared, declared?.billingCountry);
 	// Automatic tax on the trial, so the invoice it converts into is taxed (stripe-tax.ts
 	// `trialTaxParams`). Stripe needs a tax location for it; §4.4 rule 1 fences that customer write.
 	const taxParam = isStripeTaxEnabled() ? trialTaxParams(await trialTaxLocation(customerId, declared, fence)) : {};
@@ -2164,6 +2156,14 @@ export interface NewOrgSubscriptionIntent extends SubscriptionIntent {
 	customerId: string;
 }
 
+/**
+ * The currency a not-yet-existing organization is sold in: its declared billing country's, else (before
+ * one is declared) the request's. No organization means no subscription whose currency could bind it.
+ */
+async function newOrgSaleCurrency(billingCountry: string | null | undefined): Promise<SupportedCurrency> {
+	return saleCurrency({ billingCountry, requestCurrency: await currencyFromRequest() });
+}
+
 /** What `createNewOrgSubscriptionIntent` takes from the browser. */
 interface NewOrgSubscriptionOpts {
 	orgName: string;
@@ -2171,7 +2171,6 @@ interface NewOrgSubscriptionOpts {
 	slug?: string;
 	priorSubscriptionId?: string;
 	customerId?: string;
-	currency?: SupportedCurrency;
 	/**
 	 * The payer facts, PASSED IN rather than read from the database — this is the one conversion
 	 * path where no organization exists yet, so there is no organization_billing row to declare
@@ -2257,6 +2256,9 @@ export async function createNewOrgSubscriptionIntent(
 	requireHostedBilling();
 	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
 	assertDirectCardCheckoutEnabled();
+	// The currency the sale will be charged in, from the declared billing country (EUR in the EU/EEA, USD
+	// elsewhere — lib/billing/sale-currency.ts); the mint (`startNewOrgSubscription`) decides the same way.
+	const newOrgCurrency = await newOrgSaleCurrency(opts.payer?.billingCountry);
 	// The org does not exist yet, so the context is assembled from what the caller declared. Note
 	// `organizationId: actor.userId` — the personal scope — because there is genuinely no org to
 	// name, and inventing an id would put a false one in a record that is meant to be evidence.
@@ -2267,7 +2269,7 @@ export async function createNewOrgSubscriptionIntent(
 		billingCountry: opts.payer?.billingCountry ?? null,
 		vatIdGiven: vatIdGivenOf(opts.payer?.vatIdStatus ?? null),
 		billingState: opts.payer?.billingState ?? null,
-		sale: catalogSale(() => planUnitAmountCents(plan, opts.currency ?? "usd"), opts.currency ?? "usd"),
+		sale: catalogSale(() => planUnitAmountCents(plan, newOrgCurrency), newOrgCurrency),
 		provider: "stripe",
 	};
 	await assertPaidConversionAllowed(newOrgContext);
@@ -2987,13 +2989,10 @@ async function startNewOrgSubscription(
 	const mintedOn: MintedCustomer = { flow: "new_org", customerId, origin: reusedCustomer ? "reused" : "created" };
 
 	const taxParam = subscriptionTaxParams();
-	// Resolve the billing currency before creating the sub (Stripe locks it): explicit
-	// selection wins, else the request geo; an EU consumer, as declared, is pinned to EUR
-	// (`pinnedSaleCurrency`).
-	const currency = pinnedSaleCurrency(
-		{ capacity: opts.payer?.capacity, billingCountry: opts.payer?.billingCountry },
-		opts.currency ?? (await currencyFromRequest()),
-	);
+	// The billing currency, decided before the sub is created (Stripe locks it): from the declared
+	// billing country, EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts). No org exists
+	// yet, so there is no subscription of its own to keep the currency of.
+	const currency = await newOrgSaleCurrency(opts.payer?.billingCountry);
 	// THE MINT DEADLINE (§4.4 rule 2): the renewal right before the mint must leave the lease more than
 	// `mintDeadlineMs()`. It does not stop the lease lapsing while Stripe is still answering — the timeout
 	// is per-stage inactivity, not a total cap — so a mint that outlives the lease is caught by the
@@ -3065,7 +3064,6 @@ async function startNewOrgSubscription(
 		subscriptionId: sub.id,
 		customerId,
 		currency,
-		currencyPinned: saleCurrencyPinned({ capacity: opts.payer?.capacity, billingCountry: opts.payer?.billingCountry }),
 		quote: quoteFromInvoice(invoice, "month"),
 		...(copy.notice ? { notice: copy.notice } : {}),
 	};
@@ -3978,7 +3976,13 @@ export async function createCreditPackIntent(
 	}
 	const pack = creditPack(packId);
 	if (!pack) throw new Error("Unknown credit pack.");
-	await gatePaidConversion(actor, { amountMinor: pack.amountCents, currency: "usd" });
+	// The pack is invoiced in the organization's billing currency: its live subscription's (a pack needs
+	// a paid AI plan, and Stripe will not invoice one customer in two currencies), else the declared
+	// billing country's — EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts).
+	const packRow = await getOrgBilling(actor.orgId);
+	const currency = await orgSaleCurrency(packRow, packRow?.billingCountry);
+	const amountMinor = packAmountMinor(pack, currency);
+	await gatePaidConversion(actor, { amountMinor, currency });
 
 	const customerId = await ensureCustomer(actor.orgId, actor.userId);
 	const stripe = getStripe();
@@ -4000,14 +4004,14 @@ export async function createCreditPackIntent(
 	};
 
 	const description = `${pack.credits.toLocaleString("en-US")} AI credits`;
-	// Create the draft first (pin USD — the account's default currency is EUR), then
-	// attach the line item directly to it. In the current API version a manual invoice
+	// Create the draft first, in the decided currency (always explicit — the account's default currency
+	// is EUR, so an omitted one would be guessed), then attach the line item directly to it. In the current API version a manual invoice
 	// no longer auto-pulls pending items, so `invoice: draft.id` is required.
 	// auto_advance:false keeps the invoice `open` (no auto-charge even with a default
 	// card) so the customer always confirms via the embedded form.
 	const draft = await stripe.invoices.create({
 		customer: customerId,
-		currency: "usd",
+		currency,
 		collection_method: "charge_automatically",
 		auto_advance: false,
 		description,
@@ -4021,12 +4025,12 @@ export async function createCreditPackIntent(
 	await stripe.invoiceItems.create({
 		customer: customerId,
 		invoice: draft.id,
-		amount: pack.amountCents,
-		currency: "usd",
+		amount: amountMinor,
+		currency,
 		description,
 		metadata,
 		// The pack amount excludes tax for every buyer; Stripe Tax adds VAT on top where it is due.
-		...creditPackLineTaxParams(),
+		...creditPackLineTaxParams(currency),
 	});
 	const invoice = await stripe.invoices.finalizeInvoice(draft.id, {
 		expand: ["confirmation_secret"],

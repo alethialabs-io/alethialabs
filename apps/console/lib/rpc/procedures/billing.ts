@@ -10,7 +10,7 @@ import { z } from "zod";
 import { ActionRefusal } from "@/lib/actions/result";
 import { authorizeQuiet, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { deploymentMode, isBillingConfigured, isStripeConfigured } from "@/lib/billing/config";
-import { currencyFromRequest } from "@/lib/billing/currency";
+import { lockedCurrency, orgSaleCurrency } from "@/lib/billing/currency";
 import { INVOICE_DISPLAY_STATUSES, type InvoiceDisplayStatus, paddleInvoiceStatus } from "@/lib/billing/invoice-status";
 import { paidSalesOpen } from "@/lib/billing/eligibility";
 import { listOrgInvoices } from "@/lib/billing/invoices";
@@ -663,27 +663,46 @@ async function readLiveAiPrices(): Promise<LiveAiPriceMap> {
 
 // ── Is Pro on sale ────────────────────────────────────────────────────────────────────────────────
 
-/** The upgrade sheet's opening read: whether Pro is on sale, and the currency this request is priced in. */
+/** The purchase sheets' opening read: whether Pro is on sale, and the currency this organization is priced in. */
 export interface SalesOpenView {
 	open: boolean;
 	/**
-	 * The currency a subscription minted from this request defaults to (`currencyFromRequest`, the
-	 * request's geo). The sheet prices its plan summary in it until the payer is declared — an EU
-	 * consumer is then shown EUR, the currency `pinnedSaleCurrency` will charge — and until the
-	 * intent says what it was actually minted in.
+	 * The currency the organization is sold to and billed in, decided by the server
+	 * (`orgSaleCurrency`, lib/billing/sale-currency.ts): a live subscription's, else the declared
+	 * billing country's (EUR in the EU/EEA, USD elsewhere), else — before any country is declared —
+	 * the request's. The sheets price their plan in it until the payer declares a country, and until
+	 * the intent says what it was actually minted in. There is no toggle: the buyer does not choose.
 	 */
 	currency: SupportedCurrency;
+	/** `currency` is a live subscription's: Stripe locked it, and a declared country does not change it. */
+	currencyLocked: boolean;
 }
 
 /**
  * Whether Pro is on sale anywhere — the upgrade sheet's first question (#6132, F030). The answer is
  * the same for every org (the market is a property of the product, not the tenant); it is a read
  * procedure so the sheet asks it over GET like every other read, signed-in only because the route
- * handler resolved the actor before this runs. It also carries the request's default currency, so the
- * sheet's price never starts in a currency the buyer will not be charged in.
+ * handler resolved the actor before this runs. It also carries the organization's billing currency,
+ * so a price never starts in a currency the buyer will not be charged in. In the personal scope (no
+ * organization yet) that is the request's.
  */
 async function readSalesOpen(): Promise<SalesOpenView> {
-	return { open: paidSalesOpen(), currency: await currencyFromRequest() };
+	const actor = await currentActor();
+	let billing: Awaited<ReturnType<typeof getOrgBilling>> = null;
+	if (actor.orgId !== actor.userId) {
+		try {
+			billing = await getOrgBilling(actor.orgId);
+		} catch {
+			// Unreadable: the currency falls back to the request's, and the sheets still open.
+			billing = null;
+		}
+	}
+	const locked = await lockedCurrency(billing);
+	return {
+		open: paidSalesOpen(),
+		currency: locked ?? (await orgSaleCurrency(null, billing?.billingCountry)),
+		currencyLocked: locked !== null,
+	};
 }
 
 /** The Enterprise screens' read (#8255): where the org stands, and who the contact-sales form is from. */

@@ -12,10 +12,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { currentActor, authorize, authorizeQuiet, authorizeRead, isStripeConfigured, getAllAiPrices, getOrgBilling, paidSalesOpen, currencyFromRequest } =
+const { currentActor, authorize, authorizeQuiet, authorizeRead, isStripeConfigured, getAllAiPrices, getOrgBilling, paidSalesOpen, orgSaleCurrency, lockedCurrency } =
 	vi.hoisted(() => ({
 		paidSalesOpen: vi.fn(() => false),
-		currencyFromRequest: vi.fn(async (): Promise<"usd" | "eur"> => "usd"),
+		orgSaleCurrency: vi.fn(async (): Promise<"usd" | "eur"> => "usd"),
+		lockedCurrency: vi.fn(async (): Promise<"usd" | "eur" | null> => null),
 		currentActor: vi.fn(),
 		authorize: vi.fn(),
 		authorizeQuiet: vi.fn(),
@@ -26,7 +27,7 @@ const { currentActor, authorize, authorizeQuiet, authorizeRead, isStripeConfigur
 	}));
 vi.mock("@/lib/authz/guard", () => ({ currentActor, authorize, authorizeQuiet, authorizeRead }));
 vi.mock("@/lib/billing/eligibility", () => ({ hasAcceptedCurrentDocuments: async () => true, paidSalesOpen }));
-vi.mock("@/lib/billing/currency", () => ({ currencyFromRequest }));
+vi.mock("@/lib/billing/currency", () => ({ orgSaleCurrency, lockedCurrency }));
 vi.mock("@/lib/billing/config", () => ({
 	isStripeConfigured,
 	isBillingConfigured: () => isStripeConfigured(),
@@ -111,13 +112,24 @@ describe("billing.salesOpen", () => {
 		expect(body).toMatchObject({ json: { open } });
 	});
 
-	// The upgrade sheet prices its plan summary in this until the payer is declared: a buyer on an EU
-	// request is never shown dollars first.
-	it("answers with the request's default currency", async () => {
-		currencyFromRequest.mockResolvedValueOnce("eur");
+	// The sheets price their plan in this until the payer declares a country: the server decides it
+	// from the organization's billing row (lib/billing/sale-currency.ts), never the buyer.
+	it("answers with the organization's decided currency, from its billing row", async () => {
+		const row = { organizationId: "org-acme", billingCountry: "DE" };
+		getOrgBilling.mockResolvedValueOnce(row);
+		orgSaleCurrency.mockResolvedValueOnce("eur");
 		const res = await get("billing/salesOpen");
 		const body: unknown = await res.json();
-		expect(body).toMatchObject({ json: { currency: "eur" } });
+		expect(body).toMatchObject({ json: { currency: "eur", currencyLocked: false } });
+		expect(orgSaleCurrency).toHaveBeenCalledWith(null, "DE");
+	});
+
+	it("answers with a live subscription's currency, marked locked, whatever the country", async () => {
+		getOrgBilling.mockResolvedValueOnce({ organizationId: "org-acme", billingCountry: "DE" });
+		lockedCurrency.mockResolvedValueOnce("usd");
+		const res = await get("billing/salesOpen");
+		const body: unknown = await res.json();
+		expect(body).toMatchObject({ json: { currency: "usd", currencyLocked: true } });
 	});
 });
 

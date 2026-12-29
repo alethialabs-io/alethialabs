@@ -33,7 +33,6 @@ describe("localizePlan", () => {
 			expect(bg.id).toBe(plan.id);
 			expect(bg.name).toBe(plan.name);
 			expect(bg.priceMonthly).toEqual(plan.priceMonthly);
-			expect(bg.includedCredit).toEqual(plan.includedCredit);
 			expect(bg.perSeat).toBe(plan.perSeat);
 			expect(bg.paid).toBe(plan.paid);
 			expect(bg.tagline).toMatch(CYRILLIC);
@@ -47,17 +46,17 @@ describe("localizePlan", () => {
 			expect(bg.highlights).toHaveLength(plan.highlights.length);
 			expect(bg.included.map((g) => g.items.length)).toEqual(plan.included.map((g) => g.items.length));
 			expect(bg.checkoutFeatures?.length).toBe(plan.checkoutFeatures?.length);
-			expect(bg.checkoutFeatures?.map((f) => f.creditSuffix !== undefined)).toEqual(
-				plan.checkoutFeatures?.map((f) => f.creditSuffix !== undefined),
+			expect(bg.checkoutFeatures?.map((f) => f.overageRateSuffix !== undefined)).toEqual(
+				plan.checkoutFeatures?.map((f) => f.overageRateSuffix !== undefined),
 			);
 		}
 	});
 
-	it("restates the included credit in the buyer's currency, in Bulgarian", () => {
+	it("restates the extra-minute rate in the buyer's currency, in Bulgarian", () => {
 		const pro = PLAN_CATALOG.find((p) => p.id === "pro");
 		if (!pro) throw new Error("no pro plan");
-		const [credit] = checkoutFeaturesIn(localizePlan(pro, "bg"), "eur");
-		expect(credit?.detail).toBe("€18/мес. за минути на runner, таксувани според използването");
+		const extra = checkoutFeaturesIn(localizePlan(pro, "bg"), "eur").find((f) => f.overageRateSuffix !== undefined);
+		expect(extra?.detail).toBe("€0.011 на минута над включените минути");
 	});
 });
 

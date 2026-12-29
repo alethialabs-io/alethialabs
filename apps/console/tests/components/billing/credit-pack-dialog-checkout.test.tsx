@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
 	createCreditPackIntent: vi.fn(),
 	getDeclaredPayer: vi.fn(),
+	salesOpen: vi.fn(),
 	confirmPayment: vi.fn(),
 	elementOptions: null as StripePaymentElementOptions | null,
 }));
@@ -22,6 +23,10 @@ const h = vi.hoisted(() => ({
 vi.mock("@/app/server/actions/billing", () => ({
 	createCreditPackIntent: (...args: unknown[]) => h.createCreditPackIntent(...args),
 	getAiUsageSummary: async () => ({ tier: "ai_plus", paidTiersEnabled: true, purchasedBalance: 0 }),
+}));
+// The organization's billing currency, which the server decides (EUR in the EU/EEA, USD elsewhere).
+vi.mock("@/lib/rpc/client", () => ({
+	rpcClient: { billing: { salesOpen: () => h.salesOpen() } },
 }));
 vi.mock("@/app/server/actions/legal", () => ({
 	getDeclaredPayer: () => h.getDeclaredPayer(),
@@ -59,6 +64,8 @@ beforeEach(() => {
 	h.confirmPayment.mockReset();
 	h.getDeclaredPayer.mockReset();
 	h.getDeclaredPayer.mockResolvedValue(payer("organization"));
+	h.salesOpen.mockReset();
+	h.salesOpen.mockResolvedValue({ open: true, currency: "usd", currencyLocked: true });
 	h.elementOptions = null;
 	h.createCreditPackIntent.mockResolvedValue({
 		clientSecret: "pi_pack_secret",
@@ -103,6 +110,25 @@ describe("CreditPackDialog — the card checkout", () => {
 		expect(args.redirect).toBe("if_required");
 		expect(args.confirmParams.return_url).toMatch(/\/checkout\/return\?next=/);
 		expect(await screen.findByText("Your card was declined.")).toBeInTheDocument();
+	});
+});
+
+// "EUR in the EU, USD everywhere else" (ruling 2026-12-29): a pack is listed in the currency the
+// server will invoice it in, never in dollars for an organization billed in euros.
+describe("CreditPackDialog — the pack prices in the organization's billing currency", () => {
+	it("lists the packs in euros for an organization billed in EUR", async () => {
+		h.salesOpen.mockResolvedValue({ open: true, currency: "eur", currencyLocked: true });
+		render(<CreditPackDialog open onOpenChange={() => {}} />);
+		expect(await screen.findByText("€17.00")).toBeInTheDocument();
+		expect(screen.getByText("€53.00")).toBeInTheDocument();
+		expect(screen.getByText("€134.00")).toBeInTheDocument();
+		expect(screen.queryByText("$19.00")).not.toBeInTheDocument();
+	});
+
+	it("lists the packs in US dollars for an organization billed in USD", async () => {
+		render(<CreditPackDialog open onOpenChange={() => {}} />);
+		expect(await screen.findByText("$19.00")).toBeInTheDocument();
+		expect(screen.queryByText("€17.00")).not.toBeInTheDocument();
 	});
 });
 

@@ -29,6 +29,7 @@ import { aiPaidTiersEnabled } from "@/lib/billing/config";
 import { effectiveBillingPeriodStart } from "@/lib/billing/period";
 import { entitlementStatus, resolvePlanQuotas } from "@/lib/billing/plan";
 import { getOrgBilling } from "@/lib/billing/queries";
+import { orgSaleCurrency } from "@/lib/billing/currency";
 import { computeUsage, type UsageSummary } from "@/lib/billing/usage";
 import { phantomUsage } from "@/lib/test-org/usage-offset";
 import { getServiceDb } from "@/lib/db";
@@ -144,16 +145,19 @@ export async function getOrgUsage(): Promise<UsageReport> {
 	);
 
 	const hasOrg = actor.orgId !== actor.userId;
-	const [rows, runningJobs, phantom] = await Promise.all([
+	// The overage is estimated in the currency the organization is billed in: its live subscription's,
+	// else its declared billing country's (EUR in the EU/EEA, USD elsewhere — lib/billing/sale-currency.ts).
+	const [rows, runningJobs, phantom, currency] = await Promise.all([
 		queryJobMinutesByOrg(getServiceDb(), { from, to: now, orgId: actor.orgId }),
 		hasOrg ? queryRunningJobs(actor.orgId) : Promise.resolve(0),
 		// A test organization's usage preset (#7985): the meter shows what the gates count.
 		phantomUsage(actor.orgId),
+		orgSaleCurrency(billing, billing?.billingCountry),
 	]);
 	const used = (rows[0]?.job_minutes ?? 0) + phantom.runnerMinutes;
 
 	return {
-		...computeUsage(used, included),
+		...computeUsage(used, included, currency),
 		periodStart: from.toISOString(),
 		periodEnd: periodEndFor(billing?.currentPeriodEnd, from, billing?.currentPeriodStart).toISOString(),
 		plan,

@@ -11,14 +11,16 @@ import {
 	aiPlanUnitAmountCents,
 	asSupportedCurrency,
 	checkoutFeaturesIn,
+	EU_COUNTRIES,
+	formatRunnerMinuteRate,
 	formatSeatPrice,
 	PAID_AI_PLANS,
 	PAID_PLANS,
 	PLAN_CATALOG,
-	planIncludedCreditCents,
 	planMeta,
 	planUnitAmountCents,
 	RUNNER_MINUTE_OVERAGE_PER_1000,
+	resolveCurrency,
 	runnerOverageAmountMinor,
 } from "../src/index";
 
@@ -56,11 +58,13 @@ describe("PLAN_CATALOG invariants", () => {
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 
-	it("marks Pro as per-seat with an included usage credit", () => {
+	it("marks Pro as per-seat, with included minutes and no usage credit", () => {
 		const team = planMeta("pro");
 		expect(team.perSeat).toBe(true);
 		expect(team.priceMonthly?.usd).toBeGreaterThan(0);
-		expect(team.includedCredit?.usd).toBeGreaterThan(0);
+		// Founder ruling 2026-12-29: "Included minutes, no credit".
+		expect(JSON.stringify(PLAN_CATALOG)).not.toMatch(/usage credit|includedCredit/i);
+		expect(team.checkoutFeatures?.map((f) => f.title)).toContain("Included runner-minutes");
 	});
 
 	it("prices Pro in both USD and EUR", () => {
@@ -83,27 +87,48 @@ describe("Hobby plan clouds", () => {
 });
 
 describe("checkoutFeaturesIn", () => {
-	// The purchase sheet's "What's included" rail said "$20/mo" to a buyer whose order summary,
-	// beside it, said "Included credit €18.00".
-	it("states Pro's included credit in the buyer's currency", () => {
-		const credit = (c: "usd" | "eur") =>
-			checkoutFeaturesIn(planMeta("pro"), c).find((f) => f.title === "Flexible usage credit")?.detail;
-		expect(credit("eur")).toBe("€18/mo toward metered runner-minutes");
-		expect(credit("usd")).toBe("$20/mo toward metered runner-minutes");
+	// The rail states the price of an extra minute in the buyer's currency, beside an order summary
+	// in that currency.
+	it("states Pro's extra-minute rate in the buyer's currency", () => {
+		const extra = (c: "usd" | "eur") =>
+			checkoutFeaturesIn(planMeta("pro"), c).find((f) => f.title === "Extra runner-minutes")?.detail;
+		expect(extra("eur")).toBe("€0.011 per minute beyond the included minutes");
+		expect(extra("usd")).toBe("$0.012 per minute beyond the included minutes");
 	});
 
 	it("leaves every other line as written", () => {
 		const pro = planMeta("pro");
 		const eur = checkoutFeaturesIn(pro, "eur");
 		expect(eur.map((f) => f.title)).toEqual(pro.checkoutFeatures?.map((f) => f.title));
-		const others = eur.filter((f) => f.creditSuffix === undefined);
-		expect(others).toEqual(pro.checkoutFeatures?.filter((f) => f.creditSuffix === undefined));
+		const others = eur.filter((f) => f.overageRateSuffix === undefined);
+		expect(others).toEqual(pro.checkoutFeatures?.filter((f) => f.overageRateSuffix === undefined));
 	});
+});
 
-	it("keeps the written line when the plan has no credit in that currency", () => {
-		const entry = { checkoutFeatures: [{ title: "Credit", detail: "as written", creditSuffix: "/mo" }], includedCredit: { usd: 500 } };
-		expect(checkoutFeaturesIn(entry, "eur")[0]?.detail).toBe("as written");
-		expect(checkoutFeaturesIn(entry, "usd")[0]?.detail).toBe("$5/mo");
+describe("formatRunnerMinuteRate", () => {
+	it("keeps the fraction of a cent the rate is", () => {
+		expect(formatRunnerMinuteRate("usd")).toBe("$0.012");
+		expect(formatRunnerMinuteRate("eur")).toBe("€0.011");
+	});
+});
+
+describe("resolveCurrency — EUR in the EU and EEA, USD everywhere else (ruling 2026-12-29)", () => {
+	const EU27 = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"];
+	it.each(EU27)("EU member %s → EUR", (cc) => {
+		expect(resolveCurrency(cc)).toBe("eur");
+		expect(resolveCurrency(` ${cc.toLowerCase()} `)).toBe("eur");
+	});
+	it.each(["IS", "LI", "NO"])("EEA member %s → EUR", (cc) => {
+		expect(resolveCurrency(cc)).toBe("eur");
+	});
+	it.each(["GB", "CH", "US", "CA", "TR", "UA", "AU", "JP"])("non-EU/EEA %s → USD", (cc) => {
+		expect(resolveCurrency(cc)).toBe("usd");
+	});
+	it.each([null, undefined, "", "  ", "XX", "EU", "DEU"])("unknown %s → USD", (cc) => {
+		expect(resolveCurrency(cc)).toBe("usd");
+	});
+	it("lists exactly the EU 27 plus the three EEA states", () => {
+		expect([...EU_COUNTRIES].sort()).toEqual([...EU27, "IS", "LI", "NO"].sort());
 	});
 });
 
@@ -123,9 +148,6 @@ describe("planUnitAmountCents", () => {
 	it("hands Stripe minor units — $20 / seat is 2000, not 20", () => {
 		expect(planUnitAmountCents("pro")).toBe(2000);
 		expect(planUnitAmountCents("pro", "eur")).toBe(1800);
-		expect(planIncludedCreditCents("pro")).toBe(2000);
-		expect(planIncludedCreditCents("pro", "eur")).toBe(1800);
-		expect(planIncludedCreditCents("community")).toBe(0);
 	});
 
 	it("throws for a plan without a numeric price (Enterprise)", () => {

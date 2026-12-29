@@ -4,8 +4,8 @@
 // The create-a-team sheet prices its plan in the buyer's currency, by the same rule as the Upgrade to
 // Pro sheet (lib/billing/sheet-currency.ts, #8520) — #8541. Before, it priced in the intent's currency
 // only, which is USD until the payment step: a Bulgarian consumer read "Pro $20 / seat / mo" here
-// while the upgrade sheet said €18, and was offered a USD/EUR toggle the server ignores for an EU
-// consumer (#8378).
+// while the upgrade sheet said €18. Since the ruling of 2026-12-29 the declared billing country decides
+// (EUR in the EU/EEA, USD elsewhere), and there is no currency toggle.
 // The price label itself is useLivePlanPrice's (stubbed here per currency); what is under test is
 // that the sheet asks for the buyer's currency and shows the consumer price beside it.
 
@@ -22,7 +22,7 @@ vi.mock("@/app/server/actions/checkout", () => ({
 }));
 
 const { salesOpen, createIntent, conversionStatus, getProOffer } = vi.hoisted(() => ({
-	salesOpen: vi.fn<() => Promise<{ open: boolean; currency: "usd" | "eur" }>>(),
+	salesOpen: vi.fn<() => Promise<{ open: boolean; currency: "usd" | "eur"; currencyLocked?: boolean }>>(),
 	createIntent: vi.fn(),
 	conversionStatus: vi.fn(),
 	getProOffer: vi.fn(),
@@ -80,7 +80,6 @@ vi.mock("@/components/billing/billing-checkout-form", async (importActual) => {
 vi.mock("@/components/billing/stripe-elements", () => ({
 	StripeElementsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("@/components/billing/currency-toggle", () => ({ CurrencyToggle: () => <p>currency toggle</p> }));
 vi.mock("@/lib/billing/use-live-plan-price", () => ({
 	useLivePlanPrice: (_plan: string, currency: string) =>
 		currency === "eur"
@@ -165,7 +164,8 @@ describe("CreateOrgSheet — the buyer's currency (#8541)", () => {
 
 		expect(await screen.findByText("€18 / seat / mo")).toBeInTheDocument();
 		expect(screen.getByText("€21.60 incl. 20% VAT for EU consumers")).toBeInTheDocument();
-		expect(screen.getByText("€18/mo toward metered runner-minutes")).toBeInTheDocument();
+		expect(screen.getByText("€0.011 per minute beyond the included minutes")).toBeInTheDocument();
+		expect(screen.queryByText(/usage credit|toward metered/i)).toBeNull();
 		expect(screen.queryByText("$20 / seat / mo")).toBeNull();
 	});
 
@@ -175,37 +175,25 @@ describe("CreateOrgSheet — the buyer's currency (#8541)", () => {
 		expect(await screen.findByText("€18 / seat / mo")).toBeInTheDocument();
 	});
 
-	it("offers no USD/EUR toggle when the server pinned the buyer to EUR, and keeps the summary in EUR", async () => {
-		createIntent.mockResolvedValue({
-			kind: "intent",
-			subscriptionId: "sub_1",
-			customerId: "cus_1",
-			clientSecret: "pi_secret",
-			currency: "eur",
-			currencyPinned: true,
-			quote: null,
-		});
+	it("a new team takes the typed country's currency even when the current org's is locked", async () => {
+		// The current org pays in USD; the team being created has no subscription of its own.
+		salesOpen.mockResolvedValue({ open: true, currency: "usd", currencyLocked: true });
 		const user = userEvent.setup();
 		renderOpen();
 
 		await toDeclaration(user);
 		await answerBulgarianIndividual(user);
-		await submitBulgarianAddress(user);
 
-		expect(await screen.findByText("card form in eur")).toBeInTheDocument();
-		expect(screen.queryByText("currency toggle")).toBeNull();
-		expect(screen.getByText("€18 / seat / mo")).toBeInTheDocument();
-		expect(screen.getByText("€21.60 incl. 20% VAT for EU consumers")).toBeInTheDocument();
+		expect(await screen.findByText("€18 / seat / mo")).toBeInTheDocument();
 	});
 
-	it("offers the toggle when the server did not pin the currency", async () => {
+	it("offers no currency choice, and keeps the summary in the intent's currency", async () => {
 		createIntent.mockResolvedValue({
 			kind: "intent",
 			subscriptionId: "sub_1",
 			customerId: "cus_1",
 			clientSecret: "pi_secret",
 			currency: "eur",
-			currencyPinned: false,
 			quote: null,
 		});
 		const user = userEvent.setup();
@@ -216,6 +204,10 @@ describe("CreateOrgSheet — the buyer's currency (#8541)", () => {
 		await submitBulgarianAddress(user);
 
 		expect(await screen.findByText("card form in eur")).toBeInTheDocument();
-		expect(screen.getByText("currency toggle")).toBeInTheDocument();
+		expect(screen.queryByText("Billing currency")).toBeNull();
+		expect(screen.queryByRole("button", { name: "USD" })).toBeNull();
+		expect(screen.getByText("€18 / seat / mo")).toBeInTheDocument();
+		expect(screen.getByText("€21.60 incl. 20% VAT for EU consumers")).toBeInTheDocument();
+		expect(createIntent.mock.calls[0]?.[1]).not.toHaveProperty("currency");
 	});
 });

@@ -1,21 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The currency a buyer was SHOWN on the public pricing page, carried into hosted Checkout so the
-// buyer is charged in it. Before this, the pricing page and Checkout each guessed the currency on
-// their own: the page from Cloudflare's CF-IPCountry (EUR with no header), Checkout from Stripe's own
-// IP lookup (no `currency` param unless the buyer was a pinned EU consumer). Two guesses can
-// disagree, and the price shown must equal the price charged. The pricing page's "Start free trial"
-// link now carries `currency=<code>` through sign-up to `/start`, which hands it to
-// `createCheckoutSession`.
+// The currency a buyer was SHOWN on the public pricing page, carried into hosted Checkout so that,
+// when the currency they are CHARGED in differs, Checkout says so. The pricing page guesses from the
+// visitor's IP (Cloudflare's CF-IPCountry); the charge follows the DECLARED billing country — EUR in
+// the EU/EEA, USD everywhere else (lib/billing/sale-currency.ts, founder ruling 2026-12-29). The two
+// can disagree (a VPN, a trip, a company billed from another country), and the price shown must be
+// explained before the price charged. The pricing page's "Start free trial" link carries
+// `currency=<code>` through sign-up to `/start`, which hands it to `createCheckoutSession`.
 //
 // A URL parameter is input, so it is narrowed to a supported currency AND checked against the live
-// Stripe prices the session will bill; anything else is ignored and the request's geo default stands.
+// Stripe prices the session will bill; anything else is ignored. It never decides the charge.
 //
-// The one buyer it does not decide for is a declared EU consumer while Stripe Tax is on: that buyer
-// is pinned to EUR (stripe-tax.ts `pinnedSaleCurrency`), the tax-inclusive price. Where that pin
-// changes the currency the buyer was shown, Checkout says so in plain words beside the pay button,
-// on the page that shows the EUR amount, before any payment (`currencyChangeNote`).
+// Where the decided currency differs from what the buyer was shown, Checkout says so in plain words
+// beside the pay button, on the page that shows the amount, before any payment (`currencyChangeNote`).
 // Pure, so every branch is a unit test.
 
 import { asSupportedCurrency, type SupportedCurrency } from "@repo/plan-catalog";
@@ -36,8 +34,8 @@ export function priceQuotes(price: PriceCurrencies, currency: SupportedCurrency)
 
 /**
  * The shown currency, when it is a currency the product sells AND every price the session bills can
- * bill in it; null otherwise (absent, malformed, unsupported, or a price without that option), so
- * the caller falls back to the request's geo default.
+ * bill in it; null otherwise (absent, malformed, unsupported, or a price without that option), in
+ * which case Checkout adds no note.
  */
 export function validatedShownCurrency(
 	raw: string | null | undefined,
@@ -55,8 +53,8 @@ export function currencyChangeNote(
 ): string | null {
 	if (!shown || shown === charged) return null;
 	return charged === "eur"
-		? "Our pricing page showed you prices in US dollars. You declared yourself a consumer in the EU, so you are billed in euros, with VAT included. The amount on this page is the amount you will be charged."
-		: "Our pricing page showed you prices in euros. You are billed in US dollars. The amount on this page is the amount you will be charged.";
+		? "Our pricing page showed you prices in US dollars. Your billing country is in the EU or EEA, so you are billed in euros. The amount on this page is the amount you will be charged."
+		: "Our pricing page showed you prices in euros. Your billing country is outside the EU and EEA, so you are billed in US dollars. The amount on this page is the amount you will be charged.";
 }
 
 /** `/start` for the Pro trial, keeping the shown currency so a detour through sign-in or the terms does not drop it. */

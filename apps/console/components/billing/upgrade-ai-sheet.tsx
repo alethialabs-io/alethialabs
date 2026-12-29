@@ -5,8 +5,9 @@
 // The standalone AI-plan upgrade sheet. AI is a SEPARATE metered product from the org plan
 // (tiers ai_free → ai_plus → ai_max), so this is a lean chooser (no invite/seat step, unlike
 // the org sheet): pick a paid tier → open its subscription intent (createAiSubscriptionIntent)
-// → pay through the SHARED checkout stack (StripeElementsProvider + BillingCheckoutForm +
-// CurrencyToggle) → refresh the AI tier. Only the PAID tiers render — the free tier is where
+// → pay through the SHARED checkout stack (StripeElementsProvider + BillingCheckoutForm) → refresh
+// the AI tier. Prices are in the currency the server decides for the organization (EUR in the EU/EEA,
+// USD elsewhere — lib/billing/sale-currency.ts); the buyer does not choose. Only the PAID tiers render — the free tier is where
 // you already are, not an option to pick. Owner-gated server-side; a non-owner (or a personal
 // workspace) surfaces a friendly inline error. When the deployment hasn't minted the Stripe AI
 // prices yet (`paidTiersEnabled` false) the paid tiers render disabled with a "Coming soon"
@@ -52,8 +53,7 @@ import {
 	type PayerDeclaration,
 	refusalActionFor,
 } from "@/components/billing/payer-declaration-form";
-import { CurrencyToggle } from "@/components/billing/currency-toggle";
-import { offersCurrencyChoice } from "@/lib/billing/sheet-currency";
+import { sheetCurrency } from "@/lib/billing/sheet-currency";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
 import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
@@ -68,6 +68,7 @@ import { rpcClient } from "@/lib/rpc/client";
 import {
 	type AiPlanCatalogEntry,
 	aiPlanMeta,
+	formatPriceLabel,
 	localizeAiPlan,
 	PAID_AI_PLANS,
 	type SupportedCurrency,
@@ -135,16 +136,10 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	const [clientSecret, setClientSecret] = useState<string | null>(null);
 	// The first invoice's net, VAT and total for the order summary; read only beside `clientSecret`.
 	const [quote, setQuote] = useState<CheckoutQuote | null>(null);
-	// `selected` is the explicit currency override (undefined = let the server geo-decide);
-	// `currency` is what the created intent actually used (Stripe locks it) — drives display.
-	const [selected, setSelected] = useState<SupportedCurrency | undefined>(undefined);
+	// The currency the created intent was minted in (Stripe locks it; the server decided it — lib/billing/
+	// sale-currency.ts). Read only beside `clientSecret`.
 	const [currency, setCurrency] = useState<SupportedCurrency>("usd");
-	// Whether the server decided that currency whatever was asked (an EU consumer — #8378): then the
-	// toggle is not offered, since a USD request would be minted in EUR all the same.
-	const [currencyPinned, setCurrencyPinned] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	// The purchase runs through Paddle's overlay: no card form and no currency toggle (O1).
-	const [paddle, setPaddle] = useState(false);
 	// Paddle reported the payment complete: the same close-out as a confirmed card. An effect event,
 	// so the checkout effect does not re-run (and open a second transaction) when the close-out changes.
 	const onPaddlePaid = useEffectEvent(() => void handlePaid());
@@ -153,6 +148,8 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	// RPC client, not a query hook: this sheet is mounted by surfaces (the chat's budget card)
 	// that sit outside any QueryClientProvider. `null` until answered, and on a failed read.
 	const [salesOpen, setSalesOpen] = useState<boolean | null>(null);
+	// The same answer's currency for the organization, and whether a live subscription locked it.
+	const [orgCurrency, setOrgCurrency] = useState<{ currency: SupportedCurrency; locked: boolean } | null>(null);
 	const notOnSale = salesOpen === false ? salesClosedCopy(undefined, locale).notice : null;
 
 	// Load the canonical AI summary when the sheet opens — the current tier drives the
@@ -167,7 +164,11 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 			});
 		rpcClient.billing
 			.salesOpen()
-			.then((answer) => alive && setSalesOpen(answer.open))
+			.then((answer) => {
+				if (!alive) return;
+				setSalesOpen(answer.open);
+				setOrgCurrency({ currency: answer.currency, locked: answer.currencyLocked });
+			})
 			.catch(() => {
 				/* fail through — the eligibility gate behind the intent is still the authority */
 			});
@@ -187,11 +188,9 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 		setError(null);
 	}
 
-	// Open (or re-open, on a currency switch) the subscription intent once a paid tier is
-	// picked. Stripe locks a subscription's currency at creation, so the toggle re-creates it.
-	// The previous intent's secret and error are dropped by whatever changed the request (`choose`,
-	// `switchCurrency`, Back) or by the opening changing (above), so the render that asks again
-	// already shows neither.
+	// Open the subscription intent once a paid tier is picked and the payer declared. The previous
+	// intent's secret and error are dropped by whatever changed the request (`choose`, Back) or by the
+	// opening changing (above), so the render that asks again already shows neither.
 	useEffect(() => {
 		if (!open || !tier || !declaration) return;
 		let alive = true;
@@ -210,7 +209,6 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 				return;
 			}
 			if (started.data.provider === "paddle") {
-				setPaddle(true);
 				await openPaddleCheckout({
 					...started.data,
 					onCompleted: () => onPaddlePaid(),
@@ -219,7 +217,6 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 				return;
 			}
 			const intent = await createAiSubscriptionIntent(tier, {
-				...(selected ? { currency: selected } : {}),
 				...(billingAddress ? { billingAddress } : {}),
 				// A consumer's immediate-start request and acknowledgement, given on the address step.
 				...(immediateStart ? { immediateStart } : {}),
@@ -228,28 +225,24 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
-			setCurrencyPinned(intent.currencyPinned);
 		})().catch((error) => alive && setError(billingIntentErrorMessage(error, intentFallback)));
 		return () => {
 			alive = false;
 		};
-	}, [open, tier, selected, declaration, intentFallback, checkoutClosed]);
+	}, [open, tier, declaration, intentFallback, checkoutClosed]);
 
 	/** Reset all transient state (called on close). */
 	function reset() {
 		setView("choose");
 		setTier(null);
 		setClientSecret(null);
-		setSelected(undefined);
 		setCurrency("usd");
-		setCurrencyPinned(false);
 		setError(null);
 		setDeclaration(null);
 		setDeclared(null);
 		setDeclaring(false);
 		setRefusal(null);
 		setRefusalAction(null);
-		setPaddle(false);
 	}
 
 	function handleOpenChange(next: boolean) {
@@ -309,13 +302,6 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 		setView("pay");
 	}
 
-	/** The currency toggle: drops the intent made in the old currency, then asks in the new one. */
-	function switchCurrency(next: SupportedCurrency) {
-		setClientSecret(null);
-		setError(null);
-		setSelected(next);
-	}
-
 	/**
 	 * Card confirmed — the webhook flips the org's AI tier; refetch/refresh so the new tier reflects
 	 * everywhere, then close. The address and any VAT number went in BEFORE the intent (#7324).
@@ -328,6 +314,14 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	}
 
 	const currentTier = summary?.tier ?? "ai_free";
+	// The tiers are priced in the currency the buyer will be charged in (lib/billing/sheet-currency.ts):
+	// the intent's, else the declared country's, else the server's answer for the organization.
+	const displayCurrency = sheetCurrency({
+		intent: clientSecret ? { currency } : null,
+		buyer: declaration ?? declared,
+		requestCurrency: orgCurrency?.currency ?? null,
+		requestCurrencyLocked: orgCurrency?.locked ?? false,
+	});
 	const paidTiersEnabled = summary?.paidTiersEnabled ?? false;
 	const meta = tier ? localizeAiPlan(aiPlanMeta(tier), locale) : null;
 
@@ -354,6 +348,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 							currentTier={currentTier}
 							paidTiersEnabled={paidTiersEnabled}
 							notOnSale={notOnSale}
+							currency={displayCurrency}
 							onChoose={choose}
 						/>
 					) : view === "declare" ? (
@@ -392,11 +387,6 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 							quote={quote}
 							error={error}
 							immediateStart={immediateStartAskFor(declaration?.capacity, declaration?.billingCountry, "periodic")}
-							onCurrencyChange={switchCurrency}
-							showCurrency={
-								!paddle &&
-								offersCurrencyChoice(clientSecret ? { currency, currencyPinned } : null, declaration)
-							}
 							prefilled={declaration?.billingAddress ?? null}
 							onBack={() => {
 								setView("choose");
@@ -424,6 +414,7 @@ function ChooserView({
 	currentTier,
 	paidTiersEnabled,
 	notOnSale,
+	currency,
 	onChoose,
 }: {
 	summary: AiUsageSummary | null;
@@ -431,6 +422,8 @@ function ChooserView({
 	paidTiersEnabled: boolean;
 	/** The launch state's notice when nothing is on sale, else `null`. */
 	notOnSale: string | null;
+	/** The currency the tiers are priced in (decided by the server, never chosen here). */
+	currency: SupportedCurrency;
 	onChoose: (tier: PaidAiTier) => void;
 }) {
 	const t = useTranslations("billing.upgradeAi");
@@ -469,6 +462,7 @@ function ChooserView({
 						notOnSale={notOnSale}
 						selectable={selectable}
 						primary={entry.id === primaryId}
+						currency={currency}
 						onChoose={() => paid && onChoose(paid)}
 					/>
 				);
@@ -488,6 +482,7 @@ function TierCard({
 	notOnSale,
 	selectable,
 	primary,
+	currency,
 	onChoose,
 }: {
 	entry: AiPlanCatalogEntry;
@@ -498,11 +493,16 @@ function TierCard({
 	selectable: boolean;
 	/** Whether this card carries the view's single primary CTA (the recommended tier). */
 	primary: boolean;
+	/** The currency the tier is priced in. */
+	currency: SupportedCurrency;
 	onChoose: () => void;
 }) {
 	const t = useTranslations("billing.upgradeAi");
-	// "$20 / mo" → a prominent amount + a quiet cadence ("$20" + "/ mo").
-	const [amount, cadence] = entry.priceLabel.split(" / ");
+	// "$20 / mo" → a prominent amount + a quiet cadence ("$20" + "/ mo"). The amount is the catalog's in
+	// `currency` (€18 for a EUR buyer); the written label is kept only for a tier with no amount there.
+	const [listedAmount, cadence] = entry.priceLabel.split(" / ");
+	const minor = entry.priceMonthly?.[currency];
+	const amount = minor ? formatPriceLabel(minor, currency) : listedAmount;
 	return (
 		<div
 			className={cn(
@@ -585,8 +585,6 @@ function PayView({
 	error,
 	immediateStart,
 	prefilled,
-	onCurrencyChange,
-	showCurrency,
 	onBack,
 	onClose,
 	onPaid,
@@ -601,9 +599,6 @@ function PayView({
 	immediateStart: ImmediateStartAsk | null;
 	/** The address the declaration collected, shown instead of asked again. */
 	prefilled: CheckoutPrefill | null;
-	onCurrencyChange: (currency: SupportedCurrency) => void;
-	/** False on the Paddle rail, which localises the price itself (O1). */
-	showCurrency: boolean;
 	onBack: () => void;
 	onClose: () => void;
 	onPaid: () => void | Promise<void>;
@@ -633,13 +628,6 @@ function PayView({
 				>
 					{t("changePlan")}
 				</button>
-				{showCurrency && (
-					<CurrencyToggle
-						value={currency}
-						onChange={onCurrencyChange}
-						disabled={!clientSecret}
-					/>
-				)}
 			</div>
 			{clientSecret ? (
 				<StripeElementsProvider clientSecret={clientSecret}>
