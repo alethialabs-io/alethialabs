@@ -24,6 +24,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SHELL_BLEED } from "@/components/shell/shell-metrics";
 import type { CaseListItem as CaseListItemData, CaseWithThread } from "@/lib/queries/support";
 
 vi.mock("next/navigation", () => ({
@@ -185,7 +186,8 @@ describe("~/support/ask: the skeleton is the page's empty conversation (G-18)", 
 		const sk = skeleton();
 		expect(sk?.getAttribute("data-slot")).toBe("skeleton-root");
 		expect(sk?.getAttribute("aria-busy")).toBe("true");
-		expect(classes(sk)).toEqual(expect.arrayContaining(["flex", "flex-col", "-m-4"]));
+		// Full bleed: it cancels the shell's gutter with the shell's own negation, as the page does.
+		expect(classes(sk)).toEqual(expect.arrayContaining(["flex", "flex-col", ...SHELL_BLEED.split(" ")]));
 	});
 
 	it("opens on the suggestions line and its chips, then the docked composer — no chat bubbles", () => {
