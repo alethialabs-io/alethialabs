@@ -51,6 +51,37 @@ function failureText(logs: readonly JobLogEntry[], errorMessage: string | null):
 }
 
 // The region a job ran in, from its frozen config. Read through a schema: the column is JSONB.
+/** A verifier refusal as the runner words it: `verify: <rule> failed: <finding>`. */
+const VERIFY_REFUSAL = /^\s*verify:\s*\S+\s+failed:\s*([\s\S]+)$/i;
+/** The longest headline printed before it is cut at a word. */
+const HEADLINE_MAX = 160;
+
+/** The first sentence of `text`, cut at a word past HEADLINE_MAX, as a sentence. */
+function firstSentence(text: string): string {
+	const one = text.trim().split("\n")[0] ?? "";
+	const end = one.search(/\.(\s|$)/);
+	const clause = end < 0 ? one : one.slice(0, end);
+	const cut = clause.length > HEADLINE_MAX ? `${clause.slice(0, clause.lastIndexOf(" ", HEADLINE_MAX))}…` : clause;
+	return sentence(cut);
+}
+
+/**
+ * A failed job's verdict headline, in plain words (the approved jobs mockup's `.verdict2 .vt`): the
+ * runner's hint when it recorded one, else the advice for the first cause read from the log, else
+ * the finding of a verifier refusal, else the first sentence of the error. Null when there is nothing
+ * to say. The full error stays in the log, on the line the verdict links to.
+ */
+export function failureHeadline(logs: readonly JobLogEntry[], errorMessage: string | null, executionMetadata: unknown): string | null {
+	const hint = readFailureHint(executionMetadata);
+	if (hint) return sentence(hint);
+	const summary = summarizeFailure(failureText(logs, errorMessage));
+	const advice = summary.primary ? groupAdvice(summary.primary) : null;
+	if (advice) return advice;
+	if (!errorMessage) return null;
+	const refusal = VERIFY_REFUSAL.exec(errorMessage);
+	return firstSentence((refusal?.[1] ?? errorMessage).replace(/^\s*error:\s*/i, ""));
+}
+
 const snapshotRegionSchema = z.object({ region: z.string().min(1) });
 
 /** The region a job's config snapshot names, or null. */
@@ -155,6 +186,7 @@ export function JobFailureSummary({
 	moveTarget = null,
 	inset = true,
 	logBelow = true,
+	omitHeadline = false,
 }: {
 	logs: readonly JobLogEntry[];
 	errorMessage: string | null;
@@ -169,6 +201,8 @@ export function JobFailureSummary({
 	inset?: boolean;
 	/** Says every line is in the log below: true on the job page, which shows it; the board links it. */
 	logBelow?: boolean;
+	/** The caller already prints the headline (`failureHeadline`): leave out the advice and a bare error. */
+	omitHeadline?: boolean;
 }) {
 	const t = useTranslations("jobs.failureSummary");
 	const [showRaw, setShowRaw] = useState(false);
@@ -180,8 +214,8 @@ export function JobFailureSummary({
 	const causes = showAllCauses ? summary.groups : summary.groups.slice(0, CAUSES_SHOWN);
 	const hiddenCauses = summary.groups.length - causes.length;
 
-	if (summary.groups.length === 0 && advice === null) {
-		return errorMessage ? (
+	if (summary.groups.length === 0 && (advice === null || omitHeadline)) {
+		return errorMessage && !omitHeadline ? (
 			<p className={cn("mt-1 max-h-24 overflow-y-auto break-all text-ui-xs text-text-tertiary", inset && "pl-6")}>
 				{errorMessage}
 			</p>
@@ -190,7 +224,7 @@ export function JobFailureSummary({
 
 	return (
 		<div data-slot="job-failure-summary" className={cn("mt-1 min-w-0 space-y-1.5", inset && "pl-6")}>
-			{advice && (
+			{advice && !omitHeadline && (
 				<p data-testid="failure-advice" className="text-ui-md text-text-primary">
 					{advice}
 				</p>

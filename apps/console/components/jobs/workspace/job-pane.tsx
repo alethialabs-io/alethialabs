@@ -28,7 +28,7 @@ import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { JOB_TYPES, useSecondsClock } from "@/components/jobs/columns";
 import { EngineVersion } from "@/components/jobs/engine-version";
-import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
+import { failureHeadline, JobFailureSummary } from "@/components/jobs/job-failure-summary";
 import { type JobsT, jobTypeLabel } from "@/components/jobs/jobs-facets";
 // `FactList`/`Fact` are the console's ONE label-and-value list (their promotion to `@repo/ui` is
 // #3628's decision, not this file's).
@@ -65,6 +65,7 @@ import { RegionError } from "@repo/ui/region-error";
 import { useUiWords } from "@repo/ui/ui-words";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { ProviderIcon } from "@repo/ui/provider-icon";
+import { StatusBadge } from "@repo/ui/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
 import { TooltipProvider } from "@repo/ui/tooltip";
 import { useHydrated } from "@repo/ui/use-hydrated";
@@ -587,6 +588,7 @@ function LoadedPane({
 						typicalSeconds={related.data?.typical_seconds ?? null}
 						active={isActive}
 						onGoToLine={(line) => setGoTo((was) => ({ line, seq: (was?.seq ?? 0) + 1 }))}
+						onReplan={rerunnable !== null && isTerminal && job.can.rerun ? () => onConfirm("replan") : null}
 					/>
 					<JobLog
 						goTo={goTo}
@@ -725,10 +727,13 @@ function Verdict({
 	typicalSeconds: number | null;
 	active: boolean;
 	onGoToLine: (line: number) => void;
+	/** Opens the Re-plan confirm; null when this job cannot be re-planned by this person. */
+	onReplan: (() => void) | null;
 }) {
 	const t = useTranslations("jobs.detail");
 	const failed = job.status === "FAILED";
 	if (active && facts.live !== null) return <LiveVerdict live={facts.live} startedAt={job.started_at} typicalSeconds={typicalSeconds} />;
+	if (failed) return <FailedVerdict job={job} org={org} logs={logs} facts={facts} onGoToLine={onGoToLine} onReplan={onReplan} />;
 	if (!failed && job.status !== "CANCELLED") {
 		return (
 			<div className="shrink-0 px-5 empty:hidden [&>*]:mb-3">
@@ -766,10 +771,101 @@ function Verdict({
 	);
 }
 
+/**
+ * A failed job's verdict, as the approved jobs mockup draws it (`.verdict2.crit`, re-audit 2): a dark
+ * bar on the left, the failure in plain words as the headline, one line on how long it ran, where it
+ * stopped and what that left behind, the causes and the region moves when there are any, then the
+ * fixes — Re-plan and Go to line N. The raw error stays in the log, on the highlighted line.
+ */
+function FailedVerdict({
+	job,
+	org,
+	logs,
+	facts,
+	onGoToLine,
+	onReplan,
+}: {
+	job: JobDetailRow;
+	org: string;
+	logs: Parameters<typeof JobFailureSummary>[0]["logs"];
+	facts: VerdictFacts;
+	onGoToLine: (line: number) => void;
+	onReplan: (() => void) | null;
+}) {
+	const t = useTranslations("jobs.detail");
+	const tPhase = useTranslations("jobs.log.phases");
+	const tPane = useTranslations("jobs.pane");
+	const headline = failureHeadline(logs, job.error_message, job.execution_metadata) ?? t("jobFailed");
+	const startedAt = job.started_at ?? job.created_at;
+	const endedAt = job.completed_at ?? null;
+	const duration = endedAt === null ? null : formatDuration(new Date(endedAt).getTime() - new Date(startedAt).getTime());
+	const phase = facts.errorPhase === null ? null : tPhase(facts.errorPhase).toLocaleLowerCase();
+	const line = facts.firstError;
+	const where =
+		duration === null
+			? null
+			: phase !== null && line !== null
+				? t("failedSub.phaseLine", { duration, phase, line })
+				: line !== null
+					? t("failedSub.line", { duration, line })
+					: t("failedSub.plain", { duration });
+	// A deploy or destroy that reached the apply leaves what it made behind; anything stopped before it
+	// changed nothing (the runner applies nothing after a failed plan or check).
+	const changedSomething = (job.job_type === "DEPLOY" || job.job_type === "DESTROY") && facts.errorPhase === "apply";
+	return (
+		<div
+			className="flex shrink-0 items-start gap-3 border-b px-[18px] py-3 shadow-[inset_3px_0_0_var(--signal-critical)]"
+			data-slot="job-verdict"
+			data-state="failed"
+		>
+			<StatusBadge status="FAILED" showLabel={false} className="mt-1.5" />
+			<div className="min-w-0 flex-1">
+				<p className="text-ui-lg font-medium leading-snug text-text-primary" data-slot="verdict-headline">
+					{headline}
+				</p>
+				<p className="mt-0.5 text-ui-sm text-text-secondary">
+					{where}
+					{where && " "}
+					{changedSomething ? t("failedSub.kept") : t("failedSub.none")}
+				</p>
+				<JobFailureSummary
+					logs={logs}
+					errorMessage={job.error_message}
+					executionMetadata={job.execution_metadata}
+					cloudIdentityId={job.cloud_identity_id}
+					configSnapshot={job.config_snapshot}
+					moveTarget={job.project_slug ? { org, projectSlug: job.project_slug, environmentId: job.environment_id } : null}
+					inset={false}
+					logBelow={false}
+					omitHeadline
+				/>
+				{(onReplan !== null || line !== null) && (
+					<div className="mt-2.5 flex flex-wrap gap-1.5">
+						{onReplan !== null && (
+							<Button variant="ghost" size="xs" onClick={onReplan}>
+								<RotateCcw className="size-3.5" />
+								{tPane("replan")}
+							</Button>
+						)}
+						{line !== null && (
+							<Button variant="ghost" size="xs" onClick={() => onGoToLine(line)}>
+								{t("goToLine", { line })}
+							</Button>
+						)}
+					</div>
+				)}
+				<DeployWarnings job={{ job_type: job.job_type, execution_metadata: job.execution_metadata }} />
+			</div>
+		</div>
+	);
+}
+
 /** What the verdict reads off the log: the first error line, and the phase a running job is in. */
 interface VerdictFacts {
 	/** The number of the first error line; null when there is none. */
 	firstError: number | null;
+	/** The phase the first error line is in; null without one or without markers. */
+	errorPhase: LogPhase | null;
 	/** The phase a running job is in and when it began (Jobs S6); null without markers. */
 	live: { section: LogSection; label: LogPhase } | null;
 }
@@ -780,8 +876,10 @@ function verdictFacts(logs: Parameters<typeof expandLogLines>[0]): VerdictFacts 
 	const { sections, outcome } = buildLogSections(lines);
 	const errorAt = lines.findIndex((line) => tickKindOf(line) === "error");
 	const last = sections.at(-1);
+	const errorSection = errorAt < 0 ? undefined : sections.find((s) => errorAt >= s.start && errorAt < s.end);
 	return {
 		firstError: errorAt < 0 ? null : errorAt + 1,
+		errorPhase: errorSection?.phase ?? null,
 		live: outcome === null && last?.phase ? { section: last, label: last.phase } : null,
 	};
 }

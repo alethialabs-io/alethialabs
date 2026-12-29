@@ -25,9 +25,9 @@ function RowsSkeleton() {
 	return (
 		<div data-slot="jobs-list-rows-skeleton">
 			{Array.from({ length: LIST_SKELETON_ROWS }, (_, i) => (
-				<div key={i} data-part="row" className="flex gap-2.5 border-b border-border/40 py-2.5 pr-3.5 pl-3">
+				<div key={i} data-part="row" className="flex gap-2.5 border-b border-border/40 py-2 pr-3.5 pl-3">
 					<Skeleton className="mx-0.5 mt-0.5 size-3.5 shrink-0" />
-					<div className="flex flex-1 flex-col gap-[3px]">
+					<div className="flex flex-1 flex-col gap-0.5">
 						<div style={{ width: `${55 + ((i * 13) % 30)}%` }}>
 							<SkeletonLine className="text-ui-md" />
 						</div>

@@ -214,7 +214,8 @@
 		"unverified": "Unverified",
 		"whatUnverified": "What unverified means",
 		"helpWho": "{via} wrote this. Alethia checks nothing in it.",
-		"helpChecks": "What would run is read from the plan job, not from this note. Decide on the plan."
+		"helpChecks": "What would run is read from the plan job, not from this note. Decide on the plan.",
+		"from": "Note from {via}"
 	},
 	"strip": {
 		"label": "What happened",
@@ -395,7 +396,7 @@
 		"checksFailed": "The checks couldn't be read. Open the plan job to see them.",
 		"notChecked": "This plan was not checked against any controls.",
 		"costTitle": "Cost",
-		"costAfter": "a month after this deploy",
+		"costAfter": "after this deploy",
 		"noEstimate": "No estimate for this plan.",
 		"rulesTitle": "Your rules",
 		"rules": {
@@ -471,7 +472,8 @@
 		"verifiedWarn": "{count, plural, one {Verification passed with <b># warning</b>.} other {Verification passed with <b># warnings</b>.}}",
 		"verifiedFail": "{count, plural, one {Verification failed <b># control</b>.} other {Verification failed <b># controls</b>.}}",
 		"verifiedNotEvaluable": "Verification couldn't evaluate this plan.",
-		"costTo": "Cost goes to <mono>{cost}</mono> a month.",
+		"costTo": "Cost goes to <mono>{cost}</mono>.",
+		"costToDelta": "Cost goes to <mono>{cost}</mono>, <mono>{delta}</mono>.",
 		"seeChecks": "See the checks",
 		"supersededBy": "Replaced by a newer request, <link></link>",
 		"supersededVoided": "No longer usable: its plan, design or state changed",

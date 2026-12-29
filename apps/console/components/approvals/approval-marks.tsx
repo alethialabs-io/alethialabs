@@ -7,7 +7,7 @@
 
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
-import { KeyRound, type LucideIcon, MessageSquare, MonitorSmartphone, SquareTerminal } from "lucide-react";
+import { Clock, KeyRound, type LucideIcon, MessageSquare, MonitorSmartphone, SquareTerminal } from "lucide-react";
 import { AgentIcon } from "@/components/agents/agent-icon";
 import { agentAppFor } from "@/lib/agents/catalog";
 import type { ApprovalStatus } from "@/lib/approvals/types";
@@ -24,11 +24,22 @@ import { APPROVAL_STATUS } from "./approval-vocabulary";
 export function ApprovalStatusBadge({ status, pill = false }: { status: ApprovalStatus; pill?: boolean }) {
 	const t = useTranslations("approvals.words.status");
 	const { tier } = APPROVAL_STATUS[status];
-	const badge = <StatusBadge status={status} tier={tier} label={t(status)} />;
-	if (!pill) return badge;
+	if (!pill) return <StatusBadge status={status} tier={tier} label={t(status)} />;
+	// The pill says the same word in sentence case (`.state-pill`: 12/500 sans), with a clock while the
+	// request waits and the status dot otherwise. The word is the StatusBadge's own catalogue entry, so
+	// the vocabulary stays one; only the type differs, as the mockup draws it (re-audit 2).
 	return (
-		<span data-pill className="inline-flex h-[26px] shrink-0 items-center rounded-full border border-border-strong bg-surface px-2.5">
-			{badge}
+		<span
+			data-pill
+			data-status={status}
+			className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-2.5 text-ui-sm font-medium text-text-primary"
+		>
+			{status === "pending" ? (
+				<Clock aria-hidden className="size-3.5 text-text-secondary" />
+			) : (
+				<StatusBadge status={status} tier={tier} showLabel={false} />
+			)}
+			{t(status)}
 		</span>
 	);
 }

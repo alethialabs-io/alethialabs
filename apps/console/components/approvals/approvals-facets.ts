@@ -8,7 +8,6 @@
 // (lib/query/README.md → "Counts").
 
 import type { ListToolbarFacet } from "@repo/ui/list-toolbar";
-import { Layers, Send, Wrench } from "lucide-react";
 import type { InboxFacets } from "@/lib/queries/approvals-inbox";
 import type { FacetOption } from "@/lib/queries/facets";
 import type { useApprovalsFilters } from "@/lib/stores/use-approvals-filters";
@@ -58,7 +57,6 @@ export function approvalToolbarFacets(
 	return [
 		{
 			label: t("operation"),
-			icon: Wrench,
 			options: options(facets?.operation, (o) => operationLabel(o.value)),
 			value: filters.operation,
 			onChange: (next) => set("operation", next),
@@ -67,7 +65,6 @@ export function approvalToolbarFacets(
 		},
 		{
 			label: t("environment"),
-			icon: Layers,
 			options: options(facets?.environment, (o) => o.label ?? o.value),
 			value: filters.environment,
 			onChange: (next) => set("environment", next),
@@ -75,7 +72,6 @@ export function approvalToolbarFacets(
 		},
 		{
 			label: t("through"),
-			icon: Send,
 			options: options(facets?.credential, (o) => credentialLabel(o.value)),
 			value: filters.credential,
 			onChange: (next) => set("credential", next),

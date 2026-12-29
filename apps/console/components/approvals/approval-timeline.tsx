@@ -12,7 +12,7 @@
 // as data too. Counts, controls and cost come from the plan job, so the sentences that state them read
 // "from the plan job's own output", never from the request.
 
-import { formatDate, formatDuration, formatMonthlyRate } from "@repo/format";
+import { formatDate, formatDuration } from "@repo/format";
 import { Skeleton } from "@repo/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { Check, CircleAlert, Clock, FileCheck2, Hourglass, ListChecks, Play, RefreshCw, ShieldCheck, X } from "lucide-react";
@@ -29,6 +29,7 @@ import { orpc } from "@/lib/rpc/client";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import { RequesterMark } from "./approval-marks";
 import { ApprovalNote } from "./approval-note";
+import { costPhrase } from "./approval-sections";
 import { approvalSubject, requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { personInSentence } from "./approval-person";
@@ -147,7 +148,8 @@ export function ApprovalTimeline({
 				};
 			}
 			case "verified": {
-				const cost = e.monthly !== null ? formatMonthlyRate(e.monthly, "exact", e.currency) : null;
+				const cost = e.monthly !== null ? costPhrase(e.monthly, e.diff, e.currency) : null;
+				const mono = (c: ReactNode) => <span className="font-mono">{c}</span>;
 				const verdict =
 					e.verdict === "pass"
 						? t.rich("verifiedPass", { b, count: e.controls })
@@ -163,7 +165,14 @@ export function ApprovalTimeline({
 					title: (
 						<>
 							{verdict}
-							{cost ? <> {t.rich("costTo", { cost, mono: (c: ReactNode) => <span className="font-mono">{c}</span> })}</> : null}
+							{cost ? (
+								<>
+									{" "}
+									{cost.delta === null
+										? t.rich("costTo", { cost: cost.cost, mono })
+										: t.rich("costToDelta", { cost: cost.cost, delta: cost.delta, mono })}
+								</>
+							) : null}
 						</>
 					),
 					detail: e.verdict !== "pass" ? <p className="text-ui-sm text-text-tertiary">{tabLink("checks", t("seeChecks"))}</p> : undefined,

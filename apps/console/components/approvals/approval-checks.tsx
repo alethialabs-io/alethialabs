@@ -8,7 +8,6 @@
 // rules that apply to this request. Read from the plan job (`verify_result`, already in the payload),
 // so it needs no new server read. Rows are a list, not a grid (§8).
 
-import { formatMonthlyRate } from "@repo/format";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
@@ -18,7 +17,7 @@ import type { ApprovalSheet } from "@/lib/rpc/procedures/approvals";
 import { orpc } from "@/lib/rpc/client";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
 import type { VerifyControlResult, VerifyStatus } from "@/types/jsonb.types";
-import { planFactsOf } from "./approval-sections";
+import { CostAfter, planFactsOf } from "./approval-sections";
 import { requesterName } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 
@@ -64,10 +63,7 @@ export function ApprovalChecks({ sheet }: { sheet: ApprovalSheet }) {
 					<SectionHeading level={3} title={t("costTitle")} />
 					<p className="text-ui-md text-text-primary">
 						{facts?.monthly != null ? (
-							<>
-								<span className="font-mono">{formatMonthlyRate(facts.monthly, "exact", facts.currency)}</span>{" "}
-								<span className="text-text-secondary">{t("costAfter")}</span>
-							</>
+							<CostAfter monthly={facts.monthly} diff={facts.diff} currency={facts.currency} after={t("costAfter")} />
 						) : (
 							<span className="text-text-secondary">{t("noEstimate")}</span>
 						)}

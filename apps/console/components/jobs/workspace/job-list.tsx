@@ -35,6 +35,7 @@ import { useTranslations } from "next-intl";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { SHORTCUT_LIST_NEXT, SHORTCUT_LIST_PREVIOUS } from "@/lib/shortcuts/registry";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
+import { userInitials } from "@/lib/user-display";
 import { buildListModel, type ListModel, localDayKey, startedBy, stepSelection } from "./list-model";
 import { inReadingRegion } from "./shortcuts";
 
@@ -372,7 +373,7 @@ function JobRow({
 			title={rail ? [type, target].filter(Boolean).join(" · ") : undefined}
 			className={cn(
 				// The approved mockup's `.wi` row: 10/14/10/12, an 18px icon column, two lines 3px apart.
-				"relative flex cursor-pointer gap-2.5 border-b border-border/40 py-2.5 pr-3.5 pl-3 hover:bg-muted/40",
+				"relative flex cursor-pointer gap-2.5 border-b border-border/40 py-2 pr-3.5 pl-3 hover:bg-muted/40",
 				selected && "bg-muted/70 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-foreground",
 				active && !selected && "bg-muted/50",
 				rail && "justify-center px-0",
@@ -386,7 +387,7 @@ function JobRow({
 			{rail ? (
 				<span className="sr-only">{[type, target, jobStatusLabel(tJobs, row.status)].filter(Boolean).join(", ")}</span>
 			) : (
-				<span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="flex min-w-0 items-center gap-1.5 text-ui-md">
 						<span className="shrink-0 whitespace-nowrap font-medium text-text-primary">{type}</span>
 						{/* One line, as the approved mockup draws it (fidelity audit JOB-6): a wrapped target made an
@@ -549,11 +550,36 @@ function approvalWord(status: string): "approved" | "rejected" | "expired" | "su
 export function StartedByText({
 	job,
 	authorLabel,
+	avatar = false,
 }: {
 	job: { initiated_by: string; user_id: string | null; job_type: string };
 	authorLabel: (userId: string) => string;
+	/** Draws the person's initials chip before the name, as the pane header does ("JW Jonas Weber"). */
+	avatar?: boolean;
 }) {
 	const t = useTranslations("jobs.list");
 	const by = startedBy(job);
-	return <>{by.kind === "person" ? authorLabel(by.userId) : by.kind === "check" ? t("scheduled") : t("startedByAlethia")}</>;
+	if (by.kind !== "person") return <>{by.kind === "check" ? t("scheduled") : t("startedByAlethia")}</>;
+	const name = authorLabel(by.userId);
+	return (
+		<>
+			{avatar && <PersonInitials name={name} />}
+			{name}
+		</>
+	);
+}
+
+/**
+ * A person's initials in a small round chip, before their name in the pane header (the jobs mockup's
+ * `.av`). Decorative: the name beside it says who.
+ */
+export function PersonInitials({ name }: { name: string }) {
+	return (
+		<span
+			aria-hidden
+			className="mr-1.5 inline-flex size-[18px] shrink-0 items-center justify-center rounded-full border bg-surface-sunken align-middle font-mono text-ui-3xs text-text-secondary"
+		>
+			{userInitials({ name })}
+		</span>
+	);
 }

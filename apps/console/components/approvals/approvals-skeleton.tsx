@@ -110,7 +110,7 @@ function DecisionFooterSkeleton({ lines }: { lines: number }) {
  *
  * The pane is a deploy request that waits, as approval-pane.tsx draws one: the header (title and a
  * one-line byline), then "what will change" — its 12px label, the counts strip and the cost,
- * verification and plan rows — beside the 220px digest-and-note column from `xl`, then the decision. The band a production or destroy request
+ * verification and plan rows — beside the 220px digest-and-note column from 1400px, then the decision. The band a production or destroy request
  * carries is not drawn: which request opens is not known here.
  */
 export function ApprovalsSkeleton() {
@@ -183,7 +183,7 @@ function EventSkeleton({ last = false, children }: { last?: boolean; children: R
  * (`useReviewOpening`, read by the route's layout; without it, a waiting request with a note and no
  * band): the band, the byline row with its two buttons, then the tabs over the Conversation story — the
  * request with its note box (or the "no note" line), then the plan — beside the readiness box (its
- * rows, the digest, the decision stacked) or, once decided, the digest alone. Reads nothing itself.
+ * rows, the digest, the time left over Deny and Approve side by side) or, once decided, the digest alone. Reads nothing itself.
  */
 export function ApprovalReviewSkeleton() {
 	const { band, note, pending } = useReviewOpening() ?? { band: false, note: true, pending: true };
@@ -234,10 +234,12 @@ export function ApprovalReviewSkeleton() {
 								<SkeletonLine className="text-ui-md" />
 								<SkeletonLine className="text-ui-md" bar="w-1/2" />
 							</div>
-							<div className="flex flex-col gap-2">
-								<SkeletonLine className="text-ui-sm" bar="w-16" />
-								<Skeleton className="h-10 w-full" />
-								<Skeleton className="h-10 w-full" />
+							<div className="flex flex-wrap items-center gap-2">
+								<div className="basis-full">
+									<SkeletonLine className="text-ui-sm" bar="w-16" />
+								</div>
+								<Skeleton className="h-10 w-24" />
+								<Skeleton className="h-10 flex-1" />
 							</div>
 						</div>
 					</div>

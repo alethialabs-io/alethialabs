@@ -24,7 +24,7 @@ import type { EventStreamState } from "@/hooks/use-event-stream";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import type { JobLogEntry } from "@/hooks/use-job-log-stream";
 import { expandLogLines, type LogLine } from "@/lib/jobs/log-lines";
-import { buildLogSections, type LogSection, logTicks, type LogTickKind } from "@/lib/jobs/log-phases";
+import { buildLogSections, type LogSection, logTicks, type LogTickKind, tickKindOf } from "@/lib/jobs/log-phases";
 import { globalHref } from "@/lib/routing";
 import { orpc, rpcClient } from "@/lib/rpc/client";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
@@ -75,16 +75,21 @@ const LogBlock = memo(
 			<>
 				{lines.map((line, i) => {
 					const number = firstNumber + i;
+					// An error line carries the mockup's bar and band (`.ln.err`), so the line the verdict
+					// names is the one the eye lands on (re-audit 2, JOB failed deploy).
+					const error = tickKindOf(line) === "error";
 					return (
 						<div
 							key={line.key}
 							id={`L${number}`}
 							data-line={number}
 							data-match={matches.has(number) ? "" : undefined}
+							data-error={error ? "" : undefined}
 							className={cn(
 								// The mockup's `.ln`: number and time tight on the left, no gutter before them (JOB-11).
 								"group flex pr-4 transition-colors hover:bg-muted/40",
 								matches.has(number) && "bg-muted/60",
+								error && "bg-surface-sunken font-medium shadow-[inset_3px_0_0_var(--signal-critical)]",
 								current === number && "ring-1 ring-inset ring-ring",
 							)}
 						>

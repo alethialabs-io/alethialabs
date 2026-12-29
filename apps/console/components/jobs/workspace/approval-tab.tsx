@@ -427,16 +427,22 @@ function WaitingDecision({
 	// different-approver rule would refuse them.
 	const names = deciders?.names ?? [];
 	const total = names.length + (deciders?.more ?? 0);
+	// The sheet names nobody when the reader can decide (it is asked only for a reader who cannot), so
+	// the heading is drawn only over a list or a count: a "Who can decide" with no one under it read as
+	// "nobody can" (re-audit 2, JOB-9). Naming every decider to a reader who can is server work (S5).
+	const listed = deciders !== null && (total > 0 || !can);
 	return (
 		<section className="space-y-3">
-			<SectionHeading
-				level={3}
-				title={t("decidersTitle")}
-				description={t("decidersAside", { verb, project })}
-			/>
+			{listed && (
+				<SectionHeading
+					level={3}
+					title={t("decidersTitle")}
+					description={t("decidersAside", { verb, project })}
+				/>
+			)}
 			{deciders &&
 				(total === 0 ? (
-					<p className="text-ui-sm text-text-secondary">{t("decidersNone")}</p>
+					!can && <p className="text-ui-sm text-text-secondary">{t("decidersNone")}</p>
 				) : names.length === 0 ? (
 					<p className="text-ui-sm text-text-secondary">{t("decidersCount", { count: total })}</p>
 				) : (

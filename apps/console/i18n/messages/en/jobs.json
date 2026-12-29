@@ -209,7 +209,14 @@
 		"cancelFactNothing": "Nothing. What was applied stays applied.",
 		"cancelFactAfter": "Afterwards",
 		"cancelFactReplan": "Re-plan to see what is left to do.",
-		"cancelAcknowledge": "I understand this leaves {environment} partly changed until it is planned and deployed again."
+		"cancelAcknowledge": "I understand this leaves {environment} partly changed until it is planned and deployed again.",
+		"failedSub": {
+			"phaseLine": "Failed after {duration} in {phase}, at line {line}.",
+			"line": "Failed after {duration}, at line {line}.",
+			"plain": "Failed after {duration}.",
+			"kept": "What it created before the error stays in place.",
+			"none": "Nothing was changed."
+		}
 	},
 	"approval": {
 		"waitingTitle": "Waiting for approval",

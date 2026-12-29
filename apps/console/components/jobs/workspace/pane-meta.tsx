@@ -32,7 +32,7 @@ import { agentAppFor } from "@/lib/agents/catalog";
 import { parseRequestedVia } from "@/lib/git/pr-loop/opened-via";
 import { orpc } from "@/lib/rpc/client";
 import type { JobDetail } from "@/lib/rpc/procedures/jobs";
-import { StartedByText } from "./job-list";
+import { PersonInitials, StartedByText } from "./job-list";
 
 /** The pane header's second line for `job`. `waiting` is true while its request waits for a decision. */
 export function PaneMeta({
@@ -58,7 +58,7 @@ export function PaneMeta({
 	if (waiting && job.approval) {
 		const left = now === null ? null : remainingAt(job.approval.expires_at, now);
 		return (
-			<p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-text-secondary" data-slot="pane-meta" data-standing="waiting">
+			<p className="mt-2.5 flex min-w-0 items-center gap-x-2 whitespace-nowrap text-ui-sm text-text-secondary" data-slot="pane-meta" data-standing="waiting">
 				<StatusBadge status="pending_approval" tier="caution" label={t("waitingForApproval")} />
 				{left && !left.expired ? (
 					<span className="font-mono text-ui-xs text-text-primary">{t("timeLeft", { time: formatMinutes(Math.max(1, Math.ceil(left.ms / 60_000)), formatLocale) })}</span>
@@ -66,7 +66,10 @@ export function PaneMeta({
 				{request ? (
 					<>
 						<span aria-hidden>·</span>
-						<span className="inline-flex min-w-0 items-center gap-1.5">
+						{/* One row, as the mockup holds it: the requester segment gives way with an ellipsis rather
+						    than wrapping the header onto three lines (re-audit 2). */}
+						<span className="min-w-0 truncate">
+							{request.requester_name ? <PersonInitials name={request.requester_name} /> : null}
 							<span>
 								{t.rich("forThrough", {
 									who: personInSentence({ userId: request.requester_user_id, name: request.requester_name }, viewer?.id ?? null, {
@@ -74,7 +77,7 @@ export function PaneMeta({
 										fallback: t("someone"),
 									}),
 									via: requesterName(request, words),
-									mark: () => <RequesterMark approval={request} />,
+									mark: () => <RequesterMark approval={request} className="inline align-[-2px]" />,
 								})}
 							</span>
 						</span>
@@ -90,7 +93,7 @@ export function PaneMeta({
 	const agent = via !== null && via !== "cli" ? (agentAppFor(via.slice(4))?.name ?? via.slice(4)) : null;
 	const viaName = via === "cli" ? t("details.viaCli") : agent;
 	return (
-		<p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm text-text-secondary" data-slot="pane-meta">
+		<p className="mt-2.5 flex min-w-0 items-center gap-x-2 whitespace-nowrap text-ui-sm text-text-secondary" data-slot="pane-meta">
 			{job.status === "SUCCESS" ? (
 				<span className="sr-only">{jobStatusLabel(tJobs, job.status)}</span>
 			) : (
@@ -100,8 +103,8 @@ export function PaneMeta({
 				<JobDuration job={job} detail />
 			</span>
 			<span aria-hidden>·</span>
-			<span>
-				<StartedByText job={job} authorLabel={authorLabel} />
+			<span className="min-w-0 truncate">
+				<StartedByText job={job} authorLabel={authorLabel} avatar />
 				{viaName ? <span className="text-text-tertiary"> {t("throughVia", { via: viaName })}</span> : null}
 			</span>
 			{job.created_at && (

@@ -7,7 +7,7 @@
 // the approval is bound to (`jobs.planResult`) — never from the requester's account of it. A destroy
 // lists what it removes; a project delete and a release, which run no plan, say what they do.
 
-import { formatMonthlyRate } from "@repo/format";
+import { formatMonthlyDelta, formatMonthlyRate } from "@repo/format";
 import { Skeleton } from "@repo/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -16,6 +16,7 @@ import type { ReactNode } from "react";
 import { z } from "zod";
 import { approvalReviewPath } from "@/lib/approvals/paths";
 import { SUB_LABEL } from "./layout";
+import { readPlanCostTotals } from "@/lib/plan/plan-cost";
 import { parseCostBreakdown } from "@/lib/plan/parse-cost";
 import { type PlanResource, parsePlanJSON, resolveAction } from "@/lib/plan/parse-plan";
 import type { ApprovalDetail, PlanCounts } from "@/lib/queries/approvals";
@@ -48,6 +49,8 @@ export function Fact({ term, children }: { term: string; children: ReactNode }) 
 interface PlanFacts {
 	resources: PlanResource[];
 	monthly: number | null;
+	/** The signed monthly change the plan makes; null when the breakdown states none. */
+	diff: number | null;
 	/** The ISO 4217 code `monthly` is in. */
 	currency: string;
 	controls: number | null;
@@ -87,10 +90,35 @@ export function planFactsOf(meta: ExecutionMetadata | null | undefined): PlanFac
 	return {
 		resources: meta?.plan_result ? parsePlanJSON(meta.plan_result).resources.filter((r) => r.action !== "no-op") : [],
 		monthly: cost?.totalMonthlyCost ?? null,
+		diff: meta?.cost_breakdown ? (readPlanCostTotals(meta.cost_breakdown)?.diffMonthly ?? null) : null,
 		currency: cost?.currency ?? "USD",
 		controls: meta?.verify_result?.controls?.length ?? null,
 		teardown: meta?.destroy_plan && meta.plan_result ? teardownOf(meta.plan_result) : null,
 	};
+}
+
+/**
+ * A plan's monthly cost as the approved mockup prints it ("$318 … +$11"): whole units, one per-month
+ * unit, and the signed change beside it when the breakdown states one (re-audit 2: "$104.00/mo a
+ * month" printed cents and the unit twice, and dropped the change).
+ */
+export function costPhrase(monthly: number, diff: number | null, currency: string): { cost: string; delta: string | null } {
+	return { cost: formatMonthlyRate(monthly, "estimate", currency), delta: diff === null ? null : formatMonthlyDelta(diff, "estimate", currency) };
+}
+
+/** A monthly cost in mono, then what it is, then its signed change in mono when there is one. */
+export function CostAfter({ monthly, diff, currency, after }: { monthly: number; diff: number | null; currency: string; after: string }) {
+	const { cost, delta } = costPhrase(monthly, diff, currency);
+	return (
+		<>
+			<span className="font-mono">{cost}</span> <span className="text-text-secondary">{after}</span>
+			{delta !== null && (
+				<>
+					<span className="text-text-secondary">,</span> <span className="font-mono">{delta}</span>
+				</>
+			)}
+		</>
+	);
 }
 
 /** The sign each action is written with in the counts and the resource list. */
@@ -201,10 +229,7 @@ function PlanChanges({ approval, planJobId, orgSlug, decided }: { approval: Appr
 	const title = decided ? t("changedTitle") : isDestroy ? t("destroyTitle") : t("willChangeTitle");
 	const cost =
 		facts?.monthly != null ? (
-			<>
-				<span className="font-mono">{formatMonthlyRate(facts.monthly, "exact", facts.currency)}</span>{" "}
-				<span className="text-text-secondary">{t("afterThisDeploy")}</span>
-			</>
+			<CostAfter monthly={facts.monthly} diff={facts.diff} currency={facts.currency} after={t("afterThisDeploy")} />
 		) : (
 			<span className="text-text-secondary">{t("noEstimate")}</span>
 		);

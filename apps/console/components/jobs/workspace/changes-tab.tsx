@@ -493,7 +493,10 @@ function ResourceRow({
 			)}
 			{resource.monthlyCost !== null && resource.monthlyCost > 0 && (
 				<span className="shrink-0 font-mono text-ui-xs tabular-nums text-text-secondary">
-					{formatMonthlyDelta(resource.monthlyCost)}
+					{/* A breakdown line is what the resource COSTS a month, not what this change adds: only a
+					    create adds all of it ("+$32/mo"). An update or a replace prints its cost unsigned, so
+					    the rows no longer read as changes that cannot add up to the total's (re-audit 2). */}
+					{resource.kind === "create" ? formatMonthlyDelta(resource.monthlyCost) : formatMonthlyRate(resource.monthlyCost)}
 				</span>
 			)}
 			{resource.apply && <ApplyStateLabel state={resource.apply.state} />}

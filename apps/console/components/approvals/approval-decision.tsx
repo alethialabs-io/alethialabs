@@ -414,8 +414,10 @@ function PendingDecision({
 					<li>{t("destroyBullet3")}</li>
 				</ul>
 			) : null}
-			<div className={cn("flex gap-2", stacked ? "flex-col" : "flex-wrap items-center")}>
-				{timeLeft ?? <span className="mr-auto" />}
+			{/* In the review's narrow box the time left takes its own line and Deny and Approve sit side by
+			    side under it, Approve taking the rest (the mockup's review; re-audit 2: they were stacked). */}
+			<div className="flex flex-wrap items-center gap-2">
+				{stacked ? timeLeft !== null && <div className="basis-full">{timeLeft}</div> : (timeLeft ?? <span className="mr-auto" />)}
 				<Button
 					variant="ghost"
 					size="lg"
@@ -427,12 +429,13 @@ function PendingDecision({
 					{t("deny")} <KeyCap inButton>D</KeyCap>
 				</Button>
 				{reviewOnly && !block && reviewHref ? (
-					<Button size="lg" aria-keyshortcuts="Enter" nativeButton={false} render={<Link href={reviewHref} />}>
+					<Button size="lg" className={cn(stacked && "flex-1")} aria-keyshortcuts="Enter" nativeButton={false} render={<Link href={reviewHref} />}>
 						{t("openFullReview")} <KeyCap inButton>↵</KeyCap>
 					</Button>
 				) : (
 					<Button
 						size="lg"
+						className={cn(stacked && "flex-1")}
 						disabled={block !== null || decide.isPending}
 						aria-describedby={block ? blockId : undefined}
 						pending={decide.isPending && !confirming && !releasing}
@@ -585,11 +588,11 @@ export function DenyForm({
 						</FormItem>
 					)}
 				/>
-				<div className={cn("flex gap-2", stacked ? "flex-col" : "justify-end")}>
+				<div className="flex justify-end gap-2">
 					<Button type="button" variant="ghost" disabled={pending} onClick={onBack}>
 						{t("back")} <KeyCap inButton>Esc</KeyCap>
 					</Button>
-					<Button type="submit" pending={pending} disabled={pending}>
+					<Button type="submit" className={cn(stacked && "flex-1")} pending={pending} disabled={pending}>
 						{pending ? t("denying") : t("denyRequest")} <KeyCap inButton>⌘↵</KeyCap>
 					</Button>
 				</div>

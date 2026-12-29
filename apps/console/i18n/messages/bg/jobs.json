@@ -209,7 +209,14 @@
 		"cancelFactNothing": "Нищо. Приложеното остава приложено.",
 		"cancelFactAfter": "След това",
 		"cancelFactReplan": "Планирайте отново, за да видите какво остава.",
-		"cancelAcknowledge": "Разбирам, че {environment} остава частично променена, докато не бъде планирана и внедрена отново."
+		"cancelAcknowledge": "Разбирам, че {environment} остава частично променена, докато не бъде планирана и внедрена отново.",
+		"failedSub": {
+			"phaseLine": "Спря след {duration} на етап „{phase}“, на ред {line}.",
+			"line": "Спря след {duration}, на ред {line}.",
+			"plain": "Спря след {duration}.",
+			"kept": "Създаденото преди грешката остава.",
+			"none": "Нищо не беше променено."
+		}
 	},
 	"approval": {
 		"waitingTitle": "Чака одобрение",
