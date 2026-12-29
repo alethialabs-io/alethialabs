@@ -162,7 +162,11 @@ export function ApprovalReview({
 	// A datetime is in the reader's timezone, which the server does not know: it waits for hydration, so
 	// the server render and the browser's first render agree (the Connectors hydration flake's class).
 	const hydrated = useHydrated();
-	const at = (iso: string): string => (hydrated ? formatRecentDate(iso, "datetime", undefined, undefined, dateLocale) : "");
+	// A `<time>` carrying the instant, so the moment is machine-readable (and the audit's R11, which masks
+	// every `<time>`, does not compare one run's clock against another's).
+	const at = (iso: string): ReactNode => (
+		<time dateTime={iso}>{hydrated ? formatRecentDate(iso, "datetime", undefined, undefined, dateLocale) : ""}</time>
+	);
 	const review = approvalsPath(org, detail.id);
 
 	const steps = fourSteps({ standing, detail, run, windowMinutes, at, t, org, viewerId, you: tp("you") });
@@ -316,7 +320,7 @@ function fourSteps({
 	detail: ApprovalDetail;
 	run: RunFacts | null;
 	windowMinutes: number;
-	at: (iso: string) => string;
+	at: (iso: string) => ReactNode;
 	t: ReturnType<typeof useTranslations<"jobs.approvalTab">>;
 	org: string;
 	viewerId: string | null;
@@ -481,11 +485,12 @@ function WaitingDecision({
  * left"). Before hydration there is no clock, so it shows the absolute expiry instead: never a number
  * the server and the browser would disagree about.
  */
-function TimeLeft({ expiresAt, fallback }: { expiresAt: string; fallback: string }) {
+function TimeLeft({ expiresAt, fallback }: { expiresAt: string; fallback: ReactNode }) {
 	const t = useTranslations("approvals.decision");
 	const formatLocale = useFormatLocale();
 	const now = useSecondsClock();
-	if (now === null) return <time dateTime={expiresAt}>{fallback}</time>;
+	// `fallback` is the expiry as `at` draws it: already a `<time>` carrying the instant.
+	if (now === null) return fallback;
 	const left = remainingAt(expiresAt, now);
 	return (
 		<span className={cn("font-mono", left.soon ? "text-text-primary" : "text-text-secondary")} data-soon={left.soon || undefined}>
