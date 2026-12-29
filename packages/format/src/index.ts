@@ -15,6 +15,9 @@
  * is what makes it testable to the edges, and the edges are where the bugs were.
  */
 
+import { formatDistance } from "date-fns";
+import { bg } from "date-fns/locale/bg";
+
 import { stripeChargeDivisor } from "./minor-units";
 import { type Money, money } from "./money";
 
@@ -204,47 +207,30 @@ export function formatDate(
 	return new Intl.DateTimeFormat(locale, { ...DATE_OPTS[style], ...(timeZone ? { timeZone } : {}) }).format(d);
 }
 
-/** The words of `formatRelative`'s ladder, per language. `{n}` is the number. */
-const RELATIVE_WORDS: Readonly<
-	Record<DateLocale, { now: string; minAgo: string; minIn: string; hAgo: string; hIn: string; yesterday: string; tomorrow: string }>
-> = {
-	"en-GB": {
-		now: "just now",
-		minAgo: "{n} min ago",
-		minIn: "in {n} min",
-		hAgo: "{n} h ago",
-		hIn: "in {n} h",
-		yesterday: "yesterday",
-		tomorrow: "tomorrow",
-	},
-	"bg-BG": {
-		now: "току-що",
-		minAgo: "преди {n} мин",
-		minIn: "след {n} мин",
-		hAgo: "преди {n} ч",
-		hIn: "след {n} ч",
-		yesterday: "вчера",
-		tomorrow: "утре",
-	},
+/** The words of `formatRelative`'s PAST ladder, per language. `{n}` is the number. */
+const RELATIVE_WORDS: Readonly<Record<DateLocale, { now: string; minAgo: string; hAgo: string; yesterday: string }>> = {
+	"en-GB": { now: "just now", minAgo: "{n} min ago", hAgo: "{n} h ago", yesterday: "yesterday" },
+	"bg-BG": { now: "току-що", minAgo: "преди {n} мин", hAgo: "преди {n} ч", yesterday: "вчера" },
 };
 
 /**
- * A timestamp relative to now — `just now`, `8 min ago`, `3 h ago`, `yesterday`, then the date.
+ * A timestamp relative to now. The PAST is said the approved mockups' way (Jobs, Approvals,
+ * Evidence, Connectors, 2026-12-26 — 2026-12-29 fidelity audit, ALR-4 / APR-11 / CON-10):
  *
- * THE LADDER is the approved mockups' (Jobs, Approvals, Evidence, Connectors, 2026-12-26), and it
- * replaced date-fns' `formatDistance` (2026-12-29 fidelity audit, ALR-4 / APR-11 / CON-10):
- *
- *   under a minute   -> `just now`          (either direction)
- *   under an hour    -> `8 min ago`         / `in 8 min`
- *   under a day      -> `3 h ago`           / `in 3 h`      (whole hours, rounded down)
- *   under two days   -> `yesterday`         / `tomorrow`
- *   older or later   -> the date, `21 Dec` — with the year only when it is not this year
+ *   under a minute   -> `just now`
+ *   under an hour    -> `8 min ago`
+ *   under a day      -> `3 h ago`       (whole hours, rounded down)
+ *   under two days   -> `yesterday`
+ *   older            -> the date, `21 Dec` — with the year only when it is not this year
  *                       (`formatRecentDate`)
  *
- * date-fns said `about 1 hour ago`, `8 minutes ago`, `about 2 months ago`. In the narrow time
+ * date-fns said `about 1 hour ago`, `8 minutes ago`, `about 2 months ago`; in the narrow time
  * columns of a list those wrapped onto two lines, and past a day a vague distance is worse than the
- * date itself: "about 1 month ago" makes the reader do arithmetic that "21 Nov" does not. Past two
- * days the answer is therefore a DATE, not a distance.
+ * date itself ("about 1 month ago" makes the reader do arithmetic that "21 Nov" does not).
+ *
+ * The FUTURE is unchanged: date-fns' `in 5 days`, `in about 1 hour`. A deadline is read as "how
+ * long have I got", which a distance answers and a date does not, and the mockups print no future
+ * time in a list. So `expires in 5 days` stays exactly what it was.
  *
  * Reads the clock, so it is one of the two functions here that are not referentially transparent
  * (`formatRecentDate` is the other); tests inject the instant. The two-day rung is 24–48 hours, not
@@ -262,15 +248,19 @@ export function formatRelative(
 	const d = toDate(value);
 	if (!d) return "—";
 	const baseline = now ?? new Date();
-	const w = RELATIVE_WORDS[locale];
 	const diff = baseline.getTime() - d.getTime();
-	const past = diff >= 0;
-	const minutes = Math.floor(Math.abs(diff) / 60_000);
+	if (diff < 0) {
+		// `formatDistance` takes an explicit baseline; `formatDistanceToNow` does not, which would make
+		// this untestable without faking the global clock. English stays date-fns' default locale.
+		return formatDistance(d, baseline, locale === "bg-BG" ? { addSuffix: true, locale: bg } : { addSuffix: true });
+	}
+	const w = RELATIVE_WORDS[locale];
+	const minutes = Math.floor(diff / 60_000);
 	if (minutes < 1) return w.now;
-	if (minutes < 60) return (past ? w.minAgo : w.minIn).replace("{n}", String(minutes));
+	if (minutes < 60) return w.minAgo.replace("{n}", String(minutes));
 	const hours = Math.floor(minutes / 60);
-	if (hours < 24) return (past ? w.hAgo : w.hIn).replace("{n}", String(hours));
-	if (hours < 48) return past ? w.yesterday : w.tomorrow;
+	if (hours < 24) return w.hAgo.replace("{n}", String(hours));
+	if (hours < 48) return w.yesterday;
 	return formatRecentDate(d, "date", baseline, undefined, locale);
 }
 

@@ -787,6 +787,10 @@ importers:
         version: 8.75.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
 
   packages/format:
+    dependencies:
+      date-fns:
+        specifier: ^4.4.0
+        version: 4.4.0
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
