@@ -121,7 +121,7 @@ export function ErrorState({
 			) : null}
 			<h1
 				className={cn(
-					"font-grotesk font-semibold tracking-[-0.02em] text-text-primary",
+					"font-grotesk font-semibold tracking-title text-text-primary",
 					fullPage ? "text-ui-xl" : "text-ui-xl",
 				)}
 			>

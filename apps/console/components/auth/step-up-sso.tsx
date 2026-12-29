@@ -201,7 +201,7 @@ function SsoStep({
 		<AuthCard>
 			<div className="mb-6 flex flex-col gap-2.5">
 				<p className="vx-eyebrow">{org.name}</p>
-				<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+				<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 					{t("title", { org: org.name })}
 				</h1>
 				<p className="text-ui-lg leading-[1.55] text-text-secondary" role={failed ? "alert" : undefined}>
@@ -345,7 +345,7 @@ function OwnerCodeStep({
 		<AuthCard>
 			<div className="mb-6 flex flex-col gap-2.5">
 				<p className="vx-eyebrow">{t("codeEyebrow", { org: org.name })}</p>
-				<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+				<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 					{t("codeTitle")}
 				</h1>
 				<p className="text-ui-lg leading-[1.55] text-text-secondary">

@@ -245,6 +245,10 @@ export const PROJECTIONS: Readonly<Record<string, Projection>> = {
 		kind: "none",
 		why: "negative tracking. The eyebrow's positive tracking projects because a cell can be ADDED; there is no sub-cell to remove, so tightening a display headline has nothing to spend.",
 	},
+	"--tracking-title": {
+		kind: "none",
+		why: "negative tracking on a title. As with --tracking-display, there is no sub-cell to remove.",
+	},
 	"--leading-display": {
 		kind: "none",
 		why: "line-height 0.96. A terminal row is one row; there is no leading to compress.",
@@ -450,6 +454,14 @@ export const PROJECTIONS: Readonly<Record<string, Projection>> = {
 	"--font-grotesk": {
 		kind: "none",
 		why: "the CLI cannot set a font. Space Grotesk is the display lockup's face; in the terminal the lockup is the [·] mark and the eyebrow device.",
+	},
+	"--font-wordmark": {
+		kind: "none",
+		why: "the CLI cannot set a font. This is the logo's wordmark face; in the terminal the logo is the [·] mark.",
+	},
+	"--font-wordmark-tag": {
+		kind: "none",
+		why: "the CLI cannot set a font. This is the logo's LABS tag face; a terminal is already monospaced.",
 	},
 
 	// ── Page geometry ─────────────────────────────────────────────────────────────────────

@@ -341,7 +341,7 @@ function ConsentNotice({
 					<p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
 						Your privacy
 					</p>
-					<h2 className="mt-2 font-[family-name:var(--font-space-grotesk)] text-lg font-semibold text-foreground">
+					<h2 className="mt-2 font-grotesk text-lg font-semibold text-foreground">
 						Non-essential telemetry is off until you choose.
 					</h2>
 					<p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
@@ -435,7 +435,7 @@ function ConsentPreferencesDialog({
 				</p>
 				<h2
 					id="privacy-preferences-title"
-					className="mt-2 font-[family-name:var(--font-space-grotesk)] text-xl font-semibold text-foreground"
+					className="mt-2 font-grotesk text-xl font-semibold text-foreground"
 				>
 					Choose what Alethia may collect.
 				</h2>

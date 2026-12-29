@@ -83,7 +83,7 @@ function EmptyTitle({
   return (
     <Tag
       data-slot="empty-title"
-      className={cn("text-lg font-medium tracking-tight", className)}
+      className={cn("text-lg font-medium tracking-title", className)}
       {...props}
     />
   )
