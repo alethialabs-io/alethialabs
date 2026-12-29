@@ -352,6 +352,27 @@ export function gateHeading(
 	};
 }
 
+/**
+ * The plain-words "what changed" line of each document's current version, for the `/accept-terms`
+ * gate, in the box's language. Only for a document the person accepted an earlier version of: a first
+ * acceptance has no earlier version to compare with (#5009). A document whose sealed version carries
+ * no `whatChanged` (or whose version is not the sealed one) gives no line.
+ */
+export function whatChangedLines(
+	documents: readonly AcceptanceDocument[],
+	locale: Locale = "en",
+): string[] {
+	const bulgarian = acceptanceLanguage(documents, locale) === "bg";
+	return documents.flatMap((d): string[] => {
+		if (d.firstAcceptance) return [];
+		const sealed = ACCEPTED_DOCUMENTS.find(
+			(s) => s.id === d.id && s.version === d.version,
+		);
+		if (!sealed?.whatChanged) return [];
+		return [bulgarian ? sealed.whatChanged.bg : sealed.whatChanged.en];
+	});
+}
+
 /** One row of the acceptance record, as `acceptLegalDocuments` writes it for one document. */
 export interface AcceptanceRecordRow {
 	/** The document id from `LEGAL_DOCUMENTS`. */

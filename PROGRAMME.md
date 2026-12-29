@@ -364,8 +364,8 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
   - paid state: ❌ not met — `PAID_MARKETS` is empty, so `paidLaunchState()` is not `open` (announced for: no date); decision M15 counts `announced` as not met
   - live evidence: ❌ not met — no B5 live-billing record
 - **B6** ✅ met
-  - sealed register: ✅ met — `terms` is sealed at 2026-12-07; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
-  - beta terms: ✅ met — `terms` 2026-12-07 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
+  - sealed register: ✅ met — `terms` is sealed at 2026-12-30; the hashes themselves are held by `pnpm check:legal-hashes` and `pnpm check:legal-set` in CI
+  - beta terms: ✅ met — `terms` 2026-12-30 carries the beta and no-SLA wording; `pnpm check:legal-set` holds its quotes to the source
 - **B7** ✅ met
   - off-box backup: ✅ met — newest complete copy `20261229T023759Z` finished 2026-12-29T02:38:03Z, 14.3 h before 2026-12-29T17:01:04Z (backup-status.yml run 52472916725 at 2026-12-29T07:28:00Z)
   - restore drill: ✅ met — `docs/beta/evidence/b7/2026-12-28-restore-drill.md` (2026-12-28T17:15:19Z) · 183s · tombstones replayed
