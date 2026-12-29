@@ -244,7 +244,7 @@ export function EnvSettingsCard({
 					    reason that heading has ONE size at every level. */}
 					<Label
 						htmlFor="env-secrets-store"
-						className="text-ui-lg font-medium tracking-tight"
+						className="text-ui-lg font-medium tracking-title"
 					>
 						Secrets
 					</Label>
@@ -285,7 +285,7 @@ export function EnvSettingsCard({
 				<section className="space-y-2">
 					<Label
 						htmlFor="env-registry"
-						className="text-ui-lg font-medium tracking-tight"
+						className="text-ui-lg font-medium tracking-title"
 					>
 						Container registry
 					</Label>

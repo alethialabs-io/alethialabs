@@ -121,7 +121,7 @@ export function AcceptTermsForm({
 	return (
 		<form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
 			<div className="flex flex-col gap-2">
-				<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+				<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 					{copy.heading}
 				</h1>
 				<p className="text-ui-md text-text-tertiary">{copy.body}</p>

@@ -1193,7 +1193,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 			<AuthCard key={step}>
 				<div className="mb-6 flex flex-col gap-2.5">
 					<p className="vx-eyebrow">{t("code.eyebrow")}</p>
-					<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+					<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 						{t("code.title")}
 					</h1>
 					<p className="text-ui-lg leading-[1.55] text-text-secondary">
@@ -1299,7 +1299,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 			<AuthCard key={step}>
 				<div className="mb-6 flex flex-col gap-2.5">
 					<p className="vx-eyebrow">{t("noAccount.eyebrow")}</p>
-					<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+					<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 						{t("noAccount.title")}
 					</h1>
 					<p className="text-ui-lg leading-[1.55] text-text-secondary">
@@ -1343,7 +1343,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 			<AuthCard key={step}>
 				<div className="mb-6 flex flex-col gap-2.5">
 					<p className="vx-eyebrow">{copy.emailEyebrow}</p>
-					<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+					<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 						{copy.emailTitle}
 					</h1>
 				</div>
@@ -1438,7 +1438,7 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 		<AuthCard key={step}>
 			<div className="mb-6 flex flex-col gap-2.5">
 				<p className="vx-eyebrow">{copy.eyebrow}</p>
-				<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+				<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 					{copy.title}
 				</h1>
 				{copy.sub ? (

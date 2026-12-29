@@ -292,7 +292,7 @@ export function DimensionEditorSheet({
 				className="flex w-[min(480px,96vw)] flex-col gap-0 p-0 sm:max-w-none"
 			>
 				<SheetHeader className="border-b p-5">
-					<SheetTitle className="font-display text-ui-xl font-semibold tracking-tight">
+					<SheetTitle className="font-display text-ui-xl font-semibold tracking-title">
 						{isEdit ? "Edit dimension" : "New dimension"}
 					</SheetTitle>
 					<SheetDescription className="text-ui-sm">

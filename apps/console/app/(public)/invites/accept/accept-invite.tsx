@@ -31,7 +31,7 @@ import {
 
 /** The heading every card on this route shares its type with. */
 const HEADING =
-	"font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary";
+	"font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary";
 
 /**
  * `/invites/accept?token=…` — what an invitation email links to.

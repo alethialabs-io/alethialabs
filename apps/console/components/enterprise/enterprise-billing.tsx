@@ -150,7 +150,7 @@ function Meter({ day, days, start, middle, end, label }: { day: number; days: nu
 function PlanName({ name, badge, tag }: { name: string; badge?: ReactNode; tag?: string }) {
 	return (
 		<div className="flex flex-wrap items-center gap-2.5">
-			<span className="font-display text-display-xs font-semibold tracking-[-0.02em] text-text-primary">{name}</span>
+			<span className="font-display text-display-xs font-semibold tracking-display text-text-primary">{name}</span>
 			{badge}
 			{tag ? <span className="font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary">{tag}</span> : null}
 		</div>
@@ -175,7 +175,7 @@ function Meta({ items }: { items: string[] }) {
 function Figure({ value, caption }: { value: string; caption: string }) {
 	return (
 		<div className="flex flex-col items-end gap-[3px] text-right">
-			<div className="font-display text-display-xs font-semibold tracking-[-0.03em] text-text-primary">{value}</div>
+			<div className="font-display text-display-xs font-semibold tracking-display text-text-primary">{value}</div>
 			<div className="font-mono text-ui-2xs text-text-tertiary">{caption}</div>
 		</div>
 	);
@@ -297,7 +297,7 @@ function SalesCard({ email, pro, restore }: { email: string; pro: boolean; resto
 	return (
 		<Card testId="enterprise-sales-card">
 			<div className="flex flex-col gap-2.5 px-6 py-[22px]">
-				<p className="font-display text-ui-xl font-semibold tracking-[-0.015em] text-text-primary">
+				<p className="font-display text-ui-xl font-semibold tracking-title text-text-primary">
 					{restore ? ENTERPRISE.restoreTitle : ENTERPRISE.leadTitle}
 				</p>
 				<p className="max-w-[580px] text-ui-md text-text-secondary">{restore ? ENTERPRISE.restoreBody : ENTERPRISE.leadBody}</p>
@@ -331,7 +331,7 @@ function PilotCard({ standing }: { standing: Extract<EnterpriseStanding, { kind:
 		<Card testId="enterprise-pilot-card">
 			<div className="flex flex-col gap-2.5 px-6 py-[22px]">
 				<div className="flex flex-wrap items-center gap-2.5">
-					<span className="font-display text-ui-xl font-semibold tracking-[-0.015em] text-text-primary">{ENTERPRISE.pilotTitle}</span>
+					<span className="font-display text-ui-xl font-semibold tracking-title text-text-primary">{ENTERPRISE.pilotTitle}</span>
 					<StatusBadge status="pilot" tier={standing.phase === "grace" ? "pending" : "active"} label={ENTERPRISE.pilotBadge} />
 				</div>
 				<p className="max-w-[580px] text-ui-md text-text-secondary">{ENTERPRISE.pilotBody}</p>
@@ -366,7 +366,7 @@ function ScheduledCard({ standing }: { standing: Extract<EnterpriseStanding, { k
 		<Card testId="enterprise-scheduled-card">
 			<div className="flex flex-col gap-2.5 px-6 py-[22px]">
 				<div className="flex flex-wrap items-center gap-2.5">
-					<span className="font-display text-ui-xl font-semibold tracking-[-0.015em] text-text-primary">{planMeta("enterprise").name}</span>
+					<span className="font-display text-ui-xl font-semibold tracking-title text-text-primary">{planMeta("enterprise").name}</span>
 					<StatusBadge status="scheduled" tier="pending" label={ENTERPRISE.scheduledBadge} />
 				</div>
 				<p className="max-w-[580px] text-ui-md text-text-secondary">
