@@ -1,5 +1,0 @@
----
-"@repo/legal": minor
----
-
-The Terms of Service move to version 2026-12-30, in English and Bulgarian. Section 5 gains "Changes to your plan's price or what it includes": a removed or reduced included benefit is treated like a price rise (a valid reason, at least 30 days' emailed notice to the organization's owners, billing admins and billing email, the change applies from the first renewal after that, and the subscriber may cancel before it); a consumer may also end the contract free of charge within 30 days of a change that reduces an included benefit in more than a minor way, with a refund of the prepaid unused part; a lower price or an added benefit applies by the next renewal without notice; and a paid feature is switched off for one organization only for abuse, a security incident, a failed payment or a legal requirement, with a recorded reason and an email to the owners. Sections 8 and 15 point to it. `LegalDocumentVersion` gains an optional `whatChanged` line (English and Bulgarian) that the console's re-acceptance gate shows.
