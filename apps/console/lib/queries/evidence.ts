@@ -9,10 +9,12 @@ import { ENV_ID_COLUMN, tornDownSql } from "@/lib/db/env-status";
 import type { EnvironmentStage } from "@/lib/db/schema/enums";
 import {
 	applyApprovals,
+	cliServiceTokens,
 	cloudIdentities,
 	environmentDrift,
 	environmentSecurity,
 	jobs,
+	oauthClient,
 	projectAddons,
 	projectEnvironments,
 	projects,
@@ -28,6 +30,8 @@ import {
 	keysetPage,
 	keysetSortKey,
 } from "./keyset";
+import type { PlanCounts } from "./approvals";
+import { countsOf, planCountsSqlOf } from "./plan-counts";
 import type {
 	DriftDetail,
 	ExecutionMetadata,
@@ -91,7 +95,45 @@ export interface EvidenceApplied extends EvidenceVerify {
 	 * The approval that admitted the apply (S5), when one did. A console deploy needs none (deploy
 	 * permission is the gate), so `null` is the common case and says only that none was recorded.
 	 */
-	approval: { approvedBy: string | null; decidedAt: string | null } | null;
+	approval: EvidenceApproval | null;
+	/**
+	 * The plan the apply ran (S5): its job, who planned it, when, and what it changed. Null when the
+	 * deploy names no plan of this org; absent on a payload read before it was added.
+	 */
+	plan?: EvidencePlan | null;
+}
+
+/** Who approved an apply, whose request it was, and through which client it was asked. */
+export interface EvidenceApproval {
+	approvedBy: string | null;
+	decidedAt: string | null;
+	/** The person the request was made for. */
+	requestedBy?: string | null;
+	/**
+	 * How the request was made: `agent` (a registered agent client, named in `client`), `token` (a
+	 * service token, named), `cli`, `console`, or another credential the schema names, verbatim.
+	 */
+	via?: string;
+	/** The agent client's or the service token's name, when the request came through one. */
+	client?: string | null;
+}
+
+/** The plan job an apply ran. */
+export interface EvidencePlan {
+	jobId: string;
+	by: string | null;
+	at: string;
+	/** The plan's resource counts; null when it stored no readable plan. */
+	counts: PlanCounts | null;
+}
+
+/** How a request's credential reads in a chain step. */
+function viaOf(credential: string | null): string {
+	if (credential === "agent_oauth" || credential === "agent_in_app") return "agent";
+	if (credential === "service_token") return "token";
+	if (credential === "cli_session") return "cli";
+	if (credential === "session" || credential === null) return "console";
+	return credential;
 }
 
 /** The current drift posture for an environment (latest DETECT_DRIFT scan). */
@@ -353,6 +395,9 @@ export async function queryOrgEvidence(
 
 	const approver = alias(user, "evidence_approver");
 	const deployer = alias(user, "evidence_deployer");
+	const requester = alias(user, "evidence_requester");
+	const planner = alias(user, "evidence_planner");
+	const planJob = alias(jobs, "evidence_plan_job");
 	const [envs, verifyRows, driftRows, securityRows, waiverRows, scannerRows, appliedRows] =
 		await Promise.all([
 		// Every environment across the org's projects (+ the connected identity's
@@ -456,11 +501,35 @@ export async function queryOrgEvidence(
 				approvalId: applyApprovals.id,
 				approverName: approver.name,
 				decidedAt: applyApprovals.decided_at,
+				requesterName: requester.name,
+				credential: applyApprovals.requester_credential,
+				clientName: oauthClient.name,
+				tokenName: cliServiceTokens.name,
+				planJobId: planJob.id,
+				plannerName: planner.name,
+				planAt: planJob.created_at,
+				planCounts: planCountsSqlOf(planJob),
 			})
 			.from(jobs)
 			.leftJoin(deployer, eq(jobs.user_id, deployer.id))
 			.leftJoin(applyApprovals, and(eq(jobs.approval_id, applyApprovals.id), eq(applyApprovals.org_id, orgId)))
 			.leftJoin(approver, eq(applyApprovals.approver_user_id, approver.id))
+			.leftJoin(requester, eq(applyApprovals.requester_user_id, requester.id))
+			.leftJoin(
+				oauthClient,
+				and(eq(applyApprovals.requester_credential, "agent_oauth"), eq(oauthClient.clientId, applyApprovals.requester_credential_ref)),
+			)
+			.leftJoin(
+				cliServiceTokens,
+				and(
+					eq(applyApprovals.requester_credential, "service_token"),
+					sql`${cliServiceTokens.id}::text = ${applyApprovals.requester_credential_ref}`,
+					eq(cliServiceTokens.organization_id, orgId),
+				),
+			)
+			// The plan the deploy ran, in this org (a plan id is never read across orgs).
+			.leftJoin(planJob, and(eq(jobs.plan_job_id, planJob.id), eq(planJob.org_id, orgId)))
+			.leftJoin(planner, eq(planJob.user_id, planner.id))
 			.where(
 				and(
 					eq(jobs.org_id, orgId),
@@ -500,7 +569,18 @@ export async function queryOrgEvidence(
 			receipt,
 			appliedAt: (r.completedAt ?? r.createdAt).toISOString(),
 			appliedBy: r.deployerName ?? null,
-			approval: r.approvalId ? { approvedBy: r.approverName ?? null, decidedAt: r.decidedAt?.toISOString() ?? null } : null,
+			approval: r.approvalId
+				? {
+						approvedBy: r.approverName ?? null,
+						decidedAt: r.decidedAt?.toISOString() ?? null,
+						requestedBy: r.requesterName ?? null,
+						via: viaOf(r.credential),
+						client: r.clientName ?? r.tokenName ?? null,
+					}
+				: null,
+			plan: r.planJobId && r.planAt
+				? { jobId: r.planJobId, by: r.plannerName ?? null, at: r.planAt.toISOString(), counts: countsOf(r.planCounts) }
+				: null,
 		});
 	}
 	const securityByEnv = new Map<string, (typeof securityRows)[number]>();

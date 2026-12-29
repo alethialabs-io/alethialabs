@@ -93,10 +93,6 @@ const LIB_EXCEPTIONS: Readonly<Record<string, { lines: number; reason: string }>
 		lines: 1,
 		reason: "Console, CLI and MCP: the refusal's \"(alethia login)\". Waits on the agent-surface decision.",
 	},
-	"seed/catalog.ts": {
-		lines: 2,
-		reason: "The demo data's job logs, which echo the command the runner ran, as a real log does.",
-	},
 	"evidence/export-bundle.ts": {
 		lines: 1,
 		reason: "The README inside an exported evidence bundle, read by an auditor offline, outside the console.",

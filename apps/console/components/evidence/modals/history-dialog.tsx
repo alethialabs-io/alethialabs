@@ -8,10 +8,9 @@
 // receipt's signature matches — and opens that receipt in place (the window is replaced, with
 // "‹ History" to come back, R7). The "As of" date bar joins when the as-of reads ship (S9).
 
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Skeleton } from "@repo/ui/skeleton";
-import { StatusBadge } from "@repo/ui/status-badge";
 import { useTranslations } from "next-intl";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useDisplayZone } from "@/components/time/relative-time";
@@ -102,9 +101,10 @@ function ApplyRow({
 	return (
 		<li data-list-item className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
 			<div className="min-w-0 flex-1">
-				<p className="flex items-center gap-2 text-ui-md text-text-primary">
-					{formatDate(apply.at, "datetime", zone, locale)}
-					{inForce ? <StatusBadge status="in-force" tier="active" label={t("inForce")} /> : null}
+				<p className="text-ui-md text-text-primary">
+					{formatRecentDate(apply.at, "datetime", undefined, zone, locale)}
+					{/* The mockup says it as a quiet word beside the date, not a pill. */}
+					{inForce ? <span className="ml-2 text-ui-sm text-text-tertiary">{t("inForce")}</span> : null}
 				</p>
 				<p className="mt-0.5 text-ui-sm text-text-secondary">
 					{[apply.by ? t("deployedBy", { name: apply.by }) : t("deployedSomeone"), approval, t(`verdict.${apply.verdict}`), signed].join(" · ")}

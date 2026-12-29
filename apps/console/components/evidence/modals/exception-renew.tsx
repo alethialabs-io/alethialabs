@@ -13,7 +13,7 @@
 // it again.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
 import { SegmentedControl } from "@repo/ui/segmented-control";
@@ -123,7 +123,7 @@ export function ExceptionRenew({
 				? resolveExceptionEnd({ endsAt: new Date(customEnd).toISOString() }, { now: new Date(), from: currentEnd, capHours })
 				: null
 			: resolveExceptionEnd({ hours: Number(length) }, { now: new Date(), from: currentEnd, capHours });
-	const when = (iso: string) => formatDate(iso, "datetime", zone, locale);
+	const when = (iso: string) => formatRecentDate(iso, "datetime", undefined, zone, locale);
 	const endLabel = preview?.ok ? when(preview.endsAt.toISOString()) : null;
 	const presetLabel = (h: number) =>
 		h === 24 ? tn("preset.24") : h === 72 ? tn("preset.72") : h === 168 ? tn("preset.168") : tn("capHours", { count: h });

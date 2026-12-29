@@ -210,7 +210,7 @@ describe("EvidenceClient — four renders, never confused", () => {
 		rpc.handlers["evidence.page"] = () => new Promise(() => {});
 		renderPage(result(1));
 		await settle();
-		const search = screen.getByRole("textbox", { name: "Filter by project or environment…" });
+		const search = screen.getByRole("textbox", { name: "Filter environments…" });
 		const row = search.closest('[data-slot="filter-search"]')?.parentElement;
 		expect(row).not.toBeNull();
 		for (const facet of ["State", "Project", "Cloud"]) {
