@@ -29,8 +29,8 @@ vi.mock("@/lib/db", () => ({
 				where: () => ({ limit: async () => [{ id: IDENTITY, provider: "alibaba" }] }),
 			}),
 		}),
-		transaction: async (fn: (tx: unknown) => unknown) => fn({}),
 	}),
+	withScope: async (_scope: unknown, fn: (tx: unknown) => unknown) => fn({}),
 }));
 vi.mock("@/lib/queries/projects", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/queries/projects")>()),
@@ -71,9 +71,10 @@ describe("POST /api/cli/projects — a cloud this deployment does not offer (#69
 		});
 	});
 
-	it("still answers 500 for a failure that is not a refusal", async () => {
+	it("still answers 500 for a failure that is not a refusal, without the error's text", async () => {
 		vi.mocked(insertProjectWithDefaultFabric).mockRejectedValue(new Error("connection reset"));
 		const res = await post();
 		expect(res.status).toBe(500);
+		expect(JSON.stringify(await res.json())).not.toContain("connection reset");
 	});
 });

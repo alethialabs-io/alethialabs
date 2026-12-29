@@ -77,8 +77,11 @@ export const defaultDesignDeps: DesignDeps = {
 	createProject: async ({ design, keyHash, requestHash }) => {
 		const created = await tryCreateProject(design, { idempotencyKey: keyHash, requestSha256: requestHash });
 		if (created.ok) return { ok: true, value: { projectId: created.project.id } };
-		// A refusal about the person (no permission, a read-only organisation) is the connection's,
-		// answered as `forbidden` like every other tool's permission refusal, not as a design problem.
+		// A concurrent create bound this key to another request first.
+		if (created.code === "key_reused") return { ok: false, error: created.error, keyReused: true };
+		// A refusal about the caller (no permission, a read-only organisation, a connection without
+		// the create scope) is the connection's, answered as `forbidden` like every other tool's
+		// permission refusal, not as a design problem. Its sentence says which fix applies.
 		if (created.code) throw new McpToolRefusal("forbidden", created.error);
 		return { ok: false, error: created.error };
 	},

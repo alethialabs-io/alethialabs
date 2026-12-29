@@ -824,6 +824,35 @@ describe("tryCreateProject", () => {
 		expect(res).toMatchObject({ ok: false, code: "read_only" });
 	});
 
+	// A limited credential is told which fix applies — a credential with the scope — not to ask an admin.
+	it("RETURNS a token without the create scope as the scope code, naming the scope", async () => {
+		vi.mocked(authorize).mockRejectedValue(
+			new ForbiddenError("create", { type: "project" }, "insufficient_scope"),
+		);
+		setupDb({});
+		const res = await tryCreateProject(baseInput as never);
+		expect(res).toMatchObject({ ok: false, code: "scope" });
+		expect(res.ok ? "" : res.error).toContain("design scope");
+	});
+
+	it("RETURNS a token limited to a project list as the scope code", async () => {
+		vi.mocked(authorize).mockRejectedValue(
+			new ForbiddenError("create", { type: "project" }, "project_not_permitted"),
+		);
+		setupDb({});
+		const res = await tryCreateProject(baseInput as never);
+		expect(res).toMatchObject({ ok: false, code: "scope" });
+		expect(res.ok ? "" : res.error).toContain("limited to a list of projects");
+	});
+
+	// Only the create guard's refusal is advice. A ForbiddenError about anything else, raised further
+	// down the create, is a defect and is not reworded as "ask an owner".
+	it("RETHROWS a ForbiddenError that is not the create guard's", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("edit", { type: "cloud_identity", id: "ci-1" }));
+		setupDb({});
+		await expect(tryCreateProject(baseInput as never)).rejects.toBeInstanceOf(ForbiddenError);
+	});
+
 	it("records the creator's credential, the surface and a sent key on the CREATED row", async () => {
 		const { valuesSpy } = setupDb({
 			select: new Map([[projects, []]]),

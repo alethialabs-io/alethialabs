@@ -278,6 +278,33 @@ describe("create_project", () => {
 		expect(d.createProject).not.toHaveBeenCalled();
 	});
 
+	// Two calls in flight at once both pass the checks above (neither has committed); the create's key
+	// index makes one project and answers the other from it (lib/projects/create.ts, raced against
+	// Postgres in tests/integration/project-create-key.test.ts). Here: what each call then says.
+	it("answers two identical calls in flight with the same project", async () => {
+		const createProject = vi.fn(async () => ({ ok: true as const, value: { projectId: "p9" } }));
+		const handlers = createDesignHandlers(deps({ createProject }));
+		const [a, b] = await Promise.all([handlers.create_project.call(CREATE, CTX), handlers.create_project.call(CREATE, CTX)]);
+		expect(a).toMatchObject({ status: "created", project_id: "p9" });
+		expect(b).toMatchObject({ status: "created", project_id: "p9" });
+	});
+
+	it("answers the loser of two calls with one key and different names as idempotency_key_reused", async () => {
+		const createProject = vi
+			.fn<DesignDeps["createProject"]>()
+			.mockResolvedValueOnce({ ok: true, value: { projectId: "p9" } })
+			.mockResolvedValueOnce({ ok: false, error: "This idempotency key was already used for a different create request.", keyReused: true });
+		const handlers = createDesignHandlers(deps({ createProject }));
+		const results = await Promise.all([
+			handlers.create_project.call(CREATE, CTX),
+			handlers.create_project.call({ ...CREATE, name: "payments" }, CTX),
+		]);
+		expect(results.filter((r) => r.status === "created")).toHaveLength(1);
+		expect(results.find((r) => r.status === "invalid")).toMatchObject({
+			errors: [{ path: "/idempotency_key", code: "idempotency_key_reused" }],
+		});
+	});
+
 	it("returns a refusal from the create as data", async () => {
 		const d = deps({ createProject: vi.fn(async () => ({ ok: false as const, error: "That cloud account cannot be used." })) });
 		expect(await createDesignHandlers(d).create_project.call(CREATE, CTX)).toMatchObject({

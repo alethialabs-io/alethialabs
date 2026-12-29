@@ -2,38 +2,74 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { z } from "zod";
-import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
-import { authorizeCli } from "@/lib/authz/guard";
+import { authorizeCli, type CliAuthorization } from "@/lib/authz/guard";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
-import { insertProjectWithDefaultFabric, isProjectNameTaken, ProjectNameTakenError } from "@/lib/queries/projects";
-import { recordProjectCreated } from "@/lib/projects/created-audit";
-import { IDEMPOTENCY_KEY_HEADER, parseIdempotencyKey } from "@/lib/cli/idempotency";
-import { createHash } from "node:crypto";
+import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
+import { ProjectNameTakenError } from "@/lib/queries/projects";
+import { CreateKeyReusedError, createProjectFromRequest, type CreateKey } from "@/lib/projects/create";
+import { CREATE_FORBIDDEN_SENTENCE } from "@/lib/projects/create-refusals";
+import { ProjectNameInvalidError } from "@/lib/projects/name-problem";
+import { IDEMPOTENCY_KEY_HEADER, idempotencyCallerOf, parseIdempotencyKey } from "@/lib/cli/idempotency";
+import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
-import {
-	insertCreateTimeClusters,
-	NoDedicatedEnvironmentError,
-	type CreateClusterShape,
-} from "@/lib/cli/create-cluster-shape";
-import {
-	cliProjectResponse,
-} from "@/lib/validations/cli-contract";
+import { log } from "@/lib/observability/log";
+import { NoDedicatedEnvironmentError, type CreateClusterShape } from "@/lib/cli/create-cluster-shape";
+import { cliProjectResponse } from "@/lib/validations/cli-contract";
 import { createProjectBody } from "@/lib/validations/cli-request-bodies";
 import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /**
- * The caller's `Idempotency-Key` as the CREATED row records it: a SHA-256 over the organisation, the
- * person and the key, never the key itself; undefined when none was sent. The key's replay is
- * answered by `withCliIdempotency`; this only puts it on the record, as the console's create does.
+ * The caller's `Idempotency-Key` as the create stores it (lib/projects/create.ts): a SHA-256 over the
+ * surface, the organization, the caller as `withCliIdempotency` names it (the person for a device
+ * login, the token for a service token) and the key, never the key itself; and the SHA-256 of the
+ * body it came with. Undefined when no key was sent. `withCliIdempotency` answers a repeat within its
+ * day; this binds the key to the project for as long as the project exists.
  */
-function recordedKey(req: Request, orgId: string, userId: string): string | undefined {
+function createKeyOf(req: Request, auth: CliAuthorization, bodyText: string): CreateKey | undefined {
 	const parsed = parseIdempotencyKey(req.headers.get(IDEMPOTENCY_KEY_HEADER));
 	if (!parsed.ok || parsed.key === null) return undefined;
-	return createHash("sha256").update(`cli:${orgId}:${userId}:${parsed.key}`).digest("hex");
+	const caller = idempotencyCallerOf(
+		auth.credential === "service_token"
+			? { orgId: auth.actor.orgId, userId: auth.actor.userId, credential: "service_token", serviceTokenId: auth.serviceTokenId }
+			: { orgId: auth.actor.orgId, userId: auth.actor.userId, credential: "session" },
+	);
+	return {
+		keySha256: createHash("sha256").update(`cli:${auth.actor.orgId}:${caller}:${parsed.key}`).digest("hex"),
+		requestSha256: createHash("sha256").update(bodyText).digest("hex"),
+	};
+}
+
+/**
+ * The guard's refusal, typed. A bare 403 (`{"error":"Forbidden"}`) from the permission check becomes
+ * the create sentence with `code: "forbidden"`; a read-only organization (`code: "read_only"`) and a
+ * limited token (`insufficient_scope`) already say which they are. Every one stays a 403, so a CLI
+ * that reads only the status classes it as before.
+ */
+async function typedRefusal(res: Response): Promise<Response> {
+	if (res.status !== 403) return res;
+	const body: unknown = await res.clone().json().catch(() => null);
+	if (typeof body === "object" && body !== null && "error" in body && body.error === "Forbidden" && !("code" in body)) {
+		return NextResponse.json({ error: CREATE_FORBIDDEN_SENTENCE, code: "forbidden" }, { status: 403 });
+	}
+	return res;
+}
+
+/**
+ * The 500 for a failure nothing above maps: a fixed sentence and a reference, never the error's own
+ * text (a driver error carries the query and its parameters). The error is logged under the
+ * reference.
+ */
+function internalError(err: unknown): Response {
+	const ref = randomUUID().slice(0, 8);
+	log.error(`[cli] project create failed ref=${ref}`, { ref, err });
+	return NextResponse.json(
+		{ error: `The project could not be created. Quote reference ${ref} if you report this.`, code: "internal", request_id: ref },
+		{ status: 500 },
+	);
 }
 
 /** The node shape a parsed body asked for, or `null` when it named none — the only case in which
@@ -54,10 +90,17 @@ function requestedShape(body: z.infer<typeof createProjectBody>): CreateClusterS
  */
 async function handlePost(req: Request) {
 	const auth = await authorizeCli(req, "create", { type: "project" });
-	if ("error" in auth) return auth.error;
+	if ("error" in auth) return typedRefusal(auth.error);
 	const { actor } = auth;
 
-	const parsed = createProjectBody.safeParse(await req.json().catch(() => null));
+	const bodyText = await req.text().catch(() => "");
+	let raw: unknown = null;
+	try {
+		raw = JSON.parse(bodyText);
+	} catch {
+		raw = null;
+	}
+	const parsed = createProjectBody.safeParse(raw);
 	if (!parsed.success) {
 		// The node-shape refusals and the environment-matrix refusals (a reserved or shared placement
 		// namespace, #6551; a name the console would shadow) carry a sentence the caller can act on;
@@ -84,44 +127,31 @@ async function handlePost(req: Request) {
 		);
 	}
 	const body = parsed.data;
-	const shape = requestedShape(body);
 
 	try {
-		const db = getServiceDb();
-
-		// Resolve the cloud provider (for the wire) + verify the identity belongs to the org.
+		// The cloud account is read for the wire's `cloud_provider`, by id AND the identity RLS
+		// policy's tenancy (#5479, #5481): an `org` identity of this org, or — for a device login —
+		// the caller's own `personal` one.
 		let cloudProvider = "";
 		if (body.cloud_identity_id) {
-			const [ci] = await db
+			const [ci] = await getServiceDb()
 				.select({ id: cloudIdentities.id, provider: cloudIdentities.provider })
 				.from(cloudIdentities)
-				// By id AND the identity RLS policy's tenancy (#5479, #5481): an `org` identity of
-				// this org, or — for a session — the caller's own `personal` one. Matching `org_id`
-				// alone admitted another member's personal identity, which carries the org it was
-				// created in.
-				.where(
-					actorIdentityWhere(
-						body.cloud_identity_id,
-						actor.orgId,
-						personalIdentityAuthor(actor),
-					),
-				)
+				.where(actorIdentityWhere(body.cloud_identity_id, actor.orgId, personalIdentityAuthor(actor)))
 				.limit(1);
 			if (!ci) {
-				return NextResponse.json(
-					{ error: "Cloud identity not found" },
-					{ status: 400 },
-				);
+				return NextResponse.json({ error: "Cloud identity not found" }, { status: 400 });
 			}
 			cloudProvider = ci.provider;
 		}
 
-		// One transaction over the shared front-door core: project + default Fabric + Prod(dedicated)
-		// /Preview(namespace) envs + project→org edge — the SAME invariant the console createProject
-		// server action applies, so a CLI-created project has the identical shape. A mid-sequence
-		// failure now rolls the whole thing back instead of orphaning a project.
-		const { project } = await db.transaction(async (tx) => {
-			const created = await insertProjectWithDefaultFabric(tx, {
+		// The one create every surface runs (lib/projects/create.ts): project, default Fabric,
+		// environments, project→org edge, the node shape when one was asked for, and the CREATED row,
+		// in one transaction. With no shape nothing is written for it, and the template default (= the
+		// catalog default) applies.
+		const outcome = await createProjectFromRequest(actor, {
+			surface: "cli",
+			project: {
 				project_name: body.project_name,
 				region: body.region,
 				cloud_identity_id: body.cloud_identity_id ?? null,
@@ -131,30 +161,12 @@ async function handlePost(req: Request) {
 				// byte-identical legacy Prod(dedicated)+Preview(namespace) shape.
 				placement_mode: body.placement_mode,
 				environments: body.environments,
-				owner: actor.userId,
-				orgId: actor.orgId,
-			});
-			// The node shape, when one was asked for, becomes an explicit cluster row on each
-			// dedicated environment — in the SAME transaction, so a refusal rolls the project back
-			// rather than leaving one created without the shape the caller asked for. With no shape
-			// nothing is written, exactly as before: the template default (= the catalog default)
-			// applies, and no default is ever stamped onto a row here.
-			if (shape) await insertCreateTimeClusters(tx, created.project.id, shape);
-			// The CREATED row the console's create writes, from the same writer and in the same
-			// transaction: a project made from the terminal is in Activity like any other.
-			await recordProjectCreated(tx, {
-				projectId: created.project.id,
-				userId: actor.userId,
-				projectName: created.project.project_name,
-				environmentStage: body.stage,
-				environmentId: created.defaultEnv.id,
-				credential: actor.credential,
-				surface: "cli",
-				idempotencyKey: recordedKey(req, actor.orgId, actor.userId),
-			});
-			return created;
+			},
+			clusterShape: requestedShape(body),
+			key: createKeyOf(req, auth, bodyText),
 		});
 
+		const { project } = outcome;
 		return cliJson(
 			cliProjectResponse,
 			{
@@ -166,27 +178,29 @@ async function handlePost(req: Request) {
 					iac_version: project.iac_version,
 					cloud_identity_id: project.cloud_identity_id,
 					cloud_provider: cloudProvider,
-					environment_stage: body.stage,
+					environment_stage: outcome.defaultEnv.stage,
 					status: "DRAFT",
 					estimated_monthly_cost: project.estimated_monthly_cost,
 					created_at: project.created_at.toISOString(),
 					updated_at: project.updated_at.toISOString(),
 				},
 			},
-			{ status: 201 },
+			// A replay answers with what the first create made, as 200 rather than 201.
+			{ status: outcome.kind === "created" ? 201 : 200 },
 		);
 	} catch (err: unknown) {
 		// A name the organization already holds is the caller's to change, not a server fault: 409
-		// with a code a script can branch on, and the sentence the console shows. `isProjectNameTaken`
-		// covers the unique-index race, whose driver text is rebuilt rather than passed on.
+		// with a code a script can branch on, and the sentence the console shows.
 		if (err instanceof ProjectNameTakenError) {
 			return NextResponse.json({ error: err.message, code: "name_taken" }, { status: 409 });
 		}
-		if (isProjectNameTaken(err)) {
-			return NextResponse.json(
-				{ error: new ProjectNameTakenError(body.project_name).message, code: "name_taken" },
-				{ status: 409 },
-			);
+		// The name rule, asked again by the create itself.
+		if (err instanceof ProjectNameInvalidError) {
+			return NextResponse.json({ error: err.message }, { status: 400 });
+		}
+		// The key was bound earlier to another body: the code `withCliIdempotency` gives the same case.
+		if (err instanceof CreateKeyReusedError) {
+			return NextResponse.json({ error: err.message, code: "idempotency_key_reused" }, { status: 422 });
 		}
 		if (err instanceof NoDedicatedEnvironmentError) {
 			return NextResponse.json({ error: err.message }, { status: 400 });
@@ -200,8 +214,7 @@ async function handlePost(req: Request) {
 				{ status: 409 },
 			);
 		}
-		const message = err instanceof Error ? err.message : "Internal Server Error";
-		return NextResponse.json({ error: message }, { status: 500 });
+		return internalError(err);
 	}
 }
 

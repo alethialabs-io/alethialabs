@@ -3,17 +3,18 @@
 
 // The one writer of a project's CREATED audit row, whatever surface made the project.
 //
-// The console's `createProject` (which MCP's `create_project` also goes through) and the CLI's
-// `POST /api/cli/projects` both create a project, and only the first wrote this row: a project made
-// from the terminal was missing from Activity and from the evidence trail. Both now call this, inside
-// the transaction that inserted the project, so a create that rolls back leaves no row and a create
-// that commits always has one.
+// Every surface creates through `createProjectFromRequest` (lib/projects/create.ts), which calls this
+// inside the transaction that inserted the project, so a create that rolls back leaves no row and a
+// create that commits always has one.
 //
 // What the row records, besides the name and the environment:
 //   · `credential` — the kind of credential the creator acted with (`session`, `service_token`,
 //     `agent_oauth`, …), so a person can tell a project an agent made on their behalf from one they
 //     made themselves;
-//   · `surface` — which front door it came through;
+//   · `credential_ref` — WHICH credential of that kind, when the kind has more than one per person:
+//     the service token's id, the agent connection's OAuth client id, the in-app assistant's thread.
+//     None of them is a secret;
+//   · `surface` — which front door it came through, read from the credential (`surfaceOf`);
 //   · `idempotency_key` — a SHA-256 the caller derived from the organisation, the person and its own
 //     key, never the raw key;
 //   · `request_sha256` — the SHA-256 of the whole request the key was sent with, so a repeat of the
@@ -28,7 +29,29 @@ import type { CredentialKind } from "@/lib/authz/types";
 import type { ProjectCreatedAuditChanges } from "@/types/jsonb.types";
 
 /** The front door a project was created through. */
-export type ProjectCreateSurface = "console" | "mcp" | "cli";
+export type ProjectCreateSurface = "console" | "assistant" | "mcp" | "cli";
+
+/**
+ * The front door a credential of this kind comes through. A `switch` with a `never` default, so a new
+ * credential kind is a type error here until it is given a surface.
+ */
+export function surfaceOf(credential: CredentialKind): ProjectCreateSurface {
+	switch (credential) {
+		case "session":
+			return "console";
+		case "agent_in_app":
+			return "assistant";
+		case "agent_oauth":
+			return "mcp";
+		case "cli_session":
+		case "service_token":
+			return "cli";
+		default: {
+			const unknown: never = credential;
+			return unknown;
+		}
+	}
+}
 
 /** What a CREATED row says about the create. */
 export interface ProjectCreatedRecord {
@@ -40,6 +63,8 @@ export interface ProjectCreatedRecord {
 	/** The environment whose design this create wrote; a design revision is counted per environment. */
 	environmentId: string;
 	credential: CredentialKind;
+	/** Which credential of its kind acted (`Actor.credentialRef`), when the kind has more than one. */
+	credentialRef?: string;
 	surface: ProjectCreateSurface;
 	idempotencyKey?: string;
 	requestSha256?: string;
@@ -65,6 +90,7 @@ export function projectCreatedChanges(record: ProjectCreatedRecord): ProjectCrea
 		credential: record.credential,
 		surface: record.surface,
 	};
+	if (record.credentialRef) changes.credential_ref = record.credentialRef;
 	const key = digestOrNothing(record.idempotencyKey);
 	if (key) changes.idempotency_key = key;
 	const request = digestOrNothing(record.requestSha256);

@@ -29,14 +29,15 @@ vi.mock("@/lib/db", () => ({
 		select: () => ({
 			from: () => ({ where: () => ({ limit: async () => [{ id: IDENTITY, provider: "aws" }] }) }),
 		}),
-		transaction: async (fn: (tx: unknown) => unknown) => fn(TX),
 	}),
+	// The create's transaction (lib/projects/create.ts).
+	withScope: async (_scope: unknown, fn: (tx: unknown) => unknown) => fn(TX),
 }));
 vi.mock("@/lib/projects/created-audit", () => ({ recordProjectCreated: vi.fn() }));
 vi.mock("@/lib/queries/projects", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/queries/projects")>()),
 	insertProjectWithDefaultFabric: vi.fn(async () => ({
-		defaultEnv: { id: "env-1" },
+		defaultEnv: { id: "env-1", stage: "development" },
 		project: {
 			id: PROJECT_ID,
 			project_name: "shop",

@@ -84,12 +84,16 @@ export interface DesignDeps {
 		design: ValidDesign;
 		keyHash: string;
 	}): Promise<DesignWriteResult<null>>;
-	/** Creates a project from `design`. */
+	/**
+	 * Creates a project from `design`. `keyReused` marks the refusal of a key a concurrent create
+	 * bound to a different request first (the check above cannot see an uncommitted twin; the
+	 * create's unique key index can).
+	 */
 	createProject(input: {
 		design: ValidDesign;
 		keyHash: string;
 		requestHash: string;
-	}): Promise<DesignWriteResult<{ projectId: string }>>;
+	}): Promise<DesignWriteResult<{ projectId: string }> | { ok: false; error: string; keyReused: true }>;
 	/**
 	 * Opens, or brings up to date, the change pull request of git-managed project `projectId` from its
 	 * staged rows, through the board's writer; authorizes the caller for `edit` on the project, else throws.
@@ -205,6 +209,12 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 		}),
 
 		create_project: served(EXTERNAL_TOOLS.create_project, async (input, ctx) => {
+			const keyReused: DesignProblem = {
+				path: "/idempotency_key",
+				code: "idempotency_key_reused",
+				message: "This idempotency key was already used for a different create request.",
+				fix: "Send a new idempotency key for a new request, or repeat the first request unchanged.",
+			};
 			const keyHash = deps.keyHash(ctx.actor, input.idempotency_key);
 			const invalid = (errors: DesignProblem[]) => ({
 				status: "invalid" as const,
@@ -226,14 +236,7 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 				if (sameRequest) {
 					return { status: "created" as const, project_id: keyed.projectId, revision: keyed.revision, errors: [] };
 				}
-				return invalid([
-					{
-						path: "/idempotency_key",
-						code: "idempotency_key_reused",
-						message: "This idempotency key was already used for a different create request.",
-						fix: "Send a new idempotency key for a new request, or repeat the first request unchanged.",
-					},
-				]);
+				return invalid([keyReused]);
 			}
 			const existing = await deps.findProjectByName(ctx.actor, input.name);
 			if (existing !== null) {
@@ -251,6 +254,7 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			const validated = validateDesign({ ...input.design, project: { ...project, project_name: input.name } });
 			if (!validated.ok) return invalid(validated.errors);
 			const created = await deps.createProject({ design: validated.design, keyHash, requestHash });
+			if (!created.ok && "keyReused" in created) return invalid([keyReused]);
 			if (!created.ok) return invalid([writeRefusal("", created.error)]);
 			const { projectId } = created.value;
 			const revision = (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? 0;

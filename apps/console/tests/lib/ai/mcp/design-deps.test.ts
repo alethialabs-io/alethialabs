@@ -128,6 +128,23 @@ describe("defaultDesignDeps", () => {
 			message: "You can't create projects.",
 		});
 	});
+	it("answers a scope refusal as the forbidden tool refusal with its own sentence", async () => {
+		const sentence = "This token or agent connection can't create projects: it does not have the design scope. Use a credential that has it.";
+		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: false, code: "scope", error: sentence } as never);
+		await expect(defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).rejects.toMatchObject({
+			code: "forbidden",
+			message: sentence,
+		});
+	});
+
+	it("answers a key a concurrent create bound to another request as keyReused, not as a tool refusal", async () => {
+		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: false, code: "key_reused", error: "reused" } as never);
+		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).toEqual({
+			ok: false,
+			error: "reused",
+			keyReused: true,
+		});
+	});
 });
 
 describe("defaultDesignDeps.openChangePullRequest", () => {

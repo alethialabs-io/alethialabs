@@ -764,7 +764,9 @@ export interface ProjectCreatedAuditChanges extends AuditChanges {
 	environment_id: string;
 	/** The kind of credential the creator acted with (`CredentialKind`). */
 	credential: string;
-	surface: "console" | "mcp" | "cli";
+	/** Which credential of that kind: a service token id, an OAuth client id, an assistant thread. */
+	credential_ref?: string;
+	surface: "console" | "assistant" | "mcp" | "cli";
 	idempotency_key?: string;
 	request_sha256?: string;
 }

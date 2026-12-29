@@ -209,6 +209,12 @@ export interface CreateProjectCoreInput {
 	owner: string;
 	/** The ACTIVE ORG id — rows belong to the org, not the creating user (they diverge under EE). */
 	orgId: string;
+	/**
+	 * The create request's idempotency key and request digests (lib/projects/create.ts), stored on
+	 * the row. A second insert with the same key in the org fails on `projects_org_id_create_key`
+	 * and is thrown as {@link CreateKeyTakenError}.
+	 */
+	createKey?: { keySha256: string; requestSha256: string };
 }
 
 /** The rows the front door always creates, returned so callers can seed components onto the default
@@ -216,7 +222,8 @@ export interface CreateProjectCoreInput {
 export interface CreateProjectCoreResult {
 	project: Project;
 	defaultFabric: { id: string };
-	defaultEnv: { id: string };
+	/** The default environment, with the stage it was created at (a matrix may make it any stage). */
+	defaultEnv: { id: string; stage: string };
 	previewEnv: { id: string };
 }
 
@@ -243,6 +250,14 @@ export interface CreateProjectCoreResult {
  * losing a race. Without it the caller sees drizzle's wrapper, whose message is
  * `Failed query: insert into …`, and the console answers a 500 for a thing the user can fix.
  */
+/** A create whose idempotency key another project in the org already carries (a concurrent twin). */
+export class CreateKeyTakenError extends Error {
+	constructor() {
+		super("Another create with this idempotency key committed first.");
+		this.name = "CreateKeyTakenError";
+	}
+}
+
 export class ProjectNameTakenError extends Error {
 	constructor(readonly project_name: string) {
 		super(
@@ -491,6 +506,8 @@ export async function insertProjectWithDefaultFabric(
 				slug: withSlug,
 				// Cloud and cluster objects are named from the slug, frozen here (see the column).
 				resource_name: withSlug,
+				create_key_sha256: input.createKey?.keySha256 ?? null,
+				create_request_sha256: input.createKey?.requestSha256 ?? null,
 				user_id: input.owner,
 				org_id: input.orgId,
 			})
@@ -504,6 +521,7 @@ export async function insertProjectWithDefaultFabric(
 		if (violates(err, "projects_org_id_project_name_key")) {
 			throw new ProjectNameTakenError(projectName);
 		}
+		if (violates(err, "projects_org_id_create_key")) throw new CreateKeyTakenError();
 		throw err;
 	}
 
@@ -523,6 +541,7 @@ export async function insertProjectWithDefaultFabric(
 			if (violates(err, "projects_org_id_project_name_key")) {
 				throw new ProjectNameTakenError(projectName);
 			}
+			if (violates(err, "projects_org_id_create_key")) throw new CreateKeyTakenError();
 			throw err;
 		}
 	}
@@ -542,7 +561,7 @@ export async function insertProjectWithDefaultFabric(
 	};
 
 	let defaultFabric: { id: string };
-	let defaultEnv: { id: string };
+	let defaultEnv: { id: string; stage: string };
 	let previewEnv: { id: string };
 
 	if (input.environments && input.environments.length > 0) {
@@ -619,12 +638,13 @@ export async function insertProjectWithDefaultFabric(
 			.returning({
 				id: projectEnvironments.id,
 				name: projectEnvironments.name,
+				stage: projectEnvironments.stage,
 				is_default: projectEnvironments.is_default,
 			});
 
 		const def = envRows.find((e) => e.is_default);
 		if (!def) throw new Error("Failed to create the default environment.");
-		defaultEnv = { id: def.id };
+		defaultEnv = { id: def.id, stage: def.stage };
 		// `previewEnv` is retained for the result contract; fall back to the default if none is named.
 		previewEnv = { id: (envRows.find((e) => e.name === "preview") ?? def).id };
 		defaultFabric = { id: fabricFor(defaults[0]) };
@@ -674,7 +694,7 @@ export async function insertProjectWithDefaultFabric(
 		if (!dEnv || !pEnv)
 			throw new Error("Failed to create project environments");
 		defaultFabric = fabric;
-		defaultEnv = dEnv;
+		defaultEnv = { id: dEnv.id, stage: input.environment_stage };
 		previewEnv = pEnv;
 	}
 
