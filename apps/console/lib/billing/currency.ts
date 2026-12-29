@@ -10,7 +10,10 @@ import "server-only";
 
 import { asSupportedCurrency, resolveCurrency, type SupportedCurrency } from "@repo/plan-catalog";
 import { headers } from "next/headers";
+import { sentence } from "@/i18n/sentences";
+import { ActionRefusal } from "@/lib/actions/result";
 import { isStripeConfigured } from "@/lib/billing/config";
+import { isResourceMissing } from "@/lib/billing/payment-holds/observe";
 import { saleCurrency } from "@/lib/billing/sale-currency";
 import { readSubscription } from "@/lib/billing/subscription-cache";
 import type { OrganizationBilling } from "@/lib/db/schema";
@@ -43,9 +46,28 @@ export type CurrencyLockRow = Pick<
 >;
 
 /**
+ * Thrown when a live subscription's currency could not be read from Stripe for a reason other than
+ * the subscription not existing (an outage, a rate limit, a timeout). A charge path must not guess
+ * the currency then: it refuses, and the buyer is told to try again. The message is safe to show.
+ */
+export class CurrencyLockUnreadableError extends ActionRefusal {
+	/** `readError` is Stripe's failure, kept for the log; the message is the buyer's sentence. */
+	constructor(readonly readError: unknown) {
+		super("conflict", sentence("currencyUnconfirmed"));
+		this.name = "CurrencyLockUnreadableError";
+	}
+}
+
+/**
  * The currency of the organization's live Stripe subscription (the plan's, else the AI one's), or
- * null when it has none or Stripe cannot be read. Stripe locked it at creation; a new sale on the
- * same customer has to be in it.
+ * null when it has none. Stripe locked it at creation, and Stripe refuses a second live subscription
+ * on the same customer in another currency; we also keep one-off charges (credit packs) in it, so the
+ * organization's billing stays in one currency.
+ *
+ * A subscription Stripe says does not exist (`resource_missing`) binds nothing and is skipped. Any
+ * other read failure throws {@link CurrencyLockUnreadableError}: the caller cannot know the lock, so a
+ * charge path refuses rather than pick a currency that might differ from it. A display path uses
+ * {@link displaySaleCurrency}, which falls back instead.
  */
 export async function lockedCurrency(row: CurrencyLockRow | null | undefined): Promise<SupportedCurrency | null> {
 	if (!row || !isStripeConfigured()) return null;
@@ -62,8 +84,9 @@ export async function lockedCurrency(row: CurrencyLockRow | null | undefined): P
 			const sub = await readSubscription(id, eventAt);
 			const currency = asSupportedCurrency(sub.currency.toLowerCase());
 			if (currency) return currency;
-		} catch {
-			// Unreadable (deleted upstream): it binds nothing we can name; the next fact decides.
+		} catch (err) {
+			// Deleted upstream: it binds nothing; the next fact decides. Anything else is unknown.
+			if (!isResourceMissing(err)) throw new CurrencyLockUnreadableError(err);
 		}
 	}
 	return null;
@@ -81,4 +104,21 @@ export async function orgSaleCurrency(
 	const locked = await lockedCurrency(row);
 	if (locked) return locked;
 	return saleCurrency({ billingCountry, requestCurrency: await currencyFromRequest() });
+}
+
+/**
+ * {@link orgSaleCurrency} for a page that only SHOWS a price or an estimate (the purchase sheets'
+ * first answer, the Usage overage, a welcome email): when Stripe cannot be read, the lock is left out
+ * and the declared country, else the request's, decides. Never used to create a charge.
+ */
+export async function displaySaleCurrency(
+	row: CurrencyLockRow | null | undefined,
+	billingCountry: string | null | undefined,
+): Promise<SupportedCurrency> {
+	try {
+		return await orgSaleCurrency(row, billingCountry);
+	} catch (err) {
+		if (!(err instanceof CurrencyLockUnreadableError)) throw err;
+		return saleCurrency({ billingCountry, requestCurrency: await currencyFromRequest() });
+	}
 }

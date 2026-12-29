@@ -55,8 +55,14 @@ describe("localizePlan", () => {
 	it("restates the extra-minute rate in the buyer's currency, in Bulgarian", () => {
 		const pro = PLAN_CATALOG.find((p) => p.id === "pro");
 		if (!pro) throw new Error("no pro plan");
-		const extra = checkoutFeaturesIn(localizePlan(pro, "bg"), "eur").find((f) => f.overageRateSuffix !== undefined);
-		expect(extra?.detail).toBe("€0.011 на минута над включените минути");
+		const extra = checkoutFeaturesIn(localizePlan(pro, "bg"), "eur", { locale: "bg" }).find(
+			(f) => f.overageRateSuffix !== undefined,
+		);
+		expect(extra?.detail).toMatch(/^0,011\s€ на минута над включените минути$/);
+		const consumer = checkoutFeaturesIn(localizePlan(pro, "bg"), "eur", { locale: "bg", consumerGrossPer1000: 1320 }).find(
+			(f) => f.overageRateSuffix !== undefined,
+		);
+		expect(consumer?.detail).toMatch(/^0,011\s€ на минута над включените минути \(0,0132\s€ с ДДС за потребители в ЕС\)$/);
 	});
 });
 

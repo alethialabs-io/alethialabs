@@ -8,7 +8,7 @@
 // runners are never metered; we never bill the customer's own cloud compute.
 
 import { type Money, money } from "@repo/format";
-import { runnerOverageAmountMinor, type SupportedCurrency } from "@repo/plan-catalog";
+import { RUNNER_MINUTE_OVERAGE_PER_1000, type SupportedCurrency } from "@repo/plan-catalog";
 
 /** Threshold (fraction of included) at which we surface a friendly heads-up. */
 export const USAGE_ALERT_THRESHOLD = 0.8;
@@ -35,9 +35,9 @@ export interface UsageSummary {
 
 /**
  * Pure usage math: included vs used → overage minutes, cost in `currency`, and progress. No I/O.
- * `includedMinutes` of 0 means everything is overage (pct = Infinity when used > 0). The cost is
- * `runnerOverageAmountMinor`'s — rounded DOWN to whole minor units, as the charge is: a fraction of a
- * cent is never charged, so it is never estimated either.
+ * `includedMinutes` of 0 means everything is overage (pct = Infinity when used > 0). The cost is the
+ * meter price's rate times the overage, rounded to the NEAREST minor unit — as Stripe rounds the
+ * graduated line on the invoice — so the estimate does not read a cent under the bill.
  */
 export function computeUsage(
 	usedMinutes: number,
@@ -47,7 +47,7 @@ export function computeUsage(
 	const used = Math.max(0, usedMinutes);
 	const included = Math.max(0, includedMinutes);
 	const overageMinutes = Math.max(0, used - included);
-	const overageCost = money(runnerOverageAmountMinor(overageMinutes, currency), currency);
+	const overageCost = money(Math.round((overageMinutes * RUNNER_MINUTE_OVERAGE_PER_1000[currency]) / 1000), currency);
 	const pct = included > 0 ? used / included : used > 0 ? Number.POSITIVE_INFINITY : 0;
 	return {
 		usedMinutes: used,

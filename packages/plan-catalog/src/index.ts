@@ -551,29 +551,64 @@ export function formatPriceLabel(unitAmountCents: number, currency: SupportedCur
 }
 
 /**
- * The runner-minute overage rate per minute, e.g. "$0.012" or "€0.011". Its own formatter because the
- * rate is a fraction of a minor unit, which {@link formatPriceLabel} (whole cents) would round away:
- * the catalog holds it per 1000 minutes, so the per-minute figure is that over 100 000.
+ * The runner-minute overage rate per minute, e.g. "$0.012" or "€0.011" — or, in Bulgarian, "0,011 €".
+ * Its own formatter because the rate is a fraction of a minor unit, which {@link formatPriceLabel}
+ * (whole cents) would round away: the catalog holds it per 1000 minutes, so the per-minute figure is
+ * that over 100 000, shown with three or four decimals.
+ *
+ * @param per1000Minor the rate in minor units per 1000 minutes; the catalog's own by default. A caller
+ *   that shows a consumer the VAT-inclusive rate passes the gross figure its tax helper computed.
  */
-export function formatRunnerMinuteRate(currency: SupportedCurrency): string {
-	const symbol = CURRENCY_SYMBOL[currency] ?? `${currency.toUpperCase()} `;
-	return `${symbol}${RUNNER_MINUTE_OVERAGE_PER_1000[currency] / 100_000}`;
+export function formatRunnerMinuteRate(
+	currency: SupportedCurrency,
+	locale: CatalogLocale = "en",
+	per1000Minor: number = RUNNER_MINUTE_OVERAGE_PER_1000[currency],
+): string {
+	return new Intl.NumberFormat(locale === "bg" ? "bg-BG" : "en-GB", {
+		style: "currency",
+		currency: currency.toUpperCase(),
+		currencyDisplay: "narrowSymbol",
+		minimumFractionDigits: 3,
+		maximumFractionDigits: 4,
+	}).format(per1000Minor / 100_000);
+}
+
+/** How {@link checkoutFeaturesIn} states the extra-minute rate. */
+export interface RateDisplay {
+	/** The interface language the rate's number is written in. */
+	locale?: CatalogLocale;
+	/**
+	 * The VAT-inclusive rate per 1000 minutes, in minor units, for a buyer who is shown consumer
+	 * prices: stated beside the net rate, on the same basis as the plan price beside it. The caller
+	 * computes it with its tax helper; the catalog never applies a VAT rate itself.
+	 */
+	consumerGrossPer1000?: number | null;
+}
+
+/** "(€0.0132 incl. VAT for EU consumers)" — the consumer note after the net rate, in `locale`. */
+function consumerRateNote(gross: string, locale: CatalogLocale): string {
+	return locale === "bg" ? ` (${gross} с ДДС за потребители в ЕС)` : ` (${gross} incl. VAT for EU consumers)`;
 }
 
 /**
  * A plan's checkout "What's included" lines in one currency. The extra-minutes line (the one with an
  * `overageRateSuffix`) states the per-minute overage rate in `currency` — "€0.011 per minute beyond
  * the included minutes" for a EUR buyer — so the rail cannot quote dollars beside a euro order
- * summary. Every other line is returned as written.
+ * summary, and, when `display.consumerGrossPer1000` is given, the VAT-inclusive rate after it. Every
+ * other line is returned as written.
  */
 export function checkoutFeaturesIn(
 	entry: Pick<PlanCatalogEntry, "checkoutFeatures">,
 	currency: SupportedCurrency,
+	display: RateDisplay = {},
 ): CheckoutFeature[] {
+	const locale = display.locale ?? "en";
+	const gross = display.consumerGrossPer1000;
+	const note = gross == null ? "" : consumerRateNote(formatRunnerMinuteRate(currency, locale, gross), locale);
 	return (entry.checkoutFeatures ?? []).map((f) =>
 		f.overageRateSuffix === undefined
 			? f
-			: { ...f, detail: `${formatRunnerMinuteRate(currency)}${f.overageRateSuffix}` },
+			: { ...f, detail: `${formatRunnerMinuteRate(currency, locale)}${f.overageRateSuffix}${note}` },
 	);
 }
 

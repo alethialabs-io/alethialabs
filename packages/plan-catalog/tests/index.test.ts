@@ -96,6 +96,15 @@ describe("checkoutFeaturesIn", () => {
 		expect(extra("usd")).toBe("$0.012 per minute beyond the included minutes");
 	});
 
+	// An EU consumer is shown the plan price with VAT beside the net one; the rate line follows the
+	// same basis. The gross figure is the caller's (its tax helper's), never a rate the catalog applies.
+	it("states the VAT-inclusive rate after the net one when the caller passes it", () => {
+		const extra = checkoutFeaturesIn(planMeta("pro"), "eur", { consumerGrossPer1000: 1320 }).find(
+			(f) => f.title === "Extra runner-minutes",
+		)?.detail;
+		expect(extra).toBe("€0.011 per minute beyond the included minutes (€0.0132 incl. VAT for EU consumers)");
+	});
+
 	it("leaves every other line as written", () => {
 		const pro = planMeta("pro");
 		const eur = checkoutFeaturesIn(pro, "eur");
@@ -109,6 +118,18 @@ describe("formatRunnerMinuteRate", () => {
 	it("keeps the fraction of a cent the rate is", () => {
 		expect(formatRunnerMinuteRate("usd")).toBe("$0.012");
 		expect(formatRunnerMinuteRate("eur")).toBe("€0.011");
+	});
+
+	// A Bulgarian reader expects the decimal comma and the symbol after the number, as `@repo/format`
+	// writes every other amount on the Bulgarian purchase path.
+	it("writes the number the Bulgarian way in Bulgarian", () => {
+		expect(formatRunnerMinuteRate("eur", "bg")).toMatch(/^0,011\s€$/);
+		expect(formatRunnerMinuteRate("usd", "bg")).toMatch(/^0,012\s\$$/);
+	});
+
+	it("formats a caller's gross figure with the same precision", () => {
+		expect(formatRunnerMinuteRate("eur", "en", 1320)).toBe("€0.0132");
+		expect(formatRunnerMinuteRate("usd", "en", 1440)).toBe("$0.0144");
 	});
 });
 

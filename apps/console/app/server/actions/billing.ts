@@ -85,7 +85,7 @@ import {
 	planMeta,
 	planUnitAmountCents,
 } from "@repo/plan-catalog";
-import { currencyFromRequest, orgSaleCurrency } from "@/lib/billing/currency";
+import { CurrencyLockUnreadableError, currencyFromRequest, orgSaleCurrency } from "@/lib/billing/currency";
 import { saleCurrency } from "@/lib/billing/sale-currency";
 import { currencyChangeNote, validatedShownCurrency } from "@/lib/billing/shown-currency";
 import { personTrialAvailable, releaseTrial, reserveTrial, trialSalesOpen } from "@/lib/billing/trial";
@@ -1594,15 +1594,21 @@ export async function createSubscriptionIntent(
 	// Stripe write (#5714): the org's unlinked paid setup must not get a second plan beside it.
 	const openSetup = await openSetupRefusal(actor);
 	if (openSetup) return intentRefusal(openSetup);
-	// The gate judges the sale in the currency it will be charged in (lib/billing/sale-currency.ts).
-	const gateCurrency = await orgSaleCurrency(intentRow, intentRow?.billingCountry);
-	await gatePaidConversion(actor, catalogSale(() => planUnitAmountCents(plan, gateCurrency), gateCurrency));
-	// One purchase per org at a time (#5489): two tabs that each read "nothing in flight" before either
-	// minted would otherwise each mint a payable subscription. ADR 0004 D3: the advisory key, then the
-	// `org-plan:<org>` lease inside it (`withOrgPlanPurchaseKeys`).
-	const run = await withOrgPlanPurchaseKeys(actor.orgId, (lease) => startOrgSubscription(actor, plan, opts, lease));
-	if (run.ran) return "error" in run.value ? intentRefusal(run.value.error) : run.value;
-	return intentRefusal(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
+	try {
+		// The gate judges the sale in the currency it will be charged in (lib/billing/sale-currency.ts).
+		const gateCurrency = await orgSaleCurrency(intentRow, intentRow?.billingCountry);
+		await gatePaidConversion(actor, catalogSale(() => planUnitAmountCents(plan, gateCurrency), gateCurrency));
+		// One purchase per org at a time (#5489): two tabs that each read "nothing in flight" before either
+		// minted would otherwise each mint a payable subscription. ADR 0004 D3: the advisory key, then the
+		// `org-plan:<org>` lease inside it (`withOrgPlanPurchaseKeys`).
+		const run = await withOrgPlanPurchaseKeys(actor.orgId, (lease) => startOrgSubscription(actor, plan, opts, lease));
+		if (run.ran) return "error" in run.value ? intentRefusal(run.value.error) : run.value;
+		return intentRefusal(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
+	} catch (err) {
+		// The live subscription's currency could not be read, so nothing was minted: say so, in words.
+		if (err instanceof CurrencyLockUnreadableError) return intentRefusal(err.message);
+		throw err;
+	}
 }
 
 /**
@@ -1770,8 +1776,9 @@ export async function createAiSubscriptionIntent(
 			"This organization already has an active AI subscription — change it instead.",
 		);
 	}
-	// In the currency the sale will be charged in: a live plan subscription's (Stripe will not mix
-	// currencies on one customer), else the declared billing country's (lib/billing/sale-currency.ts).
+	// In the currency the sale will be charged in: a live plan subscription's (Stripe refuses a second
+	// live subscription in another currency on one customer), else the declared billing country's
+	// (lib/billing/sale-currency.ts).
 	const gateCurrency = await orgSaleCurrency(existing, existing?.billingCountry);
 	await gatePaidConversion(actor, catalogSale(() => aiPlanUnitAmountCents(tier, gateCurrency), gateCurrency));
 	// The AI purchase's own lock (ADR 0002 §10.2 F2), not the org-plan one: the AI subscription writes the
@@ -3977,8 +3984,9 @@ export async function createCreditPackIntent(
 	const pack = creditPack(packId);
 	if (!pack) throw new Error("Unknown credit pack.");
 	// The pack is invoiced in the organization's billing currency: its live subscription's (a pack needs
-	// a paid AI plan, and Stripe will not invoice one customer in two currencies), else the declared
-	// billing country's — EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts).
+	// a paid AI plan, and we keep one-off charges in the subscription's currency so the organization's
+	// billing stays in one; Stripe itself would invoice another), else the declared billing country's —
+	// EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts). An unreadable lock refuses.
 	const packRow = await getOrgBilling(actor.orgId);
 	const currency = await orgSaleCurrency(packRow, packRow?.billingCountry);
 	const amountMinor = packAmountMinor(pack, currency);

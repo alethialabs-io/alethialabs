@@ -10,7 +10,7 @@ import { z } from "zod";
 import { ActionRefusal } from "@/lib/actions/result";
 import { authorizeQuiet, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { deploymentMode, isBillingConfigured, isStripeConfigured } from "@/lib/billing/config";
-import { lockedCurrency, orgSaleCurrency } from "@/lib/billing/currency";
+import { CurrencyLockUnreadableError, lockedCurrency, orgSaleCurrency } from "@/lib/billing/currency";
 import { INVOICE_DISPLAY_STATUSES, type InvoiceDisplayStatus, paddleInvoiceStatus } from "@/lib/billing/invoice-status";
 import { paidSalesOpen } from "@/lib/billing/eligibility";
 import { listOrgInvoices } from "@/lib/billing/invoices";
@@ -697,7 +697,14 @@ async function readSalesOpen(): Promise<SalesOpenView> {
 			billing = null;
 		}
 	}
-	const locked = await lockedCurrency(billing);
+	// A display answer: when Stripe cannot be read, the sheets start from the declared country, and the
+	// charge path itself refuses until the lock can be read (lib/billing/currency.ts).
+	let locked: Awaited<ReturnType<typeof lockedCurrency>> = null;
+	try {
+		locked = await lockedCurrency(billing);
+	} catch (err) {
+		if (!(err instanceof CurrencyLockUnreadableError)) throw err;
+	}
 	return {
 		open: paidSalesOpen(),
 		currency: locked ?? (await orgSaleCurrency(null, billing?.billingCountry)),

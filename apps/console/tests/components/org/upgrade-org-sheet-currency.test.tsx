@@ -126,7 +126,10 @@ describe("UpgradeOrgSheet — the buyer's currency", () => {
 
 		expect(await screen.findByText("€18 / seat / mo")).toBeInTheDocument();
 		expect(screen.getByText("€21.60 incl. 20% VAT for EU consumers")).toBeInTheDocument();
-		expect(screen.getByText("€0.011 per minute beyond the included minutes")).toBeInTheDocument();
+		// The rate line on the same basis as the plan line beside it: the net rate, then with VAT.
+		expect(
+			screen.getByText("€0.011 per minute beyond the included minutes (€0.0132 incl. VAT for EU consumers)"),
+		).toBeInTheDocument();
 		expect(screen.queryByText("$20 / seat / mo")).toBeNull();
 	});
 

@@ -29,7 +29,7 @@ import { aiPaidTiersEnabled } from "@/lib/billing/config";
 import { effectiveBillingPeriodStart } from "@/lib/billing/period";
 import { entitlementStatus, resolvePlanQuotas } from "@/lib/billing/plan";
 import { getOrgBilling } from "@/lib/billing/queries";
-import { orgSaleCurrency } from "@/lib/billing/currency";
+import { displaySaleCurrency } from "@/lib/billing/currency";
 import { computeUsage, type UsageSummary } from "@/lib/billing/usage";
 import { phantomUsage } from "@/lib/test-org/usage-offset";
 import { getServiceDb } from "@/lib/db";
@@ -152,7 +152,8 @@ export async function getOrgUsage(): Promise<UsageReport> {
 		hasOrg ? queryRunningJobs(actor.orgId) : Promise.resolve(0),
 		// A test organization's usage preset (#7985): the meter shows what the gates count.
 		phantomUsage(actor.orgId),
-		orgSaleCurrency(billing, billing?.billingCountry),
+		// An estimate, not a charge: an unreadable Stripe lock falls back to the declared country.
+		displaySaleCurrency(billing, billing?.billingCountry),
 	]);
 	const used = (rows[0]?.job_minutes ?? 0) + phantom.runnerMinutes;
 

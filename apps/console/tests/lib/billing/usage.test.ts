@@ -38,10 +38,12 @@ describe("computeUsage", () => {
 		expect(u.overageCost).toEqual(money(330, "eur")); // €3.30
 	});
 
-	it("rounds the cost estimate DOWN to whole minor units, as the charge is", () => {
-		expect(computeUsage(501, 500, "usd").overageCost).toEqual(money(1, "usd")); // $0.012 → $0.01
-		expect(computeUsage(501, 500, "eur").overageCost).toEqual(money(1, "eur")); // €0.011 → €0.01
-		expect(computeUsage(500.5, 500, "usd").overageCost).toEqual(money(0, "usd"));
+	// Stripe rounds the graduated meter line to the nearest cent, so the estimate does too: flooring it
+	// read one cent under the invoice (1,505 EUR minutes is 1,655.5c — €16.56 on the bill).
+	it("rounds the cost estimate to the nearest minor unit, as the invoice does", () => {
+		expect(computeUsage(501, 500, "usd").overageCost).toEqual(money(1, "usd")); // 1.2c → $0.01
+		expect(computeUsage(2005, 500, "eur").overageCost).toEqual(money(1656, "eur")); // 1,655.5c → €16.56
+		expect(computeUsage(500.3, 500, "usd").overageCost).toEqual(money(0, "usd")); // 0.36c → $0.00
 	});
 
 	it("clamps negatives and handles a zero allowance", () => {

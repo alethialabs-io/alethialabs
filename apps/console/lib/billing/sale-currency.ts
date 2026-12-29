@@ -5,8 +5,9 @@
 // USD everywhere else". The answer is decided here, never by the buyer: there is no currency toggle.
 //
 // The facts, most authoritative first:
-//   1. a live subscription's currency — Stripe locks a subscription's currency at creation, and a
-//      customer with a live subscription in one currency cannot be invoiced in another, so an
+//   1. a live subscription's currency — Stripe locks a subscription's currency at creation and refuses
+//      a second live subscription in another currency on the same customer. One-off invoices are not
+//      restricted by Stripe; we keep them (credit packs) in the subscription's currency ourselves, so an
 //      organization that already pays keeps paying in what it pays in (nothing migrates);
 //   2. the DECLARED billing country — EUR for an EU or EEA member state, USD for any other country
 //      (`resolveCurrency`, @repo/plan-catalog);

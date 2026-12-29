@@ -461,8 +461,9 @@ export async function sendPlanWelcomeEmailForOrg(args: {
 	isTrial: boolean;
 	to?: string | null;
 	/**
-	 * The currency the plan bills in (the subscription's), so the extra-minute rate is stated in it.
-	 * Absent on the off-Stripe path, whose plans (Enterprise) state no rate; USD is then the catalog's.
+	 * The currency the plan bills in, so the extra-minute rate is stated in it: the subscription's on
+	 * the Stripe path, the declared billing country's on the off-Stripe one (lib/platform/provision.ts).
+	 * USD when absent.
 	 */
 	currency?: SupportedCurrency | null;
 }): Promise<void> {
