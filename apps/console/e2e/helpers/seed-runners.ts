@@ -171,7 +171,7 @@ export async function seedDeployedRunner(
 	owner: Owner,
 	opts: { name: string; status?: "ONLINE" | "OFFLINE" | "DRAINING" },
 ): Promise<SeededDeployedRunner> {
-	// Not "…-destroy-…": the name is printed on Connectors ("Actions for Amazon Web Services <name>"),
+	// Not "…-destroy-…": the name is printed on Connectors ("Actions for AWS <name>"),
 	// and R8 rightly refuses to click a control whose name reads as an undeclared destructive action.
 	const identity = await seedRunnerCloudIdentity(owner, {
 		name: `e2e-runner-deployed-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
