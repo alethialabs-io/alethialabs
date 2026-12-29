@@ -155,15 +155,16 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	// The tiers' live prices (lib/billing/pricing.ts): the amounts the cards show and the quote the
 	// purchase sends back, so what is charged is what was shown. `generation` re-reads them after a
 	// purchase was refused because the price changed. Null until answered (the cards show the catalog).
-	const [livePrices, setLivePrices] = useState<LiveAiPriceMap | null>(null);
 	const [priceGeneration, setPriceGeneration] = useState(0);
+	const [loadedPrices, setLoadedPrices] = useState<{ generation: number; prices: LiveAiPriceMap } | null>(null);
+	// Prices read before the latest re-read are not shown: the cards fall back to the catalog until it answers.
+	const livePrices = loadedPrices?.generation === priceGeneration ? loadedPrices.prices : null;
 	useEffect(() => {
 		if (!open) return;
 		let alive = true;
-		setLivePrices(null);
 		rpcClient.billing
 			.liveAiPrices()
-			.then((prices) => alive && setLivePrices(prices))
+			.then((prices) => alive && setLoadedPrices({ generation: priceGeneration, prices }))
 			.catch(() => {
 				/* the cards keep the catalog figure; a purchase then sends no quote and is asked to review */
 			});
