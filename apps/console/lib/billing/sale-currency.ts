@@ -9,8 +9,9 @@
 //      a second live subscription in another currency on the same customer. One-off invoices are not
 //      restricted by Stripe; we keep them (credit packs) in the subscription's currency ourselves, so an
 //      organization that already pays keeps paying in what it pays in (nothing migrates);
-//   2. the DECLARED billing country — EUR for an EU or EEA member state, USD for any other country
-//      (`resolveCurrency`, @repo/plan-catalog);
+//   2. the DECLARED billing country — EUR for an EU or EEA member state, Andorra, Monaco, San Marino
+//      or Vatican City, USD for any other country (`resolveCurrency` over `EUR_BILLING_COUNTRIES`,
+//      @repo/plan-catalog);
 //   3. the request's country (Cloudflare's CF-IPCountry), only while no billing country is known yet.
 //
 // Pure and client-safe, so the purchase sheets predict the same currency the server then charges.
