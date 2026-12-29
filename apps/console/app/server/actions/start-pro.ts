@@ -326,5 +326,7 @@ export async function declareStartProPayer(
 
 /** Clears the one-time "chose Pro on an old onboarding page" note once the modal has opened. */
 export async function forgetStartProIntent(): Promise<void> {
+	// Signed in only: the note is the signed-in person's, and the modal that clears it is too.
+	if (!(await getViewer())) throw new UnauthorizedError();
 	(await cookies()).delete(START_PRO_INTENT_COOKIE);
 }
