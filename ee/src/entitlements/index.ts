@@ -15,9 +15,7 @@
 import type { Entitlements } from "@/lib/authz/types";
 import type { OrgPlanStanding, PlanQuotas } from "@/lib/billing/plan";
 import type { BillingPlan } from "@/lib/db/schema/enums";
-
-/** The capability switches of {@link Entitlements}: everything but the metered allowances. */
-type Switches = Omit<Entitlements, "quotas">;
+import { entitlementSwitches, planSwitches } from "./versions";
 
 /**
  * What the ladder composes a grant from: core's community baseline and its per-plan allowances
@@ -25,7 +23,13 @@ type Switches = Omit<Entitlements, "quotas">;
  */
 export interface PlanLadderInputs {
   community: Entitlements;
-  quotas: (plan: BillingPlan) => PlanQuotas;
+  quotas: (plan: BillingPlan, version?: string | null) => PlanQuotas;
+  /**
+   * Called when a billing record names a catalog version this build does not know (a deploy rolled
+   * back past the build that wrote it). Core raises the operator alert; the grant itself is the newest
+   * version this build knows for the same plan.
+   */
+  unknownVersion?: (plan: BillingPlan, version: string) => void;
 }
 
 /** The ladder inputs plus the billing read the per-organization resolution needs. */
@@ -34,59 +38,29 @@ export interface PlanResolutionInputs extends PlanLadderInputs {
 }
 
 /**
- * The Pro plan's switches over the community baseline: organizations (invite + collaborate),
- * alerting (policies and channels), bring-your-own runners, and requiring a second factor of the
- * organization's members (editions identity spec §9.3 Q35: "every team plan, Pro and up").
- */
-const PRO_SWITCHES: Partial<Switches> = {
-  organizations: true,
-  alerting: true,
-  byoRunners: true,
-  requireSecondFactor: true,
-};
-
-/**
- * The enterprise plan's switches: every capability. Written out in full (not spread over the Pro
- * plan), so a new switch added to {@link Entitlements} is a type error here until it is decided.
- */
-const ENTERPRISE_SWITCHES: Switches = {
-  organizations: true,
-  teams: true,
-  sso: true, // OIDC + SAML via @better-auth/sso
-  customRoles: true,
-  activityExport: true,
-  alerting: true,
-  advancedAlerting: true, // PDP-sourced (authz.*) alerts
-  byoRunners: true,
-  managedPools: true,
-  agentPolicy: true, // the governance toggles of ../agent-policy
-  // The identity features (editions identity spec §9.3 Q35): each its own switch, all Enterprise
-  // except `requireSecondFactor`, which the Pro plan already carries.
-  enforcedSso: true,
-  scim: true,
-  groupMapping: true,
-  auditStream: true,
-  sessionPolicy: true,
-  requireSecondFactor: true,
-};
-
-/**
- * The entitlements a plan grants while it is in force. Each tier is additive over the one below:
+ * The entitlements a plan grants while it is in force, at its catalog `version` (the version on sale
+ * now when none is given). The switches are the version's table in ./versions.ts; each tier is
+ * additive over the one below:
  *  - community  → the baseline (single-tenant: own projects only)
  *  - pro        → + organizations + alerting + bring-your-own runners + require a second factor
  *  - enterprise → every capability
- * The allowances are core's for the same plan. Any plan this does not name gets the baseline.
- * AI is not a plan entitlement: it is a standalone metered product with its own tier ladder.
+ * The allowances are core's for the same plan and version. A version this build does not know grants
+ * the newest version this build knows for the SAME plan and reports it (`inputs.unknownVersion`): it is
+ * never read as a lower plan, because that would switch off the organization's security controls. AI
+ * is not a plan entitlement: it is a standalone metered product with its own tier ladder.
  */
-export function planEntitlements(plan: BillingPlan, inputs: PlanLadderInputs): Entitlements {
-  switch (plan) {
-    case "pro":
-      return { ...inputs.community, ...PRO_SWITCHES, quotas: inputs.quotas(plan) };
-    case "enterprise":
-      return { ...inputs.community, ...ENTERPRISE_SWITCHES, quotas: inputs.quotas(plan) };
-    default:
-      return inputs.community;
-  }
+export function planEntitlements(
+  plan: BillingPlan,
+  inputs: PlanLadderInputs,
+  version?: string | null,
+): Entitlements {
+  const resolved = planSwitches(plan, version);
+  if (!resolved.known && version != null) inputs.unknownVersion?.(plan, version);
+  return {
+    ...inputs.community,
+    ...entitlementSwitches(resolved.switches),
+    quotas: inputs.quotas(plan, resolved.version),
+  };
 }
 
 /**

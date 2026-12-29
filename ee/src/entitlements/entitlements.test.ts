@@ -85,10 +85,56 @@ describe("planEntitlements — the ladder", () => {
 
   it("takes the baseline and the allowances from its inputs, not from a copy of its own", () => {
     const community: Entitlements = { ...COMMUNITY, quotas: { ...COMMUNITY.quotas, priorityLevel: 1 } };
-    const quotas = vi.fn<(plan: BillingPlan) => PlanQuotas>(() => ({ ...COMMUNITY.quotas, includedRunnerMinutes: 7 }));
-    expect(planEntitlements("community", { community, quotas })).toBe(community);
+    const quotas = vi.fn<(plan: BillingPlan, version?: string | null) => PlanQuotas>(() => ({
+      ...COMMUNITY.quotas,
+      includedRunnerMinutes: 7,
+    }));
+    expect(planEntitlements("community", { community, quotas })).toEqual({
+      ...community,
+      quotas: { ...COMMUNITY.quotas, includedRunnerMinutes: 7 },
+    });
     expect(planEntitlements("pro", { community, quotas }).quotas.includedRunnerMinutes).toBe(7);
-    expect(quotas).toHaveBeenCalledWith("pro");
+    // The allowances are asked for at the version the switches were read at.
+    expect(quotas).toHaveBeenCalledWith("pro", "1");
+    planEntitlements("enterprise", { community, quotas }, "1");
+    expect(quotas).toHaveBeenCalledWith("enterprise", "1");
+  });
+
+  it("reads a named catalog version", () => {
+    expect(planEntitlements("pro", PLANS, "1")).toEqual(PRO);
+    expect(planEntitlements("enterprise", PLANS, "1")).toEqual(ENTERPRISE);
+  });
+
+  // A version this build does not know was written by a newer build (a rollback). It must never read as
+  // a lower plan: that would switch off the organization's security controls until the roll-forward.
+  it("a version it does not know grants the newest known version of the SAME plan, and reports it", () => {
+    const unknownVersion = vi.fn<(plan: BillingPlan, version: string) => void>();
+    const inputs = { ...PLANS, unknownVersion };
+    expect(planEntitlements("enterprise", inputs, "999")).toEqual(ENTERPRISE);
+    expect(planEntitlements("pro", inputs, "2")).toEqual(PRO);
+    expect(planEntitlements("community", inputs, "7")).toEqual(COMMUNITY);
+    expect(unknownVersion.mock.calls).toEqual([
+      ["enterprise", "999"],
+      ["pro", "2"],
+      ["community", "7"],
+    ]);
+    // A known version, or none, reports nothing.
+    unknownVersion.mockClear();
+    planEntitlements("enterprise", inputs, "1");
+    planEntitlements("enterprise", inputs);
+    expect(unknownVersion).not.toHaveBeenCalled();
+  });
+
+  it("every security control stays on under a version it does not know", () => {
+    const security = ["agentPolicy", "enforcedSso", "sessionPolicy", "requireSecondFactor"] as const;
+    for (const key of security) {
+      expect(planEntitlements("enterprise", PLANS, "999")[key]).toBe(true);
+      expect(planEntitlements("enterprise", PLANS, "999")[key]).toBe(planEntitlements("enterprise", PLANS)[key]);
+      expect(planEntitlements("pro", PLANS, "999")[key]).toBe(planEntitlements("pro", PLANS)[key]);
+    }
+    expect(planEntitlements("pro", PLANS, "999").requireSecondFactor).toBe(true);
+    // Without a reporter (a licence path) it still never drops to a lower plan.
+    expect(planEntitlements("enterprise", PLANS, "999")).not.toEqual(COMMUNITY_ENTITLEMENTS);
   });
 });
 
