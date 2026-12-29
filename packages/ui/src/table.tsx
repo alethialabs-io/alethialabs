@@ -49,6 +49,12 @@ const ROW_CLAMP_MARK = [
 /**
  * A table, in a wrapper that does NOT trap a sticky header.
  *
+ * THE TYPE AND THE GUTTER are the approved mockups' `.tbl` (Connectors, Jobs, Approvals, Evidence and
+ * Alerts, 2026-12-26 — all five agree): body cells at `--text-ui-md` (13px), header cells at
+ * `--text-ui-sm` (12px) and medium weight, 12px of horizontal padding. This used to be shadcn's
+ * `text-sm` (14px) on the whole table with nothing on the header, so every column label rendered at
+ * 14px, a rung LOUDER than the rows it labels (fidelity audit 2026-12-29, CON-6).
+ *
  * The wrapper used to be `overflow-x-auto`, and per spec `overflow-x: auto` computes `overflow-y`
  * to `auto` as well. That made it a vertical scroll container which never scrolls — so
  * `sticky top-0` on a `<thead>` stuck to a box with no overflow and did nothing. **Every sticky
@@ -86,7 +92,7 @@ function Table({
     >
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-sm", ROW_CLAMP_MARK, className)}
+        className={cn("w-full caption-bottom text-ui-md", ROW_CLAMP_MARK, className)}
         {...props}
       />
     </div>
@@ -148,7 +154,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "text-muted-foreground h-10 px-4 text-left align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+        "text-muted-foreground h-10 px-3 text-left align-middle text-ui-sm font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
         className
       )}
       {...props}
@@ -161,7 +167,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "px-4 py-3 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+        "px-3 py-3 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
         className
       )}
       {...props}

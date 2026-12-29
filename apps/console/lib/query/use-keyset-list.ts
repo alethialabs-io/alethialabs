@@ -83,6 +83,12 @@ export interface KeysetList<Row, Facets = unknown, Pinned = never> {
 	isPlaceholderData: boolean;
 	/** A further page exists. Unknown-after-failure counts as true: the end has not been seen. */
 	hasMore: boolean;
+	/**
+	 * How many pages are loaded (0 before the first lands). `ListFooter` prints its end marker only
+	 * once this passes 1: a list that fit on its first page never paged, so there is no "end" to
+	 * report. Optional so a hand-built list in a test need not invent it; absent reads as one page.
+	 */
+	pagesLoaded?: number;
 	/** A later page is in flight. */
 	loadingMore: boolean;
 	/** The last later-page request failed; the loaded rows stay. */
@@ -170,6 +176,7 @@ export function useKeysetList<
 		isPending: result.isPending,
 		isPlaceholderData,
 		hasMore,
+		pagesLoaded: data?.pages.length ?? 0,
 		loadingMore: isFetchingNextPage,
 		loadMoreFailed: isFetchNextPageError,
 		loadMore,

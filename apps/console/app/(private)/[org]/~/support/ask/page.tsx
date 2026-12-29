@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { SupportAskChat } from "@/components/support/ask/support-ask-chat";
-import { SHELL_VIEWPORT } from "@/components/shell/shell-metrics";
+import { SHELL_BLEED, SHELL_VIEWPORT } from "@/components/shell/shell-metrics";
 import { getOwner } from "@/lib/auth/owner";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { getTranslations } from "next-intl/server";
@@ -27,7 +27,7 @@ export default async function SupportAskPage({
 	const { org } = await params;
 	const viewerId = await getOwner();
 	return (
-		<div className={`flex ${SHELL_VIEWPORT} -m-4 flex-col sm:-m-6 lg:-m-8 xl:-m-10`}>
+		<div className={`flex ${SHELL_VIEWPORT} ${SHELL_BLEED} flex-col`}>
 			<SupportAskChat orgSlug={org} viewerId={viewerId} />
 		</div>
 	);

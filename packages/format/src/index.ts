@@ -15,9 +15,6 @@
  * is what makes it testable to the edges, and the edges are where the bugs were.
  */
 
-import { formatDistance } from "date-fns";
-import { bg } from "date-fns/locale/bg";
-
 import { stripeChargeDivisor } from "./minor-units";
 import { type Money, money } from "./money";
 
@@ -207,16 +204,51 @@ export function formatDate(
 	return new Intl.DateTimeFormat(locale, { ...DATE_OPTS[style], ...(timeZone ? { timeZone } : {}) }).format(d);
 }
 
+/** The words of `formatRelative`'s ladder, per language. `{n}` is the number. */
+const RELATIVE_WORDS: Readonly<
+	Record<DateLocale, { now: string; minAgo: string; minIn: string; hAgo: string; hIn: string; yesterday: string; tomorrow: string }>
+> = {
+	"en-GB": {
+		now: "just now",
+		minAgo: "{n} min ago",
+		minIn: "in {n} min",
+		hAgo: "{n} h ago",
+		hIn: "in {n} h",
+		yesterday: "yesterday",
+		tomorrow: "tomorrow",
+	},
+	"bg-BG": {
+		now: "току-що",
+		minAgo: "преди {n} мин",
+		minIn: "след {n} мин",
+		hAgo: "преди {n} ч",
+		hIn: "след {n} ч",
+		yesterday: "вчера",
+		tomorrow: "утре",
+	},
+};
+
 /**
- * A timestamp relative to now — `3 minutes ago`, `about 1 month ago`.
+ * A timestamp relative to now — `just now`, `8 min ago`, `3 h ago`, `yesterday`, then the date.
  *
- * Wraps `date-fns`. None of the nineteen console files that once called it directly still does,
- * and as of #6141 neither the console nor the admin app declares `date-fns` as a dependency: what
- * reaches them comes through this package and `@repo/ui`. A direct import in either app therefore
- * fails to resolve (TS2307) until someone adds the dependency back, which is a manifest diff a
- * reviewer sees; `check:shared-surface` does not match the import itself (its omissions say why).
- * Reads the clock, so it is the one function here that is not referentially transparent; tests
- * inject the instant.
+ * THE LADDER is the approved mockups' (Jobs, Approvals, Evidence, Connectors, 2026-12-26), and it
+ * replaced date-fns' `formatDistance` (2026-12-29 fidelity audit, ALR-4 / APR-11 / CON-10):
+ *
+ *   under a minute   -> `just now`          (either direction)
+ *   under an hour    -> `8 min ago`         / `in 8 min`
+ *   under a day      -> `3 h ago`           / `in 3 h`      (whole hours, rounded down)
+ *   under two days   -> `yesterday`         / `tomorrow`
+ *   older or later   -> the date, `21 Dec` — with the year only when it is not this year
+ *                       (`formatRecentDate`)
+ *
+ * date-fns said `about 1 hour ago`, `8 minutes ago`, `about 2 months ago`. In the narrow time
+ * columns of a list those wrapped onto two lines, and past a day a vague distance is worse than the
+ * date itself: "about 1 month ago" makes the reader do arithmetic that "21 Nov" does not. Past two
+ * days the answer is therefore a DATE, not a distance.
+ *
+ * Reads the clock, so it is one of the two functions here that are not referentially transparent
+ * (`formatRecentDate` is the other); tests inject the instant. The two-day rung is 24–48 hours, not
+ * the calendar's yesterday: a calendar day needs a time zone this function does not have.
  *
  * @param value an ISO string, epoch millis, or a Date.
  * @param now the instant to measure against; defaults to the real clock.
@@ -229,10 +261,57 @@ export function formatRelative(
 ): string {
 	const d = toDate(value);
 	if (!d) return "—";
-	// `formatDistance` takes an explicit baseline; `formatDistanceToNow` does not, which would
-	// make this untestable without faking the global clock. `addSuffix` supplies "ago"/"in …"
-	// ("преди …"/"след …" in Bulgarian). English stays date-fns' default locale, byte for byte.
-	return formatDistance(d, now ?? new Date(), locale === "bg-BG" ? { addSuffix: true, locale: bg } : { addSuffix: true });
+	const baseline = now ?? new Date();
+	const w = RELATIVE_WORDS[locale];
+	const diff = baseline.getTime() - d.getTime();
+	const past = diff >= 0;
+	const minutes = Math.floor(Math.abs(diff) / 60_000);
+	if (minutes < 1) return w.now;
+	if (minutes < 60) return (past ? w.minAgo : w.minIn).replace("{n}", String(minutes));
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24) return (past ? w.hAgo : w.hIn).replace("{n}", String(hours));
+	if (hours < 48) return past ? w.yesterday : w.tomorrow;
+	return formatRecentDate(d, "date", baseline, undefined, locale);
+}
+
+/** The year `d` falls in, in `timeZone` (the runtime's own when omitted). */
+function yearIn(d: Date, timeZone: string | undefined): string {
+	return new Intl.DateTimeFormat("en-GB", { year: "numeric", ...(timeZone ? { timeZone } : {}) }).format(d);
+}
+
+/** `formatRecentDate`'s two shapes, without the year. */
+const RECENT_OPTS: Record<"date" | "datetime", Intl.DateTimeFormatOptions> = {
+	date: { day: "numeric", month: "short" },
+	datetime: { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+};
+
+/**
+ * A date the way a list prints it — `21 Dec`, `21 Dec, 13:58` — with the year only when it is not
+ * this year (`3 Nov 2025`). The approved mockups print every date this way; `formatDate` always
+ * carries the year (`28 Dec 2026, 21:55`), which is right for a receipt or an invoice and noise in
+ * a table of this month's rows (2026-12-29 fidelity audit, EVI-10 / ALR-10).
+ *
+ * Reads the clock (to know which year is "this" one), so it is not in the Go conformance table: the
+ * CLI prints full dates through `Date`. Pass `now` in tests. The year is compared in `timeZone`, so
+ * a date and its year are read in the same zone.
+ *
+ * @param value an ISO string, epoch millis, or a Date.
+ * @param style `date` (`21 Dec`) or `datetime` (`21 Dec, 13:58`).
+ * @param now the instant whose year is "this year"; defaults to the real clock.
+ * @param timeZone an IANA zone to pin the output to; omit for the runtime's own.
+ * @param locale the language to render in; defaults to `en-GB`.
+ */
+export function formatRecentDate(
+	value: string | number | Date | null | undefined,
+	style: "date" | "datetime" = "date",
+	now?: Date,
+	timeZone?: string,
+	locale: DateLocale = LOCALE,
+): string {
+	const d = toDate(value);
+	if (!d) return "—";
+	if (yearIn(d, timeZone) !== yearIn(now ?? new Date(), timeZone)) return formatDate(d, style, timeZone, locale);
+	return new Intl.DateTimeFormat(locale, { ...RECENT_OPTS[style], ...(timeZone ? { timeZone } : {}) }).format(d);
 }
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;

@@ -67,7 +67,7 @@ describe("the notice on a plan's page", () => {
 		render(<JobApprovalNotice approval={approval()} org="acme" />);
 		const notice = screen.getByRole("status");
 		expect(notice).toHaveTextContent("Waiting for approval");
-		expect(notice).toHaveTextContent("A deploy from this plan was requested 17 minutes ago.");
+		expect(notice).toHaveTextContent("A deploy from this plan was requested 17 min ago.");
 		expect(notice).toHaveTextContent("waiting for a person to approve it");
 		expect(notice).toHaveTextContent("nothing is stuck");
 		expect(notice).toHaveTextContent("The request stays open for 43 min more.");
@@ -104,7 +104,7 @@ describe("the notice on a plan's page", () => {
 		);
 		const notice = screen.getByRole("status");
 		expect(notice).toHaveTextContent("Approved — not started yet");
-		expect(notice).toHaveTextContent("The deploy from this plan was approved 5 minutes ago.");
+		expect(notice).toHaveTextContent("The deploy from this plan was approved 5 min ago.");
 	});
 
 	it("used: links to the job the approval started", () => {
