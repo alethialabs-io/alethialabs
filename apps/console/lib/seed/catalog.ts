@@ -43,8 +43,11 @@ export interface ConnectorSpec {
 	credentials: CloudCredentials;
 	cachedResources: CachedResources | GcpCachedResources | null;
 	verifiedAccountId: string | null;
-	/** Seeded as failing verification, with this as its last error; absent = a healthy account. */
-	failing?: string;
+	/**
+	 * Seeded as the failing account: it authenticates but lacks these provisioning permissions
+	 * (`degraded`), which the Manage dialog lists. Absent = a healthy account.
+	 */
+	missingPermissions?: string[];
 }
 
 export const CONNECTORS: ConnectorSpec[] = [
@@ -84,7 +87,7 @@ export const CONNECTORS: ConnectorSpec[] = [
 	},
 	{
 		// The one failing account the approved Connectors mockup shows among healthy ones. Its role
-		// trust no longer names the org, so verification fails; no project uses it.
+		// signs in but lacks what a cluster needs, so it cannot provision; no project uses it.
 		provider: "aws",
 		name: "Acme — AWS staging",
 		credentials: {
@@ -92,9 +95,9 @@ export const CONNECTORS: ConnectorSpec[] = [
 			external_id: "acme-780214566390",
 			account_id: "780214566390",
 		},
-		verifiedAccountId: null,
+		verifiedAccountId: "780214566390",
 		cachedResources: null,
-		failing: "The role could not be assumed: its trust policy no longer names this organization's external ID.",
+		missingPermissions: ["eks:CreateCluster", "iam:PassRole", "ec2:CreateNatGateway"],
 	},
 	{
 		provider: "hetzner",

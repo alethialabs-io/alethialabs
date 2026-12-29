@@ -3,6 +3,8 @@
 
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
+import type { Db } from "@/lib/db";
+import { seedConnectors } from "@/lib/seed/builders";
 import { costBreakdown, planChanges } from "@/lib/seed/evidence";
 import { makeIds, uuidv5 } from "@/lib/seed/ids";
 import { PROJECTS } from "@/lib/seed/catalog";
@@ -115,5 +117,29 @@ describe("a seeded plan's cost", () => {
 	it("puts no line on a plan that does not change the bill", () => {
 		const cost = parseCostBreakdown(costBreakdown(214, planChanges("gcp", PROJECTS[0].environments[0]), 0));
 		expect(cost.resources.map((r) => r.name)).toEqual(["(resources this plan does not change)"]);
+	});
+});
+
+describe("the seeded cloud accounts", () => {
+	it("are verified but one, which lacks named permissions, and none is due for a health re-probe", async () => {
+		const rows: Record<string, unknown>[] = [];
+		const db = {
+			insert: () => ({
+				values: (v: Record<string, unknown>) => {
+					rows.push(v);
+					return { onConflictDoUpdate: async () => undefined };
+				},
+			}),
+		};
+		const now = new Date("2026-12-29T09:00:00Z");
+		const id = makeIds("demo-unit");
+		// The seed only inserts; the fake answers exactly that call shape (as tests/seed/approvals.test.ts does).
+		await seedConnectors({ db: db as unknown as Db, ownerId: id("user:owner"), orgId: id("org"), ownerEmail: "dana@acme.example", slug: "demo-unit", id, now });
+		const failing = rows.filter((r) => r.status !== "connected");
+		expect(failing).toHaveLength(1);
+		expect(failing[0]).toMatchObject({ status: "degraded", is_verified: true });
+		expect(failing[0].missing_permissions).toEqual(expect.arrayContaining(["iam:PassRole"]));
+		expect(rows.filter((r) => r.status === "connected").length).toBeGreaterThanOrEqual(1);
+		for (const r of rows) expect(r.last_tested_at instanceof Date && r.last_tested_at.getTime() > now.getTime()).toBe(true);
 	});
 });
