@@ -379,7 +379,7 @@ describeIfDb("the create-a-team purchase under the lease — C28, C52 and the ol
 	function purchase(by: string): ReturnType<typeof createNewOrgSubscriptionIntent> {
 		return runWithActor(actor, async () => {
 			fake.state.by = by;
-			return createNewOrgSubscriptionIntent("pro", { orgName: "Leased", customerId: CUSTOMER, currency: "eur" });
+			return createNewOrgSubscriptionIntent("pro", { orgName: "Leased", customerId: CUSTOMER });
 		});
 	}
 
@@ -543,7 +543,7 @@ describeIfDb("the org-plan purchase under the advisory key AND the org-plan: lea
 	function intent(by: string): ReturnType<typeof createSubscriptionIntent> {
 		return runWithActor(actor, async () => {
 			fake.state.by = by;
-			return createSubscriptionIntent("pro", { currency: "eur" });
+			return createSubscriptionIntent("pro");
 		});
 	}
 
@@ -666,7 +666,7 @@ describeIfDb("the org-plan purchase under the advisory key AND the org-plan: lea
 			await expireLease(KEY);
 			await runWithActor(actor, async () => {
 				fake.state.by = "B";
-				await startProTrial({ currency: "eur" });
+				await startProTrial();
 			});
 			const trialMints = fake.writes.filter((w) => w.call === "subscriptions.create" && w.by === "B");
 			expect(trialMints).toHaveLength(1);

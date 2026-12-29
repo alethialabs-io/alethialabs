@@ -34,6 +34,8 @@ const LIVE = ["active", "trialing", "past_due", "unpaid", "paused"];
  * subject.
  */
 const DELIBERATELY_DIFFERENT: Readonly<Record<string, string>> = {
+	"lib/billing/currency.ts: active,trialing,past_due":
+		"LIVE_STATUSES: our billing row's stored `billing_status` / `ai_subscription_status` under which a Stripe subscription's currency still binds the customer (mapStatus folds `unpaid` into `past_due`).",
 	"lib/billing/events/apply.ts: active,trialing,past_due":
 		"LIVE: our billing row's `billing_status` under which a Paddle subscription holds its slot (Paddle has no `unpaid`; `paused` is stored as `none`).",
 	"lib/billing/paddle/events.ts: active,canceled,past_due,paused,trialing":

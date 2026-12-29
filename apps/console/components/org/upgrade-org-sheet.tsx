@@ -66,7 +66,6 @@ import {
 } from "@/components/org/org-purchase-ui";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
 import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
-import { CurrencyToggle } from "@/components/billing/currency-toggle";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
 import { describeActionError } from "@/lib/actions/result";
 import { authClient } from "@/lib/auth/client";
@@ -77,7 +76,7 @@ import { legalUrl } from "@/lib/legal";
 import { globalHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
-import { offersCurrencyChoice, sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
+import { sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
 import {
 	billingIntentErrorMessage,
 	checkoutErrorMessage,
@@ -168,19 +167,12 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	const [refusal, setRefusal] = useState<string | null>(null);
 	// Where that refusal points, if anywhere — the complimentary Early Access request (#7324).
 	const [refusalAction, setRefusalAction] = useState<{ href: string; label: string } | null>(null);
-	// `selected` is the explicit currency override (undefined = let the server geo-decide);
-	// `currency` is what the created intent actually used (Stripe locks it) — drives display.
-	const [selected, setSelected] = useState<SupportedCurrency | undefined>(undefined);
+	// The currency the created intent was minted in (Stripe locks it; the server decided it from the
+	// declared billing country — lib/billing/sale-currency.ts). Read only beside `clientSecret`.
 	const [currency, setCurrency] = useState<SupportedCurrency>("usd");
-	// Whether the server decided that currency whatever was asked (an EU consumer — #8378). Read only
-	// beside `clientSecret`, like `currency`.
-	const [currencyPinned, setCurrencyPinned] = useState(false);
 	// The capacity and country as the payer is filling them in, before the declaration is submitted —
-	// enough to price the plan summary for this buyer (an EU consumer sees EUR) while they answer.
+	// enough to price the plan summary for this buyer (an EU/EEA country sees EUR) while they answer.
 	const [draft, setDraft] = useState<DeclarationDraft | null>(null);
-	// The purchase runs through Paddle's overlay: no card form and no currency toggle here (O1 —
-	// Paddle localises the price by the buyer's country).
-	const [paddle, setPaddle] = useState(false);
 
 	const [inviteEmail, setInviteEmail] = useState("");
 	// A failure of the step just taken, said in the sheet (SPEC §2 row 6); the invite field's own
@@ -195,21 +187,20 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	// Is Pro on sale anywhere? Asked the first time the sheet opens (never while it is closed) and
 	// then kept for the page's life: the answer moves with a deploy, not with anything a viewer
 	// does, so `staleTime: Infinity` keeps a reopen or a window focus from asking again. It also
-	// carries the request's default currency, which prices the summary before anything is declared.
+	// carries the organization's billing currency, which prices the summary before a country is declared.
 	const sales = useQuery(
 		orpc.billing.salesOpen.queryOptions({ enabled: open, staleTime: Infinity, retry: 1 }),
 	);
 
 	// The plan is priced in the currency this buyer will be charged in (lib/billing/sheet-currency.ts):
-	// the intent's once it exists, else EUR for a declared (or declaring) EU consumer, else the
-	// request's default. It used to be the intent's currency only, which is USD until the payment step
-	// — so the summary said "$20 / seat / mo" beside an order summary of €18.00 + VAT.
+	// the intent's once it exists, else the declared (or typed) billing country's — EUR in the EU/EEA,
+	// USD elsewhere — else the server's answer for the organization. The buyer does not choose.
 	const buyer = declaration ?? declared ?? draft;
-	const intentCurrency = clientSecret ? { currency, currencyPinned } : null;
 	const displayCurrency = sheetCurrency({
-		intent: intentCurrency,
+		intent: clientSecret ? { currency } : null,
 		buyer,
 		requestCurrency: sales.data?.currency ?? null,
+		requestCurrencyLocked: sales.data?.currencyLocked ?? false,
 	});
 	const proPrice = useLivePlanPrice("pro", displayCurrency);
 	const price: PurchasePrice = {
@@ -217,8 +208,6 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		label: proPrice.label,
 		consumerLabel: showsConsumerPrice(buyer, displayCurrency) ? proPrice.consumerLabel : null,
 	};
-	// No USD/EUR toggle for a buyer the server pins to EUR: it would re-mint in the same currency.
-	const currencyChoice = offersCurrencyChoice(intentCurrency, buyer);
 	const gate = salesGateView(sales);
 	const closedCopy = gate === "closed" ? salesClosedCopy(undefined, locale) : null;
 
@@ -239,8 +228,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		track("upgrade_started", { plan: "pro", context: "upgrade_sheet" });
 	}, [open]);
 
-	// Open a subscription intent once the payer has been declared (and re-open it when the
-	// currency toggle changes — Stripe locks a sub's currency at creation). If a live
+	// Open a subscription intent once the payer has been declared. If a live
 	// subscription already exists the action throws — surfaced inline rather than as a form.
 	// An intent belongs to one opening of the sheet. Whatever closes it — `handleOpenChange`, or a
 	// parent setting `open` itself — the secret and error made while it was open are dropped in the
@@ -254,13 +242,12 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	}
 
 	// The previous intent's secret and error are dropped by whatever changed the request (the
-	// declaration, `switchCurrency`) or by the opening changing (above), so the render that asks
+	// declaration) or by the opening changing (above), so the render that asks
 	// again already shows neither.
 	// The Paddle rail (`startCheckout` answered `paddle`): open its overlay on the server-created
 	// transaction. Paid — the webhook activates the plan; refresh, then on to invite, as after a card.
 	// An effect event, so the purchase effect below does not re-run (and open a second transaction).
 	const openPaddle = useEffectEvent((start: PaddleCheckoutStart) => {
-		setPaddle(true);
 		return openPaddleCheckout({
 			...start,
 			onCompleted: () => {
@@ -286,7 +273,6 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			if (!started.ok) return setError(checkoutErrorMessage(started.error, intentFallback));
 			if (started.data.provider === "paddle") return openPaddle(started.data);
 			const intent = await createSubscriptionIntent("pro", {
-				...(selected ? { currency: selected } : {}),
 				...(billingAddress ? { billingAddress } : {}),
 				// A consumer's immediate-start request and acknowledgement, given on the address step.
 				...(immediateStart ? { immediateStart } : {}),
@@ -299,7 +285,6 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);
-			setCurrencyPinned(intent.currencyPinned);
 		})().catch((e) => {
 			if (!active) return;
 			// Keep the real cause where an engineer can read it, and show the customer a
@@ -310,7 +295,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		return () => {
 			active = false;
 		};
-	}, [open, selected, declaration, intentFallback]);
+	}, [open, declaration, intentFallback]);
 
 	function reset() {
 		setView("declare");
@@ -323,11 +308,8 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		setDeclaring(false);
 		setRefusal(null);
 		setRefusalAction(null);
-		setSelected(undefined);
 		setCurrency("usd");
-		setCurrencyPinned(false);
 		setDraft(null);
-		setPaddle(false);
 		setInviteEmail("");
 		setInviteRole("operator");
 		setSent([]);
@@ -383,13 +365,6 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		setError(null);
 		setDeclaration({ ...declared, billingAddress: address, immediateStart });
 		setView("pay");
-	}
-
-	/** The currency toggle: drops the intent made in the old currency, then asks in the new one. */
-	function switchCurrency(next: SupportedCurrency) {
-		setClientSecret(null);
-		setError(null);
-		setSelected(next);
 	}
 
 	function handleOpenChange(next: boolean) {
@@ -570,16 +545,6 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 							)
 						}
 					>
-						{!error && !paddle && currencyChoice && (
-							<div className="mb-3 flex items-center justify-between">
-								<span className="text-ui-sm text-text-secondary">{t("billingCurrency")}</span>
-								<CurrencyToggle
-									value={displayCurrency}
-									onChange={switchCurrency}
-									disabled={!clientSecret}
-								/>
-							</div>
-						)}
 						{error ? (
 							<div className="space-y-3">
 								<p className="rounded-lg border border-border bg-surface-sunken px-4 py-3 text-ui-sm text-text-secondary">

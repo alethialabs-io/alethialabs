@@ -41,7 +41,7 @@ describe("creditsFor", () => {
 
 describe("creditPack", () => {
 	it("looks up a known pack", () => {
-		expect(creditPack("s")).toEqual({ id: "s", credits: 5_000, amountCents: 1_900 });
+		expect(creditPack("s")).toEqual({ id: "s", credits: 5_000, amount: { usd: 1_900, eur: 1_700 } });
 	});
 
 	it("returns undefined for an unknown id", () => {
@@ -55,23 +55,26 @@ describe("AI_CREDIT_PACKS invariants", () => {
 		expect(new Set(ids).size).toBe(ids.length);
 		for (const p of AI_CREDIT_PACKS) {
 			expect(p.credits).toBeGreaterThan(0);
-			expect(p.amountCents).toBeGreaterThan(0);
+			expect(p.amount.usd).toBeGreaterThan(0);
+			expect(p.amount.eur).toBeGreaterThan(0);
 		}
 	});
 
 	it("prices every pack comfortably above the $0.001 cost-of-serve", () => {
 		// $/credit must exceed the cost-of-serve unit ($0.001) so packs carry margin.
 		for (const p of AI_CREDIT_PACKS) {
-			const usdPerCredit = p.amountCents / 100 / p.credits;
+			const usdPerCredit = p.amount.usd / 100 / p.credits;
 			expect(usdPerCredit).toBeGreaterThan(0.001);
 		}
 	});
 
 	it("offers larger packs at a better per-credit price", () => {
 		const sorted = [...AI_CREDIT_PACKS].sort((a, b) => a.credits - b.credits);
-		const rate = (p: (typeof AI_CREDIT_PACKS)[number]) => p.amountCents / p.credits;
-		for (let i = 1; i < sorted.length; i++) {
-			expect(rate(sorted[i])).toBeLessThanOrEqual(rate(sorted[i - 1]));
+		for (const currency of ["usd", "eur"] as const) {
+			const rate = (p: (typeof AI_CREDIT_PACKS)[number]) => p.amount[currency] / p.credits;
+			for (let i = 1; i < sorted.length; i++) {
+				expect(rate(sorted[i])).toBeLessThanOrEqual(rate(sorted[i - 1]));
+			}
 		}
 	});
 });

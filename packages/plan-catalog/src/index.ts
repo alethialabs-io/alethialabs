@@ -84,11 +84,12 @@ export interface CheckoutFeature {
 	 */
 	detail: string;
 	/**
-	 * Set on the included-credit line: the text that follows the plan's `includedCredit` amount
-	 * ("/mo toward metered runner-minutes"). {@link checkoutFeaturesIn} writes the amount in the
-	 * buyer's currency in front of it, so a EUR buyer reads "€18/mo …", not the USD figure.
+	 * Set on the extra-minutes line: the text that follows the per-minute overage rate
+	 * ({@link RUNNER_MINUTE_OVERAGE_PER_1000}), e.g. " per minute beyond the included minutes".
+	 * {@link checkoutFeaturesIn} writes the rate in the buyer's currency in front of it, so a EUR buyer
+	 * reads "€0.011 per minute …", not the USD figure.
 	 */
-	creditSuffix?: string;
+	overageRateSuffix?: string;
 }
 
 export interface PlanCatalogEntry {
@@ -103,9 +104,6 @@ export interface PlanCatalogEntry {
 	priceMonthly?: PriceByCurrency;
 	/** Whether `priceMonthly` is multiplied by the seat count (per-seat billing). */
 	perSeat?: boolean;
-	/** Monthly usage credit included with the plan, MINOR units per currency — offsets
-	 *  metered charges. */
-	includedCredit?: PriceByCurrency;
 	tagline: string;
 	/** Paid tier (has a Stripe price) vs the free community baseline. */
 	paid: boolean;
@@ -156,7 +154,6 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 		priceLabel: "$20 / seat / mo",
 		priceMonthly: { usd: 2000, eur: 1800 },
 		perSeat: true,
-		includedCredit: { usd: 2000, eur: 1800 },
 		tagline: "Collaborate in a shared organization.",
 		paid: true,
 		popular: true,
@@ -169,11 +166,6 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 		],
 		checkoutFeatures: [
 			{
-				title: "Flexible usage credit",
-				detail: "$20/mo toward metered runner-minutes",
-				creditSuffix: "/mo toward metered runner-minutes",
-			},
-			{
 				title: "Organizations & teams",
 				detail: "Invite teammates with role-based access",
 			},
@@ -184,6 +176,13 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 			{
 				title: "Included runner-minutes",
 				detail: "500 managed build-minutes / month",
+			},
+			{
+				// No usage credit (founder ruling 2026-12-29): the plan includes minutes, and an extra
+				// minute has a price. The rate is the meter price's (RUNNER_MINUTE_OVERAGE_PER_1000).
+				title: "Extra runner-minutes",
+				detail: "$0.012 per minute beyond the included minutes",
+				overageRateSuffix: " per minute beyond the included minutes",
 			},
 			{
 				title: "Priority provisioning",
@@ -293,13 +292,6 @@ export function planUnitAmountCents(
 	return amount;
 }
 
-/** The plan's monthly included usage credit in minor units for `currency` (0 when none). */
-export function planIncludedCreditCents(
-	plan: PlanId,
-	currency: SupportedCurrency = "usd",
-): number {
-	return planMeta(plan).includedCredit?.[currency] ?? 0;
-}
 
 // ── Runner-minute overage ──
 
@@ -559,20 +551,65 @@ export function formatPriceLabel(unitAmountCents: number, currency: SupportedCur
 }
 
 /**
- * A plan's checkout "What's included" lines in one currency. The included-credit line (the one with a
- * `creditSuffix`) states the plan's `includedCredit` in `currency` — "€18/mo toward metered
- * runner-minutes" for a EUR buyer — so the rail cannot quote dollars beside a euro order summary.
- * Every other line, and a credit line with no amount in that currency, is returned as written.
+ * The runner-minute overage rate per minute, e.g. "$0.012" or "€0.011" — or, in Bulgarian, "0,011 €".
+ * Its own formatter because the rate is a fraction of a minor unit, which {@link formatPriceLabel}
+ * (whole cents) would round away: the catalog holds it per 1000 minutes, so the per-minute figure is
+ * that over 100 000, shown with three or four decimals.
+ *
+ * @param per1000Minor the rate in minor units per 1000 minutes; the catalog's own by default. A caller
+ *   that shows a consumer the VAT-inclusive rate passes the gross figure its tax helper computed.
+ */
+export function formatRunnerMinuteRate(
+	currency: SupportedCurrency,
+	locale: CatalogLocale = "en",
+	per1000Minor: number = RUNNER_MINUTE_OVERAGE_PER_1000[currency],
+): string {
+	return new Intl.NumberFormat(locale === "bg" ? "bg-BG" : "en-GB", {
+		style: "currency",
+		currency: currency.toUpperCase(),
+		currencyDisplay: "narrowSymbol",
+		minimumFractionDigits: 3,
+		maximumFractionDigits: 4,
+	}).format(per1000Minor / 100_000);
+}
+
+/** How {@link checkoutFeaturesIn} states the extra-minute rate. */
+export interface RateDisplay {
+	/** The interface language the rate's number is written in. */
+	locale?: CatalogLocale;
+	/**
+	 * The VAT-inclusive rate per 1000 minutes, in minor units, for a buyer who is shown consumer
+	 * prices: stated beside the net rate, on the same basis as the plan price beside it. The caller
+	 * computes it with its tax helper; the catalog never applies a VAT rate itself.
+	 */
+	consumerGrossPer1000?: number | null;
+}
+
+/** "(€0.0132 incl. VAT for EU consumers)" — the consumer note after the net rate, in `locale`. */
+function consumerRateNote(gross: string, locale: CatalogLocale): string {
+	return locale === "bg" ? ` (${gross} с ДДС за потребители в ЕС)` : ` (${gross} incl. VAT for EU consumers)`;
+}
+
+/**
+ * A plan's checkout "What's included" lines in one currency. The extra-minutes line (the one with an
+ * `overageRateSuffix`) states the per-minute overage rate in `currency` — "€0.011 per minute beyond
+ * the included minutes" for a EUR buyer — so the rail cannot quote dollars beside a euro order
+ * summary, and, when `display.consumerGrossPer1000` is given, the VAT-inclusive rate after it. Every
+ * other line is returned as written.
  */
 export function checkoutFeaturesIn(
-	entry: Pick<PlanCatalogEntry, "checkoutFeatures" | "includedCredit">,
+	entry: Pick<PlanCatalogEntry, "checkoutFeatures">,
 	currency: SupportedCurrency,
+	display: RateDisplay = {},
 ): CheckoutFeature[] {
-	return (entry.checkoutFeatures ?? []).map((f) => {
-		const credit = entry.includedCredit?.[currency];
-		if (f.creditSuffix === undefined || credit == null) return f;
-		return { ...f, detail: `${formatPriceLabel(credit, currency)}${f.creditSuffix}` };
-	});
+	const locale = display.locale ?? "en";
+	const gross = display.consumerGrossPer1000;
+	const note = gross == null ? "" : consumerRateNote(formatRunnerMinuteRate(currency, locale, gross), locale);
+	return (entry.checkoutFeatures ?? []).map((f) =>
+		f.overageRateSuffix === undefined
+			? f
+			: { ...f, detail: `${formatRunnerMinuteRate(currency, locale)}${f.overageRateSuffix}${note}` },
+	);
 }
 
 /** The short billing interval in Bulgarian: „мес.“ for a month, „год.“ for a year. */

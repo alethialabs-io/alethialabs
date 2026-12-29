@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Who is an EU consumer, as a pure predicate both halves of a purchase read. The server pins such a
-// buyer's subscription to EUR (stripe-tax.ts `pinnedSaleCurrency`, #8378); the purchase sheets read
-// the SAME predicate to show that buyer the currency they will be charged in, and the VAT-inclusive
-// price, before the subscription exists. One definition, so the sheet cannot predict a currency the
-// server then does not charge. No server imports: the sheets are client components.
+// Who is an EU consumer, as a pure predicate both halves of a purchase read: the tax location and the
+// VAT-inclusive price an EU consumer is shown before the subscription exists. The CURRENCY is no longer
+// decided here — every EU/EEA payer, consumer or business, is billed in EUR (lib/billing/sale-currency.ts,
+// ruling 2026-12-29). No server imports: the sheets are client components.
 
 import { EU_MEMBER_STATES } from "@repo/legal/commerce";
 

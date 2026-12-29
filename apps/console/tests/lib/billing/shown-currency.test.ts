@@ -39,12 +39,16 @@ describe("currencyChangeNote", () => {
 		expect(currencyChangeNote(null, "eur")).toBeNull();
 	});
 
-	it("tells a buyer shown dollars and pinned to euros, in plain words", () => {
+	it("tells a buyer shown dollars and billed in euros (an EU/EEA billing country), in plain words", () => {
 		const note = currencyChangeNote("usd", "eur");
 		expect(note).toMatch(/US dollars/);
-		expect(note).toMatch(/billed in euros, with VAT included/);
+		expect(note).toMatch(/EU or EEA, so you are billed in euros/);
 		// Stripe's custom_text message limit.
 		expect(note?.length ?? 0).toBeLessThanOrEqual(1200);
+	});
+
+	it("tells a buyer shown euros and billed in dollars (a billing country outside the EU/EEA)", () => {
+		expect(currencyChangeNote("eur", "usd")).toMatch(/outside the EU and EEA, so you are billed in US dollars/);
 	});
 });
 

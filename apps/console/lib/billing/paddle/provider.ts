@@ -76,7 +76,9 @@ export async function startPaddlePurchase(
 	const config = deps.config();
 	const client = (deps.client ?? paddleClient)();
 	const { item } = req;
-	const pack = item.kind === "credit_pack" ? AI_CREDIT_PACKS.find((p) => p.credits === item.credits) : undefined;
+	// The Paddle rail (stopped since 2026-12-01) prices a pack in USD, as it always did.
+	const found = item.kind === "credit_pack" ? AI_CREDIT_PACKS.find((p) => p.credits === item.credits) : undefined;
+	const pack = found ? { credits: found.credits, amountCents: found.amount.usd } : undefined;
 	// Priced first: a catalog gap refuses before any customer record is written. A plan whose first
 	// charge is deferred (#8019, keep Pro while a gift runs) is a trial copy of the Pro price.
 	const items =

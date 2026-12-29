@@ -11,7 +11,6 @@
 import type Stripe from "stripe";
 import { effectiveAiTier } from "@/lib/billing/ai-plan";
 import { aiTierForPriceId, planForPriceId } from "@/lib/billing/config";
-import { ensureIncludedCredit } from "@/lib/billing/credit-grants";
 import { isBillingActive } from "@/lib/billing/plan";
 import { reportReplacedLivePlan } from "@/lib/billing/org-plan-row";
 import {
@@ -140,7 +139,7 @@ export type SyncOutcome = "applied" | "ignored";
  * The write is CONDITIONAL (#5514, see `writeSubscriptionToBilling`): it is refused when the row
  * names a different live subscription this one does not supersede, when this is an ended
  * subscription the row does not name, or when the event is older than one already applied. A
- * refused sync has no side effects — no included credit, no welcome email — because the org is
+ * refused sync has no side effects — no welcome email — because the org is
  * not on this subscription. An applied org-plan write that replaced a live `past_due` subscription
  * or a live off-Stripe grant raises the two-live alert (ADR 0004 D6b, `reportReplacedLivePlan`).
  */
@@ -205,10 +204,6 @@ export async function syncSubscriptionToBilling(
 	// D6b (ADR 0004): a paid subscription that just replaced a live `past_due` one or a live off-Stripe
 	// grant is reported here, for every caller of this sync. It never throws and never cancels.
 	await reportReplacedLivePlan(orgId, sub, write.before);
-
-	// Grant the plan's monthly included usage credit for this period (idempotent,
-	// best-effort). Runs on activation + each renewal sync.
-	await ensureIncludedCredit(sub);
 
 	// First time this org reaches a paid plan (trial or paid) → welcome email, exactly
 	// once. The claim is atomic (welcomed_at IS NULL), so renewals/updates and racing

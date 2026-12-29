@@ -655,12 +655,33 @@ describe("compare_providers", () => {
 });
 
 describe("get_usage", () => {
+	it("answers an organization billed in euros with the overage in EUR", async () => {
+		const orgUsage = vi.fn(async () => ({
+			plan: "pro",
+			used_minutes: 800,
+			included_minutes: 500,
+			overage_minutes: 300,
+			overage_cost_minor: 330,
+			overage_currency: "eur",
+			overage_cost_usd: null,
+			pct: 1.6,
+			running_jobs: 0,
+			max_concurrent_jobs: 4,
+			period_start: "2026-11-01T00:00:00.000Z",
+			period_end: "2026-12-01T00:00:00.000Z",
+		}));
+		const out = await call(deps({ orgUsage }), "get_usage", { kind: "runner_minutes" });
+		expect(out).toMatchObject({ usage: { overage_cost: { amount_minor: 330, currency: "EUR" } } });
+	});
+
 	it("answers runner minutes with the overage in minor units", async () => {
 		const orgUsage = vi.fn(async () => ({
 			plan: "pro",
 			used_minutes: 120.5,
 			included_minutes: 1000,
 			overage_minutes: 0,
+			overage_cost_minor: 123,
+			overage_currency: "usd",
 			overage_cost_usd: 1.23,
 			pct: 12,
 			running_jobs: 1,

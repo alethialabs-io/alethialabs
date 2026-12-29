@@ -13,7 +13,6 @@ import {
 	creditPackLineTaxParams,
 	hasStripeTaxLocation,
 	invoiceTaxParams,
-	pinnedSaleCurrency,
 	subscriptionTaxParams,
 	trialTaxParams,
 } from "@/lib/billing/stripe-tax";
@@ -53,7 +52,8 @@ describe("with Stripe Tax on", () => {
 	}
 
 	it("a credit-pack line is tax-exclusive for every buyer", () => {
-		expect(creditPackLineTaxParams()).toEqual({ tax_behavior: "exclusive" });
+		expect(creditPackLineTaxParams("usd")).toEqual({ tax_behavior: "exclusive" });
+		expect(creditPackLineTaxParams("eur")).toEqual({ tax_behavior: "exclusive" });
 	});
 
 	it("subscriptions and one-off invoices carry automatic tax", () => {
@@ -82,7 +82,7 @@ describe("with Stripe Tax off", () => {
 		for (const { country } of CELLS) {
 			expect(checkoutTaxParams(country)).toEqual({});
 		}
-		expect(creditPackLineTaxParams()).toEqual({});
+		expect(creditPackLineTaxParams("eur")).toEqual({});
 		expect(subscriptionTaxParams()).toEqual({});
 		expect(invoiceTaxParams()).toEqual({});
 	});
@@ -96,32 +96,6 @@ describe("with Stripe Tax off", () => {
 describe("TAX_BEHAVIOR_BY_CURRENCY", () => {
 	it("is exclusive in every currency (founder ruling 2026-12-01: list prices exclude VAT)", () => {
 		expect(TAX_BEHAVIOR_BY_CURRENCY).toEqual({ usd: "exclusive", eur: "exclusive" });
-	});
-});
-
-describe("pinnedSaleCurrency — an EU consumer pays the tax-inclusive EUR price", () => {
-	const BUYERS = [
-		{ buyer: { capacity: "consumer", billingCountry: "BG" }, pinned: true },
-		{ buyer: { capacity: "consumer", billingCountry: " fr " }, pinned: true },
-		{ buyer: { capacity: "organization", billingCountry: "DE" }, pinned: false },
-		{ buyer: { capacity: "organization", billingCountry: "BG" }, pinned: false },
-		{ buyer: { capacity: "organization", billingCountry: "US" }, pinned: false },
-		{ buyer: { capacity: "consumer", billingCountry: "CH" }, pinned: false },
-		{ buyer: { capacity: null, billingCountry: "BG" }, pinned: false },
-		{ buyer: { capacity: "consumer", billingCountry: null }, pinned: false },
-	] as const;
-
-	it.each(BUYERS)("tax on: $buyer.capacity in $buyer.billingCountry → pinned=$pinned", ({ buyer, pinned }) => {
-		process.env.STRIPE_TAX_ENABLED = "true";
-		expect(pinnedSaleCurrency(buyer, "usd")).toBe(pinned ? "eur" : "usd");
-		expect(pinnedSaleCurrency(buyer, "eur")).toBe("eur");
-	});
-
-	it("pins nothing while Stripe Tax is off (no tax in either currency)", () => {
-		delete process.env.STRIPE_TAX_ENABLED;
-		for (const { buyer } of BUYERS) {
-			expect(pinnedSaleCurrency(buyer, "usd")).toBe("usd");
-		}
 	});
 });
 
