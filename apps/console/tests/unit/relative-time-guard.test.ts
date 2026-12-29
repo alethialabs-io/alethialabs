@@ -41,7 +41,6 @@ const BASELINES: Readonly<Record<string, string>> = {
 	"components/settings/members/members-table.tsx|asOf": "`asOf` is the page read's server-side instant, dehydrated with the rows.",
 	"components/settings/audit-stream/audit-stream-copy.ts|now": "`now` is the destinations read's `dataUpdatedAt` (audit-stream-section.tsx), dehydrated with the data.",
 	"components/evidence/env-list.tsx|new Date(now)": "`now` is the evidence list read's `dataUpdatedAt` (evidence-client.tsx), dehydrated with the data.",
-	"components/evidence/chain/env-chain.tsx|new Date(now)": "`now` is the evidence list read's `dataUpdatedAt` (evidence-client.tsx).",
 	"components/evidence/modals/exception-dialog.tsx|new Date(now)": "`now` is the evidence list read's `dataUpdatedAt`; the dialog opens on a click, after hydration.",
 	"components/agent/approval/in-app-approval-card.tsx|now": "`now` is the request read's `dataUpdatedAt`, dehydrated with the data.",
 };

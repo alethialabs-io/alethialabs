@@ -14,15 +14,14 @@
 // exception ends within three days; before that, End and Renew are equal secondary actions.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatDate, formatRelative } from "@repo/format";
+import { formatRecentDate, formatRelative } from "@repo/format";
+import { Input } from "@repo/ui/input";
+import { StatusBadge } from "@repo/ui/status-badge";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Skeleton } from "@repo/ui/skeleton";
-import { StatusBadge } from "@repo/ui/status-badge";
-import { Textarea } from "@repo/ui/textarea";
-import { ShieldEllipsis, ShieldOff } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { endExceptionAction, withdrawRenewalAction } from "@/app/server/actions/evidence-exceptions";
@@ -32,6 +31,7 @@ import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { orpc } from "@/lib/rpc/client";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import type { ExceptionContext } from "@/lib/rpc/procedures/evidence";
+import { planReport } from "../chain/chain-model";
 import { inForceOf, isEnding } from "../evidence-derive";
 import type { ExceptionMode } from "../evidence-url";
 import { ExceptionNew } from "./exception-new";
@@ -44,9 +44,9 @@ import {
 	EvidenceDialogHeader,
 	Fact,
 	FactGroup,
-	VerdictBand,
 	useCheckName,
 } from "./evidence-dialog";
+import { FIELD_LABEL, sentenceCase } from "./exception-parts";
 import { WindowEmpty, WindowError } from "./window-states";
 
 /** The window's own read, as the modal host hands it over. */
@@ -56,8 +56,8 @@ interface ExceptionContextRead {
 	refetch: () => void;
 }
 
-/** The end step's form: an optional note, bounded as the server bounds it. */
-const endSchema = z.object({ note: z.string().trim().max(500) });
+/** The end step's form: an optional note, bounded as the mockup's field (the server allows 500). */
+const endSchema = z.object({ note: z.string().trim().max(200) });
 
 /** The Exception window for the exception recorded on `jobId` (else the row's first in force). */
 export function ExceptionDialog({
@@ -166,6 +166,18 @@ export function ExceptionDialog({
 	// visible but disabled, the reason said once, and the link is the one thing to do with it.
 	const readOnlyReason = ctx.canDeploy ? null : t("readOnlyReason", { project: row.projectName });
 
+	// What the exception covers, by name, for the title and the sentences.
+	const checks = [...new Set(w.controls.map((id) => checkName(id)))].join(", ");
+	// "Still fails on this design" is judged on the plan-time report of the apply in force: the design
+	// that runs, which the exception covers. A newer plan that passes the checks is said beside it.
+	const designReport = live ? live.receipt.receipt.report : planReport(row);
+	const covered = (designReport?.controls ?? []).filter((c) => w.controls.includes(c.id));
+	const stillFails = covered.length > 0 ? covered.some((c) => c.status === "fail") : null;
+	const newer = row.verify && live && row.verify.jobId !== live.jobId ? row.verify : null;
+	const newerPassesAt =
+		newer && w.controls.every((id) => newer.report.controls.some((c) => c.id === id && c.status === "pass")) ? newer.evaluatedAt : null;
+	const designFinding = covered.flatMap((c) => c.findings ?? [])[0]?.message ?? null;
+
 	if (mode === "renew" && renewable && expiry && ctx.canDeploy) {
 		return (
 			<ExceptionRenew
@@ -173,11 +185,9 @@ export function ExceptionDialog({
 				scope={scope}
 				waiver={{ ...w, expiry }}
 				context={ctx}
-				stillFails={
-					row.verify
-						? row.verify.report.controls.some((c) => w.controls.includes(c.id) && c.status === "fail")
-						: null
-				}
+				stillFails={stillFails}
+				finding={designFinding}
+				newerPassesAt={newerPassesAt}
 				now={now}
 				onBack={() => onMode("view")}
 				onClose={onClose}
@@ -189,13 +199,8 @@ export function ExceptionDialog({
 	if (mode === "end" && ctx.canDeploy) {
 		const noteError = form.formState.errors.note?.message;
 		return (
-			<EvidenceDialog onClose={onClose} role="alertdialog">
-				<EvidenceDialogHeader
-					provider={row.provider}
-					title={t("endTitle")}
-					scope={scope}
-					back={{ label: t("back"), onBack: () => onMode("view") }}
-				/>
+			<EvidenceDialog onClose={onClose} role="alertdialog" narrow>
+				<EvidenceDialogHeader title={t("endTitle")} scope={scope} />
 				<form
 					className="flex min-h-0 flex-1 flex-col"
 					onSubmit={form.handleSubmit((values) => {
@@ -203,24 +208,20 @@ export function ExceptionDialog({
 						end.mutate({ jobId: exceptionJobId, note: values.note || undefined });
 					})}
 				>
-					<EvidenceDialogBody>
-						<VerdictBand seal="warn" icon={<ShieldOff />} title={t("endLead")} detail={t("endDetail")} />
-						<FactGroup>
-							<Fact term={t("check")}>
-								{w.controls.map((id) => (
-									<span key={id} className="block">
-										{checkName(id)} <span className="font-mono text-ui-sm text-text-tertiary">{id}</span>
-									</span>
-								))}
-							</Fact>
-						</FactGroup>
+					<EvidenceDialogBody className="space-y-4">
+						<p className="text-ui-md leading-relaxed text-text-primary">
+							{t("endLead", { env: `${row.projectName} / ${row.environmentName}`, check: checks.toLocaleLowerCase(locale) })}
+						</p>
+						<p className="text-ui-sm leading-relaxed text-text-secondary">
+							{t("endKept", { when: formatRecentDate(w.createdAt, "date", undefined, zone, locale) })}
+						</p>
 						<div className="space-y-1.5">
-							<label htmlFor={noteId} className="text-ui-md font-medium text-text-primary">
-								{t("noteLabel")}
+							<label htmlFor={noteId} className={FIELD_LABEL}>
+								{t("noteLabel")} <span className="font-normal text-text-tertiary">{t("optional")}</span>
 							</label>
-							<Textarea
+							<Input
 								id={noteId}
-								rows={3}
+								maxLength={200}
 								placeholder={t("notePlaceholder")}
 								aria-invalid={noteError ? true : undefined}
 								{...form.register("note")}
@@ -234,10 +235,10 @@ export function ExceptionDialog({
 						) : null}
 					</EvidenceDialogBody>
 					<EvidenceDialogFooter>
-						<Button type="button" variant="outline" onClick={() => onMode("view")}>
-							{t("back")}
+						<Button type="button" variant="ghost" onClick={() => onMode("view")}>
+							{t("cancel")}
 						</Button>
-						<Button type="submit" variant="destructive" pending={end.isPending}>
+						<Button type="submit" pending={end.isPending}>
 							{t("endConfirm")}
 						</Button>
 					</EvidenceDialogFooter>
@@ -249,31 +250,24 @@ export function ExceptionDialog({
 		.filter((c) => w.controls.includes(c.id))
 		.flatMap((c) => c.findings ?? []);
 
+	const left = w.expiry ? formatRelative(w.expiry, new Date(now), locale) : "";
 	return (
 		<EvidenceDialog onClose={onClose}>
 			<EvidenceDialogHeader
 				provider={row.provider}
-				title={t("title")}
+				title={t("titleFor", { check: checks.toLocaleLowerCase(locale) })}
 				scope={scope}
-				status={
-					ending ? (
-						<StatusBadge status="ending" tier="caution" label={t("badgeEnding")} />
-					) : (
-						<StatusBadge status="in-force" tier="active" label={t("badgeInForce")} />
-					)
-				}
 			/>
-			<EvidenceDialogBody>
-				<VerdictBand
-					seal={ending ? "warn" : "holds"}
-					icon={<ShieldEllipsis />}
-					title={
-						w.expiry
-							? t("inForceUntil", { when: formatDate(w.expiry, "datetime", zone, locale) })
-							: t("inForceOpen")
-					}
-					detail={w.expiry ? t("endsRelative", { when: formatRelative(w.expiry, new Date(now), locale) }) : null}
-				/>
+			<EvidenceDialogBody className="space-y-4">
+				<div>
+					{w.ended ? (
+						<StatusBadge status="ended" tier="disabled" label={t("state.ended")} />
+					) : ending && w.expiry ? (
+						<StatusBadge status="ending" tier="caution" label={t("state.ending", { left })} className="text-text-primary" />
+					) : (
+						<StatusBadge status="in force" tier="caution" label={t("state.inForce")} className="text-text-primary" />
+					)}
+				</div>
 				<FactGroup>
 					<Fact term={t("check")}>
 						{w.controls.map((id) => (
@@ -286,10 +280,11 @@ export function ExceptionDialog({
 						<Fact term={t("found")}>
 							{findings.map((f) => (
 								<span key={`${f.address}:${f.message}`} className="block">
-									{f.message}
-									<code title={f.address} className="mt-0.5 block truncate font-mono text-ui-sm text-text-secondary">
-										{f.address}
-									</code>
+									{t.rich("foundValue", {
+										finding: sentenceCase(f.message, locale),
+										address: f.address,
+										mono: (chunks: ReactNode) => <code className="font-mono text-ui-sm text-text-primary">{chunks}</code>,
+									})}
 								</span>
 							))}
 						</Fact>
@@ -297,13 +292,25 @@ export function ExceptionDialog({
 					<Fact term={t("why")}>
 						<q>{w.reason}</q>
 					</Fact>
-					<Fact term={t("recorded")}>{formatDate(w.createdAt, "datetime", zone, locale)}</Fact>
+					<Fact term={t("owner")}>
+						{t("ownerValue", {
+							name: w.byName || w.by || t("someone"),
+							when: formatRecentDate(w.createdAt, "datetime", undefined, zone, locale),
+						})}
+					</Fact>
+					<Fact term={t("ends")}>
+						{w.ended
+							? t("endedEarly", { when: formatRecentDate(w.ended.at, "datetime", undefined, zone, locale) })
+							: w.expiry
+								? formatRecentDate(w.expiry, "datetime", undefined, zone, locale)
+								: t("noEnd")}
+					</Fact>
 					{renewal ? (
 						<Fact term={t("renewal.label")}>
 							<span className="block">
 								{Date.parse(renewal.expiry) > now
-									? t("renewal.waiting", { when: formatDate(renewal.expiry, "datetime", zone, locale) })
-									: t("renewal.expired", { when: formatDate(renewal.expiry, "datetime", zone, locale) })}
+									? t("renewal.waiting", { when: formatRecentDate(renewal.expiry, "datetime", undefined, zone, locale) })
+									: t("renewal.expired", { when: formatRecentDate(renewal.expiry, "datetime", undefined, zone, locale) })}
 							</span>
 							<q className="mt-0.5 block text-text-secondary">{renewal.reason}</q>
 							<span className="mt-0.5 block text-ui-sm text-text-tertiary">
@@ -334,7 +341,11 @@ export function ExceptionDialog({
 					) : null}
 					{sealedHere ? (
 						<Fact term={t("sealed")}>
-							{t("sealedValue")}{" "}
+							{t.rich("sealedValue", {
+								job: w.jobId.slice(0, 8),
+								mono: (chunks: ReactNode) => <code className="font-mono text-ui-sm text-text-primary">{chunks}</code>,
+							})}{" "}
+							·{" "}
 							<button
 								type="button"
 								onClick={onOpenReceipt}
@@ -345,7 +356,11 @@ export function ExceptionDialog({
 						</Fact>
 					) : null}
 				</FactGroup>
-				<p className="text-ui-md leading-relaxed text-text-secondary">{t("whenEnds")}</p>
+				{w.ended ? null : (
+					<p className="text-ui-sm leading-relaxed text-text-secondary">
+						{t.rich("whenEnds", { b: (chunks: ReactNode) => <span className="font-medium text-text-primary">{chunks}</span> })}
+					</p>
+				)}
 				{refusal ? (
 					<p role="alert" className="text-ui-md text-destructive">
 						{refusal}
@@ -353,9 +368,6 @@ export function ExceptionDialog({
 				) : null}
 			</EvidenceDialogBody>
 			<EvidenceDialogFooter aside={readOnlyReason}>
-				<Button variant="outline" onClick={onClose}>
-					{t("close")}
-				</Button>
 				{readOnlyReason ? (
 					<Button variant="outline" onClick={() => link.copy(window.location.href)}>
 						<span role="status" aria-live="polite">
@@ -367,15 +379,17 @@ export function ExceptionDialog({
 						</span>
 					</Button>
 				) : null}
-				<DisabledReason reason={readOnlyReason}>
-					<Button variant="outline" disabled={Boolean(readOnlyReason)} onClick={() => onMode("end")}>
-						{t("end")}
-					</Button>
-				</DisabledReason>
+				{w.ended ? null : (
+					<DisabledReason reason={readOnlyReason}>
+						<Button variant="ghost" disabled={Boolean(readOnlyReason)} onClick={() => onMode("end")}>
+							{t("end")}
+						</Button>
+					</DisabledReason>
+				)}
 				{renewable ? (
 					<DisabledReason reason={readOnlyReason}>
 						<Button
-							variant={ending && !readOnlyReason ? "default" : "outline"}
+							variant={ending && !renewal && !readOnlyReason ? "default" : "outline"}
 							disabled={Boolean(readOnlyReason)}
 							onClick={() => onMode("renew")}
 						>
@@ -383,6 +397,9 @@ export function ExceptionDialog({
 						</Button>
 					</DisabledReason>
 				) : null}
+				<Button variant={w.ended ? "outline" : "ghost"} onClick={onClose}>
+					{t("close")}
+				</Button>
 			</EvidenceDialogFooter>
 		</EvidenceDialog>
 	);

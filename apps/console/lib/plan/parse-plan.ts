@@ -233,6 +233,18 @@ const planJsonSchema = z
 	})
 	.catch({ resource_changes: [] });
 
+/**
+ * A resource type as a person reads it: the map's name when it has one ("Security Group"), else the
+ * type without its provider prefix, spaced and capitalised (`hcloud_firewall` → "Firewall"). Used where
+ * a type is shown beside its address (the Evidence drift window) so the two do not both read as code.
+ */
+export function resourceTypeLabel(type: string): string {
+	const known = RESOURCE_MAP[type]?.displayName;
+	if (known) return known;
+	const bare = type.replace(/^(aws|google|azurerm|hcloud|alicloud|kubernetes|helm)_/, "").replaceAll("_", " ");
+	return bare.length > 0 ? bare.charAt(0).toUpperCase() + bare.slice(1) : type;
+}
+
 /** The plan action a resource_changes entry resolves to. Exported so the BYO-IaC inventory
  * (lib/canvas/iac-inventory.ts) resolves actions through the SAME ladder rather than
  * growing a second, drifting copy of it. */

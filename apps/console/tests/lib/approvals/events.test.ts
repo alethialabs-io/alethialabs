@@ -57,6 +57,7 @@ const PLAN_FACTS: NonNullable<ApprovalEventFacts["plan"]> = {
 	destroy: false,
 	verify: { verdict: "warn", controls: 14, warnings: 1, failures: 0 },
 	monthly: 412.5,
+	diff: 18,
 	currency: "USD",
 };
 

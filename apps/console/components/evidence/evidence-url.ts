@@ -10,6 +10,7 @@
 // Pure and client-safe: it reads a `URLSearchParams`-like and returns patches for
 // `hrefWithParamPatch` (lib/query/view-url-params.ts).
 
+import { isDay } from "@/lib/evidence/as-of";
 import { type CheckKey, isCheckKey } from "@/lib/evidence/check-names";
 import type { ParamPatch } from "@/lib/query/view-url-params";
 
@@ -47,6 +48,11 @@ export interface EvidenceView {
 	exportScope: ExportScope;
 	/** History → Receipt: the window was reached from History, so it shows "‹ History". */
 	fromHistory: boolean;
+	/**
+	 * "As of" a day (`at=YYYY-MM-DD`, SPEC §2.6): the chain as it stood at the end of that day in the
+	 * reader's time zone. Null is today. Not a window's param, so it stays while windows open and close.
+	 */
+	at: string | null;
 }
 
 /** The params this module owns — cleared together when a window closes. */
@@ -77,6 +83,7 @@ export function readView(params: ParamReader): EvidenceView {
 		exceptionMode: exceptionModeOf(params.get("mode")),
 		exportScope: params.get("scope") === "prod" ? "prod" : params.get("scope") === "all" ? "all" : "env",
 		fromHistory: params.get("from") === "history",
+		at: isDay(params.get("at")) ? params.get("at") : null,
 	};
 }
 
@@ -98,6 +105,11 @@ export function closePatch(): ParamPatch {
 /** Opens a window, replacing whatever was open. Extra params are the window's own (`phase`, `job`, …). */
 export function openPatch(open: ModalKey, extra: ParamPatch = {}): ParamPatch {
 	return { ...closePatch(), open, ...extra };
+}
+
+/** Shows the chain as of `day`, closing any window; null goes back to today. */
+export function atPatch(day: string | null): ParamPatch {
+	return { ...closePatch(), at: day };
 }
 
 /** The Exception window's step from its `mode` param; anything unknown is the view. */

@@ -43,18 +43,25 @@ export interface ConnectorSpec {
 	credentials: CloudCredentials;
 	cachedResources: CachedResources | GcpCachedResources | null;
 	verifiedAccountId: string | null;
+	/**
+	 * Seeded as the failing account: it authenticates but lacks these provisioning permissions
+	 * (`degraded`), which the Manage dialog lists. Absent = a healthy account.
+	 */
+	missingPermissions?: string[];
 }
 
+// The AWS account numbers are the ones AWS's own documentation uses as examples (123456789012,
+// 111122223333), so a "Test" on a seeded account can never reach somebody's real account.
 export const CONNECTORS: ConnectorSpec[] = [
 	{
 		provider: "aws",
 		name: "Acme — AWS Production",
 		credentials: {
-			role_arn: "arn:aws:iam::482913005711:role/alethia-provisioner",
-			external_id: "acme-482913005711",
-			account_id: "482913005711",
+			role_arn: "arn:aws:iam::123456789012:role/alethia-provisioner",
+			external_id: "acme-123456789012",
+			account_id: "123456789012",
 		},
-		verifiedAccountId: "482913005711",
+		verifiedAccountId: "123456789012",
 		cachedResources: {
 			regions: ["eu-west-1", "us-east-1"],
 			vpcs: {
@@ -79,6 +86,20 @@ export const CONNECTORS: ConnectorSpec[] = [
 			subnets: {},
 			managed_zones: [{ name: "acme-zone", dnsName: "shop.acme.example.", visibility: "public" }],
 		},
+	},
+	{
+		// The one failing account the approved Connectors mockup shows among healthy ones. Its role
+		// signs in but lacks what a cluster needs, so it cannot provision; no project uses it.
+		provider: "aws",
+		name: "Acme — AWS staging",
+		credentials: {
+			role_arn: "arn:aws:iam::111122223333:role/alethia-provisioner",
+			external_id: "acme-111122223333",
+			account_id: "111122223333",
+		},
+		verifiedAccountId: "111122223333",
+		cachedResources: null,
+		missingPermissions: ["eks:CreateCluster", "iam:PassRole", "ec2:CreateNatGateway"],
 	},
 	{
 		provider: "hetzner",
@@ -111,13 +132,44 @@ export interface ComponentSpec {
 	iac: { name: string; repo_url: string; path: string; commit_sha: string } | null;
 }
 
+/** One resource the demo's drift checks found changed outside Alethia: names of attributes, never values. */
+export interface DriftChange {
+	address: string;
+	type: string;
+	kind: "modified" | "deleted";
+	attributes?: string[];
+}
+
+/**
+ * What the Evidence page finds on one environment (lib/seed/evidence.ts builds the rows from it). Each
+ * field is a situation the Evidence design draws, so the demo shows the page's range instead of one
+ * state six times: an exception, a stopped deploy, drift, an unsigned receipt, a gap on the plan, an
+ * environment never deployed, and earlier applies for History.
+ */
+export interface EvidenceSpec {
+	/** Hours since the apply in force; null when nothing was ever deployed here. */
+	appliedHoursAgo: number | null;
+	/** Who planned and deployed it (a DEMO member's email, or the owner when absent). */
+	by?: string;
+	/** A control that could not be judged on the plan and passed against the applied state. */
+	gap?: string;
+	/** A control that failed on the plan and went through on an exception sealed into the receipt. */
+	exception?: { control: string; address: string; message: string; reason: string; endsInHours: number };
+	/** A later deploy that a check stopped before it changed anything. */
+	stopped?: { control: string; address: string; message: string; hoursAgo: number };
+	/** "never": drift was never checked; otherwise how many checks matched and what changed after them. */
+	drift: "never" | { changed: DriftChange[] };
+	/** The deploy ran on the organization's own runner, which had no signing key. */
+	unsigned?: boolean;
+	/** Earlier successful applies, in days before now, for History. */
+	earlierDaysAgo?: number[];
+}
+
 export interface EnvSpec {
 	stage: "development" | "staging" | "production";
 	isDefault: boolean;
 	monthlyCost: number;
-	drifted: number;
-	verdict: VerifyStatus;
-	waiver?: { controls: string[]; reason: string };
+	evidence: EvidenceSpec;
 }
 
 export interface ProjectSpec {
@@ -150,15 +202,51 @@ export const PROJECTS: ProjectSpec[] = [
 			databases: [{ name: "orders", engine_family: "postgres", engine: "aurora-postgresql", endpoint: "orders.cluster-xyz.eu-west-1.rds.amazonaws.com", cost: 184 }],
 			caches: [{ name: "sessions", engine: "redis", endpoint: "sessions.abc.ng.0001.euw1.cache.amazonaws.com", cost: 46 }],
 			buckets: [{ name: "receipts", cost: 12 }],
-			registries: [{ name: "payments", repository_url: "482913005711.dkr.ecr.eu-west-1.amazonaws.com/payments" }],
+			registries: [{ name: "payments", repository_url: "123456789012.dkr.ecr.eu-west-1.amazonaws.com/payments" }],
 			dns: { enabled: true, provider: "route53", domain_name: "payments.acme.example" },
 			addons: [{ addon_id: "kube-prometheus-stack", version: null, namespace: "monitoring" }],
 			iac: null,
 		},
 		environments: [
-			{ stage: "production", isDefault: true, monthlyCost: 612, drifted: 0, verdict: "pass", waiver: { controls: ["net-002"], reason: "Public ALB required for partner webhook ingress; compensating WAF in place." } },
-			{ stage: "staging", isDefault: false, monthlyCost: 291, drifted: 1, verdict: "warn" },
-			{ stage: "development", isDefault: false, monthlyCost: 118, drifted: 0, verdict: "pass" },
+			{
+				stage: "production",
+				isDefault: true,
+				monthlyCost: 612,
+				evidence: {
+					appliedHoursAgo: 52,
+					by: "mei@acme.example",
+					exception: {
+						control: "LEASTPRIV-001",
+						address: "aws_iam_role_policy_attachment.partner_sync",
+						message: "attaches the AWS-managed policy PowerUserAccess",
+						reason: "The partner sync job needs broad read access until the vendor ships scoped roles (ticket PAY-2210). Reviewed with security.",
+						endsInHours: 46,
+					},
+					drift: { changed: [] },
+					earlierDaysAgo: [9, 23],
+				},
+			},
+			{
+				stage: "staging",
+				isDefault: false,
+				monthlyCost: 291,
+				evidence: {
+					appliedHoursAgo: 76,
+					stopped: {
+						control: "LEASTPRIV-001",
+						address: "aws_iam_role_policy.ci_deployer",
+						message: "grants Action \"*\" on Resource \"*\" to the CI deployer role",
+						hoursAgo: 5,
+					},
+					drift: { changed: [] },
+				},
+			},
+			{
+				stage: "development",
+				isDefault: false,
+				monthlyCost: 118,
+				evidence: { appliedHoursAgo: 30, by: "rafael@acme.example", gap: "OIDC-001", drift: { changed: [] } },
+			},
 		],
 	},
 	{
@@ -187,8 +275,10 @@ export const PROJECTS: ProjectSpec[] = [
 			iac: null,
 		},
 		environments: [
-			{ stage: "production", isDefault: true, monthlyCost: 408, drifted: 0, verdict: "pass" },
-			{ stage: "staging", isDefault: false, monthlyCost: 176, drifted: 0, verdict: "pass" },
+			{ stage: "production", isDefault: true, monthlyCost: 408, evidence: { appliedHoursAgo: 70, drift: { changed: [] }, earlierDaysAgo: [12] } },
+			{ stage: "staging", isDefault: false, monthlyCost: 176, evidence: { appliedHoursAgo: 40, by: "rafael@acme.example", drift: { changed: [] } } },
+			// Created, never deployed: the Evidence page's "Nothing to prove yet".
+			{ stage: "development", isDefault: false, monthlyCost: 0, evidence: { appliedHoursAgo: null, drift: "never" } },
 		],
 	},
 	{
@@ -217,52 +307,86 @@ export const PROJECTS: ProjectSpec[] = [
 			addons: [{ addon_id: "kube-prometheus-stack", version: null, namespace: "monitoring" }],
 			iac: { name: "networking", repo_url: "github.com/acme/infra", path: "stacks/hetzner-network", commit_sha: "9f3c2e14a71b0d55e2c8f4a190bb7e3d6c012a4f" },
 		},
-		environments: [{ stage: "production", isDefault: true, monthlyCost: 214, drifted: 2, verdict: "pass" }],
+		environments: [
+			{
+				stage: "production",
+				isDefault: true,
+				monthlyCost: 214,
+				evidence: {
+					appliedHoursAgo: 80,
+					drift: {
+						changed: [
+							{ address: "hcloud_firewall.cluster", type: "hcloud_firewall", kind: "modified", attributes: ["rule"] },
+							{ address: "hcloud_server.worker[1]", type: "hcloud_server", kind: "modified", attributes: ["labels", "server_type"] },
+						],
+					},
+				},
+			},
+			// Deployed by the organization's own runner, which has no signing key; drift never checked.
+			{ stage: "staging", isDefault: false, monthlyCost: 96, evidence: { appliedHoursAgo: 20, unsigned: true, drift: "never" } },
+		],
 	},
 ];
 
-/** Fixed catalog version stamped on verify reports/receipts. */
-export const CATALOG_VERSION = "2026.07.1";
+/** The check catalog the demo's reports name: the real one (packages/core/verify/types.go `CatalogVersion`). */
+export const CATALOG_VERSION = "elench-controls-0.6.0";
 
-const CONTROLS_BY_PROVIDER: Record<CloudProvider, Omit<VerifyControlResult, "provider">[]> = {
+/**
+ * The catalog's controls per cloud, by their real ids and titles (packages/core/verify/README.md), so
+ * every page names them as it names a real run's: by the plain-language check the id maps to
+ * (lib/evidence/check-names.ts). Every catalog control is high severity.
+ */
+const CONTROLS_BY_PROVIDER: Record<CloudProvider, { id: string; title: string }[]> = {
 	aws: [
-		{ id: "iam-001", title: "No static IAM access keys", severity: "high", status: "pass", frameworks: ["SOC2 CC6.1"] },
-		{ id: "iam-002", title: "OIDC subject bound to repo", severity: "high", status: "pass", frameworks: ["SOC2 CC6.1"] },
-		{ id: "iam-003", title: "Provisioner role least-privilege", severity: "medium", status: "pass" },
-		{ id: "net-001", title: "Data stores in private subnets", severity: "high", status: "pass" },
-		{ id: "net-002", title: "No public ingress on data stores", severity: "high", status: "pass" },
-		{ id: "enc-001", title: "Encryption at rest enabled", severity: "medium", status: "pass" },
+		{ id: "KEYLESS-001", title: "No static IAM access keys" },
+		{ id: "OIDC-001", title: "Federated trust bound to a specific subject" },
+		{ id: "LEASTPRIV-001", title: "No over-broad IAM grants (named patterns)" },
 	],
 	gcp: [
-		{ id: "wif-001", title: "Workload Identity Federation (keyless)", severity: "high", status: "pass", frameworks: ["SOC2 CC6.1"] },
-		{ id: "wif-002", title: "OIDC subject bound to repo", severity: "high", status: "pass" },
-		{ id: "iam-003", title: "Service account least-privilege", severity: "medium", status: "pass" },
-		{ id: "net-001", title: "Private GKE control plane", severity: "high", status: "pass" },
-		{ id: "enc-001", title: "CMEK encryption at rest", severity: "medium", status: "not_evaluable", coverage: "Plan does not surface key binding for this resource." },
-		{ id: "net-002", title: "No public ingress on data stores", severity: "high", status: "pass" },
+		{ id: "GCP-KEYLESS-001", title: "No static service-account keys" },
+		{ id: "GCP-WIF-001", title: "WIF providers are attribute-conditioned" },
+		{ id: "GCP-LEASTPRIV-001", title: "No project-wide primitive roles" },
 	],
 	hetzner: [
-		{ id: "net-001", title: "Cluster API not publicly exposed", severity: "high", status: "pass" },
-		{ id: "net-003", title: "Default-deny network policy", severity: "medium", status: "pass" },
-		{ id: "enc-001", title: "Volume encryption enabled", severity: "medium", status: "pass" },
-		{ id: "sec-001", title: "No plaintext secrets in manifests", severity: "high", status: "pass" },
+		{ id: "HCLOUD-FW-001", title: "Every server is behind a firewall" },
+		{ id: "HCLOUD-NET-001", title: "No world-open SSH; management ports flagged" },
 	],
 };
 
-/** Builds a realistic VerifyReport for a provider, tuned to a target verdict. */
-export function verifyReport(provider: CloudProvider, verdict: VerifyStatus): VerifyReport {
-	const controls: VerifyControlResult[] = CONTROLS_BY_PROVIDER[provider].map((c) => ({ ...c, provider }));
-	// For a "warn" verdict, downgrade one medium control to warn with a finding.
-	if (verdict === "warn") {
-		const target = controls.find((c) => c.severity === "medium" && c.status === "pass");
-		if (target) {
-			target.status = "warn";
-			target.findings = [{ address: "module.cluster.node_group", message: "Broader than recommended egress; review before production." }];
-		}
-	}
+/** How one control came out, when it did not simply pass. */
+export interface ControlOutcome {
+	status: VerifyStatus;
+	findings?: { address: string; message: string }[];
+	coverage?: string;
+}
+
+/** The verdict a summary rolls up to: packages/core/verify/verify.go `VerdictFor`, in TS. */
+function verdictFor(s: { pass: number; fail: number; warn: number; not_evaluable: number }): VerifyStatus {
+	if (s.fail > 0) return "fail";
+	if (s.warn > 0) return "warn";
+	if (s.not_evaluable > 0) return "not_evaluable";
+	return s.pass > 0 ? "pass" : "not_evaluable";
+}
+
+/**
+ * A report for a provider's controls: each passes unless `outcomes` says otherwise, and the verdict is
+ * rolled up the way the runner rolls it up. `phase: "applied"` marks one judged against the applied state.
+ */
+export function verifyReport(
+	provider: CloudProvider,
+	outcomes: Readonly<Record<string, ControlOutcome>> = {},
+	phase?: "applied",
+): VerifyReport {
+	const controls: VerifyControlResult[] = CONTROLS_BY_PROVIDER[provider].map((c) => ({
+		...c,
+		severity: "high",
+		provider,
+		frameworks: ["SOC2 CC6.1"],
+		...(outcomes[c.id] ?? { status: "pass" }),
+	}));
 	const summary = { pass: 0, fail: 0, warn: 0, not_evaluable: 0 };
 	for (const c of controls) summary[c.status] += 1;
-	return { verdict, catalog_version: CATALOG_VERSION, provider, controls, summary };
+	return { verdict: verdictFor(summary), catalog_version: CATALOG_VERSION, provider, controls, summary, ...(phase ? { phase } : {}) };
 }
 
 /** Deterministic hex sha256 (stands in for the plan-bytes hash). */
@@ -270,8 +394,17 @@ export function planSha(key: string): string {
 	return createHash("sha256").update(`demo-plan::${key}`).digest("hex");
 }
 
+/** What a receipt adds to its report: the apply's post-apply verdict, an exception, the runner. */
+export interface ReceiptExtras {
+	postApply?: VerifyReceiptBody["post_apply"];
+	exception?: VerifyReceiptBody["exception"];
+	runner?: string;
+	/** Seal it unsigned, as a runner without a signing key does. */
+	unsigned?: boolean;
+}
+
 /** Wraps a report in a signed (or honestly-unsigned) receipt. */
-export function receipt(report: VerifyReport, provider: CloudProvider, key: string, evaluatedAt: string): SignedReceipt {
+export function receipt(report: VerifyReport, provider: CloudProvider, key: string, evaluatedAt: string, extras: ReceiptExtras = {}): SignedReceipt {
 	const body: VerifyReceiptBody = {
 		version: "1",
 		plan_sha256: planSha(key),
@@ -281,10 +414,12 @@ export function receipt(report: VerifyReport, provider: CloudProvider, key: stri
 		provider,
 		verdict: report.verdict,
 		report,
-		runner: "demo-runner-eu-1",
+		runner: extras.runner ?? "demo-runner-eu-1",
 		evaluated_at: evaluatedAt,
+		...(extras.exception ? { exception: extras.exception } : {}),
+		...(extras.postApply ? { post_apply: extras.postApply } : {}),
 	};
-	return signReceipt(body);
+	return extras.unsigned ? { receipt: body, algorithm: "none" } : signReceipt(body);
 }
 
 function providerVersions(provider: CloudProvider): Record<string, string> {
@@ -293,31 +428,73 @@ function providerVersions(provider: CloudProvider): Record<string, string> {
 	return { hcloud: "1.48.0", helm: "2.14.0" };
 }
 
-/** The streamed log lines for a successful PLAN job. */
-export function planLog(project: ProjectSpec, addCount: number): string[] {
-	return [
-		"$ alethia project plan",
-		"▸ Compiling sections → OpenTofu",
-		`▸ ${project.provider.toUpperCase()} · ${project.region}`,
-		`${addCount} to add · 0 to change · 0 to destroy`,
-		"▸ Estimating cost · Infracost",
-		"▸ Verifying plan · elench",
-		"✓ verify: all controls passed",
-		"✓ Plan complete",
-	];
+/** One phase of a job's log: the runner's phase slug and the lines it printed under it. */
+type LogPhaseLines = readonly ["prepare" | "plan" | "verify" | "apply" | "configure", readonly string[]];
+
+/**
+ * A job's log with the phase markers the runner writes on the SYSTEM stream (`packages/core/jobctl`,
+ * lib/jobs/log-phases.ts): `::phase <slug> <time>` before each phase and `::phase end <time> <outcome>`
+ * last, each phase `stepSeconds` after the one before, from `start`. The Log tab draws its sections
+ * from these; `insertLogs` (builders.ts) writes the marker lines as SYSTEM.
+ */
+export function phasedLog(start: Date, phases: readonly LogPhaseLines[], outcome: "succeeded" | "failed", stepSeconds = 30): string[] {
+	const at = (i: number) => new Date(start.getTime() + i * stepSeconds * 1000).toISOString();
+	const out: string[] = [];
+	phases.forEach(([phase, lines], i) => {
+		out.push(`::phase ${phase} ${at(i)}`, ...lines);
+	});
+	out.push(`::phase end ${at(phases.length)} ${outcome}`);
+	return out;
 }
 
-/** The streamed log lines for a successful DEPLOY job. */
-export function deployLog(project: ProjectSpec): string[] {
+/** The streamed log lines for a successful PLAN job of `project` changing `changeCount` resources, from `start`. */
+export function planLog(project: ProjectSpec, changeCount: number, start: Date): string[] {
+	return phasedLog(
+		start,
+		[
+			["prepare", ["▸ Compiling sections → OpenTofu", `▸ ${project.provider.toUpperCase()} · ${project.region}`]],
+			["plan", [`Plan: ${changeCount} resources to change`, "▸ Estimating cost · Infracost"]],
+			["verify", ["▸ Verifying plan · elench", "✓ Plan complete"]],
+		],
+		"succeeded",
+	);
+}
+
+/** The streamed log lines for a successful DEPLOY job on `runner`, from `start`; `signed` when it sealed a signed receipt. */
+export function deployLog(project: ProjectSpec, runner: string, signed: boolean, start: Date): string[] {
 	const c = project.components;
-	return [
-		"$ alethia project apply",
-		"✓ queued job · runner demo-runner-eu-1",
-		`✓ ${c.cluster.name} · ${c.cluster.version}`,
-		"✓ cni ready · nodes Ready",
-		"✓ helm_release.argocd",
-		"✓ argocd: Applications Healthy + Synced",
-		"✓ evidence receipt sealed · ed25519",
-		"✓ Apply complete",
-	];
+	return phasedLog(
+		start,
+		[
+			["prepare", [`✓ queued job · runner ${runner}`]],
+			["verify", ["▸ Re-checking the plan digest · elench", "✓ Checks passed"]],
+			["apply", [`✓ ${c.cluster.name} · ${c.cluster.version}`, "✓ cni ready · nodes Ready", "✓ helm_release.argocd"]],
+			[
+				"configure",
+				[
+					"✓ argocd: Applications Healthy + Synced",
+					signed ? "✓ evidence receipt sealed · ed25519" : "▸ evidence receipt sealed · not signed (no signing key on this runner)",
+					"✓ Apply complete",
+				],
+			],
+		],
+		"succeeded",
+		120,
+	);
+}
+
+/**
+ * The streamed log lines for a DEPLOY a check stopped before it applied anything, from `start`. The
+ * failure is an `error:` line, which the Log tab's "Go to line" finds (lib/jobs/log-phases.ts).
+ */
+export function stoppedLog(project: ProjectSpec, error: string, start: Date): string[] {
+	return phasedLog(
+		start,
+		[
+			["prepare", ["✓ queued job · runner demo-runner-eu-1", `▸ ${project.provider.toUpperCase()} · ${project.region}`]],
+			["plan", ["Plan: 1 to add, 0 to change, 0 to destroy."]],
+			["verify", ["▸ Verifying plan · elench", `error: ${error}`, "✗ Deploy stopped before apply"]],
+		],
+		"failed",
+	);
 }

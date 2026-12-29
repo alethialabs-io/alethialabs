@@ -43,7 +43,7 @@ import {
 	SHORTCUT_APPROVALS_APPROVE,
 	SHORTCUT_APPROVALS_COPY,
 	SHORTCUT_APPROVALS_DENY,
-	SHORTCUT_APPROVALS_HELP,
+	SHORTCUT_LIST_HELP,
 	SHORTCUT_LIST_NEXT,
 	SHORTCUT_LIST_PREVIOUS,
 } from "@/lib/shortcuts/registry";
@@ -68,7 +68,7 @@ import {
 	normalizeApprovalsQuery,
 } from "./approvals-query";
 import type { LinkCopyHandle } from "./link-copy";
-import { APPROVAL_PANE_MEASURE, APPROVALS_SPLIT, APPROVALS_WIDE_QUERY, WORKSPACE_LIST } from "./layout";
+import { APPROVAL_PANE_MEASURE, APPROVALS_SPLIT, APPROVALS_LIST, APPROVALS_WIDE_QUERY } from "./layout";
 
 /** The minimum height of the inbox's whole-region states, so a state change does not jump the page. */
 const REGION = "min-h-[60vh]";
@@ -211,7 +211,7 @@ export function ApprovalsInbox() {
 	useShortcut(SHORTCUT_APPROVALS_APPROVE, () => decisionRef.current?.approve());
 	useShortcut(SHORTCUT_APPROVALS_DENY, () => decisionRef.current?.deny());
 	useShortcut(SHORTCUT_APPROVALS_COPY, () => copyRef.current?.copy());
-	useShortcut(SHORTCUT_APPROVALS_HELP, () => setKeysOpen(true));
+	useShortcut(SHORTCUT_LIST_HELP, () => setKeysOpen(true));
 
 	const firstPageFailed = list.query.isError && list.query.data === undefined;
 	const refusal = firstPageFailed ? readRefusalOf(list.query.error) : null;
@@ -291,7 +291,7 @@ export function ApprovalsInbox() {
 			</p>
 			<div className={APPROVALS_SPLIT}>
 				{/* The previous rows stay, dimmed, while a new filter's first page loads (lib/query/README.md). */}
-				<div className={cn(WORKSPACE_LIST, selection !== null && "hidden md:block", list.isPlaceholderData && "opacity-60")}>
+				<div className={cn(APPROVALS_LIST, selection !== null && "hidden md:block", list.isPlaceholderData && "opacity-60")}>
 					<ApprovalRail
 						tab={!decides && tab === "mine" ? "others" : tab}
 						decides={decides}

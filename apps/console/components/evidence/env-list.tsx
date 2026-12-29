@@ -8,7 +8,7 @@
 // of buttons; ↑/↓ and j/k move the selection (`aria-current`), Enter selects. Rows are the server's
 // pages (`useKeysetList`), in its order; `ListFooter` pulls the next page.
 
-import { formatDate, formatRelative } from "@repo/format";
+import { formatRecentDate, formatRelative } from "@repo/format";
 import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
@@ -119,8 +119,13 @@ function EnvRow({
 				</span>
 				<span className="min-w-0 flex-1">
 					<span className="flex items-center gap-2">
-						<span className="truncate font-mono text-ui-md text-text-primary">
-							{row.projectName} / {row.environmentName}
+						{/* The project in the body face, the environment in mono, as the mockup sets them. */}
+						<span className="truncate text-ui-md text-text-primary">
+							{row.projectName}
+							{/* The spaces are text nodes of this span (a child's own edges are trimmed when the
+							    name is computed), so the row is named "payments / prod". */}{" "}
+							<span className="text-text-tertiary">/</span>{" "}
+							<span className="font-mono">{row.environmentName}</span>
 						</span>
 						{row.attention ? (
 							<StatusBadge
@@ -166,7 +171,7 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 	// signature first (it outranks drift), then drift, which is said before "never verified" too.
 	if (row.attention === "altered") {
 		// The shown receipt is the apply in force's, else the latest plan's: only the first is "the apply".
-		return <>{live ? t("altered", { day: formatDate(live.at, "date", zone, locale) }) : t("alteredUndated")}</>;
+		return <>{live ? t("altered", { day: formatRecentDate(live.at, "date", undefined, zone, locale) }) : t("alteredUndated")}</>;
 	}
 	if (row.drift && !row.drift.inSync && row.attention !== "stopped") {
 		return <>{t("drifted", { count: row.drift.drifted, when: formatRelative(row.drift.scannedAt, new Date(now), locale) })}</>;
@@ -177,7 +182,7 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 		return (
 			<>
 				{t("stopped", {
-					check: failed ? checkName(failed.id) : "",
+					check: failed ? checkName(failed.id, failed.title) : "",
 					when: formatRelative(v.evaluatedAt, new Date(now), locale),
 				})}
 			</>
@@ -185,7 +190,7 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 	}
 	const parts: string[] = [];
 	if (live) {
-		const day = formatDate(live.at, "date", zone, locale);
+		const day = formatRecentDate(live.at, "date", undefined, zone, locale);
 		// "Matches" only once a drift check has said so; before that it is only what was applied.
 		parts.push(
 			live.receipt.algorithm === "none"
@@ -195,11 +200,11 @@ function RowSentence({ row, now }: { row: EvidenceListRow; now: number }) {
 					: t("appliedSigned", { day }),
 		);
 	} else if (v) {
-		parts.push(t("planChecked", { day: formatDate(v.evaluatedAt, "date", zone, locale) }));
+		parts.push(t("planChecked", { day: formatRecentDate(v.evaluatedAt, "date", undefined, zone, locale) }));
 	}
 	if (!row.drift) parts.push(t("driftNever"));
 	const ending = soonestEnding(row.exceptions);
-	if (ending?.expiry) parts.push(t("withException", { day: formatDate(ending.expiry, "date", zone, locale) }));
+	if (ending?.expiry) parts.push(t("withException", { day: formatRecentDate(ending.expiry, "date", undefined, zone, locale) }));
 	const high = row.security?.scanned ? row.security.critical + row.security.high : 0;
 	if (high > 0) parts.push(t("vulns", { count: high }));
 	return <>{parts.join(", ")}.</>;

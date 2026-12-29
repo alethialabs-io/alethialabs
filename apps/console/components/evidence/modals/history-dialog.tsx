@@ -2,24 +2,35 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The History window (`open=history`, S8, MODALS.md): every successful apply of the environment that
-// sealed a receipt, newest first, keyset-walked like every list. The apply in force is first and says
-// so. Each row says when it ran, who deployed it, whether an approval admitted it, and whether its
-// receipt's signature matches — and opens that receipt in place (the window is replaced, with
-// "‹ History" to come back, R7). The "As of" date bar joins when the as-of reads ship (S9).
+// The History window (`open=history`, S8 + S9, MODALS.md), as the approved mockup draws it: "Show the
+// chain as of" a date over a table of every successful apply that sealed a receipt, newest first,
+// keyset-walked like every list. Each row says when it ran (the one in force says so), what it
+// changed, who deployed it and whether an approval admitted it, and whether the receipt is signed;
+// each opens its receipt in place (the window is replaced, with "‹ History" to come back, R7), and an
+// earlier one shows the chain as it stood that day. Showing a date closes the window onto the page's
+// as-of view (`at=`); "Back to today" clears it.
 
-import { formatDate } from "@repo/format";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
+import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/table";
 import { useTranslations } from "next-intl";
+import { useId } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useDisplayZone } from "@/components/time/relative-time";
 import { ListFooter } from "@/components/list/list-footer";
+import { dayIn, isDay } from "@/lib/evidence/as-of";
 import type { EvidenceApplyRow } from "@/lib/queries/evidence-history";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { useEvidenceHistory } from "@/lib/query/use-evidence-history";
-import { EvidenceDialog, EvidenceDialogBody, EvidenceDialogHeader } from "./evidence-dialog";
+import { useCountsText } from "../chain/chain-words";
+import { EvidenceDialog, EvidenceDialogBody, EvidenceDialogFooter, EvidenceDialogHeader } from "./evidence-dialog";
+import { FIELD_LABEL } from "./exception-parts";
 import { receiptStatement } from "./receipt-dialog";
 import { WindowEmpty, WindowError } from "./window-states";
 
@@ -27,27 +38,65 @@ import { WindowEmpty, WindowError } from "./window-states";
 export function HistoryDialog({
 	row,
 	scope,
+	at,
+	now,
+	onAsOf,
 	onClose,
 	onOpenReceipt,
 }: {
 	row: EvidenceListRow;
 	scope: string;
+	/** The day the page shows the chain as of, if any (`at=`). */
+	at: string | null;
+	/** The page's clock (the list read's instant), for "today". */
+	now: number;
+	/** Shows the chain as of a day (closing this window), or back to today (null). */
+	onAsOf: (day: string | null) => void;
 	onClose: () => void;
 	/** Opens one apply's receipt, replacing this window. */
 	onOpenReceipt: (jobId: string) => void;
 }) {
 	const t = useTranslations("evidence.historyWindow");
 	const locale = useFormatLocale();
+	const zone = useDisplayZone();
 	const list = useEvidenceHistory(row.environmentId, true);
+	const dateId = useId();
+	const helpId = useId();
+	const today = dayIn(now, zone);
+	const form = useForm<{ day: string }>({
+		resolver: zodResolver(z.object({ day: z.string().refine(isDay, t("dayRequired")) })),
+		defaultValues: { day: at ?? "" },
+	});
+	const day = useWatch({ control: form.control, name: "day" });
 
 	return (
-		<EvidenceDialog onClose={onClose}>
-			<EvidenceDialogHeader provider={row.provider} title={t("title")} scope={scope} />
-			<EvidenceDialogBody>
+		<EvidenceDialog size="lg" onClose={onClose}>
+			<EvidenceDialogHeader provider={row.provider} title={t("title")} scope={t("scope", { scope })} />
+			<EvidenceDialogBody className="space-y-5">
+				<form noValidate className="space-y-1.5" onSubmit={form.handleSubmit((v) => onAsOf(v.day))}>
+					<label htmlFor={dateId} className={FIELD_LABEL}>
+						{t("asOfLabel")}
+					</label>
+					<div className="flex flex-wrap items-center gap-2">
+						<Input id={dateId} type="date" className="w-44" max={today} aria-describedby={helpId} {...form.register("day")} />
+						<Button type="submit" variant="outline" size="sm" disabled={!isDay(day)}>
+							{t("showChain")}
+						</Button>
+						{at ? (
+							<Button type="button" variant="ghost" size="sm" onClick={() => onAsOf(null)}>
+								{t("backToToday")}
+							</Button>
+						) : null}
+					</div>
+					<p id={helpId} className="text-ui-xs text-text-tertiary">
+						{t("asOfHelp")}
+					</p>
+				</form>
+
 				{list.isPending ? (
 					<div className="space-y-2" aria-busy="true" aria-label={t("loading")}>
 						{[0, 1, 2].map((i) => (
-							<Skeleton key={i} className="h-[60px] w-full rounded-md" />
+							<Skeleton key={i} className="h-12 w-full rounded-md" />
 						))}
 					</div>
 				) : list.query.isError && list.rows.length === 0 ? (
@@ -56,63 +105,107 @@ export function HistoryDialog({
 					<WindowEmpty title={t("emptyTitle")} description={t("emptyDescription")} />
 				) : (
 					<div>
-						<ul className="divide-y divide-border rounded-md border border-border">
-							{list.rows.map((apply, i) => (
-								<ApplyRow
-									key={apply.id}
-									apply={apply}
-									inForce={i === 0}
-									locale={locale}
-									onOpenReceipt={() => onOpenReceipt(apply.jobId)}
-								/>
-							))}
-						</ul>
+						<Table>
+							<TableHeader>
+								<TableRow>
+									<TableHead>{t("col.applied")}</TableHead>
+									<TableHead>{t("col.ran")}</TableHead>
+									<TableHead>{t("col.by")}</TableHead>
+									<TableHead>{t("col.receipt")}</TableHead>
+									<TableHead>
+										<span className="sr-only">{t("col.actions")}</span>
+									</TableHead>
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{list.rows.map((apply, i) => (
+									<ApplyRow
+										key={apply.id}
+										apply={apply}
+										inForce={i === 0}
+										locale={locale}
+										zone={zone}
+										onOpenReceipt={() => onOpenReceipt(apply.jobId)}
+										onShowChain={() => onAsOf(dayIn(apply.at, zone))}
+									/>
+								))}
+							</TableBody>
+						</Table>
 						<div className="mt-3">
 							<ListFooter list={list} />
 						</div>
 					</div>
 				)}
 			</EvidenceDialogBody>
+			<EvidenceDialogFooter>
+				<Button variant="ghost" onClick={onClose}>
+					{t("close")}
+				</Button>
+			</EvidenceDialogFooter>
 		</EvidenceDialog>
 	);
 }
 
-/** One apply: when, what ran, by whom, the approval, the signature — and its receipt. */
+/** One apply: when, what it changed, by whom and the approval, whether it is signed — and its receipt. */
 function ApplyRow({
 	apply,
 	inForce,
 	locale,
+	zone,
 	onOpenReceipt,
+	onShowChain,
 }: {
 	apply: EvidenceApplyRow;
 	inForce: boolean;
 	locale: ReturnType<typeof useFormatLocale>;
+	zone: string | undefined;
 	onOpenReceipt: () => void;
+	onShowChain: () => void;
 }) {
 	const t = useTranslations("evidence.historyWindow");
-	const zone = useDisplayZone();
+	const countsText = useCountsText();
 	const statement = receiptStatement(apply.receipt, apply.signature);
+	// An apply that went through on a sealed exception is "excepted", never "checks failed" (SPEC §2.4).
+	const excepted = Boolean(apply.receipt.receipt.exception) && apply.verdict === "fail";
+	const ran = apply.counts ? countsText(apply.counts) : excepted ? t("verdictExcepted") : t(`verdict.${apply.verdict}`);
 	const approval = apply.approval
 		? apply.approval.approvedBy
 			? t("approvedBy", { name: apply.approval.approvedBy })
 			: t("approvedSomeone")
 		: t("noApproval");
-	const signed =
-		statement === "unsigned" ? t("notSigned") : statement === "altered" ? t("altered") : t("signedMatches");
 	return (
-		<li data-list-item className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-			<div className="min-w-0 flex-1">
-				<p className="flex items-center gap-2 text-ui-md text-text-primary">
-					{formatDate(apply.at, "datetime", zone, locale)}
-					{inForce ? <StatusBadge status="in-force" tier="active" label={t("inForce")} /> : null}
-				</p>
-				<p className="mt-0.5 text-ui-sm text-text-secondary">
-					{[apply.by ? t("deployedBy", { name: apply.by }) : t("deployedSomeone"), approval, t(`verdict.${apply.verdict}`), signed].join(" · ")}
-				</p>
-			</div>
-			<Button variant="outline" size="sm" onClick={onOpenReceipt}>
-				{t("receipt")}
-			</Button>
-		</li>
+		<TableRow data-list-item>
+			<TableCell className="align-top">
+				<span className="font-mono text-ui-sm text-text-primary">{formatRecentDate(apply.at, "datetime", undefined, zone, locale)}</span>
+				{inForce ? <span className="mt-0.5 block text-ui-xs text-text-tertiary">{t("inForce")}</span> : null}
+			</TableCell>
+			<TableCell className="align-top text-ui-sm text-text-primary">
+				{ran}
+				{excepted && apply.counts ? <span className="mt-0.5 block text-ui-xs text-text-tertiary">{t("verdictExcepted")}</span> : null}
+			</TableCell>
+			<TableCell className="align-top text-ui-sm text-text-primary">
+				{apply.by ?? t("removedAccount")}
+				<span className="mt-0.5 block text-ui-xs text-text-tertiary">{approval}</span>
+			</TableCell>
+			<TableCell className="align-top text-ui-sm">
+				{statement === "unsigned" ? (
+					<StatusBadge status="unsigned" tier="idle" label={t("notSigned")} />
+				) : statement === "altered" ? (
+					<StatusBadge status="altered" tier="failed" label={t("altered")} />
+				) : (
+					<span className="text-text-secondary">{t("signed")}</span>
+				)}
+			</TableCell>
+			<TableCell className="align-top text-right whitespace-nowrap">
+				<Button variant="ghost" size="xs" onClick={onOpenReceipt}>
+					{t("receipt")}
+				</Button>
+				{inForce ? null : (
+					<Button variant="ghost" size="xs" onClick={onShowChain}>
+						{t("showChain")}
+					</Button>
+				)}
+			</TableCell>
+		</TableRow>
 	);
 }
