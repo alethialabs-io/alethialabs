@@ -44,3 +44,11 @@ export const WORKSPACE_CARD_MARGIN = "mx-4 mb-4 lg:mx-7 lg:mb-5";
 
 /** The list's column inside the card: 372px at 1440, 300px at 1024 (the mockup's `.ws` grid). */
 export const WORKSPACE_LIST_WIDTH = "w-full md:w-[300px] xl:w-[372px]";
+
+/**
+ * The Jobs toolbar's search, 220px below 1440 and the shared 260px from there: the approved mockup
+ * narrows its `.search` in its narrower frames, and at a true 1280 the full-width search plus five
+ * facets, the range and the keyboard button came out a few pixels over one row (re-audit 2). Passed
+ * to both the toolbar and its skeleton, so the skeleton cannot drift from it.
+ */
+export const JOBS_TOOLBAR = "sm:max-[1439px]:[&>[data-slot=filter-search]]:w-55 sm:max-[1439px]:[&>[data-part=search]]:w-55";

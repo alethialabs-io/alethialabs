@@ -15,7 +15,7 @@ import { openingTab } from "@/components/jobs/workspace/pane-model";
 import { usePaneOpening } from "@/components/jobs/workspace/pane-opening";
 import { PaneSkeleton } from "@/components/jobs/workspace/pane-skeleton";
 import { asWorkspaceTab } from "@/components/jobs/workspace/use-workspace-params";
-import { JOB_VIEWPORT_HEIGHT, WORKSPACE_CARD_MARGIN, WORKSPACE_INSET_TOP, WORKSPACE_INSET_X, WORKSPACE_LIST_WIDTH } from "@/components/jobs/workspace/layout";
+import { JOB_VIEWPORT_HEIGHT, JOBS_TOOLBAR, WORKSPACE_CARD_MARGIN, WORKSPACE_INSET_TOP, WORKSPACE_INSET_X, WORKSPACE_LIST_WIDTH } from "@/components/jobs/workspace/layout";
 
 /** How many row placeholders the skeleton draws: a screenful. */
 const LIST_SKELETON_ROWS = 11;
@@ -66,7 +66,7 @@ export function JobsListSkeleton({ showProject = true }: { showProject?: boolean
 			data-slot="jobs-list-skeleton"
 		>
 			<div className={cn("shrink-0 pb-3", WORKSPACE_INSET_X, WORKSPACE_INSET_TOP)}>
-				<ListToolbarSkeleton facets={showProject ? 5 : 4} dateRange={1} actions={1} />
+				<ListToolbarSkeleton className={JOBS_TOOLBAR} facets={showProject ? 5 : 4} dateRange={1} actions={1} />
 			</div>
 			<div className={cn("flex min-h-0 flex-1 overflow-hidden rounded-lg border bg-surface", WORKSPACE_CARD_MARGIN)}>
 				<div className={cn("shrink-0 overflow-hidden border-r border-border/40", WORKSPACE_LIST_WIDTH)}>

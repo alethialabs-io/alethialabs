@@ -29,7 +29,7 @@ import { JobList } from "@/components/jobs/workspace/job-list";
 import { JobPane } from "@/components/jobs/workspace/job-pane";
 import { JobsKeyHints, JobsKeys } from "@/components/jobs/workspace/jobs-keys";
 import { patchWorkspaceParams, useWorkspaceParams, type WorkspaceConfirm } from "@/components/jobs/workspace/use-workspace-params";
-import { JOB_VIEWPORT_HEIGHT, WORKSPACE_CARD_MARGIN, WORKSPACE_INSET_TOP, WORKSPACE_INSET_X, WORKSPACE_LIST_WIDTH } from "@/components/jobs/workspace/layout";
+import { JOB_VIEWPORT_HEIGHT, JOBS_TOOLBAR, WORKSPACE_CARD_MARGIN, WORKSPACE_INSET_TOP, WORKSPACE_INSET_X, WORKSPACE_LIST_WIDTH } from "@/components/jobs/workspace/layout";
 import { ListFooter } from "@/components/list/list-footer";
 import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { JobsRangeControls, jobsToolbarFacets } from "@/components/jobs/jobs-facets";
@@ -262,6 +262,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 					{!focus && (
 					<div className={cn("shrink-0 pb-3", WORKSPACE_INSET_X, WORKSPACE_INSET_TOP)}>
 					<ListToolbar
+						className={JOBS_TOOLBAR}
 						search={{
 							value: filters.search,
 							onChange: (v) => set("search", v),
