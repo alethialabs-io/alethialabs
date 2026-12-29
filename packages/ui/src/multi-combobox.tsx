@@ -111,7 +111,10 @@ export function MultiCombobox({
     <div className="relative">
       <div
         className={cn(
-          "flex h-8 w-40 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs transition-colors focus-within:border-text-primary",
+          // The same box as the facet triggers it sits beside in a filter bar (an outline `sm`
+          // Button: square, input fill, 13px medium), so one filter does not read as a different
+          // control from its neighbours (fidelity re-audit 2026-12-29, R4).
+          "flex h-8 w-40 items-center gap-1.5 rounded-none border border-input bg-input-fill px-2.5 text-ui-md font-medium shadow-xs transition-colors focus-within:border-text-primary",
           className,
         )}
       >
