@@ -718,6 +718,7 @@ function Verdict({
 	typicalSeconds,
 	active,
 	onGoToLine,
+	onReplan,
 }: {
 	job: JobDetailRow;
 	org: string;
