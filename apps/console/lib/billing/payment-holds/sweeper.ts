@@ -342,6 +342,11 @@ async function raiseAgeAlert(lease: PurchaseLease, hold: PaymentHoldRow, deps: S
 export const LINK_REFUSED_ORG_HAS_PLAN = sentence("linkRefusedOrgHasPlan");
 /** Appended to `LINK_REFUSED_ORG_HAS_PLAN` only when the alert behind it reached a channel (I8). */
 export const LINK_REFUSED_ALERTED = " " + sentence("raisedWithSupport");
+/**
+ * The link reached a subscription on a Price the console cannot place (`unplaced`, lib/billing/sync.ts):
+ * the payment went through, and no plan was written.
+ */
+export const LINK_PRICE_UNPLACED = sentence("linkPriceUnplaced");
 
 /** How long a `needs_operator` hold the link opens waits before the sweeper looks at it again (§3.1). */
 const OPERATOR_CHECK_MS = 24 * 60 * 60_000;
@@ -444,7 +449,23 @@ export async function linkSetupToOrg(input: {
 
 	// An "ignored" sync beside a row naming X itself is #5549's rank guard keeping a later state (C76),
 	// and X is linked.
-	if ((await syncSubscriptionToBilling(linked)) === "ignored") {
+	const synced = await syncSubscriptionToBilling(linked);
+	if (synced === "unplaced") {
+		// X is live on a Price the console cannot place, so the sync wrote no plan (and alerted once, naming the
+		// price). Marking the setup linked would record a team that holds nothing of what was paid for, so it
+		// is NOT marked: the setup stays open for a person, as it does after an unheld refusal, and the
+		// operator is told about this link. X's metadata already names the org, so once the price is tagged,
+		// `billing:resync` writes the plan; the open setup is then the operator's to finish.
+		await alertPaymentNeedsSupport({
+			subscriptionId: sub.id,
+			customerId,
+			paymentIntentId: null,
+			context: "link_refused",
+			detail: `the link to team ${orgId} wrote no plan: the subscription is live on a Stripe price the console cannot place, so the setup stays open. Tag the price (stripe:setup --apply), run billing:resync ${sub.id}, then finish or close the setup by hand.`,
+		});
+		return { kind: "refused", clause: LINK_PRICE_UNPLACED, hold: null };
+	}
+	if (synced === "ignored") {
 		const after = await getOrgBilling(orgId);
 		if (namesOtherLivePlan(after, sub.id)) {
 			return refuseBesideLivePlan({
