@@ -137,7 +137,8 @@ async function describeOrg(
 		blocked,
 		currency,
 		priceCents: planUnitAmountCents("pro", currency),
-		payer: declaredPayer(billing),
+		// Only to its owner, the one person who can buy: a member's browser has no use for them.
+		payer: row.role === "owner" ? declaredPayer(billing) : null,
 	};
 }
 
