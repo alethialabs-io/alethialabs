@@ -103,20 +103,24 @@ describe("signReceipt", () => {
 });
 
 describe("a seeded plan's cost", () => {
-	it("prices only the changes that move the bill, and the rows add up to the change and the total", () => {
+	it("prices the creates as the plan's change, gives a changed resource its existing cost, and sums to the total", () => {
 		const env = PROJECTS.flatMap((p) => p.environments).find((e) => e.monthlyCost === 96) ?? PROJECTS[0].environments[0];
-		const changes = planChanges("hetzner", env);
-		const cost = parseCostBreakdown(costBreakdown(96, changes, 18));
-		const changed = new Set(changes.map((c) => c.address));
-		const rows = cost.resources.filter((r) => changed.has(r.name));
-		// One server is created; the firewall update and the load-balancer target cost nothing.
-		expect(rows.map((r) => [r.name, r.monthlyCost])).toEqual([["hcloud_server.worker[2]", 18]]);
-		expect(cost.resources.reduce((s, r) => s + (r.monthlyCost ?? 0), 0)).toBe(96);
+		const changes = planChanges("aws", env);
+		const cost = parseCostBreakdown(costBreakdown(612, changes, 18));
+		const byName = new Map(cost.resources.map((r) => [r.name, r.monthlyCost]));
+		const creates = changes.filter((c) => c.change.actions.join() === "create").map((c) => c.address);
+		// No create in this plan bears cost, so the creates share the change between them.
+		expect(creates.reduce((s, a) => s + (byName.get(a) ?? 0), 0)).toBeCloseTo(18);
+		// The node group and the cache are updated: each carries what it costs, not a share of the change.
+		expect(byName.get("aws_eks_node_group.default")).toBeGreaterThan(18);
+		expect(cost.resources.reduce((s, r) => s + (r.monthlyCost ?? 0), 0)).toBeCloseTo(612);
 	});
 
-	it("puts no line on a plan that does not change the bill", () => {
-		const cost = parseCostBreakdown(costBreakdown(214, planChanges("gcp", PROJECTS[0].environments[0]), 0));
-		expect(cost.resources.map((r) => r.name)).toEqual(["(resources this plan does not change)"]);
+	it("prices a created server alone when the rest of the plan costs nothing", () => {
+		const cost = parseCostBreakdown(costBreakdown(96, planChanges("hetzner", PROJECTS[0].environments[0]), 18));
+		expect(cost.resources.find((r) => r.name === "hcloud_server.worker[2]")?.monthlyCost).toBe(18);
+		expect(cost.resources.find((r) => r.name.startsWith("hcloud_firewall"))).toBeUndefined();
+		expect(cost.resources.reduce((s, r) => s + (r.monthlyCost ?? 0), 0)).toBeCloseTo(96);
 	});
 });
 

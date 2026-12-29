@@ -14,6 +14,7 @@
 
 import { getTableName, type Table } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { agentAppFor } from "@/lib/agents/catalog";
 import { changeDigest } from "@/lib/approvals/access-change/change";
 import type { Db } from "@/lib/db";
 import { seedApprovals } from "@/lib/seed/approvals";
@@ -105,6 +106,9 @@ describe("the demo seed's approvals", () => {
 		const { rows, id, updated } = await run();
 		const approvals = rows("apply_approvals");
 		expect(new Set(approvals.map((a) => a.requester_credential))).toEqual(new Set(["agent_oauth", "cli_session", "service_token"]));
+		// Every agent that asks is one the agent catalogue knows, so Approvals draws its mark.
+		const agents = approvals.filter((a) => a.requester_credential === "agent_oauth").map((a) => String(a.requester_credential_ref));
+		expect(new Set(agents.map((ref) => agentAppFor(ref)?.slug))).toEqual(new Set(["claude-code", "cursor"]));
 		expect(approvals.map((a) => a.status).filter(Boolean).sort()).toEqual(["consumed", "consumed", "consumed", "expired", "rejected"]);
 		expect(approvals.find((a) => a.status === "rejected")?.decision_reason).toEqual(expect.any(String));
 		// Every consumed approval is bound to the deploy that used them, so Evidence's Approved link and

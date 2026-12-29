@@ -307,19 +307,21 @@ const COST_BEARING = new Set([
 
 /**
  * A plan's monthly cost in the shape Infracost stores it (decimal strings; lib/plan/parse-cost.ts):
- * the total, the change against the last apply (`delta`), and one breakdown line per resource whose
- * change moves the bill, named by its address, so the Jobs page's Changes tab prices those rows.
+ * the total, the change against the last apply (`delta`), and one breakdown line per resource, named
+ * by its address, so the Jobs page's Changes tab prices each row.
  *
- * The rows must add up to what the page says the plan changes: the change rows carry the delta,
- * split across the cost-bearing resources the plan creates or changes (a firewall rule or an alarm
- * costs nothing, so it carries no line), and one line for everything the plan leaves alone carries
- * the rest, so the lines also sum to the total.
+ * Each line is what that resource costs a month, as Infracost writes it, and the lines sum to the
+ * total. What the plan CREATES is all new money, so the creates share the delta (the page shows those
+ * as "+$X/mo", and they add up to the plan's change). A cost-bearing resource the plan updates or
+ * replaces carries its existing monthly cost; a firewall rule or an alarm costs nothing and carries no
+ * line. One line for everything the plan leaves alone carries the rest.
  */
 export function costBreakdown(monthly: number, changes: readonly ResourceChange[] = [], delta = 18): Record<string, unknown> {
-	const kept = changes.filter((c) => !c.change.actions.includes("delete") || c.change.actions.includes("create"));
-	const bearing = kept.filter((c) => COST_BEARING.has(c.type));
-	const priced = delta > 0 ? (bearing.length > 0 ? bearing : kept) : [];
-	const share = priced.length > 0 ? cents(delta / priced.length) : 0;
+	const isCreate = (c: ResourceChange) => c.change.actions.length === 1 && c.change.actions[0] === "create";
+	const creates = changes.filter(isCreate);
+	const bearingCreates = creates.filter((c) => COST_BEARING.has(c.type));
+	const newMoney = delta > 0 ? (bearingCreates.length > 0 ? bearingCreates : creates) : [];
+	const share = newMoney.length > 0 ? cents(delta / newMoney.length) : 0;
 	/** A breakdown line of `amount` a month. */
 	const line = (name: string, resourceType: string, amount: number) => ({
 		name,
@@ -328,8 +330,17 @@ export function costBreakdown(monthly: number, changes: readonly ResourceChange[
 		hourlyCost: String(cents(amount / 730)),
 		subresources: [],
 	});
-	const resources = priced.map((c, i) => line(c.address, c.type, i === priced.length - 1 ? cents(delta - share * (priced.length - 1)) : share));
-	const rest = cents(monthly - (priced.length > 0 ? delta : 0));
+	const resources = newMoney.map((c, i) => line(c.address, c.type, i === newMoney.length - 1 ? cents(delta - share * (newMoney.length - 1)) : share));
+	// What the environment cost before this plan's creates, shared out: a quarter of it to each
+	// cost-bearing resource the plan changes (at most half in all), the rest to the unchanged line.
+	let rest = cents(monthly - (newMoney.length > 0 ? delta : 0));
+	const changed = changes.filter((c) => !isCreate(c) && !(c.change.actions.length === 1 && c.change.actions[0] === "delete") && COST_BEARING.has(c.type));
+	const each = changed.length > 0 ? cents(Math.min(rest / 4, rest / 2 / changed.length)) : 0;
+	for (const c of changed) {
+		if (each <= 0) break;
+		resources.push(line(c.address, c.type, each));
+		rest = cents(rest - each);
+	}
 	if (rest > 0) resources.push(line("(resources this plan does not change)", "unchanged", rest));
 	return {
 		currency: "USD",
