@@ -58,6 +58,16 @@ vi.mock("@/lib/query/use-runners-query", () => ({
 import { projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import { PANE_JOB_ID as JOB_ID, paneJob, renderJobPane } from "./pane-harness";
+
+/**
+ * The header's Re-plan. A failed job's verdict repeats it beside Go to line N (the approved mockup's
+ * `.verdict2`), and the header's comes first in the document.
+ */
+function headerReplan(): HTMLElement {
+	const [first] = screen.getAllByRole("button", { name: "Re-plan" });
+	if (!first) throw new Error("no Re-plan button");
+	return first;
+}
 const NO_ACCOUNT = "Connect a cloud account for this project before deploying.";
 
 /** A finished PLAN of an environment: the state in which the pane offers Deploy. */
@@ -216,7 +226,7 @@ describe("Job pane — Re-plan", () => {
 		const user = userEvent.setup();
 		renderPage(FAILED_PLAN);
 
-		await user.click(screen.getByRole("button", { name: "Re-plan" }));
+		await user.click(headerReplan());
 
 		// The click alone reaches nothing: the confirmation stands between it and the action.
 		expect(rerunJob).not.toHaveBeenCalled();
@@ -235,7 +245,7 @@ describe("Job pane — Re-plan", () => {
 		const user = userEvent.setup();
 		const { onQueued } = renderPage(FAILED_PLAN);
 
-		await user.click(screen.getByRole("button", { name: "Re-plan" }));
+		await user.click(headerReplan());
 		const dialog = await screen.findByRole("alertdialog");
 		await user.click(within(dialog).getByRole("button", { name: "Re-plan" }));
 
@@ -248,7 +258,7 @@ describe("Job pane — Re-plan", () => {
 		const user = userEvent.setup();
 		renderJobPane(FAILED_PLAN, { designSince: { writes: 2, last_at: new Date(Date.now() - 3_600_000).toISOString() } });
 
-		await user.click(screen.getByRole("button", { name: "Re-plan" }));
+		await user.click(headerReplan());
 		const facts = within(await screen.findByRole("alertdialog")).getByRole("region", { name: "What the new plan uses" });
 		expect(facts).toHaveTextContent("Saved 2 times since this job");
 		expect(facts).toHaveTextContent("Any available runner");

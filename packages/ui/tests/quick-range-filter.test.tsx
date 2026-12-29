@@ -88,4 +88,13 @@ describe("QuickRangeFilter", () => {
 		expect(onChange).not.toHaveBeenCalled();
 		expect(screen.getByText(/Try "10d"/)).toBeInTheDocument();
 	});
+	it("draws its trigger as a facet trigger: 13px, secondary ink, no leading icon", () => {
+		render(<QuickRangeFilter label="Last 12 months" value={presetRange("7d")} onChange={vi.fn()} />);
+		const trigger = screen.getByRole("button", { name: /last 12 months/i });
+		expect(trigger).toHaveAttribute("data-range-trigger");
+		expect(trigger.className).toContain("text-ui-md");
+		expect(trigger.className).toContain("text-text-secondary");
+		// Only the chevron: the clock that made it wider than the facets is gone.
+		expect(trigger.querySelectorAll("svg")).toHaveLength(1);
+	});
 });

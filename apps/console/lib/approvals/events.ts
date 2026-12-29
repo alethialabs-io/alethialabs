@@ -17,6 +17,7 @@
 
 import { and, eq, ne } from "drizzle-orm";
 import { applyApprovals, jobs } from "@/lib/db/schema";
+import { readPlanCostTotals } from "@/lib/plan/plan-cost";
 import { parseCostBreakdown } from "@/lib/plan/parse-cost";
 import type { ApprovalDetail, PlanCounts } from "@/lib/queries/approvals";
 import type { Executor } from "./binding";
@@ -38,6 +39,8 @@ export type ApprovalEvent =
 			warnings: number;
 			failures: number;
 			monthly: number | null;
+			/** The signed monthly change the plan makes; null when the breakdown states none. */
+			diff: number | null;
 			currency: string;
 	  }
 	/** A newer plan, design or state voided it. `byId` is the request that replaced it, when there is one. */
@@ -83,6 +86,8 @@ export interface ApprovalEventFacts {
 		destroy: boolean;
 		verify: { verdict: "pass" | "warn" | "fail" | "not_evaluable"; controls: number; warnings: number; failures: number } | null;
 		monthly: number | null;
+		/** The signed monthly change the plan makes; null when not stated. */
+		diff: number | null;
 		currency: string;
 	} | null;
 }
@@ -120,7 +125,7 @@ export function assembleApprovalEvents(approval: ApprovalDetail, facts: Approval
 			destroy: facts.plan.destroy,
 		});
 		if (approval.operation === "deploy" && facts.plan.verify) {
-			events.push({ kind: "verified", at: facts.plan.completedAt, ...facts.plan.verify, monthly: facts.plan.monthly, currency: facts.plan.currency });
+			events.push({ kind: "verified", at: facts.plan.completedAt, ...facts.plan.verify, monthly: facts.plan.monthly, diff: facts.plan.diff, currency: facts.plan.currency });
 		}
 	}
 	switch (approval.status) {
@@ -190,15 +195,15 @@ function verifyOf(meta: unknown): NonNullable<ApprovalEventFacts["plan"]>["verif
 }
 
 /** The monthly cost of a plan job's metadata; null when it has none, or none that parses. */
-function costOf(meta: unknown): { monthly: number | null; currency: string } {
-	if (typeof meta !== "object" || meta === null || !("cost_breakdown" in meta)) return { monthly: null, currency: "USD" };
+function costOf(meta: unknown): { monthly: number | null; diff: number | null; currency: string } {
+	if (typeof meta !== "object" || meta === null || !("cost_breakdown" in meta)) return { monthly: null, diff: null, currency: "USD" };
 	const raw = meta.cost_breakdown;
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { monthly: null, currency: "USD" };
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { monthly: null, diff: null, currency: "USD" };
 	try {
 		const cost = parseCostBreakdown(Object.fromEntries(Object.entries(raw)));
-		return { monthly: cost.totalMonthlyCost, currency: cost.currency };
+		return { monthly: cost.totalMonthlyCost, diff: readPlanCostTotals(raw)?.diffMonthly ?? null, currency: cost.currency };
 	} catch {
-		return { monthly: null, currency: "USD" };
+		return { monthly: null, diff: null, currency: "USD" };
 	}
 }
 

@@ -393,6 +393,9 @@ export function OpenNow({
 										<li key={a.id} data-list-item className="flex items-center gap-3 px-3 py-2 text-ui-sm">
 											<StatusBadge status={a.severity} tier={SEVERITY_TIER[a.severity]} showLabel={false} />
 											<span className="font-medium">{headlineOf(a).name}</span>
+											{headlineOf(a).detail ? (
+												<span className="truncate text-text-secondary">{headlineOf(a).detail}</span>
+											) : null}
 											<Where alert={a} />
 											<span className="ml-auto text-muted-foreground">
 												{t(`resolvedReason.${resolvedReasonKey(a.resolvedReason)}`)}
@@ -435,17 +438,6 @@ function Where({ alert }: { alert: OpenAlertRow }) {
 	);
 }
 
-/** The signals whose detail is structured (`OpenAlertRow.subject`): their stored title is never shown beside the name. */
-const STRUCTURED_SUBJECT: ReadonlySet<string> = new Set([
-	"system.deploy.failed",
-	"system.destroy.failed",
-	"system.plan.failed",
-	"system.project.orphan_risk",
-	"system.job.waiting_for_runner",
-	"system.project.drift",
-	"system.runner.offline",
-]);
-
 /**
  * An alert's name and its detail (alerts final design row: "**Deploy failed**  Job 7f3c1e2a"): the
  * signal's catalogue name, then what it is about. An alert whose signal has no structured detail
@@ -459,7 +451,9 @@ export function useAlertHeadline(): (a: OpenAlertRow) => { name: string; detail:
 		const name = sig ? tm(`signal.${sig.id}`) : a.title;
 		const subject = subjectText(a.subject);
 		const where = a.projectName ? (a.environmentName ? `${a.projectName} / ${a.environmentName}` : a.projectName) : null;
-		const detail = subject ?? (!STRUCTURED_SUBJECT.has(a.signal) && sig ? titleDetail(a.title, name, where) : null);
+		// The structured subject ("Job 7f3c1e2a") when the alert carries one; otherwise what its own
+		// title adds, never the name or the where line again.
+		const detail = subject ?? (sig ? titleDetail(a.title, name, where) : null);
 		return { name, detail };
 	};
 }

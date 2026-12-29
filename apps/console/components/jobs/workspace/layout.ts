@@ -31,3 +31,28 @@ export const JOB_VIEWPORT_HEIGHT = "h-[calc(100dvh-53px)]";
  * place whatever the stream is doing.
  */
 export const JOB_LOG_STRIP = "flex h-9 shrink-0 items-center justify-between gap-4 border-b border-border/40 px-5";
+
+/**
+ * The workspace's own insets inside its full-bleed frame (the approved mockup's `.ws-host`: 20px 28px,
+ * 16px at 1024 and below): the toolbar and the card sit this far from the sidebar and the topbar.
+ */
+export const WORKSPACE_INSET_X = "px-4 lg:px-7";
+/** The inset above the first thing in the workspace: the toolbar, or the card on the page route. */
+export const WORKSPACE_INSET_TOP = "pt-4 lg:pt-5";
+/** The card's margins: the side insets, and the bottom one. */
+export const WORKSPACE_CARD_MARGIN = "mx-4 mb-4 lg:mx-7 lg:mb-5";
+
+/** The list's column inside the card: 372px at 1440, 300px at 1024 (the mockup's `.ws` grid). */
+export const WORKSPACE_LIST_WIDTH = "w-full md:w-[300px] xl:w-[372px]";
+
+/**
+ * The Jobs toolbar's search below 1440: 232px with its "/" hint hidden (the shortcut still works and the
+ * empty pane names it), so the whole placeholder "Search jobs, projects, errors…" still fits, and the
+ * search plus five facets, the range and the keyboard button hold one row at a true 1280 (re-audit 2
+ * and 3; the approved mockup also narrows its `.search` in its narrower frames). From 1440 the shared
+ * 260px. Passed to both the toolbar and its skeleton, so the skeleton cannot drift from it; the
+ * skeleton's action is drawn at the keyboard button's 32px, not a facet's 96px, or the skeleton
+ * wraps a row the page does not (B2).
+ */
+export const JOBS_TOOLBAR =
+	"sm:max-[1439px]:[&>[data-slot=filter-search]]:w-58 sm:max-[1439px]:[&>[data-part=search]]:w-58 max-[1439px]:[&_[data-slot=filter-search-hint]]:hidden [&_[data-part=action]]:w-8";

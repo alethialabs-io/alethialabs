@@ -33,7 +33,7 @@ import { notify } from "@repo/ui/notify";
 import { cn } from "@repo/ui/utils";
 import { LogIn } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { useSecondsClock } from "@/components/jobs/columns";
 import { dateLocaleFor } from "@/i18n/locales";
 import { DECIDER_SESSION_MAX_AGE_MS } from "@/lib/approvals/session-age";
@@ -124,7 +124,18 @@ export function useSignInAge(freshUntil: string | null | undefined): { stale: bo
 }
 
 /** The footer when the sign-in is too old, known before the click: why, and one button. */
-export function ReauthCallout({ signedInAt, onSignIn, stacked = false }: { signedInAt: string | null; onSignIn: () => void; stacked?: boolean }) {
+export function ReauthCallout({
+	signedInAt,
+	onSignIn,
+	stacked = false,
+	timeLeft,
+}: {
+	signedInAt: string | null;
+	onSignIn: () => void;
+	stacked?: boolean;
+	/** What is left of the request's window, kept at the start of the footer row as the decision bar keeps it (fidelity audit APR-12). */
+	timeLeft?: ReactNode;
+}) {
 	const t = useTranslations("approvals.reauth");
 	const dateLocale = dateLocaleFor(useLocale());
 	const zone = useDisplayZone();
@@ -138,18 +149,21 @@ export function ReauthCallout({ signedInAt, onSignIn, stacked = false }: { signe
 					{signedInAt ? t("bodyAt", { at: formatDate(signedInAt, "datetime", zone, dateLocale) }) : t("body")}
 				</AlertDescription>
 			</Alert>
-			<Button
-				size="lg"
-				className={cn(stacked && "w-full")}
-				pending={leaving}
-				onClick={() => {
-					setLeaving(true);
-					onSignIn();
-				}}
-			>
-				<LogIn aria-hidden />
-				{t("signIn")}
-			</Button>
+			<div className={cn("flex gap-2", stacked ? "flex-col" : "items-center")}>
+				{stacked ? timeLeft : <span className="mr-auto">{timeLeft}</span>}
+				<Button
+					size="lg"
+					className={cn(stacked && "w-full")}
+					pending={leaving}
+					onClick={() => {
+						setLeaving(true);
+						onSignIn();
+					}}
+				>
+					<LogIn aria-hidden />
+					{t("signIn")}
+				</Button>
+			</div>
 		</div>
 	);
 }

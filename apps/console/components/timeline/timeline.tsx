@@ -8,11 +8,11 @@
 // approvals, only marks, sentences and instants.
 //
 // Each time is a `<time dateTime>`, so assistive tech and copy-paste get the instant; the visible text is
-// the shared formatter's. An `ink` mark is filled — kept for the events that decided something. A
+// the shared formatter's: a clock time, with the day when it is not the story's. An `ink` mark is filled — kept for the events that decided something. A
 // `fresh` event (one that just arrived, say a decision made while the page was open) is highlighted and
 // announced through `role="status"` on its sentence.
 
-import { formatDate } from "@repo/format";
+import { formatDate, formatRecentDate } from "@repo/format";
 import { cn } from "@repo/ui/utils";
 import { useLocale } from "next-intl";
 import type { ReactNode } from "react";
@@ -43,6 +43,16 @@ export function Timeline({ events, label, className }: { events: TimelineEvent[]
 	// UTC until hydration, then the reader's zone: a story rendered on the server must print the same
 	// clock time the hydrating browser does (React #418).
 	const zone = useDisplayZone();
+	// The approved mockups print a story's times as a clock — "13:57", never "00:39:49" (fidelity audit
+	// APR-11). An event on another day than the story's newest gets its day too ("21 Dec, 13:58"). The
+	// day is read off the events, not the clock, so the server and the browser agree.
+	const newest = [...events].reverse().find((e) => e.at)?.at ?? null;
+	const storyDay = newest ? formatDate(newest, "date", zone, dateLocale) : null;
+	/** The visible time of one event. */
+	const timeOf = (at: string): string =>
+		formatDate(at, "date", zone, dateLocale) === storyDay
+			? formatDate(at, "clock", zone, dateLocale)
+			: formatRecentDate(at, "datetime", undefined, zone, dateLocale);
 	return (
 		<ol aria-label={label} className={cn("m-0 list-none p-0", className)} data-slot="timeline">
 			{events.map((e, i) => {
@@ -75,7 +85,7 @@ export function Timeline({ events, label, className }: { events: TimelineEvent[]
 								{e.title}
 								{e.at ? (
 									<time dateTime={e.at} className="ml-1 text-ui-sm text-text-tertiary">
-										{formatDate(e.at, "time", zone, dateLocale)}
+										{timeOf(e.at)}
 									</time>
 								) : null}
 							</p>
