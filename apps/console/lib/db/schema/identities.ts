@@ -48,6 +48,10 @@ export const cloudIdentities = pgTable(
 		last_error: text(),
 		// When the most recent health probe resolved (success or failure).
 		last_tested_at: timestamp({ withTimezone: true }),
+		// When a health probe last PASSED (`status` came back `connected`). Moved only by a passing
+		// result; a failing or degraded check leaves it alone, so the Connectors page can say
+		// "checked {when} · last passed {when}". Cleared only when the account is disconnected.
+		last_passed_at: timestamp({ withTimezone: true }),
 		// The cloud account / principal the server-side probe authenticated as (proof of access).
 		verified_account_id: text(),
 		// Provisioning permissions the probe found MISSING (drives the `degraded` status). Empty when

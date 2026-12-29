@@ -51,7 +51,8 @@ function cloudLabel(provider: string, descriptor: string | undefined): string {
  * board adds later reaches the wire by default.
  */
 function rowsOf(c: ConnectorWithConnection): ConnectionWire[] {
-	const base = { kind: kindOf(c.category), provider: c.slug, provider_name: c.name };
+	// Only a cloud account records verification times; every other row carries them as null.
+	const base = { kind: kindOf(c.category), provider: c.slug, provider_name: c.name, checked_at: null, last_passed_at: null };
 
 	if (c.category === "cloud") {
 		return (c.accounts ?? []).map((a): ConnectionWire => ({
@@ -65,6 +66,8 @@ function rowsOf(c: ConnectorWithConnection): ConnectionWire[] {
 			missing_permissions: a.status === "degraded" ? (a.missingPermissions ?? []) : [],
 			scope: a.scope ?? null,
 			created_at: a.createdAt ?? null,
+			checked_at: a.testedAt ?? null,
+			last_passed_at: a.passedAt ?? null,
 		}));
 	}
 

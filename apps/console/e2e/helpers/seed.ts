@@ -153,6 +153,7 @@ export async function seedCloudIdentity(
 			// re-probe the seeded fake credentials mid-run and flip a "connected" fixture to
 			// disconnected between two loads a spec compares.
 			last_tested_at: verified ? new Date() : null,
+			last_passed_at: verified ? new Date() : null,
 			inventory_synced_at: verified ? new Date() : null,
 		})}
 		returning id`;
