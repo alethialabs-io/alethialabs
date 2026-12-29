@@ -119,8 +119,13 @@ function EnvRow({
 				</span>
 				<span className="min-w-0 flex-1">
 					<span className="flex items-center gap-2">
-						<span className="truncate font-mono text-ui-md text-text-primary">
-							{row.projectName} / {row.environmentName}
+						{/* The project in the body face, the environment in mono, as the mockup sets them. */}
+						<span className="truncate text-ui-md text-text-primary">
+							{row.projectName}
+							{/* The spaces are text nodes of this span (a child's own edges are trimmed when the
+							    name is computed), so the row is named "payments / prod". */}{" "}
+							<span className="text-text-tertiary">/</span>{" "}
+							<span className="font-mono">{row.environmentName}</span>
 						</span>
 						{row.attention ? (
 							<StatusBadge

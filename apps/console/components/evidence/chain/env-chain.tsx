@@ -25,14 +25,17 @@ import { SectionHeading } from "@repo/ui/section-heading";
 import {
 	CircleCheck,
 	CircleDashed,
+	ChevronRight,
 	ClipboardCheck,
+	Clock,
 	Eye,
 	FileSignature,
 	GitCompareArrows,
 	History,
 	ListChecks,
 	MoreHorizontal,
-	OctagonX,
+	Square,
+	Stamp,
 	User,
 	UserCheck,
 } from "lucide-react";
@@ -50,12 +53,16 @@ import { useEvidenceDriftChecks } from "@/lib/query/use-evidence-history";
 import { jobDetailHref, projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import type { VerifyReport } from "@/types/jsonb.types";
+import { endOfDayIn } from "@/lib/evidence/as-of";
+import { RegionError } from "@repo/ui/region-error";
+import { StatusBadge } from "@repo/ui/status-badge";
+import { Skeleton } from "@repo/ui/skeleton";
 import { inForceOf, stageLabel } from "../evidence-derive";
 import type { ModalKey } from "../evidence-url";
 import { useCheckName } from "../modals/evidence-dialog";
 import { useCopyLink } from "../use-copy-link";
 import { receiptStatement } from "../modals/receipt-dialog";
-import { type ChainModel, chainModel, type ChainStep as Step, type TruthKey } from "./chain-model";
+import { asOfSteps, type ChainModel, chainModel, type ChainStep as Step, type TruthKey } from "./chain-model";
 import { ChainLink, ChainStep } from "./chain-step";
 import { useApprovedText, useCountsText } from "./chain-words";
 import { TickStrip } from "./tick-strip";
@@ -92,12 +99,18 @@ export function EnvChain({
 	row,
 	org,
 	now,
+	at = null,
 	onOpen,
+	onAsOf,
 }: {
 	row: EvidenceListRow;
 	org: string;
 	now: number;
+	/** "As of" a day (`at=`, SPEC §2.6): the chain as it stood at its end; null is today. */
+	at?: string | null;
 	onOpen: OpenWindow;
+	/** Shows the chain as of a day, or back to today (null). */
+	onAsOf?: (day: string | null) => void;
 }) {
 	const t = useTranslations("evidence.chain");
 	const locale = useFormatLocale();
@@ -203,50 +216,143 @@ export function EnvChain({
 				/>
 			</div>
 
-			<Truth model={model} row={row} />
+			{at ? (
+				<AsOfChain row={row} day={at} locale={locale} onOpen={onOpen} onBack={() => onAsOf?.(null)} />
+			) : (
+				<>
+					<Truth model={model} row={row} />
 
-			<PrimaryAction
-				model={model}
-				pending={preview.isPending}
-				onOpen={onOpen}
-				onPreview={() => preview.mutate(target)}
-			/>
+					<PrimaryAction
+						model={model}
+						stoppedJobId={model.truth === "stopped" ? (row.verify?.jobId ?? null) : null}
+						pending={preview.isPending}
+						onOpen={onOpen}
+						onPreview={() => preview.mutate(target)}
+					/>
 
-			{model.truth === "never" ? (
-				<ol className="mt-6" aria-label={t("chainLabel")}>
-					{(["planned", "checkedBefore", "approved", "appliedSigned", "checkedAfter", "keptChecking"] as const).map((key, i, all) => (
-						<ChainStep key={key} node="ghost" icon={<CircleDashed />} title={t(key)} srState={t("sr.notYet")} last={i === all.length - 1} />
-					))}
-				</ol>
-			) : null}
+					{model.truth === "never" ? (
+						<ol className="mt-6" aria-label={t("chainLabel")}>
+							{(["planned", "checkedBefore", "approved", "appliedSigned", "checkedAfter", "keptChecking"] as const).map((key, i, all) => (
+								<ChainStep key={key} node="ghost" icon={<CircleDashed />} title={t(key)} srState={t("sr.notYet")} last={i === all.length - 1} />
+							))}
+						</ol>
+					) : null}
 
-			{model.stillRuns.length > 0 ? (
-				<p className="mt-6 font-mono text-ui-2xs uppercase tracking-widest text-text-tertiary">
-					{t("latestAttempt", { when: model.truthAt ? formatRecentDate(model.truthAt, "datetime", undefined, zone, locale) : "" })}
-				</p>
-			) : null}
+					{model.stillRuns.length > 0 ? (
+						<p className="mt-6 font-mono text-ui-2xs uppercase tracking-widest text-text-tertiary">
+							{t("latestAttempt", { when: model.truthAt ? formatRecentDate(model.truthAt, "datetime", undefined, zone, locale) : "" })}
+						</p>
+					) : null}
 
-			{model.steps.length > 0 ? (
-				<ol className={model.stillRuns.length > 0 ? "mt-3" : "mt-6"} aria-label={model.stillRuns.length > 0 ? t("latestAttemptLabel") : t("chainLabel")}>
-					{model.steps.map((step, i) => (
-						<StepView key={`${step.kind}-${i}`} step={step} last={i === model.steps.length - 1} {...steps} />
-					))}
-				</ol>
-			) : null}
+					{model.steps.length > 0 ? (
+						<ol className={model.stillRuns.length > 0 ? "mt-3" : "mt-6"} aria-label={model.stillRuns.length > 0 ? t("latestAttemptLabel") : t("chainLabel")}>
+							{model.steps.map((step, i) => (
+								<StepView key={`${step.kind}-${i}`} step={step} last={i === model.steps.length - 1} {...steps} />
+							))}
+						</ol>
+					) : null}
 
-			{model.stillRuns.length > 0 ? (
-				<section className="mt-4" aria-labelledby={stillRunsId}>
-					<p id={stillRunsId} className="font-mono text-ui-2xs uppercase tracking-widest text-text-tertiary">
-						{t("inForce", { when: model.stillRunsAt ? formatRecentDate(model.stillRunsAt, "datetime", undefined, zone, locale) : "" })}
-					</p>
-					<ol className="mt-3" aria-labelledby={stillRunsId}>
-						{model.stillRuns.map((step, i) => (
-							<StepView key={`still-${step.kind}-${i}`} step={step} last={i === model.stillRuns.length - 1} {...steps} />
+					{model.stillRuns.length > 0 ? (
+						<section className="mt-4" aria-labelledby={stillRunsId}>
+							<p id={stillRunsId} className="font-mono text-ui-2xs uppercase tracking-widest text-text-tertiary">
+								{t("inForce", { when: model.stillRunsAt ? formatRecentDate(model.stillRunsAt, "datetime", undefined, zone, locale) : "" })}
+							</p>
+							<ol className="mt-3" aria-labelledby={stillRunsId}>
+								{model.stillRuns.map((step, i) => (
+									<StepView key={`still-${step.kind}-${i}`} step={step} last={i === model.stillRuns.length - 1} {...steps} />
+								))}
+							</ol>
+						</section>
+					) : null}
+				</>
+			)}
+		</section>
+	);
+}
+
+/** A day (`YYYY-MM-DD`) as the reader's calendar writes it. */
+function asOfDay(day: string, zone: string | undefined, locale: ReturnType<typeof useFormatLocale>): string {
+	return formatRecentDate(endOfDayIn(day, zone) ?? day, "date", undefined, zone, locale);
+}
+
+/**
+ * The chain as it stood at the end of `day` (SPEC §2.6, the approved mockup's as-of view): a dashed
+ * note naming the day with "Back to today", the truth — the apply then in force, or nothing deployed
+ * yet — and that apply's chain from plan to signed receipt, read by `evidence.asOf`. Later applies and
+ * drift checks are left out; every window it opens shows that apply's receipt.
+ */
+function AsOfChain({
+	row,
+	day,
+	locale,
+	onOpen,
+	onBack,
+}: {
+	row: EvidenceListRow;
+	day: string;
+	locale: ReturnType<typeof useFormatLocale>;
+	onOpen: OpenWindow;
+	onBack: () => void;
+}) {
+	const t = useTranslations("evidence.chain.asOf");
+	const zone = useDisplayZone();
+	const end = endOfDayIn(day, zone);
+	const read = useQuery({
+		...orpc.evidence.asOf.queryOptions({ input: { at: (end ?? new Date(0)).toISOString(), environmentId: row.environmentId } }),
+		enabled: end !== null,
+	});
+	const when = asOfDay(day, zone, locale);
+	const then = read.data?.rows.find((r) => r.environmentId === row.environmentId) ?? null;
+	const live = then ? inForceOf(then) : null;
+	const steps = then ? asOfSteps(then) : [];
+	// Every window from this chain is about the apply then in force: its receipt, from History's walk.
+	const openThen: OpenWindow = () => {
+		if (live) onOpen("receipt", { job: live.jobId, from: "history" });
+	};
+
+	return (
+		<>
+			<div role="status" className="mt-4 flex items-center gap-2.5 rounded-md border border-dashed border-border-strong px-3 py-2 text-ui-sm text-text-secondary">
+				<Clock aria-hidden className="size-3.5 shrink-0" />
+				<span className="min-w-0 flex-1">{t.rich("note", { when, b: (chunks: ReactNode) => <b className="font-medium text-text-primary">{chunks}</b> })}</span>
+				<Button variant="ghost" size="xs" onClick={onBack}>
+					{t("back")}
+				</Button>
+			</div>
+			{read.isPending && end ? (
+				<div className="mt-6 space-y-3" aria-busy="true" aria-label={t("loading")}>
+					<Skeleton className="h-7 w-3/4" />
+					<Skeleton className="h-4 w-1/2" />
+					<Skeleton className="mt-6 h-24 w-full" />
+				</div>
+			) : read.isError ? (
+				<div className="mt-6">
+					<RegionError title={t("errorTitle")} description={t("errorDescription")} onRetry={() => void read.refetch()} />
+				</div>
+			) : !live ? (
+				<TruthText title={t("nothing", { when })} why={t("nothingWhy")} />
+			) : (
+				<>
+					<TruthText title={t("inForce", { when: formatRecentDate(live.at, "date", undefined, zone, locale) })} why={t("why")} />
+					<ol className="mt-6" aria-label={t("chainLabel", { when })}>
+						{steps.map((step, i) => (
+							<StepView
+								key={`asof-${step.kind}-${i}`}
+								step={step}
+								last={i === steps.length - 1}
+								row={then ?? row}
+								locale={locale}
+								onOpen={openThen}
+								checks={[]}
+								renewal={null}
+								onRecheck={() => {}}
+								rechecking={false}
+							/>
 						))}
 					</ol>
-				</section>
-			) : null}
-		</section>
+				</>
+			)}
+		</>
 	);
 }
 
@@ -304,7 +410,7 @@ function sentenceKey(truth: Exclude<TruthKey, "appliedSigned" | "appliedUnsigned
 function TruthText({ title, why }: { title: string; why: string }) {
 	return (
 		<div className="mt-5">
-			<p className="max-w-[44ch] font-display text-display-xs font-medium leading-snug tracking-tight text-text-primary">{title}</p>
+			<p className="max-w-[44ch] font-grotesk text-display-2xs font-medium leading-snug tracking-display text-text-primary">{title}</p>
 			<p className="mt-1.5 max-w-[72ch] text-ui-md leading-relaxed text-text-secondary">{why}</p>
 		</div>
 	);
@@ -313,11 +419,14 @@ function TruthText({ title, why }: { title: string; why: string }) {
 /** The one primary action for the state, if it has one (SPEC §1 table). */
 function PrimaryAction({
 	model,
+	stoppedJobId,
 	pending,
 	onOpen,
 	onPreview,
 }: {
 	model: ChainModel;
+	/** The stopped attempt's job, which "Deploy with an exception…" re-queues; null when none. */
+	stoppedJobId: string | null;
 	pending: boolean;
 	onOpen: OpenWindow;
 	onPreview: () => void;
@@ -325,10 +434,17 @@ function PrimaryAction({
 	const t = useTranslations("evidence.chain.primary");
 	switch (model.primary) {
 		case "seeFailed":
+			// The stopped state's primary, with its secondary beside it and visible (SPEC §1 table).
 			return (
-				<Button className="mt-5" onClick={() => onOpen("controls", { phase: "attempt" })}>
-					{t("seeFailed")}
-				</Button>
+				<div className="mt-5 flex flex-wrap items-center gap-2">
+					<Button onClick={() => onOpen("controls", { phase: "attempt" })}>{t("seeFailed")}</Button>
+					{stoppedJobId ? (
+						<Button variant="outline" onClick={() => onOpen("exception", { mode: "new", job: stoppedJobId })}>
+							<Stamp aria-hidden />
+							{t("deployWithException")}
+						</Button>
+					) : null}
+				</div>
 			);
 		case "reviewChanges":
 			return (
@@ -442,7 +558,7 @@ function StepView({
 			return (
 				<ChainStep
 					node={step.node}
-					icon={step.node === "stop" ? <OctagonX /> : <ListChecks />}
+					icon={step.node === "stop" ? <Square className="fill-current" /> : <ListChecks />}
 					title={step.node === "stop" ? t("stoppedBefore") : t("checkedBefore")}
 					time={time(step.at)}
 					srState={step.node === "stop" ? sr("failed") : step.node === "warn" ? sr("warn") : sr("done")}
@@ -470,9 +586,11 @@ function StepView({
 						<button
 							type="button"
 							onClick={() => onOpen("exception", { job: step.exceptionJobId ?? "" })}
-							className="mt-2.5 flex w-full max-w-md items-start gap-2.5 rounded-md border border-dashed border-border-strong px-3 py-2 text-left text-ui-sm transition-colors hover:bg-surface-sunken"
+							className="mt-2.5 flex w-full max-w-[620px] items-start gap-2.5 rounded-md border border-dashed border-border-strong px-3 py-2 text-left text-ui-sm transition-colors hover:bg-surface-sunken"
 						>
-							<span className="min-w-0">
+							{/* A dot, the owner and a chevron, as the mockup's tag: it reads as something to open. */}
+							<StatusBadge status="caution" tier="caution" showLabel={false} className="mt-1 shrink-0" aria-hidden />
+							<span className="min-w-0 flex-1">
 								<span className="block font-medium text-text-primary">
 									{t("exceptionTagTitle", { check: waived ? checkName(waived.id, waived.title).toLocaleLowerCase(locale) : "" })}
 								</span>
@@ -482,8 +600,10 @@ function StepView({
 										: waiver?.expiry
 											? t("exceptionTagUntil", { when: time(waiver.expiry) ?? "", left: rel(waiver.expiry) })
 											: t("exceptionTag")}
+									{waiver?.byName ? ` ${t("exceptionTagOwner", { name: waiver.byName })}` : null}
 								</span>
 							</span>
+							<ChevronRight aria-hidden className="size-3.5 shrink-0 self-center text-text-tertiary" />
 						</button>
 					) : null}
 				</ChainStep>

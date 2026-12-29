@@ -183,6 +183,20 @@ function inForceSteps(row: EvidenceListRow, live: InForce, exceptionJobId: strin
 	];
 }
 
+/**
+ * The chain as it stood at the end of a past day (SPEC §2.6), from an "as of" read's row: planned,
+ * checked before apply, approved, applied and signed. Later applies and drift checks are left out, so
+ * the steps after the apply are not drawn. Empty when nothing had been applied by then.
+ */
+export function asOfSteps(row: EvidenceListRow): ChainStep[] {
+	const live = inForceOf(row);
+	if (!live) return [];
+	const exceptionJobId = soonestEnding(row.exceptions)?.jobId ?? row.exceptions[0]?.jobId ?? null;
+	return inForceSteps(row, live, exceptionJobId).filter(
+		(s) => s.kind === "planned" || s.kind === "checkedBefore" || s.kind === "approved" || s.kind === "noApproval" || s.kind === "applied",
+	);
+}
+
 /** The drift step: kept checking, or the break, or nothing when drift was never checked. */
 function driftSteps(row: EvidenceListRow): ChainStep[] {
 	const drift = row.drift;
@@ -222,7 +236,7 @@ function deriveChain(row: EvidenceListRow, now: number): ChainModel {
 		const before = planReport(row);
 		const failed = firstFailure(before);
 		const steps: ChainStep[] = [
-			{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 ?? null, plan: null },
+			{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 || v.planSha || null, plan: v.plan ?? null },
 		];
 		if (before) {
 			steps.push({ kind: "checkedBefore", node: "stop", at: v.evaluatedAt, report: before, failed, exceptionJobId: null });
@@ -271,7 +285,7 @@ function deriveChain(row: EvidenceListRow, now: number): ChainModel {
 	}
 	const before = planReport(row);
 	const steps: ChainStep[] = [
-		{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 ?? null, plan: null },
+		{ kind: "planned", node: "done", at: v.receipt?.receipt.evaluated_at ?? v.evaluatedAt, jobId: v.jobId, digest: v.receipt?.receipt.plan_sha256 || v.planSha || null, plan: v.plan ?? null },
 	];
 	if (before) {
 		steps.push({

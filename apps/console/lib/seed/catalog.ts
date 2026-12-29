@@ -43,18 +43,25 @@ export interface ConnectorSpec {
 	credentials: CloudCredentials;
 	cachedResources: CachedResources | GcpCachedResources | null;
 	verifiedAccountId: string | null;
+	/**
+	 * Seeded as the failing account: it authenticates but lacks these provisioning permissions
+	 * (`degraded`), which the Manage dialog lists. Absent = a healthy account.
+	 */
+	missingPermissions?: string[];
 }
 
+// The AWS account numbers are the ones AWS's own documentation uses as examples (123456789012,
+// 111122223333), so a "Test" on a seeded account can never reach somebody's real account.
 export const CONNECTORS: ConnectorSpec[] = [
 	{
 		provider: "aws",
 		name: "Acme — AWS Production",
 		credentials: {
-			role_arn: "arn:aws:iam::482913005711:role/alethia-provisioner",
-			external_id: "acme-482913005711",
-			account_id: "482913005711",
+			role_arn: "arn:aws:iam::123456789012:role/alethia-provisioner",
+			external_id: "acme-123456789012",
+			account_id: "123456789012",
 		},
-		verifiedAccountId: "482913005711",
+		verifiedAccountId: "123456789012",
 		cachedResources: {
 			regions: ["eu-west-1", "us-east-1"],
 			vpcs: {
@@ -79,6 +86,20 @@ export const CONNECTORS: ConnectorSpec[] = [
 			subnets: {},
 			managed_zones: [{ name: "acme-zone", dnsName: "shop.acme.example.", visibility: "public" }],
 		},
+	},
+	{
+		// The one failing account the approved Connectors mockup shows among healthy ones. Its role
+		// signs in but lacks what a cluster needs, so it cannot provision; no project uses it.
+		provider: "aws",
+		name: "Acme — AWS staging",
+		credentials: {
+			role_arn: "arn:aws:iam::111122223333:role/alethia-provisioner",
+			external_id: "acme-111122223333",
+			account_id: "111122223333",
+		},
+		verifiedAccountId: "111122223333",
+		cachedResources: null,
+		missingPermissions: ["eks:CreateCluster", "iam:PassRole", "ec2:CreateNatGateway"],
 	},
 	{
 		provider: "hetzner",
@@ -181,7 +202,7 @@ export const PROJECTS: ProjectSpec[] = [
 			databases: [{ name: "orders", engine_family: "postgres", engine: "aurora-postgresql", endpoint: "orders.cluster-xyz.eu-west-1.rds.amazonaws.com", cost: 184 }],
 			caches: [{ name: "sessions", engine: "redis", endpoint: "sessions.abc.ng.0001.euw1.cache.amazonaws.com", cost: 46 }],
 			buckets: [{ name: "receipts", cost: 12 }],
-			registries: [{ name: "payments", repository_url: "482913005711.dkr.ecr.eu-west-1.amazonaws.com/payments" }],
+			registries: [{ name: "payments", repository_url: "123456789012.dkr.ecr.eu-west-1.amazonaws.com/payments" }],
 			dns: { enabled: true, provider: "route53", domain_name: "payments.acme.example" },
 			addons: [{ addon_id: "kube-prometheus-stack", version: null, namespace: "monitoring" }],
 			iac: null,

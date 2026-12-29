@@ -21,7 +21,10 @@ import type { SignedReceipt, VerifyReceiptBody } from "@/types/jsonb.types";
  * signed receipt without one cannot be checked against itself, and the Evidence page reads such a
  * receipt as altered (lib/evidence/receipt-verify.ts). The demo key is the platform key the console
  * vouches for (lib/evidence/platform-key.ts reads the same variable), so a seeded receipt verifies as
- * "signed with Alethia's runner key", never as the organization's own.
+ * "signed with Alethia's runner key", never as the organization's own. That is why a sandbox or demo
+ * environment must never hold the production signing key: there, invented receipts would verify as
+ * Alethia's. Nothing in this repository enforces it (it cannot know the production key's id); it is a
+ * rule for whoever provisions an environment's secrets, restated in lib/seed/guards.ts.
  */
 
 const SIGNING_KEY_ENV = "ALETHIA_RECEIPT_SIGNING_KEY";

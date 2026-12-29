@@ -30,7 +30,9 @@ import {
 	keysetPage,
 	keysetSortKey,
 } from "./keyset";
+import type { PlanCounts } from "./approvals";
 import type { ReceiptSignature } from "./evidence-posture";
+import { countsOf, planCountsSqlOf } from "./plan-counts";
 import type { SignedReceipt, VerifyStatus } from "@/types/jsonb.types";
 
 /** The most drift checks the strip draws. */
@@ -53,6 +55,8 @@ export interface EvidenceApplyRow {
 	/** Whether the receipt carries a signature (whether it MATCHES is the page read's S6 verdict). */
 	signed: boolean;
 	receipt: SignedReceipt;
+	/** What the plan it ran changes; null when the deploy names no readable plan of this org. */
+	counts?: PlanCounts | null;
 	/** The server's signature verdict (S6), added by the procedure; absent when it was not decided. */
 	signature?: ReceiptSignature;
 }
@@ -156,6 +160,7 @@ export async function queryEvidenceHistoryPage(
 
 	const deployer = alias(user, "history_deployer");
 	const approver = alias(user, "history_approver");
+	const planJob = alias(jobs, "history_plan_job");
 	const applies = db
 		.select({
 			jobId: jobs.id,
@@ -166,9 +171,12 @@ export async function queryEvidenceHistoryPage(
 			approvalId: applyApprovals.id,
 			approverName: approver.name,
 			decidedAt: applyApprovals.decided_at,
+			planCounts: planCountsSqlOf(planJob),
 		})
 		.from(jobs)
 		.leftJoin(deployer, eq(jobs.user_id, deployer.id))
+		// The plan the deploy ran, in this org (a plan id is never read across orgs).
+		.leftJoin(planJob, and(eq(jobs.plan_job_id, planJob.id), eq(planJob.org_id, orgId)))
 		.leftJoin(applyApprovals, and(eq(jobs.approval_id, applyApprovals.id), eq(applyApprovals.org_id, orgId)))
 		.leftJoin(approver, eq(applyApprovals.approver_user_id, approver.id))
 		.where(
@@ -201,6 +209,7 @@ export async function queryEvidenceHistoryPage(
 			verdict: report.verdict,
 			signed: Boolean(receipt.signature),
 			receipt,
+			counts: countsOf(r.planCounts),
 		});
 	}
 	// The SQL already requires a receipt and a report, so no fetched row is skipped above and the

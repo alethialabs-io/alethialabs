@@ -802,7 +802,7 @@
 
 
 /* ── Display type ────────────────────────────────────────────────────────────
-   Four sizes, and no more. Every headline in the repo used to be a hardcoded
+   Five sizes, and no more. Every headline in the repo used to be a hardcoded
    `fontSize:` number — 36/32/42/56/58/64 across five files, all slightly
    different — because the ladder lived in the design skill's typography.css,
    which no app imports.
@@ -838,20 +838,27 @@
    display rung that falls into the UI ladder is not a display rung. The steps shrink
    less than -sm's do (0.917 and 0.909 against 0.867 and 0.885), continuing this ladder's
    own pattern — 56px loses a fifth of itself on a phone, 30px loses a fraction of that,
-   and small display type has less to give. */
+   and small display type has less to give.
+
+   --text-display-2xs (21px) is the fifth, and the reason is one approved mockup: Evidence's
+   truth sentence ("Still runs what was approved on 18 Dec.") is set at 21px in Space Grotesk
+   (management/design/evidence-final-2026-12-26). It is a statement inside a pane, not a page
+   heading, so it sits one rung under -xs and stays strictly between the two ladders at every
+   width: 21/20/19 against -xs's 24/22/20 and --text-ui-xl's 17. */
 @theme {
   --text-display-lg: 56px;  /* h1 on / and /enterprise      */
   --text-display-md: 40px;  /* h1 on /pricing               */
   --text-display-sm: 30px;  /* band h2                      */
   --text-display-xs: 24px;  /* display voice inside a shell */
+  --text-display-2xs: 21px; /* a statement inside a pane: the Evidence truth sentence */
   --tracking-display: -0.022em;
   --leading-display: 0.96;
 }
 @media (max-width: 900px) {
-  :root { --text-display-lg: 44px; --text-display-md: 34px; --text-display-sm: 26px; --text-display-xs: 22px; }
+  :root { --text-display-lg: 44px; --text-display-md: 34px; --text-display-sm: 26px; --text-display-xs: 22px; --text-display-2xs: 20px; }
 }
 @media (max-width: 620px) {
-  :root { --text-display-lg: 34px; --text-display-md: 28px; --text-display-sm: 23px; --text-display-xs: 20px; }
+  :root { --text-display-lg: 34px; --text-display-md: 28px; --text-display-sm: 23px; --text-display-xs: 20px; --text-display-2xs: 19px; }
 }
 
 

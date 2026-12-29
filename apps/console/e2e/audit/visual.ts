@@ -160,6 +160,51 @@ function masksFor(page: Page, runStrings: readonly string[]): Locator[] {
 	return masks;
 }
 
+/**
+ * Rewrite the run's generated identifiers in the page's text to one fixed string before the shot.
+ *
+ * A run's sign-ups and seeded rows are named from its key (`e2e-1798529708417-18217`) and its
+ * millisecond timestamps. Masking hides those pixels, but not the WIDTH they take: Geist's digits
+ * are proportional, so a key made of different digits is a few pixels wider or narrower, and
+ * everything after it on the line moves. The job pane's meta line ("SUCCESS · <starter> · <time>
+ * <id>") failed R11 at 768 that way on a promotion (0.2% of pixels, run 52473261430) with nothing
+ * but the starter's name changed.
+ *
+ * Only the two shapes that are certainly run-generated are rewritten, and each is rewritten to a
+ * string of the SAME shape, so RUN_NAME and MILLIS still find and mask it: nothing that was
+ * unmasked before becomes hidden, and nothing a page wrote is altered.
+ */
+async function normalizeRunText(page: Page): Promise<void> {
+	await page.evaluate(() => {
+		const runKey = /e2e-\d{3,}(?:-\d+)*/g;
+		const millis = /\d{13}/g;
+		/** Rewrite one text node in place, if it carries a run-generated shape. */
+		const fix = (node: Node): void => {
+			const text = node.nodeValue ?? "";
+			const next = text.replace(runKey, "e2e-0000000000000-00000").replace(millis, "0000000000000");
+			if (next !== text) node.nodeValue = next;
+		};
+		/** Rewrite every text node under `root`. */
+		const sweep = (root: Node): void => {
+			if (root.nodeType === Node.TEXT_NODE) return fix(root);
+			const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+			for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) fix(node);
+		};
+		sweep(document.body);
+		// React can re-render a row between this sweep and the shot (a refetch, a ticking time) and
+		// put the real name back, which is how one run passed and the next failed on the approvals
+		// inbox. A MutationObserver's callback runs before the next paint, so anything React writes
+		// is rewritten before the screenshot can see it. A navigation drops the observer with the
+		// document; each shot loads its page afresh and installs a new one.
+		new MutationObserver((records) => {
+			for (const r of records) {
+				if (r.type === "characterData") fix(r.target);
+				for (const added of r.addedNodes) sweep(added);
+			}
+		}).observe(document.body, { subtree: true, childList: true, characterData: true });
+	});
+}
+
 /** R11's verdict for one route, before it is recorded. */
 export type R11Outcome =
 	| { kind: "verdict"; pass: boolean; evidence: ShotResult[] }
@@ -184,6 +229,7 @@ export async function measureRouteVisual(page: Page, route: string, url: string,
 			await page.setViewportSize({ width, height: AUDIT_VIEWPORT_HEIGHT });
 			await page.goto(url, { waitUntil: "domcontentloaded" });
 			await settleLab(page);
+			await normalizeRunText(page);
 			const actual = await page.screenshot({
 				animations: "disabled",
 				caret: "hide",

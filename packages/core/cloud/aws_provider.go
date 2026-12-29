@@ -943,14 +943,22 @@ func buildDDBTables(tables []types.ProjectNosqlConfig, tableType string) []map[s
 		// a global table was built with the default replica set instead of the
 		// chosen one (#1982). Only a global table has replicas; unset renders
 		// the same empty default as before.
+		//
+		// `table_type = "global"` travels with the replicas. The root's object type defaults
+		// table_type to "regional", and modules/dynamodb refuses replicas on a regional table, so
+		// replicas without the marker made every replicated table unplannable. The module holds
+		// table_type == "global" exactly when replicas is non-empty, so the two are set together;
+		// a global table with no regions chosen keeps the entry it always had.
 		if tableType == "global" && len(t.GlobalReplicas) > 0 {
 			entry["replicas"] = t.GlobalReplicas
+			entry["table_type"] = "global"
 		}
-		// `replicas` is reserved on both table types: a regional table must never carry one, and a
-		// global table's come from the canvas's region picker, not from a hand-typed key.
+		// `replicas` and `table_type` are reserved on both table types: a regional table must never
+		// carry either, and a global table's come from the canvas's region picker, not from a
+		// hand-typed key.
 		mergeItemProviderConfig(entry, t.ProviderConfig,
 			"table_name_suffix", "hash_key", "hash_key_type", "range_key", "range_key_type",
-			"billing_mode", "enable_point_in_time_recovery", "replicas")
+			"billing_mode", "enable_point_in_time_recovery", "replicas", "table_type")
 		result = append(result, entry)
 	}
 	return result

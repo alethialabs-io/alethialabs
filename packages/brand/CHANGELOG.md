@@ -1,5 +1,19 @@
 # @repo/brand
 
+## 0.7.9
+
+### Patch Changes
+
+- 948e08b: A fifth display rung, `--text-display-2xs` (21px, 20 and 19 on narrower screens), for a statement set in display voice inside a console pane: the Evidence truth sentence of the approved mockup.
+
+## 0.7.8
+
+### Patch Changes
+
+- Updated dependencies [a9f72f2]
+  - @repo/ui@0.12.2
+  - @repo/legal@0.13.6
+
 ## 0.7.7
 
 ### Patch Changes

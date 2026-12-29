@@ -3,7 +3,12 @@
 
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
+import type { Db } from "@/lib/db";
+import { seedConnectors } from "@/lib/seed/builders";
+import { costBreakdown, planChanges } from "@/lib/seed/evidence";
 import { makeIds, uuidv5 } from "@/lib/seed/ids";
+import { PROJECTS } from "@/lib/seed/catalog";
+import { parseCostBreakdown } from "@/lib/plan/parse-cost";
 import { platformSigningKey } from "@/lib/evidence/platform-key";
 import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import { signReceipt } from "@/lib/seed/receipt-sign";
@@ -94,5 +99,55 @@ describe("signReceipt", () => {
 		// Without the embedded key the same receipt reads as altered: the verifier is not loosened.
 		const { public_key: _dropped, ...stripped } = r;
 		expect(verifyReceiptSignature(stripped, trusted).verified).toBe(false);
+	});
+});
+
+describe("a seeded plan's cost", () => {
+	it("prices the creates as the plan's change, gives a changed resource its existing cost, and sums to the total", () => {
+		const env = PROJECTS.flatMap((p) => p.environments).find((e) => e.monthlyCost === 96) ?? PROJECTS[0].environments[0];
+		const changes = planChanges("aws", env);
+		const cost = parseCostBreakdown(costBreakdown(612, changes, 18));
+		const byName = new Map(cost.resources.map((r) => [r.name, r.monthlyCost]));
+		const creates = changes.filter((c) => c.change.actions.join() === "create").map((c) => c.address);
+		// No create in this plan bears cost, so the creates share the change between them.
+		expect(creates.reduce((s, a) => s + (byName.get(a) ?? 0), 0)).toBeCloseTo(18);
+		// The node group and the cache are updated: each carries what it costs, not a share of the change.
+		expect(byName.get("aws_eks_node_group.default")).toBeGreaterThan(18);
+		expect(cost.resources.reduce((s, r) => s + (r.monthlyCost ?? 0), 0)).toBeCloseTo(612);
+	});
+
+	it("prices a created server alone when the rest of the plan costs nothing", () => {
+		const cost = parseCostBreakdown(costBreakdown(96, planChanges("hetzner", PROJECTS[0].environments[0]), 18));
+		expect(cost.resources.find((r) => r.name === "hcloud_server.worker[2]")?.monthlyCost).toBe(18);
+		expect(cost.resources.find((r) => r.name.startsWith("hcloud_firewall"))).toBeUndefined();
+		expect(cost.resources.reduce((s, r) => s + (r.monthlyCost ?? 0), 0)).toBeCloseTo(96);
+	});
+});
+
+describe("the seeded cloud accounts", () => {
+	it("are verified but one, which lacks named permissions and carries the provider's error, all tested in the past", async () => {
+		const rows: Record<string, unknown>[] = [];
+		const db = {
+			insert: () => ({
+				values: (v: Record<string, unknown>) => {
+					rows.push(v);
+					return { onConflictDoUpdate: async () => undefined };
+				},
+			}),
+		};
+		const now = new Date("2026-12-29T09:00:00Z");
+		const id = makeIds("demo-unit");
+		// The seed only inserts; the fake answers exactly that call shape (as tests/seed/approvals.test.ts does).
+		await seedConnectors({ db: db as unknown as Db, ownerId: id("user:owner"), orgId: id("org"), ownerEmail: "dana@acme.example", slug: "demo-unit", id, now });
+		const failing = rows.filter((r) => r.status !== "connected");
+		expect(failing).toHaveLength(1);
+		expect(failing[0]).toMatchObject({ status: "degraded", is_verified: true });
+		expect(failing[0].missing_permissions).toEqual(expect.arrayContaining(["iam:PassRole"]));
+		expect(rows.filter((r) => r.status === "connected").length).toBeGreaterThanOrEqual(1);
+		expect(String(failing[0].last_error)).toMatch(/is not authorized to perform: eks:CreateCluster/);
+		// No time ahead of the reader: the failing account was checked minutes ago, the rest verified earlier.
+		for (const r of rows) expect(r.last_tested_at instanceof Date && r.last_tested_at.getTime() < now.getTime()).toBe(true);
+		const ago = (r: Record<string, unknown>) => (r.last_tested_at instanceof Date ? now.getTime() - r.last_tested_at.getTime() : Number.NaN);
+		expect(ago(failing[0])).toBeLessThan(10 * 60_000);
 	});
 });
