@@ -34,7 +34,7 @@ import Link from "next/link";
 
 import { buildCreate, type CreatePlan, FORM_REFUSAL_KEY, type ProposalAttach, refusalFields } from "./build-create";
 import { CloudField } from "./cloud-field";
-import { forgetCreate, type RecentCreate, recentCreate, rememberCreate } from "./recent-create";
+import { forgetCreate, parseRecentCreate, recentCreateRaw, rememberCreate } from "./recent-create";
 import {
 	type CreateProjectOutput,
 	type CreateProjectValues,
@@ -304,9 +304,12 @@ export function CreateProjectScreen({
 	const existingNames = existing.map((p) => p.project_name);
 	const [connected, setConnected] = useState<ConnectedAccount | null>(null);
 	const [timedOut, setTimedOut] = useState(false);
-	// Read after mount: storage is the browser's, and the server render must not depend on it.
-	const [recent, setRecent] = useState<RecentCreate | null>(null);
-	useEffect(() => setRecent(recentCreate(orgSlug)), [orgSlug]);
+	// Storage is the browser's: null on the server and while hydrating, the tab's record after that.
+	// Its age is judged when the screen opens, once.
+	const recentRaw = useSyncExternalStore(noTimeZoneChanges, () => recentCreateRaw(orgSlug), () => null);
+	const [openedAt] = useState(() => Date.now());
+	const [dismissed, setDismissed] = useState(false);
+	const recent = dismissed ? null : parseRecentCreate(recentRaw, openedAt);
 	const accounts = withConnected(cloudAccounts(integrations, offered), connected, (cloud) => t("accountName", { cloud }));
 	const timeZone = useBrowserTimeZone();
 
@@ -650,7 +653,7 @@ export function CreateProjectScreen({
 							label: t("recent.startAnother"),
 							onSelect: () => {
 								forgetCreate(orgSlug);
-								setRecent(null);
+								setDismissed(true);
 							},
 						}}
 					>
