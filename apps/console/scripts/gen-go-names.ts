@@ -93,6 +93,18 @@ const SLUG_CASES: SlugCase[] = [
 	// U+0130 decomposes to I + U+0307; the mark is in the stripped block, so the dot does not
 	// survive into a dash. JavaScript's toLowerCase would re-introduce it if the order were wrong.
 	{ id: "dotted-capital-i", in: "\u0130stanbul" },
+	// Transliteration: the letters NFKD cannot fold, through the one table both sides carry.
+	{ id: "translit-bulgarian", in: "Плащания" },
+	{ id: "translit-bulgarian-mixed", in: "Щъркел API 2" },
+	{ id: "translit-short-i-not-folded", in: "Май" },
+	{ id: "translit-russian-yo", in: "Ёлка" },
+	{ id: "translit-ukrainian", in: "Київ" },
+	{ id: "translit-serbian", in: "Љубљана Ђурђевак" },
+	{ id: "translit-greek", in: "Ψηφιακή Πύλη" },
+	{ id: "translit-greek-final-sigma", in: "ΟΔΟΣ" },
+	{ id: "translit-sharp-s", in: "Straße" },
+	{ id: "translit-latin-no-decomposition", in: "Ærø Łódź Đakovo Þór" },
+	{ id: "translit-cap-63", in: "щ".repeat(30) },
 	{ id: "non-latin-script-drops-out", in: "中文" },
 	{ id: "emoji-becomes-a-separator", in: "team 🚀 rocket" },
 	{ id: "astral-only", in: "🚀🚀" },

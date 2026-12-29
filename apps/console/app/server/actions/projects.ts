@@ -406,7 +406,7 @@ async function environmentNameExists(
 /**
  * The project-name rule, READ from `project-form.schema.ts` rather than retyped.
  *
- * `.refine(canSlugify)` and the `PROJECT_NAME_MAX_LENGTH` bound are the schema's, so widening or
+ * `.refine(hasLetterOrDigit)` and the `PROJECT_NAME_MAX_LENGTH` bound are the schema's, so widening or
  * narrowing the rule there moves this with it. That matters here more than it usually would: the
  * console's ONE create screen applies all three rules client-side (see `configure-project.tsx`) and
  * the action applied NONE of them, which is the second half of #4644 — `projects.project_name` is
@@ -428,7 +428,7 @@ const PROJECT_NAME_RULE = projectSchema.shape.project_name;
  *   · `too_small` — the schema's own message is "Project name is required"; the console's two name
  *     fields both say "A project name is required", so that is what is returned. A deliberate
  *     override of a message that exists, not a gap being filled.
- *   · anything else — `issue.message` verbatim. Today that is only `.refine(canSlugify)`'s "Enter
+ *   · anything else — `issue.message` verbatim. Today that is only `.refine(hasLetterOrDigit)`'s "Enter
  *     at least one letter or number", which needs no help; a rule added to the schema later
  *     therefore arrives here with its own wording instead of silently reading as a too-long name.
  *

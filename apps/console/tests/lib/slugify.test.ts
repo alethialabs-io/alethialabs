@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import {
 	SLUG_MAX_LENGTH,
 	canSlugify,
+	hasLetterOrDigit,
 	finishSlugDraft,
 	slugify,
 	slugifyDraft,
@@ -98,6 +99,37 @@ describe("slugify", () => {
 
 	it("throws when the fallback ALSO slugs to nothing, rather than returning ''", () => {
 		expect(() => slugify("@#$", "!!!")).toThrow(/slugs to nothing/);
+	});
+});
+
+describe("transliteration", () => {
+	it("gives a non-Latin name a Latin address through the one table", () => {
+		expect(slugify("Плащания", "project")).toBe("plashtaniya");
+		expect(slugify("Щъркел API 2", "project")).toBe("shtarkel-api-2");
+		// `й` is a row of its own: NFKD would split it into `и` and a stripped mark.
+		expect(slugify("Май", "project")).toBe("may");
+		expect(slugify("Ψηφιακή Πύλη", "project")).toBe("psifiaki-pyli");
+		expect(slugify("Straße", "project")).toBe("strasse");
+	});
+
+	it("leaves Latin and accented Latin as they were", () => {
+		expect(slugify("José's API", "project")).toBe("joses-api");
+		expect(slugify("Zürich", "project")).toBe("zurich");
+	});
+
+	it("still slugs a script with no table to nothing, so the fallback applies", () => {
+		expect(slugify("支付", "project")).toBe("project");
+	});
+
+	it("caps a transliterated name at 63 without a trailing dash", () => {
+		expect(slugify("щ".repeat(30), "project")).toHaveLength(SLUG_MAX_LENGTH);
+	});
+});
+
+describe("hasLetterOrDigit", () => {
+	it("accepts a letter or digit in any script and refuses symbols and space", () => {
+		for (const name of ["Acme", "1", "Плащания", "支付", "Ψ"]) expect(hasLetterOrDigit(name)).toBe(true);
+		for (const name of ["", "   ", "@#$%", "🚀", "---"]) expect(hasLetterOrDigit(name)).toBe(false);
 	});
 });
 

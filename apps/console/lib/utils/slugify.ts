@@ -14,6 +14,8 @@
 //                              `café` slugged to `cafe` in TS and `caf` in Go
 //
 // The rules, settled in #3612:
+//   - transliterate the letters NFKD cannot fold (Cyrillic, Greek, and the Latin letters with no
+//     decomposition such as `ß` or `ø`) through one fixed table, so `Плащания` → `plashtaniya`;
 //   - NFKD-fold accents, so `José's API` → `joses-api` on BOTH surfaces;
 //   - collapse any run of non-alphanumerics to a single dash;
 //   - cap at 63 characters (the DNS-1123 label limit — a slug that is not a legal Kubernetes
@@ -37,6 +39,71 @@ const COMBINING_MARKS = /[\u0300-\u036f]/g;
 const APOSTROPHES = /['\u2019\u02bc`]+/g;
 
 /**
+ * The transliteration table: lowercase letter → ASCII, for the letters NFKD leaves un-Latin.
+ *
+ * Cyrillic follows the Bulgarian official system (Transliteration Act 2009: `щ` → `sht`, `ъ` → `a`),
+ * because Bulgarian is the console's second language; the letters other Cyrillic alphabets add
+ * (`ё`, `ы`, `э`, `є`, `ї`, `ђ`, `љ`, …) take their common Latin forms. Greek follows ELOT 743
+ * without its digraph rules. Accented Greek and Cyrillic letters that NFKD splits (`ά`, `ѓ`) need
+ * no row; `й`, `ё` and `ї` do, because NFKD would split them into a base letter and a mark and the
+ * mark would be stripped (`й` → `и` → `i` instead of `y`).
+ *
+ * It is applied to LOWERCASED input before NFKD. It is DATA, mirrored byte for byte in
+ * packages/core/names (and held there by the generated conformance table): add a row here and
+ * there in the same change. No ICU, no locale: the same name gives the same slug everywhere.
+ */
+const TRANSLITERATION: Readonly<Record<string, string>> = {
+	// Cyrillic
+	а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ж: "zh", з: "z", и: "i", й: "y",
+	к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u",
+	ф: "f", х: "h", ц: "ts", ч: "ch", ш: "sh", щ: "sht", ъ: "a", ь: "y", ю: "yu", я: "ya",
+	ё: "yo", ы: "y", э: "e", є: "ye", і: "i", ї: "yi", ґ: "g", ђ: "dj", ј: "j", љ: "lj",
+	њ: "nj", ћ: "c", џ: "dz", ѕ: "dz", ў: "u",
+	// Greek
+	α: "a", β: "v", γ: "g", δ: "d", ε: "e", ζ: "z", η: "i", θ: "th", ι: "i", κ: "k",
+	λ: "l", μ: "m", ν: "n", ξ: "x", ο: "o", π: "p", ρ: "r", σ: "s", ς: "s", τ: "t",
+	υ: "y", φ: "f", χ: "ch", ψ: "ps", ω: "o",
+	// Latin letters with no decomposition
+	ß: "ss", æ: "ae", œ: "oe", ø: "o", đ: "d", ð: "d", þ: "th", ł: "l", ı: "i", ħ: "h",
+	ŧ: "t", ŋ: "n", ĸ: "k",
+};
+
+/** `raw` lowercased, with every letter of {@link TRANSLITERATION} replaced by its ASCII form. */
+function transliterate(raw: string): string {
+	let out = "";
+	for (const ch of raw.toLowerCase()) out += TRANSLITERATION[ch] ?? ch;
+	return out;
+}
+
+/**
+ * `raw` lowercased, transliterated and accent-folded: the shared first half of every slug.
+ *
+ * The table is applied twice, on purpose. Before NFKD it catches the letters NFKD would split into a
+ * base and a stripped mark (`й` must be `y`, not `и` → `i`); after it, it catches the base letters
+ * NFKD exposes from a precomposed accented one (`ή` → `η` + mark → `i`). Both passes leave ASCII as
+ * it was.
+ */
+function fold(raw: string): string {
+	return transliterate(
+		transliterate(raw)
+			.normalize("NFKD") // split accented letters into base char + combining mark
+			.replace(COMBINING_MARKS, ""), // strip the marks: José → Jose
+	);
+}
+
+/** Any letter or digit, in any script. */
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/**
+ * Whether `raw` contains a letter or a digit in ANY script — the rule a project NAME is held to.
+ * Unlike {@link canSlugify} it accepts a name whose slug is empty (`支付`): the address then takes
+ * the caller's fallback, and the name is still the person's own.
+ */
+export function hasLetterOrDigit(raw: string): boolean {
+	return LETTER_OR_DIGIT.test(raw);
+}
+
+/**
  * Normalizes a free-text name into a slug, which may be the empty string.
  *
  * Prefer {@link slugify}: the empty case is the live bug this module exists to close
@@ -45,10 +112,7 @@ const APOSTROPHES = /['\u2019\u02bc`]+/g;
  * or {@link canSlugify}'s "would this name survive slugification?" question.
  */
 export function slugifyOrEmpty(raw: string, maxLength: number = SLUG_MAX_LENGTH): string {
-	const s = raw
-		.normalize("NFKD") // split accented letters into base char + combining mark
-		.replace(COMBINING_MARKS, "") // strip the marks: José → Jose
-		.toLowerCase()
+	const s = fold(raw) // Плащания → plashtaniya, José → jose
 		.replace(APOSTROPHES, "") // bob's → bobs (not bob-s)
 		.replace(/[^a-z0-9]+/g, "-") // any other non-alphanumeric run → a single dash
 		.replace(/^-+|-+$/g, ""); // trim leading/trailing dashes
@@ -69,10 +133,7 @@ export function slugifyOrEmpty(raw: string, maxLength: number = SLUG_MAX_LENGTH)
  * skipped. A leading dash is still dropped here, because nothing typed after it can make it legal.
  */
 export function slugifyDraft(raw: string, maxLength: number = SLUG_MAX_LENGTH): string {
-	return raw
-		.normalize("NFKD")
-		.replace(COMBINING_MARKS, "")
-		.toLowerCase()
+	return fold(raw)
 		.replace(APOSTROPHES, "")
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-+/, "")

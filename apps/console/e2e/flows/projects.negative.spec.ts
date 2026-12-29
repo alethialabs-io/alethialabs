@@ -102,7 +102,7 @@ test.describe("Projects — create validation", () => {
 		await expect(name).toBeVisible({ timeout: 45_000 });
 		await name.fill("!!! @@@ ###");
 		await owner.page.getByRole("button", { name: /create project/i }).click();
-		// The schema's second rule — `.refine(canSlugify, "Enter at least one letter or number")`.
+		// The schema's second rule — `.refine(hasLetterOrDigit, "Enter at least one letter or number")`.
 		// Before #4269 the Configure step ran neither, and this name created a project whose slug
 		// came from `slugify`'s FALLBACK: `/{org}/project`. Read from the field's description for
 		// the same reason as above: the toast repeats the sentence.

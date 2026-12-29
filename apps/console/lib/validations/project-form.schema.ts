@@ -7,7 +7,7 @@ import { webhookCaConsumersSchema } from "@/lib/addons/webhook-ca-consumers";
 import { toRecord } from "@/lib/coerce";
 import { HELM_REGISTRY_HOST_RULES } from "@/lib/connectors/helm-registry-hosts";
 import { getConnectorProviderBySlug } from "@/lib/connectors/registry.generated";
-import { canSlugify } from "@/lib/utils/slugify";
+import { hasLetterOrDigit } from "@/lib/utils/slugify";
 import { environmentNameSchema, namespaceSchema } from "@/lib/validations/names";
 import { appsPathSchema } from "@/lib/validations/apps-path";
 import {
@@ -439,7 +439,8 @@ const projectSchema = projectsInsert
 	})
 	.extend({
 		// Free-text display name (Vercel-style): the URL slug is derived from it via
-		// `slugify` in createProject. We only require it slugifies to something non-empty.
+		// `slugify` in createProject. We only require a letter or digit in ANY script: a name that slugs
+		// to nothing (`支付`) takes the "project" fallback address, and stays the person's own name.
 		//
 		// The cap is PROJECT_NAME_MAX_LENGTH rather than a literal, because this schema and
 		// `updateProjectName` disagreed: create refused anything over 50, rename refused only
@@ -452,7 +453,7 @@ const projectSchema = projectsInsert
 			.string()
 			.min(1, "Project name is required")
 			.max(PROJECT_NAME_MAX_LENGTH)
-			.refine((v) => canSlugify(v), "Enter at least one letter or number"),
+			.refine((v) => hasLetterOrDigit(v), "Enter at least one letter or number"),
 		region: z.string().min(1, "Region is required"),
 		cloud_identity_id: z.string().min(1, "Cloud account is required"),
 		container_platform: z.string().optional(),

@@ -112,6 +112,72 @@
         "want": "istanbul"
       },
       {
+        "id": "translit-bulgarian",
+        "in": "Плащания",
+        "max": 63,
+        "want": "plashtaniya"
+      },
+      {
+        "id": "translit-bulgarian-mixed",
+        "in": "Щъркел API 2",
+        "max": 63,
+        "want": "shtarkel-api-2"
+      },
+      {
+        "id": "translit-short-i-not-folded",
+        "in": "Май",
+        "max": 63,
+        "want": "may"
+      },
+      {
+        "id": "translit-russian-yo",
+        "in": "Ёлка",
+        "max": 63,
+        "want": "yolka"
+      },
+      {
+        "id": "translit-ukrainian",
+        "in": "Київ",
+        "max": 63,
+        "want": "kiyiv"
+      },
+      {
+        "id": "translit-serbian",
+        "in": "Љубљана Ђурђевак",
+        "max": 63,
+        "want": "ljubljana-djurdjevak"
+      },
+      {
+        "id": "translit-greek",
+        "in": "Ψηφιακή Πύλη",
+        "max": 63,
+        "want": "psifiaki-pyli"
+      },
+      {
+        "id": "translit-greek-final-sigma",
+        "in": "ΟΔΟΣ",
+        "max": 63,
+        "want": "odos"
+      },
+      {
+        "id": "translit-sharp-s",
+        "in": "Straße",
+        "max": 63,
+        "want": "strasse"
+      },
+      {
+        "id": "translit-latin-no-decomposition",
+        "in": "Ærø Łódź Đakovo Þór",
+        "max": 63,
+        "want": "aero-lodz-dakovo-thor"
+      },
+      {
+        "id": "translit-cap-63",
+        "in": "щщщщщщщщщщщщщщщщщщщщщщщщщщщщщщ",
+        "max": 63,
+        "want": "shtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtsht"
+      },
+      {
         "id": "non-latin-script-drops-out",
         "in": "中文",
         "max": 63,
