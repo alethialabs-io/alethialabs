@@ -38,7 +38,7 @@ function Step({ name, children, failed = false, first = false }: { name: string;
 					className="absolute top-1/2 left-[-1px] hidden size-[9px] -translate-x-1/2 -translate-y-1/2 rotate-45 border-t border-r border-border-strong bg-surface xl:block"
 				/>
 			)}
-			<p className="font-mono text-ui-xs uppercase tracking-wide text-text-tertiary">{name}</p>
+			<p className="vx-label text-text-tertiary">{name}</p>
 			<div className="space-y-0.5 text-ui-md text-text-primary">{children}</div>
 		</li>
 	);

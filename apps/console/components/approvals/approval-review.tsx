@@ -136,7 +136,7 @@ function Review({ data, orgSlug, raced, onDecided }: { data: ApprovalSheet; orgS
 			{band ? (
 				<div
 					data-band={band}
-					className="flex items-center gap-2 rounded-md bg-foreground px-6 py-[7px] font-mono text-ui-xs uppercase tracking-wide text-background"
+					className="flex items-center gap-2 rounded-md bg-foreground px-6 py-[7px] text-ui-sm font-medium text-background"
 				>
 					<AlertTriangle aria-hidden className="size-3.5" />
 					{band === "destroy" ? tp("bandDestroy") : tp("bandProduction")}
