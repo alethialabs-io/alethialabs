@@ -9,7 +9,7 @@ import { shownReceipt } from "@/components/evidence/evidence-derive";
 import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import { readTrustedSigningKeys, type TrustedSigningKey } from "@/lib/evidence/trusted-keys";
 import { viewableProjectIds } from "@/lib/jobs/visibility";
-import { type EvidenceWaiversPage, queryEvidenceWaiversPage } from "@/lib/queries/evidence";
+import { type EvidenceWaiversPage, queryEvidenceWaiversPage, queryOrgEvidence } from "@/lib/queries/evidence";
 import { type EvidenceFindings, queryEnvironmentFindings } from "@/lib/queries/evidence-findings";
 import { getPdp } from "@/lib/authz";
 import { getServiceDb, withActorScope } from "@/lib/db";
@@ -24,7 +24,7 @@ import {
 	queryEvidenceDriftChecks,
 	queryEvidenceHistoryPage,
 } from "@/lib/queries/evidence-history";
-import { type EvidencePosturePage, queryEvidencePosturePage } from "@/lib/queries/evidence-posture";
+import { type EvidenceListRow, type EvidencePosturePage, listRows, queryEvidencePosturePage } from "@/lib/queries/evidence-posture";
 import {
 	KEYSET_DEFAULT_LIMIT,
 	type KeysetTextPageRequest,
@@ -94,10 +94,10 @@ export async function readOrgEvidence(
  * `readTrusted` reads that set. The default asks under the session's actor; the CLI route
  * (app/api/cli/evidence) passes its own already-authorized actor's read.
  */
-export async function withSignatureVerdicts(
-	page: EvidencePosturePage,
+export async function withSignatureVerdicts<P extends { rows: EvidenceListRow[] }>(
+	page: P,
 	readTrusted: () => Promise<TrustedSigningKey[]> = async () => readTrustedSigningKeys(await authorize("view", { type: "org" })),
-): Promise<EvidencePosturePage> {
+): Promise<P> {
 	if (!page.rows.some((r) => shownReceipt(r))) return page;
 	const trusted = await readTrusted().catch((err: unknown) =>
 		err instanceof Error ? err : new Error("the trusted-key set could not be read"),
@@ -131,6 +131,38 @@ export async function readOrgEvidenceWaivers(
 	const actor = await currentActor();
 	const projectIds = await viewableProjectIds(actor);
 	return queryEvidenceWaiversPage(actor.orgId, projectIds, { cursor: input.cursor, limit: input.limit });
+}
+
+/** At most this many environments in one "as of" read — the export's own limit (EXPORT_LIMITS). */
+const AS_OF_CAP = 100;
+
+/** An "as of" read: the end of the day asked about (an instant), and optionally one environment. */
+const evidenceAsOfInput = z.object({
+	at: z.string().datetime({ offset: true }),
+	environmentId: z.string().uuid().optional(),
+});
+
+/** The environments as they stood at `at`, and whether there were more than the cap. */
+export interface EvidenceAsOf {
+	at: string;
+	rows: EvidenceListRow[];
+	truncated: boolean;
+}
+
+/**
+ * The environments the reader may view as they stood at `at` (SPEC §2.6): the apply in force then, the
+ * drift check and scan that were latest then, the exceptions in force then — what the as-of chain and
+ * the export's summary sheet show. The same visibility as {@link readOrgEvidence}; a time after now
+ * reads now. With `environmentId`, only that environment (none when it is not the reader's to see).
+ */
+export async function readEvidenceAsOf(input: z.infer<typeof evidenceAsOfInput>): Promise<EvidenceAsOf> {
+	const actor = await currentActor();
+	const projectIds = await viewableProjectIds(actor);
+	const at = new Date(Math.min(Date.parse(input.at), Date.now()));
+	const all = listRows(await queryOrgEvidence(actor.orgId, projectIds, at), at.getTime());
+	const scoped = input.environmentId ? all.filter((r) => r.environmentId === input.environmentId) : all;
+	const page = await withSignatureVerdicts({ rows: scoped.slice(0, AS_OF_CAP) });
+	return { at: at.toISOString(), rows: page.rows, truncated: scoped.length > AS_OF_CAP };
 }
 
 /** The findings read's input: one environment, by id. */
@@ -274,6 +306,7 @@ export const evidenceRouter = {
 	findings: query.input(evidenceFindingsInput).handler(({ input }) => readEnvironmentFindings(input)),
 	history: query.input(evidenceHistoryInput).handler(({ input }) => readEnvironmentHistory(input)),
 	driftChecks: query.input(driftChecksInput).handler(({ input }) => readEnvironmentDriftChecks(input)),
+	asOf: query.input(evidenceAsOfInput).handler(({ input }) => readEvidenceAsOf(input)),
 	exceptionContext: query.input(exceptionContextInput).handler(({ input }) => readExceptionContext(input)),
 	exceptionPolicy: query.handler(() => readExceptionPolicySettings()),
 };

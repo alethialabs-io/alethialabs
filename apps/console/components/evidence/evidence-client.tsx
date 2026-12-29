@@ -24,10 +24,11 @@
 
 import { ORPCError } from "@orpc/client";
 import { FilterEmpty } from "@repo/ui/filter-bar";
+import { Button } from "@repo/ui/button";
 import { ListToolbar } from "@repo/ui/list-toolbar";
 import { RegionError } from "@repo/ui/region-error";
 import { cn } from "@repo/ui/utils";
-import { Activity, Cloud, FolderGit2 } from "lucide-react";
+import { Activity, Cloud, FolderGit2, PackageOpen } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ListFooter } from "@/components/list/list-footer";
@@ -46,7 +47,7 @@ import { EnvList } from "./env-list";
 import { EVIDENCE_EMPTY_CARD, EvidenceForbidden, EvidenceOnboarding } from "./evidence-empty";
 import { isStateKey } from "./evidence-derive";
 import { EvidenceSkeleton } from "./evidence-skeleton";
-import { closePatch, envParam, type ModalKey, openPatch, readView, selectPatch } from "./evidence-url";
+import { atPatch, closePatch, envParam, type ModalKey, openPatch, readView, selectPatch } from "./evidence-url";
 import { EvidenceModals } from "./modals/evidence-modals";
 
 /** The params a filter change makes meaningless: the selection belongs to the old result. */
@@ -165,6 +166,16 @@ export function EvidenceClient() {
 					},
 				]}
 				reset={{ count: activeFilters, onReset: reset }}
+				// The page's one export (SPEC §1): every environment you can see, as of today. The ⋯ menu
+				// offers the open environment alone as a scope of the same window.
+				actions={
+					selected ? (
+						<Button variant="outline" size="sm" onClick={() => open("export", { scope: "prod" })}>
+							<PackageOpen aria-hidden />
+							{t("exportProof")}
+						</Button>
+					) : null
+				}
 			/>
 
 			{isError ? (
@@ -197,7 +208,17 @@ export function EvidenceClient() {
 					</div>
 					<div className={EVIDENCE_PANE}>
 						<div className={EVIDENCE_PANE_MEASURE}>
-							{selected ? <EnvChain key={selected.id} row={selected} org={org} now={now} onOpen={open} /> : null}
+							{selected ? (
+								<EnvChain
+									key={selected.id}
+									row={selected}
+									org={org}
+									now={now}
+									at={view.at}
+									onOpen={open}
+									onAsOf={(day) => writeUrl(atPatch(day), "push")}
+								/>
+							) : null}
 						</div>
 					</div>
 				</div>
@@ -213,6 +234,7 @@ export function EvidenceClient() {
 				onClose={() => writeUrl(closePatch(), "push")}
 				onOpen={open}
 				onPatch={(patch) => writeUrl(patch, "replace")}
+				onAsOf={(day) => writeUrl(atPatch(day), "push")}
 			/>
 		</div>
 	);

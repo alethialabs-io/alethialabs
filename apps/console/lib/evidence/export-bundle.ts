@@ -14,6 +14,8 @@
 //   keys/trusted-keys.json                           the PUBLIC keys receipts are checked against,
 //                                                     with each org key's dates — never a private
 //                                                     key, a key reference or a backend;
+//   summary.csv                                      the summary sheet: checks by environment, as of
+//                                                     the export's date (lib/evidence/summary-sheet.ts);
 //   README.txt                                       what each file is and how to check a receipt;
 //   SHA256SUMS                                       a `sha256sum -c` manifest of every file above.
 //
@@ -99,6 +101,8 @@ What is here
 - drift-checks.json: each environment's recent drift checks (matched, or how many changes were found).
 - exceptions.json: the exceptions recorded on these environments, with who ended any early.
 - keys/trusted-keys.json: the public keys a receipt's signature is checked against. No private key is in this bundle.
+- summary.csv: the summary sheet, checks by environment as they stood on the bundle's date (environments.json "asOf").
+  "excepted" is a check that failed and was applied on a recorded exception; "gap" one that could not be judged.
 - SHA256SUMS: run "sha256sum -c SHA256SUMS" in this folder to check that no file changed after export.
 
 How to check a receipt
@@ -114,6 +118,10 @@ Drift checks compare the cloud with what was applied. They name resources and at
 export function buildEvidenceBundle(input: {
 	scope: BundleScope;
 	generatedAt: Date;
+	/** The day the bundle is "as of" (`YYYY-MM-DD`) and the instant it ends; absent means as of now. */
+	asOf?: { day: string; at: string };
+	/** The summary sheet, as CSV (lib/evidence/summary-sheet.ts). */
+	summaryCsv?: string;
 	environments: readonly BundleEnvironment[];
 	exceptions: readonly BundleException[];
 	keys: readonly BundleKey[];
@@ -145,7 +153,12 @@ export function buildEvidenceBundle(input: {
 	});
 	files.push({
 		name: "environments.json",
-		data: json({ generatedAt: input.generatedAt.toISOString(), scope: input.scope, environments: envEntries }),
+		data: json({
+			generatedAt: input.generatedAt.toISOString(),
+			...(input.asOf ? { asOf: input.asOf.at } : {}),
+			scope: input.scope,
+			environments: envEntries,
+		}),
 	});
 	files.push({
 		name: "drift-checks.json",
@@ -173,10 +186,11 @@ export function buildEvidenceBundle(input: {
 			})),
 		),
 	});
+	if (input.summaryCsv !== undefined) files.push({ name: "summary.csv", data: enc.encode(input.summaryCsv) });
 	files.push({ name: "README.txt", data: enc.encode(README) });
 	files.push({ name: "SHA256SUMS", data: manifest(files) });
 
-	const day = input.generatedAt.toISOString().slice(0, 10);
+	const day = input.asOf?.day ?? input.generatedAt.toISOString().slice(0, 10);
 	const receipts = input.environments.reduce((n, e) => n + e.receipts.length, 0);
 	return {
 		fileName: `alethia-evidence-${input.scope}-${day}.zip`,

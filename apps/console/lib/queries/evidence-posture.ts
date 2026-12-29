@@ -110,7 +110,7 @@ export interface ReceiptSignature {
 export type EvidencePosturePage = KeysetListPage<EvidenceListRow, EvidenceFacets>;
 
 /** The roll-up as list rows, in list order, at `now`. */
-function listRows(ev: OrgEvidence, now: number): EvidenceListRow[] {
+export function listRows(ev: OrgEvidence, now: number): EvidenceListRow[] {
 	return ev.rows
 		.map((row): EvidenceListRow => {
 			const exceptions = envExceptions(ev.waivers, row);
