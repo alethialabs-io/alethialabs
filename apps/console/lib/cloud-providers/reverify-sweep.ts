@@ -11,6 +11,7 @@
 // than hitting every cloud API in one minute. Read off the database clock, so every replica agrees on
 // which accounts are due and a restart does not re-verify the fleet.
 
+import { notDemoAccount } from "@/lib/cloud-providers/demo-sweep";
 import { and, asc, eq, isNotNull, lt, or, isNull, sql } from "drizzle-orm";
 import { reverifyConnection } from "@/lib/cloud-providers/connections";
 import type { Db } from "@/lib/db";
@@ -38,6 +39,8 @@ export async function sweepCloudReverify(db: Db): Promise<{ reverified: number; 
 			and(
 				eq(cloudIdentities.is_verified, true),
 				isNotNull(cloudIdentities.org_id),
+				// A sandbox env's demo-seeded accounts are left alone (lib/cloud-providers/demo-sweep.ts).
+				notDemoAccount(),
 				or(
 					isNull(cloudIdentities.last_tested_at),
 					lt(cloudIdentities.last_tested_at, sql`now() - make_interval(hours => ${REVERIFY_AFTER_HOURS})`),

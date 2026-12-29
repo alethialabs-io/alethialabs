@@ -54,3 +54,30 @@ export function dayIn(instant: Date | number | string, timeZone: string | undefi
 		instant instanceof Date ? instant : new Date(instant),
 	);
 }
+
+/** What a bundle is cut at and how it is labelled, decided on the server from what the reader asked. */
+export interface ExportCut {
+	/** The cut-off instant; null when the export reads as of now. */
+	at: Date | null;
+	/** The day the label names: the asked day when the cut is that day's end, else today (UTC). */
+	day: string;
+}
+
+/**
+ * The export's cut and label from the reader's asked day and the instant it ends in their zone, or
+ * null when the two do not belong together. A day ends, in some real time zone (UTC−12 to UTC+14),
+ * between 09:59:59.999Z that day and 11:59:59.999Z the next, so an `at` outside that window does not
+ * end the day it is labelled with. A day not yet over reads as of now and is labelled with today's
+ * UTC date, so the label never names a day the contents do not reflect.
+ */
+export function exportCut(asked: { day: string; at: string } | undefined, now: Date): ExportCut | null {
+	if (!asked) return { at: null, day: dayIn(now, "UTC") };
+	if (!isDay(asked.day)) return null;
+	const at = Date.parse(asked.at);
+	if (Number.isNaN(at)) return null;
+	const [y, mo, d] = asked.day.split("-").map(Number);
+	const start = Date.UTC(y, mo - 1, d);
+	if (at < start + 9 * 3_600_000 || at > start + 36 * 3_600_000) return null;
+	if (at >= now.getTime()) return { at: null, day: dayIn(now, "UTC") };
+	return { at: new Date(at), day: asked.day };
+}

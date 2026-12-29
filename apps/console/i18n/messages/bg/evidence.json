@@ -223,6 +223,7 @@
 		"warnBody": "Всички {count} проверки минаха. „{check}“ мина с предупреждение.",
 		"exceptionTagTitle": "Изключение: {check}",
 		"exceptionTagUntil": "До {when}, {left}.",
+		"exceptionTagOwner": "Отговорник: {name}.",
 		"someone": "Някой",
 		"theCli": "Alethia CLI",
 		"approvedRequest": "Заявката на {requester} е одобрена от {approver}.",
@@ -617,7 +618,7 @@
 			"passesTitle": "Проверката „{check}“ минава при този дизайн",
 			"unknownTitle": "Подновяване на изключението за „{check}“",
 			"currentEnds": "Текущото изключение изтича {when}.",
-			"newerPasses": "По-нов план от {when} минава по нея.",
+			"newerPasses": "Планът от {when} минава по нея, така че следващият deploy може да не се нуждае от това изключение.",
 			"endsHelp": "Брои се от текущия край, така че изтича {when}. Важи за следващия deploy на тази среда; докато той не се изпълни, текущото изключение остава както е."
 		},
 		"readOnlyReason": "Изисква достъп за deploy до {project}. Копирайте връзката и я изпратете на някого, който го има.",

@@ -17,8 +17,12 @@
 //   pnpm -C apps/console run seed:demo --fresh              # a new demo-<rand> org
 //   pnpm -C apps/console run seed:demo --reset              # tear the demo org down, then reseed
 //
-// Safety: refuses to run against a production DB unless ALETHIA_ALLOW_DEMO_SEED=1,
-// and never touches an org that isn't demo-marked (unless --force).
+// Safety: refuses to run in a production process unless ALETHIA_ALLOW_DEMO_SEED=1; writes only to a
+// database known to be local or sandbox (on localhost), and refuses one that serves real people
+// (lib/seed/guards.ts), unless BOTH that and --force are given; never touches another org that holds
+// data and isn't demo-marked (unless --force); writes to a personal scope only when it is demo-marked or
+// still empty, tears one down only when demo-marked, and never deletes a personal organization row. The demo receipts are signed with ALETHIA_RECEIPT_SIGNING_KEY: a sandbox or demo
+// environment must never hold the production signing key (an operating rule; nothing here can check it).
 
 import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -74,7 +78,7 @@ async function main(): Promise<void> {
 
 	// Imports AFTER env is loaded (getServiceDb reads config lazily on first use).
 	const { getServiceDb } = await import("@/lib/db");
-	const { organization, projects } = await import("@/lib/db/schema");
+	const { cloudIdentities, jobs, organization, projects } = await import("@/lib/db/schema");
 	const { seedAuthz } = await import("@/lib/authz/seed");
 	const { eq } = await import("drizzle-orm");
 	const b = await import("@/lib/seed/builders");
@@ -86,6 +90,8 @@ async function main(): Promise<void> {
 	);
 	const { seedActivity } = await import("@/lib/seed/activity");
 	const { editionState } = await import("@/lib/enterprise");
+	const { personalScopeHoldsDemo, readSeedTargetStats, seedOrgRefusal, seedTargetHostRefusal, seedTargetRefusal } = await import("@/lib/seed/guards");
+	const { getDatabaseConfig } = await import("@/lib/config/database");
 
 	const slug = flag("fresh") ? `demo-${randomUUID().slice(0, 8)}` : opt("slug", "demo-acme");
 	const ownerEmail = opt("email", DEMO.ownerEmail);
@@ -96,31 +102,26 @@ async function main(): Promise<void> {
 	const id = b.makeIds(slug);
 	const now = new Date();
 
+	// --- Safety layer 1b: the database itself ---
+	// Layer 1 reads where the script runs; this reads what it is about to write to, before any write.
+	const override = force && process.env.ALETHIA_ALLOW_DEMO_SEED === "1";
+	const hostRefusal = seedTargetHostRefusal(getDatabaseConfig().serviceUrl, override);
+	if (hostRefusal) throw new Error(hostRefusal);
+	const refusal = seedTargetRefusal(await readSeedTargetStats(db), override);
+	if (refusal) throw new Error(refusal);
+
 	const ownerId = await b.resolveOwner(db, ownerEmail, id);
 	// An organization whose id is its owner's own IS that person's personal scope (lib/auth/scope.ts:
 	// `orgId === userId`), and Settings › General says so. A community build has only that scope, so the
 	// demo lives there; a multi-tenant build gets a real organization, as a customer's would be.
 	const multiTenant = editionState().kind === "enterprise";
 	const orgId = multiTenant ? id("org:demo") : ownerId;
-	if (multiTenant) {
-		// An earlier seed put the demo in the owner's personal scope. Its rows carry the same derived ids
-		// this run writes, so they go first — only when that scope is the seed's own, demo-marked one.
-		const legacy = await db.select({ metadata: organization.metadata }).from(organization).where(eq(organization.id, ownerId)).limit(1);
-		let legacyDemo = false;
-		try {
-			legacyDemo = legacy[0]?.metadata ? JSON.parse(legacy[0].metadata)?.seeder === "seed-demo" : false;
-		} catch {
-			legacyDemo = false;
-		}
-		if (legacyDemo) {
-			console.log("↺ Moving the demo out of the owner's personal scope — tearing down the earlier seed there…");
-			await b.teardownOrg(db, ownerId, id, slug);
-		}
-	}
 
 	// --- Safety layer 2 + 3: demo marker + real-data guard ---
 	const orgRows = await db.select({ metadata: organization.metadata }).from(organization).where(eq(organization.id, orgId)).limit(1);
 	const existingProjects = await db.select({ id: projects.id }).from(projects).where(eq(projects.org_id, orgId));
+	const existingAccounts = await db.select({ id: cloudIdentities.id }).from(cloudIdentities).where(eq(cloudIdentities.org_id, orgId)).limit(1);
+	const existingJobs = await db.select({ id: jobs.id }).from(jobs).where(eq(jobs.org_id, orgId)).limit(1);
 	let isDemo = false;
 	if (orgRows[0]?.metadata) {
 		try {
@@ -129,8 +130,26 @@ async function main(): Promise<void> {
 			isDemo = false;
 		}
 	}
-	if (existingProjects.length > 0 && !isDemo && !force) {
-		throw new Error(`Refusing: org ${orgId} already has ${existingProjects.length} project(s) and is not demo-marked. Use a throwaway account, --fresh, or --force.`);
+	const orgRefusal = seedOrgRefusal(
+		{
+			personal: orgId === ownerId,
+			exists: orgRows.length > 0,
+			demoMarked: isDemo,
+			holdsData: existingProjects.length + existingAccounts.length + existingJobs.length > 0,
+		},
+		{ reset, force },
+	);
+	if (orgRefusal) throw new Error(`${orgRefusal} (org ${orgId})`);
+	// An earlier community-build seed put the demo in the owner's personal scope under this slug. In a
+	// multi-tenant build the seed writes nothing to a personal scope, and the demo organization needs
+	// the slug, so it stops and asks for another one.
+	if (multiTenant) {
+		const personal = await db.select({ slug: organization.slug, metadata: organization.metadata }).from(organization).where(eq(organization.id, ownerId)).limit(1);
+		if (personalScopeHoldsDemo(personal[0], slug)) {
+			throw new Error(
+				`Refusing: ${ownerEmail}'s personal scope holds an earlier demo under the slug "${slug}", and the seed does not change a personal scope. Seed under another slug (--slug demo-<name> or --fresh), or re-create this database.`,
+			);
+		}
 	}
 
 	if ((isDemo && existingProjects.length > 0) || reset) {

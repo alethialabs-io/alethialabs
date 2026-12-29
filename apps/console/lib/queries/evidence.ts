@@ -14,6 +14,7 @@ import {
 	environmentDrift,
 	environmentSecurity,
 	jobs,
+	member,
 	oauthClient,
 	projectAddons,
 	projectEnvironments,
@@ -332,8 +333,14 @@ function waiverScope(orgId: string, projectIds: readonly string[]): SQL | undefi
 /** Who recorded a waiver, by the member id the console stores in `verify_override.by`. */
 const waiverOwner = alias(user, "waiver_owner");
 
-/** Joins a waiver read to the member its override names (none when `by` is not a member's id). */
-const waiverOwnerJoin = sql`${waiverOwner.id}::text = (${jobs.verify_override} ->> 'by')`;
+/**
+ * Joins a waiver read to the member its override names: the person whose id `by` holds, and only when
+ * they are a member of the job's organization (none when `by` is not this org's member's id).
+ */
+export const waiverOwnerJoin = and(
+	sql`${waiverOwner.id}::text = (${jobs.verify_override} ->> 'by')`,
+	sql`exists (select 1 from ${member} where ${member.userId} = ${waiverOwner.id} and ${member.organizationId} = ${jobs.org_id})`,
+);
 
 /** The projection both waiver reads select: the override, its labels, its time and its verdict. */
 const waiverColumns = {

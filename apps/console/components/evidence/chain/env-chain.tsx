@@ -25,6 +25,7 @@ import { SectionHeading } from "@repo/ui/section-heading";
 import {
 	CircleCheck,
 	CircleDashed,
+	ChevronRight,
 	ClipboardCheck,
 	Clock,
 	Eye,
@@ -54,6 +55,7 @@ import { orpc } from "@/lib/rpc/client";
 import type { VerifyReport } from "@/types/jsonb.types";
 import { endOfDayIn } from "@/lib/evidence/as-of";
 import { RegionError } from "@repo/ui/region-error";
+import { StatusBadge } from "@repo/ui/status-badge";
 import { Skeleton } from "@repo/ui/skeleton";
 import { inForceOf, stageLabel } from "../evidence-derive";
 import type { ModalKey } from "../evidence-url";
@@ -584,9 +586,11 @@ function StepView({
 						<button
 							type="button"
 							onClick={() => onOpen("exception", { job: step.exceptionJobId ?? "" })}
-							className="mt-2.5 flex w-full max-w-md items-start gap-2.5 rounded-md border border-dashed border-border-strong px-3 py-2 text-left text-ui-sm transition-colors hover:bg-surface-sunken"
+							className="mt-2.5 flex w-full max-w-[620px] items-start gap-2.5 rounded-md border border-dashed border-border-strong px-3 py-2 text-left text-ui-sm transition-colors hover:bg-surface-sunken"
 						>
-							<span className="min-w-0">
+							{/* A dot, the owner and a chevron, as the mockup's tag: it reads as something to open. */}
+							<StatusBadge status="caution" tier="caution" showLabel={false} className="mt-1 shrink-0" aria-hidden />
+							<span className="min-w-0 flex-1">
 								<span className="block font-medium text-text-primary">
 									{t("exceptionTagTitle", { check: waived ? checkName(waived.id, waived.title).toLocaleLowerCase(locale) : "" })}
 								</span>
@@ -596,8 +600,10 @@ function StepView({
 										: waiver?.expiry
 											? t("exceptionTagUntil", { when: time(waiver.expiry) ?? "", left: rel(waiver.expiry) })
 											: t("exceptionTag")}
+									{waiver?.byName ? ` ${t("exceptionTagOwner", { name: waiver.byName })}` : null}
 								</span>
 							</span>
+							<ChevronRight aria-hidden className="size-3.5 shrink-0 self-center text-text-tertiary" />
 						</button>
 					) : null}
 				</ChainStep>

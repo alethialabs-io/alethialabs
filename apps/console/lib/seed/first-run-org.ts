@@ -94,7 +94,9 @@ export async function seedStageOrgs(ctx: SeedCtx): Promise<void> {
 		await ensureMemberGrant(orgId, ownerId, "owner");
 		const sub: SeedCtx = { ...ctx, orgId, slug, id };
 		const connectors = await seedConnectors(sub);
-		if (s.projects) await seedProjects(sub, connectors);
+		// Designed, never deployed: projects and their draft environments, no clusters, so the Clusters
+		// page shows the "preview before you deploy" stage rather than a cluster table.
+		if (s.projects) await seedProjects(sub, connectors, { designedOnly: true });
 	}
 }
 

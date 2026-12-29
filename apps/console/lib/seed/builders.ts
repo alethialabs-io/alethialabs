@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { LEGAL_DOCUMENTS } from "@repo/legal/documents";
 import { signedJob } from "@/lib/db/signed-job";
 import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
@@ -190,15 +190,24 @@ export async function seedOrgAndPeople(ctx: SeedCtx): Promise<void> {
 		.onConflictDoUpdate({ target: organizationBilling.organizationId, set: { plan: "enterprise", status: "active", seats: 12, currentPeriodStart: periodStart, currentPeriodEnd: periodEnd } });
 }
 
+/** The error AWS returns when the assumed role lacks `action`, as the dry-run check records it. */
+function providerRefusal(accountId: string | null, action: string | undefined): string {
+	const account = accountId ?? "111122223333";
+	return `User: arn:aws:sts::${account}:assumed-role/alethia-provisioner/alethia-preflight is not authorized to perform: ${action ?? "eks:CreateCluster"} on resource: * because no identity-based policy allows the ${action ?? "eks:CreateCluster"} action`;
+}
+
 /** Keyless cloud connectors; returns provider → cloud_identity id. */
 export async function seedConnectors(ctx: SeedCtx): Promise<Record<CloudProvider, string>> {
 	const { db, ownerId, orgId, id, now } = ctx;
 	// The demo's credentials are not real, so the health sweeps would re-probe them and mark every
-	// account failed within minutes. A healthy account is stamped as tested far ahead, which keeps
-	// it out of the sweeps' "due" set (they only pick rows tested before now − TTL); the stamp is not
-	// shown anywhere. Re-seeding resets the health, so an env seeded earlier is repaired. Of the clouds,
-	// at most one is failing and the rest are verified, as the approved Connectors mockup draws them.
-	const untilSwept = new Date(now.getTime() + 10 * 365 * 86_400_000);
+	// account failed within minutes. On a sandbox env the sweeps leave a demo-marked organization's
+	// accounts alone (lib/cloud-providers/demo-sweep.ts), so the seed records honest, past test times:
+	// the healthy accounts were verified two hours ago, the failing one was checked a few minutes ago.
+	// Re-seeding resets the health, so an env seeded earlier is repaired. Of the clouds, at most one is
+	// failing and the rest are verified, as the approved Connectors mockup draws them.
+	const verifiedAt = new Date(now.getTime() - 2 * 3_600_000);
+	const syncedAt = new Date(now.getTime() - 20 * 60_000);
+	const checkedAt = new Date(now.getTime() - 4 * 60_000);
 	// @ts-expect-error filled completely in the loop below; keeps the finite Record<CloudProvider,string> key type (which Record<string,string> would lose)
 	const map: Record<CloudProvider, string> = {};
 	for (const c of CONNECTORS) {
@@ -207,15 +216,14 @@ export async function seedConnectors(ctx: SeedCtx): Promise<Record<CloudProvider
 		const cid = id(failing ? `connector:${c.provider}:failing` : `connector:${c.provider}`);
 		if (!failing) map[c.provider] = cid;
 		// The failing account authenticates but lacks provisioning permissions (`degraded`, with the
-		// permissions the Manage dialog lists). It is kept out of the sweeps the same way, since a
-		// re-probe of its demo credentials would replace that with a sign-in failure.
+		// permissions the Manage dialog lists and the provider's own refusal as its error).
 		const health = {
 			is_verified: true,
 			status: failing ? ("degraded" as const) : ("connected" as const),
-			last_error: null,
+			last_error: failing ? providerRefusal(c.verifiedAccountId, missing[0]) : null,
 			missing_permissions: missing,
-			last_tested_at: untilSwept,
-			inventory_synced_at: untilSwept,
+			last_tested_at: failing ? checkedAt : verifiedAt,
+			inventory_synced_at: syncedAt,
 		};
 		await db
 			.insert(cloudIdentities)
@@ -240,10 +248,15 @@ export async function seedConnectors(ctx: SeedCtx): Promise<Record<CloudProvider
 	return map;
 }
 
-/** Projects, environments, the ReBAC edge, and the full component graph. */
+/**
+ * Projects, environments, the ReBAC edge, and the full component graph. With `designedOnly`, every
+ * environment is a draft that never deployed — no components, so no clusters — which is the
+ * "project designed, never previewed" first-run stage.
+ */
 export async function seedProjects(
 	ctx: SeedCtx,
 	connectors: Record<CloudProvider, string>,
+	opts: { designedOnly?: boolean } = {},
 ): Promise<{ project: ProjectSpec; projectId: string; envs: { env: EnvSpec; envId: string }[] }[]> {
 	const { db, ownerId, orgId, now } = ctx;
 	const out: { project: ProjectSpec; projectId: string; envs: { env: EnvSpec; envId: string }[] }[] = [];
@@ -280,7 +293,7 @@ export async function seedProjects(
 			const envId = ctx.id(`project:${p.key}/env/${env.stage}`);
 			const factor = env.monthlyCost / prodCost;
 			// An environment created and never deployed has no infrastructure: no components, no deploy time.
-			const deployed = env.evidence.appliedHoursAgo !== null;
+			const deployed = !opts.designedOnly && env.evidence.appliedHoursAgo !== null;
 			await db
 				.insert(projectEnvironments)
 				.values({
@@ -296,7 +309,7 @@ export async function seedProjects(
 					lifecycle: "persistent",
 					auto_heal: env.stage === "production",
 					deployed_config_hash: deployed ? planSha(`${p.key}/${env.stage}`).slice(0, 16) : undefined,
-					last_deployed_at: env.evidence.appliedHoursAgo !== null ? new Date(now.getTime() - env.evidence.appliedHoursAgo * 3600 * 1000) : undefined,
+					last_deployed_at: deployed && env.evidence.appliedHoursAgo !== null ? new Date(now.getTime() - env.evidence.appliedHoursAgo * 3600 * 1000) : undefined,
 				})
 				.onConflictDoNothing();
 			if (deployed) await seedComponents(ctx, p, pid, envId, factor);
@@ -519,8 +532,18 @@ export async function seedFleet(ctx: SeedCtx): Promise<void> {
 	const { db, orgId, now } = ctx;
 	const f = fleetIds(ctx.id);
 
-	await db.insert(runnerReleases).values({ id: f.releases[0], version: "1.9.0", release_notes: "Keyless per-job OIDC; faster plan caching.", is_breaking: false }).onConflictDoNothing();
-	await db.insert(runnerReleases).values({ id: f.releases[1], version: "1.8.4", release_notes: "Drift scheduler hardening.", is_breaking: false }).onConflictDoNothing();
+	// Released in version order, so the latest release (newest `released_at`) is the newest version and
+	// a runner on 1.8.4 reads as behind 1.9.0, never the other way round.
+	const releasedAt = (days: number) => new Date(now.getTime() - days * 86_400_000);
+	for (const r of [
+		{ id: f.releases[0], version: "1.9.0", release_notes: "Keyless per-job OIDC; faster plan caching.", released_at: releasedAt(6) },
+		{ id: f.releases[1], version: "1.8.4", release_notes: "Drift scheduler hardening.", released_at: releasedAt(34) },
+	]) {
+		await db
+			.insert(runnerReleases)
+			.values({ ...r, is_breaking: false })
+			.onConflictDoUpdate({ target: runnerReleases.id, set: { released_at: r.released_at } });
+	}
 
 	const recent = new Date(now.getTime() - 40 * 1000);
 	const runnerRows = [
@@ -544,8 +567,13 @@ export async function seedFleet(ctx: SeedCtx): Promise<void> {
 	await db.insert(fleetActions).values({ id: f.actions[1], provider: "aws", action: "drain", runner_id: f.runners[2], count: 1, reason: "rollout to 1.9.0" }).onConflictDoNothing();
 }
 
-/** Deletes all data for a demo-marked org (safety: caller verifies the marker). */
+/**
+ * Deletes all data for a demo-marked org (safety: caller verifies the marker). When the org is a
+ * personal scope (its id is a user's), the organization row and that person's own membership stay:
+ * a personal scope's contents can be cleared, the scope itself is never deleted.
+ */
 export async function teardownOrg(db: Db, orgId: string, id: (name: string) => string, slug: string): Promise<void> {
+	const personal = (await db.select({ id: user.id }).from(user).where(eq(user.id, orgId)).limit(1)).length > 0;
 	const f = fleetIds(id);
 	await teardownApprovals(db, orgId, slug);
 	await teardownAlerts(db, orgId);
@@ -558,8 +586,9 @@ export async function teardownOrg(db: Db, orgId: string, id: (name: string) => s
 	await db.delete(fleetActions).where(inArray(fleetActions.id, f.actions));
 	await db.delete(fleetPools).where(inArray(fleetPools.id, f.pools));
 	await db.delete(runnerReleases).where(inArray(runnerReleases.id, f.releases));
-	await db.delete(member).where(eq(member.organizationId, orgId));
+	await db.delete(member).where(personal ? and(eq(member.organizationId, orgId), ne(member.userId, orgId)) : eq(member.organizationId, orgId));
 	await db.delete(team).where(eq(team.organizationId, orgId)); // cascades team_member
+	if (personal) return;
 	await db.delete(organizationBilling).where(eq(organizationBilling.organizationId, orgId));
 	await db.delete(organization).where(eq(organization.id, orgId));
 }
