@@ -1,5 +1,23 @@
 # console
 
+## 0.2.49
+
+### Patch Changes
+
+- Updated dependencies [8bc382e]
+- Updated dependencies [633b891]
+- Updated dependencies [26adcdc]
+- Updated dependencies [f0f6096]
+- Updated dependencies [d035451]
+- Updated dependencies [08322cf]
+- Updated dependencies [8bc382e]
+  - @repo/brand@0.8.0
+  - @repo/ui@0.12.4
+  - @repo/legal@0.14.0
+  - @repo/plan-catalog@3.0.0
+  - @repo/privacy@0.1.5
+  - @repo/nra@0.1.13
+
 ## 0.2.48
 
 ### Patch Changes
