@@ -105,14 +105,15 @@ export function AlertsPage() {
 				canManage={hub.canManage}
 				enterprise={hub.advancedAlerting}
 				actions={{
-					onOpenRule: (id) => overlay.go({ rule: id }),
-					onOpenDestination: (id) => overlay.go({ open: id }),
+					// The map is the page, so each opens a new stack of layers (`start`).
+					onOpenRule: (id) => overlay.start({ rule: id }),
+					onOpenDestination: (id) => overlay.start({ open: id }),
 					onNewRule: ({ signalKey, channelId }) =>
-						overlay.go({ new: "1", with: signalKey ?? null, to: channelId ?? null }),
-					onAddDestination: () => overlay.go({ add: "1" }),
+						overlay.start({ new: "1", with: signalKey ?? null, to: channelId ?? null }),
+					onAddDestination: () => overlay.start({ add: "1" }),
 					onShowOpen: () =>
 						document.getElementById("alerts-open-now")?.scrollIntoView({ behavior: "smooth", block: "start" }),
-					onChooseRecommended: () => overlay.go({ recommended: "1" }),
+					onChooseRecommended: () => overlay.start({ recommended: "1" }),
 					onTurnOnRecommended: () => recommended.submit({}),
 					turningOnRecommended: recommended.isPending,
 				}}

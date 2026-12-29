@@ -97,8 +97,10 @@ export interface ConnectionRow {
 	manageKey: string;
 	/** The cloud identity this row is, for a cloud account; null otherwise. `?account=` carries it. */
 	accountId: string | null;
-	/** The provider's name as the catalogue writes it (AWS, GitHub, Claude Code). */
+	/** The provider's name: a cloud's short name (AWS, Azure), otherwise as the catalogue writes it (GitHub, Claude Code). */
 	title: string;
+	/** The catalogue's full name when the title is a cloud's short one ("Amazon Web Services"), so search still finds it. */
+	fullTitle?: string;
 	/** The account's own name, for a cloud account; null otherwise. */
 	name: string | null;
 	/** The one fact that tells two rows of one provider apart: an account id, a GitHub account, a host. */
@@ -131,14 +133,29 @@ function linkExpired(i: ConnectorWithConnection): boolean {
 	return i.token_health === "expired" || i.token_health === "refresh_failed";
 }
 
+/**
+ * The short name a cloud's rows lead with (connectors redesign A: "AWS staging", "Azure prod"): the
+ * catalogue's full name ("Amazon Web Services") pushed the account name — the part that tells two
+ * rows apart — into truncation at 1280. The full name stays searchable (`ConnectionRow.fullTitle`).
+ */
+const CLOUD_TITLE: Readonly<Record<string, string>> = {
+	aws: "AWS",
+	gcp: "Google Cloud",
+	azure: "Azure",
+	hetzner: "Hetzner",
+	alibaba: "Alibaba Cloud",
+};
+
 /** The rows one catalogue connector contributes: none when nothing is connected. */
 function connectorRows(i: ConnectorWithConnection): ConnectionRow[] {
 	const kind = connectionKindOf(i.group);
+	const short = i.category === "cloud" ? CLOUD_TITLE[i.slug] : undefined;
 	const base = {
 		kind,
 		slug: i.slug,
 		manageKey: i.slug,
-		title: i.name,
+		title: short ?? i.name,
+		...(short && short !== i.name ? { fullTitle: i.name } : {}),
 		iconUrl: i.icon_url ?? null,
 		agentMark: null,
 		agentIcon: null,
@@ -329,7 +346,9 @@ export function normalizeConnectionQuery(filters: ConnectionFilters): Normalized
 
 /** Whether one row matches the free-text term (provider, account name, identifier, slug). */
 function matchesSearch(row: ConnectionRow, term: string): boolean {
-	return [row.title, row.name ?? "", row.identifier ?? "", row.slug].some((text) => text.toLowerCase().includes(term));
+	return [row.title, row.fullTitle ?? "", row.name ?? "", row.identifier ?? "", row.slug].some((text) =>
+		text.toLowerCase().includes(term),
+	);
 }
 
 /** The rows a normalized query leaves. */

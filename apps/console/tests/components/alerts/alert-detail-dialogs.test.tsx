@@ -3,7 +3,9 @@
 
 // Alerts page · one alert (?alert=) and one delivery (?delivery=). The alert's timeline opens each
 // message's delivery; a read-only member is told they can look but not act; a given-up delivery
-// offers Retry now to a manager only; a link to an alert that aged out says so.
+// offers Retry now to a manager only; a link to an alert that aged out says so. A drift alert lists
+// what changed and plans the environment back to its design; its header names what it is about,
+// never the internal subject key, and its State says it resolves on its own (fidelity audit ALR-1/2).
 
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -31,7 +33,10 @@ vi.mock("@/lib/rpc/client", async () => {
 	return { orpc: fakeOrpc(h.handlers, h.calls).orpc };
 });
 vi.mock("@/app/server/actions/alerts", () => actions);
+const planEnvironmentAction = vi.hoisted(() => vi.fn());
+vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction }));
 vi.mock("next/navigation", () => ({
+	useParams: () => ({ org: "acme" }),
 	useRouter: () => ({ push: h.push, replace: h.replace }),
 	usePathname: () => "/acme/~/alerts",
 	useSearchParams: () => h.params,
@@ -61,9 +66,11 @@ const DETAIL: AlertDetail = {
 		resolvedAt: null,
 		resolvedReason: null,
 		caughtUp: false,
+		subject: { kind: "job", id: "7f3c1e2a-0000-4000-8000-000000000000" },
 		told: [],
 	},
 	rule: { id: "r1", name: "Production deploys" },
+	fix: { kind: "job", jobId: "7f3c1e2a-0000-4000-8000-000000000000" },
 	messages: [
 		{
 			deliveryId: "22222222-2222-4222-8222-222222222222",
@@ -77,6 +84,31 @@ const DETAIL: AlertDetail = {
 			channelType: "webhook",
 		},
 	],
+};
+
+/** An infrastructure drift alert on billing / production, its scan listing two changed resources. */
+const DRIFT: AlertDetail = {
+	...DETAIL,
+	alert: {
+		...DETAIL.alert,
+		signal: "system.project.drift",
+		title: "Drift on billing / production",
+		severity: "warning",
+		subjectKey: "env:0d6360cb-6c34-56ef-bc32-9e3992e6b0a6",
+		summary: "The drift scan found 2 resources that no longer match the design.",
+		events: 1,
+		subject: { kind: "resources", n: 2 },
+	},
+	fix: {
+		kind: "drift",
+		projectId: "p1",
+		environmentId: "0d6360cb-6c34-56ef-bc32-9e3992e6b0a6",
+		scannedAt: "2026-12-26T09:00:00.000Z",
+		details: [
+			{ address: "aws_security_group.web", type: "aws_security_group", kind: "modified", attributes: ["ingress"] },
+			{ address: "aws_s3_bucket.logs", type: "aws_s3_bucket", kind: "deleted" },
+		],
+	},
 };
 
 const DELIVERY: DeliveryDetail = {
@@ -117,6 +149,35 @@ describe("alert and delivery dialogs", () => {
 		expect(screen.getByText(/2 more events grouped here/)).toBeInTheDocument();
 		await userEvent.click(screen.getByRole("button", { name: /Platform hook/ }));
 		expect(h.push).toHaveBeenCalledWith(expect.stringContaining("delivery=22222222"), { scroll: false });
+	});
+
+	it("a drift alert names what it is about, says it resolves itself, lists what changed and plans the fix", async () => {
+		h.handlers["alerts.alert"] = async () => DRIFT;
+		planEnvironmentAction.mockResolvedValue({ ok: true, data: { jobId: "99999999-9999-4999-8999-999999999999" } });
+		renderAt(`alert=${DRIFT.alert.id}`);
+		expect(await screen.findByText("billing / production · 2 resources changed")).toBeInTheDocument();
+		expect(screen.queryByText(/env:0d6360cb/)).not.toBeInTheDocument();
+		expect(screen.getByText(/resolves on its own when a later scan finds it in sync/)).toBeInTheDocument();
+		expect(screen.queryByText(/a person resolves it/)).not.toBeInTheDocument();
+		expect(screen.getByText("What changed")).toBeInTheDocument();
+		expect(screen.getByText("aws_security_group.web")).toBeInTheDocument();
+		expect(screen.getByText("ingress changed")).toBeInTheDocument();
+		expect(screen.getByText("deleted outside Alethia")).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Plan to reconcile" }));
+		expect(planEnvironmentAction).toHaveBeenCalledWith({
+			projectId: "p1",
+			environmentId: "0d6360cb-6c34-56ef-bc32-9e3992e6b0a6",
+		});
+		expect(h.push).toHaveBeenCalledWith(expect.stringContaining("99999999-9999-4999-8999-999999999999"));
+	});
+
+	it("a job alert opens its job from the fix box", async () => {
+		renderAt(`alert=${DETAIL.alert.id}`);
+		expect(await screen.findByText("billing / production · Job 7f3c1e2a")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Open job 7f3c1e2a" })).toHaveAttribute(
+			"href",
+			expect.stringContaining("7f3c1e2a-0000-4000-8000-000000000000"),
+		);
 	});
 
 	it("an alert found already true when its rule was turned on says so, not that an event raised it", async () => {

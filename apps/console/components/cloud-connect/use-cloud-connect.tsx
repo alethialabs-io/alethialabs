@@ -360,6 +360,9 @@ export function useCloudConnect({
 	return { openConnect, openResetup, open, content, close: () => close(false), dialog };
 }
 
+/** The keyless clouds, whose connect window carries no description line or Docs link in its header. */
+const KEYLESS_WINDOW: ReadonlySet<string> = new Set(["aws", "gcp", "azure", "alibaba"]);
+
 /** An offered cloud's window: its header over its form, the readiness wait, or the not-reachable state. */
 function OfferedCloudWindow({
 	cloud,
@@ -384,8 +387,11 @@ function OfferedCloudWindow({
 			<ConnectDialogHeader
 				mark={integration ? <ConnectorMark integration={integration} /> : undefined}
 				title={CONNECT_COPY[cloud].title}
-				description={CONNECT_COPY[cloud].description}
-				docsHref={integration ? connectorDocsHref(integration) : undefined}
+				// A keyless cloud's window opens on its intro, which says how it connects; a line under
+				// the title and a Docs link would say it twice (connectors redesign A). A token cloud
+				// keeps the line that says why it is not keyless, and its guide.
+				description={KEYLESS_WINDOW.has(cloud) ? undefined : CONNECT_COPY[cloud].description}
+				docsHref={integration && !KEYLESS_WINDOW.has(cloud) ? connectorDocsHref(integration) : undefined}
 				onBack={onBack}
 			/>
 			<ConnectDialogBody>
