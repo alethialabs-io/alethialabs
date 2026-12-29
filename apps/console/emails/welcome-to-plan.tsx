@@ -89,10 +89,10 @@ WelcomeToPlanEmail.PreviewProps = {
 	tagline: "Collaborate in a shared organization.",
 	isTrial: false,
 	features: [
-		{ title: "Flexible usage credit", detail: "$20/mo toward metered runner-minutes & AI" },
 		{ title: "Organizations & teams", detail: "Invite teammates with role-based access" },
 		{ title: "Shared Projects", detail: "Collaborate on infrastructure across the team" },
 		{ title: "Included runner-minutes", detail: "500 managed build-minutes / month" },
+		{ title: "Extra runner-minutes", detail: "$0.012 per minute beyond the included minutes" },
 		{ title: "Standard AI", detail: "3,000 AI credits / week for repo scans & chat" },
 	],
 	consoleUrl: "https://alethialabs.io",

@@ -71,6 +71,10 @@ const orgUsageOut = z.object({
 	used_minutes: z.number().nullable(),
 	included_minutes: z.number().nullish(),
 	overage_minutes: z.number().nullish(),
+	// The pair `get_org_usage` emits now (the org's billing currency), and the deprecated USD key
+	// snapshots pinned before it hold.
+	overage_cost_minor: z.number().nullish(),
+	overage_currency: z.string().nullish(),
 	overage_cost_usd: z.number().nullish(),
 	running_jobs: z.number().nullish(),
 	max_concurrent_jobs: z.number().nullish(),
@@ -151,10 +155,10 @@ export interface WidgetDef {
  * the charge divisor rather than assuming 100; for USD that is 100 either way, and the point is
  * that the assumption is not re-typed at a fourth site.
  *
- * WHAT THIS IS STILL FOR, after #4176 part (b) gave the billing widget a currency: `get_org_usage`'s
- * `overage_cost_usd`, whose name is TRUE (the overage rate is a USD constant — see
- * `lib/billing/usage.ts`), and billing snapshots pinned BEFORE the pair existed, which hold only
- * the old key. Reading those as USD is not a guess: it is what the tool recorded them as.
+ * WHAT THIS IS STILL FOR, after #4176 part (b) gave the billing widget a currency and the ruling of
+ * 2026-12-29 gave the usage widget one: billing and usage snapshots pinned BEFORE the pairs existed,
+ * which hold only the old `_usd` keys. Reading those as USD is not a guess: it is what the tool
+ * recorded them as.
  */
 function usd(v: number | null | undefined): string {
 	return typeof v === "number" ? formatMoney(moneyFromMajor(v, "USD")) : "—";
@@ -244,7 +248,13 @@ function OrgUsageRows({ u }: { u: z.infer<typeof orgUsageOut> }) {
 					// has to stay distinguishable from `<1 min` (something did).
 					value: `${formatMinutes(u.used_minutes ?? 0)} / ${formatMinutes(u.included_minutes ?? 0)}`,
 				},
-				{ label: t("overage"), value: usd(u.overage_cost_usd) },
+				{
+					label: t("overage"),
+					value:
+						typeof u.overage_cost_minor === "number" && typeof u.overage_currency === "string"
+							? formatMoney(money(u.overage_cost_minor, u.overage_currency))
+							: usd(u.overage_cost_usd),
+				},
 				{
 					label: t("jobs"),
 					value: t("jobsValue", { running: u.running_jobs ?? 0, max: u.max_concurrent_jobs ?? "—" }),

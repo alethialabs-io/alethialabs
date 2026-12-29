@@ -43,6 +43,7 @@ export const reads = {
 	projectOverTime: read(),
 	giftCredits: read(),
 	enterprise: read(),
+	salesOpen: read(),
 };
 
 /** Puts every read back to "never answers" (the pending state). */
@@ -53,6 +54,7 @@ export function resetReads(): void {
 	}
 	// An organization with no gifts unless a test says otherwise (#8004).
 	reads.giftCredits.mockImplementation(async () => ({ credits: [], nextBefore: null }));
+	reads.salesOpen.mockImplementation(async () => ({ open: true, currency: "usd", currencyLocked: false }));
 }
 
 /** The fake transport: the router's shape, each procedure answering from `reads`. */
@@ -64,6 +66,8 @@ const fakeClient = {
 		transactions: (input: unknown) => reads.transactions(input),
 		planHistory: (input: unknown) => reads.planHistory(input),
 		liveAiPrices: (input: unknown) => reads.liveAiPrices(input),
+		// The organization's billing currency (EUR in the EU/EEA, USD elsewhere): USD unless a test says.
+		salesOpen: (input: unknown) => reads.salesOpen(input),
 		// The Enterprise parts (#8255): never answers unless a test says, so the page is the plain one.
 		enterprise: (input: unknown) => reads.enterprise(input),
 	},

@@ -38,6 +38,7 @@ import {
 	sessionResetLabel,
 	weeklyResetLabel,
 } from "@/lib/billing/ai-usage-format";
+import { useOrgSaleCurrency } from "@/lib/billing/use-org-sale-currency";
 import { aiPriceView } from "@/lib/billing/use-live-plan-price";
 import { orpc } from "@/lib/rpc/client";
 import type { AiUsageSummary } from "@/lib/rpc/procedures/usage";
@@ -145,7 +146,9 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 	const prices = useQuery(
 		orpc.billing.liveAiPrices.queryOptions({ staleTime: 5 * 60_000, retry: retryUnlessRefused }),
 	);
-	const aiPrice = aiPriceView(ai.tier, prices.data?.[ai.tier]);
+	// In the organization's billing currency (EUR in the EU/EEA, USD elsewhere), as it is charged.
+	const currency = useOrgSaleCurrency();
+	const aiPrice = aiPriceView(ai.tier, prices.data?.[ai.tier], currency);
 	const meta = aiPlanMeta(ai.tier);
 
 	/** Re-read the AI standing after an upgrade or a credit purchase. */
