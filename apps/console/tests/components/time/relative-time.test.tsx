@@ -78,7 +78,7 @@ describe("useRelativeTime (a time inside a sentence)", () => {
 		const { target, recoverable, serverHtml } = await hydrateAcrossBoundary(<Sentence />);
 		const server = document.createElement("div");
 		server.innerHTML = serverHtml;
-		expect(server.textContent).toBe("Requested 27 Dec by Dana");
+		expect(server.textContent).toBe("Requested 27 Dec 2026 by Dana");
 		expect(recoverable).toEqual([]);
 		expect(target.querySelector('[data-testid="sentence"]')?.textContent).toBe("Requested 1 min ago by Dana");
 	});

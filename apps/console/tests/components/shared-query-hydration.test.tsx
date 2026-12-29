@@ -29,6 +29,7 @@
 // fails all three tests with React's hydration error in `recoverable` — "server rendered HTML" for
 // the two lists and "server rendered text" for the caption, the same two #418 arguments CI logged.
 
+import { formatRelative } from "@repo/format";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
@@ -198,8 +199,9 @@ describe("a page reading a query the shell also reads hydrates cleanly (#5786)",
 		expect(serverHtml).toMatch(/<time[^>]*><\/time>/);
 		expect(recoverable).toEqual([]);
 		expect(container?.textContent).toContain("Runner cannot reach the registry");
-		// … and holds the relative time once hydration is over.
-		expect(container?.querySelector("time")?.textContent).toMatch(/ ago$/);
+		// … and holds the relative time once hydration is over (after the invisible sizer). Past two
+		// days `formatRelative` answers with the date, so the expectation is the formatter's own answer.
+		expect(container?.querySelector("time")?.textContent?.endsWith(formatRelative(item.last_message_at))).toBe(true);
 	});
 
 	it("the project Activity feed", async () => {

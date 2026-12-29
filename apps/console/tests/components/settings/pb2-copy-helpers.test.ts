@@ -63,7 +63,7 @@ describe("invitationExpiry (#6827)", () => {
 
 	it("a link past its expiry has expired", () => {
 		expect(invitationExpiry("2026-01-03T00:00:00.000Z", asOf, t)).toEqual({
-			label: "expired 1 day ago",
+			label: "expired yesterday",
 			expired: true,
 		});
 	});
