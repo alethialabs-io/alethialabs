@@ -80,7 +80,7 @@ interface CreditPackDialogProps {
 
 /**
  * A pack's price in `currency` — the organization's billing currency, which the server decides (EUR
- * in the EU/EEA, USD elsewhere) and invoices the pack in (`createCreditPackIntent`).
+ * in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere) and invoices the pack in (`createCreditPackIntent`).
  *
  * `formatMoney` rather than a hand-rolled figure: that form dropped a trailing zero, so a 12.50 pack
  * read `12.5` here and `12.50` on the invoice for the same purchase. `locale` is the interface

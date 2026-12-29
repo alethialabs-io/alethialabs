@@ -92,6 +92,8 @@ const GUIDE: GettingStartedState = {
 	canInvite: false,
 	memberCount: 1,
 	pendingInvites: 0,
+	pendingInviteEmail: null,
+	viewer: { orgName: "Acme", role: "Owner", may: { connectCloud: true, connectGit: true, invite: true } },
 };
 
 /** The `shop` project's path facts: designed, never previewed. */

@@ -292,7 +292,7 @@ function PlanPane({
 			className={cn("overflow-hidden rounded-md border bg-background", band && "border-foreground")}
 		>
 			{band ? (
-				<div data-band={band} className="flex items-center gap-2 bg-foreground px-6 py-[7px] font-mono text-ui-xs uppercase tracking-wide text-background">
+				<div data-band={band} className="flex items-center gap-2 bg-foreground px-6 py-[7px] text-ui-sm font-medium text-background">
 					<AlertTriangle aria-hidden className="size-3.5" />
 					{band === "destroy" ? t("bandDestroy") : t("bandProduction")}
 				</div>
@@ -341,7 +341,7 @@ function PlanPane({
 							<ApprovalChanges approval={approval} orgSlug={orgSlug} decided />
 							{approval.decision_reason ? (
 								<figure className="rounded-md border border-dashed p-3">
-									<figcaption className="font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
+									<figcaption className="vx-label text-text-secondary">
 										{t("reasonFrom", { name: personInSentence({ userId: approval.approver_user_id, name: approval.approver_name }, viewerId, { you: t("you"), fallback: t("aTeammate") }) })}
 									</figcaption>
 									<blockquote className="mt-1 whitespace-pre-wrap break-words text-ui-md text-text-primary">{approval.decision_reason}</blockquote>

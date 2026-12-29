@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // lib/billing/sheet-currency.ts: the currency a purchase sheet prices its plan in. The server decides
-// it from the declared billing country (EUR in the EU/EEA, USD elsewhere — founder ruling 2026-12-29);
+// it from the declared billing country (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere — founder ruling 2026-12-29);
 // the sheet predicts the same answer, so the summary is in the currency the buyer is charged in, and
 // there is no toggle.
 
@@ -19,13 +19,23 @@ describe("sheetCurrency", () => {
 		expect(sheetCurrency({ intent: null, buyer: null, requestCurrency: null })).toBe("usd");
 	});
 
-	it("a declared or typed EU/EEA country is priced in EUR, consumer or business", () => {
+	it("a declared or typed EUR billing country is priced in EUR, consumer or business", () => {
 		expect(sheetCurrency({ intent: null, buyer: BG_CONSUMER, requestCurrency: "usd" })).toBe("eur");
 		expect(sheetCurrency({ intent: null, buyer: DE_BUSINESS, requestCurrency: "usd" })).toBe("eur");
 		expect(sheetCurrency({ intent: null, buyer: { capacity: undefined, billingCountry: " no " }, requestCurrency: null })).toBe("eur");
+		expect(sheetCurrency({ intent: null, buyer: { capacity: "organization", billingCountry: "MC" }, requestCurrency: "usd" })).toBe("eur");
+		expect(sheetCurrency({ intent: null, buyer: { capacity: "consumer", billingCountry: "ad" }, requestCurrency: "usd" })).toBe("eur");
 	});
 
-	it("a declared country outside the EU/EEA is priced in USD, whatever the request's country", () => {
+	// The currency list is wider than the EU: a consumer in a euro microstate is priced in euros, but is
+	// not an EU consumer, so no VAT-inclusive consumer price is shown beside the plan.
+	it.each(["AD", "MC", "SM", "VA"])("a consumer in %s is priced in EUR with no EU consumer price", (cc) => {
+		const buyer = { capacity: "consumer", billingCountry: cc };
+		expect(sheetCurrency({ intent: null, buyer, requestCurrency: "usd" })).toBe("eur");
+		expect(showsConsumerPrice(buyer, "eur")).toBe(false);
+	});
+
+	it("a declared country billed in USD is priced in USD, whatever the request's country", () => {
 		expect(sheetCurrency({ intent: null, buyer: US_CONSUMER, requestCurrency: "eur" })).toBe("usd");
 		expect(sheetCurrency({ intent: null, buyer: { capacity: "organization", billingCountry: "CH" }, requestCurrency: "eur" })).toBe("usd");
 		expect(sheetCurrency({ intent: null, buyer: { capacity: "organization", billingCountry: "GB" }, requestCurrency: "eur" })).toBe("usd");

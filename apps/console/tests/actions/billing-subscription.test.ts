@@ -755,7 +755,7 @@ describe("createCheckoutSession", () => {
 
 			const args = stripe.checkout.sessions.create.mock.calls[0][0];
 			expect(args.currency).toBe("eur");
-			expect(args.custom_text?.submit?.message).toMatch(/EU or EEA, so you are billed in euros/);
+			expect(args.custom_text?.submit?.message).toMatch(/Customers in your billing country are billed in euros\./);
 		});
 
 		it("ignores a shown currency the live price cannot bill in", async () => {

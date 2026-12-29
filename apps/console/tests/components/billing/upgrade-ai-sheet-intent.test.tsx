@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // #6459 — the AI upgrade sheet's subscription intent. Since the ruling of 2026-12-29 the server decides
-// the currency (EUR in the EU/EEA, USD elsewhere — lib/billing/sale-currency.ts): the sheet offers no
+// the currency (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere — lib/billing/sale-currency.ts): the sheet offers no
 // currency switch, prices the tiers in the organization's currency, and never names one to the intent.
 //
 // #6906 (REL-L3): AI Plus and AI Max are sold behind the same gate as Pro. When the server says

@@ -153,6 +153,34 @@ describe("/invites/accept", () => {
 		expect(screen.getByRole("button", { name: "Accept invitation" })).toBeEnabled();
 	});
 
+	it("names the role in the console's words, not the stored id", async () => {
+		renderPage();
+
+		// Better Auth's stored `member` is the Viewer it grants (first-run design 2026-12-29, Δ1).
+		const sentence = await screen.findByText(/invited you as/);
+		expect(sentence.textContent).toContain("invited you as a Viewer.");
+		expect(sentence.textContent).not.toContain("as member");
+	});
+
+	it.each([
+		["admin", "an Admin"],
+		["owner", "an Owner"],
+		["operator", "an Operator"],
+		["admin,viewer", "an Admin"],
+	])("words the stored role %s as %s", async (role, words) => {
+		h.getInvitation.mockResolvedValue({ data: { ...INVITATION, role }, error: null });
+		renderPage();
+
+		expect((await screen.findByText(/invited you as/)).textContent).toContain(`invited you as ${words}.`);
+	});
+
+	it("prints a role no built-in resolves as it was stored", async () => {
+		h.getInvitation.mockResolvedValue({ data: { ...INVITATION, role: "Release managers" }, error: null });
+		renderPage();
+
+		expect((await screen.findByText(/invited you as/)).textContent).toContain("invited you as Release managers.");
+	});
+
 	it("draws the card's skeleton while the invitation is read", () => {
 		h.getInvitation.mockReturnValue(new Promise(() => {}));
 		const { container } = renderPage();

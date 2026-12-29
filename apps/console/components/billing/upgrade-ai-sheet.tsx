@@ -6,7 +6,7 @@
 // (tiers ai_free → ai_plus → ai_max), so this is a lean chooser (no invite/seat step, unlike
 // the org sheet): pick a paid tier → open its subscription intent (createAiSubscriptionIntent)
 // → pay through the SHARED checkout stack (StripeElementsProvider + BillingCheckoutForm) → refresh
-// the AI tier. Prices are in the currency the server decides for the organization (EUR in the EU/EEA,
+// the AI tier. Prices are in the currency the server decides for the organization (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City,
 // USD elsewhere — lib/billing/sale-currency.ts); the buyer does not choose. Only the PAID tiers render — the free tier is where
 // you already are, not an option to pick. Owner-gated server-side; a non-owner (or a personal
 // workspace) surfaces a friendly inline error. When the deployment hasn't minted the Stripe AI

@@ -49,7 +49,7 @@ export function ValueDrillDrawer({
 						<div className="sticky top-0 border-b bg-surface-raised px-5 pb-4 pt-[18px]">
 							<div className="flex items-start justify-between gap-3">
 								<div>
-									<div className="mb-[7px] font-mono text-ui-3xs uppercase tracking-[0.14em] text-text-tertiary">
+									<div className="vx-label mb-[7px] text-text-tertiary">
 										{dimensionLabel} · value
 									</div>
 									{/* The sheet's own title, so the dialog is named by it (a SectionHeading

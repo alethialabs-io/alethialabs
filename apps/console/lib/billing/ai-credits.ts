@@ -43,7 +43,7 @@ export function creditsFor(kind: AiUsageKind): number {
 /**
  * A purchasable top-up credit pack (one-time). `amount` is in MINOR units per currency the product
  * sells in: a pack is an ad-hoc invoice line (no Stripe price object), so it is invoiced in the
- * organization's billing currency — EUR in the EU/EEA, USD elsewhere — with nothing to provision.
+ * organization's billing currency — EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere — with nothing to provision.
  */
 export interface CreditPack {
 	id: string;

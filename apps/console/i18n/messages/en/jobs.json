@@ -689,6 +689,8 @@
 		"openFull": "Open the full review in Approvals",
 		"decidersCount": "{count, plural, one {One person can decide this.} other {# people can decide this.}}",
 		"decidersMore": "and {count} more",
+		"deciderRefused": "· asked for it",
+		"deciderRefusedWhy": "Asked for it; this organization requires a different approver",
 		"reviewFailedTitle": "Couldn't load this request's review",
 		"reviewFailedDescription": "Its standing above is current, and nothing was decided. Try again in a moment.",
 		"noteCaption": "The requester's note, written by the agent. Not verified."

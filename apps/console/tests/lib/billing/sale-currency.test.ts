@@ -6,11 +6,13 @@
 // the request's country only before one is declared, and a live subscription's currency kept.
 
 import { EU_MEMBER_STATES } from "@repo/legal/commerce";
-import { EU_COUNTRIES } from "@repo/plan-catalog";
+import { EUR_BILLING_COUNTRIES } from "@repo/plan-catalog";
 import { describe, expect, it } from "vitest";
 import { isDeclaredCountry, saleCurrency } from "@/lib/billing/sale-currency";
 
 const EEA_NON_EU = ["IS", "LI", "NO"] as const;
+/** Outside the EU, on the euro under an agreement with it (founder ruling 2026-12-29). */
+const EURO_MICROSTATES = ["AD", "MC", "SM", "VA"] as const;
 
 describe("saleCurrency — from the declared billing country", () => {
 	it.each([...EU_MEMBER_STATES])("EU member state %s → EUR, whatever the request's country", (cc) => {
@@ -22,13 +24,19 @@ describe("saleCurrency — from the declared billing country", () => {
 		expect(saleCurrency({ billingCountry: cc, requestCurrency: "usd" })).toBe("eur");
 	});
 
-	it.each(["GB", "CH", "US", "CA", "TR", "RS", "UA", "AU"])("%s (outside the EU/EEA) → USD, whatever the request's country", (cc) => {
+	it.each(EURO_MICROSTATES)("euro microstate %s → EUR, whatever the request's country", (cc) => {
+		expect(saleCurrency({ billingCountry: cc, requestCurrency: "usd" })).toBe("eur");
+		expect(saleCurrency({ billingCountry: ` ${cc.toLowerCase()} `, requestCurrency: "usd" })).toBe("eur");
+	});
+
+	// Montenegro and Kosovo use the euro without an agreement with the EU: not on the list, so USD.
+	it.each(["GB", "CH", "US", "CA", "TR", "RS", "UA", "AU", "ME", "XK"])("%s (not a EUR billing country) → USD, whatever the request's country", (cc) => {
 		expect(saleCurrency({ billingCountry: cc, requestCurrency: "eur" })).toBe("usd");
 	});
 
-	it("the EUR list is exactly the EU's 27 member states plus the three EEA states", () => {
+	it("the EUR list is exactly the EU's 27 member states, the three other EEA states and the four microstates", () => {
 		expect(EU_MEMBER_STATES).toHaveLength(27);
-		expect([...EU_COUNTRIES].sort()).toEqual([...EU_MEMBER_STATES, ...EEA_NON_EU].sort());
+		expect([...EUR_BILLING_COUNTRIES].sort()).toEqual([...EU_MEMBER_STATES, ...EEA_NON_EU, ...EURO_MICROSTATES].sort());
 	});
 });
 

@@ -42,6 +42,12 @@ type Connection struct {
 	Scope string `json:"scope"`
 	// CreatedAt is when it was made (ISO 8601); empty when not recorded.
 	CreatedAt string `json:"created_at"`
+	// CheckedAt is when a cloud account was last verified, passed or failed (ISO 8601); empty
+	// otherwise.
+	CheckedAt string `json:"checked_at"`
+	// LastPassedAt is when a verification of a cloud account last passed (ISO 8601); empty when none
+	// is on record.
+	LastPassedAt string `json:"last_passed_at"`
 }
 
 // connectionsURL is the connections route below the API base.

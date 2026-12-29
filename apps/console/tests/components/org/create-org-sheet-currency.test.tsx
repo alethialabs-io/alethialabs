@@ -5,7 +5,7 @@
 // Pro sheet (lib/billing/sheet-currency.ts, #8520) — #8541. Before, it priced in the intent's currency
 // only, which is USD until the payment step: a Bulgarian consumer read "Pro $20 / seat / mo" here
 // while the upgrade sheet said €18. Since the ruling of 2026-12-29 the declared billing country decides
-// (EUR in the EU/EEA, USD elsewhere), and there is no currency toggle.
+// (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere), and there is no currency toggle.
 // The price label itself is useLivePlanPrice's (stubbed here per currency); what is under test is
 // that the sheet asks for the buyer's currency and shows the consumer price beside it.
 

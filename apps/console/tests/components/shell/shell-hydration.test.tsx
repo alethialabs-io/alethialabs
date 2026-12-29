@@ -119,6 +119,8 @@ function seeded(): QueryClient {
 		canInvite: false,
 		memberCount: 1,
 		pendingInvites: 0,
+		pendingInviteEmail: null,
+		viewer: { orgName: "Acme", role: "Owner", may: { connectCloud: true, connectGit: true, invite: true } },
 	});
 	return c;
 }

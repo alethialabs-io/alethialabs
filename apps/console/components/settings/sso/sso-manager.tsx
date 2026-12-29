@@ -551,7 +551,7 @@ function ProviderDetail({
 			{/* What the IdP admin needs from us (#8363) — also for a member who cannot edit, since the
 			    IdP's admin is often not an Alethia admin. Each URL carries the provider id. */}
 			<div className="rounded-lg border border-border bg-surface shadow-sm">
-				<div className="px-4 py-2.5 font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary">
+				<div className="vx-label px-4 py-2.5 text-text-tertiary">
 					{t("ourDetails")}
 				</div>
 				<div className="border-t border-border">
@@ -567,7 +567,7 @@ function ProviderDetail({
 			{/* What we hold of the IdP's side, read back from the stored config; never the certificate's PEM. */}
 			{p.type === "saml" && (
 				<div className="rounded-lg border border-border bg-surface shadow-sm">
-					<div className="px-4 py-2.5 font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary">
+					<div className="vx-label px-4 py-2.5 text-text-tertiary">
 						{t("yourDetails")}
 					</div>
 					<div className="border-t border-border">

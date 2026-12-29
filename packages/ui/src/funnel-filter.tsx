@@ -198,10 +198,10 @@ export function FunnelFilter({
   );
 }
 
-/** A mono uppercase section eyebrow. */
+/** A section label (`vx-label`). */
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="px-1.5 pt-1 pb-1.5 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+    <div className="vx-label px-1.5 pt-1 pb-1.5 text-muted-foreground">
       {children}
     </div>
   );

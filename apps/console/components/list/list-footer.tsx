@@ -109,7 +109,7 @@ export function ListFooter({ list }: { list: ListFooterState }) {
 		return (
 			<p
 				data-slot="list-end"
-				className="pt-2 pb-1 text-center font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-tertiary"
+				className="vx-label pt-2 pb-1 text-center text-text-tertiary"
 			>
 				{t("end")}
 			</p>

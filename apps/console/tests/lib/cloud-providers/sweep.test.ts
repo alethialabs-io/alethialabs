@@ -88,3 +88,49 @@ describe("runConnectionSweep — persisting a probe failure", () => {
 		expect(persisted).toContain("\\x00");
 	});
 });
+
+// The sweep's persisted result moves `last_passed_at` only when the probe passed; its CLAIM (which
+// stamps last_tested_at before any probe) never touches it (grill D3).
+describe("runConnectionSweep — the last-passed time", () => {
+	beforeEach(() => vi.clearAllMocks());
+
+	/** Runs one sweep tick over one due AWS account whose probe answers `status`; returns the SETs. */
+	async function sweepWith(status: "connected" | "degraded" | "disconnected") {
+		const sets: { [key: string]: unknown }[] = [];
+		const chain: { [key: string]: unknown } = {};
+		Object.assign(chain, {
+			select: () => chain,
+			from: () => chain,
+			update: () => chain,
+			set: (v: { [key: string]: unknown }) => {
+				sets.push(v);
+				return chain;
+			},
+			where: () => chain,
+			limit: () => Promise.resolve([{ id: "ci-1", provider: "aws", credentials: {} }]),
+			returning: () => Promise.resolve([{ id: "ci-1" }]),
+			then: (resolve: (v: unknown) => void) => resolve(undefined),
+		});
+		vi.mocked(getServiceDb).mockReturnValue(chain as never);
+		vi.mocked(probeHealth).mockResolvedValue({
+			status,
+			accountId: status === "disconnected" ? null : "123456789012",
+			error: status === "connected" ? null : "AccessDenied",
+			missingPermissions: status === "degraded" ? ["iam:PassRole"] : [],
+		});
+		await runConnectionSweep();
+		return sets;
+	}
+
+	it("moves it on a passing probe", async () => {
+		const sets = await sweepWith("connected");
+		const persisted = sets.find((v) => "status" in v);
+		expect(persisted?.last_passed_at).toBeInstanceOf(Date);
+		expect(persisted?.last_passed_at).toEqual(persisted?.last_tested_at);
+	});
+
+	it.each(["degraded", "disconnected"] as const)("leaves it alone on a %s probe", async (status) => {
+		const sets = await sweepWith(status);
+		for (const v of sets) expect(v).not.toHaveProperty("last_passed_at");
+	});
+});

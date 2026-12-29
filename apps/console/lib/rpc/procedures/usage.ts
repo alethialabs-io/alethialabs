@@ -146,7 +146,7 @@ export async function getOrgUsage(): Promise<UsageReport> {
 
 	const hasOrg = actor.orgId !== actor.userId;
 	// The overage is estimated in the currency the organization is billed in: its live subscription's,
-	// else its declared billing country's (EUR in the EU/EEA, USD elsewhere — lib/billing/sale-currency.ts).
+	// else its declared billing country's (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere — lib/billing/sale-currency.ts).
 	const [rows, runningJobs, phantom, currency] = await Promise.all([
 		queryJobMinutesByOrg(getServiceDb(), { from, to: now, orgId: actor.orgId }),
 		hasOrg ? queryRunningJobs(actor.orgId) : Promise.resolve(0),

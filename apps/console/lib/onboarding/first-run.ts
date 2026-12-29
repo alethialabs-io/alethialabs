@@ -43,6 +43,12 @@ import { readPlanCostTotals } from "@/lib/plan/plan-cost";
 /** A job that has not ended. */
 const IN_FLIGHT = ["QUEUED", "CLAIMED", "PROCESSING"] as const;
 
+/**
+ * How many pending invitations the guide reads, newest first. The invite step needs only "is there
+ * one", the newest address and whether there are others, so the read is bounded rather than counted.
+ */
+const PENDING_INVITES_READ = 2;
+
 /** How many of a project's environments the empty state's preview of the list shows. */
 const FIRST_RUN_ENVIRONMENTS = 4;
 
@@ -122,8 +128,10 @@ interface OrgSetupFacts {
 	git: "none" | "pending" | "active";
 	terminal: boolean;
 	memberCount: number;
-	/** Invitations sent and not yet accepted, declined or expired. */
+	/** Invitations sent and not yet accepted, declined or expired — counted up to 2 (one, or more). */
 	pendingInvites: number;
+	/** The address of the newest of those invitations; null when there is none. */
+	newestPendingInviteEmail: string | null;
 }
 
 /** A job row as the derivations below read it. */
@@ -391,9 +399,11 @@ export async function readOrgSetupFacts(
 				.where(and(eq(jobs.org_id, orgId), eq(jobs.status, "SUCCESS"), eq(jobs.job_type, "DEPLOY"))),
 			db.select({ n: count() }).from(member).where(eq(member.organizationId, orgId)),
 			db
-				.select({ n: count() })
+				.select({ email: invitation.email })
 				.from(invitation)
-				.where(and(eq(invitation.organizationId, orgId), eq(invitation.status, "pending"), gt(invitation.expiresAt, now))),
+				.where(and(eq(invitation.organizationId, orgId), eq(invitation.status, "pending"), gt(invitation.expiresAt, now)))
+				.orderBy(desc(invitation.createdAt))
+				.limit(PENDING_INVITES_READ),
 			db
 				.select({ status: gitInstallations.status })
 				.from(gitInstallations)
@@ -428,7 +438,8 @@ export async function readOrgSetupFacts(
 		git,
 		terminal,
 		memberCount: n(memberRows),
-		pendingInvites: n(inviteRows),
+		pendingInvites: inviteRows.length,
+		newestPendingInviteEmail: inviteRows[0]?.email ?? null,
 	};
 }
 
