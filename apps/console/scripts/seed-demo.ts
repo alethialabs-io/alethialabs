@@ -24,6 +24,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveServerOnlyOutsideNext } from "./lib/server-only";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT_ENV = join(here, "../../../.env");
@@ -67,6 +68,10 @@ async function main(): Promise<void> {
 		throw new Error("Refusing to seed in a production environment. Set ALETHIA_ALLOW_DEMO_SEED=1 to override.");
 	}
 
+	// The member grants reach the authz tuple sync, which reads billing — modules that `import
+	// "server-only"`. Resolve it before the dynamic imports below (scripts/lib/server-only.ts says why).
+	resolveServerOnlyOutsideNext("seed-demo");
+
 	// Imports AFTER env is loaded (getServiceDb reads config lazily on first use).
 	const { getServiceDb } = await import("@/lib/db");
 	const { organization, projects } = await import("@/lib/db/schema");
@@ -75,6 +80,8 @@ async function main(): Promise<void> {
 	const b = await import("@/lib/seed/builders");
 	const { DEMO } = await import("@/lib/seed/catalog");
 	const { seedApprovals } = await import("@/lib/seed/approvals");
+	const { seedAlerts } = await import("@/lib/seed/alerts");
+	const { seedFirstRunOrg, seedMemberGrants, teardownFirstRunOrg } = await import("@/lib/seed/first-run-org");
 
 	const slug = flag("fresh") ? `demo-${randomUUID().slice(0, 8)}` : opt("slug", "demo-acme");
 	const ownerEmail = opt("email", DEMO.ownerEmail);
@@ -105,6 +112,7 @@ async function main(): Promise<void> {
 
 	if ((isDemo && existingProjects.length > 0) || reset) {
 		console.log(`↺ Refreshing demo org (${slug}) — tearing down prior demo data…`);
+		await teardownFirstRunOrg(db, { id, slug, ownerId });
 		await b.teardownOrg(db, orgId, id, slug);
 		if (reset && flag("reset-only")) {
 			console.log("✓ Reset complete (--reset-only).");
@@ -117,19 +125,23 @@ async function main(): Promise<void> {
 	console.log(`▸ Seeding demo org "${DEMO.orgName}" (slug ${slug}, owner ${ownerEmail})`);
 	await b.seedOrgAndPeople(ctx);
 	await seedAuthz();
+	// After the model is loaded: the people's roles, and the empty org the Clusters first run shows.
+	await seedMemberGrants(ctx);
+	await seedFirstRunOrg(ctx);
 	const connectors = await b.seedConnectors(ctx);
 	const seeded = await b.seedProjects(ctx, connectors);
 	await b.seedFleet(ctx); // runners must exist before jobs reference them
 	await b.seedJobsAndEvidence(ctx, seeded, connectors);
 	// After the deploys: a waiting request's plan must be newer than every run on its environment.
 	await seedApprovals(ctx, seeded, connectors);
-	await b.seedAlerts(ctx, seeded);
+	await seedAlerts(ctx, seeded);
 
 	const envCount = seeded.reduce((s, p) => s + p.envs.length, 0);
 	console.log("✓ Demo seed complete.");
 	console.log(`  org id         ${orgId}`);
 	console.log(`  projects       ${seeded.length}  ·  environments ${envCount}`);
 	console.log(`  connectors     ${Object.keys(connectors).join(", ")}`);
+	console.log(`  empty org      ${slug}-first-run (switch to it for the first-run screens)`);
 	console.log(`  login          sign in with ${ownerEmail} (dev: OTP prints to the console log)`);
 	console.log(`  refresh        pnpm -C apps/console run seed:demo --slug ${slug}`);
 	console.log(`  teardown       pnpm -C apps/console run seed:demo --slug ${slug} --reset --reset-only`);

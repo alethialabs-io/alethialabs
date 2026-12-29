@@ -44,6 +44,7 @@ import type { ApplyApproval } from "@/lib/db/schema/agent-surface";
 import { actorCredential, approvalOperation, type EnvironmentStage } from "@/lib/db/schema/enums";
 import type { VerifyStatus } from "@/types/jsonb.types";
 import { type FacetOption, narrowTo, nonEmpty, orderedOptions, searchTerm } from "./facets";
+import { countsOf, planCountsSqlOf } from "./plan-counts";
 import {
 	type KeysetListPage,
 	type KeysetPageRequest,
@@ -224,23 +225,8 @@ export async function namesFor(orgId: string, rows: readonly ApplyApproval[]): P
 const planJob = alias(jobs, "plan_job");
 const runJob = alias(jobs, "run_job");
 
-/** The plan's `resource_changes`, or an empty array when the stored plan has none readable. */
-const planChanges = sql`(case when jsonb_typeof(${planJob.execution_metadata}->'plan_result'->'resource_changes') = 'array' then ${planJob.execution_metadata}->'plan_result'->'resource_changes' else '[]'::jsonb end)`;
-
-/**
- * The plan's counts, in SQL, by lib/plan/parse-plan.ts `resolveAction`'s ladder: create AND delete is a
- * replace; else create; else update; else delete; anything else (a read, a no-op) is not counted. Null
- * when there is no plan job or it stored no plan. Read only for the rows of the page.
- */
-const planCountsSql = sql<PlanCounts | null>`(case when ${planJob.id} is null or ${planJob.execution_metadata}->'plan_result' is null then null else (
-	select jsonb_build_object(
-		'create', count(*) filter (where x.a ? 'create' and not x.a ? 'delete'),
-		'update', count(*) filter (where x.a ? 'update' and not x.a ? 'create'),
-		'replace', count(*) filter (where x.a ? 'create' and x.a ? 'delete'),
-		'delete', count(*) filter (where x.a ? 'delete' and not x.a ? 'create' and not x.a ? 'update'))
-	from jsonb_array_elements(${planChanges}) rc,
-	lateral (select case when jsonb_typeof(rc->'change'->'actions') = 'array' then rc->'change'->'actions' else '[]'::jsonb end as a) x
-) end)`;
+/** The plan's counts (lib/queries/plan-counts.ts). Read only for the rows of the page. */
+const planCountsSql = planCountsSqlOf(planJob);
 
 /** The verdict the plan's verification reached, or null. */
 const verdictSql = sql<string | null>`(${planJob.execution_metadata}->'verify_result'->>'verdict')`;
@@ -260,17 +246,6 @@ const VERDICTS: readonly VerifyStatus[] = ["pass", "warn", "fail", "not_evaluabl
 /** `value` as a verdict, or null. */
 function verdictOf(value: string | null): VerifyStatus | null {
 	return VERDICTS.find((v) => v === value) ?? null;
-}
-
-/** A counts object as Postgres returned it (numbers may arrive as strings), or null. */
-function countsOf(value: unknown): PlanCounts | null {
-	if (value === null || typeof value !== "object") return null;
-	const n = (key: string): number => {
-		const v: unknown = Reflect.get(value, key);
-		const num = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0;
-		return Number.isFinite(num) ? num : 0;
-	};
-	return { create: n("create"), update: n("update"), replace: n("replace"), delete: n("delete") };
 }
 
 /**

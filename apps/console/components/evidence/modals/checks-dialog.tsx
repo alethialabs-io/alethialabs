@@ -7,15 +7,15 @@
 // is not a plain pass opens by default, and `check=` opens the one a link named. Expanded: what it
 // found (a sentence and the resource address), what it looked at, why it could not judge, the
 // exception that covers it, and — for a failure — one concrete instruction for this cloud, with the
-// control id and severity in one quiet line last. After the apply, two rows that are not catalog
+// control id and severity in one quiet line last. Each row carries the mockup's mark at its left; the
+// header carries no status pill (the rows and the verdict band already say it). After the apply, two rows that are not catalog
 // controls: the drift check and the image scan. One line at the end says what no check sees.
 
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { SegmentedControl } from "@repo/ui/segmented-control";
-import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
-import { ChevronDown, OctagonX } from "lucide-react";
+import { Check, ChevronDown, OctagonX } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
@@ -25,7 +25,7 @@ import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { projectHref } from "@/lib/routing";
 import type { VerifyControlResult, VerifyReport } from "@/types/jsonb.types";
 import { planReport } from "../chain/chain-model";
-import { inForceOf } from "../evidence-derive";
+import { inForceOf, isStopVerdict } from "../evidence-derive";
 import type { CheckPhase } from "../evidence-url";
 import {
 	EvidenceDialog,
@@ -88,14 +88,26 @@ export function reportFor(row: EvidenceListRow, phase: CheckPhase): VerifyReport
 	return planReport(row);
 }
 
-/** The badge tier a result draws (grayscale tiers, never colour). */
-const RESULT_TIER = {
-	passed: "active",
-	failed: "failed",
-	excepted: "caution",
-	notJudged: "idle",
-	warning: "caution",
-} as const;
+/**
+ * The mark at a row's left (the mockup's markers, grayscale): a tick for a pass or a warning, a solid
+ * square for a failure, a ring for a failure an exception let through, a hollow square for a check that
+ * could not be judged. The result word beside it says the same thing in words.
+ */
+export function ResultMark({ result }: { result: CheckResult }) {
+	return (
+		<span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-text-primary">
+			{result === "passed" || result === "warning" ? (
+				<Check className={cn("size-3.5", result === "passed" ? "text-text-primary" : "text-text-secondary")} />
+			) : result === "failed" ? (
+				<span className="size-2.5 rounded-[2px] bg-text-primary" />
+			) : result === "excepted" ? (
+				<span className="size-2.5 rounded-full border-2 border-text-primary" />
+			) : (
+				<span className="size-2.5 rounded-[2px] border border-dashed border-text-secondary" />
+			)}
+		</span>
+	);
+}
 
 /** The Checks window. */
 export function ChecksDialog({
@@ -135,7 +147,7 @@ export function ChecksDialog({
 			: phase === "after"
 				? (live.receipt.receipt.post_apply?.evaluated_at ?? live.at)
 				: (live.receipt.receipt.evaluated_at ?? live.at);
-	const day = at ? formatDate(at, "date", zone, locale) : "";
+	const day = at ? formatRecentDate(at, "date", undefined, zone, locale) : "";
 
 	const rows: CheckRow[] = (report?.controls ?? []).map((c) => ({
 		id: c.id,
@@ -168,22 +180,23 @@ export function ChecksDialog({
 				: t("vulnsCounts", { critical: sec.critical, high: sec.high }),
 		});
 	}
-	const worst = rows.find((r) => r.result === "failed") ?? rows.find((r) => r.result !== "passed") ?? null;
 	const failedCount = rows.filter((r) => r.result === "failed").length;
-
-	const status = worst ? (
-		<StatusBadge status={worst.result} tier={RESULT_TIER[worst.result]} label={t(`result.${worst.result}`)} />
-	) : rows.length > 0 ? (
-		<StatusBadge status="passed" tier="active" label={t("result.passed")} />
-	) : null;
+	// The scope line says which plan or apply the checks judged (the mockup's second header line).
+	const planJob = phase === "attempt" || !live ? (row.verify?.jobId ?? null) : (live.plan?.jobId ?? null);
+	const judged =
+		phase === "after"
+			? t("judgedAfter", { day })
+			: planJob
+				? t("judgedPlan", { job: planJob.slice(0, 8), when: at ? formatRecentDate(at, "datetime", undefined, zone, locale) : "" })
+				: null;
+	const catalog = report?.catalog_version ?? live?.receipt.receipt.catalog_version ?? null;
 
 	return (
 		<EvidenceDialog onClose={onClose}>
 			<EvidenceDialogHeader
 				provider={row.provider}
-				title={phase === "after" ? t("titleAfter", { day }) : t("titleBefore", { day })}
-				scope={scope}
-				status={status}
+				title={phase === "after" ? t("titleAfter") : phase === "attempt" ? t("titleAttempt") : t("titleBefore")}
+				scope={judged ? `${scope} · ${judged}` : scope}
 			/>
 			<EvidenceDialogBody>
 				{phase !== "attempt" && hasAfter ? (
@@ -230,15 +243,21 @@ export function ChecksDialog({
 				<WindowNote>{t("blindSpot")}</WindowNote>
 			</EvidenceDialogBody>
 			{phase === "attempt" ? (
-				<EvidenceDialogFooter>
-					{failedCount > 0 && row.verify?.verdict === "fail" ? (
+				<EvidenceDialogFooter aside={t("attemptAside")}>
+					{failedCount > 0 && isStopVerdict(row.verify) ? (
 						<Button variant="outline" onClick={onDeployWithException}>
 							{t("deployWithException")}
 						</Button>
 					) : null}
 					<Button render={<Link href={projectHref(org, row.projectSlug ?? row.projectId)} />}>{t("openDesign")}</Button>
 				</EvidenceDialogFooter>
-			) : null}
+			) : (
+				<EvidenceDialogFooter aside={catalog ? t("catalogAside", { catalog }) : null}>
+					<Button variant="ghost" onClick={onClose}>
+						{t("close")}
+					</Button>
+				</EvidenceDialogFooter>
+			)}
 		</EvidenceDialog>
 	);
 }
@@ -286,11 +305,19 @@ function CheckRowItem({
 				onClick={() => setOpen((o) => !o)}
 				className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-sunken focus-visible:outline-2 focus-visible:outline-ring"
 			>
+				<ResultMark result={row.result} />
 				<span className="min-w-0 flex-1">
 					<span className="block text-ui-md font-medium text-text-primary">{label}</span>
 					{meaning ? <span className="mt-0.5 block text-ui-sm text-text-secondary">{meaning}</span> : null}
 				</span>
-				<span className="mt-0.5 shrink-0 text-ui-sm text-text-primary">{t(`result.${row.result}`)}</span>
+				<span
+					className={cn(
+						"mt-0.5 shrink-0 text-ui-sm",
+						row.result === "passed" ? "text-text-secondary" : "font-medium text-text-primary",
+					)}
+				>
+					{t(`result.${row.result}`)}
+				</span>
 				<ChevronDown
 					className={cn("mt-0.5 size-4 shrink-0 text-text-secondary transition-transform", open && "rotate-180")}
 					aria-hidden
@@ -344,7 +371,7 @@ function CheckRowItem({
 								<dt className="text-ui-sm text-text-secondary">{t("exception")}</dt>
 								<dd className="mt-1 text-ui-md text-text-primary">
 									{covering.expiry
-										? t("exceptionUntil", { when: formatDate(covering.expiry, "datetime", zone, locale) })
+										? t("exceptionUntil", { when: formatRecentDate(covering.expiry, "datetime", undefined, zone, locale) })
 										: t("exceptionOpen")}{" "}
 									<q className="text-text-secondary">{covering.reason}</q>{" "}
 									<button

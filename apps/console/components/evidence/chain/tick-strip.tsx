@@ -7,15 +7,26 @@
 // sentence for a screen reader ("11 drift checks, oldest first: 6 matched, 5 found changes"), and
 // each tick names its day and result on hover.
 
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { cn } from "@repo/ui/utils";
 import { useTranslations } from "next-intl";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useDisplayZone } from "@/components/time/relative-time";
 import type { EvidenceDriftCheck } from "@/lib/queries/evidence-history";
 
-/** Draws `checks` (oldest first) as ticks, with the sentence that says them. */
-export function TickStrip({ checks, className }: { checks: readonly EvidenceDriftCheck[]; className?: string }) {
+/**
+ * Draws `checks` (oldest first) as ticks, with the sentence that says them. `summary={false}` leaves
+ * the visible count out, for a step whose own sentence already says it (the screen-reader sentence stays).
+ */
+export function TickStrip({
+	checks,
+	className,
+	summary = true,
+}: {
+	checks: readonly EvidenceDriftCheck[];
+	className?: string;
+	summary?: boolean;
+}) {
 	const t = useTranslations("evidence.ticks");
 	const locale = useFormatLocale();
 	const zone = useDisplayZone();
@@ -34,14 +45,14 @@ export function TickStrip({ checks, className }: { checks: readonly EvidenceDrif
 						key={c.jobId}
 						title={
 							c.inSync
-								? t("tickMatched", { when: formatDate(c.at, "datetime", zone, locale) })
-								: t("tickChanged", { when: formatDate(c.at, "datetime", zone, locale), count: c.drifted })
+								? t("tickMatched", { when: formatRecentDate(c.at, "datetime", undefined, zone, locale) })
+								: t("tickChanged", { when: formatRecentDate(c.at, "datetime", undefined, zone, locale), count: c.drifted })
 						}
 						className={cn("w-[3px] rounded-[1px]", c.inSync ? "h-2.5 bg-border-strong" : "h-4 bg-destructive")}
 					/>
 				))}
 			</div>
-			<span className="text-ui-sm text-text-secondary" aria-hidden>
+			{summary ? <span className="text-ui-sm text-text-secondary" aria-hidden>
 				{/* What the strip tells a person: how many times the environment was checked since the apply
 				    in force, and how many of those found it changed — not a running counter. */}
 				{changed === 0
@@ -49,7 +60,7 @@ export function TickStrip({ checks, className }: { checks: readonly EvidenceDrif
 					: matched === 0
 						? t("summaryAllChanged", { count: changed })
 						: t("summaryChanged", { changed, count: checks.length })}
-			</span>
+			</span> : null}
 		</div>
 	);
 }

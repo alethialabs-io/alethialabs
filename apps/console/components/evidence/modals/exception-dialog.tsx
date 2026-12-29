@@ -14,11 +14,10 @@
 // exception ends within three days; before that, End and Renew are equal secondary actions.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatDate, formatRelative } from "@repo/format";
+import { formatRecentDate, formatRelative } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Skeleton } from "@repo/ui/skeleton";
-import { StatusBadge } from "@repo/ui/status-badge";
 import { Textarea } from "@repo/ui/textarea";
 import { ShieldEllipsis, ShieldOff } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -255,13 +254,6 @@ export function ExceptionDialog({
 				provider={row.provider}
 				title={t("title")}
 				scope={scope}
-				status={
-					ending ? (
-						<StatusBadge status="ending" tier="caution" label={t("badgeEnding")} />
-					) : (
-						<StatusBadge status="in-force" tier="active" label={t("badgeInForce")} />
-					)
-				}
 			/>
 			<EvidenceDialogBody>
 				<VerdictBand
@@ -269,7 +261,7 @@ export function ExceptionDialog({
 					icon={<ShieldEllipsis />}
 					title={
 						w.expiry
-							? t("inForceUntil", { when: formatDate(w.expiry, "datetime", zone, locale) })
+							? t("inForceUntil", { when: formatRecentDate(w.expiry, "datetime", undefined, zone, locale) })
 							: t("inForceOpen")
 					}
 					detail={w.expiry ? t("endsRelative", { when: formatRelative(w.expiry, new Date(now), locale) }) : null}
@@ -297,13 +289,13 @@ export function ExceptionDialog({
 					<Fact term={t("why")}>
 						<q>{w.reason}</q>
 					</Fact>
-					<Fact term={t("recorded")}>{formatDate(w.createdAt, "datetime", zone, locale)}</Fact>
+					<Fact term={t("recorded")}>{formatRecentDate(w.createdAt, "datetime", undefined, zone, locale)}</Fact>
 					{renewal ? (
 						<Fact term={t("renewal.label")}>
 							<span className="block">
 								{Date.parse(renewal.expiry) > now
-									? t("renewal.waiting", { when: formatDate(renewal.expiry, "datetime", zone, locale) })
-									: t("renewal.expired", { when: formatDate(renewal.expiry, "datetime", zone, locale) })}
+									? t("renewal.waiting", { when: formatRecentDate(renewal.expiry, "datetime", undefined, zone, locale) })
+									: t("renewal.expired", { when: formatRecentDate(renewal.expiry, "datetime", undefined, zone, locale) })}
 							</span>
 							<q className="mt-0.5 block text-text-secondary">{renewal.reason}</q>
 							<span className="mt-0.5 block text-ui-sm text-text-tertiary">

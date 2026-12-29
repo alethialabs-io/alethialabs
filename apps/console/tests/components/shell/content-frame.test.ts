@@ -39,8 +39,9 @@ describe("the list-and-pane workspaces agree", () => {
 		for (const split of [APPROVALS_SPLIT, EVIDENCE_SPLIT]) expect([...set(split)].some((c) => c.includes("grid"))).toBe(false);
 	});
 
-	it("Evidence's list column is the Approvals inbox's, at every breakpoint, and both panes take the rest", () => {
-		expect(contains(EVIDENCE_LIST, WORKSPACE_LIST)).toBe(true);
+	it("Evidence's list column is a fixed width that never shrinks (its mockup's 330px), and both panes take the rest", () => {
+		for (const c of ["w-full", "min-w-0", "md:shrink-0", "lg:w-[330px]"]) expect(set(EVIDENCE_LIST).has(c)).toBe(true);
+		expect(set(WORKSPACE_LIST).has("md:shrink-0")).toBe(true);
 		expect(contains(EVIDENCE_PANE, WORKSPACE_PANE)).toBe(true);
 		expect(contains(APPROVAL_PANE_MEASURE, WORKSPACE_PANE)).toBe(true);
 	});
