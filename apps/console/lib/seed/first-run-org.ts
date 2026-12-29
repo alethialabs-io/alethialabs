@@ -10,8 +10,8 @@
 // grants row and its OpenFGA tuple), so they run after `seedAuthz` has loaded the model. Without them
 // a seeded member holds a membership and no role, so pages that ask "who can decide" name nobody.
 
-import { and, eq } from "drizzle-orm";
-import { ensureMemberGrant, revokeMemberGrant } from "@/lib/authz/grants";
+import { and, eq, sql } from "drizzle-orm";
+import { ensureMemberGrant } from "@/lib/authz/grants";
 import type { Db } from "@/lib/db";
 import { member, organization } from "@/lib/db/schema";
 import { DEMO } from "./catalog";
@@ -44,10 +44,13 @@ export async function seedFirstRunOrg(ctx: SeedCtx): Promise<void> {
 	await ensureMemberGrant(org.id, ownerId, "owner");
 }
 
-/** Removes the second org, its membership and the owner's grant in it. */
+/**
+ * Removes the second org, its membership and its grant rows. Only the seed's own demo-marked org is
+ * named, by its derived id; a reseed writes the grant again through `ensureMemberGrant`.
+ */
 export async function teardownFirstRunOrg(db: Db, ctx: Pick<SeedCtx, "id" | "slug" | "ownerId">): Promise<void> {
 	const org = firstRunOrg(ctx);
-	await revokeMemberGrant(org.id, ctx.ownerId);
+	await db.execute(sql`delete from grants where org_id = ${org.id}::uuid`);
 	await db.delete(member).where(and(eq(member.organizationId, org.id), eq(member.userId, ctx.ownerId)));
 	await db.delete(organization).where(eq(organization.id, org.id));
 }

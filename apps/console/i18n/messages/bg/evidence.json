@@ -189,13 +189,13 @@
 		},
 		"rejudged": "{names}, които не можаха да бъдат преценени по плана, минаха срещу приложеното състояние.",
 		"keptChecking": "Следено",
-		"keptBody": "Последната проверка за drift, {when}, я намери както е приложена.",
+		"keptBody": "При последната проверка за drift, {when}, средата съвпадаше с приложеното.",
 		"changedOutside": "Променено извън Alethia",
 		"deleted": "изтрит",
 		"moreResources": "и още {count}",
 		"reviewChanges": "Прегледайте промените",
 		"approved": "Одобрено",
-		"approvedBy": "{name} го одобри.",
+		"approvedBy": "Одобрено от {name}.",
 		"history": "История",
 		"exceptionTagRenewed": "Подновено за следващия deploy до {when}.",
 		"exportThis": "Експортирайте доказателството за тази среда…",
@@ -224,11 +224,11 @@
 		"exceptionTagUntil": "До {when}, {left}.",
 		"someone": "Някой",
 		"theCli": "Alethia CLI",
-		"approvedRequest": "{approver} одобри заявката на {requester}.",
-		"approvedRequestThrough": "{approver} одобри заявката на {requester}, направена чрез {client}.",
-		"approvedBound": "Одобрението беше обвързано с digest {digest} и runner-ът го провери отново преди apply.",
+		"approvedRequest": "Заявката на {requester} е одобрена от {approver}.",
+		"approvedRequestThrough": "Заявката на {requester}, направена чрез {client}, е одобрена от {approver}.",
+		"approvedBound": "Одобрението беше обвързано с digest {digest}, а runner-ът го е проверил отново преди apply.",
 		"noApproval": "Не е нужно одобрение",
-		"noApprovalBy": "{name} направи deploy директно. Тази среда не изисква одобрение.",
+		"noApprovalBy": "Deploy директно от {name}. Тази среда не изисква одобрение.",
 		"noApprovalBody": "Deploy директно. Тази среда не изисква одобрение.",
 		"loggedPublicly": "Вписано в публичния регистър за прозрачност.",
 		"sealed": "Запечатано в разписката.",
@@ -391,7 +391,7 @@
 		"exceptionSealed": "Запечатано с причината по-долу.",
 		"inForce": "Действащият apply.",
 		"replaced": "Заменен от по-късен apply.",
-		"close": "Затвори"
+		"close": "Затваряне"
 	},
 	"checksWindow": {
 		"matchesNever": "Тук drift никога не е проверяван.",
@@ -454,7 +454,7 @@
 		"judgedPlan": "по план {job}, {when}",
 		"catalogAside": "Проверки {catalog}. Един и същ план винаги дава един и същ резултат.",
 		"attemptAside": "Поправете го в дизайна или направете deploy с изключение, което изтича.",
-		"close": "Затвори"
+		"close": "Затваряне"
 	},
 	"driftWindow": {
 		"recheckQueued": "Проверката за drift е на опашка. Това се обновява, когато приключи.",
