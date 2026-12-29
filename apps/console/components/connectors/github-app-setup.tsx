@@ -157,7 +157,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 function Steps({ current }: { current: 1 | 2 | 3 }) {
 	const steps = ["Owner", "Review", "On GitHub"] as const;
 	return (
-		<ol className="flex flex-wrap items-center gap-1.5 font-mono text-ui-2xs uppercase tracking-wide" aria-label="Setup steps">
+		<ol className="vx-label flex flex-wrap items-center gap-1.5" aria-label="Setup steps">
 			{steps.map((label, i) => (
 				<li
 					key={label}

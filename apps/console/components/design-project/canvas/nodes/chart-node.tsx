@@ -138,7 +138,7 @@ export function ChartNode({ id, selected }: NodeProps<CanvasNode<"chart">>) {
 			<div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
 				<GitBranch className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 				<span className="vx-eyebrow">Helm chart</span>
-				<span className="ml-auto flex items-center gap-1.5 font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+				<span className="vx-label ml-auto flex items-center gap-1.5 text-muted-foreground">
 					<span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", st.dot)} />
 					{st.label}
 				</span>

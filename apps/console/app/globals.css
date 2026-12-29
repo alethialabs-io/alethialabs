@@ -100,6 +100,35 @@
   }
 }
 
+/* ── Labels and status in sentence case (A · Graphite, part 2) ───────────────────────────────
+   The direction retires the mono uppercase eyebrow: a label is the UI face, sentence case, 600, at
+   the 12px rung, in the secondary ink (a.css `--label-*`, at the nearest rung to its 11.5px); a
+   status is the UI face at 12px, 500 (a.css `--st-*`). Mono is for machine values only. tokens.css
+   keeps both devices as they were for the docs; the console restates them here, after the import,
+   so this one block is the whole of the change for every `vx-eyebrow` and `StatusBadge`. Sites that
+   spelled the eyebrow out in utilities now use `vx-label`, which reads the same. */
+.vx-eyebrow {
+  font-family: var(--font-sans);
+  font-size: var(--text-ui-sm);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  line-height: 1.4;
+  text-transform: none;
+  color: var(--text-secondary);
+}
+.vx-status {
+  font-family: var(--font-sans);
+  font-size: var(--text-ui-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* A StatusBadge with no label shows the status string itself, usually an enum (SUCCESS, FAILED).
+   Sentence case it: lowercase, then a capital first letter. The label span is a flex item, so it is
+   blockified and `::first-letter` applies. The DOM text is unchanged. */
+.vx-status [data-status-label="raw"] { text-transform: lowercase; }
+.vx-status [data-status-label="raw"]::first-letter { text-transform: uppercase; }
+
 /* The body rung. Every approved mockup sets `body { font-size: var(--text-ui-md) }` (13px); the
    console set nothing, so any text without its own size class inherited the browser's 16px — a
    size that is not on the --text-ui-* ladder at all — and list-row titles rendered a rung and a half

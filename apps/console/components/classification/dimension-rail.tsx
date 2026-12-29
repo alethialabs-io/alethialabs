@@ -43,7 +43,7 @@ export function DimensionRail({
 	return (
 		<div className="rounded-lg border bg-surface p-1.5 shadow-sm">
 			<div className="flex items-center justify-between px-2 pb-[7px] pt-2">
-				<span className="font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary">
+				<span className="vx-label text-text-tertiary">
 					Dimensions
 				</span>
 				<span className="font-mono text-ui-2xs text-text-tertiary">

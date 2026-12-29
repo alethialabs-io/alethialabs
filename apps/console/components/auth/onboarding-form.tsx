@@ -139,8 +139,8 @@ const SCHEMA_MESSAGE_KEY_BY_TEXT: ReadonlyMap<string, SchemaMessageKey> = new Ma
 	SCHEMA_MESSAGE_KEYS.map((key): [string, SchemaMessageKey] => [ONBOARDING_SCHEMA_MESSAGES[key], key]),
 );
 
-/** The eyebrow label every field on this screen wears. */
-const FIELD_LABEL = "font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-tertiary";
+/** The sentence-case label every field on this screen wears. */
+const FIELD_LABEL = "vx-label text-text-tertiary";
 
 /**
  * Builds what `finishOnboarding` takes from the parsed values: the finished slug, the documents the
