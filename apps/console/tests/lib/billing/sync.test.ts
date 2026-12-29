@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // at import time — stub those so the unit test stays I/O-free (their behavior is covered by
 // integration tests). `isBillingActive` and `effectiveAiTier` are left REAL: they are pure, and
 // stubbing the predicate a test is about would let the wrong answer pass.
-vi.mock("@/lib/billing/credit-grants", () => ({ ensureIncludedCredit: vi.fn() }));
 vi.mock("@/lib/billing/queries", () => ({
 	writeSubscriptionToBilling: vi.fn(async () => ({ applied: true, before: null })),
 	applyAiSubscriptionToBilling: vi.fn(async () => true),
@@ -32,7 +31,6 @@ import {
 	syncSubscriptionToBilling,
 } from "@/lib/billing/sync";
 import { aiTierForPriceId, planForPriceId } from "@/lib/billing/config";
-import { ensureIncludedCredit } from "@/lib/billing/credit-grants";
 import {
 	applyAiSubscriptionToBilling,
 	claimPlanWelcome,
@@ -313,21 +311,19 @@ describe("syncSubscriptionToBilling", () => {
 		);
 	});
 
-	it("a refused write grants no credit and sends no welcome — the org is not on this subscription", async () => {
+	it("a refused write sends no welcome — the org is not on this subscription", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		vi.mocked(writeSubscriptionToBilling).mockResolvedValueOnce({
 			applied: false,
 			before: { subscriptionId: "sub_y", status: "active", currentPeriodEnd: null },
 		});
 		vi.mocked(claimPlanWelcome).mockClear();
-		vi.mocked(ensureIncludedCredit).mockClear();
 
 		const outcome = await syncSubscriptionToBilling(sub([flat], { status: "active" }), {
 			eventAt: new Date("2026-10-01T12:00:09Z"),
 		});
 
 		expect(outcome).toBe("ignored");
-		expect(ensureIncludedCredit).not.toHaveBeenCalled();
 		expect(claimPlanWelcome).not.toHaveBeenCalled();
 		expect(warn).toHaveBeenCalledWith(expect.stringContaining("not applied to org org_1"));
 		warn.mockRestore();

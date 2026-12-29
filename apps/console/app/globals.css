@@ -56,6 +56,50 @@
   }
 }
 
+/* ── The console's type: IBM Plex (founder, 2026-12-29, "A · Graphite") ────────────────────────
+   One sans for the interface, headings and statements, and one mono for machine values. The faces
+   load in `@repo/brand/console-fonts`; these lines point the shared roles at them. Every role the
+   console reads moves, so no Geist or Space Grotesk is left in the product's text: `font-display`
+   and `font-grotesk` were Geist and Space Grotesk, and both are Plex Sans here. The logo is the one
+   exception and is not text: `.ah-mark` reads `--font-wordmark` / `--font-wordmark-tag`, which stay.
+
+   `inline`, because each value is a var() (tokens.css states why that is the case for it). A later
+   `@theme` declaration of the same name replaces the earlier one, so this block, after the import,
+   is the console's answer and tokens.css stays the docs' and the site's.
+
+   Plex Sans's figures are tabular by default, so a column of numbers lines up without `tnum`; the
+   `tabular-nums` the tables already carry asks for what the face does anyway. */
+@theme inline {
+  --font-sans: var(--font-plex-sans);
+  --font-display: var(--font-plex-sans);
+  --font-grotesk: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+}
+
+/* The direction's tracking and its statement rung (a.css: `--tr-statement: -0.015em`,
+   `--tr-title: -0.005em`, `--fs-statement: 23px`, weight 600). Tracking is never positive on a
+   heading and never as tight as Space Grotesk needed (-0.022em to -0.03em); Plex is drawn for text
+   sizes and closes up on its own. The statement rung is the Evidence truth sentence: 23px at full
+   width, still strictly under --text-display-xs (24px) — the narrower widths keep tokens.css's
+   20/19px, which are under -xs's 22/20 too. `--tracking-title` is tokens.css's tracking-tight
+   (-0.025em) everywhere else; titles here read it, so the console's sit at -0.005em. */
+@theme {
+  --tracking-display: -0.015em;
+  --tracking-title: -0.005em;
+  --text-display-2xs: 23px;
+  --leading-statement: 1.2;
+}
+
+/* Headings: tokens.css sets them at 700 and -0.03em, which is Space Grotesk's display voice. Plex
+   headings are 600 (the direction's `--fw-statement` and its strongest UI weight) at the title
+   tracking. An explicit font-* or tracking-* utility still wins, as before. */
+@layer base {
+  h1, h2, h3, h4 {
+    font-weight: 600;
+    letter-spacing: var(--tracking-title);
+  }
+}
+
 /* The body rung. Every approved mockup sets `body { font-size: var(--text-ui-md) }` (13px); the
    console set nothing, so any text without its own size class inherited the browser's 16px — a
    size that is not on the --text-ui-* ladder at all — and list-row titles rendered a rung and a half

@@ -52,7 +52,7 @@ export function StepUpCard({ orgName, title, message, personalHref, children }: 
 /** The screens' one heading, in the sign-in screens' display type. */
 export function StepUpHeading({ children }: { children: ReactNode }) {
 	return (
-		<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+		<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 			{children}
 		</h1>
 	);

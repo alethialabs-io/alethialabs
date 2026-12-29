@@ -78,10 +78,10 @@ export function PurchaseLayout({
 			    summary anchored at the bottom so the panel never looks cut off / empty. */}
 			<aside className="hidden border-r border-border-strong bg-surface-sunken px-7 py-8 lg:flex lg:flex-col">
 
-				<PlanChecklist meta={plan} currency={price?.currency} />
+				<PlanChecklist meta={plan} currency={price?.currency} consumer={price?.consumerLabel != null} />
 				<div className="mt-auto border-t border-border pt-5">
 					<div className="flex items-baseline justify-between gap-2">
-						<span className="font-display text-ui-lg font-semibold tracking-[-0.01em] text-text-primary">
+						<span className="font-display text-ui-lg font-semibold tracking-title text-text-primary">
 							{plan.name}
 						</span>
 						<span className="font-mono text-ui-xs text-text-tertiary">
@@ -112,7 +112,7 @@ export function PurchaseLayout({
 						<span className="rounded-full border border-border-strong px-2.5 py-0.5 font-mono text-ui-2xs uppercase tracking-[0.12em] text-text-secondary">
 							{plan.name}
 						</span>
-						<h1 className="mt-3 font-display text-display-xs font-semibold tracking-[-0.02em] text-text-primary">
+						<h1 className="mt-3 font-display text-display-xs font-semibold tracking-display text-text-primary">
 							{heading}
 						</h1>
 						<p className="mt-1.5 text-ui-sm text-text-tertiary">
@@ -203,7 +203,7 @@ export function InviteView({
 	return (
 		<div className="mx-auto flex w-full max-w-[460px] flex-col gap-4 px-7 py-8">
 			<div className="flex flex-col gap-1">
-				<h1 className="font-display text-display-xs font-semibold tracking-[-0.02em] text-text-primary">
+				<h1 className="font-display text-display-xs font-semibold tracking-display text-text-primary">
 					{t("inviteHeading")}
 				</h1>
 				<p className="text-ui-sm text-text-tertiary">

@@ -9,7 +9,9 @@
 // real upsertOrgBilling).
 
 import { and, eq } from "drizzle-orm";
-import { claimPlanWelcome, upsertOrgBilling } from "@/lib/billing/queries";
+import { claimPlanWelcome, getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
+import { saleCurrency } from "@/lib/billing/sale-currency";
+import type { SupportedCurrency } from "@repo/plan-catalog";
 import { sendPlanWelcomeEmailForOrg } from "@/lib/email/billing-email";
 import { sendInviteEmail } from "@/lib/email/notify-email";
 import type { AiTier } from "@/lib/billing/ai-plan";
@@ -322,11 +324,27 @@ export async function setOrgPlan(input: SetOrgPlanInput, tx?: Tx): Promise<void>
 					orgId: input.orgId,
 					plan: input.plan,
 					isTrial: input.status === "trialing",
+					currency: await welcomeCurrency(input.orgId),
 				});
 			} catch (err) {
 				log.error(`[platform] plan-welcome email failed for ${input.orgId}`, { org_id: input.orgId, err });
 			}
 		}
+	}
+}
+
+/**
+ * The currency an off-Stripe plan's welcome email states the extra-minute rate in: the organization's
+ * declared billing country's (EUR in the EU/EEA, USD elsewhere). There is no Stripe subscription to
+ * lock it and no buyer request behind an operator call, so USD when no country is declared or the row
+ * cannot be read — the email is never held back for it.
+ */
+async function welcomeCurrency(orgId: string): Promise<SupportedCurrency> {
+	try {
+		const row = await getOrgBilling(orgId);
+		return saleCurrency({ billingCountry: row?.billingCountry, requestCurrency: "usd" });
+	} catch {
+		return "usd";
 	}
 }
 

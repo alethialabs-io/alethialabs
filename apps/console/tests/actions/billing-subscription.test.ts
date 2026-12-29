@@ -660,9 +660,9 @@ describe("createCheckoutSession", () => {
 				expect(args.billing_address_collection).toBe("required");
 				expect(args.tax_id_collection).toEqual({ enabled: taxIdField });
 				expect(args.customer_update).toEqual({ name: "auto", address: "auto" });
-				// Every consumer cell here is in the EU: pinned to the tax-inclusive EUR price. Everyone else gets
-				// the request's default (USD with no geo header), always passed so Stripe's IP lookup cannot differ.
-				expect(args.currency).toBe(payer.capacity === "consumer" ? "eur" : "usd");
+				// The declared billing country decides, consumer or business: EUR in the EU, USD elsewhere
+				// (lib/billing/sale-currency.ts), always passed so Stripe's IP lookup cannot differ.
+				expect(args.currency).toBe(payer.billingCountry === "US" || payer.billingCountry === "GB" ? "usd" : "eur");
 			});
 		}
 
@@ -680,11 +680,12 @@ describe("createCheckoutSession", () => {
 		});
 	});
 
-	// The pricing page's currency (`/start?currency=`) is the one Checkout charges (lib/billing/shown-currency.ts).
+	// The pricing page's currency (`/start?currency=`) never decides the charge; the declared billing
+	// country does (lib/billing/sale-currency.ts). A difference is explained beside the pay button.
 	describe("the currency the pricing page showed", () => {
 		const MULTI = { currency: "usd", currency_options: { usd: {}, eur: { unit_amount: 1800 } } };
 
-		it("charges a non-EU business in the shown EUR, with no note", async () => {
+		it("charges a non-EU business in USD even when it was shown EUR, and says so", async () => {
 			vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
 			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 			stripe.prices.retrieve.mockResolvedValue(MULTI as never);
@@ -694,11 +695,11 @@ describe("createCheckoutSession", () => {
 
 			expect(stripe.prices.retrieve).toHaveBeenCalledWith("price_pro", { expand: ["currency_options"] });
 			const args = stripe.checkout.sessions.create.mock.calls[0][0];
-			expect(args.currency).toBe("eur");
-			expect(args.custom_text).toBeUndefined();
+			expect(args.currency).toBe("usd");
+			expect(args.custom_text?.submit?.message).toMatch(/billed in US dollars/);
 		});
 
-		it("pins a declared EU consumer shown USD to EUR, and says so before payment", async () => {
+		it("charges an EU billing country shown USD in EUR, and says so before payment", async () => {
 			vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
 			vi.mocked(preparePaidOrder).mockResolvedValueOnce({
 				...US_BUSINESS_PAYER,
@@ -716,7 +717,7 @@ describe("createCheckoutSession", () => {
 
 			const args = stripe.checkout.sessions.create.mock.calls[0][0];
 			expect(args.currency).toBe("eur");
-			expect(args.custom_text?.submit?.message).toMatch(/billed in euros, with VAT included/);
+			expect(args.custom_text?.submit?.message).toMatch(/EU or EEA, so you are billed in euros/);
 		});
 
 		it("ignores a shown currency the live price cannot bill in", async () => {
@@ -793,7 +794,7 @@ describe("createSubscriptionIntent", () => {
 		const r = await createSubscriptionIntent("pro" as never);
 
 		// This invoice double carries no totals, so there is no quote to show (lib/billing/checkout-quote.ts).
-		expect(r).toEqual({ clientSecret: "cs_1", subscriptionId: "sub_1", currency: "usd", currencyPinned: false, quote: null });
+		expect(r).toEqual({ clientSecret: "cs_1", subscriptionId: "sub_1", currency: "usd", quote: null });
 		const args = stripe.subscriptions.create.mock.calls[0][0];
 		expect(args).toMatchObject({
 			customer: "cus_1",
@@ -847,41 +848,30 @@ describe("createSubscriptionIntent", () => {
 		expect(stripe.subscriptions.create.mock.calls[1][0].automatic_tax).toEqual({ enabled: true });
 	});
 
-	it("pins an EU consumer to EUR (the tax-inclusive price) while Stripe Tax is on, whatever was asked", async () => {
-		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
-		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, capacity: "consumer", billingCountry: "FR" });
-		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
-		vi.mocked(countBillableSeats).mockResolvedValue(1);
-		stripe.subscriptions.create.mockResolvedValue({
-			id: "sub_1",
-			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
-		} as never);
+	it.each([
+		["FR consumer", { capacity: "consumer" as const, billingCountry: "FR" }, "eur"],
+		["DE business", { capacity: "organization" as const, billingCountry: "DE" }, "eur"],
+		["NO business (EEA)", { capacity: "organization" as const, billingCountry: "NO" }, "eur"],
+		["US business", { capacity: "organization" as const, billingCountry: "US" }, "usd"],
+		["CH business", { capacity: "organization" as const, billingCountry: "CH" }, "usd"],
+		["GB business", { capacity: "organization" as const, billingCountry: "GB" }, "usd"],
+	])("mints in the declared country's currency, Stripe Tax on or off: %s → %s", async (_cell, payer, expected) => {
+		for (const taxOn of [true, false]) {
+			vi.mocked(isStripeTaxEnabled).mockReturnValue(taxOn);
+			vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, ...payer });
+			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", billingCountry: payer.billingCountry } as never);
+			vi.mocked(countBillableSeats).mockResolvedValue(1);
+			stripe.subscriptions.create.mockResolvedValue({
+				id: "sub_1",
+				latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
+			} as never);
 
-		const r = await createSubscriptionIntent("pro" as never, { currency: "usd", immediateStart: IMMEDIATE_START_CONSENT });
+			const r = await createSubscriptionIntent("pro" as never, { immediateStart: IMMEDIATE_START_CONSENT });
 
-		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("eur");
-		// The sheet reads this to stop offering a USD/EUR toggle the server would not honour.
-		expect(r).toMatchObject({ currency: "eur", currencyPinned: true });
-	});
-
-	it("keeps the requested currency for a business, and for anyone while Stripe Tax is off", async () => {
-		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, capacity: "consumer", billingCountry: "FR" });
-		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
-		vi.mocked(countBillableSeats).mockResolvedValue(1);
-		stripe.subscriptions.create.mockResolvedValue({
-			id: "sub_1",
-			latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
-		} as never);
-
-		const off = await createSubscriptionIntent("pro" as never, { currency: "usd", immediateStart: IMMEDIATE_START_CONSENT });
-		expect(stripe.subscriptions.create.mock.calls[0][0].currency).toBe("usd");
-		expect(off).toMatchObject({ currencyPinned: false });
-
-		vi.mocked(isStripeTaxEnabled).mockReturnValue(true);
-		vi.mocked(preparePaidOrder).mockResolvedValueOnce({ ...US_BUSINESS_PAYER, billingCountry: "DE" });
-		const business = await createSubscriptionIntent("pro" as never, { currency: "usd" });
-		expect(stripe.subscriptions.create.mock.calls[1][0].currency).toBe("usd");
-		expect(business).toMatchObject({ currencyPinned: false });
+			expect(stripe.subscriptions.create.mock.lastCall?.[0].currency).toBe(expected);
+			expect(r).toMatchObject({ currency: expected });
+			expect(r).not.toHaveProperty("currencyPinned");
+		}
 	});
 
 	it("floors the seat quantity at 1 when there are no billable members", async () => {
@@ -1381,12 +1371,12 @@ describe("startProTrial", () => {
 		stripe.subscriptions.create.mockResolvedValue({ id: "sub_trial" } as never);
 		db.queue.push([]);
 
-		await startProTrial({ currency: "usd" });
+		await startProTrial();
 
 		expect(stripe.customers.update).toHaveBeenCalledWith("cus_1", { address: { country: "DE" } });
 		const args = stripe.subscriptions.create.mock.calls[0][0];
 		expect(args.automatic_tax).toEqual({ enabled: true });
-		// A German consumer is pinned to the tax-inclusive EUR price.
+		// A German billing country is billed in EUR.
 		expect(args.currency).toBe("eur");
 	});
 
@@ -1612,7 +1602,6 @@ describe("createNewOrgSubscriptionIntent", () => {
 			subscriptionId: "sub_2",
 			customerId: "cus_new",
 			currency: "usd",
-			currencyPinned: false,
 			quote: null,
 		});
 		expect(stripe.customers.create).toHaveBeenCalledWith({
@@ -2988,6 +2977,28 @@ describe("createCreditPackIntent", () => {
 		expect(stripe.invoices.finalizeInvoice).toHaveBeenCalledWith("in_1", {
 			expand: ["confirmation_secret"],
 		});
+	});
+
+	// "EUR in the EU, USD everywhere else" (ruling 2026-12-29): a pack is an ad-hoc invoice line, so
+	// an organization billed from the EU is invoiced its EUR amount with no Stripe price to provision.
+	it("invoices an organization billed from the EU in euros, at the pack's EUR amount", async () => {
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			aiTier: "ai_plus",
+			aiSubscriptionStatus: "active",
+			billingCountry: "DE",
+		} as never);
+		stripe.invoices.create.mockResolvedValue({ id: "in_1" } as never);
+		stripe.invoiceItems.create.mockResolvedValue({} as never);
+		stripe.invoices.finalizeInvoice.mockResolvedValue({
+			id: "in_1",
+			confirmation_secret: { client_secret: "ics_1" },
+		} as never);
+
+		await createCreditPackIntent("m");
+
+		expect(stripe.invoices.create.mock.calls[0][0]).toMatchObject({ currency: "eur" });
+		expect(stripe.invoiceItems.create.mock.calls[0][0]).toMatchObject({ amount: 5300, currency: "eur" });
 	});
 
 	it("with Stripe Tax on: automatic tax on the invoice, the line tax-exclusive for every buyer", async () => {
@@ -6374,5 +6385,136 @@ describe("a consumer's immediate-start consent", () => {
 		const metadata = stripe.subscriptions.create.mock.calls[0][0].metadata;
 		expect(metadata).toMatchObject({ created_by: "user-1", performance_start: "immediate" });
 		expect(Number.isNaN(Date.parse(metadata.proportional_charge_acknowledged_at))).toBe(false);
+	});
+});
+
+// ── The charge currency and a live subscription's lock ─────────────────────────────────────────
+// A live subscription's currency wins over the declared country on every charge path, and a Stripe
+// read that fails for any reason but "does not exist" refuses rather than guess (lib/billing/currency.ts).
+// Each test names its own subscription id: the subscription cache is real here and keyed by id.
+describe("the charge currency follows a live subscription's, and refuses when it cannot be read", () => {
+	/** `subscriptions.retrieve` answering every id with a live subscription in `currency`. */
+	function liveIn(currency: "usd" | "eur"): void {
+		stripe.subscriptions.retrieve.mockImplementation(async (id: string) => ({ id, currency, status: "active" }) as never);
+	}
+	/** A Stripe error with `code`, as the SDK throws it. */
+	function stripeError(code: string, statusCode: number): Error {
+		return Object.assign(new Error(code), { code, statusCode });
+	}
+	const DE_PAYER: PreparedOrder = { ...US_BUSINESS_PAYER, billingCountry: "DE" };
+	const UNCONFIRMED = /could not confirm your current subscription's billing currency/;
+	// `clearAllMocks` keeps an implementation a test sets: put the default payer back for whoever is next.
+	afterEach(() => {
+		vi.mocked(preparePaidOrder).mockImplementation(async () => US_BUSINESS_PAYER);
+	});
+
+	it("an EU-declared org with a live USD plan buys an AI tier in USD", async () => {
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			billingCountry: "DE",
+			status: "active",
+			stripeSubscriptionId: "sub_lock_ai_usd",
+			stripeSubscriptionEventAt: null,
+		} as never);
+		vi.mocked(preparePaidOrder).mockResolvedValue(DE_PAYER);
+		liveIn("usd");
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_new",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_new" } },
+		} as never);
+
+		await createAiSubscriptionIntent("ai_plus");
+
+		expect(stripe.subscriptions.create.mock.calls[0]?.[0]).toMatchObject({ currency: "usd" });
+	});
+
+	it("an EU-declared org with a live USD AI plan buys a credit pack in USD, at the USD amount", async () => {
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			billingCountry: "DE",
+			aiTier: "ai_plus",
+			aiSubscriptionStatus: "active",
+			aiStripeSubscriptionId: "sub_lock_pack_usd",
+			aiStripeSubscriptionEventAt: null,
+		} as never);
+		vi.mocked(preparePaidOrder).mockResolvedValue(DE_PAYER);
+		liveIn("usd");
+		stripe.invoices.create.mockResolvedValue({ id: "in_1" } as never);
+		stripe.invoiceItems.create.mockResolvedValue({} as never);
+		stripe.invoices.finalizeInvoice.mockResolvedValue({ id: "in_1", confirmation_secret: { client_secret: "ics_1" } } as never);
+
+		await createCreditPackIntent("m");
+
+		expect(stripe.invoices.create.mock.calls[0]?.[0]).toMatchObject({ currency: "usd" });
+		expect(stripe.invoiceItems.create.mock.calls[0]?.[0]).toMatchObject({ amount: 5900, currency: "usd" });
+	});
+
+	it("a live subscription Stripe says does not exist binds nothing: the declared country decides", async () => {
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			billingCountry: "DE",
+			status: "active",
+			stripeSubscriptionId: "sub_lock_missing",
+			stripeSubscriptionEventAt: null,
+		} as never);
+		vi.mocked(preparePaidOrder).mockResolvedValue(DE_PAYER);
+		stripe.subscriptions.retrieve.mockRejectedValue(stripeError("resource_missing", 404));
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_new",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_new" } },
+		} as never);
+
+		await createAiSubscriptionIntent("ai_plus");
+
+		expect(stripe.subscriptions.create.mock.calls[0]?.[0]).toMatchObject({ currency: "eur" });
+	});
+
+	it("the plan intent refuses, in words, when the live AI subscription cannot be read, and mints nothing", async () => {
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			billingCountry: "DE",
+			status: "none",
+			aiTier: "ai_plus",
+			aiSubscriptionStatus: "active",
+			aiStripeSubscriptionId: "sub_lock_unreadable_plan",
+			aiStripeSubscriptionEventAt: null,
+		} as never);
+		stripe.subscriptions.retrieve.mockRejectedValue(stripeError("api_error", 503));
+
+		const r = await createSubscriptionIntent("pro");
+
+		expect(r).toEqual({ error: expect.stringMatching(UNCONFIRMED) });
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+	});
+
+	it("the AI tier intent refuses when the live plan subscription cannot be read, and mints nothing", async () => {
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			billingCountry: "DE",
+			status: "active",
+			stripeSubscriptionId: "sub_lock_unreadable_ai",
+			stripeSubscriptionEventAt: null,
+		} as never);
+		stripe.subscriptions.retrieve.mockRejectedValue(stripeError("rate_limit", 429));
+
+		// A typed result, not a throw: production hides a thrown message, so the sheet could not say it.
+		await expect(createAiSubscriptionIntent("ai_plus")).resolves.toEqual({ error: expect.stringMatching(UNCONFIRMED) });
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+	});
+
+	it("the credit pack refuses when the live AI subscription cannot be read, and invoices nothing", async () => {
+		orgBilling.mockResolvedValue({
+			stripeCustomerId: "cus_1",
+			billingCountry: "DE",
+			aiTier: "ai_plus",
+			aiSubscriptionStatus: "active",
+			aiStripeSubscriptionId: "sub_lock_unreadable_pack",
+			aiStripeSubscriptionEventAt: null,
+		} as never);
+		stripe.subscriptions.retrieve.mockRejectedValue(new Error("socket hang up"));
+
+		await expect(createCreditPackIntent("m")).resolves.toEqual({ error: expect.stringMatching(UNCONFIRMED) });
+		expect(stripe.invoices.create).not.toHaveBeenCalled();
+		expect(stripe.invoiceItems.create).not.toHaveBeenCalled();
 	});
 });

@@ -30,7 +30,7 @@
 import type { SupportedCurrency } from "@repo/plan-catalog";
 import type Stripe from "stripe";
 import { isStripeTaxEnabled } from "@/lib/billing/config";
-import { type DeclaredBuyer, isEuConsumer, isEuCountry } from "@/lib/billing/eu-consumer";
+import { isEuCountry } from "@/lib/billing/eu-consumer";
 import { TAX_BEHAVIOR_BY_CURRENCY } from "@/lib/billing/stripe-tax-behavior";
 
 /**
@@ -88,35 +88,16 @@ export function invoiceTaxParams(): Pick<Stripe.InvoiceCreateParams, "automatic_
 
 /**
  * The tax behaviour of a credit pack's invoice line, or nothing while Stripe Tax is off. A pack is an
- * ad-hoc USD amount, not a catalog price, but it follows the same rule as TAX_BEHAVIOR_BY_CURRENCY
+ * ad-hoc amount in the organization's billing currency (lib/billing/ai-credits.ts), not a catalog price, but it follows the same rule as TAX_BEHAVIOR_BY_CURRENCY
  * (lib/billing/stripe-tax-behavior.ts): the amount EXCLUDES tax for every buyer. An EU consumer pays
  * the pack amount plus VAT; an EU business under reverse charge and a non-EU business pay the pack
  * amount. The behaviour therefore does not depend on the buyer.
  */
-export function creditPackLineTaxParams(): Pick<Stripe.InvoiceItemCreateParams, "tax_behavior"> {
+export function creditPackLineTaxParams(
+	currency: SupportedCurrency,
+): Pick<Stripe.InvoiceItemCreateParams, "tax_behavior"> {
 	if (!isStripeTaxEnabled()) return {};
-	return { tax_behavior: TAX_BEHAVIOR_BY_CURRENCY.usd };
-}
-
-/**
- * The currency a Stripe subscription (or hosted Checkout) for this buyer is created in. An EU CONSUMER
- * is PINNED TO EUR while Stripe Tax is on, whatever was requested: the EUR price option is tax-
- * INCLUSIVE and the USD price tax-EXCLUSIVE (stripe-tax-behavior.ts), and a consumer must be shown the
- * total including VAT (Directive 2011/83/EU art. 6(1)(e)), which only the EUR price is. Every other
- * buyer keeps the requested currency: a business may be quoted net, and outside the EU no VAT is due.
- * With Stripe Tax off no tax is charged in either currency, so nothing is pinned.
- */
-export function pinnedSaleCurrency(buyer: DeclaredBuyer, requested: SupportedCurrency): SupportedCurrency {
-	return saleCurrencyPinned(buyer) ? "eur" : requested;
-}
-
-/**
- * Whether `pinnedSaleCurrency` ignores the requested currency for this buyer — an EU consumer while
- * Stripe Tax is on. A purchase sheet reads it off the intent to stop offering a currency choice the
- * server would not honour: a USD request from such a buyer is minted in EUR all the same.
- */
-export function saleCurrencyPinned(buyer: DeclaredBuyer): boolean {
-	return isStripeTaxEnabled() && isEuConsumer(buyer);
+	return { tax_behavior: TAX_BEHAVIOR_BY_CURRENCY[currency] };
 }
 
 /** Countries where Stripe Tax needs a postal code, not only the country, to place a customer. */

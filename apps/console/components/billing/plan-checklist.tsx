@@ -9,30 +9,41 @@
 import { Check, ExternalLink } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { env } from "next-runtime-env";
+import { money } from "@repo/format";
+import { consumerGrossPrice } from "@repo/legal/commerce";
 import {
 	checkoutFeaturesIn,
 	localizePlan,
 	type PlanCatalogEntry,
+	RUNNER_MINUTE_OVERAGE_PER_1000,
 	type SupportedCurrency,
 } from "@repo/plan-catalog";
 import { cn } from "@repo/ui/utils";
 
 /**
  * The plan's "What's included" list. `currency` is the buyer's: a line that states an amount (the
- * included credit) states it in that currency, so the rail never quotes dollars beside a euro order.
+ * extra-minute rate) states it in that currency, so the rail never quotes dollars beside a euro order.
+ * `consumer` is true when the plan price beside it is shown with VAT for an EU consumer: the rate is
+ * then stated on the same basis, its gross figure from the one consumer-VAT helper
+ * (`consumerGrossPrice`, applied to the rate per 1000 minutes so no fraction of a cent is lost).
  */
 export function PlanChecklist({
 	meta,
 	currency = "usd",
+	consumer = false,
 	className,
 }: {
 	meta: PlanCatalogEntry;
 	currency?: SupportedCurrency;
+	consumer?: boolean;
 	className?: string;
 }) {
 	const t = useTranslations("billing.planChecklist");
 	const locale = useLocale();
-	const features = checkoutFeaturesIn(localizePlan(meta, locale), currency);
+	const consumerGrossPer1000 = consumer
+		? consumerGrossPrice(money(RUNNER_MINUTE_OVERAGE_PER_1000[currency], currency)).minor
+		: null;
+	const features = checkoutFeaturesIn(localizePlan(meta, locale), currency, { locale, consumerGrossPer1000 });
 	const base = env("NEXT_PUBLIC_LEGAL_URL") ?? "https://alethialabs.io";
 	const pricingUrl = `${base.replace(/\/+$/, "")}/pricing`;
 
