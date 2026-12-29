@@ -259,7 +259,7 @@
 		"verified": "проверен {when}",
 		"usedBy": "Използван от",
 		"usedByNone": "Още не се използва от проект",
-		"headerAccounts": "{n, plural, one {Един акаунт} other {Акаунти}} · споделени с всички в {org}",
+		"headerAccounts": "{n, plural, one {Един акаунт} other {# акаунта}} · споделени с всички в {org}",
 		"headerShared": "Споделено с всички в {org}",
 		"headerPersonal": "Вашата лична връзка"
 	},

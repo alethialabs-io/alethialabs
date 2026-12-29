@@ -259,7 +259,7 @@
 		"verified": "verified {when}",
 		"usedBy": "Used by",
 		"usedByNone": "No project uses it yet",
-		"headerAccounts": "{n, plural, one {One account} other {Accounts}} · shared with everyone in {org}",
+		"headerAccounts": "{n, plural, one {One account} other {# accounts}} · shared with everyone in {org}",
 		"headerShared": "Shared with everyone in {org}",
 		"headerPersonal": "Your personal link"
 	},
