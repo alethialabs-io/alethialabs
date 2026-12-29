@@ -415,10 +415,14 @@ test.describe("Deploy jobs — the job detail page", () => {
 
 	test("a FAILED deploy shows the failure banner and its error message", async ({ owner }) => {
 		await visit(owner.page, `/${owner.orgSlug}/~/jobs/${failedJobId}`);
-		await expect(owner.page.getByText("Job failed")).toBeVisible({ timeout: 25_000 });
-		await expect(
-			owner.page.getByText(/tofu apply failed: InvalidParameterException/),
-		).toBeVisible();
+		// The failed verdict (Jobs final design, `.verdict2.crit`): the failure in plain words is its
+		// headline, so the seeded error reads as a sentence there rather than under a "Job failed"
+		// label. The case is loose because the headline capitalises the runner's clause.
+		const verdict = owner.page.locator('[data-slot="job-verdict"][data-state="failed"]');
+		await expect(verdict).toBeVisible({ timeout: 25_000 });
+		await expect(verdict.locator('[data-slot="verdict-headline"]')).toHaveText(
+			/^tofu apply failed: InvalidParameterException\.?$/i,
+		);
 	});
 
 	test("a terminal job offers Re-run", async ({ owner }) => {
