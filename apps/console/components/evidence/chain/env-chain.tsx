@@ -55,7 +55,7 @@ import type { ModalKey } from "../evidence-url";
 import { useCheckName } from "../modals/evidence-dialog";
 import { useCopyLink } from "../use-copy-link";
 import { receiptStatement } from "../modals/receipt-dialog";
-import { type ChainModel, chainModel, type ChainStep as Step } from "./chain-model";
+import { type ChainModel, chainModel, type ChainStep as Step, type TruthKey } from "./chain-model";
 import { ChainLink, ChainStep } from "./chain-step";
 import { useApprovedText, useCountsText } from "./chain-words";
 import { TickStrip } from "./tick-strip";
@@ -268,22 +268,44 @@ function Truth({ model, row }: { model: ChainModel; row: EvidenceListRow }) {
 		check: model.failed ? checkName(model.failed.id, model.failed.title).toLocaleLowerCase(locale) : "",
 		last: row.drift ? rel(row.drift.scannedAt) : "",
 	};
-	// With an apply on record, the stopped and drifted sentences name it; without one they fall back.
-	const key =
-		(model.truth === "stopped" || model.truth === "drifted" || model.truth === "ending") && model.appliedAt
-			? `${model.truth}Applied`
-			: model.truth;
 	const drift = !row.drift ? "never" : row.drift.inSync ? "matched" : "changed";
+	const truth = model.truth;
+	// An applied truth says why by what the drift checks found; every other one has one sentence.
+	if (truth === "appliedSigned" || truth === "appliedUnsigned") {
+		return <TruthText title={t(`${truth}.title`, values)} why={t(`${truth}.why.${drift}`, values)} />;
+	}
+	const key = sentenceKey(truth, model.appliedAt != null);
+	return <TruthText title={t(`${key}.title`, values)} why={t(`${key}.why`, values)} />;
+}
+
+/** The truth keys with one `title` and one `why` sentence. */
+type SentenceKey =
+	| Exclude<TruthKey, "appliedSigned" | "appliedUnsigned">
+	| "stoppedApplied"
+	| "driftedApplied"
+	| "endingApplied";
+
+/** The sentence for a truth: with an apply on record, the stopped, drifted and ending ones name it. */
+function sentenceKey(truth: Exclude<TruthKey, "appliedSigned" | "appliedUnsigned">, applied: boolean): SentenceKey {
+	if (!applied) return truth;
+	switch (truth) {
+		case "stopped":
+			return "stoppedApplied";
+		case "drifted":
+			return "driftedApplied";
+		case "ending":
+			return "endingApplied";
+		default:
+			return truth;
+	}
+}
+
+/** The truth sentence in display type, and its one line of why. */
+function TruthText({ title, why }: { title: string; why: string }) {
 	return (
 		<div className="mt-5">
-			<p className="max-w-[44ch] font-display text-display-xs font-medium leading-snug tracking-tight text-text-primary">
-				{t(`${key}.title`, values)}
-			</p>
-			<p className="mt-1.5 max-w-[72ch] text-ui-md leading-relaxed text-text-secondary">
-				{model.truth === "appliedSigned" || model.truth === "appliedUnsigned"
-					? t(`${model.truth}.why.${drift}`, values)
-					: t(`${key}.why`, values)}
-			</p>
+			<p className="max-w-[44ch] font-display text-display-xs font-medium leading-snug tracking-tight text-text-primary">{title}</p>
+			<p className="mt-1.5 max-w-[72ch] text-ui-md leading-relaxed text-text-secondary">{why}</p>
 		</div>
 	);
 }
