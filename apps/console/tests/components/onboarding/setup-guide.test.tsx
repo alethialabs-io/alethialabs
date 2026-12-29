@@ -257,11 +257,11 @@ describe("getSetupSteps — the seven steps", () => {
 		it("blocks connect a repository and invite, in the consent screen's words", () => {
 			const steps = getSetupSteps(MEMBER);
 			expect(step(steps, "git")).toMatchObject({
-				blocked: true,
+				roleCannot: true,
 				description: "Your role in Acme Cloud (Viewer) can't connect repositories. An owner or admin can.",
 			});
 			expect(step(steps, "invite")).toMatchObject({
-				blocked: true,
+				roleCannot: true,
 				description: "Your role in Acme Cloud (Viewer) can't invite people. An owner or admin can.",
 			});
 		});
@@ -269,7 +269,7 @@ describe("getSetupSteps — the seven steps", () => {
 		it("blocks connecting a cloud only while there is none to look at", () => {
 			const none = step(getSetupSteps({ ...MEMBER, cloud: "none", cloudAccount: null, hasCloud: false }), "cloud");
 			expect(none).toMatchObject({
-				blocked: true,
+				roleCannot: true,
 				description: "Your role in Acme Cloud (Viewer) can't connect cloud accounts. An owner or admin can.",
 			});
 			// A check someone else started is something this viewer can watch, so it is not blocked.
@@ -277,7 +277,7 @@ describe("getSetupSteps — the seven steps", () => {
 				getSetupSteps({ ...MEMBER, cloud: "verifying", cloudAccount: { provider: "aws", accountId: null }, hasCloud: false }),
 				"cloud",
 			);
-			expect(checking.blocked).toBe(false);
+			expect(checking.roleCannot).toBe(false);
 		});
 
 		it("still counts a blocked step: whether it is done is an org fact", () => {
@@ -287,7 +287,7 @@ describe("getSetupSteps — the seven steps", () => {
 		});
 
 		it("blocks nothing for an owner", () => {
-			expect(getSetupSteps(WITH_PROJECT).filter((s) => s.blocked)).toEqual([]);
+			expect(getSetupSteps(WITH_PROJECT).filter((s) => s.roleCannot)).toEqual([]);
 		});
 	});
 

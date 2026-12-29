@@ -45,7 +45,7 @@ export interface SetupStep {
 	 * so, and the panel shows neither the button nor the command, both of which would be refused.
 	 * The step is still counted: whether it is done is an org fact, not the viewer's.
 	 */
-	blocked: boolean;
+	roleCannot: boolean;
 }
 
 /**
@@ -132,7 +132,7 @@ export function getSetupSteps(
 		title: t("cloudTitle"),
 		done: state.cloud === "verified",
 		phase: state.cloud === "verifying" ? "running" : "todo",
-		blocked: cloudBlocked,
+		roleCannot: cloudBlocked,
 		description: cloudBlocked
 			? cant("cloudCant")
 			: state.cloud === "verifying" && account
@@ -156,7 +156,7 @@ export function getSetupSteps(
 		description: t("projectDesc"),
 		action: { kind: "link", label: t("projectCta"), href: globalHref(orgSlug, "new"), emphasis: "primary" },
 		command: "alethia project create",
-		blocked: false,
+		roleCannot: false,
 	};
 
 	const previewRunning = focus?.preview.state === "running" && focus.preview.jobId !== null;
@@ -178,7 +178,7 @@ export function getSetupSteps(
 					? { kind: "link", label: t("previewCta", { project: focus.project.name }), href: projectHref(orgSlug, focus.project.slug), emphasis: "primary" }
 					: { kind: "link", label: t("projectCta"), href: globalHref(orgSlug, "new"), emphasis: "primary" },
 		command: previewRunning ? "alethia jobs logs --latest --follow" : `alethia project preview${projectArg}`,
-		blocked: false,
+		roleCannot: false,
 	};
 
 	const deploy = focus?.deploy;
@@ -218,7 +218,7 @@ export function getSetupSteps(
 			: deployFailed
 				? "alethia jobs logs --latest"
 				: `alethia project deploy${projectArg} --latest-plan`,
-		blocked: false,
+		roleCannot: false,
 	};
 
 	const gitBlocked = state.git === "none" && !viewer.may.connectGit;
@@ -228,7 +228,7 @@ export function getSetupSteps(
 		title: t("gitTitle"),
 		done: state.git === "active",
 		phase: state.git === "pending" ? "running" : "todo",
-		blocked: gitBlocked,
+		roleCannot: gitBlocked,
 		description: gitBlocked ? cant("gitCant") : state.git === "pending" ? t("gitDescPending") : t("gitDesc"),
 		action:
 			state.git === "pending"
@@ -246,7 +246,7 @@ export function getSetupSteps(
 		description: t("terminalDesc"),
 		action: { kind: "install-cli", label: t("terminalCta") },
 		command: "alethia agent setup",
-		blocked: false,
+		roleCannot: false,
 	};
 
 	const steps: SetupStep[] = [cloudStep, projectStep, previewStep, deployStep, gitStep, terminalStep];
@@ -257,7 +257,7 @@ export function getSetupSteps(
 			title: t("inviteTitle"),
 			done: state.memberCount > 1,
 			phase: state.pendingInvites > 0 ? "running" : "todo",
-			blocked: !viewer.may.invite,
+			roleCannot: !viewer.may.invite,
 			description: !viewer.may.invite
 				? cant("inviteCant")
 				: state.pendingInvites > 0

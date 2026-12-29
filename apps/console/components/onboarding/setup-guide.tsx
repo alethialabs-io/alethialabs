@@ -243,7 +243,7 @@ function SetupGuidePanel({ steps }: { steps: SetupStep[] }) {
 				{isOpen ? (
 					<div id={bodyId} className="flex flex-col gap-2.5 pr-2 pb-2.5 pl-9">
 						<p className="text-ui-sm leading-relaxed text-text-secondary">{step.description}</p>
-						{step.done || step.blocked ? null : (
+						{step.done || step.roleCannot ? null : (
 							<div>
 								{action.kind === "install-cli" ? (
 									<Button size="sm" onClick={() => openCli(true)}>
@@ -261,7 +261,7 @@ function SetupGuidePanel({ steps }: { steps: SetupStep[] }) {
 								)}
 							</div>
 						)}
-						{step.blocked ? null : (
+						{step.roleCannot ? null : (
 								<CommandLine
 									command={step.command}
 									wrap

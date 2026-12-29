@@ -15,7 +15,7 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { refresh, captureException } = vi.hoisted(() => ({
 	refresh: vi.fn(),
@@ -27,6 +27,8 @@ vi.mock("next/navigation", () => ({
 	usePathname: () => "/acme/~/nowhere",
 }));
 vi.mock("@/lib/analytics/track", () => ({ captureException }));
+const { getOwner } = vi.hoisted(() => ({ getOwner: vi.fn(async (): Promise<string | null> => null) }));
+vi.mock("@/lib/auth/owner", () => ({ getOwner }));
 
 import AlertsError from "@/app/(private)/[org]/~/alerts/error";
 import ApprovalsError from "@/app/(private)/[org]/~/approvals/error";
@@ -48,7 +50,7 @@ import ProjectNotFound from "@/app/(private)/[org]/[project]/not-found";
 import JobNotFound from "@/app/(private)/[org]/~/jobs/[id]/not-found";
 import SupportCaseNotFound from "@/app/(private)/[org]/~/support/cases/[id]/not-found";
 import PrivateNotFound from "@/app/(private)/not-found";
-import { RootNotFoundView } from "@/components/errors/root-not-found";
+import RootNotFound from "@/app/not-found";
 import AppError from "@/app/error";
 
 /** What Next hands an `error.tsx`. */
@@ -158,8 +160,21 @@ describe("route boundaries (#7741)", () => {
 /** A 404 boundary component, as Next renders it: no props. */
 type NotFoundBoundary = () => ReactNode;
 
+/**
+ * The root 404 is an async server component (it reads the session); its element, awaited with
+ * nobody signed in, is rendered synchronously by the table below.
+ */
+let rootSignedOut: ReactNode = null;
+function RootNotFoundSignedOut(): ReactNode {
+	return rootSignedOut;
+}
+beforeAll(async () => {
+	getOwner.mockResolvedValue(null);
+	rootSignedOut = await RootNotFound();
+});
+
 const NOT_FOUNDS: Array<[name: string, NotFoundBoundary, reason: string, link: string, href: string]> = [
-	["root", () => <RootNotFoundView signedIn={false} />, "There's no page at this address. The link may be out of date, or the page has moved.", "Go home", "/"],
+	["root", RootNotFoundSignedOut, "There's no page at this address. The link may be out of date, or the page has moved.", "Go home", "/"],
 	["org", PrivateNotFound, "This organization doesn't exist, or you don't have access to it.", "Go home", "/"],
 	["org fallback", OrgNotFound, "There's no page at this address in acme, or you don't have access to it.", "Back to projects", "/acme"],
 	["project", ProjectNotFound, "This project doesn't exist in acme, or you don't have access to it.", "All projects", "/acme"],
@@ -181,12 +196,14 @@ describe("the 404 boundaries (#7875)", () => {
 
 	// First-run design 2026-12-29, system Δ1: a signed-in person who mistypes a URL is not offered
 	// "Sign in", which read as "you were signed out". Signed out, it stays.
-	it("offers Sign in on the root 404 only to someone who is signed out", () => {
-		const { unmount } = render(<RootNotFoundView signedIn={false} />);
+	it("offers Sign in on the root 404 only to someone who is signed out", async () => {
+		getOwner.mockResolvedValue(null);
+		const { unmount } = render(await RootNotFound());
 		expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
 		unmount();
 
-		render(<RootNotFoundView signedIn />);
+		getOwner.mockResolvedValue("u-1");
+		render(await RootNotFound());
 		expect(screen.getByRole("link", { name: "Go home" })).toHaveAttribute("href", "/");
 		expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
 	});
