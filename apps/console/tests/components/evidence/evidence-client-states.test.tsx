@@ -392,7 +392,7 @@ describe("EvidenceClient — the two panes", () => {
 		await settle();
 		const renew = await screen.findByRole("button", { name: "Renew…" });
 		expect(renew).toHaveAttribute("data-variant", "default");
-		expect(screen.getByRole("button", { name: "End now…" })).toHaveAttribute("data-variant", "outline");
+		expect(screen.getByRole("button", { name: "End now…" })).toHaveAttribute("data-variant", "ghost");
 	});
 
 	it("`mode=renew` counts from the current end: the reason is pre-filled, only lengths within the limit are offered", async () => {

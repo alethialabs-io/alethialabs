@@ -122,8 +122,9 @@ function EnvRow({
 						{/* The project in the body face, the environment in mono, as the mockup sets them. */}
 						<span className="truncate text-ui-md text-text-primary">
 							{row.projectName}
-							{/* Spaces in the text, not only margins, so the row is named "payments / prod". */}
-							<span className="text-text-tertiary"> / </span>
+							{/* The spaces are text nodes of this span (a child's own edges are trimmed when the
+							    name is computed), so the row is named "payments / prod". */}{" "}
+							<span className="text-text-tertiary">/</span>{" "}
 							<span className="font-mono">{row.environmentName}</span>
 						</span>
 						{row.attention ? (
