@@ -349,6 +349,7 @@ import { getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
 import { listOrgInvoices } from "@/lib/billing/invoices";
 import { getPurchaseStripe, getStripe } from "@/lib/billing/stripe";
 import { STRIPE_INVOICE_FOOTER } from "@/lib/billing/receipt-footer";
+import { forgetSalePrices } from "@/lib/billing/sale-prices";
 import { syncSubscriptionToBilling } from "@/lib/billing/sync";
 import { openHold } from "@/lib/billing/payment-holds/store";
 import {
@@ -469,7 +470,8 @@ function makeStripe() {
 		},
 		invoiceItems: { create: vi.fn() },
 		charges: { list: vi.fn() },
-		prices: { retrieve: vi.fn() },
+		// `list` answers nothing by default, so a sale falls back to the configured ids (lib/billing/sale-prices.ts).
+		prices: { retrieve: vi.fn(), list: vi.fn() },
 	};
 }
 
@@ -608,6 +610,29 @@ describe("createCheckoutSession", () => {
 		expect(stripe.checkout.sessions.create.mock.calls[0][0].line_items).toEqual([
 			{ price: "price_pro", quantity: 1 },
 			{ price: "price_meter_pro" },
+		]);
+	});
+
+	it("sells the Prices holding the sell-now lookup keys over the configured ids", async () => {
+		forgetSalePrices();
+		stripe.prices.list.mockResolvedValue({
+			data: [
+				{ id: "price_pro_v2", lookup_key: "alethia_pro_monthly", metadata: { alethia_line: "pro" } },
+				{ id: "price_meter_v2", lookup_key: "alethia_runner_minutes_pro", metadata: { alethia_line: "runner_minutes" } },
+			],
+			has_more: false,
+		});
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+		try {
+			await createCheckoutSession("pro");
+		} finally {
+			// The answer is cached for minutes; the other tests sell the configured ids.
+			forgetSalePrices();
+		}
+		expect(stripe.checkout.sessions.create.mock.calls[0][0].line_items).toEqual([
+			{ price: "price_pro_v2", quantity: 1 },
+			{ price: "price_meter_v2" },
 		]);
 	});
 

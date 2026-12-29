@@ -13,7 +13,6 @@ import type Stripe from "stripe";
 import { RESERVED_SLUGS } from "@/lib/routing";
 import {
 	aiPaidTiersEnabled,
-	aiPriceIdForTier,
 	deploymentMode,
 	getStripeConfig,
 	isBillingConfigured,
@@ -22,7 +21,6 @@ import {
 	meterPriceIdForPlan,
 	type PaidAiTier,
 	type PaidPlan,
-	priceIdForPlan,
 } from "@/lib/billing/config";
 import { creditPack, packAmountMinor } from "@/lib/billing/ai-credits";
 import {
@@ -182,7 +180,8 @@ import {
 import { slugifyOrEmpty } from "@/lib/utils/slugify";
 import { displayName } from "@/lib/user-display";
 import { isOrgPlanSubscription, mapStatus, planFromSubscription, syncSubscriptionToBilling } from "@/lib/billing/sync";
-import { priceLineOf } from "@/lib/billing/price-line";
+import { priceLineOfPrice } from "@/lib/billing/price-keys";
+import { saleMeterPriceIdForPlan, salePriceIdForAiTier, salePriceIdForPlan } from "@/lib/billing/sale-prices";
 import { computeUsage, type UsageSummary } from "@/lib/billing/usage";
 import {
 	queryJobMinutesByOrg,
@@ -362,28 +361,30 @@ function requireHostedBilling(): void {
 	}
 }
 
-/** New-subscription items: the flat plan item + (if configured) the graduated metered
- *  runner-minutes item. Metered items carry no quantity. */
-function planCreateItems(
+/** New-subscription items: the flat plan item + (if one is on sale) the graduated metered
+ *  runner-minutes item. Metered items carry no quantity. The Prices are the ones on sale now
+ *  (lib/billing/sale-prices.ts: the sell-now lookup key, else the configured id). Resolve them BEFORE
+ *  the mint deadline's fence: the lookup may call Stripe. */
+async function planCreateItems(
 	plan: PaidPlan,
 	quantity: number,
-): Stripe.SubscriptionCreateParams.Item[] {
+): Promise<Stripe.SubscriptionCreateParams.Item[]> {
 	const items: Stripe.SubscriptionCreateParams.Item[] = [
-		{ price: priceIdForPlan(plan), quantity },
+		{ price: await salePriceIdForPlan(plan), quantity },
 	];
-	const meter = meterPriceIdForPlan(plan);
+	const meter = await saleMeterPriceIdForPlan(plan);
 	if (meter) items.push({ price: meter });
 	return items;
 }
 
-/** Checkout line items: flat plan + (if configured) metered runner-minutes. */
-function planCheckoutLineItems(
+/** Checkout line items: flat plan + (if one is on sale) metered runner-minutes, as `planCreateItems`. */
+async function planCheckoutLineItems(
 	plan: PaidPlan,
-): Stripe.Checkout.SessionCreateParams.LineItem[] {
+): Promise<Stripe.Checkout.SessionCreateParams.LineItem[]> {
 	const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [
-		{ price: priceIdForPlan(plan), quantity: 1 },
+		{ price: await salePriceIdForPlan(plan), quantity: 1 },
 	];
-	const meter = meterPriceIdForPlan(plan);
+	const meter = await saleMeterPriceIdForPlan(plan);
 	if (meter) items.push({ price: meter });
 	return items;
 }
@@ -400,12 +401,12 @@ function configuredMeterPriceIds(): Set<string> {
 
 /**
  * Whether a subscription item's Price is the metered runner-minutes line. Read off the Price itself
- * first — its `alethia_line` tag, then its `usage_type` — so an item on an EARLIER meter Price, one
- * `stripe:setup` has since replaced, is still the meter; the env ids of the Prices on sale today
- * (`configuredMeterPriceIds`) are the last resort for an untagged Price.
+ * first — its `alethia_line` tag (or, untagged, its lookup key), then its `usage_type` — so an item on an
+ * EARLIER meter Price, one `stripe:setup` has since replaced, is still the meter; the env ids of the
+ * Prices on sale today (`configuredMeterPriceIds`) are the last resort.
  */
 function isMeterPrice(price: Stripe.Price, configured: Set<string>): boolean {
-	const line = priceLineOf(price);
+	const line = priceLineOfPrice(price);
 	if (line) return line === "runner_minutes";
 	return price.recurring?.usage_type === "metered" || configured.has(price.id);
 }
@@ -1383,7 +1384,7 @@ export async function createCheckoutSession(
  * not go ahead in a currency nobody checked.
  */
 async function liveShownCurrency(plan: PaidPlan, raw: string): Promise<SupportedCurrency | null> {
-	const ids = planCheckoutLineItems(plan).flatMap((item) => (typeof item.price === "string" ? [item.price] : []));
+	const ids = (await planCheckoutLineItems(plan)).flatMap((item) => (typeof item.price === "string" ? [item.price] : []));
 	const prices = await Promise.all(
 		ids.map((id) => getStripe().prices.retrieve(id, { expand: ["currency_options"] })),
 	);
@@ -1445,13 +1446,15 @@ async function startCheckoutSession(
 	// pay button (`currencyChangeNote`).
 	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
 	const note = currencyChangeNote(shown, currency);
+	// The Prices on sale now, before the fence below (the lookup may call Stripe).
+	const lineItems = await planCheckoutLineItems(plan);
 	// THE MINT DEADLINE (§4.4 rule 2), as before `subscriptions.create`: the session is the payable artifact.
 	await fenceFor(lease, mintDeadlineMs())();
 	const session = await getPurchaseStripe().checkout.sessions.create(
 		{
 			mode: "subscription",
 			customer: customerId,
-			line_items: planCheckoutLineItems(plan),
+			line_items: lineItems,
 			// The session's own key (S17), separate from the subscription's below.
 			metadata: { organization_id: actor.orgId },
 			expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_LIFETIME_SECONDS,
@@ -1690,6 +1693,8 @@ async function startOrgSubscription(
 	// billing country: EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts). The buyer does
 	// not choose. The Price must carry this currency's option (scripts/stripe-setup.ts).
 	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
+	// The Prices on sale now, before the fence below (the lookup may call Stripe).
+	const items = await planCreateItems(plan, quantity);
 	// THE MINT DEADLINE (§4.4 rule 2), as the create-a-team mint has it: the renewal right before the mint
 	// must leave the lease more than `mintDeadlineMs()`. A mint that outlives the lease anyway is caught by
 	// the artifact gate below (rule 3).
@@ -1697,7 +1702,7 @@ async function startOrgSubscription(
 	const sub = await getPurchaseStripe().subscriptions.create(
 		{
 			customer: customerId,
-			items: planCreateItems(plan, quantity),
+			items,
 			currency,
 			payment_behavior: "default_incomplete",
 			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
@@ -1847,9 +1852,11 @@ async function startAiSubscription(
 	// subscription's, else the declared billing country's (lib/billing/sale-currency.ts). The AI Price
 	// must carry this currency's option (scripts/stripe-setup.ts provisions USD + EUR).
 	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
+	// The AI Price on sale now (lib/billing/sale-prices.ts): the sell-now lookup key, else the configured id.
+	const aiPrice = await salePriceIdForAiTier(tier);
 	const sub = await getStripe().subscriptions.create({
 		customer: customerId,
-		items: [{ price: aiPriceIdForTier(tier), quantity: 1 }],
+		items: [{ price: aiPrice, quantity: 1 }],
 		currency,
 		payment_behavior: "default_incomplete",
 		// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
@@ -2071,13 +2078,15 @@ async function startOrgTrial(
 	// Automatic tax on the trial, so the invoice it converts into is taxed (stripe-tax.ts
 	// `trialTaxParams`). Stripe needs a tax location for it; §4.4 rule 1 fences that customer write.
 	const taxParam = isStripeTaxEnabled() ? trialTaxParams(await trialTaxLocation(customerId, declared, fence)) : {};
+	// The Prices on sale now, before the fence below (the lookup may call Stripe).
+	const items = await planCreateItems("pro", 1);
 	// THE MINT DEADLINE (§4.4 rule 2): the trial has no gate, so this renewal is what keeps its mint from
 	// starting on a lease too short to outlast the purchase client's worst case.
 	await fenceFor(lease, mintDeadlineMs())();
 	const sub = await getPurchaseStripe().subscriptions.create(
 		{
 			customer: customerId,
-			items: planCreateItems("pro", 1),
+			items,
 			currency,
 			trial_period_days: 30,
 			trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
@@ -3028,6 +3037,8 @@ async function startNewOrgSubscription(
 	// billing country, EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts). No org exists
 	// yet, so there is no subscription of its own to keep the currency of.
 	const currency = await newOrgSaleCurrency(opts.payer?.billingCountry);
+	// The Prices on sale now, before the fence below (the lookup may call Stripe).
+	const items = await planCreateItems(plan, 1);
 	// THE MINT DEADLINE (§4.4 rule 2): the renewal right before the mint must leave the lease more than
 	// `mintDeadlineMs()`. It does not stop the lease lapsing while Stripe is still answering — the timeout
 	// is per-stage inactivity, not a total cap — so a mint that outlives the lease is caught by the
@@ -3040,7 +3051,7 @@ async function startNewOrgSubscription(
 	const sub = await getPurchaseStripe().subscriptions.create(
 		{
 			customer: customerId,
-			items: planCreateItems(plan, 1),
+			items,
 			currency,
 			payment_behavior: "default_incomplete",
 			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
@@ -4369,9 +4380,9 @@ export async function changeSubscriptionPlan(
 	}
 
 	const items: Stripe.SubscriptionUpdateParams.Item[] = [
-		{ id: flatItemId, price: priceIdForPlan(plan) },
+		{ id: flatItemId, price: await salePriceIdForPlan(plan) },
 	];
-	const meter = meterPriceIdForPlan(plan);
+	const meter = await saleMeterPriceIdForPlan(plan);
 	if (meter && meterItemId) items.push({ id: meterItemId, price: meter });
 	else if (meter) items.push({ price: meter });
 	else if (meterItemId) items.push({ id: meterItemId, deleted: true });

@@ -4,7 +4,8 @@
 // Live plan pricing — the authoritative price AMOUNT lives in Stripe, read here at
 // runtime so the UI can never drift from what's actually charged. The plan catalog
 // (`@repo/plan-catalog` priceMonthly/priceLabel) is the FALLBACK only, used when
-// Stripe isn't configured (self-managed / community) or a price lookup fails. Mirrors
+// Stripe isn't configured (self-managed / community) or a price lookup fails. The Price read is the one on
+// sale now (lib/billing/sale-prices.ts): the sell-now lookup key's, else the configured id. Mirrors
 // the marketing site's pricing-display.ts so both surfaces format prices identically.
 // Server-only — never import from a client component.
 
@@ -24,15 +25,10 @@ import {
 	SUPPORTED_CURRENCIES,
 	type SupportedCurrency,
 } from "@repo/plan-catalog";
-import {
-	aiPaidTiersEnabled,
-	aiPriceIdForTier,
-	isStripeConfigured,
-	type PaidPlan,
-	priceIdForPlan,
-} from "@/lib/billing/config";
+import { aiPaidTiersEnabled, isStripeConfigured } from "@/lib/billing/config";
 import { providerById, salesProvider } from "@/lib/billing/provider/select";
 import type { LivePriceList } from "@/lib/billing/provider/types";
+import { salePriceIdForAiTier, salePriceIdForPlan } from "@/lib/billing/sale-prices";
 import { getStripe } from "@/lib/billing/stripe";
 
 /**
@@ -127,7 +123,8 @@ function fallbackPrice(plan: CatalogPlanId): LivePlanPrice {
 export const getPlanPrice = cache(async (plan: CatalogPlanId): Promise<LivePlanPrice> => {
 	if (plan === "community" || !isStripeConfigured()) return fallbackPrice(plan);
 	try {
-		const price = await getStripe().prices.retrieve(priceIdForPlan(plan), {
+		// The Price on sale now: the sell-now lookup key's, else the configured id (sale-prices.ts).
+		const price = await getStripe().prices.retrieve(await salePriceIdForPlan(plan), {
 			expand: ["currency_options"],
 		});
 		if (typeof price.unit_amount !== "number") return fallbackPrice(plan);
@@ -251,7 +248,7 @@ export const getAiPlanPrice = cache(async (tier: AiPlanId): Promise<LiveAiPrice>
 		return aiFallbackPrice(tier);
 	}
 	try {
-		const price = await getStripe().prices.retrieve(aiPriceIdForTier(tier), {
+		const price = await getStripe().prices.retrieve(await salePriceIdForAiTier(tier), {
 			expand: ["currency_options"],
 		});
 		if (typeof price.unit_amount !== "number") return aiFallbackPrice(tier);

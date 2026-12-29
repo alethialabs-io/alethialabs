@@ -59,7 +59,8 @@ pnpm creds stripe-live -- pnpm -C apps/console run stripe:check -- --live \
 | Object | Desired state | How a difference is fixed |
 |---|---|---|
 | Products Alethia Pro, runner minutes, AI Plus, AI Max (found by `metadata.alethia`) | name, and tax code `txcd_10103001` (SaaS, business use) | updated in place |
-| Prices `alethia_pro_monthly`, `alethia_runner_minutes_pro`, `alethia_ai_plus_monthly`, `alethia_ai_max_monthly` (found by lookup key) | the planned amounts in `@repo/plan-catalog`, USD with an EUR option, no discount; `tax_behavior: exclusive` in USD and on the EUR option (list prices exclude VAT; Checkout adds it before payment; `lib/billing/stripe-tax-behavior.ts` says why) | **replaced**: a price cannot change, so a new price takes the lookup key and the old one is archived. Existing subscriptions keep the old price |
+| Prices `alethia_pro_monthly`, `alethia_runner_minutes_pro`, `alethia_ai_plus_monthly`, `alethia_ai_max_monthly` (found by lookup key) | the planned amounts in `@repo/plan-catalog`, USD with an EUR option, no discount; `tax_behavior: exclusive` in USD and on the EUR option (list prices exclude VAT; Checkout adds it before payment; `lib/billing/stripe-tax-behavior.ts` says why) | **replaced**: a price cannot change, so a new price takes the lookup key (the SELL-NOW key: Checkout, new subscriptions and plan changes sell the active price holding it, `lib/billing/sale-prices.ts`, with the `STRIPE_PRICE_*` id as the fallback). The old price is **retired**: it takes its versioned key `<key>__v<catalog version>` when no other price holds it, and is archived only when no live subscription bills on it. Existing subscriptions keep the old price |
+| Retired prices: active prices this tool created on those products that hold no sell-now key | archived once no live subscription bills on them (any status but `canceled` and `incomplete_expired`); given their versioned key when they hold none and it is free | **archived** or **keyed** in place. A price a subscription still bills on stays active, so an operator can still move a subscription onto it or off it. A key a person set is never changed, and a hand-made price is never archived |
 | Every price on those products, active or archived, on an active or archived product (found by product; Stripe lists archived prices only when asked, so both are read) | `metadata.alethia_line` = the product's tag (`pro`, `runner_minutes`, `ai_plus`, `ai_max`) and `metadata.alethia_catalog_version` (`1` until versioned catalogs exist). The console places a subscription by an exact `STRIPE_PRICE_*` id first, and by this tag for a price the env does not name (`lib/billing/price-line.ts`). A live subscription on a price it cannot place keeps its billing row unchanged and raises the operator alert once per subscription and price; see "Re-sync one subscription" below | tagged in place (metadata is editable on a price, archived or not), and ONLY on a price this tool created (its nickname starts with the product's name). Blocking, for a person: a price carrying a DIFFERENT tag (never overwritten), and an untagged price this tool did not create (a hand-made price: check what it sells, then set `alethia_line` by hand, or `alethia_line=unmanaged` for a custom price that is not a catalog line, which is then left alone). A catalog version already present is kept |
 | Billing meter `alethia_runner_minutes` | sum, by `stripe_customer_id` | created if missing; a meter with other settings is blocking (meters cannot change) |
 | Tax settings | head office from `LEGAL_ENTITY` (Sofia, BG), default tax code `txcd_10103001`, default behaviour `exclusive`, status `active` | updated. Status not `active` once those match is blocking, with the fields Stripe says are missing |
@@ -88,8 +89,9 @@ Stripe returns an endpoint's signing secret only when the endpoint is created. `
 
 The release gate reads the test price ids from repository variables (`STRIPE_TEST_PRICE_PRO`,
 `STRIPE_TEST_PRICE_METER_PRO`, `STRIPE_TEST_PRICE_AI_PLUS`, `STRIPE_TEST_PRICE_AI_MAX`;
-`.github/workflows/release-gate.yml`). An archived price cannot start a new subscription, so after a
-`±` line set each replaced id from the printed block:
+`.github/workflows/release-gate.yml`). The console sells the price holding the sell-now key whatever
+those variables say, but they are its fallback when Stripe cannot be asked, and an archived price
+cannot start a new subscription, so after a `±` line set each replaced id from the printed block:
 
 ```sh
 gh variable set STRIPE_TEST_PRICE_PRO --body price_…
@@ -500,6 +502,8 @@ pnpm -C apps/console billing:payment-holds reconcile --backfill   # again, once 
   the customer a second document titled "invoice" with a different number from the фактура.
 - A wrong catalog change is undone by the script, not by hand: fix the desired state in
   `stripe-setup.ts` or `@repo/plan-catalog`, then `--plan` and `--apply` again. An archived price stays
-  archived; the replacement takes its lookup key.
+  archived; the replacement takes its lookup key. New sales move to the replacement within five minutes
+  (the console caches the lookup that long); set the `STRIPE_PRICE_*` values from the printed block too,
+  because they are the fallback.
 - The webhook is fail-safe: an email error never fails the webhook (state still syncs); a handler
   error returns 500 so Stripe retries, and the event-log makes retries exactly-once.
