@@ -17,7 +17,7 @@
 // - Nothing sits there for nothing: no count, no banner; the aside appears only when there are open
 //   alerts, and the bulk bar only while something is selected.
 
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/collapsible";
@@ -44,7 +44,7 @@ import { DEFAULT_OPEN_FILTERS, normalizeOpenQuery, OPEN_URL_PARAMS, SEARCH_DEBOU
 import { SEVERITY_TIER } from "@/components/alerts/severity";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
-import { resolvedReasonKey, useAlertAge, useAlertSubjectText } from "@/components/alerts/alerts-labels";
+import { resolvedReasonKey, useAlertAge, useAlertSubjectText, useTimelineWhen } from "@/components/alerts/alerts-labels";
 import { ChannelIcon } from "@/components/alerts/channel-icon";
 import { MAP_SIGNALS } from "@/lib/alerts/map-catalogue";
 import { ListFooter } from "@/components/list/list-footer";
@@ -133,7 +133,7 @@ export function OpenNow({
 		subject: (v) => `alerts-snooze:${v.ids.join(",")}`,
 		outcome: {
 			on: "undoable",
-			say: (r, v) => t("snoozed", { n: r.changed.length, until: formatDate(v.until, "datetime", undefined, locale) }),
+			say: (r, v) => t("snoozed", { n: r.changed.length, until: formatRecentDate(v.until, "datetime", undefined, undefined, locale) }),
 			undo: (r) => undo(() => reopenAlerts({ ids: r.changed })),
 		},
 	});
@@ -504,15 +504,17 @@ function OpenAlertItem({
 }) {
 	const rel = useRelativeTime();
 	const age = useAlertAge();
+	// A snooze's end is a clock time: UTC until hydration, then the reader's zone (useTimelineWhen),
+	// so the server's HTML and the first client render agree (fidelity re-audit, ALR snoozed row).
+	const when = useTimelineWhen();
 	const t = useTranslations("alerts.open");
-	const locale = dateLocaleFor(useLocale());
 	const headline = useAlertHeadline()(a);
 	const resolvable = resolvableByHand(a);
 	const state =
 		a.status === "acknowledged"
 			? t("stateAcknowledged", { who: a.acknowledgedBy ?? t("someone"), when: rel(a.acknowledgedAt) })
 			: a.status === "snoozed"
-				? t("stateSnoozed", { until: formatDate(a.snoozedUntil, "datetime", undefined, locale) })
+				? t("stateSnoozed", { until: when(a.snoozedUntil) })
 				: a.events > 1
 					? t("stateRepeats", { n: a.events, since: rel(a.firstAt) })
 					: null;
@@ -662,7 +664,7 @@ export function SnoozeMenu({ onSnooze, iconOnly = false }: { onSnooze: (until: D
 				{choices.map((c) => (
 					<DropdownMenuItem key={c.id} onSelect={() => onSnooze(c.until)}>
 						<span>{t(`snoozeFor.${c.id}`)}</span>
-						<span className="ml-auto pl-4 text-muted-foreground">{formatDate(c.until, "datetime", undefined, locale)}</span>
+						<span className="ml-auto pl-4 text-muted-foreground">{formatRecentDate(c.until, "datetime", undefined, undefined, locale)}</span>
 					</DropdownMenuItem>
 				))}
 				<p className="max-w-64 px-2 py-1.5 text-ui-xs text-muted-foreground">{t("snoozeNote")}</p>

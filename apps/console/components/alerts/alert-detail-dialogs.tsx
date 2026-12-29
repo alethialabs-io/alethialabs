@@ -11,7 +11,7 @@ import { Activity, AppWindow, Bell, Check, Clock, Layers, Pencil, Play, Server, 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { acknowledgeAlerts, resolveAlerts, retryDelivery, snoozeAlerts } from "@/app/server/actions/alerts";
 import { planEnvironmentAction } from "@/app/server/actions/canvas-writes";
@@ -25,7 +25,6 @@ import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
 import { ChannelIcon } from "@/components/alerts/channel-icon";
 import { resolvableByHand, SnoozeMenu } from "@/components/alerts/open-now";
 import { SEVERITY_TIER } from "@/components/alerts/severity";
-import { dateLocaleFor } from "@/i18n/locales";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { MAP_SIGNALS } from "@/lib/alerts/map-catalogue";
 import { ALERT_SIGNALS } from "@/lib/alerts/signals";
@@ -35,7 +34,6 @@ import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import type { DriftDetail } from "@/types/jsonb.types";
 import { alertsKeys } from "@/lib/query/use-alerts-query";
 import { orpc } from "@/lib/rpc/client";
-import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import {
 	Dialog,
@@ -499,7 +497,6 @@ function AlertDialog({ id, canRespond, onClose }: { id: string; canRespond: bool
 function DeliveryDialog({ id, canManage, onClose }: { id: string; canManage: boolean; onClose: () => void }) {
 	const t = useTranslations("alerts.detail.delivery");
 	const tm = useTranslations("alerts.map");
-	const locale = dateLocaleFor(useLocale());
 	const overlay = useAlertsOverlay();
 	const read = useQuery(orpc.alerts.delivery.queryOptions({ input: { id } }));
 	const retry = useActionMutation(retryDelivery, {
@@ -507,7 +504,7 @@ function DeliveryDialog({ id, canManage, onClose }: { id: string; canManage: boo
 		// The delivery's row turns back to Pending.
 		outcome: { on: "screen" },
 	});
-	const when = (iso: string) => formatDate(iso, "datetime", undefined, locale);
+	const when = useTimelineWhen();
 
 	if (read.isPending) {
 		return (
