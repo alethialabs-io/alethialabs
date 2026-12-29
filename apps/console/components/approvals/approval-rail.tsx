@@ -80,9 +80,19 @@ export function ApprovalRail({ tab, decides, onTab, list, selectedId, viewerId, 
 		<div className="overflow-hidden rounded-md border bg-surface" data-slot="approval-rail">
 			<Tabs value={tab} onValueChange={(next) => onTab(tabs.find((x) => x.value === next)?.value ?? "decided")}>
 				<div className="border-b p-2">
-					<TabsList className="w-full" aria-label={t("tabsLabel")}>
+					{/* The mockup's `.seg2`: a sunken, bordered segmented control whose pressed segment is the
+					    surface with a hairline shadow, no corner marks (`data-marks="none"`, tokens.css). */}
+					<TabsList
+						className="w-full gap-0.5 rounded-md border bg-surface-sunken p-0.5"
+						data-marks="none"
+						aria-label={t("tabsLabel")}
+					>
 						{tabs.map((x) => (
-							<TabsTrigger key={x.value} value={x.value}>
+							<TabsTrigger
+								key={x.value}
+								value={x.value}
+								className="h-7 rounded-sm px-1.5 text-ui-sm data-[active]:bg-surface data-[active]:shadow-xs"
+							>
 								{x.label}
 							</TabsTrigger>
 						))}

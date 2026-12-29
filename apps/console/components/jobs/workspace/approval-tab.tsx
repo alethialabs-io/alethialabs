@@ -12,7 +12,7 @@
 // Approvals" for someone who cannot). Who may decide is the decision sheet's own answer
 // (`jobs.approvalReview` reads `readApprovalSheet`), so the two pages cannot disagree.
 
-import { formatDate, formatMinutes } from "@repo/format";
+import { formatMinutes, formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { CopyButton } from "@repo/ui/copy-button";
 import { SectionHeading } from "@repo/ui/section-heading";
@@ -162,7 +162,7 @@ export function ApprovalReview({
 	// A datetime is in the reader's timezone, which the server does not know: it waits for hydration, so
 	// the server render and the browser's first render agree (the Connectors hydration flake's class).
 	const hydrated = useHydrated();
-	const at = (iso: string): string => (hydrated ? formatDate(iso, "datetime", undefined, dateLocale) : "");
+	const at = (iso: string): string => (hydrated ? formatRecentDate(iso, "datetime", undefined, undefined, dateLocale) : "");
 	const review = approvalsPath(org, detail.id);
 
 	const steps = fourSteps({ standing, detail, run, windowMinutes, at, t, org, viewerId, you: tp("you") });

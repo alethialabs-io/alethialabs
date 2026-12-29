@@ -27,12 +27,12 @@ export const WORKSPACE_ROW = "flex min-w-0 flex-col md:flex-row";
 export const WORKSPACE_LIST = "w-full min-w-0 md:w-[300px] md:shrink-0 lg:w-[22rem] xl:w-[24rem] 2xl:w-[440px]";
 
 /**
- * The approvals rail: the approved mockup's 340px from `lg` up (270px below it), not the Jobs widths.
+ * The approvals rail: the approved mockup's 338px from `lg` up (270px below it), not the Jobs widths.
  * A request row carries three lines of prose, not a type and a target, and at 1280 the Jobs widths
  * left the open request too narrow for its "What will change" column and its digest beside each other
  * (fidelity audit APR-2). Every other workspace keeps WORKSPACE_LIST.
  */
-export const APPROVALS_LIST = "w-full min-w-0 md:w-[270px] md:shrink-0 lg:w-[340px]";
+export const APPROVALS_LIST = "w-full min-w-0 md:w-[270px] md:shrink-0 lg:w-[338px]";
 
 /**
  * The mockup's 12px label over a block of the open request ("What will change", `.sub-h`): a label, not
@@ -53,10 +53,11 @@ export const PANE_FOOT = "border-t bg-surface px-6 pt-3.5 pb-4";
 
 /**
  * The approved mockup's `.dec-grid`: what will change, and a 220px column beside it for the digest
- * and the note, from `xl` up. Below `xl` the column drops under the changes, as the mockup's 1024
- * frame does: beside the 340px rail it would leave the changes ~240px (fidelity audit APR-2).
+ * and the note, from 1400px up. Below that the column drops under the changes, as the mockup's 1024
+ * frame does: at 1280, beside the 338px rail, the changes were left ~320px, and the count chips, the
+ * addresses and the cost sentence broke a word a line (fidelity re-audit, 2026-12-29).
  */
-export const DECISION_GRID = "xl:grid-cols-[minmax(0,1fr)_220px] xl:gap-5";
+export const DECISION_GRID = "min-[1400px]:grid-cols-[minmax(0,1fr)_220px] min-[1400px]:gap-5";
 
 /** The full review's tabs over its story, and the side column beside them (approvals mockup `.rv-grid`). */
 export const REVIEW_GRID = "lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-5 xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-8";

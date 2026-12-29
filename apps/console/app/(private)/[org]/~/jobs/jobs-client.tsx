@@ -265,7 +265,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 						search={{
 							value: filters.search,
 							onChange: (v) => set("search", v),
-							placeholder: t("searchPlaceholder"),
+							placeholder: projectId ? t("searchPlaceholderProject") : t("searchPlaceholder"),
 							ariaLabel: t("searchLabel"),
 							inputRef,
 							shortcut,

@@ -10,7 +10,7 @@
 // The phases are the log's own (S6 markers, lib/jobs/log-phases.ts), so the Details tab and the Log
 // tab cannot disagree. Related jobs and the typical duration are `jobs.related` (S9, S11).
 
-import { formatDate, formatDuration } from "@repo/format";
+import { formatDate, formatDuration, formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { CopyButton } from "@repo/ui/copy-button";
 import { Notice } from "@repo/ui/notice";
@@ -82,13 +82,13 @@ function cloudLabel(provider: string): string {
 const DETAILS_HEADING = "[&_[data-slot=section-heading-title]]:text-ui-md";
 
 /** Widest text {@link LocalDateTime} prints, so its slot is that wide before hydration. */
-const DATETIME_SIZER = "Sep 30, 2026, 12:00 PM";
+const DATETIME_SIZER = "30 Sep, 12:00";
 
 /** A timestamp in the browser's timezone — read only after hydration, in a width-reserving slot. */
 function LocalDateTime({ at }: { at: Date | string | null }) {
 	const hydrated = useHydrated();
 	if (at === null) return formatDate(null, "datetime");
-	return <ClockSlot sizer={DATETIME_SIZER}>{hydrated ? formatDate(at, "datetime") : null}</ClockSlot>;
+	return <ClockSlot sizer={DATETIME_SIZER}>{hydrated ? formatRecentDate(at, "datetime") : null}</ClockSlot>;
 }
 
 /** Milliseconds between two instants, or null when either is missing. */

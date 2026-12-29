@@ -133,7 +133,8 @@
 			"queued": "Queued {duration} · no runner can take it",
 			"drift": "{count, plural, one {# resource drifted} other {# resources drifted}} from the last deploy",
 			"driftStatus": "Drift found"
-		}
+		},
+		"searchPlaceholderProject": "Search jobs, errors…"
 	},
 	"facets": {
 		"author": "Started by",

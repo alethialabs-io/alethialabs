@@ -133,7 +133,8 @@
 			"queued": "На опашка от {duration} · никой runner не може да я поеме",
 			"drift": "{count, plural, one {# ресурс се отклони} other {# ресурса се отклониха}} от последното разгръщане",
 			"driftStatus": "Открито отклонение"
-		}
+		},
+		"searchPlaceholderProject": "Търсете задачи, грешки…"
 	},
 	"facets": {
 		"author": "Стартирана от",

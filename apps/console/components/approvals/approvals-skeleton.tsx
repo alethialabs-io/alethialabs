@@ -120,7 +120,7 @@ export function ApprovalsSkeleton() {
 			<div className={APPROVALS_SPLIT}>
 				<div className={cn(APPROVALS_LIST, "space-y-px overflow-hidden rounded-md border")}>
 					<div className="border-b p-2">
-						<Skeleton className="h-8 w-full" />
+						<Skeleton className="h-[34px] w-full" />
 					</div>
 					{/* A waiting row as the rail draws it: the title, the reason, who asked and the time left. */}
 					{Array.from({ length: 6 }, (_, i) => (

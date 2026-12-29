@@ -24,8 +24,8 @@ describe("the approvals inbox frame", () => {
 		expect([...split].some((c) => c.includes("grid"))).toBe(false);
 	});
 
-	it("the list keeps the mockup's fixed width beside the pane (270px, 340px from lg) and never shrinks; the pane takes the rest", () => {
-		expect(APPROVALS_LIST.split(" ")).toEqual(expect.arrayContaining(["md:shrink-0", "md:w-[270px]", "lg:w-[340px]"]));
+	it("the list keeps the mockup's fixed width beside the pane (270px, 338px from lg) and never shrinks; the pane takes the rest", () => {
+		expect(APPROVALS_LIST.split(" ")).toEqual(expect.arrayContaining(["md:shrink-0", "md:w-[270px]", "lg:w-[338px]"]));
 		expect(APPROVAL_PANE_MEASURE.split(" ")).toEqual(expect.arrayContaining(["flex-1", "min-w-0"]));
 	});
 
@@ -39,7 +39,7 @@ describe("the approvals inbox frame", () => {
 		const split = container.querySelector('[data-skeleton="approvals"] > div:nth-child(2)');
 		expect(classes(split).has("md:flex-row")).toBe(true);
 		const [list, pane] = Array.from(split?.children ?? []);
-		expect(classes(list).has("lg:w-[340px]")).toBe(true);
+		expect(classes(list).has("lg:w-[338px]")).toBe(true);
 		expect(classes(pane).has("flex-1")).toBe(true);
 		expect(classes(pane).has("md:block")).toBe(true);
 	});

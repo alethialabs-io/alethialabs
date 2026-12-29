@@ -26,7 +26,7 @@ import { jobStatusLabel, jobTypeLabel } from "@/components/jobs/jobs-facets";
 import { type Attention, driftedCount, isWaitingApproval } from "@/lib/jobs/attention";
 import type { JobListRow, JobsFacets, JobsPinned } from "@/lib/queries/jobs";
 import type { KeysetList } from "@/lib/query/use-keyset-list";
-import { formatDate, formatDuration, formatRelative } from "@repo/format";
+import { formatDate, formatDuration, formatMinutes, formatRecentDate, formatRelative } from "@repo/format";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
@@ -50,7 +50,7 @@ const toggleChecks = (day: string) => `toggle:checks:${day}`;
 /** Widest text the row's clock prints, so its slot is that wide before hydration. */
 const CLOCK_SIZER = "00:00";
 /** The widest date a Needs-attention row prints, so the slot does not grow when it hydrates. */
-const DATE_SIZER = "Sep 00, 0000";
+const DATE_SIZER = "00 Sep";
 
 /** One entry of the walk: a job row or an expander, in drawn order. */
 type Entry = { kind: "job"; id: string } | { kind: "toggle"; key: string };
@@ -240,7 +240,8 @@ function DayLabel({ dayKey }: { dayKey: string }) {
 	const yesterday = localDayKey(new Date(now - 24 * 60 * 60_000));
 	if (dayKey === today) return <>{t("today")}</>;
 	if (dayKey === yesterday) return <>{t("yesterday")}</>;
-	return <>{formatDate(`${dayKey}T12:00:00`, "date")}</>;
+	// "21 Dec", the year only when it is not this one (the approved mockups; fidelity re-audit).
+	return <>{formatRecentDate(`${dayKey}T12:00:00`, "date")}</>;
 }
 
 /** A group of options under its header. The header is presentation; the group carries the name. */
@@ -411,10 +412,9 @@ function JobRow({
 							    alone would read as today — it carries its date unless it IS today. */}
 							<ClockSlot sizer={attention ? DATE_SIZER : CLOCK_SIZER} className="justify-items-end">
 								{hydrated
-									? formatDate(
-											row.created_at,
-											attention && createdValid && localDayKey(created) !== localDayKey(new Date()) ? "date" : "clock",
-										)
+									? attention && createdValid && localDayKey(created) !== localDayKey(new Date())
+										? formatRecentDate(row.created_at, "date")
+										: formatDate(row.created_at, "clock")
 									: null}
 							</ClockSlot>
 						</time>
@@ -447,9 +447,11 @@ function AttentionLine({ row, attention }: { row: JobListRow; attention: Attenti
 						{live(
 							(n) =>
 								approval && isWaitingApproval(approval, n)
-									? t("left", { duration: formatDuration(new Date(approval.expires_at).getTime() - n) })
+									? // Whole minutes, as the mockup and the approvals bar say it ("29 min left"),
+										// never a seconds countdown (fidelity re-audit).
+										t("left", { duration: formatMinutes(Math.max(1, Math.ceil((new Date(approval.expires_at).getTime() - n) / 60_000))) })
 									: t("expired"),
-							"00m 00s left",
+							"00 h 00 min left",
 						)}
 					</span>
 				</>
