@@ -95,19 +95,36 @@
 		},
 		"cloud": {
 			"pricing": "Pricing",
-			"legend": "Cloud",
-			"connected": "Connected",
-			"notConnected": "Not connected",
-			"account": "Account",
-			"pickAccount": "Pick an account",
-			"using": "Using <strong>{account}</strong>.",
-			"unverified": "{account} could not be verified.",
-			"noAccount": "No {cloud} account connected.",
-			"connectLater": "You can create the project now and connect one in Architecture.",
-			"reconnect": "Reconnect {cloud}",
+			"legend": "Cloud account",
 			"connect": "Connect {cloud}",
 			"unusable": "That account can no longer be used for new projects (it was removed or lost its verification). Pick another, or check it in Connectors.",
-			"notOffered": "Not available for new projects in this release."
+			"connectAnother": "Connect another account",
+			"checkedAt": "checked {when}",
+			"namesJoiner": " or ",
+			"viewer": "Only owners and admins can connect accounts.",
+			"viewerNamed": "Only owners and admins can connect accounts: {names}.",
+			"status": {
+				"connected": "Verified",
+				"degraded": "Missing permissions",
+				"failed": "Failing",
+				"testing": "Checking"
+			},
+			"detail": {
+				"degraded": "Verified.",
+				"degradedWhen": "Verified {when}.",
+				"missing": "{count, plural, one {# permission missing: {permissions}.} other {# permissions missing: {permissions}.}} You can create and plan; deploy needs {count, plural, one {it} other {them}}.",
+				"grant": "Grant them",
+				"failed": "The last check failed.",
+				"failedWhen": "The last check failed {when}.",
+				"fix": "Fix in Connectors",
+				"testing": "Checking the account. This takes about 30 seconds."
+			},
+			"none": {
+				"title": "No cloud account connected yet",
+				"connect": "Connect one to price and plan this project. It opens here and comes back to this form. You can also create the project now and connect later.",
+				"viewer": "Only owners and admins can connect one. You can still create the project; it is planned once an account is connected.",
+				"viewerNamed": "Only owners and admins can connect one: {names}. You can still create the project; it is planned once an account is connected."
+			}
 		},
 		"nameTaken": "A project named \"{name}\" already exists in this organization.",
 		"chooseAnotherName": "Choose another project name.",
@@ -184,7 +201,8 @@
 				"error": "We could not check on this scan.",
 				"noResult": "The scan ended without a result."
 			}
-		}
+		},
+		"regionWithAccount": "Chosen with the account. Each cloud has its own regions."
 	},
 	"addons": {
 		"status": {
