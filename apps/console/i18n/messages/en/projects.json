@@ -202,7 +202,16 @@
 				"noResult": "The scan ended without a result."
 			}
 		},
-		"regionWithAccount": "Chosen with the account. Each cloud has its own regions."
+		"regionWithAccount": "Chosen with the account. Each cloud has its own regions.",
+		"recent": {
+			"created": "You created {name} a moment ago.",
+			"open": "Open {name}",
+			"startAnother": "Start another project"
+		},
+		"timeout": {
+			"body": "Create didn't answer, so it isn't known yet whether {name} was made. Trying again is safe: it can't make a second one.",
+			"retry": "Try again"
+		}
 	},
 	"addons": {
 		"status": {

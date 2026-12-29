@@ -28,10 +28,13 @@ import { projectSchema } from "@/lib/validations/project-form.schema";
 import { useWizard } from "@/lib/wizard/use-wizard";
 import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
+import { Notice } from "@repo/ui/notice";
 import { WizardFooter, WizardFormError, WizardRestoredNotice } from "@repo/ui/wizard";
+import Link from "next/link";
 
 import { buildCreate, type CreatePlan, FORM_REFUSAL_KEY, type ProposalAttach, refusalFields } from "./build-create";
 import { CloudField } from "./cloud-field";
+import { forgetCreate, type RecentCreate, recentCreate, rememberCreate } from "./recent-create";
 import {
 	type CreateProjectOutput,
 	type CreateProjectValues,
@@ -67,15 +70,37 @@ import {
 } from "./use-create-project-reads";
 
 /** The project a successful create returns, and the seed its canvas opens with. */
-interface Created {
-	readonly project: Extract<CreateProjectResult, { ok: true }>["project"];
-	readonly seed: CanvasSeed;
-}
+type Created =
+	| { readonly kind: "created"; readonly project: Extract<CreateProjectResult, { ok: true }>["project"]; readonly seed: CanvasSeed }
+	/** No answer within {@link CREATE_TIMEOUT_MS}: it is not known whether the project was made. */
+	| { readonly kind: "timeout" };
 
 /** What the create mutation is handed. */
 interface CreateVariables {
 	readonly plan: CreatePlan;
 	readonly name: string;
+	/** The draft's attempt id: the same on every retry of this create. */
+	readonly attemptId: string;
+}
+
+/**
+ * How long Create waits for an answer before saying it has none. The request is not cancelled: it
+ * may still make the project, which is why Try again sends the same attempt and gets that project
+ * back instead of a second one.
+ */
+const CREATE_TIMEOUT_MS = 15_000;
+
+/** `promise`'s value, or `"timeout"` when it has not settled within `ms`. */
+async function withinTime<T>(promise: Promise<T>, ms: number): Promise<T | "timeout"> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<"timeout">((resolve) => {
+		timer = setTimeout(() => resolve("timeout"), ms);
+	});
+	try {
+		return await Promise.race([promise, late]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**
@@ -278,6 +303,10 @@ export function CreateProjectScreen({
 	}));
 	const existingNames = existing.map((p) => p.project_name);
 	const [connected, setConnected] = useState<ConnectedAccount | null>(null);
+	const [timedOut, setTimedOut] = useState(false);
+	// Read after mount: storage is the browser's, and the server render must not depend on it.
+	const [recent, setRecent] = useState<RecentCreate | null>(null);
+	useEffect(() => setRecent(recentCreate(orgSlug)), [orgSlug]);
 	const accounts = withConnected(cloudAccounts(integrations, offered), connected, (cloud) => t("accountName", { cloud }));
 	const timeZone = useBrowserTimeZone();
 
@@ -292,6 +321,7 @@ export function CreateProjectScreen({
 			identityId: pickAccount(provider, accounts),
 			region,
 			repos: reposFromLink(linkScans),
+			attemptId: crypto.randomUUID(),
 		};
 	});
 
@@ -357,12 +387,13 @@ export function CreateProjectScreen({
 	};
 
 	/** The create, with a refusal placed on the field it is about (`refusalFields`). */
-	const createAction = async ({ plan, name }: CreateVariables): Promise<ActionResult<Created>> => {
+	const createAction = async ({ plan, name, attemptId }: CreateVariables): Promise<ActionResult<Created>> => {
 		try {
-			const res = await tryCreateProject(plan.input);
+			const res = await withinTime(tryCreateProject(plan.input, { idempotencyKey: attemptId }), CREATE_TIMEOUT_MS);
+			if (res === "timeout") return { ok: true, data: { kind: "timeout" } };
 			if (res.ok) {
 				const seed = plan.attach ? await attachProposal(res.project.id, plan.attach, plan.seed) : plan.seed;
-				return { ok: true, data: { project: res.project, seed } };
+				return { ok: true, data: { kind: "created", project: res.project, seed } };
 			}
 			// A refusal about the person (no permission, a read-only org) belongs to no field: it is
 			// shown above the button, and the name is not re-checked for it.
@@ -395,18 +426,28 @@ export function CreateProjectScreen({
 		outcome: { on: "screen" },
 		invalidates: projectsChangedKeys(),
 		form: { target: wizard },
-		onSuccess: ({ project, seed }) => {
+		onSuccess: (created) => {
+			if (created.kind === "timeout") {
+				setTimedOut(true);
+				return;
+			}
+			const { project, seed } = created;
+			// Back from the canvas then says the project was made, rather than offering a fresh form one
+			// press away from a second one.
+			rememberCreate(orgSlug, { slug: project.slug ?? "", name: project.project_name, at: Date.now() });
 			wizard.complete();
 			router.push(handoffHref(orgSlug, project.slug ?? "", seed, offered));
 		},
 	});
-	// A successful create stays busy until the canvas replaces this screen: no second press.
-	const pending = create.isPending || create.isSuccess;
+	// A successful create stays busy until the canvas replaces this screen: no second press. A create
+	// that did not answer is not busy: Try again is the way forward.
+	const pending = create.isPending || (create.isSuccess && create.data.kind === "created");
 
 	useEffect(() => {
 		onValid.current = (parsed) => {
 			if (pending) return;
-			create.mutate({ plan: buildCreate(parsed), name: parsed.name });
+			setTimedOut(false);
+			create.mutate({ plan: buildCreate(parsed), name: parsed.name, attemptId: parsed.attemptId });
 		};
 	});
 
@@ -598,6 +639,22 @@ export function CreateProjectScreen({
 				}}
 			>
 				{wizard.restored ? <WizardRestoredNotice onStartOver={wizard.discard} /> : null}
+				{recent && !wizard.restored ? (
+					<Notice
+						action={{
+							label: t("recent.startAnother"),
+							onSelect: () => {
+								forgetCreate(orgSlug);
+								setRecent(null);
+							},
+						}}
+					>
+						{t("recent.created", { name: recent.name })}{" "}
+						<Link href={projectHref(orgSlug, recent.slug)} className="text-foreground underline underline-offset-2">
+							{t("recent.open", { name: recent.name })}
+						</Link>
+					</Notice>
+				) : null}
 
 				<FieldRow label={t("fields.startFrom")}>
 					<div className="space-y-3">
@@ -706,6 +763,15 @@ export function CreateProjectScreen({
 				</FieldRow>
 
 				<WizardFormError message={wizard.formError} />
+				{timedOut && !pending ? (
+					<Notice
+						tone="problem"
+						raised
+						action={{ label: t("timeout.retry"), onSelect: () => void wizard.submit() }}
+					>
+						{t("timeout.body", { name: values.name.trim() })}
+					</Notice>
+				) : null}
 
 				<div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
 					<div className="min-w-0 flex-1 space-y-0.5">

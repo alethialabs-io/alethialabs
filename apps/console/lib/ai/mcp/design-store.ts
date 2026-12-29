@@ -24,6 +24,7 @@ import { withActorScope } from "@/lib/db";
 import { auditLog, projects } from "@/lib/db/schema";
 import { DESIGN_WRITE_ACTIONS, designWritesOfEnvironment } from "@/lib/projects/design-revision";
 import { normalizeProjectName } from "@/lib/utils/slugify";
+import { createRequestHash } from "@/lib/projects/request-hash";
 import type { KeyedCreate } from "./design";
 
 /** The value a design write records for `key`, bound to the caller's organisation and person. */
@@ -102,24 +103,9 @@ export async function findProjectByName(actor: Actor, name: string): Promise<str
 	});
 }
 
-/**
- * `value` as JSON with every object's keys in sorted order, so that two requests that differ only in
- * the order their members were written hash the same. Arrays keep their order: it is meaningful.
- */
-function canonicalJson(value: unknown): string {
-	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-	if (value !== null && typeof value === "object") {
-		const entries = Object.entries(value)
-			.filter(([, member]) => member !== undefined)
-			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-		return `{${entries.map(([key, member]) => `${JSON.stringify(key)}:${canonicalJson(member)}`).join(",")}}`;
-	}
-	return JSON.stringify(value) ?? "null";
-}
-
-/** The SHA-256 hex of a create request, over its canonical JSON. */
+/** The SHA-256 hex of a create request (lib/projects/request-hash.ts). */
 export function designRequestHash(request: unknown): string {
-	return createHash("sha256").update(canonicalJson(request)).digest("hex");
+	return createRequestHash(request);
 }
 
 /**
