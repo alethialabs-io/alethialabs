@@ -135,7 +135,7 @@ describe("reasonLine", () => {
 	});
 
 	it("On others names who can decide, by the verb the request needs", () => {
-		const deciders = { names: ["Dana Petrova", "Ivo Marinov"], more: 2, partial: false, viewerAt: null };
+		const deciders = { names: ["Dana Petrova", "Ivo Marinov"], more: 2, partial: false, viewerAt: null, refused: null };
 		expect(reasonLine(plan({ tab: "others", operation: "delete_project", deciders }))).toEqual({
 			kind: "deciders",
 			access: "destroy",
