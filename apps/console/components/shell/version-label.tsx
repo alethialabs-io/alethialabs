@@ -79,7 +79,7 @@ export function VersionLabel() {
 			title={facts.commit ?? undefined}
 			className="flex min-w-0 items-center gap-1.5 px-2 py-1.5 font-mono text-ui-2xs text-muted-foreground"
 		>
-			<span className="uppercase tracking-wider text-foreground">{facts.stage}</span>
+			<span className="vx-label text-foreground">{facts.stage}</span>
 			<span aria-hidden="true">·</span>
 			<span className="truncate">{facts.release}</span>
 			{facts.build !== null && (

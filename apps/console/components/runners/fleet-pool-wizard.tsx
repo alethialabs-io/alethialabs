@@ -66,7 +66,7 @@ import { useWizard } from "@/lib/wizard/use-wizard";
 export const POOL_PARAM = "pool";
 
 
-const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
+const MONO_LABEL = "vx-label text-muted-foreground";
 
 /** The wizard catalogue's translator. */
 type PoolWizardT = ReturnType<typeof useTranslations<"runners.poolWizard">>;
@@ -879,7 +879,7 @@ function PoolCapacityPreview({
 function ReviewRow({ label, value }: { label: string; value: string }) {
 	return (
 		<div className="flex items-start justify-between gap-4 px-4 py-2.5">
-			<dt className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">{label}</dt>
+			<dt className="vx-label text-muted-foreground">{label}</dt>
 			<dd className="max-w-[60%] text-right text-ui-md">{value}</dd>
 		</div>
 	);

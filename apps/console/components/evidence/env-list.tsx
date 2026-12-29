@@ -77,11 +77,11 @@ export function EnvList({
 	);
 }
 
-/** A run of rows under a small mono label (not a heading: it labels the rows, as Jobs' does). */
+/** A run of rows under a small label (not a heading: it labels the rows, as Jobs' does). */
 function Group({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<div className="border-b border-border last:border-b-0">
-			<p className="border-b border-border px-4 py-2 font-mono text-ui-2xs uppercase tracking-widest text-text-tertiary">
+			<p className="vx-label border-b border-border px-4 py-2 text-text-tertiary">
 				{label}
 			</p>
 			<ul>{children}</ul>

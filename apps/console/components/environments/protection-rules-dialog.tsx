@@ -195,7 +195,7 @@ export function ProtectionRulesDialog({
 						<div>
 							{/* The sheet's accessible name: "Protection rules <environment>". */}
 							<SheetTitle className="flex flex-col gap-1.5 font-normal">
-								<span className="font-mono text-ui-2xs uppercase tracking-[0.16em] text-text-tertiary">
+								<span className="vx-label text-text-tertiary">
 									{t("title")}
 								</span>
 								<span className="font-mono text-ui-xl text-text-primary">{envName}</span>

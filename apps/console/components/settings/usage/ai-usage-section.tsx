@@ -60,7 +60,7 @@ function PctMeter({
 	return (
 		<div className="border-r border-border px-6 py-4 last:border-r-0">
 			<div className="mb-[9px] flex items-baseline justify-between">
-				<span className="font-mono text-ui-2xs uppercase tracking-[0.1em] text-text-tertiary">
+				<span className="vx-label text-text-tertiary">
 					{label}
 				</span>
 				<span

@@ -213,7 +213,7 @@ export function ApprovalReview({
 						data-step={s.key}
 						className={cn("min-w-0 bg-surface px-3 pt-2.5 pb-3", s.current && "shadow-[inset_0_-2px_0_var(--text-primary)]")}
 					>
-						<p className="flex items-center gap-1.5 font-mono text-ui-2xs uppercase tracking-[0.1em] text-text-tertiary">
+						<p className="vx-label flex items-center gap-1.5 text-text-tertiary">
 							{s.tone !== null && <StepDot tone={s.tone} />}
 							{t(`steps.${s.key}`)}
 						</p>

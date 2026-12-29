@@ -628,7 +628,7 @@ function SignalNode({
 function MapColumn({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="flex min-w-0 flex-col gap-2">
-			<p className="font-mono text-ui-2xs font-medium uppercase tracking-[0.08em] text-text-tertiary">{title}</p>
+			<p className="vx-label text-text-tertiary">{title}</p>
 			{children}
 		</div>
 	);

@@ -38,7 +38,7 @@ import {
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
 	return (
 		<div className="flex items-baseline justify-between gap-4 py-1.5">
-			<span className="font-mono text-ui-2xs uppercase tracking-[0.1em] text-text-tertiary">
+			<span className="vx-label text-text-tertiary">
 				{label}
 			</span>
 			<span className="min-w-0 truncate text-right text-ui-md text-text-secondary">

@@ -149,7 +149,7 @@ function CoverageByKind({ dim }: { dim: DimensionDTO }) {
 	return (
 		<div className="border-t bg-surface-sunken px-5 pb-[18px] pt-[15px]">
 			<div className="mb-3 flex items-center gap-2">
-				<span className="font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary">
+				<span className="vx-label text-text-tertiary">
 					Applied to, by resource kind
 				</span>
 				<InfoHint>
@@ -386,7 +386,7 @@ export function DimensionDetail({
 			{/* values */}
 			<div className="px-2 py-1.5">
 				<div className="flex items-center gap-2 px-3 pb-2 pt-2.5">
-					<span className="font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary">
+					<span className="vx-label text-text-tertiary">
 						Values
 					</span>
 					<span className="font-mono text-ui-2xs text-text-tertiary">
