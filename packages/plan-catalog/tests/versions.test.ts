@@ -13,10 +13,16 @@ import {
 	aiCatalogVersion,
 	currentAiCatalogVersion,
 	currentPlanCatalogVersion,
+	type ExperimentChange,
+	experimentAdds,
 	FEATURES,
 	FIRST_CATALOG_VERSION,
 	featureKeys,
 	featuresOfClass,
+	isRemovableFeature,
+	PROTECTED_FEATURE_KEYS,
+	protectedFeatures,
+	type RemovableFeatureKey,
 	PLAN_CATALOG,
 	PLAN_CATALOG_VERSIONS,
 	PLAN_SWITCH_KEYS,
@@ -231,6 +237,61 @@ describe("the feature registry", () => {
 		for (const key of featureKeys()) {
 			if (FEATURES[key].class === "security") expect(FEATURES[key].experimentable).toBe(false);
 		}
+	});
+
+	it("protects every sign-in, offboarding and audit control, the security class included", () => {
+		expect(protectedFeatures()).toEqual([
+			"sso",
+			"activityExport",
+			"advancedAlerting",
+			"agentPolicy",
+			"enforcedSso",
+			"scim",
+			"groupMapping",
+			"auditStream",
+			"sessionPolicy",
+			"requireSecondFactor",
+		]);
+		expect([...PROTECTED_FEATURE_KEYS].sort()).toEqual(protectedFeatures().sort());
+		for (const key of featuresOfClass("security")) expect(FEATURES[key].protected).toBe(true);
+		for (const key of featureKeys()) expect(isRemovableFeature(key)).toBe(!FEATURES[key].protected);
+	});
+
+	it("a protected feature depends only on protected features, and enforced SSO needs SSO", () => {
+		expect(FEATURES.enforcedSso.dependsOn).toEqual(["sso"]);
+		for (const key of featureKeys()) {
+			for (const dep of FEATURES[key].dependsOn) {
+				expect(featureKeys()).toContain(dep);
+				if (FEATURES[key].protected) expect(FEATURES[dep].protected).toBe(true);
+			}
+		}
+	});
+
+	it("a staff switch-off cannot name a protected feature (a type error, checked here at runtime too)", () => {
+		const removable: RemovableFeatureKey[] = featureKeys().filter(isRemovableFeature);
+		for (const key of PROTECTED_FEATURE_KEYS) expect(removable).not.toContain(key);
+		// @ts-expect-error a protected feature is not a RemovableFeatureKey
+		const refused: RemovableFeatureKey = "scim";
+		expect(isRemovableFeature(refused)).toBe(false);
+	});
+
+	it("an experiment only adds, for any organization: a switch turned on, a limit raised", () => {
+		const turnOn: ExperimentChange = { key: "organizations", on: true };
+		expect(experimentAdds(turnOn, false)).toBe(true);
+		expect(experimentAdds(turnOn, true)).toBe(false);
+		const raise: ExperimentChange = { key: "runner.includedMinutes", raiseTo: 300 };
+		// Hobby's 200 minutes may be raised, never lowered.
+		expect(experimentAdds(raise, 200)).toBe(true);
+		expect(experimentAdds({ key: "runner.includedMinutes", raiseTo: 100 }, 200)).toBe(false);
+		expect(experimentAdds({ key: "runner.includedMinutes", raiseTo: 200 }, 200)).toBe(false);
+		expect(experimentAdds({ key: "jobs.maxConcurrent", raiseTo: null }, 2)).toBe(true);
+		expect(experimentAdds({ key: "jobs.maxConcurrent", raiseTo: 50 }, null)).toBe(false);
+		// @ts-expect-error turning a switch OFF is not expressible
+		const off: ExperimentChange = { key: "organizations", on: false };
+		expect(off.key).toBe("organizations");
+		// @ts-expect-error a security control is never part of an experiment
+		const security: ExperimentChange = { key: "requireSecondFactor", on: true };
+		expect(security.key).toBe("requireSecondFactor");
 	});
 
 	it("gives every limit a unit and no switch one", () => {

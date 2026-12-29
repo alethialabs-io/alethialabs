@@ -104,15 +104,31 @@ export const PLAN_SWITCH_VERSIONS: {
   enterprise: [{ version: "1", switches: ENTERPRISE_V1 }],
 };
 
+/** A plan's switch table as resolved for one version. */
+export interface ResolvedPlanSwitches {
+  readonly switches: PlanSwitches;
+  /** The version whose table this is: the one asked for, or the newest this build knows. */
+  readonly version: string;
+  /** False when the version asked for is one this build does not know. */
+  readonly known: boolean;
+}
+
 /**
  * A plan's switches at `version`, or at the version on sale now when none is given (nothing records
- * a subscription's version yet, and each plan has one version). `null` for a version this build does
- * not know.
+ * a subscription's version yet, and each plan has one version).
+ *
+ * A version this build does not know can only have been written by a newer build (a deploy rolled back
+ * past it). It answers the NEWEST version this build knows FOR THE SAME PLAN, with `known: false` so the
+ * caller raises an alert. It never answers a lower plan: dropping an Enterprise organization to Hobby
+ * would switch off its security controls (`agentPolicy`, `enforcedSso`, …) until the roll-forward.
  */
-export function planSwitches(plan: BillingPlan, version?: string | null): PlanSwitches | null {
+export function planSwitches(plan: BillingPlan, version?: string | null): ResolvedPlanSwitches {
   const versions = PLAN_SWITCH_VERSIONS[plan];
-  if (version == null) return (versions.at(-1) ?? versions[0]).switches;
-  return versions.find((v) => v.version === version)?.switches ?? null;
+  const newest = versions.at(-1) ?? versions[0];
+  if (version == null) return { switches: newest.switches, version: newest.version, known: true };
+  const match = versions.find((v) => v.version === version);
+  if (match) return { switches: match.switches, version: match.version, known: true };
+  return { switches: newest.switches, version: newest.version, known: false };
 }
 
 /** The capability switches of {@link Entitlements}: everything but the metered allowances. */

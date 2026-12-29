@@ -72,11 +72,12 @@ function communityLimits(): PlanLimits {
  *
  * The figures are the plan's catalog `version` (`@repo/plan-catalog`), or the version on sale now
  * when none is given — nothing records a subscription's version yet, and each line has one version.
- * A version the catalog does not know answers the community baseline (fail closed): it can only
- * come from a newer build, and a guess at its allowances must not be generous.
+ * A version the catalog does not know can only come from a newer build (a deploy rolled back past it):
+ * it answers the newest version this build knows for the SAME plan, never a lower plan's allowances.
+ * The ee/ ladder reports it (`plans.unknownVersion`).
  */
 export function planQuotas(plan: BillingPlan, version?: string | null): PlanQuotas {
-	const terms = planCatalogVersion(plan, version);
+	const terms = planCatalogVersion(plan, version) ?? planCatalogVersion(plan);
 	return terms ? quotasOf(terms.limits) : COMMUNITY_ENTITLEMENTS.quotas;
 }
 

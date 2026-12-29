@@ -67,8 +67,12 @@ describe("planQuotas", () => {
 		}
 	});
 
-	it("answers the community baseline for a catalog version this build does not know", () => {
-		expect(planQuotas("enterprise", "999")).toEqual(COMMUNITY_ENTITLEMENTS.quotas);
+	it("answers the newest known version of the SAME plan for a catalog version this build does not know", () => {
+		// A rolled-back build reading a newer build's version never drops the plan to Hobby's allowances.
+		for (const plan of ["community", "pro", "enterprise"] as const) {
+			expect(planQuotas(plan, "999")).toEqual(planQuotas(plan));
+		}
+		expect(planQuotas("enterprise", "999")).not.toEqual(COMMUNITY_ENTITLEMENTS.quotas);
 	});
 });
 

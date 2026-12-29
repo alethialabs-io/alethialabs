@@ -8,10 +8,28 @@
 // site moves, this file pins what each one answers today and proves the versioned baseline answers
 // the same, for every plan and AI tier:
 //
-//  1. INVENTORY. The source is scanned for `x === "<plan or tier>"`, `x !== "<plan or tier>"`, the
-//     reversed forms and `case "<plan or tier>":`, outside comments and tests. Every comparison found
-//     must be listed in `INVENTORY` below, in its file, and every listed one must still be there. A new
-//     comparison fails here until it is classified, so the count is enumerated, not estimated.
+//  1. INVENTORY. The source (`SCANNED`, below) is scanned outside comments and tests for:
+//     - `x === "<plan or tier>"`, `x !== …` and the reversed forms, in any quote (', " or `);
+//     - `case "<plan or tier>":`;
+//     - drizzle `eq(x, "<plan or tier>")`, `ne(…)`, `inArray(x, ["…", …])` and `notInArray(…)`;
+//     - raw SQL `plan = '…'`, `ai_tier <> '…'` (any table prefix);
+//     - Go `x == "<plan or tier>"`, `x != …` and `case "…":` (apps/cli, apps/runner, packages/core).
+//     Every comparison found must be listed in `INVENTORY` below, in its file, and every listed one
+//     must still be there. A new comparison fails here until it is classified.
+//
+//     Two plan-name shapes are NOT comparisons and are ledgered separately, by count per file, so they
+//     cannot grow silently either (`PLAN_LISTS`, `PLAN_KEYED_TABLES`): a list literal of plan names
+//     (`["pro", "enterprise"]`, a `z.enum`, the operand of `.includes(plan)`), and a table keyed by plan
+//     name (`{ community: …, pro: …, enterprise: … }`, read as `TABLE[plan]`). Neither can be proven by
+//     reading its text: what a list or table decides depends on how its caller reads it. They are the
+//     call sites the ledger work moves table by table.
+//
+//     NOT scanned, with the reason:
+//     - test files, `tests/`, `e2e/` and `testdata/` directories: they set plans up, they decide nothing;
+//     - `node_modules`, `dist`, `build`, `.next`: not our source, or a build of it;
+//     - the private admin app (web repository): another repository, outside this test's reach;
+//     - a plan name built at run time (string concatenation, a computed key): no such site exists, and
+//       none can be found by reading text.
 //  2. CLASS. Each listed decision is one of:
 //     - `feature`: it decides what the plan unlocks. It is proven equal to the feature's baseline in
 //       the version on sale now (a switch, or "the limit is above zero"), for every plan or tier.
@@ -38,6 +56,7 @@ import {
   type CatalogPlanId,
   currentAiCatalogVersion,
   currentPlanCatalogVersion,
+  FEATURES,
   PLAN_CATALOG_VERSIONS,
   PLAN_SWITCH_KEYS,
   type PlanLimitKey,
@@ -49,8 +68,20 @@ import { PLAN_SWITCH_VERSIONS, type PlanSwitches, planSwitches } from "./version
 /** The repository root, from ee/src/entitlements. */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-/** Where plan names are compared: the console's runtime code and the enterprise module. */
-const SCANNED = ["apps/console/lib", "apps/console/app", "apps/console/components", "ee/src"];
+/** Where plan names are compared: the console, its scripts, the enterprise module, the packages and the Go code. */
+const SCANNED = [
+  "apps/console/lib",
+  "apps/console/app",
+  "apps/console/components",
+  "apps/console/scripts",
+  "ee/src",
+  "packages",
+  "apps/cli",
+  "apps/runner",
+];
+
+/** Directories never read (see the header for why). */
+const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", ".next", "tests", "e2e", "testdata"]);
 
 const PLANS: readonly CatalogPlanId[] = ["community", "pro", "enterprise"];
 const TIERS: readonly AiPlanId[] = ["ai_free", "ai_plus", "ai_max"];
@@ -67,7 +98,10 @@ type Decision =
       readonly polarity: Polarity;
     }
   | { readonly exprs: readonly string[]; readonly class: "paid"; readonly polarity: Polarity }
-  | { readonly exprs: readonly string[]; readonly class: "plan" | "display" | "edition"; readonly why: string };
+  | { readonly exprs: readonly string[]; readonly class: UnprovenClass; readonly why: string };
+
+/** The classes no proof covers: their entries carry only a reason, so their count is pinned. */
+type UnprovenClass = "plan" | "display" | "edition";
 
 /** A decision that reads a feature. */
 function feature(exprs: string | readonly string[], key: PlanSwitchKey | PlanLimitKey | AiSwitchKey, polarity: Polarity): Decision {
@@ -113,6 +147,12 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
     plan('input.item.plan === "pro"', "Pro is billed per seat"),
   ],
   "apps/console/app/server/actions/onboarding.ts": [plan('input.plan === "pro"', "the plan chosen in onboarding")],
+  "apps/cli/cmd/license.go": [edition('s.Build == "community"')],
+  "apps/console/scripts/seed-demo.ts": [edition('editionState().kind === "enterprise"')],
+  "apps/console/scripts/set-org-plan.mjs": [paid('plan === "community"', "inverse"), paid('plan === "community"', "inverse")],
+  "apps/console/lib/billing/trial/notices.ts": [plan('eq(ob.plan, "pro")', "the trial notices are about the Pro trial")],
+  "apps/console/lib/gifts/notices.ts": [plan("b.plan = 'enterprise'", "Enterprise is invoiced off-provider")],
+  "packages/enterprise-api/src/index.ts": [edition('value === "community"'), edition('value === "enterprise"')],
   "apps/console/components/agent/chat-error.tsx": [paid('s.tier !== "ai_free"', "same")],
   "apps/console/components/agent/elench/elench-controls.tsx": [
     feature('tier !== "ai_max"', "ai.deepReasoning", "inverse"),
@@ -247,6 +287,58 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
   "apps/console/lib/test-org/presets.ts": [plan('plan !== "pro"', "Pro is billed per seat")],
 };
 
+/**
+ * How many entries each unproven class holds. Pinned in both directions, like the repository's debt
+ * ledgers: a new `plan`, `display` or `edition` entry fails here until this number is raised in the same
+ * diff (where a reviewer sees it), and a removed one fails until it is lowered. Raising it needs a reason
+ * in the review: an unproven entry is a plan read nothing checks.
+ */
+const UNPROVEN_COUNTS: Readonly<Record<UnprovenClass, number>> = { plan: 35, display: 21, edition: 15 };
+
+/** Per file, the plan-name LIST literals it holds (`["pro", "enterprise"]`); see the header. Pinned. */
+const PLAN_LISTS: Readonly<Record<string, number>> = {
+  "apps/console/app/(public)/onboarding/onboarding.wizard.ts": 1,
+  "apps/console/app/api/internal/platform/set-plan/route.ts": 1,
+  "apps/console/app/server/actions/billing.ts": 1,
+  "apps/console/app/server/actions/checkout.ts": 3,
+  "apps/console/app/server/actions/onboarding.ts": 1,
+  "apps/console/components/billing/early-access-request-panel.tsx": 1,
+  "apps/console/lib/db/schema/early-access.ts": 1,
+  "apps/console/lib/test-org/options.ts": 2,
+  "apps/console/lib/validations/cli-license.ts": 1,
+  "apps/console/scripts/set-org-plan.mjs": 1,
+  "packages/platform/src/console-refs.ts": 1,
+};
+
+/** Per file, the entries of tables KEYED by plan name it holds (`pro: …`); see the header. Pinned. */
+const PLAN_KEYED_TABLES: Readonly<Record<string, number>> = {
+  "apps/console/app/server/actions/billing.ts": 2,
+  "apps/console/components/alerts/routing-map.tsx": 1,
+  "apps/console/components/alerts/rule-dialog.tsx": 1,
+  "apps/console/components/gifts/redeem/redeem-copy.ts": 2,
+  "apps/console/components/gifts/redeem/redeem-screen.tsx": 2,
+  "apps/console/lib/approvals/access-change/decide.ts": 1,
+  "apps/console/lib/approvals/decidable.ts": 1,
+  "apps/console/lib/approvals/gate.ts": 1,
+  "apps/console/lib/billing/ai-plan.ts": 3,
+  "apps/console/lib/billing/config.ts": 10,
+  "apps/console/lib/billing/paddle/config.ts": 4,
+  "apps/console/lib/billing/paddle/env-names.ts": 2,
+  "apps/console/lib/billing/paddle/subscriptions.ts": 4,
+  "apps/console/lib/billing/pricing.ts": 6,
+  "apps/console/lib/enterprise.ts": 2,
+  "apps/console/lib/gifts/constants.ts": 2,
+  "apps/console/lib/queries/approvals-inbox.ts": 1,
+  "apps/console/lib/rpc/procedures/billing.ts": 1,
+  "ee/src/entitlements/index.ts": 1,
+  "ee/src/entitlements/versions.ts": 3,
+  "ee/src/registry-test-context.ts": 1,
+  "packages/brand/src/site/site-text.ts": 2,
+  "packages/plan-catalog/src/bg.ts": 6,
+  "packages/plan-catalog/src/index.ts": 1,
+  "packages/plan-catalog/src/versions.ts": 6,
+};
+
 // ── the scan ──────────────────────────────────────────────────────────────────────────────────
 
 const LITERALS = "community|pro|enterprise|ai_free|ai_plus|ai_max";
@@ -254,35 +346,63 @@ const IDENT = String.raw`[A-Za-z_$][\w$]*`;
 const CALL = String.raw`\((?:[^()]|\([^()]*\))*\)`;
 /** An operand: a property chain with calls (`a?.b.c(d)`), or one parenthesised expression. */
 const OPERAND = String.raw`(?:${IDENT}(?:${CALL})?(?:\??\.${IDENT}(?:${CALL})?)*|${CALL})`;
-const FORWARD = new RegExp(String.raw`(===|!==)\s*"(${LITERALS})"`, "g");
+const Q = "[\"'`]";
+const FORWARD = new RegExp(String.raw`(===|!==)\s*${Q}(${LITERALS})${Q}`, "g");
 const LEFT_OPERAND = new RegExp(String.raw`${OPERAND}\s*$`);
-const REVERSED = new RegExp(String.raw`"(${LITERALS})"\s*(===|!==)\s*(${OPERAND})`, "g");
-const CASE = new RegExp(String.raw`^\s*case "(${LITERALS})":`);
+const REVERSED = new RegExp(String.raw`${Q}(${LITERALS})${Q}\s*(===|!==)\s*(${OPERAND})`, "g");
+const CASE = new RegExp(String.raw`^\s*case ${Q}(${LITERALS})${Q}:`);
+const DRIZZLE = new RegExp(String.raw`\b(eq|ne)\(\s*(${OPERAND})\s*,\s*${Q}(${LITERALS})${Q}\s*\)`, "g");
+const DRIZZLE_LIST = new RegExp(String.raw`\b(inArray|notInArray)\(\s*(${OPERAND})\s*,\s*\[([^\]]*)\]`, "g");
+const SQL = new RegExp(String.raw`\b((?:\w+\.)?(?:plan|ai_tier))\s*(=|<>|!=)\s*'(${LITERALS})'`, "g");
+const GO_FORWARD = new RegExp(String.raw`(==|!=)\s*"(${LITERALS})"`, "g");
+const GO_REVERSED = new RegExp(String.raw`"(${LITERALS})"\s*(==|!=)\s*(${OPERAND})`, "g");
+const LIST = new RegExp(String.raw`\[\s*${Q}(?:${LITERALS})${Q}(?:\s*,\s*${Q}(?:${LITERALS})${Q})+\s*,?\s*\]`, "g");
+/** A table entry keyed by a plan name: at the start of a line, or after `{` or `,` (a one-line table). */
+const KEYED = new RegExp(String.raw`(?:^|[{,])\s*${Q}?(?:${LITERALS})${Q}?\s*:(?!:)`, "g");
 
-/** Every non-test TypeScript source file under `dir`, relative to the repository root. */
+/** Every non-test source file under `dir` (TypeScript, JavaScript modules, Go), relative to the root. */
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(path.join(ROOT, dir))) {
     const rel = path.join(dir, name);
     if (statSync(path.join(ROOT, rel)).isDirectory()) {
-      if (name !== "node_modules") out.push(...sourceFiles(rel));
-    } else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) {
+      if (!SKIPPED_DIRS.has(name)) out.push(...sourceFiles(rel));
+    } else if (/\.(tsx?|mjs|go)$/.test(name) && !/\.test\.tsx?$/.test(name) && !/_test\.go$/.test(name)) {
       out.push(rel);
     }
   }
   return out;
 }
 
-/** The plan-name comparisons on one line of code, as `operand op "literal"` or `case "literal"`. */
-function comparisonsOn(line: string): string[] {
+/** Whether a line is a comment line, in TypeScript, JavaScript or Go. */
+function isComment(line: string): boolean {
   const trimmed = line.trim();
-  if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) return [];
+  return trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*");
+}
+
+/** The plan-name comparisons on one line of code, written as the inventory writes them. */
+function comparisonsOn(line: string, go: boolean): string[] {
+  if (isComment(line)) return [];
   const found: string[] = [];
-  for (const m of line.matchAll(FORWARD)) {
-    const operand = line.slice(0, m.index).match(LEFT_OPERAND)?.[0].trim() ?? "?";
-    found.push(`${operand} ${m[1]} "${m[2]}"`);
+  if (go) {
+    for (const m of line.matchAll(GO_FORWARD)) {
+      const operand = line.slice(0, m.index).match(LEFT_OPERAND)?.[0].trim() ?? "?";
+      found.push(`${operand} ${m[1]} "${m[2]}"`);
+    }
+    for (const m of line.matchAll(GO_REVERSED)) found.push(`"${m[1]}" ${m[2]} ${m[3]}`);
+  } else {
+    for (const m of line.matchAll(FORWARD)) {
+      const operand = line.slice(0, m.index).match(LEFT_OPERAND)?.[0].trim() ?? "?";
+      found.push(`${operand} ${m[1]} "${m[2]}"`);
+    }
+    for (const m of line.matchAll(REVERSED)) found.push(`"${m[1]}" ${m[2]} ${m[3]}`);
+    for (const m of line.matchAll(DRIZZLE)) found.push(`${m[1]}(${m[2]}, "${m[3]}")`);
+    for (const m of line.matchAll(DRIZZLE_LIST)) {
+      const items = [...(m[3] ?? "").matchAll(new RegExp(String.raw`${Q}(${LITERALS})${Q}`, "g"))].map((x) => `"${x[1]}"`);
+      if (items.length > 0) found.push(`${m[1]}(${m[2]}, [${items.join(", ")}])`);
+    }
+    for (const m of line.matchAll(SQL)) found.push(`${m[1]} ${m[2]} '${m[3]}'`);
   }
-  for (const m of line.matchAll(REVERSED)) found.push(`"${m[1]}" ${m[2]} ${m[3]}`);
   const c = line.match(CASE);
   if (c) found.push(`case "${c[1]}"`);
   return found;
@@ -293,44 +413,76 @@ function scan(): Map<string, string[]> {
   const result = new Map<string, string[]>();
   for (const dir of SCANNED) {
     for (const file of sourceFiles(dir)) {
-      const found = readFileSync(path.join(ROOT, file), "utf8").split("\n").flatMap(comparisonsOn);
+      const go = file.endsWith(".go");
+      const found = readFileSync(path.join(ROOT, file), "utf8")
+        .split("\n")
+        .flatMap((line) => comparisonsOn(line, go));
       if (found.length > 0) result.set(file.split(path.sep).join("/"), found);
     }
   }
   return result;
 }
 
+/** Per file, how many plan-name list literals and plan-keyed table entries it holds (not comparisons). */
+function scanShapes(): { lists: Map<string, number>; keyed: Map<string, number> } {
+  const lists = new Map<string, number>();
+  const keyed = new Map<string, number>();
+  for (const dir of SCANNED) {
+    for (const file of sourceFiles(dir)) {
+      if (file.endsWith(".go")) continue;
+      let l = 0;
+      let k = 0;
+      for (const line of readFileSync(path.join(ROOT, file), "utf8").split("\n")) {
+        if (isComment(line)) continue;
+        l += [...line.matchAll(LIST)].length;
+        k += [...line.matchAll(KEYED)].length;
+      }
+      const key = file.split(path.sep).join("/");
+      if (l > 0) lists.set(key, l);
+      if (k > 0) keyed.set(key, k);
+    }
+  }
+  return { lists, keyed };
+}
+
 // ── the predicates ────────────────────────────────────────────────────────────────────────────
 
-/** What a comparison tests, read from its text: `op` against `literal`. */
-function parse(expr: string): { op: "===" | "!=="; literal: string } {
+/** What a comparison tests, read from its text: equal (`===`) or not (`!==`) to one of `literals`. */
+function parse(expr: string): { op: "===" | "!=="; literals: string[] } {
   const asCase = expr.match(/^case "(\w+)"$/);
-  if (asCase) return { op: "===", literal: asCase[1] ?? "" };
-  const forward = expr.match(/(===|!==) "(\w+)"$/);
-  if (forward) return { op: forward[1] === "!==" ? "!==" : "===", literal: forward[2] ?? "" };
-  const reversed = expr.match(/^"(\w+)" (===|!==)/);
-  if (reversed) return { op: reversed[2] === "!==" ? "!==" : "===", literal: reversed[1] ?? "" };
+  if (asCase) return { op: "===", literals: [asCase[1] ?? ""] };
+  const drizzle = expr.match(/^(eq|ne)\(.*, "(\w+)"\)$/);
+  if (drizzle) return { op: drizzle[1] === "ne" ? "!==" : "===", literals: [drizzle[2] ?? ""] };
+  const list = expr.match(/^(inArray|notInArray)\(.*, \[(.*)\]\)$/);
+  if (list) {
+    const literals = [...(list[2] ?? "").matchAll(/"(\w+)"/g)].map((x) => x[1] ?? "");
+    return { op: list[1] === "notInArray" ? "!==" : "===", literals };
+  }
+  const sql = expr.match(/ (=|<>|!=) '(\w+)'$/);
+  if (sql) return { op: sql[1] === "=" ? "===" : "!==", literals: [sql[2] ?? ""] };
+  const forward = expr.match(/(===|!==|==|!=) "(\w+)"$/);
+  if (forward) return { op: forward[1]?.startsWith("!") ? "!==" : "===", literals: [forward[2] ?? ""] };
+  const reversed = expr.match(/^"(\w+)" (===|!==|==|!=)/);
+  if (reversed) return { op: reversed[2]?.startsWith("!") ? "!==" : "===", literals: [reversed[1] ?? ""] };
   throw new Error(`Cannot read the comparison "${expr}"`);
 }
 
 /** Whether a decision's comparisons are about AI tiers (else organization plans). */
 function isAiDecision(d: Decision): boolean {
-  return d.exprs.every((e) => parse(e).literal.startsWith("ai_"));
+  return d.exprs.every((e) => parse(e).literals.every((l) => l.startsWith("ai_")));
 }
 
 /** A decision's answer for one plan or tier: its comparisons joined by `||`, as the source joins them. */
 function answer(d: Decision, value: string): boolean {
   return d.exprs.some((e) => {
-    const { op, literal } = parse(e);
-    return op === "===" ? value === literal : value !== literal;
+    const { op, literals } = parse(e);
+    return op === "===" ? literals.includes(value) : !literals.includes(value);
   });
 }
 
 /** A plan's switches on sale now. */
 function switchesOf(p: CatalogPlanId): PlanSwitches {
-  const switches = planSwitches(p);
-  if (!switches) throw new Error(`No switch table for ${p}`);
-  return switches;
+  return planSwitches(p).switches;
 }
 
 /** Whether a key is an organization-plan switch. */
@@ -370,6 +522,20 @@ describe("plan-name comparisons: the inventory", () => {
     for (const decisions of Object.values(INVENTORY)) {
       for (const d of decisions) for (const e of d.exprs) expect(() => parse(e)).not.toThrow();
     }
+  });
+
+  it("pins the count of each unproven class: it can only change in a diff that says so", () => {
+    const counts: Record<UnprovenClass, number> = { plan: 0, display: 0, edition: 0 };
+    for (const decisions of Object.values(INVENTORY)) {
+      for (const d of decisions) if (d.class === "plan" || d.class === "display" || d.class === "edition") counts[d.class] += 1;
+    }
+    expect(counts).toEqual(UNPROVEN_COUNTS);
+  });
+
+  it("pins the plan-name lists and plan-keyed tables, file by file", () => {
+    const shapes = scanShapes();
+    expect(Object.fromEntries([...shapes.lists].sort())).toEqual(PLAN_LISTS);
+    expect(Object.fromEntries([...shapes.keyed].sort())).toEqual(PLAN_KEYED_TABLES);
   });
 });
 
@@ -457,8 +623,31 @@ describe("the per-version switch tables", () => {
     ]);
   });
 
-  it("answer null for a version this build does not know", () => {
-    expect(planSwitches("pro", "999")).toBeNull();
-    expect(planSwitches("pro", "1")).toBe(switchesOf("pro"));
+  it("answer the newest known table of the SAME plan for a version this build does not know", () => {
+    for (const p of PLANS) {
+      expect(planSwitches(p, "999")).toEqual({ switches: switchesOf(p), version: "1", known: false });
+      expect(planSwitches(p, "1")).toEqual({ switches: switchesOf(p), version: "1", known: true });
+    }
+  });
+
+  it("every published version satisfies the registry's dependencies (enforced SSO needs SSO)", () => {
+    expect(FEATURES.enforcedSso.dependsOn).toEqual(["sso"]);
+    for (const p of PLANS) {
+      for (const v of PLAN_SWITCH_VERSIONS[p]) {
+        for (const key of PLAN_SWITCH_KEYS) {
+          if (!v.switches[key]) continue;
+          for (const dep of FEATURES[key].dependsOn) {
+            if (!isPlanSwitch(dep)) continue;
+            expect({ plan: p, version: v.version, key, dep, on: v.switches[dep] }).toEqual({
+              plan: p,
+              version: v.version,
+              key,
+              dep,
+              on: true,
+            });
+          }
+        }
+      }
+    }
   });
 });

@@ -191,7 +191,9 @@ export function currentAiCatalogVersion(line: AiPlanId): AiCatalogVersion {
  *
  * Reading "no version" as "on sale now" is right only while every line has ONE version: nothing yet
  * records which version a subscription was sold on. `tests/versions.test.ts` holds every line at one
- * version until the billing record carries it, so a second version cannot be published early.
+ * version until the billing record carries it, so a second version cannot be published early. The
+ * migration that adds that column must backfill {@link FIRST_CATALOG_VERSION} on every existing row:
+ * otherwise publishing a second version would move every unrecorded subscriber onto it with no notice.
  */
 export function planCatalogVersion(line: CatalogPlanId, version?: string | null): PlanCatalogVersion | null {
 	if (version == null) return currentPlanCatalogVersion(line);

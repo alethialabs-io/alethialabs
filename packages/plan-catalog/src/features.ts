@@ -15,9 +15,14 @@
  *  - `security`: a control an organization uses to protect itself (a second factor, enforced
  *    single sign-on, the session policy, the agent policy). It is read from the plan baseline only:
  *    never granted to one organization, never withdrawn from one, never part of an experiment.
- *  - `paid`: something a plan sells. It may be granted on top of a plan; an experiment may only
- *    add to what a paying organization's plan gives, never take from it.
+ *  - `paid`: something a plan sells. It may be granted on top of a plan. Staff may switch one off for
+ *    one organization only in an abuse or security incident, with a recorded reason and an email to
+ *    the organization's owners, and never a PROTECTED one (below).
  *  - `operational`: a rollout or a capacity setting that no plan sells.
+ *
+ * Whatever the class, an experiment only ADDS to what ANY organization's plan gives (Hobby and AI
+ * Free included): it may turn a switch on or raise a limit, never turn one off or lower one
+ * ({@link ExperimentChange} cannot express a removal).
  */
 export type FeatureClass = "security" | "paid" | "operational";
 
@@ -37,10 +42,81 @@ export interface FeatureSpec {
 	readonly class: FeatureClass;
 	/** The unit of a limit; absent on a switch. */
 	readonly unit?: FeatureUnit;
-	/** Whether an experiment may vary it. Always false for a `security` feature. */
+	/** Whether an experiment may vary it (only upward). Always false for a `security` feature. */
 	readonly experimentable: boolean;
+	/**
+	 * A sign-in, offboarding or audit control ({@link PROTECTED_FEATURE_KEYS}): once an organization's
+	 * plan includes it, neither a staff switch-off nor an experiment can take it away. The plan still
+	 * decides whether it is included.
+	 */
+	readonly protected: boolean;
+	/** The features this one does not work without. A protected feature depends only on protected ones. */
+	readonly dependsOn: readonly FeatureKey[];
 	/** What the feature is, in one line. */
 	readonly description: string;
+}
+
+/** The security-class features: read from the plan baseline only. */
+export const SECURITY_FEATURE_KEYS = ["agentPolicy", "enforcedSso", "sessionPolicy", "requireSecondFactor"] as const;
+
+/** A security-class feature. */
+export type SecurityFeatureKey = (typeof SECURITY_FEATURE_KEYS)[number];
+
+/**
+ * The PROTECTED features: every sign-in, offboarding and audit control, the security class included.
+ * Each stays plan-gated, but no staff switch-off and no experiment removes one from an organization
+ * whose plan includes it.
+ *
+ *  - sign-in: `sso`, `enforcedSso`, `sessionPolicy`, `requireSecondFactor`
+ *  - offboarding and access: `scim` (deprovisioning), `groupMapping` (the identity provider decides the
+ *    role), `agentPolicy` (a different approver for destructive work)
+ *  - audit: `auditStream`, `activityExport`, `advancedAlerting` (alerts on access decisions)
+ */
+export const PROTECTED_FEATURE_KEYS = [
+	...SECURITY_FEATURE_KEYS,
+	"sso",
+	"scim",
+	"groupMapping",
+	"auditStream",
+	"activityExport",
+	"advancedAlerting",
+] as const;
+
+/** A protected feature. */
+export type ProtectedFeatureKey = (typeof PROTECTED_FEATURE_KEYS)[number];
+
+/** A feature staff may switch off for one organization (abuse or security incident only). */
+export type RemovableFeatureKey = Exclude<FeatureKey, ProtectedFeatureKey>;
+
+/** Whether staff may ever switch `key` off for one organization. */
+export function isRemovableFeature(key: FeatureKey): key is RemovableFeatureKey {
+	return !FEATURES[key].protected;
+}
+
+/** A switch an experiment may turn on: any registered switch outside the security class. */
+export type ExperimentSwitchKey = Exclude<PlanSwitchKey | AiSwitchKey, SecurityFeatureKey>;
+
+/** A limit an experiment may raise. */
+export type ExperimentLimitKey = PlanLimitKey | AiLimitKey;
+
+/**
+ * The one shape of change an experiment arm makes, for ANY organization: a switch turned ON, or a limit
+ * RAISED (`null` is no limit). Turning a switch off is not expressible (`on` is the literal `true`), and
+ * a raise is applied only when it is above the baseline ({@link experimentAdds}).
+ */
+export type ExperimentChange =
+	| { readonly key: ExperimentSwitchKey; readonly on: true }
+	| { readonly key: ExperimentLimitKey; readonly raiseTo: number | null };
+
+/**
+ * Whether `change` adds to `baseline`, the organization's value from its plan: a switch that is off, or
+ * a limit below the raise. A change that would lower a limit, or one that adds nothing, is not applied.
+ */
+export function experimentAdds(change: ExperimentChange, baseline: boolean | number | null): boolean {
+	if ("on" in change) return baseline === false;
+	if (baseline === null) return false; // already unlimited
+	if (typeof baseline !== "number") return false;
+	return change.raiseTo === null || change.raiseTo > baseline;
 }
 
 /**
@@ -121,40 +197,58 @@ export type AiLimitKey = keyof AiLimits;
 /** Every registered feature. */
 export type FeatureKey = PlanSwitchKey | PlanLimitKey | AiSwitchKey | AiLimitKey;
 
-/** A paid organization-plan switch: sold, so experiments may only add it. */
-function paidSwitch(description: string): FeatureSpec {
-	return { kind: "switch", scope: "plan", class: "paid", experimentable: true, description };
+/** A registry entry for `K`: `protected` is `true` exactly for the protected keys, and a security key is security. */
+type FeatureSpecFor<K extends FeatureKey> = FeatureSpec & {
+	readonly protected: K extends ProtectedFeatureKey ? true : false;
+	readonly class: K extends SecurityFeatureKey ? "security" : Exclude<FeatureClass, "security">;
+};
+
+/** A paid organization-plan switch that is not protected: sold, so experiments may only add it. */
+function paidSwitch(description: string): FeatureSpec & { protected: false; class: "paid" } {
+	return { kind: "switch", scope: "plan", class: "paid", experimentable: true, protected: false, dependsOn: [], description };
 }
 
-/** A security organization-plan switch: read from the plan baseline only. */
-function securitySwitch(description: string): FeatureSpec {
-	return { kind: "switch", scope: "plan", class: "security", experimentable: false, description };
+/** A paid organization-plan switch that is PROTECTED: plan-gated, never removed once included. */
+function protectedSwitch(
+	description: string,
+	dependsOn: readonly FeatureKey[] = [],
+): FeatureSpec & { protected: true; class: "paid" } {
+	return { kind: "switch", scope: "plan", class: "paid", experimentable: true, protected: true, dependsOn, description };
+}
+
+/** A security organization-plan switch: read from the plan baseline only, and protected. */
+function securitySwitch(
+	description: string,
+	dependsOn: readonly FeatureKey[] = [],
+): FeatureSpec & { protected: true; class: "security" } {
+	return { kind: "switch", scope: "plan", class: "security", experimentable: false, protected: true, dependsOn, description };
 }
 
 /** A paid limit of the organization plan or the AI tier. */
-function paidLimit(scope: FeatureScope, unit: FeatureUnit, description: string): FeatureSpec {
-	return { kind: "limit", scope, class: "paid", unit, experimentable: true, description };
+function paidLimit(scope: FeatureScope, unit: FeatureUnit, description: string): FeatureSpec & { protected: false; class: "paid" } {
+	return { kind: "limit", scope, class: "paid", unit, experimentable: true, protected: false, dependsOn: [], description };
 }
 
 /**
- * The registry. Typed as a record over {@link FeatureKey}, so a key added to any of the four key
- * sets above without an entry here is a type error.
+ * The registry. Typed over {@link FeatureKey}, so a key added to any of the four key sets above without
+ * an entry here is a type error, and so is an entry whose `protected` or security class disagrees with
+ * {@link PROTECTED_FEATURE_KEYS} and {@link SECURITY_FEATURE_KEYS}.
  */
-export const FEATURES: Readonly<Record<FeatureKey, FeatureSpec>> = {
+export const FEATURES: { readonly [K in FeatureKey]: FeatureSpecFor<K> } = {
 	organizations: paidSwitch("Organizations: invite members and work in a shared workspace"),
 	teams: paidSwitch("Teams: create teams and scope access grants to them"),
-	sso: paidSwitch("Single sign-on through the organization's identity provider (OIDC, SAML)"),
+	sso: protectedSwitch("Single sign-on through the organization's identity provider (OIDC, SAML)"),
 	customRoles: paidSwitch("Custom roles with granular permissions"),
-	activityExport: paidSwitch("CSV export of the Activity log"),
+	activityExport: protectedSwitch("CSV export of the Activity log"),
 	alerting: paidSwitch("Alert policies, channels and their delivery log"),
-	advancedAlerting: paidSwitch("Alerts on access decisions and grant changes"),
+	advancedAlerting: protectedSwitch("Alerts on access decisions and grant changes"),
 	byoRunners: paidSwitch("Bring-your-own runners"),
 	managedPools: paidSwitch("Managed warm-pool fleet operations"),
 	agentPolicy: securitySwitch("The agent policy: a different approver, and the OAuth client allow-list"),
-	enforcedSso: securitySwitch("Enforced single sign-on for every member"),
-	scim: paidSwitch("SCIM provisioning and deprovisioning of members"),
-	groupMapping: paidSwitch("Identity-provider groups decide team membership and the member role"),
-	auditStream: paidSwitch("Streaming the Activity log to a destination the organization owns"),
+	enforcedSso: securitySwitch("Enforced single sign-on for every member", ["sso"]),
+	scim: protectedSwitch("SCIM provisioning and deprovisioning of members"),
+	groupMapping: protectedSwitch("Identity-provider groups decide team membership and the member role"),
+	auditStream: protectedSwitch("Streaming the Activity log to a destination the organization owns"),
 	sessionPolicy: securitySwitch("The session policy: an absolute lifetime and an idle timeout"),
 	requireSecondFactor: securitySwitch("Requiring a second factor of every member"),
 	"runner.overage": paidSwitch("Runner minutes past the included minutes are billed instead of stopping"),
@@ -166,8 +260,24 @@ export const FEATURES: Readonly<Record<FeatureKey, FeatureSpec>> = {
 	"runner.includedMinutes": paidLimit("plan", "minutes", "Managed-runner minutes included per billing period"),
 	"activity.retentionDays": paidLimit("plan", "days", "How far back the Activity feed can be read"),
 	"guestPasses.perMonth": paidLimit("plan", "passes", "Guest passes the organization may send per month"),
-	"ai.advisor": { kind: "switch", scope: "ai", class: "paid", experimentable: true, description: "The planning and review advisor model" },
-	"ai.deepReasoning": { kind: "switch", scope: "ai", class: "paid", experimentable: true, description: "Deep reasoning on one message, on request" },
+	"ai.advisor": {
+		kind: "switch",
+		scope: "ai",
+		class: "paid",
+		experimentable: true,
+		protected: false,
+		dependsOn: [],
+		description: "The planning and review advisor model",
+	},
+	"ai.deepReasoning": {
+		kind: "switch",
+		scope: "ai",
+		class: "paid",
+		experimentable: true,
+		protected: false,
+		dependsOn: [],
+		description: "Deep reasoning on one message, on request",
+	},
 	"ai.sessionCredits": paidLimit("ai", "credits", "Included AI credits per rolling five-hour session"),
 	"ai.weeklyCredits": paidLimit("ai", "credits", "Included AI credits per week"),
 	"ai.perUserSessionCredits": paidLimit("ai", "credits", "The most of the session credits one member may use"),
@@ -177,6 +287,11 @@ export const FEATURES: Readonly<Record<FeatureKey, FeatureSpec>> = {
 /** The registered features of one class, in registry order. */
 export function featuresOfClass(featureClass: FeatureClass): FeatureKey[] {
 	return featureKeys().filter((key) => FEATURES[key].class === featureClass);
+}
+
+/** The protected features, in registry order. */
+export function protectedFeatures(): FeatureKey[] {
+	return featureKeys().filter((key) => FEATURES[key].protected);
 }
 
 /** Every registered feature key, in registry order. */

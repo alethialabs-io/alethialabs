@@ -21,6 +21,7 @@ export const OPERATOR_ALERT_EVENT = "system.platform.payment_needs_support";
  * What an operator alert is about: its resource, so a rule's throttle collapses repeats for the same one.
  * `tax_threshold` is a turnover threshold and period (lib/billing/invoice-facts.ts), keyed on the
  * threshold rather than a customer so it is never collapsed with that customer's other alerts.
+ * `catalog_version` is a plan and catalog version this build does not know (catalog-version-alert.ts).
  */
 interface OperatorAlertSubject {
 	type:
@@ -29,7 +30,8 @@ interface OperatorAlertSubject {
 		| "paddle_subscription"
 		| "paddle_transaction"
 		| "user"
-		| "tax_threshold";
+		| "tax_threshold"
+		| "catalog_version";
 	id: string;
 }
 

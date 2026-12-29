@@ -24,6 +24,12 @@ import { entitlementSwitches, planSwitches } from "./versions";
 export interface PlanLadderInputs {
   community: Entitlements;
   quotas: (plan: BillingPlan, version?: string | null) => PlanQuotas;
+  /**
+   * Called when a billing record names a catalog version this build does not know (a deploy rolled
+   * back past the build that wrote it). Core raises the operator alert; the grant itself is the newest
+   * version this build knows for the same plan.
+   */
+  unknownVersion?: (plan: BillingPlan, version: string) => void;
 }
 
 /** The ladder inputs plus the billing read the per-organization resolution needs. */
@@ -38,18 +44,23 @@ export interface PlanResolutionInputs extends PlanLadderInputs {
  *  - community  → the baseline (single-tenant: own projects only)
  *  - pro        → + organizations + alerting + bring-your-own runners + require a second factor
  *  - enterprise → every capability
- * The allowances are core's for the same plan and version. A version this build does not know
- * grants the baseline (fail closed). AI is not a plan entitlement: it is a standalone metered product
- * with its own tier ladder.
+ * The allowances are core's for the same plan and version. A version this build does not know grants
+ * the newest version this build knows for the SAME plan and reports it (`inputs.unknownVersion`): it is
+ * never read as a lower plan, because that would switch off the organization's security controls. AI
+ * is not a plan entitlement: it is a standalone metered product with its own tier ladder.
  */
 export function planEntitlements(
   plan: BillingPlan,
   inputs: PlanLadderInputs,
   version?: string | null,
 ): Entitlements {
-  const switches = planSwitches(plan, version);
-  if (!switches) return inputs.community;
-  return { ...inputs.community, ...entitlementSwitches(switches), quotas: inputs.quotas(plan, version) };
+  const resolved = planSwitches(plan, version);
+  if (!resolved.known && version != null) inputs.unknownVersion?.(plan, version);
+  return {
+    ...inputs.community,
+    ...entitlementSwitches(resolved.switches),
+    quotas: inputs.quotas(plan, resolved.version),
+  };
 }
 
 /**
