@@ -18,7 +18,7 @@ export function legalUrl(path: `/${string}`): string {
 	return `${base}${path}`;
 }
 
-// The status page link — and the "All systems operational" line the auth shell draws beside it —
+// The status page link — the auth shell footer's "System status" —
 // appears only when a deployment points NEXT_PUBLIC_STATUS_URL at a status page that exists.
 // There is no default: the old one was https://status.alethialabs.io, a host with no DNS record,
 // so every sign-in page linked a page that did not exist and asserted an uptime nobody measured.

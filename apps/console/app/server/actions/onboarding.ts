@@ -46,6 +46,7 @@ import {
 	readOrgSetupFacts,
 } from "@/lib/onboarding/first-run";
 import { log } from "@/lib/observability/log";
+import { readViewerSetupAccess, type ViewerSetupAccess } from "@/lib/onboarding/viewer-setup-access";
 import { RESERVED_SLUGS } from "@/lib/routing";
 import { ORG_SLUG_TOO_LONG_CODE, orgSlugShapeRefusal } from "@repo/org-slug";
 import { sentence } from "@/i18n/sentences";
@@ -420,8 +421,15 @@ export interface GettingStartedState {
 	canInvite: boolean;
 	/** Active members in the org (>1 means a teammate has joined). */
 	memberCount: number;
-	/** Invitations sent and not yet answered. */
+	/** Invitations sent and not yet answered (one, or more: the read stops at two). */
 	pendingInvites: number;
+	/**
+	 * The address of the newest of them, so the step can say which invitation it waits on. Only for a
+	 * viewer who may invite; null otherwise, and null when there is none.
+	 */
+	pendingInviteEmail: string | null;
+	/** What the viewer may do about the steps; a step they cannot act on says so (setup guide Δ1). */
+	viewer: ViewerSetupAccess;
 }
 
 /**
@@ -433,7 +441,11 @@ export interface GettingStartedState {
 export async function getGettingStartedState(): Promise<GettingStartedState> {
 	const actor = await currentActor();
 	const viewable = await cliViewableProjectIds(actor);
-	const facts = await readOrgSetupFacts(getServiceDb(), actor.orgId, viewable);
+	const db = getServiceDb();
+	const [facts, viewer] = await Promise.all([
+		readOrgSetupFacts(db, actor.orgId, viewable),
+		readViewerSetupAccess(db, actor),
+	]);
 	return {
 		hasCloud: facts.cloud === "verified",
 		cloud: facts.cloud,
@@ -448,5 +460,7 @@ export async function getGettingStartedState(): Promise<GettingStartedState> {
 		canInvite: getEntitlements(actor).organizations,
 		memberCount: facts.memberCount,
 		pendingInvites: facts.pendingInvites,
+		pendingInviteEmail: viewer.may.invite ? facts.newestPendingInviteEmail : null,
+		viewer,
 	};
 }
