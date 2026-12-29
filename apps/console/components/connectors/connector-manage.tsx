@@ -214,7 +214,7 @@ function failureSentence(t: ConnectorsT, account: CloudAccount): string {
  */
 export function lastCheckPhrase(
 	account: Pick<CloudAccount, "status" | "testedAt">,
-	now: number,
+	now: number = Date.now(),
 ): "verified" | "failedAt" | "checkedAt" | null {
 	if (!account.testedAt) return null;
 	const at = new Date(account.testedAt).getTime();
@@ -346,9 +346,9 @@ function AccountRow({
 			? t("detail.addedBy", { who, date: formatRecentDate(addedAt, "date", undefined, zone, locale) })
 			: t("detail.addedOn", { date: formatRecentDate(addedAt, "date", undefined, zone, locale) })
 		: null;
-	// Read against the browser's clock, so only after hydration (the server and the first client
-	// render both leave the phrase out).
-	const checkedKey = hydrated ? lastCheckPhrase(account, Date.now()) : null;
+	// Read against the browser's clock (the function's default `now`, as `rel` reads it), so only
+	// after hydration: the server and the first client render both leave the phrase out.
+	const checkedKey = hydrated ? lastCheckPhrase(account) : null;
 	const verified = checkedKey && account.testedAt ? t(`detail.${checkedKey}`, { when: rel(account.testedAt) }) : null;
 	const facts = [added, verified].filter((f): f is string => f !== null);
 
