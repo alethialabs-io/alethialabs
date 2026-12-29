@@ -182,6 +182,7 @@ import {
 import { slugifyOrEmpty } from "@/lib/utils/slugify";
 import { displayName } from "@/lib/user-display";
 import { isOrgPlanSubscription, mapStatus, planFromSubscription, syncSubscriptionToBilling } from "@/lib/billing/sync";
+import { priceLineOf } from "@/lib/billing/price-line";
 import { computeUsage, type UsageSummary } from "@/lib/billing/usage";
 import {
 	queryJobMinutesByOrg,
@@ -395,6 +396,18 @@ function configuredMeterPriceIds(): Set<string> {
 		if (id) ids.add(id);
 	}
 	return ids;
+}
+
+/**
+ * Whether a subscription item's Price is the metered runner-minutes line. Read off the Price itself
+ * first — its `alethia_line` tag, then its `usage_type` — so an item on an EARLIER meter Price, one
+ * `stripe:setup` has since replaced, is still the meter; the env ids of the Prices on sale today
+ * (`configuredMeterPriceIds`) are the last resort for an untagged Price.
+ */
+function isMeterPrice(price: Stripe.Price, configured: Set<string>): boolean {
+	const line = priceLineOf(price);
+	if (line) return line === "runner_minutes";
+	return price.recurring?.usage_type === "metered" || configured.has(price.id);
 }
 
 /**
@@ -4334,15 +4347,18 @@ export async function changeSubscriptionPlan(
 	let flatItemId: string | undefined;
 	let meterItemId: string | undefined;
 	for (const it of sub.items.data) {
-		if (meterIds.has(it.price.id)) meterItemId = it.id;
-		else flatItemId = it.id;
+		if (!isMeterPrice(it.price, meterIds)) flatItemId = it.id;
+		// Two meter lines is not a shape the platform creates; swapping one would leave the other billing on
+		// its old price, so the change is refused rather than half made.
+		else if (meterItemId) throw new Error("Subscription has more than one runner-minutes line item.");
+		else meterItemId = it.id;
 	}
 	if (!flatItemId) throw new Error("Subscription has no plan line item.");
 	const trialing = sub.status === "trialing";
 	if (trialing) {
 		// The plan the subscription grants now, resolved as the webhook resolves it (metadata.plan, then
 		// the price map) so a custom-priced Enterprise line still reads as Enterprise.
-		const granted = planFromSubscription(sub, sub.items.data.find((it) => it.id === flatItemId)?.price.id);
+		const granted = planFromSubscription(sub, sub.items.data.find((it) => it.id === flatItemId)?.price);
 		const currentPlan = granted === "pro" || granted === "enterprise" ? granted : null;
 		if (isStripePlanUpgrade(currentPlan, plan)) {
 			throw new ActionRefusal(
