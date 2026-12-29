@@ -108,3 +108,16 @@ export function useTimelineWhen(): (at: string | null) => string {
 		[hydrated, zone, locale],
 	);
 }
+
+/**
+ * What an alert's own title adds beside its name and its where line: the title without its
+ * "<signal>: " lead ("Destination failing: Platform on-call webhook" → "Platform on-call webhook"),
+ * or nothing when what remains is the name again or the project / environment the row already
+ * prints (fidelity re-audit: "Approval waiting: payments-api / production" said the where twice).
+ */
+export function titleDetail(title: string, name: string, where: string | null): string | null {
+	const colon = title.indexOf(": ");
+	const rest = (colon > 0 ? title.slice(colon + 2) : title).trim();
+	if (rest === "" || rest === name || rest === where) return null;
+	return rest;
+}

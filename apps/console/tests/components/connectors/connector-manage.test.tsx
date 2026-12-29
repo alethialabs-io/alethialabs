@@ -185,6 +185,11 @@ describe("Connector manage window — account row controls are reachable by acce
 		const user = userEvent.setup();
 		const { container } = renderSheet();
 
+		// No standing tag control in an account block (fidelity re-audit CON-2): the picker is
+		// reached from the account's menu, and only then is its "Classify <account>" trigger drawn.
+		expect(screen.queryByRole("button", { name: "Classify Prod AWS" })).toBeNull();
+		await openAccountMenu(user, "Prod AWS");
+		await user.click(screen.getByRole("menuitem", { name: "Classify…" }));
 		// `ClassificationControl`'s `showPicker` gate depends on `useCanEditClassification`, an
 		// async query — the compact "Classify" trigger isn't in the tree until it resolves.
 		await waitFor(() =>
@@ -198,7 +203,6 @@ describe("Connector manage window — account row controls are reachable by acce
 		expectNamedWithoutTitleFallback("Actions for Prod AWS");
 		expectNamedWithoutTitleFallback("Classify Prod AWS");
 		expectNamedWithoutTitleFallback("Actions for Staging AWS");
-		expectNamedWithoutTitleFallback("Classify Staging AWS");
 
 		// The failing account carries Re-verify in place, named for it.
 		expectNamedWithoutTitleFallback("Re-verify Staging AWS");
@@ -233,10 +237,10 @@ describe("Connector manage window — account row controls are reachable by acce
 		expectNamedWithoutTitleFallback("Save name");
 		expectNamedWithoutTitleFallback("Cancel rename");
 
-		// Let `useCanEditClassification` settle before the sweep, so it judges the same tree a
-		// manager actually sees (picker rendered) rather than a transient loading one. Staging AWS,
-		// not Prod AWS: the row being edited swaps its whole right-hand side for the Input +
-		// Save/Cancel pair, so Prod AWS's own Classify trigger is unmounted while editingId holds it.
+		// The sweep judges the tree with the classification picker drawn too: Staging AWS's, from its
+		// menu, once `useCanEditClassification` settles.
+		await openAccountMenu(user, "Staging AWS");
+		await user.click(screen.getByRole("menuitem", { name: "Classify…" }));
 		await waitFor(() =>
 			expect(
 				screen.getByRole("button", { name: "Classify Staging AWS" }),
@@ -358,9 +362,10 @@ describe("Connector manage window — a cloud that takes no new connection (#681
 	});
 });
 
-// A keyless account whose trust still names the earlier shared subject (`needsResetup`) offers
-// "Re-run setup" on its own row, and pressing it hands THAT account to the host (which opens the
-// connect flow filled in for it). Any other account offers no such action.
+// A failing account (or one whose trust still names the earlier shared subject, `needsResetup`)
+// offers "Re-run setup" on its own row, and pressing it hands THAT account to the host (which opens
+// the connect flow filled in for it). A healthy account offers no such action. The callout says
+// what failed in plain words; the provider's own error stays behind "Show the provider's error".
 const LEGACY: CloudAccount = {
 	identityId: "acc-legacy",
 	name: "Prod AWS",
@@ -386,12 +391,32 @@ describe("Connector manage window — Re-run setup", () => {
 		await userEvent.click(button);
 		expect(onResetup).toHaveBeenCalledTimes(1);
 		expect(onResetup).toHaveBeenCalledWith(LEGACY);
-		expect(screen.getByText(LEGACY.lastError ?? "")).toBeInTheDocument();
+		expect(screen.getAllByText("Alethia could not sign in through this role. Re-run the setup to recreate it, then re-verify.").length).toBe(2);
 	});
 
-	it("offers it on no account that does not need it", () => {
+	it("offers it on every failing account, and on no healthy one", () => {
 		renderSheet({ accounts: [OTHER_FAILURE, HEALTHY] });
-		expect(screen.queryByRole("button", { name: /Re-run setup/ })).toBeNull();
+		expect(screen.getByRole("button", { name: "Re-run setup for Staging AWS" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Re-run setup for Dev AWS" })).toBeNull();
+	});
+
+	it("names the missing permissions, says when verification failed, and never says verified", () => {
+		renderSheet({
+			accounts: [
+				{
+					...OTHER_FAILURE,
+					missingPermissions: ["eks:CreateCluster", "iam:PassRole"],
+					testedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+				},
+			],
+		});
+		expect(
+			screen.getByText(/missing 2 permissions Alethia needs to provision/),
+		).toBeInTheDocument();
+		expect(screen.getByText("eks:CreateCluster")).toBeInTheDocument();
+		expect(screen.queryByText(/verified/)).toBeNull();
+		// The raw provider error is kept, collapsed.
+		expect(screen.getByText("Show the provider's error")).toBeInTheDocument();
 	});
 
 	it("is drawn disabled for a viewer who may not manage connections", () => {

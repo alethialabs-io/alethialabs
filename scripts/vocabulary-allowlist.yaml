@@ -62,12 +62,8 @@ entries:
     reason: "Terraform's own verb: apply the setup module in your own account"
   - file: apps/console/components/connectors/aws-connection.tsx
     phrase: "infrastructure"
-    count: 3
+    count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/connectors/aws-connection.tsx
-    phrase: "team"
-    count: 1
-    reason: "teams that manage infrastructure as code: people, not tenancy"
   - file: apps/console/components/connectors/azure-connection.tsx
     phrase: "Apply"
     count: 1

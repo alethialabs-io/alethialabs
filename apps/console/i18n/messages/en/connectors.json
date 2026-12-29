@@ -245,7 +245,6 @@
 		"notOffered": "{name} is not available for new projects in this release. Accounts connected earlier can still be re-verified, renamed and disconnected.",
 		"readOnly": "You can see this connection but not change it.",
 		"accounts": "Cloud accounts",
-		"missing": "Missing:",
 		"reverifyTitle": "Re-verify {name} with the stored configuration",
 		"rename": "Rename {name}",
 		"classification": "Classification",
@@ -261,7 +260,14 @@
 		"usedByNone": "No project uses it yet",
 		"headerAccounts": "{n, plural, one {One account} other {# accounts}} · shared with everyone in {org}",
 		"headerShared": "Shared with everyone in {org}",
-		"headerPersonal": "Your personal link"
+		"headerPersonal": "Your personal link",
+		"failedAt": "verification failed {when}",
+		"failTitle": "Verification failed",
+		"failMissing": "The role was assumed, but it is missing {n, plural, one {# permission} other {# permissions}} Alethia needs to provision. Re-run the setup to update the role, then re-verify.",
+		"failSignIn": "Alethia could not sign in through this role. Re-run the setup to recreate it, then re-verify.",
+		"failResetup": "This account trusts an older Alethia subject. Re-run the setup to pin it to this organization.",
+		"showError": "Show the provider's error",
+		"classifyItem": "Classify…"
 	},
 	"repositorySelector": {
 		"tryAgain": "Try again",

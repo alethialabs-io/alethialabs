@@ -106,23 +106,6 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 	return (
 		<ConnectDialogShell
 			intro="You create an IAM role in your AWS account that trusts Alethia’s issuer. Alethia signs in with a short-lived token; no access keys are shared or stored."
-			howItWorks={
-				<>
-					<p>
-						1. Run the setup script in AWS CloudShell (or apply the OpenTofu module) — it
-						creates an IAM OIDC provider trusting Alethia&apos;s issuer and a role that trusts it.
-					</p>
-					<p>
-						2. Alethia authenticates with a signed token its issuer mints (≤10 min); AWS STS
-						verifies it via <code>AssumeRoleWithWebIdentity</code> and returns a ~1-hour
-						credential — no key on either side.
-					</p>
-					<p>
-						3. The only thing stored is the role ARN (a public identifier). Delete the role to
-						revoke access.
-					</p>
-				</>
-			}
 		>
 			<ConnectForm
 				flow={flow}
@@ -138,14 +121,6 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 				<MethodTabs
 					value={method}
 					onChange={(id) => setMethod(coerceEnum(id, ["terraform", "cli"] as const, "terraform"))}
-					help={
-						<>
-							<b className="text-foreground">AWS CloudShell</b> runs a script from the
-							browser (nothing to install).{" "}
-							<b className="text-foreground">OpenTofu</b> is for teams that manage
-							infrastructure as code. Both create the same keyless role.
-						</>
-					}
 					tabs={[
 						{ id: "cli", label: "AWS CloudShell", sub: "Run a script in the browser", icon: <Terminal className="h-3.5 w-3.5" /> },
 						{ id: "terraform", label: "OpenTofu", sub: "Infrastructure as Code", icon: <Layers className="h-3.5 w-3.5" /> },
@@ -162,7 +137,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 								<span className="min-w-0 break-all">{cloudShellCmd}</span>
 								<CopyButton text={cloudShellCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 							</div>
-							<PairingNote pairing={pairing} />
+							<PairingNote pairing={pairing} fills="The ARN fills in by itself when it does." />
 							<div className="flex flex-wrap gap-2">
 								<Button
 									onClick={() => window.open(CLOUD_SHELL_URL, "_blank", "noopener,noreferrer")}

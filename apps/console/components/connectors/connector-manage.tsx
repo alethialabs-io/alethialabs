@@ -31,7 +31,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
-import { Check, MoreHorizontal, Pencil, Plus, Power, RefreshCw, RotateCcw, Unlink, X } from "lucide-react";
+import { Check, MoreHorizontal, Pencil, Plus, Power, RefreshCw, RotateCcw, Tags, Unlink, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -39,6 +39,7 @@ import { z } from "zod";
 import type { CloudAccount, ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { renameCloudAccount } from "@/app/server/actions/identities";
 import { AgentIcon } from "@/components/agents/agent-icon";
+import { ClassificationChips } from "@/components/classification/classification-chips";
 import { ClassificationControl } from "@/components/classification/classification-control";
 import {
 	ConnectDialogBody,
@@ -183,6 +184,26 @@ export interface ManageConnectorActions {
 	onClose: () => void;
 }
 
+/**
+ * Whether re-running the account's setup is a fix worth offering: its trust predates this
+ * organization's own subject, or its last verification failed (a deleted role or missing
+ * permissions is repaired by the same command; connectors redesign A offers it on every failure).
+ */
+function needsSetupAgain(account: CloudAccount): boolean {
+	return account.needsResetup === true || account.status === "failed" || (account.missingPermissions?.length ?? 0) > 0;
+}
+
+/**
+ * The failing account's callout sentence, in plain words. The provider's own error (an STS message,
+ * say) is kept for the person who needs it, behind "Show the error", not printed as the explanation.
+ */
+function failureSentence(t: ConnectorsT, account: CloudAccount): string {
+	const n = account.missingPermissions?.length ?? 0;
+	if (n > 0) return t("detail.failMissing", { n });
+	if (account.status !== "failed" && account.needsResetup) return t("detail.failResetup");
+	return t("detail.failSignIn");
+}
+
 /** One cloud account's actions menu (connectors redesign A: Rename, Re-verify, Re-run setup, Disconnect). */
 function AccountMenu({
 	account,
@@ -190,6 +211,7 @@ function AccountMenu({
 	reverifying,
 	onRename,
 	onReverify,
+	onClassify,
 	actions,
 }: {
 	account: CloudAccount;
@@ -197,6 +219,8 @@ function AccountMenu({
 	reverifying: boolean;
 	onRename: () => void;
 	onReverify: () => void;
+	/** Shows the account's classification picker in its block. */
+	onClassify: () => void;
 	actions: ManageConnectorActions;
 }) {
 	const t = useTranslations("connectors");
@@ -223,7 +247,11 @@ function AccountMenu({
 					<RefreshCw aria-hidden />
 					{t("row.reverify")}
 				</DropdownMenuItem>
-				{account.needsResetup ? (
+				<DropdownMenuItem disabled={!canManage} onSelect={onClassify}>
+					<Tags aria-hidden />
+					{t("detail.classifyItem")}
+				</DropdownMenuItem>
+				{needsSetupAgain(account) ? (
 					<DropdownMenuItem disabled={!canManage} onSelect={() => actions.onResetup(account)}>
 						<RotateCcw aria-hidden />
 						{t("detail.resetup")}
@@ -267,10 +295,12 @@ function AccountRow({
 	const locale = useFormatLocale();
 	const [editing, setEditing] = useState(false);
 	const [reverifying, setReverifying] = useState(false);
+	const [classifying, setClassifying] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
 	const denied = canManage ? null : MANAGE_DENIED_REASON;
 	const badge = stateBadge(t, ACCOUNT_STATE[account.status]);
 	const unhealthy = account.status === "failed" || account.status === "degraded" || account.needsResetup === true;
+	const resetup = needsSetupAgain(account);
 
 	// `?account=` names this one: bring it into view once.
 	useEffect(() => {
@@ -294,7 +324,15 @@ function AccountRow({
 			? t("detail.addedBy", { who, date: formatRecentDate(addedAt, "date", undefined, zone, locale) })
 			: t("detail.addedOn", { date: formatRecentDate(addedAt, "date", undefined, zone, locale) })
 		: null;
-	const verified = account.verifiedAt ? t("detail.verified", { when: rel(account.verifiedAt) }) : null;
+	// `testedAt` is the last verification, passed or not: a healthy account says when it passed, a
+	// failing one when it failed, never "verified" beside VERIFICATION FAILED (fidelity re-audit CON-2).
+	const verified = account.testedAt
+		? account.status === "failed"
+			? t("detail.failedAt", { when: rel(account.testedAt) })
+			: account.status === "connected"
+				? t("detail.verified", { when: rel(account.testedAt) })
+				: null
+		: null;
 	const facts = [added, verified].filter((f): f is string => f !== null);
 
 	return (
@@ -319,6 +357,7 @@ function AccountRow({
 						reverifying={reverifying}
 						onRename={() => setEditing(true)}
 						onReverify={() => void reverify()}
+						onClassify={() => setClassifying(true)}
 						actions={actions}
 					/>
 				</div>
@@ -342,8 +381,10 @@ function AccountRow({
 						)}
 					</div>
 				) : null}
-				<div className="flex items-center gap-1 text-text-secondary">
-					<span>{t("detail.classification")}</span>
+				{/* Classification shows as its chips when the account has any; the picker joins them only
+				    once "Classify" is chosen from the account's menu (connectors redesign A has no
+				    standing tag control in the block). */}
+				{classifying ? (
 					<ClassificationControl
 						kind="cloud_identity"
 						id={account.identityId}
@@ -352,16 +393,16 @@ function AccountRow({
 						compact
 						label={account.name}
 					/>
-				</div>
+				) : (
+					<ClassificationChips kind="cloud_identity" id={account.identityId} initialAssignments={classes} />
+				)}
 			</div>
 			{unhealthy ? (
-				<div className="space-y-2 rounded-md border border-border-strong bg-muted/40 px-3 py-2.5">
-					{account.status === "failed" && account.lastError ? (
-						<p className="text-ui-sm leading-relaxed text-text-primary">{account.lastError}</p>
-					) : null}
+				<div role="alert" className="space-y-2 rounded-md border border-border-strong bg-muted/40 px-3 py-2.5">
+					<p className="text-ui-sm font-medium text-text-primary">{badge?.label ?? t("detail.failTitle")}</p>
+					<p className="text-ui-sm leading-relaxed text-text-secondary">{failureSentence(t, account)}</p>
 					{(account.missingPermissions?.length ?? 0) > 0 ? (
 						<div className="space-y-1.5">
-							<p className="text-ui-sm text-text-secondary">{t("detail.missing")}</p>
 							<ul className="flex flex-wrap gap-1.5">
 								{account.missingPermissions?.map((perm) => (
 									<li
@@ -393,9 +434,9 @@ function AccountRow({
 								{t("row.reverify")}
 							</Button>
 						</DisabledReason>
-						{/* Only for an account whose trust predates this organization's own subject: re-running
-						    the setup is what fixes that, and nothing else needs it. */}
-						{account.needsResetup ? (
+						{/* Re-running the setup recreates the role with every permission and this
+						    organization's own subject: the fix for each of these failures. */}
+						{resetup ? (
 							<DisabledReason reason={denied}>
 								<Button
 									size="sm"
@@ -411,6 +452,12 @@ function AccountRow({
 							</DisabledReason>
 						) : null}
 					</div>
+					{account.status === "failed" && account.lastError ? (
+						<details className="text-ui-xs text-text-secondary">
+							<summary className="cursor-pointer select-none">{t("detail.showError")}</summary>
+							<p className="mt-1 break-words font-mono text-text-secondary">{account.lastError}</p>
+						</details>
+					) : null}
 				</div>
 			) : null}
 		</div>

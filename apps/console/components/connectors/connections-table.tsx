@@ -167,12 +167,12 @@ export function ConnectionsTable({ rows, actions, pendingIds, highlightId, foote
 			<Table className="table-fixed">
 				<TableHeader>
 					<TableRow className="hover:bg-transparent">
-						{/* Widths from the mockup at 1440 (Connection 377 · Identifier 279 · Added 208 · state and
-						    menu the rest). The state column has no visible heading: it is empty while a row is healthy. */}
+						{/* Widths from the mockup at 1440 (Connection 377 · Identifier 279 · Added 208 · state 198 ·
+						    menu 48). The state column has no visible heading: it is empty while a row is healthy. */}
 						<TableHead className="w-[34%]">{t("columns.connection")}</TableHead>
 						<TableHead>{t("columns.identifier")}</TableHead>
 						<TableHead className={cn(ADDED_COLUMN, "w-52")}>{t("columns.added")}</TableHead>
-						<TableHead className="w-36">
+						<TableHead className="w-48">
 							<span className="sr-only">{t("columns.state")}</span>
 						</TableHead>
 						<TableHead className="w-12">
@@ -256,16 +256,16 @@ export function ConnectionsTableSkeleton({ groups = [3, 2] }: { groups?: readonl
 			<Table className="table-fixed">
 				<TableHeader>
 					<TableRow className="hover:bg-transparent">
-						<TableHead className="w-[38%]">
+						<TableHead className="w-[34%]">
 							<Skeleton className="h-3 w-20" />
 						</TableHead>
 						<TableHead>
 							<Skeleton className="h-3 w-16" />
 						</TableHead>
-						<TableHead className={cn(ADDED_COLUMN, "w-32")}>
+						<TableHead className={cn(ADDED_COLUMN, "w-52")}>
 							<Skeleton className="h-3 w-12" />
 						</TableHead>
-						<TableHead className="w-40">
+						<TableHead className="w-48">
 							<Skeleton className="h-3 w-10" />
 						</TableHead>
 						<TableHead className="w-12" />

@@ -44,7 +44,7 @@ import { DEFAULT_OPEN_FILTERS, normalizeOpenQuery, OPEN_URL_PARAMS, SEARCH_DEBOU
 import { SEVERITY_TIER } from "@/components/alerts/severity";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
-import { resolvedReasonKey, useAlertAge, useAlertSubjectText, useTimelineWhen } from "@/components/alerts/alerts-labels";
+import { resolvedReasonKey, titleDetail, useAlertAge, useAlertSubjectText, useTimelineWhen } from "@/components/alerts/alerts-labels";
 import { ChannelIcon } from "@/components/alerts/channel-icon";
 import { MAP_SIGNALS } from "@/lib/alerts/map-catalogue";
 import { ListFooter } from "@/components/list/list-footer";
@@ -449,7 +449,7 @@ const STRUCTURED_SUBJECT: ReadonlySet<string> = new Set([
 /**
  * An alert's name and its detail (alerts final design row: "**Deploy failed**  Job 7f3c1e2a"): the
  * signal's catalogue name, then what it is about. An alert whose signal has no structured detail
- * shows its own title as the detail when that says more than the name.
+ * shows what its own title adds (`titleDetail`), never the name or the where line again.
  */
 export function useAlertHeadline(): (a: OpenAlertRow) => { name: string; detail: string | null } {
 	const tm = useTranslations("alerts.map");
@@ -458,7 +458,8 @@ export function useAlertHeadline(): (a: OpenAlertRow) => { name: string; detail:
 		const sig = MAP_SIGNALS.find((m) => m.key === a.signal);
 		const name = sig ? tm(`signal.${sig.id}`) : a.title;
 		const subject = subjectText(a.subject);
-		const detail = subject ?? (!STRUCTURED_SUBJECT.has(a.signal) && sig && a.title !== name ? a.title : null);
+		const where = a.projectName ? (a.environmentName ? `${a.projectName} / ${a.environmentName}` : a.projectName) : null;
+		const detail = subject ?? (!STRUCTURED_SUBJECT.has(a.signal) && sig ? titleDetail(a.title, name, where) : null);
 		return { name, detail };
 	};
 }
@@ -596,7 +597,10 @@ function OpenAlertItem({
 					</span>
 				)}
 				<span className="shrink-0 whitespace-nowrap pt-0.5 text-right font-mono text-ui-xs tabular-nums text-text-secondary">
-					{age(a.lastAt)}
+					{/* How long it has been open (alerts final design), from when it opened, not its latest
+					    grouped event: an 18-hour-old drift that repeated 46 minutes ago reads "18h", not
+					    "46 min" (fidelity re-audit). The repeats are said in the state line. */}
+					{age(a.firstAt)}
 				</span>
 			</div>
 			{previewing && (

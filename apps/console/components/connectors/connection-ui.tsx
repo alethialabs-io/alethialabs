@@ -213,14 +213,15 @@ export function ConnectDialogShell({
   children,
 }: {
   intro: ReactNode;
-  howItWorks: ReactNode;
+  /** The trust model in plain words, behind a quiet "How this works". Omitted where the intro already says it (AWS, per connectors redesign A). */
+  howItWorks?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3">
         <p className="text-ui-md text-text-secondary leading-relaxed">{intro}</p>
-        <HowItWorks>{howItWorks}</HowItWorks>
+        {howItWorks ? <HowItWorks>{howItWorks}</HowItWorks> : null}
       </div>
       {children}
     </div>
