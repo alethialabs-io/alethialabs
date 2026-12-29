@@ -195,6 +195,7 @@
 		"trialFailed": "The trial didn't start. Nothing changed. Try again."
 	},
 	"outcome": {
+		"title": "Payment result",
 		"succeeded": "Pro is on for {org}.",
 		"processing": "Your bank is still confirming the payment. Pro starts as soon as it does.",
 		"failed": "Your bank didn't confirm the payment. Nothing was charged, and {org} stays on Hobby."

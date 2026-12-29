@@ -1,10 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { pageMetadata } from "@/lib/seo/page-metadata";
 
 /** The PaymentIntent parameters Stripe appends to a 3-D Secure return, and nothing else. */
 const FORWARDED = ["payment_intent", "payment_intent_client_secret", "redirect_status"] as const;
+
+/** The route's title, for the moment before the redirect lands (and for any crawler that reads it). */
+export async function generateMetadata(): Promise<Metadata> {
+	const t = await getTranslations("checkout.outcome");
+	return pageMetadata({ title: t("title") });
+}
 
 /**
  * `/checkout/return` — where a bank's 3-D Secure page sends a card payment back (the `return_url`
