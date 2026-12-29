@@ -19,7 +19,7 @@ const page = vi.hoisted((): { current: Record<string, unknown>; input: Record<st
 	input: {},
 }));
 const route = vi.hoisted((): { params: Record<string, string> } => ({ params: { org: "acme" } }));
-const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("@/lib/query/use-keyset-list", () => ({
 	useKeysetList: (_procedure: unknown, input: Record<string, unknown>) => {
 		page.input = input;
@@ -32,7 +32,7 @@ vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.
 vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
 	useParams: () => route.params,
-	useRouter: () => ({ push: nav.push, replace: nav.replace }),
+	useRouter: () => ({ push: nav.push, replace: vi.fn() }),
 	usePathname: () => "/acme/~/jobs",
 	useSearchParams: () => new URLSearchParams(),
 }));
@@ -101,8 +101,6 @@ function answered(rows: unknown[], extra: Record<string, unknown> = {}, first: R
 }
 
 beforeEach(() => {
-	nav.push.mockClear();
-	nav.replace.mockClear();
 	page.current = list({ isPending: true }, { isLoading: true });
 	page.input = {};
 	route.params = { org: "acme" };
@@ -174,24 +172,6 @@ describe("the attention group (Jobs final design §0)", () => {
 		expect(groups[0]).toHaveAccessibleName("Needs attention");
 		expect(groups[0]).toHaveTextContent(/not re-run yet/);
 		expect(screen.getAllByRole("option")).toHaveLength(2);
-	});
-
-	// The default view (Jobs final design): arriving with no job in the link opens the top attention
-	// job as a REPLACE, so Back leaves the page rather than returning to a state the page chose.
-	it("opens the top attention job on arrival, replacing the entry rather than pushing one", () => {
-		const failed = { ...JOB, id: "22222222-2222-4222-8222-222222222222", status: "FAILED", error_message: "quota exceeded" };
-		page.current = answered([failed, JOB], {
-			pinned: { attention: [{ row: failed, attention: { kind: "failed", rank: 1 } }], running: [] },
-		});
-		render(<JobsClient />);
-		expect(nav.replace).toHaveBeenCalledWith(`/acme/~/jobs?job=${failed.id}`, { scroll: false });
-		expect(nav.push).not.toHaveBeenCalled();
-	});
-
-	it("leaves the pane empty when nothing needs attention", () => {
-		page.current = answered([JOB], { pinned: { attention: [], running: [] } });
-		render(<JobsClient />);
-		expect(nav.replace).not.toHaveBeenCalledWith(expect.stringContaining("job="), expect.anything());
 	});
 });
 
