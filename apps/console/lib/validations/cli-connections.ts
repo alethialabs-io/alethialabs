@@ -83,6 +83,10 @@ export const connectionWire = z.object({
 	scope: z.enum(["org", "personal"]).nullable(),
 	/** When it was made (ISO 8601), or null when the control plane does not record it. */
 	created_at: z.string().nullable(),
+	/** A cloud account: when it was last verified, passed or failed (ISO 8601); null otherwise. */
+	checked_at: z.string().nullable(),
+	/** A cloud account: when a verification last PASSED (ISO 8601); null when none is on record. */
+	last_passed_at: z.string().nullable(),
 });
 
 export type ConnectionWire = z.infer<typeof connectionWire>;

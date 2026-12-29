@@ -319,7 +319,8 @@
    Alethia brand devices
    ============================================================ */
 
-/* Uppercase mono eyebrow label — section markers (signature device) */
+/* Uppercase mono eyebrow label — section markers (signature device). The console sets it in
+   sentence case in its own stylesheet (apps/console/app/globals.css, 2026-12-29). */
 .vx-eyebrow {
   font-family: var(--font-mono);
   font-size: 0.6875rem;
@@ -327,6 +328,22 @@
   letter-spacing: var(--tracking-eyebrow);
   text-transform: uppercase;
   color: var(--text-tertiary);
+}
+
+/* Sentence-case label — a section, field or group label in the UI face (direction A, Graphite,
+   2026-12-29: "labels leave mono uppercase"). The console's replacement for the mono uppercase
+   eyebrow written out in utilities; mono stays for machine values (ids, digests, code, logs).
+   In `components`, so a site's own colour or spacing utility still wins. */
+@layer components {
+  .vx-label {
+    font-family: var(--font-sans);
+    font-size: var(--text-ui-sm);
+    font-weight: 600;
+    letter-spacing: 0.005em;
+    line-height: 1.4;
+    text-transform: none;
+    color: var(--text-secondary);
+  }
 }
 
 /* ── The clamp ───────────────────────────────────────────────────────────────

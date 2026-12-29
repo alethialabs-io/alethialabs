@@ -74,7 +74,7 @@ export function AiSpendLimits({
 	return (
 		<form className="border-t border-border px-6 py-4" onSubmit={onSubmit} noValidate>
 			<div className="mb-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-				<span className="font-mono text-ui-2xs uppercase tracking-[0.1em] text-text-tertiary">
+				<span className="vx-label text-text-tertiary">
 					{t("spendLimits")}
 				</span>
 				<span className="text-ui-xs text-text-tertiary">
@@ -129,7 +129,7 @@ function CapField({
 	const errorId = `${id}-error`;
 	return (
 		<div className="flex flex-col gap-1">
-			<label htmlFor={id} className="font-mono text-ui-3xs uppercase tracking-wide text-text-tertiary">
+			<label htmlFor={id} className="vx-label text-text-tertiary">
 				{label}
 			</label>
 			<span className="flex items-center gap-1 border border-border bg-background px-2">

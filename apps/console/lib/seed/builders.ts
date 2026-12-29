@@ -43,6 +43,7 @@ import {
 import type { CostResourceLine, ExecutionMetadata } from "@/types/jsonb.types";
 import {
 	CONNECTORS,
+	type ConnectorSpec,
 	DEMO,
 	PROJECTS,
 	type CloudProvider,
@@ -196,34 +197,47 @@ function providerRefusal(accountId: string | null, action: string | undefined): 
 	return `User: arn:aws:sts::${account}:assumed-role/alethia-provisioner/alethia-preflight is not authorized to perform: ${action ?? "eks:CreateCluster"} on resource: * because no identity-based policy allows the ${action ?? "eks:CreateCluster"} action`;
 }
 
+/** The provider's own words for a seeded account Alethia cannot sign in to (GCP's token exchange refusal). */
+function signInRefusal(c: ConnectorSpec): string {
+	const number = c.credentials.project_number ?? "774105220977";
+	return `Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist). The workload identity pool provider in project ${number} does not trust this subject.`;
+}
+
 /** Keyless cloud connectors; returns provider → cloud_identity id. */
 export async function seedConnectors(ctx: SeedCtx): Promise<Record<CloudProvider, string>> {
 	const { db, ownerId, orgId, id, now } = ctx;
 	// The demo's credentials are not real, so the health sweeps would re-probe them and mark every
 	// account failed within minutes. On a sandbox env the sweeps leave a demo-marked organization's
 	// accounts alone (lib/cloud-providers/demo-sweep.ts), so the seed records honest, past test times:
-	// the healthy accounts were verified two hours ago, the failing one was checked a few minutes ago.
-	// Re-seeding resets the health, so an env seeded earlier is repaired. Of the clouds, at most one is
-	// failing and the rest are verified, as the approved Connectors mockup draws them.
+	// the healthy accounts were verified two hours ago, the failing ones were checked a few minutes
+	// ago. One account shows each verification state the Manage dialog draws: verified (every healthy
+	// account), failing after it last passed three days ago (the degraded AWS staging account), and
+	// failing with no check ever passed (the GCP sandbox). Re-seeding resets the health, so an env
+	// seeded earlier is repaired.
 	const verifiedAt = new Date(now.getTime() - 2 * 3_600_000);
 	const syncedAt = new Date(now.getTime() - 20 * 60_000);
 	const checkedAt = new Date(now.getTime() - 4 * 60_000);
+	const lastPassedAt = new Date(now.getTime() - 3 * 86_400_000);
 	// @ts-expect-error filled completely in the loop below; keeps the finite Record<CloudProvider,string> key type (which Record<string,string> would lose)
 	const map: Record<CloudProvider, string> = {};
 	for (const c of CONNECTORS) {
 		const missing = c.missingPermissions ?? [];
-		const failing = missing.length > 0;
+		const degraded = missing.length > 0;
+		const failed = c.signInFails === true;
+		const failing = degraded || failed;
 		const cid = id(failing ? `connector:${c.provider}:failing` : `connector:${c.provider}`);
 		if (!failing) map[c.provider] = cid;
-		// The failing account authenticates but lacks provisioning permissions (`degraded`, with the
-		// permissions the Manage dialog lists and the provider's own refusal as its error).
+		// The degraded account authenticates but lacks provisioning permissions (with the permissions
+		// the Manage dialog lists and the provider's own refusal as its error); the failed one cannot
+		// sign in at all.
 		const health = {
-			is_verified: true,
-			status: failing ? ("degraded" as const) : ("connected" as const),
-			last_error: failing ? providerRefusal(c.verifiedAccountId, missing[0]) : null,
+			is_verified: !failed,
+			status: failed ? ("failed" as const) : degraded ? ("degraded" as const) : ("connected" as const),
+			last_error: failed ? signInRefusal(c) : degraded ? providerRefusal(c.verifiedAccountId, missing[0]) : null,
 			missing_permissions: missing,
 			last_tested_at: failing ? checkedAt : verifiedAt,
-			inventory_synced_at: syncedAt,
+			last_passed_at: failed ? null : degraded ? lastPassedAt : verifiedAt,
+			inventory_synced_at: failed ? null : syncedAt,
 		};
 		await db
 			.insert(cloudIdentities)

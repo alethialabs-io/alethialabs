@@ -74,7 +74,7 @@ export function ConsistencyMatrix({ consistency }: { consistency: EnvConsistency
 						<TableRow className="bg-surface-muted">
 							<TableHead
 								scope="col"
-								className="font-mono text-ui-xs uppercase tracking-[0.1em] text-text-tertiary"
+								className="vx-label text-text-tertiary"
 							>
 								{t("component")}
 							</TableHead>

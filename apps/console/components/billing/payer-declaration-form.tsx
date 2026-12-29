@@ -355,7 +355,7 @@ export function PayerDeclarationForm({
 			<fieldset className="space-y-1.5" disabled={busy}>
 				<legend className="flex items-center gap-1.5 text-ui-md font-medium text-text-primary">
 					{t("whoFor")}
-					<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
+					<span className="vx-label text-text-tertiary">
 						{t("required")}
 					</span>
 				</legend>
@@ -443,7 +443,7 @@ export function PayerDeclarationForm({
 				<fieldset className="space-y-1.5" disabled={busy}>
 					<legend className="flex items-center gap-1.5 text-ui-md font-medium text-text-primary">
 						{t("vatQuestion")}
-						<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
+						<span className="vx-label text-text-tertiary">
 							{t("required")}
 						</span>
 					</legend>

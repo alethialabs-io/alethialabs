@@ -252,7 +252,7 @@ export function AgentArtifactGallery({
 									</span>
 								</button>
 								<div className="mt-4 flex items-center justify-between">
-									<span className="font-mono text-ui-2xs uppercase text-muted-foreground">
+									<span className="vx-label text-muted-foreground">
 										{a.kind} · {t("widgets", { count: a.spec.widgets.length })}
 									</span>
 									{tab === "yours" && (

@@ -244,7 +244,7 @@ describe("list_resources", () => {
 			listClusters: vi.fn(async () => ({ clusters: [cluster, { ...cluster, id: "c2", project_id: "p2" }] })),
 			listConnectors: vi.fn(async () => ({
 				connectors: [
-					{ slug: "github", name: "GitHub", category: "git" as const, status: "active" as const, connected: true, token_health: undefined },
+					{ slug: "github", name: "GitHub", category: "git" as const, status: "active" as const, connected: true, token_health: undefined, accounts: [] },
 				],
 			})),
 			listCloudIdentities: vi.fn(async () => ({
@@ -255,7 +255,7 @@ describe("list_resources", () => {
 		expect((await call(d, "list_resources", { kind: "cluster", filter: { project_id: "p1" } })).items).toEqual([cluster]);
 		expect((await call(d, "list_resources", { kind: "cluster" })).items).toHaveLength(2);
 		expect((await call(d, "list_resources", { kind: "connector" })).items).toEqual([
-			{ slug: "github", name: "GitHub", category: "git", status: "active", connected: true, token_health: null, health: null },
+			{ slug: "github", name: "GitHub", category: "git", status: "active", connected: true, token_health: null, health: null, accounts: [] },
 		]);
 		expect((await call(d, "list_resources", { kind: "cloud_identity" })).items).toEqual([
 			{ id: "ci1", name: "prod", display_id: "1234", provider: "aws" },
@@ -305,7 +305,7 @@ describe("list_resources", () => {
 			caches: [],
 			dns: null,
 		};
-		const connector = { slug: "github", name: "GitHub", category: "git" as const, status: "active" as const, connected: true, token_health: null };
+		const connector = { slug: "github", name: "GitHub", category: "git" as const, status: "active" as const, connected: true, token_health: null, accounts: [] };
 		const d = deps({
 			listRunners: vi.fn(async () => ({ runners: [runner, { ...runner, id: "r2" }] })),
 			listClusters: vi.fn(async () => ({ clusters: [cluster, { ...cluster, id: "c2" }] })),
