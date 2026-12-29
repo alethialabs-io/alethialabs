@@ -162,7 +162,7 @@ async function ownerName(orgId: string): Promise<string | null> {
 		.orderBy(asc(member.createdAt))
 		.limit(1);
 	if (!owner) return null;
-	return owner.name.trim() || owner.email;
+	return owner.name?.trim() || owner.email;
 }
 
 /** What the modal (or `/start`) asks for: Pro on one organization, by checkout or by the trial. */
