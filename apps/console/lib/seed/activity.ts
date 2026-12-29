@@ -34,7 +34,7 @@ export async function seedActivity(ctx: SeedCtx, seeded: Seeded): Promise<void> 
 	const admin = id(`user:${DEMO.members[0].email}`);
 	const prod = seeded.flatMap((p) => p.envs.filter((e) => e.env.stage === "production").map((e) => ({ p, e })));
 	const first = seeded[0];
-	const rows: (typeof authzActivityLog.$inferInsert)[] = [
+	const rows: Omit<typeof authzActivityLog.$inferInsert, "org_id" | "decision">[] = [
 		{ actor_id: ownerId, action: "create", resource_type: "org", resource_id: orgId, ts: ago(40), reason: SEED_MARK },
 		...seeded.slice(0, 4).map((p, i) => ({
 			actor_id: i % 2 === 0 ? ownerId : admin,
@@ -57,5 +57,5 @@ export async function seedActivity(ctx: SeedCtx, seeded: Seeded): Promise<void> 
 		})),
 		{ actor_id: ownerId, action: "update_exception_policy", resource_type: "org", resource_id: orgId, ts: ago(5, 6), reason: "Exceptions may last up to 7 days." },
 	];
-	await db.insert(authzActivityLog).values(rows.map((r) => ({ decision: true, ...r, org_id: orgId })));
+	await db.insert(authzActivityLog).values(rows.map((r) => ({ ...r, decision: true, org_id: orgId })));
 }
