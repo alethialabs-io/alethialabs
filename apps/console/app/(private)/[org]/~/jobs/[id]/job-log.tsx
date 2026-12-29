@@ -767,8 +767,10 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 						<Button
 							variant="ghost"
 							size="icon-xs"
+							aria-label={t("download")}
+							title={t("download")}
 							nativeButton={false}
-							render={<a href={download} download aria-label={t("download")} title={t("download")} />}
+							render={<a href={download} download />}
 						>
 							<Download className="size-3.5" aria-hidden />
 						</Button>
