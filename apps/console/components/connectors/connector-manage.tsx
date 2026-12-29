@@ -23,6 +23,7 @@ import { Form, FormControl, FormField, FormItem, FormMessage } from "@repo/ui/fo
 import { Input } from "@repo/ui/input";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { StatusBadge } from "@repo/ui/status-badge";
+import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
 import {
 	DropdownMenu,
@@ -204,6 +205,26 @@ function failureSentence(t: ConnectorsT, account: CloudAccount): string {
 	return t("detail.failSignIn");
 }
 
+/**
+ * Which "last checked" phrase an account's block carries, from its state and `testedAt` (its last
+ * verification, passed or not): a healthy account says when it was verified, a failing one when it
+ * failed, a degraded one when it was checked, never "verified" beside VERIFICATION FAILED (fidelity
+ * re-audit CON-2). None while it is being verified, and none for a time in the future: a clock or a
+ * seed ahead of the reader printed "verified in almost 10 years" (fidelity re-audit 3).
+ */
+export function lastCheckPhrase(
+	account: Pick<CloudAccount, "status" | "testedAt">,
+	now: number,
+): "verified" | "failedAt" | "checkedAt" | null {
+	if (!account.testedAt) return null;
+	const at = new Date(account.testedAt).getTime();
+	if (!Number.isFinite(at) || at > now) return null;
+	if (account.status === "failed") return "failedAt";
+	if (account.status === "degraded") return "checkedAt";
+	if (account.status === "connected") return "verified";
+	return null;
+}
+
 /** One cloud account's actions menu (connectors redesign A: Rename, Re-verify, Re-run setup, Disconnect). */
 function AccountMenu({
 	account,
@@ -291,6 +312,7 @@ function AccountRow({
 }) {
 	const t = useTranslations("connectors");
 	const rel = useRelativeTime();
+	const hydrated = useHydrated();
 	const zone = useDisplayZone();
 	const locale = useFormatLocale();
 	const [editing, setEditing] = useState(false);
@@ -324,15 +346,10 @@ function AccountRow({
 			? t("detail.addedBy", { who, date: formatRecentDate(addedAt, "date", undefined, zone, locale) })
 			: t("detail.addedOn", { date: formatRecentDate(addedAt, "date", undefined, zone, locale) })
 		: null;
-	// `testedAt` is the last verification, passed or not: a healthy account says when it passed, a
-	// failing one when it failed, never "verified" beside VERIFICATION FAILED (fidelity re-audit CON-2).
-	const verified = account.testedAt
-		? account.status === "failed"
-			? t("detail.failedAt", { when: rel(account.testedAt) })
-			: account.status === "connected"
-				? t("detail.verified", { when: rel(account.testedAt) })
-				: null
-		: null;
+	// Read against the browser's clock, so only after hydration (the server and the first client
+	// render both leave the phrase out).
+	const checkedKey = hydrated ? lastCheckPhrase(account, Date.now()) : null;
+	const verified = checkedKey && account.testedAt ? t(`detail.${checkedKey}`, { when: rel(account.testedAt) }) : null;
 	const facts = [added, verified].filter((f): f is string => f !== null);
 
 	return (
@@ -452,7 +469,7 @@ function AccountRow({
 							</DisabledReason>
 						) : null}
 					</div>
-					{account.status === "failed" && account.lastError ? (
+					{account.lastError ? (
 						<details className="text-ui-xs text-text-secondary">
 							<summary className="cursor-pointer select-none">{t("detail.showError")}</summary>
 							<p className="mt-1 break-words font-mono text-text-secondary">{account.lastError}</p>

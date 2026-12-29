@@ -49,7 +49,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "@repo/ui/dialog";
 import type { CloudAccount, ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { ConnectDialogContent } from "@/components/connectors/connect-dialog-parts";
-import { ConnectorManageView, type ManageConnectorActions } from "@/components/connectors/connector-manage";
+import { ConnectorManageView, lastCheckPhrase, type ManageConnectorActions } from "@/components/connectors/connector-manage";
 import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { unnamedControls } from "../../support/accessible-names";
 
@@ -423,5 +423,43 @@ describe("Connector manage window — Re-run setup", () => {
 		const onResetup = vi.fn();
 		renderSheet({ accounts: [LEGACY], actions: { onResetup }, canManage: false });
 		expect(screen.getByRole("button", { name: "Re-run setup for Prod AWS" })).toBeDisabled();
+	});
+});
+
+// The "last checked" phrase under an account (fidelity re-audit 3): a healthy account read
+// "verified in almost 10 years" from a timestamp ahead of the reader's clock. A future time prints
+// nothing; a degraded account says when it was checked; a failing one when it failed.
+describe("an account's last-check phrase", () => {
+	const NOW = Date.parse("2026-12-29T12:00:00.000Z");
+	const past = "2026-12-29T11:56:00.000Z";
+
+	it("says verified, failed or checked by the account's state", () => {
+		expect(lastCheckPhrase({ status: "connected", testedAt: past }, NOW)).toBe("verified");
+		expect(lastCheckPhrase({ status: "failed", testedAt: past }, NOW)).toBe("failedAt");
+		expect(lastCheckPhrase({ status: "degraded", testedAt: past }, NOW)).toBe("checkedAt");
+		expect(lastCheckPhrase({ status: "testing", testedAt: past }, NOW)).toBeNull();
+	});
+
+	it("prints nothing for a time in the future, an unreadable one, or none", () => {
+		expect(lastCheckPhrase({ status: "connected", testedAt: "2036-09-01T00:00:00.000Z" }, NOW)).toBeNull();
+		expect(lastCheckPhrase({ status: "connected", testedAt: "not a time" }, NOW)).toBeNull();
+		expect(lastCheckPhrase({ status: "connected" }, NOW)).toBeNull();
+	});
+
+	it("shows a degraded account's check and its provider error, collapsed", () => {
+		renderSheet({
+			accounts: [
+				{
+					identityId: "acc-lim",
+					name: "Limited AWS",
+					status: "degraded",
+					missingPermissions: ["iam:PassRole"],
+					lastError: "AccessDenied: iam:PassRole",
+					testedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+				},
+			],
+		});
+		expect(screen.getAllByText(/\bchecked\b/).length).toBeGreaterThan(0);
+		expect(screen.getByText("Show the provider's error")).toBeInTheDocument();
 	});
 });

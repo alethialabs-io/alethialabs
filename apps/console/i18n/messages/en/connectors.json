@@ -267,7 +267,8 @@
 		"failSignIn": "Alethia could not sign in through this role. Re-run the setup to recreate it, then re-verify.",
 		"failResetup": "This account trusts an older Alethia subject. Re-run the setup to pin it to this organization.",
 		"showError": "Show the provider's error",
-		"classifyItem": "Classify…"
+		"classifyItem": "Classify…",
+		"checkedAt": "checked {when}"
 	},
 	"repositorySelector": {
 		"tryAgain": "Try again",
