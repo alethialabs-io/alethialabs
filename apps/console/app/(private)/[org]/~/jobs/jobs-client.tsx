@@ -139,7 +139,8 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 	const pageHref = (jobId: string) => `${listPath}/${jobId}${queryWith({ job: null, confirm: null })}`;
 
 	/** Opens the arrival's default job without a history entry: the page chose it, not the reader. */
-	const openDefault = useCallback((jobId: string) => params.set({ job: jobId }), [params.set]);
+	const setParams = params.set;
+	const openDefault = useCallback((jobId: string) => setParams({ job: jobId }), [setParams]);
 
 	// A click selects with a history entry (Back returns to the previous job); a J/K step replaces
 	// it, so walking the list does not fill the history. On the page route the selection IS the path.
