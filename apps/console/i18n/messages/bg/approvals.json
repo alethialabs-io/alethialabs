@@ -78,7 +78,7 @@
 		"changesFailed": "Промените в плана не се прочетоха. Отворете плана, за да ги видите.",
 		"noChanges": "Планът не отчете промени.",
 		"cost": "Цена",
-		"noEstimate": "Няма оценка за този план",
+		"noEstimate": "Без цена",
 		"verification": "Проверка",
 		"verdictPass": "Мина",
 		"verdictWarn": "Мина с предупреждения",
@@ -96,10 +96,10 @@
 			"replace": "подменя се",
 			"delete": "премахва се"
 		},
-		"andMore": "{count, plural, one {и още # в плана} other {и още # в плана}}",
+		"andMore": "{count, plural, one {Още # в пълния преглед} other {Още # в пълния преглед}}",
 		"changedTitle": "Какво промени планът",
 		"willChangeTitle": "Какво ще се промени",
-		"afterThisDeploy": "на месец след този deploy",
+		"afterThisDeploy": "след този deploy",
 		"controls": "{count, plural, one {, # проверка} other {, # проверки}}",
 		"warnings": "{count, plural, one {, # предупреждение} other {, # предупреждения}}",
 		"planLink": "Plan задача {id}"
@@ -214,7 +214,8 @@
 		"unverified": "Непроверено",
 		"whatUnverified": "Какво значи непроверено",
 		"helpWho": "Това е написано от {via}. Alethia не проверява нищо в него.",
-		"helpChecks": "Какво ще се изпълни, се чете от plan задачата, не от тази бележка. Решете по плана."
+		"helpChecks": "Какво ще се изпълни, се чете от plan задачата, не от тази бележка. Решете по плана.",
+		"from": "Бележка от {via}"
 	},
 	"strip": {
 		"label": "Какво се случи",
@@ -240,11 +241,12 @@
 		"jobLink": "Задача {id}",
 		"notUsedYet": "Още не е използвано",
 		"nothingRan": "Нищо не се изпълни",
-		"failedAfter": "Изпълнението спря с грешка",
 		"receiptSigned": "Разписката е подписана",
 		"receiptSub": "Проверката е запечатана",
 		"noReceipt": "Няма разписка",
-		"nothingToRecord": "Няма какво да се запише"
+		"nothingToRecord": "—",
+		"nothingHalfApplied": "Нищо не остана приложено наполовина.",
+		"appliedStays": "Приложеното преди грешката остава. Останалото е в лога на задачата."
 	},
 	"keys": {
 		"open": "Клавишни комбинации",
@@ -395,8 +397,8 @@
 		"checksFailed": "Проверките не се прочетоха. Отворете plan задачата, за да ги видите.",
 		"notChecked": "Този план не е проверен спрямо контроли.",
 		"costTitle": "Цена",
-		"costAfter": "на месец след този deploy",
-		"noEstimate": "Няма оценка за този план.",
+		"costAfter": "след този deploy",
+		"noEstimate": "Без цена. Планът няма оценка на разходите.",
 		"rulesTitle": "Вашите правила",
 		"rules": {
 			"needsPerson": "Човек одобрява това, което {via} иска да изпълни.",
@@ -413,18 +415,29 @@
 			}
 		},
 		"ready": {
-			"verification": "Проверка",
-			"removes": "Премахва / подменя",
-			"removesValue": "{removes} / {replaces}",
-			"destroy": "Destroy",
-			"destroyCount": "{count, plural, one {# ресурс заедно с данните му} other {# ресурса заедно с данните им}}",
-			"destroyAll": "Всеки ресурс заедно с данните му",
-			"deleteProject": "Проектът и средите му",
-			"rules": "Вашите правила",
-			"rulesSecond": "Втори човек в production",
-			"rulesBlocked": "Правило не позволява одобрение",
-			"rulesNone": "Нищо допълнително"
-		}
+			"head": {
+				"ready": "Готово за Вашето решение",
+				"second": "Готово · Вие сте вторият човек",
+				"self": "Нужен е втори човек",
+				"blocked": "Правило не позволява одобрение",
+				"noAccess": "Чака човек с достъп"
+			},
+			"verifyPass": "<b>Проверката мина.</b>",
+			"verifyPassControls": "<b>Проверката мина</b>, {count, plural, one {# контрола} other {# контроли}}.",
+			"verifyWarn": "<b>Мина с {count, plural, one {# предупреждение} other {# предупреждения}}.</b>",
+			"verifyFail": "<b>Проверката не мина.</b>",
+			"verifyNone": "<b>Без проверка.</b> По този план не са пускани проверки.",
+			"removesOnly": "<b>Премахва {count, plural, one {# съществуващ ресурс} other {# съществуващи ресурса}}.</b>",
+			"replacesOnly": "<b>Подменя {count, plural, one {# съществуващ ресурс} other {# съществуващи ресурса}}.</b>",
+			"removesAndReplaces": "<b>Премахва {removes} и подменя {replaces}</b> съществуващи ресурса.",
+			"destroyCount": "<b>Изтрива {count, plural, one {# ресурс} other {# ресурса}}</b> заедно с данните. Ще въведете името.",
+			"destroyAll": "<b>Изтрива всеки ресурс</b> заедно с данните му. Ще въведете името.",
+			"deleteProject": "<b>Изтрива проекта и средите му.</b> Ще въведете името.",
+			"rulesSecond": "<b>Позволено от Вашите правила.</b> Production изисква втори човек: Вие сте той.",
+			"rulesSelf": "<b>Вашите правила изискват втори човек.</b> Вие започнахте тази заявка.",
+			"rulesNone": "<b>Позволено от Вашите правила.</b> Решава един човек."
+		},
+		"meta": "<b>{via}</b> за {who} · {when}"
 	},
 	"reauth": {
 		"title": "Влезте отново, за да решите",
@@ -460,7 +473,8 @@
 		"verifiedWarn": "{count, plural, one {Проверката мина с <b># предупреждение</b>.} other {Проверката мина с <b># предупреждения</b>.}}",
 		"verifiedFail": "{count, plural, one {Проверката не мина <b># контрола</b>.} other {Проверката не мина <b># контрола</b>.}}",
 		"verifiedNotEvaluable": "Проверката не можа да оцени този план.",
-		"costTo": "Цената става <mono>{cost}</mono> на месец.",
+		"costTo": "Цената става <mono>{cost}</mono>.",
+		"costToDelta": "Цената става <mono>{cost}</mono>, <mono>{delta}</mono>.",
 		"seeChecks": "Вижте проверките",
 		"supersededBy": "Заменена от по-нова заявка, <link></link>",
 		"supersededVoided": "Вече не може да се използва: планът, дизайнът или състоянието ѝ се промениха",

@@ -8,7 +8,7 @@
 // and a free-text Input. All resolution goes through lib/filters/range (pure + tested).
 // Generic and reusable — it takes a `value`/`label`/`onChange`, nothing usage-specific.
 
-import { Check, Clock, ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import {
   type DateRange,
@@ -165,8 +165,15 @@ export function QuickRangeFilter({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <Button variant="outline" size="sm" className="gap-1.5">
-            <Clock size={14} />
+          // The facet trigger's own type (facet-filter.tsx): 13px, secondary ink, no leading icon. The
+          // clock made it ~20px wider and darker than the facets beside it, and at 1280 that pushed the
+          // toolbar's last action onto a second row (2026-12-29 fidelity re-audit 2).
+          <Button
+            variant="outline"
+            size="sm"
+            data-range-trigger=""
+            className="gap-1.5 text-ui-md text-text-secondary"
+          >
             {label}
             <ChevronDown size={13} className="text-text-tertiary" />
           </Button>

@@ -26,7 +26,7 @@ import { jobStatusLabel, jobTypeLabel } from "@/components/jobs/jobs-facets";
 import { type Attention, driftedCount, isWaitingApproval } from "@/lib/jobs/attention";
 import type { JobListRow, JobsFacets, JobsPinned } from "@/lib/queries/jobs";
 import type { KeysetList } from "@/lib/query/use-keyset-list";
-import { formatDate, formatDuration, formatRelative } from "@repo/format";
+import { formatDate, formatDuration, formatMinutes, formatRecentDate, formatRelative } from "@repo/format";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
@@ -35,6 +35,7 @@ import { useTranslations } from "next-intl";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { SHORTCUT_LIST_NEXT, SHORTCUT_LIST_PREVIOUS } from "@/lib/shortcuts/registry";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
+import { userInitials } from "@/lib/user-display";
 import { buildListModel, type ListModel, localDayKey, startedBy, stepSelection } from "./list-model";
 import { inReadingRegion } from "./shortcuts";
 
@@ -50,7 +51,7 @@ const toggleChecks = (day: string) => `toggle:checks:${day}`;
 /** Widest text the row's clock prints, so its slot is that wide before hydration. */
 const CLOCK_SIZER = "00:00";
 /** The widest date a Needs-attention row prints, so the slot does not grow when it hydrates. */
-const DATE_SIZER = "Sep 00, 0000";
+const DATE_SIZER = "00 Sep";
 
 /** One entry of the walk: a job row or an expander, in drawn order. */
 type Entry = { kind: "job"; id: string } | { kind: "toggle"; key: string };
@@ -240,7 +241,8 @@ function DayLabel({ dayKey }: { dayKey: string }) {
 	const yesterday = localDayKey(new Date(now - 24 * 60 * 60_000));
 	if (dayKey === today) return <>{t("today")}</>;
 	if (dayKey === yesterday) return <>{t("yesterday")}</>;
-	return <>{formatDate(`${dayKey}T12:00:00`, "date")}</>;
+	// "21 Dec", the year only when it is not this one (the approved mockups; fidelity re-audit).
+	return <>{formatRecentDate(`${dayKey}T12:00:00`, "date")}</>;
 }
 
 /** A group of options under its header. The header is presentation; the group carries the name. */
@@ -264,8 +266,8 @@ function Group({
 				<div
 					role="presentation"
 					className={cn(
-						"sticky top-0 z-[var(--z-sticky-head)] flex items-center justify-between border-b border-border/40 bg-background px-3.5 py-2 text-ui-sm",
-						emphasis ? "font-medium text-text-primary" : "text-text-secondary",
+						"sticky top-0 z-[var(--z-sticky-head)] flex h-[30px] items-center justify-between border-b border-border/40 bg-background px-3.5 text-ui-xs font-medium",
+						emphasis ? "text-text-primary" : "text-text-tertiary",
 					)}
 				>
 					<span>{label}</span>
@@ -370,40 +372,50 @@ function JobRow({
 			onClick={onClick}
 			title={rail ? [type, target].filter(Boolean).join(" · ") : undefined}
 			className={cn(
-				"relative flex cursor-pointer gap-3 border-b border-border/40 px-3.5 py-2.5 hover:bg-muted/40",
+				// The approved mockup's `.wi` row: 10/14/10/12, an 18px icon column, two lines 3px apart.
+				"relative flex cursor-pointer gap-2.5 border-b border-border/40 py-2 pr-3.5 pl-3 hover:bg-muted/40",
 				selected && "bg-muted/70 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-foreground",
 				active && !selected && "bg-muted/50",
 				rail && "justify-center px-0",
 			)}
 		>
-			{Icon && <Icon className="mt-0.5 size-4 shrink-0 text-text-tertiary" aria-hidden />}
+			{Icon && (
+				<span className="flex w-[18px] shrink-0 justify-center pt-0.5 text-text-secondary" aria-hidden>
+					<Icon className="size-3.5" />
+				</span>
+			)}
 			{rail ? (
 				<span className="sr-only">{[type, target, jobStatusLabel(tJobs, row.status)].filter(Boolean).join(", ")}</span>
 			) : (
-				<span className="flex min-w-0 flex-1 flex-col gap-1">
-					<span className="flex min-w-0 items-baseline gap-2 text-ui-md">
+				<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+					<span className="flex min-w-0 items-center gap-1.5 text-ui-md">
 						<span className="shrink-0 whitespace-nowrap font-medium text-text-primary">{type}</span>
-						{/* The target keeps its full text and wraps, rather than truncating beside a wide pane: a name cut to
-						    "payments-api / producti…" hides the one word that matters. */}
-						{target && <span className="min-w-0 text-text-secondary [overflow-wrap:anywhere]">{target}</span>}
+						{/* One line, as the approved mockup draws it (fidelity audit JOB-6): a wrapped target made an
+						    attention row 95px tall at 1280. The whole target is in its title and in the pane. */}
+						{target && (
+							<span className="min-w-0 truncate text-ui-sm text-text-secondary" title={target}>
+								{target}
+							</span>
+						)}
 						{production && (
-							<span className="shrink-0 rounded-sm border border-border px-1 font-mono text-ui-3xs uppercase tracking-wider text-text-tertiary">
+							<span className="shrink-0 rounded-[2px] border border-border-strong px-1 font-mono text-ui-3xs uppercase leading-[14px] tracking-wider text-text-secondary">
 								{t("prod")}
 							</span>
 						)}
+						{/* Every row's time ends on the same right edge (fidelity audit JOB-7): the slot is as wide as
+						    the widest text it can print, and the text sits at its right. */}
 						<time
 							dateTime={createdValid ? created.toISOString() : undefined}
-							className="ml-auto shrink-0 font-mono text-ui-xs tabular-nums text-text-tertiary"
+							className="ml-auto shrink-0 font-mono text-ui-2xs tabular-nums text-text-tertiary"
 						>
 							{/* `formatDate` answers "—" for an instant it cannot read, rather than throwing. A row in a day
 							    group has its date in the group heading; a Needs-attention row has no heading, so a time
 							    alone would read as today — it carries its date unless it IS today. */}
-							<ClockSlot sizer={attention ? DATE_SIZER : CLOCK_SIZER}>
+							<ClockSlot sizer={attention ? DATE_SIZER : CLOCK_SIZER} className="justify-items-end">
 								{hydrated
-									? formatDate(
-											row.created_at,
-											attention && createdValid && localDayKey(created) !== localDayKey(new Date()) ? "date" : "clock",
-										)
+									? attention && createdValid && localDayKey(created) !== localDayKey(new Date())
+										? formatRecentDate(row.created_at, "date")
+										: formatDate(row.created_at, "clock")
 									: null}
 							</ClockSlot>
 						</time>
@@ -436,9 +448,11 @@ function AttentionLine({ row, attention }: { row: JobListRow; attention: Attenti
 						{live(
 							(n) =>
 								approval && isWaitingApproval(approval, n)
-									? t("left", { duration: formatDuration(new Date(approval.expires_at).getTime() - n) })
+									? // Whole minutes, as the mockup and the approvals bar say it ("29 min left"),
+										// never a seconds countdown (fidelity re-audit).
+										t("left", { duration: formatMinutes(Math.max(1, Math.ceil((new Date(approval.expires_at).getTime() - n) / 60_000))) })
 									: t("expired"),
-							"00m 00s left",
+							"00 h 00 min left",
 						)}
 					</span>
 				</>
@@ -478,11 +492,15 @@ function StatusLine({ row, authorLabel }: { row: JobListRow; authorLabel: (userI
 	const t = useTranslations("jobs.list");
 	const now = useSecondsClock();
 	const drifted = driftedCount(row.execution_metadata);
-	const status = drifted > 0 ? (
-		<StatusBadge status="drifted" tier="failed" label={t("attention.driftStatus")} />
-	) : (
-		<StatusBadge status={row.status} label={jobStatusLabel(tJobs, row.status)} />
-	);
+	// A healthy finished row carries no status word (fidelity audit JOB-1): its duration and who started
+	// it are the line. A word is kept for what is not plain success — running, queued, failed, cancelled,
+	// drift — so the one failure in thirty rows is the one row that says something.
+	const status =
+		drifted > 0 ? (
+			<StatusBadge status="drifted" tier="failed" label={t("attention.driftStatus")} />
+		) : row.status === "SUCCESS" ? null : (
+			<StatusBadge status={row.status} label={jobStatusLabel(tJobs, row.status)} />
+		);
 	if (row.status === "FAILED" && row.error_message) {
 		return (
 			<>
@@ -502,7 +520,7 @@ function StatusLine({ row, authorLabel }: { row: JobListRow; authorLabel: (userI
 	const approval = row.job_type === "PLAN" ? row.latest_approval?.status : undefined;
 	return (
 		<>
-			{status}
+			{status ?? <span className="sr-only">{jobStatusLabel(tJobs, row.status)}</span>}
 			{duration !== null && <span className="font-mono tabular-nums">{duration}</span>}
 			{approval && approval !== "pending" && <span className="font-mono text-text-tertiary">· {t(`approval.${approvalWord(approval)}`)}</span>}
 			<span className="truncate">{who}</span>
@@ -532,11 +550,36 @@ function approvalWord(status: string): "approved" | "rejected" | "expired" | "su
 export function StartedByText({
 	job,
 	authorLabel,
+	avatar = false,
 }: {
 	job: { initiated_by: string; user_id: string | null; job_type: string };
 	authorLabel: (userId: string) => string;
+	/** Draws the person's initials chip before the name, as the pane header does ("JW Jonas Weber"). */
+	avatar?: boolean;
 }) {
 	const t = useTranslations("jobs.list");
 	const by = startedBy(job);
-	return <>{by.kind === "person" ? authorLabel(by.userId) : by.kind === "check" ? t("scheduled") : t("startedByAlethia")}</>;
+	if (by.kind !== "person") return <>{by.kind === "check" ? t("scheduled") : t("startedByAlethia")}</>;
+	const name = authorLabel(by.userId);
+	return (
+		<>
+			{avatar && <PersonInitials name={name} />}
+			{name}
+		</>
+	);
+}
+
+/**
+ * A person's initials in a small round chip, before their name in the pane header (the jobs mockup's
+ * `.av`). Decorative: the name beside it says who.
+ */
+export function PersonInitials({ name }: { name: string }) {
+	return (
+		<span
+			aria-hidden
+			className="mr-1.5 inline-flex size-[18px] shrink-0 items-center justify-center rounded-full border bg-surface-sunken align-middle font-mono text-ui-3xs text-text-secondary"
+		>
+			{userInitials({ name })}
+		</span>
+	);
 }

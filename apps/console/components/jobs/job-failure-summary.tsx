@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { JobLogEntry } from "@/hooks/use-job-log-stream";
 import { REGION_LABELS } from "@/lib/cloud-providers";
 import { alternativeRegions } from "@/lib/cloud-providers/region-availability";
+import { readFailureHint, failureText, sentence } from "@/lib/jobs/failure-headline";
 import { type FailureGroup, groupAdvice, groupTitle, summarizeFailure } from "@/lib/jobs/failure-summary";
 import { moveRegionHref } from "@/lib/projects/region-move";
 import { orpc } from "@/lib/rpc/client";
@@ -20,37 +21,6 @@ import { orpc } from "@/lib/rpc/client";
 const CAUSES_SHOWN = 5;
 /** How many resource addresses a cause lists before the rest are counted. */
 const ADDRESSES_SHOWN = 3;
-/**
- * How many log lines, from the end, are read for errors. A failed apply prints its errors last, and
- * the head of a long log is the plan and the creates that worked.
- */
-const LOG_TAIL_LINES = 2000;
-
-// The runner's own classification of the failure (packages/core/provisioner, #9543 and the
-// permission classifier): `failure_hint` is a sentence it decided, not prose to parse. Read through a
-// schema because the column is typed, not validated (job-result.ts).
-const failureHintSchema = z.object({ failure_hint: z.string().min(1) });
-
-/** The runner's failure hint on a job, or null when it recorded none. */
-function readFailureHint(executionMetadata: unknown): string | null {
-	const parsed = failureHintSchema.safeParse(executionMetadata);
-	return parsed.success ? parsed.data.failure_hint : null;
-}
-
-/** `text` with its first letter capitalised: the runner's hints are clauses, the page shows sentences. */
-function sentence(text: string): string {
-	const trimmed = text.trim();
-	const capital = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
-	return /[.!?]$/.test(capital) ? capital : `${capital}.`;
-}
-
-/** The text a failure is read from: the end of the log, else the job's error message. */
-function failureText(logs: readonly JobLogEntry[], errorMessage: string | null): string {
-	const tail = logs.slice(-LOG_TAIL_LINES).map((l) => l.log_chunk).join("\n");
-	return /(?<![A-Za-z])Error: /.test(tail) ? tail : (errorMessage ?? "");
-}
-
-// The region a job ran in, from its frozen config. Read through a schema: the column is JSONB.
 const snapshotRegionSchema = z.object({ region: z.string().min(1) });
 
 /** The region a job's config snapshot names, or null. */
@@ -155,6 +125,7 @@ export function JobFailureSummary({
 	moveTarget = null,
 	inset = true,
 	logBelow = true,
+	omitHeadline = false,
 }: {
 	logs: readonly JobLogEntry[];
 	errorMessage: string | null;
@@ -169,6 +140,8 @@ export function JobFailureSummary({
 	inset?: boolean;
 	/** Says every line is in the log below: true on the job page, which shows it; the board links it. */
 	logBelow?: boolean;
+	/** The caller already prints the headline (`failureHeadline`): leave out the advice and a bare error. */
+	omitHeadline?: boolean;
 }) {
 	const t = useTranslations("jobs.failureSummary");
 	const [showRaw, setShowRaw] = useState(false);
@@ -180,8 +153,8 @@ export function JobFailureSummary({
 	const causes = showAllCauses ? summary.groups : summary.groups.slice(0, CAUSES_SHOWN);
 	const hiddenCauses = summary.groups.length - causes.length;
 
-	if (summary.groups.length === 0 && advice === null) {
-		return errorMessage ? (
+	if (summary.groups.length === 0 && (advice === null || omitHeadline)) {
+		return errorMessage && !omitHeadline ? (
 			<p className={cn("mt-1 max-h-24 overflow-y-auto break-all text-ui-xs text-text-tertiary", inset && "pl-6")}>
 				{errorMessage}
 			</p>
@@ -190,7 +163,7 @@ export function JobFailureSummary({
 
 	return (
 		<div data-slot="job-failure-summary" className={cn("mt-1 min-w-0 space-y-1.5", inset && "pl-6")}>
-			{advice && (
+			{advice && !omitHeadline && (
 				<p data-testid="failure-advice" className="text-ui-md text-text-primary">
 					{advice}
 				</p>

@@ -5,6 +5,9 @@
 // the job (the org's own, or Alethia-hosted), its name when the reader may see it, and keeps the
 // short id as the secondary detail. What the reader may see is `readJobDetail`'s decision
 // (tests/lib/rpc/jobs-procedures.test.ts); this pins how the page words each answer.
+//
+// Since the fidelity pass (audit JOB-2) the runner is the Details tab's, not the header's: the
+// approved mockup's header line is state, who and when.
 
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -53,10 +56,16 @@ function job(runner: JobRunner | null) {
 
 /** Renders the pane over a cache already holding what the server prefetched. */
 function renderPage(row: ReturnType<typeof job>) {
-	renderJobPane(paneJob(row));
+	renderJobPane(paneJob(row), { tab: "details" });
 }
 
 describe("Job pane — the runner that ran the job", () => {
+	it("keeps the runner out of the header line", () => {
+		renderJobPane(paneJob(job({ operator: "self", name: "build-box-1" })));
+		expect(document.querySelector('[data-slot="pane-meta"]')).not.toHaveTextContent("build-box-1");
+		expect(document.querySelector('[data-slot="pane-meta"]')).not.toHaveTextContent("bff421d5");
+	});
+
 	it("names the org's own runner, says it is theirs, and keeps the short id", () => {
 		renderPage(job({ operator: "self", name: "build-box-1" }));
 		expect(screen.getByText(/Your runner/)).toBeInTheDocument();

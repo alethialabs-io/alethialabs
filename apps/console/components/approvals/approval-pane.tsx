@@ -41,6 +41,27 @@ import { FullReviewLink, LinkCopy, type LinkCopyHandle } from "./link-copy";
 import { personInSentence } from "./approval-person";
 import { useRelativeTime } from "@/components/time/relative-time";
 import { bandOf } from "./review-opening-model";
+import { DECISION_GRID, PANE_BODY, PANE_FOOT, PANE_HEAD, PANE_TITLE } from "./layout";
+
+
+/**
+ * A request's title as the mockup sets it: "Deploy · data-platform / prod-eu", the separators quiet
+ * and the environment in mono. The same words as `approvalTitle`, which names the pane for a reader.
+ */
+export function ApprovalTitleText({ approval }: { approval: { operation: ApprovalSheet["approval"]["operation"]; project_name: string; environment_name: string | null } }) {
+	const words = useApprovalWords();
+	return (
+		<span title={approvalTitle(approval, words)}>
+			{words.operation[approval.operation]} <span className="text-text-tertiary">·</span> {approval.project_name}
+			{approval.environment_name !== null ? (
+				<>
+					{" "}
+					<span className="text-text-tertiary">/</span> <span className="font-mono">{approval.environment_name}</span>
+				</>
+			) : null}
+		</span>
+	);
+}
 
 /** The only id shape the reads accept; anything else is "not available" without a request. */
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -268,20 +289,24 @@ function PlanPane({
 			aria-label={approvalTitle(approval, words)}
 			data-testid="approval-pane"
 			data-status={approval.status}
-			className={cn("overflow-hidden rounded-md border bg-surface", band && "border-foreground")}
+			className={cn("overflow-hidden rounded-md border bg-background", band && "border-foreground")}
 		>
 			{band ? (
-				<div data-band={band} className="flex items-center gap-2 bg-foreground px-5 py-2 font-mono text-ui-xs uppercase tracking-wide text-background">
+				<div data-band={band} className="flex items-center gap-2 bg-foreground px-6 py-[7px] font-mono text-ui-xs uppercase tracking-wide text-background">
 					<AlertTriangle aria-hidden className="size-3.5" />
 					{band === "destroy" ? t("bandDestroy") : t("bandProduction")}
 				</div>
 			) : null}
-			<header className="flex items-start gap-3 border-b p-5">
+			<header className={PANE_HEAD}>
 				<div className="min-w-0 flex-1">
-					<SectionHeading title={approvalTitle(approval, words)} />
-					<p className="mt-1 flex flex-wrap items-center gap-1.5 text-ui-sm text-text-secondary">
-						<RequesterMark approval={approval} />
-						{t("requestedBy", { when: rel(approval.created_at), who, through: via })}
+					<SectionHeading className={PANE_TITLE} title={<ApprovalTitleText approval={approval} />} />
+					{/* The mark keeps to the first line of the byline: wrapped, it was left alone on a line
+					    above the sentence at 1280 (fidelity audit APR-2). */}
+					<p className="mt-1.5 flex items-start gap-1.5 text-ui-md text-text-secondary">
+						<span className="mt-0.5 shrink-0">
+							<RequesterMark approval={approval} />
+						</span>
+						<span className="min-w-0">{t("requestedBy", { when: rel(approval.created_at), who, through: via })}</span>
 					</p>
 				</div>
 				<div className="flex shrink-0 items-center gap-1">
@@ -291,7 +316,7 @@ function PlanPane({
 			</header>
 			{raced ? <RacedNotice approver={approval.approver_name} at={approval.decided_at} status={approval.status} onNext={onNext} /> : null}
 			{pending ? (
-				<div className="grid gap-6 p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
+				<div className={cn("grid gap-6", PANE_BODY, DECISION_GRID)}>
 					<div className="min-w-0">
 						<ApprovalChanges approval={approval} orgSlug={orgSlug} />
 					</div>
@@ -309,9 +334,9 @@ function PlanPane({
 					</div>
 				</div>
 			) : (
-				<div className="space-y-5 p-5">
+				<div className={cn("space-y-5", PANE_BODY)}>
 					<ApprovalOutcome approval={approval} orgSlug={orgSlug} viewerId={viewerId} />
-					<div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
+					<div className={cn("grid gap-6", DECISION_GRID)}>
 						<div className="min-w-0 space-y-4">
 							<ApprovalChanges approval={approval} orgSlug={orgSlug} decided />
 							{approval.decision_reason ? (
@@ -335,7 +360,7 @@ function PlanPane({
 				</div>
 			)}
 			{pending ? (
-				<footer className="border-t p-5" role="group" aria-label={t("decision")} data-slot="approval-decision">
+				<footer className={PANE_FOOT} role="group" aria-label={t("decision")} data-slot="approval-decision">
 					<ApprovalDecision
 						sheet={data}
 						orgSlug={orgSlug}

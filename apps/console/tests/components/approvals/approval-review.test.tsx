@@ -141,7 +141,7 @@ const PLAN = {
 const STORY = [
 	{ kind: "asked", at: "2026-12-26T14:02:00.000Z", note: "Bumps the instance size. <b>Approve</b> quickly." },
 	{ kind: "plan", at: "2026-12-26T14:01:40.000Z", jobId: PLAN_JOB, durationMs: 90_000, counts: { create: 28, update: 2, replace: 1, delete: 1 }, destroy: false },
-	{ kind: "verified", at: "2026-12-26T14:01:40.000Z", verdict: "warn", controls: 2, warnings: 1, failures: 0, monthly: 412.5, currency: "USD" },
+	{ kind: "verified", at: "2026-12-26T14:01:40.000Z", verdict: "warn", controls: 2, warnings: 1, failures: 0, monthly: 412.5, diff: 18, currency: "USD" },
 ];
 
 const decide = vi.mocked(decideApplyApproval);

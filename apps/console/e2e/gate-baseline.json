@@ -347,7 +347,7 @@
 				"Deploy jobs — the org jobs list on the filter standard › a filter that matches nothing says so, and never says 'No jobs yet'": "passed",
 				"Deploy jobs — the org jobs list on the filter standard › the project-scoped list pins the project and drops its facet": "passed",
 				"Deploy jobs — the org jobs list on the filter standard › clicking a job row opens its detail page": "passed",
-				"Deploy jobs — the job detail page › a SUCCESS deploy renders its outcome and its short id": "passed",
+				"Deploy jobs — the job detail page › a SUCCESS deploy renders its outcome on the Changes tab": "passed",
 				"Deploy jobs — the job detail page › the Job details disclosure reveals the full job id": "passed",
 				"Deploy jobs — the job detail page › a FAILED deploy shows the failure banner and its error message": "passed",
 				"Deploy jobs — the job detail page › a terminal job offers Re-run": "passed",

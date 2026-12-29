@@ -50,6 +50,7 @@ import { requestedThrough } from "./approval-vocabulary";
 import { useApprovalWords } from "./approval-words";
 import { KeyCap } from "./approvals-keys";
 import { FullReviewLink, LinkCopy, type LinkCopyHandle } from "./link-copy";
+import { DECISION_GRID, PANE_BODY, PANE_FOOT, PANE_HEAD, PANE_TITLE, SUB_LABEL } from "./layout";
 import { useDisplayZone, useRelativeTime } from "@/components/time/relative-time";
 
 /** An access change request's status as a badge. */
@@ -95,17 +96,21 @@ export function AccessChangePane({ data, href, copyRef, decisionRef, openedAt, o
 		return () => clearTimeout(timer);
 	}, [flash]);
 	return (
-		<section aria-label={request.feature_label} data-testid="access-change-pane" className="rounded-md border bg-surface">
-			<header className="flex items-start gap-3 border-b p-5">
+		<section aria-label={request.feature_label} data-testid="access-change-pane" className="overflow-hidden rounded-md border bg-background">
+			<header className={PANE_HEAD}>
 				<div className="min-w-0 flex-1">
-					<SectionHeading title={request.feature_label} />
-					<p className="mt-1 flex flex-wrap items-center gap-2 text-ui-sm text-text-secondary">
-						<RequesterMark approval={request} />
-						{ts("requestedBy", {
-							when: rel(request.created_at),
-							who: request.requester_name ?? t("aMember"),
-							through: through.name,
-						})}
+					<SectionHeading className={PANE_TITLE} title={request.feature_label} />
+					<p className="mt-1.5 flex items-start gap-1.5 text-ui-md text-text-secondary">
+						<span className="mt-0.5 shrink-0">
+							<RequesterMark approval={request} />
+						</span>
+						<span className="min-w-0">
+							{ts("requestedBy", {
+								when: rel(request.created_at),
+								who: request.requester_name ?? t("aMember"),
+								through: through.name,
+							})}
+						</span>
 						{!pending ? <AccessChangeStatusBadge status={request.status} /> : null}
 					</p>
 				</div>
@@ -115,10 +120,11 @@ export function AccessChangePane({ data, href, copyRef, decisionRef, openedAt, o
 				</div>
 			</header>
 			{raced ? <RacedNotice approver={request.approver_name} at={request.decided_at} status={request.status} onNext={onNext} /> : null}
-			<div className="grid gap-6 p-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
+			<div className={cn("grid gap-6", PANE_BODY, DECISION_GRID)}>
 				<div className="min-w-0 space-y-6">
 					<section aria-label={t("change")}>
-						<SectionHeading level={3} title={t("change")} description={request.summary} />
+						<p className={SUB_LABEL}>{t("change")}</p>
+						<p className="mt-1 text-ui-md text-text-tertiary">{request.summary}</p>
 						<dl className="mt-2 divide-y divide-border" data-slot="access-change-diff">
 							{changeLines(request.change).map((line) => (
 								<Fact key={line.path} term={line.path}>
@@ -159,7 +165,7 @@ export function AccessChangePane({ data, href, copyRef, decisionRef, openedAt, o
 				</div>
 			</div>
 			{pending ? (
-				<footer className="border-t p-5" role="group" aria-label={ts("decision")} data-slot="access-change-decision">
+				<footer className={PANE_FOOT} role="group" aria-label={ts("decision")} data-slot="access-change-decision">
 					<AccessDecision
 						data={data}
 						href={href}
@@ -244,6 +250,13 @@ function AccessDecision({
 	const formatLocale = useFormatLocale();
 	const now = useSecondsClock();
 	const left = now === null ? null : remainingAt(request.expires_at, now);
+	// What is left of the window: the footer row's first item, in the decision bar and in the sign-in step.
+	const timeLeft = left ? (
+		<span className={cn("mr-auto inline-flex items-center gap-1.5 font-mono text-ui-sm", left.soon ? "text-text-primary" : "text-text-secondary")}>
+			{left.soon ? <Clock aria-hidden className="size-3.5" /> : null}
+			{td("timeLeft", { time: formatMinutes(Math.max(1, Math.ceil(left.ms / 60_000)), formatLocale) })}
+		</span>
+	) : null;
 	const blockId = useId();
 	// Sign in again (§4–§5), as on a plan approval: known before the click, or refused at it.
 	const signIn = useSignInAge(data.sessionFreshUntil);
@@ -323,7 +336,7 @@ function AccessDecision({
 	if (needsReauth) {
 		return (
 			<>
-				<ReauthCallout signedInAt={signIn.signedInAt} onSignIn={goSignIn} />
+				<ReauthCallout signedInAt={signIn.signedInAt} onSignIn={goSignIn} timeLeft={timeLeft} />
 				<ReauthRefusedDialog open={refusedAtClick} onOpenChange={setRefusedAtClick} onSignIn={goSignIn} />
 			</>
 		);
@@ -364,14 +377,7 @@ function AccessDecision({
 				<p className="text-ui-md text-text-secondary">{t("approveNote")}</p>
 			)}
 			<div className="flex flex-wrap items-center gap-2">
-				{left ? (
-					<span className={cn("mr-auto inline-flex items-center gap-1.5 font-mono text-ui-sm", left.soon ? "text-text-primary" : "text-text-secondary")}>
-						{left.soon ? <Clock aria-hidden className="size-3.5" /> : null}
-						{td("timeLeft", { time: formatMinutes(Math.max(1, Math.ceil(left.ms / 60_000)), formatLocale) })}
-					</span>
-				) : (
-					<span className="mr-auto" />
-				)}
+				{timeLeft ?? <span className="mr-auto" />}
 				<Button variant="ghost" size="lg" aria-keyshortcuts="d" disabled={decide.isPending} pending={pendingDecision === "reject"} onClick={() => setDenying(true)}>
 					{t("deny")} <KeyCap inButton>D</KeyCap>
 				</Button>
