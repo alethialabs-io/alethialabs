@@ -37,10 +37,23 @@ function readFailureHint(executionMetadata: unknown): string | null {
 	return parsed.success ? parsed.data.failure_hint : null;
 }
 
-/** `text` with its first letter capitalised: the runner's hints are clauses, the page shows sentences. */
+/**
+ * Whether `text` opens with a code identifier — a resource address, a path, a snake_case or camelCase
+ * name ("aws_iam_role_policy.ci_deployer", "module.vpc", "iamRole"). Capitalising one corrupts it
+ * ("Aws_iam_role_policy…", re-audit 3), so a sentence that starts with one keeps its first letter.
+ */
+export function startsWithIdentifier(text: string): boolean {
+	const first = text.trim().split(/\s/, 1)[0] ?? "";
+	return /[_./:[\]]/.test(first.replace(/[.,;:]$/, "")) || /^[a-z0-9]+[A-Z]/.test(first);
+}
+
+/**
+ * `text` as a sentence: its first letter capitalised (the runner's hints are clauses, the page shows
+ * sentences) unless it opens with a code identifier, and a full stop when it has none.
+ */
 function sentence(text: string): string {
 	const trimmed = text.trim();
-	const capital = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
+	const capital = startsWithIdentifier(trimmed) ? trimmed : `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
 	return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 }
 

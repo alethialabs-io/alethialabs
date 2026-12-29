@@ -103,7 +103,18 @@ export function planFactsOf(meta: ExecutionMetadata | null | undefined): PlanFac
  * month" printed cents and the unit twice, and dropped the change).
  */
 export function costPhrase(monthly: number, diff: number | null, currency: string): { cost: string; delta: string | null } {
-	return { cost: formatMonthlyRate(monthly, "estimate", currency), delta: diff === null ? null : formatMonthlyDelta(diff, "estimate", currency) };
+	return { cost: wholeMonthly(monthly, currency), delta: diff === null ? null : formatMonthlyDelta(diff, "estimate", currency) };
+}
+
+/**
+ * A monthly cost in whole units ("$104/mo"), as the mockup prints it. `formatMonthlyRate` keeps the
+ * currency's minor units in both its registers ("$104.00/mo"); only the delta register rounds to whole
+ * units, and its sign always leads the symbol (the package's house rule), so a positive amount's
+ * leading "+" is the one character to drop. Below one unit it keeps the rate's own "<$1/mo".
+ */
+export function wholeMonthly(monthly: number, currency: string): string {
+	if (!Number.isFinite(monthly) || monthly < 1) return formatMonthlyRate(monthly, "estimate", currency);
+	return formatMonthlyDelta(monthly, "estimate", currency).replace(/^\+/, "");
 }
 
 /** A monthly cost in mono, then what it is, then its signed change in mono when there is one. */

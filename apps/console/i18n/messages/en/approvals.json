@@ -78,7 +78,7 @@
 		"changesFailed": "Couldn't read the plan's changes. Open the plan to see them.",
 		"noChanges": "The plan reported no changes.",
 		"cost": "Cost",
-		"noEstimate": "No estimate for this plan",
+		"noEstimate": "Not priced",
 		"verification": "Verification",
 		"verdictPass": "Passed",
 		"verdictWarn": "Passed with warnings",
@@ -241,11 +241,12 @@
 		"jobLink": "Job {id}",
 		"notUsedYet": "Not used yet",
 		"nothingRan": "Nothing ran",
-		"failedAfter": "The run stopped with an error",
 		"receiptSigned": "Receipt signed",
 		"receiptSub": "Verification sealed",
 		"noReceipt": "No receipt",
-		"nothingToRecord": "—"
+		"nothingToRecord": "—",
+		"nothingHalfApplied": "Nothing was left half-applied.",
+		"appliedStays": "What it applied before the error stays. The job log has the rest."
 	},
 	"keys": {
 		"open": "Keyboard shortcuts",
@@ -397,7 +398,7 @@
 		"notChecked": "This plan was not checked against any controls.",
 		"costTitle": "Cost",
 		"costAfter": "after this deploy",
-		"noEstimate": "No estimate for this plan.",
+		"noEstimate": "Not priced. The plan carries no cost estimate.",
 		"rulesTitle": "Your rules",
 		"rules": {
 			"needsPerson": "A person approves what {via} asks to run.",

@@ -46,9 +46,11 @@ export const WORKSPACE_CARD_MARGIN = "mx-4 mb-4 lg:mx-7 lg:mb-5";
 export const WORKSPACE_LIST_WIDTH = "w-full md:w-[300px] xl:w-[372px]";
 
 /**
- * The Jobs toolbar's search, 220px below 1440 and the shared 260px from there: the approved mockup
- * narrows its `.search` in its narrower frames, and at a true 1280 the full-width search plus five
- * facets, the range and the keyboard button came out a few pixels over one row (re-audit 2). Passed
- * to both the toolbar and its skeleton, so the skeleton cannot drift from it.
+ * The Jobs toolbar's search below 1440: 232px with its "/" hint hidden (the shortcut still works and the
+ * empty pane names it), so the whole placeholder "Search jobs, projects, errors…" still fits, and the
+ * search plus five facets, the range and the keyboard button hold one row at a true 1280 (re-audit 2
+ * and 3; the approved mockup also narrows its `.search` in its narrower frames). From 1440 the shared
+ * 260px. Passed to both the toolbar and its skeleton, so the skeleton cannot drift from it.
  */
-export const JOBS_TOOLBAR = "sm:max-[1439px]:[&>[data-slot=filter-search]]:w-55 sm:max-[1439px]:[&>[data-part=search]]:w-55";
+export const JOBS_TOOLBAR =
+	"sm:max-[1439px]:[&>[data-slot=filter-search]]:w-58 sm:max-[1439px]:[&>[data-part=search]]:w-58 max-[1439px]:[&_[data-slot=filter-search-hint]]:hidden";

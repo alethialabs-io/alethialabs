@@ -7,13 +7,14 @@
 // from rows that exist — the request, its decision, the job that used it (status, times, first error
 // line) and that job's signed receipt — through `approvals.get`, never inferred.
 
-import { formatDate, formatDuration } from "@repo/format";
+import { formatDuration, formatRecentDate } from "@repo/format";
 import { cn } from "@repo/ui/utils";
 import { Check, CircleX, FileCheck2, Minus } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { failureHeadline } from "@/components/jobs/job-failure-summary";
 import type { ApprovalDetail } from "@/lib/queries/approvals";
 import { personInSentence } from "./approval-person";
 import { useDisplayZone } from "@/components/time/relative-time";
@@ -48,16 +49,32 @@ function Sub({ children }: { children: ReactNode }) {
 	return <p className="text-ui-sm text-text-secondary">{children}</p>;
 }
 
+/** A refusal before apply: the verifier stopped it, or the runner says nothing was applied. */
+const NOTHING_APPLIED = /^\s*verify:|nothing was applied|before apply/i;
+
+/**
+ * What the strip says about a run that failed (the approved mockup's failed state, re-audit 3): a short
+ * reason for the Run cell — the verdict's own plain-words headline, never the raw error, which stays in
+ * the job log the cell links to — and whether the After cell may say nothing was left half-applied.
+ * That is said only when the error shows the run stopped before applying; an apply that failed part
+ * way leaves what it made, and the strip must not say otherwise.
+ */
+export function failedRunFacts(error: string | null): { reason: string | null; nothingApplied: boolean } {
+	return { reason: failureHeadline([], error, null), nothingApplied: error !== null && NOTHING_APPLIED.test(error) };
+}
+
 /** The four-step strip for a plan approval that no longer waits. */
 export function ApprovalOutcome({ approval, orgSlug, viewerId }: { approval: ApprovalDetail; orgSlug: string; viewerId: string | null }) {
 	const t = useTranslations("approvals.strip");
 	const locale = useFormatLocale();
 	const zone = useDisplayZone();
-	const when = (iso: string | null) => formatDate(iso, "datetime", zone, locale);
+	// "29 Dec, 04:05", the year only when it is not this one (re-audit 3: the strip printed it always).
+	const when = (iso: string | null) => formatRecentDate(iso, "datetime", undefined, zone, locale);
 	const approver = personInSentence({ userId: approval.approver_user_id, name: approval.approver_name }, viewerId, { you: t("you"), fallback: t("aTeammate") });
 	const run = approval.outcome;
 	const ran = run !== null;
 	const failed = run?.job_status === "FAILED";
+	const failure = failed ? failedRunFacts(run.job_error) : null;
 
 	let decision: ReactNode;
 	switch (approval.status) {
@@ -110,6 +127,11 @@ export function ApprovalOutcome({ approval, orgSlug, viewerId }: { approval: App
 					? ` · ${formatDuration(Date.parse(run.job_completed_at) - Date.parse(run.job_started_at), locale)}`
 					: null}
 			</Sub>
+			{failure?.reason ? (
+				<p className="line-clamp-2 text-ui-sm [overflow-wrap:anywhere] text-text-secondary" title={run.job_error ?? undefined} data-slot="run-reason">
+					{failure.reason}
+				</p>
+			) : null}
 			{run.job_completed_at ? <Sub>{when(run.job_completed_at)}</Sub> : null}
 		</>
 	) : (
@@ -119,10 +141,10 @@ export function ApprovalOutcome({ approval, orgSlug, viewerId }: { approval: App
 		</p>
 	);
 
-	const after = failed ? (
+	const after = failure ? (
 		<>
-			<p>{t("failedAfter")}</p>
-			{run.job_error ? <Sub>{run.job_error}</Sub> : null}
+			<p>{t("noReceipt")}</p>
+			<Sub>{failure.nothingApplied ? t("nothingHalfApplied") : t("appliedStays")}</Sub>
 		</>
 	) : run?.has_receipt ? (
 		<>
