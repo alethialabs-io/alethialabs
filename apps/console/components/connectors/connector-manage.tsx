@@ -205,24 +205,42 @@ function failureSentence(t: ConnectorsT, account: CloudAccount): string {
 	return t("detail.failSignIn");
 }
 
+/** The "last checked" line an account's block carries (see {@link lastCheckPhrase}). */
+export type LastCheckLine = {
+	/** `verified {when}` for a healthy account; `checked {when}` for a failing or degraded one. */
+	checked: "verified" | "checkedAt";
+	/**
+	 * Only on a failing or degraded account: when it last PASSED (`lastPassed`, read from
+	 * `passedAt`), or `neverPassed` when no passing check is on record.
+	 */
+	passed?: "lastPassed" | "neverPassed";
+};
+
+/** A past, parseable ISO time, or null: a time ahead of the reader's clock is not printed. */
+function pastTime(iso: string | undefined, now: number): string | null {
+	if (!iso) return null;
+	const at = new Date(iso).getTime();
+	return Number.isFinite(at) && at <= now ? iso : null;
+}
+
 /**
- * Which "last checked" phrase an account's block carries, from its state and `testedAt` (its last
- * verification, passed or not): a healthy account says when it was verified, a failing one when it
- * failed, a degraded one when it was checked, never "verified" beside VERIFICATION FAILED (fidelity
- * re-audit CON-2). None while it is being verified, and none for a time in the future: a clock or a
- * seed ahead of the reader printed "verified in almost 10 years" (fidelity re-audit 3).
+ * Which "last checked" line an account's block carries, from its state, `testedAt` (its last
+ * verification, passed or not) and `passedAt` (its last PASSING verification). A healthy account
+ * says when it was verified, in one phrase; a failing or degraded one says when it was checked and
+ * when it last passed ("never passed" when nothing passed), never "verified" beside VERIFICATION
+ * FAILED (fidelity re-audit CON-2). None while it is being verified, and none for a check time in
+ * the future: a clock or a seed ahead of the reader printed "verified in almost 10 years" (fidelity
+ * re-audit 3). A last-passed time in the future is left out the same way.
  */
 export function lastCheckPhrase(
-	account: Pick<CloudAccount, "status" | "testedAt">,
+	account: Pick<CloudAccount, "status" | "testedAt" | "passedAt">,
 	now: number = Date.now(),
-): "verified" | "failedAt" | "checkedAt" | null {
-	if (!account.testedAt) return null;
-	const at = new Date(account.testedAt).getTime();
-	if (!Number.isFinite(at) || at > now) return null;
-	if (account.status === "failed") return "failedAt";
-	if (account.status === "degraded") return "checkedAt";
-	if (account.status === "connected") return "verified";
-	return null;
+): LastCheckLine | null {
+	if (!pastTime(account.testedAt, now)) return null;
+	if (account.status === "connected") return { checked: "verified" };
+	if (account.status !== "failed" && account.status !== "degraded") return null;
+	if (!account.passedAt) return { checked: "checkedAt", passed: "neverPassed" };
+	return pastTime(account.passedAt, now) ? { checked: "checkedAt", passed: "lastPassed" } : { checked: "checkedAt" };
 }
 
 /** One cloud account's actions menu (connectors redesign A: Rename, Re-verify, Re-run setup, Disconnect). */
@@ -348,9 +366,15 @@ function AccountRow({
 		: null;
 	// Read against the browser's clock (the function's default `now`, as `rel` reads it), so only
 	// after hydration: the server and the first client render both leave the phrase out.
-	const checkedKey = hydrated ? lastCheckPhrase(account) : null;
-	const verified = checkedKey && account.testedAt ? t(`detail.${checkedKey}`, { when: rel(account.testedAt) }) : null;
-	const facts = [added, verified].filter((f): f is string => f !== null);
+	const line = hydrated ? lastCheckPhrase(account) : null;
+	const checked = line && account.testedAt ? t(`detail.${line.checked}`, { when: rel(account.testedAt) }) : null;
+	const passed =
+		line?.passed === "lastPassed" && account.passedAt
+			? t("detail.lastPassed", { when: rel(account.passedAt) })
+			: line?.passed === "neverPassed"
+				? t("detail.neverPassed")
+				: null;
+	const facts = [added, checked, passed].filter((f): f is string => f !== null);
 
 	return (
 		<div
