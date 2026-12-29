@@ -156,6 +156,25 @@ export function ConnectorPicker({ entries, rows, orgName, onPick, onRequestCloud
 	// A search reaches every kind; with nothing typed the optional kinds wait behind their line.
 	const shown = typing || showOptional ? search.results : search.results.filter((e) => !OPTIONAL_KINDS.has(e.kind));
 	const groups = groupResults(shown, (e) => e.kind);
+	const needCloud = (
+		<div className="flex items-center gap-3 rounded-sm px-2 py-2">
+			<span
+				aria-hidden
+				className="flex size-7 shrink-0 items-center justify-center rounded-sm border border-dashed border-border-strong text-text-tertiary"
+			>
+				<Plus className="size-3.5" />
+			</span>
+			<span className="min-w-0 flex-1">
+				<span className="block font-medium text-text-primary">{t("picker.needCloudTitle")}</span>
+				<span className="block truncate text-ui-sm text-text-secondary">{t("picker.needCloudList")}</span>
+			</span>
+			{onRequestCloud ? (
+				<Button variant="outline" size="sm" onClick={onRequestCloud}>
+					{t("picker.requestCloud")}
+				</Button>
+			) : null}
+		</div>
+	);
 
 	return (
 		<>
@@ -209,27 +228,14 @@ export function ConnectorPicker({ entries, rows, orgName, onPick, onRequestCloud
 									);
 								})}
 								{/* The clouds Alethia does not connect yet: the last row of Clouds (connectors redesign A). */}
-								{group === "clouds" && !typing ? (
-									<div className="flex items-center gap-3 rounded-sm px-2 py-2">
-										<span
-											aria-hidden
-											className="flex size-7 shrink-0 items-center justify-center rounded-sm border border-dashed border-border-strong text-text-tertiary"
-										>
-											<Plus className="size-3.5" />
-										</span>
-										<span className="min-w-0 flex-1">
-											<span className="block font-medium text-text-primary">{t("picker.needCloudTitle")}</span>
-											<span className="block truncate text-ui-sm text-text-secondary">{t("picker.needCloudList")}</span>
-										</span>
-										{onRequestCloud ? (
-											<Button variant="outline" size="sm" onClick={onRequestCloud}>
-												{t("picker.requestCloud")}
-											</Button>
-										) : null}
+								{group === "clouds" && !typing ? needCloud : null}
 									</div>
 								) : null}
 							</CommandGroup>
 						))}
+						{/* A search that finds no cloud (one Alethia does not connect, say) still offers the
+						    request, after whatever else it matched. */}
+						{typing && !groups.some((g) => g.group === "clouds") ? needCloud : null}
 						{/* The optional kinds wait behind one row at the end (connectors redesign A). */}
 						{hasOptional && !typing ? (
 							<button
