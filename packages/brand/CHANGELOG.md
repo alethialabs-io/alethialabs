@@ -1,5 +1,11 @@
 # @repo/brand
 
+## 0.7.7
+
+### Patch Changes
+
+- 6cd79ff: `brandFontVariables` is documented for the `<html>` element. On `<body>` the tokens resolve without the font variables, and the page falls back to the system font.
+
 ## 0.7.6
 
 ### Patch Changes
