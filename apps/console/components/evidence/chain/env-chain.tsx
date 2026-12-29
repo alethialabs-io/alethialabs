@@ -410,7 +410,7 @@ function sentenceKey(truth: Exclude<TruthKey, "appliedSigned" | "appliedUnsigned
 function TruthText({ title, why }: { title: string; why: string }) {
 	return (
 		<div className="mt-5">
-			<p className="max-w-[44ch] font-grotesk text-display-2xs font-medium leading-snug tracking-display text-text-primary">{title}</p>
+			<p className="max-w-[44ch] font-display text-display-2xs font-semibold leading-statement tracking-display text-text-primary">{title}</p>
 			<p className="mt-1.5 max-w-[72ch] text-ui-md leading-relaxed text-text-secondary">{why}</p>
 		</div>
 	);

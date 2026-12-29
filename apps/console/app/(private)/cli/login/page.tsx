@@ -483,7 +483,7 @@ export default function CliLoginPage() {
 				    ladder's 30px bottom. The rung is CONSUMED here rather than invented: #3806 added
 				    it to packages/brand/src/tokens.css's `@theme`, where it resolves today — four
 				    other console files already read it. */}
-				<h1 className="mt-2 font-grotesk text-display-xs font-semibold tracking-[-0.03em] text-text-primary">
+				<h1 className="mt-2 font-display text-display-xs font-semibold tracking-display text-text-primary">
 					{t("heading")}
 				</h1>
 			</div>
