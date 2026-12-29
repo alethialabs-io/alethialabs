@@ -59,6 +59,11 @@ export function LinkCopy({
 				<Button variant="ghost" size="icon-sm" aria-label={said ?? t("copyLink")} onClick={copy} data-state={state}>
 					{icon}
 				</Button>
+			) : variant === "text" ? (
+				<Button variant="ghost" size="sm" onClick={copy} data-state={state}>
+					{icon}
+					{said ?? t("copyLink")}
+				</Button>
 			) : (
 				<Button variant="outline" className="w-full" onClick={copy} data-state={state}>
 					{icon}

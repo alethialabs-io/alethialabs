@@ -437,6 +437,13 @@
   opacity: var(--cl-op);
   scale: 1;
 }
+/* A LINE tab's state is its underline, nothing else: the approved mockups draw no corner marks
+   around the active or hovered line tab, and the marks read as a box around it (2026-12-29 fidelity
+   audit JOB-15). Keyboard focus keeps them: they are part of the focus indicator. This has to live
+   here, unlayered, because a utility on the trigger cannot beat the rule above. */
+[data-slot="tabs-list"][data-variant="line"] > .vx-clamp:not(:focus-visible)::before {
+  opacity: 0;
+}
 /* Press tightens past the resting clamp — the one moment the marks bite. */
 .vx-clamp:active::before,
 .vx-bracket:active::before {
