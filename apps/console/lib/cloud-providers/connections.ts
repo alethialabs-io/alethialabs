@@ -20,6 +20,7 @@ import { probeHealth, type HealthStatus } from "@/lib/cloud-providers/health";
 import { deriveOidcProviderArn } from "@/lib/cloud-providers/session/alibaba";
 import { checkTrustBinding, TRUST_NOT_BOUND_ERROR } from "@/lib/cloud-providers/trust-binding";
 import { recordTrustSubject } from "@/lib/cloud-providers/trust-subject-record";
+import { lastPassedPatch } from "@/lib/cloud-providers/last-passed";
 import {
 	purgeCloudInventory,
 	syncCloudInventory,
@@ -336,6 +337,7 @@ async function verifyConnectionInline(
 			status: result.status, // connected | degraded | disconnected
 			last_error: lastError,
 			last_tested_at: new Date(),
+			...lastPassedPatch(result.status),
 			verified_account_id: result.accountId,
 			missing_permissions: result.missingPermissions,
 			updated_at: new Date(),
@@ -942,6 +944,7 @@ export async function disconnectIdentity(
 			status: "pending",
 			last_error: null,
 			last_tested_at: null,
+			last_passed_at: null,
 			credentials,
 			cached_resources: null,
 			cached_at: null,

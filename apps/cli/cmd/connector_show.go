@@ -196,6 +196,17 @@ func connectionCardRows(c *api.Connection, outFmt string) [][]string {
 	if c.CreatedAt != "" {
 		rows = append(rows, []string{"Connected", ui.Cell(outFmt, c.CreatedAt, ui.RelativeTime(c.CreatedAt))})
 	}
+	// A cloud account's verification times, as the console's Manage dialog says them: the last
+	// check, and when a check last passed — "never" for an account whose checks have all failed.
+	if c.CheckedAt != "" {
+		rows = append(rows, []string{"Last checked", ui.Cell(outFmt, c.CheckedAt, ui.RelativeTime(c.CheckedAt))})
+		switch {
+		case c.LastPassedAt != "":
+			rows = append(rows, []string{"Last passed", ui.Cell(outFmt, c.LastPassedAt, ui.RelativeTime(c.LastPassedAt))})
+		case c.State != "connected":
+			rows = append(rows, []string{"Last passed", "never"})
+		}
+	}
 	return append(rows, []string{"ID", c.ID})
 }
 

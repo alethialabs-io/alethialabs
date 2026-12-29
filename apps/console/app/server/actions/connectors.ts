@@ -98,6 +98,11 @@ export type CloudAccount = {
 	createdAt?: string;
 	/** When Alethia last verified the account (`last_tested_at`), whether that passed or failed. */
 	testedAt?: string;
+	/**
+	 * When a verification of the account last PASSED (`last_passed_at`, ISO 8601). Undefined when none
+	 * is on record. Unlike `testedAt`, a failing or degraded check never moves it.
+	 */
+	passedAt?: string;
 };
 
 /** The connect-form values a keyless account was set up with (see `CloudAccount.setup`). */
