@@ -160,7 +160,7 @@
   --gray-1100: oklch(0.108 0.008 255);
   --black:     oklch(0.09 0.006 255);
   --status-ok:       oklch(0.6 0.14 152);
-  --status-caution:  oklch(0.74 0.15 72);
+  --status-caution:  oklch(0.66 0.15 68);  /* a.css has 0.74; darkened so the dot clears 3:1 on white */
   --status-failed:   oklch(0.57 0.2 27);
   --status-failed-fg: oklch(0.5 0.19 27);
 }
