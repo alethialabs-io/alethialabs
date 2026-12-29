@@ -59,7 +59,7 @@ describe("the badge", () => {
 describe("the delivery facts", () => {
 	it("active: when it last delivered and since when it streams", () => {
 		// The clock time is the runtime's zone (`formatDate`), so only its minutes are pinned.
-		expect(deliveryFacts(dest(), NOW).fact).toMatch(/^Last delivered 2 minutes ago · streaming since 3 Dec 2026, \d\d:14$/);
+		expect(deliveryFacts(dest(), NOW).fact).toMatch(/^Last delivered 2 min ago · streaming since 3 Dec 2026, \d\d:14$/);
 	});
 
 	it("active and never sent: waiting for the first delivery, and nothing before the start is sent", () => {
@@ -80,8 +80,8 @@ describe("the delivery facts", () => {
 			NOW,
 		);
 		expect(fact).toContain("14 failed attempts since 5 Dec 2026");
-		expect(fact).toContain("retrying up to every 15 minutes, next attempt in 11 minutes");
-		expect(fact).toContain("last delivered about 1 hour ago");
+		expect(fact).toContain("retrying up to every 15 minutes, next attempt in 11 min");
+		expect(fact).toContain("last delivered 1 h ago");
 		expect(note).toBe("Events are kept and sent once it recovers. The owners were emailed when it started failing.");
 	});
 

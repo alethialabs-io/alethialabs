@@ -150,7 +150,7 @@ describe("the viewer's own row (R6 E-10)", () => {
 describe("a pending invitation (R6 E-13)", () => {
 	it("says when it was sent", () => {
 		render(tree(new QueryClient()));
-		expect(screen.getByText("invited by Ada Lovelace · 2 days ago")).toBeInTheDocument();
+		expect(screen.getByText("invited by Ada Lovelace · 2 Jan")).toBeInTheDocument();
 	});
 
 	it("can be sent again, at its role", async () => {
@@ -192,7 +192,7 @@ describe("the selection follows the rows on screen (R6 E-11)", () => {
 describe("an invitation's expiry", () => {
 	it("says when a live link expires, with no inline Resend", () => {
 		render(tree(new QueryClient()));
-		expect(screen.getByText("Link expires in 5 days")).toBeInTheDocument();
+		expect(screen.getByText("Link expires 9 Jan")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Resend invitation to new@example.test" })).toBeNull();
 	});
 
@@ -200,7 +200,7 @@ describe("an invitation's expiry", () => {
 		pageData = buildPage([GRACE, ADA, LINUS], "2026-01-03T00:00:00.000Z");
 		const user = userEvent.setup();
 		render(tree(new QueryClient()));
-		expect(screen.getByText("Link expired 1 day ago")).toBeInTheDocument();
+		expect(screen.getByText("Link expired yesterday")).toBeInTheDocument();
 		expect(screen.getByText("Expired")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Resend invitation to new@example.test" }));
 		await waitFor(() =>

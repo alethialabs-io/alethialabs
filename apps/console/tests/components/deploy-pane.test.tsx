@@ -227,7 +227,7 @@ describe("DeployPane", () => {
 
 		it("reads relative to now", () => {
 			render(<DeployPane status={base({ lastDeployAt: fiveMinutesAgo() })} />);
-			expect(screen.getByText("5 minutes ago")).toBeDefined();
+			expect(screen.getByText("5 min ago")).toBeDefined();
 		});
 
 		it("prefixes a failed deploy", () => {
@@ -236,7 +236,7 @@ describe("DeployPane", () => {
 					status={base({ lastDeployAt: fiveMinutesAgo(), lastDeployFailed: true })}
 				/>,
 			);
-			expect(screen.getByText("failed · 5 minutes ago")).toBeDefined();
+			expect(screen.getByText("failed · 5 min ago")).toBeDefined();
 		});
 
 		it("says never when nothing has deployed", () => {

@@ -11,7 +11,7 @@ import { useInfiniteScrollSentinel } from "@/lib/query/use-infinite-scroll";
 /** The part of a {@link KeysetList} the footer reads. */
 export type ListFooterState = Pick<
 	KeysetList<unknown>,
-	"rows" | "hasMore" | "loadingMore" | "loadMoreFailed" | "loadMore"
+	"rows" | "hasMore" | "pagesLoaded" | "loadingMore" | "loadMoreFailed" | "loadMore"
 >;
 
 /**
@@ -63,13 +63,18 @@ function usePrefersReducedData(): boolean {
  *   resting width, with the inline `[·]` mark — so the row the reader is looking at does not jump;
  * - **failed**: one line under the rows, "Couldn't load more · Try again". The loaded rows STAY: a
  *   failed later page is not a failed list (the Activity log's E-26 rule);
- * - **the end**: `END OF LIST`, in mono, once there are rows (an empty list is its empty state's
- *   job). Never a count — no "That's all N": a count of what loaded reads as a total, and the
- *   console carries no list counts (README → "Counts"). It is its own `data-slot="list-end"`, so
- *   "the footer has nothing left to do" still reads as no `list-footer`.
+ * - **the end**: `END OF LIST`, in mono — but only for a list that PAGED, i.e. once a second page
+ *   has loaded. It answers "did Load more reach the end?", which nobody asked of a list that fit on
+ *   its first page: under three connections, four approvals or six environments it was the loudest
+ *   text on the page, and none of the approved mockups draws it there (2026-12-29 fidelity audit,
+ *   CON-13 / ALR-9 / EVI-11 / APR-13). The Jobs mockup draws it after Load more, which is this rule.
+ *   Never on an empty list (that is its empty state's job), and never a count — no "That's all N":
+ *   a count of what loaded reads as a total, and the console carries no list counts (README →
+ *   "Counts"). It is its own `data-slot="list-end"`, so "the footer has nothing left to do" still
+ *   reads as no `list-footer`; a list that never paged renders nothing at all.
  */
 export function ListFooter({ list }: { list: ListFooterState }) {
-	const { rows, hasMore, loadingMore, loadMoreFailed, loadMore } = list;
+	const { rows, hasMore, pagesLoaded = 1, loadingMore, loadMoreFailed, loadMore } = list;
 	const t = useTranslations("shell.list");
 	const reducedData = usePrefersReducedData();
 	const sentinelRef = useInfiniteScrollSentinel({
@@ -100,7 +105,7 @@ export function ListFooter({ list }: { list: ListFooterState }) {
 	}
 
 	if (!hasMore) {
-		if (rows.length === 0) return null;
+		if (rows.length === 0 || pagesLoaded < 2) return null;
 		return (
 			<p
 				data-slot="list-end"

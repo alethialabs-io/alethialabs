@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The console's one hydration-safe relative time (#10220). Each shape is rendered on the "server",
-// the clock is moved across a date-fns boundary ("less than a minute ago" → "1 minute ago"), the
+// the clock is moved across a ladder boundary ("just now" → "1 min ago"), the
 // HTML is hydrated, and the test asserts React reported nothing and the relative text then arrived.
 
 import { act, type ReactElement } from "react";
@@ -13,7 +13,7 @@ import { RelativeTime, useRelativeTime } from "@/components/time/relative-time";
 
 /** When the server renders. */
 const SERVER_NOW = new Date("2026-12-27T08:00:00.000Z");
-/** Twenty seconds before the server render: "less than a minute ago" then, "1 minute ago" 40s later. */
+/** Twenty seconds before the server render: "just now" then, "1 min ago" 40s later. */
 const AT = new Date(SERVER_NOW.getTime() - 20_000).toISOString();
 
 /** A sentence with the time inside it. */
@@ -62,8 +62,8 @@ describe("RelativeTime (a time on its own)", () => {
 		expect(server.querySelector("time")?.lastElementChild?.textContent).toBe("");
 		expect(recoverable).toEqual([]);
 		const time = target.querySelector(`time[datetime="${AT}"]`);
-		// The sizer ("less than a minute ago", aria-hidden) and the text share one cell.
-		expect(time?.lastElementChild?.textContent).toBe("1 minute ago");
+		// The sizer ("59 min ago", aria-hidden) and the text share one cell.
+		expect(time?.lastElementChild?.textContent).toBe("1 min ago");
 	});
 
 	it("an unreadable instant is the em dash, not a thrown RangeError", () => {
@@ -78,8 +78,8 @@ describe("useRelativeTime (a time inside a sentence)", () => {
 		const { target, recoverable, serverHtml } = await hydrateAcrossBoundary(<Sentence />);
 		const server = document.createElement("div");
 		server.innerHTML = serverHtml;
-		expect(server.textContent).toBe("Requested 27 Dec 2026 by Dana");
+		expect(server.textContent).toBe("Requested 27 Dec by Dana");
 		expect(recoverable).toEqual([]);
-		expect(target.querySelector('[data-testid="sentence"]')?.textContent).toBe("Requested 1 minute ago by Dana");
+		expect(target.querySelector('[data-testid="sentence"]')?.textContent).toBe("Requested 1 min ago by Dana");
 	});
 });
