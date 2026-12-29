@@ -60,7 +60,11 @@ const buttonVariants = cva(
         default: "h-9 px-4 py-2 has-[>svg]:px-3",
         // Small controls take the tight reach so the marks stay proportionate.
         xs: "vx-clamp--tight h-6 gap-1 rounded-none px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 gap-1.5 rounded-none px-3 has-[>svg]:px-2.5",
+        // The approved mockups' `.btn.sm` is 13px (`--text-ui-md`), one rung under the default's 14px.
+        // Without its own size `sm` inherited the base `text-sm`, so a page of small buttons
+        // ("Use template", the session-length choices) read 14px beside 13px controls
+        // (fidelity re-audit 2026-12-29, R5).
+        sm: "h-8 gap-1.5 rounded-none px-3 text-ui-md has-[>svg]:px-2.5",
         lg: "h-10 rounded-none px-6 has-[>svg]:px-4",
         // Icon buttons clamp too: the marks sit outside the square, so nothing collides.
         icon: "size-9",

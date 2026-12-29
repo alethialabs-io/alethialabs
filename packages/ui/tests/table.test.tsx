@@ -138,7 +138,10 @@ describe("TableRow generates no table-layout box of its own (#6237)", () => {
 		const classes = table.className.split(/\s+/);
 		const cell = "[&_[data-slot=table-row]>:first-child]:before:";
 		expect(classes).toContain(`${cell}absolute`);
-		expect(classes).toContain(`${cell}inset-[calc(-1*var(--cl-gap))]`);
+		expect(classes).toContain(`${cell}inset-y-[calc(-1*var(--cl-gap))]`);
+		// Never past the row on x: that is scrollable overflow of the table's container (R3).
+		expect(classes).toContain(`${cell}inset-x-0`);
+		expect(classes.some((c) => c.includes(cell) && /inset-\[|scale:var/.test(c))).toBe(false);
 		expect(classes).toContain(`${cell}opacity-0`);
 		expect(classes.some((c) => c.startsWith(`${cell}[mask:`))).toBe(true);
 		expect(classes).toContain("[&_[data-slot=table-row]:hover>:first-child]:before:opacity-[var(--cl-op)]");
