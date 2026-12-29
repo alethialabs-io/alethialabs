@@ -1751,14 +1751,29 @@ async function startOrgSubscription(
  */
 export async function createAiSubscriptionIntent(
 	tier: PaidAiTier,
-	opts?: {
-		billingEmail?: string;
-		/** As `createSubscriptionIntent`'s: written to the customer before the mint (#7324). */
-		billingAddress?: OrderBillingAddressInput;
-		/** As `createSubscriptionIntent`'s: required of a consumer, before the mint. */
-		immediateStart?: ImmediateStartConsent;
-	},
-): Promise<SubscriptionIntent> {
+	opts?: AiSubscriptionIntentOpts,
+): Promise<SubscriptionIntent | { error: string }> {
+	try {
+		return await openAiSubscriptionIntent(tier, opts);
+	} catch (err) {
+		// The live subscription's currency could not be read, so nothing was minted: say so, in words —
+		// a thrown message never reaches the sheet in production.
+		if (err instanceof CurrencyLockUnreadableError) return intentRefusal(err.message);
+		throw err;
+	}
+}
+
+/** `createAiSubscriptionIntent`'s options. */
+interface AiSubscriptionIntentOpts {
+	billingEmail?: string;
+	/** As `createSubscriptionIntent`'s: written to the customer before the mint (#7324). */
+	billingAddress?: OrderBillingAddressInput;
+	/** As `createSubscriptionIntent`'s: required of a consumer, before the mint. */
+	immediateStart?: ImmediateStartConsent;
+}
+
+/** The body of `createAiSubscriptionIntent`; a currency-lock refusal it throws becomes the typed result. */
+async function openAiSubscriptionIntent(tier: PaidAiTier, opts?: AiSubscriptionIntentOpts): Promise<SubscriptionIntent> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
@@ -3963,11 +3978,25 @@ export interface CreditPackIntent {
  */
 export async function createCreditPackIntent(
 	packId: string,
-	opts?: {
-		/** A consumer's immediate-start request and acknowledgement — required of a consumer, before the invoice. */
-		immediateStart?: ImmediateStartConsent;
-	},
-): Promise<CreditPackIntent> {
+	opts?: CreditPackIntentOpts,
+): Promise<CreditPackIntent | { error: string }> {
+	try {
+		return await openCreditPackIntent(packId, opts);
+	} catch (err) {
+		// As `createAiSubscriptionIntent`: an unconfirmed currency is the buyer's sentence, not a throw.
+		if (err instanceof CurrencyLockUnreadableError) return intentRefusal(err.message);
+		throw err;
+	}
+}
+
+/** `createCreditPackIntent`'s options. */
+interface CreditPackIntentOpts {
+	/** A consumer's immediate-start request and acknowledgement — required of a consumer, before the invoice. */
+	immediateStart?: ImmediateStartConsent;
+}
+
+/** The body of `createCreditPackIntent`; a currency-lock refusal it throws becomes the typed result. */
+async function openCreditPackIntent(packId: string, opts?: CreditPackIntentOpts): Promise<CreditPackIntent> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).

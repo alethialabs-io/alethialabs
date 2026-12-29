@@ -132,6 +132,23 @@ describe("CreditPackDialog — the pack prices in the organization's billing cur
 	});
 });
 
+describe("CreditPackDialog — a refusal the server put in words", () => {
+	// The server refuses rather than guess when it could not confirm a live subscription's currency:
+	// the dialog shows that sentence, not the generic failure, and raises no payment form.
+	it("shows the server's sentence when the billing currency could not be confirmed", async () => {
+		const sentence =
+			"We could not confirm your current subscription's billing currency with Stripe just now, so nothing was started and nothing was charged. Try again in a few minutes.";
+		h.createCreditPackIntent.mockReset();
+		h.createCreditPackIntent.mockResolvedValue({ error: sentence });
+		render(<CreditPackDialog open onOpenChange={() => {}} />);
+		fireEvent.click(await screen.findByRole("button", { name: /5,000 credits/ }));
+
+		expect(await screen.findByText(sentence)).toBeInTheDocument();
+		expect(screen.queryByText(/Couldn't start the purchase/)).not.toBeInTheDocument();
+		expect(screen.queryByTestId("payment-element")).not.toBeInTheDocument();
+	});
+});
+
 describe("CreditPackDialog — a consumer's immediate-start consent", () => {
 	it("asks a consumer first, raises nothing until the box is ticked, then carries the consent", async () => {
 		h.getDeclaredPayer.mockResolvedValue(payer("consumer"));

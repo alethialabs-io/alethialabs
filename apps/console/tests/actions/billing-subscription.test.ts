@@ -6497,7 +6497,8 @@ describe("the charge currency follows a live subscription's, and refuses when it
 		} as never);
 		stripe.subscriptions.retrieve.mockRejectedValue(stripeError("rate_limit", 429));
 
-		await expect(createAiSubscriptionIntent("ai_plus")).rejects.toThrow(UNCONFIRMED);
+		// A typed result, not a throw: production hides a thrown message, so the sheet could not say it.
+		await expect(createAiSubscriptionIntent("ai_plus")).resolves.toEqual({ error: expect.stringMatching(UNCONFIRMED) });
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 	});
 
@@ -6512,7 +6513,7 @@ describe("the charge currency follows a live subscription's, and refuses when it
 		} as never);
 		stripe.subscriptions.retrieve.mockRejectedValue(new Error("socket hang up"));
 
-		await expect(createCreditPackIntent("m")).rejects.toThrow(UNCONFIRMED);
+		await expect(createCreditPackIntent("m")).resolves.toEqual({ error: expect.stringMatching(UNCONFIRMED) });
 		expect(stripe.invoices.create).not.toHaveBeenCalled();
 		expect(stripe.invoiceItems.create).not.toHaveBeenCalled();
 	});

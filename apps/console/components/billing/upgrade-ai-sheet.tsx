@@ -222,6 +222,11 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 				...(immediateStart ? { immediateStart } : {}),
 			});
 			if (!alive) return;
+			// A refusal the server put in words (the currency could not be confirmed): shown as it is.
+			if ("error" in intent) {
+				setError(intent.error);
+				return;
+			}
 			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 			setCurrency(intent.currency);

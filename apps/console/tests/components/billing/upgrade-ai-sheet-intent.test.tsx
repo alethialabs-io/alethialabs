@@ -172,6 +172,21 @@ describe("UpgradeAiSheet — the subscription intent", () => {
 		expect(screen.queryByRole("button", { name: /EUR|USD/ })).toBeNull();
 	});
 
+	// The server answers in words when it could not confirm a live subscription's currency (it refuses
+	// rather than guess): the sheet shows that sentence, not the generic failure, and no payment form.
+	it("shows the server's sentence when the billing currency could not be confirmed", async () => {
+		const sentence =
+			"We could not confirm your current subscription's billing currency with Stripe just now, so nothing was started and nothing was charged. Try again in a few minutes.";
+		h.createAiSubscriptionIntent.mockResolvedValueOnce({ error: sentence });
+
+		render(<UpgradeAiSheet open onOpenChange={() => {}} />);
+		await chooseAndDeclare();
+
+		expect(await screen.findByText(sentence)).toBeTruthy();
+		expect(screen.queryByText(/Couldn't start the purchase/)).toBeNull();
+		expect(screen.queryByText(/pay with/)).toBeNull();
+	});
+
 	it("prices the tiers in USD for an organization outside the EU", async () => {
 		h.salesOpen.mockResolvedValue({ open: true, currency: "usd", currencyLocked: false });
 		render(<UpgradeAiSheet open onOpenChange={() => {}} />);

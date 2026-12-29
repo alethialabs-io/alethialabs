@@ -208,6 +208,11 @@ export function CreditPackDialog({
 				next.id,
 				immediateStart ? { immediateStart } : undefined,
 			);
+			// A refusal the server put in words (the currency could not be confirmed): shown as it is.
+			if ("error" in intent) {
+				setError(intent.error);
+				return;
+			}
 			setQuote(intent.quote);
 			setClientSecret(intent.clientSecret);
 		} catch (e) {
