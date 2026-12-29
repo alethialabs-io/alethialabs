@@ -21,7 +21,7 @@
 		"body": "Няма да се присъедините към {org}. Ако е било грешка, {inviter} може да Ви покани отново."
 	},
 	"title": "Поканени сте в {org}",
-	"sub": "<b>{inviter}</b> Ви покани като {role}. Ще се присъедините като <b>{email}</b>.",
+	"sub": "<b>{inviter}</b> Ви покани с {role, select, owner {роля Owner} admin {роля Admin} operator {роля Operator} viewer {роля Viewer} other {роля {roleName}}}. Ще се присъедините като <b>{email}</b>.",
 	"decline": "Откажете",
 	"accept": "Приемете поканата",
 	"wrong": {

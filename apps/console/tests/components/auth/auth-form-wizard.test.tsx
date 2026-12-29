@@ -157,7 +157,7 @@ describe("browser Back moves between steps", () => {
 
 		await browserBack();
 		await onEmail();
-		expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com");
+		expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com");
 
 		continueWithEmail();
 		await onCode();
@@ -170,7 +170,7 @@ describe("browser Back moves between steps", () => {
 		await browserBack();
 		await onEmail();
 
-		fireEvent.change(screen.getByLabelText("Work email"), { target: { value: "grace@example.com" } });
+		fireEvent.change(screen.getByLabelText("Email"), { target: { value: "grace@example.com" } });
 		continueWithEmail();
 
 		await waitFor(() => expect(h.sendVerificationOtp).toHaveBeenCalledTimes(2));
@@ -343,7 +343,7 @@ describe("the address never rides in the URL between the auth pages", () => {
 		render(<AuthForm mode="login" />);
 		await booted();
 		await onEmail();
-		expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com");
+		expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com");
 		await waitFor(() => expect(window.location.search).not.toContain("example.com"));
 		expect(urlStep()).toBe("email");
 		expect(new URLSearchParams(window.location.search).get("next")).toBe("/acme");
@@ -372,7 +372,7 @@ describe("the address never rides in the URL between the auth pages", () => {
 		await booted();
 
 		await screen.findByRole("heading", { name: "Sign up with email" });
-		expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com");
+		expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com");
 		expect(urlStep()).toBe("email");
 		expect(window.location.search).not.toContain("example.com");
 	});
@@ -383,7 +383,7 @@ describe("the address never rides in the URL between the auth pages", () => {
 		render(<AuthForm mode="signup" />);
 		await booted();
 		await screen.findByRole("heading", { name: "Sign up with email" });
-		expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com");
+		expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com");
 	});
 
 	it("a verified sign-in forgets the hand-off", async () => {

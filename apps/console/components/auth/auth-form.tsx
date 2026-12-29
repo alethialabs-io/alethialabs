@@ -532,7 +532,10 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 			? {
 					eyebrow: t("login.eyebrow"),
 					title: t("login.title"),
-					sub: t("login.sub"),
+					// No sub-line on /login (first-run design 2026-12-29, sign-in Δ1): the one it had,
+					// "Your clusters are where you left them.", was said to every visitor, including one
+					// who has never had a cluster.
+					sub: null,
 					emailEyebrow: t("login.emailEyebrow"),
 					emailTitle: t("login.emailTitle"),
 					verifyCta: t("login.verifyCta"),
@@ -1438,9 +1441,11 @@ export function AuthForm({ mode, passkeys: passkeysOffered = false }: AuthFormPr
 				<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 					{copy.title}
 				</h1>
-				<p className="text-ui-lg leading-[1.55] text-text-secondary">
-					{copy.sub}
-				</p>
+				{copy.sub ? (
+					<p className="text-ui-lg leading-[1.55] text-text-secondary">
+						{copy.sub}
+					</p>
+				) : null}
 			</div>
 
 			<div className="space-y-[9px]">
