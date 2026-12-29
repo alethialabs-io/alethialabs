@@ -39,7 +39,8 @@
 		"actions": {
 			"createProject": "Create a project",
 			"connectCloudAccount": "Connect a cloud account",
-			"inviteMember": "Invite an organization member"
+			"inviteMember": "Invite an organization member",
+			"setupGuide": "Setup guide"
 		}
 	},
 	"profile": {

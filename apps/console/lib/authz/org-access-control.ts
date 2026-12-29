@@ -66,6 +66,20 @@ export function membershipMayManageTeams(storedRole: string, action: TeamAction)
 	});
 }
 
+/**
+ * Whether a stored membership role may send an invitation, decided the way the organization plugin
+ * decides it for its own invite endpoint (`invitation: ["create"]`), with the same split as
+ * {@link membershipMayManageTeams}: owners and admins may; operators and viewers may not. The
+ * invite route also needs the plan's entitlement and an ACTIVE member row; this answers the role
+ * half only.
+ */
+export function membershipMayInvite(storedRole: string): boolean {
+	return storedRole.split(",").some((part) => {
+		const role = toOrgRole(part);
+		return role !== null && orgRoles[role].authorize({ invitation: ["create"] }).success;
+	});
+}
+
 /** A change to a team's roster: putting a member on it, or taking one off. */
 export type TeamRosterChange = "add" | "remove";
 
