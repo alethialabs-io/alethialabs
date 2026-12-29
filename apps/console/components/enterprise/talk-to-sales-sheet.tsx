@@ -67,7 +67,7 @@ function Header({ titleId, orgName, onClose }: { titleId: string; orgName: strin
 				<SheetDescription className="text-ui-sm text-text-secondary">{ENTERPRISE.sheetBody}</SheetDescription>
 				{orgName ? (
 					<span className="inline-flex w-fit items-center gap-1.5 rounded-sm border border-border px-2 py-0.5 text-ui-sm text-text-primary">
-						<span className="font-mono text-ui-2xs uppercase tracking-[0.1em] text-text-tertiary">{ENTERPRISE.sheetFor}</span>
+						<span className="vx-label text-text-tertiary">{ENTERPRISE.sheetFor}</span>
 						{orgName}
 					</span>
 				) : null}

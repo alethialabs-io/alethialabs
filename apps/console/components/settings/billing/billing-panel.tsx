@@ -340,7 +340,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 											label={tState(state)}
 										/>
 										{isEntitled && (
-											<span className="font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary">
+											<span className="vx-label text-text-secondary">
 												{t("monthly")}
 											</span>
 										)}

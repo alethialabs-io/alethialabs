@@ -125,7 +125,7 @@ interface StatusBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 	status: string;
 	/** Override the auto-resolved tier when a status needs a specific look. */
 	tier?: StatusTier;
-	/** Custom label; defaults to the status string (rendered uppercase). */
+	/** Custom label; defaults to the status string (its case is the app's stylesheet's). */
 	label?: React.ReactNode;
 	/** Hide the text label and render only the dot. */
 	showLabel?: boolean;
@@ -158,7 +158,10 @@ export function StatusBadge({
 			{...props}
 		>
 			<span className="vx-status__dot" />
-			{showLabel && <span>{label ?? status}</span>}
+			{/* `data-status-label="raw"` marks a label that is the status string itself (often an
+			    enum such as FAILED). An app that sets status in sentence case styles it from this
+			    (the console: lowercased, first letter capital) without the DOM text changing. */}
+			{showLabel && <span data-status-label={label === undefined ? "raw" : undefined}>{label ?? status}</span>}
 		</span>
 	);
 }

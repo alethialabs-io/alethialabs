@@ -121,7 +121,7 @@ export function ReviewChanges({
 									<span className="text-muted-foreground">{def.label}</span>
 									{name ? ` ${name}` : null}
 								</span>
-								<span className="shrink-0 font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+								<span className="vx-label shrink-0 text-muted-foreground">
 									{OP[head.op].word}
 								</span>
 								{head.op !== "modified" && (
@@ -222,7 +222,7 @@ function SavedInReview({ saved }: { saved: readonly PendingChange[] }) {
 	if (saved.length === 0) return null;
 	return (
 		<div>
-			<p className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+			<p className="vx-label text-muted-foreground">
 				Saved in this review
 			</p>
 			<ul className="mt-1 space-y-1" aria-label="Changes saved in this review">
@@ -236,7 +236,7 @@ function SavedInReview({ saved }: { saved: readonly PendingChange[] }) {
 							{NODE_REGISTRY[change.kind].label}
 							{ownName(change) ? ` ${ownName(change)}` : null}
 						</span>
-						<span className="shrink-0 font-mono text-ui-2xs uppercase tracking-wide">
+						<span className="vx-label shrink-0">
 							{OP[change.op].word}
 						</span>
 					</li>

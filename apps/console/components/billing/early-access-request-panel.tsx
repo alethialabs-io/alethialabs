@@ -230,7 +230,7 @@ function RequestForm() {
 					<fieldset className="space-y-1.5" disabled={busy}>
 						<legend className="flex items-center gap-1.5 text-ui-md font-medium text-text-primary">
 							{t("plan")}
-							<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
+							<span className="vx-label text-text-tertiary">
 								{t("required")}
 							</span>
 						</legend>
@@ -263,7 +263,7 @@ function RequestForm() {
 					<div className="space-y-1.5">
 						<Label htmlFor={vatFieldId} className={fieldLabelClass}>
 							{t("vatNumber")}
-							<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
+							<span className="vx-label text-text-tertiary">
 								{t("required")}
 							</span>
 						</Label>

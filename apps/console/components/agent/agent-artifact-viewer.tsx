@@ -99,7 +99,7 @@ export function AgentArtifactViewer({
 				>
 					{artifact.name}
 				</div>
-				<span className="flex-none font-mono text-ui-2xs uppercase text-muted-foreground">
+				<span className="vx-label flex-none text-muted-foreground">
 					{artifact.kind} · {tg("widgets", { count: widgets.length })}
 				</span>
 
@@ -147,7 +147,7 @@ export function AgentArtifactViewer({
 							</Button>
 						</>
 					) : (
-						<span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+						<span className="vx-label text-muted-foreground">
 							{tg("shared")}
 						</span>
 					)}
@@ -181,7 +181,7 @@ export function AgentArtifactViewer({
 									<div className="flex h-7 flex-none items-center border-b border-border px-2">
 										<span
 											title={w.title}
-											className="min-w-0 flex-1 truncate font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground"
+											className="vx-label min-w-0 flex-1 truncate text-muted-foreground"
 										>
 											{w.title}
 										</span>

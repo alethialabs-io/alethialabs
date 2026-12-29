@@ -80,7 +80,7 @@ function PeopleList({
 							<span className="min-w-0 truncate text-text-primary">
 								{p.name ?? p.email}
 								{previous && !previous.has(p.userId) ? (
-									<span className="ml-2 font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">{t("new")}</span>
+									<span className="vx-label ml-2 text-text-secondary">{t("new")}</span>
 								) : null}
 							</span>
 							<span className="shrink-0 truncate font-mono text-ui-xs text-text-secondary">{p.email}</span>
