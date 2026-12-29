@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
-import { failureHeadline } from "@/components/jobs/job-failure-summary";
+import { failedRunFacts } from "@/lib/approvals/failed-run";
 import type { ApprovalDetail } from "@/lib/queries/approvals";
 import { personInSentence } from "./approval-person";
 import { useDisplayZone } from "@/components/time/relative-time";
@@ -47,20 +47,6 @@ function Step({ name, children, failed = false, first = false }: { name: string;
 /** A secondary line inside a cell. */
 function Sub({ children }: { children: ReactNode }) {
 	return <p className="text-ui-sm text-text-secondary">{children}</p>;
-}
-
-/** A refusal before apply: the verifier stopped it, or the runner says nothing was applied. */
-const NOTHING_APPLIED = /^\s*verify:|nothing was applied|before apply/i;
-
-/**
- * What the strip says about a run that failed (the approved mockup's failed state, re-audit 3): a short
- * reason for the Run cell — the verdict's own plain-words headline, never the raw error, which stays in
- * the job log the cell links to — and whether the After cell may say nothing was left half-applied.
- * That is said only when the error shows the run stopped before applying; an apply that failed part
- * way leaves what it made, and the strip must not say otherwise.
- */
-export function failedRunFacts(error: string | null): { reason: string | null; nothingApplied: boolean } {
-	return { reason: failureHeadline([], error, null), nothingApplied: error !== null && NOTHING_APPLIED.test(error) };
 }
 
 /** The four-step strip for a plan approval that no longer waits. */

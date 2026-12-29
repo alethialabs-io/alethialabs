@@ -28,7 +28,8 @@ import { MANAGE_DENIED_REASON } from "@/components/errors/manage-gate";
 import { RegionRefusal } from "@/components/errors/region-refusal";
 import { JOB_TYPES, useSecondsClock } from "@/components/jobs/columns";
 import { EngineVersion } from "@/components/jobs/engine-version";
-import { failureHeadline, JobFailureSummary } from "@/components/jobs/job-failure-summary";
+import { JobFailureSummary } from "@/components/jobs/job-failure-summary";
+import { failureHeadline } from "@/lib/jobs/failure-headline";
 import { type JobsT, jobTypeLabel } from "@/components/jobs/jobs-facets";
 // `FactList`/`Fact` are the console's ONE label-and-value list (their promotion to `@repo/ui` is
 // #3628's decision, not this file's).

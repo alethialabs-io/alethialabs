@@ -5,7 +5,7 @@
 // the identifier exactly as written, where the old capitalisation printed "Aws_iam_role_policy…".
 
 import { describe, expect, it } from "vitest";
-import { failureHeadline, startsWithIdentifier } from "@/components/jobs/job-failure-summary";
+import { failureHeadline, startsWithIdentifier } from "@/lib/jobs/failure-headline";
 
 describe("failureHeadline", () => {
 	it("keeps a resource address that opens a verifier refusal exactly as written", () => {

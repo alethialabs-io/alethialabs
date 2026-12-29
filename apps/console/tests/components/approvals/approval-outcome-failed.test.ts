@@ -5,7 +5,7 @@
 // After cell says no receipt, never the raw verifier error that overflowed and clipped its cell.
 
 import { describe, expect, it } from "vitest";
-import { failedRunFacts } from "@/components/approvals/approval-outcome";
+import { failedRunFacts } from "@/lib/approvals/failed-run";
 
 const VERIFY =
 	'verify: LEASTPRIV-001 failed: aws_iam_role_policy.ci_deployer grants Action "*" on Resource "*" to the CI deployer role. Checks are fail-closed, so nothing was applied.';
