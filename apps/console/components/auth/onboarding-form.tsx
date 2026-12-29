@@ -264,6 +264,9 @@ export function OnboardingForm({ org, viewerId, terms, destination }: Onboarding
 							{errors.slug.message}{" "}
 							<button
 								type="button"
+								// Keeps focus in the field: its blur would re-validate and take this button away
+								// between the press and the click.
+								onMouseDown={(e) => e.preventDefault()}
 								onClick={() => takeSuggestion(suggestion.free)}
 								className="font-medium text-text-primary underline underline-offset-4"
 							>

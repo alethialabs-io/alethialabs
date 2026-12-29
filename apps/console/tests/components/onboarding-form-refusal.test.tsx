@@ -68,6 +68,8 @@ function createButton() {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	// Reset, not only cleared: a queued `mockResolvedValueOnce` must not leak into the next test.
+	finishOnboarding.mockReset();
 	sessionStorage.clear();
 	suggestOrgSlug.mockResolvedValue({ taken: false, suggestion: null });
 });
@@ -107,8 +109,8 @@ describe("OnboardingForm — the one question", () => {
 		await user.clear(screen.getByRole("textbox", { name: "Name your organization" }));
 		await user.click(createButton());
 
-		const alert = await screen.findByRole("alert");
-		expect(alert).toHaveTextContent("Give it a name. You can change it later.");
+		// The address follows the name, so an empty name is an empty address too: both say so.
+		expect(await screen.findByText("Give it a name. You can change it later.")).toHaveAttribute("role", "alert");
 		expect(finishOnboarding).not.toHaveBeenCalled();
 	});
 });
