@@ -129,14 +129,16 @@
 .vx-status [data-status-label="raw"] { text-transform: lowercase; }
 .vx-status [data-status-label="raw"]::first-letter { text-transform: uppercase; }
 
-/* ── A · Graphite, part 3 (DRAFT — awaiting the founder): colour where it means something ──────────
-   directions/a.css draws three things on top of the type, and the founder's ruling said
-   "black/white", so this block is held apart and can be deleted whole:
+/* ── A · Graphite, part 3 (DRAFT): colour only where it means a state ──────────────────────────
+   The founder's ruling (2026-12-29): "not against colors, just no primary colors". So this block
+   takes two things from directions/a.css and nothing else:
      1. cool graphite neutrals — the same lightness ramp, tinted to hue 255 at chroma ≤ 0.012
         (pure white stays pure white), so every contrast ratio stays where it was;
-     2. status with hue — failed red, caution amber, ok green — on the dot and the failed label;
-     3. cobalt for focus rings, links and "live" only. The primary stays ink.
-   Stripe's iframe reads @repo/brand/ramp-srgb, which still holds the zero-chroma ramp. */
+     2. status with hue — failed red, caution amber, ok green — on the StatusBadge dot, and the
+        failed label in red.
+   No accent: links, the focus ring, the live dot and every button stay ink, as before. Stripe's
+   iframe reads @repo/brand/ramp-srgb, which still holds the zero-chroma ramp. Deleting this block
+   reverts all of it. */
 :root {
   --gray-0:    oklch(1 0 0);
   --gray-25:   oklch(0.992 0.003 255);
@@ -158,27 +160,15 @@
   --gray-1100: oklch(0.108 0.008 255);
   --black:     oklch(0.09 0.006 255);
   --status-ok:       oklch(0.6 0.14 152);
-  --status-ok-fg:    oklch(0.44 0.1 152);
   --status-caution:  oklch(0.74 0.15 72);
-  --status-caution-fg: oklch(0.49 0.11 62);
   --status-failed:   oklch(0.57 0.2 27);
   --status-failed-fg: oklch(0.5 0.19 27);
-  --cobalt:          oklch(0.53 0.17 258);
-  --cobalt-text:     oklch(0.5 0.17 258);
-  --ring:            var(--cobalt);
-  --sidebar-ring:    var(--cobalt);
 }
 .dark {
   --status-ok:       oklch(0.74 0.15 152);
-  --status-ok-fg:    oklch(0.8 0.13 152);
   --status-caution:  oklch(0.8 0.14 78);
-  --status-caution-fg: oklch(0.84 0.12 80);
   --status-failed:   oklch(0.67 0.19 25);
   --status-failed-fg: oklch(0.76 0.15 25);
-  --cobalt:          oklch(0.72 0.14 258);
-  --cobalt-text:     oklch(0.76 0.12 258);
-  --ring:            var(--cobalt);
-  --sidebar-ring:    var(--cobalt);
 }
 .vx-status--active .vx-status__dot { background: var(--status-ok); }
 .vx-status--caution .vx-status__dot {
@@ -187,8 +177,6 @@
 }
 .vx-status--failed { color: var(--status-failed-fg); }
 .vx-status--failed .vx-status__dot { background: var(--status-failed); }
-.vx-status--live .vx-status__dot { background: var(--cobalt); }
-.vx-prose a, [data-slot="button"][data-variant="link"] { color: var(--cobalt-text); }
 
 /* The body rung. Every approved mockup sets `body { font-size: var(--text-ui-md) }` (13px); the
    console set nothing, so any text without its own size class inherited the browser's 16px — a
