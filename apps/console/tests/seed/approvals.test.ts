@@ -14,6 +14,7 @@
 
 import { getTableName, type Table } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { agentAppFor } from "@/lib/agents/catalog";
 import { changeDigest } from "@/lib/approvals/access-change/change";
 import type { Db } from "@/lib/db";
 import { seedApprovals } from "@/lib/seed/approvals";
@@ -101,17 +102,23 @@ describe("the demo seed's approvals", () => {
 		expect(byId.get(id("approval:prod-read-replica"))?.environment_id).toBe(id("project:payments-api/env/production"));
 	});
 
-	it("asks through an agent, the CLI and a service token, and decides four", async () => {
+	it("asks through an agent, the CLI and a service token, and decides five", async () => {
 		const { rows, id, updated } = await run();
 		const approvals = rows("apply_approvals");
 		expect(new Set(approvals.map((a) => a.requester_credential))).toEqual(new Set(["agent_oauth", "cli_session", "service_token"]));
-		expect(approvals.map((a) => a.status).filter(Boolean).sort()).toEqual(["consumed", "consumed", "expired", "rejected"]);
+		// Every agent that asks is one the agent catalogue knows, so Approvals draws its mark.
+		const agents = approvals.filter((a) => a.requester_credential === "agent_oauth").map((a) => String(a.requester_credential_ref));
+		expect(new Set(agents.map((ref) => agentAppFor(ref)?.slug))).toEqual(new Set(["claude-code", "cursor"]));
+		expect(approvals.map((a) => a.status).filter(Boolean).sort()).toEqual(["consumed", "consumed", "consumed", "expired", "rejected"]);
 		expect(approvals.find((a) => a.status === "rejected")?.decision_reason).toEqual(expect.any(String));
-		// Both consumed approvals are bound to the deploy that used them, so Evidence's Approved link names them.
+		// Every consumed approval is bound to the deploy that used them, so Evidence's Approved link and
+		// the Jobs page name them — including the one whose run a check stopped.
 		expect(updated).toEqual([
 			{ table: "jobs", values: { approval_id: id("approval:staging-deploy-used") } },
 			{ table: "jobs", values: { approval_id: id("approval:prod-deploy-used") } },
+			{ table: "jobs", values: { approval_id: id("approval:staging-deploy-stopped") } },
 		]);
+		expect(approvals.find((a) => a.id === id("approval:staging-deploy-stopped"))?.consumed_job_id).toBe(id("job:payments-api/staging/deploy-stopped"));
 		expect(rows("org_agent_policy")[0]).toMatchObject({ require_different_approver: true, approval_ttl_minutes: 1440 });
 	});
 

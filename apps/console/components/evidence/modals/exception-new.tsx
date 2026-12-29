@@ -3,25 +3,27 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // "Deploy with an exception" (S2, MODALS.md): the Exception window's `new` step, from an attempt that
-// stopped on failed checks. Four sections, each answering one question — what is excepted, why it is
-// acceptable, how long, and what happens — and one primary action that states the exact end.
+// stopped on failed checks, as the approved mockup draws it — one callout naming what failed and
+// where, why it is acceptable, "Ends after", the Owner, and what happens as a numbered list; one
+// primary action. Every check that failed is excepted: the deploy re-runs the same plan, and a check
+// left out would stop it again.
 //
-// The length is a preset (24 hours, 3 days, 7 days; only the ones within the organization's maximum)
-// or an exact end. The form previews the server's rule (`resolveExceptionEnd`) so the button can say
-// when it ends; the server decides again, so a stale tab or a crafted request cannot outrun the cap.
-// What happens is said as it is: a console deploy waits for no approval, so none is promised.
+// The length is a preset (24 hours, 3 days, 7 days; only the ones within the organization's maximum);
+// an exact end is offered only when the maximum leaves no preset. The form previews the server's rule
+// (`resolveExceptionEnd`) so the help can say when it ends; the server decides again, so a stale tab
+// or a crafted request cannot outrun the cap. What happens is said as it is: a console deploy waits
+// for no approval, so none is promised.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
-import { Checkbox } from "@repo/ui/checkbox";
 import { Input } from "@repo/ui/input";
 import { SegmentedControl } from "@repo/ui/segmented-control";
 import { Textarea } from "@repo/ui/textarea";
 import { cn } from "@repo/ui/utils";
 import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { deployWithExceptionAction } from "@/app/server/actions/evidence-exceptions";
@@ -41,9 +43,10 @@ import {
 	EvidenceDialogBody,
 	EvidenceDialogFooter,
 	EvidenceDialogHeader,
-	GROUP_LABEL,
 	useCheckName,
 } from "./evidence-dialog";
+import { digestShort } from "../chain/env-chain";
+import { Callout, FIELD_LABEL, OwnerField, sentenceCase } from "./exception-parts";
 import { isStopVerdict } from "../evidence-derive";
 import { WindowEmpty } from "./window-states";
 
@@ -146,13 +149,14 @@ export function ExceptionNew({
 	const capLabel = capHours % 24 === 0 ? t("capDays", { count: capHours / 24 }) : t("capHours", { count: capHours });
 	const errors = form.formState.errors;
 
+	const digest = attempt.planSha ?? null;
+	const failedNames = [...new Set(failing.map((c) => checkName(c.id, c.title)))].join(", ");
+	const stoppedAt = formatRecentDate(attempt.evaluatedAt, "datetime", undefined, zone, locale);
+	const mono = (chunks: ReactNode) => <code className="font-mono text-ui-sm text-text-primary">{chunks}</code>;
+
 	return (
 		<EvidenceDialog onClose={onClose}>
-			<EvidenceDialogHeader
-				provider={row.provider}
-				title={t("title")}
-				scope={scope}
-			/>
+			<EvidenceDialogHeader provider={row.provider} title={t("title")} scope={t("scopeStopped", { scope, when: stoppedAt })} />
 			<form
 				className="flex min-h-0 flex-1 flex-col"
 				noValidate
@@ -166,62 +170,27 @@ export function ExceptionNew({
 					});
 				})}
 			>
-				<EvidenceDialogBody>
-					{/* 1 — What you are excepting: each failing check, as one bordered row. */}
-					<fieldset>
-						<legend className={GROUP_LABEL}>{t("whatLabel")}</legend>
-						<Controller
-							control={form.control}
-							name="controls"
-							render={({ field }) => (
-								<ul className="divide-y divide-border rounded-md border border-border">
-									{failing.map((c) => {
-										const finding = c.findings?.[0];
-										const checked = field.value.includes(c.id);
-										const boxId = `${reasonId}-${c.id}`;
-										return (
-											<li key={c.id} className="flex items-start gap-3 px-4 py-3">
-												<Checkbox
-													id={boxId}
-													className="mt-0.5"
-													checked={checked}
-													disabled={failing.length === 1}
-													onCheckedChange={(next) =>
-														field.onChange(next ? [...field.value, c.id] : field.value.filter((id) => id !== c.id))
-													}
-												/>
-												<label htmlFor={boxId} className="min-w-0 flex-1">
-													<span className="block text-ui-md text-text-primary">
-														{checkName(c.id, c.title)} <span className="font-mono text-ui-sm text-text-tertiary">{c.id}</span>
-													</span>
-													{finding ? (
-														<span className="mt-0.5 block text-ui-sm text-text-secondary">
-															{finding.message}
-															<code title={finding.address} className="ml-1 font-mono">
-																{finding.address}
-															</code>
-														</span>
-													) : null}
-												</label>
-											</li>
-										);
-									})}
-								</ul>
-							)}
-						/>
-						{errors.controls ? <p className="mt-1.5 text-ui-sm text-destructive">{t("controlsRequired")}</p> : null}
-					</fieldset>
+				<EvidenceDialogBody className="space-y-5">
+					{/* What failed, and where: every failing check is excepted. */}
+					<Callout tier="failed" title={t("failedTitle", { check: failedNames })}>
+						{failing.map((c) => {
+							const finding = c.findings?.[0];
+							return (
+								<span key={c.id} className="block">
+									{finding
+										? t.rich("failedFinding", { finding: sentenceCase(finding.message, locale), address: finding.address, mono })
+										: null}{" "}
+									{t.rich("failedControl", { id: c.id, mono })}
+								</span>
+							);
+						})}
+					</Callout>
 
-					{/* 2 — Why it is acceptable. */}
+					{/* Why it is acceptable. */}
 					<div className="space-y-1.5">
-						<div className="flex items-baseline justify-between gap-3">
-							<label htmlFor={reasonId} className={GROUP_LABEL}>
-								{t("whyLabel")}
-							</label>
-							<span className="text-ui-sm tabular-nums text-text-tertiary" aria-hidden>
-								{reason.trim().length}/{EXCEPTION_REASON_MAX}
-							</span>
-						</div>
+						<label htmlFor={reasonId} className={FIELD_LABEL}>
+							{t("whyLabel")}
+						</label>
 						<Textarea
 							id={reasonId}
 							rows={3}
@@ -231,14 +200,14 @@ export function ExceptionNew({
 							aria-describedby={reasonHelpId}
 							{...form.register("reason")}
 						/>
-						<p id={reasonHelpId} className={cn("text-ui-sm", errors.reason ? "text-destructive" : "text-text-secondary")}>
-							{errors.reason?.message ?? t("whyHelp")}
+						<p id={reasonHelpId} className={cn("text-ui-xs", errors.reason ? "text-destructive" : "text-text-tertiary")}>
+							{errors.reason?.message ?? t("whyHelp", { count: reason.trim().length, max: EXCEPTION_REASON_MAX })}
 						</p>
 					</div>
 
-					{/* 3 — How long: a preset or an exact end, within the organization's maximum. */}
-					<div className="space-y-2" role="group" aria-labelledby={lengthLabelId}>
-						<p id={lengthLabelId} className={GROUP_LABEL}>
+					{/* Ends after: a preset within the organization's maximum. */}
+					<div className="space-y-1.5" role="group" aria-labelledby={lengthLabelId}>
+						<p id={lengthLabelId} className={FIELD_LABEL}>
 							{t("howLongLabel")}
 						</p>
 						<Controller
@@ -246,18 +215,15 @@ export function ExceptionNew({
 							name="length"
 							render={({ field }) => (
 								<SegmentedControl
+									className="self-start"
 									label={t("howLongLabel")}
 									value={field.value}
-									onChange={(v) => {
-										field.onChange(v);
-										if (v === "custom" && !form.getValues("customEnd")) {
-											form.setValue("customEnd", localInputValue(now + 48 * 3_600_000));
-										}
-									}}
-									options={[
-										...presets.map((h) => ({ value: String(h), label: presetLabel(h) })),
-										{ value: "custom", label: t("presetCustom") },
-									]}
+									onChange={field.onChange}
+									options={
+										presets.length > 0
+											? presets.map((h) => ({ value: String(h), label: presetLabel(h) }))
+											: [{ value: "custom", label: t("presetCustom") }]
+									}
 								/>
 							)}
 						/>
@@ -277,7 +243,7 @@ export function ExceptionNew({
 								/>
 							</div>
 						) : null}
-						<p className={cn("text-ui-sm", preview && !preview.ok ? "text-destructive" : "text-text-secondary")}>
+						<p className={cn("text-ui-xs", preview && !preview.ok ? "text-destructive" : "text-text-tertiary")}>
 							{preview && !preview.ok
 								? preview.reason === "over-cap"
 									? t("lengthRefused.over-cap", { cap: capLabel })
@@ -285,20 +251,32 @@ export function ExceptionNew({
 										? t("lengthRefused.too-short")
 										: t("lengthRefused.invalid")
 								: endLabel
-									? t("endsLine", { when: endLabel, cap: capLabel })
+									? t("endsHelp", { when: endLabel })
 									: (errors.customEnd?.message ?? t("capLine", { cap: capLabel }))}
 						</p>
 					</div>
 
-					{/* 4 — What happens, as it is: queued, checked with the exception, sealed. No approval is promised. */}
-					<div>
-						<p className={GROUP_LABEL}>{t("happensLabel")}</p>
-						<ol className="grid gap-2 sm:grid-cols-3">
+					<OwnerField />
+
+					{/* What happens, as it is: queued, checked with the exception, sealed. No approval is promised. */}
+					<div className="space-y-1.5">
+						<p className={FIELD_LABEL}>{t("happensLabel")}</p>
+						<ol className="space-y-1.5 text-ui-sm leading-relaxed text-text-secondary">
 							{(["queued", "checked", "sealed"] as const).map((stage, i) => (
-								<li key={stage} className="rounded-md border border-border px-3 py-2.5">
-									<span className="block text-ui-sm tabular-nums text-text-tertiary">{i + 1}</span>
-									<span className="block text-ui-md text-text-primary">{t(`happens.${stage}.title`)}</span>
-									<span className="mt-0.5 block text-ui-sm text-text-secondary">{t(`happens.${stage}.body`)}</span>
+								<li key={stage} className="flex gap-2.5">
+									<span
+										aria-hidden
+										className="mt-px flex size-[18px] shrink-0 items-center justify-center rounded-full border border-border-strong text-ui-2xs tabular-nums"
+									>
+										{i + 1}
+									</span>
+									<span className="min-w-0">
+										{stage === "queued"
+											? digest
+												? t.rich("happens.queuedDigest", { digest: digestShort(digest), mono })
+												: t("happens.queued")
+											: t(`happens.${stage}`)}
+									</span>
 								</li>
 							))}
 						</ol>
@@ -309,12 +287,12 @@ export function ExceptionNew({
 						</p>
 					) : null}
 				</EvidenceDialogBody>
-				<EvidenceDialogFooter aside={t("recordedAsYou")}>
-					<Button type="button" variant="outline" onClick={onClose}>
+				<EvidenceDialogFooter>
+					<Button type="button" variant="ghost" onClick={onClose}>
 						{t("cancel")}
 					</Button>
 					<Button type="submit" pending={queue.isPending} disabled={preview !== null && !preview.ok}>
-						{endLabel ? t("submitEnds", { when: endLabel }) : t("submit")}
+						{t("submit")}
 					</Button>
 				</EvidenceDialogFooter>
 			</form>

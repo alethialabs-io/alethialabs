@@ -14,6 +14,7 @@ import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/collapsible";
 import { notify } from "@repo/ui/notify";
+import { cn } from "@repo/ui/utils";
 import { ArrowUpRight, BadgeCheck, ChevronDown, Download, FileQuestion, KeyRound, PenLine, ShieldAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -35,7 +36,6 @@ import {
 	FactGroup,
 	MonoId,
 	type SealKind,
-	VerdictBand,
 	useCheckName,
 } from "./evidence-dialog";
 import { WindowEmpty } from "./window-states";
@@ -71,6 +71,11 @@ function sealIcon(statement: ReceiptStatement): ReactNode {
 	if (statement === "altered") return <ShieldAlert />;
 	if (statement === "self") return <PenLine />;
 	return <BadgeCheck />;
+}
+
+/** An identifier inside the statement (`<mono>` in the message). */
+function mono(chunks: ReactNode) {
+	return <code className="font-mono text-ui-sm text-text-primary">{chunks}</code>;
 }
 
 /** The Receipt window for the row's latest receipt. */
@@ -129,6 +134,8 @@ export function ReceiptDialog({
 	const post = body.post_apply;
 	const rekor = signed.rekor;
 	const exception = body.exception;
+	// The runner is the organization's own when the apply in force says so (S6 reads its operator).
+	const selfRunner = current && live?.runnerOperator === "self";
 
 	// A download the browser shows is its own confirmation (feedback SPEC row 1); only a failure is
 	// said, and it stays until dismissed (row 7).
@@ -161,13 +168,29 @@ export function ReceiptDialog({
 				back={back}
 			/>
 			<EvidenceDialogBody>
-				<VerdictBand
-					seal={SEAL[statement]}
-					icon={sealIcon(statement)}
-					title={t(`statement.${statement}.title`)}
-					detail={t(`statement.${statement}.detail`, { day })}
-					chip={signed.key_id ? <MonoId value={signed.key_id} keep={14} /> : null}
-				/>
+				{/* The statement, boxed, with the key named inline: the mockup's receipt head. */}
+				<section className="flex items-start gap-3.5 rounded-md border border-border p-4" data-verdict={SEAL[statement]}>
+					<span
+						aria-hidden
+						className={cn(
+							"flex size-8 shrink-0 items-center justify-center rounded-full border [&_svg]:size-4",
+							statement === "unsigned" ? "border-dashed border-border-strong text-text-secondary" : "border-border-strong text-text-primary",
+						)}
+					>
+						{sealIcon(statement)}
+					</span>
+					<div className="min-w-0 flex-1">
+						<p className="text-ui-lg font-medium leading-snug text-text-primary">{t(`statement.${statement}.title`)}</p>
+						<p className="mt-1 text-ui-sm leading-relaxed text-text-secondary">
+							{signed.key_id && statement !== "unsigned" ? (
+								<>{t.rich("statement.key", { key: signed.key_id, mono })} </>
+							) : null}
+							{statement === "unsigned" && body.runner && selfRunner
+								? t.rich("statement.unsignedSelf", { runner: body.runner, mono })
+								: t(`statement.${statement}.detail`, { day })}
+						</p>
+					</div>
+				</section>
 
 				<FactGroup>
 					<Fact term={t("ran")}>
@@ -181,6 +204,7 @@ export function ReceiptDialog({
 							<>
 								{" "}
 								{t("onRunner")} <code className="font-mono text-ui-sm">{body.runner}</code>
+								{selfRunner ? ` ${t("yourRunner")}` : null}
 							</>
 						) : null}
 					</Fact>

@@ -252,12 +252,13 @@ func TestBrandRadiiCollapseSixOntoTwo(t *testing.T) {
 // which is the assertion below and is unchanged.
 func TestBrandEmphasisLadderHasThreeDistinctRungs(t *testing.T) {
 	want := map[string]BrandEmphasis{
-		"--text-display-lg": EmphasisDisplay,
-		"--text-display-md": EmphasisHeading,
-		"--text-display-sm": EmphasisBand,
-		"--text-display-xs": EmphasisBand,
-		"--text-ui-lg":      EmphasisHeading,
-		"--text-ui-xl":      EmphasisHeading,
+		"--text-display-lg":  EmphasisDisplay,
+		"--text-display-md":  EmphasisHeading,
+		"--text-display-sm":  EmphasisBand,
+		"--text-display-xs":  EmphasisBand,
+		"--text-display-2xs": EmphasisBand,
+		"--text-ui-lg":       EmphasisHeading,
+		"--text-ui-xl":       EmphasisHeading,
 	}
 	if len(BrandEmphasisLadder) != len(want) {
 		t.Fatalf("the ladder carries %d tokens and this test names %d", len(BrandEmphasisLadder), len(want))

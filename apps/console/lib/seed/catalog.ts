@@ -43,6 +43,11 @@ export interface ConnectorSpec {
 	credentials: CloudCredentials;
 	cachedResources: CachedResources | GcpCachedResources | null;
 	verifiedAccountId: string | null;
+	/**
+	 * Seeded as the failing account: it authenticates but lacks these provisioning permissions
+	 * (`degraded`), which the Manage dialog lists. Absent = a healthy account.
+	 */
+	missingPermissions?: string[];
 }
 
 export const CONNECTORS: ConnectorSpec[] = [
@@ -79,6 +84,20 @@ export const CONNECTORS: ConnectorSpec[] = [
 			subnets: {},
 			managed_zones: [{ name: "acme-zone", dnsName: "shop.acme.example.", visibility: "public" }],
 		},
+	},
+	{
+		// The one failing account the approved Connectors mockup shows among healthy ones. Its role
+		// signs in but lacks what a cluster needs, so it cannot provision; no project uses it.
+		provider: "aws",
+		name: "Acme — AWS staging",
+		credentials: {
+			role_arn: "arn:aws:iam::780214566390:role/alethia-provisioner",
+			external_id: "acme-780214566390",
+			account_id: "780214566390",
+		},
+		verifiedAccountId: "780214566390",
+		cachedResources: null,
+		missingPermissions: ["eks:CreateCluster", "iam:PassRole", "ec2:CreateNatGateway"],
 	},
 	{
 		provider: "hetzner",

@@ -171,7 +171,7 @@ export interface EnvEvidenceRows {
 		override: { controls: string[]; reason: string; by: string; expiry: string } | null;
 	} | null;
 	earlier: { planId: string; deployId: string; minutesAgo: number; by: string; planMeta: ExecutionMetadata; deployMeta: ExecutionMetadata; sha: string }[];
-	stopped: { id: string; minutesAgo: number; by: string; meta: ExecutionMetadata; error: string } | null;
+	stopped: { id: string; minutesAgo: number; by: string; sha: string; meta: ExecutionMetadata; error: string } | null;
 	drift: SeedDriftCheck[];
 }
 
@@ -273,6 +273,7 @@ export function envEvidenceRows(input: EnvEvidenceInput): EnvEvidenceRows {
 			id: id(`job:${key}/deploy-stopped`),
 			minutesAgo: s.hoursAgo * 60,
 			by: input.ownerId,
+			sha: planSha(`${key}/stopped`),
 			error: `verify: ${s.control} failed: ${s.address} ${s.message}. Checks are fail-closed, so nothing was applied.`,
 			meta: {
 				plan_result: {
@@ -294,21 +295,53 @@ function cents(n: number): number {
 	return Math.round(n * 100) / 100;
 }
 
+/** Resource types whose change moves the monthly bill (compute, databases, caches, addresses). */
+const COST_BEARING = new Set([
+	"aws_eks_node_group",
+	"aws_elasticache_replication_group",
+	"aws_rds_cluster_instance",
+	"google_container_node_pool",
+	"google_compute_global_address",
+	"hcloud_server",
+]);
+
 /**
  * A plan's monthly cost in the shape Infracost stores it (decimal strings; lib/plan/parse-cost.ts):
- * the total, the change against the last apply (`delta`), and one breakdown line per resource the
- * plan creates or changes, named by its address, so the Jobs page's Changes tab prices each row.
+ * the total, the change against the last apply (`delta`), and one breakdown line per resource, named
+ * by its address, so the Jobs page's Changes tab prices each row.
+ *
+ * Each line is what that resource costs a month, as Infracost writes it, and the lines sum to the
+ * total. What the plan CREATES is all new money, so the creates share the delta (the page shows those
+ * as "+$X/mo", and they add up to the plan's change). A cost-bearing resource the plan updates or
+ * replaces carries its existing monthly cost; a firewall rule or an alarm costs nothing and carries no
+ * line. One line for everything the plan leaves alone carries the rest.
  */
 export function costBreakdown(monthly: number, changes: readonly ResourceChange[] = [], delta = 18): Record<string, unknown> {
-	const priced = changes.filter((c) => !c.change.actions.includes("delete"));
-	const share = priced.length > 0 ? cents(monthly / priced.length) : 0;
-	const resources = priced.map((c, i) => ({
-		name: c.address,
-		resourceType: c.type,
-		monthlyCost: String(i === priced.length - 1 ? cents(monthly - share * (priced.length - 1)) : share),
-		hourlyCost: String(cents((i === priced.length - 1 ? monthly - share * (priced.length - 1) : share) / 730)),
+	const isCreate = (c: ResourceChange) => c.change.actions.length === 1 && c.change.actions[0] === "create";
+	const creates = changes.filter(isCreate);
+	const bearingCreates = creates.filter((c) => COST_BEARING.has(c.type));
+	const newMoney = delta > 0 ? (bearingCreates.length > 0 ? bearingCreates : creates) : [];
+	const share = newMoney.length > 0 ? cents(delta / newMoney.length) : 0;
+	/** A breakdown line of `amount` a month. */
+	const line = (name: string, resourceType: string, amount: number) => ({
+		name,
+		resourceType,
+		monthlyCost: String(amount),
+		hourlyCost: String(cents(amount / 730)),
 		subresources: [],
-	}));
+	});
+	const resources = newMoney.map((c, i) => line(c.address, c.type, i === newMoney.length - 1 ? cents(delta - share * (newMoney.length - 1)) : share));
+	// What the environment cost before this plan's creates, shared out: a quarter of it to each
+	// cost-bearing resource the plan changes (at most half in all), the rest to the unchanged line.
+	let rest = cents(monthly - (newMoney.length > 0 ? delta : 0));
+	const changed = changes.filter((c) => !isCreate(c) && !(c.change.actions.length === 1 && c.change.actions[0] === "delete") && COST_BEARING.has(c.type));
+	const each = changed.length > 0 ? cents(Math.min(rest / 4, rest / 2 / changed.length)) : 0;
+	for (const c of changed) {
+		if (each <= 0) break;
+		resources.push(line(c.address, c.type, each));
+		rest = cents(rest - each);
+	}
+	if (rest > 0) resources.push(line("(resources this plan does not change)", "unchanged", rest));
 	return {
 		currency: "USD",
 		totalMonthlyCost: String(monthly),

@@ -82,6 +82,8 @@ export interface InForce {
 	approval: EvidenceApplied["approval"];
 	/** The plan it ran, when the read names one. */
 	plan: EvidencePlan | null;
+	/** Who operates the runner that applied it, when the read says. */
+	runnerOperator?: "managed" | "self" | null;
 }
 
 /**
@@ -93,7 +95,7 @@ export function inForceOf(row: EvidenceEnvRow): InForce | null {
 	if (row.applied !== undefined) {
 		const a = row.applied;
 		return a
-			? { jobId: a.jobId, at: a.appliedAt, receipt: a.receipt, report: a.receipt.receipt.report, appliedBy: a.appliedBy, approval: a.approval, plan: a.plan ?? null }
+			? { jobId: a.jobId, at: a.appliedAt, receipt: a.receipt, report: a.receipt.receipt.report, appliedBy: a.appliedBy, approval: a.approval, plan: a.plan ?? null, runnerOperator: a.runnerOperator ?? null }
 			: null;
 	}
 	const v = row.verify;

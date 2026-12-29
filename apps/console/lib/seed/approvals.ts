@@ -19,12 +19,14 @@
 //   DECIDED.
 //     · approved and used: Dana's deploy of payments-api/staging, approved by Rafael and run by the
 //       seeded deploy, so all four steps of the outcome are real;
+//     · approved and used, the run failed: Dana's deploy of payments-api/staging that a check stopped;
 //     · denied: Dana's agent deploy to data-platform/production, denied by Rafael with a reason that
 //       is kept;
 //     · expired: a service-token deploy of payments-api/development that nobody decided.
 //   AN ACCESS CHANGE. Rafael's agent asks to sign idle people out after an hour.
 //
-// The requesters are an agent (`agent_oauth`, a registered client), the CLI (`cli_session`) and a
+// The requesters are agents (`agent_oauth`: Claude Code and Cursor, both in the agent catalogue so
+// their marks show), the CLI (`cli_session`) and a
 // service token. Dana's two decided requests are what the bell shows as decisions on her requests.
 //
 // BOUND TO THE CURRENT PLANS. A waiting request stays waiting only while its plan is the environment's
@@ -47,7 +49,7 @@
 // that shows them under Decided as expired; `pnpm env:up --seed` refreshes them.
 
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { Db } from "@/lib/db";
 import { signedJob } from "@/lib/db/signed-job";
 import {
@@ -73,8 +75,13 @@ interface SeededProject {
 }
 
 /** The agent client the demo's agent requests come through; global, so its id carries the org slug. */
-function demoAgentClientId(slug: string): string {
-	return `https://agents.acme.example/${slug}/release-agent.json`;
+function demoAgentClientId(slug: string, app: "claude-code" | "cursor"): string {
+	// Client ID Metadata Document URLs under the apps' own hosts, so the agent catalogue
+	// (lib/agents/catalog.ts) recognises them and Approvals draws their marks. The slug keeps one
+	// demo org's clients apart from another's.
+	return app === "claude-code"
+		? `https://claude.ai/code/oauth/${slug}/client-metadata.json`
+		: `https://cursor.com/oauth/${slug}/client-metadata.json`;
 }
 
 /**
@@ -213,10 +220,15 @@ export async function seedApprovals(ctx: SeedCtx, seeded: readonly SeededProject
 		.onConflictDoUpdate({ target: orgAgentPolicy.org_id, set: policy });
 
 	// The agent client the agent requests name, and the CI token Rafael made (it acts for him).
-	const clientId = demoAgentClientId(ctx.slug);
+	// The agent apps that ask: Rafael and Dana work through Claude Code, Mei through Cursor.
+	const claudeCode = demoAgentClientId(ctx.slug, "claude-code");
+	const cursor = demoAgentClientId(ctx.slug, "cursor");
 	await db
 		.insert(oauthClient)
-		.values({ clientId, name: "Acme release agent", redirectUris: ["https://agents.acme.example/callback"], userId: rafael })
+		.values([
+			{ clientId: claudeCode, name: "Claude Code", redirectUris: ["http://localhost/callback"], userId: rafael },
+			{ clientId: cursor, name: "Cursor", redirectUris: ["cursor://anysphere.cursor-retrieval/oauth/callback"], userId: mei },
+		])
 		.onConflictDoNothing();
 	await db
 		.insert(profiles)
@@ -323,7 +335,8 @@ export async function seedApprovals(ctx: SeedCtx, seeded: readonly SeededProject
 		plan_job_id: p.id,
 		plan_sha256: p.sha,
 	});
-	const agent = { requester_credential: "agent_oauth" as const, requester_credential_ref: clientId };
+	const agent = { requester_credential: "agent_oauth" as const, requester_credential_ref: claudeCode };
+	const agentCursor = { requester_credential: "agent_oauth" as const, requester_credential_ref: cursor };
 	const cli = { requester_credential: "cli_session" as const, requester_credential_ref: null };
 	const token = { requester_credential: "service_token" as const, requester_credential_ref: tokenId };
 
@@ -378,7 +391,7 @@ export async function seedApprovals(ctx: SeedCtx, seeded: readonly SeededProject
 				...on(prodData, blocked),
 				operation: "deploy",
 				requester_user_id: mei,
-				...agent,
+				...agentCursor,
 				reason: "Put back the cluster firewall rule the drift check found changed.",
 				created_at: minsAgo(7),
 				expires_at: hoursAhead(23),
@@ -425,11 +438,29 @@ export async function seedApprovals(ctx: SeedCtx, seeded: readonly SeededProject
 				...on(prodPayments, { id: id("job:payments-api/production/plan"), sha: planSha("payments-api/production") }),
 				operation: "deploy",
 				requester_user_id: mei,
-				...agent,
+				...agentCursor,
 				reason: "Roll out the partner sync job; LEASTPRIV-001 goes through on the exception security reviewed.",
 				status: "consumed",
 				approver_user_id: rafael,
 				...decidedAt(prodPayments),
+			},
+			// Decided: approved and used, but the run failed. Dana's deploy of payments-api/staging that a
+			// check stopped (lib/seed/evidence.ts): Rafael approved it, the deploy used the approval, and
+			// verification stopped it before anything changed, so the outcome reads approved → failed.
+			{
+				id: id("approval:staging-deploy-stopped"),
+				...on(stagingPayments, { id: id("job:payments-api/staging/deploy-stopped"), sha: planSha("payments-api/staging/stopped") }),
+				operation: "deploy",
+				requester_user_id: ownerId,
+				...cli,
+				reason: "Give the CI deployer role what the new pipeline needs.",
+				status: "consumed",
+				approver_user_id: rafael,
+				created_at: minsAgo(5 * 60 + 40),
+				decided_at: minsAgo(5 * 60 + 20),
+				consumed_at: minsAgo(5 * 60),
+				consumed_job_id: id("job:payments-api/staging/deploy-stopped"),
+				expires_at: hoursAhead(24 - (5 * 60 + 40) / 60),
 			},
 			// Decided: denied, with the reason the requester and their agent are shown.
 			{
@@ -462,6 +493,7 @@ export async function seedApprovals(ctx: SeedCtx, seeded: readonly SeededProject
 		.onConflictDoNothing();
 	await db.update(jobs).set({ approval_id: id("approval:staging-deploy-used") }).where(eq(jobs.id, id("job:payments-api/staging/deploy")));
 	await db.update(jobs).set({ approval_id: id("approval:prod-deploy-used") }).where(eq(jobs.id, id("job:payments-api/production/deploy")));
+	await db.update(jobs).set({ approval_id: id("approval:staging-deploy-stopped") }).where(eq(jobs.id, id("job:payments-api/staging/deploy-stopped")));
 
 	// An access change Rafael's agent asked for: sign idle people out after an hour.
 	const change = { sessionIdleMinutes: 60 };
@@ -491,5 +523,10 @@ export async function teardownApprovals(db: Db, orgId: string, slug: string): Pr
 	await db.delete(accessChangeRequests).where(eq(accessChangeRequests.org_id, orgId));
 	await db.delete(cliServiceTokens).where(eq(cliServiceTokens.organization_id, orgId));
 	await db.delete(orgAgentPolicy).where(eq(orgAgentPolicy.org_id, orgId));
-	await db.delete(oauthClient).where(eq(oauthClient.clientId, demoAgentClientId(slug)));
+	await db.delete(oauthClient).where(inArray(oauthClient.clientId, [
+				demoAgentClientId(slug, "claude-code"),
+				demoAgentClientId(slug, "cursor"),
+				// The single generic agent earlier seeds wrote.
+				`https://agents.acme.example/${slug}/release-agent.json`,
+			]));
 }

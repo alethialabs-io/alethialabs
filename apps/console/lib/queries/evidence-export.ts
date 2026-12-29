@@ -70,8 +70,16 @@ export async function queryExportEnvironments(
 	}));
 }
 
-/** The stored receipts of `environmentIds`' successful applies, newest first, at most the limit + 1. */
-export async function queryExportReceipts(orgId: string, environmentIds: readonly string[]) {
+/** Jobs created by `at` (an export "as of" a date); nothing when the export is as of now. */
+function createdBy(at: Date | null): SQL | undefined {
+	return at ? sql`${jobs.created_at} <= ${at.toISOString()}::timestamptz` : undefined;
+}
+
+/**
+ * The stored receipts of `environmentIds`' successful applies, newest first, at most the limit + 1 —
+ * as of `at` when given (only applies that had finished by then).
+ */
+export async function queryExportReceipts(orgId: string, environmentIds: readonly string[], at: Date | null = null) {
 	if (environmentIds.length === 0) return [];
 	return getServiceDb()
 		.select({
@@ -89,14 +97,15 @@ export async function queryExportReceipts(orgId: string, environmentIds: readonl
 				eq(jobs.job_type, "DEPLOY"),
 				eq(jobs.status, "SUCCESS"),
 				sql`${jobs.execution_metadata} -> 'verify_receipt' is not null`,
+				at ? sql`coalesce(${jobs.completed_at}, ${jobs.created_at}) <= ${at.toISOString()}::timestamptz` : undefined,
 			),
 		)
 		.orderBy(desc(jobs.created_at))
 		.limit(EXPORT_LIMITS.receipts + 1);
 }
 
-/** Each environment's latest drift checks, newest first, at most the per-environment limit + 1. */
-export async function queryExportDriftChecks(orgId: string, environmentId: string) {
+/** Each environment's latest drift checks (by `at` when given), newest first, at most the per-environment limit + 1. */
+export async function queryExportDriftChecks(orgId: string, environmentId: string, at: Date | null = null) {
 	const rows = await getServiceDb()
 		.select({ jobId: jobs.id, meta: jobs.execution_metadata, createdAt: jobs.created_at })
 		.from(jobs)
@@ -107,6 +116,7 @@ export async function queryExportDriftChecks(orgId: string, environmentId: strin
 				eq(jobs.job_type, "DETECT_DRIFT"),
 				eq(jobs.status, "SUCCESS"),
 				sql`${jobs.execution_metadata} -> 'drift_posture' is not null`,
+				createdBy(at),
 			),
 		)
 		.orderBy(desc(jobs.created_at))
@@ -119,8 +129,12 @@ export async function queryExportDriftChecks(orgId: string, environmentId: strin
 	return { checks: checks.slice(0, EXPORT_LIMITS.driftChecksPerEnv).reverse(), capped };
 }
 
-/** The exceptions recorded on `environmentIds`, newest first. */
-export async function queryExportExceptions(orgId: string, environmentIds: readonly string[]): Promise<BundleException[]> {
+/** The exceptions recorded on `environmentIds` (by `at` when given), newest first. */
+export async function queryExportExceptions(
+	orgId: string,
+	environmentIds: readonly string[],
+	at: Date | null = null,
+): Promise<BundleException[]> {
 	if (environmentIds.length === 0) return [];
 	const rows = await getServiceDb()
 		.select({ jobId: jobs.id, environmentId: jobs.environment_id, override: jobs.verify_override, createdAt: jobs.created_at })
@@ -130,6 +144,7 @@ export async function queryExportExceptions(orgId: string, environmentIds: reado
 				eq(jobs.org_id, orgId),
 				inArray(jobs.environment_id, [...environmentIds]),
 				sql`${jobs.verify_override} is not null`,
+				createdBy(at),
 			),
 		)
 		.orderBy(desc(jobs.created_at))
