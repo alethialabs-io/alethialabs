@@ -48,7 +48,7 @@ import ProjectNotFound from "@/app/(private)/[org]/[project]/not-found";
 import JobNotFound from "@/app/(private)/[org]/~/jobs/[id]/not-found";
 import SupportCaseNotFound from "@/app/(private)/[org]/~/support/cases/[id]/not-found";
 import PrivateNotFound from "@/app/(private)/not-found";
-import RootNotFound from "@/app/not-found";
+import { RootNotFoundView } from "@/components/errors/root-not-found";
 import AppError from "@/app/error";
 
 /** What Next hands an `error.tsx`. */
@@ -159,7 +159,7 @@ describe("route boundaries (#7741)", () => {
 type NotFoundBoundary = () => ReactNode;
 
 const NOT_FOUNDS: Array<[name: string, NotFoundBoundary, reason: string, link: string, href: string]> = [
-	["root", RootNotFound, "There's no page at this address. The link may be out of date, or the page has moved.", "Go home", "/"],
+	["root", () => <RootNotFoundView signedIn={false} />, "There's no page at this address. The link may be out of date, or the page has moved.", "Go home", "/"],
 	["org", PrivateNotFound, "This organization doesn't exist, or you don't have access to it.", "Go home", "/"],
 	["org fallback", OrgNotFound, "There's no page at this address in acme, or you don't have access to it.", "Back to projects", "/acme"],
 	["project", ProjectNotFound, "This project doesn't exist in acme, or you don't have access to it.", "All projects", "/acme"],
@@ -177,5 +177,17 @@ describe("the 404 boundaries (#7875)", () => {
 		expect(screen.getByRole("heading", { level: 1, name: "Nothing here." })).toBeInTheDocument();
 		expect(screen.getByText(reason, { exact: true })).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: link })).toHaveAttribute("href", href);
+	});
+
+	// First-run design 2026-12-29, system Δ1: a signed-in person who mistypes a URL is not offered
+	// "Sign in", which read as "you were signed out". Signed out, it stays.
+	it("offers Sign in on the root 404 only to someone who is signed out", () => {
+		const { unmount } = render(<RootNotFoundView signedIn={false} />);
+		expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+		unmount();
+
+		render(<RootNotFoundView signedIn />);
+		expect(screen.getByRole("link", { name: "Go home" })).toHaveAttribute("href", "/");
+		expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
 	});
 });

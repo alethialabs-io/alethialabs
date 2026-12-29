@@ -21,7 +21,7 @@
 		"body": "You won't join {org}. {inviter} can invite you again if this was a mistake."
 	},
 	"title": "You've been invited to join {org}",
-	"sub": "<b>{inviter}</b> invited you as {role}. You'll join signed in as <b>{email}</b>.",
+	"sub": "<b>{inviter}</b> invited you as {role, select, owner {an Owner} admin {an Admin} operator {an Operator} viewer {a Viewer} other {{roleName}}}. You'll join signed in as <b>{email}</b>.",
 	"decline": "Decline",
 	"accept": "Accept invitation",
 	"wrong": {

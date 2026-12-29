@@ -11,10 +11,11 @@ import type { PayerCapacity } from "@repo/legal/commerce";
 import { COUNTRY_OPTIONS } from "@repo/ui/countries";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { getServiceDb } from "@/lib/db";
-import { member, organization, organizationBilling, user } from "@/lib/db/schema";
+import { invitation, member, organization, organizationBilling, user } from "@/lib/db/schema";
 import { pickFreeSlug, RESERVED_SLUGS } from "@/lib/routing";
 import { slugify } from "@/lib/utils/slugify";
 import { log } from "@/lib/observability/log";
+import { firstOrgName } from "@/lib/auth/first-org-name";
 
 interface NewUser {
 	id: string;
@@ -23,14 +24,10 @@ interface NewUser {
 	username?: string | null;
 }
 
-/** The email local-part (`bob@x.com` → `bob`), or "" when unusable. */
-function emailLocalPart(email: string): string {
-	return email.split("@")[0] ?? "";
-}
-
 /**
- * Provisions a new user's primary organization: a real `organization` row named
- * after them (slug = their username, globally unique via pickFreeSlug), an owner
+ * Provisions a new user's primary organization: a real `organization` row named for their company
+ * or for them ({@link firstOrgName}; the slug made from the same, globally unique via
+ * pickFreeSlug), an owner
  * `member` row, and an owner grant mirrored into the PDP/OpenFGA. Idempotent — a
  * no-op once the user belongs to any org.
  */
@@ -45,15 +42,20 @@ export async function provisionPrimaryOrg(u: NewUser): Promise<void> {
 		.limit(1);
 	if (existingMember.length > 0) return;
 
-	// Handle: prefer the provider username, then the display name, then the email
-	// local-part. Drives both the org's display name and its slug.
-	const handle = u.username || u.name || emailLocalPart(u.email) || "user";
-	const orgName = `${handle}'s Org`;
+	// The prefilled name the onboarding form asks about once (lib/auth/first-org-name.ts): the
+	// company for a company address, else the person. Someone with an invitation waiting already has
+	// their company's org, so theirs is named after them.
+	const invited = await db
+		.select({ id: invitation.id })
+		.from(invitation)
+		.where(and(eq(invitation.email, u.email.toLowerCase()), eq(invitation.status, "pending")))
+		.limit(1);
+	const { name: orgName, slugSource } = firstOrgName(u, invited.length > 0);
 
 	const taken = await db
 		.select({ slug: organization.slug })
 		.from(organization);
-	const slug = pickFreeSlug(slugify(handle, "org"), [
+	const slug = pickFreeSlug(slugify(slugSource, "org"), [
 		...taken.map((r) => r.slug),
 		...RESERVED_SLUGS,
 	]);
