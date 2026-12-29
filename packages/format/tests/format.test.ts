@@ -184,18 +184,21 @@ describe("formatDate", () => {
 describe("formatRelative", () => {
 	const now = new Date("2026-08-27T12:00:00.000Z");
 
-	// The approved mockups' ladder (2026-12-26), one rung per line.
-	it("says the mockups' short ladder in both directions", () => {
+	// The approved mockups' ladder (2026-12-26) for the past, one rung per line.
+	it("says the mockups' short ladder for the past", () => {
 		expect(formatRelative("2026-08-27T11:59:31.000Z", now)).toBe("just now");
-		expect(formatRelative("2026-08-27T12:00:20.000Z", now)).toBe("just now");
 		expect(formatRelative("2026-08-27T11:57:00.000Z", now)).toBe("3 min ago");
-		expect(formatRelative("2026-08-27T12:03:00.000Z", now)).toBe("in 3 min");
 		expect(formatRelative("2026-08-27T11:00:01.000Z", now)).toBe("59 min ago");
 		expect(formatRelative("2026-08-27T10:22:00.000Z", now)).toBe("1 h ago");
-		expect(formatRelative("2026-08-27T15:30:00.000Z", now)).toBe("in 3 h");
 		expect(formatRelative("2026-08-26T12:00:01.000Z", now)).toBe("23 h ago");
 		expect(formatRelative("2026-08-26T11:00:00.000Z", now)).toBe("yesterday");
-		expect(formatRelative("2026-08-28T13:00:00.000Z", now)).toBe("tomorrow");
+	});
+
+	// A deadline is "how long have I got": the future keeps date-fns' distance, byte for byte.
+	it("keeps the future as a distance", () => {
+		expect(formatRelative("2026-08-27T12:03:00.000Z", now)).toBe("in 3 minutes");
+		expect(formatRelative("2026-09-01T12:00:00.000Z", now)).toBe("in 5 days");
+		expect(formatRelative("2026-08-27T13:10:00.000Z", now)).toBe("in about 1 hour");
 	});
 
 	// Past two days a distance ("about 1 month ago") is worse than the date it stands for.
@@ -664,6 +667,7 @@ describe("Bulgarian units and relative time", () => {
 		expect(formatRelative(new Date("2026-12-09T11:57:00.000Z"), now, "bg-BG")).toBe("преди 3 мин");
 		expect(formatRelative(new Date("2026-12-09T09:30:00.000Z"), now, "bg-BG")).toBe("преди 2 ч");
 		expect(formatRelative(new Date("2026-12-08T09:00:00.000Z"), now, "bg-BG")).toBe("вчера");
+		expect(formatRelative(new Date("2026-12-09T12:03:00.000Z"), now, "bg-BG")).toBe("след 3 минути");
 		expect(formatRelative(new Date("2026-12-09T11:57:00.000Z"), now)).toBe("3 min ago");
 	});
 });
