@@ -618,7 +618,7 @@
 			"passesTitle": "{check} passes on this design",
 			"unknownTitle": "Renewing the exception for {check}",
 			"currentEnds": "The current exception ends {when}.",
-			"newerPasses": "A newer plan of {when} passes it.",
+			"newerPasses": "The plan of {when} passes it, so the next deploy may not need this exception.",
 			"endsHelp": "Counted from the current end, so it ends {when}. It applies to the next deploy of this environment; until that deploy runs, the current exception stays as it is."
 		},
 		"readOnlyReason": "Needs deploy access to {project}. Copy the link and send it to someone who has it.",

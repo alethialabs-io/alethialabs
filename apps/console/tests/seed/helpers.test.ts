@@ -125,7 +125,7 @@ describe("a seeded plan's cost", () => {
 });
 
 describe("the seeded cloud accounts", () => {
-	it("are verified but one, which lacks named permissions, and none is due for a health re-probe", async () => {
+	it("are verified but one, which lacks named permissions and carries the provider's error, all tested in the past", async () => {
 		const rows: Record<string, unknown>[] = [];
 		const db = {
 			insert: () => ({
@@ -144,6 +144,10 @@ describe("the seeded cloud accounts", () => {
 		expect(failing[0]).toMatchObject({ status: "degraded", is_verified: true });
 		expect(failing[0].missing_permissions).toEqual(expect.arrayContaining(["iam:PassRole"]));
 		expect(rows.filter((r) => r.status === "connected").length).toBeGreaterThanOrEqual(1);
-		for (const r of rows) expect(r.last_tested_at instanceof Date && r.last_tested_at.getTime() > now.getTime()).toBe(true);
+		expect(String(failing[0].last_error)).toMatch(/is not authorized to perform: eks:CreateCluster/);
+		// No time ahead of the reader: the failing account was checked minutes ago, the rest verified earlier.
+		for (const r of rows) expect(r.last_tested_at instanceof Date && r.last_tested_at.getTime() < now.getTime()).toBe(true);
+		const ago = (r: Record<string, unknown>) => (r.last_tested_at instanceof Date ? now.getTime() - r.last_tested_at.getTime() : Number.NaN);
+		expect(ago(failing[0])).toBeLessThan(10 * 60_000);
 	});
 });

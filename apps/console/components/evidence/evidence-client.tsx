@@ -170,7 +170,7 @@ export function EvidenceClient() {
 				// offers the open environment alone as a scope of the same window.
 				actions={
 					selected ? (
-						<Button variant="outline" size="sm" onClick={() => open("export", { scope: "all" })}>
+						<Button variant="outline" size="sm" onClick={() => open("export", { scope: "prod" })}>
 							<PackageOpen aria-hidden />
 							{t("exportProof")}
 						</Button>

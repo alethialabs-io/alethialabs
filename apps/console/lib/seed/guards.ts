@@ -28,7 +28,7 @@ import type { Db } from "@/lib/db";
 import { organization, organizationBilling, user } from "@/lib/db/schema";
 
 /** The override both refusals name. */
-export const SEED_TARGET_OVERRIDE = "ALETHIA_ALLOW_DEMO_SEED=1 together with --force";
+const SEED_TARGET_OVERRIDE = "ALETHIA_ALLOW_DEMO_SEED=1 together with --force";
 
 /**
  * Why the seed must not write to the database at `url` without the override, or null when the
