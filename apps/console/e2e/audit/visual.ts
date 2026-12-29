@@ -119,8 +119,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** An elapsed or remaining time in the console's short form: `0s`, `13m 7s`, `23h 45m`, `2d 4h`. */
 const DURATION = /\b\d+[dhms](?: \d+[hms])?\b/;
 
-/** How long ago, in words: "13 minutes ago", "an hour ago". The approvals inbox and review print these outside a `<time>`. */
-const AGO = /\b(?:\d+|an?) (?:second|minute|hour|day|week|month|year)s? ago\b/i;
+/**
+ * How long ago, in words. The approvals inbox and review print these outside a `<time>`. Both of
+ * `formatRelative`'s shapes: date-fns' long form ("13 minutes ago", "an hour ago", still what a
+ * future time or an older build says) and the short past ladder @repo/format has said since the
+ * 2026-12-29 fidelity work ("12 min ago", "3 h ago", "just now"). The short form was not masked
+ * at first, and a review shot then failed on "10 min ago" against "12 min ago".
+ */
+const AGO =
+	/\b(?:(?:\d+|an?) (?:second|minute|hour|day|week|month|year)s? ago|\d+ (?:min|h) ago|just now)\b/i;
 
 /**
  * Eight hex characters standing alone: a seeded row's id or a plan digest the page shortens (the
