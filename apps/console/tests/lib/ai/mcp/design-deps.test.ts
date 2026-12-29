@@ -27,7 +27,9 @@ vi.mock("@/lib/cli/project-access", () => ({ resolveCliProjectAuthorized: vi.fn(
 vi.mock("@/lib/environments/add-environment", () => ({ addProjectEnvironment: vi.fn(), findEnvironmentByName: vi.fn() }));
 vi.mock("@/lib/ai/mcp/design-store", () => ({
 	designKeyHash: vi.fn(),
+	designRequestHash: vi.fn(),
 	findKeyedDesignWrite: vi.fn(),
+	findKeyedProjectCreate: vi.fn(),
 	findProjectByName: vi.fn(),
 	readEnvironmentDesignRevision: vi.fn(),
 }));
@@ -105,12 +107,26 @@ describe("defaultDesignDeps", () => {
 		expect(updateProjectDesign).not.toHaveBeenCalled();
 	});
 
-	it("creates through tryCreateProject with the key, passing a refusal through", async () => {
+	it("creates through tryCreateProject with the key and the request hash, passing a refusal through", async () => {
 		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: true, project: { id: "p9" } } as never);
-		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h" })).toEqual({ ok: true, value: { projectId: "p9" } });
-		expect(tryCreateProject).toHaveBeenCalledWith(DESIGN, { idempotencyKey: "h" });
+		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).toEqual({
+			ok: true,
+			value: { projectId: "p9" },
+		});
+		expect(tryCreateProject).toHaveBeenCalledWith(DESIGN, { idempotencyKey: "h", requestSha256: "r" });
 		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: false, error: "That name is taken." } as never);
-		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h" })).toEqual({ ok: false, error: "That name is taken." });
+		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).toEqual({
+			ok: false,
+			error: "That name is taken.",
+		});
+	});
+
+	it("answers a refusal about the person as the forbidden tool refusal, not as a design problem", async () => {
+		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: false, code: "forbidden", error: "You can't create projects." } as never);
+		await expect(defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).rejects.toMatchObject({
+			code: "forbidden",
+			message: "You can't create projects.",
+		});
 	});
 });
 

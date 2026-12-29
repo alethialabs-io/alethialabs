@@ -8,7 +8,10 @@ import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
-import { insertProjectWithDefaultFabric } from "@/lib/queries/projects";
+import { insertProjectWithDefaultFabric, isProjectNameTaken, ProjectNameTakenError } from "@/lib/queries/projects";
+import { recordProjectCreated } from "@/lib/projects/created-audit";
+import { IDEMPOTENCY_KEY_HEADER, parseIdempotencyKey } from "@/lib/cli/idempotency";
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import {
@@ -21,6 +24,17 @@ import {
 } from "@/lib/validations/cli-contract";
 import { createProjectBody } from "@/lib/validations/cli-request-bodies";
 import { withCliIdempotency } from "@/lib/cli/idempotency";
+
+/**
+ * The caller's `Idempotency-Key` as the CREATED row records it: a SHA-256 over the organisation, the
+ * person and the key, never the key itself; undefined when none was sent. The key's replay is
+ * answered by `withCliIdempotency`; this only puts it on the record, as the console's create does.
+ */
+function recordedKey(req: Request, orgId: string, userId: string): string | undefined {
+	const parsed = parseIdempotencyKey(req.headers.get(IDEMPOTENCY_KEY_HEADER));
+	if (!parsed.ok || parsed.key === null) return undefined;
+	return createHash("sha256").update(`cli:${orgId}:${userId}:${parsed.key}`).digest("hex");
+}
 
 /** The node shape a parsed body asked for, or `null` when it named none — the only case in which
  * this route writes no cluster row. */
@@ -56,9 +70,13 @@ async function handlePost(req: Request) {
 		const envRefusal = parsed.error.issues.find(
 			(i) => i.code === "custom" && i.path[0] === "environments",
 		);
+		// The project name follows the console's rule (`projectNameSchema`), and its refusal is the
+		// console's sentence, so the same name is refused in the same words on every surface.
+		const nameRefusal = parsed.error.issues.find((i) => i.path[0] === "project_name");
 		return NextResponse.json(
 			{
 				error:
+					nameRefusal?.message ??
 					shapeRefusal?.message ??
 					(envRefusal ? `${envRefusal.path.join(".")}: ${envRefusal.message}` : "Invalid request body"),
 			},
@@ -122,6 +140,18 @@ async function handlePost(req: Request) {
 			// nothing is written, exactly as before: the template default (= the catalog default)
 			// applies, and no default is ever stamped onto a row here.
 			if (shape) await insertCreateTimeClusters(tx, created.project.id, shape);
+			// The CREATED row the console's create writes, from the same writer and in the same
+			// transaction: a project made from the terminal is in Activity like any other.
+			await recordProjectCreated(tx, {
+				projectId: created.project.id,
+				userId: actor.userId,
+				projectName: created.project.project_name,
+				environmentStage: body.stage,
+				environmentId: created.defaultEnv.id,
+				credential: actor.credential,
+				surface: "cli",
+				idempotencyKey: recordedKey(req, actor.orgId, actor.userId),
+			});
 			return created;
 		});
 
@@ -146,6 +176,18 @@ async function handlePost(req: Request) {
 			{ status: 201 },
 		);
 	} catch (err: unknown) {
+		// A name the organization already holds is the caller's to change, not a server fault: 409
+		// with a code a script can branch on, and the sentence the console shows. `isProjectNameTaken`
+		// covers the unique-index race, whose driver text is rebuilt rather than passed on.
+		if (err instanceof ProjectNameTakenError) {
+			return NextResponse.json({ error: err.message, code: "name_taken" }, { status: 409 });
+		}
+		if (isProjectNameTaken(err)) {
+			return NextResponse.json(
+				{ error: new ProjectNameTakenError(body.project_name).message, code: "name_taken" },
+				{ status: 409 },
+			);
+		}
 		if (err instanceof NoDedicatedEnvironmentError) {
 			return NextResponse.json({ error: err.message }, { status: 400 });
 		}

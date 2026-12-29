@@ -20,7 +20,15 @@ import type { DesignDeps } from "./design";
 import { RegionMoveRefusedError } from "@/lib/projects/region-move";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
 import { addProjectEnvironment, findEnvironmentByName } from "@/lib/environments/add-environment";
-import { designKeyHash, findKeyedDesignWrite, findProjectByName, readEnvironmentDesignRevision } from "./design-store";
+import {
+	designKeyHash,
+	designRequestHash,
+	findKeyedDesignWrite,
+	findKeyedProjectCreate,
+	findProjectByName,
+	readEnvironmentDesignRevision,
+} from "./design-store";
+import { McpToolRefusal } from "./served";
 
 /** The default design dependencies. */
 export const defaultDesignDeps: DesignDeps = {
@@ -28,6 +36,8 @@ export const defaultDesignDeps: DesignDeps = {
 	designRevision: readEnvironmentDesignRevision,
 	findKeyedWrite: findKeyedDesignWrite,
 	findProjectByName,
+	findKeyedCreate: findKeyedProjectCreate,
+	requestHash: designRequestHash,
 	keyHash: designKeyHash,
 	writeDesign: async ({ projectId, environmentId, design, keyHash }) => {
 		// Reached only after `readDesign` authorized the caller for the project.
@@ -64,9 +74,13 @@ export const defaultDesignDeps: DesignDeps = {
 		const actor = await authorize("edit", { type: "project", id: projectId });
 		return requestChangePullRequest(actor, projectId, origin);
 	},
-	createProject: async ({ design, keyHash }) => {
-		const created = await tryCreateProject(design, { idempotencyKey: keyHash });
-		return created.ok ? { ok: true, value: { projectId: created.project.id } } : { ok: false, error: created.error };
+	createProject: async ({ design, keyHash, requestHash }) => {
+		const created = await tryCreateProject(design, { idempotencyKey: keyHash, requestSha256: requestHash });
+		if (created.ok) return { ok: true, value: { projectId: created.project.id } };
+		// A refusal about the person (no permission, a read-only organisation) is the connection's,
+		// answered as `forbidden` like every other tool's permission refusal, not as a design problem.
+		if (created.code) throw new McpToolRefusal("forbidden", created.error);
+		return { ok: false, error: created.error };
 	},
 	createEnvironment: async (actor, projectId, input) => {
 		// The CLI route's resolver and verb: the project in the caller's organization, by id or name,

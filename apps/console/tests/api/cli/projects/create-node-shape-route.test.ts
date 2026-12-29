@@ -32,8 +32,11 @@ vi.mock("@/lib/db", () => ({
 		transaction: async (fn: (tx: unknown) => unknown) => fn(TX),
 	}),
 }));
-vi.mock("@/lib/queries/projects", () => ({
+vi.mock("@/lib/projects/created-audit", () => ({ recordProjectCreated: vi.fn() }));
+vi.mock("@/lib/queries/projects", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/queries/projects")>()),
 	insertProjectWithDefaultFabric: vi.fn(async () => ({
+		defaultEnv: { id: "env-1" },
 		project: {
 			id: PROJECT_ID,
 			project_name: "shop",

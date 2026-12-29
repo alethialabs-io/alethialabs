@@ -4,6 +4,7 @@
 
 import { settlePendingRenewal, takePendingRenewal } from "@/lib/evidence/pending-exception";
 import { projectOrgRefusal } from "@/lib/projects/project-org";
+import { recordProjectCreated } from "@/lib/projects/created-audit";
 import { applyRegionMove } from "@/lib/projects/region-move-write";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -38,7 +39,8 @@ import { recordAllowed } from "@/lib/authz/activity";
 import { authorize, authorizeDeferred, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { assertProjectInActorOrg } from "@/lib/promotions/org-binding";
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
-import type { Actor } from "@/lib/authz/types";
+import { type Actor, ForbiddenError } from "@/lib/authz/types";
+import { PLAN_LAPSED_READ_ONLY } from "@/lib/authz/scope-ceiling";
 import { ApplyAuthorizationError, requireApplyAuthorization } from "@/lib/approvals/types";
 import {
 	configurationHashOf,
@@ -328,10 +330,17 @@ function unsupportedKindGateError(
  */
 type ProjectRefusal = { ok: false; error: string };
 
+/**
+ * Why a create was refused when the refusal is about the PERSON, not about anything on the form:
+ * `forbidden` — they may not create projects in this organization; `read_only` — the organization's
+ * plan lapsed and it is read-only. A form shows these above its button, never on a field.
+ */
+export type CreateRefusalCode = "forbidden" | "read_only";
+
 /** {@link tryCreateProject}'s result: the created project, or a refusal to render. */
 export type CreateProjectResult =
 	| { ok: true; project: Project }
-	| ProjectRefusal;
+	| (ProjectRefusal & { code?: CreateRefusalCode });
 
 /** {@link updateProjectName}'s result: the persisted name, or a refusal to render. */
 export type UpdateProjectNameResult =
@@ -500,6 +509,11 @@ type ComponentInsert<T> = Omit<
  */
 export interface DesignWriteOptions {
 	idempotencyKey?: string;
+	/**
+	 * SHA-256 hex of the whole request the key came with (a create only). Recorded beside the key so
+	 * that a repeat of the key with a DIFFERENT request is refused instead of answered as a retry.
+	 */
+	requestSha256?: string;
 }
 
 /** A SHA-256 hex: the only shape a design-write idempotency key is recorded in. */
@@ -897,18 +911,21 @@ export async function createProject(data: CreateProjectInput, opts?: DesignWrite
 		// Components belong to the default environment (tx rolls back on any failure).
 		await writeComponents(tx, project.id, defaultEnv.id, data);
 
-		await tx.insert(auditLog).values({
-			project_id: project.id,
-			user_id: owner,
-			action: "CREATED",
-			changes: {
-				project_name,
-				environment: data.project.environment_stage,
-				// The environment whose design this row wrote: its revision is counted per environment
-				// (lib/projects/design-revision.ts).
-				environment_id: defaultEnv.id,
-				...designWriteKey(opts),
-			},
+		// The one CREATED-row writer every surface uses (lib/projects/created-audit.ts). The surface is
+		// read from the actor's credential, never from the caller: an MCP connection acts with
+		// `agent_oauth`, and everything else that reaches this action is the console.
+		await recordProjectCreated(tx, {
+			projectId: project.id,
+			userId: owner,
+			projectName: project_name,
+			environmentStage: data.project.environment_stage,
+			// The environment whose design this row wrote: its revision is counted per environment
+			// (lib/projects/design-revision.ts).
+			environmentId: defaultEnv.id,
+			credential: actor.credential,
+			surface: actor.credential === "agent_oauth" ? "mcp" : "console",
+			idempotencyKey: opts?.idempotencyKey,
+			requestSha256: opts?.requestSha256,
 		});
 
 		return { project };
@@ -951,6 +968,22 @@ export async function tryCreateProject(
 		const { project } = await createProject(data, opts);
 		return { ok: true, project };
 	} catch (err) {
+		// The guard's refusal. `authorizeDeferred` has already recorded the denial; what is
+		// returned says only what the person can do about it, never the PDP's reason or the resource.
+		// A lapsed plan is told apart because its fix is different: billing, not an owner's grant.
+		if (err instanceof ForbiddenError) {
+			return err.reason === PLAN_LAPSED_READ_ONLY
+				? {
+						ok: false,
+						code: "read_only",
+						error: "This organization is read-only because its plan lapsed. Renew the plan to create projects.",
+					}
+				: {
+						ok: false,
+						code: "forbidden",
+						error: "You can't create projects in this organization. Ask an owner or an admin for access.",
+					};
+		}
 		// The name rule, asked by `createProject` AFTER its `authorize` (see above). Its message is
 		// already a sentence written for a user — `projectNameProblem` produced it.
 		if (err instanceof ProjectNameInvalidError) {

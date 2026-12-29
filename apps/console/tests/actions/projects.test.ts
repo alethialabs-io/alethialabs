@@ -801,6 +801,47 @@ describe("tryCreateProject", () => {
 		expect(authorizeDeferred).toHaveBeenCalledWith("create", { type: "project" });
 	});
 
+	// A person who may not create projects is told so as a value with a code, not a digest: the
+	// form shows it above its button. The sentence names neither the PDP's reason nor the resource.
+	it("RETURNS a permission refusal with the forbidden code, after the guard ran", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("create", { type: "project" }, "no_relation"));
+		setupDb({});
+		const res = await tryCreateProject(baseInput as never);
+		expect(res).toEqual({
+			ok: false,
+			code: "forbidden",
+			error: "You can't create projects in this organization. Ask an owner or an admin for access.",
+		});
+		expect(authorizeDeferred).toHaveBeenCalledWith("create", { type: "project" });
+	});
+
+	it("RETURNS a lapsed plan as the read_only code, whose fix is billing", async () => {
+		vi.mocked(authorize).mockRejectedValue(
+			new ForbiddenError("create", { type: "project" }, "plan_lapsed_read_only"),
+		);
+		setupDb({});
+		const res = await tryCreateProject(baseInput as never);
+		expect(res).toMatchObject({ ok: false, code: "read_only" });
+	});
+
+	it("records the creator's credential, the surface and a sent key on the CREATED row", async () => {
+		const { valuesSpy } = setupDb({
+			select: new Map([[projects, []]]),
+			insert: new Map<unknown, RowsResolver>([
+				[projects, [{ id: "p1", org_id: "org-1", slug: "my-app" }]],
+				[projectFabrics, [{ id: "fabric-1" }]],
+				[projectEnvironments, [{ id: "env-1" }, { id: "env-preview" }]],
+			]),
+		});
+		const key = "a".repeat(64);
+		const request = "b".repeat(64);
+		await tryCreateProject(baseInput as never, { idempotencyKey: key, requestSha256: request });
+		expect(valuesFor(valuesSpy, auditLog)).toMatchObject({
+			action: "CREATED",
+			changes: { credential: "session", surface: "console", idempotency_key: key, request_sha256: request },
+		});
+	});
+
 	// An unexpected failure is a DEFECT, not advice. Turning it into `{ ok: false, error }` would
 	// render a stack-shaped sentence as though the user could act on it — worse than the digest.
 	it("RETHROWS anything that is not a refusal", async () => {
