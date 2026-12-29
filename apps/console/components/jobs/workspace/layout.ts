@@ -50,7 +50,9 @@ export const WORKSPACE_LIST_WIDTH = "w-full md:w-[300px] xl:w-[372px]";
  * empty pane names it), so the whole placeholder "Search jobs, projects, errors…" still fits, and the
  * search plus five facets, the range and the keyboard button hold one row at a true 1280 (re-audit 2
  * and 3; the approved mockup also narrows its `.search` in its narrower frames). From 1440 the shared
- * 260px. Passed to both the toolbar and its skeleton, so the skeleton cannot drift from it.
+ * 260px. Passed to both the toolbar and its skeleton, so the skeleton cannot drift from it; the
+ * skeleton's action is drawn at the keyboard button's 32px, not a facet's 96px, or the skeleton
+ * wraps a row the page does not (B2).
  */
 export const JOBS_TOOLBAR =
-	"sm:max-[1439px]:[&>[data-slot=filter-search]]:w-58 sm:max-[1439px]:[&>[data-part=search]]:w-58 max-[1439px]:[&_[data-slot=filter-search-hint]]:hidden";
+	"sm:max-[1439px]:[&>[data-slot=filter-search]]:w-58 sm:max-[1439px]:[&>[data-part=search]]:w-58 max-[1439px]:[&_[data-slot=filter-search-hint]]:hidden [&_[data-part=action]]:w-8";
