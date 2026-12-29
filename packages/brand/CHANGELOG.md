@@ -1,5 +1,29 @@
 # @repo/brand
 
+## 0.8.0
+
+### Minor Changes
+
+- 8bc382e: The console is set in IBM Plex. `@repo/brand/console-fonts` loads IBM Plex Sans (variable, 100–700) and IBM Plex Mono (400/500/600), IBM's own unmodified files under SIL OFL 1.1 (Reserved Font Name "Plex"), and the console's stylesheet points `--font-sans`, `--font-display`, `--font-grotesk` and `--font-mono` at them. `@repo/brand/fonts` (Geist, Geist Mono, Space Grotesk) is unchanged and still serves the docs.
+
+  `tokens.css` gains `--font-wordmark` and `--font-wordmark-tag`, which the lockup now reads so the logo keeps Space Grotesk and Geist Mono in every app, and `--tracking-title` (-0.025em, Tailwind's tracking-tight) for in-UI titles. Its rules that named `--font-geist-sans` or `--font-geist-mono` directly now read `--font-display` and `--font-mono`, which resolve to the same faces outside the console.
+
+  `@repo/ui`: `SectionHeading`, `Alert`, `Empty` and `ErrorState` titles use `tracking-title` instead of `tracking-tight` or a literal; the value is the same wherever an app does not retune it.
+
+- 633b891: `.vx-label`, a sentence-case label in the UI face (600, the 12px rung, secondary ink), in `@layer components` so a site's own utilities win. The console uses it where it used to spell out a mono uppercase eyebrow in utilities, and restyles `.vx-eyebrow` and `.vx-status` the same way in its own stylesheet; the docs keep both as they were.
+
+  `@repo/ui`: `StatusBadge` marks a label that is the raw status string with `data-status-label="raw"`, so an app can set it in sentence case without changing the text. The filter bar's reset, the date and quick-range field labels, and the filter-chip and funnel group headers use `vx-label`.
+
+### Patch Changes
+
+- Updated dependencies [8bc382e]
+- Updated dependencies [633b891]
+- Updated dependencies [26adcdc]
+- Updated dependencies [8bc382e]
+  - @repo/ui@0.12.4
+  - @repo/privacy@0.1.5
+  - @repo/legal@0.13.7
+
 ## 0.7.10
 
 ### Patch Changes
