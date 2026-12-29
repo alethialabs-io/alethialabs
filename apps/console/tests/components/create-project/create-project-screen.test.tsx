@@ -194,6 +194,7 @@ async function createButton() {
 }
 
 beforeEach(() => {
+	window.sessionStorage.clear();
 	vi.clearAllMocks();
 	resetTestPage();
 	page.search = "";
@@ -545,6 +546,75 @@ describe("CreateProjectScreen — creating", () => {
 		expect(input.project.cloud_identity_id).toBe(HZ);
 		expect(input.project.environments.map((env: { name: string }) => env.name)).toEqual(["production"]);
 		expect(push).toHaveBeenCalledWith("/acme/my-first-project/architecture?seed=v1.template.standard.hetzner");
+	});
+
+	it("sends the draft's attempt id, and remembers the project for Back", async () => {
+		tryCreateProject.mockResolvedValue({
+			ok: true,
+			project: { id: "p1", slug: "my-first-project", project_name: "my-first-project" },
+		});
+		const user = userEvent.setup();
+		renderScreen();
+		await user.click(await createButton());
+		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+		const [, opts] = tryCreateProject.mock.calls[0] ?? [];
+		expect(opts.attemptId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+		expect(JSON.parse(window.sessionStorage.getItem("alethia:created-project:acme") ?? "{}")).toMatchObject({
+			slug: "my-first-project",
+			name: "my-first-project",
+		});
+	});
+
+	it("says a create that did not answer may have happened, and Try again sends the same attempt", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			tryCreateProject.mockReturnValueOnce(new Promise(() => undefined));
+			tryCreateProject.mockResolvedValueOnce({
+				ok: true,
+				project: { id: "p1", slug: "my-first-project", project_name: "my-first-project" },
+			});
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			renderScreen();
+			await user.click(await createButton());
+			act(() => {
+				vi.advanceTimersByTime(15_000);
+			});
+			const notice = await screen.findByText(/Create didn't answer, so it isn't known yet whether my-first-project was made\./);
+			expect(notice).toHaveTextContent("Trying again is safe: it can't make a second one.");
+			expect(push).not.toHaveBeenCalled();
+
+			await user.click(screen.getByRole("button", { name: "Try again" }));
+			await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+			const [first, second] = tryCreateProject.mock.calls.map((call) => call[1].attemptId);
+			expect(second).toBe(first);
+			expect(screen.queryByText(/Create didn't answer/)).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("after Back from a new project, says it was made and offers it before a second one", async () => {
+		window.sessionStorage.setItem(
+			"alethia:created-project:acme",
+			JSON.stringify({ slug: "checkout", name: "checkout", at: Date.now() - 60_000 }),
+		);
+		const user = userEvent.setup();
+		renderScreen();
+		expect(await screen.findByText(/You created checkout a moment ago\./)).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Open checkout" })).toHaveAttribute("href", "/acme/checkout/architecture");
+		await user.click(screen.getByRole("button", { name: "Start another project" }));
+		expect(screen.queryByText(/You created checkout/)).toBeNull();
+		expect(window.sessionStorage.getItem("alethia:created-project:acme")).toBeNull();
+	});
+
+	it("does not mention a create older than half an hour", async () => {
+		window.sessionStorage.setItem(
+			"alethia:created-project:acme",
+			JSON.stringify({ slug: "checkout", name: "checkout", at: Date.now() - 31 * 60_000 }),
+		);
+		renderScreen();
+		await createButton();
+		expect(screen.queryByText(/You created checkout/)).toBeNull();
 	});
 
 	it("cannot be submitted twice while the first create is in flight", async () => {
