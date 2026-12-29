@@ -14,7 +14,16 @@ describe("the palette's Actions group", () => {
 			{ group: "Actions", label: "Create a project", href: "/acme/~/new" },
 			{ group: "Actions", label: "Connect a cloud account", href: "/acme/~/connectors?type=cloud" },
 			{ group: "Actions", label: "Invite an organization member", href: "/acme/~/settings/members" },
+			{ group: "Actions", label: "Setup guide", href: "#setup-guide" },
 		]);
+	});
+
+	// First-run design 2026-12-29, setup guide D1: once every step is done the pill retires, so the
+	// palette entry is the only way back to the guide, and the all-done line names it.
+	it("opens the setup guide in place, which is the way back once its pill has retired", () => {
+		const guide = paletteActions("acme").find((e) => e.label === "Setup guide");
+		expect(guide?.opens).toBe("setup-guide");
+		expect(paletteActions("acme").filter((e) => e.opens !== undefined)).toHaveLength(1);
 	});
 });
 

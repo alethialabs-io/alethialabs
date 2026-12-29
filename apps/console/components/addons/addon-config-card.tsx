@@ -673,7 +673,7 @@ export function AddonConfigForm({
         <div key={path} className="space-y-2">
           <div className="flex items-center justify-between">
             <Label htmlFor={path}>{f.label}</Label>
-            <span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+            <span className="vx-label text-muted-foreground">
               {typed ? t("secretStaged") : set ? t("secretSet") : t("secretUnset")}
             </span>
           </div>

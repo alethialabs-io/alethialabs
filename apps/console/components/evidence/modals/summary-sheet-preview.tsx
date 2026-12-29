@@ -63,7 +63,7 @@ export function SummarySheetPreview({ columns, when }: { columns: readonly Sheet
 								<TableRow key={group.key} className="bg-background hover:bg-background">
 									<TableCell
 										colSpan={shown.length + 1}
-										className="h-[30px] px-3.5 py-0 font-mono text-ui-2xs uppercase tracking-widest text-text-tertiary"
+										className="vx-label h-[30px] px-3.5 py-0 text-text-tertiary"
 									>
 										{t(`group.${group.key}`)}
 									</TableCell>
@@ -98,7 +98,7 @@ function CellView({ cell }: { cell: SheetCell }) {
 	const view = (glyph: ReactNode, word: string | null, tone: "pass" | "plain" | "strong" | "na", label: string) => (
 		<span
 			className={cn(
-				"flex h-10 w-full flex-col items-center justify-center gap-[3px] font-mono text-ui-2xs uppercase tracking-wide",
+				"vx-label flex h-10 w-full flex-col items-center justify-center gap-[3px]",
 				tone === "pass" && "text-text-tertiary",
 				tone === "plain" && "text-text-secondary",
 				tone === "strong" && "font-medium text-text-primary",

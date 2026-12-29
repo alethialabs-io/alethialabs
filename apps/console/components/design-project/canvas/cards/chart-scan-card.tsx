@@ -108,7 +108,7 @@ function ControlCard({ ctl }: { ctl: VerifyControlResult }) {
 					))}
 					{ctl.coverage && (
 						<div className="flex gap-2.5 rounded-sm border border-dashed border-border-strong bg-surface-sunken px-2.5 py-2">
-							<span className="shrink-0 pt-px font-mono text-ui-3xs uppercase tracking-wide text-text-tertiary">
+							<span className="vx-label shrink-0 pt-px text-text-tertiary">
 								Blind spot
 							</span>
 							<span className="text-ui-xs leading-relaxed text-text-secondary">
@@ -127,7 +127,7 @@ function SummaryPill({ label, count, tone }: { label: string; count: number; ton
 	return (
 		<div className="flex items-baseline gap-1.5 rounded-md border bg-surface px-2.5 py-1.5">
 			<span className={cn("font-mono text-ui-md tabular-nums", TONE_TEXT[tone])}>{count}</span>
-			<span className="text-ui-2xs uppercase tracking-wide text-text-tertiary">{label}</span>
+			<span className="vx-label text-text-tertiary">{label}</span>
 		</div>
 	);
 }

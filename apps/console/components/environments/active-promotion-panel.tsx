@@ -107,7 +107,7 @@ export function ActivePromotionPanel({
 					>
 						<div className="flex w-[66px] shrink-0 flex-col items-center gap-1.5">
 							<StatusDot tier={s.tier} />
-							<span className="font-mono text-ui-2xs uppercase tracking-wider text-text-tertiary">
+							<span className="vx-label text-text-tertiary">
 								{s.label}
 							</span>
 						</div>
@@ -140,7 +140,7 @@ export function ActivePromotionPanel({
 			{/* gates + approvals */}
 			<div className="grid grid-cols-1 gap-0 p-2 sm:grid-cols-2">
 				<div className="border-border px-4 sm:border-r">
-					<div className="mb-1.5 font-mono text-ui-2xs uppercase tracking-[0.16em] text-text-tertiary">
+					<div className="vx-label mb-1.5 text-text-tertiary">
 						{t("promotion.gates")}
 					</div>
 					{gates.length === 0 ? (
@@ -163,7 +163,7 @@ export function ActivePromotionPanel({
 
 				<div className="px-4">
 					<div className="mb-1.5 flex items-baseline justify-between">
-						<span className="font-mono text-ui-2xs uppercase tracking-[0.16em] text-text-tertiary">
+						<span className="vx-label text-text-tertiary">
 							{t("promotion.approvals")}
 						</span>
 						<span className="font-mono text-ui-xs text-text-secondary">

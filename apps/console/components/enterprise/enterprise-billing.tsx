@@ -102,7 +102,7 @@ function Foot({ note, children, flush = false }: { note?: ReactNode; children?: 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<div className="flex min-w-0 flex-col gap-1.5 bg-surface px-6 py-3.5">
-			<span className="font-mono text-ui-2xs uppercase tracking-[0.12em] text-text-tertiary">{label}</span>
+			<span className="vx-label text-text-tertiary">{label}</span>
 			<div className="flex min-w-0 flex-col gap-0.5 break-words text-ui-md text-text-primary">{children}</div>
 		</div>
 	);
@@ -152,7 +152,7 @@ function PlanName({ name, badge, tag }: { name: string; badge?: ReactNode; tag?:
 		<div className="flex flex-wrap items-center gap-2.5">
 			<span className="font-display text-display-xs font-semibold tracking-display text-text-primary">{name}</span>
 			{badge}
-			{tag ? <span className="font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary">{tag}</span> : null}
+			{tag ? <span className="vx-label text-text-secondary">{tag}</span> : null}
 		</div>
 	);
 }

@@ -77,7 +77,7 @@ export function GiftPlanBadges({ holding }: { holding: NonNullable<GiftPlanState
 				tier="active"
 				label={holding.source === "gift" ? t("badgeGift") : t("badgePass")}
 			/>
-			<span className="font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary">
+			<span className="vx-label text-text-secondary">
 				{t("until", { date: noticeDay(holding.until, locale) })}
 			</span>
 		</>

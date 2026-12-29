@@ -43,7 +43,7 @@ Every customer journey mapped per domain (persona → journey → routes → cas
 
 ### Cases authored (29)
 
-**Public auth pages (9)** — signup create-account hero + email CTA; login returning hero; OAuth provider buttons (GitHub/Google); SSO present-but-disabled (coming soon); signup email step reveals Work email field; login email step reveals field; email step back-to-providers; `?email=` prefill skips provider grid; signup-page a11y scan (no serious violations).
+**Public auth pages (9)** — signup create-account hero + email CTA; login returning hero; OAuth provider buttons (GitHub/Google); SSO present-but-disabled (coming soon); signup email step reveals the Email field; login email step reveals field; email step back-to-providers; `?email=` prefill skips provider grid; signup-page a11y scan (no serious violations).
 
 **Fresh signup + plan pick (4)** — wizard shows both plan tiles with Hobby default (`aria-pressed=true`); Customize URL toggle reveals slug editor; full Hobby signup lands on org overview (create-project affordance visible, off `/onboarding`); full Pro-trial signup ("30-day trial · no card required") lands on org overview.
 

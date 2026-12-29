@@ -178,7 +178,7 @@ export function RoleSheet({
 					/>
 					{!isEdit && templates.length > 0 && (
 						<div className="space-y-1.5">
-							<p className="font-mono text-ui-2xs uppercase tracking-wider text-text-tertiary">
+							<p className="vx-label text-text-tertiary">
 								{t("startFrom")}
 							</p>
 							<div className="flex flex-wrap gap-1.5">

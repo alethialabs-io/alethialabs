@@ -256,7 +256,7 @@ function FactsStrip({ children, columns = 2 }: { children: ReactNode; columns?: 
 function Fact({ caption, children }: { caption: string; children: ReactNode }) {
 	return (
 		<div className="bg-background px-3 py-2">
-			<div className="font-mono text-ui-3xs uppercase tracking-[0.14em] text-text-tertiary">{caption}</div>
+			<div className="vx-label text-text-tertiary">{caption}</div>
 			<div className="mt-0.5 text-ui-md text-text-primary">{children}</div>
 		</div>
 	);

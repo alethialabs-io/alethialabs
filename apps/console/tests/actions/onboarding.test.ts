@@ -17,6 +17,7 @@ vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 // The setup guide's facts have their own suite (tests/lib/onboarding/first-run.test.ts); here the
 // action's composition is under test: whose facts, which projects, the plan's entitlement.
 vi.mock("@/lib/onboarding/first-run", () => ({ readOrgSetupFacts: vi.fn() }));
+vi.mock("@/lib/onboarding/viewer-setup-access", () => ({ readViewerSetupAccess: vi.fn() }));
 vi.mock("@/lib/cli/project-access", () => ({ cliViewableProjectIds: vi.fn() }));
 vi.mock("@/lib/cloud-providers/availability", () => ({ offeredClouds: () => ["aws", "hetzner"] }));
 // The module also holds `finishOnboarding`, which calls into billing, legal and the workspace scope.
@@ -41,6 +42,7 @@ import { currentActor } from "@/lib/authz/guard";
 import { cliViewableProjectIds } from "@/lib/cli/project-access";
 import { getServiceDb } from "@/lib/db";
 import { readOrgSetupFacts } from "@/lib/onboarding/first-run";
+import { readViewerSetupAccess } from "@/lib/onboarding/viewer-setup-access";
 
 /** A drizzle-ish chain that awaits to `rows`. */
 function mockDb(rows: unknown[]) {
@@ -190,12 +192,35 @@ describe("getGettingStartedState", () => {
 		terminal: false,
 		memberCount: 1,
 		pendingInvites: 0,
+		newestPendingInviteEmail: null,
+	};
+
+	/** What an owner may do; the guide's Δ1 sentences are about the viewer, read beside the facts. */
+	const OWNER = {
+		orgName: "Acme",
+		role: "Owner",
+		may: { connectCloud: true, connectGit: true, invite: true },
 	};
 
 	beforeEach(() => {
 		vi.mocked(currentActor).mockResolvedValue({ orgId: "org-1", userId: "user-1", entitlements: undefined } as never);
 		vi.mocked(cliViewableProjectIds).mockResolvedValue(["p-visible"]);
 		vi.mocked(readOrgSetupFacts).mockResolvedValue(FACTS);
+		vi.mocked(readViewerSetupAccess).mockResolvedValue(OWNER);
+	});
+
+	it("carries what the viewer may do, and names a pending invitation only to one who may invite", async () => {
+		vi.mocked(readOrgSetupFacts).mockResolvedValue({ ...FACTS, pendingInvites: 1, newestPendingInviteEmail: "mei@acme.test" });
+		const owner = await getGettingStartedState();
+		expect(owner.viewer).toEqual(OWNER);
+		expect(owner.pendingInviteEmail).toBe("mei@acme.test");
+
+		const viewer = { orgName: "Acme", role: "Viewer", may: { connectCloud: false, connectGit: false, invite: false } };
+		vi.mocked(readViewerSetupAccess).mockResolvedValue(viewer);
+		const member = await getGettingStartedState();
+		expect(member.viewer).toEqual(viewer);
+		expect(member.pendingInviteEmail).toBeNull();
+		expect(member.pendingInvites).toBe(1);
 	});
 
 	it("reads the addressed org's facts, naming only projects the viewer may see", async () => {

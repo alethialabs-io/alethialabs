@@ -237,7 +237,7 @@ export function ArtifactBrowser({ threadId }: { threadId: string | null }) {
                 >
                   {a.name}
                 </span>
-                <span className="flex-none font-mono text-ui-3xs uppercase text-muted-foreground">
+                <span className="vx-label flex-none text-muted-foreground">
                   {t(`kind.${a.kind}`)} · {a.spec.widgets.length}
                 </span>
               </button>

@@ -53,12 +53,12 @@ describe("FilterBarReset", () => {
 		expect(screen.getByRole("button", { name: "Нулиране · 2" })).toBeInTheDocument();
 	});
 
-	it("is mono, uppercase and tracked at 0.14em", () => {
+	it("is a sentence-case label in the UI face, not a mono uppercase eyebrow", () => {
 		render(<FilterBarReset count={1} onReset={() => {}} />);
 		const btn = screen.getByRole("button", { name: /reset · 1/i });
-		expect(btn.className).toContain("font-mono");
-		expect(btn.className).toContain("uppercase");
-		expect(btn.className).toContain("tracking-[0.14em]");
+		expect(btn.className).toContain("vx-label");
+		expect(btn.className).not.toContain("font-mono");
+		expect(btn.className).not.toContain("uppercase");
 	});
 });
 
