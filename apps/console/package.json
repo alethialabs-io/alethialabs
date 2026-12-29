@@ -1,6 +1,6 @@
 {
   "name": "console",
-  "version": "0.2.48",
+  "version": "0.2.49",
   "private": true,
   "scripts": {
     "dev": "node ../../scripts/sync-public-assets.mjs && node scripts/gen-docs-index.mjs && next dev --turbopack ",
