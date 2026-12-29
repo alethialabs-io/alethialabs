@@ -148,6 +148,8 @@ function renderScreen(
 		nameTaken?: boolean;
 		/** What each account's region read answers; an account not named here reports nothing. */
 		regions?: Record<string, { homeRegion: string | null; unavailable: string[] }>;
+		/** Set when the organization's plan lapsed. */
+		readOnly?: { orgName: string };
 	} = {},
 ) {
 	const client =
@@ -177,6 +179,7 @@ function renderScreen(
 				byoIacEnabled={false}
 				providerAvailability={{ github: true, gitlab: false, bitbucket: false }}
 				initialSource={options.initialSource ?? null}
+				readOnly={options.readOnly ?? null}
 			/>
 		</QueryClientProvider>,
 	);
@@ -523,6 +526,22 @@ describe("CreateProjectScreen — creating", () => {
 		expect(screen.getByText(/already exists in this organization/)).toBeInTheDocument();
 		expect(create).toBeDisabled();
 		expect(create).toHaveAccessibleDescription("Choose another project name.");
+	});
+});
+
+describe("CreateProjectScreen — a lapsed plan", () => {
+	it("shows the form read-only, says why and how to renew, and will not create", async () => {
+		const user = userEvent.setup();
+		renderScreen({ readOnly: { orgName: "Acme Cloud" } });
+		expect(
+			await screen.findByText(
+				"Acme Cloud's plan lapsed, so the organization is read-only. Nothing can be created until it is renewed.",
+			),
+		).toBeInTheDocument();
+		expect(screen.getByText("Acme Cloud is read-only until its plan is renewed.")).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Open billing" }));
+		expect(push).toHaveBeenCalledWith("/acme/~/settings/billing");
+		expect(tryCreateProject).not.toHaveBeenCalled();
 	});
 });
 

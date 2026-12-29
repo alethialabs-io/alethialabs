@@ -19,6 +19,10 @@ import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
 import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { cookies } from "next/headers";
+import { CreateForbidden } from "@/components/create-project/create-forbidden";
+import { TZ_COOKIE, timeZoneFromCookie } from "@/components/create-project/time-zone-cookie";
+import { createAccess } from "@/lib/projects/create-access";
 
 export async function generateMetadata() {
 	const t = await getTranslations("projects.metadata");
@@ -66,13 +70,28 @@ export default async function NewProjectPage({
 	const { org } = await params;
 	const sp = await searchParams;
 	const scanJobIds = linkedScans(sp.scan);
+	// Asked before anything is drawn, so nobody fills in a form they cannot submit. Create refuses
+	// either way; this only says so first.
+	const access = await createAccess();
+	if (access.kind === "forbidden") {
+		return <CreateForbidden orgSlug={org} orgName={access.orgName} admins={access.admins} />;
+	}
 	const collab = await getCollaborationAccess();
 	const flags = { byoHelmEnabled: isByoHelmEnabled(), byoIacEnabled: isByoIacEnabled() };
+	const readOnly = access.kind === "read_only" ? { orgName: access.orgName } : null;
+	const initialTimeZone = timeZoneFromCookie((await cookies()).get(TZ_COOKIE)?.value);
 	return (
 		<div className="space-y-9 pb-20">
 			<CreateProjectForm orgSlug={org} canCollaborate={collab.canInvite} />
 			<Suspense fallback={<CreateProjectFormSkeleton {...flags} />}>
-				<FormStep org={org} scanJobIds={scanJobIds} initialSource={requestedSource(sp)} {...flags} />
+				<FormStep
+					org={org}
+					scanJobIds={scanJobIds}
+					initialSource={requestedSource(sp)}
+					readOnly={readOnly}
+					initialTimeZone={initialTimeZone}
+					{...flags}
+				/>
 			</Suspense>
 		</div>
 	);
@@ -101,12 +120,16 @@ async function FormStep({
 	org,
 	scanJobIds,
 	initialSource,
+	readOnly,
+	initialTimeZone,
 	byoHelmEnabled,
 	byoIacEnabled,
 }: {
 	org: string;
 	scanJobIds: readonly string[];
 	initialSource: CreateSource | null;
+	readOnly: { orgName: string } | null;
+	initialTimeZone: string;
 	byoHelmEnabled: boolean;
 	byoIacEnabled: boolean;
 }) {
@@ -134,6 +157,8 @@ async function FormStep({
 				byoIacEnabled={byoIacEnabled}
 				providerAvailability={gitProviderAvailability(computePlatformConfigured())}
 				initialSource={initialSource}
+				readOnly={readOnly}
+				initialTimeZone={initialTimeZone}
 			/>
 		</HydrationBoundary>
 	);

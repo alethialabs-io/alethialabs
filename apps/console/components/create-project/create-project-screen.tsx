@@ -28,6 +28,7 @@ import { projectSchema } from "@/lib/validations/project-form.schema";
 import { useWizard } from "@/lib/wizard/use-wizard";
 import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
+import { Notice } from "@repo/ui/notice";
 import { WizardFooter, WizardFormError, WizardRestoredNotice } from "@repo/ui/wizard";
 
 import { buildCreate, type CreatePlan, type ProposalAttach, refusalFields } from "./build-create";
@@ -54,6 +55,7 @@ import {
 	pickAccount,
 } from "./deduce";
 import { RegionSelect } from "./region-select";
+import { isTimeZoneName, TZ_COOKIE } from "./time-zone-cookie";
 import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
 import { SourceField } from "./source-field";
 import { sourceOptions } from "./source-options";
@@ -119,8 +121,16 @@ function noTimeZoneChanges(): () => void {
  * know it, and a value only the browser renders would not match the server's HTML), the browser's
  * own from the first render after that.
  */
-function useBrowserTimeZone(): string {
-	return useSyncExternalStore(noTimeZoneChanges, browserTimeZone, () => "");
+function useBrowserTimeZone(initial: string): string {
+	const zone = useSyncExternalStore(noTimeZoneChanges, browserTimeZone, () => initial);
+	// Remembered for the next visit, so the server's render already deduces the region from it and the
+	// select does not move after the page boots. A zone is not personal enough to need consent: it is
+	// what every page's dates are already shown in.
+	useEffect(() => {
+		if (zone === "" || zone === initial || !isTimeZoneName(zone)) return;
+		document.cookie = `${TZ_COOKIE}=${encodeURIComponent(zone)}; path=/; max-age=31536000; samesite=lax`;
+	}, [zone, initial]);
+	return zone;
 }
 
 /** The accounts, with an account connected on this screen added until the route re-reads the list. */
@@ -229,6 +239,13 @@ export interface CreateProjectScreenProps {
 	providerAvailability: GitProviderAvailability;
 	/** The starting point a link asked for (`?scratch=`), or `null`. */
 	initialSource: CreateSource | null;
+	/**
+	 * Set when the organization's plan lapsed: it is read-only, so the form is shown but cannot be
+	 * submitted, and says how to renew (lib/projects/create-access.ts).
+	 */
+	readOnly?: { orgName: string } | null;
+	/** The browser's time zone as its `tz` cookie last said, so the first render already knows it. */
+	initialTimeZone?: string;
 }
 
 /**
@@ -256,6 +273,8 @@ export function CreateProjectScreen({
 	byoIacEnabled,
 	providerAvailability,
 	initialSource,
+	readOnly = null,
+	initialTimeZone = "",
 }: CreateProjectScreenProps) {
 	const t = useTranslations("projects.create");
 	const router = useRouter();
@@ -272,7 +291,7 @@ export function CreateProjectScreen({
 	const [connected, setConnected] = useState<ConnectedAccount | null>(null);
 	const listed = cloudAccounts(integrations, offered);
 	const accounts = withConnected(listed.accounts, connected, (cloud) => t("accountName", { cloud }));
-	const timeZone = useBrowserTimeZone();
+	const timeZone = useBrowserTimeZone(initialTimeZone);
 
 	// The defaults, worked out once for the form's first values; a restored draft replaces them.
 	const [defaults] = useState((): CreateProjectValues => {
@@ -491,6 +510,7 @@ export function CreateProjectScreen({
 	// The taken name is said once, under the field; the button's reason points there rather than
 	// repeating the sentence.
 	const blocker =
+		(readOnly ? t("readOnly.blocker", { org: readOnly.orgName }) : null) ??
 		(source === "import" ? importBlocker(t, repos, scans) : null) ??
 		(taken === null ? null : t("chooseAnotherName"));
 	const scansLine = source === "import" ? scansSentence(t, repos, scans) : null;
@@ -558,10 +578,19 @@ export function CreateProjectScreen({
 
 	return (
 		<FormProvider {...form}>
+			{readOnly ? (
+				<Notice
+					tone="problem"
+					className="mb-6"
+					action={{ label: t("readOnly.openBilling"), onSelect: () => router.push(`/${orgSlug}/~/settings/billing`) }}
+				>
+					{t("readOnly.body", { org: readOnly.orgName })}
+				</Notice>
+			) : null}
 			<form
 				noValidate
 				className="space-y-6"
-				inert={booting}
+				inert={booting || readOnly !== null}
 				aria-busy={booting || undefined}
 				onSubmit={(event) => {
 					event.preventDefault();

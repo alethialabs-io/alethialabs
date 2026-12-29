@@ -184,6 +184,18 @@
 				"error": "We could not check on this scan.",
 				"noResult": "The scan ended without a result."
 			}
+		},
+		"forbidden": {
+			"title": "You can't create projects in {org}",
+			"titleNoName": "You can't create projects in this organization",
+			"bodyNamed": "Your role can open projects but not create them. {names} can create one, or change your role.",
+			"body": "Your role can open projects but not create them. An owner or an admin can create one, or change your role.",
+			"back": "Back to projects"
+		},
+		"readOnly": {
+			"body": "{org}'s plan lapsed, so the organization is read-only. Nothing can be created until it is renewed.",
+			"blocker": "{org} is read-only until its plan is renewed.",
+			"openBilling": "Open billing"
 		}
 	},
 	"addons": {
