@@ -3,7 +3,7 @@
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { getTranslations } from "next-intl/server";
-import { prefetchJobPane, prefetchJobsList, selectedJobOf } from "@/components/jobs/jobs-prefetch";
+import { prefetchJobsRoute } from "@/components/jobs/jobs-prefetch";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { pageMetadata } from "@/lib/seo/page-metadata";
@@ -19,7 +19,7 @@ export async function generateMetadata() {
  * Jobs route (#6113, the ADR 0005 slice). Prefetches EXACTLY the key the client asks for on first
  * paint — the first keyset page of `jobs.page` for the URL's filters, the date range among them
  * (`prefetchJobsList`, #7483) — in-process through the read router, and hands the dehydrated cache
- * to the client. Before this the route prefetched
+ * to the client, with the pane of the job the view opens (`prefetchJobsRoute`). Before this the route prefetched
  * `qk.jobs` while the client read `qk.jobsPage`, so every first paint showed "No results." while a
  * second request ran (F004). `loading.tsx` covers the prefetch window.
  *
@@ -38,13 +38,13 @@ export default async function JobsRoute({
 }) {
 	const queryClient = getQueryClient();
 	const reader = paramReader(await searchParams);
-	// The selected job's pane too (`?job=`), so a shared link paints the job beside the list.
-	const selected = selectedJobOf(reader);
-	await Promise.all([prefetchJobsList(queryClient, reader), selected ? prefetchJobPane(queryClient, selected, reader.get("tab")) : null]);
+	// The pane too: the link's job (`?job=`), so a shared link paints the job beside the list, or with
+	// none the default view's job, the top of "Needs attention" (components/jobs/workspace/auto-open.ts).
+	const defaultJobId = await prefetchJobsRoute(queryClient, reader);
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>
-			<JobsClient />
+			<JobsClient defaultJobId={defaultJobId} />
 		</HydrationBoundary>
 	);
 }
