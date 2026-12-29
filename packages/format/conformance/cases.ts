@@ -492,10 +492,14 @@ export const MONTHLY_DELTA: MonthlyDeltaCase[] = [
  */
 export const EXCLUDED: Record<string, string> = {
 	formatRelative:
-		"Mirroring this in Go means reimplementing date-fns's formatDistance ladder ('less than a " +
-		"minute ago', 'about 1 hour ago', 'almost 2 years ago') and pinning to a date-fns MAJOR. " +
-		"A user seeing $12/mo in the CLI and $12.50/mo on the billing page concludes the product is " +
-		"lying about money; a user seeing '1 hour ago' and 'about 1 hour ago' will not hold both at " +
-		"once. The CLI keeps go-humanize. Revisit if relative time ever appears in a receipt or an " +
-		"invoice, where the two surfaces are read side by side.",
+		"Reads the clock. Its past ladder ('just now', '8 min ago', '3 h ago', 'yesterday', then the " +
+		"date) is the console's list vocabulary from the approved 2026-12-26 mockups, and its future " +
+		"is date-fns' formatDistance ('in 5 days'); mirroring either in Go means reimplementing it, " +
+		"and for the future pinning a date-fns MAJOR. The CLI keeps go-humanize. Revisit if relative " +
+		"time ever appears in a receipt or an invoice, where the two surfaces are read side by side.",
+	formatRecentDate:
+		"Reads the clock to decide whether the year is 'this' year ('21 Dec' vs '3 Nov 2025'), so it " +
+		"cannot be a fixed case. The CLI prints full dates through Date, which formatDate's cases " +
+		"already hold. Its other-year branch IS formatDate, so the part that can disagree with Go is " +
+		"already pinned.",
 };

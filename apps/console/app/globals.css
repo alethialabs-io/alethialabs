@@ -29,6 +29,44 @@
   --shell-header-h: 53px;
 }
 
+/* The shell's content gutter — the padding between the shell chrome and a page — read through
+   `SHELL_GUTTER` / `SHELL_BLEED` (components/shell/shell-metrics.ts), so a full-bleed page cancels
+   exactly the padding it sits in. The values are the approved mockups' `.content` (Connectors, Jobs,
+   Approvals, Evidence, Alerts, 2026-12-26 — all five agree): 24px above, 32px at the sides and 48px
+   below from 1180px, 20/20/40 under it. The shell used to pad 40px all round from 1280px, so every
+   page's first row sat ~16px lower and further in than the mockups (fidelity audit 2026-12-29,
+   CON-12). Under 640px it stays 16px, as before; the mockups draw no phone width. */
+:root {
+  --shell-gutter-x: 1rem;
+  --shell-gutter-top: 1rem;
+  --shell-gutter-bottom: 1rem;
+}
+@media (min-width: 40rem) {
+  :root {
+    --shell-gutter-x: 20px;
+    --shell-gutter-top: 20px;
+    --shell-gutter-bottom: 40px;
+  }
+}
+@media (min-width: 1180px) {
+  :root {
+    --shell-gutter-x: 32px;
+    --shell-gutter-top: 24px;
+    --shell-gutter-bottom: 48px;
+  }
+}
+
+/* The body rung. Every approved mockup sets `body { font-size: var(--text-ui-md) }` (13px); the
+   console set nothing, so any text without its own size class inherited the browser's 16px — a
+   size that is not on the --text-ui-* ladder at all — and list-row titles rendered a rung and a half
+   louder than the mockups (fidelity audit 2026-12-29, ALR-3). On <body>, not <html>: rem-based sizes
+   (every Tailwind `text-sm`, spacing) still read the 16px root and do not move. */
+@layer base {
+  body {
+    font-size: var(--text-ui-md);
+  }
+}
+
 /* Ultra-thin, semi-transparent floating scrollbar (Cloudflare-style) — used on scroll
    panes that shouldn't compete visually with the layout (e.g. the split-pane chat). */
 .scrollbar-thin {

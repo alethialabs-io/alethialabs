@@ -8,6 +8,7 @@
 import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
+import { SHELL_BLEED } from "@/components/shell/shell-metrics";
 import { useSearchParams } from "next/navigation";
 import { openingTab } from "@/components/jobs/workspace/pane-model";
 import { usePaneOpening } from "@/components/jobs/workspace/pane-opening";
@@ -53,7 +54,7 @@ function RowsSkeleton() {
 export function JobsListSkeleton({ showProject = true }: { showProject?: boolean }) {
 	return (
 		<div
-			className={cn("-m-4 flex flex-col sm:-m-6 lg:-m-8 xl:-m-10", JOB_VIEWPORT_HEIGHT)}
+			className={cn("flex flex-col", SHELL_BLEED, JOB_VIEWPORT_HEIGHT)}
 			aria-busy
 			inert
 			data-slot="jobs-list-skeleton"
@@ -86,7 +87,7 @@ export function JobsFocusSkeleton() {
 	const asked = asWorkspaceTab(useSearchParams().get("tab"));
 	return (
 		<div
-			className={cn("-m-4 flex sm:-m-6 lg:-m-8 xl:-m-10", JOB_VIEWPORT_HEIGHT)}
+			className={cn("flex", SHELL_BLEED, JOB_VIEWPORT_HEIGHT)}
 			aria-busy
 			inert
 			data-slot="job-detail-skeleton"

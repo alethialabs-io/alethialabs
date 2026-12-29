@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// HOW LONG AGO, SAID ONE WAY (#10220). "3 minutes ago" reads the clock, and the server's clock is not
+// HOW LONG AGO, SAID ONE WAY (#10220). "3 min ago" reads the clock, and the server's clock is not
 // the browser's. A component that prints it during the server render, or during the render that
-// hydrates that HTML, can disagree with itself across a date-fns boundary ("less than a minute ago" →
-// "1 minute ago"). React then reports #418 and throws the page's server HTML away. That is the flake
+// hydrates that HTML, can disagree with itself across a rung of the ladder ("just now" →
+// "1 min ago"). React then reports #418 and throws the page's server HTML away. That is the flake
 // the release gate's org sweep hit on /connectors. Once the fix there landed, the same call was still
 // written bare in about forty other files.
 //
@@ -13,12 +13,13 @@
 // (tests/unit/relative-time-guard.test.ts enumerates the calls and holds that). It offers two shapes:
 //
 //   - `<RelativeTime at={…} />` for a time that stands on its own (a table cell, a meta line). Until
-//     hydration it prints nothing, inside a slot an invisible "less than a minute ago" holds open, so
+//     hydration it prints nothing, inside a slot an invisible "59 min ago" holds open, so
 //     the line does not move when the text arrives. `<time dateTime>` carries the instant throughout.
 //   - `useRelativeTime()` for a time INSIDE a sentence ("Requested {when} by you"). A sentence cannot
-//     have a hole in it, so until hydration it prints the DATE, rendered in UTC. That text is the same
-//     on the server and in the browser, so the two renders agree. A commit later it is "about 2 hours
-//     ago". A component mounted after hydration (a dialog, a popover, a soft navigation) never sees
+//     have a hole in it, so until hydration it prints the DATE (`27 Dec 2026`), rendered in UTC by
+//     `formatDate`, which reads no clock. That text is the same on the server and in the browser,
+//     so the two renders agree. A commit later it is "2 h ago".
+//     A component mounted after hydration (a dialog, a popover, a soft navigation) never sees
 //     the date at all, because `useHydrated()` is already true on its first render.
 //
 // Not in @repo/ui: that package does not depend on @repo/format, and adding the dependency re-resolves
@@ -33,8 +34,12 @@ import { useFormatLocale } from "@/components/i18n/primitive-words";
 /** What a relative time can be read from. */
 export type Instant = string | number | Date | null | undefined;
 
-/** The widest relative text in normal use: the slot's width before hydration. */
-const RELATIVE_SIZER = "less than a minute ago";
+/**
+ * The widest relative text in normal use: the slot's width before hydration. `formatRelative`'s
+ * ladder is short (`59 min ago`, `yesterday`, `21 Dec`); the sizer used to be date-fns' "less than
+ * a minute ago", which held a 150px slot open in columns the mockups size for "24 min".
+ */
+const RELATIVE_SIZER = "59 min ago";
 
 /**
  * The text for `at`: relative to the browser's clock once hydrated, else the UTC date (the same on
@@ -45,7 +50,7 @@ export function relativeText(at: Instant, hydrated: boolean, locale: DateLocale)
 	return hydrated ? formatRelative(at, undefined, locale) : formatDate(at, "date", "UTC", locale);
 }
 
-/** `(at) => "about 2 hours ago"` for a sentence; the UTC date until hydration (see the module note). */
+/** `(at) => "2 h ago"` for a sentence; the UTC date until hydration (see the module note). */
 export function useRelativeTime(): (at: Instant) => string {
 	const hydrated = useHydrated();
 	const locale = useFormatLocale();
@@ -70,7 +75,7 @@ function instantOf(at: Instant): Date | null {
 }
 
 /**
- * "3 minutes ago" on its own: nothing until hydration, in a slot already as wide as the text will be,
+ * "3 min ago" on its own: nothing until hydration, in a slot already as wide as the text will be,
  * then the relative time. An unreadable instant prints the em dash `formatRelative` answers with.
  */
 export function RelativeTime({ at, className }: { at: Instant; className?: string }) {

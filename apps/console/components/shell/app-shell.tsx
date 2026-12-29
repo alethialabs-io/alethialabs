@@ -30,6 +30,7 @@ import { SystemConditions } from "@/components/feedback/system-conditions";
 import { RouteProgress } from "./route-progress";
 import type { ShellEdition } from "./shell-edition";
 import { ShellEditionProvider } from "./shell-edition-provider";
+import { SHELL_GUTTER } from "./shell-metrics";
 import { SidebarRail } from "./sidebar-rail";
 import { SupportToaster } from "./support-toaster";
 import { Topbar } from "./topbar";
@@ -98,7 +99,7 @@ function ShellFrame({
 	// below this shell and is a full-viewport surface — the Architecture canvas pans to the edge
 	// and the docked inspector is pinned to the right rail — so it applies CONTENT_FRAME itself,
 	// to its scrolling views only. A cap on this ancestor would be inescapable from down there:
-	// ProjectShell's `-m-4 … -m-10` cancels padding, but no negative margin can cancel a
+	// ProjectShell's `SHELL_BLEED` cancels padding, but no negative margin can cancel a
 	// `max-w-*` whose overflow it cannot measure. Org-scoped routes are `/{org}` and `/{org}/~/…`;
 	// anything with a second segment that is not `~` is the workspace.
 	const segments = usePathname().split("/").filter(Boolean);
@@ -167,7 +168,7 @@ function ShellFrame({
 				    (`./crumb-strip.ts`). */}
 				<main className={cn("flex-1 overflow-y-auto", MAIN_UNDER_CRUMB_STRIP)}>
 					<Suspense fallback={<MainPending />}>
-						<div className="p-4 sm:p-6 lg:p-8 xl:p-10">
+						<div className={SHELL_GUTTER}>
 							{unframed ? (
 								children
 							) : (

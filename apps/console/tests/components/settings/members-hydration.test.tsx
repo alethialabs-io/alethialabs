@@ -14,7 +14,7 @@
 //     fetch resolves before this (streamed, later-hydrating) table hydrates, the hydration render
 //     adds a badge element the server never sent — #418 with `args[]=HTML`;
 //   · the clock, from `formatRelative(lastActiveAt)` with no baseline, i.e. each renderer's
-//     `new Date()`. Two renders straddling a `formatDistance` boundary print different strings —
+//     `new Date()`. Two renders straddling a `formatRelative` rung print different strings —
 //     #418 with `args[]=text`.
 //
 // This renders the REAL table on the "server" under one clock, timezone and session state, then
@@ -86,7 +86,7 @@ import { useMembersFilters } from "@/lib/stores/use-settings-filters";
 
 /** The instant the server read the page — and rendered it. */
 const READ_AT = Date.parse("2026-10-02T17:03:18.000Z");
-/** The viewer's last activity: 9m10s before the read, so "9 minutes ago" as of the read. */
+/** The viewer's last activity: 9m10s before the read, so "9 min ago" as of the read. */
 const LAST_ACTIVE = new Date(READ_AT - (9 * 60 + 10) * 1000).toISOString();
 
 /** One active member row. */
@@ -165,7 +165,7 @@ const SERVER: Renderer = { now: READ_AT, tz: "UTC", session: null };
 
 /**
  * Browsers that must all hydrate the server's HTML cleanly. Each one is 50s later than the read —
- * across the 9m30s `formatDistance` boundary, so its own clock would print "10 minutes ago" — in a
+ * across the 10-minute rung of `formatRelative`'s ladder, so its own clock would print "10 min ago" — in a
  * timezone a long way from UTC, and with the session already resolved.
  */
 const BROWSERS: Array<[string, Renderer]> = [
@@ -199,7 +199,7 @@ describe("Settings · Members renders the same markup on the server and the hydr
 		become(SERVER);
 		const serverHtml = renderToString(tree(state));
 		// The fixture is doing its job only if the server render carries the age under test.
-		expect(serverHtml).toContain("9 minutes ago");
+		expect(serverHtml).toContain("9 min ago");
 
 		become(browser);
 		expect(renderToString(tree(state))).toBe(serverHtml);
@@ -223,7 +223,7 @@ describe("Settings · Members renders the same markup on the server and the hydr
 
 		expect(recoverable.map((e) => (e instanceof Error ? e.message : String(e)))).toEqual([]);
 		// And what is on screen is the payload's answer, not this browser's clock.
-		expect(container.textContent).toContain("9 minutes ago");
+		expect(container.textContent).toContain("9 min ago");
 		expect(container.textContent).toContain("You");
 	});
 });
