@@ -74,7 +74,7 @@ describe("paymentOutcomeOf — the PaymentIntent's status, never redirect_status
 	});
 
 	it("tells a failed payment that nothing was charged", () => {
-		// The page's words are the catalogue's (`checkout.return`); the Bulgarian says the same (parity test).
-		expect(EN_MESSAGES.checkout.return.failed.message).toMatch(/not been charged/);
+		// The billing notice's words are the catalogue's (`checkout.outcome`); the Bulgarian says the same.
+		expect(EN_MESSAGES.checkout.outcome.failed).toMatch(/Nothing was charged/);
 	});
 });

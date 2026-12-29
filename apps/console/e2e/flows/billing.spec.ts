@@ -492,10 +492,13 @@ test.describe("Billing — Stripe test mode", () => {
 			await route.abort();
 		});
 
-		// `app/start/page.tsx` falls back to the org's billing page when `createCheckoutSession` throws
-		// anything but the eligibility gate's refusal — the live-plan refusal is one of those.
+		// The org already on a plan cannot be chosen, so `/start` tries no Checkout: it opens the
+		// "Start Pro" modal on the org's Overview (first-run redraw 2026-12-29), which says why.
 		await team.page.goto("/start?plan=pro&trial=1").catch(() => undefined);
-		await expect(team.page).toHaveURL((url) => url.pathname === billingPath(team.orgSlug), { timeout: 45_000 });
+		await expect(team.page).toHaveURL((url) => url.pathname === `/${team.orgSlug}`, { timeout: 45_000 });
+		const dialog = team.page.getByRole("dialog", { name: "Start Pro" });
+		await expect(dialog.getByText(/^On .+ already$/)).toBeVisible({ timeout: 30_000 });
+		await expect(dialog.getByRole("button", { name: /continue to checkout|start .*free trial/i })).toBeDisabled();
 		expect(attempts, "/start navigated to Stripe Checkout beside a live trial").toEqual([]);
 
 		// The browser not going to Checkout is not the same as no Checkout existing: ask Stripe.

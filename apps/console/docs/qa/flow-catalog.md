@@ -35,17 +35,17 @@ Every customer journey mapped per domain (persona → journey → routes → cas
 
 ## Onboarding
 
-**Persona / journey.** A brand-new visitor signs up (email-OTP, no password), picks a plan in the `/onboarding` wizard (Hobby free vs Pro card-less trial), names their org, and lands on the org overview `/{slug}`. A returning user logs in via `/login` and skips onboarding. An existing owner creates a second (paid/trial) org from the header org-switcher's create-org sheet. An invitee opens `/invites/accept` and is gated to `/login` when logged out.
+**Persona / journey.** A brand-new visitor signs up (email-OTP, no password), names their org on the one-card `/onboarding` form (prefilled, address behind Edit, terms box; every org starts on Hobby), and lands on the new-project screen `/{slug}/~/new`. Pro is started later from the plan hand-off's "Start Pro" modal (`/{slug}?start=pro`), which asks the payer facts once per organization. A returning user logs in via `/login` and skips onboarding. An existing owner creates a second (paid/trial) org from the header org-switcher's create-org sheet. An invitee opens `/invites/accept` and is gated to `/login` when logged out.
 
 **Routes.** Public: `/signup`, `/login`, `/onboarding`, `/invites/accept`. Authed: `/{orgSlug}` (overview) with the sidebar `OrgSwitcher` (combobox chevron, aria-label "Switch organization") + `CreateOrgSheet`.
 
-**Components exercised.** `components/auth/auth-form.tsx` (providers -> email -> code steps), `components/auth/onboarding-form.tsx` (plan tiles "Personal projects"/"Commercial projects", org name/slug, Customize URL), `components/org/create-org-sheet.tsx` (name -> trial/pay -> invite), `components/org-switcher.tsx`, `app/(public)/invites/accept/page.tsx`.
+**Components exercised.** `components/auth/auth-form.tsx` (providers -> email -> code steps), `components/auth/onboarding-form.tsx` (org name, address with Edit, terms box), `components/billing/start-pro-dialog.tsx` (org choice, payer facts, checkout or card-less trial), `components/org/create-org-sheet.tsx` (name -> trial/pay -> invite), `components/org-switcher.tsx`, `app/(public)/invites/accept/page.tsx`.
 
 ### Cases authored (29)
 
 **Public auth pages (9)** — signup create-account hero + email CTA; login returning hero; OAuth provider buttons (GitHub/Google); SSO present-but-disabled (coming soon); signup email step reveals the Email field; login email step reveals field; email step back-to-providers; `?email=` prefill skips provider grid; signup-page a11y scan (no serious violations).
 
-**Fresh signup + plan pick (4)** — wizard shows both plan tiles with Hobby default (`aria-pressed=true`); Customize URL toggle reveals slug editor; full Hobby signup lands on org overview (create-project affordance visible, off `/onboarding`); full Pro-trial signup ("30-day trial · no card required") lands on org overview.
+**Fresh signup, one question (2)** — the form asks only the name (prefilled, focused; no plan group) and Edit reveals the address field; a full signup lands on the new-project screen on Hobby.
 
 **Returning user login (1)** — an already-onboarded account logs in via OTP and is routed to the app, never back into `/onboarding` and never `/login`.
 
@@ -53,7 +53,7 @@ Every customer journey mapped per domain (persona → journey → routes → cas
 
 **Auth gating (4)** — `/onboarding` logged out -> `/login`; `/invites/accept?token=…` logged out -> `/login?next=…`; `/invites/accept` with no token -> "Invalid invitation"; authed persona not bounced to `/login` on its overview.
 
-**Negatives (7)** — login with an unknown email -> "No account for this email" (no silent signup, offers Create-account); invalid email format does not advance past the email step (HTML5, no code screen); wrong 6-digit OTP -> inline "That code didn't work" and stays off `/onboarding`; code step "Use a different email" returns to email; reserved org slug ("docs") -> "…reserved…" error, stays on `/onboarding`; blank org name keeps the wizard Create button disabled; create-org sheet blank team name -> "Give your team a name." validation.
+**Negatives (7)** — login with an unknown email -> "No account for this email" (no silent signup, offers Create-account); invalid email format does not advance past the email step (HTML5, no code screen); wrong 6-digit OTP -> inline "That code didn't work" and stays off `/onboarding`; code step "Use a different email" returns to email; reserved org slug ("docs") -> "…reserved…" error, stays on `/onboarding`; blank org name is refused under the name field on Continue; create-org sheet blank team name -> "Give your team a name." validation.
 
 ### Coverage notes / gaps
 - **member persona** not needed for this domain (no reduced-perm surface here).

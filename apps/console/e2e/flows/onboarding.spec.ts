@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Onboarding domain — happy paths + structure, end to end:
-//   signup → email-OTP (and its resend cooldown) → /onboarding: plan, org name, the Pro trial's
-//   payer facts and the inline terms box on ONE screen → the new-project screen /{org}/~/new
+//   signup → email-OTP (and its resend cooldown) → /onboarding: the org's name, prefilled, its
+//   address behind Edit and the inline terms box on ONE card → the new-project screen /{org}/~/new
 //   (WIZ-W6); returning-user /login; the org switcher, a second
 //   organization and switching between them; the invitation accept round-trip; the CLI
 //   hand-off; signing out; and public-route auth gating.
@@ -85,7 +85,7 @@ async function freshSignupToOnboarding(page: Page, email: string): Promise<void>
 	test.setTimeout(Math.max(test.info().timeout, 180_000));
 	await otpSignIn(page, email, "signup");
 	await page.waitForURL(/\/onboarding/, { timeout: 30_000 });
-	await expect(page.getByRole("heading", { name: /create your organization/i })).toBeVisible({
+	await expect(page.locator("#org-name")).toBeVisible({
 		timeout: 15_000,
 	});
 }
@@ -203,65 +203,23 @@ test.describe("Onboarding — public auth pages", () => {
 
 // ── Fresh signup + plan pick ──────────────────────────────────────────────────────
 
-test.describe("Onboarding — fresh signup + plan pick", () => {
-	test("onboarding wizard shows both self-serve plan tiles", async ({ page }) => {
-		await freshSignupToOnboarding(page, freshEmail("tiles"));
-		// One labelled radio group (A-24), not two pressed-buttons.
-		const plans = page.getByRole("radiogroup", { name: "Plan" });
-		await expect(plans.getByRole("radio", { name: /personal projects/i })).toBeAttached();
-		await expect(plans.getByRole("radio", { name: /commercial projects/i })).toBeAttached();
-		// The Hobby tile is selected by default.
-		await expect(plans.getByRole("radio", { name: /personal projects/i })).toBeChecked();
+test.describe("Onboarding — fresh signup, one question", () => {
+	test("onboarding asks only the name, prefilled, with the address behind Edit", async ({ page }) => {
+		await freshSignupToOnboarding(page, freshEmail("one-question"));
+		// The plan and the payer facts moved to purchase time (first-run redraw 2026-12-29).
+		await expect(page.getByRole("radiogroup")).toHaveCount(0);
+		const name = page.locator("#org-name");
+		await expect(name).toBeFocused();
+		await expect(name).not.toHaveValue("");
+		await page.getByRole("button", { name: /^edit$/i }).click();
+		await expect(page.getByRole("textbox", { name: "Address" })).toBeVisible();
 	});
 
-	test("onboarding lets you customize the org URL slug", async ({ page }) => {
-		await freshSignupToOnboarding(page, freshEmail("url"));
-		await page.getByRole("button", { name: /^customize$/i }).click();
-		// Toggling reveals the inline slug editor; the toggle now reads "Done".
-		await expect(page.getByRole("button", { name: /^done$/i })).toBeVisible();
-	});
-
-	test("full Hobby signup lands on the new-project screen", async ({ page }) => {
+	test("full signup lands on the new-project screen, on Hobby", async ({ page }) => {
 		await freshSignupToOnboarding(page, freshEmail("hobby"));
-		const orgName = `E2E Hobby ${Date.now()}`;
-		await page.locator("#org-name").fill(orgName);
-		await page.getByText("Personal projects", { exact: true }).click();
+		await page.locator("#org-name").fill(`E2E Hobby ${Date.now()}`);
 		await tickOnboardingTerms(page);
-		await page.getByRole("button", { name: /create organization/i }).click();
-		await throughToNewProject(page, 60_000);
-	});
-
-	test("full Pro-trial signup lands on the new-project screen", async ({ page }) => {
-		await freshSignupToOnboarding(page, freshEmail("pro"));
-		// Stacks signup-OTP latency + a Stripe trial-subscription create — extra headroom.
-		test.setTimeout(300_000);
-		const proTile = page.getByRole("radio", { name: /commercial projects/i });
-		test.skip(await proTile.isDisabled(), "Stripe not configured — Pro tile disabled");
-		await page.locator("#org-name").fill(`E2E Pro ${Date.now()}`);
-		await page.getByText("Commercial projects", { exact: true }).click();
-		// A fresh account still holds its one trial → card-less "Create organization".
-		await expect(page.getByText(/trial · no card required/i)).toBeVisible();
-		// The trial runs the purchase gate, so the payer facts are on this screen, deduced: the
-		// country is filled in, and an `@alethia.test` address suggests a business purchase, which
-		// asks only for the role.
-		await expect(page.getByRole("button", { name: "Select a country" })).toHaveCount(0);
-		await expect(page.getByRole("switch", { name: /buying for a company/i })).toBeChecked();
-		await page.getByRole("textbox", { name: /your role/i }).fill("Founder");
-		// Since EA-2 (#7349) the deduced country brings its own question, and WHICH one depends on
-		// where the runner signs in from: a US payer must name its state (GitHub's runners deduce
-		// United States, and an unanswered state refuses the submit with "Select the US state this
-		// organization is billed in."), and an EU business is asked whether it has a VAT number.
-		// Each is answered only when shown — the same answers as `fillTrialPayerFacts`
-		// (helpers/personas.ts), which builds the personas through this form.
-		const state = page.getByRole("combobox", { name: "State", exact: true });
-		if (await state.isVisible().catch(() => false)) {
-			await state.click();
-			await page.getByRole("option", { name: "New York", exact: true }).click();
-		}
-		const noVatNumber = page.getByRole("radio", { name: "No", exact: true });
-		if (await noVatNumber.isVisible().catch(() => false)) await noVatNumber.check();
-		await tickOnboardingTerms(page);
-		await page.getByRole("button", { name: /create organization/i }).click();
+		await page.getByRole("button", { name: /^continue$/i }).click();
 		await throughToNewProject(page, 60_000);
 	});
 });
@@ -415,14 +373,14 @@ test.describe("Onboarding — the clickwrap gate", () => {
 		await expect(box).not.toBeChecked();
 
 		// Submitting without it is refused on the form, and nothing moves.
-		await page.getByRole("button", { name: /create organization/i }).click();
+		await page.getByRole("button", { name: /^continue$/i }).click();
 		await expect(page.getByRole("alert").filter({ hasText: /tick the box to accept/i })).toBeVisible();
 		await expect(page).toHaveURL(/\/onboarding/);
 
 		// Ticked, it finishes — and the private routes, which hold anyone who has not accepted the
 		// current Terms at /accept-terms, let the account straight in.
 		await box.click();
-		await page.getByRole("button", { name: /create organization/i }).click();
+		await page.getByRole("button", { name: /^continue$/i }).click();
 		await throughToNewProject(page, 60_000);
 		await page.goto("/dashboard");
 		await page.waitForURL((url) => url.pathname !== "/dashboard", { timeout: 30_000 });
@@ -636,7 +594,7 @@ test.describe("Onboarding — the CLI hand-off", () => {
 			"BCDF-GHJK",
 		);
 		// Refusing is always on offer — /api/auth/cli/deny pre-empts as well as revokes.
-		await expect(owner.page.getByRole("button", { name: /this isn.t me/i })).toBeVisible();
+		await expect(owner.page.getByRole("button", { name: /^deny$/i })).toBeVisible();
 	});
 });
 

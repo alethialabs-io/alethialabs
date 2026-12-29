@@ -12,6 +12,8 @@ import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
 import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
+import { readStartPro } from "@/app/server/actions/start-pro";
+import { StartProDialog } from "@/components/billing/start-pro-dialog";
 import { OverviewClient } from "./overview-client";
 
 /** The tab title and description, in the interface language. */
@@ -98,10 +100,14 @@ export default async function OrgOverviewRoute({
 	searchParams,
 }: {
 	params: Promise<{ org: string }>;
-	searchParams: Promise<OverviewSearchParams>;
+	searchParams: Promise<OverviewSearchParams & { start?: string; currency?: string }>;
 }) {
 	const { org } = await params;
-	const state = toOverviewState(await searchParams);
+	const search = await searchParams;
+	const state = toOverviewState(search);
+	// The plan hand-off's "Start Pro" modal (`/{slug}?start=pro`, from `/start`). Read on the server,
+	// so the modal opens with its organizations and prices already there; a failed read opens nothing.
+	const startPro = search.start === "pro" ? await readStartPro().catch(() => null) : null;
 
 	const queryClient = getQueryClient();
 	const rpc = serverOrpc();
@@ -121,6 +127,9 @@ export default async function OrgOverviewRoute({
 	return (
 		<HydrationBoundary state={dehydrated}>
 			<OverviewClient orgSlug={org} state={state} jobsPrefetched={jobsPrefetched} />
+			{startPro ? (
+				<StartProDialog view={startPro} orgSlug={org} shownCurrency={search.currency?.trim() || null} />
+			) : null}
 		</HydrationBoundary>
 	);
 }

@@ -7,12 +7,10 @@
 // auto-provisioned primary org by writing the `organization` table directly
 // (mirroring provisionPrimaryOrg) rather than via authClient.organization.*.
 
-import { and, eq, ne } from "drizzle-orm";
-import { unstable_rethrow } from "next/navigation";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { getLocale } from "next-intl/server";
 import { z } from "zod";
-import { startProTrial } from "@/app/server/actions/billing";
-import { acceptLegalDocuments, declarePayer } from "@/app/server/actions/legal";
+import { acceptLegalDocuments } from "@/app/server/actions/legal";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import {
 	ACCEPTED_DOCUMENTS,
@@ -30,11 +28,7 @@ import {
 import { getOwner } from "@/lib/auth/owner";
 import { currentActor } from "@/lib/authz/guard";
 import { getEntitlements } from "@/lib/authz/entitlements";
-import {
-	hasAcceptedCurrentDocuments,
-	PaidConversionNotAllowedError,
-} from "@/lib/billing/eligibility";
-import { isUsStateCode } from "@/lib/billing/tax-ids";
+import { hasAcceptedCurrentDocuments } from "@/lib/billing/eligibility";
 import { getServiceDb } from "@/lib/db";
 import { type CloudProvider, organization } from "@/lib/db/schema";
 import { cliViewableProjectIds } from "@/lib/cli/project-access";
@@ -45,12 +39,10 @@ import {
 	type ProjectFirstRun,
 	readOrgSetupFacts,
 } from "@/lib/onboarding/first-run";
-import { log } from "@/lib/observability/log";
 import { readViewerSetupAccess, type ViewerSetupAccess } from "@/lib/onboarding/viewer-setup-access";
 import { RESERVED_SLUGS } from "@/lib/routing";
 import { ORG_SLUG_TOO_LONG_CODE, orgSlugShapeRefusal } from "@repo/org-slug";
 import { sentence } from "@/i18n/sentences";
-import { sentenceForRequest } from "@/lib/i18n/request-sentences";
 
 /**
  * {@link configureOnboardingOrg}'s result: the persisted slug, or a refusal the user can read.
@@ -124,11 +116,10 @@ export async function configureOnboardingOrg(input: {
 /** The one refusal of {@link configureOnboardingOrg} that is about the NAME; every other is about the slug. */
 const NAME_REFUSAL = sentence("orgNameRequired");
 
-/** What onboarding submits: the org, the plan, the terms the person ticked, and — for Pro — the payer. */
+/** What onboarding submits: the org's name and address, and the terms the person ticked. */
 const finishOnboardingInput = z.object({
 	name: z.string().max(200),
 	slug: z.string().max(200),
-	plan: z.enum(["community", "pro"]),
 	/**
 	 * The documents the checkbox the person ticked named, each at the version it printed. Empty when no
 	 * box was shown. The server decides what must be accepted; this only lets it refuse an acceptance
@@ -139,22 +130,6 @@ const finishOnboardingInput = z.object({
 		.max(16),
 	/** The browser's own clock, recorded beside the server's with the acceptance. Untrusted. */
 	clientTimestamp: z.string().datetime().nullable(),
-	/** The payer facts the purchase gate reads before the trial starts. Required for `pro`. */
-	payer: z
-		.object({
-			capacity: z.enum(["consumer", "organization"]),
-			billingCountry: z.string().trim().length(2),
-			authorityAttestation: z.string().trim().max(200).nullable(),
-			/**
-			 * The Early Access facts (#7324): whether a business has a VAT number (and which), and a US
-			 * payer's state. Optional so an older tab still parses; the purchase gate then refuses an EU
-			 * business or a US payer as undeclared, and the form says which field to fill.
-			 */
-			vatIdStatus: z.enum(["given", "not_given"]).nullable().optional(),
-			vatId: z.string().trim().max(32).nullable().optional(),
-			billingState: z.string().trim().max(2).nullable().optional(),
-		})
-		.nullable(),
 });
 
 /** What the onboarding form sends to {@link finishOnboarding}. */
@@ -172,28 +147,21 @@ const IN_FLIGHT_REFUSAL = sentence("paymentBeingConfirmed");
 const TERMS_CHANGED = sentence("termsChanged");
 
 /**
- * Finishes post-signup setup in ONE server call (WIZ-W6, #6929): names the primary org, records the
- * terms acceptance the inline checkbox gave, and — on Pro — declares the payer and starts the
- * card-less trial, then marks setup complete. Through the mutation contract, so every refusal reaches
- * the form as a value, under the field it is about.
+ * Finishes post-signup setup in ONE server call (WIZ-W6, #6929): names the primary org and records the
+ * terms acceptance the inline checkbox gave, then marks setup complete. The org stays on Hobby; the
+ * plan and the payer facts are asked at purchase time (first-run design 2026-12-29). Through the
+ * mutation contract, so every refusal reaches the form as a value, under the field it is about.
  *
- * WHY ONE CALL, IN THIS ORDER. The form used to make four calls of its own and mark completion last
- * from the browser, so a reload between them showed the plan chooser again. Here:
+ * IN THIS ORDER:
  *   1. `resolveOnboarding` first. A setup the server already considers finished (`complete`, or a
- *      live plan with only the completion write missing) is finished again, idempotently, and starts
- *      nothing — a second tab, or Back after finishing, cannot start a second trial.
- *   2. Every check that writes nothing (the terms box, the payer facts) before the first write.
- *   3. The org's name and slug, then the acceptance through `acceptLegalDocuments`, exactly as the
+ *      live plan with only the completion write missing) is finished again, idempotently — a second
+ *      tab, or Back after finishing, changes nothing.
+ *   2. The terms box, which writes nothing, before the first write.
+ *   3. The org's name and address, then the acceptance through `acceptLegalDocuments`, exactly as the
  *      `/accept-terms` page records it.
- *   4. Pro: the payer facts go on the org's billing row through `declarePayer` — the same writer the
- *      upgrade sheet uses — and only then `startProTrial`, so the purchase gate it runs reads the
- *      facts just declared. A refused or failed trial leaves setup NOT complete and says why; the
- *      org stays named, the acceptance stays recorded, and choosing Hobby finishes.
- *   5. Completion last. If that write is lost after a trial started, `resolveOnboarding` reads the
- *      live plan on the next load and finishes it (`settled`).
+ *   4. Completion last.
  *
- * The session's active org is set here, server-side, instead of from a mount effect in the form;
- * the trial and the payer facts name the org explicitly, so neither depends on it.
+ * The session's active org is set here, server-side, instead of from a mount effect in the form.
  */
 export async function finishOnboarding(
 	raw: FinishOnboardingInput,
@@ -252,8 +220,6 @@ async function runFinishOnboarding(
 		}
 	}
 
-	const payer = input.plan === "pro" ? checkedPayer(input.payer) : null;
-
 	const identity = await configureOnboardingOrg({ name: input.name, slug: input.slug });
 	if (!identity.ok) {
 		const field = identity.error === NAME_REFUSAL ? "name" : "slug";
@@ -271,109 +237,38 @@ async function runFinishOnboarding(
 	}
 
 	await setActiveOrganization(org.id);
-
-	if (payer) {
-		await declarePayerOrRefuse(payer, org.id);
-		await startTrialOrRefuse(org.id);
-	}
-
 	await completeOnboarding(userId);
 	return { slug: identity.slug };
 }
 
-/**
- * The payer facts a Pro trial needs, checked before anything is written: present, a two-letter
- * country, and an attestation exactly when the payer is an organization. Each refusal names the
- * form field it is about.
- */
-function checkedPayer(payer: z.output<typeof finishOnboardingInput>["payer"]): {
-	capacity: "consumer" | "organization";
-	billingCountry: string;
-	authorityAttestation: string | null;
-	vatIdStatus: "given" | "not_given" | null;
-	vatId: string | null;
-	billingState: string | null;
-} {
-	if (!payer) {
-		throw new FieldRefusal(
-			{ billingCountry: [sentence("selectBillingCountry")] },
-			sentence("selectBillingCountry"),
-		);
-	}
-	const role = payer.authorityAttestation ?? "";
-	if (payer.capacity === "organization" && role.length < 2) {
-		throw new FieldRefusal(
-			{ role: [sentence("roleRequiredDetail")] },
-			sentence("roleRequired"),
-		);
-	}
-	const country = payer.billingCountry.toUpperCase();
-	const business = payer.capacity === "organization";
-	const vatIdStatus = business ? (payer.vatIdStatus ?? null) : null;
-	const vatId = vatIdStatus === "given" ? (payer.vatId?.trim() ?? "") : "";
-	if (vatIdStatus === "given" && vatId.length === 0) {
-		throw new FieldRefusal(
-			{ vatId: [sentence("enterVatNumber")] },
-			sentence("enterVatNumber"),
-		);
-	}
-	const state = country === "US" ? (payer.billingState?.trim().toUpperCase() ?? "") : "";
-	if (country === "US" && !isUsStateCode(state)) {
-		throw new FieldRefusal(
-			{ billingState: [sentence("selectUsState")] },
-			sentence("selectUsState"),
-		);
-	}
-	return {
-		capacity: payer.capacity,
-		billingCountry: country,
-		authorityAttestation: business ? role : null,
-		vatIdStatus,
-		vatId: vatId.length > 0 ? vatId : null,
-		billingState: state.length > 0 ? state : null,
-	};
-}
+/** The suffixes tried, in order, for a free address beside one another organization holds. */
+const SLUG_SUGGESTION_SUFFIXES = ["cloud", "hq", "team", "labs", "2", "3", "4", "5"] as const;
 
 /**
- * Records the payer facts on `orgId`, turning a declaration the writer refuses (a malformed VAT
- * number, one VIES does not list) into a refusal under the VAT-number field. `declarePayer` refuses
- * with a plain `Error` whose sentence is written for the customer; anything that is not a refusal —
- * an authorization failure, a database error — is rethrown.
+ * Whether `slug` is held by an organization other than the caller's primary one, and a free address
+ * to offer in its place ("acme" → "acme-cloud"). Only the caller's own org counts as theirs; every
+ * suggestion passes the same shape and reserved-name rules `configureOnboardingOrg` applies, so the
+ * offer is one the submit will accept unless someone takes it in between (the submit still checks).
+ * Reads only; owner-gated like the write it serves.
  */
-async function declarePayerOrRefuse(
-	payer: ReturnType<typeof checkedPayer>,
-	orgId: string,
-): Promise<void> {
-	try {
-		await declarePayer(payer, { orgId });
-	} catch (err) {
-		unstable_rethrow(err);
-		if (payer.vatIdStatus === "given" && err instanceof Error && /VAT number/.test(err.message)) {
-			throw new FieldRefusal({ vatId: [err.message] }, err.message);
-		}
-		throw err;
-	}
-}
-
-/**
- * Starts the card-less trial on `orgId`, turning a refusal into one the form can show. The purchase
- * gate's refusal is shown in its own words (it names what to do); anything else is logged with a
- * reference and shown as one sentence that says the org is saved.
- */
-async function startTrialOrRefuse(orgId: string): Promise<void> {
-	try {
-		await startProTrial({ orgId });
-	} catch (err) {
-		unstable_rethrow(err);
-		if (err instanceof PaidConversionNotAllowedError) {
-			throw new ActionRefusal("conflict", err.message);
-		}
-		const ref = crypto.randomUUID().slice(0, 8);
-		log.error(`[onboarding] trial did not start ref=${ref}`, { ref, err });
-		// Said when a trial could not start for a reason that is not the purchase gate's. It carries a
-		// value (the reference), so it is rendered in the request's language here, not at the boundary.
-		throw new ActionRefusal("conflict", await sentenceForRequest("trialFailedWithReference", { ref }));
-	}
+export async function suggestOrgSlug(input: { slug: string }): Promise<{ taken: boolean; suggestion: string | null }> {
+	const userId = await getOwner();
+	if (!userId) throw new UnauthorizedError();
+	const org = await getPrimaryOrg(userId);
+	if (!org || org.role !== "owner") return { taken: false, suggestion: null };
+	const base = z.string().trim().toLowerCase().max(63).safeParse(input.slug);
+	if (!base.success || orgSlugShapeRefusal(base.data)) return { taken: false, suggestion: null };
+	const candidates = [base.data, ...SLUG_SUGGESTION_SUFFIXES.map((suffix) => `${base.data}-${suffix}`)].filter(
+		(slug) => !orgSlugShapeRefusal(slug) && !RESERVED_SLUGS.has(slug),
+	);
+	if (candidates.length === 0) return { taken: false, suggestion: null };
+	const held = await getServiceDb()
+		.select({ slug: organization.slug })
+		.from(organization)
+		.where(and(inArray(organization.slug, candidates), ne(organization.id, org.id)));
+	const holders = new Set(held.map((row) => row.slug));
+	const taken = holders.has(base.data) || RESERVED_SLUGS.has(base.data);
+	return { taken, suggestion: taken ? (candidates.find((slug) => slug !== base.data && !holders.has(slug)) ?? null) : null };
 }
 
 /** A sealed document as the copy module's `AcceptanceDocument` shape, for its required message. */

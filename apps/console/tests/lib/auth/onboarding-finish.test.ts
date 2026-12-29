@@ -3,24 +3,19 @@
 
 // `finishOnboarding` (WIZ-W6, #6929): the one server call behind the onboarding form.
 //
-// What is pinned here, each a property the old four-call form did not have:
+// What is pinned here:
 //   - the server decides where setup stands FIRST: a finished setup, or a live plan with only the
-//     completion write missing, starts nothing (no second trial from a second tab or from Back);
+//     completion write missing, writes nothing new;
 //   - every refusal is a VALUE through the mutation contract, under the field it is about;
-//   - nothing is written before the checks that write nothing (the terms box, the payer facts);
-//   - on Pro, the payer facts are declared on the org BEFORE the trial starts, so the purchase gate
-//     the trial runs (#7107) reads them; the trial and the declaration NAME the org;
-//   - a refused trial leaves setup NOT complete and shows the gate's own sentence;
+//   - nothing is written before the check that writes nothing (the terms box);
+//   - onboarding starts no trial and declares no payer: every org starts on Hobby, and the plan and
+//     the payer facts are asked at purchase time (first-run design 2026-12-29);
 //   - completion is the LAST write.
+// And `suggestOrgSlug`, the free address offered beside a taken one.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
-const { GateRefusal } = vi.hoisted(() => ({
-	GateRefusal: class GateRefusal extends Error {
-		readonly reason = "market_closed";
-	},
-}));
 
 vi.mock("@/lib/auth/owner", () => ({ getOwner: vi.fn() }));
 vi.mock("@/lib/auth/onboarding", () => ({
@@ -30,18 +25,16 @@ vi.mock("@/lib/auth/onboarding", () => ({
 }));
 vi.mock("@/lib/authz/guard", () => ({ currentActor: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
-vi.mock("@/lib/observability/log", () => ({ log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
-vi.mock("@/app/server/actions/billing", () => ({ startProTrial: vi.fn() }));
-vi.mock("@/app/server/actions/legal", () => ({ acceptLegalDocuments: vi.fn(), declarePayer: vi.fn() }));
+vi.mock("@/app/server/actions/legal", () => ({ acceptLegalDocuments: vi.fn() }));
 vi.mock("@/app/server/actions/workspace", () => ({ setActiveOrganization: vi.fn() }));
-vi.mock("@/lib/billing/eligibility", () => ({
-	hasAcceptedCurrentDocuments: vi.fn(),
-	PaidConversionNotAllowedError: GateRefusal,
-}));
+vi.mock("@/lib/billing/eligibility", () => ({ hasAcceptedCurrentDocuments: vi.fn() }));
 
-import { startProTrial } from "@/app/server/actions/billing";
-import { acceptLegalDocuments, declarePayer } from "@/app/server/actions/legal";
-import { finishOnboarding, type FinishOnboardingInput } from "@/app/server/actions/onboarding";
+import { acceptLegalDocuments } from "@/app/server/actions/legal";
+import {
+	finishOnboarding,
+	type FinishOnboardingInput,
+	suggestOrgSlug,
+} from "@/app/server/actions/onboarding";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import { ACCEPTED_DOCUMENTS } from "@/components/legal/terms-acceptance-copy";
 import { completeOnboarding, getPrimaryOrg, resolveOnboarding } from "@/lib/auth/onboarding";
@@ -54,8 +47,8 @@ const ORG = { id: "org-1", name: "Acme's Org", slug: "acme", logo: null, role: "
 /** The documents the box shows today, at their current versions. */
 const SHOWN = ACCEPTED_DOCUMENTS.map((d) => ({ id: d.id, version: d.version }));
 
-/** A drizzle-ish chain: the slug-collision read answers `taken`, and writes record themselves. */
-function mockDb(taken: unknown[] = []) {
+/** A drizzle-ish chain: every read answers `rows`, and writes record themselves. */
+function mockDb(rows: unknown[] = []) {
 	const db: Record<string, unknown> = {};
 	Object.assign(db, {
 		select: () => db,
@@ -67,31 +60,20 @@ function mockDb(taken: unknown[] = []) {
 			return db;
 		},
 		set: () => db,
-		then: (resolve: (v: unknown) => void) => resolve(taken),
+		then: (resolve: (v: unknown) => void) => resolve(rows),
 	});
 	vi.mocked(getServiceDb).mockReturnValue(db as never);
 }
 
-/** A Hobby submission with the terms box ticked. */
+/** A submission with the terms box ticked. */
 function hobby(overrides: Partial<FinishOnboardingInput> = {}): FinishOnboardingInput {
 	return {
 		name: "Acme Cloud",
 		slug: "acme-cloud",
-		plan: "community",
 		acceptedDocuments: SHOWN,
 		clientTimestamp: "2026-11-22T10:00:00.000Z",
-		payer: null,
 		...overrides,
 	};
-}
-
-/** A Pro-trial submission from a business payer in Germany. */
-function pro(overrides: Partial<FinishOnboardingInput> = {}): FinishOnboardingInput {
-	return hobby({
-		plan: "pro",
-		payer: { capacity: "organization", billingCountry: "de", authorityAttestation: "Founder" },
-		...overrides,
-	});
 }
 
 beforeEach(() => {
@@ -105,13 +87,6 @@ beforeEach(() => {
 		calls.push("accept");
 		return { accepted: 1 };
 	});
-	vi.mocked(declarePayer).mockImplementation(async (input) => {
-		calls.push("declare");
-		return { capacity: input.capacity, billingCountry: input.billingCountry };
-	});
-	vi.mocked(startProTrial).mockImplementation(async () => {
-		calls.push("trial");
-	});
 	vi.mocked(setActiveOrganization).mockImplementation(async () => {
 		calls.push("scope");
 		return { ok: true };
@@ -123,24 +98,24 @@ beforeEach(() => {
 });
 
 describe("finishOnboarding — the server decides first", () => {
-	it("starts nothing for a setup that is already complete", async () => {
+	it("writes nothing for a setup that is already complete", async () => {
 		vi.mocked(resolveOnboarding).mockResolvedValue({ kind: "complete" });
 
-		expect(await finishOnboarding(pro())).toEqual({ ok: true, data: { slug: "acme" } });
+		expect(await finishOnboarding(hobby())).toEqual({ ok: true, data: { slug: "acme" } });
 		expect(calls).toEqual([]);
 	});
 
-	it("finishes a setup whose trial already started, and starts no second one", async () => {
+	it("finishes a setup whose plan is already live, writing only completion", async () => {
 		vi.mocked(resolveOnboarding).mockResolvedValue({ kind: "settled", org: ORG });
 
-		expect(await finishOnboarding(pro())).toEqual({ ok: true, data: { slug: "acme" } });
+		expect(await finishOnboarding(hobby())).toEqual({ ok: true, data: { slug: "acme" } });
 		expect(calls).toEqual(["complete"]);
 	});
 
 	it("refuses while a payment is unconfirmed, writing nothing", async () => {
 		vi.mocked(resolveOnboarding).mockResolvedValue({ kind: "in-flight", org: ORG });
 
-		const result = await finishOnboarding(pro());
+		const result = await finishOnboarding(hobby());
 		expect(result).toMatchObject({ ok: false, error: { kind: "conflict" } });
 		expect(calls).toEqual([]);
 	});
@@ -148,7 +123,7 @@ describe("finishOnboarding — the server decides first", () => {
 	it("never reads an unreadable state as not started", async () => {
 		vi.mocked(resolveOnboarding).mockResolvedValue({ kind: "unknown" });
 
-		expect(await finishOnboarding(pro())).toMatchObject({ ok: false, error: { kind: "unexpected" } });
+		expect(await finishOnboarding(hobby())).toMatchObject({ ok: false, error: { kind: "unexpected" } });
 		expect(calls).toEqual([]);
 	});
 
@@ -159,12 +134,10 @@ describe("finishOnboarding — the server decides first", () => {
 	});
 });
 
-describe("finishOnboarding — Hobby", () => {
-	it("names the org, records the acceptance, scopes the session, then completes — and starts no trial", async () => {
+describe("finishOnboarding — every org starts on Hobby", () => {
+	it("names the org, records the acceptance, scopes the session, then completes", async () => {
 		expect(await finishOnboarding(hobby())).toEqual({ ok: true, data: { slug: "acme-cloud" } });
 		expect(calls).toEqual(["rename", "accept", "scope", "complete"]);
-		expect(startProTrial).not.toHaveBeenCalled();
-		expect(declarePayer).not.toHaveBeenCalled();
 		expect(acceptLegalDocuments).toHaveBeenCalledWith({
 			documentIds: ACCEPTED_DOCUMENTS.map((d) => d.id),
 			locale: "en",
@@ -225,77 +198,33 @@ describe("finishOnboarding — the org's name and slug (A-23)", () => {
 	});
 });
 
-describe("finishOnboarding — the Pro trial behind the purchase gate", () => {
-	it("declares the payer on the org, then starts the trial on it, then completes", async () => {
-		expect(await finishOnboarding(pro())).toEqual({ ok: true, data: { slug: "acme-cloud" } });
-		expect(calls).toEqual(["rename", "accept", "scope", "declare", "trial", "complete"]);
-		expect(declarePayer).toHaveBeenCalledWith(
-			{
-				capacity: "organization",
-				billingCountry: "DE",
-				authorityAttestation: "Founder",
-				// #7324: the VAT-number and state facts, null when the browser sent none.
-				vatIdStatus: null,
-				vatId: null,
-				billingState: null,
-			},
-			{ orgId: "org-1" },
-		);
-		expect(startProTrial).toHaveBeenCalledWith({ orgId: "org-1" });
+describe("finishOnboarding — no plan, no payer", () => {
+	it("ignores a plan or payer a stale client still sends", async () => {
+		const stale = { ...hobby(), plan: "pro", payer: { capacity: "organization", billingCountry: "de" } };
+		expect(await finishOnboarding(stale)).toEqual({ ok: true, data: { slug: "acme-cloud" } });
+		expect(calls).toEqual(["rename", "accept", "scope", "complete"]);
+	});
+});
+
+describe("suggestOrgSlug — a free address beside a taken one", () => {
+	it("offers the first free suffix when another org holds the address", async () => {
+		mockDb([{ slug: "acme" }, { slug: "acme-cloud" }]);
+		expect(await suggestOrgSlug({ slug: "acme" })).toEqual({ taken: true, suggestion: "acme-hq" });
 	});
 
-	it("declares a consumer with no attestation, whatever the browser sent", async () => {
-		await finishOnboarding(
-			pro({ payer: { capacity: "consumer", billingCountry: "FR", authorityAttestation: "CEO" } }),
-		);
-		expect(declarePayer).toHaveBeenCalledWith(
-			{
-				capacity: "consumer",
-				billingCountry: "FR",
-				authorityAttestation: null,
-				vatIdStatus: null,
-				vatId: null,
-				billingState: null,
-			},
-			{ orgId: "org-1" },
-		);
+	it("says nothing is taken when no other org holds it", async () => {
+		mockDb([]);
+		expect(await suggestOrgSlug({ slug: "acme" })).toEqual({ taken: false, suggestion: null });
 	});
 
-	it("refuses a business purchase with no role, under the role field, before anything is written", async () => {
-		const result = await finishOnboarding(
-			pro({ payer: { capacity: "organization", billingCountry: "DE", authorityAttestation: null } }),
-		);
-		expect(result).toMatchObject({ ok: false, error: { kind: "validation", fields: { role: [expect.any(String)] } } });
-		expect(calls).toEqual([]);
+	it("offers nothing for an address of the wrong shape", async () => {
+		expect(await suggestOrgSlug({ slug: "Not A Slug!" })).toEqual({ taken: false, suggestion: null });
 	});
 
-	it("refuses a trial with no payer facts, under the country field", async () => {
-		const result = await finishOnboarding(pro({ payer: null }));
-		expect(result).toMatchObject({
-			ok: false,
-			error: { kind: "validation", fields: { billingCountry: [expect.any(String)] } },
-		});
-		expect(calls).toEqual([]);
-	});
-
-	it("shows the gate's own refusal and leaves setup NOT complete", async () => {
-		const sentence = "Alethia is not yet able to sell to customers in this country in this capacity.";
-		vi.mocked(startProTrial).mockRejectedValue(new GateRefusal(sentence));
-
-		const result = await finishOnboarding(pro());
-		expect(result).toEqual({ ok: false, error: { kind: "conflict", message: sentence } });
-		expect(completeOnboarding).not.toHaveBeenCalled();
-	});
-
-	it("says the org is saved when the trial fails for any other reason, with a reference", async () => {
-		vi.mocked(startProTrial).mockRejectedValue(new Error("stripe: connection reset"));
-
-		const result = await finishOnboarding(pro());
-		expect(result).toMatchObject({ ok: false, error: { kind: "conflict" } });
-		const message = result.ok ? "" : "message" in result.error ? result.error.message : "";
-		expect(message).toMatch(/organization is saved/);
-		expect(message).toMatch(/Reference: [0-9a-f]{8}/);
-		expect(message).not.toMatch(/stripe/);
-		expect(completeOnboarding).not.toHaveBeenCalled();
+	it("offers nothing to a non-owner, and refuses with no session", async () => {
+		vi.mocked(getPrimaryOrg).mockResolvedValue({ ...ORG, role: "member" });
+		expect(await suggestOrgSlug({ slug: "acme" })).toEqual({ taken: false, suggestion: null });
+		vi.mocked(getOwner).mockResolvedValue(null);
+		await expect(suggestOrgSlug({ slug: "acme" })).rejects.toThrow();
 	});
 });

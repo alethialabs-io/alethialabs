@@ -112,9 +112,7 @@ test.describe("Onboarding negatives — wizard validation", () => {
 		test.setTimeout(180_000);
 		await otpSignIn(page, freshEmail(tag), "signup");
 		await page.waitForURL(/\/onboarding/, { timeout: 30_000 });
-		await expect(page.getByRole("heading", { name: /create your organization/i })).toBeVisible({
-			timeout: 15_000,
-		});
+		await expect(page.locator("#org-name")).toBeVisible({ timeout: 15_000 });
 	}
 
 	test("a reserved slug is rejected", async ({ page }) => {
@@ -122,12 +120,12 @@ test.describe("Onboarding negatives — wizard validation", () => {
 		await page.locator("#org-name").fill(`E2E Reserved ${Date.now()}`);
 		// The terms box is a field of the same form, and an unticked one is refused first.
 		await tickOnboardingTerms(page);
-		await page.getByRole("button", { name: /^customize$/i }).click();
+		await page.getByRole("button", { name: /^edit$/i }).click();
 		// "docs" is a reserved console/sibling segment (lib/routing RESERVED_SLUGS). The field is
 		// addressed by its accessible name, not as "the last autocomplete=off input on the page".
-		const slugBox = page.getByRole("textbox", { name: "URL slug" });
+		const slugBox = page.getByRole("textbox", { name: "Address" });
 		await slugBox.fill("docs");
-		await page.getByRole("button", { name: /create organization/i }).click();
+		await page.getByRole("button", { name: /^continue$/i }).click();
 		// The SERVER's sentence, rendered inline. It used to be thrown, which a production build
 		// redacts to a digest + 500, so nothing reached the form (#5415, the #4644 class).
 		await expect(page.getByRole("alert").filter({ hasText: /that slug is reserved/i })).toBeVisible({
@@ -142,8 +140,8 @@ test.describe("Onboarding negatives — wizard validation", () => {
 		await page.locator("#org-name").fill("");
 		// The button stays usable and says why on press, under the field (a disabled button with no
 		// reason was a dead end).
-		await page.getByRole("button", { name: /create organization/i }).click();
-		await expect(page.getByRole("alert").filter({ hasText: /give your organization a name/i })).toBeVisible();
+		await page.getByRole("button", { name: /^continue$/i }).click();
+		await expect(page.getByRole("alert").filter({ hasText: /give it a name/i })).toBeVisible();
 		await expect(page).toHaveURL(/\/onboarding/);
 	});
 });
@@ -223,7 +221,7 @@ test.describe("Onboarding negatives — the CLI hand-off", () => {
 		// Titled by what failed — the LINK — not by a sign-in that was never attempted (A-27).
 		await expect(owner.page.getByText(/this sign-in link can.t be used/i)).toBeVisible({ timeout: 20_000 });
 		await expect(
-			owner.page.getByText(/not a valid CLI login request/i),
+			owner.page.getByText(/start the sign-in again from your terminal/i),
 		).toBeVisible();
 		// The approval gesture is the whole security boundary (#2213), so it is ABSENT rather than
 		// disabled on a request the screen could not describe.

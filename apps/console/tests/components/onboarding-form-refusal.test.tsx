@@ -1,30 +1,30 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The onboarding form (WIZ-W6, #6929): one screen, one server call, every refusal shown where it
-// belongs.
+// The onboarding form (WIZ-W6, #6929; redrawn 2026-12-29 as one question): the name, its address
+// behind Edit, the terms box and Continue. One server call; every refusal shown where it belongs.
 //
-// History this file keeps: #5415 — a slug the server refuses must be SHOWN inline (a thrown refusal
-// was a production digest); #5453 — a hyphen must be typeable into the URL. Both now travel through
-// `finishOnboarding`'s field refusals instead of `configureOnboardingOrg`'s return value.
+// History this file keeps: #5415 — an address the server refuses must be SHOWN inline (a thrown
+// refusal was a production digest); #5453 — a hyphen must be typeable into the address. Both travel
+// through `finishOnboarding`'s field refusals.
 //
-// New: the plan is a labelled radio group (A-24); the inline terms box is required and its
-// documents travel with the submission; the Pro trial carries the deduced payer facts; a refusal that
-// is about no field (the purchase gate's) is shown above the button; nothing marks setup complete or
-// scopes the session from the browser (A-04, A-06).
+// New with the redraw: no plan and no payer facts (they moved to purchase time); the name is
+// prefilled and focused; an address another org holds offers a free one in one click.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const finishOnboarding = vi.fn();
+const suggestOrgSlug = vi.fn();
 const toastError = vi.fn();
 const replace = vi.fn();
 const push = vi.fn();
 
 vi.mock("@/app/server/actions/onboarding", () => ({
 	finishOnboarding: (...args: unknown[]) => finishOnboarding(...args),
+	suggestOrgSlug: (...args: unknown[]) => suggestOrgSlug(...args),
 }));
 vi.mock("@/lib/analytics/track", () => ({ track: vi.fn() }));
 vi.mock("sonner", () => ({
@@ -34,14 +34,13 @@ vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push, replace, refresh: vi.fn() }),
 	useSearchParams: () => new URLSearchParams(),
 }));
-// The logo uploader is its own screen's subject.
-vi.mock("@/components/org/org-logo-upload", () => ({ OrgLogoUpload: () => null }));
 vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io" }));
 
 import { OnboardingForm, type OnboardingFormProps } from "@/components/auth/onboarding-form";
 import { unnamedControls } from "../support/accessible-names";
 
 const RESERVED = "That slug is reserved — try another.";
+const TAKEN = "That slug is taken — try another.";
 const TERMS = [
 	{ id: "terms", title: "Terms of Service", version: "2026-08-24", path: "/terms", firstAcceptance: true },
 ];
@@ -51,10 +50,7 @@ function renderIt(overrides: Partial<OnboardingFormProps> = {}) {
 	const props: OnboardingFormProps = {
 		org: { id: "org-1", name: "Acme", slug: "acme", logo: null, role: "owner" },
 		viewerId: "user-1",
-		trial: { kind: "unavailable", reason: "Hosted billing isn’t configured on this deployment." },
 		terms: [],
-		country: null,
-		capacity: "consumer",
 		destination: null,
 		...overrides,
 	};
@@ -67,16 +63,82 @@ function renderIt(overrides: Partial<OnboardingFormProps> = {}) {
 
 /** The submit button. */
 function createButton() {
-	return screen.getByRole("button", { name: /create organization/i });
+	return screen.getByRole("button", { name: /^continue$/i });
 }
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	sessionStorage.clear();
+	suggestOrgSlug.mockResolvedValue({ taken: false, suggestion: null });
 });
 
-describe("OnboardingForm — a slug the server refuses (#5415)", () => {
-	it("renders the server's sentence under the slug, opens the URL editor and stays on the form", async () => {
+describe("OnboardingForm — the one question", () => {
+	it("prefills the provisioned name, focuses it, and shows the address with Edit", () => {
+		renderIt({ org: { id: "org-1", name: "Acme Cloud", slug: "acme-cloud", logo: null, role: "owner" } });
+
+		const name = screen.getByRole("textbox", { name: "Name your organization" });
+		expect(name).toHaveValue("Acme Cloud");
+		expect(name).toHaveFocus();
+		expect(screen.getByText("alethialabs.io/", { exact: false })).toHaveTextContent("alethialabs.io/acme-cloud");
+		expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+		expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
+		expect(screen.queryByRole("radiogroup")).toBeNull();
+	});
+
+	it("has every control named", () => {
+		const { container } = renderIt({ terms: TERMS });
+		expect(unnamedControls(container)).toEqual([]);
+	});
+
+	it("moves the address with the name until the address itself is edited", async () => {
+		const user = userEvent.setup();
+		renderIt();
+
+		const name = screen.getByRole("textbox", { name: "Name your organization" });
+		await user.clear(name);
+		await user.type(name, "Blue Fin");
+		expect(screen.getByText("alethialabs.io/", { exact: false })).toHaveTextContent("alethialabs.io/blue-fin");
+	});
+
+	it("refuses an empty name under the field, without a call", async () => {
+		const user = userEvent.setup();
+		renderIt();
+
+		await user.clear(screen.getByRole("textbox", { name: "Name your organization" }));
+		await user.click(createButton());
+
+		const alert = await screen.findByRole("alert");
+		expect(alert).toHaveTextContent("Give it a name. You can change it later.");
+		expect(finishOnboarding).not.toHaveBeenCalled();
+	});
+});
+
+describe("OnboardingForm — an address someone else holds", () => {
+	it("opens the address, says it is taken, and fills the free one in one click", async () => {
+		finishOnboarding.mockResolvedValueOnce({
+			ok: false,
+			error: { kind: "validation", message: TAKEN, fields: { slug: [TAKEN] } },
+		});
+		finishOnboarding.mockResolvedValueOnce({ ok: true, data: { slug: "acme-cloud" } });
+		suggestOrgSlug.mockResolvedValue({ taken: true, suggestion: "acme-cloud" });
+		const user = userEvent.setup();
+		renderIt();
+
+		await user.click(createButton());
+
+		expect(await screen.findByRole("button", { name: "Use acme-cloud" })).toBeInTheDocument();
+		expect(screen.getByRole("alert")).toHaveTextContent(TAKEN);
+		await user.click(screen.getByRole("button", { name: "Use acme-cloud" }));
+		expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue("acme-cloud");
+		await user.click(createButton());
+
+		await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/acme-cloud/~/new"));
+		expect(finishOnboarding.mock.calls[1]?.[0]).toMatchObject({ slug: "acme-cloud" });
+	});
+});
+
+describe("OnboardingForm — an address the server refuses (#5415)", () => {
+	it("renders the server's sentence under the address, opens it and stays on the form", async () => {
 		finishOnboarding.mockResolvedValue({
 			ok: false,
 			error: { kind: "validation", message: RESERVED, fields: { slug: [RESERVED] } },
@@ -84,11 +146,11 @@ describe("OnboardingForm — a slug the server refuses (#5415)", () => {
 		const user = userEvent.setup();
 		renderIt();
 
-		expect(screen.queryByRole("textbox", { name: "URL slug" })).toBeNull();
+		expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
 		await user.click(createButton());
 
 		expect(await screen.findByRole("alert")).toHaveTextContent(RESERVED);
-		expect(screen.getByRole("textbox", { name: "URL slug" })).toHaveValue("acme");
+		expect(screen.getByRole("textbox", { name: "Address" })).toHaveValue("acme");
 		expect(toastError).not.toHaveBeenCalled();
 		expect(replace).not.toHaveBeenCalled();
 		expect(createButton()).toBeEnabled();
@@ -111,7 +173,7 @@ describe("OnboardingForm — a slug the server refuses (#5415)", () => {
 		const alert = await screen.findByRole("alert");
 		expect(alert).toHaveTextContent(/give your organization a name/i);
 		expect(alert.id).toBe("org-name-error");
-		expect(screen.queryByRole("textbox", { name: "URL slug" })).toBeNull();
+		expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
 	});
 
 	it("toasts an unexpected failure with its reference and never presents it as a field error", async () => {
@@ -142,9 +204,7 @@ describe("OnboardingForm — finishing", () => {
 		expect(finishOnboarding.mock.calls[0]?.[0]).toMatchObject({
 			name: "Acme",
 			slug: "acme",
-			plan: "community",
 			acceptedDocuments: [],
-			payer: null,
 		});
 	});
 
@@ -180,14 +240,14 @@ describe("OnboardingForm — finishing", () => {
 });
 
 // #5453 — the URL field re-slugged on every keystroke and trimmed a trailing dash.
-describe("OnboardingForm — typing a hyphen into the URL", () => {
+describe("OnboardingForm — typing a hyphen into the address", () => {
 	it("keeps the typed hyphen, and submits the slug with a trailing one trimmed", async () => {
 		finishOnboarding.mockResolvedValue({ ok: true, data: { slug: "my-team" } });
 		const user = userEvent.setup();
 		renderIt();
 
-		await user.click(screen.getByRole("button", { name: /customize/i }));
-		const slugBox = screen.getByRole("textbox", { name: "URL slug" });
+		await user.click(screen.getByRole("button", { name: "Edit" }));
+		const slugBox = screen.getByRole("textbox", { name: "Address" });
 		await user.clear(slugBox);
 		await user.type(slugBox, "my-");
 		expect(slugBox).toHaveValue("my-");
@@ -197,19 +257,6 @@ describe("OnboardingForm — typing a hyphen into the URL", () => {
 
 		await vi.waitFor(() => expect(finishOnboarding).toHaveBeenCalled());
 		expect(finishOnboarding.mock.calls[0]?.[0]).toMatchObject({ name: "Acme", slug: "my-team" });
-	});
-});
-
-describe("OnboardingForm — the plan (A-24)", () => {
-	it("is a labelled radio group with Hobby chosen, and a disabled Pro tile that says why", () => {
-		renderIt();
-
-		const group = screen.getByRole("radiogroup", { name: "Plan" });
-		const hobby = within(group).getByRole("radio", { name: /personal projects/i });
-		const pro = within(group).getByRole("radio", { name: /commercial projects/i });
-		expect(hobby).toBeChecked();
-		expect(pro).toBeDisabled();
-		expect(pro.closest("label")).toHaveTextContent(/hosted billing isn’t configured/i);
 	});
 });
 
@@ -261,150 +308,5 @@ describe("OnboardingForm — the inline terms box", () => {
 		renderIt({ terms: [] });
 
 		expect(screen.queryByRole("checkbox")).toBeNull();
-	});
-});
-
-describe("OnboardingForm — the Pro trial's payer facts", () => {
-	const trial = { kind: "available", days: 30 } as const;
-
-	it("shows the deduced country and why, and the capacity switch on for a work email", async () => {
-		const user = userEvent.setup();
-		renderIt({ trial, country: { code: "DE", source: "location" }, capacity: "organization" });
-
-		expect(screen.queryByText(/billing country/i)).toBeNull();
-		await user.click(screen.getByRole("radio", { name: /commercial projects/i }));
-
-		// The flag carries the name as its title too, so the name is found at least once.
-		expect(screen.getAllByText("Germany").length).toBeGreaterThan(0);
-		expect(screen.getByText(/based on where you're signing in from/i)).toBeInTheDocument();
-		expect(screen.getByRole("switch", { name: /buying for a company/i })).toBeChecked();
-		expect(screen.getByRole("textbox", { name: /your role/i })).toBeInTheDocument();
-	});
-
-	it("asks for the role only when the purchase is for a company", async () => {
-		const user = userEvent.setup();
-		renderIt({ trial, country: { code: "DE", source: "email" }, capacity: "organization" });
-
-		await user.click(screen.getByRole("radio", { name: /commercial projects/i }));
-		await user.click(createButton());
-
-		expect(await screen.findByText(/say what your role is/i)).toHaveAttribute("role", "alert");
-		expect(finishOnboarding).not.toHaveBeenCalled();
-
-		await user.click(screen.getByRole("switch", { name: /buying for a company/i }));
-		expect(screen.queryByRole("textbox", { name: /your role/i })).toBeNull();
-	});
-
-	it("submits the payer facts with the trial", async () => {
-		finishOnboarding.mockResolvedValue({ ok: true, data: { slug: "acme" } });
-		const user = userEvent.setup();
-		renderIt({ trial, country: { code: "DE", source: "location" }, capacity: "organization" });
-
-		await user.click(screen.getByRole("radio", { name: /commercial projects/i }));
-		await user.type(screen.getByRole("textbox", { name: /your role/i }), "Founder");
-		await user.click(screen.getByRole("radio", { name: "No" }));
-		await user.click(createButton());
-
-		await vi.waitFor(() => expect(finishOnboarding).toHaveBeenCalled());
-		expect(finishOnboarding.mock.calls[0]?.[0]).toMatchObject({
-			plan: "pro",
-			payer: {
-				capacity: "organization",
-				billingCountry: "DE",
-				authorityAttestation: "Founder",
-				vatIdStatus: "not_given",
-				vatId: null,
-				billingState: null,
-			},
-		});
-	});
-
-	// #7324: an EU business is asked whether it has a VAT number, neutrally and with no default.
-	it("asks an EU business whether it has a VAT number, and takes the number on a yes", async () => {
-		finishOnboarding.mockResolvedValue({ ok: true, data: { slug: "acme" } });
-		const user = userEvent.setup();
-		renderIt({ trial, country: { code: "DE", source: "location" }, capacity: "organization" });
-
-		await user.click(screen.getByRole("radio", { name: /commercial projects/i }));
-		await user.type(screen.getByRole("textbox", { name: /your role/i }), "Founder");
-		const yes = screen.getByRole("radio", { name: "Yes" });
-		const no = screen.getByRole("radio", { name: "No" });
-		expect(yes).not.toBeChecked();
-		expect(no).not.toBeChecked();
-		await user.click(createButton());
-		expect(await screen.findByText(/whether the organization has a VAT number/i)).toBeInTheDocument();
-		expect(finishOnboarding).not.toHaveBeenCalled();
-
-		await user.click(yes);
-		await user.type(screen.getByRole("textbox", { name: /the vat number/i }), "DE123456789");
-		await user.click(createButton());
-		await vi.waitFor(() => expect(finishOnboarding).toHaveBeenCalled());
-		expect(finishOnboarding.mock.calls[0]?.[0]).toMatchObject({
-			payer: { vatIdStatus: "given", vatId: "DE123456789" },
-		});
-	});
-
-	it("asks a US payer for its state, with a named picker (#7324)", async () => {
-		const user = userEvent.setup();
-		const { container } = renderIt({ trial, country: { code: "US", source: "location" }, capacity: "organization" });
-
-		await user.click(screen.getByRole("radio", { name: /commercial projects/i }));
-		expect(screen.getByRole("combobox", { name: "State" })).toBeInTheDocument();
-		// Swept for page-controls-accessible-names.test.tsx.
-		expect(unnamedControls(container)).toEqual([]);
-		await user.type(screen.getByRole("textbox", { name: /your role/i }), "Founder");
-		await user.click(createButton());
-		expect(await screen.findByText(/Select the US state/i)).toBeInTheDocument();
-		expect(finishOnboarding).not.toHaveBeenCalled();
-	});
-
-	it("does not ask a consumer about a VAT number", async () => {
-		const user = userEvent.setup();
-		renderIt({ trial, country: { code: "DE", source: "location" }, capacity: "consumer" });
-
-		await user.click(screen.getByRole("radio", { name: /commercial projects/i }));
-		expect(screen.queryByRole("radio", { name: "Yes" })).toBeNull();
-	});
-
-	it("sends a consumer with no attestation", async () => {
-		finishOnboarding.mockResolvedValue({ ok: true, data: { slug: "acme" } });
-		const user = userEvent.setup();
-		renderIt({ trial, country: { code: "FR", source: "language" }, capacity: "consumer" });
-
-		await user.click(screen.getByRole("radio", { name: /commercial projects/i }));
-		expect(screen.getByRole("switch", { name: /buying for a company/i })).not.toBeChecked();
-		await user.click(createButton());
-
-		await vi.waitFor(() => expect(finishOnboarding).toHaveBeenCalled());
-		expect(finishOnboarding.mock.calls[0]?.[0]).toMatchObject({
-			payer: { capacity: "consumer", billingCountry: "FR", authorityAttestation: null },
-		});
-	});
-
-	it("refuses a trial with no country when nothing could be deduced", async () => {
-		const user = userEvent.setup();
-		renderIt({ trial, country: null, capacity: "consumer" });
-
-		await user.click(screen.getByRole("radio", { name: /commercial projects/i }));
-		await user.click(createButton());
-
-		expect(await screen.findByRole("alert")).toHaveTextContent(/select the country/i);
-		expect(finishOnboarding).not.toHaveBeenCalled();
-	});
-
-	it("shows the purchase gate's refusal above the button and stays on the form", async () => {
-		const closed = "Alethia is not yet able to sell to customers in this country in this capacity.";
-		finishOnboarding.mockResolvedValue({ ok: false, error: { kind: "conflict", message: closed } });
-		const user = userEvent.setup();
-		renderIt({ trial, country: { code: "DE", source: "location" }, capacity: "consumer" });
-
-		await user.click(screen.getByRole("radio", { name: /commercial projects/i }));
-		await user.click(createButton());
-
-		expect(await screen.findByText(closed)).toBeInTheDocument();
-		expect(toastError).not.toHaveBeenCalled();
-		expect(replace).not.toHaveBeenCalled();
-		// Hobby is still one click away.
-		expect(screen.getByRole("radio", { name: /personal projects/i })).toBeEnabled();
 	});
 });

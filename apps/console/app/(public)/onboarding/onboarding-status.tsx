@@ -57,7 +57,7 @@ export function OnboardingStatus({ kind, retryHref }: { kind: OnboardingStatusKi
 			<AuthCard>
 				<div className="flex flex-col gap-2.5">
 					<p className="vx-eyebrow">{t(copy.eyebrow)}</p>
-					<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+					<h1 className="text-ui-xl font-semibold leading-snug text-text-primary">
 						{t(copy.heading)}
 					</h1>
 					<p className="text-ui-lg leading-[1.55] text-text-secondary">{t(copy.body)}</p>

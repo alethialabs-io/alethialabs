@@ -174,26 +174,29 @@
 			}
 		}
 	},
-	"return": {
-		"title": "Payment",
-		"description": "Where your bank sends you back after confirming a card payment.",
-		"eyebrow": "Payment",
-		"checking": "Checking your payment",
-		"succeeded": {
-			"message": "Payment confirmed. Your purchase is being applied to your account — it can take a few seconds.",
-			"action": "Continue"
-		},
-		"processing": {
-			"message": "Your bank is still confirming the payment. Your purchase is applied as soon as it does; you can leave this page.",
-			"action": "Continue"
-		},
-		"failed": {
-			"message": "Your bank didn't confirm the payment, so you have not been charged. Go back and try again, or use another card.",
-			"action": "Go back"
-		}
-	},
 	"intentError": {
 		"fallback": "Couldn't start the purchase. Billing may not be configured on this deployment. Try again, or contact support if it persists.",
 		"checkoutClosed": "Checkout was closed before the payment went through. Nothing was charged."
+	},
+	"startPro": {
+		"title": "Start Pro",
+		"which": "Which organization",
+		"price": "{price} per seat a month, {minutes, number} runner minutes included",
+		"firstMonthFree": "first month free",
+		"trialNoCard": "{days} days free, no card",
+		"onPlanAlready": "On {plan} already",
+		"ownerOnly": "Only an owner can buy a plan",
+		"ownerOnlyNamed": "Only an owner can buy a plan · {owner}",
+		"continue": "Continue to checkout",
+		"startTrial": "Start {days}-day free trial",
+		"notNow": "Not now",
+		"opening": "Opening checkout",
+		"checkoutFailed": "Checkout didn't open. Nothing was charged. Try again.",
+		"trialFailed": "The trial didn't start. Nothing changed. Try again."
+	},
+	"outcome": {
+		"succeeded": "Pro is on for {org}.",
+		"processing": "Your bank is still confirming the payment. Pro starts as soon as it does.",
+		"failed": "Your bank didn't confirm the payment. Nothing was charged, and {org} stays on Hobby."
 	}
 }

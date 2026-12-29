@@ -159,29 +159,20 @@ export async function tickOnboardingTerms(page: Page): Promise<void> {
 }
 
 /**
- * Fills the payer facts a Pro trial asks for on onboarding when they are not already there. The
- * country is deduced by the page (the request's location, the email domain, the browser language),
- * so it is usually set; the role is asked only for a business purchase, which a company-domain
- * address (every persona's `@alethia.test`) defaults to.
- *
- * Since #7324 the page also asks an EU business whether it has a VAT number — answered "No", the
- * answer whose trial the gate can start — and a US payer for its state, which depends on where the
- * runner signs in from, so both are answered only when they are shown.
+ * Fills the payer facts the "Start Pro" modal asks for, once per organization, when they are not on
+ * file (first-run redraw 2026-12-29: they moved there from onboarding). Every persona's address is
+ * `@alethia.test`, so the facts given are a business in Germany with no VAT number — the answer whose
+ * trial the gate can start — with "Founder" as the authority. A US state is answered only if asked.
  */
-async function fillTrialPayerFacts(page: Page): Promise<void> {
-	const pickCountry = page.getByRole("button", { name: "Select a country" });
-	if (await pickCountry.isVisible().catch(() => false)) {
-		await pickCountry.click();
-		await page.getByRole("combobox", { name: "Search country", exact: true }).fill("Germany");
-		await page.getByRole("option", { name: /Germany/ }).first().click();
-	}
-	const role = page.getByRole("textbox", { name: /your role/i });
-	if (await role.isVisible().catch(() => false)) {
-		await role.click();
-		await page.keyboard.type("Founder");
-	}
+async function fillStartProPayerFacts(page: Page): Promise<void> {
+	await page.getByRole("radio", { name: /^an organization/i }).check();
+	await page.getByRole("button", { name: "Select a country" }).click();
+	await page.getByRole("combobox", { name: "Search country", exact: true }).fill("Germany");
+	await page.getByRole("option", { name: /Germany/ }).first().click();
 	const noVatNumber = page.getByRole("radio", { name: "No", exact: true });
 	if (await noVatNumber.isVisible().catch(() => false)) await noVatNumber.check();
+	const role = page.getByRole("textbox", { name: /authority to bind/i });
+	if (await role.isVisible().catch(() => false)) await role.fill("Founder");
 	const state = page.getByRole("combobox", { name: "State", exact: true });
 	if (await state.isVisible().catch(() => false)) {
 		await state.click();
@@ -222,42 +213,40 @@ export async function signUpHobby(
 	await emailOtpSignIn(page, email, "signup", patience);
 	await page.waitForURL(/\/onboarding/, { timeout: 30_000 });
 	await page.locator("#org-name").fill(orgNameFor("Hobby", email));
-	// Hobby (community) is selected by default; pick it for determinism, then create.
-	await page.getByText("Personal projects", { exact: true }).click();
+	// Every org starts on Hobby (first-run redraw 2026-12-29): name, terms, Continue.
 	await tickOnboardingTerms(page);
-	await page.getByRole("button", { name: /create organization/i }).click();
+	await page.getByRole("button", { name: /^continue$/i }).click();
 	const orgSlug = await waitForOrgLanding(page);
 	return { orgSlug };
 }
 
 /**
- * Signs up a fresh account and completes onboarding on the Pro plan via the card-less trial (a fresh
- * account still holds its one account-wide trial). Lands on the org overview. Returns the org slug.
- * Falls back to Hobby if the Pro tile is unavailable (Stripe unconfigured on this deployment).
+ * Signs up a fresh account on Hobby, then starts Pro on that org through the plan hand-off's "Start
+ * Pro" modal (`/{slug}?start=pro`), with the account's card-less trial (a fresh account still holds
+ * its one account-wide trial). Onboarding no longer offers a plan (first-run redraw 2026-12-29), so
+ * this is the path a person takes from the pricing page. Lands on Settings › Billing. Returns the org
+ * slug, and `community` when the modal offers no trial here (Stripe unconfigured on this deployment)
+ * — global-setup refuses that fallback where Stripe was promised.
  */
 export async function signUpTeamTrial(page: Page, email: string): Promise<{ orgSlug: string; plan: "pro" | "community" }> {
 	await emailOtpSignIn(page, email, "signup");
 	await page.waitForURL(/\/onboarding/, { timeout: 30_000 });
 	await page.locator("#org-name").fill(orgNameFor("Team", email));
-	const proTile = page.getByRole("radio", { name: /commercial projects/i });
-	const proDisabled = await proTile.isDisabled().catch(() => true);
-	const createBtn = page.getByRole("button", { name: /create organization/i });
-	if (proDisabled) {
-		// No trial here (Stripe unconfigured, or the trial is not offered) — fall back so the suite
-		// still runs; global-setup refuses the fallback where Stripe was promised.
-		await page.getByText("Personal projects", { exact: true }).click();
-		await tickOnboardingTerms(page);
-		await createBtn.click();
-			const orgSlug = await waitForOrgLanding(page);
+	await tickOnboardingTerms(page);
+	await page.getByRole("button", { name: /^continue$/i }).click();
+	const orgSlug = await waitForOrgLanding(page);
+
+	await page.goto(`/${orgSlug}?start=pro`);
+	const dialog = page.getByRole("dialog", { name: "Start Pro" });
+	const startTrial = dialog.getByRole("button", { name: /start .*free trial/i });
+	if (!(await startTrial.isVisible({ timeout: 15_000 }).catch(() => false))) {
 		return { orgSlug, plan: "community" };
 	}
-	await page.getByText("Commercial projects", { exact: true }).click();
-	// The card-less trial runs the purchase gate (#7107), so onboarding collects the payer facts
-	// and the terms acceptance before it starts.
-	await fillTrialPayerFacts(page);
-	await tickOnboardingTerms(page);
-	await createBtn.click();
-	const orgSlug = await waitForOrgLanding(page);
+	await startTrial.click();
+	// The org has no payer facts yet, so the modal asks for them, then starts the trial.
+	await fillStartProPayerFacts(page);
+	await dialog.getByRole("button", { name: /start .*free trial/i }).click();
+	await page.waitForURL(new RegExp(`/${orgSlug}/~/settings/billing\\?checkout=trial`), { timeout: 30_000 });
 	return { orgSlug, plan: "pro" };
 }
 
