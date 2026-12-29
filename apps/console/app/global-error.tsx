@@ -68,8 +68,9 @@ export default function GlobalError({
 	}, [error]);
 
 	return (
-		<html lang={locale}>
-			<body className={`${brandFontVariables} antialiased`}>
+		// The font variables on <html>, as in app/layout.tsx: the tokens resolve there.
+		<html lang={locale} className={brandFontVariables}>
+			<body className="antialiased">
 				<ErrorState
 					fullPage
 					// The hollow dot is the brand's "failed" shape: the mark's point, drawn as a ring.
