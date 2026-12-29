@@ -439,7 +439,7 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 
 	// The plan is priced in the currency this buyer will be charged in, by the SAME rule as the
 	// Upgrade to Pro sheet (lib/billing/sheet-currency.ts): the intent's once one exists, else the
-	// declared (or typed) billing country's — EUR in the EU/EEA, USD elsewhere — else the server's
+	// declared (or typed) billing country's — EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere — else the server's
 	// answer. The buyer does not choose.
 	const buyer = declaration ?? declared ?? draft;
 	const displayCurrency = sheetCurrency({

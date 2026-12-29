@@ -85,8 +85,8 @@ A replaced price gets a new id, so after an apply that replaced anything, update
 is no longer in the catalog as a `!` note and never touches it; archive those in the dashboard.
 
 **EUR override countries** are the 21 euro-area states of 2026 (`EUROZONE_COUNTRIES` in the script).
-This is narrower than `EU_COUNTRIES` in `@repo/plan-catalog`, which also bills non-euro EU states and
-the EEA in EUR in the console's own currency toggle. Buyers in those countries pay USD at a Paddle
+This is narrower than `EUR_BILLING_COUNTRIES` in `@repo/plan-catalog`, which also bills the non-euro EU
+states, the EEA, Andorra, Monaco, San Marino and Vatican City in EUR at the console's Stripe checkout. Buyers in those countries pay USD at a Paddle
 checkout.
 
 ### The transaction mirror backfill
