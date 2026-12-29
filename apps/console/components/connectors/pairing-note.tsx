@@ -12,14 +12,23 @@ import type { ConnectorPairing } from "@/components/connectors/use-connector-pai
  * Connect — a code that reached someone else could only offer that someone's account, and this is
  * where the owner sees it. When the code has expired: a way to get a fresh command.
  */
-export function PairingNote({ pairing }: { pairing: ConnectorPairing }) {
+export function PairingNote({
+	pairing,
+	fills = "The values it prints fill in by themselves when it does.",
+}: {
+	pairing: ConnectorPairing;
+	/** What arrives by itself, in the provider's words ("The ARN fills in by itself when it does."). */
+	fills?: string;
+}) {
 	if (pairing.state === "off") return null;
 	return (
 		<div className="max-w-sm text-ui-xs" aria-live="polite">
 			{pairing.state === "waiting" ? (
-				<p className="text-muted-foreground">
-					This command carries a one-time code. When the setup finishes, the values it prints fill the
-					fields below by themselves. The code works for 15 minutes.
+				// The watcher line of connectors redesign A (fidelity re-audit CON-11): a live dot and one
+				// sentence. The code's 15-minute life is said when it runs out, by the expired state.
+				<p role="status" className="flex items-center gap-2 text-text-secondary">
+					<span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-foreground motion-reduce:animate-none" />
+					<span>Watching for the setup to finish. {fills}</span>
 				</p>
 			) : pairing.state === "mismatch" ? (
 				<div className="flex flex-wrap items-center gap-2">

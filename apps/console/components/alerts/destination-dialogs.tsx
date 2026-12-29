@@ -26,7 +26,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useForm, useWatch } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -41,7 +41,7 @@ import {
 	verifyChannel,
 } from "@/app/server/actions/alerts";
 import type { AlertsHub } from "@/components/alerts/alerts-hub";
-import { useChannelFormMessages } from "@/components/alerts/alerts-labels";
+import { useChannelFormMessages, useTimelineWhen } from "@/components/alerts/alerts-labels";
 import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
 import {
 	type ChannelFormValues,
@@ -60,13 +60,11 @@ import { signalOf } from "@/components/alerts/rule-form";
 import { SigningSecretDialog } from "@/components/alerts/signing-secret-dialog";
 import { DiscardPrompt, useUnsavedGuard } from "@/components/confirm/use-unsaved-guard";
 import { FormRootError } from "@/components/forms/form-root-error";
-import { dateLocaleFor } from "@/i18n/locales";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { type CreatableChannelType, isCreatableChannelType } from "@/lib/alerts/destination-types";
 import { parseIncidentIoSource } from "@/lib/alerts/incident-io-source";
 import { alertsKeys } from "@/lib/query/use-alerts-query";
 import { orpc } from "@/lib/rpc/client";
-import { formatDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import {
 	Dialog,
@@ -611,7 +609,7 @@ function DestinationDetail({ hub, channel, onClose }: { hub: AlertsHub; channel:
 	const t = useTranslations("alerts.dest");
 	const tc = useTranslations("alerts.channels");
 	const tm = useTranslations("alerts.map");
-	const locale = dateLocaleFor(useLocale());
+	const when = useTimelineWhen();
 	const overlay = useAlertsOverlay();
 	const builtin = isBuiltin(channel);
 	const used = rulesSendingTo(hub.policies, channel.id);
@@ -644,7 +642,7 @@ function DestinationDetail({ hub, channel, onClose }: { hub: AlertsHub; channel:
 					{retiredType && <Callout tone="failed" title={t("retiredType", { name: meta.name })} />}
 					{channel.retired_reason === "teams_connector_url" && <Callout tone="failed" title={t("retiredTeamsUrl")} />}
 					{failingSince && channel.enabled && (
-						<Callout tone="failed" title={t("failingSince", { since: formatDate(failingSince, "datetime", undefined, locale) })}>
+						<Callout tone="failed" title={t("failingSince", { since: when(failingSince) })}>
 							{t("failingBody")}
 						</Callout>
 					)}
@@ -833,7 +831,7 @@ const ROTATION_WINDOW_CHOICES = ["1h", "24h", "7d"] as const;
  */
 function RotateDialog({ channel, onClose }: { channel: ChannelDTO; onClose: () => void }) {
 	const t = useTranslations("alerts.dest");
-	const locale = dateLocaleFor(useLocale());
+	const when = useTimelineWhen();
 	const [window, setWindow] = useState<(typeof ROTATION_WINDOW_CHOICES)[number]>("24h");
 	const [rotated, setRotated] = useState<{ secret: string; until: string | null } | null>(null);
 	const rotate = useActionMutation(rotateChannelSecret, {
@@ -848,7 +846,7 @@ function RotateDialog({ channel, onClose }: { channel: ChannelDTO; onClose: () =
 			<SigningSecretDialog
 				secret={rotated.secret}
 				rotated
-				overlapUntil={rotated.until ? formatDate(rotated.until, "datetime", undefined, locale) : null}
+				overlapUntil={rotated.until ? when(rotated.until) : null}
 				onClose={onClose}
 			/>
 		);
@@ -893,7 +891,7 @@ function RotateDialog({ channel, onClose }: { channel: ChannelDTO; onClose: () =
  */
 function OverlapNote({ channel, until, canEnd }: { channel: ChannelDTO; until: string; canEnd: boolean }) {
 	const t = useTranslations("alerts.dest");
-	const locale = dateLocaleFor(useLocale());
+	const when = useTimelineWhen();
 	const [asking, setAsking] = useState(false);
 	const end = useActionMutation(endSigningOverlap, {
 		invalidates: alertsKeys(),
@@ -906,7 +904,7 @@ function OverlapNote({ channel, until, canEnd }: { channel: ChannelDTO; until: s
 	return (
 		<div className="mt-1 space-y-1 text-muted-foreground">
 			<div className="flex flex-wrap items-center gap-x-2">
-				<span>{t("overlapUntil", { at: formatDate(until, "datetime", undefined, locale) })}</span>
+				<span>{t("overlapUntil", { at: when(until) })}</span>
 				{canEnd && !asking && (
 					<Button variant="link" size="xs" className="h-auto px-0" onClick={() => setAsking(true)}>
 						{t("overlapEnd")}

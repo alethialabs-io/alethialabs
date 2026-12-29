@@ -62,12 +62,8 @@ entries:
     reason: "Terraform's own verb: apply the setup module in your own account"
   - file: apps/console/components/connectors/aws-connection.tsx
     phrase: "infrastructure"
-    count: 3
+    count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
-  - file: apps/console/components/connectors/aws-connection.tsx
-    phrase: "team"
-    count: 1
-    reason: "teams that manage infrastructure as code: people, not tenancy"
   - file: apps/console/components/connectors/azure-connection.tsx
     phrase: "Apply"
     count: 1
@@ -354,8 +350,8 @@ entries:
     reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"
   - file: apps/console/i18n/messages/en/connectors.json
     phrase: "identity"
-    count: 1
-    reason: "a connected agent app's identity (its client metadata document), not a cloud account"
+    count: 2
+    reason: "a connected agent app's identity (its client metadata document), and Google Cloud's product name \"workload identity federation\" in the picker's line under Google Cloud — neither is a cloud account"
   - file: apps/console/i18n/messages/en/connectors.json
     phrase: "configuration"
     count: 2

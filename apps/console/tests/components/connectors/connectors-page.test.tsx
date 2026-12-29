@@ -284,6 +284,16 @@ describe("links", () => {
 		await waitFor(() => expect(h.listFilters.at(-1)).toEqual({ kind: ["clouds"] }));
 	});
 
+	it("opens a cloud's connect steps from a pasted ?connect=aws link (SPEC contract, fidelity CON-17)", async () => {
+		h.params = "connect=aws";
+		settle({ integrations: [aws], rows: rowsOf([aws]) });
+		renderPage();
+		await waitFor(() =>
+			expect(h.replace).toHaveBeenCalledWith("/acme/~/connectors?wizard=cloud-connect&step=aws", { scroll: false }),
+		);
+		expect(h.toastInfo).not.toHaveBeenCalled();
+	});
+
 	it("refuses ?connect= for a cloud this deployment does not offer, with its reason", async () => {
 		h.params = "connect=farcloud";
 		settle({ integrations: [aws, farCloud], rows: rowsOf([aws, farCloud]) });
