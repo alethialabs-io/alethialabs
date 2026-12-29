@@ -468,7 +468,38 @@ describe("list_connectors", () => {
 				connected: true,
 				token_health: "ok",
 				health: "connected",
+				accounts: [],
 			},
+		]);
+	});
+
+	it("lists a cloud connector's accounts with when each was last checked and last passed", async () => {
+		vi.mocked(readConnectorsWithStatus).mockResolvedValue([
+			{
+				slug: "aws",
+				name: "AWS",
+				category: "cloud",
+				status: "connected",
+				connected: true,
+				accounts: [
+					{
+						identityId: "ci-1",
+						name: "staging",
+						status: "degraded",
+						testedAt: "2026-12-29T08:56:00.000Z",
+						passedAt: "2026-12-26T09:00:00.000Z",
+						lastError: "AccessDenied",
+					},
+					{ identityId: "ci-2", name: "sandbox", status: "failed", testedAt: "2026-12-29T08:56:00.000Z" },
+				],
+			},
+		] as never);
+		const out = (await run(readTools().list_connectors, {})) as {
+			connectors: Array<Record<string, unknown>>;
+		};
+		expect(out.connectors[0].accounts).toEqual([
+			{ id: "ci-1", name: "staging", status: "degraded", checked_at: "2026-12-29T08:56:00.000Z", last_passed_at: "2026-12-26T09:00:00.000Z" },
+			{ id: "ci-2", name: "sandbox", status: "failed", checked_at: "2026-12-29T08:56:00.000Z", last_passed_at: null },
 		]);
 	});
 });

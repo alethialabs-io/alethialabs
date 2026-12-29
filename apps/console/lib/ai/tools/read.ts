@@ -310,6 +310,15 @@ export function readTools(opts?: { environmentId?: string | null }) {
 						connected: c.connected,
 						token_health: c.token_health,
 						health: connectorHealth(c),
+						// A cloud connector's accounts, each with its own health and the times it was last
+						// checked and last PASSED (the Connectors page's "checked … · last passed …").
+						accounts: (c.accounts ?? []).map((a) => ({
+							id: a.identityId,
+							name: a.name,
+							status: a.status,
+							checked_at: a.testedAt ?? null,
+							last_passed_at: a.passedAt ?? null,
+						})),
 					})),
 				};
 			},

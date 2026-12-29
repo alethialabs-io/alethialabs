@@ -48,6 +48,11 @@ export interface ConnectorSpec {
 	 * (`degraded`), which the Manage dialog lists. Absent = a healthy account.
 	 */
 	missingPermissions?: string[];
+	/**
+	 * Seeded as an account Alethia cannot sign in to at all (`failed`), whose checks have never
+	 * passed: the Manage dialog says "checked … · never passed" for it. Absent = it signs in.
+	 */
+	signInFails?: boolean;
 }
 
 // The AWS account numbers are the ones AWS's own documentation uses as examples (123456789012,
@@ -100,6 +105,21 @@ export const CONNECTORS: ConnectorSpec[] = [
 		verifiedAccountId: "111122223333",
 		cachedResources: null,
 		missingPermissions: ["eks:CreateCluster", "iam:PassRole", "ec2:CreateNatGateway"],
+	},
+	{
+		// An account whose setup never finished on the provider's side: every check of it has failed,
+		// so the Manage dialog says "never passed", where the AWS staging account above says when it
+		// last passed. No project uses it.
+		provider: "gcp",
+		name: "Acme — GCP sandbox",
+		credentials: {
+			project_id: "acme-sandbox",
+			project_number: "774105220977",
+			service_account_email: "alethia@acme-sandbox.iam.gserviceaccount.com",
+		},
+		verifiedAccountId: null,
+		cachedResources: null,
+		signInFails: true,
 	},
 	{
 		provider: "hetzner",

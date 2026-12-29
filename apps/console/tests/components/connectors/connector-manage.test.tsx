@@ -426,18 +426,37 @@ describe("Connector manage window — Re-run setup", () => {
 	});
 });
 
-// The "last checked" phrase under an account (fidelity re-audit 3): a healthy account read
+// The "last checked" line under an account (fidelity re-audit 3): a healthy account read
 // "verified in almost 10 years" from a timestamp ahead of the reader's clock. A future time prints
-// nothing; a degraded account says when it was checked; a failing one when it failed.
+// nothing; a healthy account says when it was verified; a failing or degraded one when it was
+// checked and when it last passed, or that it never passed (connectors mockup, grill D3).
 describe("an account's last-check phrase", () => {
 	const NOW = Date.parse("2026-12-29T12:00:00.000Z");
 	const past = "2026-12-29T11:56:00.000Z";
+	const passed = "2026-12-26T09:00:00.000Z";
 
-	it("says verified, failed or checked by the account's state", () => {
-		expect(lastCheckPhrase({ status: "connected", testedAt: past }, NOW)).toBe("verified");
-		expect(lastCheckPhrase({ status: "failed", testedAt: past }, NOW)).toBe("failedAt");
-		expect(lastCheckPhrase({ status: "degraded", testedAt: past }, NOW)).toBe("checkedAt");
+	it("says verified for a healthy account, checked for a failing or degraded one", () => {
+		expect(lastCheckPhrase({ status: "connected", testedAt: past, passedAt: past }, NOW)).toEqual({ checked: "verified" });
+		expect(lastCheckPhrase({ status: "failed", testedAt: past, passedAt: passed }, NOW)).toEqual({
+			checked: "checkedAt",
+			passed: "lastPassed",
+		});
+		expect(lastCheckPhrase({ status: "degraded", testedAt: past, passedAt: passed }, NOW)).toEqual({
+			checked: "checkedAt",
+			passed: "lastPassed",
+		});
 		expect(lastCheckPhrase({ status: "testing", testedAt: past }, NOW)).toBeNull();
+	});
+
+	it("says never passed for a failing account with no passing check on record", () => {
+		expect(lastCheckPhrase({ status: "failed", testedAt: past }, NOW)).toEqual({ checked: "checkedAt", passed: "neverPassed" });
+		expect(lastCheckPhrase({ status: "degraded", testedAt: past }, NOW)).toEqual({ checked: "checkedAt", passed: "neverPassed" });
+	});
+
+	it("leaves out a last-passed time in the future rather than printing it or 'never'", () => {
+		expect(lastCheckPhrase({ status: "failed", testedAt: past, passedAt: "2036-01-01T00:00:00.000Z" }, NOW)).toEqual({
+			checked: "checkedAt",
+		});
 	});
 
 	it("prints nothing for a time in the future, an unreadable one, or none", () => {
@@ -461,5 +480,45 @@ describe("an account's last-check phrase", () => {
 		});
 		expect(screen.getAllByText(/\bchecked\b/).length).toBeGreaterThan(0);
 		expect(screen.getByText("Show the provider's error")).toBeInTheDocument();
+	});
+
+	it("draws a failing account's check and its last pass on the account's line", () => {
+		renderSheet({
+			accounts: [
+				{
+					identityId: "acc-lim",
+					name: "Limited AWS",
+					status: "degraded",
+					missingPermissions: ["iam:PassRole"],
+					testedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+					passedAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+				},
+			],
+		});
+		expect(screen.getByText(/checked 4 minutes ago · last passed 3 days ago/)).toBeInTheDocument();
+		expect(screen.queryByText(/never passed/)).toBeNull();
+	});
+
+	it("says never passed on a failing account no check ever passed", () => {
+		renderSheet({
+			accounts: [
+				{
+					identityId: "acc-new",
+					name: "Sandbox GCP",
+					status: "failed",
+					lastError: "Permission denied",
+					testedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+				},
+			],
+		});
+		expect(screen.getByText(/checked 4 minutes ago · never passed/)).toBeInTheDocument();
+		expect(screen.queryByText(/verified/)).toBeNull();
+	});
+
+	it("says only verified on a healthy account", () => {
+		const at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+		renderSheet({ accounts: [{ ...HEALTHY, testedAt: at, passedAt: at }] });
+		expect(screen.getByText(/verified 2 hours ago/)).toBeInTheDocument();
+		expect(screen.queryByText(/last passed|never passed/)).toBeNull();
 	});
 });
