@@ -4,7 +4,7 @@
 
 // Stripe <Elements> provider for the Payment Element, themed from the design tokens
 // (lib/billing/checkout-theme.ts: packages/brand/src/tokens.css mapped onto Stripe's Appearance API —
-// grayscale, squared, Geist loaded into Stripe's iframe). Light/dark follows next-themes. Wrap a
+// grayscale, squared, IBM Plex Sans loaded into Stripe's iframe). Light/dark follows next-themes. Wrap a
 // <BillingCheckoutForm> or <PaymentForm> in this with the intent's clientSecret.
 
 import { Elements } from "@stripe/react-stripe-js";
@@ -17,7 +17,7 @@ import { getStripePromise } from "@/lib/billing/stripe-client";
 import { type Locale, stripeLocaleFor } from "@/i18n/locales";
 
 /**
- * The Elements options for an intent: the token appearance for the current theme, Geist, and the
+ * The Elements options for an intent: the token appearance for the current theme, IBM Plex Sans, and the
  * interface language — so the card fields, their errors and the 3-D Secure prompt speak the same
  * language as the page around them.
  */

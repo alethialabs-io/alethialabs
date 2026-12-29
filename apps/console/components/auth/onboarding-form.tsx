@@ -303,7 +303,7 @@ export function OnboardingForm({
 		<form onSubmit={onSubmit} noValidate className="mx-auto w-full max-w-[560px]">
 			<div className="mb-8 flex flex-col gap-2.5">
 				<p className="vx-eyebrow">{t("eyebrow")}</p>
-				<h1 className="font-grotesk text-display-sm font-semibold leading-[1.04] tracking-display text-text-primary">
+				<h1 className="font-display text-display-sm font-semibold leading-[1.04] tracking-display text-text-primary">
 					{t("title")}
 				</h1>
 				<p className="text-ui-lg leading-[1.55] text-text-secondary">{t("lede")}</p>
@@ -572,7 +572,7 @@ function PlanTile({
 					{useCase}
 				</div>
 				<div className="mt-0.5 flex items-baseline gap-1.5">
-					<span className="font-grotesk text-ui-md font-semibold text-text-secondary">{planName}</span>
+					<span className="font-display text-ui-md font-semibold text-text-secondary">{planName}</span>
 					<span className="font-mono text-ui-2xs text-text-tertiary">· {price}</span>
 				</div>
 			</div>

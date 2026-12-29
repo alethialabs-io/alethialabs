@@ -56,7 +56,7 @@ export function CreateProjectForm({ orgSlug, canCollaborate }: CreateProjectForm
 	return (
 		<section className="space-y-5">
 			<div className="flex items-center justify-between gap-4">
-				<h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+				<h1 className="text-3xl font-semibold tracking-display sm:text-4xl">
 					{t("heading")}
 				</h1>
 				{canCollaborate ? (

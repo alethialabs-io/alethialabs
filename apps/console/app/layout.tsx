@@ -4,7 +4,7 @@
 import type { Metadata } from "next";
 import "@xyflow/react/dist/style.css";
 import { PublicEnvScript } from "next-runtime-env";
-import { brandFontVariables } from "@repo/brand/fonts";
+import { consoleFontVariables } from "@repo/brand/console-fonts";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import { ThemeProvider } from "next-themes";
@@ -51,13 +51,13 @@ export default async function RootLayout({
 }>) {
 	const locale = await getLocale();
 	return (
-		// The font variables go on <html>, not <body>. `@repo/brand/tokens.css` declares
-		// `--font-sans: var(--font-geist-sans)` in `@theme inline`, which Tailwind emits on `:root`,
+		// The font variables go on <html>, not <body>. `app/globals.css` declares
+		// `--font-sans: var(--font-plex-sans)` in `@theme inline`, which Tailwind emits on `:root`,
 		// and Tailwind's preflight sets `html { font-family: var(--default-font-family, <system>) }`.
 		// Both resolve ON <html>, so a variable defined only on <body> left them invalid and every
 		// line of sans text fell back to the system font — in production, from launch until
 		// 2026-12-29. `e2e/audit/typeface.ts` measures the computed face so it cannot regress quietly.
-		<html lang={locale} className={brandFontVariables} suppressHydrationWarning>
+		<html lang={locale} className={consoleFontVariables} suppressHydrationWarning>
 			<head>
 				<PublicEnvScript />
 			</head>

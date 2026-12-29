@@ -109,7 +109,7 @@ export function ElenchModalLanding({
 		<div className="h-full overflow-y-auto">
 			<div className="mx-auto max-w-[830px] px-6 pb-16 pt-24">
 				<ElenchMark className="mb-6 h-20 w-auto" />
-			<h1 className="mb-10 text-center text-4xl font-semibold tracking-tight">
+			<h1 className="mb-10 text-center text-4xl font-semibold tracking-display">
 				{t("hero")}
 			</h1>
 
