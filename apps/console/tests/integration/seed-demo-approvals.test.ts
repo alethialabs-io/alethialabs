@@ -24,7 +24,7 @@
 // owns the org. The seed's OpenFGA tuples (`seedAuthz`) are not written here.
 
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/authz", async (importOriginal) => ({
@@ -41,7 +41,7 @@ import { enterpriseAgentPolicy } from "@/lib/approvals/enterprise-policy";
 import type { Actor } from "@/lib/authz/types";
 import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 import { getServiceDb, withScope } from "@/lib/db";
-import { applyApprovals, user } from "@/lib/db/schema";
+import { applyApprovals, member, organization, organizationBilling, user } from "@/lib/db/schema";
 import { type InboxRow, type InboxView, queryInboxPage } from "@/lib/queries/approvals-inbox";
 import { seedApprovals } from "@/lib/seed/approvals";
 import {
@@ -93,6 +93,9 @@ describeIfDb("the demo seed's approvals", () => {
 	afterAll(async () => {
 		const db = getServiceDb();
 		await teardownOrg(db, ownerId, id, SLUG);
+		await db.delete(member).where(eq(member.organizationId, ownerId));
+		await db.delete(organizationBilling).where(eq(organizationBilling.organizationId, ownerId));
+		await db.delete(organization).where(eq(organization.id, ownerId));
 		await db.delete(user).where(inArray(user.id, [ownerId, ...DEMO.members.map((m) => id(`user:${m.email}`))]));
 	});
 
@@ -160,5 +163,16 @@ describeIfDb("the demo seed's approvals", () => {
 			.where(eq(applyApprovals.id, id("approval:data-prod-denied")));
 		expect(denied?.status).toBe("rejected");
 		expect(denied?.reason).toMatch(/drift/);
+	});
+
+	it("clears a personal scope's contents on teardown and keeps the scope: its organization row and the owner's own membership", async () => {
+		const db = getServiceDb();
+		await teardownOrg(db, ownerId, id, SLUG);
+		const kept = await db.select({ id: organization.id }).from(organization).where(eq(organization.id, ownerId));
+		const ownMembership = await db.select({ id: member.id }).from(member).where(and(eq(member.organizationId, ownerId), eq(member.userId, ownerId)));
+		const otherMembers = await db.select({ id: member.id }).from(member).where(and(eq(member.organizationId, ownerId), ne(member.userId, ownerId)));
+		expect(kept).toHaveLength(1);
+		expect(ownMembership).toHaveLength(1);
+		expect(otherMembers).toHaveLength(0);
 	});
 });

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { LEGAL_DOCUMENTS } from "@repo/legal/documents";
 import { signedJob } from "@/lib/db/signed-job";
 import { DEFAULT_IAC_VERSION } from "@/lib/compat/iac-engine";
@@ -544,8 +544,13 @@ export async function seedFleet(ctx: SeedCtx): Promise<void> {
 	await db.insert(fleetActions).values({ id: f.actions[1], provider: "aws", action: "drain", runner_id: f.runners[2], count: 1, reason: "rollout to 1.9.0" }).onConflictDoNothing();
 }
 
-/** Deletes all data for a demo-marked org (safety: caller verifies the marker). */
+/**
+ * Deletes all data for a demo-marked org (safety: caller verifies the marker). When the org is a
+ * personal scope (its id is a user's), the organization row and that person's own membership stay:
+ * a personal scope's contents can be cleared, the scope itself is never deleted.
+ */
 export async function teardownOrg(db: Db, orgId: string, id: (name: string) => string, slug: string): Promise<void> {
+	const personal = (await db.select({ id: user.id }).from(user).where(eq(user.id, orgId)).limit(1)).length > 0;
 	const f = fleetIds(id);
 	await teardownApprovals(db, orgId, slug);
 	await teardownAlerts(db, orgId);
@@ -558,8 +563,9 @@ export async function teardownOrg(db: Db, orgId: string, id: (name: string) => s
 	await db.delete(fleetActions).where(inArray(fleetActions.id, f.actions));
 	await db.delete(fleetPools).where(inArray(fleetPools.id, f.pools));
 	await db.delete(runnerReleases).where(inArray(runnerReleases.id, f.releases));
-	await db.delete(member).where(eq(member.organizationId, orgId));
+	await db.delete(member).where(personal ? and(eq(member.organizationId, orgId), ne(member.userId, orgId)) : eq(member.organizationId, orgId));
 	await db.delete(team).where(eq(team.organizationId, orgId)); // cascades team_member
+	if (personal) return;
 	await db.delete(organizationBilling).where(eq(organizationBilling.organizationId, orgId));
 	await db.delete(organization).where(eq(organization.id, orgId));
 }

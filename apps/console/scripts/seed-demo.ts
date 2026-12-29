@@ -17,10 +17,11 @@
 //   pnpm -C apps/console run seed:demo --fresh              # a new demo-<rand> org
 //   pnpm -C apps/console run seed:demo --reset              # tear the demo org down, then reseed
 //
-// Safety: refuses to run in a production process unless ALETHIA_ALLOW_DEMO_SEED=1; refuses a target
-// database that serves real people (lib/seed/guards.ts) unless BOTH that and --force are given; never
-// touches an org that isn't demo-marked (unless --force); and never deletes or rewrites anything in a
-// personal scope. The demo receipts are signed with ALETHIA_RECEIPT_SIGNING_KEY: a sandbox or demo
+// Safety: refuses to run in a production process unless ALETHIA_ALLOW_DEMO_SEED=1; writes only to a
+// database known to be local or sandbox (on localhost), and refuses one that serves real people
+// (lib/seed/guards.ts), unless BOTH that and --force are given; never touches another org that holds
+// data and isn't demo-marked (unless --force); writes to a personal scope only when it is demo-marked or
+// still empty, tears one down only when demo-marked, and never deletes a personal organization row. The demo receipts are signed with ALETHIA_RECEIPT_SIGNING_KEY: a sandbox or demo
 // environment must never hold the production signing key (an operating rule; nothing here can check it).
 
 import { existsSync, readFileSync } from "node:fs";
@@ -77,7 +78,7 @@ async function main(): Promise<void> {
 
 	// Imports AFTER env is loaded (getServiceDb reads config lazily on first use).
 	const { getServiceDb } = await import("@/lib/db");
-	const { organization, projects } = await import("@/lib/db/schema");
+	const { cloudIdentities, jobs, organization, projects } = await import("@/lib/db/schema");
 	const { seedAuthz } = await import("@/lib/authz/seed");
 	const { eq } = await import("drizzle-orm");
 	const b = await import("@/lib/seed/builders");
@@ -89,7 +90,8 @@ async function main(): Promise<void> {
 	);
 	const { seedActivity } = await import("@/lib/seed/activity");
 	const { editionState } = await import("@/lib/enterprise");
-	const { personalScopeHoldsDemo, readSeedTargetStats, seedTargetRefusal } = await import("@/lib/seed/guards");
+	const { personalScopeHoldsDemo, readSeedTargetStats, seedOrgRefusal, seedTargetHostRefusal, seedTargetRefusal } = await import("@/lib/seed/guards");
+	const { getDatabaseConfig } = await import("@/lib/config/database");
 
 	const slug = flag("fresh") ? `demo-${randomUUID().slice(0, 8)}` : opt("slug", "demo-acme");
 	const ownerEmail = opt("email", DEMO.ownerEmail);
@@ -102,7 +104,10 @@ async function main(): Promise<void> {
 
 	// --- Safety layer 1b: the database itself ---
 	// Layer 1 reads where the script runs; this reads what it is about to write to, before any write.
-	const refusal = seedTargetRefusal(await readSeedTargetStats(db), force && process.env.ALETHIA_ALLOW_DEMO_SEED === "1");
+	const override = force && process.env.ALETHIA_ALLOW_DEMO_SEED === "1";
+	const hostRefusal = seedTargetHostRefusal(getDatabaseConfig().serviceUrl, override);
+	if (hostRefusal) throw new Error(hostRefusal);
+	const refusal = seedTargetRefusal(await readSeedTargetStats(db), override);
 	if (refusal) throw new Error(refusal);
 
 	const ownerId = await b.resolveOwner(db, ownerEmail, id);
@@ -115,6 +120,8 @@ async function main(): Promise<void> {
 	// --- Safety layer 2 + 3: demo marker + real-data guard ---
 	const orgRows = await db.select({ metadata: organization.metadata }).from(organization).where(eq(organization.id, orgId)).limit(1);
 	const existingProjects = await db.select({ id: projects.id }).from(projects).where(eq(projects.org_id, orgId));
+	const existingAccounts = await db.select({ id: cloudIdentities.id }).from(cloudIdentities).where(eq(cloudIdentities.org_id, orgId)).limit(1);
+	const existingJobs = await db.select({ id: jobs.id }).from(jobs).where(eq(jobs.org_id, orgId)).limit(1);
 	let isDemo = false;
 	if (orgRows[0]?.metadata) {
 		try {
@@ -123,12 +130,19 @@ async function main(): Promise<void> {
 			isDemo = false;
 		}
 	}
-	if (existingProjects.length > 0 && !isDemo && !force) {
-		throw new Error(`Refusing: org ${orgId} already has ${existingProjects.length} project(s) and is not demo-marked. Use a throwaway account, --fresh, or --force.`);
-	}
-	// An earlier community-build seed put the demo in the owner's personal scope under this slug. The
-	// seed never deletes or rewrites anything in a personal scope, and the demo organization needs the
-	// slug, so it stops and asks for another one.
+	const orgRefusal = seedOrgRefusal(
+		{
+			personal: orgId === ownerId,
+			exists: orgRows.length > 0,
+			demoMarked: isDemo,
+			holdsData: existingProjects.length + existingAccounts.length + existingJobs.length > 0,
+		},
+		{ reset, force },
+	);
+	if (orgRefusal) throw new Error(`${orgRefusal} (org ${orgId})`);
+	// An earlier community-build seed put the demo in the owner's personal scope under this slug. In a
+	// multi-tenant build the seed writes nothing to a personal scope, and the demo organization needs
+	// the slug, so it stops and asks for another one.
 	if (multiTenant) {
 		const personal = await db.select({ slug: organization.slug, metadata: organization.metadata }).from(organization).where(eq(organization.id, ownerId)).limit(1);
 		if (personalScopeHoldsDemo(personal[0], slug)) {
