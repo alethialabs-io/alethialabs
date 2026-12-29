@@ -931,6 +931,19 @@ describe("§5.6 — beside the org's other live, paid plan (C80)", () => {
 		expect(world.state.setups.get("sub_x")).toMatchObject({ linked_at: null, closed_at: null, refused_reason: "org_has_plan" });
 	});
 
+	it("an UNPLACED price: the sync wrote no plan, so the setup is not marked linked, the operator is told, and no hold is opened", async () => {
+		subX("active", ["succeeded"]);
+		setup();
+		vi.mocked(syncSubscriptionToBilling).mockImplementationOnce(async () => "unplaced");
+
+		const clause = await refusedClause();
+		expect(clause).toMatch(/the plan could not be set up on this organization yet/);
+		expect(world.state.setups.get("sub_x")).toMatchObject({ linked_at: null, closed_at: null });
+		expect(holdOn()).toBeUndefined();
+		expect(emitAlertEvent).toHaveBeenCalledTimes(1);
+		expect(JSON.stringify(vi.mocked(emitAlertEvent).mock.calls[0])).toContain("billing:resync sub_x");
+	});
+
 	it("a lease lost when the hold is opened stops the link: nothing is written and the setup is untouched", async () => {
 		subX("active", ["succeeded"]);
 		setup();

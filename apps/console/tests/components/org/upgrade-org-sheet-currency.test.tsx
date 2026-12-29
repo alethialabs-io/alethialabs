@@ -5,7 +5,7 @@
 // right (EUR, €18.00 + VAT 20% €3.60 = €21.60), and the sheet around it said otherwise.
 //   · The plan summary read "Pro $20 / seat / mo" on every step, beside an order summary in euros.
 //   · The address step suggested "Acme GmbH, 123 Main St, Berlin 10115" to a Bulgarian individual.
-// Since the ruling of 2026-12-29 the currency follows the declared billing country — EUR in the EU/EEA,
+// Since the ruling of 2026-12-29 the currency follows the declared billing country — EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City,
 // USD elsewhere — with no toggle, and Pro states included minutes and the price of an extra minute,
 // never a usage credit. The price label itself is useLivePlanPrice's (stubbed here per currency);
 // what is under test is that the sheet prices in the country's currency.
