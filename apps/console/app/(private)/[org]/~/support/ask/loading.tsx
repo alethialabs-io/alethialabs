@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { SupportAskSkeleton } from "@/components/support/ask/support-ask-skeleton";
-import { SHELL_VIEWPORT } from "@/components/shell/shell-metrics";
+import { SHELL_BLEED, SHELL_VIEWPORT } from "@/components/shell/shell-metrics";
 
 /**
  * The page's frame, as `page.tsx` draws it: the full-height column that bleeds to the shell's edge
  * (the negative margins undo the shell's padding, breakpoint for breakpoint).
  */
-const ASK_FRAME = `flex ${SHELL_VIEWPORT} -m-4 flex-col sm:-m-6 lg:-m-8 xl:-m-10`;
+const ASK_FRAME = `flex ${SHELL_VIEWPORT} ${SHELL_BLEED} flex-col`;
 
 /**
  * The Ask-AI route's loading state: the empty conversation the page opens on (G-18), drawn by

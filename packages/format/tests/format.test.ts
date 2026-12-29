@@ -12,6 +12,7 @@ import {
 	formatMoney,
 	formatMonthlyDelta,
 	formatMonthlyRate,
+	formatRecentDate,
 	formatRelative,
 	money,
 	moneyFromMajor,
@@ -183,9 +184,31 @@ describe("formatDate", () => {
 describe("formatRelative", () => {
 	const now = new Date("2026-08-27T12:00:00.000Z");
 
-	it("reads in both directions from an injected baseline", () => {
-		expect(formatRelative("2026-08-27T11:57:00.000Z", now)).toBe("3 minutes ago");
-		expect(formatRelative("2026-08-27T12:03:00.000Z", now)).toBe("in 3 minutes");
+	// The approved mockups' ladder (2026-12-26), one rung per line.
+	it("says the mockups' short ladder in both directions", () => {
+		expect(formatRelative("2026-08-27T11:59:31.000Z", now)).toBe("just now");
+		expect(formatRelative("2026-08-27T12:00:20.000Z", now)).toBe("just now");
+		expect(formatRelative("2026-08-27T11:57:00.000Z", now)).toBe("3 min ago");
+		expect(formatRelative("2026-08-27T12:03:00.000Z", now)).toBe("in 3 min");
+		expect(formatRelative("2026-08-27T11:00:01.000Z", now)).toBe("59 min ago");
+		expect(formatRelative("2026-08-27T10:22:00.000Z", now)).toBe("1 h ago");
+		expect(formatRelative("2026-08-27T15:30:00.000Z", now)).toBe("in 3 h");
+		expect(formatRelative("2026-08-26T12:00:01.000Z", now)).toBe("23 h ago");
+		expect(formatRelative("2026-08-26T11:00:00.000Z", now)).toBe("yesterday");
+		expect(formatRelative("2026-08-28T13:00:00.000Z", now)).toBe("tomorrow");
+	});
+
+	// Past two days a distance ("about 1 month ago") is worse than the date it stands for.
+	it("is a date past two days, with the year only when it is not this year", () => {
+		expect(formatRelative("2026-08-20T09:00:00.000Z", now)).toBe("20 Aug");
+		expect(formatRelative("2025-11-03T09:00:00.000Z", now)).toBe("3 Nov 2025");
+	});
+
+	// The column that wrapped "about 1 hour / ago" (ALR-4): no rung is longer than a short date.
+	it("never says date-fns' long forms", () => {
+		for (const at of ["2026-08-27T11:00:00.000Z", "2026-08-27T11:59:00.000Z", "2026-07-01T00:00:00.000Z"]) {
+			expect(formatRelative(at, now)).not.toMatch(/about|minutes|hours|less than|over|almost/);
+		}
 	});
 
 	it("returns an em dash for unparseable input", () => {
@@ -196,7 +219,31 @@ describe("formatRelative", () => {
 	// Guards the signature rather than the wording: without an explicit baseline this would be
 	// untestable except by faking the global clock, which is what the old call sites did.
 	it("falls back to the real clock when no baseline is given", () => {
-		expect(formatRelative(new Date())).toMatch(/ago|in /);
+		expect(formatRelative(new Date())).toBe("just now");
+	});
+});
+
+describe("formatRecentDate", () => {
+	const now = new Date("2026-12-29T12:00:00.000Z");
+
+	it("drops this year and keeps any other", () => {
+		expect(formatRecentDate("2026-12-21T13:58:00.000Z", "date", now, "UTC")).toBe("21 Dec");
+		expect(formatRecentDate("2026-12-21T13:58:00.000Z", "datetime", now, "UTC")).toBe("21 Dec, 13:58");
+		expect(formatRecentDate("2025-11-03T09:05:00.000Z", "date", now, "UTC")).toBe("3 Nov 2025");
+		expect(formatRecentDate("2025-11-03T09:05:00.000Z", "datetime", now, "UTC")).toBe(
+			formatDate("2025-11-03T09:05:00.000Z", "datetime", "UTC"),
+		);
+	});
+
+	// The year is read in the same zone as the date: 23:30 UTC on 31 Dec is already next year in Rome.
+	it("compares the year in the zone it prints in", () => {
+		const newYear = new Date("2027-01-01T00:10:00.000Z");
+		expect(formatRecentDate("2026-12-31T23:30:00.000Z", "date", newYear, "UTC")).toBe("31 Dec 2026");
+		expect(formatRecentDate("2026-12-31T23:30:00.000Z", "date", newYear, "Europe/Rome")).toBe("1 Jan");
+	});
+
+	it("returns an em dash for unparseable input", () => {
+		expect(formatRecentDate(null, "date", now)).toBe("—");
 	});
 });
 
@@ -614,7 +661,9 @@ describe("Bulgarian units and relative time", () => {
 
 	it("says a relative time in Bulgarian", () => {
 		const now = new Date("2026-12-09T12:00:00.000Z");
-		expect(formatRelative(new Date("2026-12-09T11:57:00.000Z"), now, "bg-BG")).toBe("преди 3 минути");
-		expect(formatRelative(new Date("2026-12-09T11:57:00.000Z"), now)).toBe("3 minutes ago");
+		expect(formatRelative(new Date("2026-12-09T11:57:00.000Z"), now, "bg-BG")).toBe("преди 3 мин");
+		expect(formatRelative(new Date("2026-12-09T09:30:00.000Z"), now, "bg-BG")).toBe("преди 2 ч");
+		expect(formatRelative(new Date("2026-12-08T09:00:00.000Z"), now, "bg-BG")).toBe("вчера");
+		expect(formatRelative(new Date("2026-12-09T11:57:00.000Z"), now)).toBe("3 min ago");
 	});
 });

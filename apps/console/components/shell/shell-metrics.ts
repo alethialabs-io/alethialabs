@@ -29,3 +29,20 @@ export const SHELL_HEADER = "h-(--shell-header-h)";
 
 /** One viewport less the shell header — for a surface that fills the main column exactly. */
 export const SHELL_VIEWPORT = "h-[calc(100dvh-var(--shell-header-h))]";
+
+/**
+ * The shell's content gutter, as padding — on the one wrapper every page renders in (`AppShell`,
+ * and `ProjectShell`'s document views). The numbers live in `app/globals.css` as
+ * `--shell-gutter-{x,top,bottom}`, responsive there, so this class and {@link SHELL_BLEED} cannot
+ * drift apart: before them the padding was typed as `p-4 sm:p-6 lg:p-8 xl:p-10` in two files and
+ * its negation as `-m-4 sm:-m-6 lg:-m-8 xl:-m-10` at six sites in five more, and changing it meant
+ * finding all eight.
+ */
+export const SHELL_GUTTER = "px-(--shell-gutter-x) pt-(--shell-gutter-top) pb-(--shell-gutter-bottom)";
+
+/**
+ * The exact negation of {@link SHELL_GUTTER}: a full-bleed surface (the Jobs workspace, the project
+ * workspace, Ask support) puts this on its outermost box to reclaim the gutter it sits in.
+ */
+export const SHELL_BLEED =
+	"-mx-[var(--shell-gutter-x)] -mt-[var(--shell-gutter-top)] -mb-[var(--shell-gutter-bottom)]";

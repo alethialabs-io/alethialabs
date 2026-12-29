@@ -55,6 +55,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@repo/ui/utils";
+import { SHELL_BLEED } from "@/components/shell/shell-metrics";
 
 /**
  * The jobs workspace. Filters live in the jobs filter store (URL-synced, the date range included);
@@ -200,7 +201,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 
 	return (
 		<div
-			className={cn("-m-4 flex flex-col sm:-m-6 lg:-m-8 xl:-m-10", JOB_VIEWPORT_HEIGHT)}
+			className={cn("flex flex-col", SHELL_BLEED, JOB_VIEWPORT_HEIGHT)}
 			aria-busy={busy}
 			data-slot="jobs-workspace"
 		>

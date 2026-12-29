@@ -371,7 +371,7 @@ sort or pages — DataTable has no page numbers, rows-per-page picker or "Show m
 either mode since LST-14) or a card grid followed by `<ListFooter list={list} />` (`components/list/`): an
 invisible scroll sentinel PLUS an always-visible "Load more" button (keyboard, screen reader, no
 IntersectionObserver), a busy state while a page is in flight, a "Couldn't load more · Try again"
-line on a failed page with the rows kept, and a mono `END OF LIST` at the end (never a count; #7737). A route that prefetches the
+line on a failed page with the rows kept, and a mono `END OF LIST` at the end of a list that paged — once a second page has loaded; a list that fit on its first page shows nothing there (never a count; #7737; fidelity audit 2026-12-29). A route that prefetches the
 first page uses `prefetchInfiniteQuery` with the same `infiniteOptions`, so the keys agree.
 
 **States**, one each: first page pending → the skeleton / DataTable placeholder rows;

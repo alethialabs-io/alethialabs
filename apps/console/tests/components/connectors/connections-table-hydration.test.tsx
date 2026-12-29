@@ -4,8 +4,8 @@
 // The connections table must hydrate the server's HTML for a connection added seconds ago.
 //
 // The Added cell says how long ago a connection was added. Read during the server render, a
-// connection added 20 seconds before the request reads "less than a minute ago"; by the time the
-// browser hydrates it can read "1 minute ago", the texts disagree, and React reports #418 and throws
+// connection added 20 seconds before the request reads "just now"; by the time the
+// browser hydrates it can read "1 min ago", the texts disagree, and React reports #418 and throws
 // the page's server HTML away. The release gate's org sweep caught exactly that on /connectors,
 // whose e2e connections are created seconds before the sweep visits it.
 //
@@ -14,7 +14,7 @@
 // boundary, hydrates, and asserts React reported nothing.
 //
 // Mutation check (done when this was written): reading `formatRelative` during the render again (no
-// `useHydrated` gate) fails both tests — the server HTML carries "less than a minute ago", and
+// `useHydrated` gate) fails both tests — the server HTML carries "just now", and
 // hydration reports "Hydration failed because the server rendered text didn't match the client".
 
 import { act } from "react";
@@ -80,7 +80,7 @@ describe("the connections table's Added cell (#418 on /connectors)", () => {
 
 	it("hydrates without a mismatch when the clock crosses a boundary, then says how long ago", async () => {
 		const serverHtml = renderToString(table());
-		// 40 seconds later the row is a minute old: "less than a minute ago" would now read "1 minute ago".
+		// 40 seconds later the row is a minute old: "just now" would now read "1 min ago".
 		vi.setSystemTime(new Date(SERVER_NOW.getTime() + 40_000));
 
 		container = document.createElement("div");
@@ -94,6 +94,6 @@ describe("the connections table's Added cell (#418 on /connectors)", () => {
 
 		expect(recoverable).toEqual([]);
 		const time = target.querySelector(`time[datetime="${ROW.added.at}"]`);
-		expect(time?.textContent).toBe("You · 1 minute ago");
+		expect(time?.textContent).toBe("You · 1 min ago");
 	});
 });
