@@ -36,11 +36,19 @@ export function rememberCreate(orgSlug: string, created: RecentCreate): void {
 	}
 }
 
-/** The project this tab created in `orgSlug` within the last 30 minutes, or null. */
-export function recentCreate(orgSlug: string, now: number = Date.now()): RecentCreate | null {
+/** The stored record for `orgSlug`, as stored, or null. A string, so it is a stable snapshot to render from. */
+export function recentCreateRaw(orgSlug: string): string | null {
 	try {
-		const raw = window.sessionStorage.getItem(storageKey(orgSlug));
-		if (raw === null) return null;
+		return window.sessionStorage.getItem(storageKey(orgSlug));
+	} catch {
+		return null;
+	}
+}
+
+/** The project a stored record names, when it parses and is under 30 minutes old at `now`; else null. */
+export function parseRecentCreate(raw: string | null, now: number): RecentCreate | null {
+	if (raw === null) return null;
+	try {
 		const parsed = recentCreateSchema.safeParse(JSON.parse(raw));
 		if (!parsed.success || now - parsed.data.at > RECENT_CREATE_TTL_MS) return null;
 		return parsed.data;
