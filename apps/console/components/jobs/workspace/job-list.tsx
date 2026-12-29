@@ -271,7 +271,7 @@ function Group({
 					)}
 				>
 					<span>{label}</span>
-					{aside && <span className="font-mono text-ui-2xs uppercase tracking-wider text-text-tertiary">{aside}</span>}
+					{aside && <span className="vx-label text-text-tertiary">{aside}</span>}
 				</div>
 			)}
 			{children}

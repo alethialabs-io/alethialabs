@@ -208,7 +208,7 @@ export function DateRangeFilter({
 
           <div className="flex flex-col gap-3 border-t border-border p-3">
             <div className="flex flex-col gap-1.5">
-              <Label className="text-[11px] uppercase tracking-wide text-text-tertiary">
+              <Label className="vx-label text-text-tertiary">
                 {words.start}
               </Label>
               <div className="flex items-center gap-2">
@@ -228,7 +228,7 @@ export function DateRangeFilter({
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label className="text-[11px] uppercase tracking-wide text-text-tertiary">
+              <Label className="vx-label text-text-tertiary">
                 {words.end}
               </Label>
               <div className="flex items-center gap-2">

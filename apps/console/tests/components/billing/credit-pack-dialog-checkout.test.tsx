@@ -24,7 +24,7 @@ vi.mock("@/app/server/actions/billing", () => ({
 	createCreditPackIntent: (...args: unknown[]) => h.createCreditPackIntent(...args),
 	getAiUsageSummary: async () => ({ tier: "ai_plus", paidTiersEnabled: true, purchasedBalance: 0 }),
 }));
-// The organization's billing currency, which the server decides (EUR in the EU/EEA, USD elsewhere).
+// The organization's billing currency, which the server decides (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere).
 vi.mock("@/lib/rpc/client", () => ({
 	rpcClient: { billing: { salesOpen: () => h.salesOpen() } },
 }));

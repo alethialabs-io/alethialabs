@@ -71,6 +71,7 @@
     "paddle:check": "tsx scripts/paddle-check.ts",
     "billing:pending-org-setups": "tsx scripts/pending-org-setups.ts",
     "billing:payment-holds": "tsx scripts/payment-holds.ts",
+    "billing:resync": "tsx scripts/billing-resync.ts",
     "factura:export": "tsx scripts/factura-export.ts",
     "factura:issue-manual": "tsx scripts/factura-issue-manual.ts",
     "hosted:shadow-replay": "tsx scripts/hosted-shadow-replay.ts",

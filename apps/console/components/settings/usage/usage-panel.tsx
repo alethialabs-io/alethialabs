@@ -335,7 +335,7 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
 									// (#4176 part b), so neither the `* 100` this line used to apply nor the
 									// `"USD"` literal it used to name is written here any more. The currency
 									// is the organization's billing currency, decided on the server
-									// (`getOrgUsage` → `orgSaleCurrency`): EUR in the EU/EEA, USD elsewhere.
+									// (`getOrgUsage` → `orgSaleCurrency`): EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere.
 									? t("overage", {
 											minutes: formatMinutes(report.overageMinutes),
 											cost: formatMoney(report.overageCost, dateLocale),

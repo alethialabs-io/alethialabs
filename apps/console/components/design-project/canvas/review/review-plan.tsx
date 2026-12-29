@@ -344,7 +344,7 @@ function PlanResult({ review }: { review: ReviewController }) {
 							>
 								{ACTION[resource.action].glyph}
 							</span>
-							<span className="w-14 shrink-0 font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+							<span className="vx-label w-14 shrink-0 text-muted-foreground">
 								{t(`action.${ACTION[resource.action].word}`)}
 							</span>
 							<span className="shrink-0 text-ui-sm">{resource.displayName}</span>

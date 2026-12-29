@@ -48,7 +48,7 @@ export function PromotionDetailOverlay({
 									<div className="flex items-center gap-2">
 										{/* The sheet's accessible name: "Promotion <source> to <target>". */}
 										<SheetTitle className="flex flex-col gap-1.5 font-normal">
-											<span className="font-mono text-ui-3xs uppercase tracking-[0.16em] text-text-tertiary">
+											<span className="vx-label text-text-tertiary">
 												{t("promotion.title")}
 											</span>
 											<span className="font-mono text-ui-lg text-text-primary">
@@ -82,7 +82,7 @@ export function PromotionDetailOverlay({
 									<div key={s.label} className={cn("flex items-start", i < arr.length - 1 && "flex-1")}>
 										<div className="flex w-[62px] shrink-0 flex-col items-center gap-1.5">
 											<StatusDot tier={s.tier} />
-											<span className="font-mono text-ui-2xs uppercase tracking-wider text-text-tertiary">
+											<span className="vx-label text-text-tertiary">
 												{s.label}
 											</span>
 										</div>
@@ -96,7 +96,7 @@ export function PromotionDetailOverlay({
 							{/* gates */}
 							{detail.gates.length > 0 && (
 								<div>
-									<div className="mb-2 font-mono text-ui-3xs uppercase tracking-[0.16em] text-text-tertiary">
+									<div className="vx-label mb-2 text-text-tertiary">
 										{t("promotion.gates")}
 									</div>
 									<div className="flex flex-col gap-2.5">
@@ -122,7 +122,7 @@ export function PromotionDetailOverlay({
 							{detail.approvals.length > 0 && (
 								<div>
 									<div className="mb-2 flex items-baseline justify-between">
-										<span className="font-mono text-ui-3xs uppercase tracking-[0.16em] text-text-tertiary">
+										<span className="vx-label text-text-tertiary">
 											{t("promotion.approvals")}
 										</span>
 										<span className="font-mono text-ui-xs text-text-secondary">
@@ -168,7 +168,7 @@ export function PromotionDetailOverlay({
 							{detail.diff && detail.diff.changes.length > 0 && (
 								<div>
 									<div className="mb-2 flex items-baseline justify-between">
-										<span className="font-mono text-ui-3xs uppercase tracking-[0.16em] text-text-tertiary">
+										<span className="vx-label text-text-tertiary">
 											{t("promotion.changes")}
 										</span>
 										<span className="font-mono text-ui-xs text-text-tertiary">
@@ -185,7 +185,7 @@ export function PromotionDetailOverlay({
 												>
 													<div className="flex items-center gap-2.5">
 														<OpIcon className="size-[15px] shrink-0 text-text-secondary" />
-														<span className="font-mono text-ui-3xs uppercase tracking-wide text-text-tertiary">
+														<span className="vx-label text-text-tertiary">
 															{t(`promotion.op.${c.op}`)}
 														</span>
 														<span className="text-ui-sm text-text-tertiary">{c.component_type}</span>

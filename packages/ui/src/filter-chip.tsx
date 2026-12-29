@@ -98,7 +98,7 @@ export interface FilterChipOption {
 }
 
 interface FilterChipGroupProps<T extends FilterChipOption> {
-	/** Mono uppercase group header — for popover use; omit when the group sits inline in a bar. */
+	/** Group header label — for popover use; omit when the group sits inline in a bar. */
 	title?: string;
 	options: T[];
 	selected: string[];
@@ -132,7 +132,7 @@ export function FilterChipGroup<T extends FilterChipOption>({
 	return (
 		<div role="group" aria-label={title} className={className}>
 			{title && (
-				<div className="px-1.5 pb-1.5 pt-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+				<div className="vx-label px-1.5 pb-1.5 pt-1 text-muted-foreground">
 					{title}
 				</div>
 			)}
