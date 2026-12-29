@@ -1,5 +1,13 @@
 # @repo/ui
 
+## 0.12.3
+
+### Patch Changes
+
+- 8dcc7a6: `@repo/ui/tabs`: in the `line` variant the active trigger no longer draws a border box in the light theme. It shows only the underline, as it already did in the dark theme. `@repo/brand` hides the corner marks on a line tab when it is active or hovered. Keyboard focus still shows them.
+  A segmented tab list with `data-marks="none"` also leaves the marks off.
+- 8dcc7a6: `QuickRangeFilter`'s trigger is drawn as a facet trigger: 13px, secondary ink, and no leading clock. It used to be about 20px wider and darker than the facets beside it, which pushed a list toolbar's last action onto a second row at 1280.
+
 ## 0.12.2
 
 ### Patch Changes
