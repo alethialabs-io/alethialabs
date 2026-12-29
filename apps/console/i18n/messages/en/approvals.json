@@ -96,10 +96,10 @@
 			"replace": "replaced",
 			"delete": "removed"
 		},
-		"andMore": "{count, plural, one {and # more in the plan} other {and # more in the plan}}",
+		"andMore": "{count, plural, one {# more in the full review} other {# more in the full review}}",
 		"changedTitle": "What the plan changed",
 		"willChangeTitle": "What will change",
-		"afterThisDeploy": "a month after this deploy",
+		"afterThisDeploy": "after this deploy",
 		"controls": "{count, plural, one {, # control} other {, # controls}}",
 		"warnings": "{count, plural, one {, # warning} other {, # warnings}}",
 		"planLink": "Plan job {id}"
@@ -244,7 +244,7 @@
 		"receiptSigned": "Receipt signed",
 		"receiptSub": "Verification sealed",
 		"noReceipt": "No receipt",
-		"nothingToRecord": "Nothing to record"
+		"nothingToRecord": "—"
 	},
 	"keys": {
 		"open": "Keyboard shortcuts",
@@ -413,18 +413,29 @@
 			}
 		},
 		"ready": {
-			"verification": "Verification",
-			"removes": "Removes / replaces",
-			"removesValue": "{removes} / {replaces}",
-			"destroy": "Destroy",
-			"destroyCount": "{count, plural, one {# resource, with its data} other {# resources, with their data}}",
-			"destroyAll": "Every resource, with its data",
-			"deleteProject": "The project and its environments",
-			"rules": "Your rules",
-			"rulesSecond": "Second person on production",
-			"rulesBlocked": "A rule blocks approving",
-			"rulesNone": "Nothing extra"
-		}
+			"head": {
+				"ready": "Ready for your decision",
+				"second": "Ready · you're the second person",
+				"self": "Needs a second person",
+				"blocked": "Approving is blocked by a rule",
+				"noAccess": "Waiting on someone with access"
+			},
+			"verifyPass": "<b>Verification passed.</b>",
+			"verifyPassControls": "<b>Verification passed</b>, {count, plural, one {# control} other {# controls}}.",
+			"verifyWarn": "<b>Passed with {count, plural, one {# warning} other {# warnings}}.</b>",
+			"verifyFail": "<b>Verification failed.</b>",
+			"verifyNone": "<b>Not verified.</b> No checks ran on this plan.",
+			"removesOnly": "<b>Removes {count}</b> existing {count, plural, one {resource} other {resources}}.",
+			"replacesOnly": "<b>Replaces {count}</b> existing {count, plural, one {resource} other {resources}}.",
+			"removesAndReplaces": "<b>Removes {removes} and replaces {replaces}</b> existing resources.",
+			"destroyCount": "<b>Deletes {count, plural, one {# resource,} other {# resources,}}</b> with {count, plural, one {its} other {their}} data. You'll type the name.",
+			"destroyAll": "<b>Deletes every resource,</b> with its data. You'll type the name.",
+			"deleteProject": "<b>Deletes the project and its environments.</b> You'll type the name.",
+			"rulesSecond": "<b>Allowed by your rules.</b> Production needs a second person: you are one.",
+			"rulesSelf": "<b>Your rules need a second person.</b> You started this one.",
+			"rulesNone": "<b>Allowed by your rules.</b> One person decides this."
+		},
+		"meta": "<b>{via}</b> for {who} · {when}"
 	},
 	"reauth": {
 		"title": "Sign in again to decide",

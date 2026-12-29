@@ -68,7 +68,7 @@ import {
 	normalizeApprovalsQuery,
 } from "./approvals-query";
 import type { LinkCopyHandle } from "./link-copy";
-import { APPROVAL_PANE_MEASURE, APPROVALS_SPLIT, APPROVALS_WIDE_QUERY, WORKSPACE_LIST } from "./layout";
+import { APPROVAL_PANE_MEASURE, APPROVALS_SPLIT, APPROVALS_LIST, APPROVALS_WIDE_QUERY } from "./layout";
 
 /** The minimum height of the inbox's whole-region states, so a state change does not jump the page. */
 const REGION = "min-h-[60vh]";
@@ -291,7 +291,7 @@ export function ApprovalsInbox() {
 			</p>
 			<div className={APPROVALS_SPLIT}>
 				{/* The previous rows stay, dimmed, while a new filter's first page loads (lib/query/README.md). */}
-				<div className={cn(WORKSPACE_LIST, selection !== null && "hidden md:block", list.isPlaceholderData && "opacity-60")}>
+				<div className={cn(APPROVALS_LIST, selection !== null && "hidden md:block", list.isPlaceholderData && "opacity-60")}>
 					<ApprovalRail
 						tab={!decides && tab === "mine" ? "others" : tab}
 						decides={decides}

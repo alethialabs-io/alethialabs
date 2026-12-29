@@ -15,11 +15,22 @@ import type { CredentialKind } from "@/lib/authz/types";
 import { useTranslations } from "next-intl";
 import { APPROVAL_STATUS } from "./approval-vocabulary";
 
-/** An approval's effective status. */
-export function ApprovalStatusBadge({ status }: { status: ApprovalStatus }) {
+/**
+ * An approval's effective status. `pill` sets it in the full review's bordered 26px pill (approvals
+ * mockup `.state-pill`, fidelity audit APR-6). The words inside stay the StatusBadge's own: `.vx-status`
+ * is unlayered, so its mono capitals cannot be restyled from a utility, and a second status vocabulary
+ * would be the defect the shared surface exists to prevent.
+ */
+export function ApprovalStatusBadge({ status, pill = false }: { status: ApprovalStatus; pill?: boolean }) {
 	const t = useTranslations("approvals.words.status");
 	const { tier } = APPROVAL_STATUS[status];
-	return <StatusBadge status={status} tier={tier} label={t(status)} />;
+	const badge = <StatusBadge status={status} tier={tier} label={t(status)} />;
+	if (!pill) return badge;
+	return (
+		<span data-pill className="inline-flex h-[26px] shrink-0 items-center rounded-full border border-border-strong bg-surface px-2.5">
+			{badge}
+		</span>
+	);
 }
 
 /** The fields of an approval that say what asked, enough to draw its mark. */

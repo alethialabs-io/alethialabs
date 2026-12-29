@@ -264,8 +264,8 @@ function Group({
 				<div
 					role="presentation"
 					className={cn(
-						"sticky top-0 z-[var(--z-sticky-head)] flex items-center justify-between border-b border-border/40 bg-background px-3.5 py-2 text-ui-sm",
-						emphasis ? "font-medium text-text-primary" : "text-text-secondary",
+						"sticky top-0 z-[var(--z-sticky-head)] flex h-[30px] items-center justify-between border-b border-border/40 bg-background px-3.5 text-ui-xs font-medium",
+						emphasis ? "text-text-primary" : "text-text-tertiary",
 					)}
 				>
 					<span>{label}</span>
@@ -370,35 +370,46 @@ function JobRow({
 			onClick={onClick}
 			title={rail ? [type, target].filter(Boolean).join(" · ") : undefined}
 			className={cn(
-				"relative flex cursor-pointer gap-3 border-b border-border/40 px-3.5 py-2.5 hover:bg-muted/40",
+				// The approved mockup's `.wi` row: 10/14/10/12, an 18px icon column, two lines 3px apart.
+				"relative flex cursor-pointer gap-2.5 border-b border-border/40 py-2.5 pr-3.5 pl-3 hover:bg-muted/40",
 				selected && "bg-muted/70 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-foreground",
 				active && !selected && "bg-muted/50",
 				rail && "justify-center px-0",
 			)}
 		>
-			{Icon && <Icon className="mt-0.5 size-4 shrink-0 text-text-tertiary" aria-hidden />}
+			{Icon && (
+				<span className="flex w-[18px] shrink-0 justify-center pt-0.5 text-text-secondary" aria-hidden>
+					<Icon className="size-3.5" />
+				</span>
+			)}
 			{rail ? (
 				<span className="sr-only">{[type, target, jobStatusLabel(tJobs, row.status)].filter(Boolean).join(", ")}</span>
 			) : (
-				<span className="flex min-w-0 flex-1 flex-col gap-1">
-					<span className="flex min-w-0 items-baseline gap-2 text-ui-md">
+				<span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+					<span className="flex min-w-0 items-center gap-1.5 text-ui-md">
 						<span className="shrink-0 whitespace-nowrap font-medium text-text-primary">{type}</span>
-						{/* The target keeps its full text and wraps, rather than truncating beside a wide pane: a name cut to
-						    "payments-api / producti…" hides the one word that matters. */}
-						{target && <span className="min-w-0 text-text-secondary [overflow-wrap:anywhere]">{target}</span>}
+						{/* One line, as the approved mockup draws it (fidelity audit JOB-6): a wrapped target made an
+						    attention row 95px tall at 1280. The whole target is in its title and in the pane. */}
+						{target && (
+							<span className="min-w-0 truncate text-ui-sm text-text-secondary" title={target}>
+								{target}
+							</span>
+						)}
 						{production && (
-							<span className="shrink-0 rounded-sm border border-border px-1 font-mono text-ui-3xs uppercase tracking-wider text-text-tertiary">
+							<span className="shrink-0 rounded-[2px] border border-border-strong px-1 font-mono text-ui-3xs uppercase leading-[14px] tracking-wider text-text-secondary">
 								{t("prod")}
 							</span>
 						)}
+						{/* Every row's time ends on the same right edge (fidelity audit JOB-7): the slot is as wide as
+						    the widest text it can print, and the text sits at its right. */}
 						<time
 							dateTime={createdValid ? created.toISOString() : undefined}
-							className="ml-auto shrink-0 font-mono text-ui-xs tabular-nums text-text-tertiary"
+							className="ml-auto shrink-0 font-mono text-ui-2xs tabular-nums text-text-tertiary"
 						>
 							{/* `formatDate` answers "—" for an instant it cannot read, rather than throwing. A row in a day
 							    group has its date in the group heading; a Needs-attention row has no heading, so a time
 							    alone would read as today — it carries its date unless it IS today. */}
-							<ClockSlot sizer={attention ? DATE_SIZER : CLOCK_SIZER}>
+							<ClockSlot sizer={attention ? DATE_SIZER : CLOCK_SIZER} className="justify-items-end">
 								{hydrated
 									? formatDate(
 											row.created_at,
@@ -478,11 +489,15 @@ function StatusLine({ row, authorLabel }: { row: JobListRow; authorLabel: (userI
 	const t = useTranslations("jobs.list");
 	const now = useSecondsClock();
 	const drifted = driftedCount(row.execution_metadata);
-	const status = drifted > 0 ? (
-		<StatusBadge status="drifted" tier="failed" label={t("attention.driftStatus")} />
-	) : (
-		<StatusBadge status={row.status} label={jobStatusLabel(tJobs, row.status)} />
-	);
+	// A healthy finished row carries no status word (fidelity audit JOB-1): its duration and who started
+	// it are the line. A word is kept for what is not plain success — running, queued, failed, cancelled,
+	// drift — so the one failure in thirty rows is the one row that says something.
+	const status =
+		drifted > 0 ? (
+			<StatusBadge status="drifted" tier="failed" label={t("attention.driftStatus")} />
+		) : row.status === "SUCCESS" ? null : (
+			<StatusBadge status={row.status} label={jobStatusLabel(tJobs, row.status)} />
+		);
 	if (row.status === "FAILED" && row.error_message) {
 		return (
 			<>
@@ -502,7 +517,7 @@ function StatusLine({ row, authorLabel }: { row: JobListRow; authorLabel: (userI
 	const approval = row.job_type === "PLAN" ? row.latest_approval?.status : undefined;
 	return (
 		<>
-			{status}
+			{status ?? <span className="sr-only">{jobStatusLabel(tJobs, row.status)}</span>}
 			{duration !== null && <span className="font-mono tabular-nums">{duration}</span>}
 			{approval && approval !== "pending" && <span className="font-mono text-text-tertiary">· {t(`approval.${approvalWord(approval)}`)}</span>}
 			<span className="truncate">{who}</span>

@@ -18,11 +18,26 @@ import type { ApprovalDetail } from "@/lib/queries/approvals";
 import { personInSentence } from "./approval-person";
 import { useDisplayZone } from "@/components/time/relative-time";
 
-/** One cell: a small uppercase step name, a first line, and what backs it. */
-function Step({ name, children, failed = false }: { name: string; children: ReactNode; failed?: boolean }) {
+/**
+ * One cell: a small uppercase step name, a first line, and what backs it. From `xl` the four sit in one
+ * row (the approved mockup's `.chain`), each after the first joined to the one before by a chevron on
+ * the hairline between them (fidelity audit APR-9); below `xl` they stack, hairlines only.
+ */
+function Step({ name, children, failed = false, first = false }: { name: string; children: ReactNode; failed?: boolean; first?: boolean }) {
 	return (
-		<li className={cn("min-w-0 space-y-1 border-border p-4 [&:not(:first-child)]:border-t xl:[&:not(:first-child)]:border-t-0 xl:[&:not(:first-child)]:border-l", failed && "bg-surface-sunken")}>
-			<p className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">{name}</p>
+		<li
+			className={cn(
+				"relative flex min-w-0 flex-col justify-center gap-[3px] border-border py-[11px] pr-3.5 pl-[18px] [&:not(:first-child)]:border-t xl:[&:not(:first-child)]:border-t-0 xl:[&:not(:first-child)]:border-l",
+				failed && "bg-surface-sunken",
+			)}
+		>
+			{first ? null : (
+				<span
+					aria-hidden
+					className="absolute top-1/2 left-[-1px] hidden size-[9px] -translate-x-1/2 -translate-y-1/2 rotate-45 border-t border-r border-border-strong bg-surface xl:block"
+				/>
+			)}
+			<p className="font-mono text-ui-xs uppercase tracking-wide text-text-tertiary">{name}</p>
 			<div className="space-y-0.5 text-ui-md text-text-primary">{children}</div>
 		</li>
 	);
@@ -118,12 +133,12 @@ export function ApprovalOutcome({ approval, orgSlug, viewerId }: { approval: App
 			<Sub>{t("receiptSub")}</Sub>
 		</>
 	) : (
-		<p className="text-text-secondary">{ran ? t("noReceipt") : t("nothingToRecord")}</p>
+		<p className="text-text-tertiary">{ran ? t("noReceipt") : t("nothingToRecord")}</p>
 	);
 
 	return (
-		<ol aria-label={t("label")} data-slot="approval-outcome" className="grid overflow-hidden rounded-md border xl:grid-cols-4">
-			<Step name={t("request")}>
+		<ol aria-label={t("label")} data-slot="approval-outcome" className="grid overflow-hidden rounded-md border bg-surface xl:grid-cols-[minmax(0,1.25fr)_repeat(3,minmax(0,1fr))]">
+			<Step name={t("request")} first>
 				<p>{t("asked", { when: when(approval.created_at) })}</p>
 				{approval.plan_job_id ? (
 					<Sub>

@@ -282,6 +282,16 @@ function PendingDecision({
 	);
 
 	const stacked = host === "review";
+	// What is left of the window: the footer row's first item, in the decision bar and in the sign-in step.
+	const timeLeft = left ? (
+		<span
+			className={cn("mr-auto inline-flex items-center gap-1.5 font-mono text-ui-sm", left.soon ? "text-text-primary" : "text-text-secondary")}
+			data-soon={left.soon || undefined}
+		>
+			{left.soon ? <Clock aria-hidden className="size-3.5" /> : null}
+			{t("timeLeft", { time: formatMinutes(Math.max(1, Math.ceil(left.ms / 60_000)), formatLocale) })}
+		</span>
+	) : null;
 
 	if (!canDecide) {
 		const names = sheet.deciders?.names ?? [];
@@ -315,7 +325,7 @@ function PendingDecision({
 	if (needsReauth) {
 		return (
 			<>
-				<ReauthCallout signedInAt={signIn.signedInAt} stacked={stacked} onSignIn={goSignIn} />
+				<ReauthCallout signedInAt={signIn.signedInAt} stacked={stacked} onSignIn={goSignIn} timeLeft={timeLeft} />
 				<ReauthRefusedDialog open={refusedAtClick} onOpenChange={setRefusedAtClick} onSignIn={goSignIn} />
 			</>
 		);
@@ -405,20 +415,7 @@ function PendingDecision({
 				</ul>
 			) : null}
 			<div className={cn("flex gap-2", stacked ? "flex-col" : "flex-wrap items-center")}>
-				{left ? (
-					<span
-						className={cn(
-							"mr-auto inline-flex items-center gap-1.5 font-mono text-ui-sm",
-							left.soon ? "text-text-primary" : "text-text-secondary",
-						)}
-						data-soon={left.soon || undefined}
-					>
-						{left.soon ? <Clock aria-hidden className="size-3.5" /> : null}
-						{t("timeLeft", { time: formatMinutes(Math.max(1, Math.ceil(left.ms / 60_000)), formatLocale) })}
-					</span>
-				) : (
-					<span className="mr-auto" />
-				)}
+				{timeLeft ?? <span className="mr-auto" />}
 				<Button
 					variant="ghost"
 					size="lg"

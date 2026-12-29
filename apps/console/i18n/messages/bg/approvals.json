@@ -96,10 +96,10 @@
 			"replace": "подменя се",
 			"delete": "премахва се"
 		},
-		"andMore": "{count, plural, one {и още # в плана} other {и още # в плана}}",
+		"andMore": "{count, plural, one {Още # в пълния преглед} other {Още # в пълния преглед}}",
 		"changedTitle": "Какво промени планът",
 		"willChangeTitle": "Какво ще се промени",
-		"afterThisDeploy": "на месец след този deploy",
+		"afterThisDeploy": "след този deploy",
 		"controls": "{count, plural, one {, # проверка} other {, # проверки}}",
 		"warnings": "{count, plural, one {, # предупреждение} other {, # предупреждения}}",
 		"planLink": "Plan задача {id}"
@@ -244,7 +244,7 @@
 		"receiptSigned": "Разписката е подписана",
 		"receiptSub": "Проверката е запечатана",
 		"noReceipt": "Няма разписка",
-		"nothingToRecord": "Няма какво да се запише"
+		"nothingToRecord": "—"
 	},
 	"keys": {
 		"open": "Клавишни комбинации",
@@ -413,18 +413,29 @@
 			}
 		},
 		"ready": {
-			"verification": "Проверка",
-			"removes": "Премахва / подменя",
-			"removesValue": "{removes} / {replaces}",
-			"destroy": "Destroy",
-			"destroyCount": "{count, plural, one {# ресурс заедно с данните му} other {# ресурса заедно с данните им}}",
-			"destroyAll": "Всеки ресурс заедно с данните му",
-			"deleteProject": "Проектът и средите му",
-			"rules": "Вашите правила",
-			"rulesSecond": "Втори човек в production",
-			"rulesBlocked": "Правило не позволява одобрение",
-			"rulesNone": "Нищо допълнително"
-		}
+			"head": {
+				"ready": "Готово за вашето решение",
+				"second": "Готово · вие сте вторият човек",
+				"self": "Нужен е втори човек",
+				"blocked": "Правило не позволява одобрение",
+				"noAccess": "Чака човек с достъп"
+			},
+			"verifyPass": "<b>Проверката мина.</b>",
+			"verifyPassControls": "<b>Проверката мина</b>, {count, plural, one {# контрола} other {# контроли}}.",
+			"verifyWarn": "<b>Мина с {count, plural, one {# предупреждение} other {# предупреждения}}.</b>",
+			"verifyFail": "<b>Проверката не мина.</b>",
+			"verifyNone": "<b>Без проверка.</b> По този план не са пускани проверки.",
+			"removesOnly": "<b>Премахва {count}</b> {count, plural, one {съществуващ ресурс} other {съществуващи ресурса}}.",
+			"replacesOnly": "<b>Подменя {count}</b> {count, plural, one {съществуващ ресурс} other {съществуващи ресурса}}.",
+			"removesAndReplaces": "<b>Премахва {removes} и подменя {replaces}</b> съществуващи ресурса.",
+			"destroyCount": "<b>Изтрива {count, plural, one {# ресурс} other {# ресурса}}</b> заедно с данните. Ще въведете името.",
+			"destroyAll": "<b>Изтрива всеки ресурс</b> заедно с данните му. Ще въведете името.",
+			"deleteProject": "<b>Изтрива проекта и средите му.</b> Ще въведете името.",
+			"rulesSecond": "<b>Позволено от вашите правила.</b> Production изисква втори човек: вие сте той.",
+			"rulesSelf": "<b>Вашите правила изискват втори човек.</b> Вие започнахте тази заявка.",
+			"rulesNone": "<b>Позволено от вашите правила.</b> Решава един човек."
+		},
+		"meta": "<b>{via}</b> за {who} · {when}"
 	},
 	"reauth": {
 		"title": "Влезте отново, за да решите",
