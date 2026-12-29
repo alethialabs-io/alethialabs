@@ -404,6 +404,41 @@ run "each_table_switch_builds_only_its_own_module" {
   }
 }
 
+# A global table with one replica, in exactly the keys packages/core/cloud/aws_provider.go's
+# buildDDBTables emits for it and nothing more. The emitter used to send the replicas without
+# `table_type`, which the root defaults to "regional", and modules/dynamodb refuses replicas on a
+# regional table: no design with a replicated table could plan. The Go half of this pin is
+# TestProviderTfvars_GlobalTableWithReplicasIsMarkedGlobal; this half proves the emitted shape plans.
+run "the_emitted_shape_of_a_global_table_with_one_replica_plans" {
+  command = plan
+
+  variables {
+    ddb_create        = false
+    ddb_global_create = true
+    ddb_global_table_configuration = [{
+      table_name_suffix             = "sessions"
+      hash_key                      = "pk"
+      hash_key_type                 = "S"
+      range_key                     = ""
+      range_key_type                = "S"
+      billing_mode                  = "PAY_PER_REQUEST"
+      enable_point_in_time_recovery = false
+      replicas                      = ["eu-west-1"]
+      table_type                    = "global"
+    }]
+  }
+
+  assert {
+    condition     = module.global_dynamodb[0].table_name == { sessions = "ddb-global-production-sessions" }
+    error_message = "The emitted global table must plan as a global table (named 'ddb-global-<environment>-<suffix>'). Got ${jsonencode(module.global_dynamodb[0].table_name)}."
+  }
+
+  assert {
+    condition     = module.global_dynamodb[0].table_deletion_protection == { sessions = false }
+    error_message = "The emitted global table plans with deletion protection off, as every emitted table does."
+  }
+}
+
 ################################################################################
 # Inputs, defaults and plan-time refusals of the module
 ################################################################################
