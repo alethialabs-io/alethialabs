@@ -4,10 +4,9 @@
 
 import { ArrowUpRight, Plus } from "lucide-react";
 import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 
-import { formatRelative } from "@repo/format";
-import { dateLocaleFor } from "@/i18n/locales";
+import { useRelativeTime } from "@/components/time/relative-time";
 import { PROVIDERS, type CloudProviderSlug } from "@/lib/cloud-providers";
 import { Button } from "@repo/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@repo/ui/dropdown-menu";
@@ -89,7 +88,7 @@ export function CloudField({
 	prices,
 }: CloudFieldProps) {
 	const t = useTranslations("projects.create.cloud");
-	const locale = dateLocaleFor(useLocale());
+	const relative = useRelativeTime();
 	const connectable = offered.flatMap((cloud) => {
 		const open = connectFor(cloud);
 		return open ? [{ cloud, open }] : [];
@@ -140,7 +139,7 @@ export function CloudField({
 
 	/** The detail line under an account, or null when a verified account needs none. */
 	const detail = (account: AccountOption) => {
-		const when = account.testedAt ? formatRelative(account.testedAt, undefined, locale) : null;
+		const when = account.testedAt ? relative(account.testedAt) : null;
 		switch (account.status) {
 			case "connected":
 				return null;
@@ -184,7 +183,7 @@ export function CloudField({
 					const line = detail(account);
 					const checkedAt =
 						account.status === "connected" && account.testedAt
-							? t("checkedAt", { when: formatRelative(account.testedAt, undefined, locale) })
+							? t("checkedAt", { when: relative(account.testedAt) })
 							: null;
 					return (
 						<label
