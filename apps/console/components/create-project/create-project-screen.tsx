@@ -617,7 +617,12 @@ export function CreateProjectScreen({
 			return;
 		}
 		const current = form.getValues();
-		create.mutate({ plan: buildCreate({ ...current, source: "blank", name: parsed.data }), name: parsed.data });
+		setTimedOut(false);
+		create.mutate({
+			plan: buildCreate({ ...current, source: "blank", name: parsed.data }),
+			name: parsed.data,
+			attemptId: current.attemptId,
+		});
 	};
 
 	/** The connect sheet for a cloud, when the cloud has a connector to open. */
