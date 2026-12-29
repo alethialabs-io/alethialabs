@@ -11,7 +11,7 @@ import {
 	aiPlanUnitAmountCents,
 	asSupportedCurrency,
 	checkoutFeaturesIn,
-	EU_COUNTRIES,
+	EUR_BILLING_COUNTRIES,
 	formatRunnerMinuteRate,
 	formatSeatPrice,
 	PAID_AI_PLANS,
@@ -133,7 +133,7 @@ describe("formatRunnerMinuteRate", () => {
 	});
 });
 
-describe("resolveCurrency — EUR in the EU and EEA, USD everywhere else (ruling 2026-12-29)", () => {
+describe("resolveCurrency — EUR in the EU, the EEA and the four euro microstates, USD everywhere else (rulings 2026-12-29)", () => {
 	const EU27 = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"];
 	it.each(EU27)("EU member %s → EUR", (cc) => {
 		expect(resolveCurrency(cc)).toBe("eur");
@@ -142,14 +142,18 @@ describe("resolveCurrency — EUR in the EU and EEA, USD everywhere else (ruling
 	it.each(["IS", "LI", "NO"])("EEA member %s → EUR", (cc) => {
 		expect(resolveCurrency(cc)).toBe("eur");
 	});
-	it.each(["GB", "CH", "US", "CA", "TR", "UA", "AU", "JP"])("non-EU/EEA %s → USD", (cc) => {
+	it.each(["AD", "MC", "SM", "VA"])("euro microstate %s → EUR", (cc) => {
+		expect(resolveCurrency(cc)).toBe("eur");
+		expect(resolveCurrency(cc.toLowerCase())).toBe("eur");
+	});
+	it.each(["GB", "CH", "US", "CA", "TR", "UA", "AU", "JP", "ME", "XK"])("%s, not a EUR billing country → USD", (cc) => {
 		expect(resolveCurrency(cc)).toBe("usd");
 	});
 	it.each([null, undefined, "", "  ", "XX", "EU", "DEU"])("unknown %s → USD", (cc) => {
 		expect(resolveCurrency(cc)).toBe("usd");
 	});
-	it("lists exactly the EU 27 plus the three EEA states", () => {
-		expect([...EU_COUNTRIES].sort()).toEqual([...EU27, "IS", "LI", "NO"].sort());
+	it("lists exactly the EU 27, the three other EEA states and the four euro microstates", () => {
+		expect([...EUR_BILLING_COUNTRIES].sort()).toEqual([...EU27, "IS", "LI", "NO", "AD", "MC", "SM", "VA"].sort());
 	});
 });
 
