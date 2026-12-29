@@ -12,6 +12,7 @@ import {
 	type AiPlanId,
 	currentAiCatalogVersion,
 	currentPlanCatalogVersion,
+	type PriceByCurrency,
 } from "@repo/plan-catalog";
 import { PRICE_CATALOG_VERSION_METADATA_KEY, PRICE_LINE_METADATA_KEY, type PriceLine } from "./price-line";
 
@@ -47,10 +48,17 @@ function perMinute(per1000: number): string {
 	return String(per1000 / 1000);
 }
 
+/** A catalog price's USD and EUR amounts; throws when either is missing (every sold line has both, tested). */
+function usdAndEur(price: PriceByCurrency, line: PriceLine): { usd: number; eur: number } {
+	const { usd, eur } = price;
+	if (usd === undefined || eur === undefined) throw new Error(`The ${line} catalog price lacks a USD or EUR amount.`);
+	return { usd, eur };
+}
+
 /** The flat spec of an AI tier at the version on sale now. */
 function aiSpec(line: PriceLine, tier: AiPlanId): FlatSaleSpec {
 	const v = currentAiCatalogVersion(tier);
-	return { kind: "flat", line, version: v.version, usd: v.price.usd, eur: v.price.eur };
+	return { kind: "flat", line, version: v.version, ...usdAndEur(v.price, line) };
 }
 
 /**
@@ -62,7 +70,7 @@ export function saleSpec(line: PriceLine): SaleSpec {
 		case "pro": {
 			const v = currentPlanCatalogVersion("pro");
 			if (!v.price) throw new Error("The Pro catalog version has no list price.");
-			return { kind: "flat", line, version: v.version, usd: v.price.usd, eur: v.price.eur };
+			return { kind: "flat", line, version: v.version, ...usdAndEur(v.price, line) };
 		}
 		case "runner_minutes": {
 			const v = currentPlanCatalogVersion(METER_PLAN);

@@ -310,6 +310,14 @@ function answeringSheet(): string | null {
 	return sheets.claimedBy ?? sheets.mounted[0] ?? null;
 }
 
+/** The server refused the trial because the price changed since the sheet loaded it; `message` is its sentence. */
+class TrialPriceChanged extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "TrialPriceChanged";
+	}
+}
+
 /**
  * The create-a-team sheet. Open while `?wizard=create-org` is in the URL and this is the sheet that
  * answers it; `open` and `onOpenChange` are a parent's request, kept in step with the URL
@@ -959,15 +967,9 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				// CURRENT org, so ambient would burn the account's one trial on the wrong org and then
 				// delete the new org in the catch below.
 				const trial = await startProTrial({ orgId: org.id, priceQuote: proPrice.priceQuote });
-				if (trial?.priceChanged) {
-					// The price the trial converts into changed since the sheet loaded it: nothing started.
-					// The org goes, as on any failed trial, and the sheet shows the new price for review.
-					await authClient.organization.delete({ organizationId: org.id }).catch(() => {});
-					dispatch({ type: "trial-org-rolled-back" });
-					reloadLivePlanPrices();
-					sayProblem(trial.error);
-					return;
-				}
+				// The price the trial converts into changed since the sheet loaded it: nothing started. The org
+				// goes, as on any failed trial (below), and the sheet shows the new price for review.
+				if (trial?.priceChanged) throw new TrialPriceChanged(trial.error);
 				track("trial_started", { plan: "pro", context: "create_org" });
 			} catch (trialErr) {
 				// Roll back the just-created org — a failed trial must not orphan it.
@@ -980,8 +982,13 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			await fetchWorkspace();
 			dispatch({ type: "trial-started" });
 			notify.done(t("trialStarted"), { subject: "org-setup:trial" });
-		} catch {
-			sayProblem(t("trialFailed"));
+		} catch (err) {
+			if (err instanceof TrialPriceChanged) {
+				reloadLivePlanPrices();
+				sayProblem(err.message);
+			} else {
+				sayProblem(t("trialFailed"));
+			}
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}

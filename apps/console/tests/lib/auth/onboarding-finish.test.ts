@@ -111,6 +111,7 @@ beforeEach(() => {
 	});
 	vi.mocked(startProTrial).mockImplementation(async () => {
 		calls.push("trial");
+		return null;
 	});
 	vi.mocked(setActiveOrganization).mockImplementation(async () => {
 		calls.push("scope");
