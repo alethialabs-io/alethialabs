@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Billing currency resolution, on the server. EU/EEA customers are billed in EUR, everyone else in
-// USD, decided from the DECLARED billing country (lib/billing/sale-currency.ts). The request's
+// Billing currency resolution, on the server. Customers in the EU, the EEA, Andorra, Monaco, San Marino
+// and Vatican City are billed in EUR (`EUR_BILLING_COUNTRIES`), everyone else in USD, decided from the DECLARED billing country (lib/billing/sale-currency.ts). The request's
 // Cloudflare CF-IPCountry header is only the fallback before a country is declared. The buyer does
 // not choose: there is no checkout override. Server-only.
 

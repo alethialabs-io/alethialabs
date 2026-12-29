@@ -146,7 +146,7 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 	const prices = useQuery(
 		orpc.billing.liveAiPrices.queryOptions({ staleTime: 5 * 60_000, retry: retryUnlessRefused }),
 	);
-	// In the organization's billing currency (EUR in the EU/EEA, USD elsewhere), as it is charged.
+	// In the organization's billing currency (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere), as it is charged.
 	const currency = useOrgSaleCurrency();
 	const aiPrice = aiPriceView(ai.tier, prices.data?.[ai.tier], currency);
 	const meta = aiPlanMeta(ai.tier);
