@@ -16,6 +16,7 @@
     "./opengraph-image": "./src/opengraph-image.tsx",
     "./ramp-srgb": "./src/ramp-srgb.ts",
     "./fonts": "./src/fonts.ts",
+    "./console-fonts": "./src/console-fonts.ts",
     "./twitter-image": "./src/twitter-image.tsx",
     "./manifest": "./src/manifest.ts",
     "./robots": "./src/robots.ts",

@@ -538,7 +538,7 @@ function TierCard({
 					</span>
 				</div>
 				<div className="flex shrink-0 items-baseline gap-1">
-					<span className="font-display text-ui-xl font-semibold tracking-tight text-text-primary">
+					<span className="font-display text-ui-xl font-semibold tracking-title text-text-primary">
 						{amount}
 					</span>
 					{cadence && (

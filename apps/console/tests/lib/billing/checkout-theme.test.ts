@@ -35,7 +35,7 @@ describe("stripeTokenAppearance", () => {
 			expect(neutral(value)).toBe(true);
 		}
 		expect(v.borderRadius).toBe("0px");
-		expect(v.fontFamily).toMatch(/^Geist,/);
+		expect(v.fontFamily).toMatch(/^"IBM Plex Sans",/);
 	});
 
 	it.each([
@@ -68,7 +68,7 @@ describe("stripeTokenAppearance", () => {
 		expect(input?.backgroundColor).toBe(over(RAMP.gray0, 0.045, RAMP_THEME.dark.surface));
 	});
 
-	it("loads Geist into Stripe's iframe", () => {
-		expect(STRIPE_TOKEN_FONTS).toEqual([{ cssSrc: expect.stringContaining("family=Geist") }]);
+	it("loads IBM Plex Sans into Stripe's iframe", () => {
+		expect(STRIPE_TOKEN_FONTS).toEqual([{ cssSrc: expect.stringContaining("family=IBM+Plex+Sans") }]);
 	});
 });

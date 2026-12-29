@@ -54,7 +54,7 @@ export default async function SupportPage({
 				{/* Not a page title: the breadcrumb above already says "Support". This asks the
 				    reader something instead of repeating it — a recorded decision in
 				    apps/console/shared-surface-allowlist.yaml. */}
-				<h1 className="mb-10 text-center text-3xl font-semibold tracking-tight">
+				<h1 className="mb-10 text-center text-3xl font-semibold tracking-display">
 					{t("question")}
 				</h1>
 

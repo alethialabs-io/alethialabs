@@ -61,7 +61,7 @@ function SectionHeading({
 					<Heading
 						data-slot="section-heading-title"
 						title={typeof title === "string" ? title : undefined}
-						className="truncate text-ui-lg font-medium tracking-tight"
+						className="truncate text-ui-lg font-medium tracking-title"
 					>
 						{title}
 					</Heading>
