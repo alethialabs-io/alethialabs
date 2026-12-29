@@ -215,7 +215,7 @@ export function WidgetCard({
         </button>
         <span
           title={widget.title}
-          className="min-w-0 flex-1 truncate font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground"
+          className="vx-label min-w-0 flex-1 truncate text-muted-foreground"
         >
           {widget.title}
         </span>
@@ -237,7 +237,7 @@ export function WidgetCard({
                     )
                   }
                   className={cn(
-                    "flex flex-none items-center gap-1 font-mono text-ui-3xs uppercase transition-colors hover:text-foreground",
+                    "vx-label flex flex-none items-center gap-1 transition-colors hover:text-foreground",
                     widget.mode === "live"
                       ? "text-foreground"
                       : "text-text-tertiary",
@@ -263,7 +263,7 @@ export function WidgetCard({
           </Tooltip>
         ) : (
           widget.mode === "frozen" && (
-            <span className="flex flex-none items-center gap-1 font-mono text-ui-3xs uppercase text-text-tertiary">
+            <span className="vx-label flex flex-none items-center gap-1 text-text-tertiary">
               <Snowflake className="h-2.5 w-2.5" />
               {t("frozen")}
             </span>

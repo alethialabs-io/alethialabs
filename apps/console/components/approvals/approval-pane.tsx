@@ -341,7 +341,7 @@ function PlanPane({
 							<ApprovalChanges approval={approval} orgSlug={orgSlug} decided />
 							{approval.decision_reason ? (
 								<figure className="rounded-md border border-dashed p-3">
-									<figcaption className="font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
+									<figcaption className="vx-label text-text-secondary">
 										{t("reasonFrom", { name: personInSentence({ userId: approval.approver_user_id, name: approval.approver_name }, viewerId, { you: t("you"), fallback: t("aTeammate") }) })}
 									</figcaption>
 									<blockquote className="mt-1 whitespace-pre-wrap break-words text-ui-md text-text-primary">{approval.decision_reason}</blockquote>

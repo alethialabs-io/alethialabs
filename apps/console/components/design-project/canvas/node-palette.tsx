@@ -300,7 +300,7 @@ export function NodePalette({
 								entry.label,
 								entry.subtitle,
 							)}
-							<span className="font-mono text-ui-2xs uppercase text-muted-foreground">
+							<span className="vx-label text-muted-foreground">
 								{t("soon")}
 							</span>
 						</>
@@ -346,11 +346,11 @@ export function NodePalette({
 									health={a.install.health}
 								/>
 							) : a.deprecated ? (
-								<span className="font-mono text-ui-2xs uppercase text-muted-foreground">
+								<span className="vx-label text-muted-foreground">
 									{t("deprecated")}
 								</span>
 							) : (
-								<span className="font-mono text-ui-2xs uppercase text-muted-foreground">
+								<span className="vx-label text-muted-foreground">
 									{t("free")}
 								</span>
 							)}

@@ -36,7 +36,7 @@ export type SectionStatus = "empty" | "invalid" | "complete";
 export interface FormSectionDef<T extends FieldValues> {
   /** Stable id — the Accordion item value. */
   id: string;
-  /** Mono eyebrow, e.g. "Identity" / "Permissions". */
+  /** Section label, e.g. "Identity" / "Permissions". */
   title: string;
   /** One-line hint, shown only while the section is open. */
   hint?: string;
@@ -150,7 +150,7 @@ export function AccordionForm<T extends FieldValues>({
             <AccordionHeader>
               <AccordionTrigger className="group flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-surface-muted">
                 <StatusDot status={status} />
-                <span className="font-mono text-ui-2xs uppercase tracking-wider text-muted-foreground">
+                <span className="vx-label text-muted-foreground">
                   {s.title}
                 </span>
                 <span className="ml-auto min-w-0 truncate font-mono text-ui-2xs text-text-tertiary group-data-[panel-open]:hidden">

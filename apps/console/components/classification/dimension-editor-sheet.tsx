@@ -308,7 +308,7 @@ export function DimensionEditorSheet({
 						{/* optional: start from a template (create only) */}
 						{!isEdit && (
 							<div>
-								<div className="mb-2 font-mono text-ui-3xs uppercase tracking-[0.14em] text-text-tertiary">
+								<div className="vx-label mb-2 text-text-tertiary">
 									Start from a template
 									<span className="ml-1.5 normal-case tracking-normal text-text-disabled">
 										optional
@@ -456,7 +456,7 @@ export function DimensionEditorSheet({
 						{/* staged values (create only) */}
 						{!isEdit && (
 							<div>
-								<div className="mb-2 font-mono text-ui-3xs uppercase tracking-[0.14em] text-text-tertiary">
+								<div className="vx-label mb-2 text-text-tertiary">
 									Values
 									<span className="ml-1.5 normal-case tracking-normal text-text-disabled">
 										{staged.length === 0 ? "add now or after" : `${staged.length} staged`}

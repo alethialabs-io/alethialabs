@@ -665,7 +665,7 @@ function TaxIdSection({
           type="button"
           onClick={onHide}
           aria-label={t("removeTaxId")}
-          className="flex items-center gap-1 font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary transition-colors hover:text-text-primary"
+          className="vx-label flex items-center gap-1 text-text-tertiary transition-colors hover:text-text-primary"
         >
           <X size={12} />
           {t("remove")}
@@ -738,7 +738,7 @@ function Field({
     <>
       {label}
       {optional && (
-        <span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
+        <span className="vx-label text-text-tertiary">
           {t("optional")}
         </span>
       )}

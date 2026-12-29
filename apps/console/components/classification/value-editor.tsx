@@ -179,7 +179,7 @@ export function ValueEditor({
 			>
 				<DialogContent className="sm:max-w-[440px]">
 					<DialogHeader>
-						<DialogDescription className="font-mono text-ui-3xs uppercase tracking-[0.14em] text-text-tertiary">
+						<DialogDescription className="vx-label text-text-tertiary">
 							Value · {dimensionLabel}
 						</DialogDescription>
 						<DialogTitle className="font-display text-ui-xl">

@@ -18,7 +18,7 @@ export function ApprovalNote({ note, via, className }: { note: string | null; vi
 	if (!note) return null;
 	return (
 		<figure data-slot="approval-note" data-untrusted className={cn("rounded-md border border-dashed p-4", className)}>
-			<figcaption className="flex items-center justify-between gap-2 font-mono text-ui-2xs uppercase tracking-wide text-text-secondary">
+			<figcaption className="vx-label flex items-center justify-between gap-2 text-text-secondary">
 				{/* "Note from Claude Code", as the mockup's `.note .nh` words it, on one line: a long app name is
 				    cut with an ellipsis rather than wrapping the label in the narrow side column (re-audit 2). */}
 				<span className="min-w-0 truncate" title={t("from", { via })}>

@@ -268,7 +268,7 @@ export function AgentChat({
 												: t("working");
 										return (
 											<Marker key={key} variant="separator" className="my-1">
-												<MarkerContent className="font-mono text-ui-2xs uppercase tracking-wide">
+												<MarkerContent className="vx-label">
 													{phaseLabel}
 												</MarkerContent>
 											</Marker>
