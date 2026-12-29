@@ -223,6 +223,7 @@
 		"warnBody": "Всички {count} проверки минаха. „{check}“ мина с предупреждение.",
 		"exceptionTagTitle": "Изключение: {check}",
 		"exceptionTagUntil": "До {when}, {left}.",
+		"exceptionTagOwner": "Отговорник: {name}.",
 		"someone": "Някой",
 		"theCli": "Alethia CLI",
 		"approvedRequest": "Заявката на {requester} е одобрена от {approver}.",

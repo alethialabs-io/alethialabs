@@ -223,6 +223,7 @@
 		"warnBody": "All {count} checks passed. {check} passed with a warning.",
 		"exceptionTagTitle": "Exception: {check}",
 		"exceptionTagUntil": "Until {when}, {left}.",
+		"exceptionTagOwner": "Owner {name}.",
 		"someone": "Someone",
 		"theCli": "the Alethia CLI",
 		"approvedRequest": "{approver} approved {requester}'s request.",
