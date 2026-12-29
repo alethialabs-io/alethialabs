@@ -58,6 +58,7 @@ import {
 } from "./deduce";
 import { RegionSelect } from "./region-select";
 import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
+import { randomUuid } from "@/lib/random-id";
 import { SourceField } from "./source-field";
 import { sourceOptions } from "./source-options";
 import {
@@ -324,7 +325,7 @@ export function CreateProjectScreen({
 			identityId: pickAccount(provider, accounts),
 			region,
 			repos: reposFromLink(linkScans),
-			attemptId: crypto.randomUUID(),
+			attemptId: randomUuid(),
 		};
 	});
 
