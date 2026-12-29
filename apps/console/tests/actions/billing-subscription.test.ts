@@ -3376,6 +3376,36 @@ describe("changeSubscriptionPlan", () => {
 		});
 	});
 
+	it("recognises an EARLIER meter price by its tag or usage type, not only today's env id", async () => {
+		vi.mocked(meterPriceIdForPlan).mockImplementation((p: string) =>
+			p === "pro" ? "meter_pro" : "meter_ent",
+		);
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		for (const oldMeter of [
+			{ id: "meter_pro_previous", metadata: { alethia_line: "runner_minutes" } },
+			{ id: "meter_pro_previous", recurring: { usage_type: "metered" } },
+		]) {
+			stripe.subscriptions.update.mockClear();
+			stripe.subscriptions.retrieve.mockResolvedValue({
+				items: {
+					data: [
+						{ id: "si_meter", price: oldMeter },
+						{ id: "si_flat", price: { id: "price_pro_previous", metadata: { alethia_line: "pro" } } },
+					],
+				},
+			} as never);
+
+			await changeSubscriptionPlan("enterprise" as never);
+			expect(stripe.subscriptions.update).toHaveBeenCalledWith("sub_1", {
+				items: [
+					{ id: "si_flat", price: "price_enterprise" },
+					{ id: "si_meter", price: "meter_ent" },
+				],
+				proration_behavior: "create_prorations",
+			});
+		}
+	});
+
 	it("refuses an upgrade while the Stripe subscription is trialing, with the trial's end date (#8128)", async () => {
 		vi.mocked(planForPriceId).mockImplementation((id: string) => (id === "price_pro" ? "pro" : null));
 		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);

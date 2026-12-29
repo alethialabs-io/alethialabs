@@ -104,6 +104,8 @@ interface FixtureInput {
 	orgId: string;
 	status: Stripe.Subscription.Status;
 	priceId?: string;
+	/** The Price's metadata: `alethia_line` is what places a price the env no longer names. */
+	priceMetadata?: { [key: string]: string };
 	seats?: number;
 }
 
@@ -134,7 +136,11 @@ function subscription(input: FixtureInput): Stripe.Subscription {
 					id: `si_${input.id}`,
 					quantity: input.seats ?? 3,
 					current_period_end: 1_900_000_000,
-					price: { id: input.priceId ?? PRICE_TEAM, recurring: { usage_type: "licensed" } },
+					price: {
+						id: input.priceId ?? PRICE_TEAM,
+						recurring: { usage_type: "licensed" },
+						metadata: input.priceMetadata ?? {},
+					},
 				},
 			],
 		},
@@ -747,5 +753,79 @@ describeIfDb("ADR 0004: the superseder with a fresh read, and the two-live detec
 		expect(second).toHaveLength(1);
 		expect(second[0]?.before).toEqual({ subscriptionId: id, status: "trialing", currentPeriodEnd: null });
 		expect((await row(org))?.stripeSubscriptionId).toBe(id);
+	});
+});
+
+// A price change: `stripe:setup` moves the lookup key and the env id to a NEW price, and every existing
+// subscription stays on the old one. The org's row must keep its plan through that subscription's later
+// events. Read back from the database, so the row a paying org ends up with is what is asserted.
+describeIfDb("billing sync: a subscription on an earlier price keeps its plan", () => {
+	afterAll(async () => {
+		const db = getServiceDb();
+		if (touchedOrgs.length === 0) return;
+		await db.delete(organizationBilling).where(inArray(organizationBilling.organizationId, touchedOrgs));
+		await db.delete(organization).where(inArray(organization.id, touchedOrgs));
+	});
+
+	it("a renewal on an old, TAGGED Pro price keeps the org on Pro with the new seat count", async () => {
+		const org = await freshOrg();
+		const y = subId("old_tagged");
+		await syncSubscriptionToBilling(subscription({ id: y, orgId: org, status: "active", seats: 2 }), at(1));
+		// The env now names a different price; this subscription's price is tagged by stripe:setup.
+		await syncSubscriptionToBilling(
+			subscription({
+				id: y,
+				orgId: org,
+				status: "active",
+				seats: 4,
+				priceId: "price_it_pro_previous",
+				priceMetadata: { alethia_line: "pro", alethia_catalog_version: "1" },
+			}),
+			at(2),
+		);
+		const r = await row(org);
+		expect(r?.plan).toBe("pro");
+		expect(r?.seats).toBe(4);
+		expect(r?.stripeSubscriptionId).toBe(y);
+	});
+
+	it("an event on an old, UNTAGGED price leaves a live Pro row as it was, and alerts", async () => {
+		const org = await freshOrg();
+		const y = subId("old_untagged");
+		await syncSubscriptionToBilling(subscription({ id: y, orgId: org, status: "active", seats: 3 }), at(1));
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+		const outcome = await syncSubscriptionToBilling(
+			subscription({ id: y, orgId: org, status: "active", seats: 9, priceId: "price_it_pro_previous" }),
+			at(2),
+		);
+		expect(outcome).toBe("ignored");
+		const r = await row(org);
+		expect(r?.plan).toBe("pro");
+		expect(r?.status).toBe("active");
+		expect(r?.seats).toBe(3);
+		expect(errors).toHaveBeenCalledWith(expect.stringContaining("price_it_pro_previous"));
+		errors.mockRestore();
+	});
+
+	it("an old, TAGGED AI price writes the AI columns and leaves the org plan alone", async () => {
+		const org = await freshOrg();
+		const y = subId("plan");
+		const ai = subId("ai_old");
+		await syncSubscriptionToBilling(subscription({ id: y, orgId: org, status: "active" }), at(1));
+		await syncSubscriptionToBilling(
+			subscription({
+				id: ai,
+				orgId: org,
+				status: "active",
+				priceId: "price_it_ai_max_previous",
+				priceMetadata: { alethia_line: "ai_max", alethia_catalog_version: "1" },
+			}),
+			at(2),
+		);
+		const r = await row(org);
+		expect(r?.plan).toBe("pro");
+		expect(r?.stripeSubscriptionId).toBe(y);
+		expect(r?.aiTier).toBe("ai_max");
+		expect(r?.aiStripeSubscriptionId).toBe(ai);
 	});
 });

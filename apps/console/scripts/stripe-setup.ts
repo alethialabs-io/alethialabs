@@ -21,6 +21,10 @@
 //     in every currency: lib/billing/stripe-tax-behavior.ts says why). A price is immutable, so a price
 //     that differs is REPLACED: a new one takes the lookup key and the old one is archived. Existing
 //     subscriptions keep the old price.
+//   • Every price on a managed product, current or archived, tagged with the line it sells
+//     (`metadata.alethia_line`, the product's tag) and its catalog version (`metadata.alethia_catalog_version`).
+//     The console places a subscription by that tag (lib/billing/price-line.ts), so a subscription on an
+//     earlier price is never misread. Metadata is editable on a price, so a missing tag is added in place.
 //   • The runner-minutes Billing Meter (`alethia_runner_minutes`).
 //   • Stripe Tax ON: tax settings with the head office from LEGAL_ENTITY, the default tax code and the
 //     `exclusive` default behaviour, and a status of `active`.
@@ -66,6 +70,13 @@ import {
 	planUnitAmountCents,
 } from "@repo/plan-catalog";
 import Stripe from "stripe";
+import {
+	INITIAL_CATALOG_VERSION,
+	PRICE_CATALOG_VERSION_METADATA_KEY,
+	PRICE_LINE_METADATA_KEY,
+	PRICE_LINES,
+	type PriceLine,
+} from "../lib/billing/price-line";
 import { TAX_BEHAVIOR_BY_CURRENCY } from "../lib/billing/stripe-tax-behavior";
 
 // ── Desired state ─────────────────────────────────────────────────────────────────────────────
@@ -155,7 +166,7 @@ export interface DesiredFlatPrice {
 	kind: "flat";
 	lookupKey: string;
 	envVar: string;
-	productTag: string;
+	productTag: PriceLine;
 	usd: number;
 	eur: number;
 	nickname: string;
@@ -166,7 +177,7 @@ export interface DesiredMeterPrice {
 	kind: "meter";
 	lookupKey: string;
 	envVar: string;
-	productTag: string;
+	productTag: PriceLine;
 	included: number;
 	overageUsd: string;
 	overageEur: string;
@@ -660,6 +671,8 @@ export interface Observed {
 	meter: MeterView | null;
 	/** The price holding each lookup key (active or not), or null. */
 	prices: Map<string, PriceView | null>;
+	/** Every price, active or archived, on each managed product, by the product's tag. */
+	productPrices: Map<string, PriceView[]>;
 	tax: TaxSettingsView;
 	/** The account's registrations that are active or scheduled (not expired). */
 	taxRegistrations: TaxRegistrationView[];
@@ -707,6 +720,19 @@ export async function readState(client: StripeClient, webhookUrl: string | undef
 		prices.set(desired.lookupKey, found.data[0] ?? null);
 	}
 
+	// Archived prices too: a subscription sold on a price that was later replaced still bills on it.
+	const productPrices = new Map<string, PriceView[]>();
+	for (const [tag, list] of products) {
+		const product = list[0];
+		if (!product || list.length !== 1) continue;
+		productPrices.set(
+			tag,
+			await listAll((after) =>
+				client.prices.list({ product: product.id, limit: 100, ...(after ? { starting_after: after } : {}) }),
+			),
+		);
+	}
+
 	const tax = await client.tax.settings.retrieve();
 	const registrations = await listAll((after) =>
 		client.tax.registrations.list({ status: "all", limit: 100, ...(after ? { starting_after: after } : {}) }),
@@ -735,6 +761,7 @@ export async function readState(client: StripeClient, webhookUrl: string | undef
 		products,
 		meter,
 		prices,
+		productPrices,
 		tax,
 		taxRegistrations,
 		accountTaxIds,
@@ -754,6 +781,7 @@ export type Action =
 	| { kind: "product.update"; tag: string; id: string; summary: string }
 	| { kind: "meter.create"; summary: string }
 	| { kind: "price.create"; lookupKey: string; replaces: PriceView | null; summary: string }
+	| { kind: "price.tag"; id: string; metadata: { [key: string]: string }; summary: string }
 	| { kind: "tax.update"; summary: string }
 	| { kind: "tax_registration.create"; summary: string }
 	| { kind: "tax_id.create"; summary: string }
@@ -859,6 +887,25 @@ function meterPriceDrift(
 		out.push(`EUR tiers ${show(p.metadata.alethia_eur_tiers)} → ${eurTierFingerprint(d)}`);
 	}
 	out.push(...taxBehaviorDrift(p));
+	return out;
+}
+
+/** The metadata every price on a managed product carries: its line, and the catalog version it was created for. */
+export function priceTag(line: PriceLine): { [key: string]: string } {
+	return { [PRICE_LINE_METADATA_KEY]: line, [PRICE_CATALOG_VERSION_METADATA_KEY]: INITIAL_CATALOG_VERSION };
+}
+
+/**
+ * The metadata a price on the product tagged `line` lacks (empty when it is tagged). A wrong line is
+ * corrected to the product's; a catalog version already present is kept, because it records what the price
+ * was created for.
+ */
+export function priceTagDrift(p: PriceView, line: PriceLine): { [key: string]: string } {
+	const out: { [key: string]: string } = {};
+	if (p.metadata[PRICE_LINE_METADATA_KEY] !== line) out[PRICE_LINE_METADATA_KEY] = line;
+	if (!p.metadata[PRICE_CATALOG_VERSION_METADATA_KEY]) {
+		out[PRICE_CATALOG_VERSION_METADATA_KEY] = INITIAL_CATALOG_VERSION;
+	}
 	return out;
 }
 
@@ -1093,6 +1140,27 @@ export function computePlan(obs: Observed): Plan {
 		}
 	}
 
+	for (const [tag, list] of obs.productPrices) {
+		const line = PRICE_LINES.find((l) => l === tag);
+		if (!line) continue;
+		let tagged = 0;
+		for (const p of list) {
+			const missing = priceTagDrift(p, line);
+			if (Object.keys(missing).length === 0) {
+				tagged += 1;
+				continue;
+			}
+			const changes = Object.entries(missing).map(([k, v]) => `${k} ${show(p.metadata[k])} → ${v}`);
+			plan.actions.push({
+				kind: "price.tag",
+				id: p.id,
+				metadata: missing,
+				summary: `~ price ${p.id}${p.active ? "" : " (archived)"}: metadata ${changes.join(", ")}`,
+			});
+		}
+		if (tagged) plan.ok.push(`${tagged} price(s) on product ${tag} tagged ${PRICE_LINE_METADATA_KEY}=${line}`);
+	}
+
 	const taxChanges: string[] = [];
 	if (obs.tax.defaults.tax_code !== SAAS_TAX_CODE) {
 		taxChanges.push(`defaults.tax_code ${show(obs.tax.defaults.tax_code)} → ${SAAS_TAX_CODE}`);
@@ -1238,6 +1306,7 @@ export function priceCreateParams(
 			nickname: d.nickname,
 			lookup_key: d.lookupKey,
 			transfer_lookup_key: transfer,
+			metadata: priceTag(d.productTag),
 		};
 	}
 	if (!meterId) throw new Error(`price ${d.lookupKey} needs the meter, which does not exist.`);
@@ -1257,7 +1326,7 @@ export function priceCreateParams(
 		nickname: d.nickname,
 		lookup_key: d.lookupKey,
 		transfer_lookup_key: transfer,
-		metadata: { alethia_eur_tiers: eurTierFingerprint(d) },
+		metadata: { ...priceTag(d.productTag), alethia_eur_tiers: eurTierFingerprint(d) },
 	};
 }
 
@@ -1358,6 +1427,12 @@ export async function applyPlan(
 			await client.prices.update(a.replaces.id, { active: false });
 			ctx.log(`  - archived price ${a.replaces.id}`);
 		}
+	}
+	// Metadata only: the price, its amount and every subscription on it are untouched.
+	for (const a of plan.actions) {
+		if (a.kind !== "price.tag") continue;
+		await client.prices.update(a.id, { metadata: a.metadata });
+		ctx.log(`  ~ tagged price ${a.id}`);
 	}
 
 	if (plan.actions.some((a) => a.kind === "tax.update")) {

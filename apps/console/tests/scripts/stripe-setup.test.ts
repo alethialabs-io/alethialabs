@@ -267,6 +267,59 @@ describe("--apply", () => {
 		);
 	});
 
+	it("tags every price it creates with its line and catalog version", async () => {
+		const acct = emptyAccount();
+		expect(await run(acct, ["--apply"])).toBe(0);
+		const byKey = new Map(acct.prices.map((p) => [p.lookup_key, p]));
+		const tags: [string, string][] = [
+			["alethia_pro_monthly", "pro"],
+			["alethia_runner_minutes_pro", "runner_minutes"],
+			["alethia_ai_plus_monthly", "ai_plus"],
+			["alethia_ai_max_monthly", "ai_max"],
+		];
+		for (const [key, line] of tags) {
+			expect(byKey.get(key)?.metadata).toMatchObject({ alethia_line: line, alethia_catalog_version: "1" });
+		}
+		// The meter's EUR fingerprint is still there beside the tag.
+		expect(byKey.get("alethia_runner_minutes_pro")?.metadata.alethia_eur_tiers).toBe("500:0|inf:1.1");
+	});
+
+	it("backfills the tag onto untagged prices, current and archived, in place: no price is created or archived", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const current = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+		const ai = acct.prices.find((p) => p.lookup_key === "alethia_ai_plus_monthly");
+		if (!current || !ai) throw new Error("no prices");
+		// A price created before the tag existed, and an earlier Pro price that was since replaced.
+		current.metadata = {};
+		ai.metadata = { alethia_line: "pro", alethia_catalog_version: "7" };
+		acct.prices.push({ ...current, id: "price_old_pro", active: false, lookup_key: null, unit_amount: 1, metadata: {} });
+		const priceCount = acct.prices.length;
+
+		lines = [];
+		expect(await run(acct, ["--plan"])).toBe(0);
+		const out = lines.join("\n");
+		expect(out).toContain(`~ price ${current.id}: metadata alethia_line (none) → pro, alethia_catalog_version (none) → 1`);
+		expect(out).toContain("~ price price_old_pro (archived): metadata alethia_line (none) → pro");
+		// A wrong line is corrected; a version already recorded is kept.
+		expect(out).toContain(`~ price ${ai.id}: metadata alethia_line "pro" → ai_plus`);
+		expect(out).not.toContain(`${ai.id}: metadata alethia_line "pro" → ai_plus, alethia_catalog_version`);
+		expect(out).toContain("0 to replace");
+
+		lines = [];
+		expect(await run(acct, ["--apply"])).toBe(0);
+		expect(acct.prices.length).toBe(priceCount);
+		expect(acct.writes.filter((w) => w.startsWith("prices.create"))).toHaveLength(4);
+		expect(acct.prices.find((p) => p.id === "price_old_pro")).toMatchObject({
+			active: false,
+			metadata: { alethia_line: "pro", alethia_catalog_version: "1" },
+		});
+		expect(ai.metadata).toEqual({ alethia_line: "ai_plus", alethia_catalog_version: "7" });
+		expect(current.metadata).toMatchObject({ alethia_line: "pro", alethia_catalog_version: "1" });
+		const plan = computePlan(await readState(fakeClient(acct), undefined));
+		expect(plan.actions).toEqual([]);
+	});
+
 	it("updates a product's tax code in place", async () => {
 		const acct = emptyAccount();
 		await run(acct, ["--apply"]);

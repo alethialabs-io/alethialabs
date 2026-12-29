@@ -25,7 +25,10 @@ vi.mock("@/lib/billing/config", () => ({
 }));
 
 import {
+	aiTierForPrice,
+	isOrgPlanSubscription,
 	mapStatus,
+	planForPrice,
 	planFromSubscription,
 	planItem,
 	syncSubscriptionToBilling,
@@ -129,7 +132,7 @@ describe("planFromSubscription", () => {
 		// Enterprise is sold on a custom negotiated price, so planForPriceId can't recover it.
 		// Without metadata.plan the org would be silently written back to community.
 		vi.mocked(planForPriceId).mockReturnValue(null);
-		expect(planFromSubscription(subWithPlan("enterprise"), "price_custom")).toBe(
+		expect(planFromSubscription(subWithPlan("enterprise"), { id: "price_custom" })).toBe(
 			"enterprise",
 		);
 		expect(planForPriceId).not.toHaveBeenCalled();
@@ -137,19 +140,19 @@ describe("planFromSubscription", () => {
 
 	it("no longer reads the pre-#7989 Pro id `team` in metadata.plan; it falls back to the price id (#8323)", () => {
 		vi.mocked(planForPriceId).mockReturnValue(null);
-		expect(planFromSubscription(subWithPlan("team"), "price_custom")).toBeNull();
+		expect(planFromSubscription(subWithPlan("team"), { id: "price_custom" })).toBeNull();
 		expect(planForPriceId).toHaveBeenCalledWith("price_custom");
 	});
 
 	it("ignores a malformed metadata.plan and falls back to the price id", () => {
 		vi.mocked(planForPriceId).mockReturnValue("pro");
-		expect(planFromSubscription(subWithPlan("owner"), "price_team")).toBe("pro");
+		expect(planFromSubscription(subWithPlan("owner"), { id: "price_team" })).toBe("pro");
 		expect(planForPriceId).toHaveBeenCalledWith("price_team");
 	});
 
 	it("falls back to the price id when there is no metadata.plan (self-serve Pro)", () => {
 		vi.mocked(planForPriceId).mockReturnValue("pro");
-		expect(planFromSubscription(subWithPlan(), "price_team")).toBe("pro");
+		expect(planFromSubscription(subWithPlan(), { id: "price_team" })).toBe("pro");
 	});
 
 	it("returns null when neither metadata nor a resolvable price id is present", () => {
@@ -406,5 +409,141 @@ describe("syncSubscriptionToBilling", () => {
 		await syncSubscriptionToBilling(sub([flat], { metadata: {} }), { onPlanWrite });
 		expect(onPlanWrite).not.toHaveBeenCalled();
 		warn.mockRestore();
+	});
+});
+
+// ── The Price's own tag decides, so a subscription on an EARLIER price is never misread ─────────────
+//
+// `stripe:setup` replaces a price whose amount changes: the new one takes the lookup key and the env id,
+// and every existing subscription stays on the old one. The env map cannot place that old price. These
+// cases pin what the sync does with it: a tagged old price keeps its line, an untagged one on a LIVE
+// subscription leaves the row alone and tells an operator, and an AI price is never an org plan.
+describe("price metadata (alethia_line)", () => {
+	/** A licensed subscription item on `priceId`, tagged with `line` when one is given. */
+	function lineItem(priceId: string, line?: string): Stripe.SubscriptionItem {
+		return {
+			id: `si_${priceId}`,
+			quantity: 2,
+			current_period_end: 1_800_000_000,
+			price: {
+				id: priceId,
+				recurring: { usage_type: "licensed" },
+				metadata: line ? { alethia_line: line, alethia_catalog_version: "1" } : {},
+			},
+		} as unknown as Stripe.SubscriptionItem;
+	}
+
+	/** A subscription for `org_1` over one item. */
+	function sub(item: Stripe.SubscriptionItem, over: Partial<Stripe.Subscription> = {}): Stripe.Subscription {
+		return {
+			id: "sub_old",
+			status: "active",
+			customer: "cus_1",
+			metadata: { organization_id: "org_1" },
+			items: { data: [item] },
+			...over,
+		} as unknown as Stripe.Subscription;
+	}
+
+	beforeEach(() => {
+		// The env names only TODAY's prices: none of the old ones below.
+		vi.mocked(planForPriceId).mockImplementation((id) => (id === "price_pro_now" ? "pro" : null));
+		vi.mocked(aiTierForPriceId).mockImplementation((id) => (id === "price_ai_plus_now" ? "ai_plus" : null));
+		vi.mocked(writeSubscriptionToBilling).mockClear();
+		vi.mocked(applyAiSubscriptionToBilling).mockClear();
+		vi.mocked(alertOperator).mockClear();
+	});
+
+	it("an old Pro price WITH the tag stays Pro", async () => {
+		const outcome = await syncSubscriptionToBilling(sub(lineItem("price_pro_2026_01", "pro")));
+		expect(outcome).toBe("applied");
+		expect(writeSubscriptionToBilling).toHaveBeenCalledWith(
+			expect.objectContaining({ organizationId: "org_1", plan: "pro", status: "active", seats: 2 }),
+		);
+		expect(alertOperator).not.toHaveBeenCalled();
+	});
+
+	it("an untagged price the env still names resolves through the env (the fallback)", async () => {
+		await syncSubscriptionToBilling(sub(lineItem("price_pro_now")));
+		expect(writeSubscriptionToBilling).toHaveBeenCalledWith(expect.objectContaining({ plan: "pro" }));
+	});
+
+	it("an old price WITHOUT the tag on a live subscription: the row is left alone and an operator is told", async () => {
+		const outcome = await syncSubscriptionToBilling(sub(lineItem("price_pro_2026_01")));
+		expect(outcome).toBe("ignored");
+		expect(writeSubscriptionToBilling).not.toHaveBeenCalled();
+		expect(applyAiSubscriptionToBilling).not.toHaveBeenCalled();
+		expect(alertOperator).toHaveBeenCalledTimes(1);
+		const [alert] = vi.mocked(alertOperator).mock.calls[0] ?? [];
+		expect(alert?.subject).toEqual({ type: "stripe_subscription", id: "sub_old" });
+		expect(alert?.summary).toContain("price_pro_2026_01");
+		expect(alert?.summary).toContain("left unchanged");
+	});
+
+	it("an unknown price on a subscription that has ENDED still writes community: nothing is being paid for", async () => {
+		await syncSubscriptionToBilling(sub(lineItem("price_unknown"), { status: "canceled" }));
+		expect(writeSubscriptionToBilling).toHaveBeenCalledWith(
+			expect.objectContaining({ plan: "community", status: "canceled" }),
+		);
+		expect(alertOperator).not.toHaveBeenCalled();
+	});
+
+	it("metadata.plan still decides a custom-priced subscription, with no alert", async () => {
+		await syncSubscriptionToBilling(
+			sub(lineItem("price_custom"), { metadata: { organization_id: "org_1", plan: "enterprise" } }),
+		);
+		expect(writeSubscriptionToBilling).toHaveBeenCalledWith(expect.objectContaining({ plan: "enterprise" }));
+		expect(alertOperator).not.toHaveBeenCalled();
+	});
+
+	it("an old AI price WITH the tag is AI: it goes to the AI columns and never touches the org plan", async () => {
+		const outcome = await syncSubscriptionToBilling(sub(lineItem("price_ai_max_2026_01", "ai_max")));
+		expect(outcome).toBe("applied");
+		expect(applyAiSubscriptionToBilling).toHaveBeenCalledWith(
+			expect.objectContaining({ organizationId: "org_1", aiTier: "ai_max", aiStripeSubscriptionId: "sub_old" }),
+		);
+		expect(writeSubscriptionToBilling).not.toHaveBeenCalled();
+	});
+
+	it("a tag wins over the env map: a price tagged AI is never read as a plan", () => {
+		vi.mocked(planForPriceId).mockReturnValue("pro");
+		const price = { id: "price_pro_now", metadata: { alethia_line: "ai_plus" } };
+		expect(planForPrice(price)).toBeNull();
+		expect(aiTierForPrice(price)).toBe("ai_plus");
+		expect(planForPrice({ id: "x", metadata: { alethia_line: "runner_minutes" } })).toBeNull();
+		expect(aiTierForPrice({ id: "x", metadata: { alethia_line: "pro" } })).toBeNull();
+	});
+
+	it("an unrecognised tag value falls back to the env, like no tag", () => {
+		expect(planForPrice({ id: "price_pro_now", metadata: { alethia_line: "pro_v9" } })).toBe("pro");
+	});
+
+	it("an old untagged AI price on the AI subscription: never an org-plan write; live keeps the tier and alerts", async () => {
+		const ai = sub(lineItem("price_ai_plus_2026_01"), {
+			metadata: { organization_id: "org_1", product_type: "ai_subscription" },
+		});
+		expect(await syncSubscriptionToBilling(ai)).toBe("ignored");
+		expect(writeSubscriptionToBilling).not.toHaveBeenCalled();
+		expect(applyAiSubscriptionToBilling).not.toHaveBeenCalled();
+		expect(alertOperator).toHaveBeenCalledTimes(1);
+		expect(isOrgPlanSubscription(ai)).toBe(false);
+	});
+
+	it("the same AI subscription once ended lapses to ai_free, still without touching the org plan", async () => {
+		const ended = sub(lineItem("price_ai_plus_2026_01"), {
+			status: "canceled",
+			metadata: { organization_id: "org_1", product_type: "ai_subscription" },
+		});
+		expect(await syncSubscriptionToBilling(ended)).toBe("applied");
+		expect(applyAiSubscriptionToBilling).toHaveBeenCalledWith(
+			expect.objectContaining({ aiTier: "ai_free", aiSubscriptionStatus: "canceled" }),
+		);
+		expect(writeSubscriptionToBilling).not.toHaveBeenCalled();
+		expect(alertOperator).not.toHaveBeenCalled();
+	});
+
+	it("isOrgPlanSubscription reads the tag: an old tagged AI price is not a plan, an old tagged Pro price is", () => {
+		expect(isOrgPlanSubscription(sub(lineItem("price_ai_max_2026_01", "ai_max")))).toBe(false);
+		expect(isOrgPlanSubscription(sub(lineItem("price_pro_2026_01", "pro")))).toBe(true);
 	});
 });

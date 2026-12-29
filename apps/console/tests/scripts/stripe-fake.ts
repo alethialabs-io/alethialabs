@@ -191,6 +191,15 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 		},
 		prices: {
 			list: (p) => {
+				// By product: every price on it, active or archived (Stripe lists both when `active` is omitted).
+				if (p.product) {
+					const product = p.product;
+					return page(
+						acct.prices.filter((x) => x.product === product && (p.active === undefined || x.active === p.active)),
+						p.limit,
+						p.starting_after,
+					);
+				}
 				const keys = p.lookup_keys ?? [];
 				return page(acct.prices.filter((x) => x.lookup_key !== null && keys.includes(x.lookup_key)), p.limit, undefined);
 			},
@@ -232,6 +241,8 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 				const price = acct.prices.find((x) => x.id === pid);
 				if (!price) return Promise.reject(new Error(`no price ${pid}`));
 				if (p.active !== undefined) price.active = p.active;
+				// Stripe merges metadata keys into what the price already carries.
+				if (p.metadata) price.metadata = { ...price.metadata, ...meta(p.metadata) };
 				acct.writes.push(`prices.update ${pid}`);
 				return Promise.resolve(price);
 			},
