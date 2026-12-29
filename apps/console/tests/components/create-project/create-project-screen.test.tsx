@@ -524,7 +524,7 @@ describe("CreateProjectScreen — an import", () => {
 		await waitFor(() => expect(screen.getByText("acme/shop-web")).toBeInTheDocument());
 		first.unmount();
 
-		renderScreen({ integrations });
+		renderScreen();
 		await createButton();
 		expect(screen.getByText(/Restored your draft/)).toBeInTheDocument();
 		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
@@ -608,7 +608,7 @@ describe("CreateProjectScreen — a reload", () => {
 		await user.type(field, "rag-api");
 		first.unmount();
 
-		renderScreen();
+		renderScreen({ integrations });
 		await createButton();
 		expect(screen.getByText(/Restored your draft/)).toBeInTheDocument();
 		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("rag-api");
