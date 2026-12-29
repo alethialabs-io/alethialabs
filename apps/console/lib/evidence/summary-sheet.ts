@@ -9,7 +9,7 @@
 //
 // Pure and client-safe: it reads the rows of an "as of" read (`evidence.asOf`).
 
-import type { EvidenceEnvRow } from "@/lib/queries/evidence";
+import type { EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
 import type { VerifyStatus } from "@/types/jsonb.types";
 import { CHECK_KEYS, type CheckKey, checkKey } from "./check-names";
 
@@ -43,12 +43,18 @@ export interface SheetColumn {
 /** The worst of a check's control statuses, failing first. */
 const STATUS_RANK: Record<VerifyStatus, number> = { fail: 3, not_evaluable: 2, warn: 1, pass: 0 };
 
-/** A check's cell from the apply's report and the exception sealed into its receipt. */
-function checkCell(row: EvidenceEnvRow, key: CheckKey): SheetCell {
+/**
+ * A check's cell from the apply's report. A failing control reads as excepted only when the
+ * exception is both sealed into the receipt and recorded by the console for that same deploy
+ * (`recorded`, from `jobs.verify_override`): the receipt alone is what the runner wrote, and the
+ * console's own record is what decided the deploy could go through.
+ */
+function checkCell(row: EvidenceEnvRow, key: CheckKey, recorded: readonly EvidenceWaiver[]): SheetCell {
 	const applied = row.applied;
 	if (!applied) return { kind: "na" };
 	const body = applied.receipt.receipt;
-	const excepted = new Set((body.exception?.controls ?? []).map((c) => c.toUpperCase()));
+	const onRecord = new Set(recorded.filter((w) => w.jobId === applied.jobId).flatMap((w) => w.controls.map((c) => c.toUpperCase())));
+	const excepted = new Set((body.exception?.controls ?? []).map((c) => c.toUpperCase()).filter((c) => onRecord.has(c)));
 	const controls = body.report.controls.filter((c) => checkKey(c.id) === key);
 	if (controls.length === 0) return { kind: "na" };
 	if (controls.some((c) => c.status === "fail" && excepted.has(c.id.toUpperCase()))) return { kind: "excepted" };
@@ -57,8 +63,11 @@ function checkCell(row: EvidenceEnvRow, key: CheckKey): SheetCell {
 	return { kind: worst };
 }
 
-/** An environment's column, or null when it had no apply in force (nothing to prove). */
-export function sheetColumn(row: EvidenceEnvRow): SheetColumn | null {
+/**
+ * An environment's column, or null when it had no apply in force (nothing to prove). `recorded` is the
+ * console's record of the exceptions (any environment's; only the apply's own are read).
+ */
+export function sheetColumn(row: EvidenceEnvRow, recorded: readonly EvidenceWaiver[] = []): SheetColumn | null {
 	const applied = row.applied;
 	if (!applied) return null;
 	const sec = row.security;
@@ -68,11 +77,11 @@ export function sheetColumn(row: EvidenceEnvRow): SheetColumn | null {
 		projectName: row.projectName,
 		environmentName: row.environmentName,
 		cells: {
-			keyless: checkCell(row, "keyless"),
-			fed: checkCell(row, "fed"),
-			lp: checkCell(row, "lp"),
-			fw: checkCell(row, "fw"),
-			ssh: checkCell(row, "ssh"),
+			keyless: checkCell(row, "keyless", recorded),
+			fed: checkCell(row, "fed", recorded),
+			lp: checkCell(row, "lp", recorded),
+			fw: checkCell(row, "fw", recorded),
+			ssh: checkCell(row, "ssh", recorded),
 			signed: applied.receipt.signature ? { kind: "signed" } : { kind: "unsigned" },
 			drift: !row.drift ? { kind: "never" } : row.drift.inSync ? { kind: "pass" } : { kind: "changed", count: row.drift.drifted },
 			vulns: !sec?.scanned ? { kind: "noscan" } : high > 0 ? { kind: "high", count: high } : { kind: "pass" },
@@ -80,11 +89,14 @@ export function sheetColumn(row: EvidenceEnvRow): SheetColumn | null {
 	};
 }
 
-/** The sheet's columns for `rows`, ordered by project and environment; environments with nothing to prove are left out. */
-export function summarySheet(rows: readonly EvidenceEnvRow[]): SheetColumn[] {
+/**
+ * The sheet's columns for `rows`, ordered by project and environment; environments with nothing to
+ * prove are left out. `recorded` is the console's record of the exceptions (see `checkCell`).
+ */
+export function summarySheet(rows: readonly EvidenceEnvRow[], recorded: readonly EvidenceWaiver[] = []): SheetColumn[] {
 	return rows
 		.flatMap((r) => {
-			const c = sheetColumn(r);
+			const c = sheetColumn(r, recorded);
 			return c ? [c] : [];
 		})
 		.sort((a, b) => a.projectName.localeCompare(b.projectName) || a.environmentName.localeCompare(b.environmentName));
@@ -123,9 +135,15 @@ const ROW_NAMES: Record<SheetRowKey, string> = {
 	vulns: "No critical or high vulnerabilities",
 };
 
-/** Quotes one CSV field (RFC 4180). */
-function csvField(value: string): string {
-	return /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+/**
+ * One CSV field (RFC 4180), safe to open in a spreadsheet. A value that starts with a character a
+ * spreadsheet reads as the start of a formula (`=`, `+`, `-`, `@`, a tab or a carriage return) is
+ * prefixed with `'`, which makes the cell plain text, and a field holding a quote, a comma or a line
+ * break is quoted.
+ */
+export function csvField(value: string): string {
+	const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+	return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 /** The sheet as CSV: a header of environments, then one line per check. */

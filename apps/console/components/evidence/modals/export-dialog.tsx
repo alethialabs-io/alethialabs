@@ -129,7 +129,10 @@ export function ExportDialog({
 	const proven = all.filter((r) => r.applied);
 	const inScope =
 		scope === "env" ? proven.filter((r) => r.environmentId === row.environmentId) : scope === "prod" ? proven.filter((r) => r.stage === "production") : proven;
-	const columns = summarySheet(inScope);
+	const columns = summarySheet(
+		inScope,
+		inScope.flatMap((r) => r.exceptions),
+	);
 	const whenLabel = formatRecentDate(end ?? day, "date", undefined, zone, locale);
 	const options: { value: ExportScope; title: string; body: string; mono: boolean }[] = [
 		{ value: "env", title: env, body: t("scope.env.body"), mono: true },
