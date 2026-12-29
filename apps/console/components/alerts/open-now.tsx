@@ -428,7 +428,7 @@ function Where({ alert }: { alert: OpenAlertRow }) {
 	const t = useTranslations("alerts.open");
 	if (!alert.projectName) return <span className="truncate text-text-secondary">{t("aboutAlerting")}</span>;
 	return (
-		<span className="truncate font-mono text-ui-xs text-text-secondary">
+		<span data-slot="alert-where" className="truncate font-mono text-ui-xs text-text-secondary">
 			<span className="text-text-primary">{alert.projectName}</span>
 			{alert.environmentName ? ` / ${alert.environmentName}` : ""}
 		</span>
@@ -564,8 +564,9 @@ function OpenAlertItem({
 							// Each destination told, by its mark; "missed" in place when it was given up on.
 							<span key={d.channelId} className="inline-flex items-center gap-1" title={d.name}>
 								<ChannelIcon type={d.type} size={12} active={d.outcome !== "failed"} />
-								<span className={d.outcome === "failed" ? "text-text-primary" : undefined}>
-									{d.outcome === "failed" ? `${d.name} ${t("missed")}` : d.name}
+								<span>
+									{d.name}
+									{d.outcome === "failed" && <span className="text-text-primary"> {t("missed")}</span>}
 								</span>
 							</span>
 						))}

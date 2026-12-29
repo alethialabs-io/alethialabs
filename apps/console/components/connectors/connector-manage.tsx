@@ -223,10 +223,12 @@ function AccountMenu({
 					<RefreshCw aria-hidden />
 					{t("row.reverify")}
 				</DropdownMenuItem>
-				<DropdownMenuItem disabled={!canManage} onSelect={() => actions.onResetup(account)}>
-					<RotateCcw aria-hidden />
-					{t("detail.resetup")}
-				</DropdownMenuItem>
+				{account.needsResetup ? (
+					<DropdownMenuItem disabled={!canManage} onSelect={() => actions.onResetup(account)}>
+						<RotateCcw aria-hidden />
+						{t("detail.resetup")}
+					</DropdownMenuItem>
+				) : null}
 				<DropdownMenuSeparator />
 				<DropdownMenuItem variant="destructive" disabled={!canManage} onSelect={() => actions.onDisconnect(account.identityId)}>
 					<Unlink aria-hidden />
@@ -391,19 +393,23 @@ function AccountRow({
 								{t("row.reverify")}
 							</Button>
 						</DisabledReason>
-						<DisabledReason reason={denied}>
-							<Button
-								size="sm"
-								variant={account.needsResetup ? "outline" : "ghost"}
-								title={t("detail.resetupTitle", { name: account.name })}
-								aria-label={t("detail.resetupLabel", { name: account.name })}
-								data-slot="account-resetup"
-								onClick={() => actions.onResetup(account)}
-							>
-								<RotateCcw aria-hidden />
-								{t("detail.resetup")}
-							</Button>
-						</DisabledReason>
+						{/* Only for an account whose trust predates this organization's own subject: re-running
+						    the setup is what fixes that, and nothing else needs it. */}
+						{account.needsResetup ? (
+							<DisabledReason reason={denied}>
+								<Button
+									size="sm"
+									variant="ghost"
+									title={t("detail.resetupTitle", { name: account.name })}
+									aria-label={t("detail.resetupLabel", { name: account.name })}
+									data-slot="account-resetup"
+									onClick={() => actions.onResetup(account)}
+								>
+									<RotateCcw aria-hidden />
+									{t("detail.resetup")}
+								</Button>
+							</DisabledReason>
+						) : null}
 					</div>
 				</div>
 			) : null}
