@@ -393,15 +393,19 @@ test.describe("Deploy jobs — the org jobs list on the filter standard", () => 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 test.describe("Deploy jobs — the job detail page", () => {
-	test("a SUCCESS deploy renders its outcome and its short id", async ({ owner }) => {
+	test("a SUCCESS deploy renders its outcome on the Changes tab", async ({ owner }) => {
 		await visit(owner.page, `/${owner.orgSlug}/~/jobs/${successJobId}`);
-		// A successful deploy's outcome is its result block, which says the plan was applied.
-		await expect(owner.page.getByRole("region", { name: "Deploy result" })).toBeVisible({
-			timeout: 25_000,
-		});
-		await expect(owner.page.getByText("The plan was applied to this environment. What it produced:")).toBeVisible();
-		// The toolbar's mono id — the anchor that says this is THAT job, not merely a job page.
-		await expect(owner.page.getByText(successJobId.slice(0, 8), { exact: true })).toBeVisible();
+		// A successful deploy opens on Changes, whose lede says what the apply did (Jobs final design:
+		// "All N planned changes were applied. Nothing else changed."). The seeded job records no
+		// per-resource changes, so it reads either that or the none-recorded sentence, and never
+		// a "0 of 0 … so far" count. The old "Deploy result" block and the header's short id
+		// are gone from the pane (fidelity audit JOB-2); the id is the Details tab's (next test).
+		const changes = owner.page.getByRole("tabpanel", { name: "Changes" });
+		await expect(changes).toBeVisible({ timeout: 25_000 });
+		await expect(
+			changes.getByText(/planned changes? (was|were) applied|The plan had nothing to change\.|No resource changes were recorded for this deploy\./),
+		).toBeVisible();
+		await expect(changes.getByText(/so far/)).toHaveCount(0);
 	});
 
 	test("the Job details disclosure reveals the full job id", async ({ owner }) => {
