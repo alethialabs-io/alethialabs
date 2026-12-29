@@ -684,6 +684,9 @@ $$;
 -- top-level `iac_engine` key also needs `iac-engine-select`. It is required, never stripped: a runner
 -- without it would run its baked engine, which can be older than the one that last applied the
 -- environment. `?` only on an object: on an array it would match a string element instead.
+-- A job whose snapshot carries the top-level `resource_name` (a project created since the column
+-- existed) needs `project-resource-name`, also required, never stripped: a runner without it would
+-- name the project's cloud objects from the display name.
 CREATE OR REPLACE FUNCTION public.job_required_capabilities(
     p_job_type public.provision_job_type, p_snapshot JSONB
 ) RETURNS TEXT[] LANGUAGE sql IMMUTABLE AS $$
@@ -704,6 +707,11 @@ CREATE OR REPLACE FUNCTION public.job_required_capabilities(
     || CASE
       WHEN jsonb_typeof(p_snapshot) = 'object' AND p_snapshot ? 'iac_engine'
         THEN ARRAY['iac-engine-select']::TEXT[]
+      ELSE ARRAY[]::TEXT[]
+    END
+    || CASE
+      WHEN jsonb_typeof(p_snapshot) = 'object' AND p_snapshot ? 'resource_name'
+        THEN ARRAY['project-resource-name']::TEXT[]
       ELSE ARRAY[]::TEXT[]
     END;
 $$;

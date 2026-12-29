@@ -23,6 +23,7 @@ import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import { withActorScope } from "@/lib/db";
 import { auditLog, projects } from "@/lib/db/schema";
 import { DESIGN_WRITE_ACTIONS, designWritesOfEnvironment } from "@/lib/projects/design-revision";
+import { normalizeProjectName } from "@/lib/utils/slugify";
 
 /** The value a design write records for `key`, bound to the caller's organisation and person. */
 export function designKeyHash(actor: Actor, key: string): string {
@@ -93,7 +94,7 @@ export async function findProjectByName(actor: Actor, name: string): Promise<str
 			.select({ id: projects.id })
 			.from(projects)
 			.where(
-				and(eq(projects.org_id, actor.orgId), sql`lower(${projects.project_name}) = lower(${name.trim()})`),
+				and(eq(projects.org_id, actor.orgId), sql`lower(${projects.project_name}) = lower(${normalizeProjectName(name)})`),
 			)
 			.limit(1);
 		return row?.id ?? null;

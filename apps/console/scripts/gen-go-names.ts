@@ -175,6 +175,10 @@ const PROJECT_NAME_CASES: { id: string; in: string }[] = [
 	{ id: "cjk-with-latin", in: "支付 v2" },
 	{ id: "symbols-only", in: "@#$%" },
 	{ id: "emoji-only", in: "🚀" },
+	{ id: "grapheme-joiner", in: "a\u034Fb" },
+	{ id: "variation-selector", in: "ab\uFE0F" },
+	{ id: "combining-marks-only", in: "\u0301\u0301" },
+	{ id: "tag-character", in: "a\u{E0041}" },
 ];
 
 /** Namespace inputs. `dev-` and `1dev` are the two the old grammars got backwards. */

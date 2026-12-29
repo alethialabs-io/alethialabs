@@ -22,6 +22,7 @@ import type {
 	ClusterProviderConfig,
 	DnsProviderConfig,
 } from "@/types/jsonb.types";
+import { normalizeProjectName } from "@/lib/utils/slugify";
 
 type Executor = Db | Tx;
 
@@ -224,7 +225,7 @@ export async function getCliConfig(
 				// name — every authoring command resolving `Api` at any casing while
 				// `alethia project get api` answered 404. That split is what this programme exists
 				// to close, so it is closed on both sides or neither.
-				sql`lower(${projects.project_name}) = lower(${opts.projectName})`,
+				sql`lower(${projects.project_name}) = lower(${normalizeProjectName(opts.projectName)})`,
 			),
 		)
 		.orderBy(asc(projects.created_at), asc(projects.id))

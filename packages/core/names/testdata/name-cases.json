@@ -573,6 +573,30 @@
         "in": "🚀",
         "wantNormalized": "🚀",
         "wantProblem": "no-address"
+      },
+      {
+        "id": "grapheme-joiner",
+        "in": "a͏b",
+        "wantNormalized": "a͏b",
+        "wantProblem": "invisible"
+      },
+      {
+        "id": "variation-selector",
+        "in": "ab️",
+        "wantNormalized": "ab️",
+        "wantProblem": "invisible"
+      },
+      {
+        "id": "combining-marks-only",
+        "in": "́́",
+        "wantNormalized": "́́",
+        "wantProblem": "no-address"
+      },
+      {
+        "id": "tag-character",
+        "in": "a󠁁",
+        "wantNormalized": "a󠁁",
+        "wantProblem": "invisible"
       }
     ],
     "environmentName": [

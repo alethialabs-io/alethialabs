@@ -43,7 +43,7 @@ import {
 } from "@/lib/queries/keyset";
 import { repoLabel } from "@/lib/repos/repo-label";
 import { pickFreeSlug, RESERVED_PROJECT_CHILD_SLUGS } from "@/lib/routing";
-import { normalizeProjectName, projectSlug } from "@/lib/utils/slugify";
+import { legacyDerivedNames, normalizeProjectName, projectSlug } from "@/lib/utils/slugify";
 import {
 	environmentNameProblem,
 	namespaceProblem,
@@ -380,6 +380,25 @@ export async function assertProjectCloudOffered(tx: Db | Tx, projectId: string):
 }
 
 /**
+ * The addresses a new project in an organization may not take, given its `existing` projects: their
+ * slugs, their resource names, the names an older project's objects are derived from
+ * (`legacyDerivedNames`, for a project with no resource name), and the reserved project-child route
+ * segments. A new project's slug is its resource name, so taking none of these keeps its AppProject,
+ * kubeconfig context and cloud object names apart from every other project's.
+ */
+export function takenAddresses(
+	existing: readonly { slug: string | null; project_name: string; resource_name: string | null }[],
+): string[] {
+	const taken: string[] = [...RESERVED_PROJECT_CHILD_SLUGS];
+	for (const r of existing) {
+		if (r.slug) taken.push(r.slug);
+		if (r.resource_name) taken.push(r.resource_name);
+		else taken.push(...legacyDerivedNames(r.project_name));
+	}
+	return taken;
+}
+
+/**
  * The refusal {@link assertProjectCloudOffered} would throw, returned instead: null when the project
  * may be planned and deployed. For the service-role paths that queue a DEPLOY with nobody waiting on
  * the answer, which skip or block the work rather than throw. Any other error is rethrown.
@@ -416,7 +435,7 @@ export async function insertProjectWithDefaultFabric(
 	// rewritten: silently creating "api" when "api" exists gives them two projects they cannot tell
 	// apart from the terminal.
 	const existing = await tx
-		.select({ slug: projects.slug, project_name: projects.project_name })
+		.select({ slug: projects.slug, project_name: projects.project_name, resource_name: projects.resource_name })
 		.from(projects)
 		.where(eq(projects.org_id, input.orgId));
 
@@ -429,12 +448,10 @@ export async function insertProjectWithDefaultFabric(
 	}
 
 	// Unique-per-org URL slug, skipping reserved project-child segments (e.g. "settings") so a
-	// project slug can never shadow a project-scoped route.
-	const takenSlugs = [
-		...existing.map((r) => r.slug).filter((s): s is string => Boolean(s)),
-		...RESERVED_PROJECT_CHILD_SLUGS,
-	];
-	const slug = pickFreeSlug(projectSlug(projectName), takenSlugs);
+	// project slug can never shadow a project-scoped route. The slug is also the new project's
+	// resource name, which its cluster and cloud objects are named from, so it skips every name
+	// another project's objects already have (`takenAddresses`).
+	const slug = pickFreeSlug(projectSlug(projectName), takenAddresses(existing));
 
 	// Both checks above are read-then-write inside the caller's transaction, which at READ
 	// COMMITTED is optimistic: two concurrent creates of "api" both read the same rows and both
@@ -497,16 +514,11 @@ export async function insertProjectWithDefaultFabric(
 	// exactly what the catch-based version could not say.
 	if (inserted.length === 0) {
 		const now = await tx
-			.select({ slug: projects.slug })
+			.select({ slug: projects.slug, project_name: projects.project_name, resource_name: projects.resource_name })
 			.from(projects)
 			.where(eq(projects.org_id, input.orgId));
 		try {
-			inserted = await insertProject(
-				pickFreeSlug(projectSlug(projectName), [
-					...now.map((r) => r.slug).filter((s): s is string => Boolean(s)),
-					...RESERVED_PROJECT_CHILD_SLUGS,
-				]),
-			);
+			inserted = await insertProject(pickFreeSlug(projectSlug(projectName), takenAddresses(now)));
 		} catch (err) {
 			if (violates(err, "projects_org_id_project_name_key")) {
 				throw new ProjectNameTakenError(projectName);

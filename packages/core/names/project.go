@@ -81,14 +81,14 @@ func ProjectSlugOrEmpty(raw string, maxLength int) string {
 	return SlugifyOrEmpty(transliterate(folded.String()), maxLength)
 }
 
-// isInvisible reports whether r is a control, format (bidi override, zero-width), line or
-// paragraph separator character, or one of the Hangul fillers that render as blank.
+// isInvisible reports whether r is a control, format (bidi override, zero-width), surrogate, line
+// or paragraph separator character, or a default-ignorable code point (the combining grapheme
+// joiner, the variation selectors, the Hangul fillers). Default_Ignorable_Code_Point is derived as
+// Other_Default_Ignorable_Code_Point + Cf + Variation_Selector less a few exclusions, all of them
+// Cf, so this set equals the console's [\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}].
 func isInvisible(r rune) bool {
-	switch r {
-	case 0x115F, 0x1160, 0x3164, 0xFFA0:
-		return true
-	}
-	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Cs, unicode.Zl, unicode.Zp,
+		unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // Project name problems, as ProjectNameProblem returns them. The values match the console's

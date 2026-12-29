@@ -187,8 +187,13 @@ export function projectSlug(raw: string, fallback = "project"): string {
 	return projectSlugOrEmpty(raw) || slugify(fallback, "project");
 }
 
-/** Control, format (bidi overrides, zero-width), line and paragraph separator characters. */
-const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/u;
+/**
+ * Control, format (bidi overrides, zero-width), surrogate, line and paragraph separator characters,
+ * and every default-ignorable code point (combining grapheme joiner, variation selectors, the Hangul
+ * fillers): each renders as nothing, so `ab` and `a\u034Fb` would be two names that look the same.
+ * A lone surrogate is refused because it is stored as U+FFFD, so the stored name is not the one checked.
+ */
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
 /** Why a project name is refused, or null. Applied to the {@link normalizeProjectName} form. */
 export type ProjectNameProblem = "empty" | "invisible" | "no-address";
@@ -205,4 +210,18 @@ export function projectNameProblem(raw: string): ProjectNameProblem | null {
 	if (INVISIBLE.test(name)) return "invisible";
 	if (projectSlugOrEmpty(name) === "") return "no-address";
 	return null;
+}
+
+/**
+ * The names a project created before resource names existed (`projects.resource_name` NULL) has its
+ * cluster and cloud objects under, as the runner derives them from its display name: the BYO AppProject
+ * segment (Go `names.LegacyObjectSegment`), the kubeconfig context segment (`slugifyOrEmpty`, Go
+ * `names.SlugifyOrEmpty`), and the display name itself, lowercased, which the templates name cloud
+ * objects from. A new project's resource name must equal none of them, or the two projects' objects
+ * would share a name (`Bob's API` → `bob-s-api` and a new `Bob S API` → `bob-s-api`).
+ */
+export function legacyDerivedNames(projectName: string): string[] {
+	const lower = projectName.trim().toLowerCase();
+	const segment = lower.replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+	return [segment, slugifyOrEmpty(projectName), lower].filter((n) => n !== "");
 }

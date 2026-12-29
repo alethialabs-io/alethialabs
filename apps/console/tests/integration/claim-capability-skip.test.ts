@@ -52,6 +52,7 @@ import { hashRunnerToken } from "@/lib/runners/auth";
 import {
 	RUNNER_CAPABILITY_ADDON_BYO_MARKER,
 	RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
+	RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME,
 	refusalForRunner,
 } from "@/lib/runners/snapshot-capabilities";
 
@@ -562,8 +563,18 @@ describeIfDb("claim_next_job skips a job the runner lacks the capability for, wh
 			["iac_engine, DESTROY", "DESTROY", { iac_engine: { pin: null, last_applied: "1.9.0" } }],
 			["iac_engine null", "DEPLOY", { iac_engine: null }],
 			["iac_engine with an OCI BYO chart", "DEPLOY", { ...OCI_BYO_SNAPSHOT, iac_engine: { pin: null, last_applied: "1.13.11" } }],
+			// `resource_name` (a project created since the column existed) is required, never
+			// stripped, for EVERY job type; an older project's snapshot carries no key and needs nothing.
+			["fixture with resource_name, PLAN", "PLAN", fixture("with-project-resource-name.json")],
+			["fixture with resource_name, DEPLOY", "DEPLOY", fixture("with-project-resource-name.json")],
+			["fixture with resource_name, DESTROY", "DESTROY", fixture("with-project-resource-name.json")],
+			["fixture of an older project", "DEPLOY", fixture("without-project-resource-name.json")],
 		];
-		const ALL = [RUNNER_CAPABILITY_ADDON_BYO_MARKER, RUNNER_CAPABILITY_IAC_ENGINE_SELECT];
+		const ALL = [
+			RUNNER_CAPABILITY_ADDON_BYO_MARKER,
+			RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
+			RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME,
+		];
 		for (const [name, jobType, snapshot] of cases) {
 			const [row] = await getServiceDb().execute<{ caps: string }>(
 				sql`select array_to_string(public.job_required_capabilities(${jobType}::provision_job_type, ${JSON.stringify(snapshot)}::jsonb), ',') as caps`,

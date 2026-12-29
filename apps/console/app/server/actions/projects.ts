@@ -1986,8 +1986,12 @@ async function buildConfigSnapshot(
 			project_name: project.project_name,
 			slug: project.slug,
 			// What cloud and cluster objects are named from (projects.resource_name): the slug for a
-			// project created since it existed, null before — the runner then keeps using the name.
-			resource_name: project.resource_name,
+			// project created since it existed. Emitted only when set, so a project created before
+			// freezes the same snapshot bytes as before and any runner decodes it. A job that carries
+			// it needs the `project-resource-name` capability, refused to an older runner, never
+			// stripped (lib/runners/snapshot-capabilities.ts): that runner would name the objects
+			// from the display name instead.
+			...(project.resource_name ? { resource_name: project.resource_name } : {}),
 			// M1: the ENVIRONMENT's region wins over the project's. Written once, in the position
 			// the spread put `region` in, so the emitted key ORDER is unchanged too — under the
 			// spread this was `project.region` overwritten in place a few lines down.
