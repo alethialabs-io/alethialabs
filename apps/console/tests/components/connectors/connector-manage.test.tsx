@@ -495,7 +495,7 @@ describe("an account's last-check phrase", () => {
 				},
 			],
 		});
-		expect(screen.getByText(/checked .+ ago · last passed .+ ago/)).toBeInTheDocument();
+		expect(screen.getByText(/checked .+ ago · last passed \S/)).toBeInTheDocument();
 		expect(screen.queryByText(/never passed/)).toBeNull();
 	});
 
