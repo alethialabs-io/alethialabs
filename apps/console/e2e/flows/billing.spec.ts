@@ -761,11 +761,9 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 	// plan's summary, and the currency the subscription will be created in.
 	//
 	// THIS IS TWO TESTS, and the split is the finding rather than tidiness. The inclusions column
-	// is `PurchaseLayout`'s aside, which renders whatever the intent does; the currency toggle is
-	// ENABLED only once `createSubscriptionIntent` has returned a client secret (Stripe locks a
-	// subscription's currency at creation). Measured on run 34488595945: the first three
-	// assertions passed and the fourth found `<button disabled … aria-pressed="true">USD`. One
-	// test would have reported the whole plan surface as broken; two say exactly which half is.
+	// is `PurchaseLayout`'s aside, which renders whatever the intent does; the price's currency is
+	// known only once the payer has declared a billing country. One test would have reported the
+	// whole plan surface as broken; two say exactly which half is.
 	test("the purchase sheet presents the plan's inclusions", { tag: "@needs:stripe" }, async ({
 		owner,
 	}) => {
@@ -777,21 +775,20 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 		await expect(dialog.getByRole("link", { name: /learn more about pricing/i })).toBeVisible();
 	});
 
-	test("the purchase sheet offers a billing currency once the intent exists", { tag: "@needs:stripe" }, async ({
+	// "EUR in the EU, USD everywhere else" (ruling 2026-12-29): there is no currency choice. The server
+	// decides it from the declared billing country, so a German organization is priced in euros and
+	// is shown no toggle. The toggle this test used to drive was deleted with that ruling.
+	test("the purchase sheet prices a German organization in euros, with no currency choice", { tag: "@needs:stripe" }, async ({
 		owner,
 	}) => {
 		await owner.page.goto(billingPath(owner.orgSlug));
 		await owner.page.getByRole("button", { name: "Upgrade to Pro" }).click();
-		// The toggle lives in the pay view, which follows the payer declaration (#4895).
 		await declareOrganizationPayer(owner.page);
 
 		const dialog = owner.page.getByRole("dialog", { name: "Upgrade to Pro" });
-		const currency = dialog.getByRole("group", { name: "Billing currency" });
-		await expect(currency).toBeVisible({ timeout: 30_000 });
-		// ENABLED, not merely present: `disabled={!clientSecret}`, so an enabled option is
-		// evidence the intent came back — which is the only thing here Stripe had to answer.
-		await expect(currency.getByRole("button", { name: "USD" })).toBeEnabled({ timeout: 30_000 });
-		await expect(currency.getByRole("button", { name: "EUR" })).toBeVisible();
+		await expect(dialog.getByText(/€\s?18/).first()).toBeVisible({ timeout: 30_000 });
+		await expect(dialog.getByRole("group", { name: "Billing currency" })).toHaveCount(0);
+		await expect(dialog.getByText(/usage credit/i)).toHaveCount(0);
 	});
 
 	test("the upgrade sheet can be dismissed via its Close control", { tag: "@needs:stripe" }, async ({

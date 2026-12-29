@@ -20,6 +20,7 @@
 	"openSetupCreatorNext": "Open Create an organization to see where it stands, or contact support at {supportEmail}.",
 	"openSetupCreatorFirst": "Your paid setup for this organization has not finished, so a plan cannot be started here yet.",
 	"openSetupUnchecked": "We could not check this organization's earlier paid setup just now, so a plan cannot be started yet. Try again in a few minutes.",
+	"currencyUnconfirmed": "We could not confirm your current subscription's billing currency with Stripe just now, so nothing was started and nothing was charged. Try again in a few minutes.",
 	"createOrgBeforeCard": "Create an organization before adding a card.",
 	"noBillingAccount": "No billing account yet.",
 	"noBillingAccountSubscribeFirst": "No billing account yet — subscribe to a plan first.",

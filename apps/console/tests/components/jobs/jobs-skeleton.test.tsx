@@ -88,7 +88,8 @@ describe.each([
 		expect(drawn.querySelectorAll('[data-part="facet"]')).toHaveLength(facets);
 		// `JobsRangeControls` renders one range control: the quick range, which also takes a typed window.
 		expect(drawn.querySelectorAll('[data-part="date-range"]')).toHaveLength(1);
-		expect(drawn.querySelectorAll('[data-part="action"]')).toHaveLength(0);
+		// One action: the keyboard-help button at the toolbar's end (fidelity audit JOB-12).
+		expect(drawn.querySelectorAll('[data-part="action"]')).toHaveLength(1);
 		expect(skeleton.container.querySelector('[data-slot="page-toolbar-skeleton"]')).toBeNull();
 		skeleton.unmount();
 
@@ -96,6 +97,7 @@ describe.each([
 		const row = toolbarOf(list.container);
 		expect(row.querySelectorAll('[data-slot="filter-search"]')).toHaveLength(1);
 		expect(row.querySelectorAll('[data-slot="facet-filter"]')).toHaveLength(facets);
+		expect(list.container.querySelector('button[aria-keyshortcuts="?"]')).not.toBeNull();
 		expect(list.container.querySelector('[data-slot="page-toolbar"]')).toBeNull();
 	});
 

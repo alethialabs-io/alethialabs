@@ -22,7 +22,7 @@ import { type AttributeChange, groupDiffs, planDiff, type ResourceDiff } from "@
 import type { ApprovalDetail } from "@/lib/queries/approvals";
 import { orpc } from "@/lib/rpc/client";
 import { retryUnlessRefused } from "@/lib/rpc/refusal";
-import { ACTION_SIGN, ApprovalChanges, CountChips } from "./approval-sections";
+import { ApprovalChanges, CountChips, ResourceAddress } from "./approval-sections";
 
 /** Rows a group shows before it folds the rest behind "Show n more". */
 const GROUP_FOLD = 10;
@@ -137,25 +137,15 @@ function DiffGroup({
 /** One resource: its address and action; its attribute diff behind a disclosure. */
 function DiffRow({ diff, defaultOpen }: { diff: ResourceDiff; defaultOpen: boolean }) {
 	const t = useTranslations("approvals.plan");
-	const head = (
-		<span className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
-			<span className="min-w-0 break-all font-mono text-ui-sm text-text-primary">
-				<span aria-hidden className="mr-2 text-text-secondary">
-					{ACTION_SIGN[diff.action]}
-				</span>
-				{diff.address}
-			</span>
-			<span className="shrink-0 text-ui-sm text-text-secondary">{t(`action.${diff.action}`)}</span>
-		</span>
-	);
+	const head = <ResourceAddress address={diff.address} action={diff.action} label={t(`action.${diff.action}`)} />;
 	if (diff.attributes.length === 0) {
-		return <li className="flex items-baseline gap-2 px-3 py-2 pl-9">{head}</li>;
+		return <li className="flex items-center gap-2 px-3 py-2 pl-9">{head}</li>;
 	}
 	return (
 		<li>
 			<Collapsible defaultOpen={defaultOpen}>
-				<CollapsibleTrigger className="group flex w-full items-baseline gap-2 px-3 py-2 text-left hover:bg-surface-sunken">
-					<ChevronRight aria-hidden className="size-4 shrink-0 self-center text-text-secondary transition-transform group-data-[panel-open]:rotate-90" />
+				<CollapsibleTrigger className="group flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-surface-sunken">
+					<ChevronRight aria-hidden className="size-4 shrink-0 text-text-secondary transition-transform group-data-[panel-open]:rotate-90" />
 					{head}
 				</CollapsibleTrigger>
 				<CollapsibleContent>

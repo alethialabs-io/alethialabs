@@ -157,6 +157,18 @@ describe("UsagePanel", () => {
 		expect(screen.queryByRole("button", { name: /upgrade to pro/i })).toBeNull();
 	});
 
+	// "EUR in the EU, USD everywhere else" (ruling 2026-12-29): the estimate is the server's `Money`,
+	// in the org's billing currency, and the panel prints it as given.
+	it.each([
+		["an EU organization", money(330, "eur"), "~€3.30 overage"],
+		["a non-EU organization", money(360, "usd"), "~$3.60 overage"],
+	])("prints %s's overage estimate in its billing currency", async (_who, overageCost, shown) => {
+		reads.summary.mockResolvedValue(summary());
+		reads.org.mockResolvedValue({ ...usage, usedMinutes: 800, overageMinutes: 300, overageCost, pct: 1.6, overLimit: true });
+		renderWithReads(<UsagePanel />);
+		expect(await screen.findByText(new RegExp(shown.replace(/[$.~]/g, "\\$&")))).toBeInTheDocument();
+	});
+
 	it("is the AI card's only home, under the #ai anchor the Billing page links to (#6133)", async () => {
 		reads.summary.mockResolvedValue(summary());
 		renderWithReads(<UsagePanel />);

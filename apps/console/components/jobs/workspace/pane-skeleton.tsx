@@ -34,11 +34,11 @@ function HeadingSkeleton() {
  * that waits (approval-tab.tsx), each line a line box at the copy's own rung (`SkeletonLine`):
  *
  * - the one-sentence lede;
- * - the requester's note — the dashed box — when the request has one (`note`): a full-width box, so
+ * - the requester's note — the quoted sentence and its caption — when the request has one (`note`):
  *   drawing it for a request without one, or leaving it out for one with, moves every block under it
  *   by its height (RUBRIC B2 scored the four steps landing on the note at 0.037 against 0.02);
- * - the four steps, bordered, side by side from `sm` and two by two below it, as the `<ol>` lays them
- *   out, each three lines tall like the real one;
+ * - the four steps as ONE strip divided by hairlines, side by side from `sm` and two by two below
+ *   it, as the `<ol>` lays them out, each three lines tall like the real one;
  * - the digest's heading, its bordered box (the eight characters at their size over the full hash)
  *   and the sentence under it;
  * - who can decide: the heading and the bordered sentence-and-button box.
@@ -48,16 +48,16 @@ export function ApprovalTabSkeleton({ note = false }: { note?: boolean } = {}) {
 		<div className="space-y-5" aria-hidden data-slot="approval-tab-skeleton" data-note={note || undefined}>
 			<SkeletonLine className="text-ui-md leading-relaxed" bar="w-4/5" />
 			{note ? (
-				<div className="rounded-md border border-dashed p-4" data-part="note">
-					<SkeletonLine className="font-mono text-ui-2xs" bar="w-32" />
-					<SkeletonLine className="mt-2 text-ui-md" bar="w-3/4" />
+				<div className="space-y-1" data-part="note">
+					<SkeletonLine className="text-ui-md" bar="w-3/4" />
+					<SkeletonLine className="text-ui-xs" bar="w-64" />
 				</div>
 			) : null}
-			<div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-part="steps">
+			<div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-4" data-part="steps">
 				{[0, 1, 2, 3].map((i) => (
-					<div key={i} className="rounded-md border px-3 py-2">
+					<div key={i} className="min-w-0 bg-surface px-3 pt-2.5 pb-3">
 						<SkeletonLine className="font-mono text-ui-2xs" bar="w-14" />
-						<SkeletonLine className="mt-1 text-ui-sm" bar="w-3/4" />
+						<SkeletonLine className="mt-1.5 text-ui-md leading-snug" bar="w-3/4" />
 						<SkeletonLine className="mt-0.5 text-ui-sm" bar="w-1/2" />
 					</div>
 				))}
@@ -106,14 +106,15 @@ export function PaneSkeleton({
 } = {}) {
 	return (
 		<div aria-busy data-slot="job-pane-skeleton" data-tab={tab ?? undefined} className="flex h-full min-h-0 flex-col">
-			<div aria-hidden className="shrink-0 space-y-2.5 border-b border-border/40 px-5 pt-4 pb-3">
+			{/* The header as the pane draws it: the title line, the meta line, the tab row (job-pane.tsx). */}
+			<div aria-hidden className="shrink-0 border-b border-border/40 px-[18px] pt-3.5">
 				<div className="flex items-center gap-3">
 					<Skeleton className="size-4 shrink-0" />
-					<Skeleton className="h-4 w-56" />
+					<SkeletonLine className="min-w-0 flex-1 text-ui-lg" bar="w-56" />
 					<Skeleton className="ml-auto h-8 w-24" />
 				</div>
-				<Skeleton className="h-3 w-72" />
-				<div className="flex gap-4 pt-2" data-part="tabs">
+				<SkeletonLine className="mt-2.5 text-ui-sm" bar="w-72" />
+				<div className="mt-2 flex h-9 items-center gap-5" data-part="tabs">
 					{tabs.map((key) => (
 						<Skeleton key={key} className={`h-3.5 ${TAB_WIDTH[key]}`} />
 					))}

@@ -1,38 +1,49 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// lib/billing/sheet-currency.ts: the currency a purchase sheet prices its plan in. A Bulgarian consumer
-// upgrading to Pro read "Pro $20 / seat / mo" on every step of the sheet — including the payment step,
-// whose order summary said €18.00 + VAT = €21.60 — and was offered a USD/EUR toggle the server ignores
-// for them (`pinnedSaleCurrency`, #8378).
+// lib/billing/sheet-currency.ts: the currency a purchase sheet prices its plan in. The server decides
+// it from the declared billing country (EUR in the EU/EEA, USD elsewhere — founder ruling 2026-12-29);
+// the sheet predicts the same answer, so the summary is in the currency the buyer is charged in, and
+// there is no toggle.
 
 import { describe, expect, it } from "vitest";
-import { offersCurrencyChoice, sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
+import { sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
 
 const BG_CONSUMER = { capacity: "consumer", billingCountry: "BG" };
 const DE_BUSINESS = { capacity: "organization", billingCountry: "DE" };
 const US_CONSUMER = { capacity: "consumer", billingCountry: "US" };
 
 describe("sheetCurrency", () => {
-	it("before anything is known: the request's default, else USD", () => {
+	it("before anything is known: the server's answer for the org, else USD", () => {
 		expect(sheetCurrency({ intent: null, buyer: null, requestCurrency: "eur" })).toBe("eur");
 		expect(sheetCurrency({ intent: null, buyer: null, requestCurrency: null })).toBe("usd");
 	});
 
-	it("an EU consumer, declared or still declaring, is priced in EUR whatever the request's default", () => {
+	it("a declared or typed EU/EEA country is priced in EUR, consumer or business", () => {
 		expect(sheetCurrency({ intent: null, buyer: BG_CONSUMER, requestCurrency: "usd" })).toBe("eur");
-		expect(sheetCurrency({ intent: null, buyer: { capacity: "consumer", billingCountry: " bg " }, requestCurrency: null })).toBe("eur");
+		expect(sheetCurrency({ intent: null, buyer: DE_BUSINESS, requestCurrency: "usd" })).toBe("eur");
+		expect(sheetCurrency({ intent: null, buyer: { capacity: undefined, billingCountry: " no " }, requestCurrency: null })).toBe("eur");
 	});
 
-	it("any other buyer keeps the request's default", () => {
-		expect(sheetCurrency({ intent: null, buyer: DE_BUSINESS, requestCurrency: "usd" })).toBe("usd");
-		expect(sheetCurrency({ intent: null, buyer: US_CONSUMER, requestCurrency: "usd" })).toBe("usd");
-		expect(sheetCurrency({ intent: null, buyer: { capacity: undefined, billingCountry: "BG" }, requestCurrency: "usd" })).toBe("usd");
+	it("a declared country outside the EU/EEA is priced in USD, whatever the request's country", () => {
+		expect(sheetCurrency({ intent: null, buyer: US_CONSUMER, requestCurrency: "eur" })).toBe("usd");
+		expect(sheetCurrency({ intent: null, buyer: { capacity: "organization", billingCountry: "CH" }, requestCurrency: "eur" })).toBe("usd");
+		expect(sheetCurrency({ intent: null, buyer: { capacity: "organization", billingCountry: "GB" }, requestCurrency: "eur" })).toBe("usd");
+	});
+
+	it("an empty or partial country keeps the server's answer", () => {
+		expect(sheetCurrency({ intent: null, buyer: { capacity: "consumer", billingCountry: "" }, requestCurrency: "eur" })).toBe("eur");
+		expect(sheetCurrency({ intent: null, buyer: { capacity: "consumer", billingCountry: "D" }, requestCurrency: "usd" })).toBe("usd");
+	});
+
+	it("a live subscription's currency (locked) is kept whatever country is typed", () => {
+		expect(
+			sheetCurrency({ intent: null, buyer: DE_BUSINESS, requestCurrency: "usd", requestCurrencyLocked: true }),
+		).toBe("usd");
 	});
 
 	it("once the intent exists, its currency is the answer", () => {
-		const intent = { currency: "usd" as const, currencyPinned: false };
-		expect(sheetCurrency({ intent, buyer: BG_CONSUMER, requestCurrency: "eur" })).toBe("usd");
+		expect(sheetCurrency({ intent: { currency: "usd" }, buyer: BG_CONSUMER, requestCurrency: "eur" })).toBe("usd");
 	});
 });
 
@@ -51,22 +62,5 @@ describe("showsConsumerPrice", () => {
 	it("not to a declared business, nor to a buyer outside the EU", () => {
 		expect(showsConsumerPrice(DE_BUSINESS, "eur")).toBe(false);
 		expect(showsConsumerPrice({ capacity: undefined, billingCountry: "US" }, "eur")).toBe(false);
-	});
-});
-
-describe("offersCurrencyChoice", () => {
-	it("not when the intent says the server pinned the currency", () => {
-		expect(offersCurrencyChoice({ currency: "eur", currencyPinned: true }, BG_CONSUMER)).toBe(false);
-	});
-
-	it("when the intent says it did not — Stripe Tax off, or a business", () => {
-		expect(offersCurrencyChoice({ currency: "eur", currencyPinned: false }, BG_CONSUMER)).toBe(true);
-		expect(offersCurrencyChoice({ currency: "usd", currencyPinned: false }, DE_BUSINESS)).toBe(true);
-	});
-
-	it("before the intent, the declaration predicts it: not for an EU consumer", () => {
-		expect(offersCurrencyChoice(null, BG_CONSUMER)).toBe(false);
-		expect(offersCurrencyChoice(null, DE_BUSINESS)).toBe(true);
-		expect(offersCurrencyChoice(null, null)).toBe(true);
 	});
 });

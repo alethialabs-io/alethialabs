@@ -3,12 +3,12 @@
 
 // The Upgrade to Pro sheet, as a Bulgarian individual saw it in a real test purchase: the charge was
 // right (EUR, €18.00 + VAT 20% €3.60 = €21.60), and the sheet around it said otherwise.
-//   · The plan summary read "Pro $20 / seat / mo" on every step, and "What's included" said "$20/mo"
-//     of usage credit beside an order summary saying "Included credit €18.00".
-//   · The payment step offered a USD/EUR toggle the server ignores for an EU consumer (#8378).
+//   · The plan summary read "Pro $20 / seat / mo" on every step, beside an order summary in euros.
 //   · The address step suggested "Acme GmbH, 123 Main St, Berlin 10115" to a Bulgarian individual.
-// The price label itself is useLivePlanPrice's (stubbed here per currency); what is under test is
-// that the sheet asks for the buyer's currency and shows the consumer price beside it.
+// Since the ruling of 2026-12-29 the currency follows the declared billing country — EUR in the EU/EEA,
+// USD elsewhere — with no toggle, and Pro states included minutes and the price of an extra minute,
+// never a usage credit. The price label itself is useLivePlanPrice's (stubbed here per currency);
+// what is under test is that the sheet prices in the country's currency.
 
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -22,7 +22,7 @@ vi.mock("@/app/server/actions/checkout", () => ({
 }));
 
 const { salesOpen, declarePayer, payerConversionStatus, createSubscriptionIntent } = vi.hoisted(() => ({
-	salesOpen: vi.fn<() => Promise<{ open: boolean; currency: "usd" | "eur" }>>(),
+	salesOpen: vi.fn<() => Promise<{ open: boolean; currency: "usd" | "eur"; currencyLocked: boolean }>>(),
 	declarePayer: vi.fn(),
 	payerConversionStatus: vi.fn(),
 	createSubscriptionIntent: vi.fn(),
@@ -59,7 +59,6 @@ vi.mock("@/components/billing/billing-checkout-form", () => ({
 vi.mock("@/components/billing/stripe-elements", () => ({
 	StripeElementsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("@/components/billing/currency-toggle", () => ({ CurrencyToggle: () => <p>currency toggle</p> }));
 vi.mock("@/lib/billing/use-live-plan-price", () => ({
 	useLivePlanPrice: (_plan: string, currency: string) =>
 		currency === "eur"
@@ -104,62 +103,60 @@ async function declareBulgarianIndividual(user: ReturnType<typeof userEvent.setu
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	salesOpen.mockResolvedValue({ open: true, currency: "usd" });
+	salesOpen.mockResolvedValue({ open: true, currency: "usd", currencyLocked: false });
 	declarePayer.mockResolvedValue(undefined);
 	payerConversionStatus.mockResolvedValue({ allowed: true });
 });
 
 describe("UpgradeOrgSheet — the buyer's currency", () => {
-	it("prices the plan in EUR, with the VAT-inclusive price, as soon as an EU consumer is declared", async () => {
+	it("prices the plan in EUR, with the VAT-inclusive price, as soon as an EU country is chosen", async () => {
 		const user = userEvent.setup();
 		renderOpen();
 
-		// Undeclared, on a USD request: the request's currency, and no consumer line in dollars.
+		// Undeclared, on a USD answer: dollars, the extra-minute rate in dollars, no consumer line.
 		expect(await screen.findByText("$20 / seat / mo")).toBeInTheDocument();
-		expect(screen.getByText("$20/mo toward metered runner-minutes")).toBeInTheDocument();
+		expect(screen.getByText("$0.012 per minute beyond the included minutes")).toBeInTheDocument();
+		expect(screen.getByText("500 managed build-minutes / month")).toBeInTheDocument();
 		expect(screen.queryByText(/incl\. 20% VAT/)).toBeNull();
+		// "Included minutes, no credit" (ruling 2026-12-29).
+		expect(screen.queryByText(/usage credit|toward metered/i)).toBeNull();
 
 		await user.click(await screen.findByRole("radio", { name: /An individual/ }));
 		await user.selectOptions(screen.getByRole("combobox", { name: "Billing country" }), "BG");
 
 		expect(await screen.findByText("€18 / seat / mo")).toBeInTheDocument();
 		expect(screen.getByText("€21.60 incl. 20% VAT for EU consumers")).toBeInTheDocument();
-		expect(screen.getByText("€18/mo toward metered runner-minutes")).toBeInTheDocument();
+		// The rate line on the same basis as the plan line beside it: the net rate, then with VAT.
+		expect(
+			screen.getByText("€0.011 per minute beyond the included minutes (€0.0132 incl. VAT for EU consumers)"),
+		).toBeInTheDocument();
 		expect(screen.queryByText("$20 / seat / mo")).toBeNull();
 	});
 
-	it("starts in EUR when the request's own currency is EUR", async () => {
-		salesOpen.mockResolvedValue({ open: true, currency: "eur" });
+	it("starts in EUR when the server's answer for the org is EUR", async () => {
+		salesOpen.mockResolvedValue({ open: true, currency: "eur", currencyLocked: false });
 		renderOpen();
 		expect(await screen.findByText("€18 / seat / mo")).toBeInTheDocument();
 	});
 
-	it("offers no USD/EUR toggle when the server pinned the buyer to EUR, and keeps the summary in EUR", async () => {
-		createSubscriptionIntent.mockResolvedValue({
-			clientSecret: "cs_1",
-			subscriptionId: "sub_1",
-			currency: "eur",
-			currencyPinned: true,
-			quote: null,
-		});
+	it("moves to USD when a country outside the EU is chosen, whatever the server's first answer", async () => {
+		salesOpen.mockResolvedValue({ open: true, currency: "eur", currencyLocked: false });
 		const user = userEvent.setup();
 		renderOpen();
+		expect(await screen.findByText("€18 / seat / mo")).toBeInTheDocument();
 
-		await declareBulgarianIndividual(user);
-		await user.click(screen.getByRole("button", { name: /Continue to payment/ }));
+		await user.click(await screen.findByRole("radio", { name: /An individual/ }));
+		await user.selectOptions(screen.getByRole("combobox", { name: "Billing country" }), "US");
 
-		expect(await screen.findByText("card form in eur")).toBeInTheDocument();
-		expect(screen.queryByText("currency toggle")).toBeNull();
-		expect(screen.getByText("€18 / seat / mo")).toBeInTheDocument();
-		expect(screen.getByText("€21.60 incl. 20% VAT for EU consumers")).toBeInTheDocument();
+		expect(await screen.findByText("$20 / seat / mo")).toBeInTheDocument();
+		expect(screen.getByText("$0.012 per minute beyond the included minutes")).toBeInTheDocument();
 	});
 
-	it("offers the toggle when the server did not pin the currency", async () => {
+	it("offers no currency choice anywhere, and keeps the summary in the intent's currency", async () => {
 		createSubscriptionIntent.mockResolvedValue({
 			clientSecret: "cs_1",
 			subscriptionId: "sub_1",
 			currency: "eur",
-			currencyPinned: false,
 			quote: null,
 		});
 		const user = userEvent.setup();
@@ -169,7 +166,12 @@ describe("UpgradeOrgSheet — the buyer's currency", () => {
 		await user.click(screen.getByRole("button", { name: /Continue to payment/ }));
 
 		expect(await screen.findByText("card form in eur")).toBeInTheDocument();
-		expect(screen.getByText("currency toggle")).toBeInTheDocument();
+		expect(screen.queryByText("Billing currency")).toBeNull();
+		expect(screen.queryByRole("button", { name: "USD" })).toBeNull();
+		expect(screen.getByText("€18 / seat / mo")).toBeInTheDocument();
+		expect(screen.getByText("€21.60 incl. 20% VAT for EU consumers")).toBeInTheDocument();
+		// The browser never names a currency: the server decides it.
+		expect(createSubscriptionIntent.mock.calls[0]?.[1]).not.toHaveProperty("currency");
 	});
 });
 

@@ -11,9 +11,6 @@
 		"renewsMonthly": "Then {total} per month, VAT included, until you cancel."
 	},
 	"card": {
-		"includedCredit": "Included credit",
-		"includedCreditHelp": "What is included credit?",
-		"includedCreditTooltip": "A monthly usage credit applied toward metered resources (runner-minutes & AI) before any overage.",
 		"cardInformation": "Card information",
 		"authorize": "You authorize Alethia to charge your card for this and future payments per the terms below.",
 		"fullName": "Full name",
@@ -118,9 +115,6 @@
 		"pay": "Pay",
 		"processing": "Processing…",
 		"cardNotSaved": "Your card couldn't be saved."
-	},
-	"currency": {
-		"label": "Billing currency"
 	},
 	"purchase": {
 		"close": "Close",

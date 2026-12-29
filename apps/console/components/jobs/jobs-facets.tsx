@@ -11,7 +11,6 @@
 import type { ListToolbarFacet } from "@repo/ui/list-toolbar";
 import { QuickRangeFilter } from "@repo/ui/quick-range-filter";
 import { type DateRange, RANGE_PRESETS } from "@repo/ui/range";
-import { Activity, Boxes, Layers, Users, Wrench } from "lucide-react";
 import type { JobsFilters } from "@/components/jobs/jobs-query";
 import { JOB_TYPES } from "@/lib/jobs/format";
 import type { FacetOption } from "@/lib/queries/facets";
@@ -80,7 +79,6 @@ export function jobsToolbarFacets({
 	const typeLabel = (value: string) => jobTypeLabel(t, value);
 	const author: ListToolbarFacet = {
 		label: t("facets.author"),
-		icon: Users,
 		options: facetOptions(facets?.authors, (o) => authorLabel(o.value)),
 		value: filters.authors,
 		onChange: (next) => set("authors", next),
@@ -88,7 +86,6 @@ export function jobsToolbarFacets({
 	};
 	const environment: ListToolbarFacet = {
 		label: t("facets.environment"),
-		icon: Layers,
 		options: facetOptions(facets?.envs),
 		value: filters.envs,
 		onChange: (next) => set("envs", next),
@@ -96,7 +93,6 @@ export function jobsToolbarFacets({
 	};
 	const project: ListToolbarFacet = {
 		label: t("facets.project"),
-		icon: Boxes,
 		options: facetOptions(facets?.projects),
 		value: filters.projects,
 		onChange: (next) => set("projects", next),
@@ -104,7 +100,6 @@ export function jobsToolbarFacets({
 	};
 	const status: ListToolbarFacet = {
 		label: t("facets.status"),
-		icon: Activity,
 		options: facetOptions(facets?.statuses, (o) => statusLabel(o.value)),
 		value: filters.statuses,
 		onChange: (next) => set("statuses", next),
@@ -112,7 +107,6 @@ export function jobsToolbarFacets({
 	};
 	const type: ListToolbarFacet = {
 		label: t("facets.type"),
-		icon: Wrench,
 		options: facetOptions(facets?.types, (o) => typeLabel(o.value)),
 		value: filters.types,
 		onChange: (next) => set("types", next),

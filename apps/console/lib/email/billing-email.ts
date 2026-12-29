@@ -12,7 +12,7 @@
 import type { InvoiceDocument } from "@alethia/billing-api";
 import type Stripe from "stripe";
 import { type DateLocale, formatDate, formatMoney } from "@repo/format";
-import { planMeta } from "@repo/plan-catalog";
+import { asSupportedCurrency, checkoutFeaturesIn, planMeta, type SupportedCurrency } from "@repo/plan-catalog";
 import type { ConsumerLocale } from "@repo/legal/commerce";
 import { getEmailConfig } from "@repo/email/config";
 import type { EmailAttachment } from "@repo/email/send";
@@ -460,13 +460,19 @@ export async function sendPlanWelcomeEmailForOrg(args: {
 	plan: BillingPlan | null;
 	isTrial: boolean;
 	to?: string | null;
+	/**
+	 * The currency the plan bills in, so the extra-minute rate is stated in it: the subscription's on
+	 * the Stripe path, the declared billing country's on the off-Stripe one (lib/platform/provision.ts).
+	 * USD when absent.
+	 */
+	currency?: SupportedCurrency | null;
 }): Promise<void> {
 	const to = args.to ?? (await ownerEmail(args.orgId));
 	if (!to) return;
 	const meta = planMeta(args.plan ?? "pro");
 	const isTrial = args.isTrial;
 	const features: FeatureRow[] = meta.checkoutFeatures?.length
-		? meta.checkoutFeatures.map((f) => ({ title: f.title, detail: f.detail }))
+		? checkoutFeaturesIn(meta, args.currency ?? "usd").map((f) => ({ title: f.title, detail: f.detail }))
 		: meta.highlights.map((h) => ({ title: h }));
 	const config = getEmailConfig();
 	await sendGuardedEmail({
@@ -492,6 +498,7 @@ export async function sendPlanWelcomeEmail(sub: Stripe.Subscription): Promise<vo
 		plan: planFromSubscription(sub, emailPlanItem(sub)?.price.id),
 		isTrial: sub.status === "trialing",
 		to: await recipient(sub.customer),
+		currency: asSupportedCurrency(sub.currency.toLowerCase()),
 	});
 }
 

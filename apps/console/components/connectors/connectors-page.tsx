@@ -25,7 +25,7 @@ import { ListToolbar } from "@repo/ui/list-toolbar";
 import { RegionError } from "@repo/ui/region-error";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
-import { CircleAlert, Plus } from "lucide-react";
+import { Circle, CircleAlert, Layers, Plus } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -266,7 +266,8 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 	const agents = useQuery(
 		orpc.agents.connected.queryOptions({ input: undefined, enabled: agentGrantId !== null || agentDisconnectId !== null }),
 	);
-	const projects = useQuery(orpc.workspace.projects.queryOptions({ enabled: agentGrantId !== null }));
+	// An agent's projects, and each cloud account's "Used by" in its manage window.
+	const projects = useQuery(orpc.workspace.projects.queryOptions({ enabled: connectorParam !== null }));
 	const agentDisconnecting = agents.data?.connected.find((g) => g.grantId === agentDisconnectId) ?? null;
 	const disconnectAgentMutation = useActionMutation(disconnectAgent, {
 		invalidates: [orpc.agents.connected.key(), orpc.connectors.key()],
@@ -576,6 +577,7 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 								facets={[
 									{
 										label: t("facets.kind"),
+										icon: Layers,
 										options: (list.facets?.kind ?? []).map((o) => ({
 											value: o.value,
 											label: kindLabel(t, o.value),
@@ -586,6 +588,7 @@ export function ConnectorsPage({ orgSlug }: { orgSlug: string }) {
 									},
 									{
 										label: t("facets.state"),
+										icon: Circle,
 										options: (list.facets?.state ?? []).map((o) => ({
 											value: o.value,
 											label: healthLabel(t, o.value),

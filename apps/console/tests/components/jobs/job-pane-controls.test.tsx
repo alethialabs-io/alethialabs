@@ -171,7 +171,10 @@ describe("a control the reader may not use is disabled with its reason", () => {
 			[job({ job_type: "DEPLOY", status: "PROCESSING" }), "Cancel"],
 		] as const) {
 			const { unmount } = renderPage({ data });
-			const control = screen.getByRole("button", { name });
+			// A failed job's verdict repeats Re-plan beside Go to line N (the approved mockup's `.verdict2`);
+			// the header's is the first in the document.
+			const [control] = screen.getAllByRole("button", { name });
+			if (!control) throw new Error(`no ${name} button`);
 			expect(control).toBeEnabled();
 			expect(control).not.toHaveAccessibleDescription();
 			unmount();

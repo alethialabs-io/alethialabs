@@ -65,7 +65,6 @@ vi.mock("@/components/billing/billing-checkout-form", () => ({
 vi.mock("@/components/billing/stripe-elements", () => ({
 	StripeElementsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("@/components/billing/currency-toggle", () => ({ CurrencyToggle: () => null }));
 vi.mock("@/lib/billing/use-live-plan-price", () => ({
 	useLivePlanPrice: () => ({ unitAmount: null, label: "$20" }),
 }));
