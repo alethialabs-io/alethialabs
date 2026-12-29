@@ -54,5 +54,17 @@ export function useAlertsOverlay() {
 		},
 		[params, pathname, router],
 	);
-	return { get: (key: OverlayKey) => params.get(key), go };
+	/**
+	 * Opens a layer from the page itself (the routing map, the list): a new stack, so a key some
+	 * earlier layer left behind (`?open=` beside `&rule=`, fidelity re-audit) does not ride along.
+	 */
+	const start = useCallback(
+		(patch: OverlayPatch) => {
+			const cleared: OverlayPatch = {};
+			for (const key of OVERLAY_KEYS) cleared[key] = null;
+			go({ ...cleared, ...patch });
+		},
+		[go],
+	);
+	return { get: (key: OverlayKey) => params.get(key), go, start };
 }

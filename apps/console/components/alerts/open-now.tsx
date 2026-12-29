@@ -17,7 +17,7 @@
 // - Nothing sits there for nothing: no count, no banner; the aside appears only when there are open
 //   alerts, and the bulk bar only while something is selected.
 
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@repo/ui/collapsible";
@@ -34,7 +34,7 @@ import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
-import { Bell, Check, ChevronRight, Clock, FolderGit2, Radio, Siren } from "lucide-react";
+import { Bell, Check, ChevronRight, Clock, FolderGit2, Keyboard, Radio, Siren } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
@@ -44,7 +44,8 @@ import { DEFAULT_OPEN_FILTERS, normalizeOpenQuery, OPEN_URL_PARAMS, SEARCH_DEBOU
 import { SEVERITY_TIER } from "@/components/alerts/severity";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
-import { resolvedReasonKey } from "@/components/alerts/alerts-labels";
+import { resolvedReasonKey, titleDetail, useAlertAge, useAlertSubjectText, useTimelineWhen } from "@/components/alerts/alerts-labels";
+import { ChannelIcon } from "@/components/alerts/channel-icon";
 import { MAP_SIGNALS } from "@/lib/alerts/map-catalogue";
 import { ListFooter } from "@/components/list/list-footer";
 import { DESTINATION_FAILING_KEY } from "@/lib/alerts/signals";
@@ -77,6 +78,7 @@ export function OpenNow({
 	watching: number | null;
 }) {
 	const rel = useRelativeTime();
+	const headlineOf = useAlertHeadline();
 	const t = useTranslations("alerts.open");
 	const locale = dateLocaleFor(useLocale());
 	const tm = useTranslations("alerts.map");
@@ -131,7 +133,7 @@ export function OpenNow({
 		subject: (v) => `alerts-snooze:${v.ids.join(",")}`,
 		outcome: {
 			on: "undoable",
-			say: (r, v) => t("snoozed", { n: r.changed.length, until: formatDate(v.until, "datetime", undefined, locale) }),
+			say: (r, v) => t("snoozed", { n: r.changed.length, until: formatRecentDate(v.until, "datetime", undefined, undefined, locale) }),
 			undo: (r) => undo(() => reopenAlerts({ ids: r.changed })),
 		},
 	});
@@ -216,7 +218,7 @@ export function OpenNow({
 
 	return (
 		<section id="open" aria-labelledby="alerts-open-now" className="scroll-mt-4 space-y-3">
-			<SectionHeading id="alerts-open-now" title={t("title")} description={aside} />
+			{/* Toolbar first, then the heading with its aside on the same line (alerts final design §1). */}
 			{showToolbar && (
 				<ListToolbar
 					search={{
@@ -257,8 +259,25 @@ export function OpenNow({
 						},
 					]}
 					reset={{ count: countActiveFilters(filters, DEFAULT_OPEN_FILTERS), onReset: resetFilters }}
+					actions={
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label={t("keyboardHelp")}
+							title={t("keyboardHelp")}
+							onClick={() => overlay.go({ keys: "1" })}
+						>
+							<Keyboard aria-hidden />
+						</Button>
+					}
 				/>
 			)}
+			<SectionHeading
+				id="alerts-open-now"
+				title={t("title")}
+				actions={aside ? <p className="text-ui-sm text-text-secondary">{aside}</p> : undefined}
+				className="items-baseline"
+			/>
 			{open.isPending ? (
 				<div className="space-y-2" aria-busy="true">
 					<Skeleton className="h-14 w-full" />
@@ -306,6 +325,7 @@ export function OpenNow({
 							focused={focus === i}
 							previewing={previewId === a.id}
 							selected={selected.has(a.id)}
+							selecting={chosen.length > 0}
 							canRespond={canRespond}
 							onFocus={() => setFocus(i)}
 							onOpen={() => setPreviewId(previewId === a.id ? null : a.id)}
@@ -319,7 +339,9 @@ export function OpenNow({
 					))}
 				</div>
 			)}
-			{rows.length > 0 && <ListFooter list={open} />}
+			{/* The open list is bounded and has no end line (alerts final design §1): the footer is drawn only
+			    while it has something to do — a further page to reach, or one that failed. */}
+			{rows.length > 0 && (open.hasMore || open.loadMoreFailed) && <ListFooter list={open} />}
 
 			{canRespond && chosen.length > 0 && (
 				<div
@@ -370,7 +392,10 @@ export function OpenNow({
 									{resolved.rows.map((a) => (
 										<li key={a.id} data-list-item className="flex items-center gap-3 px-3 py-2 text-ui-sm">
 											<StatusBadge status={a.severity} tier={SEVERITY_TIER[a.severity]} showLabel={false} />
-											<span className="font-medium">{a.title}</span>
+											<span className="font-medium">{headlineOf(a).name}</span>
+											{headlineOf(a).detail ? (
+												<span className="truncate text-text-secondary">{headlineOf(a).detail}</span>
+											) : null}
 											<Where alert={a} />
 											<span className="ml-auto text-muted-foreground">
 												{t(`resolvedReason.${resolvedReasonKey(a.resolvedReason)}`)}
@@ -401,11 +426,36 @@ export function resolvableByHand(alert: OpenAlertRow): boolean {
 	return alert.signal !== DESTINATION_FAILING_KEY;
 }
 
-/** "project / environment", or "Alerting" for an alert about alerting itself. */
+/** "project / environment" in mono, the project in the primary ink, or "Alerting" for an alert about alerting itself. */
 function Where({ alert }: { alert: OpenAlertRow }) {
 	const t = useTranslations("alerts.open");
-	const where = [alert.projectName, alert.environmentName].filter(Boolean).join(" / ");
-	return <span className="truncate text-muted-foreground">{where || t("aboutAlerting")}</span>;
+	if (!alert.projectName) return <span className="truncate text-text-secondary">{t("aboutAlerting")}</span>;
+	return (
+		<span data-slot="alert-where" className="truncate font-mono text-ui-xs text-text-secondary">
+			<span className="text-text-primary">{alert.projectName}</span>
+			{alert.environmentName ? ` / ${alert.environmentName}` : ""}
+		</span>
+	);
+}
+
+/**
+ * An alert's name and its detail (alerts final design row: "**Deploy failed**  Job 7f3c1e2a"): the
+ * signal's catalogue name, then what it is about. An alert whose signal has no structured detail
+ * shows what its own title adds (`titleDetail`), never the name or the where line again.
+ */
+export function useAlertHeadline(): (a: OpenAlertRow) => { name: string; detail: string | null } {
+	const tm = useTranslations("alerts.map");
+	const subjectText = useAlertSubjectText();
+	return (a) => {
+		const sig = MAP_SIGNALS.find((m) => m.key === a.signal);
+		const name = sig ? tm(`signal.${sig.id}`) : a.title;
+		const subject = subjectText(a.subject);
+		const where = a.projectName ? (a.environmentName ? `${a.projectName} / ${a.environmentName}` : a.projectName) : null;
+		// The structured subject ("Job 7f3c1e2a") when the alert carries one; otherwise what its own
+		// title adds, never the name or the where line again.
+		const detail = subject ?? (sig ? titleDetail(a.title, name, where) : null);
+		return { name, detail };
+	};
 }
 
 /** One row of the list, with its hover actions and, when previewing, its preview. */
@@ -416,6 +466,7 @@ function OpenAlertItem({
 	focused,
 	previewing,
 	selected,
+	selecting,
 	canRespond,
 	onFocus,
 	onOpen,
@@ -436,6 +487,8 @@ function OpenAlertItem({
 	/** Opens the keyboard shortcut list (`?keys=1`). */
 	onShortcuts: () => void;
 	selected: boolean;
+	/** Whether any row is selected: then every checkbox shows. */
+	selecting: boolean;
 	canRespond: boolean;
 	onFocus: () => void;
 	onOpen: () => void;
@@ -445,14 +498,18 @@ function OpenAlertItem({
 	onResolve: () => void;
 }) {
 	const rel = useRelativeTime();
+	const age = useAlertAge();
+	// A snooze's end is a clock time: UTC until hydration, then the reader's zone (useTimelineWhen),
+	// so the server's HTML and the first client render agree (fidelity re-audit, ALR snoozed row).
+	const when = useTimelineWhen();
 	const t = useTranslations("alerts.open");
-	const locale = dateLocaleFor(useLocale());
+	const headline = useAlertHeadline()(a);
 	const resolvable = resolvableByHand(a);
 	const state =
 		a.status === "acknowledged"
 			? t("stateAcknowledged", { who: a.acknowledgedBy ?? t("someone"), when: rel(a.acknowledgedAt) })
 			: a.status === "snoozed"
-				? t("stateSnoozed", { until: formatDate(a.snoozedUntil, "datetime", undefined, locale) })
+				? t("stateSnoozed", { until: when(a.snoozedUntil) })
 				: a.events > 1
 					? t("stateRepeats", { n: a.events, since: rel(a.firstAt) })
 					: null;
@@ -472,8 +529,17 @@ function OpenAlertItem({
 			>
 				{canRespond && (
 					// The checkbox stops the row's click, so ticking it does not also open the preview.
-					<span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} className="pt-0.5">
-						<Checkbox checked={selected} onCheckedChange={onToggle} aria-label={t("select", { title: a.title })} />
+					// Hidden until the row is hovered or focused, or something is selected (alerts final design
+					// `.selb`): at rest a row is its severity dot, never a box beside it.
+					<span
+						onClick={(e) => e.stopPropagation()}
+						onKeyDown={(e) => e.stopPropagation()}
+						className={cn(
+							"pt-0.5 transition-opacity",
+							selecting ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+						)}
+					>
+						<Checkbox checked={selected} onCheckedChange={onToggle} aria-label={t("select", { title: headline.name })} />
 					</span>
 				)}
 				<div className="min-w-0 flex-1 space-y-1">
@@ -484,18 +550,24 @@ function OpenAlertItem({
 							showLabel={false}
 							aria-label={t(`severity.${a.severity}`)}
 						/>
-						<span className="font-medium">{a.title}</span>
+						<span className="flex min-w-0 items-baseline gap-2">
+							<span className="shrink-0 font-medium text-text-primary">{headline.name}</span>
+							{headline.detail && <span className="truncate text-text-secondary">{headline.detail}</span>}
+						</span>
 					</div>
-					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-sm">
+					<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-xs text-text-secondary">
 						<Where alert={a} />
-						{a.told.length > 0 && <span className="text-muted-foreground">·</span>}
 						{a.told.map((d) => (
-							<span key={d.channelId} className="text-muted-foreground">
-								{d.name}
-								{d.outcome === "failed" && <span className="text-foreground"> {t("missed")}</span>}
+							// Each destination told, by its mark; "missed" in place when it was given up on.
+							<span key={d.channelId} className="inline-flex items-center gap-1" title={d.name}>
+								<ChannelIcon type={d.type} size={12} active={d.outcome !== "failed"} />
+								<span>
+									{d.name}
+									{d.outcome === "failed" && <span className="text-text-primary"> {t("missed")}</span>}
+								</span>
 							</span>
 						))}
-						{state && <span className="text-muted-foreground">· {state}</span>}
+						{state && <span>· {state}</span>}
 					</div>
 				</div>
 				{canRespond && !previewing && (
@@ -518,8 +590,11 @@ function OpenAlertItem({
 						)}
 					</span>
 				)}
-				<span className="w-20 shrink-0 text-right text-ui-sm text-muted-foreground">
-					{rel(a.lastAt)}
+				<span className="shrink-0 whitespace-nowrap pt-0.5 text-right font-mono text-ui-xs tabular-nums text-text-secondary">
+					{/* How long it has been open (alerts final design), from when it opened, not its latest
+					    grouped event: an 18-hour-old drift that repeated 46 minutes ago reads "18h", not
+					    "46 min" (fidelity re-audit). The repeats are said in the state line. */}
+					{age(a.firstAt)}
 				</span>
 			</div>
 			{previewing && (
@@ -587,7 +662,7 @@ export function SnoozeMenu({ onSnooze, iconOnly = false }: { onSnooze: (until: D
 				{choices.map((c) => (
 					<DropdownMenuItem key={c.id} onSelect={() => onSnooze(c.until)}>
 						<span>{t(`snoozeFor.${c.id}`)}</span>
-						<span className="ml-auto pl-4 text-muted-foreground">{formatDate(c.until, "datetime", undefined, locale)}</span>
+						<span className="ml-auto pl-4 text-muted-foreground">{formatRecentDate(c.until, "datetime", undefined, undefined, locale)}</span>
 					</DropdownMenuItem>
 				))}
 				<p className="max-w-64 px-2 py-1.5 text-ui-xs text-muted-foreground">{t("snoozeNote")}</p>

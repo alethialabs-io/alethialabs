@@ -96,6 +96,8 @@ export type CloudAccount = {
 	scope?: CredentialScope;
 	/** When the account was connected (ISO 8601). */
 	createdAt?: string;
+	/** When Alethia last verified the account (`last_tested_at`), whether that passed or failed. */
+	testedAt?: string;
 };
 
 /** The connect-form values a keyless account was set up with (see `CloudAccount.setup`). */
