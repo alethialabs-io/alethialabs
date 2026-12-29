@@ -311,8 +311,9 @@ describeIfDb("queryOrgEvidence (org evidence roll-up)", () => {
 		expect(env1?.applied?.jobId).toBe(APPLIED_JOB_ID);
 		expect(env1?.applied?.appliedAt).toBe("2026-12-01T10:07:00.000Z");
 		expect(env1?.applied?.receipt.algorithm).toBe("ed25519");
-		// The approver id names no user here, so the approval is recorded without a name.
-		expect(env1?.applied?.approval).toEqual({ approvedBy: null, decidedAt: "2026-12-01T09:00:00.000Z" });
+		// The approver and requester ids name no user here, and the agent client is not registered, so the
+		// approval is recorded without names: asked through an agent, by no one the console can name.
+		expect(env1?.applied?.approval).toEqual({ approvedBy: null, decidedAt: "2026-12-01T09:00:00.000Z", requestedBy: null, via: "agent", client: null });
 		expect(env2?.applied).toBeNull();
 	});
 

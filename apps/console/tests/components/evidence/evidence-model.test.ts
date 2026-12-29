@@ -278,22 +278,24 @@ describe("chain-model — what the chain draws", () => {
 		expect(approved?.kind === "approved" && approved.by).toBe("Grace");
 	});
 
-	it("a newer plan that passed does not replace the apply in force: the chain is the apply's, with no approval step when none was recorded", () => {
+	it("a newer plan that passed does not replace the apply in force: the chain is the apply's, and each link without data says so", () => {
 		const before = report("pass");
 		const m = chainModel(row({ verify: verify(report("pass")), applied: applied(receipt(before)) }), NOW);
 		expect(m.truth).toBe("appliedSigned");
 		expect(m.truthAt).toBe("2026-12-01T10:07:00.000Z");
-		expect(m.steps.map((s) => s.kind)).toEqual(["planned", "checkedBefore", "applied"]);
+		// No approval recorded reads "No approval needed"; a receipt with no post-apply report and an
+		// environment never drift-checked each draw their link as a ghost that says it (EVI-3).
+		expect(m.steps.map((s) => s.kind)).toEqual(["planned", "checkedBefore", "noApproval", "applied", "afterNotRecorded", "neverChecked"]);
 	});
 
-	it("an applied, signed deploy that kept matching: five steps, signed truth, no action", () => {
+	it("an applied, signed deploy that kept matching: all six links, signed truth, no action", () => {
 		const before = report("pass", [["OIDC-001", "not_evaluable"]]);
 		const after = report("pass", [["OIDC-001", "pass"]]);
 		const m = chainModel(row({ verify: verify(before, receipt(before, after)), drift: inSync }), NOW);
 		expect(m.truth).toBe("appliedSigned");
 		expect(m.primary).toBeNull();
-		expect(m.steps.map((s) => s.kind)).toEqual(["planned", "checkedBefore", "applied", "checkedAfter", "keptChecking"]);
-		const checkedAfter = m.steps[3];
+		expect(m.steps.map((s) => s.kind)).toEqual(["planned", "checkedBefore", "noApproval", "applied", "checkedAfter", "keptChecking"]);
+		const checkedAfter = m.steps[4];
 		expect(checkedAfter?.kind === "checkedAfter" && checkedAfter.rejudged).toEqual(["OIDC-001"]);
 	});
 

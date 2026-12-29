@@ -285,6 +285,10 @@ entries:
     count: 7
     reason: "Microsoft Teams, the alert channel"
   - file: apps/console/i18n/messages/en/evidence.json
+    phrase: "Apply"
+    count: 1
+    reason: "the name of a step in the chain of custody (Plan, Checks, Approval, Apply, Signed) for a skipped step, as the approved Evidence mockup names it — a stage of a job that already ran, not an action that queues one"
+  - file: apps/console/i18n/messages/en/evidence.json
     phrase: "infrastructure"
     count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
