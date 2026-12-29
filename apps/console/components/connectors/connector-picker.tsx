@@ -229,8 +229,6 @@ export function ConnectorPicker({ entries, rows, orgName, onPick, onRequestCloud
 								})}
 								{/* The clouds Alethia does not connect yet: the last row of Clouds (connectors redesign A). */}
 								{group === "clouds" && !typing ? needCloud : null}
-									</div>
-								) : null}
 							</CommandGroup>
 						))}
 						{/* A search that finds no cloud (one Alethia does not connect, say) still offers the
