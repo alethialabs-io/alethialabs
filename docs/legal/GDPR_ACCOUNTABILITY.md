@@ -244,7 +244,6 @@ for the maintainer to work through. There is no counsel: by the decision of
 
 | Gap | Requires |
 | --- | --- |
-| **No paid market is open** | `PAID_MARKETS` in `packages/legal/src/commerce.ts` is empty, so the commerce gate refuses every paid purchase, for businesses and individuals alike. Opening a cell is the maintainer's switch (decisions of 2026-11-17); `docs/legal/PAID_MARKETS.md` lists the evidence a cell needs |
 | Off-box backup provider | `deploy/prod/backup/backup.sh` writes an encrypted nightly copy to an S3-compatible store at a provider other than Hetzner. The provider is named only in the box's `backup.env`, so it is not in `processing.ts`. It holds ciphertext only, but it is still a recipient and belongs in the register once named |
 | Inbound mailbox provider | Since 2026-11-22 the published addresses (support@, sales@, legal@, privacy@, security@) are received by Google Workspace (Google Cloud): the apex MX is `smtp.google.com` (`infra/cp-hetzner/mail.tf`, #7261). Cloudflare no longer forwards them. Google receives every privacy request and support email and is not in the register |
 | Slack support notifications | When `SUPPORT_SLACK_WEBHOOK_URL` is set, each new support case and reply posts its subject, severity and organization id to Slack. Whether it is set in production is a vault fact; Slack is not in the register |

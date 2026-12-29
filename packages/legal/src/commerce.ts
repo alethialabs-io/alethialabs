@@ -185,7 +185,9 @@ export function matchPaidMarketCell(
 }
 
 /**
- * Whether the product may take money from this buyer today.
+ * Whether this buyer is in a `PAID_MARKETS` cell. The console's purchase gate reads it only while a
+ * live direct card sale is configured (apps/console/lib/billing/eligibility.ts `marketOpen`), so a
+ * cell is where money MAY be taken, not proof that a checkout is running.
  *
  * FAIL-CLOSED by construction: an empty PAID_MARKETS refuses everything, an unknown country refuses,
  * and a missing country refuses rather than defaulting to the seller's own jurisdiction. An EU
@@ -272,7 +274,9 @@ export function complimentaryGrantEligible(
 //                                            of Directive 2006/112/EC) rests on it; without one the
 //                                            cell is refused, and an undeclared status is refused too;
 //  - an ORGANIZATION outside the EU        → open, outside the scope of Bulgarian VAT (place of supply
-//                                            abroad, ЗДДС Art. 21(2)).
+//                                            abroad, ЗДДС Art. 21(2)) — EXCEPT in a country in
+//                                            `DIRECT_SALE_CLOSED_COUNTRIES` (Canada), refused in either
+//                                            capacity until it is decided.
 //
 // This section DECIDES NOTHING ABOUT WHETHER DIRECT SALES ARE LIVE. Whether Stripe card checkout may run
 // at all is the console's `directCardCheckoutEnabled()` (lib/billing/provider/direct-card.ts), which
@@ -350,13 +354,27 @@ export type DirectSaleCellKind =
  *  - `vat_id_required` — an organization in another EU member state has no VAT number; without it
  *    there is no reverse charge to rest the sale on.
  *  - `non_eu_consumer` — a consumer outside the EU, which the direct seller does not serve.
+ *  - `country_not_open` — a country in `DIRECT_SALE_CLOSED_COUNTRIES`, refused in either capacity.
  */
 export type DirectSaleRefusal =
 	| "country_missing"
 	| "capacity_not_declared"
 	| "vat_status_not_declared"
 	| "vat_id_required"
-	| "non_eu_consumer";
+	| "non_eu_consumer"
+	| "country_not_open";
+
+/**
+ * Countries the direct seller refuses in EITHER capacity, whatever the rest of the rule says.
+ *
+ * Canada: its provincial thresholds are recorded as blocking and unresolved (Stripe states a
+ * one-transaction threshold for Saskatchewan and Manitoba; `docs/legal/TAX_MARKET_PRECONDITIONS.md`
+ * §3.7), and a country-wide cell cannot refuse a single province. Before this list the rule opened
+ * every organization outside the EU, so a Canadian business could buy once a live direct sale was
+ * configured even though `PAID_MARKETS` and the launch state keep Canada closed (founder ruling
+ * 2026-12-15). Removing a country here is a decision, recorded with its evidence.
+ */
+export const DIRECT_SALE_CLOSED_COUNTRIES: readonly string[] = ["CA"];
 
 /** An open direct-sale cell for one buyer. */
 export interface DirectSaleCell {
@@ -410,6 +428,7 @@ export function directSaleCell(
 	if (!capacity || !PAYER_CAPACITIES.includes(capacity)) {
 		return { open: false, reason: "capacity_not_declared" };
 	}
+	if (DIRECT_SALE_CLOSED_COUNTRIES.includes(iso)) return { open: false, reason: "country_not_open" };
 	const inEu = EU_MEMBER_STATES.includes(iso);
 	if (capacity === "consumer") {
 		return inEu
@@ -713,7 +732,17 @@ export interface ConsumerDisputeBody {
 }
 
 /**
- * The consumer dispute-resolution information a Bulgarian trader must give.
+ * The consumer dispute-resolution information a Bulgarian trader must give (ЗЗП чл. 181н, transposing
+ * Art. 13 of Directive 2013/11/EU): the ADR bodies whose scope covers the trader, with their websites.
+ *
+ * THE SAME LIST SERVES A CONSUMER IN ANY MEMBER STATE. An ADR body is competent by where the TRADER is
+ * established, not where the consumer lives (Directive 2013/11/EU Art. 5(1); ЗЗП чл. 181а, ал. 1 and
+ * чл. 181в, ал. 4 define the cross-border dispute), and the general conciliation commissions at the
+ * КЗП handle "национални и трансгранични спорове" (ЗЗП чл. 182, ал. 2). So a consumer in Germany with
+ * a dispute against this Sofia-established trader goes to the same General Conciliation Commission,
+ * Sofia; checked against the ЗЗП as amended by ДВ бр. 87/2026 on 2026-12-15. Not listed, and a sealed
+ * text would have to add it: the European Consumer Centre in the consumer's own country (ECC-Net),
+ * which helps with cross-border disputes free of charge but is not an ADR body.
  *
  * ⚠️ THE EU ODR PLATFORM IS NOT LISTED, AND MUST NOT BE. Regulation (EU) 524/2013 was repealed and
  * the Commission's ODR platform ceased operating on 20 July 2025; the duty to link it went with it.

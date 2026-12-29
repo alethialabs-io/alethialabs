@@ -6,6 +6,7 @@ import {
 	BG_STANDARD_VAT_RATE_PERCENT,
 	type CommerceProvider,
 	CONSUMER_ADR,
+	DIRECT_SALE_CLOSED_COUNTRIES,
 	CONSUMER_PAYMENT_OBLIGATION_LABEL,
 	CONSUMER_PAYMENT_OBLIGATION_LABEL_BG,
 	EU_MEMBER_STATES,
@@ -37,6 +38,7 @@ import {
 	withdrawalOutcome,
 } from "./commerce";
 import { LEGAL_ENTITY } from "./entity";
+import { DECIDED_MARKET_COUNTRIES } from "./launch";
 import { MOR_MARKETS } from "./mor-markets";
 import { PAID_MARKETS as PAID_MARKETS_SOURCE } from "./paid-markets";
 
@@ -44,25 +46,74 @@ import { PAID_MARKETS as PAID_MARKETS_SOURCE } from "./paid-markets";
 const OTHER_MEMBER_STATES = EU_MEMBER_STATES.filter((country) => country !== SELLER_COUNTRY);
 
 describe("paid markets", () => {
-	// The gate is only a gate while it is shut. This is not "assert the current value" — it is the
-	// invariant that opening a cell requires the evidence, and the evidence does not exist yet:
-	// LEGAL_ENTITY.vatRegistered is false, so there is no registration under which to charge VAT.
-	it("is closed, and stays closed while the company is not VAT-registered", () => {
-		if (!LEGAL_ENTITY.vatRegistered) {
-			expect(PAID_MARKETS).toHaveLength(0);
+	// The cells opened for the 2027-01-01 go-live are EXACTLY the direct-sale cells (`directSaleCell`,
+	// the rule the live Stripe sale applies) inside the decided markets, less Canada, whose provincial
+	// thresholds are recorded as blocking (TAX_MARKET_PRECONDITIONS.md §3.7). Derived here from the two
+	// rules and compared cell by cell, so a cell the direct sale would refuse cannot be opened, and a
+	// decided cell cannot go missing, without this test saying which.
+	it("opens exactly the direct-sale cells in the decided markets, less Canada", () => {
+		const expected: string[] = [];
+		for (const country of DECIDED_MARKET_COUNTRIES) {
+			if (country === "CA") continue;
+			for (const capacity of PAYER_CAPACITIES) {
+				const statuses = capacity === "organization" ? VAT_ID_STATUSES : [null];
+				for (const status of statuses) {
+					const given = vatIdGivenOf(status);
+					if (directSaleMarketOpen(country, capacity, given)) {
+						expected.push(`${country}/${capacity}/${status ?? "-"}`);
+					}
+				}
+			}
+		}
+		const opened: string[] = [];
+		for (const country of [...DECIDED_MARKET_COUNTRIES, "GB", "CH", "JP"]) {
+			for (const capacity of PAYER_CAPACITIES) {
+				const statuses = capacity === "organization" ? VAT_ID_STATUSES : [null];
+				for (const status of statuses) {
+					if (paidMarketEnabled(country, capacity, vatIdGivenOf(status))) {
+						opened.push(`${country}/${capacity}/${status ?? "-"}`);
+					}
+				}
+			}
+		}
+		expect(opened.sort()).toEqual(expected.sort());
+		// 27 EU consumers, Bulgarian and US businesses either way, 26 EU businesses with a VAT number.
+		expect(expected).toHaveLength(27 + 2 + 2 + 26);
+	});
+
+	it("is written as one entry per cell, with no duplicates", () => {
+		const keys = PAID_MARKETS.map((cell) => `${cell.country}/${cell.capacity}/${cell.vatId ?? "-"}`);
+		expect(new Set(keys).size).toBe(keys.length);
+		expect(PAID_MARKETS).toHaveLength(27 + 1 + 26 + 1);
+	});
+
+	it("opens no individual outside the EU, no Canadian buyer and no EU business without a VAT number", () => {
+		for (const country of ["US", "CA", "GB"]) {
+			expect(paidMarketEnabled(country, "consumer")).toBe(false);
+		}
+		for (const given of [true, false, null]) {
+			expect(paidMarketEnabled("CA", "organization", given)).toBe(false);
+		}
+		for (const country of OTHER_MEMBER_STATES) {
+			expect(paidMarketEnabled(country, "organization", false)).toBe(false);
+			expect(paidMarketEnabled(country, "organization", null)).toBe(false);
+			expect(paidMarketEnabled(country, "organization", true)).toBe(true);
 		}
 	});
 
-	it("refuses everything while no cell is open", () => {
-		expect(paidMarketEnabled("BG", "consumer")).toBe(false);
-		expect(paidMarketEnabled("DE", "organization")).toBe(false);
-		if (PAID_MARKETS.length > 0) return;
-		for (const country of [...EU_MEMBER_STATES, "US", "CA"]) {
-			for (const given of [true, false, null]) {
-				expect(paidMarketEnabled(country, "organization", given)).toBe(false);
-				expect(paidMarketEnabled(country, "consumer", given)).toBe(false);
-			}
-		}
+	// An EU business with a VAT number may be SOLD to only by a registered seller (§3.3); the grant
+	// takes it otherwise. The list sells to it, so the seller must be registered.
+	it("sells to an EU business with a VAT number only while the seller is VAT-registered", () => {
+		const sellsToVatNumbers = OTHER_MEMBER_STATES.some((country) =>
+			paidMarketEnabled(country, "organization", true),
+		);
+		if (sellsToVatNumbers) expect(LEGAL_ENTITY.vatRegistered).toBe(true);
+	});
+
+	it("records the registration the cells rest on", () => {
+		expect(LEGAL_ENTITY.vatRegistered).toBe(true);
+		expect(LEGAL_ENTITY.vatNumber).toBe("BG208913663");
+		expect(LEGAL_ENTITY.vatRegisteredFrom).toBe("2026-12-01");
 	});
 
 	// One list, two import paths: the unit that opens cells owns paid-markets.ts, and every existing
@@ -74,7 +125,7 @@ describe("paid markets", () => {
 	// "Is anything on sale anywhere" agrees with the list it reads: open exactly when a cell exists.
 	it("reports a market open anywhere exactly when a cell is open", () => {
 		expect(anyPaidMarketOpen()).toBe(PAID_MARKETS.length > 0);
-		if (!LEGAL_ENTITY.vatRegistered) expect(anyPaidMarketOpen()).toBe(false);
+		expect(anyPaidMarketOpen()).toBe(true);
 	});
 
 	// Fail-closed on the inputs too, not only on the list: a missing country must never fall back to
@@ -107,14 +158,6 @@ describe("paid markets", () => {
 		}
 	});
 
-	// While the seller is not registered, no cell may sell to an EU business outside Bulgaria that
-	// gives a VAT number: that buyer gets the complimentary grant (TAX_MARKET_PRECONDITIONS §3.3).
-	it("opens no VAT-number EU business outside Bulgaria while the seller is unregistered", () => {
-		if (LEGAL_ENTITY.vatRegistered) return;
-		for (const country of OTHER_MEMBER_STATES) {
-			expect(paidMarketEnabled(country, "organization", true)).toBe(false);
-		}
-	});
 });
 
 describe("the matching rule, on synthetic cells", () => {
@@ -486,6 +529,31 @@ describe("directSaleCell — organizations outside the EU", () => {
 				});
 			}
 		}
+	});
+});
+
+describe("directSaleCell — countries not open (Canada)", () => {
+	// Founder ruling 2026-12-15: the live direct sale refuses Canada until it is decided, so the rule
+	// the checkout applies agrees with PAID_MARKETS and the launch state, which keep Canada closed.
+	it("refuses Canada in either capacity, whatever the VAT-number status", () => {
+		expect(DIRECT_SALE_CLOSED_COUNTRIES).toEqual(["CA"]);
+		for (const country of ["CA", " ca "]) {
+			for (const vatIdGiven of [true, false, null]) {
+				expect(directSaleCell(country, "organization", vatIdGiven)).toEqual({
+					open: false,
+					reason: "country_not_open",
+				});
+				expect(directSaleCell(country, "consumer", vatIdGiven)).toEqual({
+					open: false,
+					reason: "country_not_open",
+				});
+			}
+			expect(marketOpenFor("stripe", country, "organization", true)).toBe(false);
+		}
+	});
+
+	it("still asks for the capacity first", () => {
+		expect(directSaleCell("CA", null)).toEqual({ open: false, reason: "capacity_not_declared" });
 	});
 });
 

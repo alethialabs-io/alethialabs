@@ -39,16 +39,24 @@ Every gate is read at runtime. None of them is a code flag that is flipped on th
 | `NRA_ESHOP_NUMBER` has the right shape (1–10 letters, digits or `-`) | same file (`nraEshopNumber`) | `RF0008781`, already in the vault |
 | `NRA_ESHOP_NUMBER` equals `LEGAL_ENTITY.eShopRegistrationNumber` (the number the imprint shows) | same file (`nra_eshop_number_unpublished`) | equal |
 | `STRIPE_TAX_ENABLED` is exactly `true` | `apps/console/lib/billing/stripe-tax-switch.ts` | set after the Stripe live check (step 1) |
-| The buyer's market cell is open for a Stripe sale | `packages/legal/src/commerce.ts` (`directSaleCell`), asked by `apps/console/lib/billing/eligibility.ts` (`marketOpen`) only when every gate above passes | EU consumers, Bulgarian organizations, EU organizations with a VAT number, and organizations outside the EU |
+| The buyer's market cell is open for a Stripe sale | `packages/legal/src/commerce.ts` (`directSaleCell`), asked by `apps/console/lib/billing/eligibility.ts` (`marketOpen`) only when every gate above passes | EU consumers, Bulgarian organizations, EU organizations with a VAT number, and organizations outside the EU except Canada (`DIRECT_SALE_CLOSED_COUNTRIES`) |
 | The sales provider is Stripe | `BILLING_PROVIDER`, which defaults to `stripe` in `scripts/ci/deploy-console-assemble-env.sh` | `stripe` |
 | Sales are made as a VAT-registered supplier | `apps/console/lib/billing/seller-vat.ts` (`sellerVatRegistered`): the registration date (01.12.2026) has passed **and** a live sale is configured (the keys **and** the first sale day) | false, so an EU business with a VAT number is offered complimentary Early Access |
 
 The card-less Pro trial opens at the same moment as paid checkout. `trialSalesOpen` is
 `paidSalesOpen` (`apps/console/lib/billing/trial/index.ts`).
 
-`LEGAL_ENTITY.vatRegistered` in `packages/legal/src/entity.ts` stays `false`. It is not flipped for
-go-live, and the console's commerce code does not read it
-(`apps/console/tests/lib/billing/seller-vat.test.ts` fails if it does).
+`LEGAL_ENTITY.vatRegistered` in `packages/legal/src/entity.ts` is `true` from the go-live PR, which
+also fills `PAID_MARKETS` (`packages/legal/src/paid-markets.ts`) with the cells in the table's market
+row inside the decided markets: EU consumers, Bulgarian businesses, EU businesses with a VAT number,
+and US businesses (Canada stays closed). Neither opens a sale: the console's commerce code does not read the flag
+(`apps/console/tests/lib/billing/seller-vat.test.ts` fails if it does), and the purchase gate reads
+`PAID_MARKETS` only while the gates above pass (`marketOpen` in
+`apps/console/lib/billing/eligibility.ts`). What the cells change is the launch state:
+`paidLaunchState()` (`packages/legal/src/launch.ts`) reads `open`, which is the first half of beta
+predicate B5 (`docs/beta/README.md`), and the public pages that read the list (refunds, consumer
+rights, the open-market sentence) stop saying nothing is on sale once the build that carries them
+is deployed.
 
 A vault key reaches the console only through the emit list in
 `scripts/ci/deploy-console-assemble-env.sh`. A changed vault value takes effect only on the next
