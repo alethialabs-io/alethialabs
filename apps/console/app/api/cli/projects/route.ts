@@ -167,27 +167,26 @@ async function handlePost(req: Request) {
 		});
 
 		const { project } = outcome;
-		return cliJson(
-			cliProjectResponse,
-			{
-				project: {
-					id: project.id,
-					project_name: project.project_name,
-					slug: project.slug ?? "",
-					region: project.region,
-					iac_version: project.iac_version,
-					cloud_identity_id: project.cloud_identity_id,
-					cloud_provider: cloudProvider,
-					environment_stage: outcome.defaultEnv.stage,
-					status: "DRAFT",
-					estimated_monthly_cost: project.estimated_monthly_cost,
-					created_at: project.created_at.toISOString(),
-					updated_at: project.updated_at.toISOString(),
-				},
+		const response = {
+			project: {
+				id: project.id,
+				project_name: project.project_name,
+				slug: project.slug ?? "",
+				region: project.region,
+				iac_version: project.iac_version,
+				cloud_identity_id: project.cloud_identity_id,
+				cloud_provider: cloudProvider,
+				environment_stage: outcome.defaultEnv.stage,
+				status: "DRAFT",
+				estimated_monthly_cost: project.estimated_monthly_cost,
+				created_at: project.created_at.toISOString(),
+				updated_at: project.updated_at.toISOString(),
 			},
-			// A replay answers with what the first create made, as 200 rather than 201.
-			{ status: outcome.kind === "created" ? 201 : 200 },
-		);
+		};
+		// A replay answers with what the first create made, as 200 rather than 201. Each status is a
+		// literal so the OpenAPI drift check (tests/lib/openapi/drift.test.ts) can read it.
+		if (outcome.kind === "replayed") return cliJson(cliProjectResponse, response, { status: 200 });
+		return cliJson(cliProjectResponse, response, { status: 201 });
 	} catch (err: unknown) {
 		// A name the organization already holds is the caller's to change, not a server fault: 409
 		// with a code a script can branch on, and the sentence the console shows.

@@ -231,19 +231,6 @@ Declared table: `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)
 | `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #7` | `project_caches.status` | update | `FAILED` | unguarded | `stillPresent(projectCaches)` | event applyFailed |
 | `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #8` | `project_queues.status` | update | `FAILED` | unguarded | `stillPresent(projectQueues)` | event applyFailed |
 | `apps/console/app/server/actions/missing-cluster.ts › markDestroyed #9` | `project_iac_sources.status` | update | `FAILED` | (status tested, no literal) | `and( eq(projectIacSources.project_id, projectId), eq(projectIacSources.fabric_id, placed.fabricId), inArray(projectIacSources.status, [...PRESENT_COMPONENT_STATUSES]), ),` | event applyFailed |
-| `apps/console/app/server/actions/projects.ts › writeComponents` | `project_network.status` | insert | `PENDING` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #2` | `project_cluster.status` | insert | dynamic: ``clusterBase` passed in (see via:<fn> sites)` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #3` | `project_dns.status` | insert | `PENDING` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #4` | `project_databases.status` | insert | dynamic: `values built elsewhere (data.databases.map((db) => ({ ...base, ...db })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #5` | `project_caches.status` | insert | dynamic: `values built elsewhere (data.caches.map((c) => ({ ...base, ...c })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #6` | `project_queues.status` | insert | dynamic: `values built elsewhere (data.queues.map((q) => ({ ...base, ...q })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #7` | `project_topics.status` | insert | dynamic: `values built elsewhere (data.topics.map((t) => ({ ...base, ...t })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #8` | `project_nosql_tables.status` | insert | dynamic: `values built elsewhere (data.nosql_tables.map((n) => ({ ...base, ...n })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #9` | `project_secrets.status` | insert | dynamic: `values built elsewhere (data.secrets.map((s) => ({ ...base, ...s })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #10` | `project_storage_buckets.status` | insert | dynamic: `values built elsewhere (data.storage_buckets.map((b) => ({ ...base, ...b })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #11` | `project_container_registries.status` | insert | dynamic: `values built elsewhere (data.container_registries.map((r) => ({ ...base, ...r })))` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #12` | `project_helm_registries.status` | insert | dynamic: `values built elsewhere (data.helm_registries.map((r) => ({ ...base, ...r, provider_…)` | — | — | ESCAPE |
-| `apps/console/app/server/actions/projects.ts › writeComponents #13` | `project_services.status` | insert | dynamic: `values built elsewhere (data.services.map(({ bindings: _bindings, ...s }) => ({ ...…)` | — | — | ESCAPE |
 | `apps/console/lib/addons/inspection-persistence.ts › recordAddonHealth` | `project_addons.status` | update | dynamic: `addonComponentStatus(s.health)` | unguarded | `and( eq(projectAddons.project_id, projectId), eq(projectAddons.environment_id, environmentId), eq(projectAddons.addon_id, addonId), ),` | ESCAPE |
 | `apps/console/lib/cli/create-cluster-shape.ts › insertCreateTimeClusters` | `project_cluster.status` | insert | `PENDING` | — | — | initial |
 | `apps/console/lib/jobs/finalize-deployment.ts › setIacSourceStatus` | `project_iac_sources.status` | update | dynamic: `status` | unguarded | `and( eq(projectIacSources.project_id, projectId), iacSourceFabricScope(environmentId), ),` | ESCAPE |
@@ -259,6 +246,19 @@ Declared table: `apps/console/lib/state-machines/component.ts (COMPONENT_EVENTS)
 | `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #10` | `project_queues.status` | update | dynamic: `s` | unguarded | `eq(projectQueues.id, q.id)` · checked by componentTarget | checked by componentTarget |
 | `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #11` | `project_databases.status` | update | `ACTIVE` | unguarded | `inEnv(projectDatabases)` · checked by componentTarget | event applySucceeded |
 | `apps/console/lib/jobs/finalize-deployment.ts › finalizeDeployment #12` | `project_caches.status` | update | `ACTIVE` | unguarded | `inEnv(projectCaches)` · checked by componentTarget | event applySucceeded |
+| `apps/console/lib/projects/write-components.ts › writeComponents` | `project_network.status` | insert | `PENDING` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #2` | `project_cluster.status` | insert | dynamic: ``clusterBase` passed in (see via:<fn> sites)` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #3` | `project_dns.status` | insert | `PENDING` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #4` | `project_databases.status` | insert | dynamic: `values built elsewhere (data.databases.map((db) => ({ ...base, ...db })))` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #5` | `project_caches.status` | insert | dynamic: `values built elsewhere (data.caches.map((c) => ({ ...base, ...c })))` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #6` | `project_queues.status` | insert | dynamic: `values built elsewhere (data.queues.map((q) => ({ ...base, ...q })))` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #7` | `project_topics.status` | insert | dynamic: `values built elsewhere (data.topics.map((t) => ({ ...base, ...t })))` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #8` | `project_nosql_tables.status` | insert | dynamic: `values built elsewhere (data.nosql_tables.map((n) => ({ ...base, ...n })))` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #9` | `project_secrets.status` | insert | dynamic: `values built elsewhere (data.secrets.map((s) => ({ ...base, ...s })))` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #10` | `project_storage_buckets.status` | insert | dynamic: `values built elsewhere (data.storage_buckets.map((b) => ({ ...base, ...b })))` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #11` | `project_container_registries.status` | insert | dynamic: `values built elsewhere (data.container_registries.map((r) => ({ ...base, ...r })))` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #12` | `project_helm_registries.status` | insert | dynamic: `values built elsewhere (data.helm_registries.map((r) => ({ ...base, ...r, provider_…)` | — | — | ESCAPE |
+| `apps/console/lib/projects/write-components.ts › writeComponents #13` | `project_services.status` | insert | dynamic: `values built elsewhere (data.services.map(({ bindings: _bindings, ...s }) => ({ ...…)` | — | — | ESCAPE |
 
 ## promotion
 
