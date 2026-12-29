@@ -565,6 +565,10 @@ rather than ignored.
 Show one connection: what it connects, its state, and why it is not connected when it is not — the
 reason the console shows, and for a cloud account the provisioning permissions it is missing.
 
+A cloud account also shows when Alethia last checked it and when a check last passed. A failing
+account whose checks have never passed shows `never` as its last pass. With `--output json`, these
+are the `checked_at` and `last_passed_at` fields; each is `null` when there is no such time.
+
 ```bash
 # Choose a connection from a picker
 alethia connector show
