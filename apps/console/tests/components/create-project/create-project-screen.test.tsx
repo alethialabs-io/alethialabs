@@ -449,7 +449,8 @@ describe("CreateProjectScreen — an import", () => {
 		renderScreen();
 		await createButton();
 		await importShopApi(user);
-		expect(screen.getAllByText(/\$64/)).toHaveLength(2);
+		// Said once, in the estimate: the account rows carry the account's health, not a price.
+		expect(screen.getAllByText(/\$64/)).toHaveLength(1);
 		expect(screen.getByText(/built-in prices/)).toBeInTheDocument();
 		expect(screen.getByText("Scanned. Review each proposed component on Architecture before you deploy.")).toBeInTheDocument();
 	});

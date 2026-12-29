@@ -112,7 +112,7 @@
 			"detail": {
 				"degraded": "Verified.",
 				"degradedWhen": "Verified {when}.",
-				"missing": "{count, plural, one {# permission missing: {permissions}.} other {# permissions missing: {permissions}.}} You can create and plan; deploy needs {count, plural, one {it} other {them}}.",
+				"missing": "{count, plural, one {# permission missing: {permissions}. You can create and plan; deploy needs it.} other {# permissions missing: {permissions}. You can create and plan; deploy needs them.}}",
 				"grant": "Grant them",
 				"failed": "The last check failed.",
 				"failedWhen": "The last check failed {when}.",
