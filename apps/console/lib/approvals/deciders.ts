@@ -3,9 +3,11 @@
 
 import "server-only";
 
-// WHO CAN DECIDE, BY NAME (approvals final design 2026-12-26, §9 item 10). When the viewer cannot
-// approve a request — it is theirs under the second-person rule, or they lack the verb — the inbox
-// says who can: "Needs deploy access: Dana or Jonas". The answer is asked of the PDP itself, the same
+// WHO CAN DECIDE, BY NAME (approvals final design 2026-12-26, §9 item 10; Jobs final design §4, S5).
+// When the viewer cannot approve a request — it is theirs under the second-person rule, or they lack
+// the verb — the inbox says who can: "Needs deploy access: Dana or Jonas". The Jobs Approval tab asks
+// for every waiting request, so it names the deciders, the viewer first, whether or not the viewer is
+// one of them. The answer is asked of the PDP itself, the same
 // ReBAC check the decision makes (`approvalVerb` on the project, or `manage_members` for an access
 // change), once per active member of the org, so it cannot name someone the decision would refuse
 // for lack of the permission. The requester is left out when the org's different-approver rule would
@@ -37,14 +39,26 @@ const NAMES_SHOWN = 3;
 
 /** Who can decide a request: up to three names, and how many more. */
 export interface Deciders {
-	/** Names, alphabetical; empty when the viewer may not see member names. */
+	/**
+	 * Names: the viewer first when they can decide (`""` when they have no name on record), then the
+	 * others alphabetically. Only the viewer's own when the viewer may not see member names.
+	 */
 	names: string[];
 	/** How many more people can decide than `names` shows. */
 	more: number;
 	/** The org has more members than were asked, so the count may be low. */
 	partial: boolean;
-	/** Which of `names` is the viewer, by index, or null when the viewer is not among them. */
+	/**
+	 * Which of `names` is the viewer, by index, or null when the viewer is not among them. The viewer,
+	 * when they can decide, is always first, so the list leads with "you".
+	 */
 	viewerAt: number | null;
+	/**
+	 * The requester, when they hold the access but the org's different-approver rule refuses them:
+	 * drawn struck out beside the deciders ("asked for it"). Named only to a viewer who may see member
+	 * names, or when the requester is the viewer; otherwise null, as it is when nobody is refused.
+	 */
+	refused: { name: string; you: boolean } | null;
 }
 
 /** One question: who holds `action` on `resource`, leaving out `exclude` (a requester the rule refuses). */
@@ -83,6 +97,8 @@ export async function decidersFor(viewer: Actor, questions: readonly DeciderQues
 		pdp.can(viewer, "view", { type: "member" }).then((d) => d.allowed),
 	]);
 	const allowedBy = new Map<string, { id: string; name: string }[]>(questions.map((q) => [q.key, []]));
+	// The requester the rule refuses although the PDP would allow them, per question.
+	const refusedBy = new Map<string, { id: string; name: string }>();
 	await Promise.all(
 		people.map(async (person) => {
 			const decisions = await pdp.bulkCheck(
@@ -90,19 +106,46 @@ export async function decidersFor(viewer: Actor, questions: readonly DeciderQues
 				questions.map((q) => ({ action: q.action, resource: q.resource })),
 			);
 			questions.forEach((q, i) => {
-				if (decisions[i]?.allowed && person.id !== q.exclude) allowedBy.get(q.key)?.push({ id: person.id, name: person.name ?? "" });
+				if (!decisions[i]?.allowed) return;
+				const who = { id: person.id, name: person.name ?? "" };
+				if (person.id === q.exclude) refusedBy.set(q.key, who);
+				else allowedBy.get(q.key)?.push(who);
 			});
 		}),
 	);
 	for (const q of questions) {
 		const allowed = allowedBy.get(q.key) ?? [];
-		const named = allowed.filter((p) => p.name !== "").sort((a, b) => a.name.localeCompare(b.name));
-		const shown = mayName ? named.slice(0, NAMES_SHOWN) : [];
-		// The viewer's place among the names, by id (two people may share a name), so the list can mark it.
-		const at = shown.findIndex((p) => p.id === viewer.userId);
-		out.set(q.key, { names: shown.map((p) => p.name), more: allowed.length - shown.length, partial, viewerAt: at === -1 ? null : at });
+		const shown = shownNames(allowed, viewer.userId, mayName);
+		const refused = refusedBy.get(q.key);
+		out.set(q.key, {
+			names: shown.map((p) => p.name),
+			more: allowed.length - shown.length,
+			partial,
+			viewerAt: shown[0]?.id === viewer.userId ? 0 : null,
+			refused:
+				refused && (refused.id === viewer.userId || (mayName && refused.name !== ""))
+					? { name: refused.name, you: refused.id === viewer.userId }
+					: null,
+		});
 	}
 	return out;
+}
+
+/**
+ * The names a question shows: the viewer first when they can decide, then the others alphabetically,
+ * at most NAMES_SHOWN. A viewer who may not see member names is shown only their own (it discloses
+ * nobody); everyone else is the count. The viewer is shown even with no name on record (the page says
+ * "You"); anyone else without a name is counted, not listed.
+ */
+function shownNames(
+	allowed: readonly { id: string; name: string }[],
+	viewerId: string,
+	mayName: boolean,
+): { id: string; name: string }[] {
+	const self = allowed.filter((p) => p.id === viewerId);
+	if (!mayName) return self;
+	const others = allowed.filter((p) => p.id !== viewerId && p.name !== "").sort((a, b) => a.name.localeCompare(b.name));
+	return [...self, ...others].slice(0, NAMES_SHOWN);
 }
 
 /** The recorded change each rule block is read from, as `describePolicyPatch` (lib/agents/policy.ts) words it. */
