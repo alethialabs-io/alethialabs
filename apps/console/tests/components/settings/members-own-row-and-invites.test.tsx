@@ -192,7 +192,7 @@ describe("the selection follows the rows on screen (R6 E-11)", () => {
 describe("an invitation's expiry", () => {
 	it("says when a live link expires, with no inline Resend", () => {
 		render(tree(new QueryClient()));
-		expect(screen.getByText("Link expires 9 Jan")).toBeInTheDocument();
+		expect(screen.getByText("Link expires in 5 days")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Resend invitation to new@example.test" })).toBeNull();
 	});
 

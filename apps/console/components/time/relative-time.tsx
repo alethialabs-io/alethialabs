@@ -16,8 +16,9 @@
 //     hydration it prints nothing, inside a slot an invisible "59 min ago" holds open, so
 //     the line does not move when the text arrives. `<time dateTime>` carries the instant throughout.
 //   - `useRelativeTime()` for a time INSIDE a sentence ("Requested {when} by you"). A sentence cannot
-//     have a hole in it, so until hydration it prints the DATE (`27 Dec`), rendered in UTC. That text is the same
-//     on the server and in the browser, so the two renders agree. A commit later it is "2 h ago".
+//     have a hole in it, so until hydration it prints the DATE (`27 Dec 2026`), rendered in UTC by
+//     `formatDate`, which reads no clock. That text is the same on the server and in the browser,
+//     so the two renders agree. A commit later it is "2 h ago".
 //     A component mounted after hydration (a dialog, a popover, a soft navigation) never sees
 //     the date at all, because `useHydrated()` is already true on its first render.
 //
@@ -25,7 +26,7 @@
 // the lockfile (which once broke the console's type-check from an unrelated file). The hydration
 // primitive it needs, `useHydrated`, IS @repo/ui's, and is reused here.
 
-import { type DateLocale, formatRecentDate, formatRelative } from "@repo/format";
+import { type DateLocale, formatDate, formatRelative } from "@repo/format";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
 import { useFormatLocale } from "@/components/i18n/primitive-words";
@@ -46,7 +47,7 @@ const RELATIVE_SIZER = "59 min ago";
  * pass `useHydrated()` and the format locale in.
  */
 export function relativeText(at: Instant, hydrated: boolean, locale: DateLocale): string {
-	return hydrated ? formatRelative(at, undefined, locale) : formatRecentDate(at, "date", undefined, "UTC", locale);
+	return hydrated ? formatRelative(at, undefined, locale) : formatDate(at, "date", "UTC", locale);
 }
 
 /** `(at) => "2 h ago"` for a sentence; the UTC date until hydration (see the module note). */
