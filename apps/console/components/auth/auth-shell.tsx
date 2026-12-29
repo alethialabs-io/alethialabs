@@ -124,10 +124,12 @@ interface AuthShellProps {
  * the front door of the product is one surface however you arrive at it.
  *
  * The blueprint grid backdrop is the same one the marketing hero uses — it became
- * shareable when `.ah-grid-bg` moved into `@repo/brand`. So did `.ah-pulse`, which
- * this footer had always referenced but which was only ever defined in the
- * marketing app's stylesheet: the status dot below rendered as a zero-size empty
- * span and had never once been visible.
+ * shareable when `.ah-grid-bg` moved into `@repo/brand`.
+ *
+ * The footer's status link says "System status" and claims nothing (first-run design
+ * 2026-12-29, Frame Δ1). It used to read "All systems operational" beside a pulsing dot,
+ * a fixed string nothing read from, so during an incident every sign-in screen said all
+ * was well. The link to the status page is the honest half and stays.
  */
 export function AuthShell({
   switchPrompt,
@@ -233,12 +235,9 @@ export function AuthShell({
             href={status}
             target="_blank"
             rel="noreferrer"
-            className="vx-clamp vx-clamp--tight inline-flex items-center gap-2"
+            className="vx-clamp vx-clamp--tight font-mono text-ui-2xs tracking-[0.06em] text-text-tertiary transition-colors hover:text-text-primary"
           >
-            <span className="ah-pulse" />
-            <span className="font-mono text-ui-2xs tracking-[0.06em] text-text-tertiary transition-colors hover:text-text-primary">
-              {t("statusOk")}
-            </span>
+            {t("statusLink")}
           </a>
         ) : null}
       </footer>

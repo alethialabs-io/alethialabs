@@ -14,7 +14,9 @@
 				"string"
 			],
 			"scope": "org",
-			"created_at": "string"
+			"created_at": "string",
+			"checked_at": "string",
+			"last_passed_at": "string"
 		}
 	],
 	"connectors_url": "string"

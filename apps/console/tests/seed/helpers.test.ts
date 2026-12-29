@@ -125,7 +125,7 @@ describe("a seeded plan's cost", () => {
 });
 
 describe("the seeded cloud accounts", () => {
-	it("are verified but one, which lacks named permissions and carries the provider's error, all tested in the past", async () => {
+	it("show each verification state: verified, failing since it last passed, failing and never passed, all in the past", async () => {
 		const rows: Record<string, unknown>[] = [];
 		const db = {
 			insert: () => ({
@@ -139,15 +139,22 @@ describe("the seeded cloud accounts", () => {
 		const id = makeIds("demo-unit");
 		// The seed only inserts; the fake answers exactly that call shape (as tests/seed/approvals.test.ts does).
 		await seedConnectors({ db: db as unknown as Db, ownerId: id("user:owner"), orgId: id("org"), ownerEmail: "dana@acme.example", slug: "demo-unit", id, now });
-		const failing = rows.filter((r) => r.status !== "connected");
-		expect(failing).toHaveLength(1);
-		expect(failing[0]).toMatchObject({ status: "degraded", is_verified: true });
-		expect(failing[0].missing_permissions).toEqual(expect.arrayContaining(["iam:PassRole"]));
-		expect(rows.filter((r) => r.status === "connected").length).toBeGreaterThanOrEqual(1);
-		expect(String(failing[0].last_error)).toMatch(/is not authorized to perform: eks:CreateCluster/);
-		// No time ahead of the reader: the failing account was checked minutes ago, the rest verified earlier.
+		const healthy = rows.filter((r) => r.status === "connected");
+		const degraded = rows.filter((r) => r.status === "degraded");
+		const failed = rows.filter((r) => r.status === "failed");
+		expect(healthy.length).toBeGreaterThanOrEqual(1);
+		expect(degraded).toHaveLength(1);
+		expect(failed).toHaveLength(1);
+		expect(degraded[0]).toMatchObject({ is_verified: true });
+		expect(degraded[0].missing_permissions).toEqual(expect.arrayContaining(["iam:PassRole"]));
+		expect(String(degraded[0].last_error)).toMatch(/is not authorized to perform: eks:CreateCluster/);
+		expect(failed[0]).toMatchObject({ is_verified: false, last_passed_at: null });
+		// A healthy account last passed at its last check; the degraded one passed before it began failing.
+		for (const r of healthy) expect(r.last_passed_at).toEqual(r.last_tested_at);
+		const at = (v: unknown) => (v instanceof Date ? v.getTime() : Number.NaN);
+		expect(at(degraded[0].last_passed_at)).toBeLessThan(at(degraded[0].last_tested_at));
+		// No time ahead of the reader: the failing accounts were checked minutes ago, the rest verified earlier.
 		for (const r of rows) expect(r.last_tested_at instanceof Date && r.last_tested_at.getTime() < now.getTime()).toBe(true);
-		const ago = (r: Record<string, unknown>) => (r.last_tested_at instanceof Date ? now.getTime() - r.last_tested_at.getTime() : Number.NaN);
-		expect(ago(failing[0])).toBeLessThan(10 * 60_000);
+		for (const r of [...degraded, ...failed]) expect(now.getTime() - at(r.last_tested_at)).toBeLessThan(10 * 60_000);
 	});
 });
