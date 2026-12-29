@@ -3,7 +3,10 @@
 
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
+import { costBreakdown, planChanges } from "@/lib/seed/evidence";
 import { makeIds, uuidv5 } from "@/lib/seed/ids";
+import { PROJECTS } from "@/lib/seed/catalog";
+import { parseCostBreakdown } from "@/lib/plan/parse-cost";
 import { platformSigningKey } from "@/lib/evidence/platform-key";
 import { verifyReceiptSignature } from "@/lib/evidence/receipt-verify";
 import { signReceipt } from "@/lib/seed/receipt-sign";
@@ -94,5 +97,23 @@ describe("signReceipt", () => {
 		// Without the embedded key the same receipt reads as altered: the verifier is not loosened.
 		const { public_key: _dropped, ...stripped } = r;
 		expect(verifyReceiptSignature(stripped, trusted).verified).toBe(false);
+	});
+});
+
+describe("a seeded plan's cost", () => {
+	it("prices only the changes that move the bill, and the rows add up to the change and the total", () => {
+		const env = PROJECTS.flatMap((p) => p.environments).find((e) => e.monthlyCost === 96) ?? PROJECTS[0].environments[0];
+		const changes = planChanges("hetzner", env);
+		const cost = parseCostBreakdown(costBreakdown(96, changes, 18));
+		const changed = new Set(changes.map((c) => c.address));
+		const rows = cost.resources.filter((r) => changed.has(r.name));
+		// One server is created; the firewall update and the load-balancer target cost nothing.
+		expect(rows.map((r) => [r.name, r.monthlyCost])).toEqual([["hcloud_server.worker[2]", 18]]);
+		expect(cost.resources.reduce((s, r) => s + (r.monthlyCost ?? 0), 0)).toBe(96);
+	});
+
+	it("puts no line on a plan that does not change the bill", () => {
+		const cost = parseCostBreakdown(costBreakdown(214, planChanges("gcp", PROJECTS[0].environments[0]), 0));
+		expect(cost.resources.map((r) => r.name)).toEqual(["(resources this plan does not change)"]);
 	});
 });

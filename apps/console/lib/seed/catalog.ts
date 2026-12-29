@@ -43,6 +43,8 @@ export interface ConnectorSpec {
 	credentials: CloudCredentials;
 	cachedResources: CachedResources | GcpCachedResources | null;
 	verifiedAccountId: string | null;
+	/** Seeded as failing verification, with this as its last error; absent = a healthy account. */
+	failing?: string;
 }
 
 export const CONNECTORS: ConnectorSpec[] = [
@@ -79,6 +81,20 @@ export const CONNECTORS: ConnectorSpec[] = [
 			subnets: {},
 			managed_zones: [{ name: "acme-zone", dnsName: "shop.acme.example.", visibility: "public" }],
 		},
+	},
+	{
+		// The one failing account the approved Connectors mockup shows among healthy ones. Its role
+		// trust no longer names the org, so verification fails; no project uses it.
+		provider: "aws",
+		name: "Acme — AWS staging",
+		credentials: {
+			role_arn: "arn:aws:iam::780214566390:role/alethia-provisioner",
+			external_id: "acme-780214566390",
+			account_id: "780214566390",
+		},
+		verifiedAccountId: null,
+		cachedResources: null,
+		failing: "The role could not be assumed: its trust policy no longer names this organization's external ID.",
 	},
 	{
 		provider: "hetzner",

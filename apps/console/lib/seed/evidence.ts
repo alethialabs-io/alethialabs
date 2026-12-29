@@ -295,21 +295,42 @@ function cents(n: number): number {
 	return Math.round(n * 100) / 100;
 }
 
+/** Resource types whose change moves the monthly bill (compute, databases, caches, addresses). */
+const COST_BEARING = new Set([
+	"aws_eks_node_group",
+	"aws_elasticache_replication_group",
+	"aws_rds_cluster_instance",
+	"google_container_node_pool",
+	"google_compute_global_address",
+	"hcloud_server",
+]);
+
 /**
  * A plan's monthly cost in the shape Infracost stores it (decimal strings; lib/plan/parse-cost.ts):
- * the total, the change against the last apply (`delta`), and one breakdown line per resource the
- * plan creates or changes, named by its address, so the Jobs page's Changes tab prices each row.
+ * the total, the change against the last apply (`delta`), and one breakdown line per resource whose
+ * change moves the bill, named by its address, so the Jobs page's Changes tab prices those rows.
+ *
+ * The rows must add up to what the page says the plan changes: the change rows carry the delta,
+ * split across the cost-bearing resources the plan creates or changes (a firewall rule or an alarm
+ * costs nothing, so it carries no line), and one line for everything the plan leaves alone carries
+ * the rest, so the lines also sum to the total.
  */
 export function costBreakdown(monthly: number, changes: readonly ResourceChange[] = [], delta = 18): Record<string, unknown> {
-	const priced = changes.filter((c) => !c.change.actions.includes("delete"));
-	const share = priced.length > 0 ? cents(monthly / priced.length) : 0;
-	const resources = priced.map((c, i) => ({
-		name: c.address,
-		resourceType: c.type,
-		monthlyCost: String(i === priced.length - 1 ? cents(monthly - share * (priced.length - 1)) : share),
-		hourlyCost: String(cents((i === priced.length - 1 ? monthly - share * (priced.length - 1) : share) / 730)),
+	const kept = changes.filter((c) => !c.change.actions.includes("delete") || c.change.actions.includes("create"));
+	const bearing = kept.filter((c) => COST_BEARING.has(c.type));
+	const priced = delta > 0 ? (bearing.length > 0 ? bearing : kept) : [];
+	const share = priced.length > 0 ? cents(delta / priced.length) : 0;
+	/** A breakdown line of `amount` a month. */
+	const line = (name: string, resourceType: string, amount: number) => ({
+		name,
+		resourceType,
+		monthlyCost: String(amount),
+		hourlyCost: String(cents(amount / 730)),
 		subresources: [],
-	}));
+	});
+	const resources = priced.map((c, i) => line(c.address, c.type, i === priced.length - 1 ? cents(delta - share * (priced.length - 1)) : share));
+	const rest = cents(monthly - (priced.length > 0 ? delta : 0));
+	if (rest > 0) resources.push(line("(resources this plan does not change)", "unchanged", rest));
 	return {
 		currency: "USD",
 		totalMonthlyCost: String(monthly),

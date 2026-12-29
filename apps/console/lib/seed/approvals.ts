@@ -19,6 +19,7 @@
 //   DECIDED.
 //     · approved and used: Dana's deploy of payments-api/staging, approved by Rafael and run by the
 //       seeded deploy, so all four steps of the outcome are real;
+//     · approved and used, the run failed: Dana's deploy of payments-api/staging that a check stopped;
 //     · denied: Dana's agent deploy to data-platform/production, denied by Rafael with a reason that
 //       is kept;
 //     · expired: a service-token deploy of payments-api/development that nobody decided.
@@ -431,6 +432,24 @@ export async function seedApprovals(ctx: SeedCtx, seeded: readonly SeededProject
 				approver_user_id: rafael,
 				...decidedAt(prodPayments),
 			},
+			// Decided: approved and used, but the run failed. Dana's deploy of payments-api/staging that a
+			// check stopped (lib/seed/evidence.ts): Rafael approved it, the deploy used the approval, and
+			// verification stopped it before anything changed, so the outcome reads approved → failed.
+			{
+				id: id("approval:staging-deploy-stopped"),
+				...on(stagingPayments, { id: id("job:payments-api/staging/deploy-stopped"), sha: planSha("payments-api/staging/stopped") }),
+				operation: "deploy",
+				requester_user_id: ownerId,
+				...cli,
+				reason: "Give the CI deployer role what the new pipeline needs.",
+				status: "consumed",
+				approver_user_id: rafael,
+				created_at: minsAgo(5 * 60 + 40),
+				decided_at: minsAgo(5 * 60 + 20),
+				consumed_at: minsAgo(5 * 60),
+				consumed_job_id: id("job:payments-api/staging/deploy-stopped"),
+				expires_at: hoursAhead(24 - (5 * 60 + 40) / 60),
+			},
 			// Decided: denied, with the reason the requester and their agent are shown.
 			{
 				id: id("approval:data-prod-denied"),
@@ -462,6 +481,7 @@ export async function seedApprovals(ctx: SeedCtx, seeded: readonly SeededProject
 		.onConflictDoNothing();
 	await db.update(jobs).set({ approval_id: id("approval:staging-deploy-used") }).where(eq(jobs.id, id("job:payments-api/staging/deploy")));
 	await db.update(jobs).set({ approval_id: id("approval:prod-deploy-used") }).where(eq(jobs.id, id("job:payments-api/production/deploy")));
+	await db.update(jobs).set({ approval_id: id("approval:staging-deploy-stopped") }).where(eq(jobs.id, id("job:payments-api/staging/deploy-stopped")));
 
 	// An access change Rafael's agent asked for: sign idle people out after an hour.
 	const change = { sessionIdleMinutes: 60 };

@@ -193,11 +193,32 @@ export async function seedOrgAndPeople(ctx: SeedCtx): Promise<void> {
 /** Keyless cloud connectors; returns provider → cloud_identity id. */
 export async function seedConnectors(ctx: SeedCtx): Promise<Record<CloudProvider, string>> {
 	const { db, ownerId, orgId, id, now } = ctx;
+	// The demo's credentials are not real, so the health sweeps would re-probe them and mark every
+	// account failed within minutes. A healthy account is stamped as tested far ahead, which keeps
+	// it out of the sweeps' "due" set (they only pick rows tested before now − TTL); the stamp is not
+	// shown anywhere. Re-seeding resets the health, so an env seeded earlier is repaired.
+	const untilSwept = new Date(now.getTime() + 10 * 365 * 86_400_000);
 	// @ts-expect-error filled completely in the loop below; keeps the finite Record<CloudProvider,string> key type (which Record<string,string> would lose)
 	const map: Record<CloudProvider, string> = {};
 	for (const c of CONNECTORS) {
-		const cid = id(`connector:${c.provider}`);
-		map[c.provider] = cid;
+		const failing = c.failing !== undefined;
+		const cid = id(failing ? `connector:${c.provider}:failing` : `connector:${c.provider}`);
+		if (!failing) map[c.provider] = cid;
+		const health = failing
+			? {
+					is_verified: false,
+					status: "failed" as const,
+					last_error: c.failing,
+					last_tested_at: now,
+					inventory_synced_at: null,
+				}
+			: {
+					is_verified: true,
+					status: "connected" as const,
+					last_error: null,
+					last_tested_at: untilSwept,
+					inventory_synced_at: untilSwept,
+				};
 		await db
 			.insert(cloudIdentities)
 			.values({
@@ -210,12 +231,14 @@ export async function seedConnectors(ctx: SeedCtx): Promise<Record<CloudProvider
 				credentials: c.credentials,
 				cached_resources: c.cachedResources ?? undefined,
 				cached_at: c.cachedResources ? now : undefined,
-				is_verified: true,
-				status: "connected",
 				verified_account_id: c.verifiedAccountId ?? undefined,
-				last_tested_at: now,
+				missing_permissions: [],
+				...health,
 			})
-			.onConflictDoNothing();
+			.onConflictDoUpdate({
+				target: cloudIdentities.id,
+				set: { name: c.name, credentials: c.credentials, verified_account_id: c.verifiedAccountId, missing_permissions: [], ...health },
+			});
 	}
 	return map;
 }
