@@ -39,7 +39,10 @@ const NAMES_SHOWN = 3;
 
 /** Who can decide a request: up to three names, and how many more. */
 export interface Deciders {
-	/** Names, alphabetical; empty when the viewer may not see member names. */
+	/**
+	 * Names: the viewer first when they can decide (`""` when they have no name on record), then the
+	 * others alphabetically. Only the viewer's own when the viewer may not see member names.
+	 */
 	names: string[];
 	/** How many more people can decide than `names` shows. */
 	more: number;
@@ -120,7 +123,7 @@ export async function decidersFor(viewer: Actor, questions: readonly DeciderQues
 			partial,
 			viewerAt: shown[0]?.id === viewer.userId ? 0 : null,
 			refused:
-				refused && refused.name !== "" && (mayName || refused.id === viewer.userId)
+				refused && (refused.id === viewer.userId || (mayName && refused.name !== ""))
 					? { name: refused.name, you: refused.id === viewer.userId }
 					: null,
 		});
@@ -131,17 +134,17 @@ export async function decidersFor(viewer: Actor, questions: readonly DeciderQues
 /**
  * The names a question shows: the viewer first when they can decide, then the others alphabetically,
  * at most NAMES_SHOWN. A viewer who may not see member names is shown only their own (it discloses
- * nobody); everyone else is the count.
+ * nobody); everyone else is the count. The viewer is shown even with no name on record (the page says
+ * "You"); anyone else without a name is counted, not listed.
  */
 function shownNames(
 	allowed: readonly { id: string; name: string }[],
 	viewerId: string,
 	mayName: boolean,
 ): { id: string; name: string }[] {
-	const named = allowed.filter((p) => p.name !== "");
-	const self = named.filter((p) => p.id === viewerId);
+	const self = allowed.filter((p) => p.id === viewerId);
 	if (!mayName) return self;
-	const others = named.filter((p) => p.id !== viewerId).sort((a, b) => a.name.localeCompare(b.name));
+	const others = allowed.filter((p) => p.id !== viewerId && p.name !== "").sort((a, b) => a.name.localeCompare(b.name));
 	return [...self, ...others].slice(0, NAMES_SHOWN);
 }
 

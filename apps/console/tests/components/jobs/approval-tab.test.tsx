@@ -231,6 +231,13 @@ describe("the Approval tab, when the reader is in it", () => {
 		expect(screen.getByText("You can decide this.")).toBeInTheDocument();
 	});
 
+	it("a reader with no name on record is listed as You", () => {
+		draw({ viewerId: "dana", deciders: { names: ["", "Ivo Marinov"], more: 0, partial: false, viewerAt: 0, refused: null } });
+		const people = within(screen.getByRole("list", { name: "Who can decide" })).getAllByRole("listitem");
+		expect(people[0]).toHaveTextContent(/^You$/);
+		expect(people[1]).toHaveTextContent("Ivo Marinov");
+	});
+
 	it("the requester the different-approver rule refuses is drawn apart, struck out, as asked for it", () => {
 		draw({
 			viewerId: "jonas",

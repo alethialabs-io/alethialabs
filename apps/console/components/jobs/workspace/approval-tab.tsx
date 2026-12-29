@@ -400,6 +400,17 @@ function StepDot({ tone }: { tone: Exclude<Step["tone"], null> }) {
 	);
 }
 
+/**
+ * One decider's name: the name with the YOU mark when it is the reader's, or plain "You" for a reader
+ * with no name on record. `struck` draws it struck out (the requester the rule refuses).
+ */
+function DeciderName({ name, you, struck = false }: { name: string; you: boolean; struck?: boolean }) {
+	const tPerson = useTranslations("common.person");
+	const shown = you && name === "" ? tPerson("you") : name;
+	const text = struck ? <s>{shown}</s> : shown;
+	return you && name === "" ? <span data-you>{text}</span> : <PersonName name={text} you={you} />;
+}
+
 /** While the request waits: who can decide it, and whether the reader can. */
 function WaitingDecision({
 	deciders,
@@ -451,7 +462,7 @@ function WaitingDecision({
 					<ul className="flex flex-wrap gap-2" aria-label={t("decidersTitle")}>
 						{names.map((name, i) => (
 							<li key={`${i}:${name}`} className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-ui-sm text-text-primary">
-								<PersonName name={name} you={deciders.viewerAt === i} />
+								<DeciderName name={name} you={deciders.viewerAt === i} />
 							</li>
 						))}
 						{deciders.more > 0 && (
@@ -465,7 +476,7 @@ function WaitingDecision({
 								title={t("deciderRefusedWhy")}
 								data-decider="refused"
 							>
-								<PersonName name={<s>{refused.name}</s>} you={refused.you} />
+								<DeciderName name={refused.name} you={refused.you} struck />
 								<span>{t("deciderRefused")}</span>
 							</li>
 						)}

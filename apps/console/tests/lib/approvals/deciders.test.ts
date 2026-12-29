@@ -89,6 +89,14 @@ describe("decidersFor", () => {
 		expect(out?.refused).toBeNull();
 	});
 
+	it("lists a viewer with no name on record, first, so the page can say You", async () => {
+		state.members = [{ id: "u-anon", name: null }, ...state.members];
+		state.holders.add("u-anon");
+		const out = (await decidersFor(viewer("u-anon"), [QUESTION])).get("ap-1");
+		expect(out?.names[0]).toBe("");
+		expect(out?.viewerAt).toBe(0);
+	});
+
 	it("names nobody else to a viewer who may not see members: their own name, and a count", async () => {
 		state.mayName = false;
 		const canDecide = (await decidersFor(viewer("u-zoe"), [{ ...QUESTION, exclude: "u-dana" }])).get("ap-1");
