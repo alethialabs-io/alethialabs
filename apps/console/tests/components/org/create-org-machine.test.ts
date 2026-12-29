@@ -63,7 +63,6 @@ const INTENT: OpenedIntent = {
 	customerId: "cus_2",
 	clientSecret: "pi_secret",
 	currency: "eur",
-	currencyPinned: false,
 	notice: null,
 };
 
@@ -246,24 +245,6 @@ const EVENTS: { readonly [K in CreateOrgEvent["type"]]: Row } = {
 			intentNotice: "Earlier checkout.",
 			declaration: DECLARATION,
 		},
-		screen: "checkout",
-	},
-	"currency-switch-started": {
-		from: at({ view: "pay", clientSecret: "s" }),
-		event: { type: "currency-switch-started" },
-		expect: { switchingCurrency: true },
-		screen: "checkout",
-	},
-	"currency-switch-ended": {
-		from: at({ view: "pay", clientSecret: "s", switchingCurrency: true }),
-		event: { type: "currency-switch-ended" },
-		expect: { switchingCurrency: false },
-		screen: "checkout",
-	},
-	"currency-switched": {
-		from: at({ view: "pay", clientSecret: "s", declaration: DECLARATION, intentNotice: "old" }),
-		event: { type: "currency-switched", intent: { ...INTENT, currency: "usd", clientSecret: "pi_usd" } },
-		expect: { clientSecret: "pi_usd", currency: "usd", intentNotice: null, declaration: DECLARATION, view: "pay" },
 		screen: "checkout",
 	},
 	"back-to-name": {
@@ -561,7 +542,6 @@ describe("money-path rules", () => {
 			{ type: "close-cancelled" },
 			{ type: "setup-started" },
 			{ type: "busy-set", busy: false },
-			{ type: "currency-switched", intent: INTENT },
 			{ type: "open-changed", key: "u1", finding: { kind: "nothing" } },
 		];
 		const kept = keeping.map((event) => [event.type, createOrgReducer(charged, event).pending]);

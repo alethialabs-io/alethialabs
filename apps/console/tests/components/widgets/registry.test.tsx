@@ -130,6 +130,24 @@ describe("WIDGET_REGISTRY", () => {
 		});
 	});
 
+	// The usage widget's overage, the same two shapes (ruling 2026-12-29: EUR in the EU).
+	describe("get_org_usage — the overage in the org's billing currency", () => {
+		const def = WIDGET_REGISTRY.get_org_usage;
+		const base = { plan: "pro", used_minutes: 800, included_minutes: 500, overage_minutes: 300, running_jobs: 0, max_concurrent_jobs: 4 };
+
+		it("renders a EUR estimate in euros from the pair", () => {
+			if (!def) throw new Error("no get_org_usage widget");
+			render(<def.Body output={{ ...base, overage_cost_minor: 330, overage_currency: "eur", overage_cost_usd: null }} />);
+			expect(screen.getByText("€3.30")).toBeInTheDocument();
+		});
+
+		it("renders a pre-pair snapshot from the deprecated USD field", () => {
+			if (!def) throw new Error("no get_org_usage widget");
+			render(<def.Body output={{ ...base, overage_cost_usd: 3.6 }} />);
+			expect(screen.getByText("$3.60")).toBeInTheDocument();
+		});
+	});
+
 	it("maps part types to entries and sizes blocks by kind", () => {
 		expect(widgetDefForPartType("tool-list_jobs")?.title).toBe("Jobs");
 		expect(widgetDefForPartType("reasoning")).toBeUndefined();

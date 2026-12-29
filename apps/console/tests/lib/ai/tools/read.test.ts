@@ -520,6 +520,8 @@ describe("get_org_usage", () => {
 			used_minutes: 120,
 			included_minutes: 500,
 			overage_minutes: 0,
+			overage_cost_minor: 0,
+			overage_currency: "usd",
 			overage_cost_usd: 0,
 			pct: 0.24,
 			running_jobs: 2,
@@ -546,6 +548,25 @@ describe("get_org_usage", () => {
 		} as never);
 		const out = (await run(readTools().get_org_usage, {})) as { pct: number | null };
 		expect(out.pct).toBeNull();
+	});
+
+	it("states a EUR estimate as minor units + currency, and never as dollars", async () => {
+		vi.mocked(getOrgUsage).mockResolvedValue({
+			plan: "pro",
+			usedMinutes: 800,
+			includedMinutes: 500,
+			overageMinutes: 300,
+			overageCost: { minor: 330, currency: "eur" },
+			pct: 1.6,
+			runningJobs: 0,
+			maxConcurrentJobs: 5,
+			periodStart: "2026-07-01",
+			periodEnd: "2026-07-31",
+			approaching: true,
+			hardCap: false,
+		} as never);
+		const out = (await run(readTools().get_org_usage, {})) as Record<string, unknown>;
+		expect(out).toMatchObject({ overage_cost_minor: 330, overage_currency: "eur", overage_cost_usd: null });
 	});
 });
 

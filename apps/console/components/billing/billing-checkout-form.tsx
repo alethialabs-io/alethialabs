@@ -18,7 +18,7 @@
 import { coerceEnum } from "@/lib/coerce";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { Info, Lock, Plus, X } from "lucide-react";
+import { Lock, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useMemo, useState } from "react";
 import { Controller, type UseFormReturn, useForm } from "react-hook-form";
@@ -47,12 +47,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@repo/ui/select";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@repo/ui/tooltip";
+import { TooltipProvider } from "@repo/ui/tooltip";
 import { cn } from "@repo/ui/utils";
 import { useCountrySelectWords, useFormatLocale } from "@/components/i18n/primitive-words";
 
@@ -61,7 +56,7 @@ type CardT = ReturnType<typeof useTranslations<"checkout.card">>;
 
 /**
  * The subset of catalog display fields the checkout form actually renders (name + the
- * per-currency price + optional included credit). Both `PlanCatalogEntry` (org plans) and
+ * per-currency price). Both `PlanCatalogEntry` (org plans) and
  * `AiPlanCatalogEntry` (standalone AI tiers) satisfy it structurally, so the one form serves
  * org-plan checkout AND AI-subscription checkout with no duplication.
  */
@@ -69,8 +64,6 @@ export interface CheckoutMeta {
   name: string;
   /** Per-currency monthly amount in MINOR units (`PlanCatalogEntry.priceMonthly`). */
   priceMonthly?: PriceByCurrency;
-  /** Per-currency included usage credit in MINOR units. Absent = none. */
-  includedCredit?: PriceByCurrency;
 }
 
 /** The billing details the form collects and hands back on a confirmed charge. */
@@ -156,9 +149,8 @@ type FormData = z.infer<ReturnType<typeof checkoutSchema>>;
  *
  * THE `* 100` THIS FILE USED TO CARRY IS GONE (#4176 part b). The catalog handed it MAJOR units
  * (29, 0.5) and `formatMoney` takes minor ones, so a `toCents` sat in the middle rounding a float
- * price; `priceMonthly` and `includedCredit` are minor units at the source now, so there is
- * nothing to round and nothing to convert. A zero is still a real amount (a plan with no included
- * credit has `$0.00` of it, not a blank), which is why this returns a `Money` rather than null.
+ * price; `priceMonthly` is minor units at the source now, so there is nothing to round and nothing
+ * to convert. A zero is still a real amount, which is why this returns a `Money` rather than null.
  *
  * This file used to carry its own `money()` too, which picked the symbol from a two-entry `€`/`$`
  * table and glued it onto `toLocaleString("en-US")`. It rendered `$29` where every other billing
@@ -295,7 +287,6 @@ export function BillingCheckoutForm({
   // of printing a euro amount under a dollar total, which is the class of failure #4176 is about.
   const live = unitAmount != null && unitAmount.currency === currency ? unitAmount : null;
   const unit = live ?? catalogMoney(meta.priceMonthly, currency);
-  const credit = catalogMoney(meta.includedCredit, currency);
   // The plan's net: the invoice's when Stripe has computed it (it counts every seat), else the
   // catalog's unit price. The seat count is read back off the two, so the row can say "4 seats".
   const planNet = quote?.net ?? unit;
@@ -381,35 +372,6 @@ export function BillingCheckoutForm({
             scrollable && "min-h-0 flex-1 overflow-y-auto pr-1",
           )}
         >
-          {/* included credit */}
-          {credit.minor > 0 && (
-            <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
-              <div className="flex items-center gap-2 text-ui-md text-text-secondary">
-                <span className="font-medium text-text-primary">
-                  {t("includedCredit")}
-                </span>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <button
-                        type="button"
-                        aria-label={t("includedCreditHelp")}
-                      >
-                        <Info size={13} className="text-text-tertiary" />
-                      </button>
-                    }
-                  />
-                  <TooltipContent className="max-w-[220px]">
-                    {t("includedCreditTooltip")}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-              <span className="font-mono text-ui-md text-text-primary">
-                {formatMoney(credit, formatLocale)}
-              </span>
-            </div>
-          )}
-
           {/* the card — Stripe's Payment Element, card only (lib/billing/card-checkout.ts) */}
           <div className="space-y-2">
             <p className="text-ui-md font-medium text-text-primary">{t("cardInformation")}</p>

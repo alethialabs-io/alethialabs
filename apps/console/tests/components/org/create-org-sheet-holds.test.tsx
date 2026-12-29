@@ -130,7 +130,6 @@ vi.mock("@/components/billing/billing-checkout-form", async (importActual) => {
 		),
 	};
 });
-vi.mock("@/components/billing/currency-toggle", () => ({ CurrencyToggle: () => null }));
 vi.mock("@/lib/billing/use-live-plan-price", () => ({
 	useLivePlanPrice: () => ({ unitAmount: 0, label: "$0" }),
 }));
