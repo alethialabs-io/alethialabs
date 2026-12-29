@@ -26,7 +26,7 @@ module is what runs. The claims in `legal-set.json` tie the statements below to 
 
 The checkbox label, for the current Terms:
 
-> I have read and accept the Terms of Service (version 2026-12-07).
+> I have read and accept the Terms of Service (version 2026-12-30).
 
 "Terms of Service" is a link to the Terms page. The version printed is the sealed version the
 record will name. When more than one document must be accepted, each is listed with its own link
@@ -46,6 +46,17 @@ On the `/accept-terms` page only, a heading and a short text sit above the box:
 |---|---|---|
 | The person has never accepted any version of any document shown | Accept our Terms | Review and accept to continue. |
 | The person accepted an earlier version of a document shown | Our Terms have changed (one document) or Updated agreements (several) | Read and accept to continue. Your work is untouched — nothing has been removed and nothing expires while you decide. |
+
+When the person accepted an earlier version, and the version shown carries a `whatChanged` line in
+`LEGAL_DOCUMENTS`, that line follows the text, in the box's language. For Terms version 2026-12-30:
+
+> What changed: if we raise your plan’s price or take away something it includes, we email you at
+> least 30 days ahead, the change starts at your first renewal after that, and you can cancel before
+> it. We switch off a paid feature for your organization only in the cases the Terms list, such as
+> abuse or a security incident, and we email the owners when we do.
+
+It is a summary for the reader. What the person accepts is the page itself, which the hash seals; the
+line is not part of the sealed text. A first acceptance never shows it.
 
 The page's button reads "Accept and continue", and "Recording…" while the acceptance is saved.
 
@@ -92,7 +103,7 @@ action `acceptLegalDocuments` in `apps/console/app/server/actions/legal.ts`.
 | Field | Value | Set by |
 |---|---|---|
 | `documentId` | The document id, e.g. `terms` | The registry |
-| `documentVersion` | The sealed version, e.g. `2026-12-07`, copied in at write time | The registry |
+| `documentVersion` | The sealed version, e.g. `2026-12-30`, copied in at write time | The registry |
 | `documentHash` | The sealed SHA-256 of the document's source file, copied in at write time | The registry |
 | `locale` | `en`, or `bg-BG` when the box was shown in Bulgarian (the Bulgarian interface, and only while every document the box covers is published in `bg-BG` — today the Terms. The Privacy notice line is a notice, never recorded; it follows the interface language, as the Privacy Policy is published in `bg-BG` too) | The form (`acceptanceLocale` in `terms-acceptance-copy.ts`) |
 | `context` | `signup` if the person never accepted any version of the document before, otherwise `reacceptance` | The server, from stored history |
