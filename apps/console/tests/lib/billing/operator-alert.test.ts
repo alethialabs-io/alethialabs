@@ -59,6 +59,17 @@ describe("lib/billing/operator-alert.ts (C48)", () => {
 		});
 	});
 
+	it("passes a once-only key through to the emit's latch, so the alert is delivered at most once per key", async () => {
+		process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = "org_platform";
+		await alertOperator({ ...ALERT, once: "unplaced-price:sub_x:price_1" });
+		expect(emitAlertEvent).toHaveBeenCalledWith(
+			"org_platform",
+			OPERATOR_ALERT_EVENT,
+			expect.objectContaining({ resource_id: "sub_x" }),
+			{ once: "unplaced-price:sub_x:price_1" },
+		);
+	});
+
 	it("resolves false when no delivery was queued", async () => {
 		process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = "org_platform";
 		vi.mocked(emitAlertEvent).mockResolvedValue(0);

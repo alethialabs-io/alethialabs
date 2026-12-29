@@ -191,6 +191,17 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 		},
 		prices: {
 			list: (p) => {
+				// By product. As Stripe documents it (docs.stripe.com/api/prices/list), an omitted `active` lists
+				// ACTIVE prices only; archived ones need `active: false`.
+				if (p.product) {
+					const product = p.product;
+					const wantActive = p.active ?? true;
+					return page(
+						acct.prices.filter((x) => x.product === product && x.active === wantActive),
+						p.limit,
+						p.starting_after,
+					);
+				}
 				const keys = p.lookup_keys ?? [];
 				return page(acct.prices.filter((x) => x.lookup_key !== null && keys.includes(x.lookup_key)), p.limit, undefined);
 			},
@@ -222,6 +233,7 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 						? { eur: { unit_amount: eur.unit_amount ?? null, tax_behavior: eur.tax_behavior ?? "unspecified" } }
 						: {},
 					metadata: meta(p.metadata),
+					nickname: p.nickname ?? null,
 					lookup_key: p.lookup_key ?? null,
 				};
 				acct.prices.push(price);
@@ -232,6 +244,8 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 				const price = acct.prices.find((x) => x.id === pid);
 				if (!price) return Promise.reject(new Error(`no price ${pid}`));
 				if (p.active !== undefined) price.active = p.active;
+				// Stripe merges metadata keys into what the price already carries.
+				if (p.metadata) price.metadata = { ...price.metadata, ...meta(p.metadata) };
 				acct.writes.push(`prices.update ${pid}`);
 				return Promise.resolve(price);
 			},

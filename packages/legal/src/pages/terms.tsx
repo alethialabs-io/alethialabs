@@ -22,7 +22,7 @@ export const metadata: Metadata = {
  */
 export default function TermsPage() {
 	return (
-		<LegalShell title="Terms of Service" lastUpdated="December 7, 2026">
+		<LegalShell title="Terms of Service" lastUpdated="December 30, 2026">
 			<p>
 				These Terms govern the hosted Alethia control plane, websites, support,
 				and related services (the “Service”) provided by{" "}
@@ -164,11 +164,70 @@ export default function TermsPage() {
 			<h3>Renewal and cancellation</h3>
 			<p>
 				A subscription renews automatically at the end of each billing period,
-				for a period of the same length. If we change the price of your plan, we
-				tell you at least 30 days before the new price applies to a renewal, and
-				you can cancel before then. You can cancel at any time from the billing
-				settings in the console. Cancellation stops the next renewal, and access
-				continues to the end of the period you have already paid for.
+				for a period of the same length. You can cancel at any time from the
+				billing settings in the console. Cancellation stops the next renewal, and
+				access continues to the end of the period you have already paid for.
+			</p>
+
+			<h3>Changes to your plan’s price or what it includes</h3>
+			<p>
+				Your plan includes what its plan page or your order says it includes
+				when you buy or renew it: its features, limits, quotas, included usage,
+				and credits (its “included benefits”). Something we add for a stated
+				time only, such as a trial of a feature, is not an included benefit,
+				and it ends when we said it would.
+			</p>
+			<p>
+				We raise a plan’s price, or remove or reduce its included benefits, only
+				for a valid reason: a change in what it costs us to provide the plan,
+				including our suppliers’ prices; a change in the law, or in what a court
+				or an authority requires of us; a security or abuse risk; a change by
+				one of our suppliers that we cannot reasonably avoid; or a change to the
+				plans we offer that applies to everyone on the plan, such as moving a
+				feature to another plan or retiring it. If we do, for your paid plan:
+			</p>
+			<ul>
+				<li>
+					we email a notice to your organization’s owners, its billing admins,
+					and its billing email address at least 30 days before the change
+					applies to you. The notice says what changes, why, from which date,
+					and what you can do;
+				</li>
+				<li>
+					the change applies from your first renewal that is at least 30 days
+					after the notice. Until then, your plan stays as it is;
+				</li>
+				<li>
+					before that renewal, you can cancel from the billing settings in the
+					console. Your plan then ends at the end of the period you have already
+					paid for and is not renewed. Cancelling gives no refund for that
+					period, except as our <Link href="/refunds">Refund Policy</Link>{" "}
+					allows;
+				</li>
+				<li>
+					if you are a consumer and the change removes or reduces an included
+					benefit in more than a minor way, you may also end the contract free of
+					charge within 30 days after the change applies to you. We then refund
+					the part of the price you paid in advance for the time after you end
+					it, within 14 days, to the card you paid with. This right comes from
+					the law (Directive (EU) 2019/770, article 19, and article 21 of the
+					Bulgarian Act on the Supply of Digital Content and Digital Services and
+					on the Sale of Goods), and it is in addition to everything above.
+				</li>
+			</ul>
+			<p>
+				A lower price, or something added to what your plan includes, applies
+				from your next renewal at the latest, with no notice period.
+			</p>
+			<p>
+				We switch off a feature your paid plan includes, for your organization,
+				only to stop abuse of the Service, to contain a security incident, for
+				a failed payment as described under Payment above, or where a law, a
+				court, or an authority requires it. When we do, we record the reason,
+				and we email your organization’s owners what we switched off and why:
+				at the time, or, if telling you at once would help an abuse or an attack
+				continue, as soon as it no longer would. We switch the feature back on
+				when the reason has gone.
 			</p>
 
 			<h3>Refunds</h3>
@@ -259,7 +318,10 @@ export default function TermsPage() {
 				We may improve or change the Service and may discontinue a material
 				feature on reasonable notice when practicable. We may perform
 				maintenance and may suspend the Service for security, legal,
-				non-payment, or operational reasons.
+				non-payment, or operational reasons. For a paid plan, section 5
+				(“Changes to your plan’s price or what it includes”) governs a change
+				that removes or reduces what the plan includes, and when we may switch
+				off one of its features for your organization.
 			</p>
 
 			<h3>The public beta</h3>
@@ -407,6 +469,8 @@ export default function TermsPage() {
 				reasonable notice; continued use after the effective date constitutes
 				acceptance where permitted by law. For a material change, we also ask
 				you to accept the new version the next time you sign in to the console.
+				A change to these Terms that raises the price of your paid plan, or
+				removes or reduces what it includes, also follows section 5.
 			</p>
 			<section id="bg" lang="bg">
 				<h2>Общи условия (на български език)</h2>
@@ -560,12 +624,78 @@ export default function TermsPage() {
 				<h4>Подновяване и прекратяване</h4>
 				<p>
 					Абонаментът се подновява автоматично в края на всеки период на
-					таксуване за период със същата продължителност. Ако променим цената на
-					плана Ви, Ви уведомяваме най-малко 30 дни преди новата цена да се
-					приложи за подновяване и можете да прекратите абонамента преди това.
-					Можете да прекратите абонамента по всяко време от настройките за
-					плащане в конзолата. Прекратяването спира следващото подновяване, а
-					достъпът продължава до края на вече платения период.
+					таксуване за период със същата продължителност. Можете да прекратите
+					абонамента по всяко време от настройките за плащане в конзолата.
+					Прекратяването спира следващото подновяване, а достъпът продължава до
+					края на вече платения период.
+				</p>
+
+				<h4>Промени в цената на плана Ви или в това, което той включва</h4>
+				<p>
+					Планът Ви включва това, което страницата на плана или поръчката Ви
+					посочва, че включва, към момента на покупката или подновяването:
+					функциите, ограниченията, квотите, включеното използване и кредитите
+					(„включените предимства“). Нещо, което добавяме само за посочен срок,
+					например пробно ползване на функция, не е включено предимство и
+					приключва, когато сме казали.
+				</p>
+				<p>
+					Повишаваме цената на план или премахваме или намаляваме включените в
+					него предимства само по основателна причина: промяна в разходите ни за
+					предоставяне на плана, включително в цените на нашите доставчици;
+					промяна в закона или в това, което съд или орган изисква от нас; риск
+					за сигурността или от злоупотреба; промяна от наш доставчик, която не
+					можем разумно да избегнем; или промяна в предлаганите от нас планове,
+					която важи за всички с този план, например преместване на функция в
+					друг план или прекратяването ѝ. Ако направим това, за платения Ви план:
+				</p>
+				<ul>
+					<li>
+						изпращаме уведомление по имейл до собствениците на организацията Ви,
+						до нейните администратори по плащанията и до имейл адреса ѝ за
+						плащания най-малко 30 дни преди промяната да се приложи за Вас. В
+						уведомлението посочваме какво се променя, защо, от коя дата и какво
+						можете да направите;
+					</li>
+					<li>
+						промяната се прилага от първото Ви подновяване, което настъпва
+						най-малко 30 дни след уведомлението. Дотогава планът Ви остава
+						същият;
+					</li>
+					<li>
+						преди това подновяване можете да прекратите абонамента от
+						настройките за плащане в конзолата. Тогава планът Ви приключва в края
+						на вече платения период и не се подновява. Прекратяването не дава
+						право на възстановяване на сума за този период, освен доколкото го
+						позволява нашата{" "}
+						<Link href="/refunds#bg">Политика за възстановяване на суми</Link>;
+					</li>
+					<li>
+						ако сте потребител и промяната премахва или намалява включено
+						предимство в повече от незначителна степен, можете също да развалите
+						договора безплатно в срок от 30 дни, след като промяната се приложи за
+						Вас. Тогава Ви възстановяваме частта от цената, платена предварително
+						за времето след развалянето, в срок от 14 дни, по картата, с която сте
+						платили. Това право Ви дава законът (чл. 19 от Директива (ЕС)
+						2019/770 и чл. 21 от Закона за предоставяне на цифрово съдържание и
+						цифрови услуги и за продажба на стоки) и то е в допълнение към всичко
+						по-горе.
+					</li>
+				</ul>
+				<p>
+					По-ниска цена или нещо, добавено към включеното в плана Ви, се прилага
+					най-късно от следващото Ви подновяване, без срок на предизвестие.
+				</p>
+				<p>
+					Изключваме функция, включена в платения Ви план, за Вашата
+					организация само за да спрем злоупотреба с Услугата, за да ограничим
+					инцидент със сигурността, при неуспешно плащане, както е описано в
+					„Плащане“ по-горе, или когато закон, съд или орган го изисква. Когато
+					го направим, записваме причината и изпращаме имейл до собствениците на
+					организацията Ви какво сме изключили и защо: веднага или, ако
+					незабавното уведомяване би помогнало злоупотребата или атаката да
+					продължи, веднага щом това вече не е така. Включваме функцията отново,
+					когато причината отпадне.
 				</p>
 
 				<h4>Възстановяване на суми</h4>
@@ -671,7 +801,10 @@ export default function TermsPage() {
 					съществена функционалност с разумно предизвестие, когато това е
 					възможно. Можем да извършваме поддръжка и да спираме Услугата по
 					съображения, свързани със сигурността, правни съображения, неплащане
-					или оперативни съображения.
+					или оперативни съображения. За платен план раздел 5 („Промени в цената
+					на плана Ви или в това, което той включва“) урежда промяна, която
+					премахва или намалява включеното в плана, и кога можем да изключим
+					някоя от функциите му за Вашата организация.
 				</p>
 
 				<h4>Публичната бета версия</h4>
@@ -834,7 +967,9 @@ export default function TermsPage() {
 					след разумно предизвестие; продължаването на използването след датата,
 					от която промяната е в сила, представлява приемане, когато законът
 					позволява това. При съществена промяна Ви молим и да приемете новата
-					версия при следващото си влизане в конзолата.
+					версия при следващото си влизане в конзолата. Промяна в тези Общи
+					условия, която повишава цената на платения Ви план или премахва или
+					намалява включеното в него, също следва раздел 5.
 				</p>
 			</section>
 		</LegalShell>

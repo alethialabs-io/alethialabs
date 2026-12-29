@@ -10,9 +10,11 @@
 
 import type Stripe from "stripe";
 import { effectiveAiTier } from "@/lib/billing/ai-plan";
-import { aiTierForPriceId, planForPriceId } from "@/lib/billing/config";
+import { aiTierForPriceId, planForPriceId, type PaidAiTier, type PaidPlan } from "@/lib/billing/config";
+import { alertOperator } from "@/lib/billing/operator-alert";
 import { isBillingActive } from "@/lib/billing/plan";
 import { reportReplacedLivePlan } from "@/lib/billing/org-plan-row";
+import { PRICE_LINE_METADATA_KEY, type PriceRef, priceLineOf } from "@/lib/billing/price-line";
 import {
 	applyAiSubscriptionToBilling,
 	claimPlanWelcome,
@@ -25,23 +27,54 @@ import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import { log } from "@/lib/observability/log";
 
 /**
+ * The paid org plan a Price sells, or null.
+ *
+ * ORDER: an EXACT match against a configured price id (`planForPriceId`, the `STRIPE_PRICE_*` env) decides
+ * first, and the Price's own `metadata.alethia_line` (lib/billing/price-line.ts) decides only for a Price
+ * the env does not name. The env names the Prices on sale today, each for one plan, so for those ids it is
+ * the precise answer: the Enterprise price is Enterprise whatever tag it carries. The tag is what places an
+ * EARLIER Price, one `stripe:setup` has since replaced, which the env can no longer name. A tag that
+ * disagrees with an env match for the other kind (a Price the env names as an AI tier, tagged `pro`) is not
+ * a plan.
+ */
+export function planForPrice(price: PriceRef): PaidPlan | null {
+	const configured = planForPriceId(price.id);
+	if (configured) return configured;
+	if (priceLineOf(price) !== "pro") return null;
+	return aiTierForPriceId(price.id) ? null : "pro";
+}
+
+/**
+ * The standalone AI tier a Price sells, or null. Resolved in the order `planForPrice` states: an exact env
+ * match first, then the tag for a Price the env does not name, and a tag naming an AI tier on a Price the
+ * env names as a plan is not AI.
+ */
+export function aiTierForPrice(price: PriceRef): PaidAiTier | null {
+	const configured = aiTierForPriceId(price.id);
+	if (configured) return configured;
+	const line = priceLineOf(price);
+	if (line !== "ai_plus" && line !== "ai_max") return null;
+	return planForPriceId(price.id) ? null : line;
+}
+
+/**
  * Resolves the org plan a subscription grants. The platform stamps `metadata.plan` when it
  * creates the subscription; we trust it for the same reason we already trust
  * `metadata.organization_id` — the platform is its sole writer — but validate it against the
  * billing_plan enum so a malformed value can never widen entitlements. This is what lets an
- * Enterprise subscription work: Enterprise is sold on a CUSTOM negotiated price, so its price id
- * is not one of the STRIPE_PRICE_* env prices and `planForPriceId` returns null (which would
- * otherwise silently write the org back to community). Falls back to the price-id map for
- * self-serve Pro, whose subscription carries no `metadata.plan`.
+ * Enterprise subscription work: Enterprise is sold on a CUSTOM negotiated price, so its price is
+ * not one of ours and `planForPrice` returns null. Falls back to the plan line's Price
+ * (`planForPrice`: its metadata, then the env id) for self-serve Pro, whose subscription carries no
+ * `metadata.plan`.
  */
 export function planFromSubscription(
 	sub: Stripe.Subscription,
-	priceId: string | undefined,
+	price: PriceRef | undefined,
 ): BillingPlan | null {
 	const named = sub.metadata?.plan;
 	const validated = billingPlan.enumValues.find((p) => p === named) ?? null;
 	if (validated) return validated;
-	return priceId ? planForPriceId(priceId) : null;
+	return price ? planForPrice(price) : null;
 }
 
 /** Stripe subscription.status → our billing_status. */
@@ -91,7 +124,7 @@ export function planItem(
 
 /**
  * Whether `sub` is an org-plan subscription rather than the standalone AI one. A classifier only: the AI
- * test is the one the webhook's sync makes (`planItem`, then `aiTierForPriceId`), so a subscription whose
+ * test is the one the webhook's sync makes (`metadata.product_type`, then `planItem` and `aiTierForPrice`), so a subscription whose
  * plan line carries an AI price is AI, and every other one counts as a plan — including one with no
  * licensed line, so a caller refuses on what it cannot place. It reads no status and no
  * `organization_id`; each caller applies its own filter at its call site:
@@ -102,8 +135,19 @@ export function planItem(
  *     calls a plan.
  */
 export function isOrgPlanSubscription(sub: Stripe.Subscription): boolean {
-	const priceId = planItem(sub)?.price.id;
-	return !(priceId && aiTierForPriceId(priceId));
+	if (isAiSubscription(sub)) return false;
+	const price = planItem(sub)?.price;
+	return !(price && aiTierForPrice(price));
+}
+
+/**
+ * Whether the platform created `sub` as the standalone AI subscription: `subscribeAiTier`
+ * (app/server/actions/billing.ts) stamps `metadata.product_type = "ai_subscription"`. This holds even
+ * when the subscription's Price is one this build cannot place, so an AI subscription is never read as
+ * an org plan.
+ */
+function isAiSubscription(sub: Stripe.Subscription): boolean {
+	return sub.metadata?.product_type === "ai_subscription";
 }
 
 /** How a sync call was sourced. */
@@ -128,8 +172,17 @@ export interface SyncOptions {
 	onPlanWrite?: (write: PlanSlotWrite) => void;
 }
 
-/** Whether a sync wrote the row, or was refused by the guard in lib/billing/queries.ts. */
-export type SyncOutcome = "applied" | "ignored";
+/**
+ * What a sync did:
+ *   - `applied`: the row was written;
+ *   - `ignored`: the guarded write in lib/billing/queries.ts refused it (another live subscription holds the
+ *     row, or the event is older than one already applied), or the subscription names no org;
+ *   - `unplaced`: the subscription is LIVE on a Price this build cannot place (no `alethia_line` tag, not a
+ *     configured price, no `metadata.plan`). Nothing was written, before the guarded write was reached, and
+ *     an operator was alerted. The row may be stale for a paying org until a person tags the Price and
+ *     re-syncs the subscription (`billing:resync`).
+ */
+export type SyncOutcome = "applied" | "ignored" | "unplaced";
 
 /**
  * Applies a subscription's current state to its org's billing record, resolving the
@@ -164,17 +217,24 @@ export async function syncSubscriptionToBilling(
 				"licensed plan line — syncing from metadata.plan only",
 		);
 	}
-	const priceId = item?.price.id;
+	const price = item?.price;
 
 	// STANDALONE AI subscription (ai_plus/ai_max) — a SEPARATE Stripe product from the org
-	// plan. Route it to the AI columns only (never touch plan/seats), then return.
-	const aiTier = priceId ? aiTierForPriceId(priceId) : null;
-	if (aiTier) {
+	// plan. Route it to the AI columns only (never touch plan/seats), then return. A subscription the
+	// platform created as the AI one goes there even when its Price cannot be placed.
+	const aiTier = price ? aiTierForPrice(price) : null;
+	if (aiTier || isAiSubscription(sub)) {
 		return syncAiSubscriptionToBilling(orgId, sub, aiTier, eventAt);
 	}
 
-	const plan = planFromSubscription(sub, priceId);
+	const plan = planFromSubscription(sub, price);
 	const status = mapStatus(sub.status);
+	if (price && !plan && isBillingActive(status)) {
+		// A LIVE subscription on a Price this build cannot place. Writing it would stamp `community` over
+		// a paying org, so the row is left as it is and an operator is told instead.
+		await reportUnplacedPrice(orgId, sub, price.id, "org plan");
+		return "unplaced";
+	}
 	// Only a LIVE subscription (active/trialing) grants a paid plan or shows a renewal
 	// date. An `incomplete` (→ "none"), `past_due`, or `canceled` sub keeps the org on
 	// community — otherwise an UNPAID "upgrade" would light up Pro in the billing panel
@@ -221,6 +281,44 @@ export async function syncSubscriptionToBilling(
 }
 
 /**
+ * Reports a live subscription whose Price this build cannot place: it carries no `metadata.alethia_line`
+ * and is not a configured price. The row keeps what it had, which for a subscription that just recovered
+ * from `past_due` is `community`, so a paying org may be held off its plan until a person acts.
+ *
+ * The remedy it names is one that works. A webhook event this sync did not apply is still answered 200 and
+ * recorded as done, so Stripe never redelivers it, and tagging a Price emits no subscription event. So the
+ * operator tags the Price (`stripe:setup --apply`, or by hand) and then runs `billing:resync`, which reads
+ * the subscription from Stripe and applies it now.
+ *
+ * Raised ONCE per (subscription, price): the emit carries a once-only latch key
+ * (`EmitOptions.once`, lib/alerts/emit.ts), so the many events one subscription produces (renewals, seat
+ * changes, retries) do not page again. The log line is written every time. Never throws.
+ */
+async function reportUnplacedPrice(
+	orgId: string,
+	sub: Stripe.Subscription,
+	priceId: string,
+	what: "org plan" | "AI tier",
+): Promise<void> {
+	await alertOperator({
+		title: "Subscription on an unrecognised Stripe price",
+		subject: { type: "stripe_subscription", id: sub.id },
+		once: unplacedAlertKey(sub.id, priceId),
+		summary:
+			`subscription ${sub.id} (${sub.status}) of org ${orgId} is on price ${priceId}, which names no ` +
+			`${what}: it has no metadata.${PRICE_LINE_METADATA_KEY} tag and is not a configured price. The billing ` +
+			"row was not written, so it may show the org without the plan it pays for. Tag the price " +
+			`(stripe:setup --apply, or metadata.${PRICE_LINE_METADATA_KEY} by hand), or set metadata.plan on the ` +
+			`subscription, then run: pnpm -C apps/console billing:resync ${sub.id} --reason "<why>" --operator <your user id>`,
+	});
+}
+
+/** The once-only key of the unplaced-price alert: one per subscription and price. */
+export function unplacedAlertKey(subscriptionId: string, priceId: string): string {
+	return `unplaced-price:${subscriptionId}:${priceId}`;
+}
+
+/**
  * Says, loudly, that an event did not reach the row. Not an error — a second subscription's events
  * are expected to be refused — but a reader looking at a row that disagrees with Stripe needs to
  * be able to find out why.
@@ -243,13 +341,21 @@ function warnNotApplied(orgId: string, subId: string, status: BillingStatus): vo
 async function syncAiSubscriptionToBilling(
 	orgId: string,
 	sub: Stripe.Subscription,
-	tier: "ai_plus" | "ai_max",
+	tier: PaidAiTier | null,
 	eventAt: Date | null,
 ): Promise<SyncOutcome> {
 	const status = mapStatus(sub.status);
+	if (!tier && isBillingActive(status)) {
+		// A live AI subscription on a Price this build cannot place: which tier it grants is unknown, so the
+		// stored tier is kept and an operator is told. A subscription that is not live lapses to `ai_free`
+		// whatever its tier was, so that write needs no tier.
+		const priceId = planItem(sub)?.price.id ?? "(no licensed line)";
+		await reportUnplacedPrice(orgId, sub, priceId, "AI tier");
+		return "unplaced";
+	}
 	const applied = await applyAiSubscriptionToBilling({
 		organizationId: orgId,
-		aiTier: effectiveAiTier(tier, status),
+		aiTier: tier ? effectiveAiTier(tier, status) : "ai_free",
 		aiSubscriptionStatus: status,
 		aiStripeSubscriptionId: sub.id,
 		eventAt,
