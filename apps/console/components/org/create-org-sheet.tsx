@@ -126,7 +126,6 @@ import {
 } from "@/components/org/pending-paid-setup";
 import type { NewOrgSetupState } from "@/lib/billing/new-org-setup";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
-import { CurrencyToggle } from "@/components/billing/currency-toggle";
 import { describeActionError } from "@/lib/actions/result";
 import { authClient } from "@/lib/auth/client";
 import { useViewer } from "@/components/providers/viewer-provider";
@@ -136,7 +135,7 @@ import { ORG_SLUG_MAX } from "@/lib/billing/billing-field-caps";
 import { checkoutErrorMessage } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
 import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
-import { offersCurrencyChoice, sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
+import { sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
 import { orpc } from "@/lib/rpc/client";
 import { orgHost } from "@/lib/org-url";
 import { WIZARD_PARAM, type WizardUrlShape, wizardStepPatch } from "@/lib/query/view-url-params";
@@ -149,7 +148,7 @@ import type { Settlement } from "@/lib/wizard/types";
 import { useOpenRequest } from "@/lib/wizard/use-open-request";
 import { useWizard } from "@/lib/wizard/use-wizard";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
-import { type SupportedCurrency, localizePlan, planMeta } from "@repo/plan-catalog";
+import { localizePlan, planMeta } from "@repo/plan-catalog";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
@@ -390,8 +389,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		customerId,
 		subscriptionId,
 		currency,
-		currencyPinned,
-		switchingCurrency,
 		checkoutOrgName,
 		declaration,
 		declaring,
@@ -435,19 +432,18 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 
 	const meta = localizePlan(planMeta("pro"), locale);
 
-	// The request's default currency (the server's geo read), asked once for the page's life — the
-	// same read the Upgrade to Pro sheet prices from; it moves with a deploy, not with the viewer.
+	// The server's currency answer, asked once for the page's life — the same read the Upgrade to Pro
+	// sheet prices from. Only the fallback before a billing country is typed: the new team has no
+	// subscription of its own, so the answer's lock (the CURRENT org's subscription) does not bind it.
 	const sales = useQuery(orpc.billing.salesOpen.queryOptions({ staleTime: Infinity, retry: 1 }));
 
 	// The plan is priced in the currency this buyer will be charged in, by the SAME rule as the
-	// Upgrade to Pro sheet (lib/billing/sheet-currency.ts, #8520): the intent's once one exists, else
-	// EUR for a declared (or declaring) EU consumer (#8378), else the request's default. It used to be
-	// the intent's currency only — USD until the payment step — so an EU consumer read "$20 / seat / mo"
-	// here while the upgrade sheet said €18 (#8541).
+	// Upgrade to Pro sheet (lib/billing/sheet-currency.ts): the intent's once one exists, else the
+	// declared (or typed) billing country's — EUR in the EU/EEA, USD elsewhere — else the server's
+	// answer. The buyer does not choose.
 	const buyer = declaration ?? declared ?? draft;
-	const intentCurrency = clientSecret !== null || pending !== null ? { currency, currencyPinned } : null;
 	const displayCurrency = sheetCurrency({
-		intent: intentCurrency,
+		intent: clientSecret !== null || pending !== null ? { currency } : null,
 		buyer,
 		requestCurrency: sales.data?.currency ?? null,
 	});
@@ -457,8 +453,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 		label: proPrice.label,
 		consumerLabel: showsConsumerPrice(buyer, displayCurrency) ? proPrice.consumerLabel : null,
 	};
-	// No USD/EUR toggle for a buyer the server pins to EUR: it would re-mint in the same currency.
-	const currencyChoice = offersCurrencyChoice(intentCurrency, buyer);
 
 	// Resolve the account's Pro offer (trial vs pay) when the sheet opens.
 	useEffect(() => {
@@ -875,7 +869,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					customerId: intent.customerId,
 					clientSecret: intent.clientSecret,
 					currency: intent.currency,
-					currencyPinned: intent.currencyPinned,
 					notice: intent.notice ?? null,
 					quote: intent.quote,
 				},
@@ -934,50 +927,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 					message: t("paddleClosedHobby", { closed: tIntent("checkoutClosed") }),
 				}),
 		});
-	}
-
-	/** Switch the checkout currency by re-creating the intent for the same org (Stripe locks
-	 *  a sub's currency). Reuses the customer + cancels the prior incomplete sub. The declared
-	 *  payer rides along: the new intent passes the same gate the first one did. */
-	async function changeCurrency(next: SupportedCurrency) {
-		if (next === currency || switchingCurrency || !checkoutOrgName || !declaration) return;
-		sayProblem(null);
-		dispatch({ type: "currency-switch-started" });
-		try {
-			const intent = await createNewOrgSubscriptionIntent("pro", {
-				orgName: checkoutOrgName,
-				slug: form.getValues().slug,
-				priorSubscriptionId: subscriptionId ?? undefined,
-				customerId: customerId ?? undefined,
-				currency: next,
-				payer: newOrgPayer(declaration),
-				...newOrgPurchaseDetails(declaration),
-			});
-			if (intent.kind === "resume") {
-				await resumePaidPrior(intent.setup, declaration);
-				return;
-			}
-			if (intent.kind === "refused") {
-				sayProblem(intent.message);
-				return;
-			}
-			dispatch({
-				type: "currency-switched",
-				intent: {
-					subscriptionId: intent.subscriptionId,
-					customerId: intent.customerId,
-					clientSecret: intent.clientSecret,
-					currency: intent.currency,
-					currencyPinned: intent.currencyPinned,
-					notice: intent.notice ?? null,
-					quote: intent.quote,
-				},
-			});
-		} catch {
-			sayProblem(t("currencySwitchFailed"));
-		} finally {
-			dispatch({ type: "currency-switch-ended" });
-		}
 	}
 
 	/** Trial path: create the org now (card-less) and burn the account's one trial. If the
@@ -1341,7 +1290,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 							viewerId={viewerId}
 							meta={meta}
 							proPrice={proPrice}
-							currencyChoice={currencyChoice}
 							clearRefusal={clearRefusal}
 							onDraft={handleDraft}
 							onClose={() => handleOpenChange(false)}
@@ -1358,7 +1306,6 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 							onRetryWithNewSlug={() => void retryWithNewSlug()}
 							onRetrySetup={(record) => void runSetup(record)}
 							onStartTrial={() => void startTrial()}
-							onChangeCurrency={changeCurrency}
 							onPaid={(b) => handlePaid(b)}
 							beforeConfirm={saveDetailsBeforeCharge}
 						/>
@@ -1417,7 +1364,6 @@ function PurchasePanel({
 	viewerId,
 	meta,
 	proPrice,
-	currencyChoice,
 	clearRefusal,
 	onDraft,
 	onClose,
@@ -1431,7 +1377,6 @@ function PurchasePanel({
 	onRetryWithNewSlug,
 	onRetrySetup,
 	onStartTrial,
-	onChangeCurrency,
 	onPaid,
 	beforeConfirm,
 }: {
@@ -1447,8 +1392,6 @@ function PurchasePanel({
 	viewerId: string;
 	meta: ReturnType<typeof planMeta>;
 	proPrice: ReturnType<typeof useLivePlanPrice>;
-	/** The payment step offers a USD/EUR choice (not to a buyer the server pins to EUR). */
-	currencyChoice: boolean;
 	clearRefusal: () => void;
 	/** The declaration form's edit, with the capacity and country as they now stand. */
 	onDraft: (facts: DeclarationDraft) => void;
@@ -1467,7 +1410,6 @@ function PurchasePanel({
 	onRetryWithNewSlug: () => void;
 	onRetrySetup: (record: PendingPaidSetup) => void;
 	onStartTrial: () => void;
-	onChangeCurrency: (currency: SupportedCurrency) => void;
 	onPaid: (billing: CollectedBilling) => Promise<void>;
 	beforeConfirm: (billing: CollectedBilling) => Promise<CheckoutRefusal | null>;
 }) {
@@ -1590,13 +1532,6 @@ function PurchasePanel({
 						>
 							{t("back")}
 						</button>
-						{currencyChoice && (
-							<CurrencyToggle
-								value={state.currency}
-								onChange={onChangeCurrency}
-								disabled={state.switchingCurrency}
-							/>
-						)}
 					</div>
 					{state.intentNotice && (
 						<Alert className="shrink-0">

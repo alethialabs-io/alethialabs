@@ -65,16 +65,13 @@ export interface CreateOrgState {
 	readonly clientSecret: string | null;
 	readonly customerId: string | null;
 	readonly subscriptionId: string | null;
-	/** The open intent's currency (Stripe locks it). */
-	readonly currency: SupportedCurrency;
 	/**
-	 * The server chose that currency whatever was asked (an EU consumer — stripe-tax.ts
-	 * `saleCurrencyPinned`, #8378), so the payment step offers no USD/EUR toggle. Read beside `currency`.
+	 * The open intent's currency (Stripe locks it). The server decided it from the declared billing
+	 * country (lib/billing/sale-currency.ts); the sheet offers no choice.
 	 */
-	readonly currencyPinned: boolean;
+	readonly currency: SupportedCurrency;
 	/** The open intent's first invoice — net, VAT, total — for the order summary. Null with no intent. */
 	readonly quote: CheckoutQuote | null;
-	readonly switchingCurrency: boolean;
 	/** The validated team name the open intent was made for. */
 	readonly checkoutOrgName: string;
 	/** The payer facts. Null until the customer answers — nothing is defaulted. */
@@ -130,9 +127,7 @@ export const INITIAL_CREATE_ORG_STATE: CreateOrgState = {
 	customerId: null,
 	subscriptionId: null,
 	currency: "usd",
-	currencyPinned: false,
 	quote: null,
-	switchingCurrency: false,
 	checkoutOrgName: "",
 	declaration: null,
 	declaring: false,
@@ -172,8 +167,6 @@ export interface OpenedIntent {
 	readonly customerId: string;
 	readonly clientSecret: string;
 	readonly currency: SupportedCurrency;
-	/** The server pinned `currency` whatever was requested (an EU consumer). */
-	readonly currencyPinned: boolean;
 	readonly notice: string | null;
 	/** The first invoice's figures (lib/billing/checkout-quote.ts); absent or null without totals. */
 	readonly quote?: CheckoutQuote | null;
@@ -203,10 +196,6 @@ export type CreateOrgEvent =
 	| { readonly type: "declare-ended" }
 	/** The gate allowed the declaration and the intent opened. */
 	| { readonly type: "intent-opened"; readonly intent: OpenedIntent; readonly declaration: PayerDeclaration }
-	| { readonly type: "currency-switch-started" }
-	| { readonly type: "currency-switch-ended" }
-	/** The intent was re-opened in another currency for the same team. */
-	| { readonly type: "currency-switched"; readonly intent: OpenedIntent }
 	| { readonly type: "back-to-name" }
 	/** "← Back" from the payment form: to the declaration, dropping the client secret only. */
 	| { readonly type: "back-to-declare" }
@@ -319,7 +308,6 @@ function withIntent(state: CreateOrgState, intent: OpenedIntent): CreateOrgState
 		customerId: intent.customerId,
 		clientSecret: intent.clientSecret,
 		currency: intent.currency,
-		currencyPinned: intent.currencyPinned,
 		quote: intent.quote ?? null,
 		intentNotice: intent.notice,
 	};
@@ -374,12 +362,6 @@ export function createOrgReducer(state: CreateOrgState, event: CreateOrgEvent): 
 			return { ...state, declaring: false };
 		case "intent-opened":
 			return { ...withIntent(state, event.intent), declaration: event.declaration, view: "pay" };
-		case "currency-switch-started":
-			return { ...state, switchingCurrency: true };
-		case "currency-switch-ended":
-			return { ...state, switchingCurrency: false };
-		case "currency-switched":
-			return withIntent(state, event.intent);
 		case "back-to-name":
 			return { ...state, view: "name" };
 		case "back-to-declare":
@@ -432,15 +414,12 @@ export function createOrgReducer(state: CreateOrgState, event: CreateOrgEvent): 
 		case "reset":
 			// Kept: the open-transition bookkeeping (`openedFor`, `resume`, `recoverFrom`) and the offer,
 			// which track the `open` prop rather than what was typed; and the intent fields the
-			// sheet's reset never cleared (`currency` with its `currencyPinned`, `checkoutOrgName`,
-			// `switchingCurrency`) — the next intent sets them, and a currency switch still in flight clears its own flag when it ends.
+			// sheet's reset never cleared (`currency`, `checkoutOrgName`) — the next intent sets them.
 			return {
 				...INITIAL_CREATE_ORG_STATE,
 				offer: state.offer,
 				currency: state.currency,
-				currencyPinned: state.currencyPinned,
 				checkoutOrgName: state.checkoutOrgName,
-				switchingCurrency: state.switchingCurrency,
 				openedFor: state.openedFor,
 				resume: state.resume,
 				recoverFrom: state.recoverFrom,

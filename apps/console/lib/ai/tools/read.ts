@@ -332,7 +332,7 @@ export function readTools(opts?: { environmentId?: string | null }) {
 
 		get_org_usage: tool({
 			description:
-				"Get the active org's managed-runner usage this period: minutes used vs the plan's included allowance, overage minutes + estimated cost, running jobs, and the concurrency limit. Real numbers for a usage dashboard. PDP-gated read.",
+				"Get the active org's managed-runner usage this period: minutes used vs the plan's included allowance, overage minutes + estimated cost, running jobs, and the concurrency limit. The cost is `overage_cost_minor` in MINOR units with its ISO code in `overage_currency` (the org's billing currency: EUR in the EU/EEA, USD elsewhere) — read those two together and never assume dollars; `overage_cost_usd` is deprecated and null unless the currency is USD. Real numbers for a usage dashboard. PDP-gated read.",
 			inputSchema: z.object({}),
 			execute: async () => {
 				const u = await getOrgUsage();
@@ -341,11 +341,14 @@ export function readTools(opts?: { environmentId?: string | null }) {
 					used_minutes: u.usedMinutes,
 					included_minutes: u.includedMinutes,
 					overage_minutes: u.overageMinutes,
-					// MAJOR units, and the `_usd` is TRUE: `OVERAGE_RATE_PER_MIN` is a USD
-					// constant for every org, so unlike `unit_amount_usd` below there is no
-					// second currency for this field to be wrong about. No currency-carrying
-					// sibling is added for that reason — see `lib/billing/usage.ts`.
-					overage_cost_usd: u.overageCost.minor / 100,
+					// MINOR units with their ISO code, as `get_billing_summary`'s `unit_amount`
+					// + `currency`: the estimate is in the org's billing currency (EUR in the
+					// EU/EEA, USD elsewhere). `overage_cost_usd` is the deprecated major-unit
+					// key kept for widgets pinned before the pair existed; it is null unless the
+					// currency really is USD, so it never states euros as dollars.
+					overage_cost_minor: u.overageCost.minor,
+					overage_currency: u.overageCost.currency,
+					overage_cost_usd: u.overageCost.currency.toLowerCase() === "usd" ? u.overageCost.minor / 100 : null,
 					pct: Number.isFinite(u.pct) ? u.pct : null,
 					running_jobs: u.runningJobs,
 					max_concurrent_jobs: u.maxConcurrentJobs,

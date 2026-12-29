@@ -212,7 +212,8 @@ async function resolvePurchase(
 			return {
 				item: { kind: "credit_pack", credits: pack.credits },
 				productId: `ai_credits:${pack.id}`,
-				amountMinor: pack.amountCents,
+				// The Paddle rail's order record, in the USD it records (`currency: "usd"` below).
+				amountMinor: pack.amount.usd,
 				periodDays: 0,
 				renewsAutomatically: false,
 			};

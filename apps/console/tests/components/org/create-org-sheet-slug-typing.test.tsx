@@ -74,7 +74,6 @@ vi.mock("@/components/billing/billing-checkout-form", () => ({
 vi.mock("@/components/billing/stripe-elements", () => ({
 	StripeElementsProvider: () => null,
 }));
-vi.mock("@/components/billing/currency-toggle", () => ({ CurrencyToggle: () => null }));
 vi.mock("@/components/billing/payer-declaration-form", async () => {
 	const { useEffect } = await import("react");
 	return {

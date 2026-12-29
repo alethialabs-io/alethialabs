@@ -55,7 +55,7 @@ export function measureOverage(
 	includedMinutes: number,
 	currency: SupportedCurrency,
 ): OverageMeasurement {
-	const overageMinutes = Math.floor(computeUsage(usedMinutes, includedMinutes).overageMinutes);
+	const overageMinutes = Math.floor(computeUsage(usedMinutes, includedMinutes, currency).overageMinutes);
 	return { overageMinutes, amount: money(runnerOverageAmountMinor(overageMinutes, currency), currency) };
 }
 

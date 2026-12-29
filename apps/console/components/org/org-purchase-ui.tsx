@@ -78,7 +78,7 @@ export function PurchaseLayout({
 			    summary anchored at the bottom so the panel never looks cut off / empty. */}
 			<aside className="hidden border-r border-border-strong bg-surface-sunken px-7 py-8 lg:flex lg:flex-col">
 
-				<PlanChecklist meta={plan} currency={price?.currency} />
+				<PlanChecklist meta={plan} currency={price?.currency} consumer={price?.consumerLabel != null} />
 				<div className="mt-auto border-t border-border pt-5">
 					<div className="flex items-baseline justify-between gap-2">
 						<span className="font-display text-ui-lg font-semibold tracking-[-0.01em] text-text-primary">

@@ -70,11 +70,6 @@ export const PLAN_TEXT_BG: Readonly<Record<CatalogPlanId, PlanText>> = {
 		highlights: ["Организации и екипи", "Покани за колеги", "Общи проекти", "Достъп според ролята"],
 		checkoutFeatures: [
 			{
-				title: "Гъвкав кредит за използване",
-				detail: "$20/мес. за минути на runner, таксувани според използването",
-				creditSuffix: "/мес. за минути на runner, таксувани според използването",
-			},
-			{
 				title: "Организации и екипи",
 				detail: "Поканете колеги с достъп според ролята им",
 			},
@@ -85,6 +80,11 @@ export const PLAN_TEXT_BG: Readonly<Record<CatalogPlanId, PlanText>> = {
 			{
 				title: "Включени минути на runner",
 				detail: "500 управлявани минути за изграждане на месец",
+			},
+			{
+				title: "Допълнителни минути на runner",
+				detail: "$0.012 на минута над включените минути",
+				overageRateSuffix: " на минута над включените минути",
 			},
 			{
 				title: "Приоритетно провизиране",

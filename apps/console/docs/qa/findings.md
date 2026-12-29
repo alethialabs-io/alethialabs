@@ -90,7 +90,7 @@ The "passed" column includes the tests that passed on retry.
 |---|---|
 | `flows/billing.spec.ts` › Billing — Stripe test mode › the /start trial CTA redirects into a TEST-mode Checkout session | **#4633** (open) |
 | `flows/billing.spec.ts` › Billing — Stripe test mode › the upgrade sheet mounts Stripe.js's own card fields, not a look-alike | **#4633** (open) |
-| `flows/billing.spec.ts` › Billing settings — Hobby → Pro upgrade (owner) › the purchase sheet offers a billing currency once the intent exists | **#4633** (open) |
+| `flows/billing.spec.ts` › Billing settings — Hobby → Pro upgrade (owner) › the purchase sheet prices a German organization in euros, with no currency choice | **#4633** (open) |
 | `flows/cross-cutting.spec.ts` › Cross-cutting — a11y per surface › evidence has no serious/critical a11y violations | **#4612** (closed 2026-09-18 by #4762). Entry deleted by #5416 |
 
 **The `#4612` entry outlived its issue.** #4612 closed on 2026-09-18, but at the time of this run

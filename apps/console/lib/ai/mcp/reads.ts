@@ -805,7 +805,8 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 							used_minutes: u.used_minutes,
 							included_minutes: u.included_minutes,
 							overage_minutes: u.overage_minutes,
-							overage_cost: usdMinor(u.overage_cost_usd),
+							// In the org's billing currency (EUR in the EU/EEA, USD elsewhere).
+							overage_cost: { amount_minor: u.overage_cost_minor, currency: u.overage_currency.toUpperCase() },
 							running_jobs: u.running_jobs,
 							max_concurrent_jobs: u.max_concurrent_jobs,
 							period_start: isoOrNull(u.period_start),
