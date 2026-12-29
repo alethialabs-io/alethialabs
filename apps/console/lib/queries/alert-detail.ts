@@ -7,7 +7,7 @@
 // `view_alerts`, and a join on an id alone would let another org's destination name leak in.
 
 import "server-only";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { getServiceDb } from "@/lib/db";
 import {
 	alertChannels,
@@ -15,10 +15,15 @@ import {
 	alertDeliveryAttempts,
 	alertRules,
 	alerts,
+	environmentDrift,
 	projectEnvironments,
 	projects,
 } from "@/lib/db/schema";
 import type { AlertChannelType, AlertDeliveryStatus } from "@/lib/db/schema/enums";
+import type { DriftDetail } from "@/types/jsonb.types";
+import { JOB_FAILURE_KEYS } from "@/lib/alerts/catalog";
+import { DESTINATION_FAILING_KEY } from "@/lib/alerts/signals";
+import { DRIFT_KEY } from "@/lib/alerts/drift-alerts";
 import { type OpenAlertRow, queryOpenAlert } from "./alerts-open";
 
 /** One message an alert caused, newest first. */
@@ -47,11 +52,129 @@ export function messageKind(dedupeKey: string | null): AlertMessage["kind"] {
 	return "opened";
 }
 
-/** One alert, the rule that raised it, and every message it caused. */
+/**
+ * Where a person goes from an alert to fix it (alerts final design §4, the fix box), read from what
+ * the alert names. Only what exists: a drift alert plans the environment back to its design, a job
+ * signal opens its job, a waiting approval opens its review, a cluster signal its cluster, and a
+ * failing destination its own settings. Nothing is offered that the console cannot do.
+ */
+export type AlertFix =
+	| {
+			kind: "drift";
+			projectId: string;
+			environmentId: string;
+			/** The environment's latest scan: when it ran and the resources that no longer match. */
+			scannedAt: string;
+			details: DriftDetail[];
+	  }
+	| { kind: "job"; jobId: string }
+	| { kind: "approval"; param: "selected" | "change"; id: string }
+	| { kind: "cluster"; clusterId: string }
+	| { kind: "destination"; channelId: string };
+
+/** One alert, the rule that raised it, every message it caused, and where to fix it. */
 export interface AlertDetail {
 	alert: OpenAlertRow;
 	rule: { id: string; name: string } | null;
 	messages: AlertMessage[];
+	fix: AlertFix | null;
+}
+
+/** The job signals: their fix opens the job. */
+const JOB_FIX_SIGNALS: ReadonlySet<string> = new Set([
+	JOB_FAILURE_KEYS.DEPLOY,
+	JOB_FAILURE_KEYS.DESTROY,
+	JOB_FAILURE_KEYS.PLAN,
+	"system.project.orphan_risk",
+	"system.job.waiting_for_runner",
+]);
+
+/** The cluster signals: their fix opens the cluster. */
+const CLUSTER_FIX_SIGNALS: ReadonlySet<string> = new Set([
+	"system.project.cluster_unreachable",
+	"system.project.cluster_missing",
+]);
+
+/** The part after `<prefix>:` of a subject key, or null when the key has another prefix. */
+function subjectId(subjectKey: string, prefix: string): string | null {
+	return subjectKey.startsWith(`${prefix}:`) ? subjectKey.slice(prefix.length + 1) || null : null;
+}
+
+/** What an alert's context names that its fix can open: its job and its cluster. */
+export interface AlertFixContext {
+	jobId: string | null;
+	clusterId: string | null;
+}
+
+/** An environment's latest drift scan, as the drift fix lists it. */
+export interface AlertDriftScan {
+	scannedAt: Date;
+	details: DriftDetail[] | null;
+}
+
+/** The environment an infrastructure drift alert names (`env:<id>`), or null for any other alert. */
+export function driftEnvironmentOf(alert: Pick<OpenAlertRow, "signal" | "subjectKey" | "projectId">): string | null {
+	// Delivery drift (`delivery:<env>`) is an ArgoCD sync, not a plan, so it has no drift fix.
+	if (alert.signal !== DRIFT_KEY || !alert.projectId) return null;
+	return subjectId(alert.subjectKey, "env");
+}
+
+/**
+ * Where an alert is fixed, from its signal, its subject, what its context names and (for a drift
+ * alert) its environment's latest scan. Pure, so each signal's answer is pinned by a unit test.
+ */
+export function alertFixFrom(
+	alert: Pick<OpenAlertRow, "signal" | "subjectKey" | "projectId" | "lastAt">,
+	ctx: AlertFixContext,
+	scan: AlertDriftScan | null,
+): AlertFix | null {
+	const environmentId = driftEnvironmentOf(alert);
+	if (environmentId && alert.projectId) {
+		return {
+			kind: "drift",
+			projectId: alert.projectId,
+			environmentId,
+			scannedAt: (scan?.scannedAt ?? new Date(alert.lastAt)).toISOString(),
+			details: scan?.details ?? [],
+		};
+	}
+	if (alert.signal === DRIFT_KEY) return null;
+	if (JOB_FIX_SIGNALS.has(alert.signal) && ctx.jobId) return { kind: "job", jobId: ctx.jobId };
+	if (CLUSTER_FIX_SIGNALS.has(alert.signal) && ctx.clusterId) return { kind: "cluster", clusterId: ctx.clusterId };
+	const approvalId = subjectId(alert.subjectKey, "approval");
+	if (approvalId) return { kind: "approval", param: "selected", id: approvalId };
+	const changeId = subjectId(alert.subjectKey, "access_change");
+	if (changeId) return { kind: "approval", param: "change", id: changeId };
+	if (alert.signal === DESTINATION_FAILING_KEY) {
+		const channelId = subjectId(alert.subjectKey, "channel");
+		if (channelId) return { kind: "destination", channelId };
+	}
+	return null;
+}
+
+/** Where alert `alert` of org `orgId` is fixed: reads its context and, for drift, its scan. */
+async function queryAlertFix(orgId: string, alert: OpenAlertRow): Promise<AlertFix | null> {
+	const [ctx] = await getServiceDb()
+		.select({
+			jobId: sql<string | null>`${alerts.context}->>'job_id'`,
+			clusterId: sql<string | null>`${alerts.context}->>'cluster_id'`,
+		})
+		.from(alerts)
+		.where(and(eq(alerts.org_id, orgId), eq(alerts.id, alert.id)))
+		.limit(1);
+	if (!ctx) return null;
+	const environmentId = driftEnvironmentOf(alert);
+	let scan: AlertDriftScan | null = null;
+	if (environmentId && alert.projectId) {
+		const [row] = await getServiceDb()
+			.select({ scannedAt: environmentDrift.scanned_at, details: environmentDrift.details })
+			.from(environmentDrift)
+			.innerJoin(projects, and(eq(projects.id, environmentDrift.project_id), eq(projects.org_id, orgId)))
+			.where(and(eq(environmentDrift.project_id, alert.projectId), eq(environmentDrift.environment_id, environmentId)))
+			.limit(1);
+		scan = row ?? null;
+	}
+	return alertFixFrom(alert, ctx, scan);
 }
 
 /** The most messages the detail lists; an alert that sent more is summarised by its newest. */
@@ -62,7 +185,7 @@ export async function queryAlertDetail(orgId: string, id: string): Promise<Alert
 	const alert = await queryOpenAlert(orgId, id);
 	if (!alert) return null;
 	const db = getServiceDb();
-	const [[rule], messages] = await Promise.all([
+	const [[rule], messages, fix] = await Promise.all([
 		db
 			.select({ id: alertRules.id, name: alertRules.name })
 			.from(alerts)
@@ -86,10 +209,12 @@ export async function queryAlertDetail(orgId: string, id: string): Promise<Alert
 			.where(and(eq(alertDeliveries.org_id, orgId), eq(alertDeliveries.alert_id, id)))
 			.orderBy(desc(alertDeliveries.created_at), desc(alertDeliveries.id))
 			.limit(MESSAGE_CAP),
+		queryAlertFix(orgId, alert),
 	]);
 	return {
 		alert,
 		rule: rule ?? null,
+		fix,
 		messages: messages.map(({ dedupeKey, ...m }) => ({ ...m, kind: messageKind(dedupeKey), at: m.at.toISOString() })),
 	};
 }
