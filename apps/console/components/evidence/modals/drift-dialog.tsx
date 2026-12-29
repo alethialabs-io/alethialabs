@@ -9,12 +9,13 @@
 // (`detectDriftAction`) and Redeploy to restore, whose explanation is a second step inside the same
 // window (`mode=redeploy`) ending in "Plan the redeploy" (`planEnvironmentAction`). Nothing here
 // offers to "accept" a change: no model for that exists; the honest way to keep a change is to put it
-// in the design, and the redeploy step says so.
+// in the design, and the redeploy step says so. As the mockup draws it: no status pill and no verdict
+// band (the title says it), the cadence on the Last check row, each resource's type in words beside
+// its address, and the two honest notes as plain text, not boxed.
 
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
-import { StatusBadge } from "@repo/ui/status-badge";
-import { GitCompareArrows, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
@@ -23,6 +24,8 @@ import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { useEvidenceDriftChecks } from "@/lib/query/use-evidence-history";
+import { DRIFT_CADENCE_MS, tierForStage } from "@/lib/drift/schedule";
+import { resourceTypeLabel } from "@/lib/plan/parse-plan";
 import { jobDetailHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import { TickStrip } from "../chain/tick-strip";
@@ -35,8 +38,6 @@ import {
 	EvidenceDialogHeader,
 	Fact,
 	FactGroup,
-	GROUP_LABEL,
-	VerdictBand,
 	WindowNote,
 } from "./evidence-dialog";
 import { WindowEmpty } from "./window-states";
@@ -73,6 +74,8 @@ export function DriftDialog({
 	const since = inForceOf(row)?.at ?? null;
 	const checks = (checksRead.data?.checks ?? []).filter((c) => !since || c.at >= since);
 	const firstChanged = checks.find((c) => !c.inSync) ?? null;
+	const matchedCount = firstChanged ? checks.indexOf(firstChanged) : checks.length;
+	const tier = tierForStage(row.stage);
 	const recheck = useActionMutation(detectDriftAction, {
 		invalidates: [orpc.evidence.page.key()],
 		outcome: { on: "elsewhere", say: () => t("recheckQueued") },
@@ -149,65 +152,73 @@ export function DriftDialog({
 
 	return (
 		<EvidenceDialog onClose={onClose}>
-			<EvidenceDialogHeader
-				provider={row.provider}
-				title={drift.inSync ? t("titleInSync") : t("title")}
-				scope={scope}
-				status={
-					drift.inSync ? (
-						<StatusBadge status="in-sync" tier="active" label={t("badgeInSync")} />
-					) : (
-						<StatusBadge status="drifted" tier="failed" label={t("badgeDrifted", { count: drift.drifted })} />
-					)
-				}
-			/>
+			<EvidenceDialogHeader provider={row.provider} title={drift.inSync ? t("titleInSync") : t("title")} scope={scope} />
 			<EvidenceDialogBody>
-				<VerdictBand
-					seal={drift.inSync ? "holds" : "stopped"}
-					icon={<GitCompareArrows />}
-					title={drift.inSync ? t("verdictInSync") : t("verdictDrifted", { count: drift.drifted })}
-				/>
+				{drift.inSync ? <p className="text-ui-md leading-relaxed text-text-primary">{t("verdictInSync")}</p> : null}
 				<FactGroup>
-					<Fact term={t("lastCheck")}>
-						{formatDate(drift.scannedAt, "datetime", zone, locale)} ·{" "}
-						{rel(drift.scannedAt)}
-					</Fact>
 					{!drift.inSync && firstChanged ? (
-						<Fact term={t("firstDetected")}>{formatDate(firstChanged.at, "datetime", zone, locale)}</Fact>
+						<Fact term={t("firstDetected")}>{formatRecentDate(firstChanged.at, "datetime", undefined, zone, locale)}</Fact>
 					) : null}
+					<Fact term={t("lastCheck")}>
+						{t(drift.inSync ? "lastCheckMatched" : "lastCheckChanged", {
+							when: formatRecentDate(drift.scannedAt, "datetime", undefined, zone, locale),
+							ago: rel(drift.scannedAt),
+						})}{" "}
+						· {t(`cadence.${tier}`, { hours: DRIFT_CADENCE_MS[tier] / 3_600_000 })}
+					</Fact>
 					{checks.length > 0 ? (
 						<Fact term={t("sinceApply")}>
-							<TickStrip checks={checks} />
+							<span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1">
+								<TickStrip checks={checks} summary={false} />
+								<span className="text-ui-sm text-text-secondary">
+									{matchedCount === checks.length
+										? t("ticksMatched", { count: checks.length })
+										: t("ticksThen", { matched: matchedCount, changed: checks.length - matchedCount })}
+								</span>
+							</span>
 						</Fact>
 					) : null}
 				</FactGroup>
 				{changed.length > 0 ? (
 					<div role="group" aria-labelledby={resourcesId}>
-						<p id={resourcesId} className={GROUP_LABEL}>
+						<p id={resourcesId} className="mb-2 text-ui-sm font-medium text-text-primary">
 							{t("resourcesLabel", { count: changed.length })}
 						</p>
 						<ul className="divide-y divide-border rounded-md border border-border">
 							{changed.map((d) => (
-								<li key={d.address} className="flex items-start gap-4 px-4 py-3">
-									<div className="min-w-0 flex-1">
-										<code title={d.address} className="block truncate font-mono text-ui-md text-text-primary">
+								<li key={d.address} className="px-4 py-3">
+									<div className="flex min-w-0 items-baseline justify-between gap-4">
+										<code title={d.address} className="min-w-0 truncate font-mono text-ui-md text-text-primary">
 											{d.address}
 										</code>
-										<p className="mt-0.5 text-ui-sm text-text-secondary">
-											{d.kind === "deleted"
-												? t("deleted")
-												: d.attributes && d.attributes.length > 0
-													? t("changedAttrs", { names: d.attributes.join(", ") })
-													: t("changedUnknown")}
-										</p>
+										<span className="shrink-0 text-ui-sm text-text-secondary">
+											{d.kind === "deleted" ? t("deleted") : resourceTypeLabel(d.type)}
+										</span>
 									</div>
-									<span className="shrink-0 font-mono text-ui-sm text-text-secondary">{d.type}</span>
+									<p className="mt-0.5 text-ui-sm text-text-secondary">
+										{d.kind === "deleted" ? (
+											t("deletedBody")
+										) : d.attributes && d.attributes.length > 0 ? (
+											<>
+												{t("changedLead")}{" "}
+												{d.attributes.map((a, i) => (
+													<span key={a}>
+														{i > 0 ? ", " : null}
+														<code className="font-mono text-text-primary">{a}</code>
+													</span>
+												))}
+											</>
+										) : (
+											t("changedUnknown")
+										)}
+									</p>
 								</li>
 							))}
 						</ul>
+						<p className="mt-2 text-ui-sm text-text-secondary">{t("valuesNote")}</p>
 					</div>
 				) : null}
-				<WindowNote>{t("honesty")}</WindowNote>
+				<p className="text-ui-sm leading-relaxed text-text-secondary">{t("honesty")}</p>
 			</EvidenceDialogBody>
 			<EvidenceDialogFooter aside={refusal}>
 				<Button variant={drift.inSync ? "default" : "outline"} pending={recheck.isPending} onClick={() => recheck.mutate(target)}>

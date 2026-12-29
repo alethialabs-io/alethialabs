@@ -317,6 +317,13 @@ export const PROJECTIONS: Readonly<Record<string, Projection>> = {
 		why: "24px — display voice rendered INSIDE the console shell: a plan name, a price, an onboarding or purchase heading. It collapses onto the SAME constant as --text-display-sm because the browser separates them by four pixels and a terminal cannot: both are the quiet display step, normal weight in primary ink, and inventing a fourth emphasis constant to carry a size difference the terminal has no cells to spend would publish a distinction the CLI cannot draw.",
 	},
 
+	"--text-display-2xs": {
+		kind: "lossy",
+		port: "emphasis",
+		to: "EmphasisBand",
+		why: "21px — a statement set in display voice inside a console pane (Evidence's truth sentence). The same quiet display step as --text-display-xs and -sm, for the same reason: the three are separated by pixels a terminal cell does not have.",
+	},
+
 	// ── The UI type scale → ink, mostly, and two rungs of the same weight ladder ──────────
 	// Seven rungs of 9–17px, derived from where the console's 1,079 hardcoded sizes cluster
 	// (#3733). A terminal cell is ONE size, so a size ladder cannot arrive as one — and unlike

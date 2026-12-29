@@ -44,7 +44,7 @@ test.describe("Evidence surface", () => {
 		// The posture surfaces belong to the other branch. Asserting they are ABSENT is what makes
 		// this a test of the onboarding state rather than of "some evidence page rendered".
 		await expect(
-			page.getByRole("textbox", { name: "Filter by project or environment…", exact: true }),
+			page.getByRole("textbox", { name: "Filter environments…", exact: true }),
 		).toHaveCount(0);
 		await expect(page.getByRole("navigation", { name: "Environments", exact: true })).toHaveCount(0);
 		await expect(

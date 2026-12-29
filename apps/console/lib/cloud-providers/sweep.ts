@@ -7,6 +7,7 @@
 // it catches revoked access (→ DISCONNECTED), missed events, and resources deleted in-cloud
 // (soft-removed). No runner, no jobs.
 
+import { notDemoAccount } from "@/lib/cloud-providers/demo-sweep";
 import { and, eq, lt, ne, or, sql } from "drizzle-orm";
 import { recordTrustSubject } from "@/lib/cloud-providers/trust-subject-record";
 import { getServiceDb } from "@/lib/db";
@@ -65,6 +66,8 @@ async function dueConnections() {
 				// failed" for a provider the user never attempted. A real submit sets status→'testing'
 				// first, so genuine connections are still swept.
 				ne(cloudIdentities.status, "pending"),
+				// A sandbox env's demo-seeded accounts are left alone (lib/cloud-providers/demo-sweep.ts).
+				notDemoAccount(),
 				// Any submitted connection whose health/inventory is stale. `probeHealth` returns null
 				// for providers without a server-side path (self-managed) → the sweep skips them, so no
 				// provider filter is needed here.

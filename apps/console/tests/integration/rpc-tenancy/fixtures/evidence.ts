@@ -48,6 +48,13 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ environmentId: envOf(s, org) }),
 			reveals: (out, s, org) => field(out, "environmentId") === envOf(s, org),
 		},
+		// The as-of read (S9): the ADDRESSED org's environments as they stood at a date. Now reads now,
+		// so each org's seeded environment is listed — and is the marker of whose org answered.
+		"evidence.asOf": {
+			kind: "org-scoped",
+			input: { at: "2999-01-01T00:00:00.000Z" },
+			markers: (out, s) => ({ x: listsEnvironment(out, s.envX), y: listsEnvironment(out, s.envY) }),
+		},
 		// The Exception window's read (S4): the org's limit and the environment's waiting renewal,
 		// addressed by the environment. It names the environment only when the reader may see it.
 		"evidence.exceptionContext": {
