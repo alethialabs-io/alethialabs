@@ -143,10 +143,12 @@ describeIfDb("the demo seed's approvals", () => {
 	it("lists the used, denied and expired requests as decided, the used one with its run", async () => {
 		const page = await inbox("decided");
 		const rows = approvals(page.rows);
-		// Newest request first: the two used ones were asked when the applies in force were planned
-		// (lib/seed/evidence.ts), two and three days ago.
+		// Newest request first: the stopped staging deploy's request was used hours ago; the two used ones
+		// before it were asked when the applies in force were planned (lib/seed/evidence.ts), two and
+		// three days ago.
 		expect(page.rows.filter((r) => r.kind === "approval").map((r) => r.id)).toEqual([
 			id("approval:data-prod-denied"),
+			id("approval:staging-deploy-stopped"),
 			id("approval:dev-expired"),
 			id("approval:prod-deploy-used"),
 			id("approval:staging-deploy-used"),
@@ -156,6 +158,7 @@ describeIfDb("the demo seed's approvals", () => {
 			job_status: "SUCCESS",
 			has_receipt: true,
 		});
+		expect(rows.get(id("approval:staging-deploy-stopped"))?.outcome).toMatchObject({ job_id: id("job:payments-api/staging/deploy-stopped") });
 		expect(rows.get(id("approval:dev-expired"))?.status).toBe("expired");
 		const [denied] = await getServiceDb()
 			.select({ status: applyApprovals.status, reason: applyApprovals.decision_reason })
