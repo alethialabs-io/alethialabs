@@ -418,33 +418,37 @@ function PendingDecision({
 			    side under it, Approve taking the rest (the mockup's review; re-audit 2: they were stacked). */}
 			<div className="flex flex-wrap items-center gap-2">
 				{stacked ? timeLeft !== null && <div className="basis-full">{timeLeft}</div> : (timeLeft ?? <span className="mr-auto" />)}
-				<Button
-					variant="ghost"
-					size="lg"
-					aria-keyshortcuts="d"
-					disabled={decide.isPending}
-					pending={decide.isPending && decide.variables?.decision === "reject"}
-					onClick={() => setDenying(true)}
-				>
-					{t("deny")} <KeyCap inButton>D</KeyCap>
-				</Button>
-				{reviewOnly && !block && reviewHref ? (
-					<Button size="lg" className={cn(stacked && "flex-1")} aria-keyshortcuts="Enter" nativeButton={false} render={<Link href={reviewHref} />}>
-						{t("openFullReview")} <KeyCap inButton>↵</KeyCap>
-					</Button>
-				) : (
+				{/* Stacked, the two buttons share one row that never wraps; outside it the wrapper is `contents`. */}
+				<div className={stacked ? "flex min-w-0 basis-full gap-2" : "contents"}>
 					<Button
+						variant="ghost"
 						size="lg"
-						className={cn(stacked && "flex-1")}
-						disabled={block !== null || decide.isPending}
-						aria-describedby={block ? blockId : undefined}
-						pending={decide.isPending && !confirming && !releasing}
-						aria-keyshortcuts="a"
-						onClick={approve}
+						className={cn(stacked && "shrink-0 px-3")}
+						aria-keyshortcuts="d"
+						disabled={decide.isPending}
+						pending={decide.isPending && decide.variables?.decision === "reject"}
+						onClick={() => setDenying(true)}
 					>
-						{approveLabel} <KeyCap inButton>A</KeyCap>
+						{t("deny")} <KeyCap inButton>D</KeyCap>
 					</Button>
-				)}
+					{reviewOnly && !block && reviewHref ? (
+						<Button size="lg" className={cn(stacked && "min-w-0 flex-1 px-3")} aria-keyshortcuts="Enter" nativeButton={false} render={<Link href={reviewHref} />}>
+							{t("openFullReview")} <KeyCap inButton>↵</KeyCap>
+						</Button>
+					) : (
+						<Button
+							size="lg"
+							className={cn(stacked && "min-w-0 flex-1 px-3")}
+							disabled={block !== null || decide.isPending}
+							aria-describedby={block ? blockId : undefined}
+							pending={decide.isPending && !confirming && !releasing}
+							aria-keyshortcuts="a"
+							onClick={approve}
+						>
+							{approveLabel} <KeyCap inButton>A</KeyCap>
+						</Button>
+					)}
+				</div>
 			</div>
 			{block?.reason === "self_approval" ? <LinkCopy href={copyHref} variant="label" /> : null}
 			{isProjectDelete && typedName !== null ? (
