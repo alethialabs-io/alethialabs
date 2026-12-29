@@ -367,10 +367,10 @@ describe("EvidenceClient — the two panes", () => {
 		await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Deploy with an exception"), { timeout: 5000 });
 		const dialog = screen.getByRole("dialog");
 		expect(dialog).toHaveTextContent("aws_iam_access_key.ci");
-		expect(screen.getByLabelText("Why it is acceptable")).toBeInTheDocument();
-		expect(dialog).toHaveTextContent("Your organization allows up to 7 days");
+		expect(screen.getByLabelText("Why is this acceptable?")).toBeInTheDocument();
+		expect(dialog).toHaveTextContent("Every exception ends");
 		expect(dialog).not.toHaveTextContent(/approval/i);
-		expect(screen.getByRole("button", { name: /Queue deploy · ends/ })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Queue deploy with exception" })).toBeInTheDocument();
 	});
 
 	it("the Exception window reads its own context: a skeleton while it reads, a retry when it fails", async () => {
@@ -392,7 +392,7 @@ describe("EvidenceClient — the two panes", () => {
 		await settle();
 		const renew = await screen.findByRole("button", { name: "Renew…" });
 		expect(renew).toHaveAttribute("data-variant", "default");
-		expect(screen.getByRole("button", { name: "End exception…" })).toHaveAttribute("data-variant", "outline");
+		expect(screen.getByRole("button", { name: "End now…" })).toHaveAttribute("data-variant", "outline");
 	});
 
 	it("`mode=renew` counts from the current end: the reason is pre-filled, only lengths within the limit are offered", async () => {
@@ -404,10 +404,10 @@ describe("EvidenceClient — the two panes", () => {
 		await settle();
 		// The window opens at once over its context read, then the form replaces it as a NEW dialog
 		// element: wait for that one, and read it, not the loading window found first.
-		await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Renew this exception"), { timeout: 5000 });
+		await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("Renew the exception"), { timeout: 5000 });
 		const dialog = screen.getByRole("dialog");
 		expect(dialog).toHaveTextContent("Counted from the current end");
-		expect(screen.getByLabelText("Why it is still acceptable")).toHaveValue("Bucket replaced next week");
+		expect(screen.getByLabelText("Why is it still acceptable?")).toHaveValue("Bucket replaced next week");
 		expect(screen.getByRole("button", { name: "24 hours" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "3 days" })).toBeNull();
 		expect(dialog).not.toHaveTextContent(/approval/i);
@@ -423,7 +423,7 @@ describe("EvidenceClient — the two panes", () => {
 		const dialog = await screen.findByRole("dialog");
 		// `mode=renew` without the permission is the view, not a form that can only fail.
 		expect(await screen.findByRole("button", { name: "Renew…" })).toBeDisabled();
-		expect(screen.getByRole("button", { name: "End exception…" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "End now…" })).toBeDisabled();
 		expect(screen.getByRole("button", { name: "Copy link" })).toBeEnabled();
 		expect(dialog).toHaveTextContent("Needs deploy access to payments");
 	});
