@@ -13,6 +13,7 @@
 import "server-only";
 import { emitAlertEvent } from "@/lib/alerts/emit";
 import { log } from "@/lib/observability/log";
+import type { AlertEventContext } from "@/types/jsonb.types";
 
 /** The event the platform operator's alert rules route (`alertPaymentNeedsSupport` raises the same one). */
 export const OPERATOR_ALERT_EVENT = "system.platform.payment_needs_support";
@@ -38,6 +39,11 @@ export interface OperatorAlert {
 	title: string;
 	subject: OperatorAlertSubject;
 	summary: string;
+	/**
+	 * A once-only identity (`EmitOptions.once`, lib/alerts/emit.ts): each rule and channel delivers an alert
+	 * with this key at most once, ever, whatever the rule's throttle. The log line is still written each time.
+	 */
+	once?: string;
 }
 
 /**
@@ -51,13 +57,16 @@ export async function alertOperator(input: OperatorAlert): Promise<boolean> {
 	const orgId = process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
 	if (!orgId) return false;
 	try {
-		const queued = await emitAlertEvent(orgId, OPERATOR_ALERT_EVENT, {
+		const context: AlertEventContext = {
 			title: input.title,
 			summary: input.summary,
 			severity: "critical",
 			resource_type: input.subject.type,
 			resource_id: input.subject.id,
-		});
+		};
+		const queued = input.once
+			? await emitAlertEvent(orgId, OPERATOR_ALERT_EVENT, context, { once: input.once })
+			: await emitAlertEvent(orgId, OPERATOR_ALERT_EVENT, context);
 		return queued > 0;
 	} catch (err) {
 		log.error(`[alerts] emit failed (${OPERATOR_ALERT_EVENT})`, { err });
