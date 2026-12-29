@@ -109,7 +109,7 @@ export function ToolResultFrame({
 	const marker = (
 		<Marker
 			data-slot="tool-result-frame-marker"
-			className="min-h-5 font-mono text-ui-2xs uppercase tracking-wide"
+			className="vx-label min-h-5"
 		>
 			<MarkerIcon className="flex size-auto items-center">
 				<span

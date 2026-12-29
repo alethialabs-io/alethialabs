@@ -247,7 +247,7 @@ export function AccessManager({
                 <span className="truncate text-foreground">
                   {g.principalLabel}
                 </span>
-                <span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+                <span className="vx-label text-muted-foreground">
                   {g.principalType === "team" ? t("team") : t("member")}
                 </span>
               </div>
@@ -295,7 +295,7 @@ export function AccessManager({
                   ? t("organization")
                   : resourceLabel(g.resourceType, g.resourceId)}
               </span>
-              <span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+              <span className="vx-label text-muted-foreground">
                 {isScopeType(g.resourceType) ? t(`scopeLevel.${g.resourceType}`) : g.resourceType}
               </span>
             </div>

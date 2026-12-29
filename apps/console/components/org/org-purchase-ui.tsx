@@ -357,7 +357,7 @@ export function Field({
 		<>
 			{label}
 			{required && (
-				<span className="font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
+				<span className="vx-label text-text-tertiary">
 					{t("required")}
 				</span>
 			)}

@@ -210,7 +210,7 @@ export function QuickRangeFilter({
           {/* Right — typed relative + fixed entry. */}
           <div className="flex flex-col gap-4 p-3">
             <div className="flex flex-col gap-2">
-              <Label className="text-[11px] uppercase tracking-wide text-text-tertiary">
+              <Label className="vx-label text-text-tertiary">
                 {words.relative}
               </Label>
               <form
@@ -243,7 +243,7 @@ export function QuickRangeFilter({
             </div>
 
             <div className="flex flex-col gap-2">
-              <Label className="text-[11px] uppercase tracking-wide text-text-tertiary">
+              <Label className="vx-label text-text-tertiary">
                 {words.fixed}
               </Label>
               <div className="flex flex-wrap gap-1.5">

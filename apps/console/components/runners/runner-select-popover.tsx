@@ -223,7 +223,7 @@ export function RunnerSelectPopover({
                   <span className="truncate flex-1">{w.name}</span>
                   <span className="sr-only">, {tStatus(statusKey(status))}</span>
                   {w.is_default && (
-                    <span className="text-ui-2xs text-muted-foreground font-medium uppercase tracking-wide">
+                    <span className="vx-label text-muted-foreground">
                       {t("default")}
                     </span>
                   )}
