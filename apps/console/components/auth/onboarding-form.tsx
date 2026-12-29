@@ -17,7 +17,7 @@
 // the `next` it was given), replacing this page in history so Back does not return to a finished form.
 
 import { Fragment, type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { Controller, type UseFormReturn, useFormState } from "react-hook-form";
+import { Controller, type UseFormReturn, useFormState, useWatch } from "react-hook-form";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { Button } from "@repo/ui/button";
@@ -130,7 +130,9 @@ export function OnboardingForm({ org, viewerId, terms, destination }: Onboarding
 	);
 	const { form } = wizard;
 	const { errors } = useFormState({ control: form.control });
-	const values = form.getValues();
+	// Watched, not read: the address line follows the name as it is typed.
+	const typedName = useWatch({ control: form.control, name: "name" });
+	const slug = useWatch({ control: form.control, name: "slug" });
 	const [editing, setEditing] = useState(false);
 	// A free address to offer when the one typed is held by another organization.
 	const [suggestion, setSuggestion] = useState<{ taken: string; free: string } | null>(null);
@@ -171,7 +173,6 @@ export function OnboardingForm({ org, viewerId, terms, destination }: Onboarding
 
 	const pending = finish.isPending || finish.isSuccess;
 	const host = orgHost();
-	const slug = values.slug;
 
 	/** Enter or the button: validates every field, then finishes setup once. */
 	function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -299,7 +300,7 @@ export function OnboardingForm({ org, viewerId, terms, destination }: Onboarding
 				<FormRootError form={form} />
 				<WizardFormError message={wizard.formError} />
 				<Button type="submit" pending={pending} className="w-full">
-					{pending ? t("creating", { name: values.name.trim() || org.name }) : t("continue")}
+					{pending ? t("creating", { name: typedName.trim() || org.name }) : t("continue")}
 				</Button>
 			</div>
 		</form>
