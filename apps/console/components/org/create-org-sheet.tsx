@@ -134,7 +134,7 @@ import { track } from "@/lib/analytics/track";
 import { ORG_SLUG_MAX } from "@/lib/billing/billing-field-caps";
 import { checkoutErrorMessage } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
-import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
+import { reloadLivePlanPrices, useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
 import { sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
 import { orpc } from "@/lib/rpc/client";
 import { orgHost } from "@/lib/org-url";
@@ -851,6 +851,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				customerId: customerId ?? undefined,
 				payer: newOrgPayer(next),
 				...newOrgPurchaseDetails(next),
+				// What the buyer was shown: the server charges exactly this, or refuses (`priceChanged`).
+				priceQuote: proPrice.priceQuote,
 			});
 			if (intent.kind === "resume") {
 				setDeclared(null);
@@ -858,6 +860,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				return;
 			}
 			if (intent.kind === "refused") {
+				// The price changed since the sheet loaded it: show the new one for review, charge nothing.
+				if (intent.priceChanged) reloadLivePlanPrices();
 				dispatch({ type: "refusal-set", message: intent.message });
 				return;
 			}
@@ -954,7 +958,16 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				// The org just created, NOT the ambient one — this sheet is open on a page inside the
 				// CURRENT org, so ambient would burn the account's one trial on the wrong org and then
 				// delete the new org in the catch below.
-				await startProTrial({ orgId: org.id });
+				const trial = await startProTrial({ orgId: org.id, priceQuote: proPrice.priceQuote });
+				if (trial?.priceChanged) {
+					// The price the trial converts into changed since the sheet loaded it: nothing started.
+					// The org goes, as on any failed trial, and the sheet shows the new price for review.
+					await authClient.organization.delete({ organizationId: org.id }).catch(() => {});
+					dispatch({ type: "trial-org-rolled-back" });
+					reloadLivePlanPrices();
+					sayProblem(trial.error);
+					return;
+				}
 				track("trial_started", { plan: "pro", context: "create_org" });
 			} catch (trialErr) {
 				// Roll back the just-created org — a failed trial must not orphan it.

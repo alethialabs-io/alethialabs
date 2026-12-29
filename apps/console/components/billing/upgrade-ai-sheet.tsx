@@ -57,6 +57,7 @@ import { sheetCurrency } from "@/lib/billing/sheet-currency";
 import { salesClosedCopy } from "@/components/billing/launch-copy";
 import { StripeElementsProvider } from "@/components/billing/stripe-elements";
 import type { CheckoutQuote } from "@/lib/billing/checkout-quote";
+import type { LiveAiPriceMap } from "@/lib/billing/pricing";
 import { track } from "@/lib/analytics/track";
 import type { PaidAiTier } from "@/lib/billing/config";
 import {
@@ -151,6 +152,28 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 	// The same answer's currency for the organization, and whether a live subscription locked it.
 	const [orgCurrency, setOrgCurrency] = useState<{ currency: SupportedCurrency; locked: boolean } | null>(null);
 	const notOnSale = salesOpen === false ? salesClosedCopy(undefined, locale).notice : null;
+	// The tiers' live prices (lib/billing/pricing.ts): the amounts the cards show and the quote the
+	// purchase sends back, so what is charged is what was shown. `generation` re-reads them after a
+	// purchase was refused because the price changed. Null until answered (the cards show the catalog).
+	const [livePrices, setLivePrices] = useState<LiveAiPriceMap | null>(null);
+	const [priceGeneration, setPriceGeneration] = useState(0);
+	useEffect(() => {
+		if (!open) return;
+		let alive = true;
+		setLivePrices(null);
+		rpcClient.billing
+			.liveAiPrices()
+			.then((prices) => alive && setLivePrices(prices))
+			.catch(() => {
+				/* the cards keep the catalog figure; a purchase then sends no quote and is asked to review */
+			});
+		return () => {
+			alive = false;
+		};
+	}, [open, priceGeneration]);
+	// The quote of the tier's shown price, read when the purchase starts (not a dependency of it: a
+	// reloaded price must be reviewed, not bought by the same effect).
+	const shownPriceQuote = useEffectEvent((paid: PaidAiTier) => livePrices?.[paid]?.priceQuote ?? null);
 
 	// Load the canonical AI summary when the sheet opens — the current tier drives the
 	// "Current"/"Upgrade" affordances and `paidTiersEnabled` drives the "Coming soon" gate.
@@ -220,10 +243,14 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 				...(billingAddress ? { billingAddress } : {}),
 				// A consumer's immediate-start request and acknowledgement, given on the address step.
 				...(immediateStart ? { immediateStart } : {}),
+				// What the buyer was shown: the server charges exactly this, or refuses (`priceChanged`).
+				priceQuote: shownPriceQuote(tier),
 			});
 			if (!alive) return;
-			// A refusal the server put in words (the currency could not be confirmed): shown as it is.
+			// A refusal the server put in words (the currency could not be confirmed, or the price changed
+			// since the sheet loaded it, which re-reads the prices for review): shown as it is.
 			if ("error" in intent) {
+				if (intent.priceChanged) setPriceGeneration((g) => g + 1);
 				setError(intent.error);
 				return;
 			}
@@ -354,6 +381,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 							paidTiersEnabled={paidTiersEnabled}
 							notOnSale={notOnSale}
 							currency={displayCurrency}
+							livePrices={livePrices}
 							onChoose={choose}
 						/>
 					) : view === "declare" ? (
@@ -420,6 +448,7 @@ function ChooserView({
 	paidTiersEnabled,
 	notOnSale,
 	currency,
+	livePrices,
 	onChoose,
 }: {
 	summary: AiUsageSummary | null;
@@ -429,6 +458,8 @@ function ChooserView({
 	notOnSale: string | null;
 	/** The currency the tiers are priced in (decided by the server, never chosen here). */
 	currency: SupportedCurrency;
+	/** The tiers' live prices, or null while unread (the cards then show the catalog's). */
+	livePrices: LiveAiPriceMap | null;
 	onChoose: (tier: PaidAiTier) => void;
 }) {
 	const t = useTranslations("billing.upgradeAi");
@@ -468,6 +499,7 @@ function ChooserView({
 						selectable={selectable}
 						primary={entry.id === primaryId}
 						currency={currency}
+						liveMinor={livePrices?.[entry.id]?.amounts[currency]?.minor ?? null}
 						onChoose={() => paid && onChoose(paid)}
 					/>
 				);
@@ -488,6 +520,7 @@ function TierCard({
 	selectable,
 	primary,
 	currency,
+	liveMinor,
 	onChoose,
 }: {
 	entry: AiPlanCatalogEntry;
@@ -500,13 +533,16 @@ function TierCard({
 	primary: boolean;
 	/** The currency the tier is priced in. */
 	currency: SupportedCurrency;
+	/** The live Stripe amount in `currency`, MINOR units, or null when unread (the catalog's is shown). */
+	liveMinor: number | null;
 	onChoose: () => void;
 }) {
 	const t = useTranslations("billing.upgradeAi");
-	// "$20 / mo" → a prominent amount + a quiet cadence ("$20" + "/ mo"). The amount is the catalog's in
-	// `currency` (€18 for a EUR buyer); the written label is kept only for a tier with no amount there.
+	// "$20 / mo" → a prominent amount + a quiet cadence ("$20" + "/ mo"). The amount is the live price's in
+	// `currency` (the one the purchase is bound to), else the catalog's (€18 for a EUR buyer); the written
+	// label is kept only for a tier with no amount there.
 	const [listedAmount, cadence] = entry.priceLabel.split(" / ");
-	const minor = entry.priceMonthly?.[currency];
+	const minor = liveMinor ?? entry.priceMonthly?.[currency];
 	const amount = minor ? formatPriceLabel(minor, currency) : listedAmount;
 	return (
 		<div

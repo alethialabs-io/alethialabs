@@ -46,7 +46,7 @@ import { currentActor } from "@/lib/authz/guard";
 import { getAllPlanPrices } from "@/lib/billing/pricing";
 
 /** A live price with no known amounts — the shape is all these tests pass through. */
-const price = (label: string): LivePlanPrice => ({ amounts: {}, currency: "usd", interval: "month", label });
+const price = (label: string): LivePlanPrice => ({ amounts: {}, currency: "usd", interval: "month", label, priceQuote: null });
 
 const PLAN_PRICES: LivePlanPriceMap = {
 	community: price("Free"),

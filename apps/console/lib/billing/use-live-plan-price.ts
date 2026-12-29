@@ -35,6 +35,19 @@ import type {
 
 let pending: Promise<LivePlanPriceMap> | null = null;
 
+/** The mounted hooks, told to read the map again by `reloadLivePlanPrices`. */
+const listeners = new Set<() => void>();
+
+/**
+ * Drops the shared price map and has every mounted hook read it again. A sheet calls it when a purchase
+ * is refused because the price changed (`priceChanged`), so the buyer reviews the new price before
+ * paying it.
+ */
+export function reloadLivePlanPrices(): void {
+	pending = null;
+	for (const listener of listeners) listener();
+}
+
 /** Fetch the live price map once and share it across all hook consumers. */
 function loadPrices(): Promise<LivePlanPriceMap> {
 	if (!pending) {
@@ -67,6 +80,11 @@ export interface LivePlanPriceView {
 	 */
 	consumerLabel: string | null;
 	loading: boolean;
+	/**
+	 * The quote of the Stripe sale this figure was read from (`LivePlanPrice.priceQuote`), to send back
+	 * with the purchase. Null while loading and for a catalog figure.
+	 */
+	priceQuote: string | null;
 }
 
 /**
@@ -108,14 +126,24 @@ export function useLivePlanPrice(
 	// would show a paid tier priced "Free" for at least one render once the summary resolves. This
 	// used to be an effect clearing the row; keyed by plan, the render with the new plan already
 	// reads none.
-	const [loaded, setLoaded] = useState<{ plan: CatalogPlanId; row: LivePlanPrice } | null>(null);
-	const data = loaded !== null && loaded.plan === plan ? loaded.row : null;
+	// `generation` counts `reloadLivePlanPrices` calls: a row read before the latest one is not shown.
+	const [generation, setGeneration] = useState(0);
+	const [loaded, setLoaded] = useState<{ plan: CatalogPlanId; generation: number; row: LivePlanPrice } | null>(null);
+	const data = loaded !== null && loaded.plan === plan && loaded.generation === generation ? loaded.row : null;
+
+	useEffect(() => {
+		const listener = () => setGeneration((g) => g + 1);
+		listeners.add(listener);
+		return () => {
+			listeners.delete(listener);
+		};
+	}, []);
 
 	useEffect(() => {
 		let active = true;
 		loadPrices()
 			.then((m: LivePlanPriceMap) => {
-				if (active) setLoaded({ plan, row: m[plan] });
+				if (active) setLoaded({ plan, generation, row: m[plan] });
 			})
 			.catch(() => {
 				// Keep the catalog fallback on failure.
@@ -123,7 +151,7 @@ export function useLivePlanPrice(
 		return () => {
 			active = false;
 		};
-	}, [plan]);
+	}, [plan, generation]);
 
 	const unitAmount =
 		data?.amounts[currency] ?? catalogAmount(meta.priceMonthly, currency);
@@ -135,7 +163,14 @@ export function useLivePlanPrice(
 				? formatSeatPrice(unitAmount.minor, currency, interval)
 				: `${formatPriceLabel(unitAmount.minor, currency)} / ${shortInterval(interval)}`;
 
-	return { unitAmount, currency, label, consumerLabel: consumerLabelOf(unitAmount), loading: data === null };
+	return {
+		unitAmount,
+		currency,
+		label,
+		consumerLabel: consumerLabelOf(unitAmount),
+		loading: data === null,
+		priceQuote: data?.priceQuote ?? null,
+	};
 }
 
 /**
@@ -159,5 +194,12 @@ export function aiPriceView(
 			? meta.priceLabel
 			: `${formatPriceLabel(unitAmount.minor, currency)} / ${shortInterval(interval)}`;
 
-	return { unitAmount, currency, label, consumerLabel: consumerLabelOf(unitAmount), loading: data == null };
+	return {
+		unitAmount,
+		currency,
+		label,
+		consumerLabel: consumerLabelOf(unitAmount),
+		loading: data == null,
+		priceQuote: data?.priceQuote ?? null,
+	};
 }

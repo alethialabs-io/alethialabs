@@ -28,7 +28,7 @@ import {
 import { aiPaidTiersEnabled, isStripeConfigured } from "@/lib/billing/config";
 import { providerById, salesProvider } from "@/lib/billing/provider/select";
 import type { LivePriceList } from "@/lib/billing/provider/types";
-import { salePriceIdForAiTier, salePriceIdForPlan } from "@/lib/billing/sale-prices";
+import { resolveAiSale, resolvePlanSale, saleQuote } from "@/lib/billing/sale-prices";
 import { getStripe } from "@/lib/billing/stripe";
 
 /**
@@ -55,6 +55,13 @@ export interface LivePlanPrice {
 	/** Formatted label in the price's base currency, e.g. "$20 / seat / mo" (or the catalog
 	 *  fallback label). */
 	label: string;
+	/**
+	 * The quote of the Stripe sale this price shows (lib/billing/sale-prices.ts `saleQuote`), sent back
+	 * with the purchase so the server charges exactly what was shown. Null when the figure is the
+	 * catalog's (Stripe unconfigured or unreadable) or another provider's: a Stripe purchase sent a null
+	 * quote is refused as a changed price, and the sheet reloads it.
+	 */
+	priceQuote: string | null;
 }
 
 /**
@@ -112,6 +119,7 @@ function fallbackPrice(plan: CatalogPlanId): LivePlanPrice {
 		currency: "usd",
 		interval: "month",
 		label: meta.priceLabel,
+		priceQuote: null,
 	};
 }
 
@@ -123,8 +131,10 @@ function fallbackPrice(plan: CatalogPlanId): LivePlanPrice {
 export const getPlanPrice = cache(async (plan: CatalogPlanId): Promise<LivePlanPrice> => {
 	if (plan === "community" || !isStripeConfigured()) return fallbackPrice(plan);
 	try {
-		// The Price on sale now: the sell-now lookup key's, else the configured id (sale-prices.ts).
-		const price = await getStripe().prices.retrieve(await salePriceIdForPlan(plan), {
+		// The sale on now: the sell-now lookup keys' Prices, else the configured ids (sale-prices.ts). Its
+		// quote goes with the figure, so the purchase charges the Prices this figure was read from.
+		const sale = await resolvePlanSale(plan);
+		const price = await getStripe().prices.retrieve(sale.seat, {
 			expand: ["currency_options"],
 		});
 		if (typeof price.unit_amount !== "number") return fallbackPrice(plan);
@@ -139,6 +149,7 @@ export const getPlanPrice = cache(async (plan: CatalogPlanId): Promise<LivePlanP
 			currency: baseCurrency,
 			interval: price.recurring?.interval ?? "month",
 			label,
+			priceQuote: saleQuote(sale),
 		};
 	} catch {
 		return fallbackPrice(plan);
@@ -222,6 +233,8 @@ export interface LiveAiPrice {
 	interval: string;
 	/** Formatted label, e.g. "$20 / mo" (or the catalog fallback label / "Free"). */
 	label: string;
+	/** As `LivePlanPrice.priceQuote`: the quote of the AI sale shown, or null for a catalog figure. */
+	priceQuote: string | null;
 }
 
 /** The AI catalog entry rendered as a LiveAiPrice (Stripe unconfigured / lookup failed). */
@@ -232,6 +245,7 @@ function aiFallbackPrice(tier: AiPlanId): LiveAiPrice {
 		currency: "usd",
 		interval: "month",
 		label: meta.priceLabel,
+		priceQuote: null,
 	};
 }
 
@@ -248,7 +262,8 @@ export const getAiPlanPrice = cache(async (tier: AiPlanId): Promise<LiveAiPrice>
 		return aiFallbackPrice(tier);
 	}
 	try {
-		const price = await getStripe().prices.retrieve(await salePriceIdForAiTier(tier), {
+		const sale = await resolveAiSale(tier);
+		const price = await getStripe().prices.retrieve(sale.price, {
 			expand: ["currency_options"],
 		});
 		if (typeof price.unit_amount !== "number") return aiFallbackPrice(tier);
@@ -260,6 +275,7 @@ export const getAiPlanPrice = cache(async (tier: AiPlanId): Promise<LiveAiPrice>
 			currency: baseCurrency,
 			interval: price.recurring?.interval ?? "month",
 			label: `${formatPriceLabel(price.unit_amount, baseCurrency)} / ${shortInterval(price.recurring?.interval)}`,
+			priceQuote: saleQuote(sale),
 		};
 	} catch {
 		return aiFallbackPrice(tier);

@@ -64,6 +64,7 @@ import type {
 } from "@/lib/billing/provider/types";
 import { withPurchaseLock } from "@/lib/billing/purchase-lock";
 import { getOrgBilling } from "@/lib/billing/queries";
+import { PriceChangedError } from "@/lib/billing/sale-prices";
 import { countBillableSeats } from "@/lib/billing/seats";
 import { isLiveSubscriptionStatus } from "@/lib/billing/subscription-status";
 import { isLocalTrialRow } from "@/lib/billing/trial/local";
@@ -102,6 +103,8 @@ const changePlanInput = z.object({
 		z.object({ kind: z.literal("plan"), plan: z.enum(["pro", "enterprise"]) }),
 		z.object({ kind: z.literal("ai_tier"), tier: z.enum(["ai_plus", "ai_max"]) }),
 	]),
+	/** The quote of the price the page showed (`LivePlanPrice.priceQuote`); Stripe binds it (`bindQuote`). */
+	priceQuote: z.string().max(200).nullable().optional(),
 });
 
 // ── Results ─────────────────────────────────────────────────────────────────────────────────────
@@ -565,7 +568,11 @@ export async function changeSubscriptionPlanTo(
 				if (input.item.kind !== "plan") {
 					throw new ActionRefusal("conflict", sentence("changeAiFromSheet"));
 				}
-				return changeSubscriptionPlan(input.item.plan);
+				return changeSubscriptionPlan(input.item.plan, input.priceQuote).catch((err: unknown) => {
+					// The price changed since the page loaded: nothing was changed, and the page shows the new one.
+					if (err instanceof PriceChangedError) throw new ActionRefusal("conflict", err.message);
+					throw err;
+				});
 			}
 			if (routed === null) throw new ActionRefusal("conflict", NOT_CONFIGURED);
 			const subscriptionId = input.item.kind === "plan" ? row?.paddleSubscriptionId : row?.aiPaddleSubscriptionId;

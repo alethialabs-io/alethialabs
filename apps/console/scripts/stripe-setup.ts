@@ -21,13 +21,20 @@
 //     in every currency: lib/billing/stripe-tax-behavior.ts says why). A price is immutable, so a price
 //     that differs is REPLACED: a new one takes the line's SELL-NOW lookup key (lib/billing/price-keys.ts;
 //     checkout sells the Price holding it), and the old one is RETIRED: it is given its versioned key
-//     (`<sell-now key>__v<catalog version>`) when no other price holds that key, and it is archived only
-//     when no live subscription bills on it. Existing subscriptions keep the old price.
+//     (`<sell-now key>__v<catalog version>`) when no other price holds that key, and stamped with the
+//     time it was retired (`metadata.alethia_retired_at`). It is NEVER archived in the run that moves
+//     the key: a sheet or a Checkout session opened a moment earlier may still be selling it. Existing
+//     subscriptions keep the old price.
 //   • A retired price (active, on a catalog product, tagged with its line, not holding the sell-now key)
-//     is archived once no live subscription bills on it. Archiving only stops NEW use of a price, and an
-//     active price is what an operator needs to move a subscription between prices, so a price any live
-//     subscription uses stays active. A retired price with no lookup key is given its versioned key when
-//     that key is free.
+//     is archived by a LATER run, and only when every one of these holds: it was retired at least
+//     RETIREMENT_GRACE_SECONDS ago (longer than any Checkout session and the console's price cache); it
+//     is a live-mode price, because a test-mode subscription on a test clock is not listed by price
+//     (docs.stripe.com/api/subscriptions/list, `test_clock`), so "unused" cannot be proven there; the
+//     console's configured fallback ids (`STRIPE_PRICE_*`, from the environment) were given and it is
+//     not one of them; and no live subscription bills on it. Archiving only stops NEW use of a price,
+//     and an active price is what an operator needs to move a subscription between prices, so a price
+//     any live subscription uses stays active. A retired price with no lookup key is given its
+//     versioned key when that key is free; one retired before the stamp existed is stamped first.
 //   • Every price on a managed product (active or archived product, active or archived price) tagged with
 //     the line it sells (`metadata.alethia_line`, the product's tag) and its catalog version
 //     (`metadata.alethia_catalog_version`). The console places a subscription on a price the env does not
@@ -75,12 +82,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { LEGAL_ENTITY } from "@repo/legal";
-import {
-	aiPlanMeta,
-	aiPlanUnitAmountCents,
-	formatPriceLabel,
-	planUnitAmountCents,
-} from "@repo/plan-catalog";
+import { aiPlanMeta, formatPriceLabel } from "@repo/plan-catalog";
 import Stripe from "stripe";
 import {
 	INITIAL_CATALOG_VERSION,
@@ -91,6 +93,7 @@ import {
 	UNMANAGED_PRICE_LINE,
 } from "../lib/billing/price-line";
 import { catalogVersionOf, readLookupKey, SELL_NOW_LOOKUP_KEYS, versionedLookupKey } from "../lib/billing/price-keys";
+import { saleSpec } from "../lib/billing/sale-price-spec";
 import { TAX_BEHAVIOR_BY_CURRENCY } from "../lib/billing/stripe-tax-behavior";
 
 // ── Desired state ─────────────────────────────────────────────────────────────────────────────
@@ -208,49 +211,49 @@ export const DESIRED_PRODUCTS: DesiredProduct[] = [
 	{ tag: "ai_max", name: "Alethia AI Max", taxCode: SAAS_TAX_CODE },
 ];
 
-// The runner-minutes free tier and overage mirror lib/billing/{plan,meter}.ts.
-const RUNNER_INCLUDED_PRO = 500;
-const RUNNER_OVERAGE_USD = "1.2"; // $0.012 / minute, in cents
-const RUNNER_OVERAGE_EUR = "1.1"; // €0.011 / minute, in cents
-
-export const DESIRED_PRICES: DesiredPrice[] = [
-	{
+/** The desired flat price of `line`, from the catalog version on sale now (lib/billing/sale-price-spec.ts). */
+function flatPrice(line: "pro" | "ai_plus" | "ai_max", envVar: string, nickname: (usd: number) => string): DesiredFlatPrice {
+	const spec = saleSpec(line);
+	if (spec.kind !== "flat") throw new Error(`${line} is not a flat line.`);
+	return {
 		kind: "flat",
-		lookupKey: SELL_NOW_LOOKUP_KEYS.pro,
-		envVar: "STRIPE_PRICE_PRO",
-		productTag: "pro",
-		usd: planUnitAmountCents("pro"),
-		eur: planUnitAmountCents("pro", "eur"),
-		nickname: `Alethia Pro — ${formatPriceLabel(planUnitAmountCents("pro"), "usd")} / seat / mo`,
-	},
-	{
+		lookupKey: SELL_NOW_LOOKUP_KEYS[line],
+		envVar,
+		productTag: line,
+		usd: spec.usd,
+		eur: spec.eur,
+		nickname: nickname(spec.usd),
+	};
+}
+
+/** A per-minute rate in cents (`"1.2"`) as currency units (`0.012`), without binary rounding noise. */
+function perMinuteUnits(cents: string): number {
+	return Math.round(Number(cents) * 1000) / 100_000;
+}
+
+/** The desired runner-minutes price: included minutes and overage from the catalog version on sale now. */
+function meterPrice(): DesiredMeterPrice {
+	const spec = saleSpec("runner_minutes");
+	if (spec.kind !== "meter") throw new Error("runner_minutes is not a meter line.");
+	return {
 		kind: "meter",
 		lookupKey: SELL_NOW_LOOKUP_KEYS.runner_minutes,
 		envVar: "STRIPE_PRICE_METER_PRO",
 		productTag: "runner_minutes",
-		included: RUNNER_INCLUDED_PRO,
-		overageUsd: RUNNER_OVERAGE_USD,
-		overageEur: RUNNER_OVERAGE_EUR,
-		nickname: "Alethia runner minutes — Pro overage ($0.012 / €0.011 per min)",
-	},
-	{
-		kind: "flat",
-		lookupKey: SELL_NOW_LOOKUP_KEYS.ai_plus,
-		envVar: "STRIPE_PRICE_AI_PLUS",
-		productTag: "ai_plus",
-		usd: aiPlanUnitAmountCents("ai_plus"),
-		eur: aiPlanUnitAmountCents("ai_plus", "eur"),
-		nickname: `Alethia AI Plus — ${aiPlanMeta("ai_plus").priceLabel}`,
-	},
-	{
-		kind: "flat",
-		lookupKey: SELL_NOW_LOOKUP_KEYS.ai_max,
-		envVar: "STRIPE_PRICE_AI_MAX",
-		productTag: "ai_max",
-		usd: aiPlanUnitAmountCents("ai_max"),
-		eur: aiPlanUnitAmountCents("ai_max", "eur"),
-		nickname: `Alethia AI Max — ${aiPlanMeta("ai_max").priceLabel}`,
-	},
+		included: spec.included,
+		overageUsd: spec.overageUsd,
+		overageEur: spec.overageEur,
+		nickname: `Alethia runner minutes — Pro overage ($${perMinuteUnits(spec.overageUsd)} / €${perMinuteUnits(spec.overageEur)} per min)`,
+	};
+}
+
+// Every amount, included allowance and overage rate is read from the catalog (@repo/plan-catalog), never
+// restated here, so a new catalog version is what changes them.
+export const DESIRED_PRICES: DesiredPrice[] = [
+	flatPrice("pro", "STRIPE_PRICE_PRO", (usd) => `Alethia Pro — ${formatPriceLabel(usd, "usd")} / seat / mo`),
+	meterPrice(),
+	flatPrice("ai_plus", "STRIPE_PRICE_AI_PLUS", () => `Alethia AI Plus — ${aiPlanMeta("ai_plus").priceLabel}`),
+	flatPrice("ai_max", "STRIPE_PRICE_AI_MAX", () => `Alethia AI Max — ${aiPlanMeta("ai_max").priceLabel}`),
 ];
 
 /** A postal address in Stripe's shape. */
@@ -487,6 +490,8 @@ export interface PriceView {
 	metadata: Record<string, string>;
 	nickname?: string | null;
 	lookup_key?: string | null;
+	/** Whether the price is a live-mode one; only a live-mode price's use can be proven (see the header). */
+	livemode?: boolean;
 }
 
 /** The subscription fields read: whether a subscription still bills, by its status. */
@@ -717,6 +722,29 @@ export interface Observed {
 	/** Endpoints at `webhookUrl`, when one was given. */
 	webhooks: WebhookView[];
 	webhookUrl: string | undefined;
+	/** When the state was read, in Unix seconds: a retirement's grace is measured against it. */
+	observedAt: number;
+	/**
+	 * The console's configured fallback price ids (`STRIPE_PRICE_*`), never archived; null when they were
+	 * not all given, and then nothing is archived.
+	 */
+	fallbackPriceIds: ReadonlySet<string> | null;
+}
+
+/** The metadata key a retired price carries: when it stopped being sold, in Unix seconds. */
+export const RETIRED_AT_METADATA_KEY = "alethia_retired_at";
+
+/**
+ * How long a retired price stays active before a later run may archive it: longer than any Checkout
+ * session (31 minutes, CHECKOUT_SESSION_LIFETIME_SECONDS in app/server/actions/billing.ts) and the
+ * console's price cache (5 minutes, lib/billing/sale-prices.ts), so a sale opened on it can still finish.
+ */
+export const RETIREMENT_GRACE_SECONDS = 2 * 60 * 60;
+
+/** The console's fallback price ids from `env`, or null unless every `STRIPE_PRICE_*` a desired price names is set. */
+export function fallbackPriceIdsFrom(env: { [name: string]: string | undefined }): ReadonlySet<string> | null {
+	const ids = DESIRED_PRICES.map((d) => env[d.envVar]?.trim() ?? "");
+	return ids.every((id) => id !== "") ? new Set(ids) : null;
 }
 
 /** How many subscriptions are read per price to decide whether it is in use. */
@@ -726,7 +754,11 @@ const LIVE_SUBSCRIPTION_SAMPLE = 10;
 const ENDED_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set(["canceled", "incomplete_expired"]);
 
 /** Reads the current state of everything in the desired state. Makes no change. */
-export async function readState(client: StripeClient, webhookUrl: string | undefined): Promise<Observed> {
+export async function readState(
+	client: StripeClient,
+	webhookUrl: string | undefined,
+	fallbackPriceIds: ReadonlySet<string> | null = null,
+): Promise<Observed> {
 	const account = await client.accounts.retrieveCurrent();
 	const invoiceSettings = account.settings?.invoices;
 	const defaultInvoiceTaxIds = invoiceSettings
@@ -780,7 +812,9 @@ export async function readState(client: StripeClient, webhookUrl: string | undef
 
 	// Which active prices still bill a subscription: only an unused price may be archived. Stripe lists
 	// every status but `canceled` when `status` is omitted (docs.stripe.com/api/subscriptions/list), and
-	// `incomplete_expired` is final, so it is not counted.
+	// `incomplete_expired` is final, so it is not counted. It does NOT list a subscription on a test clock
+	// unless `test_clock` or `customer` is given (same page), so a count is a proof only for a live-mode
+	// price: `archivable` refuses a test-mode one.
 	// The sell-now holders are read too: one may sit on a product this tool does not manage, and it is
 	// retired when it drifts.
 	const liveSubscriptions = new Map<string, number>();
@@ -832,6 +866,8 @@ export async function readState(client: StripeClient, webhookUrl: string | undef
 		paymentMethods,
 		webhooks,
 		webhookUrl,
+		observedAt: Math.floor(Date.now() / 1000),
+		fallbackPriceIds,
 	};
 }
 
@@ -844,7 +880,7 @@ export type Action =
 	| { kind: "meter.create"; summary: string }
 	| { kind: "price.create"; lookupKey: string; replaces: PriceRetirement | null; summary: string }
 	| { kind: "price.tag"; id: string; metadata: { [key: string]: string }; summary: string }
-	| { kind: "price.retire"; id: string; lookupKey: string | null; archive: boolean; summary: string }
+	| { kind: "price.retire"; id: string; lookupKey: string | null; archive: boolean; stamp: boolean; summary: string }
 	| { kind: "tax.update"; summary: string }
 	| { kind: "tax_registration.create"; summary: string }
 	| { kind: "tax_id.create"; summary: string }
@@ -878,6 +914,30 @@ export interface PriceRetirement {
 	price: PriceView;
 	lookupKey: string | null;
 	archive: boolean;
+}
+
+/** When `p` was retired (its stamp, Unix seconds), or null when it carries none. */
+function retiredAt(p: PriceView): number | null {
+	const raw = p.metadata[RETIRED_AT_METADATA_KEY];
+	const n = raw === undefined ? Number.NaN : Number(raw);
+	return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * Why a retired, active price may not be archived yet, or null when it may (see the header): the grace
+ * since its stamp, live mode, the fallback ids, and no live subscription.
+ */
+function keepReason(p: PriceView, obs: Observed): string | null {
+	const at = retiredAt(p);
+	if (at === null) return "not stamped as retired yet";
+	if (obs.observedAt - at < RETIREMENT_GRACE_SECONDS) return "retired less than the grace period ago";
+	if (p.livemode !== true) return "a test-mode price: subscriptions on a test clock are not listed, so its use is unknown";
+	if (obs.fallbackPriceIds === null) return "the STRIPE_PRICE_* fallback ids were not given";
+	if (obs.fallbackPriceIds.has(p.id)) return "it is a configured STRIPE_PRICE_* fallback";
+	const live = obs.liveSubscriptions.get(p.id);
+	if (live === undefined) return "its subscriptions were not read";
+	if (live > 0) return `${live}+ live subscription(s) bill on it`;
+	return null;
 }
 
 /** The id of a field Stripe returns as either an id or an expanded object. */
@@ -966,7 +1026,8 @@ function meterPriceDrift(
 
 /** The metadata every price on a managed product carries: its line, and the catalog version it was created for. */
 export function priceTag(line: PriceLine): { [key: string]: string } {
-	return { [PRICE_LINE_METADATA_KEY]: line, [PRICE_CATALOG_VERSION_METADATA_KEY]: INITIAL_CATALOG_VERSION };
+	// The catalog version on sale now: the one the price's amounts were read from (sale-price-spec.ts).
+	return { [PRICE_LINE_METADATA_KEY]: line, [PRICE_CATALOG_VERSION_METADATA_KEY]: saleSpec(line).version };
 }
 
 /**
@@ -1135,24 +1196,19 @@ function planAccountTaxId(obs: Observed, plan: Plan): void {
  * price holds that key (claimed in `heldKeys`, so two prices of one version never both get it), and
  * archived when it is active and no live subscription bills on it.
  */
-function retire(p: PriceView, line: PriceLine, obs: Observed, heldKeys: Set<string>): PriceRetirement {
+function retire(p: PriceView, line: PriceLine, heldKeys: Set<string>): PriceRetirement {
 	const versioned = versionedLookupKey(line, catalogVersionOf(p));
 	const lookupKey = heldKeys.has(versioned) ? null : versioned;
 	if (lookupKey) heldKeys.add(lookupKey);
-	return { price: p, lookupKey, archive: unused(p, obs) };
+	// Never archived in the run that moves the key (see the header): a later run may, after the grace.
+	return { price: p, lookupKey, archive: false };
 }
 
-/** Whether `p` is active and no live subscription bills on it, so archiving it stops nothing. */
-function unused(p: PriceView, obs: Observed): boolean {
-	return p.active && (obs.liveSubscriptions.get(p.id) ?? 0) === 0;
-}
-
-/** What a retirement does, for the plan's summary. */
-function retirementText(r: PriceRetirement, obs: Observed): string {
+/** What a replacement does to the old price, for the plan's summary. */
+function retirementText(r: PriceRetirement): string {
 	const key = r.lookupKey ? `takes ${r.lookupKey}` : "keeps no lookup key";
 	if (!r.price.active) return `the old one ${key} (already archived)`;
-	if (r.archive) return `the old one ${key} and is archived (no live subscription bills on it)`;
-	return `the old one ${key} and stays active (${obs.liveSubscriptions.get(r.price.id) ?? 0}+ live subscription(s) bill on it)`;
+	return `the old one ${key}, is stamped retired and stays active (a later run archives it once unused, after ${RETIREMENT_GRACE_SECONDS / 3600} h)`;
 }
 
 /**
@@ -1174,27 +1230,27 @@ function retireIfDone(
 	if (sellNowIds.has(p.id) || !createdByThisTool(p, product)) return;
 	if (readLookupKey(p.lookup_key)?.sellNow) return;
 	// A price that already holds a key keeps it; only an unkeyed one claims its versioned key.
-	const r: PriceRetirement = p.lookup_key
-		? { price: p, lookupKey: null, archive: unused(p, obs) }
-		: retire(p, line, obs, heldKeys);
-	if (!r.lookupKey && !r.archive) {
-		if (p.active) {
-			plan.ok.push(
-				`price ${p.id} (retired ${line}) stays active: ${obs.liveSubscriptions.get(p.id) ?? 0}+ live subscription(s) bill on it`,
-			);
-		}
+	const lookupKey = p.lookup_key ? null : retire(p, line, heldKeys).lookupKey;
+	// An active retired price with no stamp is stamped now; the grace runs from then.
+	const stamp = p.active && retiredAt(p) === null;
+	const reason = p.active ? keepReason(p, obs) : null;
+	const archive = p.active && reason === null;
+	if (!lookupKey && !archive && !stamp) {
+		if (p.active) plan.ok.push(`price ${p.id} (retired ${line}) stays active: ${reason ?? ""}`);
 		return;
 	}
 	const what = [
-		...(r.lookupKey ? [`lookup key (none) → ${r.lookupKey}`] : []),
-		...(r.archive ? ["archive (no live subscription bills on it)"] : []),
+		...(lookupKey ? [`lookup key (none) → ${lookupKey}`] : []),
+		...(stamp ? [`${RETIRED_AT_METADATA_KEY} (none) → now`] : []),
+		...(archive ? ["archive (retired past the grace period, no live subscription bills on it)"] : []),
 	];
 	plan.actions.push({
 		kind: "price.retire",
 		id: p.id,
-		lookupKey: r.lookupKey,
-		archive: r.archive,
-		summary: `${r.archive ? "-" : "~"} price ${p.id}${p.active ? "" : " (archived)"}: ${what.join(", ")}`,
+		lookupKey,
+		archive,
+		stamp,
+		summary: `${archive ? "-" : "~"} price ${p.id}${p.active ? "" : " (archived)"}: ${what.join(", ")}`,
 	});
 }
 
@@ -1288,12 +1344,12 @@ export function computePlan(obs: Observed): Plan {
 				? flatPriceDrift(existing, d, productId)
 				: meterPriceDrift(existing, d, productId, meterId);
 		if (drift.length) {
-			const retirement = retire(existing, d.productTag, obs, heldKeys);
+			const retirement = retire(existing, d.productTag, heldKeys);
 			plan.actions.push({
 				kind: "price.create",
 				lookupKey: d.lookupKey,
 				replaces: retirement,
-				summary: `± price ${d.lookupKey}: replace ${existing.id} (${drift.join("; ")}); the new price takes the lookup key, ${retirementText(retirement, obs)}, existing subscriptions keep it`,
+				summary: `± price ${d.lookupKey}: replace ${existing.id} (${drift.join("; ")}); the new price takes the lookup key, ${retirementText(retirement)}, existing subscriptions keep it`,
 			});
 		} else {
 			plan.ok.push(`price ${d.lookupKey} ${existing.id} (${label})`);
@@ -1552,23 +1608,25 @@ export interface ApplyResult {
 }
 
 /**
- * Gives a retired price its versioned lookup key and/or archives it, in one update. Never transfers a key:
- * the plan gives only a key no price holds, so a key held since the plan was read is refused by Stripe
- * rather than taken from another price.
+ * Gives a retired price its versioned lookup key, its retirement stamp and/or archives it, in one update.
+ * Never transfers a key: the plan gives only a key no price holds, so a key held since the plan was read
+ * is refused by Stripe rather than taken from another price.
  */
 async function retirePrice(
 	client: StripeClient,
 	ctx: Pick<ApplyContext, "log">,
 	id: string,
-	lookupKey: string | null,
-	archive: boolean,
+	change: { lookupKey: string | null; archive: boolean; stamp: boolean },
 ): Promise<void> {
-	if (!lookupKey && !archive) return;
+	const { lookupKey, archive, stamp } = change;
+	if (!lookupKey && !archive && !stamp) return;
 	await client.prices.update(id, {
 		...(lookupKey ? { lookup_key: lookupKey } : {}),
 		...(archive ? { active: false } : {}),
+		...(stamp ? { metadata: { [RETIRED_AT_METADATA_KEY]: String(Math.floor(Date.now() / 1000)) } } : {}),
 	});
 	if (lookupKey) ctx.log(`  ~ price ${id} keyed ${lookupKey}`);
+	if (stamp) ctx.log(`  ~ price ${id} stamped retired`);
 	if (archive) ctx.log(`  - archived price ${id}`);
 }
 
@@ -1625,11 +1683,18 @@ export async function applyPlan(
 		const created = await client.prices.create(priceCreateParams(d, productId, meterId, a.replaces !== null));
 		ctx.log(`  + price ${d.lookupKey} ${created.id}`);
 		// The new price took the sell-now key (`transfer_lookup_key`), so the old one holds none now.
-		if (a.replaces) await retirePrice(client, ctx, a.replaces.price.id, a.replaces.lookupKey, a.replaces.archive);
+		// It is stamped retired, never archived here: a later run archives it after the grace (see the header).
+		if (a.replaces) {
+			await retirePrice(client, ctx, a.replaces.price.id, {
+				lookupKey: a.replaces.lookupKey,
+				archive: false,
+				stamp: a.replaces.price.active,
+			});
+		}
 	}
 	for (const a of plan.actions) {
 		if (a.kind !== "price.retire") continue;
-		await retirePrice(client, ctx, a.id, a.lookupKey, a.archive);
+		await retirePrice(client, ctx, a.id, { lookupKey: a.lookupKey, archive: a.archive, stamp: a.stamp });
 	}
 	// Metadata only: the price, its amount and every subscription on it are untouched.
 	for (const a of plan.actions) {
@@ -1751,7 +1816,10 @@ export async function runSetup(
 	log(`→ ${describeAccount(account, key.mode)}`);
 	if (!args.webhookUrl) log("  (no --webhook-url: the webhook endpoint is not planned)");
 
-	const obs = await readState(client, args.webhookUrl);
+	// The console's fallback ids, when the operator gave them: never archived, and without them nothing is.
+	const fallbackIds = fallbackPriceIdsFrom(env);
+	if (!fallbackIds) log("  (STRIPE_PRICE_* not all set: no retired price is archived in this run)");
+	const obs = await readState(client, args.webhookUrl, fallbackIds);
 	const plan = computePlan(obs);
 	for (const line of formatPlan(plan)) log(line);
 	if (plan.errors.length) return 1;
@@ -1769,7 +1837,7 @@ export async function runSetup(
 		log,
 	});
 
-	const after = await readState(client, args.webhookUrl);
+	const after = await readState(client, args.webhookUrl, fallbackIds);
 	const again = computePlan(after);
 	if (again.actions.length || again.errors.length) {
 		log("✗ The account did not converge; a second plan still has changes:");

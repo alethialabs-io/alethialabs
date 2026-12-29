@@ -349,7 +349,8 @@ import { getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
 import { listOrgInvoices } from "@/lib/billing/invoices";
 import { getPurchaseStripe, getStripe } from "@/lib/billing/stripe";
 import { STRIPE_INVOICE_FOOTER } from "@/lib/billing/receipt-footer";
-import { forgetSalePrices } from "@/lib/billing/sale-prices";
+import { forgetSalePrices, PriceChangedError } from "@/lib/billing/sale-prices";
+import { matching } from "../lib/billing/sale-price-fixtures";
 import { syncSubscriptionToBilling } from "@/lib/billing/sync";
 import { openHold } from "@/lib/billing/payment-holds/store";
 import {
@@ -616,10 +617,7 @@ describe("createCheckoutSession", () => {
 	it("sells the Prices holding the sell-now lookup keys over the configured ids", async () => {
 		forgetSalePrices();
 		stripe.prices.list.mockResolvedValue({
-			data: [
-				{ id: "price_pro_v2", lookup_key: "alethia_pro_monthly", metadata: { alethia_line: "pro" } },
-				{ id: "price_meter_v2", lookup_key: "alethia_runner_minutes_pro", metadata: { alethia_line: "runner_minutes" } },
-			],
+			data: [matching("price_pro_v2", "pro"), matching("price_meter_v2", "runner_minutes")],
 			has_more: false,
 		});
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
@@ -634,6 +632,21 @@ describe("createCheckoutSession", () => {
 			{ price: "price_pro_v2", quantity: 1 },
 			{ price: "price_meter_v2" },
 		]);
+	});
+
+	it("refuses a quote that is not the sale about to be charged, before any Stripe write", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		await expect(createCheckoutSession("pro", { priceQuote: "price_pro_old" })).rejects.toBeInstanceOf(
+			PriceChangedError,
+		);
+		expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+	});
+
+	it("charges the quote it was shown", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		stripe.checkout.sessions.create.mockResolvedValue({ url: "u" } as never);
+		await createCheckoutSession("pro", { priceQuote: "price_pro" });
+		expect(stripe.checkout.sessions.create.mock.calls[0][0].line_items).toEqual([{ price: "price_pro", quantity: 1 }]);
 	});
 
 	it("enables Stripe Tax collection when configured", async () => {
@@ -808,6 +821,45 @@ describe("createCheckoutSession", () => {
 
 // ── createSubscriptionIntent (embedded) ──────────────────────────────────────
 describe("createSubscriptionIntent", () => {
+	it("a changed price is a typed refusal the sheet re-renders on, with nothing minted", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		const r = await createSubscriptionIntent("pro", { priceQuote: "price_pro_old" });
+		expect(r).toEqual({ error: expect.stringContaining("The price changed"), priceChanged: true });
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+		expect(stripe.customers.create).not.toHaveBeenCalled();
+	});
+
+	it("a catalog figure (null quote) is refused the same way: the sheet loads the live price", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		expect(await createSubscriptionIntent("pro", { priceQuote: null })).toMatchObject({ priceChanged: true });
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+	});
+
+	it("a Price replaced between the sheet and the purchase is refused; the next sheet's quote is charged", async () => {
+		forgetSalePrices();
+		try {
+			stripe.prices.list.mockResolvedValue({
+				data: [matching("price_pro_v2", "pro"), matching("price_meter_v2", "runner_minutes")],
+				has_more: false,
+			});
+			orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+			vi.mocked(countBillableSeats).mockResolvedValue(1);
+			// The sheet showed the configured Price; the key has since moved to v2.
+			expect(await createSubscriptionIntent("pro", { priceQuote: "price_pro" })).toMatchObject({ priceChanged: true });
+			stripe.subscriptions.create.mockResolvedValue({
+				id: "sub_1",
+				latest_invoice: { confirmation_secret: { client_secret: "cs_1" } },
+			} as never);
+			await createSubscriptionIntent("pro", { priceQuote: "price_pro_v2+price_meter_v2" });
+			expect(stripe.subscriptions.create.mock.calls[0][0].items).toEqual([
+				{ price: "price_pro_v2", quantity: 1 },
+				{ price: "price_meter_v2" },
+			]);
+		} finally {
+			forgetSalePrices();
+		}
+	});
+
 	it("seeds the seat quantity from billable members and returns the client secret", async () => {
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 		vi.mocked(countBillableSeats).mockResolvedValue(4);
@@ -1353,6 +1405,16 @@ describe("createSubscriptionIntent", () => {
 
 // ── startProTrial ────────────────────────────────────────────────────────────
 describe("startProTrial", () => {
+	it("a changed price refuses the trial as a typed result, gives the reservation back, and mints nothing", async () => {
+		db.queue.push([{ proTrialConsumedAt: null }]);
+		db.queue.push([]);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
+		const r = await startProTrial({ priceQuote: "price_pro_old" });
+		expect(r).toEqual({ error: expect.stringContaining("The price changed"), priceChanged: true });
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+		expect(releaseTrial).toHaveBeenCalled();
+	});
+
 	it("creates a card-less 30-day trial, syncs it, and burns the account's trial flag", async () => {
 		db.queue.push([{ proTrialConsumedAt: null }]); // user trial flag
 		db.queue.push([]); // accountHasLiveSubscription → none
@@ -1609,6 +1671,14 @@ describe("isOrgSlugAvailable", () => {
 
 // ── createNewOrgSubscriptionIntent (deferred create-org flow) ─────────────────
 describe("createNewOrgSubscriptionIntent", () => {
+	it("a changed price is a typed refusal, before any customer or subscription is created", async () => {
+		db.queue.push([{ email: "owner@test.io", name: "Owner" }]);
+		const r = await createNewOrgSubscriptionIntent("pro", { orgName: "NewCo", priceQuote: "price_pro_old" });
+		expect(r).toEqual({ kind: "refused", message: expect.stringContaining("The price changed"), priceChanged: true });
+		expect(stripe.customers.create).not.toHaveBeenCalled();
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+	});
+
 	it("mints a bare customer (created_by only) and returns the intent + customer", async () => {
 		db.queue.push([{ email: "owner@test.io", name: "Owner" }]);
 		stripe.customers.create.mockResolvedValue({ id: "cus_new" } as never);
@@ -3360,6 +3430,27 @@ describe("changeSubscriptionPlan", () => {
 	// planForPriceId is set per test below; put the module default back so no later test inherits it.
 	afterEach(() => {
 		vi.mocked(planForPriceId).mockImplementation(() => null);
+	});
+
+	it("a changed AI price is a typed refusal, with nothing minted; the shown one is charged", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		expect(await createAiSubscriptionIntent("ai_plus", { priceQuote: "price_ai_plus_old" })).toEqual({
+			error: expect.stringContaining("The price changed"),
+			priceChanged: true,
+		});
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+		stripe.subscriptions.create.mockResolvedValue({
+			id: "sub_ai",
+			latest_invoice: { confirmation_secret: { client_secret: "cs_ai" } },
+		} as never);
+		await createAiSubscriptionIntent("ai_plus", { priceQuote: "price_ai_plus" });
+		expect(stripe.subscriptions.create.mock.calls[0]?.[0].items).toEqual([{ price: "price_ai_plus", quantity: 1 }]);
+	});
+
+	it("a changed price refuses the plan change before the subscription is touched", async () => {
+		orgBilling.mockResolvedValue({ stripeSubscriptionId: "sub_1" } as never);
+		await expect(changeSubscriptionPlan("pro", "price_pro_old")).rejects.toBeInstanceOf(PriceChangedError);
+		expect(stripe.subscriptions.update).not.toHaveBeenCalled();
 	});
 
 	it("swaps only the flat item (prorated) when no meter is configured", async () => {

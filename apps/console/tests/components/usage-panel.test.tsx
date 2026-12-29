@@ -101,18 +101,21 @@ const aiPrices: LiveAiPriceMap = {
 		currency: "usd",
 		interval: "month",
 		label: "Free",
+		priceQuote: null,
 	},
 	ai_plus: {
 		amounts: { usd: money(2000, "usd"), eur: money(1800, "eur") },
 		currency: "usd",
 		interval: "month",
 		label: "$20 / mo",
+		priceQuote: null,
 	},
 	ai_max: {
 		amounts: { usd: money(10000, "usd"), eur: money(9000, "eur") },
 		currency: "usd",
 		interval: "month",
 		label: "$100 / mo",
+		priceQuote: null,
 	},
 };
 

@@ -49,6 +49,8 @@ export interface FakeAccount {
 	webhooks: (WebhookView & { secret: string })[];
 	pmcs: PaymentMethodConfigView[];
 	subscriptions: FakeSubscription[];
+	/** Whether this is a live-mode account: every price it creates carries it, as Stripe's do. */
+	livemode: boolean;
 	/** Every write, as "<resource>.<method> <id?>". */
 	writes: string[];
 }
@@ -120,6 +122,7 @@ export function emptyAccount(): FakeAccount {
 		},
 		products: [],
 		prices: [],
+		livemode: false,
 		meters: [],
 		tax: {
 			status: "pending",
@@ -249,6 +252,7 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 					metadata: meta(p.metadata),
 					nickname: p.nickname ?? null,
 					lookup_key: p.lookup_key ?? null,
+					livemode: acct.livemode,
 				};
 				acct.prices.push(price);
 				acct.writes.push(`prices.create ${price.id}`);
