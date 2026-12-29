@@ -18,9 +18,15 @@ export const COPY_FAILED_MESSAGE = "Couldn't copy. Select the text and copy it y
  */
 export function CopyButton({
 	text,
+	label,
+	confirmMs = 2000,
 	className,
 }: {
 	text: string;
+	/** The button's name while idle; defaults to the shared "Copy to clipboard" word. */
+	label?: string;
+	/** How long the check stays after a copy that happened, in ms. */
+	confirmMs?: number;
 	className?: string;
 }) {
 	const words = useUiWords();
@@ -30,10 +36,10 @@ export function CopyButton({
 		// `copyText` falls back to a selection copy where the Clipboard API is absent (plain HTTP).
 		const next = (await copyText(text)) ? "copied" : "failed";
 		setState(next);
-		setTimeout(() => setState("idle"), next === "copied" ? 2000 : 4000);
-	}, [text]);
+		setTimeout(() => setState("idle"), next === "copied" ? confirmMs : 4000);
+	}, [text, confirmMs]);
 
-	const label = state === "failed" ? words.copyFailed : words.copy;
+	const name = state === "failed" ? words.copyFailed : (label ?? words.copy);
 	return (
 		<button
 			type="button"
@@ -42,7 +48,7 @@ export function CopyButton({
 				"text-muted-foreground transition-colors hover:text-foreground",
 				className,
 			)}
-			aria-label={label}
+			aria-label={name}
 			title={state === "failed" ? words.copyFailed : undefined}
 		>
 			{state === "copied" ? (

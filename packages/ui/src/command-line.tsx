@@ -15,10 +15,16 @@ import { cn } from "./utils";
 export function CommandLine({
 	command,
 	wrap = false,
+	copyLabel,
+	copyConfirmMs,
 	className,
 }: {
 	command: string;
 	wrap?: boolean;
+	/** The copy button's name; defaults to CopyButton's own. */
+	copyLabel?: string;
+	/** How long the copy button's check stays, in ms; defaults to CopyButton's own. */
+	copyConfirmMs?: number;
 	className?: string;
 }) {
 	return (
@@ -41,7 +47,12 @@ export function CommandLine({
 			>
 				{command}
 			</code>
-			<CopyButton text={command} className="flex size-6 shrink-0 items-center justify-center text-text-tertiary" />
+			<CopyButton
+				text={command}
+				label={copyLabel}
+				confirmMs={copyConfirmMs}
+				className="flex size-6 shrink-0 items-center justify-center text-text-tertiary"
+			/>
 		</div>
 	);
 }

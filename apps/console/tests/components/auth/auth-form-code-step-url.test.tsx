@@ -106,7 +106,7 @@ describe("the code step survives a refresh (A-25)", () => {
 		await booted();
 		await waitFor(() => expect(screen.getByRole("heading", { name: /enter your code/i })).toBeInTheDocument());
 		fireEvent.click(screen.getByRole("button", { name: "Change" }));
-		await waitFor(() => expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com"));
+		await waitFor(() => expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com"));
 		expect(new URLSearchParams(window.location.search).get(STEP_PARAM)).toBe("email");
 		expect(window.location.search).not.toContain("example.com");
 	});
@@ -134,7 +134,7 @@ describe("the code step survives a refresh (A-25)", () => {
 		render(<AuthForm mode="login" />);
 		await booted();
 		await waitFor(() => expect(screen.getByRole("heading", { name: "Sign in with email" })).toBeInTheDocument());
-		expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com");
+		expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com");
 		expect(new URLSearchParams(window.location.search).get(STEP_PARAM)).toBe("email");
 		expect(h.sendVerificationOtp).not.toHaveBeenCalled();
 	});
