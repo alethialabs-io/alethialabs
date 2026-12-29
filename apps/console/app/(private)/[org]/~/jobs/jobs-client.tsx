@@ -25,6 +25,7 @@
 
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
+import { useAutoOpenAttention } from "@/components/jobs/workspace/auto-open";
 import { JobList } from "@/components/jobs/workspace/job-list";
 import { JobPane } from "@/components/jobs/workspace/job-pane";
 import { JobsKeyHints, JobsKeys } from "@/components/jobs/workspace/jobs-keys";
@@ -53,7 +54,7 @@ import { ListToolbar } from "@repo/ui/list-toolbar";
 import { ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@repo/ui/utils";
 import { SHELL_BLEED } from "@/components/shell/shell-metrics";
@@ -137,6 +138,9 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 	/** The job as a page, carrying the filters so its rail is the list that was on screen. */
 	const pageHref = (jobId: string) => `${listPath}/${jobId}${queryWith({ job: null, confirm: null })}`;
 
+	/** Opens the arrival's default job without a history entry: the page chose it, not the reader. */
+	const openDefault = useCallback((jobId: string) => params.set({ job: jobId }), [params.set]);
+
 	// A click selects with a history entry (Back returns to the previous job); a J/K step replaces
 	// it, so walking the list does not fill the history. On the page route the selection IS the path.
 	const handleSelect = (jobId: string, how: "click" | "key") => {
@@ -199,6 +203,20 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 	// stays empty instead and the pane answers for itself.
 	const refusal = firstPageFailed && !focus ? readRefusalOf(list.query.error) : null;
 	const failed = firstPageFailed && !focus && refusal === null;
+
+	// The default view (Jobs final design): arriving with no job in the link opens the top "Needs
+	// attention" job, once, as a REPLACE, and only where the pane sits beside the list
+	// (components/jobs/workspace/auto-open.ts). The empty pane is left for a list with nothing that
+	// needs attention.
+	useAutoOpenAttention(
+		{
+			selected: selectedId,
+			ready: !busy && !firstPageFailed,
+			firstAttention: list.pinned?.attention[0]?.row.id ?? null,
+			focus,
+		},
+		openDefault,
+	);
 
 	return (
 		<div

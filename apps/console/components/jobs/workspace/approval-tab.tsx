@@ -422,15 +422,17 @@ function WaitingDecision({
 	const tself = useTranslations("approvals.decision.block.self_approval");
 	const can = canDecide && block === null;
 	const why = can ? null : (block ?? t("cannotNoAccess", { verb, project }));
-	// The decision sheet names who can decide only when the reader cannot (lib/approvals/deciders.ts):
-	// names for a reader who may see members, otherwise a count; the requester is left out when the
-	// different-approver rule would refuse them.
+	// The decision sheet names who can decide while the request waits (lib/approvals/deciders.ts, S5):
+	// the reader first when they can, then the others; names for a reader who may see members,
+	// otherwise a count. The requester the different-approver rule refuses is drawn apart, struck out.
 	const names = deciders?.names ?? [];
 	const total = names.length + (deciders?.more ?? 0);
-	// The sheet names nobody when the reader can decide (it is asked only for a reader who cannot), so
-	// the heading is drawn only over a list or a count: a "Who can decide" with no one under it read as
-	// "nobody can" (re-audit 2, JOB-9). Naming every decider to a reader who can is server work (S5).
-	const listed = deciders !== null && (total > 0 || !can);
+	const refused = deciders?.refused ?? null;
+	// The heading is drawn only over a list or a count: a "Who can decide" with no one under it read as
+	// "nobody can" (re-audit 2, JOB-9).
+	const listed = deciders !== null && (total > 0 || refused !== null || !can);
+	// "Dana or Jonas can": the others, never the reader, in the sentence beside the controls.
+	const others = names.filter((_, i) => deciders?.viewerAt !== i);
 	return (
 		<section className="space-y-3">
 			{listed && (
@@ -441,9 +443,9 @@ function WaitingDecision({
 				/>
 			)}
 			{deciders &&
-				(total === 0 ? (
+				(total === 0 && refused === null ? (
 					!can && <p className="text-ui-sm text-text-secondary">{t("decidersNone")}</p>
-				) : names.length === 0 ? (
+				) : names.length === 0 && refused === null ? (
 					<p className="text-ui-sm text-text-secondary">{t("decidersCount", { count: total })}</p>
 				) : (
 					<ul className="flex flex-wrap gap-2" aria-label={t("decidersTitle")}>
@@ -455,6 +457,18 @@ function WaitingDecision({
 						{deciders.more > 0 && (
 							<li className="inline-flex items-center px-1 text-ui-sm text-text-tertiary">{t("decidersMore", { count: deciders.more })}</li>
 						)}
+						{refused && (
+							// The requester under the different-approver rule: they hold the access, and the
+							// organization requires someone else (Jobs final design §4: struck out).
+							<li
+								className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-ui-sm text-text-tertiary"
+								title={t("deciderRefusedWhy")}
+								data-decider="refused"
+							>
+								<PersonName name={<s>{refused.name}</s>} you={refused.you} />
+								<span>{t("deciderRefused")}</span>
+							</li>
+						)}
 					</ul>
 				))}
 			{deciders?.partial && <p className="text-ui-sm text-text-tertiary">{t("decidersCut")}</p>}
@@ -465,7 +479,7 @@ function WaitingDecision({
 					<span className="font-medium text-text-primary">{can ? t("youCan") : selfRequested ? tself("title") : t("youCannot")}</span>{" "}
 					<span className="text-text-secondary">
 						{can ? t("youCanDetail") : selfRequested ? null : why}
-						{!can && names.length > 0 && `${selfRequested ? "" : " "}${t("othersCan", { names: names.join(", ") })}`}
+						{!can && others.length > 0 && `${selfRequested ? "" : " "}${t("othersCan", { names: others.join(", ") })}`}
 					</span>
 				</p>
 				<Button size="sm" variant={can ? "default" : "outline"} nativeButton={false} render={<Link href={review} />}>

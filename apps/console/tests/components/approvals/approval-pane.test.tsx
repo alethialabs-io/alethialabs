@@ -283,7 +283,7 @@ describe("a waiting request", () => {
 	});
 
 	it("a viewer who cannot decide is told who can, by name, and offered a link for them", async () => {
-		reads.get.mockResolvedValue(sheet({}, { canDecide: false, deciders: { names: ["Ivo Marinov", "Dana Petrova"], more: 1, partial: false, viewerAt: null } }));
+		reads.get.mockResolvedValue(sheet({}, { canDecide: false, deciders: { names: ["Ivo Marinov", "Dana Petrova"], more: 1, partial: false, viewerAt: null, refused: null } }));
 		renderPane();
 		expect(await screen.findByText("Deciding needs deploy access: Ivo Marinov, Dana Petrova and 1 other can decide.")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Copy link for a teammate" })).toBeInTheDocument();
