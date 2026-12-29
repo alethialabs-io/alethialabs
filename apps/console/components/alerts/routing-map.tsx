@@ -332,8 +332,19 @@ export function RoutingMap({
 	// A new organization has no rule of its own yet: the recommended rules lead — turn on all six in
 	// one click, or choose — and a rule or destination of its own stays one click away beside them.
 	const fresh = known && policies.length === 0;
+	// The coverage switch sits inline with the section's buttons, with how many signals reach nobody
+	// (alerts final design §3: "Show signals that reach nobody 2").
+	const coverageSwitch =
+		unroutedCount > 0 && known ? (
+			<span className="flex items-center gap-2 text-ui-sm text-text-secondary">
+				<Switch aria-labelledby={coverageId} checked={coverage} onCheckedChange={setCoverage} />
+				<span id={coverageId}>{t("coverage")}</span>
+				<span className="font-mono text-ui-xs tabular-nums text-text-tertiary">{unroutedCount}</span>
+			</span>
+		) : null;
 	const aside = canManage ? (
 		<div className="flex flex-wrap items-center gap-2">
+			{coverageSwitch}
 			<Button size="sm" variant="ghost" onClick={actions.onAddDestination}>
 				<Plus className="size-3.5" aria-hidden />
 				{t("newDestination")}
@@ -353,7 +364,9 @@ export function RoutingMap({
 				</>
 			)}
 		</div>
-	) : undefined;
+	) : (
+		coverageSwitch ?? undefined
+	);
 
 	return (
 		<section aria-labelledby="alerts-routing" className="space-y-3">
@@ -363,17 +376,13 @@ export function RoutingMap({
 				description={canManage && fresh ? tr("ordinary") : undefined}
 				actions={aside}
 			/>
-			{unroutedCount > 0 && known && (
-				<div className="flex w-fit items-center gap-2 text-ui-sm text-muted-foreground">
-					<Switch aria-labelledby={coverageId} checked={coverage} onCheckedChange={setCoverage} />
-					<span id={coverageId}>{t("coverage")}</span>
-				</div>
-			)}
 			{!known || routing.isPending ? (
 				<Skeleton className="h-64 w-full" />
 			) : routing.isError ? (
 				<RegionError title={t("loadFailed")} onRetry={() => void routing.refetch()} />
 			) : (
+				// The map in its own bordered panel (alerts final design §3).
+				<div className="rounded-md border border-border p-4">
 				<MapCanvas edges={edges} lit={lit}>
 					<MapColumn title={t("colSignals")}>
 						{MAP_GROUPS.map((g) => {
@@ -492,7 +501,10 @@ export function RoutingMap({
 										{...hover(node)}
 										className={nodeClass(isLit(node), lit !== null)}
 									>
-										{d.type ? <ChannelIcon type={d.type} size={18} active={!isPaused} /> : <Bell className="size-4" aria-hidden />}
+										{/* Each destination on its own icon tile (alerts final design §3). */}
+										<span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted">
+											{d.type ? <ChannelIcon type={d.type} size={15} active={!isPaused} /> : <Bell className="size-3.5" aria-hidden />}
+										</span>
 										<span className="min-w-0 flex-1">
 											<span className="block truncate font-medium">{d.name}</span>
 											<span className="block truncate text-ui-xs text-muted-foreground">{d.sub}</span>
@@ -527,6 +539,7 @@ export function RoutingMap({
 						})}
 					</MapColumn>
 				</MapCanvas>
+				</div>
 			)}
 		</section>
 	);
@@ -615,7 +628,7 @@ function SignalNode({
 function MapColumn({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="flex min-w-0 flex-col gap-2">
-			<p className="text-ui-xs font-medium text-muted-foreground">{title}</p>
+			<p className="font-mono text-ui-2xs font-medium uppercase tracking-[0.08em] text-text-tertiary">{title}</p>
 			{children}
 		</div>
 	);

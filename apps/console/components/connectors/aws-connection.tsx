@@ -7,7 +7,6 @@ import { Button } from "@repo/ui/button";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
 import { ConnectDialogShell, MethodTabs, Step, StoredNote, TofuOrTerraformNote } from "@/components/connectors/connection-ui";
-import { FieldHelp } from "@repo/ui/field-help";
 import { CopyButton } from "@repo/ui/copy-button";
 import {
 	connectorModuleCommand,
@@ -20,7 +19,7 @@ import { PairingNote } from "@/components/connectors/pairing-note";
 import { AWS_ACCOUNT_ID, awsConnectWizard, extractAwsRoleArn } from "@/components/cloud-connect/cloud-connect.wizard";
 import { type ConnectSession, useConnectWizard } from "@/components/cloud-connect/use-connect-wizard";
 import { downloadFile } from "@/components/cloud-connect/download-file";
-import { Download, ExternalLink, Terminal } from "lucide-react";
+import { Download, ExternalLink, Layers, Terminal } from "lucide-react";
 import { type ClipboardEvent, useState } from "react";
 import { useWatch } from "react-hook-form";
 
@@ -80,52 +79,13 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 	};
 
 
-	/** The account being connected (optional): a role from any other account is refused on the role. */
-	const accountField = (
-		<FormField
-			control={form.control}
-			name="accountId"
-			render={({ field }) => (
-				<FormItem>
-					<div className="flex items-center gap-1.5">
-						<FormLabel className="font-medium text-xs">AWS account ID (optional)</FormLabel>
-						<FieldHelp title="AWS account ID (optional)">
-							The 12-digit ID of the AWS account you are connecting (top right of the AWS console). When
-							it is set, a role from any other account is refused.
-						</FieldHelp>
-					</div>
-					<FormControl>
-						<Input
-							placeholder="123456789012"
-							inputMode="numeric"
-							className="h-9 border-border/60 font-mono text-sm"
-							autoComplete="off"
-							spellCheck={false}
-							{...field}
-							value={field.value ?? ""}
-						/>
-					</FormControl>
-					<FormMessage className="text-xs" />
-				</FormItem>
-			)}
-		/>
-	);
-
 	const arnField = (
 		<FormField
 			control={form.control}
 			name="roleArn"
 			render={({ field }) => (
 				<FormItem>
-					<div className="flex items-center gap-1.5">
-						<FormLabel className="font-medium text-xs">IAM Role ARN</FormLabel>
-						<FieldHelp title="IAM Role ARN">
-							The ARN of the role the setup created. Paste the{" "}
-							<code className="text-foreground">role_arn</code> it prints — or its whole output;
-							the ARN is taken from it. Looks like{" "}
-							<code className="text-foreground">arn:aws:iam::123456789012:role/AlethiaProvisionerRole</code>.
-						</FieldHelp>
-					</div>
+					<FormLabel className="font-medium text-ui-sm">IAM role ARN</FormLabel>
 					<FormControl>
 						<Input
 							placeholder="arn:aws:iam::123456789012:role/AlethiaProvisionerRole"
@@ -136,6 +96,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 							onPaste={onArnPaste}
 						/>
 					</FormControl>
+					<p className="text-ui-xs text-text-tertiary">Pasting the whole output works too; the ARN is taken from it.</p>
 					<FormMessage className="text-xs" />
 				</FormItem>
 			)}
@@ -144,24 +105,7 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 
 	return (
 		<ConnectDialogShell
-			intro="You create an IAM role in your own AWS account that trusts Alethia's issuer. Alethia signs in with a short-lived, minted token — no access keys and no external id are ever shared or stored."
-			howItWorks={
-				<>
-					<p>
-						1. Run the setup script in AWS CloudShell (or apply the OpenTofu module) — it
-						creates an IAM OIDC provider trusting Alethia&apos;s issuer and a role that trusts it.
-					</p>
-					<p>
-						2. Alethia authenticates with a signed token its issuer mints (≤10 min); AWS STS
-						verifies it via <code>AssumeRoleWithWebIdentity</code> and returns a ~1-hour
-						credential — no key on either side.
-					</p>
-					<p>
-						3. The only thing stored is the role ARN (a public identifier). Delete the role to
-						revoke access.
-					</p>
-				</>
-			}
+			intro="You create an IAM role in your AWS account that trusts Alethia’s issuer. Alethia signs in with a short-lived token; no access keys are shared or stored."
 		>
 			<ConnectForm
 				flow={flow}
@@ -169,41 +113,31 @@ export function AwsConnection({ session }: { session: ConnectSession }) {
 				verifyingText="Testing role assumption into your AWS account."
 				stored={
 					<StoredNote
-						stored="only the IAM role ARN (a public identifier) — no access keys, secrets, or external id."
-						revoke="delete the IAM role (and its OIDC provider) to cut Alethia's access."
+						stored="only the IAM role ARN, a public identifier. No access keys, secrets or external id."
+						revoke="delete the IAM role and its OIDC provider."
 					/>
 				}
 			>
-				{accountField}
 				<MethodTabs
 					value={method}
 					onChange={(id) => setMethod(coerceEnum(id, ["terraform", "cli"] as const, "terraform"))}
-					help={
-						<>
-							<b className="text-foreground">AWS CLI / CloudShell</b> runs a script from the
-							browser (nothing to install).{" "}
-							<b className="text-foreground">OpenTofu</b> is for teams that manage
-							infrastructure as code. Both create the same keyless role.
-						</>
-					}
 					tabs={[
-						{ id: "cli", label: "AWS CLI / CloudShell", sub: "Run a script in the browser", icon: <Terminal className="h-3.5 w-3.5" /> },
-						{ id: "terraform", label: "OpenTofu / IaC", sub: "Infrastructure as Code", icon: <Terminal className="h-3.5 w-3.5" /> },
+						{ id: "cli", label: "AWS CloudShell", sub: "Run a script in the browser", icon: <Terminal className="h-3.5 w-3.5" /> },
+						{ id: "terraform", label: "OpenTofu", sub: "Infrastructure as Code", icon: <Layers className="h-3.5 w-3.5" /> },
 					]}
 				/>
 
 				{method === "cli" ? (
 					<div className="space-y-6">
 						<Step n={1} title="Run the setup in AWS CloudShell">
-							<p className="max-w-sm text-muted-foreground text-xs">
-								CloudShell has the aws CLI installed and signed in. Paste this command there; it
-								creates the IAM OIDC provider and role, and prints the role ARN.
+							<p className="text-ui-sm text-text-secondary">
+								Paste this command there. It creates the OIDC provider and the role, then prints the role ARN.
 							</p>
 							<div className="flex items-start gap-2 rounded-md border border-border/50 bg-muted/20 p-3 font-mono text-ui-xs text-foreground">
 								<span className="min-w-0 break-all">{cloudShellCmd}</span>
 								<CopyButton text={cloudShellCmd} className="mt-0.5 shrink-0 rounded p-1 hover:bg-muted" />
 							</div>
-							<PairingNote pairing={pairing} />
+							<PairingNote pairing={pairing} fills="The ARN fills in by itself when it does." />
 							<div className="flex flex-wrap gap-2">
 								<Button
 									onClick={() => window.open(CLOUD_SHELL_URL, "_blank", "noopener,noreferrer")}

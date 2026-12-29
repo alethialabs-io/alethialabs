@@ -434,7 +434,8 @@
 		"noMatchBody": "Clear them to see every open alert.",
 		"clearFilters": "Clear filters",
 		"details": "Details",
-		"shortcuts": "Shortcuts"
+		"shortcuts": "Shortcuts",
+		"keyboardHelp": "Keyboard shortcuts"
 	},
 	"map": {
 		"title": "How you get told",
@@ -792,7 +793,59 @@
 				"dead": "Given up"
 			},
 			"close": "Close"
-		}
+		},
+		"resolvesWhen": "resolves on its own when {when}",
+		"when": {
+			"deployFailed": "a later deploy to the same environment succeeds",
+			"destroyFailed": "a later destroy of the environment succeeds",
+			"planFailed": "a later plan of the environment succeeds",
+			"orphanRisk": "a person has checked the cloud",
+			"waitingForRunner": "a runner picks it up, or it is cancelled",
+			"deploySucceeded": "it is sent",
+			"approvalWaiting": "someone decides, or the request expires",
+			"promotionBlocked": "a later promotion to the same environment succeeds",
+			"driftDetected": "a later scan finds it in sync",
+			"clusterUnreachable": "the next probe reaches it",
+			"clusterMissing": "the environment is redeployed, torn down or marked destroyed",
+			"teardownGaveUp": "the environment is destroyed",
+			"cloudConnectionFailing": "it verifies again",
+			"gitCredentialRejected": "the token works again",
+			"gitopsCredential": "the next renewal succeeds",
+			"runnerOffline": "it checks in again",
+			"usageThreshold": "the next billing period starts",
+			"auditStreamFailing": "the stream is delivering again",
+			"destinationFailing": "the next delivery to it succeeds",
+			"ruleNoisy": "the rule is changed, or the day ends",
+			"alertingPaused": "the plan includes alerting again"
+		},
+		"whatChanged": "What changed",
+		"driftDeleted": "deleted outside Alethia",
+		"driftAttrs": "{names} changed",
+		"driftChanged": "changed outside Alethia",
+		"driftNone": "The scan did not list the resources. Open the environment's evidence to check again.",
+		"subject": {
+			"job": "Job {id}",
+			"resources": "{n, plural, one {# resource changed} other {# resources changed}}",
+			"apps": "Applications out of sync"
+		},
+		"fix": {
+			"driftTitle": "Bring {env} back to its design",
+			"driftBody": "A person approves the plan before anything changes in your cloud. To keep the change instead, put it in the design.",
+			"plan": "Plan to reconcile",
+			"jobTitle": "See where it stopped",
+			"jobBody": "The job's log has every step and the error it ended on.",
+			"job": "Open job {id}",
+			"approvalTitle": "Decide on the request",
+			"approvalBody": "Approving starts what it asks for. This alert resolves when someone decides, or the request expires.",
+			"approval": "Review request",
+			"clusterTitle": "Check the cluster",
+			"clusterBody": "Its page shows the last probe and what runs on it. This alert resolves on its own when the next probe reaches it.",
+			"cluster": "Open cluster",
+			"destinationTitle": "Fix the destination",
+			"destinationBody": "When the next delivery to it succeeds, this alert resolves on its own.",
+			"destination": "Fix destination"
+		},
+		"resolvesWhenLine": "Resolves on its own when {when}"
 	},
 	"keys": {
 		"title": "Keyboard shortcuts",
