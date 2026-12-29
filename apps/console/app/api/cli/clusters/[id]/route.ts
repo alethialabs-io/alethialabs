@@ -66,6 +66,7 @@ export async function GET(
 				created_at: projectCluster.created_at,
 				updated_at: projectCluster.updated_at,
 				project_name: projects.project_name,
+				resource_name: projects.resource_name,
 				environment: projectEnvironments.name,
 				region: clusterRegion,
 				// Internal — used for the gitops read, stripped from the response.

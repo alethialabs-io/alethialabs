@@ -201,10 +201,13 @@ func openProjectName(c projectLister, ref string) (string, string, error) {
 		return "", "", missing
 	}
 	options := make([]huh.Option[string], 0, len(configs))
+	// The server's slug for each offered name, so the link the pick opens is the project's own.
+	slugs := make(map[string]string, len(configs))
 	for _, cfg := range configs {
 		if cfg.ProjectName == "" {
 			continue
 		}
+		slugs[cfg.ProjectName] = cfg.Slug
 		options = append(options, huh.NewOption(
 			fmt.Sprintf("%s (%s)", cfg.ProjectName, cfg.EnvironmentStage), cfg.ProjectName))
 	}
@@ -227,12 +230,7 @@ func openProjectName(c projectLister, ref string) (string, string, error) {
 	)); err != nil {
 		return "", "", err
 	}
-	for _, cfg := range configs {
-		if cfg.ProjectName == chosen {
-			return chosen, cfg.Slug, nil
-		}
-	}
-	return chosen, "", nil
+	return chosen, slugs[chosen], nil
 }
 
 // openProject is the --project value: a project NAME OR ID, the same reference every other command
