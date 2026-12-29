@@ -6,12 +6,12 @@
 // words (which `channel-form.ts` takes as plain strings so it stays React- and i18n-free), what an
 // alert is about, and how its times read.
 
-import { formatDate, formatDuration, formatMinutes } from "@repo/format";
+import { formatDate, formatDuration, formatMinutes, formatRecentDate } from "@repo/format";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { useCallback, useMemo } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useDisplayZone } from "@/components/time/relative-time";
-import { dateLocaleFor } from "@/i18n/locales";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import type { AlertSubject } from "@/lib/queries/alerts-open";
 import type { ChannelFormMessages } from "@/components/alerts/channel-form";
 
@@ -76,7 +76,7 @@ export function useAlertSubjectText(): (subject: AlertSubject | null) => string 
  */
 export function useAlertAge(): (at: string | null) => string {
 	const hydrated = useHydrated();
-	const locale = dateLocaleFor(useLocale());
+	const locale = useFormatLocale();
 	return useCallback(
 		(at: string | null) => {
 			if (!hydrated || !at) return "";
@@ -90,19 +90,20 @@ export function useAlertAge(): (at: string | null) => string {
 
 /**
  * A timeline instant, as short as the day allows (alerts final design: "07:58"): the clock alone for
- * today, the full date and clock otherwise. Today is read against the browser's clock only after
- * hydration, so the server render and the first client render agree.
+ * today, otherwise the day and the clock with the year only when it is not this one ("21 Dec, 07:55").
+ * Today is read against the browser's clock only after hydration, so the server render and the
+ * first client render agree.
  */
 export function useTimelineWhen(): (at: string | null) => string {
 	const hydrated = useHydrated();
 	const zone = useDisplayZone();
-	const locale = dateLocaleFor(useLocale());
+	const locale = useFormatLocale();
 	return useCallback(
 		(at: string | null) => {
 			if (!at) return "";
 			const d = new Date(at);
 			const today = hydrated && d.toDateString() === new Date().toDateString();
-			return formatDate(d, today ? "clock" : "datetime", zone, locale);
+			return today ? formatDate(d, "clock", zone, locale) : formatRecentDate(d, "datetime", undefined, zone, locale);
 		},
 		[hydrated, zone, locale],
 	);

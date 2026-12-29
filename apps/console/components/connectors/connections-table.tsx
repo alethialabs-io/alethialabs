@@ -11,7 +11,7 @@
 // Org-wide pill, no description. A healthy row's State cell is empty; only a state that wants a person
 // says anything.
 
-import { formatDate } from "@repo/format";
+import { formatRecentDate } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import {
 	DropdownMenu,
@@ -25,7 +25,7 @@ import { StatusBadge } from "@repo/ui/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/table";
 import { cn } from "@repo/ui/utils";
 import { MoreHorizontal } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
 import { AgentIcon } from "@/components/agents/agent-icon";
 import { ConnectorIcon } from "@/components/connectors/connector-icon";
@@ -38,7 +38,7 @@ import {
 } from "@/components/connectors/connections";
 import { GitProviderIcon } from "@/components/connectors/git-provider-icon";
 import { useDisplayZone } from "@/components/time/relative-time";
-import { dateLocaleFor } from "@/i18n/locales";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 /** The Added column is hidden below this width; the table keeps its other four columns. */
 const ADDED_COLUMN = "hidden min-[1180px]:table-cell";
@@ -52,7 +52,7 @@ function ConnectionMark({ row, size = 18 }: { row: ConnectionRow; size?: number 
 	return <ConnectorIcon src={row.iconUrl} name={row.title} size={size} />;
 }
 
-/** "You · 21 Dec 2026", "Maria · 3 Dec 2026", the date alone, or nothing when neither is known. */
+/** "You · 21 Dec", "Maria · 3 Dec 2025", the date alone, or nothing when neither is known. */
 function addedText(t: ConnectorsT, who: string | null, when: string | null): string {
 	if (who && when) return t("added.byWhen", { who, when });
 	return who ?? when ?? "";
@@ -67,12 +67,12 @@ function addedText(t: ConnectorsT, who: string | null, when: string | null): str
 function AddedCell({ row }: { row: ConnectionRow }) {
 	const t = useTranslations("connectors");
 	const zone = useDisplayZone();
-	const locale = dateLocaleFor(useLocale());
+	const locale = useFormatLocale();
 	const who = row.added.by ? (row.added.by.self ? t("added.you") : row.added.by.name) : null;
 	if (!row.added.at) return <>{addedText(t, who, null)}</>;
 	return (
 		<time dateTime={row.added.at} className="whitespace-nowrap">
-			{addedText(t, who, formatDate(row.added.at, "date", zone, locale))}
+			{addedText(t, who, formatRecentDate(row.added.at, "date", undefined, zone, locale))}
 		</time>
 	);
 }

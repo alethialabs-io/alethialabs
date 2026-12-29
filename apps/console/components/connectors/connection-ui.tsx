@@ -5,14 +5,9 @@
 import { Button } from "@repo/ui/button";
 import { FieldHelp } from "@repo/ui/field-help";
 import { Popover, PopoverContent, PopoverTrigger } from "@repo/ui/popover";
-import { Separator } from "@repo/ui/separator";
 import { StatusBadge, type StatusTier } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
-import {
-  HelpCircle,
-  KeyRound,
-  Lock,
-} from "lucide-react";
+import { HelpCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ConnTestState } from "./use-connection-test";
 
@@ -224,10 +219,9 @@ export function ConnectDialogShell({
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-muted-foreground text-sm leading-relaxed">{intro}</p>
+        <p className="text-ui-md text-text-secondary leading-relaxed">{intro}</p>
         <HowItWorks>{howItWorks}</HowItWorks>
       </div>
-      <Separator />
       {children}
     </div>
   );
@@ -260,13 +254,9 @@ export function MethodTabs({
   label?: string;
 }) {
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-1.5">
-        <span className="font-semibold text-ui-xs text-muted-foreground uppercase tracking-wider">
-          {label}
-        </span>
-        {help && <FieldHelp title={label}>{help}</FieldHelp>}
-      </div>
+    // No eyebrow over the control (connectors redesign A): the two named choices say what they are,
+    // and the group keeps `label` as its accessible name. The "?" beside it explains how to choose.
+    <div className="flex items-center gap-1.5">
       <div role="group" aria-label={label} className="inline-flex rounded-md border border-border/60 p-0.5">
         {tabs.map((t) => {
           const active = value === t.id;
@@ -289,6 +279,7 @@ export function MethodTabs({
           );
         })}
       </div>
+      {help && <FieldHelp title={label}>{help}</FieldHelp>}
     </div>
   );
 }
@@ -317,8 +308,8 @@ export function Step({
 }
 
 /**
- * The reassurance footer: exactly what Alethia keeps, and how to cut access. One subtle inset so the
- * "we store almost nothing" promise reads consistently.
+ * The reassurance line: exactly what Alethia keeps, and how to cut access — one quiet paragraph
+ * (connectors redesign A, `.stored`), the same under every cloud.
  */
 export function StoredNote({
   stored,
@@ -328,24 +319,11 @@ export function StoredNote({
   revoke: ReactNode;
 }) {
   return (
-    <div className="grid gap-2 rounded-md border border-border/40 bg-muted/20 p-3 text-ui-xs text-muted-foreground">
-      <div className="flex items-start gap-2">
-        <Lock className="mt-0.5 size-3.5 shrink-0" />
-        <p className="leading-relaxed">
-          <span className="font-medium text-foreground">
-            What&apos;s stored:{" "}
-          </span>
-          {stored}
-        </p>
-      </div>
-      <div className="flex items-start gap-2">
-        <KeyRound className="mt-0.5 size-3.5 shrink-0" />
-        <p className="leading-relaxed">
-          <span className="font-medium text-foreground">Revoke anytime: </span>
-          {revoke}
-        </p>
-      </div>
-    </div>
+    <p className="text-ui-xs leading-relaxed text-text-tertiary">
+      <span className="text-text-secondary">Stored: </span>
+      {stored} <span className="text-text-secondary">To revoke: </span>
+      {revoke}
+    </p>
   );
 }
 

@@ -350,8 +350,8 @@ entries:
     reason: "the Teams object (its settings page, dialogs, activity category and the license feature), a member's teams, and an owning team as a classification axis — never the tenancy boundary"
   - file: apps/console/i18n/messages/en/connectors.json
     phrase: "identity"
-    count: 1
-    reason: "a connected agent app's identity (its client metadata document), not a cloud account"
+    count: 2
+    reason: "a connected agent app's identity (its client metadata document), and Google Cloud's product name \"workload identity federation\" in the picker's line under Google Cloud — neither is a cloud account"
   - file: apps/console/i18n/messages/en/connectors.json
     phrase: "configuration"
     count: 2

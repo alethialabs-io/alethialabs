@@ -28,7 +28,7 @@ export interface ConnectFormProps<V extends FieldValues, TOut> {
 	readonly successText: string;
 	/** What is being checked while the verify runs. */
 	readonly verifyingText: string;
-	/** What Alethia keeps and how to revoke it (`StoredNote`), shown under the button. */
+	/** What Alethia keeps and how to revoke it (`StoredNote`), shown above the button. */
 	readonly stored: ReactNode;
 	readonly children: ReactNode;
 }
@@ -91,7 +91,11 @@ export function ConnectForm<V extends FieldValues, TOut>({
 				<fieldset disabled={saving} className="min-w-0 space-y-6">
 					{children}
 				</fieldset>
-				<div className="space-y-4 border-border/60 border-t pt-6">
+				{stored}
+				{/* The press and where it stands stay in view at the bottom of the window's scrolling
+				    body (ConnectDialogBody: px-6, py-5), however long the steps above run: a connect
+				    flow taller than a laptop screen once hid its button below the fold (CON-1). */}
+				<div className="sticky bottom-0 -mx-6 -mb-5 space-y-3 border-border border-t bg-background px-6 py-3">
 					<ConnectStatus
 						state={state}
 						successText={successText}
@@ -108,7 +112,6 @@ export function ConnectForm<V extends FieldValues, TOut>({
 						}}
 						pending={saving}
 					/>
-					{stored}
 				</div>
 			</form>
 		</Form>

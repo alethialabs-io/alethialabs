@@ -15,7 +15,7 @@
 // exception: a grant is the viewer's own, so it stays theirs to disconnect.
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { formatDate } from "@repo/format";
+import { formatDate, formatRecentDate } from "@repo/format";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -32,7 +32,7 @@ import {
 	DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
 import { Check, MoreHorizontal, Pencil, Plus, Power, RefreshCw, RotateCcw, Unlink, X } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -60,7 +60,7 @@ import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { AgentScope } from "@/lib/approvals/types";
 import { useAssignmentsForKind } from "@/lib/query/use-classification-query";
 import { useDisplayZone, useRelativeTime } from "@/components/time/relative-time";
-import { dateLocaleFor } from "@/i18n/locales";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 /** A cloud account's status as a connection state, for its badge. */
 const ACCOUNT_STATE: Record<CloudAccount["status"], ConnectionState> = {
@@ -262,7 +262,7 @@ function AccountRow({
 	const t = useTranslations("connectors");
 	const rel = useRelativeTime();
 	const zone = useDisplayZone();
-	const locale = dateLocaleFor(useLocale());
+	const locale = useFormatLocale();
 	const [editing, setEditing] = useState(false);
 	const [reverifying, setReverifying] = useState(false);
 	const ref = useRef<HTMLDivElement>(null);
@@ -289,8 +289,8 @@ function AccountRow({
 	const addedAt = account.added?.at ?? account.createdAt ?? null;
 	const added = addedAt
 		? who
-			? t("detail.addedBy", { who, date: formatDate(addedAt, "date", zone, locale) })
-			: t("detail.addedOn", { date: formatDate(addedAt, "date", zone, locale) })
+			? t("detail.addedBy", { who, date: formatRecentDate(addedAt, "date", undefined, zone, locale) })
+			: t("detail.addedOn", { date: formatRecentDate(addedAt, "date", undefined, zone, locale) })
 		: null;
 	const verified = account.verifiedAt ? t("detail.verified", { when: rel(account.verifiedAt) }) : null;
 	const facts = [added, verified].filter((f): f is string => f !== null);

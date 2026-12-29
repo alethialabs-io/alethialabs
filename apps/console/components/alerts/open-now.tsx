@@ -553,7 +553,7 @@ function OpenAlertItem({
 							showLabel={false}
 							aria-label={t(`severity.${a.severity}`)}
 						/>
-						<span className="flex min-w-0 items-baseline gap-2 text-ui-sm">
+						<span className="flex min-w-0 items-baseline gap-2">
 							<span className="shrink-0 font-medium text-text-primary">{headline.name}</span>
 							{headline.detail && <span className="truncate text-text-secondary">{headline.detail}</span>}
 						</span>

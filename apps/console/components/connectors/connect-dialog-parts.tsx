@@ -60,8 +60,9 @@ export function ConnectorMark({
 }
 
 /**
- * The connector windows' popup: centred, 640px wide, its body scrolling between a fixed header and
- * footer. `wide` is the picker's width.
+ * The connector windows' popup: centred, 600px wide (680 for the picker), its body scrolling between
+ * a fixed header and footer. Its height is capped at 760px as well as by the window, so a long
+ * connect flow scrolls inside the body instead of growing past a laptop screen and sitting off-centre.
  */
 export function ConnectDialogContent({
 	children,
@@ -73,7 +74,7 @@ export function ConnectDialogContent({
 		<DialogContent
 			{...props}
 			className={cn(
-				"flex max-h-[calc(100dvh-4rem)] flex-col gap-0 p-0",
+				"flex max-h-[min(calc(100dvh-4rem),760px)] flex-col gap-0 overflow-hidden p-0",
 				wide ? "sm:max-w-[680px]" : "sm:max-w-[600px]",
 				className,
 			)}
