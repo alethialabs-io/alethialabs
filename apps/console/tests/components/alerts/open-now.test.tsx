@@ -59,6 +59,7 @@ function alertRow(over: Partial<OpenAlertRow> = {}): OpenAlertRow {
 		resolvedAt: null,
 		resolvedReason: null,
 		caughtUp: false,
+		subject: null,
 		told: [{ channelId: "c1", name: "On-call", type: "pagerduty", outcome: "sent", at: "2026-12-26T10:00:01.000Z", deliveryId: "d1" }],
 		...over,
 	};
@@ -138,7 +139,10 @@ describe("OpenNow — its answers", () => {
 				}),
 			]);
 		render(<OpenNow canRespond watching={1} />, { wrapper: queryWrapper() });
-		expect(await screen.findByText("payments / prod")).toBeInTheDocument();
+		// "project / environment" in mono, the project in its own span (alerts final design).
+		expect(
+			await screen.findByText((_, el) => el?.getAttribute("data-slot") === "alert-where" && el.textContent === "payments / prod"),
+		).toBeInTheDocument();
 		// The row's own word, not the heading's sentence that also says it.
 		expect(screen.getByText("missed", { exact: true })).toBeInTheDocument();
 		expect(screen.getByText("Every open alert reached someone. 1 alert missed a destination.")).toBeInTheDocument();

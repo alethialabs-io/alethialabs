@@ -51,9 +51,12 @@ async function seedAwsAccount(owner: { userId?: string; orgId?: string }, name: 
 	await seedCloudIdentity({ userId: owner.userId!, orgId: owner.orgId! }, { provider: "aws", name });
 }
 
-/** The row of the AWS account named `name`. */
-const accountRow = (page: Page, name: string) =>
-	page.locator("tr[data-connection]").filter({ has: page.getByRole("button", { name: `Amazon Web Services ${name}`, exact: true }) });
+/**
+ * The row of the AWS account named `name`. A row names its cloud by the short title (connectors
+ * redesign A: "AWS"), so its name button reads "AWS <account>".
+ */
+const rowButton = (page: Page, name: string) => page.getByRole("button", { name: `AWS ${name}`, exact: true });
+const accountRow = (page: Page, name: string) => page.locator("tr[data-connection]").filter({ has: rowButton(page, name) });
 
 /** Opens the Add connection picker and returns it. */
 async function openPicker(page: Page) {
@@ -202,7 +205,7 @@ test.describe("Connectors — a connected cloud and its manage window (seeded)",
 		const name = `e2e-manage-${Date.now()}`;
 		await seedAwsAccount(owner, name);
 		await gotoConnectors(owner.page, owner.orgSlug);
-		await owner.page.getByRole("button", { name: `Amazon Web Services ${name}`, exact: true }).click();
+		await rowButton(owner.page, name).click();
 		const window = owner.page.getByRole("dialog", { name: "Amazon Web Services" });
 		await expect(window.getByRole("heading", { name: "Cloud accounts", exact: true })).toBeVisible();
 		await expect(window.getByText(name, { exact: true })).toBeVisible();
@@ -214,9 +217,11 @@ test.describe("Connectors — a connected cloud and its manage window (seeded)",
 		const name = `e2e-rename-${Date.now()}`;
 		await seedAwsAccount(owner, name);
 		await gotoConnectors(owner.page, owner.orgSlug);
-		await owner.page.getByRole("button", { name: `Amazon Web Services ${name}`, exact: true }).click();
+		await rowButton(owner.page, name).click();
 		const window = owner.page.getByRole("dialog", { name: "Amazon Web Services" });
-		await window.getByRole("button", { name: `Rename ${name}`, exact: true }).click();
+		// Rename lives in the account's "…" menu (connectors redesign A).
+		await window.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
+		await owner.page.getByRole("menuitem", { name: "Rename", exact: true }).click();
 		const editor = window.getByLabel("Account name");
 		await editor.fill(`${name}-renamed`);
 		await editor.press("Enter");
@@ -228,7 +233,7 @@ test.describe("Connectors — a connected cloud and its manage window (seeded)",
 		await seedAwsAccount(owner, name);
 		await gotoConnectors(owner.page, owner.orgSlug);
 		await accountRow(owner.page, name)
-			.getByRole("button", { name: `Actions for Amazon Web Services ${name}`, exact: true })
+			.getByRole("button", { name: `Actions for AWS ${name}`, exact: true })
 			.click();
 		await owner.page.getByRole("menuitem", { name: "Disconnect", exact: true }).click();
 		const confirm = owner.page.getByRole("alertdialog");
