@@ -292,7 +292,7 @@ function PlanPane({
 			className={cn("overflow-hidden rounded-md border bg-background", band && "border-foreground")}
 		>
 			{band ? (
-				<div data-band={band} className="flex items-center gap-2 bg-foreground px-6 py-[7px] font-mono text-ui-xs uppercase tracking-wide text-background">
+				<div data-band={band} className="flex items-center gap-2 bg-foreground px-6 py-[7px] text-ui-sm font-medium text-background">
 					<AlertTriangle aria-hidden className="size-3.5" />
 					{band === "destroy" ? t("bandDestroy") : t("bandProduction")}
 				</div>

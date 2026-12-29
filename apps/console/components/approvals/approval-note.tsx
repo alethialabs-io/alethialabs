@@ -25,7 +25,7 @@ export function ApprovalNote({ note, via, className }: { note: string | null; vi
 					{t("from", { via })}
 				</span>
 				<Popover>
-					<PopoverTrigger className="inline-flex shrink-0 items-center gap-1 uppercase hover:text-text-primary" aria-label={t("whatUnverified")}>
+					<PopoverTrigger className="inline-flex shrink-0 items-center gap-1 hover:text-text-primary" aria-label={t("whatUnverified")}>
 						{t("unverified")}
 						<Info aria-hidden className="size-3" />
 					</PopoverTrigger>
