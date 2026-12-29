@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { cookies } from "next/headers";
 import { HydrationBoundary, type QueryClient, dehydrate } from "@tanstack/react-query";
 import { isOverviewPageRead, isRecentJobsKey } from "@/components/overview/overview-reads";
 import {
@@ -14,6 +15,7 @@ import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 import { readStartPro } from "@/app/server/actions/start-pro";
 import { StartProDialog } from "@/components/billing/start-pro-dialog";
+import { START_PRO_INTENT_COOKIE } from "@/lib/billing/start-pro-intent";
 import { OverviewClient } from "./overview-client";
 
 /** The tab title and description, in the interface language. */
@@ -108,6 +110,7 @@ export default async function OrgOverviewRoute({
 	// The plan hand-off's "Start Pro" modal (`/{slug}?start=pro`, from `/start`). Read on the server,
 	// so the modal opens with its organizations and prices already there; a failed read opens nothing.
 	const startPro = search.start === "pro" ? await readStartPro().catch(() => null) : null;
+	const forgetIntent = startPro !== null && (await cookies()).get(START_PRO_INTENT_COOKIE)?.value === org;
 
 	const queryClient = getQueryClient();
 	const rpc = serverOrpc();
@@ -128,7 +131,12 @@ export default async function OrgOverviewRoute({
 		<HydrationBoundary state={dehydrated}>
 			<OverviewClient orgSlug={org} state={state} jobsPrefetched={jobsPrefetched} />
 			{startPro ? (
-				<StartProDialog view={startPro} orgSlug={org} shownCurrency={search.currency?.trim() || null} />
+				<StartProDialog
+					view={startPro}
+					orgSlug={org}
+					shownCurrency={search.currency?.trim() || null}
+					forgetIntent={forgetIntent}
+				/>
 			) : null}
 		</HydrationBoundary>
 	);

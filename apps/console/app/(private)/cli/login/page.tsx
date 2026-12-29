@@ -21,6 +21,7 @@ import { useCliAccount } from "./cli-session";
 import {
 	CliRequestDetails,
 	CliRequester,
+	gitTokenSentence,
 	useCliDeviceRequest,
 	useRemainingMs,
 } from "./cli-request";
@@ -58,6 +59,7 @@ type Stage = "confirm" | "approving" | "declining" | "approved" | "declined" | "
 function CliLoginContent() {
 	const account = useCliAccount();
 	const t = useTranslations("cli");
+	const tDetails = useTranslations("cli.details");
 	const searchParams = useSearchParams();
 	const deviceCode = searchParams.get("device_code");
 	const userCode = searchParams.get("user_code");
@@ -215,6 +217,7 @@ function CliLoginContent() {
 		// than "what the link said", which is the only reading under which comparing it is worth anything.
 		const code = request.phase === "verified" ? request.view.user_code : userCode;
 		const bound = account ?? (request.phase === "verified" ? request.view.account.email : null);
+		const gitLine = gitTokenSentence(request.phase === "verified" ? request.view.scopes : null, tDetails);
 		return (
 			<CliStageFrame announcement={stageAnnouncement(stage, t)}>
 				<div className="flex flex-col gap-5">
@@ -283,16 +286,18 @@ function CliLoginContent() {
 							</div>
 
 							{approvable ? (
-								<p className="text-ui-sm leading-relaxed text-text-tertiary">
-									{request.phase === "unverified"
-										? t("consequenceUnverified")
-										: bound
+								<div className="flex flex-col gap-1.5 text-ui-sm leading-relaxed text-text-tertiary">
+									<p>
+										{bound
 											? t.rich("consequence", {
 													account: bound,
 													b: (chunks) => <span className="font-medium text-text-secondary">{chunks}</span>,
 												})
 											: t("consequenceNoAccount")}
-								</p>
+										{gitLine ? ` ${gitLine}` : null}
+									</p>
+									<p>{t("notYou")}</p>
+								</div>
 							) : null}
 						</>
 					)}

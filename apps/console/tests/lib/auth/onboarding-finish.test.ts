@@ -28,6 +28,8 @@ vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/app/server/actions/legal", () => ({ acceptLegalDocuments: vi.fn() }));
 vi.mock("@/app/server/actions/workspace", () => ({ setActiveOrganization: vi.fn() }));
 vi.mock("@/lib/billing/eligibility", () => ({ hasAcceptedCurrentDocuments: vi.fn() }));
+const { cookieSet } = vi.hoisted(() => ({ cookieSet: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ set: cookieSet }) }));
 
 import { acceptLegalDocuments } from "@/app/server/actions/legal";
 import {
@@ -131,6 +133,18 @@ describe("finishOnboarding — the server decides first", () => {
 		vi.mocked(getOwner).mockResolvedValue(null);
 
 		expect(await finishOnboarding(hobby())).toEqual({ ok: false, error: { kind: "unauthenticated" } });
+	});
+});
+
+describe("finishOnboarding — a page from before the plan question moved", () => {
+	it("still finishes on Hobby, and leaves the note that opens Start Pro next", async () => {
+		expect(await finishOnboarding(hobby({ plan: "pro" }))).toEqual({ ok: true, data: { slug: "acme-cloud" } });
+		expect(cookieSet).toHaveBeenCalledWith("alethia_start_pro", "acme-cloud", expect.objectContaining({ httpOnly: true }));
+	});
+
+	it("leaves no note for a current page", async () => {
+		await finishOnboarding(hobby());
+		expect(cookieSet).not.toHaveBeenCalled();
 	});
 });
 

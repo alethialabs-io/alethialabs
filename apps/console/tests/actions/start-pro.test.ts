@@ -1,0 +1,230 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+// @vitest-environment node
+
+// The plan hand-off's server half (app/server/actions/start-pro.ts), with its own module and a fake
+// database, billing and authorization layer underneath. What is pinned:
+//   - `readStartPro`: the price currency is the charge's decision (`displaySaleCurrency`), the VAT
+//     basis follows the declared payer, and payer facts reach only someone who may buy;
+//   - `startProFor`: a non-member organization is "not found", a page on another organization buys
+//     nothing, and each refusal of the purchase comes back as the value the modal shows;
+//   - `declareStartProPayer`: a VAT number the EU register refuses is a value, not a failure.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NotOrgMemberError } from "@/lib/auth/errors";
+import { ForbiddenError } from "@/lib/authz/types";
+import { PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
+import { PaidOrderRefusedError } from "@/lib/billing/paid-order";
+import { PurchaseRefusedError, VatNumberRefusedError } from "@/lib/billing/purchase-refusal";
+
+/** A billing row's payer facts, as the fake `getOrgBilling` answers them. */
+interface FakeBilling {
+	payerCapacity: string;
+	billingCountry: string;
+	billingState: string | null;
+}
+
+/** The fake layer's state, set per test. */
+interface FakeState {
+	/** Answers of successive `.limit()`/awaited selects, in order. */
+	selects: unknown[][];
+	/** The organization the request resolves to. */
+	actorOrg: string;
+	/** The organizations the person may manage billing in. */
+	mayBuy: Set<string>;
+	/** What `getOrgBilling` answers. */
+	billing: FakeBilling | null;
+}
+
+const h = vi.hoisted(() => {
+	const state: FakeState = { selects: [], actorOrg: "", mayBuy: new Set(), billing: null };
+	return state;
+});
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: vi.fn(), delete: vi.fn() }) }));
+vi.mock("@/lib/auth/owner", () => ({
+	getViewer: vi.fn(async () => ({ id: "u1", email: "ada@firma.de" })),
+	getOwner: vi.fn(async () => "u1"),
+}));
+vi.mock("@/lib/db", () => {
+	/** A select chain: awaiting it, or its `.limit()`, answers the next queued rows. */
+	function chain(): unknown {
+		const next = () => Promise.resolve(h.selects.shift() ?? []);
+		const c: Record<string, unknown> = {
+			select: () => c,
+			from: () => c,
+			innerJoin: () => c,
+			where: () => c,
+			orderBy: () => c,
+			limit: () => next(),
+			then: (ok: (v: unknown) => unknown, err: (e: unknown) => unknown) => next().then(ok, err),
+		};
+		return c;
+	}
+	return { getServiceDb: () => chain() };
+});
+vi.mock("@/lib/billing/queries", () => ({
+	getOrgPlanStanding: vi.fn(async () => ({ inForce: false, plan: "community" })),
+	getOrgBilling: vi.fn(async () => h.billing),
+}));
+vi.mock("@/lib/billing/currency", () => ({ displaySaleCurrency: vi.fn(async () => "usd") }));
+vi.mock("@/lib/authz/guard", () => ({
+	authorizeInOrg: vi.fn(async (_action: "manage_billing", resource: { type: "billing" }, orgId: string) => {
+		if (!h.mayBuy.has(orgId)) throw new ForbiddenError("manage_billing", resource, "no");
+		return { userId: "u1", orgId };
+	}),
+	currentActor: vi.fn(async () => ({ userId: "u1", orgId: h.actorOrg })),
+}));
+vi.mock("@/app/server/actions/billing", () => ({
+	createCheckoutSession: vi.fn(async () => ({ url: "https://checkout.stripe.test/s" })),
+	getProOffer: vi.fn(async () => ({ kind: "none" })),
+	startProTrial: vi.fn(async () => undefined),
+}));
+vi.mock("@/app/server/actions/workspace", () => ({ setActiveOrganization: vi.fn(async () => undefined) }));
+vi.mock("@/app/server/actions/legal", () => ({
+	declarePayer: vi.fn(async () => ({ capacity: "organization", billingCountry: "DE" })),
+	payerConversionStatus: vi.fn(async () => ({ allowed: true })),
+}));
+vi.mock("@/lib/i18n/request-sentences", () => ({
+	localizeForRequest: async (m: string) => m,
+	requestLocale: async () => "en",
+}));
+
+import { createCheckoutSession, startProTrial } from "@/app/server/actions/billing";
+import { declarePayer } from "@/app/server/actions/legal";
+import { declareStartProPayer, readStartPro, startProFor } from "@/app/server/actions/start-pro";
+import { setActiveOrganization } from "@/app/server/actions/workspace";
+import { displaySaleCurrency } from "@/lib/billing/currency";
+
+const ORG_A = "00000000-0000-4000-8000-00000000000a";
+const ORG_B = "00000000-0000-4000-8000-00000000000b";
+
+/** A billing row with a declared payer. */
+function billingRow(capacity: "consumer" | "organization", country: string) {
+	return { payerCapacity: capacity, billingCountry: country, billingState: null };
+}
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	h.selects = [];
+	h.actorOrg = ORG_A;
+	h.mayBuy = new Set([ORG_A]);
+	h.billing = null;
+});
+
+describe("readStartPro", () => {
+	it("prices in the charge's currency, not a guess from the address or the language", async () => {
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		h.billing = billingRow("organization", "DE");
+		vi.mocked(displaySaleCurrency).mockResolvedValueOnce("usd");
+
+		const view = await readStartPro();
+		expect(view.orgs[0]?.currency).toBe("usd");
+		expect(displaySaleCurrency).toHaveBeenCalledWith(expect.objectContaining({ billingCountry: "DE" }), "DE");
+	});
+
+	it("shows an EU consumer the price with VAT, and everyone else without", async () => {
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		h.billing = billingRow("consumer", "IT");
+		expect((await readStartPro()).orgs[0]?.consumerPrice).toBe(true);
+
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		h.billing = billingRow("organization", "IT");
+		expect((await readStartPro()).orgs[0]?.consumerPrice).toBe(false);
+	});
+
+	it("gives payer facts only to someone who may buy, and names an owner by name only", async () => {
+		h.mayBuy = new Set();
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }], [{ name: null }]];
+		h.billing = billingRow("organization", "DE");
+
+		const [row] = (await readStartPro()).orgs;
+		expect(row?.payer).toBeNull();
+		expect(row?.blocked).toEqual({ kind: "not-owner", owner: null });
+	});
+
+	it("offers the purchase to a role that carries manage_billing, whatever it is called", async () => {
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		h.billing = billingRow("organization", "DE");
+
+		const [row] = (await readStartPro()).orgs;
+		expect(row?.blocked).toBeNull();
+		expect(row?.payer).toEqual({ capacity: "organization", country: "DE", state: null });
+	});
+});
+
+describe("startProFor", () => {
+	it("refuses an organization the person is not a member of", async () => {
+		vi.mocked(setActiveOrganization).mockRejectedValueOnce(new NotOrgMemberError());
+		const result = await startProFor({ orgId: ORG_B, via: "checkout" });
+		expect(result).toMatchObject({ ok: false, error: { kind: "not-found" } });
+		expect(createCheckoutSession).not.toHaveBeenCalled();
+	});
+
+	it("buys nothing when the page is on another organization than the one chosen", async () => {
+		h.actorOrg = ORG_B;
+		const result = await startProFor({ orgId: ORG_A, via: "checkout" });
+		expect(result).toMatchObject({ ok: false, error: { kind: "conflict" } });
+		expect(createCheckoutSession).not.toHaveBeenCalled();
+		expect(startProTrial).not.toHaveBeenCalled();
+	});
+
+	it("opens checkout", async () => {
+		expect(await startProFor({ orgId: ORG_A, via: "checkout" })).toEqual({
+			ok: true,
+			data: { kind: "checkout", url: "https://checkout.stripe.test/s" },
+		});
+	});
+
+	it.each([
+		["terms_not_accepted", { kind: "terms" }],
+		["capacity_not_declared", { kind: "needs-payer" }],
+		["market_closed", { kind: "refused", reason: "market_closed" }],
+	] as const)("maps the gate's %s", async (reason, expected) => {
+		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new PaidConversionNotAllowedError(reason, "No."));
+		const result = await startProFor({ orgId: ORG_A, via: "checkout" });
+		expect(result).toMatchObject({ ok: true, data: expected });
+	});
+
+	it("asks for the billing address when the order needs it", async () => {
+		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new PaidOrderRefusedError("Add your address."));
+		expect(await startProFor({ orgId: ORG_A, via: "checkout" })).toMatchObject({
+			ok: true,
+			data: { kind: "needs-address", message: "Add your address." },
+		});
+	});
+
+	it("returns a purchase refusal's own sentence", async () => {
+		vi.mocked(startProTrial).mockRejectedValueOnce(
+			new PurchaseRefusedError("Your account has already used its free Pro trial."),
+		);
+		expect(await startProFor({ orgId: ORG_A, via: "trial" })).toMatchObject({
+			ok: false,
+			error: { kind: "conflict", message: "Your account has already used its free Pro trial." },
+		});
+	});
+});
+
+describe("declareStartProPayer", () => {
+	const facts = {
+		capacity: "organization" as const,
+		billingCountry: "DE",
+		authorityAttestation: "Founder",
+		vatIdStatus: "given" as const,
+		vatId: "DE123",
+	};
+
+	it("returns a refused VAT number as a value for the field", async () => {
+		vi.mocked(declarePayer).mockRejectedValueOnce(new VatNumberRefusedError("VIES does not list it."));
+		expect(await declareStartProPayer(facts, { orgId: ORG_A })).toEqual({
+			ok: true,
+			data: { kind: "vat-refused", message: "VIES does not list it." },
+		});
+	});
+
+	it("declares on the named organization", async () => {
+		expect(await declareStartProPayer(facts, { orgId: ORG_A })).toEqual({ ok: true, data: { kind: "declared" } });
+		expect(declarePayer).toHaveBeenCalledWith(facts, { orgId: ORG_A });
+	});
+});

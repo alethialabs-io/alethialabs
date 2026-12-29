@@ -15,32 +15,35 @@
 // modal can show in place, instead of an error with its reason erased at the action boundary.
 
 import { and, asc, eq } from "drizzle-orm";
-import { headers } from "next/headers";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { createCheckoutSession, getProOffer, startProTrial } from "@/app/server/actions/billing";
+import { type DeclarePayerInput, declarePayer, payerConversionStatus } from "@/app/server/actions/legal";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { NotOrgMemberError, UnauthorizedError } from "@/lib/auth/errors";
-import { deduceBillingCountry } from "@/lib/auth/onboarding";
 import { getOwner, getViewer } from "@/lib/auth/owner";
-import { currentActor } from "@/lib/authz/guard";
+import { authorizeInOrg, currentActor } from "@/lib/authz/guard";
+import { ForbiddenError } from "@/lib/authz/types";
+import { displaySaleCurrency } from "@/lib/billing/currency";
 import { type PaidConversionRefusal, PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { immediateStartConsentSchema } from "@/lib/billing/immediate-start";
 import { orderBillingAddressSchema, PaidOrderRefusedError } from "@/lib/billing/paid-order";
+import { PurchaseRefusedError, VatNumberRefusedError } from "@/lib/billing/purchase-refusal";
+import { START_PRO_INTENT_COOKIE } from "@/lib/billing/start-pro-intent";
 import { planQuotas } from "@/lib/billing/plan";
 import { getOrgBilling, getOrgPlanStanding } from "@/lib/billing/queries";
 import { getServiceDb } from "@/lib/db";
 import { member, organization, user } from "@/lib/db/schema";
 import { localizeForRequest } from "@/lib/i18n/request-sentences";
 import { log } from "@/lib/observability/log";
-import type { PayerCapacity } from "@repo/legal/commerce";
+import { EU_MEMBER_STATES, type PayerCapacity } from "@repo/legal/commerce";
 import { sentence } from "@/i18n/sentences";
 import {
 	asSupportedCurrency,
 	planMeta,
 	planUnitAmountCents,
-	resolveCurrency,
 	type SupportedCurrency,
 } from "@repo/plan-catalog";
 
@@ -48,7 +51,10 @@ import {
 export type StartProBlock =
 	/** Already on a paid plan, named as the catalogue names it ("Enterprise"). */
 	| { kind: "plan"; plan: string }
-	/** The person is not its owner; `owner` names one who is, when there is one. */
+	/**
+	 * The person may not manage its billing; `owner` is an owner's NAME when one has a name (never an
+	 * address: a member is not shown an owner's email here).
+	 */
 	| { kind: "not-owner"; owner: string | null };
 
 /** One organization the person belongs to, as the modal lists it. */
@@ -57,10 +63,18 @@ export interface StartProOrg {
 	slug: string;
 	name: string;
 	blocked: StartProBlock | null;
-	/** The currency Pro is sold to this organization in: its declared country's, else the request's. */
+	/**
+	 * The currency Pro is sold to this organization in — the same decision the charge makes
+	 * (`displaySaleCurrency`: a live subscription's, else the declared country's, else the request's).
+	 */
 	currency: SupportedCurrency;
-	/** Pro's price per seat a month in that currency, in minor units, from the plan catalogue. */
+	/** Pro's list price per seat a month in that currency, in minor units, EXCLUDING VAT. */
 	priceCents: number;
+	/**
+	 * Whether the price is shown with VAT: true when the declared payer is a consumer in the EU, who
+	 * pays VAT on top and must be shown what they pay (`consumerGrossPrice`); else it is shown "excl. VAT".
+	 */
+	consumerPrice: boolean;
 	/** The payer facts already declared on it, for the address step; null when none are. */
 	payer: { capacity: PayerCapacity; country: string; state: string | null } | null;
 }
@@ -82,24 +96,13 @@ export async function readStartPro(): Promise<StartProView> {
 	const viewer = await getViewer();
 	if (!viewer) throw new UnauthorizedError();
 	const memberships = await getServiceDb()
-		.select({ id: organization.id, slug: organization.slug, name: organization.name, role: member.role })
+		.select({ id: organization.id, slug: organization.slug, name: organization.name })
 		.from(member)
 		.innerJoin(organization, eq(organization.id, member.organizationId))
 		.where(and(eq(member.userId, viewer.id), eq(member.status, "active")))
 		.orderBy(asc(member.createdAt));
-	const h = await headers();
 	const orgs = await Promise.all(
-		memberships.flatMap((row) =>
-			row.slug
-				? [
-						describeOrg({ id: row.id, slug: row.slug, name: row.name, role: row.role }, {
-							geoCountry: h.get("cf-ipcountry"),
-							email: viewer.email,
-							acceptLanguage: h.get("accept-language"),
-						}),
-					]
-				: [],
-		),
+		memberships.flatMap((row) => (row.slug ? [describeOrg({ id: row.id, slug: row.slug, name: row.name })] : [])),
 	);
 	const offer = await getProOffer().catch(() => ({ kind: "none" as const, trialDays: undefined }));
 	return {
@@ -109,27 +112,37 @@ export async function readStartPro(): Promise<StartProView> {
 	};
 }
 
-/** The request's evidence for a billing country, used only when the organization declared none. */
-interface CountryHints {
-	geoCountry: string | null;
-	email: string | null;
-	acceptLanguage: string | null;
+/**
+ * Whether the person may buy for this organization: the same `manage_billing` decision the purchase
+ * actions enforce, asked of the policy rather than read off the role name, so a custom role that
+ * carries it is offered the purchase. Any refusal reads as "may not"; the purchase re-asks anyway.
+ */
+async function mayManageBilling(orgId: string): Promise<boolean> {
+	try {
+		await authorizeInOrg("manage_billing", { type: "billing" }, orgId);
+		return true;
+	} catch (err) {
+		if (!(err instanceof ForbiddenError)) log.warn("start_pro.authz_unreadable", { orgId, error: String(err) });
+		return false;
+	}
 }
 
 /** One membership as the modal lists it: why it is blocked, and the price it would pay. */
-async function describeOrg(
-	row: { id: string; slug: string; name: string; role: string },
-	hints: CountryHints,
-): Promise<StartProOrg> {
-	const [standing, billing] = await Promise.all([getOrgPlanStanding(row.id), getOrgBilling(row.id)]);
-	const country = deduceBillingCountry({ declared: billing?.billingCountry, ...hints });
-	const currency = resolveCurrency(country?.code ?? null);
+async function describeOrg(row: { id: string; slug: string; name: string }): Promise<StartProOrg> {
+	const [standing, billing, mayBuy] = await Promise.all([
+		getOrgPlanStanding(row.id),
+		getOrgBilling(row.id),
+		mayManageBilling(row.id),
+	]);
+	const currency = await displaySaleCurrency(billing, billing?.billingCountry);
 	let blocked: StartProBlock | null = null;
 	if (standing.inForce && standing.plan !== "community") {
 		blocked = { kind: "plan", plan: planMeta(standing.plan).name };
-	} else if (row.role !== "owner") {
+	} else if (!mayBuy) {
 		blocked = { kind: "not-owner", owner: await ownerName(row.id) };
 	}
+	// Only to someone who may buy: nobody else's browser has a use for the payer facts.
+	const payer = mayBuy ? declaredPayer(billing) : null;
 	return {
 		id: row.id,
 		slug: row.slug,
@@ -137,9 +150,14 @@ async function describeOrg(
 		blocked,
 		currency,
 		priceCents: planUnitAmountCents("pro", currency),
-		// Only to its owner, the one person who can buy: a member's browser has no use for them.
-		payer: row.role === "owner" ? declaredPayer(billing) : null,
+		consumerPrice: isEuConsumer(payer),
+		payer,
 	};
+}
+
+/** Whether declared payer facts are an EU consumer's: the one buyer shown a price with VAT. */
+function isEuConsumer(payer: StartProOrg["payer"]): boolean {
+	return payer?.capacity === "consumer" && EU_MEMBER_STATES.includes(payer.country);
 }
 
 /** The declared capacity and country on a billing row, when both are there. */
@@ -152,17 +170,16 @@ function declaredPayer(
 	return { capacity, country, state: billing?.billingState ?? null };
 }
 
-/** The name (else the address) of the organization's first owner, or null when it has none. */
+/** The name of the organization's first owner, or null when it has none or the owner has no name. */
 async function ownerName(orgId: string): Promise<string | null> {
 	const [owner] = await getServiceDb()
-		.select({ name: user.name, email: user.email })
+		.select({ name: user.name })
 		.from(member)
 		.innerJoin(user, eq(user.id, member.userId))
 		.where(and(eq(member.organizationId, orgId), eq(member.role, "owner")))
 		.orderBy(asc(member.createdAt))
 		.limit(1);
-	if (!owner) return null;
-	return owner.name?.trim() || owner.email;
+	return owner?.name?.trim() || null;
 }
 
 /** What the modal (or `/start`) asks for: Pro on one organization, by checkout or by the trial. */
@@ -261,7 +278,53 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 		if (err instanceof PaidOrderRefusedError) {
 			return { kind: "needs-address", message: await localizeForRequest(err.message) };
 		}
+		if (err instanceof PurchaseRefusedError) {
+			// A refusal written for the person (a trial already used, a purchase already in progress):
+			// shown in place, in their words, rather than as "Checkout didn't open".
+			throw new ActionRefusal("conflict", await localizeForRequest(err.message));
+		}
 		log.warn("start_pro.failed", { orgId: input.orgId, via: input.via, error: String(err) });
 		throw err;
 	}
+}
+
+/** What {@link declareStartProPayer} hands back: declared, or why not, where the modal shows it. */
+export type StartProDeclaration =
+	/** Recorded, and the purchase gate would sell to this payer: try the purchase again. */
+	| { kind: "declared" }
+	/** The EU VAT register does not list the VAT number: shown under the VAT field. */
+	| { kind: "vat-refused"; message: string }
+	/** Recorded, but the purchase gate refuses this payer, in its own words. */
+	| { kind: "refused"; reason: PaidConversionRefusal; message: string };
+
+/**
+ * Records the payer facts on the chosen organization (`declarePayer`, which authorises
+ * `manage_billing` there) and asks the purchase gate whether it would now sell. A VAT number the EU
+ * register does not list comes back as a value, so the modal can say so under the field instead of
+ * as a generic failure.
+ */
+export async function declareStartProPayer(
+	facts: DeclarePayerInput,
+	opts: { orgId: string },
+): Promise<ActionResult<StartProDeclaration>> {
+	return defineAction({
+		input: z.object({ orgId: z.string().uuid() }),
+		run: async ({ input }): Promise<StartProDeclaration> => {
+			try {
+				await declarePayer(facts, { orgId: input.orgId });
+			} catch (err) {
+				if (err instanceof VatNumberRefusedError) {
+					return { kind: "vat-refused", message: await localizeForRequest(err.message) };
+				}
+				throw err;
+			}
+			const verdict = await payerConversionStatus(facts);
+			return verdict.allowed ? { kind: "declared" } : { kind: "refused", reason: verdict.reason, message: verdict.message };
+		},
+	})(opts);
+}
+
+/** Clears the one-time "chose Pro on an old onboarding page" note once the modal has opened. */
+export async function forgetStartProIntent(): Promise<void> {
+	(await cookies()).delete(START_PRO_INTENT_COOKIE);
 }

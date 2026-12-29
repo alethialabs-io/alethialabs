@@ -12,14 +12,15 @@
 	"denying": "Denying",
 	"consequence": "Approving lets that terminal act as <b>{account}</b> until you revoke it.",
 	"consequenceNoAccount": "Approving lets that terminal act as you until you revoke it.",
-	"consequenceUnverified": "Approve only if you started this sign-in yourself, just now.",
+	"notYou": "Didn't start this sign-in? Deny it.",
 	"who": {
 		"group": "What the terminal says about itself",
 		"client": "{client} on {os}",
 		"clientNoOs": "{client}",
 		"anonymous": "A client that didn't identify itself",
 		"unread": "Alethia couldn't read who is asking",
-		"loading": "Loading the details of this login request"
+		"loading": "Loading the details of this login request",
+		"unverified": "unverified"
 	},
 	"details": {
 		"toggle": "Details",
@@ -27,6 +28,8 @@
 		"givesTokens": "An access token for 1 hour, renewed for up to 90 days without asking you again",
 		"givesGit": "An access token for 1 hour, renewed for up to 90 days without asking you again, and your {provider} token",
 		"givesGitMaybe": "An access token for 1 hour, renewed for up to 90 days without asking you again, and your git provider's token if one is linked",
+		"alsoGit": "It also gets your {provider} token.",
+		"alsoGitMaybe": "It also gets your git provider's token, if one is linked.",
 		"signedInAs": "Signed in as",
 		"userAgent": "User agent",
 		"client": "Client",

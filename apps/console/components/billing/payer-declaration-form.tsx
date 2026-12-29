@@ -249,6 +249,8 @@ interface PayerDeclarationFormProps {
 	 * for `complimentary_grant` (#7324). Rendered as a link under the refusal.
 	 */
 	refusalAction?: { href: string; label: string } | null;
+	/** A VAT number the EU register refused, shown under the VAT-number field until the payer edits. */
+	vatRefusal?: string | null;
 	
 	submitLabel: string;
 	/**
@@ -273,6 +275,7 @@ export function PayerDeclarationForm({
 	busy,
 	refusal,
 	refusalAction,
+	vatRefusal = null,
 	submitLabel,
 	onEdit,
 	onBack,
@@ -298,6 +301,10 @@ export function PayerDeclarationForm({
 	const country = useWatch({ control: form.control, name: "billingCountry" });
 	const vatIdStatus = useWatch({ control: form.control, name: "vatIdStatus" });
 	const iso = country.trim().toUpperCase();
+
+	useEffect(() => {
+		if (vatRefusal) form.setError("vatId", { type: "server", message: vatRefusal }, { shouldFocus: true });
+	}, [vatRefusal, form]);
 	const asksVat = asksVatNumber(capacity, iso);
 
 	// Every change to a declared fact — capacity, country, attestation — tells the sheet its refusal

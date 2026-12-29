@@ -256,6 +256,13 @@ describe("/cli/login — what the screen says it is approving (#3889)", () => {
 		// Who is asking — the client's own words, with the OS read from its user agent, and the IP.
 		expect(await screen.findByText("alethia-cli 0.42.1 on macOS")).toBeInTheDocument();
 		expect(screen.getByText("203.0.113.7")).toBeInTheDocument();
+		// The client's name is its own claim, and the card says so where it is read.
+		expect(screen.getByText("unverified")).toBeInTheDocument();
+		// The git-provider token acts outside Alethia, so the visible line names it, not only Details.
+		expect(
+			screen.getByText((_, el) => el?.tagName === "P" && /It also gets your GitHub token\./.test(el.textContent ?? "")),
+		).toBeInTheDocument();
+		expect(screen.getByText("Didn't start this sign-in? Deny it.")).toBeInTheDocument();
 		// The one consequence line names the account the approval binds.
 		expect(
 			screen.getByText((_, el) => el?.tagName === "P" && /act as ada@example\.com until you revoke it/i.test(el.textContent ?? "")),
@@ -319,7 +326,11 @@ describe("/cli/login — what the screen says it is approving (#3889)", () => {
 		expect(screen.queryByText("203.0.113.7")).toBeNull();
 		// Approval REMAINS available (see `deviceRequestReadOutcome`), with the warning in its place.
 		expect(screen.getByRole("button", { name: /^approve$/i })).toBeInTheDocument();
-		expect(screen.getByText(/approve only if you started this sign-in yourself, just now/i)).toBeInTheDocument();
+		expect(screen.getByText("Didn't start this sign-in? Deny it.")).toBeInTheDocument();
+		// Without the server's list, the git token is named as "if one is linked", in the visible line.
+		expect(
+			screen.getByText((_, el) => el?.tagName === "P" && /git provider's token, if one is linked/i.test(el.textContent ?? "")),
+		).toBeInTheDocument();
 
 		await openDetails(user);
 		expect(screen.getByText(/your git provider's token if one is linked/i)).toBeInTheDocument();
@@ -335,7 +346,7 @@ describe("/cli/login — what the screen says it is approving (#3889)", () => {
 
 		expect(await screen.findByText("A client that didn't identify itself")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /^approve$/i })).toBeInTheDocument();
-		expect(screen.getByText(/approve only if you started this sign-in yourself/i)).toBeInTheDocument();
+		expect(screen.getByText("Didn't start this sign-in? Deny it.")).toBeInTheDocument();
 	});
 
 	// KNOWN broken, so the button goes.

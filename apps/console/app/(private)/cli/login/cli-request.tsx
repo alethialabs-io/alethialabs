@@ -11,6 +11,7 @@ import { ChevronDown, ChevronUp, Terminal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { formatDuration } from "@repo/format";
 import { Skeleton } from "@repo/ui/skeleton";
+import { StatusBadge } from "@repo/ui/status-badge";
 import {
 	deviceRequestReadOutcome,
 	parseDeviceRequestView,
@@ -248,7 +249,7 @@ export function clientOs(userAgent: string | null): string | null {
 }
 
 /** The CLI screen's translator for one sub-namespace. */
-type CliT<N extends "cli.who" | "cli.details"> = ReturnType<typeof useTranslations<N>>;
+export type CliT<N extends "cli.who" | "cli.details"> = ReturnType<typeof useTranslations<N>>;
 
 /**
  * What the terminal says it is, in one line: "alethia-cli 0.42.1 on macOS". Every word of it is
@@ -297,13 +298,31 @@ export function CliRequester({ request }: { request: CliDeviceRequestState }) {
 				<Terminal className="size-[18px]" aria-hidden="true" />
 			</span>
 			<div role="group" aria-label={t("group")} className="min-w-0">
-				<p className="break-words text-ui-md font-medium text-text-primary">{title}</p>
+				<p className="flex flex-wrap items-center gap-x-2 gap-y-1 break-words text-ui-md font-medium text-text-primary">
+					<span>{title}</span>
+					{/* The name is the client's own claim, which anyone can write: say so where it is read. */}
+					{claimed ? <StatusBadge status="unverified" tier="idle" label={t("unverified")} /> : null}
+				</p>
 				{requester?.request_ip ? (
 					<p className="mt-0.5 font-mono text-ui-sm text-text-secondary">{requester.request_ip}</p>
 				) : null}
 			</div>
 		</div>
 	);
+}
+
+/**
+ * The consequence line's second sentence, when approving also hands over a git provider's token: the
+ * provider by name when the server listed it, "if one is linked" when the list could not be read,
+ * nothing when the server's list has no git token. It acts outside Alethia, so it is never left to
+ * Details alone.
+ */
+export function gitTokenSentence(scopes: DeviceApprovalScope[] | null, t: CliT<"cli.details">): string | null {
+	if (scopes === null) return t("alsoGitMaybe");
+	const git = scopes.find((scope) => scope.id === "git_provider_token");
+	if (!git) return null;
+	const provider = Object.values(GIT_PROVIDER_LABELS).find((name) => git.label.includes(name));
+	return provider ? t("alsoGit", { provider }) : t("alsoGitMaybe");
 }
 
 /**

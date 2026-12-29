@@ -5,8 +5,8 @@
 // "Start Pro" (first-run design 2026-12-29, `handoff-1-no-page.html`): the one modal the plan hand-off
 // opens on an organization's Overview (`/{slug}?start=pro`) when `/start` could not go straight to
 // checkout. It asks which organization, then, once per organization, who is paying, then the billing
-// address when checkout needs it; then it opens Stripe Checkout (or starts the account's card-less
-// trial while it still holds one).
+// address when checkout needs it; then it opens Stripe Checkout. While the account still holds its
+// card-less trial, the modal offers both: the trial, and paying now.
 //
 // THE CHOSEN ORGANIZATION IS THE PAGE'S. Picking another one moves to that organization's Overview
 // with the modal still open, so every purchase action this modal calls runs on the organization the
@@ -14,8 +14,9 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
-import { formatMoney } from "@repo/format";
+import { useEffect, useState } from "react";
+import { formatMoney, money } from "@repo/format";
+import { BG_STANDARD_VAT_RATE_PERCENT, consumerGrossPrice, EU_MEMBER_STATES } from "@repo/legal/commerce";
 import { Button } from "@repo/ui/button";
 import {
 	Dialog,
@@ -28,8 +29,9 @@ import {
 } from "@repo/ui/dialog";
 import { Notice } from "@repo/ui/notice";
 import { cn } from "@repo/ui/utils";
-import { declarePayer, payerConversionStatus } from "@/app/server/actions/legal";
 import {
+	declareStartProPayer,
+	forgetStartProIntent,
 	type StartProOrg,
 	type StartProOutcome,
 	type StartProView,
@@ -55,10 +57,15 @@ export interface StartProDialogProps {
 	orgSlug: string;
 	/** The currency the pricing page showed (`?currency=`), carried to checkout unvalidated. */
 	shownCurrency: string | null;
+	/** True when a stale onboarding page sent the person here; the one-time note of that is cleared. */
+	forgetIntent?: boolean;
 }
 
 /** Where the modal is: the choice and the price, the payer facts, or the billing address. */
 type Step = "choose" | "payer" | "address";
+
+/** How Pro starts: the account's card-less trial, or paying now through Stripe Checkout. */
+type Via = "trial" | "checkout";
 
 /** A refusal shown in place, with where it points when it has somewhere to go. */
 interface Shown {
@@ -74,7 +81,7 @@ interface AddressFacts {
 }
 
 /** The "Start Pro" modal. Not now (or Escape) closes it and leaves the organization as it was. */
-export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogProps) {
+export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = false }: StartProDialogProps) {
 	const router = useRouter();
 	const t = useTranslations("checkout.startPro");
 	const tPayer = useTranslations("checkout.payer");
@@ -84,9 +91,14 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 	const [busy, setBusy] = useState(false);
 	const [refusal, setRefusal] = useState<Shown | null>(null);
 	const [failed, setFailed] = useState(false);
+	const [vatRefusal, setVatRefusal] = useState<string | null>(null);
 	const [facts, setFacts] = useState<AddressFacts | null>(chosen?.payer ?? null);
-	const via = view.trialDays !== null ? "trial" : "checkout";
+	const [via, setVia] = useState<Via>(view.trialDays !== null ? "trial" : "checkout");
 	const canContinue = chosen !== null && chosen.blocked === null;
+
+	useEffect(() => {
+		if (forgetIntent) void forgetStartProIntent().catch(() => undefined);
+	}, [forgetIntent]);
 
 	/** Closes the modal by dropping `?start=pro` from the address. */
 	function close() {
@@ -134,20 +146,22 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 	}
 
 	/** Starts Pro on the chosen organization, with the address and consent when they were asked. */
-	async function start(address?: DeclaredBillingAddress, immediateStart?: ImmediateStartConsent | null) {
+	async function start(how: Via, address?: DeclaredBillingAddress, immediateStart?: ImmediateStartConsent | null) {
 		if (!chosen || busy) return;
+		setVia(how);
 		setBusy(true);
 		setRefusal(null);
 		setFailed(false);
 		try {
 			const result = await startProFor({
 				orgId: chosen.id,
-				via,
+				via: how,
 				...(address ? { billingAddress: address } : {}),
 				...(immediateStart ? { immediateStart } : {}),
 				...(shownCurrency ? { shownCurrency } : {}),
 			});
 			if (result.ok) follow(result.data, chosen);
+			else if ("message" in result.error) setRefusal({ message: result.error.message, action: null });
 			else setFailed(true);
 		} catch {
 			setFailed(true);
@@ -165,15 +179,23 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 		if (!chosen || busy) return;
 		setBusy(true);
 		setRefusal(null);
+		setVatRefusal(null);
 		setFailed(false);
 		try {
-			const declared = declaredPayerFacts(next);
-			await declarePayer(declared, { orgId: chosen.id });
-			const verdict = await payerConversionStatus(declared);
-			if (!verdict.allowed) {
+			const result = await declareStartProPayer(declaredPayerFacts(next), { orgId: chosen.id });
+			if (!result.ok) {
+				if ("message" in result.error) setRefusal({ message: result.error.message, action: null });
+				else setFailed(true);
+				return;
+			}
+			if (result.data.kind === "vat-refused") {
+				setVatRefusal(result.data.message);
+				return;
+			}
+			if (result.data.kind === "refused") {
 				setRefusal({
-					message: verdict.message,
-					action: refusalActionFor(verdict.reason, chosen.slug, tPayer("requestEarlyAccess")),
+					message: result.data.message,
+					action: refusalActionFor(result.data.reason, chosen.slug, tPayer("requestEarlyAccess")),
 				});
 				return;
 			}
@@ -185,19 +207,33 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 		} finally {
 			setBusy(false);
 		}
-		await start();
+		await start(via);
 	}
 
-	const price = chosen ? formatMoney(chosen.priceCents, chosen.currency, formatLocale) : null;
+	const consumerPrice = facts ? isEuConsumer(facts) : (chosen?.consumerPrice ?? false);
+	const priceLine = chosen
+		? consumerPrice
+			? t("priceInclVat", {
+					price: formatMoney(
+						consumerGrossPrice(money(chosen.priceCents, chosen.currency)).minor,
+						chosen.currency,
+						formatLocale,
+					),
+					rate: BG_STANDARD_VAT_RATE_PERCENT,
+					minutes: view.includedMinutes,
+				})
+			: t("price", { price: formatMoney(chosen.priceCents, chosen.currency, formatLocale), minutes: view.includedMinutes })
+		: null;
+	const trialLabel = t("startTrial", { days: view.trialDays ?? 30 });
 
 	return (
 		<Dialog open onOpenChange={(open) => (open ? undefined : close())}>
 			<DialogContent className="sm:max-w-md">
 				<DialogHeader>
 					<DialogTitle>{t("title")}</DialogTitle>
-					{price ? (
+					{priceLine ? (
 						<DialogDescription>
-							{t("price", { price, minutes: view.includedMinutes })}
+							{priceLine}
 							{" · "}
 							{view.trialDays !== null ? t("trialNoCard", { days: view.trialDays }) : t("firstMonthFree")}
 						</DialogDescription>
@@ -226,8 +262,12 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 						<PayerDeclarationForm
 							busy={busy}
 							refusal={null}
-							submitLabel={via === "trial" ? t("startTrial", { days: view.trialDays ?? 30 }) : t("continue")}
-							onEdit={() => setRefusal(null)}
+							vatRefusal={vatRefusal}
+							submitLabel={via === "trial" ? trialLabel : t("continue")}
+							onEdit={() => {
+								setRefusal(null);
+								setVatRefusal(null);
+							}}
 							onBack={() => setStep("choose")}
 							onDeclare={(next) => void declare(next)}
 						/>
@@ -240,7 +280,7 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 							submitLabel={t("continue")}
 							immediateStart={immediateStartAskFor(facts.capacity, facts.country, "periodic")}
 							onBack={() => setStep("choose")}
-							onSubmit={(address, consent) => void start(address, consent)}
+							onSubmit={(address, consent) => void start(via, address, consent)}
 						/>
 					) : (
 						<OrgChoice orgs={view.orgs} chosenSlug={orgSlug} busy={busy} onChoose={choose} />
@@ -251,14 +291,39 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 						<Button variant="ghost" onClick={close} disabled={busy}>
 							{t("notNow")}
 						</Button>
-						<Button onClick={() => void start()} pending={busy} disabled={!canContinue}>
-							{via === "trial" ? t("startTrial", { days: view.trialDays ?? 30 }) : t("continue")}
-						</Button>
+						{view.trialDays !== null ? (
+							<>
+								<Button
+									variant="outline"
+									onClick={() => void start("checkout")}
+									pending={busy && via === "checkout"}
+									disabled={!canContinue || busy}
+								>
+									{t("payNow")}
+								</Button>
+								<Button
+									onClick={() => void start("trial")}
+									pending={busy && via === "trial"}
+									disabled={!canContinue || busy}
+								>
+									{trialLabel}
+								</Button>
+							</>
+						) : (
+							<Button onClick={() => void start("checkout")} pending={busy} disabled={!canContinue}>
+								{t("continue")}
+							</Button>
+						)}
 					</DialogFooter>
 				) : null}
 			</DialogContent>
 		</Dialog>
 	);
+}
+
+/** Whether payer facts are an EU consumer's, who is shown the price with VAT. */
+function isEuConsumer(facts: { capacity: string; country: string }): boolean {
+	return facts.capacity === "consumer" && EU_MEMBER_STATES.includes(facts.country);
 }
 
 /** The organizations as a radio group; one already on a paid plan, or not owned, is disabled and says why. */

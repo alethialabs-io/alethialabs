@@ -8,6 +8,7 @@
 // (mirroring provisionPrimaryOrg) rather than via authClient.organization.*.
 
 import { and, eq, inArray, ne } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { getLocale } from "next-intl/server";
 import { z } from "zod";
 import { acceptLegalDocuments } from "@/app/server/actions/legal";
@@ -29,6 +30,7 @@ import { getOwner } from "@/lib/auth/owner";
 import { currentActor } from "@/lib/authz/guard";
 import { getEntitlements } from "@/lib/authz/entitlements";
 import { hasAcceptedCurrentDocuments } from "@/lib/billing/eligibility";
+import { START_PRO_INTENT_COOKIE, START_PRO_INTENT_MAX_AGE_SECONDS } from "@/lib/billing/start-pro-intent";
 import { getServiceDb } from "@/lib/db";
 import { type CloudProvider, organization } from "@/lib/db/schema";
 import { cliViewableProjectIds } from "@/lib/cli/project-access";
@@ -130,6 +132,12 @@ const finishOnboardingInput = z.object({
 		.max(16),
 	/** The browser's own clock, recorded beside the server's with the acceptance. Untrusted. */
 	clientTimestamp: z.string().datetime().nullable(),
+	/**
+	 * Sent only by an onboarding page served before the first-run redraw, which asked for the plan.
+	 * Nothing is bought here: "pro" only leaves a note that sends the new organization's first page to
+	 * the "Start Pro" modal (lib/billing/start-pro-intent.ts), instead of finishing silently on Hobby.
+	 */
+	plan: z.string().max(32).optional(),
 });
 
 /** What the onboarding form sends to {@link finishOnboarding}. */
@@ -238,6 +246,15 @@ async function runFinishOnboarding(
 
 	await setActiveOrganization(org.id);
 	await completeOnboarding(userId);
+	if (input.plan === "pro") {
+		(await cookies()).set(START_PRO_INTENT_COOKIE, identity.slug, {
+			httpOnly: true,
+			sameSite: "lax",
+			secure: process.env.NODE_ENV === "production",
+			path: "/",
+			maxAge: START_PRO_INTENT_MAX_AGE_SECONDS,
+		});
+	}
 	return { slug: identity.slug };
 }
 

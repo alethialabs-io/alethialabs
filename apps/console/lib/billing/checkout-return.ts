@@ -6,14 +6,16 @@
 // An issuer can still insist on a full-page redirect; Stripe then sends the browser to the
 // `return_url` with `payment_intent`, `payment_intent_client_secret` and `redirect_status` on it, and
 // the purchase sheet that started the payment is gone. /checkout/return
-// (app/(private)/checkout/return/page.tsx) finishes the flow: it asks Stripe what the PaymentIntent
-// says — never `redirect_status` alone, which is only what the redirect claims — and offers the way
-// back to the page the purchase started on.
+// (app/(private)/checkout/return/page.tsx) only forwards: to Settings › Billing of the organization the
+// purchase was made on (the first segment of `next`, when the caller is a member of it), carrying
+// Stripe's three parameters and `back`, the page the purchase started on. The billing page's notice
+// (components/billing/checkout-outcome-notice.tsx) asks Stripe what the PaymentIntent says — never
+// `redirect_status` alone, which is only what the redirect claims — and offers the way back.
 //
 // Nothing has to be WRITTEN there: every purchase is completed server-side by the webhook
 // (`invoice.payment_succeeded` activates the plan or grants the credits), and a create-a-team
 // purchase is held by its server-side setup record (lib/billing/pending-org-setup.ts), which the
-// sheet resumes from wherever it is next opened.
+// sheet resumes from wherever it is next opened — the `back` link is that place.
 
 import type { PaymentIntent } from "@stripe/stripe-js";
 
@@ -42,16 +44,30 @@ export function currentCheckoutReturnUrl(): string {
 	return checkoutReturnUrl(window.location.origin, `${window.location.pathname}${window.location.search}`);
 }
 
-/** What the return URL carries: Stripe's client secret to look the payment up by, and where to go back. */
-type PaymentReturn = { kind: "none"; next: string } | { kind: "returned"; clientSecret: string; next: string };
+/** What the billing page's address carries after a redirect: Stripe's client secret, and where to go back. */
+type PaymentReturn = { kind: "none"; back: string | null } | { kind: "returned"; clientSecret: string; back: string | null };
 
-/** Reads Stripe's return parameters and our `next` off a query string. */
+/**
+ * Reads Stripe's client secret and our `back` off the billing page's query string. `back` is null
+ * when absent or when it would leave this origin.
+ */
 export function readPaymentReturn(search: string): PaymentReturn {
 	const params = new URLSearchParams(search);
-	const next = safeNextPath(params.get("next"));
+	const raw = params.get("back");
+	const back = raw && safeNextPath(raw) === raw && raw !== "/" ? raw : null;
 	const clientSecret = params.get("payment_intent_client_secret");
-	if (!clientSecret) return { kind: "none", next };
-	return { kind: "returned", clientSecret, next };
+	if (!clientSecret) return { kind: "none", back };
+	return { kind: "returned", clientSecret, back };
+}
+
+/**
+ * The organization slug a return's `next` names — its first path segment — or null when `next` is
+ * not a path on this origin or names no segment. The caller still checks the person is a member.
+ */
+export function orgSlugOfNext(next: string | null | undefined): string | null {
+	const path = safeNextPath(next);
+	const first = path.split(/[/?#]/)[1] ?? "";
+	return /^[a-z0-9][a-z0-9-]{0,62}$/.test(first) ? first : null;
 }
 
 /** What the person is told: the payment went through, is still settling, or did not. */

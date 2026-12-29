@@ -175,13 +175,15 @@
 	"startPro": {
 		"title": "Start Pro",
 		"which": "Which organization",
-		"price": "{price} per seat a month, {minutes, number} runner minutes included",
+		"price": "{price} per seat a month excl. VAT, {minutes, number} runner minutes included",
+		"priceInclVat": "{price} per seat a month incl. {rate}% VAT, {minutes, number} runner minutes included",
 		"firstMonthFree": "first month free",
 		"trialNoCard": "{days} days free, no card",
 		"onPlanAlready": "On {plan} already",
-		"ownerOnly": "Only an owner can buy a plan",
-		"ownerOnlyNamed": "Only an owner can buy a plan · {owner}",
+		"ownerOnly": "Ask an owner to buy a plan",
+		"ownerOnlyNamed": "Ask {owner}, an owner, to buy a plan",
 		"continue": "Continue to checkout",
+		"payNow": "Pay now",
 		"startTrial": "Start {days}-day free trial",
 		"notNow": "Not now",
 		"opening": "Opening checkout",
@@ -191,8 +193,11 @@
 	"outcome": {
 		"title": "Payment result",
 		"description": "Where a card payment confirmed by your bank comes back to.",
-		"succeeded": "Pro is on for {org}.",
-		"processing": "Your bank is still confirming the payment. Pro starts as soon as it does.",
-		"failed": "Your bank didn't confirm the payment. Nothing was charged, and {org} stays on Hobby."
+		"checkoutComplete": "Checkout is complete. Pro starts on {org} as soon as Stripe confirms the payment, usually within a few seconds.",
+		"trialStarted": "Your Pro trial is on for {org}.",
+		"succeeded": "Your bank confirmed the payment. It is being applied to {org} and shows here within a few seconds.",
+		"processing": "Your bank is still confirming the payment. It is applied as soon as the bank confirms it.",
+		"failed": "Your bank didn't confirm the payment. Nothing was charged.",
+		"back": "Back to where you were"
 	}
 }

@@ -10,6 +10,7 @@ import {
 	CHECKOUT_RETURN_PATH,
 	checkoutReturnUrl,
 	paymentOutcomeOf,
+	orgSlugOfNext,
 	readPaymentReturn,
 	safeNextPath,
 } from "@/lib/billing/checkout-return";
@@ -44,18 +45,28 @@ describe("checkoutReturnUrl", () => {
 	});
 });
 
-describe("readPaymentReturn", () => {
-	it("reads Stripe's client secret and our `next` off the URL Stripe returns to", () => {
-		const search =
-			"?next=%2Facme%2F~%2Fusage&payment_intent=pi_1&payment_intent_client_secret=pi_1_secret_x&redirect_status=succeeded";
-		expect(readPaymentReturn(search)).toEqual({ kind: "returned", clientSecret: "pi_1_secret_x", next: "/acme/~/usage" });
+describe("readPaymentReturn — what the billing page reads after the forward", () => {
+	it("reads Stripe's client secret and the same-origin `back`", () => {
+		const search = "?back=%2Facme%2F~%2Fusage&payment_intent=pi_1&payment_intent_client_secret=pi_1_secret_x";
+		expect(readPaymentReturn(search)).toEqual({ kind: "returned", clientSecret: "pi_1_secret_x", back: "/acme/~/usage" });
 	});
 
-	it("is nothing to look up without a client secret — and still never sends anyone off-origin", () => {
-		expect(readPaymentReturn("?next=https%3A%2F%2Fevil.test&redirect_status=succeeded")).toEqual({
-			kind: "none",
-			next: "/",
-		});
+	it("drops a `back` that would leave this origin", () => {
+		expect(readPaymentReturn("?back=https%3A%2F%2Fevil.test")).toEqual({ kind: "none", back: null });
+		expect(readPaymentReturn("?back=%2F%2Fevil.test")).toEqual({ kind: "none", back: null });
+	});
+});
+
+describe("orgSlugOfNext — the organization a return names", () => {
+	it.each([
+		["/acme/~/settings/billing?wizard=create-org", "acme"],
+		["/acme?start=pro", "acme"],
+		["/", null],
+		["https://evil.test/acme", null],
+		["/Not_A_Slug/x", null],
+		[null, null],
+	] as const)("%s → %s", (raw, expected) => {
+		expect(orgSlugOfNext(raw)).toBe(expected);
 	});
 });
 

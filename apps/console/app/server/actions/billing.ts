@@ -240,6 +240,7 @@ import { log } from "@/lib/observability/log";
 import { getLocale } from "next-intl/server";
 import { dateLocaleFor, type Locale, stripeLocaleFor } from "@/i18n/locales";
 import { sentence, sentenceIn } from "@/i18n/sentences";
+import { PurchaseRefusedError } from "@/lib/billing/purchase-refusal";
 import { localizeForRequest, requestLocale } from "@/lib/i18n/request-sentences";
 
 // ── Reads moved to the read router (#6127, ADR 0005 D1) ─────────────────────────────────────────
@@ -1336,16 +1337,16 @@ export async function createCheckoutSession(
 	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
 	assertDirectCardCheckoutEnabled();
 	if (actor.orgId === actor.userId) {
-		throw new Error("Create an organization before subscribing to a plan.");
+		throw new PurchaseRefusedError("Create an organization before subscribing to a plan.");
 	}
 	// Before any Stripe write (#5714): the org's unlinked paid setup must not get a plan beside it. It runs
 	// before the row predicate, so its closer still adopts a linked X the row names (ADR 0002 C96).
 	const openSetup = await openSetupRefusal(actor);
-	if (openSetup) throw new Error(openSetup);
+	if (openSetup) throw new PurchaseRefusedError(openSetup);
 	// The row predicate (ADR 0004 D5, D7), on a row read after the guard, before the lock and any Stripe write.
 	const checkoutRow = await getOrgBilling(actor.orgId);
 	const rowRefusal = orgRowBlocksNewPlan(checkoutRow);
-	if (rowRefusal) throw new Error(rowRefusal);
+	if (rowRefusal) throw new PurchaseRefusedError(rowRefusal);
 	// The gate judges the sale in the currency it will be charged in (lib/billing/sale-currency.ts).
 	const gateCurrency = await orgSaleCurrency(checkoutRow, checkoutRow?.billingCountry);
 	await gatePaidConversion(actor, catalogSale(() => planUnitAmountCents(plan, gateCurrency), gateCurrency));
@@ -1360,7 +1361,7 @@ export async function createCheckoutSession(
 	const run = await withOrgPlanPurchaseKeys(actor.orgId, (lease) =>
 		startCheckoutSession(actor, plan, lease, shown, opts?.billingAddress, opts?.immediateStart),
 	);
-	if (!run.ran) throw new Error(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
+	if (!run.ran) throw new PurchaseRefusedError(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
 	return run.value;
 }
 
@@ -1410,7 +1411,7 @@ async function startCheckoutSession(
 	const customerId = await ensureCustomer(actor.orgId, actor.userId);
 	// The row alone misses a live plan whose webhook has not been written yet (#5977).
 	const livePlan = await liveOrgPlanCheck(customerId);
-	if (livePlan) throw new Error(livePlan);
+	if (livePlan) throw new PurchaseRefusedError(livePlan);
 	// The payer's address on the customer BEFORE the session (#7324), so the first invoice carries it.
 	// §4.4 rule 1: it may write the customer.
 	await fenceFor(lease)();
@@ -1467,7 +1468,7 @@ async function startCheckoutSession(
 	// still finds this holder. A renewal that throws proves nothing, and is treated the same.
 	if (!(await artifactGateHolds(lease))) {
 		await closeOutCheckoutSession(session.id, actor.orgId);
-		throw new Error(PURCHASE_IN_PROGRESS);
+		throw new PurchaseRefusedError(PURCHASE_IN_PROGRESS);
 	}
 	if (!session.url) {
 		await closeOutCheckoutSession(session.id, actor.orgId);
@@ -1942,7 +1943,7 @@ export async function startProTrial(opts?: {
 	// the org's row below; here, only that some billing is wired at all.
 	if (!isStripeConfigured() && !isBillingConfigured()) requireHostedBilling();
 	if (actor.orgId === actor.userId) {
-		throw new Error("Create an organization before starting a trial.");
+		throw new PurchaseRefusedError("Create an organization before starting a trial.");
 	}
 	// The rail the trial starts on: a LOCAL grant for an org whose billing routes to Paddle, a Stripe
 	// trial for every other org. It decides whose market the gate asks, so the trial is judged by the
@@ -1962,22 +1963,22 @@ export async function startProTrial(opts?: {
 		.where(eq(user.id, actor.userId))
 		.limit(1);
 	if (u?.proTrialConsumedAt) {
-		throw new Error("Your account has already used its free Pro trial.");
+		throw new PurchaseRefusedError("Your account has already used its free Pro trial.");
 	}
 	// A live grant org's own row would make `accountHasLiveSubscription` below answer "already used its
 	// free Pro trial" to its owner, which is false for a grant that never trialled: the contract copy
 	// (ADR 0004 D5, C29) refuses first. Every other row reaches the account check as before.
-	if (isLiveGrant(row)) throw new Error(CONTRACT_PLAN_REFUSAL);
+	if (isLiveGrant(row)) throw new PurchaseRefusedError(CONTRACT_PLAN_REFUSAL);
 	// Robust to a never-stamped flag: refuse if the account already owns a live org.
 	if (await accountHasLiveSubscription(actor.userId)) {
-		throw new Error("Your account has already used its free Pro trial.");
+		throw new PurchaseRefusedError("Your account has already used its free Pro trial.");
 	}
 	// The row predicate (ADR 0004 D5, D7), before any Stripe call: the one the two purchase flows run.
 	const rowRefusal = orgRowBlocksNewPlan(row);
-	if (rowRefusal) throw new Error(rowRefusal);
+	if (rowRefusal) throw new PurchaseRefusedError(rowRefusal);
 	// Before any Stripe write (#5714): no trial beside the org's unlinked paid setup.
 	const openSetup = await openSetupRefusal(actor);
-	if (openSetup) throw new Error(openSetup);
+	if (openSetup) throw new PurchaseRefusedError(openSetup);
 
 	// The ceilings (one per organization, per person, per network), spent all together or not at all.
 	const reservation = await reserveTrial({ orgId: actor.orgId, email: u?.email });
@@ -2005,7 +2006,7 @@ export async function startProTrial(opts?: {
 	}
 	if (!run.ran) {
 		if (!minted.done) await releaseTrial(reservation);
-		throw new Error(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
+		throw new PurchaseRefusedError(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
 	}
 }
 

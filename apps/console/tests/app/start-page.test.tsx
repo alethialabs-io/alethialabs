@@ -24,7 +24,7 @@ import { getOwner } from "@/lib/auth/owner";
 
 /** An organization the person can buy for. */
 function org(slug: string, blocked: StartProOrg["blocked"] = null): StartProOrg {
-	return { id: `id-${slug}`, slug, name: slug, blocked, currency: "eur", priceCents: 1800, payer: null };
+	return { id: `id-${slug}`, slug, name: slug, blocked, currency: "eur", priceCents: 1800, consumerPrice: false, payer: null };
 }
 
 /** The modal's view, with no trial left on the account unless asked. */
