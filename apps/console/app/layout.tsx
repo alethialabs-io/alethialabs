@@ -51,13 +51,17 @@ export default async function RootLayout({
 }>) {
 	const locale = await getLocale();
 	return (
-		<html lang={locale} suppressHydrationWarning>
+		// The font variables go on <html>, not <body>. `@repo/brand/tokens.css` declares
+		// `--font-sans: var(--font-geist-sans)` in `@theme inline`, which Tailwind emits on `:root`,
+		// and Tailwind's preflight sets `html { font-family: var(--default-font-family, <system>) }`.
+		// Both resolve ON <html>, so a variable defined only on <body> left them invalid and every
+		// line of sans text fell back to the system font — in production, from launch until
+		// 2026-12-29. `e2e/audit/typeface.ts` measures the computed face so it cannot regress quietly.
+		<html lang={locale} className={brandFontVariables} suppressHydrationWarning>
 			<head>
 				<PublicEnvScript />
 			</head>
-			<body
-				className={`${brandFontVariables} antialiased`}
-			>
+			<body className="antialiased">
 				{/* `enableSystem` must stay on: the account menu offers a System option,
 				    and with it off picking that option silently did nothing.
 
