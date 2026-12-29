@@ -40,6 +40,7 @@ import {
 	type PageMeasurement,
 } from "./predicates";
 import { describeOverlayMisses, probeOverlays } from "./overlays";
+import { BODY_ONLY_VARIABLE_DEFECT, describeTypeface, readInterfaceTypeface } from "./typeface";
 import { createReport, type PredicateId } from "./report";
 import {
 	attachSignals,
@@ -491,5 +492,23 @@ test("the shared error component is still recognisable", async ({ page }) => {
 		await rendersSharedErrorState(page),
 		"the T6 detector no longer recognises ErrorState on a page that renders one (a 404). Its " +
 			"signature is derived from packages/ui/src/error-state.tsx — update e2e/audit/error-state.ts.",
+	).toBe(true);
+});
+
+// GLOBAL-1 of the 2026-12-29 fidelity audit: the font variables sat on <body> while the tokens
+// resolve on <html>, so every signed-in page was set in the system font. The control rebuilds that
+// defect in a blank page first: a reading that cannot call it broken cannot vouch for the console.
+test("the signed-in interface text is set in Geist", async ({ page }) => {
+	await page.setContent(BODY_ONLY_VARIABLE_DEFECT);
+	const control = await readInterfaceTypeface(page);
+	expect(control.ok, `the typeface control (variable on <body> only) read as fine: ${describeTypeface(control)}`).toBe(false);
+
+	await page.goto(`/${ctx.orgSlug}/~/connectors`, { waitUntil: "domcontentloaded" });
+	await settle(page);
+	const reading = await readInterfaceTypeface(page);
+	expect(
+		reading.ok,
+		`the console's body text is not in the brand face — ${describeTypeface(reading)}. The next/font ` +
+			"variables must sit on <html> (app/layout.tsx), where @repo/brand/tokens.css resolves them.",
 	).toBe(true);
 });

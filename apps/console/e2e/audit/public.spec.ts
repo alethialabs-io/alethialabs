@@ -30,6 +30,7 @@ import { consoleRoutes, type RouteRecord } from "./manifest";
 import { AUDIT_VIEWPORT_HEIGHT, measurementControl, measurePage, R1_WIDTHS, type PageMeasurement } from "./predicates";
 import { createReport, type PredicateId } from "./report";
 import { attachSignals, p95, r6Failures, R7_BUDGET_MS, scanRouteThemes } from "./signals";
+import { describeTypeface, readInterfaceTypeface } from "./typeface";
 import { loadLabBudgets, settleLab } from "./vitals";
 
 const manifest = consoleRoutes({ scope: "public" });
@@ -188,4 +189,13 @@ test("the signed-out pass measured every public route the manifest names", () =>
 	expect(manifest.routes.length, "the public manifest is empty — a broken scan, not a console with no public pages").toBeGreaterThan(0);
 	const covered = routesRecorded(report, ARTIFACT, RUN_KEY);
 	expect(manifest.routes.filter((r) => !covered.has(r.route)).map((r) => r.route)).toEqual([]);
+});
+
+// The signed-out face of GLOBAL-1 (see routes.spec.ts): /login is the first page a visitor reads, and
+// it shipped in the system font too. The positive control lives in routes.spec.ts.
+test("the sign-in page is set in Geist", async ({ page }) => {
+	await page.goto("/login", { waitUntil: "domcontentloaded" });
+	await settleLab(page);
+	const reading = await readInterfaceTypeface(page);
+	expect(reading.ok, `/login is not in the brand face — ${describeTypeface(reading)}`).toBe(true);
 });
