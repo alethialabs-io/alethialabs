@@ -1,5 +1,15 @@
 # @repo/legal
 
+## 0.13.7
+
+### Patch Changes
+
+- Updated dependencies [d035451]
+- Updated dependencies [08322cf]
+- Updated dependencies [8bc382e]
+  - @repo/plan-catalog@3.0.0
+  - @repo/privacy@0.1.5
+
 ## 0.13.6
 
 ### Patch Changes
