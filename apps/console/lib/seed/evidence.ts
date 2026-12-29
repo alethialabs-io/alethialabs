@@ -171,7 +171,7 @@ export interface EnvEvidenceRows {
 		override: { controls: string[]; reason: string; by: string; expiry: string } | null;
 	} | null;
 	earlier: { planId: string; deployId: string; minutesAgo: number; by: string; planMeta: ExecutionMetadata; deployMeta: ExecutionMetadata; sha: string }[];
-	stopped: { id: string; minutesAgo: number; by: string; meta: ExecutionMetadata; error: string } | null;
+	stopped: { id: string; minutesAgo: number; by: string; sha: string; meta: ExecutionMetadata; error: string } | null;
 	drift: SeedDriftCheck[];
 }
 
@@ -273,6 +273,7 @@ export function envEvidenceRows(input: EnvEvidenceInput): EnvEvidenceRows {
 			id: id(`job:${key}/deploy-stopped`),
 			minutesAgo: s.hoursAgo * 60,
 			by: input.ownerId,
+			sha: planSha(`${key}/stopped`),
 			error: `verify: ${s.control} failed: ${s.address} ${s.message}. Checks are fail-closed, so nothing was applied.`,
 			meta: {
 				plan_result: {

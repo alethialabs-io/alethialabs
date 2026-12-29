@@ -61,7 +61,8 @@ import { makeIds } from "./ids";
 export interface SeedCtx {
 	db: Db;
 	ownerId: string;
-	orgId: string; // community tenancy: orgId === ownerId
+	/** The demo org: the owner's personal scope in a community build, its own organization otherwise (scripts/seed-demo.ts). */
+	orgId: string;
 	ownerEmail: string;
 	slug: string;
 	id: (name: string) => string;
@@ -441,7 +442,7 @@ export async function seedJobsAndEvidence(
 				const s = rows.stopped;
 				await db
 					.insert(jobs)
-					.values(signedJob({ ...base, id: s.id, user_id: s.by, job_type: "DEPLOY", status: "FAILED", error_message: s.error, ...ran(s.minutesAgo, s.minutesAgo - 3, managedRunner), execution_metadata: s.meta }))
+					.values(signedJob({ ...base, id: s.id, user_id: s.by, job_type: "DEPLOY", status: "FAILED", plan_sha256: s.sha, error_message: s.error, ...ran(s.minutesAgo, s.minutesAgo - 3, managedRunner), execution_metadata: s.meta }))
 					.onConflictDoNothing();
 				await insertLogs(db, s.id, stoppedLog(p, s.error, minsAgo(s.minutesAgo)));
 			}

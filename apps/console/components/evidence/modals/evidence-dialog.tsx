@@ -6,7 +6,8 @@
 // (`lg` 680px / `xl` 880px — header bar, a body that scrolls on its own, footer bar), a header that
 // names the OBJECT (cloud mark tile, title, one line of scope, at most one status word), a verdict
 // band that answers the window's question first, facts as a definition list in small groups, and
-// identifiers in mono, truncated in the middle with Copy — never wrapped. Nothing here knows about
+// identifiers in mono, truncated in the middle with Copy — never wrapped. Facts are flat hairline
+// rows and group labels are sentence case, as the mockup draws them. Nothing here knows about
 // receipts or drift; the windows compose it.
 
 import { CopyButton } from "@repo/ui/copy-button";
@@ -29,12 +30,15 @@ import { checkKey } from "@/lib/evidence/check-names";
 /** The window shell: open while mounted, closes through `onClose` (Esc, ✕, the backdrop). */
 export function EvidenceDialog({
 	size = "lg",
+	narrow = false,
 	onClose,
 	labelledBy,
 	children,
 	role,
 }: {
 	size?: "lg" | "xl";
+	/** A confirmation: the framed window at 480px, as the mockup's small alert dialogs are. */
+	narrow?: boolean;
 	onClose: () => void;
 	/** Not needed: base-ui wires the title; kept for windows whose title is not a `DialogTitle`. */
 	labelledBy?: string;
@@ -44,7 +48,13 @@ export function EvidenceDialog({
 	return (
 		<Dialog open onOpenChange={(open) => !open && onClose()}>
 			{/* `role` only when asked: an explicit undefined would erase the popup's own role="dialog". */}
-			<DialogContent size={size} aria-labelledby={labelledBy} {...(role ? { role } : {})} data-evidence-dialog="">
+			<DialogContent
+				size={size}
+				className={narrow ? "sm:max-w-[480px]" : undefined}
+				aria-labelledby={labelledBy}
+				{...(role ? { role } : {})}
+				data-evidence-dialog=""
+			>
 				{children}
 			</DialogContent>
 		</Dialog>
@@ -164,8 +174,11 @@ export function VerdictBand({
 	);
 }
 
-/** The small label over a group inside a window (a group label, not an outline heading). */
-export const GROUP_LABEL = "mb-2 text-ui-xs font-medium uppercase tracking-wide text-text-tertiary";
+/**
+ * The small label over a group inside a window (a group label, not an outline heading): sentence
+ * case at 12px/500 in primary ink, the mockup's field label — never an uppercase eyebrow.
+ */
+const GROUP_LABEL = "mb-2 text-ui-sm font-medium text-text-primary";
 
 /**
  * A group of facts under a small label: a definition list, at most a handful of rows. The label names
@@ -181,15 +194,18 @@ export function FactGroup({ label, children }: { label?: ReactNode; children: Re
 					{label}
 				</p>
 			) : null}
-			<dl className="divide-y divide-border rounded-md border border-border">{children}</dl>
+			<dl>{children}</dl>
 		</div>
 	);
 }
 
-/** One fact: the term in a fixed column, the value in sentence text. Stacks under 520px. */
+/**
+ * One fact: the term in a fixed column, the value in sentence text, a hairline under the row — flat
+ * rows, as the mockup draws them, not a boxed table. Stacks under 520px.
+ */
 export function Fact({ term, children }: { term: ReactNode; children: ReactNode }) {
 	return (
-		<div className="grid gap-1 px-4 py-2.5 sm:grid-cols-[128px_minmax(0,1fr)] sm:gap-4">
+		<div className="grid gap-1 border-b border-border-faint py-2.5 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-0">
 			<dt className="text-ui-md text-text-secondary">{term}</dt>
 			<dd className="min-w-0 text-ui-md text-text-primary">{children}</dd>
 		</div>

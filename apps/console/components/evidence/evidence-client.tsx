@@ -47,7 +47,7 @@ import { EnvList } from "./env-list";
 import { EVIDENCE_EMPTY_CARD, EvidenceForbidden, EvidenceOnboarding } from "./evidence-empty";
 import { isStateKey } from "./evidence-derive";
 import { EvidenceSkeleton } from "./evidence-skeleton";
-import { closePatch, envParam, type ModalKey, openPatch, readView, selectPatch } from "./evidence-url";
+import { atPatch, closePatch, envParam, type ModalKey, openPatch, readView, selectPatch } from "./evidence-url";
 import { EvidenceModals } from "./modals/evidence-modals";
 
 /** The params a filter change makes meaningless: the selection belongs to the old result. */
@@ -208,7 +208,17 @@ export function EvidenceClient() {
 					</div>
 					<div className={EVIDENCE_PANE}>
 						<div className={EVIDENCE_PANE_MEASURE}>
-							{selected ? <EnvChain key={selected.id} row={selected} org={org} now={now} onOpen={open} /> : null}
+							{selected ? (
+								<EnvChain
+									key={selected.id}
+									row={selected}
+									org={org}
+									now={now}
+									at={view.at}
+									onOpen={open}
+									onAsOf={(day) => writeUrl(atPatch(day), "push")}
+								/>
+							) : null}
 						</div>
 					</div>
 				</div>
@@ -224,6 +234,7 @@ export function EvidenceClient() {
 				onClose={() => writeUrl(closePatch(), "push")}
 				onOpen={open}
 				onPatch={(patch) => writeUrl(patch, "replace")}
+				onAsOf={(day) => writeUrl(atPatch(day), "push")}
 			/>
 		</div>
 	);

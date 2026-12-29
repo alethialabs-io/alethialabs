@@ -33,6 +33,7 @@ export function EvidenceModals({
 	onClose,
 	onOpen,
 	onPatch,
+	onAsOf,
 }: {
 	row: EvidenceListRow | null;
 	org: string;
@@ -43,6 +44,8 @@ export function EvidenceModals({
 	onOpen: (open: ModalKey, extra?: Record<string, string>) => void;
 	/** Changes the open window's own params in place (a step, a segment). */
 	onPatch: (patch: Record<string, string | null>) => void;
+	/** Shows the chain as of a day (closing the window), or back to today (null). */
+	onAsOf: (day: string | null) => void;
 }) {
 	const t = useTranslations("evidence.chain");
 	// An earlier apply's receipt, opened from History: read from the same walk History drew (S8).
@@ -142,6 +145,8 @@ export function EvidenceModals({
 					row={row}
 					org={org}
 					scope={view.exportScope}
+					asOf={view.at}
+					now={now}
 					onScope={(scope) => onPatch({ scope: scope === "env" ? null : scope })}
 					onClose={onClose}
 				/>
@@ -151,6 +156,9 @@ export function EvidenceModals({
 				<HistoryDialog
 					row={row}
 					scope={scope}
+					at={view.at}
+					now={now}
+					onAsOf={onAsOf}
 					onClose={onClose}
 					onOpenReceipt={(job) => onOpen("receipt", { from: "history", job })}
 				/>

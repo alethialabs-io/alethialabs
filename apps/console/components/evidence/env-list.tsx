@@ -119,8 +119,11 @@ function EnvRow({
 				</span>
 				<span className="min-w-0 flex-1">
 					<span className="flex items-center gap-2">
-						<span className="truncate font-mono text-ui-md text-text-primary">
-							{row.projectName} / {row.environmentName}
+						{/* The project in the body face, the environment in mono, as the mockup sets them. */}
+						<span className="truncate text-ui-md text-text-primary">
+							{row.projectName}
+							<span className="mx-[3px] text-text-tertiary">/</span>
+							<span className="font-mono">{row.environmentName}</span>
 						</span>
 						{row.attention ? (
 							<StatusBadge

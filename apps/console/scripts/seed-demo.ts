@@ -13,7 +13,7 @@
 // Usage (run from repo root or apps/console):
 //   pnpm -C apps/console run seed:demo                     # stable "demo-acme" org (idempotent refresh)
 //   pnpm -C apps/console run seed:demo --slug demo-globex   # a differently-named demo org
-//   pnpm -C apps/console run seed:demo --email you@dev.test # seed into an existing user's personal org
+//   pnpm -C apps/console run seed:demo --email you@dev.test # make an existing user the demo org's owner
 //   pnpm -C apps/console run seed:demo --fresh              # a new demo-<rand> org
 //   pnpm -C apps/console run seed:demo --reset              # tear the demo org down, then reseed
 //
@@ -81,7 +81,11 @@ async function main(): Promise<void> {
 	const { DEMO } = await import("@/lib/seed/catalog");
 	const { seedApprovals } = await import("@/lib/seed/approvals");
 	const { seedAlerts } = await import("@/lib/seed/alerts");
-	const { seedFirstRunOrg, seedMemberGrants, teardownFirstRunOrg } = await import("@/lib/seed/first-run-org");
+	const { seedFirstRunOrg, seedMemberGrants, seedStageOrgs, teardownFirstRunOrg, teardownStageOrgs } = await import(
+		"@/lib/seed/first-run-org"
+	);
+	const { seedActivity } = await import("@/lib/seed/activity");
+	const { editionState } = await import("@/lib/enterprise");
 
 	const slug = flag("fresh") ? `demo-${randomUUID().slice(0, 8)}` : opt("slug", "demo-acme");
 	const ownerEmail = opt("email", DEMO.ownerEmail);
@@ -93,7 +97,26 @@ async function main(): Promise<void> {
 	const now = new Date();
 
 	const ownerId = await b.resolveOwner(db, ownerEmail, id);
-	const orgId = ownerId; // community tenancy
+	// An organization whose id is its owner's own IS that person's personal scope (lib/auth/scope.ts:
+	// `orgId === userId`), and Settings › General says so. A community build has only that scope, so the
+	// demo lives there; a multi-tenant build gets a real organization, as a customer's would be.
+	const multiTenant = editionState().kind === "enterprise";
+	const orgId = multiTenant ? id("org:demo") : ownerId;
+	if (multiTenant) {
+		// An earlier seed put the demo in the owner's personal scope. Its rows carry the same derived ids
+		// this run writes, so they go first — only when that scope is the seed's own, demo-marked one.
+		const legacy = await db.select({ metadata: organization.metadata }).from(organization).where(eq(organization.id, ownerId)).limit(1);
+		let legacyDemo = false;
+		try {
+			legacyDemo = legacy[0]?.metadata ? JSON.parse(legacy[0].metadata)?.seeder === "seed-demo" : false;
+		} catch {
+			legacyDemo = false;
+		}
+		if (legacyDemo) {
+			console.log("↺ Moving the demo out of the owner's personal scope — tearing down the earlier seed there…");
+			await b.teardownOrg(db, ownerId, id, slug);
+		}
+	}
 
 	// --- Safety layer 2 + 3: demo marker + real-data guard ---
 	const orgRows = await db.select({ metadata: organization.metadata }).from(organization).where(eq(organization.id, orgId)).limit(1);
@@ -113,6 +136,7 @@ async function main(): Promise<void> {
 	if ((isDemo && existingProjects.length > 0) || reset) {
 		console.log(`↺ Refreshing demo org (${slug}) — tearing down prior demo data…`);
 		await teardownFirstRunOrg(db, { id, slug, ownerId });
+		await teardownStageOrgs(db, { slug });
 		await b.teardownOrg(db, orgId, id, slug);
 		if (reset && flag("reset-only")) {
 			console.log("✓ Reset complete (--reset-only).");
@@ -128,6 +152,7 @@ async function main(): Promise<void> {
 	// After the model is loaded: the people's roles, and the empty org the Clusters first run shows.
 	await seedMemberGrants(ctx);
 	await seedFirstRunOrg(ctx);
+	await seedStageOrgs(ctx);
 	const connectors = await b.seedConnectors(ctx);
 	const seeded = await b.seedProjects(ctx, connectors);
 	await b.seedFleet(ctx); // runners must exist before jobs reference them
@@ -135,6 +160,7 @@ async function main(): Promise<void> {
 	// After the deploys: a waiting request's plan must be newer than every run on its environment.
 	await seedApprovals(ctx, seeded, connectors);
 	await seedAlerts(ctx, seeded);
+	await seedActivity(ctx, seeded);
 
 	const envCount = seeded.reduce((s, p) => s + p.envs.length, 0);
 	console.log("✓ Demo seed complete.");
@@ -142,6 +168,7 @@ async function main(): Promise<void> {
 	console.log(`  projects       ${seeded.length}  ·  environments ${envCount}`);
 	console.log(`  connectors     ${Object.keys(connectors).join(", ")}`);
 	console.log(`  empty org      ${slug}-first-run (switch to it for the first-run screens)`);
+	console.log(`  later stages   ${slug}-first-run-cloud (no project) · ${slug}-first-run-project (never previewed)`);
 	console.log(`  login          sign in with ${ownerEmail} (dev: OTP prints to the console log)`);
 	console.log(`  refresh        pnpm -C apps/console run seed:demo --slug ${slug}`);
 	console.log(`  teardown       pnpm -C apps/console run seed:demo --slug ${slug} --reset --reset-only`);
