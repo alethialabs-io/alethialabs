@@ -129,6 +129,55 @@
 .vx-status [data-status-label="raw"] { text-transform: lowercase; }
 .vx-status [data-status-label="raw"]::first-letter { text-transform: uppercase; }
 
+/* ── A · Graphite, part 3 (DRAFT): colour only where it means a state ──────────────────────────
+   The founder's ruling (2026-12-29): "not against colors, just no primary colors". So this block
+   takes two things from directions/a.css and nothing else:
+     1. cool graphite neutrals — the same lightness ramp, tinted to hue 255 at chroma ≤ 0.012
+        (pure white stays pure white), so every contrast ratio stays where it was;
+     2. status with hue — failed red, caution amber, ok green — on the StatusBadge dot, and the
+        failed label in red.
+   No accent: links, the focus ring, the live dot and every button stay ink, as before. Stripe's
+   iframe reads @repo/brand/ramp-srgb, which still holds the zero-chroma ramp. Deleting this block
+   reverts all of it. */
+:root {
+  --gray-0:    oklch(1 0 0);
+  --gray-25:   oklch(0.992 0.003 255);
+  --gray-50:   oklch(0.985 0.003 255);
+  --gray-100:  oklch(0.967 0.003 255);
+  --gray-200:  oklch(0.928 0.006 255);
+  --gray-300:  oklch(0.882 0.006 255);
+  --gray-400:  oklch(0.788 0.008 255);
+  --gray-500:  oklch(0.664 0.012 255);
+  --gray-550:  oklch(0.61 0.012 255);
+  --gray-600:  oklch(0.556 0.012 255);
+  --gray-625:  oklch(0.527 0.012 255);
+  --gray-700:  oklch(0.44 0.012 255);
+  --gray-800:  oklch(0.345 0.012 255);
+  --gray-900:  oklch(0.268 0.008 255);
+  --gray-950:  oklch(0.205 0.008 255);
+  --gray-1000: oklch(0.165 0.008 255);
+  --gray-1050: oklch(0.13 0.008 255);
+  --gray-1100: oklch(0.108 0.008 255);
+  --black:     oklch(0.09 0.006 255);
+  --status-ok:       oklch(0.6 0.14 152);
+  --status-caution:  oklch(0.66 0.15 68);  /* a.css has 0.74; darkened so the dot clears 3:1 on white */
+  --status-failed:   oklch(0.57 0.2 27);
+  --status-failed-fg: oklch(0.5 0.19 27);
+}
+.dark {
+  --status-ok:       oklch(0.74 0.15 152);
+  --status-caution:  oklch(0.8 0.14 78);
+  --status-failed:   oklch(0.67 0.19 25);
+  --status-failed-fg: oklch(0.76 0.15 25);
+}
+.vx-status--active .vx-status__dot { background: var(--status-ok); }
+.vx-status--caution .vx-status__dot {
+  border-color: var(--status-caution);
+  background: radial-gradient(circle, var(--status-caution) 1.5px, transparent 2px);
+}
+.vx-status--failed { color: var(--status-failed-fg); }
+.vx-status--failed .vx-status__dot { background: var(--status-failed); }
+
 /* The body rung. Every approved mockup sets `body { font-size: var(--text-ui-md) }` (13px); the
    console set nothing, so any text without its own size class inherited the browser's 16px — a
    size that is not on the --text-ui-* ladder at all — and list-row titles rendered a rung and a half
