@@ -37,10 +37,14 @@ function isRedirectRule(value: unknown): value is RedirectRule {
 	);
 }
 
-/** The redirects the console's real config declares, resolved the way Next resolves the config. */
+/** Resolves a config the way Next does: invoke it if it is a function, else use it as-is. */
+async function resolveLikeNext(input: NextConfigInput): Promise<unknown> {
+	return typeof input === "function" ? await input("phase-production-build", { defaultConfig: {} }) : input;
+}
+
+/** The redirects the console's real config declares. */
 async function configuredRedirects(): Promise<RedirectRule[]> {
-	const input: NextConfigInput = config;
-	const resolved = typeof input === "function" ? await input("phase-production-build", { defaultConfig: {} }) : input;
+	const resolved = await resolveLikeNext(config);
 	if (!hasRedirects(resolved)) throw new Error("the console config declares no redirects()");
 	const rules = await resolved.redirects();
 	if (!Array.isArray(rules)) throw new Error("redirects() did not return an array");
