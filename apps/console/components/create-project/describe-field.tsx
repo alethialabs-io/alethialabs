@@ -196,7 +196,7 @@ export function DescribeField({
 					placeholder={t("placeholder")}
 					maxLength={DESCRIBE_MAX_CHARS}
 					disabled={pending}
-					className="min-h-16 border-0 bg-transparent text-ui-lg shadow-none focus-visible:ring-0"
+					className="min-h-16 border-0 bg-transparent p-3 text-ui-lg leading-6 shadow-none focus-visible:ring-0"
 					onKeyDown={(event) => {
 						if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
 							event.preventDefault();
@@ -209,7 +209,7 @@ export function DescribeField({
 						<>
 							<span className="flex flex-1 flex-wrap items-center gap-x-3">
 								<InlineStatus state="pending" pendingLabel={t("reading")} />
-								<span className="text-ui-xs text-muted-foreground">{t("stopNote")}</span>
+								<span className="text-ui-sm text-muted-foreground">{t("stopNote")}</span>
 							</span>
 							<Button type="button" variant="ghost" size="sm" onClick={stop}>
 								{t("stop")}
@@ -217,7 +217,7 @@ export function DescribeField({
 						</>
 					) : (
 						<>
-							<span className="flex-1 text-ui-xs text-muted-foreground">{t("hint")}</span>
+							<span className="flex-1 text-ui-sm text-muted-foreground">{t("hint")}</span>
 							<Button
 								type="button"
 								variant={filled || question ? "outline" : "secondary"}
@@ -289,7 +289,14 @@ export function DescribeField({
 			{!filled && !filling && !question && description.trim() === "" ? (
 				<div className="flex flex-wrap gap-2" role="group" aria-label={t("examplesLabel")}>
 					{EXAMPLES.map((key) => (
-						<Button key={key} type="button" variant="outline" size="xs" onClick={() => takeExample(key)}>
+						<Button
+							key={key}
+							type="button"
+							variant="outline"
+							size="xs"
+							className="h-7 px-3 text-ui-sm text-muted-foreground"
+							onClick={() => takeExample(key)}
+						>
 							{t(`examples.${key}`)}
 						</Button>
 					))}
@@ -354,7 +361,7 @@ function FilledCard({
 	return (
 		<div className="border border-border bg-card" data-slot="describe-filled">
 			<div className="flex flex-wrap items-center justify-between gap-2 py-2 pr-2 pl-3">
-				<p role="status" className="text-ui-sm font-medium text-foreground">
+				<p role="status" className="text-ui-md font-medium text-foreground">
 					{filledRegion ? t("filledWithRegion", { count }) : t("filled", { count })}
 				</p>
 				<Button type="button" variant="ghost" size="sm" disabled={pending} onClick={onUndo}>
