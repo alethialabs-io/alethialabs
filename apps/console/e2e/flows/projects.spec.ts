@@ -90,18 +90,24 @@ test.describe("Projects — the create front door (/~/new)", () => {
 			.locator("label")
 			.filter({ has: owner.page.getByRole("radio", { name: "Repository", exact: true }) })
 			.click({ timeout: 45_000 });
-		// The QA personas' orgs have no Alethia GitHub App installation, so the inline list renders its
-		// install state: repositories are listed only through the app (GIT-G3, D7), and a URL can be
-		// entered instead. GitLab and Bitbucket appear as tabs once the person has linked them. These
-		// are PRESENCE assertions and nothing clicks the install: it navigates off-origin to GitHub.
+		// Repositories are listed only through the org's Alethia GitHub App installation (GIT-G3, D7), and
+		// the QA personas' orgs have none, so the inline list says why there is no list and offers the URL.
+		// Which reason depends on the instance: with an App configured it offers the install; without one
+		// (the gate's QA console) it says the instance has no App yet, and offers no install that could not
+		// work. GitLab and Bitbucket appear as tabs once the person has linked them. These are PRESENCE
+		// assertions and nothing clicks the install: it navigates off-origin to GitHub.
 		//
 		// The explicit timeouts cover the repository read still running when the tile is picked.
-		await expect(owner.page.getByText("Install the GitHub app to list your repositories")).toBeVisible({
-			timeout: 30_000,
-		});
-		await expect(owner.page.getByRole("button", { name: "Install the GitHub app" })).toBeVisible({
-			timeout: 30_000,
-		});
+		const install = owner.page.getByText("Install the GitHub app to list your repositories");
+		const noApp = owner.page.getByText("This instance has no GitHub app yet");
+		await expect(install.or(noApp)).toBeVisible({ timeout: 30_000 });
+		if (await install.isVisible()) {
+			await expect(owner.page.getByRole("button", { name: "Install the GitHub app" })).toBeVisible({
+				timeout: 30_000,
+			});
+		} else {
+			await expect(owner.page.getByRole("button", { name: "Install the GitHub app" })).toHaveCount(0);
+		}
 		await expect(owner.page.getByRole("button", { name: "Enter a URL" })).toBeVisible({ timeout: 30_000 });
 	});
 
