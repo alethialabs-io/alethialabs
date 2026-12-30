@@ -37,19 +37,22 @@ import type { EntitlementSwitches } from "./versions";
  * The switches a grant may change today. Each is a non-protected switch of {@link Entitlements} whose
  * every reader asks the resolver (`getEntitlements(actor)` on the resolved scope, or
  * `resolveEntitlements` through the enterprise seam):
- *   - teams        `canOrgCreateTeams` and the teams pages;
- *   - alerting     the alert actions, the CLI alert and channel routes, the alerts page, the overview,
- *                  and the delivery gate (lib/alerts/plan-gate.ts);
- *   - byoRunners   the runners page;
- *   - managedPools no reader outside the resolved entitlements.
+ *   - teams     `canOrgCreateTeams` and the teams pages;
+ *   - alerting  the alert actions, the CLI alert and channel routes, the alerts page, the overview,
+ *               and the delivery gate (lib/alerts/plan-gate.ts).
  *
- * NOT routed, with the reason:
+ * NOT routed, with the reason (a switch that does not switch is worse than none):
+ *   - `byoRunners`: the job claim admits a bring-your-own runner in SQL from the plan and its lapse
+ *     (programmables.sql, the claim and `lapse_wind_down`), so a switch-off would hide the runners
+ *     page while the organization's runners kept taking jobs;
+ *   - `managedPools`: nothing reads it at all (the warm pools are operator infrastructure), so a
+ *     grant on it would claim to change something it cannot;
  *   - `organizations`: inviting a member is decided from the billing row (`canOrgInvite`) and the
  *     member list compares the plan's name (lib/rpc/procedures/members.ts), so a grant would unlock
  *     the screens and not the invitation, and a switch-off would hide the screens and still admit one;
  *   - the protected switches (`PROTECTED_FEATURE_KEYS`): never, by rule.
  */
-export const LEDGER_SWITCH_KEYS = ["teams", "alerting", "byoRunners", "managedPools"] as const satisfies readonly Exclude<
+export const LEDGER_SWITCH_KEYS = ["teams", "alerting"] as const satisfies readonly Exclude<
   keyof EntitlementSwitches,
   ProtectedFeatureKey
 >[];
@@ -149,22 +152,16 @@ export function composeEntitlements(
 
   const teams = composeSwitch(baseline.teams, byKey.get("teams") ?? [], ignore);
   const alerting = composeSwitch(baseline.alerting, byKey.get("alerting") ?? [], ignore);
-  const byoRunners = composeSwitch(baseline.byoRunners, byKey.get("byoRunners") ?? [], ignore);
-  const managedPools = composeSwitch(baseline.managedPools, byKey.get("managedPools") ?? [], ignore);
 
   return {
     entitlements: {
       ...baseline,
       teams: teams.value,
       alerting: alerting.value,
-      byoRunners: byoRunners.value,
-      managedPools: managedPools.value,
     },
     sources: {
       teams: teams.source,
       alerting: alerting.source,
-      byoRunners: byoRunners.source,
-      managedPools: managedPools.source,
     },
     ignored,
   };

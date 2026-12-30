@@ -160,8 +160,8 @@ describe("the identity gate: no grant in force ⇒ exactly today's entitlements"
 });
 
 describe("the routed switches", () => {
-  it("are exactly teams, alerting, bring-your-own runners and managed pools", () => {
-    expect([...LEDGER_SWITCH_KEYS]).toEqual(["teams", "alerting", "byoRunners", "managedPools"]);
+  it("are exactly teams and alerting", () => {
+    expect([...LEDGER_SWITCH_KEYS]).toEqual(["teams", "alerting"]);
   });
 
   it("are registered, non-protected plan switches", () => {
@@ -172,9 +172,12 @@ describe("the routed switches", () => {
     }
   });
 
-  it("include no protected feature and not `organizations` (invites read the billing row)", () => {
+  it("include no protected feature, and none with a reader outside the resolver", () => {
     for (const key of PROTECTED_FEATURE_KEYS) expect(isLedgerSwitchKey(key)).toBe(false);
     expect(isLedgerSwitchKey("organizations")).toBe(false);
+    // The job claim admits bring-your-own runners in SQL from the plan; nothing reads managedPools.
+    expect(isLedgerSwitchKey("byoRunners")).toBe(false);
+    expect(isLedgerSwitchKey("managedPools")).toBe(false);
     expect(isLedgerSwitchKey("runner.includedMinutes")).toBe(false);
   });
 });
@@ -189,11 +192,11 @@ describe("composeEntitlements — grants", () => {
   });
 
   it("a contract grant and an experiment grant switch a feature on the same way", () => {
-    const contract = grant({ featureKey: "managedPools", effect: "enable", source: "contract" });
+    const contract = grant({ featureKey: "teams", effect: "enable", source: "contract" });
     const experiment = grant({ featureKey: "alerting", effect: "enable", source: "experiment" });
     const composed = composeEntitlements(COMMUNITY, [contract, experiment], NOW);
-    expect(composed.entitlements).toEqual({ ...COMMUNITY, managedPools: true, alerting: true });
-    expect(composed.sources.managedPools).toEqual({ source: "contract", grantId: contract.id });
+    expect(composed.entitlements).toEqual({ ...COMMUNITY, teams: true, alerting: true });
+    expect(composed.sources.teams).toEqual({ source: "contract", grantId: contract.id });
     expect(composed.sources.alerting).toEqual({ source: "experiment", grantId: experiment.id });
   });
 
@@ -222,15 +225,15 @@ describe("composeEntitlements — grants", () => {
   });
 
   it("a staff switch-off wins over an enable on the same feature, whatever the order", () => {
-    const on = grant({ id: "on", featureKey: "byoRunners", effect: "enable", source: "contract" });
-    const off = grant({ id: "off", featureKey: "byoRunners", effect: "disable", source: "staff" });
+    const on = grant({ id: "on", featureKey: "teams", effect: "enable", source: "contract" });
+    const off = grant({ id: "off", featureKey: "teams", effect: "disable", source: "staff" });
     for (const order of [
       [on, off],
       [off, on],
     ]) {
       const composed = composeEntitlements(COMMUNITY, order, NOW);
-      expect(composed.entitlements.byoRunners).toBe(false);
-      expect(composed.sources.byoRunners).toEqual({ source: "staff", grantId: "off" });
+      expect(composed.entitlements.teams).toBe(false);
+      expect(composed.sources.teams).toEqual({ source: "staff", grantId: "off" });
       expect(composed.ignored).toEqual([{ grantId: "on", reason: "no_change" }]);
     }
   });
