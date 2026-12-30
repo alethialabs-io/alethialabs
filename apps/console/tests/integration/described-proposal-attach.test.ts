@@ -122,7 +122,7 @@ describeIfDb("described proposals against Postgres: attach, replace, sweep, eras
 	it("attaches once, through the real UPDATE; a second attach changes nothing", async () => {
 		const stored = await storeDescribedProposal(as(ORG), DESCRIBED, USAGE);
 		const input = { project_id: project, proposal_id: stored.proposalId, identity_id: null, region: "eu-central-1" };
-		expect(await attachDescribedProposal(input)).toEqual({ ok: true, proposal_id: stored.proposalId });
+		expect(await attachDescribedProposal(input)).toEqual({ ok: true, proposal_id: stored.proposalId, placement: "placed" });
 		expect((await reread(stored.proposalId))?.project_id).toBe(project);
 		const other = await seedProject();
 		expect(await attachDescribedProposal({ ...input, project_id: other })).toEqual({ ok: false, reason: "not_found" });
