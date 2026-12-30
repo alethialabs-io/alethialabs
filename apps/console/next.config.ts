@@ -310,6 +310,8 @@ const nextConfig: NextConfig = withNextIntl({
 			{ source: "/.well-known/ai-catalog.json", destination: "/api/agent-discovery/ai-catalog" },
 			// OpenAI's domain verification: the token from OPENAI_APPS_CHALLENGE_TOKEN, else a 404.
 			{ source: "/.well-known/openai-apps-challenge", destination: "/api/agent-discovery/openai-apps-challenge" },
+			// The public receipt-signing keys `alethia verify receipt --file` reads.
+			{ source: "/.well-known/alethia-receipt-keys.json", destination: "/api/elench/receipt-keys" },
 		];
 		// Every OTHER root `.well-known` path: a JSON 404, not the `/{org}` wildcard's sign-in page with
 		// status 200. Directories probe this prefix and read a 200 as a

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
 	"github.com/alethialabs-io/alethialabs/packages/core/format"
@@ -24,7 +25,7 @@ var verifyReceiptSelector jobSelector
 
 var verifyReceiptCmd = &cobra.Command{
 	Use:   "receipt [job_id]",
-	Short: "Fetch a job's evidence receipt and check its signature",
+	Short: "Check the signature of a job's evidence receipt, or of a receipt file",
 	Long: `Pulls the signed evidence receipt from a PLAN or DEPLOY job and verifies it.
 
 The signature is checked against a key the control plane vouches for — the organization's own
@@ -36,18 +37,41 @@ Exit status is part of the contract: anything short of a signature verified agai
 key exits non-zero, so this can gate a pipeline. Use --allow-unsigned or --allow-untrusted to
 downgrade a specific failure to a warning.
 
+With --file, the receipt is read from a file (the console's "Download receipt", or this
+command's -o json output) and no sign-in is needed. With --key or --key-file as well, nothing is
+fetched at all. Without a key, the platform keys are fetched from the control plane's public
+document (` + "`/.well-known/alethia-receipt-keys.json`" + ` on the web origin), which a receipt signed
+by an organization's own key is not in: pin that key with --key-file.
+
 The id is optional. Without it, ` + "`--latest`" + ` takes the most recent PLAN or DEPLOY job —
 the two that carry a receipt — and a terminal gets a picker.`,
 	Args: verifyJobArgs,
 	Run: func(cmd *cobra.Command, args []string) {
-		token, err := getAuthToken()
-		if err != nil {
-			fail(err)
-		}
 		// The policy flags are resolved BEFORE the job is: a malformed --key is an error about
 		// the command line that does not depend on what the server holds, and making the operator
 		// answer a picker first only to be told their key does not parse is the wrong order.
 		opts, err := verifyOptsFrom(cmd)
+		if err != nil {
+			fail(err)
+		}
+		// --file needs no sign-in: the receipt is on disk, and the trusted key is either the one
+		// the operator pinned (no network at all) or the control plane's published platform key.
+		if path, _ := cmd.Flags().GetString("file"); path != "" {
+			if len(args) > 0 {
+				fail(clierr.New(clierr.CodeInvalidUsage, "pass a job id or --file, not both"))
+			}
+			sr, err := readReceiptFile(path)
+			if err != nil {
+				fail(err)
+			}
+			public := api.NewClient("")
+			if err := runVerifyReceiptFile(os.Stdout, outputFormat(cmd), path, sr,
+				platformKeysOnly(public.GetPublicReceiptKeys), public.PublicReceiptKeysURL(), opts); err != nil {
+				fail(err)
+			}
+			return
+		}
+		token, err := getAuthToken()
 		if err != nil {
 			fail(err)
 		}
@@ -395,6 +419,7 @@ func receiptRows(sr *verify.SignedReceipt, v signatureVerdict, outFmt string) []
 }
 
 func init() {
+	verifyReceiptCmd.Flags().String("file", "", "Verify the signed receipt in this file instead of fetching a job's (no sign-in)")
 	verifyReceiptCmd.Flags().String("key", "", "Verify against this base64(std) ed25519 public key instead of the control plane's trusted set")
 	verifyReceiptCmd.Flags().String("key-file", "", "Verify against the base64(std) ed25519 public key in this file")
 	verifyReceiptCmd.Flags().Bool("allow-unsigned", false, "Exit zero when the receipt carries no signature")

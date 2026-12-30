@@ -13,12 +13,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/authz/guard", () => ({ authorizeCli: vi.fn() }));
 vi.mock("@/lib/db", () => ({ withActorScope: vi.fn() }));
 vi.mock("@/lib/queries/signing", () => ({ getOrgSigningKeys: vi.fn() }));
-vi.mock("@/lib/evidence/platform-key", () => ({ platformSigningKey: vi.fn() }));
+vi.mock("@/lib/evidence/platform-key", () => ({ platformKeyEntries: vi.fn() }));
 
 import { GET } from "@/app/api/cli/signing-keys/route";
 import { authorizeCli } from "@/lib/authz/guard";
 import { withActorScope } from "@/lib/db";
-import { platformSigningKey } from "@/lib/evidence/platform-key";
+import { platformKeyEntries } from "@/lib/evidence/platform-key";
 import { getOrgSigningKeys } from "@/lib/queries/signing";
 
 const ORG_KEY = {
@@ -42,6 +42,17 @@ const PLATFORM = {
 	algorithm: "ed25519",
 };
 
+/** The platform key as platformKeyEntries() puts it on the wire. */
+const PLATFORM_ENTRY = {
+	key_id: PLATFORM.keyId,
+	public_key: PLATFORM.publicKey,
+	algorithm: PLATFORM.algorithm,
+	source: "platform" as const,
+	provider: null,
+	status: null,
+	active: true,
+};
+
 function req(): Request {
 	return new Request("https://console.local/api/cli/signing-keys");
 }
@@ -57,7 +68,7 @@ beforeEach(() => {
 		fn: (tx: unknown) => unknown,
 	) => fn({})) as never);
 	vi.mocked(getOrgSigningKeys).mockResolvedValue([ORG_KEY] as never);
-	vi.mocked(platformSigningKey).mockReturnValue(PLATFORM as never);
+	vi.mocked(platformKeyEntries).mockReturnValue([PLATFORM_ENTRY]);
 });
 
 describe("GET /api/cli/signing-keys", () => {
@@ -109,7 +120,7 @@ describe("GET /api/cli/signing-keys", () => {
 	// A deployment that signs nothing has no platform key to vouch for. Serving the org keys
 	// alone is the honest answer; inventing an entry would be worse.
 	it("omits the platform entry when no signing key is configured", async () => {
-		vi.mocked(platformSigningKey).mockReturnValue(null);
+		vi.mocked(platformKeyEntries).mockReturnValue([]);
 		const res = await GET(req());
 		const body = await res.json();
 
@@ -119,7 +130,7 @@ describe("GET /api/cli/signing-keys", () => {
 
 	it("serves an empty list for an org with no keys and no platform key", async () => {
 		vi.mocked(getOrgSigningKeys).mockResolvedValue([] as never);
-		vi.mocked(platformSigningKey).mockReturnValue(null);
+		vi.mocked(platformKeyEntries).mockReturnValue([]);
 		const res = await GET(req());
 
 		expect(res.status).toBe(200);
