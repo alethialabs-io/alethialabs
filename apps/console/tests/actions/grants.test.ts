@@ -350,29 +350,99 @@ describe("a user with NO member row gets no allow grant (#5472)", () => {
 	});
 });
 
-describe("requireAccessAdmin gate", () => {
-	it("assignGrant rejects an actor without the customRoles entitlement", async () => {
-		vi.mocked(authorize).mockResolvedValue({
-			orgId: "org-1",
-			userId: "user-1",
-			entitlements: undefined,
-		} as never);
+describe("requireAccessAdmin gate — only a write that WIDENS access needs customRoles", () => {
+	/** An actor with `manage_members` (the mocked PDP passes) in an org WITHOUT the feature. */
+	const UNENTITLED = { credential: "session", orgId: "org-1", userId: "user-1", entitlements: { customRoles: false } };
+
+	/** A stored ALLOW grant of the addressed org, as revokeGrant selects it. */
+	const ALLOW_ROW = {
+		id: G1,
+		org_id: "org-1",
+		principal_type: "user",
+		principal_id: "u-1",
+		effect: "allow",
+		role_id: null,
+		permission_key: "project:deploy",
+		resource_type: "project",
+		resource_id: "p-1",
+	};
+
+	it("assignGrant refuses an ALLOW grant without the entitlement, with the upsell, and never inserts", async () => {
+		const { insertSpy } = mockDb();
+		vi.mocked(authorize).mockResolvedValue({ orgId: "org-1", userId: "user-1", entitlements: undefined } as never);
 		expect(refusal(await assignGrant({
 				principalType: "user",
 				principalId: "u-9",
 				effect: "allow",
 				permissionKey: "project:view",
 				resourceType: "project",
-			}))?.kind).toBe("entitlement");
+				resourceId: "p-1",
+			}))).toEqual({ kind: "entitlement", message: "Access management requires an Enterprise license." });
+		expect(insertSpy).not.toHaveBeenCalled();
+		expect(syncScopedGrant).not.toHaveBeenCalled();
 	});
 
-	it("revokeGrant rejects an actor without the customRoles entitlement", async () => {
-		vi.mocked(authorize).mockResolvedValue({
-			orgId: "org-1",
-			userId: "user-1",
-			entitlements: { customRoles: false },
-		} as never);
-		expect(refusal(await revokeGrant({ id: G1 }))?.kind).toBe("entitlement");
+	it("assignGrant refuses an ALLOW grant of a role (assigning a custom role) without the entitlement", async () => {
+		const { insertSpy } = mockDb();
+		vi.mocked(authorize).mockResolvedValue(UNENTITLED as never);
+		expect(refusal(await assignGrant({
+				principalType: "user",
+				principalId: "u-9",
+				effect: "allow",
+				roleId: "00000000-0000-4000-8000-00000000c0de",
+				resourceType: "org",
+			}))?.kind).toBe("entitlement");
+		expect(insertSpy).not.toHaveBeenCalled();
+	});
+
+	it("assignGrant stores a DENY grant without the entitlement: a deny only narrows access", async () => {
+		const { insertSpy, valuesSpy } = mockDb();
+		vi.mocked(authorize).mockResolvedValue(UNENTITLED as never);
+		expect(await assignGrant({
+				principalType: "user",
+				principalId: "u-9",
+				effect: "deny",
+				permissionKey: "project:deploy",
+				resourceType: "project",
+				resourceId: "p-1",
+			})).toEqual({ ok: true, data: { assigned: true } });
+		expect(insertSpy).toHaveBeenCalledTimes(1);
+		expect(valuesSpy).toHaveBeenCalledWith(expect.objectContaining({ org_id: "org-1", effect: "deny" }));
+		expect(syncScopedGrant).toHaveBeenCalledWith(expect.objectContaining({ effect: "deny" }));
+	});
+
+	it("revokeGrant deletes the grant and removes its tuple without the entitlement: a revoke only narrows access", async () => {
+		const { deleteSpy } = mockDb([ALLOW_ROW]);
+		vi.mocked(authorize).mockResolvedValue(UNENTITLED as never);
+		expect(await revokeGrant({ id: G1 })).toEqual({ ok: true, data: { id: G1 } });
+		expect(deleteSpy).toHaveBeenCalledTimes(1);
+		expect(removeScopedGrant).toHaveBeenCalledWith(
+			expect.objectContaining({ orgId: "org-1", effect: "allow", permissionKey: "project:deploy" }),
+		);
+		expect(recordActivity).toHaveBeenCalledWith(UNENTITLED, "revoke", { type: "grant" });
+	});
+
+	it("revokeGrant without the entitlement is still a no-op for another org's grant (the select is on the actor's org)", async () => {
+		const { deleteSpy } = mockDb([]);
+		vi.mocked(authorize).mockResolvedValue(UNENTITLED as never);
+		expect(await revokeGrant({ id: G2 })).toEqual({ ok: true, data: { id: G2 } });
+		expect(deleteSpy).not.toHaveBeenCalled();
+		expect(removeScopedGrant).not.toHaveBeenCalled();
+	});
+
+	it("revokeGrant and a deny assignGrant still answer forbidden to a member without manage_members", async () => {
+		const { deleteSpy, insertSpy } = mockDb([ALLOW_ROW]);
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("manage_members", { type: "member" }, "no_grant"));
+		expect(refusal(await revokeGrant({ id: G1 }))?.kind).toBe("forbidden");
+		expect(refusal(await assignGrant({
+				principalType: "user",
+				principalId: "u-9",
+				effect: "deny",
+				permissionKey: "project:deploy",
+				resourceType: "org",
+			}))?.kind).toBe("forbidden");
+		expect(deleteSpy).not.toHaveBeenCalled();
+		expect(insertSpy).not.toHaveBeenCalled();
 	});
 });
 

@@ -496,14 +496,19 @@ export async function listRoles(search?: string): Promise<RoleRow[]> {
  * scope/role/effect facets over the unfiltered grants of the same scope. `projectId` selects the
  * universe (the project-scoped Access surface), matched inside the addressed org. Each row carries
  * the read's `asOf`. Enumerating grants requires `member:view`, ENFORCED (a denial is recorded) —
- * mirroring the CLI `GET /api/cli/grants` gate.
+ * mirroring the CLI `GET /api/cli/grants` gate. An org without the `customRoles` feature is not
+ * shown its membership grants here (they are its Members page).
  */
 export async function readGrantsPage(
 	filters: FiltersOf<typeof grantsFilterFields>,
 	request?: KeysetPageRequest,
 ): Promise<AccessGrantsPage> {
 	const actor = await authorize("view", { type: "member" });
-	return queryAccessGrantsPage(actor.orgId, filters, request);
+	// Without `customRoles` the Access list holds only the grants the org can revoke but no longer
+	// add; its members' role grants are the Members page's (lib/queries/access-grants.ts).
+	return queryAccessGrantsPage(actor.orgId, filters, request, {
+		membership: getEntitlements(actor).customRoles,
+	});
 }
 
 /**

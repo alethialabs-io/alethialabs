@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import "server-only";
-import { and, eq, ilike, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { and, eq, ilike, inArray, isNotNull, isNull, ne, notInArray, or, type SQL } from "drizzle-orm";
 import type { AccessGrantRow } from "@/app/server/actions/grants";
-import { roleDisplayName } from "@/lib/authz/registry";
+import { BUILTIN_ROLE_IDS, roleDisplayName } from "@/lib/authz/registry";
 import { getServiceDb } from "@/lib/db";
 import { likeTerm } from "@/lib/db/like";
 import {
@@ -144,6 +144,27 @@ function rolePredicate(values: string[]): SQL | undefined {
 	);
 }
 
+/** Which grants a page's universe holds, beyond the org (and the project) it is scoped to. */
+export interface AccessGrantUniverse {
+	/**
+	 * Whether the universe includes MEMBERSHIP grants — a user's org-wide allow of a built-in role,
+	 * the grant the member lifecycle writes for their member role (`ensureMemberGrant`). An org
+	 * without the `customRoles` feature lists only the other grants: the ones it can still revoke
+	 * but no longer add, while member roles stay the Members page's.
+	 */
+	membership: boolean;
+}
+
+/** Every grant that is NOT a membership grant (see {@link AccessGrantUniverse}). Null-safe. */
+const NOT_MEMBERSHIP: SQL | undefined = or(
+	ne(grants.principal_type, "user"),
+	ne(grants.resource_type, "org"),
+	isNotNull(grants.resource_id),
+	ne(grants.effect, "allow"),
+	isNull(grants.role_id),
+	notInArray(grants.role_id, Object.values(BUILTIN_ROLE_IDS)),
+);
+
 /**
  * One page of the org's access grants for `query`, newest first — rows filtered in SQL, plus (on the
  * first page only) facet counts over the UNFILTERED grants of the same scope (org, or one project
@@ -155,6 +176,7 @@ export async function queryAccessGrantsPage(
 	orgId: string,
 	query: AccessGrantQuery = {},
 	request: KeysetPageRequest = { limit: KEYSET_DEFAULT_LIMIT },
+	universe: AccessGrantUniverse = { membership: true },
 ): Promise<AccessGrantsPage> {
 	const db = getServiceDb();
 	const asOf = new Date().toISOString();
@@ -170,6 +192,7 @@ export async function queryAccessGrantsPage(
 		eq(grants.org_id, orgId),
 		query.projectId ? eq(grants.resource_type, "project") : undefined,
 		query.projectId ? eq(grants.resource_id, query.projectId) : undefined,
+		universe.membership ? undefined : NOT_MEMBERSHIP,
 	].filter((c) => c !== undefined);
 
 	// "organization" is a CONSTANT the Scope column renders for an org-wide grant, not a

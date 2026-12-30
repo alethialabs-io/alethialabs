@@ -13,12 +13,14 @@
 // The actor is injected via the real actor-context seam (runWithActor), the same seam the MCP route
 // uses, so the actions run unchanged under the test identity. Unique ids per run; cleaned up.
 //
-// The writes are performed by the ee/ custom roles port (#8027), which decides the `customRoles`
-// entitlement itself, from the org's billing record. So the org is seeded on an active Enterprise
-// plan, and the suite runs in both editions CI gives it: in the enterprise edition the real port
-// writes; in the community edition there is no port, and every action a `manage_members` holder
-// takes answers the upsell with the role unchanged. The PDP's denials come first, so they read the
-// same in both.
+// Creating a role and a rewrite that adds a permission or renames it are performed by the ee/
+// custom roles port (#8027), which decides the `customRoles` entitlement itself, from the org's
+// billing record. So the org is seeded on an active Enterprise plan, and the suite runs in both
+// editions CI gives it: in the enterprise edition the real port writes; in the community edition
+// there is no port, and each of those writes answers the upsell with the role unchanged. Deleting a
+// role only narrows access and is core's in both (lib/authz/custom-role-store.ts; the org without
+// the feature is tests/integration/access-narrowing-without-feature.test.ts). The PDP's denials come
+// first, so they read the same in both.
 
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
@@ -282,9 +284,9 @@ describeIfDb("custom-role server actions — real PDP gate (P1 escalation fix)",
 		);
 	});
 
-	it("ALLOWS an owner to delete a role", async () => {
-		expect(await runWithActor(actorFor(OWNER), () => deleteRole({ id: customRoleId }))).toMatchObject(allowedOutcome());
-		expect(await roleExists(customRoleId)).toBe(!authoringInstalled());
+	it("ALLOWS an owner to delete a role, in either edition: a delete only narrows access and is core's", async () => {
+		expect(await runWithActor(actorFor(OWNER), () => deleteRole({ id: customRoleId }))).toMatchObject({ ok: true });
+		expect(await roleExists(customRoleId)).toBe(false);
 	});
 
 	it("answers not-found for a role of another org, and leaves it alone", async () => {
@@ -296,9 +298,8 @@ describeIfDb("custom-role server actions — real PDP gate (P1 escalation fix)",
 			const result = await runWithActor(actorFor(OWNER), () =>
 				updateRole({ id: elsewhere, name: "Taken", permissionKeys: ["org:view"] }),
 			);
-			expect(result).toMatchObject(
-				authoringInstalled() ? { ok: false, error: { kind: "not-found" } } : allowedOutcome(),
-			);
+			// Core looks the role up before classifying the rewrite, so this is not-found in either edition.
+			expect(result).toMatchObject({ ok: false, error: { kind: "not-found" } });
 			await runWithActor(actorFor(OWNER), () => deleteRole({ id: elsewhere }));
 			const rows = await getServiceDb().select({ name: role.name }).from(role).where(eq(role.id, elsewhere));
 			expect(rows).toEqual([{ name: "Not this org's" }]);

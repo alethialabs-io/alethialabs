@@ -4,7 +4,7 @@
 import { and, eq } from "drizzle-orm";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { authorizeCli } from "@/lib/authz/guard";
-import { getEntitlements } from "@/lib/authz/entitlements";
+import { accessWriteLacksFeature } from "@/lib/authz/access-write";
 import { recordActivity } from "@/lib/authz/activity";
 import { grantScopeFromRow } from "@/lib/authz/fga-tuples";
 import { getTupleSync } from "@/lib/authz/tuple-sync";
@@ -17,7 +17,9 @@ import { log } from "@/lib/observability/log";
 import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Revokes an access grant (mirrors the revokeGrant action) and removes its PDP
- * tuples. Gated on `manage_members` of `member` + customRoles. */
+ * tuples. Gated on `manage_members` of `member`. A revoke only narrows access, so it does not need
+ * the `customRoles` plan feature (lib/authz/access-write.ts, the rule the action applies too): an
+ * org that no longer has the feature can still remove the grants it made while it did. */
 async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
@@ -27,7 +29,7 @@ async function handleDelete(
 	const { actor } = auth;
 	const { id } = await params;
 
-	if (!getEntitlements(actor).customRoles) {
+	if (accessWriteLacksFeature(actor, { kind: "grant.revoke" })) {
 		return NextResponse.json(
 			{ error: "Access management requires an Enterprise license." },
 			{ status: 402 },

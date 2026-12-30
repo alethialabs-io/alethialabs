@@ -336,10 +336,11 @@ export interface EnterpriseModule
    */
   agentPolicy?: EnterpriseAgentPolicy;
   /**
-   * The custom roles port: creating, rewriting and deleting an organization's custom roles, each
-   * operation deciding the `customRoles` entitlement inside the module. Community (absent) = no
-   * custom role can be authored. Evaluating a role is not part of it: the PDP reads every role,
-   * custom or built in, in every edition.
+   * The custom roles port: creating and rewriting an organization's custom roles, each operation
+   * deciding the `customRoles` entitlement inside the module. Community (absent) = no custom role
+   * can be authored. Evaluating a role is not part of it: the PDP reads every role, custom or built
+   * in, in every edition. Neither is narrowing one — deleting it, or removing permissions from it —
+   * which core does on any plan (lib/authz/custom-role-store.ts).
    */
   customRoles?: CustomRolesPort;
   /**

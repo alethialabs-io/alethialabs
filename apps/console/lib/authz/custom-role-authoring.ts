@@ -1,16 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The one authoring path for an organization's custom roles. The console action
+// The one write path for an organization's custom roles. The console action
 // (app/server/actions/roles.ts) and the CLI routes (app/api/cli/roles/**) both call it, so a role
 // written from either surface goes through the same steps:
 //
-//   1. the `customRoles` entitlement (defence in depth: the port decides it again inside ee/), and
-//      the ee/ custom roles port that performs the write, reached through `getCustomRolesPort`;
-//   2. the permission registry the keys are filtered to, and the privilege ceiling, enforced here
-//      before the port is called and handed to the port as well;
-//   3. the port call;
-//   4. the tuple resync (on a rewrite), and the alert and Activity records.
+//   1. the classification of the write (lib/authz/access-write.ts): authoring a role, or a rewrite
+//      that adds a permission or renames it, WIDENS access; a rewrite that only removes permissions,
+//      and deleting a role, NARROW it;
+//   2. for a widening write, the `customRoles` entitlement (defence in depth: the port decides it
+//      again inside ee/) and the ee/ custom roles port that performs it, reached through
+//      `getCustomRolesPort`; a narrowing write needs neither and is performed by core
+//      (lib/authz/custom-role-store.ts), so it works on any plan and with no ee/ loaded;
+//   3. the permission registry the keys are filtered to, and the privilege ceiling, enforced here
+//      before any write and handed to the port as well;
+//   4. the tuple resync (on a rewrite) or removal (on a delete), and the alert and Activity records.
 //
 // The `manage_members` PDP check is NOT here: each surface makes it with its own guard
 // (`authorizeQuiet` for the action, `authorizeCli` for the routes) and passes the resolved actor in.
@@ -29,8 +33,9 @@ import type {
 import { ActionRefusal } from "@/lib/actions/result";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { recordActivity } from "@/lib/authz/activity";
+import { accessWriteDirection, assertAccessWriteEntitled } from "@/lib/authz/access-write";
 import { actorHoldsAllKeys } from "@/lib/authz/ceiling";
-import { getEntitlements } from "@/lib/authz/entitlements";
+import { deleteCustomRole, readCustomRole, removeCustomRolePermissions } from "@/lib/authz/custom-role-store";
 import { PERMISSIONS } from "@/lib/authz/registry";
 import { getTupleSync } from "@/lib/authz/tuple-sync";
 import type { Actor } from "@/lib/authz/types";
@@ -57,14 +62,15 @@ export interface CustomRoleFields {
 	permissionKeys: readonly string[];
 }
 
+/** The refusal for a rewrite of a role the organization has no custom copy of. */
+const ROLE_NOT_FOUND = "Role not found.";
+
 /**
- * The port for `actor`'s writes, once the org holds the `customRoles` entitlement. With no ee/
- * loaded there is no port, and the answer is the same `entitlement` refusal as an unentitled org.
+ * The port for `actor`'s widening writes, once the org holds the `customRoles` entitlement. With no
+ * ee/ loaded there is no port, and the answer is the same `entitlement` refusal as an unentitled org.
  */
 function portFor(actor: Actor): CustomRolesPort {
-	if (!getEntitlements(actor).customRoles) {
-		throw new ActionRefusal("entitlement", CUSTOM_ROLES_UPSELL, "customRoles");
-	}
+	assertAccessWriteEntitled(actor, { kind: "role.create" }, CUSTOM_ROLES_UPSELL);
 	const port = getCustomRolesPort();
 	if (!port) throw new ActionRefusal("entitlement", CUSTOM_ROLES_UPSELL, "customRoles");
 	return port;
@@ -137,36 +143,59 @@ export async function authorCustomRole(actor: Actor, fields: CustomRoleFields): 
 	return created;
 }
 
-/** Rewrites one of `actor`'s org's custom roles (name, description, whole key set). */
+/**
+ * Rewrites one of `actor`'s org's custom roles (name, description, whole key set). A rewrite that
+ * only removes permissions narrows access: core performs it on any plan. Anything else — a key the
+ * role does not hold, a new name or description — is authoring and goes through the port, which
+ * needs the `customRoles` entitlement. Either way the editor's privilege ceiling applies to the keys
+ * the role keeps.
+ */
 export async function rewriteCustomRole(
 	actor: Actor,
 	roleId: string,
 	fields: CustomRoleFields,
 ): Promise<StoredCustomRole> {
-	const port = portFor(actor);
-	// A role is a MUTABLE bundle, so the ceiling applies to a rewrite exactly as to authoring.
-	// Checked in core before the role is looked up; the port checks it again, then answers
-	// not-found for anything but one of this org's roles that is not built in.
-	await enforceCeiling(actor, fields.permissionKeys, EDITOR_CEILING_REASON);
-	const updated = unwrap(
-		await port.update(
-			{
-				organizationId: actor.orgId,
-				roleId,
-				name: fields.name,
-				description: fields.description,
-				permissionKeys: fields.permissionKeys,
-			},
-			portContext(actor, EDITOR_CEILING_REASON),
-		),
-	);
+	const stored = await readCustomRole(actor.orgId, roleId);
+	if (!stored) throw new ActionRefusal("not-found", ROLE_NOT_FOUND);
+	const keys = sanitize(fields.permissionKeys);
+	const direction = accessWriteDirection({
+		kind: "role.update",
+		stored,
+		next: { name: fields.name, description: fields.description, permissionKeys: keys },
+	});
+	let updated: StoredCustomRole;
+	if (direction === "narrow") {
+		// The ceiling still holds: a role keeps no key its editor could not have given it.
+		await enforceCeiling(actor, keys, EDITOR_CEILING_REASON);
+		await removeCustomRolePermissions(actor.orgId, roleId, keys);
+		updated = { id: roleId, name: stored.name, description: stored.description, permissionKeys: keys };
+	} else {
+		const port = portFor(actor);
+		// A role is a MUTABLE bundle, so the ceiling applies to a rewrite exactly as to authoring.
+		// Checked in core before the port is called; the port checks it again, then answers not-found
+		// for anything but one of this org's roles that is not built in.
+		await enforceCeiling(actor, fields.permissionKeys, EDITOR_CEILING_REASON);
+		updated = unwrap(
+			await port.update(
+				{
+					organizationId: actor.orgId,
+					roleId,
+					name: fields.name,
+					// Left out (the CLI sends none), the description stays as it is rather than cleared.
+					description: fields.description ?? stored.description ?? undefined,
+					permissionKeys: fields.permissionKeys,
+				},
+				portContext(actor, EDITOR_CEILING_REASON),
+			),
+		);
+	}
 	// Re-expand every grant on this role so its tuples reflect the new permissions.
 	void getTupleSync()
 		.resyncRole(roleId)
 		.catch((err: unknown) => log.error("[authz] role resync failed", { err, role_id: roleId }));
 
 	emitAlertEventSafe(actor.orgId, "authz.role.edit", {
-		title: `Role permissions changed: ${fields.name}`,
+		title: `Role permissions changed: ${updated.name}`,
 		severity: "warning",
 		actor_id: actor.userId,
 		action: "edit",
@@ -178,13 +207,14 @@ export async function rewriteCustomRole(
 }
 
 /**
- * Deletes one of `actor`'s org's custom roles. Grants referencing the role cascade-delete (FK);
- * their tuples reconcile on the next backfill. The port deletes only this org's roles that are not
- * built in, and answers a null name when there was no such role.
+ * Deletes one of `actor`'s org's custom roles. Deleting a role only narrows access, so core performs
+ * it on any plan (lib/authz/custom-role-store.ts): only this org's roles that are not built in are
+ * deleted, the grants assigning the role cascade (FK) and their tuples are removed, and a null name
+ * answers that there was no such role.
  */
 export async function removeCustomRole(actor: Actor, roleId: string): Promise<{ name: string | null }> {
-	const port = portFor(actor);
-	const gone = unwrap(await port.delete({ organizationId: actor.orgId, roleId }));
+	assertAccessWriteEntitled(actor, { kind: "role.delete" }, CUSTOM_ROLES_UPSELL);
+	const gone = await deleteCustomRole(actor.orgId, roleId);
 	emitAlertEventSafe(actor.orgId, "authz.role.delete", {
 		title: "Role deleted",
 		severity: "warning",

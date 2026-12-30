@@ -5,7 +5,7 @@ import { desc, eq } from "drizzle-orm";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getPdp } from "@/lib/authz";
 import { authorizeCli } from "@/lib/authz/guard";
-import { getEntitlements } from "@/lib/authz/entitlements";
+import { accessWriteLacksFeature } from "@/lib/authz/access-write";
 import { recordActivity } from "@/lib/authz/activity";
 import {
 	isPermissionKey,
@@ -127,8 +127,8 @@ export async function GET(req: Request) {
 }
 
 /** Assigns an access grant (mirrors the assignGrant action) and syncs its PDP
- * tuples. Access management is an Enterprise capability — gated on customRoles.
- * Gated on `manage_members` of `member`. An allow grant to a user whose member row
+ * tuples. Gated on `manage_members` of `member`; an ALLOW grant also needs the `customRoles` plan
+ * feature (402 without it), a deny grant does not. An allow grant to a user whose member row
  * in the org is not active is refused, and so is a role, team principal or scoped resource that is
  * not this org's (400, with the `GrantBindingReason` as `reason`). */
 async function handlePost(req: Request) {
@@ -136,18 +136,20 @@ async function handlePost(req: Request) {
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
 
-	if (!getEntitlements(actor).customRoles) {
-		return NextResponse.json(
-			{ error: "Access management requires an Enterprise license." },
-			{ status: 402 },
-		);
-	}
-
 	const parsed = createGrantBody.safeParse(await req.json().catch(() => null));
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
 	}
 	const input = parsed.data;
+
+	// An allow grant widens access and needs the `customRoles` feature; a deny grant only narrows it
+	// and does not (lib/authz/access-write.ts, the rule the assignGrant action applies too).
+	if (accessWriteLacksFeature(actor, { kind: "grant.create", effect: input.effect })) {
+		return NextResponse.json(
+			{ error: "Access management requires an Enterprise license." },
+			{ status: 402 },
+		);
+	}
 
 	const hasRole = Boolean(input.role_id);
 	const hasPerm = Boolean(input.permission_key);

@@ -90,7 +90,6 @@ function deps(opts: { entitled: string[]; roleExists?: boolean }) {
         const text = rendered.sql;
         if (text.startsWith("insert into role ")) return [{ id: NEW_ROLE, name: rendered.params[1], description: rendered.params[2] }];
         if (text.startsWith("select id from role")) return roleExists ? [{ id: ROLE }] : [];
-        if (text.startsWith("delete from role ")) return roleExists ? [{ name: "Auditors" }] : [];
         return [];
       },
     },
@@ -122,7 +121,6 @@ const CASES: { readonly [K in CustomRolesPortOperation]: Call } = {
     port.create({ organizationId: orgId, name: "Eng", permissionKeys: ["org:view"] }, ctx),
   update: (port, ctx, orgId) =>
     port.update({ organizationId: orgId, roleId: ROLE, name: "Eng", permissionKeys: ["org:view"] }, ctx),
-  delete: (port, _ctx, orgId) => port.delete({ organizationId: orgId, roleId: ROLE }),
 };
 
 describe("the custom roles port's operations", () => {
@@ -282,25 +280,6 @@ describe("update", () => {
       "update role",
       "delete from",
     ]);
-  });
-});
-
-describe("delete", () => {
-  it("deletes only the organization's role that is not built in, and answers its name", async () => {
-    const { deps: d, statements } = deps({ entitled: [ORG] });
-    const result = await customRolesPort(d).delete({ organizationId: ORG, roleId: ROLE });
-    expect(result).toEqual({ ok: true, value: { name: "Auditors" } });
-    expect(statements).toEqual([
-      {
-        sql: "delete from role where id = $1 and organization_id = $2 and is_builtin = false returning name",
-        params: [ROLE, ORG],
-      },
-    ]);
-  });
-
-  it("answers a null name when nothing was deleted", async () => {
-    const { deps: d } = deps({ entitled: [ORG], roleExists: false });
-    expect(await customRolesPort(d).delete({ organizationId: ORG, roleId: ROLE })).toEqual({ ok: true, value: { name: null } });
   });
 });
 

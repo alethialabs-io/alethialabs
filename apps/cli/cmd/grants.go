@@ -20,8 +20,9 @@ var grantsCmd = &cobra.Command{
 	Short:   "Manage access grants",
 	Long: `A grant binds a principal (a user or a team) to a role OR a single permission
 on a resource, as an allow or an explicit deny (deny wins). Omit a resource for an
-org-wide grant. List, add, and remove the active organization's grants. Managing
-access requires an Enterprise license.`,
+org-wide grant. List, add, and remove the active organization's grants. Adding an
+allow grant requires an Enterprise license; removing a grant and adding a deny work on
+any plan.`,
 }
 
 var grantsListCmd = &cobra.Command{
@@ -102,7 +103,7 @@ var grantsAddCmd = &cobra.Command{
 	Short: "Assign an access grant",
 	Long: `Assign an access grant. Bind a principal to EXACTLY one of a role (--role) or
 a single permission (--permission), with an allow or deny effect. Omit --resource for
-an org-wide grant. Requires an Enterprise license.
+an org-wide grant. An allow grant requires an Enterprise license; a deny works on any plan.
 
 --principal takes an email (or a team name) as readily as an id, and --role takes a role
 name; both are looked up against the active org. With no --principal on a terminal, the

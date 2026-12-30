@@ -42,12 +42,21 @@ vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/authz/tuple-sync", () => ({ getTupleSync: vi.fn() }));
 vi.mock("@/lib/enterprise", () => ({ getCustomRolesPort: () => enterprise.port }));
+// The stored role a rewrite is classified against, and core's narrowing writes — deleting a role,
+// removing permissions from one (lib/authz/custom-role-store.ts). Their SQL runs against a real
+// database in tests/integration/roles-authz.test.ts.
+vi.mock("@/lib/authz/custom-role-store", () => ({
+	deleteCustomRole: vi.fn(),
+	readCustomRole: vi.fn(),
+	removeCustomRolePermissions: vi.fn(),
+}));
 
 import { createRole, deleteRole, updateRole } from "@/app/server/actions/roles";
 import { listCustomRoles } from "@/lib/rpc/procedures/members";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { recordActivity } from "@/lib/authz/activity";
 import { actorHoldsAllKeys } from "@/lib/authz/ceiling";
+import { deleteCustomRole, readCustomRole, removeCustomRolePermissions } from "@/lib/authz/custom-role-store";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { PERMISSIONS } from "@/lib/authz/registry";
 import { getTupleSync } from "@/lib/authz/tuple-sync";
@@ -125,8 +134,10 @@ function enterpriseActor() {
 interface PortCalls {
 	create: { input: CustomRoleCreateInput; ctx: CustomRolesPortContext }[];
 	update: { input: CustomRoleCreateInput & { roleId: string }; ctx: CustomRolesPortContext }[];
-	delete: { organizationId: string; roleId: string }[];
 }
+
+/** The role as stored before each rewrite: what the classifier compares the request with. */
+const STORED = { name: "Before", description: null, permissionKeys: ["org:view", "project:create"] };
 
 /** The role the stand-in answers for `input`: the keys the registry knows, through the ceiling. */
 async function stored(
@@ -144,10 +155,10 @@ async function stored(
 
 /**
  * A stand-in for the entitled ee/ port. It filters keys through the context and calls its ceiling as
- * the real port does, records every call, and answers `deletedName` from a delete.
+ * the real port does, and records every call.
  */
-function standInPort(opts: { deletedName?: string | null } = {}): PortCalls {
-	const calls: PortCalls = { create: [], update: [], delete: [] };
+function standInPort(): PortCalls {
+	const calls: PortCalls = { create: [], update: [] };
 	enterprise.port = {
 		create: async (input, ctx) => {
 			calls.create.push({ input, ctx });
@@ -156,10 +167,6 @@ function standInPort(opts: { deletedName?: string | null } = {}): PortCalls {
 		update: async (input, ctx) => {
 			calls.update.push({ input, ctx });
 			return stored(input.roleId, input, ctx);
-		},
-		delete: async (input) => {
-			calls.delete.push(input);
-			return { ok: true, value: { name: opts.deletedName === undefined ? "Auditors" : opts.deletedName } };
 		},
 	};
 	return calls;
@@ -171,13 +178,14 @@ function refusingPort(reason: "not-entitled" | "not-found", message: string): vo
 	enterprise.port = {
 		create: async () => refused,
 		update: async () => refused,
-		delete: async () => refused,
 	};
 }
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(actorHoldsAllKeys).mockResolvedValue(true);
+	vi.mocked(readCustomRole).mockResolvedValue(STORED);
+	vi.mocked(deleteCustomRole).mockResolvedValue({ name: "Auditors" });
 	standInPort();
 	vi.mocked(getTupleSync).mockReturnValue({
 		resyncRole: vi.fn(() => Promise.resolve()),
@@ -209,11 +217,19 @@ describe("PDP gate (authorizeQuiet) — a member without manage_members is block
 		expect(calls.update).toHaveLength(0);
 	});
 
-	it("deleteRole answers forbidden and never reaches the port", async () => {
-		const calls = standInPort();
+	it("deleteRole answers forbidden and deletes nothing", async () => {
 		deny();
 		expect(await deleteRole({ id: R1 })).toMatchObject({ ok: false, error: { kind: "forbidden" } });
-		expect(calls.delete).toHaveLength(0);
+		expect(deleteCustomRole).not.toHaveBeenCalled();
+	});
+
+	it("updateRole answers forbidden for a narrowing rewrite too, and removes nothing", async () => {
+		deny();
+		expect(await updateRole({ id: R1, name: "Before", permissionKeys: ["org:view"] })).toMatchObject({
+			ok: false,
+			error: { kind: "forbidden" },
+		});
+		expect(removeCustomRolePermissions).not.toHaveBeenCalled();
 	});
 });
 
@@ -262,7 +278,6 @@ describe("the port the actions write through", () => {
 	it.each([
 		["createRole", () => createRole({ name: "Eng", permissionKeys: ["org:view"] })],
 		["updateRole", () => updateRole({ id: R1, name: "Eng", permissionKeys: ["org:view"] })],
-		["deleteRole", () => deleteRole({ id: R1 })],
 	] as const)("%s answers the upsell, and emits nothing, when no enterprise module provides the port", async (_name, call) => {
 		enterpriseActor();
 		enterprise.port = null;
@@ -277,7 +292,6 @@ describe("the port the actions write through", () => {
 	it.each([
 		["createRole", () => createRole({ name: "Eng", permissionKeys: ["org:view"] })],
 		["updateRole", () => updateRole({ id: R1, name: "Eng", permissionKeys: ["org:view"] })],
-		["deleteRole", () => deleteRole({ id: R1 })],
 	] as const)("%s answers the port's own entitlement refusal, and emits nothing", async (_name, call) => {
 		enterpriseActor();
 		refusingPort("not-entitled", "Custom roles require an Enterprise license.");
@@ -296,14 +310,15 @@ describe("the port the actions write through", () => {
 		await createRole({ name: "Eng", permissionKeys: ["org:view"] });
 		await updateRole({ id: R1, name: "Eng", permissionKeys: ["org:view"] });
 		await deleteRole({ id: R1 });
-		expect(calls).toEqual({ create: [], update: [], delete: [] });
+		await updateRole({ id: R1, name: "Before", permissionKeys: ["org:view"] });
+		expect(calls).toEqual({ create: [], update: [] });
 	});
 });
 
 describe("the privilege ceiling is core's, whatever the port does", () => {
 	/** A port that accepts every write and never calls the ceiling it is handed. */
 	function carelessPort(): PortCalls {
-		const calls: PortCalls = { create: [], update: [], delete: [] };
+		const calls: PortCalls = { create: [], update: [] };
 		const value: StoredCustomRole = { id: R1, name: "Escalate", description: null, permissionKeys: ["billing:manage_billing"] };
 		enterprise.port = {
 			create: async (input, ctx) => {
@@ -314,7 +329,6 @@ describe("the privilege ceiling is core's, whatever the port does", () => {
 				calls.update.push({ input, ctx });
 				return { ok: true, value };
 			},
-			delete: async () => ({ ok: true, value: { name: null } }),
 		};
 		return calls;
 	}
@@ -479,18 +493,77 @@ describe("updateRole", () => {
 	});
 });
 
-describe("deleteRole", () => {
-	it("answers entitlement when the org lacks the customRoles entitlement", async () => {
+describe("updateRole — a rewrite that only removes permissions narrows access", () => {
+	it("is made by core for an org WITHOUT the entitlement, never reaches the port, resyncs and records", async () => {
 		communityActor();
-		expect(await deleteRole({ id: R1 })).toMatchObject({ ok: false, error: { kind: "entitlement" } });
+		const calls = standInPort();
+		const resyncRole = vi.fn(() => Promise.resolve());
+		vi.mocked(getTupleSync).mockReturnValue({ resyncRole } as never);
+
+		const result = await updateRole({ id: R1, name: "Before", permissionKeys: ["org:view"] });
+
+		expect(result).toEqual({ ok: true, data: { id: R1 } });
+		expect(removeCustomRolePermissions).toHaveBeenCalledWith("org-1", R1, ["org:view"]);
+		expect(calls.update).toHaveLength(0);
+		expect(resyncRole).toHaveBeenCalledWith(R1);
+		expect(recordActivity).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), "edit", {
+			type: "role",
+			id: R1,
+		});
 	});
 
-	it("deletes the org's role through the port and emits the destroy side-effects", async () => {
+	it("works with no enterprise module loaded", async () => {
 		enterpriseActor();
-		// The port answers the role's name, which the deletion row keeps (#6735).
-		const calls = standInPort({ deletedName: "Auditors" });
+		enterprise.port = null;
+		expect(await updateRole({ id: R1, name: "Before", permissionKeys: [] })).toEqual({ ok: true, data: { id: R1 } });
+		expect(removeCustomRolePermissions).toHaveBeenCalledWith("org-1", R1, []);
+	});
+
+	it("keeps the editor's ceiling on the keys the role keeps", async () => {
+		communityActor();
+		vi.mocked(actorHoldsAllKeys).mockResolvedValue(false);
+		expect(await updateRole({ id: R1, name: "Before", permissionKeys: ["org:view"] })).toMatchObject({
+			ok: false,
+			error: { kind: "forbidden" },
+		});
+		expect(removeCustomRolePermissions).not.toHaveBeenCalled();
+	});
+
+	it("is not what adding a key or renaming is: both answer entitlement without the feature", async () => {
+		communityActor();
+		expect(
+			await updateRole({ id: R1, name: "Before", permissionKeys: ["org:view", "project:create", "project:deploy"] }),
+		).toMatchObject({ ok: false, error: { kind: "entitlement" } });
+		expect(await updateRole({ id: R1, name: "After", permissionKeys: ["org:view"] })).toMatchObject({
+			ok: false,
+			error: { kind: "entitlement" },
+		});
+		expect(removeCustomRolePermissions).not.toHaveBeenCalled();
+	});
+
+	it("answers not-found when the org has no such custom role", async () => {
+		communityActor();
+		vi.mocked(readCustomRole).mockResolvedValue(null);
+		expect(await updateRole({ id: RX, name: "Before", permissionKeys: [] })).toMatchObject({
+			ok: false,
+			error: { kind: "not-found" },
+		});
+		expect(removeCustomRolePermissions).not.toHaveBeenCalled();
+	});
+});
+
+describe("deleteRole", () => {
+	it("deletes the role for an org WITHOUT the customRoles entitlement: a delete only narrows access", async () => {
+		communityActor();
+		expect(await deleteRole({ id: R1 })).toEqual({ ok: true, data: { id: R1 } });
+		expect(deleteCustomRole).toHaveBeenCalledWith("org-1", R1);
+	});
+
+	it("deletes the org's role in core, with no port, and emits the destroy side-effects", async () => {
+		enterpriseActor();
+		enterprise.port = null;
 		await deleteRole({ id: R1 });
-		expect(calls.delete).toEqual([{ organizationId: "org-1", roleId: R1 }]);
+		expect(deleteCustomRole).toHaveBeenCalledWith("org-1", R1);
 		expect(emitAlertEventSafe).toHaveBeenCalledWith(
 			"org-1",
 			"authz.role.delete",
@@ -504,9 +577,9 @@ describe("deleteRole", () => {
 		);
 	});
 
-	it("records a null name when the port deleted nothing, as before", async () => {
+	it("records a null name when nothing was deleted, as before", async () => {
 		enterpriseActor();
-		standInPort({ deletedName: null });
+		vi.mocked(deleteCustomRole).mockResolvedValue({ name: null });
 		await deleteRole({ id: RX });
 		expect(recordActivity).toHaveBeenCalledWith(
 			expect.objectContaining({ orgId: "org-1" }),

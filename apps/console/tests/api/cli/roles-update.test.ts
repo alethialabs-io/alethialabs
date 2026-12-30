@@ -44,14 +44,29 @@ vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/authz/tuple-sync", () => ({ getTupleSync: () => ({ resyncRole: h.resyncRole }) }));
 vi.mock("@/lib/enterprise", () => ({ getCustomRolesPort: () => h.port.current }));
+// The stored role the rewrite is classified against, and core's narrowing write
+// (lib/authz/custom-role-store.ts); their SQL is tests/integration/roles-authz.test.ts.
+vi.mock("@/lib/authz/custom-role-store", () => ({
+	deleteCustomRole: vi.fn(),
+	readCustomRole: vi.fn(),
+	removeCustomRolePermissions: vi.fn(),
+}));
 
 import { PUT } from "@/app/api/cli/roles/[id]/route";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { recordActivity } from "@/lib/authz/activity";
 import { actorHoldsAllKeys } from "@/lib/authz/ceiling";
+import { readCustomRole, removeCustomRolePermissions } from "@/lib/authz/custom-role-store";
 
 /** The custom role every case rewrites (a uuid: the wire contract checks it). */
 const R1 = "00000000-0000-4000-8000-0000000000c1";
+
+/** The role as stored before each rewrite: what the classifier compares the request with. */
+const STORED = {
+	name: "Deployers",
+	description: "Ship",
+	permissionKeys: ["org:view", "project:deploy"],
+};
 
 /** What the stand-in port's update was handed. */
 type UpdateCalls = { input: CustomRoleUpdateInput; ctx: CustomRolesPortContext }[];
@@ -77,7 +92,6 @@ function acceptingPort(): UpdateCalls {
 				},
 			};
 		},
-		delete: async () => refused,
 	};
 	return calls;
 }
@@ -88,7 +102,6 @@ function refusingPort(reason: "not-entitled" | "not-found", message: string): vo
 	h.port.current = {
 		create: async () => refused,
 		update: async () => refused,
-		delete: async () => refused,
 	};
 }
 
@@ -108,6 +121,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	h.actor.current = { userId: "user-1", orgId: "org-1", entitlements: { customRoles: true } };
 	vi.mocked(actorHoldsAllKeys).mockResolvedValue(true);
+	vi.mocked(readCustomRole).mockResolvedValue(STORED);
 	acceptingPort();
 });
 
@@ -190,6 +204,54 @@ describe("PUT /api/cli/roles/:id", () => {
 		expect(await res.json()).toEqual({ error: "No such role." });
 		expect(h.resyncRole).not.toHaveBeenCalled();
 		expect(recordActivity).not.toHaveBeenCalled();
+	});
+
+	it("answers 404 when the org has no such custom role, before any write", async () => {
+		const calls = acceptingPort();
+		vi.mocked(readCustomRole).mockResolvedValue(null);
+		const res = await updateRole(R1, { name: "Eng", permission_keys: ["org:view"] });
+		expect(res.status).toBe(404);
+		expect(calls).toHaveLength(0);
+		expect(removeCustomRolePermissions).not.toHaveBeenCalled();
+	});
+
+	describe("a rewrite that only removes permissions narrows access", () => {
+		it("is made by core for an org WITHOUT the feature and with no enterprise module, and never reaches the port", async () => {
+			const calls = acceptingPort();
+			h.actor.current = { userId: "user-1", orgId: "org-1" };
+			const res = await updateRole(R1, { name: "Deployers", description: "Ship", permission_keys: ["org:view"] });
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual({
+				role: { id: R1, name: "Deployers", description: "Ship", is_builtin: false, permission_keys: ["org:view"] },
+			});
+			expect(removeCustomRolePermissions).toHaveBeenCalledWith("org-1", R1, ["org:view"]);
+			expect(calls).toHaveLength(0);
+			expect(h.resyncRole).toHaveBeenCalledWith(R1);
+			expect(recordActivity).toHaveBeenCalledWith(h.actor.current, "edit", { type: "role", id: R1 });
+
+			h.port.current = null;
+			expect((await updateRole(R1, { name: "Deployers", description: "Ship", permission_keys: [] })).status).toBe(200);
+		});
+
+		it("still holds the editor to the ceiling on the keys the role keeps", async () => {
+			vi.mocked(actorHoldsAllKeys).mockResolvedValue(false);
+			const res = await updateRole(R1, { name: "Deployers", description: "Ship", permission_keys: ["project:deploy"] });
+			expect(res.status).toBe(403);
+			expect(removeCustomRolePermissions).not.toHaveBeenCalled();
+		});
+
+		it("is NOT what adding a key or renaming is: both answer 402 without the feature", async () => {
+			h.actor.current = { userId: "user-1", orgId: "org-1" };
+			const added = await updateRole(R1, {
+				name: "Deployers",
+				description: "Ship",
+				permission_keys: ["org:view", "project:deploy", "project:destroy"],
+			});
+			expect(added.status).toBe(402);
+			const renamed = await updateRole(R1, { name: "Shippers", description: "Ship", permission_keys: ["org:view"] });
+			expect(renamed.status).toBe(402);
+			expect(removeCustomRolePermissions).not.toHaveBeenCalled();
+		});
 	});
 
 	it("answers 400 for a body without a name or a key set", async () => {

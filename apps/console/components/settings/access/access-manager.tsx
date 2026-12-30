@@ -9,12 +9,17 @@
 // carries no list counts (it used to read 0 while the first page loaded). The reads are the `members.grants` and `members.grantOptions` GET
 // procedures, prefetched by the org route (#6129); the writes are `assignGrant` / `revokeGrant`
 // through `useActionMutation`, and an `access` hint refreshes the list when someone else changes a
-// grant. The page header lives in the settings shell; without the Enterprise `customRoles`
-// entitlement the surface stays visible and shows the upsell.
+// grant. The page header lives in the settings shell. Without the `customRoles` entitlement the
+// surface shows the upsell where the list would be — and, when the org still holds grants it made
+// while it had the feature, a notice that adding is on the higher plan above the same list, whose
+// Revoke keeps working: a revoke only narrows access and needs no feature (lib/authz/access-write.ts).
+// For such an org the server leaves its members' role grants out of the list (the Members page
+// manages those), so the list appears only when there is something left to take back.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Info, Layers, MoreHorizontal, Plus, Shield, ShieldAlert } from "lucide-react";
+import { Info, Layers, Lock, MoreHorizontal, Plus, Shield, ShieldAlert } from "lucide-react";
+import { planMeta } from "@repo/plan-catalog";
 import { useTranslations } from "next-intl";
 import { useCallback, useId, useMemo, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -40,6 +45,7 @@ import { orpc } from "@/lib/rpc/client";
 import { lookup } from "@/lib/typed-object";
 import { DataTable } from "@/components/data-table";
 import { useEntitlement } from "@/components/settings/enterprise-gate";
+import { FEATURE_UPSELLS } from "@/components/settings/upgrade/feature-catalog";
 import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
 // `SettingsSelect` survives here as a FORM control inside the grant builder. The console
 // filter standard bans Radix Selects from FILTER BARS, where a multi-select facet is the
@@ -66,6 +72,7 @@ import {
   DropdownMenuTrigger,
 } from "@repo/ui/dropdown-menu";
 import { EmptyState } from "@repo/ui/empty";
+import { Notice } from "@repo/ui/notice";
 import { FilterEmpty } from "@repo/ui/filter-bar";
 import { formatRelative } from "@repo/format";
 import { MultiCombobox } from "@repo/ui/multi-combobox";
@@ -128,11 +135,18 @@ export function AccessManager({
    */
   canManage?: boolean;
 } = {}) {
-  /** Why the viewer cannot add or revoke a grant, or null when they can (or the route did not say). */
+  /** Why the viewer cannot revoke a grant, or null when they can (or the route did not say). */
   const writeReason = canManage === undefined ? null : manageReason({ canManage });
   const storeEntitled = useEntitlement("customRoles");
   const formatLocale = useFormatLocale();
   const entitled = customRoles || storeEntitled === true;
+  const t = useTranslations("access.grants");
+  /**
+   * Why the viewer cannot ADD a grant, or null when they can: the plan first (no role can fix that),
+   * then the viewer's role. Revoking needs only the role — a revoke narrows access on any plan.
+   */
+  const planName = planMeta(FEATURE_UPSELLS.access.requiredPlan).name;
+  const addReason = entitled ? writeReason : t("addPlanReason", { plan: planName });
 
   // Filter state: the store is the source of truth, the URL mirrors it (shareable views),
   // and the free text is DEBOUNCED — this surface had none, so every keystroke re-ran the
@@ -154,7 +168,6 @@ export function AccessManager({
   const { inputRef, shortcut } = useListSearchShortcut();
   const [deleting, setDeleting] = useState<AccessGrantListRow | null>(null);
   // What the revoke confirmation is RENDERING, which outlives `deleting` by one close.
-  const t = useTranslations("access.grants");
   const [revokingCopy, setRevokingCopy] = useState(() => ({ what: t("thisGrant"), who: t("thisMember") }));
   /** Opens the revoke confirmation for `g`, naming the grant and who holds it. */
   const askRevoke = useCallback(
@@ -168,16 +181,16 @@ export function AccessManager({
     [t],
   );
 
-  // Custom-scoped grants are Enterprise. Without the entitlement the page body is the upsell, so
-  // both reads stay disabled; a route that already learned the viewer may not read them (forbidden)
-  // does not ask again.
+  // The reads need `member:view`, not the entitlement: an org without it still lists the grants it
+  // made while it had it, so they can be revoked. A route that already learned the viewer may not
+  // read them (forbidden) does not ask again.
   //
   // Filtered AND paged SERVER-SIDE (#4890, LST-8 #7490): the whole normalized query is the key,
   // `members.grants` narrows in SQL a page at a time, newest first, and the first page carries the
   // scope/role/effect facets counted over the UNFILTERED grants of the same scope — so an option
   // never disappears the moment it is selected.
   const grantsList = useKeysetList(orpc.members.grants, query, {
-    enabled: entitled && !forbiddenAtRender,
+    enabled: !forbiddenAtRender,
   });
   // The list is BUSY while what it shows may not answer the URL and the bar: before the link has
   // been read into the store, before the first answer, while the rows are the previous query's
@@ -189,7 +202,8 @@ export function AccessManager({
     grantsList.isPending ||
     grantsList.isPlaceholderData ||
     filters.search !== search;
-  const optionsQuery = useGrantOptionsQuery(entitled && !forbiddenAtRender);
+  // Read without the entitlement too: it names the scoped resources in the rows that are listed.
+  const optionsQuery = useGrantOptionsQuery(!forbiddenAtRender);
   const options: GrantOptions | null = optionsQuery.data ?? null;
   // Forbidden is its own render (B4): the route's prefetch said so, or a live refetch did (a
   // viewer whose `member:view` went away while the page was open).
@@ -374,7 +388,8 @@ export function AccessManager({
         </p>
       </div>
 
-      {!entitled ? (
+      {!entitled && (grantsList.isPending || grantsList.universeEmpty !== false || forbidden) ? (
+        // Nothing to revoke (or nothing this viewer may read): the upsell stands where the list would.
         <FeatureUpsell feature="access" />
       ) : forbidden ? (
         <AccessNoAccess />
@@ -388,6 +403,9 @@ export function AccessManager({
         />
       ) : (
         <div aria-busy={busy}>
+          {!entitled && (
+            <Notice className="mb-[18px]">{t("planNotice", { plan: planName })}</Notice>
+          )}
           <ListToolbar
             search={{
               value: filters.search,
@@ -449,9 +467,9 @@ export function AccessManager({
             }
             reset={{ count: activeFilters, onReset: reset }}
             actions={
-              <DisabledReason reason={writeReason}>
+              <DisabledReason reason={addReason}>
                 <Button size="sm" onClick={() => setCreating(true)}>
-                  <Plus size={13} />
+                  {entitled ? <Plus size={13} /> : <Lock size={13} />}
                   {t("add")}
                 </Button>
               </DisabledReason>
@@ -500,7 +518,7 @@ export function AccessManager({
               title={t("emptyTitle")}
               description={t("emptyDescription")}
               action={
-                writeReason === null ? (
+                addReason === null ? (
                   <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
                     <Plus size={13} />
                     {t("add")}

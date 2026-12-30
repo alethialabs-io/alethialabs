@@ -14,10 +14,10 @@ import { and, desc, eq } from "drizzle-orm";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { recordActivity } from "@/lib/authz/activity";
+import { type AccessWrite, assertAccessWriteEntitled } from "@/lib/authz/access-write";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { actorCanGrant } from "@/lib/authz/ceiling";
 import { grantBindingViolation } from "@/lib/authz/grant-binding";
-import { getEntitlements } from "@/lib/authz/entitlements";
 import { grantScopeFromRow, parseGrantResource } from "@/lib/authz/fga-tuples";
 import { INACTIVE_PRINCIPAL_MESSAGE, lacksActiveMembership } from "@/lib/authz/grants";
 import { resourceIdOf } from "@/lib/authz/grant-scope";
@@ -33,20 +33,15 @@ import { sentence } from "@/i18n/sentences";
 const VALID_KEYS: ReadonlySet<string> = new Set(PERMISSIONS.map((p) => p.key));
 
 /**
- * Gate for mutating access grants. Enforces `member:manage_members` via the PDP FIRST
- * (a viewer/operator without it is denied and the denial is recorded), THEN the
- * Enterprise (customRoles) entitlement — mirroring the CLI route
- * (app/api/cli/grants). Both gates must pass; returns the resolved actor.
+ * Gate for mutating access grants. Enforces `member:manage_members` via the PDP FIRST (a
+ * viewer/operator without it is denied and the denial is recorded), THEN the `customRoles` plan
+ * feature for a write that WIDENS access — an allow grant. Revoking a grant and adding a deny grant
+ * only narrow access, so they need the permission and not the feature (lib/authz/access-write.ts,
+ * the one rule the CLI grant routes apply too). Returns the resolved actor.
  */
-async function requireAccessAdmin() {
+async function requireAccessAdmin(write: AccessWrite) {
 	const actor = await authorize("manage_members", { type: "member" });
-	if (!getEntitlements(actor).customRoles) {
-		throw new ActionRefusal(
-			"entitlement",
-			sentence("accessNeedsEnterprise"),
-			"customRoles",
-		);
-	}
+	assertAccessWriteEntitled(actor, write, sentence("accessNeedsEnterprise"));
 	return actor;
 }
 
@@ -99,7 +94,8 @@ const assignGrantInputSchema = z.object({
  * Writes one access grant, after refusing every request it cannot store faithfully: a malformed
  * request (no `effect`, an unknown `principalType`, …; a `validation` result, decided from the
  * request alone before the PDP is asked), then — in this order, inside `writeGrant` — a caller
- * without `member:manage_members` or the Enterprise entitlement, a role-and-permission pair (or
+ * without `member:manage_members`, an ALLOW grant in an org without the `customRoles` feature (a
+ * deny grant only narrows access and needs no feature), a role-and-permission pair (or
  * neither), an unknown permission key, the org kind carrying a resource id, an unrecognised
  * resource kind, an allow-grant that exceeds the grantor's own permissions, and an allow-grant to a
  * user without an ACTIVE member row in the org — suspended, removed, or never a member (#5472) — and
@@ -121,7 +117,7 @@ export async function assignGrant(
 
 /** The body of {@link assignGrant}, on input whose SHAPE is already checked. */
 async function writeGrant(input: AssignGrantInput): Promise<void> {
-	const actor = await requireAccessAdmin();
+	const actor = await requireAccessAdmin({ kind: "grant.create", effect: input.effect });
 	const hasRole = Boolean(input.roleId);
 	const hasPerm = Boolean(input.permissionKey);
 	if (hasRole === hasPerm) {
@@ -217,8 +213,10 @@ async function writeGrant(input: AssignGrantInput): Promise<void> {
 const revokeGrantInput = z.object({ id: z.string().uuid() });
 
 /**
- * Revokes one of the addressed org's grants and removes its PDP tuples. A grant of another org, or
- * one already gone, is a no-op: the select and the delete are both on `org_id = actor.orgId`.
+ * Revokes one of the addressed org's grants and removes its PDP tuples. Needs `member:manage_members`
+ * and NOT the `customRoles` feature: a revoke only narrows access, so an org that no longer has the
+ * feature can still remove a grant it made while it did. A grant of another org, or one already
+ * gone, is a no-op: the select and the delete are both on `org_id = actor.orgId`.
  */
 export async function revokeGrant(
 	raw: z.input<typeof revokeGrantInput>,
@@ -234,7 +232,7 @@ export async function revokeGrant(
 
 /** The body of {@link revokeGrant}, on validated input. */
 async function deleteGrant(id: string): Promise<void> {
-	const actor = await requireAccessAdmin();
+	const actor = await requireAccessAdmin({ kind: "grant.revoke" });
 	const db = getServiceDb();
 	const [g] = await db
 		.select()

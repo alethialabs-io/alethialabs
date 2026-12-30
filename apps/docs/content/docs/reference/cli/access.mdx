@@ -21,7 +21,9 @@ global [`-o, --output <table|json|csv>`](/reference/cli/identity#output-formats)
 <Callout type="info">
 Authoring **custom roles** and **access grants**, and registering, changing or removing **SSO
 providers**, requires an **Enterprise** license. Listing roles (the built-in templates) and reading
-SSO providers work on any plan. SSO provider secrets and config JSON are never returned by the API.
+SSO providers work on any plan. Commands that only take access away also work on any plan:
+`grants remove`, `grants add` with a deny, `roles update` that only removes permissions, and
+`roles delete`. SSO provider secrets and config JSON are never returned by the API.
 </Callout>
 
 <Callout type="info">

@@ -958,6 +958,8 @@
 		"filterEffect": "Filter effect…",
 		"noEffects": "No effects.",
 		"add": "Add grant",
+		"addPlanReason": "Adding grants is available on the {plan} plan.",
+		"planNotice": "Adding grants is available on the {plan} plan. The grants below keep working, and you can revoke any of them on your current plan.",
 		"newTitle": "New grant",
 		"newDescription": "Bind a member or team to a role or permission on a scope. Inheritance is computed from the scope you pick.",
 		"optionsFailedTitle": "Couldn't load what can be granted",

@@ -143,7 +143,17 @@ describe("getAccessGrantsPage", () => {
 		await getAccessGrantsPage({ scopes: ["org"] });
 		expect(authorize).toHaveBeenCalledWith("view", { type: "member" });
 		// The paging request (LST-8 #7490) travels separately; absent here, the builder's default.
-		expect(queryAccessGrantsPage).toHaveBeenCalledWith("org-real", { scopes: ["org"] }, undefined);
+		// An org without `customRoles` (this actor's) lists no membership grants (the Members page's).
+		expect(queryAccessGrantsPage).toHaveBeenCalledWith("org-real", { scopes: ["org"] }, undefined, {
+			membership: false,
+		});
+	});
+
+	it("keeps the membership grants in the universe for an org with the customRoles feature", async () => {
+		vi.mocked(authorize).mockResolvedValue({ ...ACTOR, entitlements: { customRoles: true } } as never);
+		vi.mocked(queryAccessGrantsPage).mockResolvedValue({ rows: [] } as never);
+		await getAccessGrantsPage({});
+		expect(queryAccessGrantsPage).toHaveBeenCalledWith("org-real", {}, undefined, { membership: true });
 	});
 
 	it("passes projectId through as the universe selector, still under the actor's org", async () => {
