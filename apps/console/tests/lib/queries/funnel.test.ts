@@ -25,14 +25,33 @@ import {
 	FUNNEL_STAGES,
 	funnelReportSchema,
 	funnelWindow,
+	internalRule,
+	legacyFunnelReport,
 	queryFunnel,
 	shapeFunnel,
+	shapeMedians,
 } from "@/lib/queries/funnel";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 /** Every key the report may contain, at any depth. */
-const AGGREGATE_KEYS = new Set(["from", "to", "days", "cells", "totals", "day", "stage", "cloud", "count"]);
+const AGGREGATE_KEYS = new Set([
+	"from",
+	"to",
+	"days",
+	"cells",
+	"totals",
+	"day",
+	"stage",
+	"cloud",
+	"count",
+	"scope",
+	"medians",
+	"firstPlan",
+	"firstApply",
+	"minutes",
+	"reached",
+]);
 
 /** Every object key and every string value anywhere inside `value`. */
 function walk(value: unknown, keys: Set<string>, strings: string[]): void {
@@ -173,27 +192,149 @@ describe("funnelReportSchema", () => {
 describe("queryFunnel", () => {
 	beforeEach(() => execute.mockReset());
 
-	it("runs ONE aggregate statement and shapes its rows into an identifier-free report", async () => {
-		execute.mockResolvedValue(leakyRows());
+	it("runs one counts statement and one medians statement into an identifier-free report", async () => {
+		execute
+			.mockResolvedValueOnce(leakyRows())
+			.mockResolvedValueOnce([
+				{ plan_minutes: "12.5", plan_reached: 2, apply_minutes: 80, apply_reached: 1, user_id: ORG_A },
+			]);
 		const report = await queryFunnel(getServiceDb(), {
 			now: new Date("2026-11-21T08:00:00Z"),
 			days: 2,
 		});
-		expect(execute).toHaveBeenCalledTimes(1);
+		expect(execute).toHaveBeenCalledTimes(2);
 		expect(report.days).toEqual(["2026-11-20", "2026-11-21"]);
+		expect(report.scope).toBe("outside");
+		expect(report.medians).toEqual({
+			firstPlan: { minutes: 12.5, reached: 2 },
+			firstApply: { minutes: 80, reached: 1 },
+		});
 		expectNoIdentifier(report);
+	});
+
+	/** The SQL text and parameters of the `n`th statement queryFunnel sent. */
+	function sent(n: number): { sql: string; params: unknown[] } {
+		const fragment = execute.mock.calls[n]?.[0];
+		if (!(fragment instanceof SQL)) throw new Error("queryFunnel did not send an SQL fragment");
+		return new PgDialect().sqlToQuery(fragment);
+	}
+
+	it("by default leaves internal users and subjects out of every stage and of the medians", async () => {
+		execute.mockResolvedValue([]);
+		await queryFunnel(getServiceDb(), {
+			now: new Date("2026-11-21T08:00:00Z"),
+			days: 7,
+			env: { PLATFORM_ADMIN_EMAILS: "Founder@Example.org", SUPPORT_STAFF_EMAILS: "help@alethialabs.io" },
+		});
+		const counts = sent(0);
+		expect(counts.sql).toContain("public.test_organization");
+		expect(counts.sql).toMatch(/internal_users as \(/);
+		expect(counts.sql).toMatch(/internal_subjects as \(/);
+		// Every one of the eight stages carries the exclusion: one per stage CTE.
+		expect(counts.sql.match(/not exists \(select 1 from internal_(subjects|users)/g)).toHaveLength(FUNNEL_STAGES.length);
+		// The staff allowlists are bound as a parameter, lowercased; never spliced into the text.
+		expect(counts.params).toContain("founder@example.org,help@alethialabs.io");
+		expect(counts.sql).not.toContain("founder@example.org");
+		const medians = sent(1);
+		expect(medians.sql).toMatch(/not exists \(select 1 from internal_users xu where xu\.id = u\.id\)/);
+		expect(medians.sql).toContain("percentile_cont(0.5)");
+	});
+
+	it("with includeInternal, sends no exclusion at all and says the scope is all", async () => {
+		execute.mockResolvedValue([]);
+		const report = await queryFunnel(getServiceDb(), {
+			now: new Date("2026-11-21T08:00:00Z"),
+			days: 7,
+			includeInternal: true,
+		});
+		expect(report.scope).toBe("all");
+		for (const n of [0, 1]) {
+			const { sql } = sent(n);
+			expect(sql).not.toContain("internal_");
+			expect(sql).not.toContain("test_organization");
+		}
 	});
 
 	it("selects only stage, cloud, day and count, bounded by the window", async () => {
 		execute.mockResolvedValue([]);
 		await queryFunnel(getServiceDb(), { now: new Date("2026-11-21T08:00:00Z"), days: 7 });
-		const fragment = execute.mock.calls[0]?.[0];
-		if (!(fragment instanceof SQL)) throw new Error("queryFunnel did not send an SQL fragment");
-		const { sql, params } = new PgDialect().sqlToQuery(fragment);
+		const { sql, params } = sent(0);
 		expect(sql).toMatch(/select\s+e\.stage,\s+e\.cloud,\s+to_char\([^)]*\) as day,\s+count\(\*\)::int as count\s+from events e/);
 		expect(params).toContain("2026-11-15T00:00:00.000Z");
 		expect(params).toContain("2026-11-22T00:00:00.000Z");
 		// Every stage the report names is produced by the statement.
 		for (const s of FUNNEL_STAGES) expect(sql).toContain(`'${s}'`);
+	});
+});
+
+describe("internalRule", () => {
+	const rule = internalRule({});
+	const domain = new RegExp(rule.domainPattern);
+	const local = new RegExp(rule.localPattern, "i");
+
+	it("treats the company domain, placeholder domains and reserved TLDs as internal", () => {
+		for (const d of ["alethialabs.io", "mail.alethialabs.io", "example.com", "x.example.org", "acme.test", "box.internal"]) {
+			expect([d, domain.test(d)]).toEqual([d, true]);
+		}
+	});
+
+	it("does not treat an outside company's domain as internal, even one that ends alike", () => {
+		for (const d of ["gmail.com", "acme.io", "notalethialabs.io", "example.com.au", "testing.dev"]) {
+			expect([d, domain.test(d)]).toEqual([d, false]);
+		}
+	});
+
+	it("treats a test-tagged local part as internal and a plain one as outside", () => {
+		expect(local.test("jane+e2e")).toBe(true);
+		expect(local.test("jane+QA1")).toBe(true);
+		expect(local.test("jane")).toBe(false);
+		expect(local.test("jane+invoices")).toBe(false);
+	});
+
+	it("joins both staff allowlists, lowercased and de-duplicated", () => {
+		expect(
+			internalRule({ PLATFORM_ADMIN_EMAILS: "A@x.org, b@x.org", SUPPORT_STAFF_EMAILS: "b@x.org,C@x.org" }).staffEmails,
+		).toBe("a@x.org,b@x.org,c@x.org");
+		expect(rule.staffEmails).toBe("");
+	});
+});
+
+describe("shapeMedians", () => {
+	it("passes a median and its sample size through, coercing the driver's numeric text", () => {
+		expect(shapeMedians([{ plan_minutes: "14.2", plan_reached: "3", apply_minutes: "61", apply_reached: 2 }])).toEqual({
+			firstPlan: { minutes: 14.2, reached: 3 },
+			firstApply: { minutes: 61, reached: 2 },
+		});
+	});
+
+	it("is null with nobody behind it, whatever the row says, and with no row at all", () => {
+		const nobody = { minutes: null, reached: 0 };
+		expect(shapeMedians([{ plan_minutes: null, plan_reached: 0, apply_minutes: 5, apply_reached: 0 }])).toEqual({
+			firstPlan: nobody,
+			firstApply: nobody,
+		});
+		expect(shapeMedians([])).toEqual({ firstPlan: nobody, firstApply: nobody });
+	});
+
+	it("refuses a negative median rather than reporting one", () => {
+		expect(() => shapeMedians([{ plan_minutes: -1, plan_reached: 1, apply_minutes: null, apply_reached: 0 }])).toThrow();
+	});
+});
+
+describe("legacyFunnelReport", () => {
+	it("keeps the six stages the staff app's parser knows, and drops scope and medians", async () => {
+		execute.mockReset();
+		execute
+			.mockResolvedValueOnce([
+				{ stage: "signed_up", cloud: null, day: "2026-11-21", count: 2 },
+				{ stage: "first_scan_or_design", cloud: null, day: "2026-11-21", count: 1 },
+				{ stage: "first_plan", cloud: "aws", day: "2026-11-21", count: 1 },
+			])
+			.mockResolvedValueOnce([{ plan_minutes: 9, plan_reached: 1, apply_minutes: null, apply_reached: 0 }]);
+		const report = await queryFunnel(getServiceDb(), { now: new Date("2026-11-21T08:00:00Z"), days: 1 });
+		const legacy = legacyFunnelReport(report);
+		expect(funnelReportSchema.safeParse(legacy).success).toBe(true);
+		expect(legacy.totals).toEqual([{ stage: "signed_up", cloud: null, count: 2 }]);
+		expect(Object.keys(legacy).sort()).toEqual(["cells", "days", "from", "to", "totals"]);
 	});
 });

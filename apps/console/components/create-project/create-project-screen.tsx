@@ -15,6 +15,7 @@ import { attachScanProposalAction } from "@/app/server/actions/proposals";
 import { useCloudConnect } from "@/components/cloud-connect/use-cloud-connect";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import { track } from "@/lib/analytics/track";
 import { type CloudProviderSlug, PROVIDERS, REGION_LABELS } from "@/lib/cloud-providers";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
@@ -521,6 +522,9 @@ export function CreateProjectScreen({
 				return;
 			}
 			const { project, seed } = created;
+			// The catalog's `project_created` step had no emitter anywhere, so the analytics funnel
+			// jumped from a connected cloud straight to a queued deploy. Consent-gated like every track().
+			track("project_created", { start: seed.kind });
 			// Back from the canvas then says the project was made, rather than offering a fresh form one
 			// press away from a second one.
 			rememberCreate(orgSlug, { slug: project.slug ?? "", name: project.project_name, at: Date.now() });

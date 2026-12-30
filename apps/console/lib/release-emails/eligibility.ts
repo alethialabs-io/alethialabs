@@ -17,16 +17,16 @@ export type SkipReason = "malformed" | "disposable" | "reserved-domain" | "test-
  * Top-level domains reserved for testing and documentation (RFC 2606, RFC 6761) and the internal ones
  * the e2e suites and fixtures use. Mail to them cannot be delivered.
  */
-const RESERVED_TLDS: ReadonlySet<string> = new Set(["test", "example", "invalid", "localhost", "local", "internal"]);
+export const RESERVED_TLDS: ReadonlySet<string> = new Set(["test", "example", "invalid", "localhost", "local", "internal"]);
 
 /**
  * Whole domains that are placeholders, not inboxes: the RFC 2606 documentation domains, and the
  * placeholder the console's own fixtures use.
  */
-const RESERVED_DOMAINS: ReadonlySet<string> = new Set(["example.com", "example.net", "example.org", "company.com"]);
+export const RESERVED_DOMAINS: ReadonlySet<string> = new Set(["example.com", "example.net", "example.org", "company.com"]);
 
 /** Sub-address tags that mark a test account (`name+e2e@…`). */
-const TEST_TAG = /\+(e2e|test|qa|ci|staging|smoke|load|bot)([._-]|\d|$)/i;
+export const TEST_TAG = /\+(e2e|test|qa|ci|staging|smoke|load|bot)([._-]|\d|$)/i;
 
 /** Why `email` must not be subscribed by default, or null when it may be. */
 export function releaseEmailSkipReason(email: string): SkipReason | null {
