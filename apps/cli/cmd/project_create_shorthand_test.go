@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -305,5 +306,15 @@ func TestProjectCreate_StartQuestionDismissed(t *testing.T) {
 		if strings.HasSuffix(p.Path, "/cli/projects") {
 			t.Error("a create was sent after a dismissed question")
 		}
+	}
+}
+
+// TestConsoleTooOld_NoProject: an answer that carried no project names none, and says only to
+// update the console or create without the flag.
+func TestConsoleTooOld_NoProject(t *testing.T) {
+	err := consoleTooOld(api.CreateProjectParams{FromScans: []string{"s-1"}}, nil)
+	var e *clierr.Error
+	if !errors.As(err, &e) || e.Code != clierr.CodeConsoleTooOld || e.Created != nil || !strings.Contains(e.Hint, "--from-scan") {
+		t.Errorf("consoleTooOld(nil) = %#v", err)
 	}
 }
