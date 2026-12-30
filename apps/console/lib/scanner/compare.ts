@@ -31,6 +31,16 @@ export interface UnrankedProvider {
 	missing: string[];
 }
 
+/**
+ * What no comparison counts, whatever the stack: said beside the figures, because the list prices of
+ * the main parts are not a bill.
+ */
+export const COMPARISON_LEAVES_OUT = [
+	"data transfer and requests",
+	"queues, topics, object storage and NoSQL usage",
+	"taxes, discounts and free tiers",
+] as const;
+
 /** The clouds with a complete estimate, cheapest first, and the ones without. */
 export interface ProviderComparison {
 	ranked: ProviderCost[];
@@ -46,8 +56,11 @@ export function comparedProviders(): CloudProviderSlug[] {
 	return offeredClouds().filter(isPlacementProvider);
 }
 
+/** What a comparison reads of a scan: its needs. Several scans are compared as all their needs together. */
+export type ComparedStack = Pick<InferredStack, "needs">;
+
 /** A provider-default cost input for the inferred stack (counts → resources). */
-function costInputForProvider(stack: InferredStack, provider: CloudProviderSlug) {
+function costInputForProvider(stack: ComparedStack, provider: CloudProviderSlug) {
 	const count = (kind: string) =>
 		stack.needs.filter((n) => n.kind === kind).length;
 	const cap = DB_CAPACITY[provider];
@@ -77,7 +90,7 @@ function costInputForProvider(stack: InferredStack, provider: CloudProviderSlug)
  * price for is not ranked: its total would look cheap because something is missing from it.
  */
 export async function compareProviders(
-	stack: InferredStack,
+	stack: ComparedStack,
 ): Promise<ProviderComparison> {
 	const results = await Promise.all(
 		comparedProviders().map(async (provider) => {
