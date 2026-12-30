@@ -747,6 +747,7 @@ export function CreateProjectScreen({
 								providerAvailability={providerAvailability}
 								pending={pending}
 								scanAllowance={scanAllowance}
+								orgSlug={orgSlug}
 								onUseTemplate={() => form.setValue("source", "standard", { shouldDirty: true, shouldValidate: true })}
 							/>
 						</FieldRow>
