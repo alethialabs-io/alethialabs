@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 import { isValidElement, type ReactNode } from "react";
-import { COLUMNS_PER_BLOCK, columnBlocks, READING_COPY, renderSummaryPdf, SummaryDocument } from "@/lib/evidence/summary-pdf";
+import { COLUMNS_PER_BLOCK, columnBlocks, READING_COPY, renderSummaryPdf, SummaryDocument, type SummaryPdfInput } from "@/lib/evidence/summary-pdf";
 import type { SheetColumn } from "@/lib/evidence/summary-sheet";
 
 /** A sheet column for environment `n`, every check passed. */
@@ -48,7 +48,7 @@ describe("the PDF summary", () => {
 
 	it("says on every page that it is a reading copy and not signed", async () => {
 		expect(READING_COPY).toMatch(/^Reading copy, not signed\./);
-		const input = { columns: [column(1)], scope: "prod" as const, asOfDay: "2026-12-30", generatedAt: new Date("2026-12-30T12:00:00.000Z") };
+		const input: SummaryPdfInput = { columns: [column(1)], scope: "prod", asOfDay: "2026-12-30", generatedAt: new Date("2026-12-30T12:00:00.000Z") };
 		// The header is the page's first element and is `fixed`, which react-pdf repeats on every page.
 		const doc = SummaryDocument({ input });
 		const page: unknown = doc.props.children;
