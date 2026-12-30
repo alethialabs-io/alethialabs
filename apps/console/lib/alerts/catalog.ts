@@ -66,6 +66,14 @@ export const JOB_FAILURE_KEYS = {
 /** The key of the included-usage threshold alert (lib/billing/ai-spend-alert.ts). */
 export const USAGE_THRESHOLD_KEY = "system.usage.threshold";
 
+/**
+ * Raised by the tuple-repair worker (lib/authz/tuple-repair.ts) on the operator org when access changes
+ * stay unenforced in the tuple store past the alert age, or are parked after repeated failures. It is
+ * the operator's copy of the per-organization alert, which only organizations with advanced alerting
+ * see.
+ */
+export const AUTHZ_REPAIR_OVERDUE_EVENT = "system.platform.authz_repair_overdue";
+
 /** The events a customer organization can alert on. */
 const CUSTOMER_CATEGORIES: CatalogCategory[] = [
 	{
@@ -212,6 +220,9 @@ const OPERATOR_CATEGORIES: CatalogCategory[] = [
 			// Raised by the job claim (app/api/jobs/claim/route.ts) when a MANAGED runner is refused a job for a
 			// capability it lacks: the managed pool is behind the console, and only Alethia can roll it.
 			ev("platform.managed_runner_outdated", "system.platform.managed_runner_outdated", "Managed runner refused a job it cannot run", "critical"),
+			// Raised by the tuple-repair worker (lib/authz/tuple-repair.ts): access changes not enforced in
+			// the tuple store after 15 minutes, or parked after repeated failures, in any organization.
+			ev("platform.authz_repair_overdue", AUTHZ_REPAIR_OVERDUE_EVENT, "Access changes not enforced in the tuple store", "critical"),
 		],
 	},
 ];

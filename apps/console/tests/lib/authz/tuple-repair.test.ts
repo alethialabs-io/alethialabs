@@ -27,6 +27,8 @@ function repair(over: Partial<TupleRepairRow> = {}): TupleRepairRow {
 		permission_keys: ["project:deploy"],
 		resource_type: "org",
 		resource_id: null,
+		parent_type: null,
+		parent_id: null,
 		attempts: 1,
 		...over,
 	};
@@ -74,5 +76,11 @@ describe("scopedGrantOfRepair", () => {
 
 	it("an allow row that scopes to nothing (the org kind with a resource id) stands for no grant", () => {
 		expect(scopedGrantOfRepair(repair({ resource_type: "org", resource_id: PROJECT }))).toBeNull();
+	});
+});
+describe("scopedGrantOfRepair on rows that are not grants", () => {
+	it("a team_member or edge row, or a grant row missing its org, stands for no grant", () => {
+		expect(scopedGrantOfRepair(repair({ kind: "team_member", org_id: null, effect: null, resource_type: "team", resource_id: PROJECT }))).toBeNull();
+		expect(scopedGrantOfRepair(repair({ org_id: null }))).toBeNull();
 	});
 });

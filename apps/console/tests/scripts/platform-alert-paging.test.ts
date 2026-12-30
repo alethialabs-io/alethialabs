@@ -162,6 +162,7 @@ describe("deriveRuleSet", () => {
 			"system.platform.cost_guard_failed_open",
 			"system.platform.free_ai_paused",
 			"system.platform.managed_runner_outdated",
+			"system.platform.authz_repair_overdue",
 		]) {
 			expect(keys).toContain(k);
 		}
