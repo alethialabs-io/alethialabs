@@ -188,12 +188,12 @@ describe("RepoPicker — a URL", () => {
 describe("pickerProviders and matchRepositories", () => {
 	it("offers GitHub through its app, and GitLab or Bitbucket only when offered and linked", () => {
 		expect(pickerProviders({ github: true, gitlab: true, bitbucket: true }, ["gitlab"])).toEqual(["github", "gitlab"]);
-		expect(pickerProviders({ github: false, gitlab: false, bitbucket: true }, ["gitlab"])).toEqual([]);
+		expect(pickerProviders({ github: false, gitlab: false, bitbucket: true }, ["gitlab"])).toEqual(["github"]);
 	});
 
-	it("offers GitHub on an instance without GitHub sign-in once the org has a live installation", () => {
-		expect(pickerProviders({ github: false, gitlab: false, bitbucket: false }, ["github"])).toEqual(["github"]);
-		expect(pickerProviders({ github: false, gitlab: false, bitbucket: false }, [])).toEqual([]);
+	it("offers GitHub whether or not this instance offers GitHub sign-in: the list comes from the app alone", () => {
+		expect(pickerProviders({ github: false, gitlab: false, bitbucket: false }, [])).toEqual(["github"]);
+		expect(pickerProviders({ github: false, gitlab: false, bitbucket: false }, undefined)).toEqual(["github"]);
 	});
 
 	it("matches the owner and the name, case-insensitively", () => {

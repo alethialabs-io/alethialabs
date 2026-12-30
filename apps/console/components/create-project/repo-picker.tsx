@@ -30,18 +30,18 @@ const PROVIDERS: readonly PickerProvider[] = ["github", "gitlab", "bitbucket"];
 const SCROLL_AFTER = 8;
 
 /**
- * The providers the picker offers: GitHub when this instance offers GitHub sign-in or `linked` holds
- * "github" — which it does for a live installation of the org's app, and also for a person's own
- * linked GitHub login. Repositories always come from the app's installation, never a person's link;
- * when there is none the list says why (not installed, or no app on this console) and offers the
- * URL. GitLab or Bitbucket when the instance offers them and the person linked them.
+ * The providers the picker offers: GitHub always — its repositories come only from the org's app
+ * installation, never from GitHub sign-in or a person's link, so whether this instance offers GitHub
+ * sign-in says nothing about it; when the list cannot come, it says why (no app on this console, or
+ * not installed) and offers the URL. GitLab or Bitbucket when the instance offers them and the person
+ * linked them.
  */
 export function pickerProviders(
 	availability: GitProviderAvailability,
 	linked: readonly string[] | undefined,
 ): PickerProvider[] {
 	const has = (p: PickerProvider) => (linked ?? []).includes(p);
-	return PROVIDERS.filter((p) => (p === "github" ? availability.github || has("github") : availability[p] && has(p)));
+	return PROVIDERS.filter((p) => p === "github" || (availability[p] && has(p)));
 }
 
 /** The repositories whose `owner/name` contains the search, case-insensitively. */
@@ -149,7 +149,7 @@ export function RepoPicker({
 					description={t("noApp.description")}
 					action={
 						<div className="flex flex-wrap justify-center gap-2">
-							{providerAvailability.github ? (
+							{app?.kind === "not_installed" ? (
 								<Button
 									type="button"
 									size="sm"
