@@ -11,13 +11,13 @@ import { FormProvider } from "react-hook-form";
 
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { type CreateProjectResult, tryCreateProject } from "@/app/server/actions/projects";
-import { attachScanProposalAction } from "@/app/server/actions/proposals";
+import { attachDescribedProposalAction, attachScanProposalAction } from "@/app/server/actions/proposals";
 import { useCloudConnect } from "@/components/cloud-connect/use-cloud-connect";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { type CloudProviderSlug, PROVIDERS, REGION_LABELS } from "@/lib/cloud-providers";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
-import type { ProposalChange } from "@/lib/proposals/contract";
+import type { ProposalChange, ProposalView } from "@/lib/proposals/contract";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 import { errorDigest } from "@/lib/errors";
 import { canvasHandoffHref, type CanvasSeed } from "@/lib/projects/canvas-handoff";
@@ -54,7 +54,9 @@ import {
 	deduceRegion,
 	defaultAccount,
 	pickAccount,
+	regionInGroup,
 } from "./deduce";
+import { DescribeField, type FilledOutcome } from "./describe-field";
 import { RegionSelect } from "./region-select";
 import { type FoundPricing, type FoundRow, foundRows } from "./found-table";
 import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
@@ -97,6 +99,19 @@ function projectsChangedKeys() {
 		orpc.projects.nameAvailability.key(),
 		orpc.projects.duplicateTargets.key(),
 	];
+}
+
+/**
+ * What the form held before a description's first Fill in, for Undo, and what the fill told the
+ * screen: whether the design validator accepted it and the words a region was taken from.
+ */
+interface DescribeFill {
+	readonly before: Pick<CreateProjectValues, "name" | "provider" | "identityId" | "region" | "proposalId">;
+	readonly checked: boolean;
+	/** The description's words the region was set from; null when the fill did not set the region. */
+	readonly regionQuote: string | null;
+	/** The region the fill set, so the hint is shown only while the field still holds it. */
+	readonly regionSetTo: string | null;
 }
 
 /** What the region hint says about where a region came from. */
@@ -322,6 +337,8 @@ export function CreateProjectScreen({
 			identityId: pickAccount(provider, accounts),
 			region,
 			repos: reposFromLink(linkScans),
+			description: "",
+			proposalId: "",
 		};
 	});
 
@@ -357,19 +374,47 @@ export function CreateProjectScreen({
 	const { scans, retry: retryScanRead } = useRepoScans(jobIds);
 	const allScanned = jobIds.length > 0 && jobIds.every((id) => scans.get(id)?.status === "SCANNED");
 	const proposal = useScansProposal(jobIds, allScanned);
+	// Describe it: the proposal Fill in stored, read by id (after a reload it comes from the draft; a
+	// fill seeds this read with its own answer). A stored row never changes, so it is read once.
+	const describedId = values.source === "describe" ? values.proposalId : "";
+	const describedRead = useQuery({
+		...orpc.proposals.byId.queryOptions({ input: { proposalId: describedId } }),
+		enabled: describedId !== "",
+		staleTime: Number.POSITIVE_INFINITY,
+		refetchOnWindowFocus: false,
+	});
+	const described = describedId !== "" && describedRead.data?.state === "ready" ? describedRead.data : null;
+	const [describeFill, setDescribeFill] = useState<DescribeFill | null>(null);
+	const [asking, setAsking] = useState(false);
+	const activeProposalId =
+		values.source === "describe"
+			? (described?.proposal_id ?? null)
+			: proposal?.state === "ready"
+				? proposal.proposal_id
+				: null;
 	const pricedAccounts = accounts.filter((a) => a.provider === values.provider && a.usable);
 	const prices = useAccountPrices(
-		proposal?.state === "ready" ? proposal.proposal_id : null,
+		activeProposalId,
 		pricedAccounts.map((a) => ({ identityId: a.identityId, region: values.region })),
 	);
 	const chosenAccount = pricedAccounts.find((a) => a.identityId === values.identityId);
 	const estimatePlacement = chosenAccount
 		? `${PROVIDERS[values.provider].shortName} · ${chosenAccount.name} · ${values.region}`
 		: null;
-	const found = foundOf(
-		proposal?.state === "ready" ? proposal.changeset.changes : null,
-		chosenAccount ? { provider: values.provider, region: values.region, price: prices.get(chosenAccount.identityId) } : null,
-	);
+	const placedOn = chosenAccount
+		? { provider: values.provider, region: values.region, price: prices.get(chosenAccount.identityId) }
+		: null;
+	const found = foundOf(proposal?.state === "ready" ? proposal.changeset.changes : null, placedOn);
+	const describedFound = foundOf(described?.changeset.changes ?? null, placedOn);
+
+	// A proposal id from a restored draft that no longer reads (gone, or not the reader's) is dropped,
+	// so the field asks for Fill in again instead of attaching nothing.
+	useEffect(() => {
+		if (describedId !== "" && describedRead.isSuccess && describedRead.data === null) {
+			form.setValue("proposalId", "");
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the answer for this id
+	}, [describedId, describedRead.isSuccess, describedRead.data]);
 
 	/**
 	 * Attaches an import's proposal to the project just created, and answers the seed the canvas opens
@@ -378,12 +423,20 @@ export function CreateProjectScreen({
 	 */
 	const attachProposal = async (projectId: string, attach: ProposalAttach, fallback: CanvasSeed): Promise<CanvasSeed> => {
 		try {
-			const res = await attachScanProposalAction({
-				project_id: projectId,
-				scan_job_ids: [...attach.scanJobIds],
-				identity_id: attach.identityId,
-				region: attach.region,
-			});
+			const res =
+				attach.kind === "scans"
+					? await attachScanProposalAction({
+							project_id: projectId,
+							scan_job_ids: [...attach.scanJobIds],
+							identity_id: attach.identityId,
+							region: attach.region,
+						})
+					: await attachDescribedProposalAction({
+							project_id: projectId,
+							proposal_id: attach.proposalId,
+							identity_id: attach.identityId,
+							region: attach.region,
+						});
 			return res.ok && res.data.ok ? { kind: "proposal", proposalId: res.data.proposal_id } : fallback;
 		} catch {
 			return fallback;
@@ -541,6 +594,7 @@ export function CreateProjectScreen({
 	const blocker =
 		(readOnlyOrg !== null ? tBlocked("readOnlyFoot", { org: readOnlyOrg }) : null) ??
 		(source === "import" ? importBlocker(t, repos, scans) : null) ??
+		(source === "describe" && values.proposalId === "" ? t(asking ? "describe.footQuestion" : "describe.foot") : null) ??
 		(taken === null ? null : t("chooseAnotherName"));
 	const scansLine = source === "import" ? scansSentence(t, repos, scans) : null;
 
@@ -569,6 +623,62 @@ export function CreateProjectScreen({
 		if (first && !form.getFieldState("name").isDirty) {
 			form.setValue("name", deduceName({ scanName: null, repoUrl: first.repoUrl, existingNames }));
 		}
+	};
+
+	/**
+	 * Fill in answered with a proposal: the form takes the proposal, the name the description gave when
+	 * the name is still the one worked out for it, and a region in the part of the world the description
+	 * names when an account is chosen and nobody picked the region. What the form held before the FIRST
+	 * fill is kept for Undo; a second fill replaces the first one's answer, not that.
+	 */
+	const onFilled = (filled: FilledOutcome) => {
+		const current = form.getValues();
+		const before = describeFill?.before ?? {
+			name: current.name,
+			provider: current.provider,
+			identityId: current.identityId,
+			region: current.region,
+			proposalId: current.proposalId,
+		};
+		const view: ProposalView = {
+			state: "ready",
+			proposal_id: filled.proposalId,
+			origin: "agent",
+			changeset: filled.changeset,
+		};
+		queryClient.setQueryData(orpc.proposals.byId.queryKey({ input: { proposalId: filled.proposalId } }), view);
+		form.setValue("proposalId", filled.proposalId, { shouldDirty: true });
+		form.clearErrors("description");
+		if (filled.name !== "" && !form.getFieldState("name").isDirty) {
+			form.setValue("name", deduceName({ scanName: filled.name, repoUrl: null, existingNames }));
+		}
+		let regionSetTo: string | null = null;
+		if (filled.area !== null && current.identityId !== "" && !form.getFieldState("region").isDirty) {
+			const near = regionInGroup(current.provider, filled.area, new Set(accountRegions?.unavailable ?? []));
+			if (near !== null) {
+				form.setValue("region", near);
+				regionSetTo = near;
+			}
+		}
+		setDescribeFill({
+			before,
+			checked: filled.checked,
+			regionQuote: regionSetTo === null ? null : (filled.areaQuote ?? filled.area),
+			regionSetTo,
+		});
+	};
+
+	/** Undo: the form as it was before Fill in. The description itself is kept. */
+	const onUndoFill = () => {
+		const before = describeFill?.before;
+		if (before) {
+			form.setValue("name", before.name);
+			form.setValue("provider", before.provider);
+			form.setValue("identityId", before.identityId);
+			form.setValue("region", before.region);
+		}
+		form.setValue("proposalId", before?.proposalId ?? "", { shouldDirty: true });
+		setDescribeFill(null);
 	};
 
 	/** Drops a row; its scan keeps running on the runner, this project just stops reading it. */
@@ -654,6 +764,22 @@ export function CreateProjectScreen({
 						</FieldRow>
 					) : null}
 
+					{source === "describe" ? (
+						<FieldRow label={t("fields.describe")}>
+							<DescribeField
+								found={describedFound}
+								restoring={describedId !== "" && describedRead.isPending}
+								filledRegion={describeFill !== null && describeFill.regionSetTo === values.region}
+								checked={describeFill?.checked ?? false}
+								onFilled={onFilled}
+								onUndo={onUndoFill}
+								onUseTemplate={() => form.setValue("source", "standard", { shouldDirty: true, shouldValidate: true })}
+								onAskingChange={setAsking}
+								pending={pending}
+							/>
+						</FieldRow>
+					) : null}
+
 					{needsCloud ? (
 						<FieldRow label={t("fields.cloud")}>
 							<CloudField
@@ -666,7 +792,7 @@ export function CreateProjectScreen({
 								managers={managers}
 								orgSlug={orgSlug}
 								error={errors.identityId?.message ?? null}
-								prices={source === "import" ? prices : undefined}
+								prices={source === "import" || source === "describe" ? prices : undefined}
 							/>
 						</FieldRow>
 					) : null}
@@ -684,7 +810,11 @@ export function CreateProjectScreen({
 									onChange={(region) => form.setValue("region", region, { shouldDirty: true })}
 									unavailable={accountRegions?.unavailable}
 								/>
-								{values.region === regionDeduced.region ? (
+								{source === "describe" && describeFill?.regionQuote && describeFill.regionSetTo === values.region ? (
+									<span className="text-ui-xs text-muted-foreground">
+										{t("describe.fromDescription", { quote: describeFill.regionQuote })}
+									</span>
+								) : values.region === regionDeduced.region ? (
 									<span className="text-ui-xs text-muted-foreground">
 										{regionReasonText(t, regionDeduced.reason, cloudName)}
 									</span>
@@ -729,11 +859,11 @@ export function CreateProjectScreen({
 						</p>
 					</FieldRow>
 
-					{source === "import" && needsCloud ? (
+					{(source === "import" || (source === "describe" && described !== null)) && needsCloud ? (
 						<FieldRow label={t("fields.estimate")}>
 							<EstimateLine
-								proposalReady={proposal?.state === "ready"}
-								scansRunning={!allScanned}
+								proposalReady={source === "describe" ? described !== null : proposal?.state === "ready"}
+								scansRunning={source === "import" && !allScanned}
 								price={values.identityId ? prices.get(values.identityId) : undefined}
 								placement={estimatePlacement}
 							/>

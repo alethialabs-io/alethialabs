@@ -9,6 +9,8 @@
 //   - a refusal carries a field: the name when the name is at fault, the cloud account when it is;
 //   - a reload keeps the starting point, the name and the cloud;
 //   - Create lands on the canvas through `canvasHandoffHref`, with the seed, and cannot be pressed twice.
+// Describe it (create-project SPEC §1 DESCRIBE): Create is blocked until Fill in; a fill names the
+// project, sets a region from the description and attaches its proposal; Undo restores the form.
 // #6873 (GIT-A2) — an import is a list of repositories, and Create attaches their proposal:
 //   - Create is ENABLED while scans run, and attaches the proposal to the new project;
 //   - a failed scan blocks Create, named, until it is scanned again or removed;
@@ -33,12 +35,25 @@ vi.mock("@/lib/wizard/location", async () => {
 	return { useWizardEnvironment: harness.useTestWizardEnvironment };
 });
 
-const { push, page, tryCreateProject, attachScanProposal, startRepoScan, toastError, connect, reads } = vi.hoisted(() => ({
+const {
+	push,
+	page,
+	tryCreateProject,
+	attachScanProposal,
+	attachDescribedProposal,
+	startRepoScan,
+	proposeCreate,
+	toastError,
+	connect,
+	reads,
+} = vi.hoisted(() => ({
 	push: vi.fn(),
 	page: { search: "" },
 	tryCreateProject: vi.fn(),
 	attachScanProposal: vi.fn(),
+	attachDescribedProposal: vi.fn(),
 	startRepoScan: vi.fn(),
+	proposeCreate: vi.fn(),
 	toastError: vi.fn(),
 	connect: {
 		onConnected: null as ((account: ConnectedAccount) => void) | null,
@@ -62,9 +77,11 @@ vi.mock("@/app/server/actions/projects", () => ({
 }));
 vi.mock("@/app/server/actions/proposals", () => ({
 	attachScanProposalAction: (...args: unknown[]) => attachScanProposal(...args),
+	attachDescribedProposalAction: (...args: unknown[]) => attachDescribedProposal(...args),
 }));
 vi.mock("@/app/server/actions/scanner", () => ({
 	startRepoScan: (...args: unknown[]) => startRepoScan(...args),
+	proposeCreate: (...args: unknown[]) => proposeCreate(...args),
 }));
 vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args), success: vi.fn() } }));
 vi.mock("@/components/cloud-connect/use-cloud-connect", () => ({
@@ -549,6 +566,119 @@ describe("CreateProjectScreen — an import", () => {
 		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
 		expect(screen.getByText("acme/shop-web")).toBeInTheDocument();
 		expect(startRepoScan).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe("CreateProjectScreen — Describe it", () => {
+	const DESCRIBED = "00000000-0000-4000-8000-0000000000ee";
+	const createNow = () => screen.getByRole("button", { name: "Create project" });
+	/** A filled answer: a database the description asked for, in Europe. */
+	const FILLED = {
+		kind: "filled",
+		proposalId: DESCRIBED,
+		name: "checkout",
+		area: "Europe",
+		areaQuote: "EU customers only",
+		checked: true,
+		changeset: {
+			proposal_id: DESCRIBED,
+			revision: 1,
+			base_design_revision: null,
+			placement: null,
+			changes: [
+				{
+					key: "database:checkout-db",
+					op: "CREATE",
+					component_type: "database",
+					payload: { name: "checkout-db", engine: "postgres", engine_version: "16" },
+					why: [{ repo_url: "", path: "", signal: "a Postgres database", verified: true }],
+					confidence: 0.9,
+					cost: null,
+					decision: "pending",
+				},
+			],
+		},
+	};
+
+	it("blocks Create until it is filled in, then names the project and attaches the proposal", async () => {
+		proposeCreate.mockResolvedValue({ ok: true, data: FILLED });
+		tryCreateProject.mockResolvedValue({ ok: true, project: { id: "p1", slug: "checkout" } });
+		attachDescribedProposal.mockResolvedValue({ ok: true, data: { ok: true, proposal_id: DESCRIBED } });
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await user.click(screen.getByRole("radio", { name: "Describe it" }));
+		expect(document.querySelector('[data-slot="create-blocked"]')).toHaveTextContent(
+			"Fill in from your description, or pick another way to start.",
+		);
+		expect(createNow()).toBeDisabled();
+
+		await user.type(
+			screen.getByRole("textbox", { name: "Describe what this project runs" }),
+			"An API with a Postgres database. EU customers only.",
+		);
+		await user.click(screen.getByRole("button", { name: "Fill in" }));
+		await waitFor(() => expect(screen.getByText(/Filled in: the region, name and 1 component/)).toBeInTheDocument());
+		expect(proposeCreate).toHaveBeenCalledWith({ prompt: "An API with a Postgres database. EU customers only." });
+		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("checkout");
+		expect(screen.getByText("From your description · EU customers only")).toBeInTheDocument();
+		expect(screen.getByText("“a Postgres database”")).toBeInTheDocument();
+		expect(createNow()).toBeEnabled();
+
+		await user.click(createNow());
+		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+		const [input] = tryCreateProject.mock.calls[0] ?? [];
+		expect(input.cluster.instance_types).toEqual([]);
+		expect(attachDescribedProposal).toHaveBeenCalledWith({
+			project_id: "p1",
+			proposal_id: DESCRIBED,
+			identity_id: HZ,
+			region: input.project.region,
+		});
+		expect(attachScanProposal).not.toHaveBeenCalled();
+		expect(push).toHaveBeenCalledWith(`/acme/checkout/architecture?seed=v1.proposal.${DESCRIBED}`);
+	});
+
+	it("Undo puts the form back as it was before Fill in, and keeps the text", async () => {
+		proposeCreate.mockResolvedValue({ ok: true, data: FILLED });
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		const before = screen.getByRole<HTMLInputElement>("textbox", { name: "Project name" }).value;
+		await user.click(screen.getByRole("radio", { name: "Describe it" }));
+		await user.type(screen.getByRole("textbox", { name: "Describe what this project runs" }), "An API");
+		await user.click(screen.getByRole("button", { name: "Fill in" }));
+		await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument());
+		await user.click(screen.getByRole("button", { name: "Undo" }));
+		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue(before);
+		expect(screen.getByRole("textbox", { name: "Describe what this project runs" })).toHaveValue("An API");
+		expect(createNow()).toBeDisabled();
+	});
+
+	it("says the footer's question sentence while the assistant waits for an answer", async () => {
+		proposeCreate.mockResolvedValueOnce({
+			ok: true,
+			data: {
+				kind: "question",
+				question: {
+					text: "One Postgres instance, or Aurora with a reader?",
+					choices: [
+						{ label: "Postgres 16, one instance", answer: "one instance" },
+						{ label: "Aurora Postgres, writer + reader", answer: "aurora" },
+					],
+				},
+			},
+		});
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await user.click(screen.getByRole("radio", { name: "Describe it" }));
+		await user.type(screen.getByRole("textbox", { name: "Describe what this project runs" }), "An API");
+		await user.click(screen.getByRole("button", { name: "Fill in" }));
+		await waitFor(() => expect(screen.getByText("One Postgres instance, or Aurora with a reader?")).toBeInTheDocument());
+		expect(document.querySelector('[data-slot="create-blocked"]')).toHaveTextContent(
+			"Answer the assistant's question to finish filling in.",
+		);
 	});
 });
 

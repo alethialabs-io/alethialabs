@@ -52,11 +52,14 @@ function repoName(url: string): string {
 	return url.replace(/^https?:\/\/[^/]+\//, "").replace(/\.git$/, "");
 }
 
-/** One reason, as the scan found it. */
+/** One reason, as the scan found it, or as a description (Describe it) gave it: no repository, no file. */
 function Reason({ evidence }: { evidence: ProposalEvidence }) {
-	const where = `${repoName(evidence.repo_url)} · ${evidence.path}${evidence.line ? `:${evidence.line}` : ""}`;
-	const href = evidenceHref(evidence);
 	const t = useTranslations("design.proposalChange");
+	const described = evidence.repo_url === "" && evidence.path === "";
+	const where = described
+		? t("fromDescription")
+		: `${repoName(evidence.repo_url)} · ${evidence.path}${evidence.line ? `:${evidence.line}` : ""}`;
+	const href = described ? null : evidenceHref(evidence);
 	return (
 		<li className="flex flex-col gap-1.5 border border-border bg-background px-2.5 py-2">
 			<span className="flex flex-wrap items-center gap-2">

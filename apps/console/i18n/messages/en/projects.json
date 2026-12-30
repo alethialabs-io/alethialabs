@@ -45,6 +45,10 @@
 				"title": "Repository",
 				"description": "Scan a repository; it proposes the design."
 			},
+			"describe": {
+				"title": "Describe it",
+				"description": "The assistant fills in this form for you."
+			},
 			"template": {
 				"title": "Template",
 				"description": "A cluster, ready to design on."
@@ -85,7 +89,8 @@
 			"selectRegion": "Select a region",
 			"regionUnavailable": "Not available for this account",
 			"template": "Template",
-			"repository": "Repository"
+			"repository": "Repository",
+			"describe": "Describe it"
 		},
 		"cloud": {
 			"pricing": "Pricing",
@@ -277,8 +282,40 @@
 				"repricing": "re-mapping for {cloud}…",
 				"unpricedNote": "Not priced yet. Shapes and prices follow the cloud account once one is chosen.",
 				"failedNote": "Not priced: this account could not price the proposal. Shapes follow its cloud.",
-				"note": "Each is a proposed change. You accept or edit it on Architecture before anything is planned."
+				"note": "Each is a proposed change. You accept or edit it on Architecture before anything is planned.",
+				"why": "Why",
+				"describeDefault": "default",
+				"quoted": "“{text}”"
 			}
+		},
+		"describe": {
+			"placeholder": "What should this project run? Name the services, data and anything it must not cost.",
+			"label": "Describe what this project runs",
+			"hint": "Ctrl + Enter fills in",
+			"fill": "Fill in",
+			"fillAgain": "Fill in again",
+			"reading": "Reading your description and the catalog…",
+			"stop": "Stop",
+			"examplesLabel": "Examples",
+			"examples": {
+				"api": "An API with Postgres and Redis",
+				"rag": "A RAG backend on CPU nodes",
+				"monorepo": "Three services from a monorepo"
+			},
+			"empty": "Describe what the project runs, or pick another way to start.",
+			"tooLong": "Use {max} characters or fewer. This one is {count}.",
+			"outOfAi": "The assistant is out of AI usage until {date}. Start from a repository or a template instead; nothing you typed is lost.",
+			"outOfAiNoDate": "The assistant is out of AI usage. Start from a repository or a template instead; nothing you typed is lost.",
+			"useTemplate": "Use a template",
+			"question": "The assistant's question",
+			"filled": "Filled in: the name and {count, plural, one {# component} other {# components}}",
+			"filledWithRegion": "Filled in: the region, name and {count, plural, one {# component} other {# components}}",
+			"undo": "Undo",
+			"checked": "Checked with validate_design: no problems. The components open on Architecture as proposed changes.",
+			"unchecked": "The components open on Architecture as proposed changes.",
+			"fromDescription": "From your description · {quote}",
+			"foot": "Fill in from your description, or pick another way to start.",
+			"footQuestion": "Answer the assistant's question to finish filling in."
 		},
 		"regionWithAccount": "Chosen with the account. Each cloud has its own regions.",
 		"blocked": {

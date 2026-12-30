@@ -27,16 +27,27 @@ export interface FoundRow {
 	readonly name: string;
 	/** "16 · db.t4g.medium": the kind's own card facts, on the cloud it is shaped for. */
 	readonly shape: string;
-	/** Where in the code it was found, or null when nothing in the code asked for it. */
+	/**
+	 * Where in the code it was found, or null when nothing in the code asked for it. For a description
+	 * (Describe it) it is the reason instead: the person's own words, or the assistant's rationale.
+	 */
 	readonly foundIn: string | null;
+	/** Whether {@link foundIn} is words quoted from the person's description. */
+	readonly quoted: boolean;
 	/** Every reason, one per line, for the cell's title. */
 	readonly reasons: string;
 	/** Its monthly price, or null when nothing priced it. */
 	readonly monthly: number | null;
 }
 
-/** One piece of evidence as a line: `src/db/client.ts:8 · DATABASE_URL`. */
+/** Whether a piece of evidence is a description's reason rather than a file: it names no repository and no file. */
+function isDescriptionEvidence(e: ProposalEvidence): boolean {
+	return e.repo_url === "" && e.path === "";
+}
+
+/** One piece of evidence as a line: `src/db/client.ts:8 · DATABASE_URL`; a description's reason as its text. */
 export function evidenceLine(e: ProposalEvidence): string {
+	if (isDescriptionEvidence(e)) return e.signal;
 	const where = e.line ? `${e.path}:${e.line}` : e.path;
 	return e.signal ? `${where} · ${e.signal}` : where;
 }
@@ -61,6 +72,7 @@ export function foundRows(changes: readonly ProposalChange[], provider: CloudPro
 			name: changeName(change) || entry.label,
 			shape: proposedSpec(kind, change, provider),
 			foundIn: first ? evidenceLine(first) : null,
+			quoted: first !== undefined && isDescriptionEvidence(first) && first.verified,
 			reasons: change.why.map(evidenceLine).join("\n"),
 			monthly: change.cost?.monthly ?? null,
 		});
@@ -82,10 +94,12 @@ export type FoundPricing =
 interface FoundTableProps {
 	readonly rows: readonly FoundRow[];
 	readonly pricing: FoundPricing;
+	/** The reason column: where a scan found it (the default), or why a description asked for it. */
+	readonly reasons?: "foundIn" | "why";
 }
 
 /** The merged proposal's components as a table, with their shapes, evidence and prices. */
-export function FoundTable({ rows, pricing }: FoundTableProps) {
+export function FoundTable({ rows, pricing, reasons = "foundIn" }: FoundTableProps) {
 	const t = useTranslations("projects.create.repos.found");
 	if (rows.length === 0) return null;
 	const withPrice = pricing.state === "pricing" || pricing.state === "priced";
@@ -98,6 +112,12 @@ export function FoundTable({ rows, pricing }: FoundTableProps) {
 		return formatMonthlyRate(monthly);
 	};
 
+	/** One row's reason: its line of code, the quoted words of the description, or the default. */
+	const reasonCell = (row: FoundRow) => {
+		if (row.foundIn === null) return reasons === "why" ? t("describeDefault") : t("notInCode");
+		return row.quoted ? t("quoted", { text: row.foundIn }) : row.foundIn;
+	};
+
 	return (
 		<Table aria-label={t("label")} className="table-fixed">
 			<TableHeader>
@@ -107,7 +127,7 @@ export function FoundTable({ rows, pricing }: FoundTableProps) {
 					</TableHead>
 					<TableHead>{t("component")}</TableHead>
 					<TableHead>{t("shape")}</TableHead>
-					<TableHead className="hidden md:table-cell">{t("foundIn")}</TableHead>
+					<TableHead className="hidden md:table-cell">{reasons === "why" ? t("why") : t("foundIn")}</TableHead>
 					{withPrice ? <TableHead className="w-24 text-right">{t("perMonth")}</TableHead> : null}
 				</TableRow>
 			</TableHeader>
@@ -124,10 +144,10 @@ export function FoundTable({ rows, pricing }: FoundTableProps) {
 							</TableCell>
 							<TableCell className="truncate text-ui-md text-muted-foreground">{row.shape}</TableCell>
 							<TableCell
-								className="hidden truncate font-mono text-ui-sm text-muted-foreground md:table-cell"
+								className={`hidden truncate text-ui-sm text-muted-foreground md:table-cell ${reasons === "why" ? "" : "font-mono"}`}
 								title={row.reasons || undefined}
 							>
-								{row.foundIn ?? t("notInCode")}
+								{reasonCell(row)}
 							</TableCell>
 							{withPrice ? (
 								<TableCell className="text-right font-mono text-ui-md tabular-nums text-foreground">
