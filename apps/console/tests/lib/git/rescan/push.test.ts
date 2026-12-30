@@ -62,6 +62,7 @@ function deps(sources: RescanSource[], over: Partial<PushEventDeps> = {}): PushE
 		queueRescan: vi.fn(async (_actor: Actor, s: RescanSource, sha: string) => {
 			queued.push([s.sourceId, sha]);
 		}),
+		stampPushed: vi.fn(async () => undefined),
 		...over,
 	};
 }
@@ -69,6 +70,19 @@ function deps(sources: RescanSource[], over: Partial<PushEventDeps> = {}): PushE
 const PUSH = { ref: "refs/heads/main", after: AFTER, before: "a".repeat(40) };
 
 describe("handlePushEvent", () => {
+	it("stamps the repository as pushed to, even when no source follows it", async () => {
+		const d = deps([]);
+		await handlePushEvent(ctx({ ...PUSH, ref: "refs/tags/v1" }), d);
+		expect(d.stampPushed).toHaveBeenCalledWith("repo-row-1", expect.any(Date));
+		expect(d.findSources).not.toHaveBeenCalled();
+	});
+
+	it("a stamp that fails does not stop the re-scan", async () => {
+		const d = deps([source()], { stampPushed: vi.fn(async () => Promise.reject(new Error("db down"))) });
+		await handlePushEvent(ctx(PUSH), d);
+		expect(d.queued).toEqual([["s-1", AFTER]]);
+	});
+
 	it("queues one scan of the pushed commit, as the loop's actor, for a source that follows the branch", async () => {
 		const d = deps([source()]);
 		await handlePushEvent(ctx(PUSH), d);

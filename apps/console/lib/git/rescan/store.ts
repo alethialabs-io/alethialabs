@@ -288,3 +288,15 @@ export async function readSourceRepository(source: RescanSource): Promise<Source
 		registrationId: row.registrationId,
 	};
 }
+
+/**
+ * Stamps a live repository row as pushed to at `at`, on the service role: the webhook runs before any
+ * user is known, and the dispatcher has already re-checked that the row belongs to the delivery's
+ * installation. A later stamp never moves it back.
+ */
+export async function stampRepositoryPushed(repoRowId: string, at: Date): Promise<void> {
+	await getServiceDb()
+		.update(gitInstallationRepos)
+		.set({ pushed_at: sql`greatest(${gitInstallationRepos.pushed_at}, ${at.toISOString()}::timestamptz)` })
+		.where(eq(gitInstallationRepos.id, repoRowId));
+}
