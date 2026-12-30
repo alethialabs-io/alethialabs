@@ -30,7 +30,7 @@ import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
 import { WizardFooter, WizardFormError, WizardRestoredNotice } from "@repo/ui/wizard";
 
-import { buildCreate, type CreatePlan, type ProposalAttach, refusalFields } from "./build-create";
+import { buildCreate, type CreatePlan, FORM_REFUSAL_KEY, type ProposalAttach, refusalFields } from "./build-create";
 import { CloudField } from "./cloud-field";
 import {
 	type CreateProjectOutput,
@@ -363,6 +363,14 @@ export function CreateProjectScreen({
 			if (res.ok) {
 				const seed = plan.attach ? await attachProposal(res.project.id, plan.attach, plan.seed) : plan.seed;
 				return { ok: true, data: { project: res.project, seed } };
+			}
+			// A refusal about the person (no permission, a read-only org) belongs to no field: it is
+			// shown above the button, and the name is not re-checked for it.
+			if (res.code) {
+				return {
+					ok: false,
+					error: { kind: "validation", message: res.error, fields: { [FORM_REFUSAL_KEY]: [res.error] } },
+				};
 			}
 			const fields = await refusalFields({
 				message: res.error,

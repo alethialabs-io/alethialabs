@@ -125,6 +125,7 @@ import {
 	updateProjectDesign,
 	updateProjectName,
 } from "@/app/server/actions/projects";
+import { consoleCreateKey, createRequestHash } from "@/lib/projects/request-hash";
 import { webhookCaConsumersForTemplate } from "@/lib/addons/webhook-ca-consumers";
 import { PROJECT_NAME_MAX_LENGTH } from "@/lib/validations/project-form.schema";
 import { ActionRefusal } from "@/lib/actions/result";
@@ -438,7 +439,7 @@ describe("createProject", () => {
 			insert: new Map<unknown, RowsResolver>([
 				[
 					projects,
-					[{ id: "p1", org_id: "org-1", slug: "my-app-2", user_id: "user-1" }],
+					[{ id: "p1", org_id: "org-1", slug: "my-app-2", user_id: "user-1", project_name: "My App" }],
 				],
 				[projectFabrics, [{ id: "fabric-1" }]],
 				[projectEnvironments, [{ id: "env-1" }, { id: "env-preview" }]],
@@ -559,6 +560,7 @@ describe("createProject", () => {
 				org_id: "org-1",
 				slug: "my-app-2",
 				user_id: "user-1",
+				project_name: "My App",
 			},
 		});
 	});
@@ -799,6 +801,110 @@ describe("tryCreateProject", () => {
 		// `{ ok: false }` would fail only on the `rejects` line, which reads as "it didn't throw"
 		// rather than "it answered a caller who never cleared authz".
 		expect(authorizeDeferred).toHaveBeenCalledWith("create", { type: "project" });
+	});
+
+	// A person who may not create projects is told so as a value with a code, not a digest: the
+	// form shows it above its button. The sentence names neither the PDP's reason nor the resource.
+	it("RETURNS a permission refusal with the forbidden code, after the guard ran", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("create", { type: "project" }, "no_relation"));
+		setupDb({});
+		const res = await tryCreateProject(baseInput as never);
+		expect(res).toEqual({
+			ok: false,
+			code: "forbidden",
+			error: "You can't create projects in this organization. Ask an owner or an admin for access.",
+		});
+		expect(authorizeDeferred).toHaveBeenCalledWith("create", { type: "project" });
+	});
+
+	it("RETURNS a lapsed plan as the read_only code, whose fix is billing", async () => {
+		vi.mocked(authorize).mockRejectedValue(
+			new ForbiddenError("create", { type: "project" }, "plan_lapsed_read_only"),
+		);
+		setupDb({});
+		const res = await tryCreateProject(baseInput as never);
+		expect(res).toMatchObject({ ok: false, code: "read_only" });
+	});
+
+	// A limited credential is told which fix applies — a credential with the scope — not to ask an admin.
+	it("RETURNS a token without the create scope as the scope code, naming the scope", async () => {
+		vi.mocked(authorize).mockRejectedValue(
+			new ForbiddenError("create", { type: "project" }, "insufficient_scope"),
+		);
+		setupDb({});
+		const res = await tryCreateProject(baseInput as never);
+		expect(res).toMatchObject({ ok: false, code: "scope" });
+		expect(res.ok ? "" : res.error).toContain("design scope");
+	});
+
+	it("RETURNS a token limited to a project list as the scope code", async () => {
+		vi.mocked(authorize).mockRejectedValue(
+			new ForbiddenError("create", { type: "project" }, "project_not_permitted"),
+		);
+		setupDb({});
+		const res = await tryCreateProject(baseInput as never);
+		expect(res).toMatchObject({ ok: false, code: "scope" });
+		expect(res.ok ? "" : res.error).toContain("limited to a list of projects");
+	});
+
+	// Only the create guard's refusal is advice. A ForbiddenError about anything else, raised further
+	// down the create, is a defect and is not reworded as "ask an owner".
+	it("RETHROWS a ForbiddenError that is not the create guard's", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("edit", { type: "cloud_identity", id: "ci-1" }));
+		setupDb({});
+		await expect(tryCreateProject(baseInput as never)).rejects.toBeInstanceOf(ForbiddenError);
+	});
+
+	it("records the creator's credential, the surface and a sent key on the CREATED row", async () => {
+		const { valuesSpy } = setupDb({
+			select: new Map([[projects, []]]),
+			insert: new Map<unknown, RowsResolver>([
+				[projects, [{ id: "p1", org_id: "org-1", slug: "my-app" }]],
+				[projectFabrics, [{ id: "fabric-1" }]],
+				[projectEnvironments, [{ id: "env-1" }, { id: "env-preview" }]],
+			]),
+		});
+		// A value shaped like a stored digest is still only the caller's key: the server binds it to the
+		// organization and the person and hashes the design itself, so it is never stored as sent.
+		const sent = "a".repeat(64);
+		await tryCreateProject(baseInput as never, { idempotencyKey: sent });
+		expect(valuesFor(valuesSpy, auditLog)).toMatchObject({
+			action: "CREATED",
+			changes: {
+				credential: "session",
+				surface: "console",
+				idempotency_key: consoleCreateKey("org-1", "user-1", sent),
+				request_sha256: createRequestHash(baseInput),
+			},
+		});
+		expect(valuesFor(valuesSpy, projects)).toMatchObject({
+			create_key_sha256: consoleCreateKey("org-1", "user-1", sent),
+			create_request_sha256: createRequestHash(baseInput),
+		});
+	});
+
+	// An ignored key would turn the caller's retry into a second create, answered "name taken".
+	it.each([["empty", ""], ["over 200 characters", "k".repeat(201)]])(
+		"REFUSES a key that is %s with key_invalid, writing nothing",
+		async (_label, sent) => {
+			const { valuesSpy } = setupDb({ select: new Map([[projects, []]]) });
+			expect(await tryCreateProject(baseInput as never, { idempotencyKey: sent })).toEqual({
+				ok: false,
+				code: "key_invalid",
+				error: "An idempotency key must be 1 to 200 characters.",
+			});
+			expect(valuesSpy).not.toHaveBeenCalled();
+		},
+	);
+
+	// A caller the guard refuses learns nothing about its key: it gets the guard's refusal, not key_invalid.
+	it("asks the guard before it answers anything about the key", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("create", { type: "project" }));
+		setupDb({});
+		expect(await tryCreateProject(baseInput as never, { idempotencyKey: "" })).toMatchObject({
+			ok: false,
+			code: "forbidden",
+		});
 	});
 
 	// An unexpected failure is a DEFECT, not advice. Turning it into `{ ok: false, error }` would

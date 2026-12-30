@@ -7,6 +7,7 @@ import { projectEnvironments, projects } from "@/lib/db/schema";
 import { environmentStage } from "@/lib/db/schema/enums";
 import { MissingDefaultEnvironmentError } from "@/lib/queries/default-environment";
 import { normalizeProjectName } from "@/lib/utils/slugify";
+import { projectColumns } from "@/lib/queries/project-columns";
 
 /** A v4-ish UUID, to decide whether to match an `[id]` segment against the id column
  * (comparing a non-uuid string to a uuid column would error at the DB). */
@@ -44,7 +45,7 @@ export async function resolveCliProject(orgId: string, idOrName: string) {
 	if (UUID_RE.test(idOrName)) matchers.unshift(eq(projects.id, idOrName));
 
 	const [row] = await getServiceDb()
-		.select()
+		.select(projectColumns)
 		.from(projects)
 		.where(and(eq(projects.org_id, orgId), or(...matchers)))
 		// PRECEDENCE, then a total order. The `or` above is a union across THREE columns, so

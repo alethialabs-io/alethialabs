@@ -12,7 +12,7 @@ import { getInjectedActor } from "@/lib/authz/actor-context";
 import { actorWithCredential } from "@/lib/authz/actor-credential";
 import { urlScopedOrgId } from "@/lib/authz/org-scope";
 import type { Action, Resource } from "@/lib/authz/registry";
-import { ceilingDecision, ceilingFrom } from "@/lib/authz/scope-ceiling";
+import { ceilingDecision, ceilingFrom, isReadOnlyAction } from "@/lib/authz/scope-ceiling";
 import {
 	type Actor,
 	type ActorCredential,
@@ -244,10 +244,26 @@ export function withServiceTokenCeiling(actor: Actor, payload: CliTokenPayload):
 }
 
 /**
- * The response for a refused CLI decision: {@link insufficientScope} when the actor's ceiling is
- * what refused it, else the plain 403.
+ * 403 for an actor whose organization is read-only because its plan lapsed, with a code a script can
+ * branch on: renewing the plan is the fix, not a grant. Still a 403, so a CLI that reads only the
+ * status classes it as before.
+ */
+function readOnlyRefusal(): Response {
+	return new Response(
+		JSON.stringify({
+			error: "This organization is read-only because its plan lapsed. Renew the plan to make changes.",
+			code: "read_only",
+		}),
+		{ status: 403, headers: { "content-type": "application/json" } },
+	);
+}
+
+/**
+ * The response for a refused CLI decision: {@link readOnlyRefusal} for a read-only organization,
+ * {@link insufficientScope} when the actor's ceiling is what refused it, else the plain 403.
  */
 async function cliRefusal(actor: Actor, action: Action, ref: ResourceRef): Promise<Response> {
+	if (actor.readOnly && !isReadOnlyAction(action, ref.type)) return readOnlyRefusal();
 	if (!actor.ceiling) return forbidden();
 	const limit = await ceilingDecision(actor, action, ref);
 	return limit.allowed ? forbidden() : insufficientScope(limit.reason);
@@ -844,7 +860,7 @@ async function resolveCliAuthorization(
 	// a gate to ask.
 	const actor: Actor = signInSessionId === undefined ? resolved : { ...resolved, signInSessionId };
 	if (!(await decide(actor, action, { type: resource.type, id: resource.id }))) {
-		return { error: forbidden() };
+		return { error: await cliRefusal(actor, action, { type: resource.type, id: resource.id }) };
 	}
 	return {
 		actor,
