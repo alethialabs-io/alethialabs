@@ -23,6 +23,7 @@ import { defineAction } from "@/lib/actions/define-action";
 import {
 	attachDescribedProposalSchema,
 	attachScanProposalSchema,
+	checkDescribedProposalSchema,
 	decideProposalChangeSchema,
 	decideProposalChangesSchema,
 	placeProposalSchema,
@@ -31,6 +32,7 @@ import {
 import {
 	attachDescribedProposal,
 	attachScanProposal,
+	checkDescribedProposal,
 	decideProposalChange,
 	decideProposalChanges,
 	placeProposal,
@@ -77,6 +79,17 @@ export async function attachScanProposalAction(raw: z.input<typeof attachScanPro
 	return defineAction({
 		input: attachScanProposalSchema,
 		run: ({ input }) => attachScanProposal(input),
+	})(raw);
+}
+
+/**
+ * Whether the proposal the create screen's description made (Describe it) can still be attached:
+ * asked before the project is made, so an expired one is said in place and nothing is created.
+ */
+export async function checkDescribedProposalAction(raw: z.input<typeof checkDescribedProposalSchema>) {
+	return defineAction({
+		input: checkDescribedProposalSchema,
+		run: ({ input }) => checkDescribedProposal(input),
 	})(raw);
 }
 

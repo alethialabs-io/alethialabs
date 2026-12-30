@@ -11,7 +11,11 @@ import { FormProvider } from "react-hook-form";
 
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { type CreateProjectResult, tryCreateProject } from "@/app/server/actions/projects";
-import { attachDescribedProposalAction, attachScanProposalAction } from "@/app/server/actions/proposals";
+import {
+	attachDescribedProposalAction,
+	attachScanProposalAction,
+	checkDescribedProposalAction,
+} from "@/app/server/actions/proposals";
 import { useCloudConnect } from "@/components/cloud-connect/use-cloud-connect";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
@@ -540,6 +544,19 @@ export function CreateProjectScreen({
 	/** The create, with a refusal placed on the field it is about (`refusalFields`). */
 	const createAction = async ({ plan, name, attemptId }: CreateVariables): Promise<ActionResult<Created>> => {
 		try {
+			// A described proposal is checked BEFORE the project is made: one that expired (a page left
+			// open past its window, or replaced by a Fill in elsewhere) is said in place, with Fill in
+			// again, and nothing is created without it. The check's window is an hour inside the attach's,
+			// so the attach after it holds unless the create itself takes over an hour.
+			if (plan.attach?.kind === "proposal") {
+				const check = await checkDescribedProposalAction({ proposal_id: plan.attach.proposalId });
+				if (check.ok && !check.data.ok) {
+					form.setValue("proposalId", "");
+					setDescribeFill(null);
+					const message = t("describe.expired");
+					return { ok: false, error: { kind: "validation", message, fields: { description: [message] } } };
+				}
+			}
 			const res = await withinTime(tryCreateProject(plan.input, { idempotencyKey: attemptId }), CREATE_TIMEOUT_MS);
 			if (res === "timeout") return { ok: true, data: { kind: "timeout" } };
 			if (res.ok) {

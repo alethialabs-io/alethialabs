@@ -72,6 +72,18 @@ describe("the statement one rule runs", () => {
 		const { sql: text, params } = render(statement);
 		expect(text).toBe('delete from "design_proposals" where "created_by" = $1 and "project_id" is null returning 1');
 		expect(params).toEqual([SUBJECT.userId]);
+		// No origin in it: an unattached SCAN proposal of the subject's goes too, as the reason says.
+		expect(text).not.toContain("origin");
+	});
+
+	it("unlinks the subject from the attached proposals the narrowed erase leaves", () => {
+		const rule = ERASURE_RULES.find((r) => r.table === "design_proposals" && r.disposition === "pseudonymize");
+		if (!rule) throw new Error("the register has no design_proposals pseudonymize rule");
+		const statement = statementFor(rule, SUBJECT);
+		if (!statement) throw new Error("expected a statement");
+		const { sql: text, params } = render(statement);
+		expect(text).toBe('update "design_proposals" set "created_by" = $1 where "created_by" = $2 returning 1');
+		expect(params).toEqual([NIL_UUID, SUBJECT.userId]);
 	});
 
 	it("deletes the subject's rows, matched on the column the register names", () => {

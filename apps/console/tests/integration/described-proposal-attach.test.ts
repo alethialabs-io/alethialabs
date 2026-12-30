@@ -12,7 +12,9 @@
 //   3. A new Fill in replaces the same person's previous unattached one, and nobody else's.
 //   4. The sweep deletes unattached described proposals past their window, and never an attached one
 //      or a younger one.
-//   5. Account erasure deletes the subject's unattached described proposals and keeps the attached one.
+//   5. Account erasure deletes every unattached proposal the subject made (a described one AND a scan
+//      one), keeps the attached one, and unlinks the subject from it (created_by → the nil uuid).
+//   6. A proposal past the attach window is the typed `expired`, and so is one that is gone.
 //
 // The authorization guard is stubbed to "allowed" for the actor under test: what is under test is
 // the row checks and the SQL, not the permission engine. Every assertion is about this file's own
@@ -25,7 +27,7 @@ import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { designProposals, projectEnvironments, projects } from "@/lib/db/schema";
 import { statementFor } from "@/lib/privacy/erasure-executor";
-import { ERASURE_RULES } from "@/lib/privacy/erasure-plan";
+import { ERASURE_RULES, NIL_UUID } from "@/lib/privacy/erasure-plan";
 import type { DescribedInference } from "@/lib/scanner/describe";
 import { describeIfDb } from "./db";
 
@@ -38,7 +40,7 @@ vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	currentActor: vi.fn(async () => acting.actor),
 }));
 
-const { attachDescribedProposal, storeDescribedProposal } = await import("@/lib/proposals/server");
+const { attachDescribedProposal, checkDescribedProposal, storeDescribedProposal } = await import("@/lib/proposals/server");
 const { sweepUnattachedDescribedProposals } = await import("@/lib/proposals/describe-sweep");
 
 // Community tenancy: the org is the person's own (orgId === userId); the teammate acts in the same org.
@@ -185,19 +187,41 @@ describeIfDb("described proposals against Postgres: attach, replace, sweep, eras
 		expect(await reread(attachedOld.proposalId)).toBeDefined();
 	});
 
-	it("erases the subject's unattached described proposals and keeps the attached one", async () => {
+	it("erases every unattached proposal of the subject's, keeps the attached one and unlinks them", async () => {
 		const subject = randomUUID();
 		const loose = await storeDescribedProposal(as(subject), DESCRIBED, USAGE);
-		const kept = await getServiceDb()
+		const [looseScan] = await getServiceDb()
+			.insert(designProposals)
+			.values({ org_id: ORG, origin: "scan", status: "scanning", created_by: subject })
+			.returning({ id: designProposals.id });
+		const [kept] = await getServiceDb()
 			.insert(designProposals)
 			.values({ org_id: ORG, project_id: await seedProject(), origin: "agent", status: "scanning", created_by: subject })
 			.returning({ id: designProposals.id });
-		const rule = ERASURE_RULES.find((r) => r.table === "design_proposals");
-		if (!rule) throw new Error("the register has no design_proposals rule");
-		const statement = statementFor(rule, { userId: subject, personalOrgId: subject });
-		if (!statement) throw new Error("expected a statement");
-		await getServiceDb().execute(statement);
+		const rules = ERASURE_RULES.filter((r) => r.table === "design_proposals");
+		expect(rules.map((r) => r.disposition)).toEqual(["erase", "pseudonymize"]);
+		for (const rule of rules) {
+			const statement = statementFor(rule, { userId: subject, personalOrgId: subject });
+			if (!statement) throw new Error("expected a statement");
+			await getServiceDb().execute(statement);
+		}
 		expect(await reread(loose.proposalId)).toBeUndefined();
-		expect(await reread(kept[0].id)).toBeDefined();
+		expect(await reread(looseScan.id)).toBeUndefined();
+		expect((await reread(kept.id))?.created_by).toBe(NIL_UUID);
+	});
+
+	it("answers expired for one past the attach window and for one that is gone", async () => {
+		const stored = await storeDescribedProposal(as(ORG), DESCRIBED, USAGE);
+		await getServiceDb()
+			.update(designProposals)
+			.set({ created_at: sql`now() - interval '22 hours 30 minutes'` })
+			.where(eq(designProposals.id, stored.proposalId));
+		const fresh = await seedProject();
+		const input = { project_id: fresh, proposal_id: stored.proposalId, identity_id: null, region: "eu-central-1" };
+		expect(await checkDescribedProposal({ proposal_id: stored.proposalId })).toEqual({ ok: false, reason: "expired" });
+		expect(await attachDescribedProposal(input)).toEqual({ ok: false, reason: "expired" });
+		await getServiceDb().delete(designProposals).where(eq(designProposals.id, stored.proposalId));
+		expect(await attachDescribedProposal(input)).toEqual({ ok: false, reason: "expired" });
+		expect(await checkDescribedProposal({ proposal_id: stored.proposalId })).toEqual({ ok: false, reason: "expired" });
 	});
 });

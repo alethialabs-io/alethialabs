@@ -43,6 +43,7 @@ vi.mock("@/app/server/actions/aws/identities", () => ({ getVerifiedCloudIdentiti
 vi.mock("@/lib/pricing/region-prices", () => ({ getRegionPrices: async () => Promise.reject(new Error("offline")) }));
 
 const server = await import("@/lib/proposals/server");
+const { DESCRIBED_ATTACH_WINDOW_HOURS, DESCRIBED_CHECK_WINDOW_HOURS } = await import("@/lib/proposals/describe-sweep");
 
 const PROJECT = "00000000-0000-4000-8000-00000000e001";
 const AWS = { id: "00000000-0000-4000-8000-00000000c001", provider: "aws", name: "aws", displayId: "aws" };
@@ -198,9 +199,10 @@ describe("attachDescribedProposal", () => {
 		if (!row) throw new Error("expected the stored row");
 		db.value.proposals = [{ ...row, origin: "scan" }];
 		expect(await server.attachDescribedProposal(input)).toEqual({ ok: false, reason: "not_found" });
+		// Gone (swept, replaced, or never there) is `expired`: the screen asks for Fill in again.
 		expect(
 			await server.attachDescribedProposal({ ...input, proposal_id: "00000000-0000-4000-8000-00000000ffff" }),
-		).toEqual({ ok: false, reason: "not_found" });
+		).toEqual({ ok: false, reason: "expired" });
 		expect(db.value.proposals.every((p) => p.project_id === null)).toBe(true);
 	});
 
@@ -215,6 +217,17 @@ describe("attachDescribedProposal", () => {
 		expect(db.value.proposals.find((p) => p.id === stored.proposalId)?.project_id).toBeNull();
 	});
 
+	it("refuses one past the attach window as expired, and attaches one inside it", async () => {
+		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		const [row] = db.value.proposals;
+		if (!row) throw new Error("expected the stored row");
+		const input = { project_id: PROJECT, proposal_id: stored.proposalId, identity_id: null, region: "eu-west-1" };
+		db.value.proposals = [{ ...row, created_at: new Date(Date.now() - (DESCRIBED_ATTACH_WINDOW_HOURS * 60 + 1) * 60_000) }];
+		expect(await server.attachDescribedProposal(input)).toEqual({ ok: false, reason: "expired" });
+		db.value.proposals = [{ ...row, created_at: new Date(Date.now() - (DESCRIBED_ATTACH_WINDOW_HOURS * 60 - 5) * 60_000) }];
+		expect(await server.attachDescribedProposal(input)).toMatchObject({ ok: true });
+	});
+
 	it("asks for edit on the project before it reads anything", async () => {
 		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
 		spies.authorizeRead.mockRejectedValueOnce(new Error("forbidden"));
@@ -222,5 +235,34 @@ describe("attachDescribedProposal", () => {
 			server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId, identity_id: null, region: "eu-west-1" }),
 		).rejects.toThrow("forbidden");
 		expect(db.value.proposals[0]?.project_id).toBeNull();
+	});
+});
+
+describe("checkDescribedProposal", () => {
+	it("answers ok for the caller's own unattached one inside the check window", async () => {
+		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		expect(await server.checkDescribedProposal({ proposal_id: stored.proposalId })).toEqual({ ok: true });
+	});
+
+	it("answers expired for one gone, past the check window, attached, or another person's", async () => {
+		expect(await server.checkDescribedProposal({ proposal_id: "00000000-0000-4000-8000-00000000ffff" })).toEqual({
+			ok: false,
+			reason: "expired",
+		});
+		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		const [row] = db.value.proposals;
+		if (!row) throw new Error("expected the stored row");
+		db.value.proposals = [{ ...row, created_at: new Date(Date.now() - (DESCRIBED_CHECK_WINDOW_HOURS * 60 + 1) * 60_000) }];
+		expect(await server.checkDescribedProposal({ proposal_id: stored.proposalId })).toEqual({ ok: false, reason: "expired" });
+		db.value.proposals = [{ ...row, project_id: PROJECT }];
+		expect(await server.checkDescribedProposal({ proposal_id: stored.proposalId })).toEqual({ ok: false, reason: "expired" });
+		db.value.proposals = [row];
+		spies.currentActor.mockImplementation(async () => ({ ...who, userId: "00000000-0000-4000-8000-0000000000a2" }));
+		expect(await server.checkDescribedProposal({ proposal_id: stored.proposalId })).toEqual({ ok: false, reason: "expired" });
+	});
+
+	it("checks inside the attach window, which is inside the sweep's", () => {
+		expect(DESCRIBED_CHECK_WINDOW_HOURS).toBeLessThan(DESCRIBED_ATTACH_WINDOW_HOURS);
+		expect(DESCRIBED_ATTACH_WINDOW_HOURS).toBeLessThan(23);
 	});
 });

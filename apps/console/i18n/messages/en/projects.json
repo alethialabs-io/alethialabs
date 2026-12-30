@@ -341,7 +341,8 @@
 			"unchecked": "The proposed components did not pass the board's design check. They open on Architecture as proposed changes; review them there.",
 			"fromDescription": "From your description · {quote}",
 			"foot": "Fill in from your description, or pick another way to start.",
-			"footQuestion": "Answer the assistant's question to finish filling in."
+			"footQuestion": "Answer the assistant's question to finish filling in.",
+			"expired": "What you filled in has expired. Fill in again to create the project; your description is still here."
 		},
 		"regionWithAccount": "Chosen with the account. Each cloud has its own regions.",
 		"recent": {
