@@ -56,6 +56,8 @@ const SITES: Record<string, Site> = {
 
 	"lib/seed/builders.ts": { kind: "seed" },
 	"lib/seed/approvals.ts": { kind: "seed" },
+	// The demo org's Create project scans (ANALYZE_REPO): finished, running and failed rows to show.
+	"lib/seed/create-project.ts": { kind: "seed" },
 
 	"app/api/cli/runners/deploy/route.ts": { kind: "never" },
 	"app/server/actions/audit.ts": { kind: "never" },

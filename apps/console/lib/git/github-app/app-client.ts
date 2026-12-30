@@ -188,6 +188,7 @@ const repositorySchema = z.object({
 	full_name: z.string().min(1),
 	default_branch: z.string().min(1),
 	private: z.boolean(),
+	pushed_at: z.iso.datetime({ offset: true }).nullish(),
 });
 
 const repositoryPageSchema = z.object({
@@ -200,6 +201,8 @@ export interface GitHubInstallationRepository {
 	fullName: string;
 	defaultBranch: string;
 	private: boolean;
+	/** When it was last pushed to; absent when GitHub did not say. */
+	pushedAt?: Date;
 }
 
 /**
@@ -231,6 +234,7 @@ export async function listInstallationRepositories(
 				fullName: r.full_name,
 				defaultBranch: r.default_branch,
 				private: r.private,
+				...(r.pushed_at ? { pushedAt: new Date(r.pushed_at) } : {}),
 			});
 		}
 		if (res.value.repositories.length < LIST_PAGE_SIZE) return gitOk(out);

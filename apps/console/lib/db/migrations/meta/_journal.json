@@ -1618,6 +1618,13 @@
       "when": 1798647648043,
       "tag": "0230_hot_violations",
       "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1798657997635,
+      "tag": "0231_smiling_multiple_man",
+      "breakpoints": true
     }
   ]
 }
