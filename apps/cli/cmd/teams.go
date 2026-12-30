@@ -217,10 +217,16 @@ func runTeamsDeleteCmd(cmd *cobra.Command, args []string) error {
 	return runTeamsDelete(client, p, orgID, ref)
 }
 
-// runTeamsDelete deletes a team from the org.
+// runTeamsDelete deletes a team from the org, saying so when removing the access of the grants it
+// carried has not finished yet.
 func runTeamsDelete(c apiClient, p *Printer, orgID string, ref orgRef) error {
-	if err := c.DeleteTeam(orgID, ref.ID); err != nil {
+	state, err := c.DeleteTeam(orgID, ref.ID)
+	if err != nil {
 		return notFoundHint(err, teamPickSpec.ListCmd)
+	}
+	if state == api.GrantRevokePropagating {
+		return printChange(p, removalResult(govKindTeam, ref),
+			"Deleted team "+orgRefLabel(ref)+". Removing the access its grants gave has not finished yet; it is retried automatically.")
 	}
 	return printChange(p, removalResult(govKindTeam, ref), "Deleted team "+orgRefLabel(ref))
 }

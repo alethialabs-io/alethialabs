@@ -19,7 +19,7 @@ type apiClient interface {
 	RemoveMember(orgID, memberID string) error
 	ListTeams(orgID string) ([]api.Team, error)
 	CreateTeam(orgID, name string) (*api.Team, error)
-	DeleteTeam(orgID, teamID string) error
+	DeleteTeam(orgID, teamID string) (string, error)
 	ListTeamMembers(orgID, teamID string) ([]api.TeamMember, error)
 	AddTeamMember(orgID, teamID, userID string) (*api.TeamMember, bool, error)
 	RemoveTeamMember(orgID, teamID, userID string) error
