@@ -302,7 +302,7 @@ export function RepoList({
 				<div className="border border-border bg-card">
 				<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
 					<span className="vx-eyebrow text-muted-foreground">{t("heading")}</span>
-					<span className="text-ui-xs text-muted-foreground">{t("subheading")}</span>
+					<span className="text-ui-sm text-muted-foreground">{t("subheading")}</span>
 				</div>
 				<ul aria-label={t("heading")} className="border-t border-border">
 					{repos.map((repo) => {
@@ -315,16 +315,16 @@ export function RepoList({
 							<li
 								key={repo.scanJobId}
 								data-list-item=""
-								className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-2.5 first:border-t-0"
+								className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-2 first:border-t-0"
 							>
 								<span className="w-24 shrink-0">
 									<RowState scan={scan} />
 								</span>
 								<span className="min-w-0 truncate font-mono text-ui-md text-foreground">{label}</span>
-								<span className="font-mono text-ui-xs text-muted-foreground">{ref || t("defaultBranch")}</span>
+								<span className="font-mono text-ui-sm text-muted-foreground">{ref || t("defaultBranch")}</span>
 								<span
 									role={failed || scan.status === "NOT_FOUND" ? "alert" : undefined}
-									className="min-w-0 basis-full text-ui-xs text-muted-foreground sm:flex-1 sm:basis-auto"
+									className="min-w-0 basis-full text-ui-sm text-muted-foreground sm:flex-1 sm:basis-auto"
 								>
 									<RowDetail scan={scan} now={now} orgSlug={orgSlug} />
 								</span>
@@ -393,7 +393,7 @@ export function RepoList({
 					busy={pending || add.isPending}
 				/>
 				{add.isPending ? (
-					<p role="status" className="flex items-center gap-2 text-ui-xs text-muted-foreground">
+					<p role="status" className="flex items-center gap-2 text-ui-sm text-muted-foreground">
 						<Plus aria-hidden="true" className="size-3.5" />
 						{picked ? t("adding", { repo: repoLabel(picked) }) : t("addingUnnamed")}
 					</p>
