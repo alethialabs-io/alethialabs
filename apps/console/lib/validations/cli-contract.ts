@@ -814,8 +814,19 @@ export const cliUsageResponse = z.object({ usage: usageWire });
 export const cliFleetPoolsResponse = z.object({ pools: z.array(fleetPoolWire) });
 /** PUT /api/cli/fleet/:provider result. */
 export const cliFleetPoolResponse = z.object({ pool: fleetPoolWire });
-/** POST /api/cli/projects result. */
-export const cliProjectResponse = z.object({ project: projectWire });
+/**
+ * What a shorthand create (`--template`, `--from-scan`) honoured, echoed so a CLI can tell a console
+ * that understood the request from an older one that dropped the keys and made a different project.
+ * `proposal_id` is the first proposal of exactly these scans attached to the project; null without
+ * scans, and null until one is attached.
+ */
+const cliCreateShorthandWire = z.object({
+	template: z.string().nullable(),
+	from_scans: z.array(z.string()).nullable(),
+	proposal_id: z.string().nullable(),
+});
+/** POST /api/cli/projects result. `shorthand` is present exactly when the request used it. */
+export const cliProjectResponse = z.object({ project: projectWire, shorthand: cliCreateShorthandWire.optional() });
 
 /** A cloud-indifferent node size on the wire — the same `{ vcpu, memory_gb }` shape as
  * `project_cluster.node_size` ({@link NodeSize}), which the Go resolver maps to the nearest catalog

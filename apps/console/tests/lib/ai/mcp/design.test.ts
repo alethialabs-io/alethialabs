@@ -431,7 +431,7 @@ describe("create_project", () => {
 		it("refuses a region no cloud has when no account is named, and answers a project with no address with no url", async () => {
 			const d = deps();
 			expect(await createDesignHandlers(d).create_project.call({ name: "billing", region: "nowhere-1", idempotency_key: "create-key-3" }, CTX)).toMatchObject({
-				errors: [{ path: "/region", code: "region_unknown", fix: "Pass a region of the cloud you will connect." }],
+				errors: [{ path: "/region", code: "region_unknown", fix: "Use a region of the cloud you will connect." }],
 			});
 			const e = deps({
 				createProject: created(),

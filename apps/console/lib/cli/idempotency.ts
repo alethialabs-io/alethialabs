@@ -396,6 +396,11 @@ async function settle(
 export function withCliIdempotency<Req extends Request, Rest extends unknown[]>(
 	handler: (req: Req, ...rest: Rest) => Promise<Response>,
 	store: CliIdempotencyStore = postgresIdempotencyStore,
+	/**
+	 * The body as the key binds it, when a route treats two spellings of one request as the same
+	 * request (POST /api/cli/projects: the scans as a set). Absent, the raw body is bound.
+	 */
+	canonicalBody: (body: string) => string = (body) => body,
 ): (req: Req, ...rest: Rest) => Promise<Response> {
 	return async (req, ...rest) => {
 		const method = typeof req.method === "string" ? req.method.toUpperCase() : "";
@@ -412,7 +417,7 @@ export function withCliIdempotency<Req extends Request, Rest extends unknown[]>(
 		const body = await req.clone().text();
 		const state: PendingIdempotency = {
 			keySha256: sha256Hex(parsed.key),
-			requestSha256: requestFingerprint(req.method, req.url, body),
+			requestSha256: requestFingerprint(req.method, req.url, canonicalBody(body)),
 			store,
 			attempted: false,
 			claim: null,

@@ -13,9 +13,9 @@
 
 import { buildCreate } from "@/components/create-project/build-create";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
-import type { CreateTemplate } from "@/lib/projects/create-templates";
+import type { CreateStart, CreateTemplate } from "@/lib/projects/create-templates";
 import { regionProblem } from "@/lib/projects/region-problem";
-
+import { normalizeProjectName } from "@/lib/utils/slugify";
 
 /** A shorthand create, as its caller read it. `fromScans` are job ids, as sent. */
 export interface ShorthandInput {
@@ -24,12 +24,26 @@ export interface ShorthandInput {
 	cloudAccount?: string;
 	template?: CreateTemplate;
 	fromScans?: readonly string[];
+	/**
+	 * True when the caller's credential is limited to some projects (a service token or an agent
+	 * connection with a project list). Scans belong to no project, and the project just made is not on
+	 * that list, so such a caller can never attach a proposal: it is refused up front.
+	 */
+	limitedToProjects?: boolean;
 }
 
 /** One refusal: the argument it is about, a code a script can branch on, and the sentence. */
 export interface ShorthandProblem {
 	field: "cloud_account" | "region" | "template" | "from_scans";
-	code: "template_with_scans" | "cloud_account_unusable" | "cloud_account_required" | "region_unknown" | "scan_not_found" | "scan_running" | "scan_failed";
+	code:
+		| "template_with_scans"
+		| "cloud_account_unusable"
+		| "cloud_account_required"
+		| "region_unknown"
+		| "scans_need_unlimited_credential"
+		| "scan_not_found"
+		| "scan_running"
+		| "scan_failed";
 	message: string;
 	fix: string;
 }
@@ -59,6 +73,72 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The scan ids of a request as a set: lower-cased, de-duplicated and sorted. Pure. */
 export function scanSet(ids: readonly string[]): string[] {
 	return [...new Set(ids.map((id) => id.toLowerCase()))].sort();
+}
+
+/**
+ * What a shorthand create's idempotency key is bound to: its arguments, normalized as the create
+ * normalizes them (the name in NFC and trimmed, the account id lower-cased, the scans as a set). MCP's
+ * `create_project` and the CLI route hash this one shape, so the same request repeats as a replay on
+ * either surface, whatever order the scans were given in. Pure.
+ */
+export function shorthandRequestShape(input: {
+	name: string;
+	cloudAccount?: string | null;
+	region?: string | null;
+	template?: string | null;
+	fromScans?: readonly string[] | null;
+}): { name: string; cloud_account: string | null; region: string | null; template: string | null; from_scans: string[] | null } {
+	return {
+		name: normalizeProjectName(input.name),
+		cloud_account: input.cloudAccount?.toLowerCase() ?? null,
+		region: input.region ?? null,
+		template: input.template ?? null,
+		from_scans: input.fromScans ? scanSet(input.fromScans) : null,
+	};
+}
+
+/**
+ * The shorthand a POST /api/cli/projects body asks for, or null when it asks for none (the matrix
+ * create). `--template blank` is the page's blank project: neither a template nor scans. One mapping,
+ * so the route and the "Do this from your agent" test read a CLI request the same way. Pure.
+ */
+export function shorthandOfCliBody(
+	body: {
+		project_name: string;
+		region: string;
+		cloud_identity_id?: string;
+		template?: CreateStart;
+		from_scans?: readonly string[];
+	},
+	limitedToProjects: boolean,
+): ShorthandInput | null {
+	if (body.template === undefined && body.from_scans === undefined) return null;
+	return {
+		name: body.project_name,
+		region: body.region,
+		cloudAccount: body.cloud_identity_id,
+		template: body.template === "blank" ? undefined : body.template,
+		fromScans: body.from_scans,
+		limitedToProjects,
+	};
+}
+
+/**
+ * The shorthand a `create_project` call with a region asks for (lib/ai/mcp/design.ts). One mapping,
+ * so the tool and the "Do this from your agent" test read an MCP call the same way. Pure.
+ */
+export function shorthandOfMcpArgs(
+	args: { name: string; region: string; cloud_account?: string; template?: CreateTemplate; from_scans?: readonly string[] },
+	limitedToProjects: boolean,
+): ShorthandInput {
+	return {
+		name: args.name,
+		region: args.region,
+		cloudAccount: args.cloud_account,
+		template: args.template,
+		fromScans: args.from_scans ? scanSet(args.from_scans) : undefined,
+		limitedToProjects,
+	};
 }
 
 /** A refusal at `field`. */
@@ -101,6 +181,14 @@ export async function planShorthandCreate(input: ShorthandInput, deps: Shorthand
 			"region_unknown",
 			unknownRegion.message,
 			provider ? `Use one of: ${unknownRegion.valid.join(", ")}.` : "Use a region of the cloud you will connect.",
+		);
+	}
+	if (scans !== undefined && input.limitedToProjects === true) {
+		return refused(
+			"from_scans",
+			"scans_need_unlimited_credential",
+			"A credential limited to some projects cannot use scans, which belong to no project.",
+			"Create with a credential that is not limited to projects, or create without the scans and propose from them on Architecture.",
 		);
 	}
 	if (scans !== undefined) {

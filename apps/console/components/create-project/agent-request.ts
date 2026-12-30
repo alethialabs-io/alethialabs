@@ -7,8 +7,9 @@
 // disclosure cannot show a call the tool refuses.
 //
 // Copied text is runnable: the form's own idempotency key and the scans it already ran, never a
-// placeholder. The terminal line is `alethia project create` with `--template` or `--from-scan`,
-// which makes the same create (one production environment) through the same planner.
+// placeholder. The terminal line is `alethia project create` with `--template` (`blank` for a blank
+// start) or `--from-scan`, which makes the same create (one production environment) through the same
+// planner; tests/components/create-project/agent-request.test.ts holds the three equal.
 
 import type { CreateProjectOutput } from "./create-project.wizard";
 
@@ -83,13 +84,19 @@ function shellWord(word: string): string {
 	return /^[A-Za-z0-9._\-/:@]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
 }
 
-/** The `alethia project create` line for the same arguments. Pure. */
+/**
+ * The `alethia project create` line for the same arguments. Pure. A blank start says
+ * `--template blank`: without a template or scans the CLI makes its own default (a production and a
+ * preview environment), not the page's one production environment. `--no-manifest`, so an
+ * alethia.yaml in the directory it is pasted into cannot change the project.
+ */
 export function cliLine(args: AgentCreateArgs): string {
 	const parts = ["alethia", "project", "create", shellWord(args.name), "--region", shellWord(args.region)];
 	if (args.cloud_account) parts.push("--cloud-account", shellWord(args.cloud_account));
 	if (args.template) parts.push("--template", args.template);
 	for (const id of args.from_scans ?? []) parts.push("--from-scan", shellWord(id));
-	parts.push("--idempotency-key", shellWord(args.idempotency_key));
+	if (!args.template && !args.from_scans) parts.push("--template", "blank");
+	parts.push("--no-manifest", "--idempotency-key", shellWord(args.idempotency_key));
 	return parts.join(" ");
 }
 
