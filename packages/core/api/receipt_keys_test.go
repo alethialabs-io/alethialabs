@@ -62,3 +62,14 @@ func TestGetPublicReceiptKeys_Unreachable(t *testing.T) {
 		t.Fatalf("err = %v, want a TransportError", err)
 	}
 }
+
+// An origin that is not a URL fails before anything is sent.
+func TestGetPublicReceiptKeys_BadOrigin(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("a request was sent for an origin that is not a URL")
+	}))
+	client.baseURL = "http://bad\x7fhost/api"
+	if _, err := client.GetPublicReceiptKeys(); err == nil {
+		t.Fatal("want an error for an origin that is not a URL")
+	}
+}
