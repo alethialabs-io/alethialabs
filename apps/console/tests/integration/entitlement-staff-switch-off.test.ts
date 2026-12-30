@@ -245,4 +245,29 @@ describeIfDb("staff incident switch-off", () => {
 		if (!renewed.ok) throw new Error(`refused: ${renewed.reason}`);
 		expect(renewed.grant.validUntil?.toISOString()).toBe("2027-01-26T12:00:00.000Z");
 	});
+
+	it("after a renewal, revoking one switch-off does not tell the owners the feature is back while the other holds it off", async () => {
+		const send = mailer(1);
+		const at = new Date("2027-01-21T12:00:00.000Z");
+		const live = await getServiceDb()
+			.select({ id: entitlementGrant.id, validUntil: entitlementGrant.validUntil })
+			.from(entitlementGrant)
+			.where(and(eq(entitlementGrant.organizationId, ORG), eq(entitlementGrant.featureKey, "byoRunners")))
+			.orderBy(entitlementGrant.validUntil);
+		// The previous case left two overlapping byoRunners switch-offs: the first and its renewal.
+		expect(live).toHaveLength(2);
+		const [first, renewal] = live;
+		const reason = "The first window is superseded by the renewal";
+		const one = await revokeLedgerGrant({ grantId: first.id, reason, ownerNotice: "Your runners are back." }, STAFF, at, send);
+		if (!one.ok) throw new Error(`refused: ${one.reason}`);
+		expect(one.ownersEmailed).toBeNull();
+		expect(one.stillOff).toEqual([renewal.id]);
+		expect(send).not.toHaveBeenCalled();
+
+		const last = await revokeLedgerGrant({ grantId: renewal.id, reason: "Incident closed", ownerNotice: "Your runners are back." }, STAFF, at, send);
+		if (!last.ok) throw new Error(`refused: ${last.reason}`);
+		expect(last.stillOff).toEqual([]);
+		expect(last.ownersEmailed).toBe(1);
+		expect(JSON.stringify(send.mock.calls[0][1])).toContain("switched back on");
+	});
 });

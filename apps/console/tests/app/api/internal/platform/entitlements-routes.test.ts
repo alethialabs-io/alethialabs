@@ -53,7 +53,7 @@ beforeEach(() => {
 	process.env.PLATFORM_PROVISION_SECRET = SECRET;
 	h.verifiedStaffEmail.mockResolvedValue("staff@alethialabs.io");
 	h.switchOffFeature.mockResolvedValue({ ok: true, grant: { id: GRANT }, ownersEmailed: 2, limits: ["Runner tokens stay valid"] });
-	h.revokeLedgerGrant.mockResolvedValue({ ok: true, grant: { id: GRANT }, ownersEmailed: 1 });
+	h.revokeLedgerGrant.mockResolvedValue({ ok: true, grant: { id: GRANT }, ownersEmailed: 1, stillOff: [] });
 	h.listOrgGrants.mockResolvedValue([{ id: GRANT }]);
 });
 afterEach(() => {
@@ -144,6 +144,7 @@ describe("POST /api/internal/platform/entitlements/[grantId]/revoke", () => {
 		const { status, json } = await read(await revoke(request(path, { reason: "Abuse stopped", ownerNotice: "Thank you." }), params(GRANT)));
 		expect(status).toBe(200);
 		expect(json.ownersEmailed).toBe(1);
+		expect(json.stillOff).toEqual([]);
 		const [input, actor] = h.revokeLedgerGrant.mock.calls[0];
 		expect(input).toMatchObject({ grantId: GRANT, reason: "Abuse stopped" });
 		expect(actor).toBe("staff@alethialabs.io");

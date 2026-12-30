@@ -38,7 +38,7 @@
 
 import { withPlatformAudit } from "@repo/platform/audit";
 import { currentPlanCatalogVersion, FEATURES } from "@repo/plan-catalog";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lte, or } from "drizzle-orm";
 import { z } from "zod";
 import { getServiceDb, type Tx } from "@/lib/db";
 import {
@@ -135,9 +135,13 @@ const LIMITS: Record<LedgerSwitchKey, readonly string[]> = {
 /** Why a revocation was refused. `not_staff_grant`: a contract or experiment grant (see the header). */
 export type RevokeRefusal = "not_found" | "already_revoked" | "notice_required" | "not_staff_grant";
 
-/** What a revocation did. `ownersEmailed` is null when the grant was not a switch-off (nobody is told). */
+/**
+ * What a revocation did. `ownersEmailed` is null when nobody was told: the grant was not a switch-off,
+ * or another switch-off of the same feature is still in force (`stillOff` lists those grants' ids, so
+ * the operator knows the feature is still off and the owners were not told it is back).
+ */
 export type RevokeResult =
-	| { ok: true; grant: EntitlementGrant; ownersEmailed: number | null }
+	| { ok: true; grant: EntitlementGrant; ownersEmailed: number | null; stillOff: readonly string[] }
 	| { ok: false; reason: RevokeRefusal };
 
 /** How the owners are emailed: `emailOrgOwners` (lib/enterprise.ts) in production, a stand-in in tests. */
@@ -351,7 +355,9 @@ export async function revokeLedgerGrant(
 	now: Date,
 	mailer: OwnerMailer = emailOwners,
 ): Promise<RevokeResult> {
-	type Done = { ok: true; grant: EntitlementGrant; slug: string | null } | { ok: false; reason: RevokeRefusal };
+	type Done =
+		| { ok: true; grant: EntitlementGrant; slug: string | null; stillOff: string[] }
+		| { ok: false; reason: RevokeRefusal };
 	// The audit row names the grant's organization when the grant exists; it is read once, outside the act.
 	const [target] = await getServiceDb()
 		.select({ organizationId: entitlementGrant.organizationId, featureKey: entitlementGrant.featureKey })
@@ -379,22 +385,43 @@ export async function revokeLedgerGrant(
 					.where(and(eq(entitlementGrant.id, existing.id), isNull(entitlementGrant.revokedAt)))
 					.returning();
 				if (!row) return { ok: false, reason: "already_revoked" };
+				// Another switch-off of the same feature still in force (a renewal overlaps the one it
+				// renews): read in this transaction, after the revocation, so the answer is this act's.
+				const others =
+					row.effect === "disable"
+						? await tx
+								.select({ id: entitlementGrant.id })
+								.from(entitlementGrant)
+								.where(
+									and(
+										eq(entitlementGrant.organizationId, row.organizationId),
+										eq(entitlementGrant.featureKey, row.featureKey),
+										eq(entitlementGrant.effect, "disable"),
+										isNull(entitlementGrant.revokedAt),
+										lte(entitlementGrant.validFrom, now),
+										or(isNull(entitlementGrant.validUntil), gt(entitlementGrant.validUntil, now)),
+									),
+								)
+						: [];
 				const org = await orgSlug(tx, existing.organizationId);
-				return { ok: true, grant: row, slug: org?.slug ?? null };
+				return { ok: true, grant: row, slug: org?.slug ?? null, stillOff: others.map((o) => o.id) };
 			}),
 		(d) => (d.ok ? null : d.reason),
 	);
 	if (!done.ok) return done;
 
 	await forgetCachedAnswers(done.grant.organizationId, done.grant.featureKey);
-	if (done.grant.effect !== "disable" || !input.ownerNotice) return { ok: true, grant: done.grant, ownersEmailed: null };
+	// "Back on" is said only when it is true: no other switch-off of the feature is still in force.
+	if (done.grant.effect !== "disable" || !input.ownerNotice || done.stillOff.length > 0) {
+		return { ok: true, grant: done.grant, ownersEmailed: null, stillOff: done.stillOff };
+	}
 	const label = isLedgerSwitchKey(done.grant.featureKey) ? featureLabel(done.grant.featureKey) : done.grant.featureKey;
 	const ownersEmailed = await tellOwners(mailer, actor, done.grant.organizationId, done.grant.id, {
 		title: `${label} is switched back on`,
 		summary: `The feature we switched off for your organization is available again. ${input.ownerNotice}`,
 		link: billingPath(done.slug, done.grant.organizationId),
 	});
-	return { ok: true, grant: done.grant, ownersEmailed };
+	return { ok: true, grant: done.grant, ownersEmailed, stillOff: [] };
 }
 
 /** Every grant of `orgId`, revoked and ended ones included, newest first. At most 500: an organization has few. */
