@@ -39,11 +39,9 @@ import {
 	grantScopeFromRow,
 } from "@/lib/authz/fga-tuples";
 import { EMPTY_SCOPE_DENIES } from "@/lib/authz/grant-scope";
-import type { ScopedGrant } from "@/lib/authz/tuple-sync";
 import { BUILT_IN_ROLES, PERMISSIONS } from "@/lib/authz/registry";
 import {
 	type TupleReader,
-	grantBindingReason,
 	grantObject,
 	grantTuplesAllowed,
 	isActiveTeamOrgMember,
@@ -51,7 +49,6 @@ import {
 	isGrantTuple,
 	planBackfillGrants,
 	planRoleResync,
-	planScopedGrantSync,
 	planSubjectObjectReconcile,
 	type ReconciledGrantRow,
 	rowsOnObject,
@@ -460,8 +457,8 @@ describe("isActiveTeamOrgMember", () => {
 // A grant's role, team principal and scoped resource must be its own org's. Core's SQL function
 // `grant_org_binding_violation` answers that (and the `grants_org_binding` trigger refuses new rows
 // on it, tested against real Postgres in apps/console/tests/integration/grant-org-binding.test.ts);
-// this writer asks it before `syncScopedGrant`, `resyncRole` and `backfill` write tuples, and
-// decides from the answer with `grantTuplesAllowed`.
+// each row this writer reads carries its answer (`binding_reason`), and `grantTuplesAllowed`
+// decides from it before any tuple is written.
 describe("grantTuplesAllowed — which grants may have tuples", () => {
 	it("a bound grant writes, whatever its effect", () => {
 		expect(grantTuplesAllowed("allow", null)).toBe(true);
@@ -481,50 +478,9 @@ describe("grantTuplesAllowed — which grants may have tuples", () => {
 	});
 });
 
-describe("grantBindingReason", () => {
-	const ROLE = "55555555-5555-4555-8555-555555555555";
-
-	it("asks core's binding function, and returns its reason or null", async () => {
-		const queries: SQL[] = [];
-		const answering = (rows: unknown[]) => ({
-			execute: async (query: SQL): Promise<unknown[]> => {
-				queries.push(query);
-				return rows;
-			},
-		});
-		const grant: Parameters<typeof grantBindingReason>[1] = {
-			orgId: ORG,
-			principalType: "user",
-			principalId: USER,
-			roleId: ROLE,
-			resourceType: "project",
-			resourceId: PROJECT,
-		};
-		expect(await grantBindingReason(answering([{ reason: null }]), grant)).toBeNull();
-		expect(await grantBindingReason(answering([{ reason: "foreign_role" }]), grant)).toBe(
-			"foreign_role",
-		);
-		expect(JSON.stringify(queries[0])).toContain("grant_org_binding_violation");
-	});
-
-	it("fails CLOSED on a result it cannot read — no row, no reason key, a non-text reason", async () => {
-		const grant: Parameters<typeof grantBindingReason>[1] = {
-			orgId: ORG,
-			principalType: "user",
-			principalId: USER,
-			roleId: null,
-			resourceType: "org",
-			resourceId: null,
-		};
-		const answering = (rows: unknown[]) => ({ execute: async (): Promise<unknown[]> => rows });
-		await expect(grantBindingReason(answering([]), grant)).rejects.toThrow(/no row/);
-		await expect(grantBindingReason(answering([{ other: 1 }]), grant)).rejects.toThrow(/no row/);
-		await expect(grantBindingReason(answering([{ reason: 7 }]), grant)).rejects.toThrow(/non-text/);
-	});
-});
-
-// The three writers that put grant tuples in the store — `syncScopedGrant`, `resyncRole` and
-// `backfill` — each decide through one of these planners, with the REAL core expanders. The class
+// The writers that put grant tuples in the store — `resyncRole`, `backfill`, and the per-subject
+// reconcile every grant sync runs through `planBackfillGrants` — each decide through one of these
+// planners, with the REAL core expanders. The class
 // itself is not instantiated here (see the note above `readAllTuples`' block).
 describe("the writers' plans skip a grant that is not bound to its org", () => {
 	const OTHER_ORG_ROLE = "66666666-6666-4666-8666-666666666666";
@@ -652,20 +608,4 @@ describe("the writers' plans skip a grant that is not bound to its org", () => {
 		expect(scopes).toEqual([{ ...principal, resourceType: "org" }]);
 	});
 
-	it("syncScopedGrant: writes a bound grant; writes nothing, and reads no keys, for an unbound one", async () => {
-		const grant: ScopedGrant = { ...principal, resourceType: "org", roleId: null, permissionKey: "project:view" };
-		const db = (reason: string | null) => ({ execute: async (): Promise<unknown[]> => [{ reason }] });
-		let keyReads = 0;
-		const keys = async (): Promise<string[]> => {
-			keyReads += 1;
-			return ["project:view"];
-		};
-
-		expect(await planScopedGrantSync(db(null), grant, keys, expandGrant)).toEqual(
-			expandGrant(grant, ["project:view"]),
-		);
-		expect(keyReads).toBe(1);
-		expect(await planScopedGrantSync(db("foreign_role"), grant, keys, expandGrant)).toBeNull();
-		expect(keyReads).toBe(1);
-	});
 });

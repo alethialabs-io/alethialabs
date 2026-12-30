@@ -761,6 +761,11 @@ export const cliActivityResponse = z.object({ activity: z.array(activityWire) })
 export const cliRolesResponse = z.object({ roles: z.array(roleWire) });
 /** POST /api/cli/roles result. */
 export const cliRoleResponse = z.object({ role: roleWire });
+/**
+ * PUT /api/cli/roles/:id result: the rewritten role, and `state` — `propagating` while removing the
+ * access of the permissions it took away has not finished, `revoked` otherwise.
+ */
+export const cliRoleUpdateResponse = cliRoleResponse.extend({ state: z.enum(["revoked", "propagating"]) });
 
 /** A classification dimension + its values (GET /api/cli/classification/dimensions). */
 export const classificationDimensionWire = z.object({

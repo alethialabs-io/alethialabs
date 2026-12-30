@@ -62,6 +62,10 @@ function recordingSync(): { sync: TupleSync; calls: string[] } {
 		async backfill() {
 			calls.push("backfill");
 		},
+		async sweepOrphanTuples() {
+			calls.push("sweepOrphanTuples");
+			return { candidates: 0, deleted: 0, capped: false };
+		},
 	};
 	return { sync, calls };
 }
