@@ -125,7 +125,12 @@ export interface ClusterFacts {
 	monthly_estimate: number | null;
 	/** When the owning environment last deployed successfully (ISO), or null. */
 	last_deployed_at: string | null;
-	/** The cloud account the cluster runs in, as far as the viewer can read it. */
+	/**
+	 * The cloud account the cluster runs in: its name and verified account id. Null when none is
+	 * recorded, AND when the caller may not `view` that cloud identity (`readableCloudAccounts`, the
+	 * check the Connectors page's account reads use) — project view alone does not reveal the account.
+	 * The provider and region stay on the cluster, so a page without the account still says where it runs.
+	 */
 	account: { name: string; account_id: string | null } | null;
 	/** The environment's latest drift scan: when it ran and how many resources it found drifted. */
 	drift: { checked_at: string; drifted: number } | null;
@@ -198,6 +203,7 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 				environment_tier_stage: projectEnvironments.stage,
 				last_deployed_at: projectEnvironments.last_deployed_at,
 				provider: cloudIdentities.provider,
+				account_identity_id: cloudIdentities.id,
 				account_name: cloudIdentities.name,
 				account_id: cloudIdentities.verified_account_id,
 				instance_types: projectCluster.instance_types,
@@ -304,6 +310,11 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 		// org and to the environments this caller's list already holds.
 		const evidence = await readClusterEvidence(actor.orgId, envIds);
 		const now = new Date();
+		// The cloud account's name and id are told only to a caller who may view that cloud account.
+		const readableAccounts = await readableCloudAccounts(
+			actor,
+			baseRows.map((r) => r.account_identity_id),
+		);
 
 		return baseRows.map((r, i) => {
 			const envId = r.cluster_environment_id;
@@ -360,12 +371,30 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 					node_disk_size_gb: r.node_disk_size_gb,
 					monthly_estimate: r.cluster_monthly_cost,
 					last_deployed_at: r.last_deployed_at?.toISOString() ?? null,
-					account: r.account_name !== null ? { name: r.account_name, account_id: r.account_id } : null,
+					account:
+						r.account_name !== null && r.account_identity_id !== null && readableAccounts.has(r.account_identity_id)
+							? { name: r.account_name, account_id: r.account_id }
+							: null,
 					drift: drift ? { checked_at: drift.scannedAt, drifted: drift.details.length } : null,
 				},
 			};
 		});
 	});
+}
+
+/**
+ * The cloud identities `actor` may `view`, of `ids` (duplicates and nulls ignored), in ONE batched,
+ * non-recording check (`bulkCheck`). Fail-closed: a failed check reads as none, so the account is
+ * left out rather than shown.
+ */
+async function readableCloudAccounts(actor: Actor, ids: readonly (string | null)[]): Promise<Set<string>> {
+	const unique = [...new Set(ids.filter((id): id is string => typeof id === "string"))];
+	if (unique.length === 0) return new Set();
+	const checks: BulkCheck[] = unique.map((id) => ({ action: "view", resource: { type: "cloud_identity", id } }));
+	const decisions = await getPdp()
+		.bulkCheck(actor, checks)
+		.catch((): Decision[] => []);
+	return new Set(unique.filter((_id, i) => decisions[i]?.allowed === true));
 }
 
 /**

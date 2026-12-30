@@ -158,6 +158,7 @@ function baseRow(over: Record<string, unknown>) {
 		environment_tier_stage: "production",
 		last_deployed_at: new Date("2026-11-01T00:00:00Z"),
 		provider: "gcp",
+		account_identity_id: null,
 		account_name: null,
 		account_id: null,
 		instance_types: null,
@@ -399,6 +400,7 @@ describe("readClusterList", () => {
 		h.results = [
 			[
 				baseRow({
+					account_identity_id: "ci-1",
 					account_name: "Acme GCP",
 					account_id: "acme-prod-123",
 					instance_types: ["e2-standard-4"],
@@ -433,7 +435,7 @@ describe("readClusterList", () => {
 		});
 	});
 
-	it("a cluster whose cloud account the viewer cannot read names no account, and an unscanned one no drift", async () => {
+	it("a cluster with no cloud account recorded names none, and an unscanned one no drift", async () => {
 		h.results = [[baseRow({})], [], [], [GCP_DEPLOY]];
 		const [c] = await readClusterList(ACTOR);
 		expect(c.facts.account).toBeNull();
@@ -653,5 +655,56 @@ describe("clusters.detail — one cluster by id, for a `?selected=` link (LST-3 
 		h.decisions.clear();
 		await expect(client.detail({ clusterId: "nope" })).rejects.toBeTruthy();
 		expect(h.selects).toBe(0);
+	});
+});
+
+describe("the cloud account is told only to a caller who may view it", () => {
+	const C2 = "22222222-2222-4222-8222-222222222222";
+	const client = createRouterClient(clustersRouter, { context: { actor: ACTOR } });
+
+	/** One cluster C2 running in cloud account ci-1 ("Acme GCP", acme-prod-123). */
+	function seedWithAccount() {
+		h.results = [
+			[baseRow({ cluster_id: C2, account_identity_id: "ci-1", account_name: "Acme GCP", account_id: "acme-prod-123" })],
+			[],
+			[],
+			[GCP_DEPLOY],
+		];
+		h.selects = 0;
+	}
+
+	/** The account each surface answers, in turn: the agent's and the picker's read, the list, the page, the record. */
+	async function everySurface() {
+		const out: unknown[] = [];
+		seedWithAccount();
+		out.push((await readClusters(ACTOR))[0]?.facts.account);
+		seedWithAccount();
+		out.push((await readClusterList(ACTOR))[0]?.facts.account);
+		seedWithAccount();
+		out.push((await readClustersPage(ACTOR)).rows[0]?.cluster.facts.account);
+		seedWithAccount();
+		out.push((await client.detail({ clusterId: C2 }))?.facts.account);
+		return out;
+	}
+
+	it("names the account and its id to a caller with view on that cloud identity, on every surface", async () => {
+		expect(await everySurface()).toEqual(Array(4).fill({ name: "Acme GCP", account_id: "acme-prod-123" }));
+		expect(h.can).toContain("view:cloud_identity:ci-1");
+	});
+
+	it("leaves the account out for a project viewer without view on the cloud identity, on every surface", async () => {
+		h.decisions.set("view:cloud_identity:ci-1", false);
+		const accounts = await everySurface();
+		expect(accounts).toEqual([null, null, null, null]);
+		// The provider and region still say where it runs.
+		seedWithAccount();
+		const [c] = await readClusters(ACTOR);
+		expect(c?.cloud_identities?.provider).toBe("gcp");
+		expect(c?.region).toBe("europe-west3");
+	});
+
+	it("leaves the account out when the check fails, rather than showing it", async () => {
+		h.decisions.set("view:cloud_identity:ci-1", "throw");
+		expect(await everySurface()).toEqual([null, null, null, null]);
 	});
 });
