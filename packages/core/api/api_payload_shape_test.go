@@ -832,6 +832,8 @@ func TestCreateProject_OlderConsoleIsRefused(t *testing.T) {
 		"scans, older console":      {CreateProjectParams{FromScans: []string{"a"}}, recorded, ErrConsoleTooOld},
 		"another template echoed":   {CreateProjectParams{Template: "ai"}, echo("standard", nil), ErrConsoleTooOld},
 		"other scans echoed":        {CreateProjectParams{FromScans: []string{"a", "b"}}, echo(nil, []string{"a"}), ErrConsoleTooOld},
+		"as many, but other scans":  {CreateProjectParams{FromScans: []string{"a", "c"}}, echo(nil, []string{"a", "b"}), ErrConsoleTooOld},
+		"template not echoed":       {CreateProjectParams{Template: "ai"}, echo(nil, nil), ErrConsoleTooOld},
 		"scans echoed in any order": {CreateProjectParams{FromScans: []string{"B", "a"}}, echo(nil, []string{"a", "b"}), nil},
 		"plain create, older":       {CreateProjectParams{}, recorded, nil},
 	} {
