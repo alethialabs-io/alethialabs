@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/names"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -173,7 +174,7 @@ func (p *civoProvider) ProviderTfvars(config *types.ProjectConfig) map[string]in
 	}
 
 	tfvars := map[string]interface{}{
-		"project_name":                config.ProjectName,
+		"project_name":                names.ProjectResourceName(config.ProjectName, config.ResourceName),
 		"environment":                 config.EnvironmentStage,
 		"region":                      civoRegion(config.Region),
 		"kubernetes_version":          providerString(config.Cluster.ProviderConfig, "kubernetes_version"),
