@@ -7,9 +7,9 @@ import { getOwner } from "@/lib/auth/owner";
 import { getGitlabBaseUrl } from "@/lib/config/auth";
 import { getLinkedProviders, getValidProviderToken } from "../identities";
 import { listBitbucketRepositories } from "@/lib/git/bitbucket-repositories";
+import { listGitLabRepositories } from "@/lib/git/gitlab-repositories";
 import {
 	FetchRepositoriesResult,
-	GitLabRepo,
 	Repository,
 } from "./types";
 import { log } from "@/lib/observability/log";
@@ -109,29 +109,9 @@ export async function fetchAllRepositories(): Promise<{
 					if (!token) return;
 
 					if (provider === "gitlab") {
-						const res = await fetch(
-							`${getGitlabBaseUrl()}/api/v4/projects?membership=true&per_page=100&order_by=updated_at`,
-							{
-								headers: {
-									Authorization: `Bearer ${token}`,
-								},
-							},
-						);
-						if (res.ok) {
-							const repos = await res.json();
-							allRepos.push(
-								...repos.map((repo: GitLabRepo) => ({
-									id: repo.id.toString(),
-									name: repo.name,
-									full_name: repo.path_with_namespace,
-									url: repo.web_url,
-									private: repo.visibility !== "public",
-									default_branch:
-										repo.default_branch || "main",
-									provider: "gitlab" as const,
-								})),
-							);
-						}
+						const listed = await listGitLabRepositories(getGitlabBaseUrl(), token);
+						if (listed.ok) allRepos.push(...listed.repositories);
+						else log.warn("GitLab repositories not listed", { status: listed.status });
 					} else if (provider === "bitbucket") {
 						const listed = await listBitbucketRepositories(token);
 						if (listed.ok) allRepos.push(...listed.repositories);
@@ -309,35 +289,16 @@ export async function fetchRepositoriesByProvider(
 		const allRepos: Repository[] = [];
 
 		if (provider === "gitlab") {
-			const res = await fetch(
-				`${getGitlabBaseUrl()}/api/v4/projects?membership=true&per_page=100&order_by=updated_at`,
-				{
-					headers: {
-						Authorization: `Bearer ${token}`,
-					},
-				},
-			);
-			if (res.ok) {
-				const repos = await res.json();
-				allRepos.push(
-					...repos.map((repo: GitLabRepo) => ({
-						id: repo.id.toString(),
-						name: repo.name,
-						full_name: repo.path_with_namespace,
-						url: repo.web_url,
-						private: repo.visibility !== "public",
-						default_branch: repo.default_branch || "main",
-						provider: "gitlab" as const,
-					})),
-				);
-			} else {
+			const listed = await listGitLabRepositories(getGitlabBaseUrl(), token);
+			if (!listed.ok) {
 				return {
 					repositories: [],
-					error: `Failed to fetch GitLab repos: ${await res.text()}`,
-					authErrorCode: res.status === 401 ? "unauthorized" : undefined,
-					authProvider: res.status === 401 ? provider : undefined,
+					error: listed.message,
+					authErrorCode: listed.authErrorCode,
+					authProvider: listed.authErrorCode ? provider : undefined,
 				};
 			}
+			allRepos.push(...listed.repositories);
 		} else if (provider === "bitbucket") {
 			// Per workspace: the cross-workspace listing is gone (lib/git/bitbucket-repositories.ts).
 			const listed = await listBitbucketRepositories(token);
