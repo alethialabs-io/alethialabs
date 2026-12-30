@@ -13,13 +13,13 @@ import { startRepoScan } from "@/app/server/actions/scanner";
 import type { ActionResult, FieldErrors } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
-import type { ProposalChangeset } from "@/lib/proposals/contract";
 import { orpc } from "@/lib/rpc/client";
 import { Button } from "@repo/ui/button";
 import { StatusBadge } from "@repo/ui/status-badge";
 import type { ScanAllowance } from "@/lib/scanner/scan-limits";
 
 import type { ImportedRepo } from "./create-project.wizard";
+import { type FoundPricing, type FoundRow, FoundTable } from "./found-table";
 import { RepoPicker } from "./repo-picker";
 import { type RepoScan, useLinkedGitProviders } from "./use-create-project-reads";
 
@@ -161,21 +161,13 @@ function useSecondTick(active: boolean): number {
 	return now;
 }
 
-/** One component of the merged proposal, in words: `Database · main`, or the bare kind. */
-function changeLabel(componentType: string, key: string): string {
-	const name = key.startsWith(`${componentType}:`) ? key.slice(componentType.length + 1) : "";
-	const kind = componentType.replace(/_/g, " ");
-	const word = kind.charAt(0).toUpperCase() + kind.slice(1);
-	return name ? `${word} · ${name}` : word;
-}
-
 interface RepoListProps {
 	/** The repositories added so far, in the order they were added. */
 	repos: readonly ImportedRepo[];
 	/** Each row's scan, by job id. */
 	scans: ReadonlyMap<string, RepoScan>;
-	/** The merged proposal's changes, once every scan has finished; null until then. */
-	merged: ProposalChangeset | null;
+	/** What Create starts with, once every scan has finished and proposed something; null until then. */
+	found: { rows: readonly FoundRow[]; pricing: FoundPricing } | null;
 	/** A repository was added and its scan started. */
 	onAdd: (repo: ImportedRepo) => void;
 	/** Drops a row. Its scan is not cancelled; this project just stops reading it. */
@@ -215,7 +207,7 @@ interface RepoListProps {
 export function RepoList({
 	repos,
 	scans,
-	merged,
+	found,
 	onAdd,
 	onRemove,
 	onRescanned,
@@ -294,7 +286,6 @@ export function RepoList({
 			const status = scans.get(r.scanJobId)?.status;
 			return status === "FAILED" || status === "NOT_FOUND";
 		});
-	const components = merged?.changes.filter((c) => c.op !== "DELETE") ?? [];
 
 	return (
 		<div className="space-y-3" data-testid="repo-list">
@@ -364,21 +355,12 @@ export function RepoList({
 						);
 					})}
 				</ul>
-				</div>
-			) : null}
-
-			{components.length > 0 ? (
-				<div className="space-y-2 border border-border bg-card px-3 py-2.5">
-					<p className="text-ui-xs text-muted-foreground">
-						{t("oneDesign", { count: repos.length })}
-					</p>
-					<ul aria-label={t("proposedComponents")} className="flex flex-wrap gap-1.5">
-						{components.map((change) => (
-							<li key={change.key} className="border border-border px-2 py-1 text-ui-xs text-foreground">
-								{changeLabel(change.component_type, change.key)}
-							</li>
-						))}
-					</ul>
+				{found && found.rows.length > 0 ? (
+					<div className="border-t border-border">
+						<FoundTable rows={found.rows} pricing={found.pricing} />
+						<p className="border-t border-border px-3 py-2 text-ui-sm text-muted-foreground">{t("found.note")}</p>
+					</div>
+				) : null}
 				</div>
 			) : null}
 

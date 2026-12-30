@@ -476,7 +476,7 @@ describe("CreateProjectScreen — an import", () => {
 			origin: "scan",
 			changeset: { proposal_id: PROPOSAL, revision: 1, base_design_revision: null, placement: null, changes: [] },
 		};
-		reads.prices = new Map<string, AccountPrice>([[HZ, { status: "PRICED", monthly: 64, basis: "fallback" }]]);
+		reads.prices = new Map<string, AccountPrice>([[HZ, { status: "PRICED", monthly: 64, basis: "fallback", changes: [] }]]);
 		const user = userEvent.setup();
 		renderScreen();
 		await createButton();
