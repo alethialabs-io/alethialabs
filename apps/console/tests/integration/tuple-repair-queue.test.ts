@@ -409,7 +409,7 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		expect(await edgeRepairs()).toEqual([expect.objectContaining({ kind: "edge", narrows: true })]);
 	});
 
-	it("a revocation queued after a backlog of additions is claimed first, and the backlog drains in one pass", async () => {
+	it("a revocation queued after a backlog of additions is claimed in the first batch, and the backlog drains in one pass", async () => {
 		const db = getServiceDb();
 		// A bulk import's worth of additions, all due before the revocation.
 		const backlog = REPAIR_BATCH * 2 + 10;
@@ -435,7 +435,12 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		await drainTupleRepairs(db);
 
 		const mine = h.calls.filter((c) => c.grant.orgId === ORG);
-		expect(mine[0]).toMatchObject({ kind: "remove", grant: { permissionKey: "project:deploy" } });
+		// The claim's order picks WHICH rows a batch takes; the rows of one batch run in the order the
+		// update returns them, which is not that order. So the guarantee is the first batch, not the
+		// first call: fewer than REPAIR_BATCH of this file's calls come before the revocation.
+		const revoked = mine.findIndex((c) => c.kind === "remove" && c.grant.permissionKey === "project:deploy");
+		expect(revoked).toBeGreaterThanOrEqual(0);
+		expect(revoked).toBeLessThan(REPAIR_BATCH);
 		expect(mine).toHaveLength(backlog + 1);
 		expect(await repairs()).toEqual([]);
 	});
