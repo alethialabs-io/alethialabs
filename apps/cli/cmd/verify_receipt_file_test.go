@@ -136,11 +136,11 @@ func TestVerifyReceiptFile(t *testing.T) {
 // verification, so a pipeline can tell "bad input" from "receipt failed".
 func TestReadReceiptFile_Malformed(t *testing.T) {
 	cases := map[string]string{
-		"not JSON":             "this is not json",
-		"JSON array":           `[1,2,3]`,
-		"no algorithm":         `{"receipt":{"version":"elench-receipt-1"}}`,
-		"no receipt version":   `{"algorithm":"ed25519","receipt":{}}`,
-		"envelope, no receipt": `{"job_id":"j","ok":true,"signature":{"verified":true}}`,
+		"not JSON":                  "this is not json",
+		"JSON array":                `[1,2,3]`,
+		"no algorithm":              `{"receipt":{"version":"elench-receipt-1"}}`,
+		"no receipt version":        `{"algorithm":"ed25519","receipt":{}}`,
+		"envelope, no receipt":      `{"job_id":"j","ok":true,"signature":{"verified":true}}`,
 		"receipt of the wrong type": `{"algorithm":"ed25519","receipt":"not an object"}`,
 	}
 	for name, body := range cases {
