@@ -558,7 +558,7 @@ describe("CreateProjectScreen — creating", () => {
 		await user.click(await createButton());
 		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
 		const [, opts] = tryCreateProject.mock.calls[0] ?? [];
-		expect(opts.attemptId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+		expect(opts.idempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 		expect(JSON.parse(window.sessionStorage.getItem("alethia:created-project:acme") ?? "{}")).toMatchObject({
 			slug: "my-first-project",
 			name: "my-first-project",
@@ -585,7 +585,7 @@ describe("CreateProjectScreen — creating", () => {
 
 			await user.click(screen.getByRole("button", { name: "Try again" }));
 			await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
-			const [first, second] = tryCreateProject.mock.calls.map((call) => call[1].attemptId);
+			const [first, second] = tryCreateProject.mock.calls.map((call) => call[1].idempotencyKey);
 			expect(second).toBe(first);
 			expect(screen.queryByText(/Create didn't answer/)).toBeNull();
 		} finally {
