@@ -195,7 +195,7 @@ describe("queryAccessGrantsPage", () => {
 		/** A chain's `where`, rendered as the service db renders it. */
 		const whereOf = (args: unknown[] | undefined) =>
 			dialect.sqlToQuery(sql.join((args ?? []).filter((a): a is SQL => a instanceof SQL), sql`, `)).sql;
-		const MEMBERSHIP_EXCLUSION = /"principal_type" <> \$\d+ or .*"resource_type" <> \$\d+ or .*"resource_id" is not null or .*"effect" <> \$\d+ or .*"role_id" is null or .*"role_id" not in/;
+		const MEMBERSHIP_EXCLUSION = /"principal_type" <> \$\d+ or .*"resource_type" <> \$\d+ or .*"resource_id" is not null or .*"effect" <> \$\d+ or .*"role_id" is null or not \(\s*exists \(\s*select 1 from member m/;
 
 		const passes = seed([], []);
 		await queryAccessGrantsPage("org-1", {});
