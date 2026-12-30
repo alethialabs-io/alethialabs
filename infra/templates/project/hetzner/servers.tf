@@ -2,11 +2,31 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 locals {
-  # Per-node descriptors keyed by name for for_each stability.
+  # Server names, in index order, by the rule in main.tf: "<cluster>-cp-<n>" and "<cluster>-worker-<n>"
+  # when they fit 63 characters, otherwise the shortened form that keeps the suffix.
+  control_plane_names = [
+    for i in range(var.control_plane_count) : (
+      length("${local.cluster_name}-cp-${i + 1}") <= local.server_name_max
+      ? "${local.cluster_name}-cp-${i + 1}"
+      : "${replace(substr(local.cluster_name, 0, local.server_name_short_max - 8 - length("-cp-${i + 1}")), "/[-._]+$/", "")}-${local.cluster_name_digest}-cp-${i + 1}"
+    )
+  ]
+  worker_names = [
+    for i in range(var.worker_count) : (
+      length("${local.cluster_name}-worker-${i + 1}") <= local.server_name_max
+      ? "${local.cluster_name}-worker-${i + 1}"
+      : "${replace(substr(local.cluster_name, 0, local.server_name_short_max - 8 - length("-worker-${i + 1}")), "/[-._]+$/", "")}-${local.cluster_name_digest}-worker-${i + 1}"
+    )
+  ]
+
+  # Per-node descriptors keyed by "<cluster>-cp-<n>" / "<cluster>-worker-<n>" for for_each stability.
+  # The key is the state address and stays the full form; the server's name is `name`, which equals
+  # the key whenever the key fits a hostname.
   control_planes = {
     for i in range(var.control_plane_count) :
     "${local.cluster_name}-cp-${i + 1}" => {
       index       = i
+      name        = local.control_plane_names[i]
       private_ip  = local.control_plane_private_ips[i]
       server_type = var.control_plane_server_type
       image_id    = local.cp_image_id
@@ -17,6 +37,7 @@ locals {
     for i in range(var.worker_count) :
     "${local.cluster_name}-worker-${i + 1}" => {
       index       = i
+      name        = local.worker_names[i]
       private_ip  = local.worker_private_ips[i]
       server_type = var.worker_server_type
       image_id    = local.worker_image_id
@@ -27,7 +48,7 @@ locals {
 resource "hcloud_server" "control_planes" {
   for_each = local.control_planes
 
-  name        = each.key
+  name        = each.value.name
   location    = data.hcloud_location.selected.name
   server_type = each.value.server_type
   image       = each.value.image_id
@@ -59,7 +80,7 @@ resource "hcloud_server" "control_planes" {
 resource "hcloud_server" "workers" {
   for_each = local.workers
 
-  name        = each.key
+  name        = each.value.name
   location    = data.hcloud_location.selected.name
   server_type = each.value.server_type
   image       = each.value.image_id
@@ -332,6 +353,16 @@ locals {
       for i in range(p.count) : "${name}-${i}" => { pool = name, index = i }
     }
   ]...)
+
+  # Each pool server's name, "<cluster>-<pool>-<n>", by the rule in main.tf; its primary IP is that
+  # name with "-ipv4".
+  node_pool_server_names = {
+    for key, s in local.node_pool_servers : key => (
+      length("${local.cluster_name}-${key}") <= local.server_name_max
+      ? "${local.cluster_name}-${key}"
+      : "${replace(substr(local.cluster_name, 0, local.server_name_short_max - 8 - length("-${key}")), "/[-._]+$/", "")}-${local.cluster_name_digest}-${key}"
+    )
+  }
 }
 
 resource "hcloud_network_subnet" "node_pools" {
@@ -380,7 +411,7 @@ resource "terraform_data" "node_pool_subnets_guard" {
 resource "hcloud_primary_ip" "node_pool_ipv4" {
   for_each = local.node_pool_servers
 
-  name        = "${local.cluster_name}-${each.key}-ipv4"
+  name        = "${local.node_pool_server_names[each.key]}-ipv4"
   location    = data.hcloud_location.selected.name
   type        = "ipv4"
   auto_delete = false
@@ -390,7 +421,7 @@ resource "hcloud_primary_ip" "node_pool_ipv4" {
 resource "hcloud_server" "node_pools" {
   for_each = local.node_pool_servers
 
-  name        = "${local.cluster_name}-${each.key}"
+  name        = local.node_pool_server_names[each.key]
   location    = data.hcloud_location.selected.name
   server_type = local.node_pools[each.value.pool].server_type
   image       = local.node_pools[each.value.pool].image_id

@@ -229,7 +229,7 @@ Object Storage exists only in `fsn1`/`nbg1`/`hel1`; a cluster in a compute-only 
 
 | Output | Description |
 | --- | --- |
-| `talos_cluster_name` | `project_name-environment` (non-empty; gates kubeconfig setup). |
+| `talos_cluster_name` | `project_name-environment`, or over 63 characters its first 55 and a 7-character digest (non-empty; gates kubeconfig setup). |
 | `talos_cluster_endpoint` | `https://<control-plane-ip>:6443`. |
 | `kubeconfig` (sensitive) | Raw kubeconfig. |
 | `talosconfig` (sensitive) | Talos client configuration. |

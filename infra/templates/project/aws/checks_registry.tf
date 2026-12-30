@@ -33,7 +33,7 @@ check "ecr_repo_base_names_valid" {
 # The build IRSA role name must fit IAM's 64-char role-name limit (it embeds the EKS name).
 check "ecr_build_role_name_within_limit" {
   assert {
-    condition     = !var.provision_ecr || length("ecr-build-${local.eks_name}") <= 64
+    condition     = !var.provision_ecr || length("ecr-build-${local.eks_name_short}") <= 64
     error_message = "Derived build IRSA role name (ecr-build-<eks_name>) exceeds IAM's 64-character limit; shorten environment/project_name."
   }
 }
@@ -55,12 +55,12 @@ check "ecr_pull_xacct_target_configured" {
 
 
 # The cross-account pull IRSA role name must fit IAM's 64-char role-name limit (it embeds the EKS name).
-# Keyed on the request, not the build — see the note above. `local.eks_name` is derived from
-# environment/project_name and exists whether or not the cluster does, so the name is checkable
-# either way, and a too-long name is worth reporting before the cluster is switched on.
+# Keyed on the request, not the build — see the note above. It reads `local.eks_name_short`, the
+# name the role carries once the cluster is on: at most 33 characters (locals.tf), so the role name
+# is at most 48 and this, like the build role check above, only guards that derivation.
 check "ecr_pull_xacct_role_name_within_limit" {
   assert {
-    condition     = !local.ecr_pull_requested || length("ecr-pull-xacct-${local.eks_name}") <= 64
+    condition     = !local.ecr_pull_requested || length("ecr-pull-xacct-${local.eks_name_short}") <= 64
     error_message = "Derived ecr-pull-xacct-<eks_name> role name exceeds IAM's 64-character limit; shorten environment/project_name."
   }
 }
