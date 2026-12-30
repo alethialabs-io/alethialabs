@@ -12,6 +12,7 @@ import (
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
+	"github.com/charmbracelet/huh"
 )
 
 // TestProjectCreate_Shorthand drives `project create --template / --from-scan`: what reaches the
@@ -179,5 +180,123 @@ func TestCreateTemplates_MatchTheConsole(t *testing.T) {
 	}
 	if strings.Join(console, ",") != strings.Join(createTemplates, ",") {
 		t.Errorf("createTemplates = %v, console CREATE_STARTS = %v", createTemplates, console)
+	}
+}
+
+// TestProjectCreate_FormAsksWhatToStartFrom: on a terminal, with nothing saying what the project
+// holds, the form's "Start from" answer reaches the wire as the flags would, and the replay line
+// names it.
+func TestProjectCreate_FormAsksWhatToStartFrom(t *testing.T) {
+	for name, tc := range map[string]struct {
+		template string
+		scans    []string
+		key      string
+	}{
+		"a template": {template: "ai", key: "template"},
+		"blank":      {template: "blank", key: "template"},
+		"scans":      {scans: []string{"s-1", "s-2"}, key: "from_scans"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &projServer{}
+			h := projEnv(t, s)
+			projTTY(t)
+			prev := askCreateStart
+			t.Cleanup(func() { askCreateStart = prev })
+			asked := 0
+			askCreateStart = func() (string, []string, error) { asked++; return tc.template, tc.scans, nil }
+			code, _, stderr := projExitCode(t, h, "project", "create", "shop", "--region", "ca-central-1",
+				"--cloud-account", "ci1", "--no-manifest")
+			if code != 0 || asked != 1 {
+				t.Fatalf("exit %d, asked %d times: %q", code, asked, stderr)
+			}
+			post, ok := s.lastPost()
+			if !ok {
+				t.Fatal("nothing was sent")
+			}
+			if _, present := post.Body[tc.key]; !present || post.Body["stage"] != "production" {
+				t.Errorf("the answered start is not on the wire: %#v", post.Body)
+			}
+		})
+	}
+}
+
+// TestDefaultAskCreateStart: with no terminal it refuses as every form does; a dismissed form is
+// the form's error; an untouched one starts from environments asked one by one.
+func TestDefaultAskCreateStart(t *testing.T) {
+	prevNoInput := noInputMode
+	t.Cleanup(func() { noInputMode = prevNoInput })
+	noInputMode = true
+	if _, _, err := defaultAskCreateStart(); err == nil {
+		t.Error("with --no-input the question must refuse")
+	}
+
+	projTTY(t)
+	prev := runHuhForm
+	t.Cleanup(func() { runHuhForm = prev })
+	runHuhForm = func(...*huh.Group) error { return errBoom }
+	if _, _, err := defaultAskCreateStart(); err == nil {
+		t.Error("a dismissed form must be an error")
+	}
+	runHuhForm = func(...*huh.Group) error { return nil }
+	if template, scans, err := defaultAskCreateStart(); err != nil || template != "" || scans != nil {
+		t.Errorf("the default answer = %q %v %v, want environments (empty)", template, scans, err)
+	}
+}
+
+// TestCreateStartLabel names every --template value in words, and passes an unknown one through.
+func TestCreateStartLabel(t *testing.T) {
+	seen := map[string]bool{}
+	for _, v := range createTemplates {
+		label := createStartLabel(v)
+		if label == v || seen[label] {
+			t.Errorf("%q has no label of its own: %q", v, label)
+		}
+		seen[label] = true
+	}
+	if createStartLabel("other") != "other" {
+		t.Error("an unknown value is shown as it is")
+	}
+}
+
+// TestResolveCreateStart: each "Start from" answer, and the scan ids read for scans.
+func TestResolveCreateStart(t *testing.T) {
+	never := func() (string, error) { t.Fatal("the ids are asked only for scans"); return "", nil }
+	if tpl, scans, err := resolveCreateStart(startEnvironments, never); tpl != "" || scans != nil || err != nil {
+		t.Errorf("environments = %q %v %v", tpl, scans, err)
+	}
+	if tpl, scans, err := resolveCreateStart("blank", never); tpl != "blank" || scans != nil || err != nil {
+		t.Errorf("blank = %q %v %v", tpl, scans, err)
+	}
+	ids := func(line string, err error) func() (string, error) {
+		return func() (string, error) { return line, err }
+	}
+	if _, scans, err := resolveCreateStart(startScans, ids("s-1, s-2 s-3", nil)); err != nil || strings.Join(scans, ",") != "s-1,s-2,s-3" {
+		t.Errorf("scans = %v %v", scans, err)
+	}
+	if _, _, err := resolveCreateStart(startScans, ids(" , ", nil)); err == nil {
+		t.Error("no ids must be refused")
+	}
+	if _, _, err := resolveCreateStart(startScans, ids("", errBoom)); err == nil {
+		t.Error("a dismissed question is an error")
+	}
+}
+
+// TestProjectCreate_StartQuestionDismissed: a dismissed "Start from" question ends the command and
+// sends nothing.
+func TestProjectCreate_StartQuestionDismissed(t *testing.T) {
+	s := &projServer{}
+	h := projEnv(t, s)
+	projTTY(t)
+	prev := askCreateStart
+	t.Cleanup(func() { askCreateStart = prev })
+	askCreateStart = func() (string, []string, error) { return "", nil, errBoom }
+	if code, _, _ := projExitCode(t, h, "project", "create", "shop", "--region", "ca-central-1",
+		"--cloud-account", "ci1", "--no-manifest"); code == 0 {
+		t.Error("a dismissed question must end the command")
+	}
+	for _, p := range s.posts {
+		if strings.HasSuffix(p.Path, "/cli/projects") {
+			t.Error("a create was sent after a dismissed question")
+		}
 	}
 }

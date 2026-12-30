@@ -592,11 +592,19 @@ func defaultAskCreateStart() (string, []string, error) {
 	)); err != nil {
 		return "", nil, formError(err)
 	}
+	return resolveCreateStart(chosen, func() (string, error) {
+		return askLine("Scan job ids", "The job id of each finished scan, separated by spaces or commas")
+	})
+}
+
+// resolveCreateStart turns the "Start from" answer into a template or scans: nothing for
+// environments asked one by one, the ids `askIDs` reads for scans, else the template itself.
+func resolveCreateStart(chosen string, askIDs func() (string, error)) (string, []string, error) {
 	switch chosen {
 	case startEnvironments:
 		return "", nil, nil
 	case startScans:
-		line, err := askLine("Scan job ids", "The job id of each finished scan, separated by spaces or commas")
+		line, err := askIDs()
 		if err != nil {
 			return "", nil, err
 		}
