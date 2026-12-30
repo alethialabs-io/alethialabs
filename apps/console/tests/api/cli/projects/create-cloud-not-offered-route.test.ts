@@ -30,7 +30,9 @@ vi.mock("@/lib/db", () => ({
 			}),
 		}),
 	}),
-	withScope: async (_scope: unknown, fn: (tx: unknown) => unknown) => fn({}),
+	// The create's transaction; its one read here is the account's cloud, for the region rule.
+	withScope: async (_scope: unknown, fn: (tx: unknown) => unknown) =>
+		fn({ select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ provider: "alibaba" }] }) }) }) }),
 }));
 vi.mock("@/lib/queries/projects", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/queries/projects")>()),

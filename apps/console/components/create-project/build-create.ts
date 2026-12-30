@@ -8,7 +8,7 @@
 // scans' proposal to attach once the project exists (GIT-A2); the seed then names that proposal.
 
 import type { CreateProjectInput } from "@/app/server/actions/projects";
-import { DEFAULT_ENVIRONMENT_MATRIX } from "@/components/design-project/placement-selector";
+import { DEFAULT_ENVIRONMENT_MATRIX } from "@/lib/projects/environment-catalog";
 import type { FieldErrors } from "@/lib/actions/result";
 import type { CanvasSeed } from "@/lib/projects/canvas-handoff";
 import type { EnvironmentSpec } from "@/lib/queries/projects";
