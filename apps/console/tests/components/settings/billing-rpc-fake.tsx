@@ -66,7 +66,7 @@ const fakeClient = {
 		transactions: (input: unknown) => reads.transactions(input),
 		planHistory: (input: unknown) => reads.planHistory(input),
 		liveAiPrices: (input: unknown) => reads.liveAiPrices(input),
-		// The organization's billing currency (EUR in the EU/EEA, USD elsewhere): USD unless a test says.
+		// The organization's billing currency (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere): USD unless a test says.
 		salesOpen: (input: unknown) => reads.salesOpen(input),
 		// The Enterprise parts (#8255): never answers unless a test says, so the page is the plain one.
 		enterprise: (input: unknown) => reads.enterprise(input),

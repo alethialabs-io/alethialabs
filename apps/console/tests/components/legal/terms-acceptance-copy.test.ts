@@ -19,6 +19,7 @@ import {
 	noticeLine,
 	requiredMessage,
 	TERMS_ACCEPTANCE_TEXT,
+	whatChangedLines,
 } from "@/components/legal/terms-acceptance-copy";
 
 /** A resolver that makes the link targets easy to read in an assertion. */
@@ -129,6 +130,36 @@ describe("gateHeading", () => {
 		const copy = gateHeading([{ ...TERMS, firstAcceptance: false }]);
 		expect(copy.heading).toBe("Our Terms have changed");
 		expect(copy.body).toContain("nothing has been removed");
+	});
+});
+
+describe("whatChangedLines", () => {
+	const sealed = LEGAL_DOCUMENTS.find((d) => d.id === "terms");
+	const current: AcceptanceDocument = {
+		...TERMS,
+		version: sealed?.version ?? "",
+		firstAcceptance: false,
+	};
+
+	it("the current Terms carry a what-changed line in both languages", () => {
+		expect(sealed?.whatChanged?.en).toMatch(/^What changed: /);
+		expect(sealed?.whatChanged?.bg).toMatch(/^Какво е променено: /);
+	});
+
+	it("shows the sealed version's line to a person who accepted an earlier version", () => {
+		expect(whatChangedLines([current])).toEqual([sealed?.whatChanged?.en]);
+	});
+
+	it("shows it in Bulgarian when the box is Bulgarian", () => {
+		expect(whatChangedLines([current], "bg")).toEqual([sealed?.whatChanged?.bg]);
+	});
+
+	it("shows nothing on a first acceptance, which has no earlier version (#5009)", () => {
+		expect(whatChangedLines([{ ...current, firstAcceptance: true }])).toEqual([]);
+	});
+
+	it("shows nothing for a version other than the sealed one", () => {
+		expect(whatChangedLines([{ ...current, version: "2000-01-01" }])).toEqual([]);
 	});
 });
 

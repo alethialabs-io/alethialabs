@@ -83,6 +83,7 @@
 	"linkRefusedFreePlan": "An organization already created for it stays on the Hobby plan.",
 	"linkRefusedOrgHasPlan": "This organization already has an active plan, so this payment was not linked to it. Contact support at {supportEmail}, who will refund it or move it to the right organization.",
 	"raisedWithSupport": "We have raised this with support.",
+	"linkPriceUnplaced": "Your payment went through, but the plan could not be set up on this organization yet. We have raised this with support, who will finish it. You can reach them at {supportEmail}.",
 	"defaultCardNeedsTerms": "Accept the current Terms of Service before setting a default payment method — renewals charged against it need an agreement that covers them.",
 	"defaultCardNeedsAddress": "Add a billing address before setting a default payment method — without one we cannot determine the tax due on a renewal.",
 	"trialFailedWithReference": "Couldn't start your Pro trial. Your organization is saved. Choose Hobby to continue, or try again. Reference: {ref}",
