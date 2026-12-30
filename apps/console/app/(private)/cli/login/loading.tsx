@@ -12,79 +12,50 @@
 import { Skeleton } from "@repo/ui/skeleton";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 
-/** The body's shape with no root of its own, so the route skeleton and the fallback each own one. */
+/** The card's shape with no root of its own, so the route skeleton and the fallback each own one. */
 function CliLoginBodyShape() {
 	return (
 		<>
-			{/* the prompt above the code */}
-			<div className="flex flex-col items-center gap-2">
-				<Skeleton className="h-4 w-60" />
-				<Skeleton className="h-3 w-full" />
-				<Skeleton className="h-3 w-4/5" />
+			{/* the heading */}
+			<Skeleton className="h-5 w-48" />
+			{/* who is asking */}
+			<div className="flex items-start gap-3">
+				<Skeleton className="size-9 shrink-0 rounded-md" />
+				<div className="flex flex-1 flex-col gap-1.5 pt-0.5">
+					<Skeleton className="h-3.5 w-44" />
+					<Skeleton className="h-3 w-56" />
+				</div>
 			</div>
-
 			{/* the device-code plate */}
-			<Skeleton className="h-[60px] w-full rounded-none" />
-
-			{/* "Approving gives that terminal …" — the consent block */}
-			<div className="space-y-2 border border-border/60 px-4 py-3">
-				<Skeleton className="h-3 w-40" />
-				<Skeleton className="h-2.5 w-52" />
-				<Skeleton className="h-2.5 w-56" />
-				<Skeleton className="h-2.5 w-48" />
-			</div>
-
-			{/* approve · decline */}
-			<div className="flex flex-col gap-2">
+			<Skeleton className="h-[58px] w-full rounded-none" />
+			{/* deny · approve */}
+			<div className="grid grid-cols-2 gap-2">
 				<Skeleton className="h-9 w-full rounded-sm" />
 				<Skeleton className="h-9 w-full rounded-sm" />
 			</div>
-
-			<Skeleton className="mx-auto h-3 w-64" />
+			{/* the consequence line */}
+			<Skeleton className="h-3 w-64" />
 		</>
 	);
 }
 
 /**
- * The card's body while the approval UI resolves — everything below the heading.
- *
- * `page.tsx` renders this as its Suspense fallback. `useSearchParams` forces a client bailout,
- * and the picture it falls back to must be the same one the route skeleton draws, or the reader
- * watches the card change shape twice on the way to a single screen. Exported rather than
- * duplicated, so the two cannot drift apart.
- *
- * It is the BODY and not the whole card because the heading is not suspended: `page.tsx` renders
- * it above the boundary, so a fallback that redrew it would stack a skeleton heading under a real
- * one.
+ * The card's body while the approval UI resolves. `page.tsx` renders this as its Suspense
+ * fallback, and it is the same picture the route skeleton draws, so the card does not change shape
+ * twice on the way to a single screen. Exported rather than duplicated, so the two cannot drift.
  */
 export function CliLoginBodySkeleton() {
 	return (
-		<SkeletonRoot className="flex flex-col gap-6">
+		<SkeletonRoot className="flex flex-col gap-5">
 			<CliLoginBodyShape />
 		</SkeletonRoot>
 	);
 }
 
 /**
- * The route skeleton for `/cli/login`, and the route had none anywhere in its chain — nothing
- * above `app/(private)` owns a `loading.tsx`, so the person arriving from `alethia login` watched
- * a blank viewport until the bundle resolved.
- *
- * It renders INSIDE `layout.tsx`'s `AuthShell`/`AuthCard`, so it draws only the card's contents
- * and inherits the shell's width. That is what makes S3 answerable at all: a skeleton and a page
- * that resolve to the same max-width because neither of them declares one.
+ * The route skeleton for `/cli/login`. It renders INSIDE `layout.tsx`'s `AuthShell`/`AuthCard`, so
+ * it draws only the card's contents and inherits the shell's width.
  */
 export default function CliLoginLoading() {
-	return (
-		<SkeletonRoot>
-			{/* eyebrow + heading */}
-			<div className="mb-6 flex flex-col items-center gap-2.5">
-				<Skeleton className="h-2.5 w-32" />
-				<Skeleton className="h-6 w-48" />
-			</div>
-			<div className="flex flex-col gap-6">
-				<CliLoginBodyShape />
-			</div>
-		</SkeletonRoot>
-	);
+	return <CliLoginBodySkeleton />;
 }

@@ -142,6 +142,28 @@ describe("configureOnboardingOrg — guards", () => {
 		});
 	});
 
+	it("answers 'taken' when another org takes the slug between the check and the write", async () => {
+		let updating = false;
+		const db: Record<string, unknown> = {};
+		Object.assign(db, {
+			select: () => db,
+			from: () => db,
+			where: () => db,
+			limit: () => db,
+			update: () => {
+				updating = true;
+				return db;
+			},
+			set: () => db,
+			then: (resolve: (v: unknown) => void, reject: (e: unknown) => void) =>
+				updating
+					? reject(Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" }))
+					: resolve([]),
+		});
+		vi.mocked(getServiceDb).mockReturnValue(db as never);
+		expect(await configureOnboardingOrg(ok)).toEqual({ ok: false, error: expect.stringMatching(/taken/) });
+	});
+
 	it("does not write the org when it refuses", async () => {
 		const update = vi.fn();
 		const db: Record<string, unknown> = {};

@@ -17,8 +17,8 @@
 # a rubber stamp — read the diff and only accept lines your change actually moved.
 version: 1
 routes: 49
-redirectOnly: 5
-real: 44
+redirectOnly: 6
+real: 43
 predicates:
   S1:
     fail: []
@@ -27,6 +27,7 @@ predicates:
       - /[org]/[project]: redirect-only
       - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
+      - /checkout/return: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   S2:
     # Empty since the Jobs final design (2026-12-26): the job view's recorded decision — a hybrid
@@ -38,6 +39,7 @@ predicates:
       - /[org]/[project]: redirect-only
       - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
+      - /checkout/return: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   S3:
     fail: []
@@ -46,6 +48,7 @@ predicates:
       - /[org]/[project]: redirect-only
       - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
+      - /checkout/return: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   S4:
     fail: []
@@ -54,6 +57,7 @@ predicates:
       - /[org]/[project]: redirect-only
       - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
+      - /checkout/return: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   T1:
     fail: []
@@ -62,6 +66,7 @@ predicates:
       - /[org]/[project]: redirect-only
       - /[org]/~/settings/connected: redirect-only
       - /[org]/~/settings: redirect-only
+      - /checkout/return: redirect-only
       - /dashboard/[[...rest]]: redirect-only
   T2:
     fail: []

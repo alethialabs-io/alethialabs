@@ -10,6 +10,7 @@ import {
 	CHECKOUT_RETURN_PATH,
 	checkoutReturnUrl,
 	paymentOutcomeOf,
+	orgSlugOfNext,
 	readPaymentReturn,
 	safeNextPath,
 } from "@/lib/billing/checkout-return";
@@ -24,6 +25,11 @@ describe("safeNextPath — the return page is not an open redirect", () => {
 		["//evil.test/", "/"],
 		["/\\evil.test", "/"],
 		["javascript:alert(1)", "/"],
+		// A browser strips tab, CR and LF before it parses, so each of these would read as `//evil.test`.
+		["/\t/evil.test", "/"],
+		["/\n/evil.test", "/"],
+		["/\r/evil.test", "/"],
+		["/\u007f/evil.test", "/"],
 		["", "/"],
 		[null, "/"],
 	] as const)("%s → %s", (raw, expected) => {
@@ -44,18 +50,32 @@ describe("checkoutReturnUrl", () => {
 	});
 });
 
-describe("readPaymentReturn", () => {
-	it("reads Stripe's client secret and our `next` off the URL Stripe returns to", () => {
-		const search =
-			"?next=%2Facme%2F~%2Fusage&payment_intent=pi_1&payment_intent_client_secret=pi_1_secret_x&redirect_status=succeeded";
-		expect(readPaymentReturn(search)).toEqual({ kind: "returned", clientSecret: "pi_1_secret_x", next: "/acme/~/usage" });
+describe("readPaymentReturn — what the billing page reads after the forward", () => {
+	it("reads Stripe's client secret and the same-origin `back`", () => {
+		const search = "?back=%2Facme%2F~%2Fusage&payment_intent=pi_1&payment_intent_client_secret=pi_1_secret_x";
+		expect(readPaymentReturn(search)).toEqual({ kind: "returned", clientSecret: "pi_1_secret_x", back: "/acme/~/usage" });
 	});
 
-	it("is nothing to look up without a client secret — and still never sends anyone off-origin", () => {
-		expect(readPaymentReturn("?next=https%3A%2F%2Fevil.test&redirect_status=succeeded")).toEqual({
-			kind: "none",
-			next: "/",
-		});
+	it("drops a `back` that would leave this origin", () => {
+		expect(readPaymentReturn("?back=https%3A%2F%2Fevil.test")).toEqual({ kind: "none", back: null });
+		// The encoded control characters, as they arrive on the address and are decoded once.
+		expect(readPaymentReturn("?back=%2F%09%2Fevil.test")).toEqual({ kind: "none", back: null });
+		expect(readPaymentReturn("?back=%2F%0A%2Fevil.test")).toEqual({ kind: "none", back: null });
+		expect(readPaymentReturn("?back=%2F%0D%2Fevil.test")).toEqual({ kind: "none", back: null });
+		expect(readPaymentReturn("?back=%2F%2Fevil.test")).toEqual({ kind: "none", back: null });
+	});
+});
+
+describe("orgSlugOfNext — the organization a return names", () => {
+	it.each([
+		["/acme/~/settings/billing?wizard=create-org", "acme"],
+		["/acme?start=pro", "acme"],
+		["/", null],
+		["https://evil.test/acme", null],
+		["/Not_A_Slug/x", null],
+		[null, null],
+	] as const)("%s → %s", (raw, expected) => {
+		expect(orgSlugOfNext(raw)).toBe(expected);
 	});
 });
 
@@ -74,7 +94,7 @@ describe("paymentOutcomeOf — the PaymentIntent's status, never redirect_status
 	});
 
 	it("tells a failed payment that nothing was charged", () => {
-		// The page's words are the catalogue's (`checkout.return`); the Bulgarian says the same (parity test).
-		expect(EN_MESSAGES.checkout.return.failed.message).toMatch(/not been charged/);
+		// The billing notice's words are the catalogue's (`checkout.outcome`); the Bulgarian says the same.
+		expect(EN_MESSAGES.checkout.outcome.failed).toMatch(/Nothing was charged/);
 	});
 });

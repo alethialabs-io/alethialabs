@@ -6,11 +6,12 @@ import type React from "react";
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle, XCircle } from "lucide-react";
+import { ArrowUpRight, CircleAlert, CircleCheck, CircleX, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@repo/ui/button";
+import { Notice } from "@repo/ui/notice";
+import { cn } from "@repo/ui/utils";
 import {
-	deviceApprovalScopes,
 	isValidDeviceCode,
 	isValidUserCode,
 	serverErrorMessage,
@@ -18,11 +19,9 @@ import {
 import { signInHref } from "@/lib/auth/sign-in-href";
 import { useCliAccount } from "./cli-session";
 import {
-	CliRequestClosed,
-	CliRequestClosedLifecycle,
 	CliRequestDetails,
-	CliRequestDetailsSkeleton,
-	CliRequestUnverified,
+	CliRequester,
+	gitTokenSentence,
 	useCliDeviceRequest,
 	useRemainingMs,
 } from "./cli-request";
@@ -60,6 +59,7 @@ type Stage = "confirm" | "approving" | "declining" | "approved" | "declined" | "
 function CliLoginContent() {
 	const account = useCliAccount();
 	const t = useTranslations("cli");
+	const tDetails = useTranslations("cli.details");
 	const searchParams = useSearchParams();
 	const deviceCode = searchParams.get("device_code");
 	const userCode = searchParams.get("user_code");
@@ -210,175 +210,196 @@ function CliLoginContent() {
 
 	if (stage === "confirm" || stage === "approving" || stage === "declining") {
 		const busy = stage === "approving" || stage === "declining";
+		const expired = lifecycle === "expired";
+		// The REGISTERED code once one is known, and the link's only until then. They are equal by
+		// construction whenever both exist — `/api/auth/cli/request` 409s on a disagreement — and
+		// preferring the server's is what makes this plate mean "what the terminal printed" rather
+		// than "what the link said", which is the only reading under which comparing it is worth anything.
+		const code = request.phase === "verified" ? request.view.user_code : userCode;
+		const bound = account ?? (request.phase === "verified" ? request.view.account.email : null);
+		const gitLine = gitTokenSentence(request.phase === "verified" ? request.view.scopes : null, tDetails);
 		return (
 			<CliStageFrame announcement={stageAnnouncement(stage, t)}>
-				<div className="flex flex-col gap-6">
-					<div className="space-y-2 text-center">
-						<p className="text-sm font-medium text-text-primary">
-							{t("confirmTitle")}
-						</p>
-						<p className="text-xs text-text-secondary">
-							{t.rich("confirmBody", { code: (chunks) => <code>{chunks}</code> })}
-						</p>
+				<div className="flex flex-col gap-5">
+					<CliHeading>{t("heading")}</CliHeading>
+					<CliRequester request={request} />
+
+					<div>
+						<p className="mb-1.5 text-ui-sm text-text-tertiary">{t("codeQuestion")}</p>
+						{/* The code is set at a display size rather than at a `--text-ui-*` rung, and that is a
+						    decision rather than drift: the reader is character-matching this string against a
+						    terminal, one glyph at a time, and legibility of a code being compared is not
+						    reading type. `text-2xl` stays on a scale rather than a number this file invented. */}
+						<div
+							className={cn(
+								"border border-border-strong bg-surface-sunken py-3.5 text-center font-mono text-2xl tracking-[0.24em]",
+								expired ? "text-text-disabled line-through decoration-1" : "text-text-primary",
+							)}
+							aria-label={t("codeLabel")}
+						>
+							{code}
+						</div>
 					</div>
 
-					{/* The code is set at a display size rather than at a `--text-ui-*` rung, and that
-					    is a decision rather than drift: the reader is character-matching this string
-					    against a terminal, one glyph at a time, and legibility of a code being typed
-					    is not reading type. It is the same call the maintainer made for the sign-in
-					    OTP input on 2026-09-02. `text-2xl` and not a hardcoded `text-[24px]`, so it
-					    stays on a scale rather than becoming a number this file invented.
-
-					    The REGISTERED code once one is known, and the link's only until then. They
-					    are equal by construction whenever both exist — `/api/auth/cli/request` 409s
-					    on a disagreement — and preferring the server's is what makes this plate mean
-					    "what the terminal printed" rather than "what the link said", which is the
-					    only reading under which comparing it by eye is worth anything. */}
-					<div
-						className="border border-border bg-surface-sunken py-4 text-center font-mono text-2xl tracking-[0.3em] text-text-primary"
-						aria-label={t("codeLabel")}
-					>
-						{request.phase === "verified" ? request.view.user_code : userCode}
-					</div>
-
-					{/* WHAT IS BEING APPROVED. This block used to be three `<li>`s written by hand in
-					    this file, plus a comment saying the requester and the deadline were "#3889's
-					    server half" and could not be shown. That half landed (#4035):
-					    `/api/auth/cli/request` answers with the scopes `deviceApprovalScopes` emits —
-					    the same function `/api/auth/cli/generate` reads when it decides which
-					    git-provider token to stash — along with the account, the requester and the
-					    pending deadline. The screen reads them rather than restating them, so a
-					    provider added to the stash cannot become a token this list never named.
-
-					    Every arm renders SOMETHING. There is no branch in which the panel is absent,
-					    because "no panel" and "a panel with nothing in it" are how a reader ends up
-					    consenting to a description that was never given. */}
-					{request.phase === "verified" && closedLifecycle === null ? (
-						<CliRequestDetails
-							view={request.view}
-							account={account}
-							remainingMs={remainingMs}
-						/>
-					) : closedLifecycle !== null ? (
-						<CliRequestClosedLifecycle lifecycle={closedLifecycle} />
-					) : request.phase === "unverified" ? (
-						<CliRequestUnverified
-							reason={request.reason}
-							// `deviceApprovalScopes(null)` — the server's own words for the two tokens
-							// EVERY approval hands over, from the same function the route calls. What
-							// it cannot know without the server is whether a git-provider token joins
-							// them, and `CliRequestUnverified` says exactly that instead of guessing.
-							scopes={deviceApprovalScopes(null)}
-							account={account}
-						/>
-					) : request.phase === "refused" ? (
-						<CliRequestClosed heading={t("refusedHeading")} body={request.reason} />
+					{expired ? (
+						<>
+							<p className="text-ui-md leading-relaxed text-text-secondary">{t("expired")}</p>
+							<DocsLink label={t("docsLink")} />
+						</>
 					) : (
-						<CliRequestDetailsSkeleton />
+						<>
+							{request.phase === "refused" ? (
+								<Notice tone="problem">
+									<p className="font-medium">{t("refusedHeading")}</p>
+									<p className="text-ui-sm text-text-secondary">{request.reason}</p>
+								</Notice>
+							) : closedLifecycle === "approved" || closedLifecycle === "denied" ? (
+								<Notice tone="condition">{t(`closed.${closedLifecycle}`)}</Notice>
+							) : null}
+
+							{/* Deny and Approve at the same width, Deny first. Approve is ABSENT rather than
+							    disabled where approval is not on offer: a greyed-out button invites the reader to
+							    look for what would enable it, which on a refused or closed request is nothing and
+							    on a loading one is a wait they should not watch. Deny stays in every case: it is
+							    the safe direction, `/api/auth/cli/deny` revokes an approval as well as pre-empting
+							    one, and its own failure is surfaced by `declineDevice`. */}
+							<div className={cn("grid gap-2", approvable ? "grid-cols-2" : "grid-cols-1")}>
+								<Button
+									variant="outline"
+									className="w-full"
+									onClick={declineDevice}
+									disabled={busy}
+									pending={stage === "declining"}
+								>
+									{stage === "declining" ? t("denying") : t("deny")}
+								</Button>
+								{approvable ? (
+									<Button
+										className="w-full"
+										onClick={approveDevice}
+										disabled={busy}
+										pending={stage === "approving"}
+									>
+										{stage === "approving" ? t("approving") : t("approve")}
+									</Button>
+								) : null}
+							</div>
+
+							{approvable ? (
+								<div className="flex flex-col gap-1.5 text-ui-sm leading-relaxed text-text-tertiary">
+									<p>
+										{bound
+											? t.rich("consequence", {
+													account: bound,
+													b: (chunks) => <span className="font-medium text-text-secondary">{chunks}</span>,
+												})
+											: t("consequenceNoAccount")}
+										{gitLine ? ` ${gitLine}` : null}
+									</p>
+									<p>{t("notYou")}</p>
+								</div>
+							) : null}
+						</>
 					)}
 
-					<div className="flex flex-col gap-2">
-						{/* ABSENT rather than disabled where approval is not on offer. A greyed-out
-						    Approve invites the reader to look for the thing that would enable it,
-						    which on a refused or expired request is nothing — and on a still-loading
-						    one is a wait they should not be made to watch for. The refuse button
-						    stays in every case: refusing is the safe direction, `/api/auth/cli/deny`
-						    revokes an approval as well as pre-empting one, and its own failure is
-						    surfaced honestly by `declineDevice`. */}
-						{approvable ? (
-							<Button onClick={approveDevice} disabled={busy} pending={stage === "approving"}>
-								{stage === "approving" ? t("approving") : t("approve")}
-							</Button>
-						) : null}
-						<Button variant="ghost" onClick={declineDevice} disabled={busy} pending={stage === "declining"}>
-							{stage === "declining" ? t("recording") : t("notMe")}
-						</Button>
-					</div>
-
-					<p className="text-center text-xs text-text-secondary">
-						{t("notStarted")}
-					</p>
+					<CliRequestDetails request={request} account={bound} remainingMs={remainingMs} />
 				</div>
 			</CliStageFrame>
 		);
 	}
 
-	if (stage === "approved") {
+	if (stage === "approved" || stage === "declined") {
+		const key = stage === "approved" ? "approved" : "denied";
 		return (
 			<CliStageFrame announcement={stageAnnouncement(stage, t)}>
-				<div className="flex flex-col items-center justify-center gap-4">
-					<div className="h-12 w-12 rounded-full bg-surface-muted flex items-center justify-center">
-						<CheckCircle className="h-6 w-6 text-text-primary" />
-					</div>
-					<div className="text-center space-y-1">
-						<p className="text-sm font-medium text-text-primary">
-							{t("approvedTitle")}
-						</p>
-						<p className="text-xs text-text-secondary">
-							{t("approvedBody")}
-						</p>
-					</div>
-				</div>
-			</CliStageFrame>
-		);
-	}
-
-	if (stage === "declined") {
-		return (
-			<CliStageFrame announcement={stageAnnouncement(stage, t)}>
-				<div className="flex flex-col items-center justify-center gap-4">
-					<div className="h-12 w-12 rounded-full bg-surface-muted flex items-center justify-center">
-						<XCircle className="h-6 w-6 text-text-primary" />
-					</div>
-					<div className="text-center space-y-1">
-						<p className="text-sm font-medium text-text-primary">
-							{t("declinedTitle")}
-						</p>
-						{/* This wording tracks the behaviour exactly, and it moved when the behaviour
-						    did. It used to promise only that nothing was approved, because the refusal
-						    was browser-local and that was all that was true. #3887 landed, so the
-						    refusal is now recorded, the polling CLI is told, and the link cannot be
-						    approved afterwards — all three are claims the server now backs. */}
-						<p className="text-xs text-text-secondary">
-							{t("declinedBody")}
-						</p>
-					</div>
-				</div>
+				<CliResult icon={stage === "approved" ? CircleCheck : CircleX} title={t(`${key}.title`)} body={t(`${key}.body`)} />
 			</CliStageFrame>
 		);
 	}
 
 	// The failure names what failed — the link, the approval or the refusal — and offers the way on
 	// that fits it: another try where the request is still answerable, sign-in again where the
-	// session ended, and nothing to press for a link that never parsed (the instruction is the way on).
+	// session ended, and the docs for a link that never parsed (starting again is the way on).
 	const copy = failureCopy(failure, t);
 	const retryable = failure.action !== "link" && !failure.signedOut;
 	return (
 		<CliStageFrame announcement={stageAnnouncement(stage, t)}>
-			<div className="flex flex-col items-center justify-center gap-4">
-				<div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-					<XCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-				</div>
-				<div className="space-y-1 text-center">
-					<p className="text-sm font-medium text-text-primary">{copy.title}</p>
-					<p role="alert" className="text-xs text-destructive">
-						{failure.message}
-					</p>
-				</div>
-				{failure.signedOut ? (
-					<Button
-						nativeButton={false}
-						render={<Link href={signInHref(currentPathWithQuery(searchParams))} />}
-					>
-						{t("signIn")}
-					</Button>
-				) : retryable ? (
-					<Button variant="outline" onClick={() => setStage("confirm")}>
-						{t("tryAgain")}
-					</Button>
-				) : null}
-			</div>
+			<CliResult
+				icon={failure.action === "link" ? CircleX : CircleAlert}
+				title={copy.title}
+				body={failure.message}
+				alert
+				action={
+					failure.signedOut ? (
+						<Button nativeButton={false} render={<Link href={signInHref(currentPathWithQuery(searchParams))} />}>
+							{t("signIn")}
+						</Button>
+					) : retryable ? (
+						<Button variant="outline" onClick={() => setStage("confirm")}>
+							{t("tryAgain")}
+						</Button>
+					) : (
+						<DocsLink label={t("docsLink")} />
+					)
+				}
+			/>
 		</CliStageFrame>
+	);
+}
+
+/** Where a person sent back to their terminal can read how the terminal sign-in works. */
+const TERMINAL_SIGN_IN_DOCS = "/docs/reference/cli/authentication#login";
+
+/** The one docs link the CLI screen carries, on the cards that send someone back to start again. */
+function DocsLink({ label }: { label: string }) {
+	return (
+		<a
+			href={TERMINAL_SIGN_IN_DOCS}
+			target="_blank"
+			rel="noopener noreferrer"
+			className="inline-flex items-center gap-1 text-ui-sm text-text-primary underline underline-offset-4"
+		>
+			{label}
+			<ArrowUpRight className="size-3" aria-hidden="true" />
+		</a>
+	);
+}
+
+/**
+ * The screen's one heading. Every stage names itself with it, so the route keeps the single `<h1>`
+ * the shared-surface allowlist records for this file: it is outside the console shell, arrived at
+ * from a terminal, and nothing else on screen says what it is.
+ */
+function CliHeading({ children }: { children: React.ReactNode }) {
+	return <h1 className="text-ui-xl font-semibold leading-snug text-text-primary">{children}</h1>;
+}
+
+/** A stage that has ended — approved, denied or failed: one icon, the title, one sentence, one way on. */
+function CliResult({
+	icon: Icon,
+	title,
+	body,
+	alert = false,
+	action,
+}: {
+	icon: LucideIcon;
+	title: string;
+	body: string;
+	/** The sentence reports a failure, announced as it appears. */
+	alert?: boolean;
+	action?: React.ReactNode;
+}) {
+	return (
+		<div className="flex flex-col items-center gap-3 py-2 text-center">
+			<span className="flex size-10 items-center justify-center rounded-full bg-surface-muted text-text-primary">
+				<Icon className="size-5" aria-hidden="true" />
+			</span>
+			<CliHeading>{title}</CliHeading>
+			<p role={alert ? "alert" : undefined} className="text-ui-md leading-relaxed text-text-secondary">
+				{body}
+			</p>
+			{action}
+		</div>
 	);
 }
 
@@ -456,43 +477,20 @@ function CliStageFrame({
 }
 
 /**
- * What `alethia login` opens in the browser — the CLI's device-approval screen.
+ * What the CLI's sign-in opens in the browser — the device-approval screen.
  *
- * The shell it wears is no longer mounted here: `layout.tsx` renders `AuthShell`/`AuthCard`
- * around this page and around `loading.tsx`, so one file decides the route's frame and its
- * width. It stays under `(private)` deliberately — an anonymous visitor should be bounced to
- * `/login?next=…` rather than shown an approval prompt.
- *
- * The heading stays. It is one of the six surfaces in the shared-surface allowlist that sit
- * outside the console shell entirely: there is no sidebar entry and no breadcrumb above this
- * page, and it is arrived at from a terminal, so the heading is the only thing on screen that
- * says what the page is.
+ * The shell it wears is mounted by `layout.tsx` (`AuthShell`/`AuthCard`), around this page and
+ * around `loading.tsx`, so one file decides the route's frame and its width. It stays under
+ * `(private)` deliberately — an anonymous visitor should be bounced to `/login?next=…` rather than
+ * shown an approval prompt. The heading is drawn by each stage (`CliHeading`): the confirm card
+ * names the screen, and a finished stage names its outcome.
  */
 export default function CliLoginPage() {
-	const t = useTranslations("cli");
+	// The same body `loading.tsx` draws. `useSearchParams` forces a client bailout, and the picture
+	// it falls back to must not be a second, different picture of this card.
 	return (
-		<>
-			<div className="mb-6 text-center">
-				{/* "Sign in" everywhere (R6 A-21): the heading is the route's own title, `layout.tsx`'s
-				    "Approve CLI sign-in", where it used to read "CLI Authentication" under a "Device
-				    authorization" eyebrow — three names for one screen. */}
-				<p className="vx-eyebrow">{t("eyebrow")}</p>
-				{/* `text-display-xs` — the display rung for type rendered inside a shell,
-				    24/22/20px. It replaces this file's own `text-[22px]`, which was one of the five
-				    console sites sitting in the gap between the UI ladder's 17px top and the display
-				    ladder's 30px bottom. The rung is CONSUMED here rather than invented: #3806 added
-				    it to packages/brand/src/tokens.css's `@theme`, where it resolves today — four
-				    other console files already read it. */}
-				<h1 className="mt-2 font-display text-display-xs font-semibold tracking-display text-text-primary">
-					{t("heading")}
-				</h1>
-			</div>
-			{/* The same body `loading.tsx` draws. `useSearchParams` forces a client bailout, and
-			    the picture it falls back to must not be a second, different picture of this card
-			    — the fallback used to be a centred spinner, which is a third one. */}
-			<Suspense fallback={<CliLoginBodySkeleton />}>
-				<CliLoginContent />
-			</Suspense>
-		</>
+		<Suspense fallback={<CliLoginBodySkeleton />}>
+			<CliLoginContent />
+		</Suspense>
 	);
 }
