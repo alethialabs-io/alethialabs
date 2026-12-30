@@ -140,13 +140,6 @@ export function AccessManager({
   const storeEntitled = useEntitlement("customRoles");
   const formatLocale = useFormatLocale();
   const entitled = customRoles || storeEntitled === true;
-  const t = useTranslations("access.grants");
-  /**
-   * Why the viewer cannot ADD a grant, or null when they can: the plan first (no role can fix that),
-   * then the viewer's role. Revoking needs only the role — a revoke narrows access on any plan.
-   */
-  const planName = planMeta(FEATURE_UPSELLS.access.requiredPlan).name;
-  const addReason = entitled ? writeReason : t("addPlanReason", { plan: planName });
 
   // Filter state: the store is the source of truth, the URL mirrors it (shareable views),
   // and the free text is DEBOUNCED — this surface had none, so every keystroke re-ran the
@@ -168,6 +161,7 @@ export function AccessManager({
   const { inputRef, shortcut } = useListSearchShortcut();
   const [deleting, setDeleting] = useState<AccessGrantListRow | null>(null);
   // What the revoke confirmation is RENDERING, which outlives `deleting` by one close.
+  const t = useTranslations("access.grants");
   const [revokingCopy, setRevokingCopy] = useState(() => ({ what: t("thisGrant"), who: t("thisMember") }));
   /** Opens the revoke confirmation for `g`, naming the grant and who holds it. */
   const askRevoke = useCallback(
@@ -180,6 +174,12 @@ export function AccessManager({
     },
     [t],
   );
+  /**
+   * Why the viewer cannot ADD a grant, or null when they can: the plan first (no role can fix that),
+   * then the viewer's role. Revoking needs only the role — a revoke narrows access on any plan.
+   */
+  const planName = planMeta(FEATURE_UPSELLS.access.requiredPlan).name;
+  const addReason = entitled ? writeReason : t("addPlanReason", { plan: planName });
 
   // The reads need `member:view`, not the entitlement: an org without it still lists the grants it
   // made while it had it, so they can be revoked. A route that already learned the viewer may not
