@@ -2662,7 +2662,39 @@ export const EVIDENCE_DIRS = [
 	{ dir: "docs/beta/evidence/b5", predicate: "B5", aspect: null },
 	{ dir: "docs/beta/evidence/b7", predicate: "B7", aspect: null },
 	{ dir: "docs/beta/evidence/b8", predicate: "B8", aspect: null },
+	{ dir: "docs/beta/evidence/a3", predicate: "A3", aspect: null },
 ];
+
+/**
+ * Acceptance item A3 of the beta plan: five people unconnected to the company take the product from
+ * sign-up to a running cluster, unaided. It is met when at least four succeed and the median minutes
+ * from sign-up to the first plan is at most 15. It is NOT one of B1–B9: it is evaluated from its own
+ * records (`predicate: A3`), reported on its own line, and counted in no predicate total.
+ */
+export const A3_RULE = { runs: 5, passes: 4, medianMinutesToFirstPlan: 15 };
+
+/**
+ * Evaluate A3 from its records. Pure. Every recorded run counts (a run is never dropped to improve
+ * the result): fewer than five runs is `unmeasured`; otherwise at most one may fail and the median
+ * `minutesToFirstPlan` over all runs must be within the limit, where a run with no first plan counts
+ * as over it.
+ *
+ * @param {(Record<string, any> & {file: string})[]} records  valid records with `predicate: A3`
+ * @returns {{state: "met"|"unmet"|"unmeasured", why: string, runs: number, passes: number, median: number|null, evidence: {kind: string, path: string}[]}}
+ */
+export function deriveA3(records) {
+	const runs = records.length;
+	const passes = records.filter((r) => r.verdict === "pass").length;
+	const evidence = records.map((r) => ({ kind: "file", path: r.file }));
+	const minutes = records.map((r) => (r.verdict === "pass" && Number.isInteger(r.minutesToFirstPlan) ? r.minutesToFirstPlan : Number.POSITIVE_INFINITY)).sort((a, b) => a - b);
+	const median = runs === 0 ? null : runs % 2 === 1 ? minutes[(runs - 1) / 2] : (minutes[runs / 2 - 1] + minutes[runs / 2]) / 2;
+	const shown = median === null ? "none" : Number.isFinite(median) ? `${median} min` : "no first plan";
+	const said = `${runs} run(s) recorded, ${passes} passed, median minutes to first plan ${shown}`;
+	if (runs < A3_RULE.runs) return { state: "unmeasured", why: `${said}; A3 needs ${A3_RULE.runs} runs`, runs, passes, median, evidence };
+	const failsAllowed = A3_RULE.runs - A3_RULE.passes;
+	const ok = runs - passes <= failsAllowed && median !== null && median <= A3_RULE.medianMinutesToFirstPlan;
+	return { state: ok ? "met" : "unmet", why: `${said}; A3 needs at most ${failsAllowed} failed run and a median of ${A3_RULE.medianMinutesToFirstPlan} min or less`, runs, passes, median, evidence };
+}
 
 /** Age limits, in days, measured back from the snapshot instant (docs/beta/README.md). */
 export const BETA_WINDOW_DAYS = { B2: 31, B4: 31, B7_DRILL: 45 };
@@ -3401,7 +3433,10 @@ export function deriveBeta({ spine, parked = [], schema, tsCatalogText, records,
 
 	const predicates = BETA_PREDICATES.map((p) => ({ ...p, ...out[p.id] }));
 	const count = (s) => predicates.filter((p) => p.state === s).length;
-	return { at, clouds, parked, predicates, met: count("met"), unmet: count("unmet"), unmeasured: count("unmeasured"), recordCount: valid.length, failures };
+	// A3 is not a predicate: its records are kept out of the B1–B9 record count and evaluated alone.
+	const isA3 = (r) => r.predicate === "A3";
+	const a3 = deriveA3(valid.filter(isA3));
+	return { at, clouds, parked, predicates, met: count("met"), unmet: count("unmet"), unmeasured: count("unmeasured"), recordCount: valid.filter((r) => !isA3(r)).length, a3, failures };
 }
 
 const BETA_GLYPH = { met: "✅ met", unmet: "❌ not met", unmeasured: "? not measured" };
@@ -3448,6 +3483,15 @@ export function renderBeta(b) {
 	L.push("");
 	L.push("</details>");
 	L.push("");
+	if (b.a3 !== undefined) {
+		L.push("## Acceptance item A3 — five outside developers, unaided");
+		L.push("");
+		L.push(
+			`**A3: ${BETA_GLYPH[b.a3.state]}** — ${b.a3.why}. Not one of B1–B9 and in no count above. ` +
+				`Read from the A3 records in \`docs/beta/evidence/a3/\` (${BETA_README}, "Where records live").`,
+		);
+		L.push("");
+	}
 	return L.join("\n");
 }
 
@@ -5387,6 +5431,37 @@ function runSelfTest() {
 		ok("beta fixture: a record outside its directory is an integrity failure", misfiled.failures.some((f) => /outside its directory/.test(f)) && misfiled.recordCount === 0);
 		const invalid = deriveBeta(fx({ records: [{ file: "docs/beta/evidence/b8/2026-12-14-hosted.md", text: rec({ predicate: "B8", cloud: "all", date: '"2026-12-14T10:00:00Z"', verdict: "pass" }) }] }));
 		ok("beta fixture: a record the schema refuses (B8 with no edition) is an integrity failure", invalid.failures.some((f) => /edition/.test(f)), invalid.failures.join("; "));
+
+		// ── A3: outside developers. Its own records, its own line; B1–B9 must not move. ──
+		const a3 = (n, verdict, minutes, over = {}) => ({
+			file: `docs/beta/evidence/a3/2027-01-${String(18 + n).padStart(2, "0")}-tester-${n}.md`,
+			text: rec({ predicate: "A3", cloud: "north", date: `"2027-01-${String(18 + n).padStart(2, "0")}T14:00:00Z"`, verdict, observer: "maintainer", testerRole: '"backend developer, 6-person company"', connected: "false", unaided: verdict === "pass" ? "true" : "false", consentGiven: "true", ...(minutes === null ? {} : { minutesToFirstPlan: String(minutes), minutesToRunning: String(minutes + 20) }), ...over }),
+		});
+		const statesOf = (b) => JSON.stringify(b.predicates.map((x) => [x.id, x.state, x.parts.map((y) => y.why)]));
+		ok("a3 fixture: no record is unmeasured, never met from silence", clean.a3.state === "unmeasured" && clean.a3.runs === 0, clean.a3.why);
+		ok("a3 fixture: the rendered section has an A3 line outside the B1–B9 table", /## Acceptance item A3/.test(renderBeta(clean)) && /\*\*A3: \? not measured\*\*/.test(renderBeta(clean)));
+		const four = deriveBeta(fx({ records: [1, 2, 3, 4].map((n) => a3(n, "pass", 10)) }));
+		ok("a3 fixture: four passing runs are not enough (five are needed)", four.a3.state === "unmeasured" && four.failures.length === 0, `${four.a3.why} ${four.failures.join("; ")}`);
+		const fiveMet = deriveBeta(fx({ records: [a3(1, "pass", 10), a3(2, "pass", 12), a3(3, "pass", 14), a3(4, "pass", 20), a3(5, "fail", null)] }));
+		ok("a3 fixture: four of five pass and the median is 14 min: met", fiveMet.a3.state === "met" && fiveMet.a3.median === 14 && fiveMet.failures.length === 0, `${fiveMet.a3.why} ${fiveMet.failures.join("; ")}`);
+		ok("a3 fixture: A3 records change no B1–B9 state or reason, the met count or the record count", statesOf(fiveMet) === statesOf(clean) && fiveMet.met === clean.met && fiveMet.recordCount === 0);
+		const threePass = deriveBeta(fx({ records: [a3(1, "pass", 5), a3(2, "pass", 5), a3(3, "pass", 5), a3(4, "fail", null), a3(5, "fail", 6, { unaided: "false" })] }));
+		ok("a3 fixture: three of five pass: not met", threePass.a3.state === "unmet", threePass.a3.why);
+		const slow = deriveBeta(fx({ records: [10, 12, 16, 17, 18].map((m, i) => a3(i + 1, "pass", m)) }));
+		ok("a3 fixture: a median of 16 min is not met", slow.a3.state === "unmet" && slow.a3.median === 16, slow.a3.why);
+		const a3Schema = fx().schema;
+		const a3Rec = (over) => parseFrontMatter(a3(1, "pass", 10, over).text).data;
+		ok("a3 schema: a valid pass record is accepted", validateAgainstSchema(a3Rec({}), a3Schema).length === 0, validateAgainstSchema(a3Rec({}), a3Schema).join("; "));
+		ok("a3 schema: a pass with an assist is refused", validateAgainstSchema(a3Rec({ unaided: "false" }), a3Schema).some((e) => /unaided/.test(e)));
+		ok("a3 schema: a pass by a connected tester is refused", validateAgainstSchema(a3Rec({ connected: "true" }), a3Schema).some((e) => /connected/.test(e)));
+		ok("a3 schema: a record without consent is refused", validateAgainstSchema(a3Rec({ consentGiven: "false" }), a3Schema).some((e) => /consentGiven/.test(e)));
+		ok("a3 schema: a role holding an e-mail address is refused", validateAgainstSchema(a3Rec({ testerRole: '"jane@example.com"' }), a3Schema).some((e) => /testerRole/.test(e)));
+		ok("a3 schema: an A3 record names one cloud, never all", validateAgainstSchema(a3Rec({ cloud: "all" }), a3Schema).some((e) => /cloud/.test(e)));
+		ok("a3 schema: an A3 pass without minutes to first plan is refused", (() => { const r = a3Rec({}); delete r.minutesToFirstPlan; return validateAgainstSchema(r, a3Schema).some((e) => /minutesToFirstPlan/.test(e)); })());
+		const b2WithRole = parseFrontMatter(rec({ predicate: "B2", cloud: "north", date: '"2026-12-14T10:00:00Z"', verdict: "fail", freshAccount: "true", steps: "[sign-up]", testerRole: '"developer"' })).data;
+		ok("a3 schema: an A3 field on a B2 record is refused", validateAgainstSchema(b2WithRole, a3Schema).some((e) => /predicate/.test(e)), validateAgainstSchema(b2WithRole, a3Schema).join("; "));
+		const a3Misfiled = deriveBeta(fx({ records: [{ ...a3(1, "pass", 10), file: "docs/beta/evidence/b3/2027-01-19-north-agent.md" }] }));
+		ok("a3 fixture: an A3 record outside docs/beta/evidence/a3 is an integrity failure", a3Misfiled.failures.some((f) => /outside its directory/.test(f)) && a3Misfiled.a3.runs === 0);
 		// B8 hosted is derived from B2 and B7 (founder ruling 2026-12-15), never read from a record.
 		ok("beta: the README says hosted takes no B8 record and is B2 plus B7", /\*\*`hosted`\*\* has no B8 record/.test(readme) && /`hosted`: B2 is met and B7 is met/.test(readme));
 		const hostedRec = parseFrontMatter(rec({ predicate: "B8", cloud: "all", edition: "hosted", date: '"2026-12-14T10:00:00Z"', verdict: "pass" })).data;
