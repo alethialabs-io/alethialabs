@@ -80,6 +80,20 @@ describe("useRepoScans — each row's scan", () => {
 		expect(scans.get(JOB_WEB)).toEqual({ status: "SCANNING", jobStatus: "QUEUED", repoUrl: "https://github.com/acme/shop-web" });
 	});
 
+	it("carries when a running scan started, why a failed one stopped and what a finished one found", () => {
+		const c = client();
+		seedStatus(c, JOB, { status: "PENDING", jobStatus: "PROCESSING", repoUrl: null, ref: null, startedAt: "2026-12-30T10:00:00Z", reason: null });
+		seedStatus(c, JOB_WEB, { status: "PENDING", jobStatus: "FAILED", repoUrl: null, ref: null, startedAt: null, reason: "clone failed (403)" });
+		const first = over(c, () => useRepoScans([JOB, JOB_WEB])).result.current.scans;
+		expect(first.get(JOB)).toEqual({ status: "SCANNING", jobStatus: "PROCESSING", startedAt: "2026-12-30T10:00:00Z" });
+		expect(first.get(JOB_WEB)).toEqual({ status: "FAILED", jobStatus: "FAILED", reason: "clone failed (403)" });
+		seedStatus(c, JOB, { status: "SCANNED", seconds: 38, found: 3, services: ["services/api", "services/web"] });
+		seedStatus(c, JOB_WEB, { status: "SCANNED", seconds: null, found: 0, services: [] });
+		const second = over(c, () => useRepoScans([JOB, JOB_WEB])).result.current.scans;
+		expect(second.get(JOB)).toEqual({ status: "SCANNED", seconds: 38, found: 3, services: ["services/api", "services/web"] });
+		expect(second.get(JOB_WEB)).toEqual({ status: "SCANNED", found: 0 });
+	});
+
 	it("a scan the reader cannot see is NOT_FOUND, and a value that cannot be a job id is too, without a read", () => {
 		const c = client();
 		seedStatus(c, JOB, { status: "NOT_FOUND" });

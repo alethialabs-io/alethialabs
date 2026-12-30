@@ -93,6 +93,10 @@
 		"lib/support/inbound/sweep.ts :: setInterval": {
 			"count": 1,
 			"reason": "server sweeper: inbound support-email reconcile, the backstop for SNS pushes the webhook missed (a background job, not a page read)"
+		},
+		"components/create-project/repo-list.tsx :: setInterval": {
+			"count": 1,
+			"reason": "a clock tick: a running scan's row shows its elapsed time, once a second, only while a scan runs; the scan's status itself arrives over the jobs topic"
 		}
 	},
 	"polls": {}
