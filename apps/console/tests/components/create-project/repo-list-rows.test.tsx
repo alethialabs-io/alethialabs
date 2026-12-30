@@ -90,8 +90,9 @@ describe("a finished scan", () => {
 
 	it("names a monorepo's services", () => {
 		renderRow({ status: "SCANNED", found: 3, services: ["services/api", "services/web", "services/worker"] });
+		// The paths are joined the way the interface locale lists them (with or without a serial comma).
 		expect(
-			screen.getByText("A monorepo: 3 services found, under services/api, services/web, and services/worker."),
+			screen.getByText(/^A monorepo: 3 services found, under services\/api, services\/web,? and services\/worker\.$/),
 		).toBeInTheDocument();
 	});
 
