@@ -585,7 +585,7 @@ describe("databaseHooks.user.create.before (REL-L10 sign-up controls)", () => {
 	});
 });
 
-describe("disabled OAuth provider endpoints over HTTP (real Better Auth + MCP provider)", () => {
+describe("disabled endpoints over HTTP (real Better Auth + MCP provider + organization plugin)", () => {
 	// The option-level tests above pin the list; these drive the real handler so a renamed endpoint or
 	// a disabledPaths matching change cannot leave a path served while the list still reads right.
 	const ORIGIN = "https://app.test";
@@ -609,7 +609,7 @@ describe("disabled OAuth provider endpoints over HTTP (real Better Auth + MCP pr
 			await vi.importActual<typeof import("better-auth/adapters/memory")>(
 				"better-auth/adapters/memory",
 			);
-		const { emailOTP, jwt } =
+		const { emailOTP, jwt, organization } =
 			await vi.importActual<typeof import("better-auth/plugins")>("better-auth/plugins");
 		const { mcp } = await vi.importActual<typeof import("@better-auth/mcp")>("@better-auth/mcp");
 		const models = [
@@ -625,6 +625,11 @@ describe("disabled OAuth provider endpoints over HTTP (real Better Auth + MCP pr
 			"oauthResource",
 			"oauthClientResource",
 			"oauthClientAssertion",
+			"organization",
+			"member",
+			"invitation",
+			"team",
+			"teamMember",
 		];
 		let lastCode = "";
 		const real = betterAuth({
@@ -641,6 +646,9 @@ describe("disabled OAuth provider endpoints over HTTP (real Better Auth + MCP pr
 					},
 				}),
 				jwt(),
+				// The organization plugin with teams, as the console mounts it, so its disabled team
+				// writes are tested against the real routes too.
+				organization({ teams: { enabled: true } }),
 				mcp({
 					loginPage: "/login",
 					consentPage: "/auth/oauth/consent",
