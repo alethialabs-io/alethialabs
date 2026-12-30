@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
 	switchedOff: false,
 	prefetched: [] as string[],
 }));
-vi.mock("@/lib/entitlements/ledger", () => ({ staffSwitchedOff: async () => h.switchedOff }));
+vi.mock("@/lib/entitlements/ledger", () => ({ readLiveGrants: async () => [], staffSwitchedOff: async () => h.switchedOff }));
 
 vi.mock("@/lib/authz/guard", () => ({ currentActor: async () => ({ userId: "u1", orgId: "o1" }) }));
 vi.mock("@/lib/authz/entitlements", () => ({ getEntitlements: () => ({ byoRunners: h.byoRunners }) }));

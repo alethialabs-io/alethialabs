@@ -30,7 +30,10 @@ vi.mock("@/lib/authz", () => ({
 }));
 vi.mock("@/lib/db", () => ({ withScope: vi.fn(), getServiceDb: vi.fn() }));
 const ledger = vi.hoisted(() => ({ switchedOff: false }));
-vi.mock("@/lib/entitlements/ledger", () => ({ staffSwitchedOff: vi.fn(async () => ledger.switchedOff) }));
+vi.mock("@/lib/entitlements/ledger", () => ({
+	readLiveGrants: vi.fn(async () => []),
+	staffSwitchedOff: vi.fn(async () => ledger.switchedOff),
+}));
 vi.mock("@/lib/jobs/visibility", async () => {
 	const { sql } = await import("drizzle-orm");
 	const visible = sql.raw("job_visible_to_reader");
