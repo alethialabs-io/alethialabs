@@ -20,7 +20,8 @@ import { useCloudConnect } from "@/components/cloud-connect/use-cloud-connect";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { track } from "@/lib/analytics/track";
-import { type CloudProviderSlug, PROVIDERS, REGION_LABELS } from "@/lib/cloud-providers";
+import { type CloudProviderSlug, REGION_LABELS } from "@/lib/cloud-providers";
+import { cloudDisplayName } from "@/lib/cloud-providers/display-name";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import type { ProposalChange, ProposalView } from "@/lib/proposals/contract";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
@@ -231,7 +232,7 @@ function withConnected(
 		{
 			identityId: connected.identityId,
 			provider: connected.provider,
-			name: accountName(PROVIDERS[connected.provider].shortName),
+			name: accountName(cloudDisplayName(connected.provider)),
 			label: null,
 			usable: true,
 			// Verified by the connect modal before it hands the account back.
@@ -499,7 +500,7 @@ export function CreateProjectScreen({
 	// With no account there is no placement to price, but every cloud has list prices.
 	const comparison = useScansComparison(jobIds, !chosenAccount && proposal?.state === "ready");
 	const estimatePlacement = chosenAccount
-		? `${PROVIDERS[values.provider].shortName} · ${chosenAccount.name} · ${values.region}`
+		? `${cloudDisplayName(values.provider)} · ${chosenAccount.name} · ${values.region}`
 		: null;
 	const placedOn = chosenAccount
 		? { provider: values.provider, region: values.region, price: prices.get(chosenAccount.identityId) }
@@ -708,7 +709,7 @@ export function CreateProjectScreen({
 	const source = values.source;
 	const needsCloud = sourceNeedsCloud(source);
 	const provider = values.provider;
-	const cloudName = PROVIDERS[provider].shortName;
+	const cloudName = cloudDisplayName(provider);
 	const regionDeduced = deduceRegion({ provider, scanRegion: null, projects: existing, timeZone, account: accountRegions });
 	const slug = availability?.slug ?? projectSlug(values.name);
 	const taken =
@@ -1145,7 +1146,7 @@ function foundOf(
 ): { rows: FoundRow[]; pricing: FoundPricing } | null {
 	if (merged === null) return null;
 	if (on === null) return { rows: foundRows(merged, null), pricing: { state: "unpriced" } };
-	const cloud = PROVIDERS[on.provider].shortName;
+	const cloud = cloudDisplayName(on.provider);
 	const price = on.price;
 	if (price === undefined || price.status === "PRICING") {
 		return { rows: foundRows(merged, on.provider), pricing: { state: "pricing", cloud } };
