@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { toAgentRequest, mcpCallText } from "@/components/create-project/agent-request";
+import { agentGap, mcpCallText, toAgentRequest } from "@/components/create-project/agent-request";
 import type { CreateProjectOutput } from "@/components/create-project/create-project.wizard";
 import { EXTERNAL_TOOLS } from "@/lib/ai/mcp/surface";
 
@@ -57,13 +57,19 @@ describe("toAgentRequest", () => {
 	});
 
 	it.each([
-		["no name", { ...BASE, name: "  " }],
-		["no region", { ...BASE, region: "" }],
-		["a template without an account", { ...BASE, identityId: "" }],
-		["an import with no repositories", { ...BASE, source: "import" as const }],
-		["a chart to bring", { ...BASE, source: "byo-helm" as const }],
-	])("says nothing for %s", (_what, values) => {
+		["no name", { ...BASE, name: "  " }, "name"],
+		["no region", { ...BASE, region: "" }, "region"],
+		["no draft key yet", { ...BASE, attemptId: "" }, "draft"],
+		["a template without an account", { ...BASE, identityId: "" }, "account"],
+		["an import with no repositories", { ...BASE, source: "import" as const }, "repository"],
+		["a chart to bring", { ...BASE, source: "byo-helm" as const }, "attach"],
+	])("says nothing for %s, and names what is missing", (_what, values, gap) => {
 		expect(toAgentRequest(values, WORDS)).toBeNull();
+		expect(agentGap(values)).toBe(gap);
+	});
+
+	it("names no gap when it can say the create", () => {
+		expect(agentGap(BASE)).toBeNull();
 	});
 
 	it("prints the call as JSON an agent can read back", () => {
