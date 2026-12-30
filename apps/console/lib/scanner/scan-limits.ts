@@ -40,6 +40,38 @@ export function utcDayStart(now: Date): Date {
 	return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
+/** The scans a Hobby organization has queued since 00:00 UTC. Throws when the count cannot be read. */
+async function scansToday(orgId: string, now: Date): Promise<number> {
+	const [row] = await getServiceDb()
+		.select({ c: count() })
+		.from(jobs)
+		.where(and(eq(jobs.org_id, orgId), eq(jobs.job_type, "ANALYZE_REPO"), gte(jobs.created_at, utcDayStart(now))));
+	return Number(row?.c ?? 0);
+}
+
+/** How many scans a Hobby organization has left today, out of its daily ceiling. */
+export interface ScanAllowance {
+	left: number;
+	cap: number;
+}
+
+/**
+ * The scans a Hobby organization has left today, for the create page to show before anyone picks a
+ * repository. `null` when nothing is counted (a paid plan) and when the count cannot be read: the
+ * page then says nothing, and the scan itself is still checked by {@link assertScanQuotaAllowed}.
+ */
+export async function readScanAllowance(orgId: string, now: Date = new Date()): Promise<ScanAllowance | null> {
+	const billing = await getOrgBilling(orgId).catch(() => null);
+	if ((billing?.plan ?? "community") !== "community") return null;
+	const cap = abuseLimit("scans_per_org_daily");
+	try {
+		return { left: Math.max(0, cap - (await scansToday(orgId, now))), cap };
+	} catch (err) {
+		log.warn("scan allowance not read", { err });
+		return null;
+	}
+}
+
 /**
  * Refuses a new scan when a Hobby organization has already queued `scans_per_org_daily` scans
  * since 00:00 UTC. Paid organizations are not counted here. Throws {@link UsageLimitError}
@@ -52,11 +84,7 @@ export async function assertScanQuotaAllowed(orgId: string, now: Date = new Date
 	const cap = abuseLimit("scans_per_org_daily");
 	let used: number;
 	try {
-		const [row] = await getServiceDb()
-			.select({ c: count() })
-			.from(jobs)
-			.where(and(eq(jobs.org_id, orgId), eq(jobs.job_type, "ANALYZE_REPO"), gte(jobs.created_at, utcDayStart(now))));
-		used = Number(row?.c ?? 0);
+		used = await scansToday(orgId, now);
 	} catch (err) {
 		raisePlatformAbuseAlert({
 			event: COST_GUARD_FAILED_OPEN_EVENT,

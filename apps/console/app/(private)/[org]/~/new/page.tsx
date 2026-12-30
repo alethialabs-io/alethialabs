@@ -10,7 +10,9 @@ import { TIME_ZONE_COOKIE, timeZoneFrom } from "@/components/create-project/time
 import { CreateProjectFormSkeleton } from "@/components/create-project/create-project-skeletons";
 import { type CreateSource, isCreateSource } from "@/components/create-project/create-project.wizard";
 import { isScanJobId } from "@/components/create-project/scan-job-id";
+import { currentActor } from "@/lib/authz/guard";
 import { readCreateGate } from "@/lib/projects/create-gate";
+import { readScanAllowance } from "@/lib/scanner/scan-limits";
 import { isByoIacEnabled } from "@/lib/addons/byo-iac-flag";
 import { isByoHelmEnabled } from "@/lib/addons/byo-flag";
 import { offeredClouds } from "@/lib/cloud-providers/availability";
@@ -146,6 +148,8 @@ async function FormStep({
 	byoIacEnabled: boolean;
 }) {
 	const queryClient = getQueryClient();
+	// The scans left today, shown before anyone picks a repository (CP-23).
+	const allowance = currentActor().then((actor) => readScanAllowance(actor.orgId));
 	const [setup] = await Promise.all([
 		getCloudConnectSetup(),
 		...scanJobIds.map((jobId) =>
@@ -173,6 +177,7 @@ async function FormStep({
 				initialSource={initialSource}
 				serverTimeZone={timeZone}
 				readOnlyOrg={readOnlyOrg}
+				scanAllowance={await allowance}
 			/>
 		</HydrationBoundary>
 	);

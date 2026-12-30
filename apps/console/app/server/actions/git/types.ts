@@ -56,6 +56,8 @@ export interface FetchRepositoriesResult {
 	repositories: Repository[];
 	/** GitHub only, when the list comes from the App rather than the person's OAuth link. */
 	githubApp?: GitHubPickerState;
+	/** GitHub only: this console has no GitHub App credentials, so no list can come, retried or not. */
+	notConfigured?: boolean;
 	error?: string;
 	authErrorCode?: RepositoryAuthErrorCode;
 	authProvider?: "github" | "gitlab" | "bitbucket";

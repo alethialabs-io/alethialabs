@@ -49,7 +49,7 @@ async function githubRepositoriesFromApp(): Promise<FetchRepositoriesResult> {
 		pendingRequest,
 		viewerUserId: actor.userId,
 	});
-	if (state.kind === "not_configured") return { repositories: [], error: NO_GITHUB_APP_ERROR };
+	if (state.kind === "not_configured") return { repositories: [], notConfigured: true, error: NO_GITHUB_APP_ERROR };
 	const picker = (kind: GitHubPickerState["kind"], accountLogin: string | null = null, manageUrl: string | null = null) => ({
 		kind,
 		accountLogin,
