@@ -19,6 +19,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/packages/core/categories"
 	"github.com/alethialabs-io/alethialabs/packages/core/cloud"
 	"github.com/alethialabs-io/alethialabs/packages/core/jobctl"
+	"github.com/alethialabs-io/alethialabs/packages/core/names"
 	"github.com/alethialabs-io/alethialabs/packages/core/tofu"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
@@ -158,7 +159,7 @@ func RunDestroy(ctx context.Context, params DestroyParams) error {
 		// that adding a fourth placement mode is a compile-time decision, not a silent tofu destroy.
 	}
 
-	workspaceName := fmt.Sprintf("%s-%s", vc.ProjectName, vc.EnvironmentStage)
+	workspaceName := fmt.Sprintf("%s-%s", names.ProjectResourceName(vc.ProjectName, vc.ResourceName), vc.EnvironmentStage)
 	fmt.Fprintf(out, "Destroying environment %s...\n", workspaceName)
 
 	if params.ApiClient != nil {

@@ -14,9 +14,14 @@ type EngineSelection struct {
 }
 
 type ProjectConfig struct {
-	ID               string           `json:"id"`
-	UserID           string           `json:"user_id"`
-	ProjectName      string           `json:"project_name"`
+	ID          string `json:"id"`
+	UserID      string `json:"user_id"`
+	ProjectName string `json:"project_name"`
+	// ResourceName is projects.resource_name: what this project's cloud and cluster objects are named
+	// from. The project's slug, frozen at create, for a project created since the column existed;
+	// empty before, and then the objects keep being named from ProjectName exactly as they always
+	// were. Read it through names.ProjectResourceName, never directly.
+	ResourceName     string           `json:"resource_name,omitempty"`
 	EnvironmentStage EnvironmentStage `json:"environment_stage"`
 	Region           string           `json:"region"`
 	// IacVersion is the project's stored `iac_version`. The runner does NOT run it: since IAC-P2d

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	coreaws "github.com/alethialabs-io/alethialabs/packages/core/cloud/aws"
+	"github.com/alethialabs-io/alethialabs/packages/core/names"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
@@ -122,7 +123,7 @@ func (p *awsProvider) ProviderTfvars(config *types.ProjectConfig) map[string]int
 	ecrNames := buildECRNamesMap(config)
 
 	tfvars := map[string]interface{}{
-		"project_name":   config.ProjectName,
+		"project_name":   names.ProjectResourceName(config.ProjectName, config.ResourceName),
 		"region":         resolveRegion("aws", config.Region),
 		"environment":    config.EnvironmentStage,
 		"aws_account_id": config.CloudAccountID,

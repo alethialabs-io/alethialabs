@@ -621,7 +621,7 @@ func prepareByoCharts(vc *types.ProjectConfig, token string, repoTokens map[stri
 // fails to sync. token (the apps repo's) is never registered for a chart repo — it is passed only so
 // it can be redacted from error text.
 func configureByoCharts(vc *types.ProjectConfig, token string, repoTokens map[string]string, commonLabels map[string]string, stdout, stderr io.Writer) byoConfigured {
-	projName := argocd.ByoProjectName(vc.ProjectName)
+	projName := argocd.ByoProjectNameFor(vc.ProjectName, vc.ResourceName)
 
 	var repos, gitRepos, namespaces []string
 	var refused []byoRefusal
