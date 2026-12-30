@@ -225,4 +225,20 @@ describe("POST /api/cli/projects — the shorthand", () => {
 		await post({ from_scans: [SCAN] }, "key-12345678");
 		expect(spies.replay.mock.calls[2]?.[1]).not.toEqual(first);
 	});
+
+	it("answers success with proposal_id null when the attached proposal cannot be read after the create", async () => {
+		spies.created.mockRejectedValue(new Error("read failed"));
+		const res = await post({ from_scans: [SCAN] });
+		expect(res.status).toBe(201);
+		expect(await res.json()).toMatchObject({ project: { id: PROJECT_ID }, shorthand: { proposal_id: null } });
+	});
+
+	it("binds a key to every other field too: a repeat that changes the stage or the version is another request", async () => {
+		await post({ template: "standard" }, "key-12345678");
+		await post({ template: "standard", iac_version: "1.10.0" }, "key-12345678");
+		await post({ template: "standard" }, "key-12345678");
+		const [first, changed, same] = spies.replay.mock.calls.map((call) => call[1]);
+		expect(changed).not.toEqual(first);
+		expect(same).toEqual(first);
+	});
 });

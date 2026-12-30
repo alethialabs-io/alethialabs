@@ -712,18 +712,23 @@ type createdFromScans struct {
 }
 
 // consoleTooOld is the refusal for a console that did not confirm the template or the scans: it
-// predates them, so whatever it made is not the project asked for. Exit 14, as for any version
-// mismatch; the hint names the project it may have made.
+// predates them, so the project it made is not the one asked for. Exit 14, as for any version
+// mismatch. When the console answered with a project, that project EXISTS: the error says so, names
+// it in the message and in `created`, and says what to do with it.
 func consoleTooOld(params api.CreateProjectParams, made *api.Project) error {
 	asked := "--template " + params.Template
 	if len(params.FromScans) > 0 {
 		asked = "--from-scan"
 	}
-	hint := "update the console, or create without " + asked
-	if made != nil && made.ID != "" {
-		hint = fmt.Sprintf("it may have created a plain project %s: check `alethia project list`, then %s", made.ProjectName, hint)
+	if made == nil || made.ID == "" {
+		return refusal(clierr.CodeConsoleTooOld, "update the console, or create without "+asked,
+			"the console did not confirm %s: it is older than this CLI", asked)
 	}
-	return refusal(clierr.CodeConsoleTooOld, hint, "the console did not confirm %s: it is older than this CLI", asked)
+	e := refusal(clierr.CodeConsoleTooOld,
+		fmt.Sprintf("delete it with `alethia project delete %s`, or keep it and finish it in the console; update the console to create with %s", made.ID, asked),
+		"the console did not confirm %s: it is older than this CLI, and it created a plain project %s (%s) instead", asked, made.ProjectName, made.ID)
+	e.Created = &clierr.Created{Kind: "project", ID: made.ID, Name: made.ProjectName}
+	return e
 }
 
 // cloudNotOfferedSentence is how the control plane's refusal of a cloud it does not offer ends:

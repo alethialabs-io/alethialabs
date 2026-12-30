@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { z } from "zod";
+import type { Actor } from "@/lib/authz/types";
 import { authorizeCli, type CliAuthorization } from "@/lib/authz/guard";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
 import { RegionUnknownError } from "@/lib/projects/region-problem";
@@ -48,6 +49,20 @@ function createKeyOf(req: Request, auth: CliAuthorization, bodyText: string): Cr
 	};
 }
 
+/**
+ * The proposal of `scans` attached to the project just made, or null. Read after the create has
+ * committed, so a failed read answers null (the CLI says the proposal was not attached) rather than
+ * failing a request whose project exists.
+ */
+async function attachedProposalId(actor: Actor, projectId: string, scans: readonly string[]): Promise<string | null> {
+	try {
+		return (await readCreatedProject(actor, projectId, scans)).proposalId;
+	} catch (err) {
+		log.warn("[cli] project create: the attached proposal could not be read", { project_id: projectId, err });
+		return null;
+	}
+}
+
 /** The shorthand keys of a create body, read loosely: only to bind an idempotency key. */
 const shorthandKeys = z.object({
 	project_name: z.string(),
@@ -72,8 +87,24 @@ function canonicalCreateBody(bodyText: string): string {
 	const keys = shorthandKeys.safeParse(raw);
 	if (!keys.success || (keys.data.template === undefined && keys.data.from_scans === undefined)) return bodyText;
 	const { project_name: name, region, cloud_identity_id: cloudAccount, template, from_scans: fromScans } = keys.data;
-	return JSON.stringify({ surface: "cli", ...shorthandRequestShape({ name, region, cloudAccount, template, fromScans }) });
+	// Every other key is bound too, as sent with its keys sorted, so a keyed repeat that changes the
+	// stage, the OpenTofu version or a shape is refused as a reused key, never replayed.
+	const others = otherKeys.safeParse(raw);
+	const rest = others.success
+		? Object.fromEntries(
+				Object.entries(others.data)
+					.filter(([k]) => !SHORTHAND_KEYS.has(k))
+					.sort(([a], [b]) => a.localeCompare(b)),
+			)
+		: {};
+	return JSON.stringify({ surface: "cli", ...shorthandRequestShape({ name, region, cloudAccount, template, fromScans }), rest });
 }
+
+/** The keys {@link shorthandRequestShape} normalizes; every other key is bound as sent. */
+const SHORTHAND_KEYS = new Set(["project_name", "region", "cloud_identity_id", "template", "from_scans"]);
+
+/** A create body as an object of keys, read only to bind its other keys. */
+const otherKeys = z.record(z.string(), z.unknown());
 
 /**
  * The guard's refusal, typed. A bare 403 (`{"error":"Forbidden"}`) from the permission check becomes
@@ -234,11 +265,7 @@ async function handlePost(req: Request) {
 			});
 		}
 		const shorthandAnswer = shorthand
-			? {
-					template: body.template ?? null,
-					from_scans: scans,
-					proposal_id: scans ? (await readCreatedProject(actor, outcome.project.id, scans)).proposalId : null,
-				}
+			? { template: body.template ?? null, from_scans: scans, proposal_id: scans ? await attachedProposalId(actor, outcome.project.id, scans) : null }
 			: undefined;
 
 		const { project } = outcome;

@@ -108,6 +108,13 @@ func TestProjectCreate_ConsoleTooOld(t *testing.T) {
 		if !strings.Contains(stderr, "older than this CLI") {
 			t.Errorf("%s: stderr does not say the console is too old: %q", name, stderr)
 		}
+		// The console made a project: the error says so, by name and id, in the message and in
+		// `created`, and says what to do with it.
+		for _, want := range []string{"created a plain project api (p1)", `"created":{"kind":"project","id":"p1","name":"api"}`, "alethia project delete p1"} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("%s: stderr lacks %q: %q", name, want, stderr)
+			}
+		}
 	}
 	// A plain create asks nothing new of the console, so an older one answers it as always.
 	if code, _, stderr := projExitCode(t, h, "project", "create", "shop", "--region", "ca-central-1",
