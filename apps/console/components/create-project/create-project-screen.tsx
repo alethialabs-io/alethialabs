@@ -686,17 +686,6 @@ export function CreateProjectScreen({
 						</FieldRow>
 					) : null}
 
-					{source === "import" && needsCloud ? (
-						<FieldRow label={t("fields.estimate")}>
-							<EstimateLine
-								proposalReady={proposal?.state === "ready"}
-								scansRunning={!allScanned}
-								price={values.identityId ? prices.get(values.identityId) : undefined}
-								placement={estimatePlacement}
-							/>
-						</FieldRow>
-					) : null}
-
 					<FieldRow label={t("fields.projectName")} htmlFor="project_name">
 						<Input
 							id="project_name"
@@ -726,6 +715,17 @@ export function CreateProjectScreen({
 							) : null}
 						</p>
 					</FieldRow>
+
+					{source === "import" && needsCloud ? (
+						<FieldRow label={t("fields.estimate")}>
+							<EstimateLine
+								proposalReady={proposal?.state === "ready"}
+								scansRunning={!allScanned}
+								price={values.identityId ? prices.get(values.identityId) : undefined}
+								placement={estimatePlacement}
+							/>
+						</FieldRow>
+					) : null}
 				</div>
 
 				<WizardFormError message={wizard.formError} />
