@@ -1,5 +1,11 @@
 # docs
 
+## 0.0.54
+
+### Patch Changes
+
+- @repo/brand@0.8.1
+
 ## 0.0.53
 
 ### Patch Changes

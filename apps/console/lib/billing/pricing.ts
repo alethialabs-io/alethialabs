@@ -4,7 +4,8 @@
 // Live plan pricing — the authoritative price AMOUNT lives in Stripe, read here at
 // runtime so the UI can never drift from what's actually charged. The plan catalog
 // (`@repo/plan-catalog` priceMonthly/priceLabel) is the FALLBACK only, used when
-// Stripe isn't configured (self-managed / community) or a price lookup fails. Mirrors
+// Stripe isn't configured (self-managed / community) or a price lookup fails. The Price read is the one on
+// sale now (lib/billing/sale-prices.ts): the sell-now lookup key's, else the configured id. Mirrors
 // the marketing site's pricing-display.ts so both surfaces format prices identically.
 // Server-only — never import from a client component.
 
@@ -24,15 +25,10 @@ import {
 	SUPPORTED_CURRENCIES,
 	type SupportedCurrency,
 } from "@repo/plan-catalog";
-import {
-	aiPaidTiersEnabled,
-	aiPriceIdForTier,
-	isStripeConfigured,
-	type PaidPlan,
-	priceIdForPlan,
-} from "@/lib/billing/config";
+import { aiPaidTiersEnabled, isStripeConfigured } from "@/lib/billing/config";
 import { providerById, salesProvider } from "@/lib/billing/provider/select";
 import type { LivePriceList } from "@/lib/billing/provider/types";
+import { type AiSale, type PlanSale, resolveAiSale, resolvePlanSale, saleQuote } from "@/lib/billing/sale-prices";
 import { getStripe } from "@/lib/billing/stripe";
 
 /**
@@ -59,6 +55,13 @@ export interface LivePlanPrice {
 	/** Formatted label in the price's base currency, e.g. "$20 / seat / mo" (or the catalog
 	 *  fallback label). */
 	label: string;
+	/**
+	 * The quote of the Stripe sale this price shows (lib/billing/sale-prices.ts `saleQuote`), sent back
+	 * with the purchase so the server charges exactly what was shown. Null when the figure is the
+	 * catalog's (Stripe unconfigured or unreadable) or another provider's: a Stripe purchase sent a null
+	 * quote is refused as a changed price, and the sheet reloads it.
+	 */
+	priceQuote: string | null;
 }
 
 /**
@@ -97,15 +100,26 @@ function liveAmounts(
 	price: Stripe.Price,
 	base: SupportedCurrency,
 	fallback: PriceByCurrency | undefined,
-): LivePriceAmounts {
+): { amounts: LivePriceAmounts; fromCatalog: boolean } {
 	const amounts: { -readonly [C in SupportedCurrency]?: Money } = {};
+	let fromCatalog = false;
 	for (const code of SUPPORTED_CURRENCIES) {
 		const minor =
 			code === base ? price.unit_amount : price.currency_options?.[code]?.unit_amount;
 		const resolved = typeof minor === "number" ? minor : fallback?.[code];
+		if (typeof minor !== "number" && resolved != null) fromCatalog = true;
 		if (resolved != null) amounts[code] = money(resolved, code);
 	}
-	return amounts;
+	return { amounts, fromCatalog };
+}
+
+/**
+ * The quote to show beside `live`'s amounts: the sale's, only when EVERY amount shown was read from the
+ * Price itself. One figure taken from the catalog (a Price with no option in that currency) is a figure
+ * Stripe does not charge, so it carries no quote and a purchase sent with it is refused.
+ */
+function quoteFor(live: { fromCatalog: boolean }, sale: PlanSale | AiSale): string | null {
+	return live.fromCatalog ? null : saleQuote(sale);
 }
 
 /** The catalog entry rendered as a LivePlanPrice (Stripe unconfigured / lookup failed). */
@@ -116,6 +130,7 @@ function fallbackPrice(plan: CatalogPlanId): LivePlanPrice {
 		currency: "usd",
 		interval: "month",
 		label: meta.priceLabel,
+		priceQuote: null,
 	};
 }
 
@@ -127,21 +142,26 @@ function fallbackPrice(plan: CatalogPlanId): LivePlanPrice {
 export const getPlanPrice = cache(async (plan: CatalogPlanId): Promise<LivePlanPrice> => {
 	if (plan === "community" || !isStripeConfigured()) return fallbackPrice(plan);
 	try {
-		const price = await getStripe().prices.retrieve(priceIdForPlan(plan), {
+		// The sale on now: the sell-now lookup keys' Prices, else the configured ids (sale-prices.ts). Its
+		// quote goes with the figure, so the purchase charges the Prices this figure was read from.
+		const sale = await resolvePlanSale(plan);
+		const price = await getStripe().prices.retrieve(sale.seat, {
 			expand: ["currency_options"],
 		});
 		if (typeof price.unit_amount !== "number") return fallbackPrice(plan);
 		const baseCurrency = asSupportedCurrency(price.currency);
 		if (!baseCurrency) return fallbackPrice(plan);
 		const meta = planMeta(plan);
+		const live = liveAmounts(price, baseCurrency, meta.priceMonthly);
 		const label = meta.perSeat
 			? formatSeatPrice(price.unit_amount, baseCurrency, price.recurring?.interval)
 			: `${formatPriceLabel(price.unit_amount, baseCurrency)} / ${shortInterval(price.recurring?.interval)}`;
 		return {
-			amounts: liveAmounts(price, baseCurrency, meta.priceMonthly),
+			amounts: live.amounts,
 			currency: baseCurrency,
 			interval: price.recurring?.interval ?? "month",
 			label,
+			priceQuote: quoteFor(live, sale),
 		};
 	} catch {
 		return fallbackPrice(plan);
@@ -225,6 +245,8 @@ export interface LiveAiPrice {
 	interval: string;
 	/** Formatted label, e.g. "$20 / mo" (or the catalog fallback label / "Free"). */
 	label: string;
+	/** As `LivePlanPrice.priceQuote`: the quote of the AI sale shown, or null for a catalog figure. */
+	priceQuote: string | null;
 }
 
 /** The AI catalog entry rendered as a LiveAiPrice (Stripe unconfigured / lookup failed). */
@@ -235,6 +257,7 @@ function aiFallbackPrice(tier: AiPlanId): LiveAiPrice {
 		currency: "usd",
 		interval: "month",
 		label: meta.priceLabel,
+		priceQuote: null,
 	};
 }
 
@@ -251,18 +274,21 @@ export const getAiPlanPrice = cache(async (tier: AiPlanId): Promise<LiveAiPrice>
 		return aiFallbackPrice(tier);
 	}
 	try {
-		const price = await getStripe().prices.retrieve(aiPriceIdForTier(tier), {
+		const sale = await resolveAiSale(tier);
+		const price = await getStripe().prices.retrieve(sale.price, {
 			expand: ["currency_options"],
 		});
 		if (typeof price.unit_amount !== "number") return aiFallbackPrice(tier);
 		const baseCurrency = asSupportedCurrency(price.currency);
 		if (!baseCurrency) return aiFallbackPrice(tier);
 		const meta = aiPlanMeta(tier);
+		const live = liveAmounts(price, baseCurrency, meta.priceMonthly);
 		return {
-			amounts: liveAmounts(price, baseCurrency, meta.priceMonthly),
+			amounts: live.amounts,
 			currency: baseCurrency,
 			interval: price.recurring?.interval ?? "month",
 			label: `${formatPriceLabel(price.unit_amount, baseCurrency)} / ${shortInterval(price.recurring?.interval)}`,
+			priceQuote: quoteFor(live, sale),
 		};
 	} catch {
 		return aiFallbackPrice(tier);

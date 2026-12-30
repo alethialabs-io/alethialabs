@@ -13,7 +13,6 @@ import type Stripe from "stripe";
 import { RESERVED_SLUGS } from "@/lib/routing";
 import {
 	aiPaidTiersEnabled,
-	aiPriceIdForTier,
 	deploymentMode,
 	getStripeConfig,
 	isBillingConfigured,
@@ -22,7 +21,6 @@ import {
 	meterPriceIdForPlan,
 	type PaidAiTier,
 	type PaidPlan,
-	priceIdForPlan,
 } from "@/lib/billing/config";
 import { creditPack, packAmountMinor } from "@/lib/billing/ai-credits";
 import {
@@ -182,7 +180,15 @@ import {
 import { slugifyOrEmpty } from "@/lib/utils/slugify";
 import { displayName } from "@/lib/user-display";
 import { isOrgPlanSubscription, mapStatus, planFromSubscription, syncSubscriptionToBilling } from "@/lib/billing/sync";
-import { priceLineOf } from "@/lib/billing/price-line";
+import { priceLineOfPrice } from "@/lib/billing/price-keys";
+import {
+	type PlanSale,
+	SaleRefusedError,
+	bindQuote,
+	resolveAiSale,
+	resolvePlanSale,
+} from "@/lib/billing/sale-prices";
+import type { QuoteBinding } from "@/lib/billing/server-started-sale";
 import { computeUsage, type UsageSummary } from "@/lib/billing/usage";
 import {
 	queryJobMinutesByOrg,
@@ -363,31 +369,37 @@ function requireHostedBilling(): void {
 	}
 }
 
-/** New-subscription items: the flat plan item + (if configured) the graduated metered
- *  runner-minutes item. Metered items carry no quantity. */
-function planCreateItems(
-	plan: PaidPlan,
-	quantity: number,
-): Stripe.SubscriptionCreateParams.Item[] {
-	const items: Stripe.SubscriptionCreateParams.Item[] = [
-		{ price: priceIdForPlan(plan), quantity },
-	];
-	const meter = meterPriceIdForPlan(plan);
-	if (meter) items.push({ price: meter });
+/** New-subscription items: the flat plan item + (if the sale has one) the graduated metered
+ *  runner-minutes item. Metered items carry no quantity. The Prices are the purchase's ONE resolved
+ *  sale (lib/billing/sale-prices.ts `resolvePlanSale`), so every write of a purchase charges the same
+ *  Prices its buyer was shown (`bindQuote`). */
+function planCreateItems(sale: PlanSale, quantity: number): Stripe.SubscriptionCreateParams.Item[] {
+	const items: Stripe.SubscriptionCreateParams.Item[] = [{ price: sale.seat, quantity }];
+	if (sale.meter) items.push({ price: sale.meter });
 	return items;
 }
 
-/** Checkout line items: flat plan + (if configured) metered runner-minutes. */
-function planCheckoutLineItems(
-	plan: PaidPlan,
-): Stripe.Checkout.SessionCreateParams.LineItem[] {
-	const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [
-		{ price: priceIdForPlan(plan), quantity: 1 },
-	];
-	const meter = meterPriceIdForPlan(plan);
-	if (meter) items.push({ price: meter });
+/** Checkout line items: flat plan + (if the sale has one) metered runner-minutes, as `planCreateItems`. */
+function planCheckoutLineItems(sale: PlanSale): Stripe.Checkout.SessionCreateParams.LineItem[] {
+	const items: Stripe.Checkout.SessionCreateParams.LineItem[] = [{ price: sale.seat, quantity: 1 }];
+	if (sale.meter) items.push({ price: sale.meter });
 	return items;
 }
+
+/**
+ * The sentence a buyer sees when the price they were shown is no longer the one on sale, as a typed
+ * result: `priceChanged` tells the sheet to reload the price and show it for review. Nothing was charged.
+ */
+async function saleRefusal(err: SaleRefusedError): Promise<SaleRefusal> {
+	const error = await localizeForRequest(err.message);
+	return err.outcome === "priceChanged" ? { error, priceChanged: true } : { error, saleUnavailable: true };
+}
+
+/**
+ * A purchase refused before anything was charged, typed for the sheet: `priceChanged` (reload the price
+ * and show it for review) or `saleUnavailable` (this sale cannot be made now; the operator is alerted).
+ */
+export type SaleRefusal = { error: string; priceChanged: true } | { error: string; saleUnavailable: true };
 
 /** All configured metered price IDs — to recognize an existing metered sub item. */
 function configuredMeterPriceIds(): Set<string> {
@@ -401,12 +413,12 @@ function configuredMeterPriceIds(): Set<string> {
 
 /**
  * Whether a subscription item's Price is the metered runner-minutes line. Read off the Price itself
- * first — its `alethia_line` tag, then its `usage_type` — so an item on an EARLIER meter Price, one
- * `stripe:setup` has since replaced, is still the meter; the env ids of the Prices on sale today
- * (`configuredMeterPriceIds`) are the last resort for an untagged Price.
+ * first — its `alethia_line` tag (or, untagged, its lookup key), then its `usage_type` — so an item on an
+ * EARLIER meter Price, one `stripe:setup` has since replaced, is still the meter; the env ids of the
+ * Prices on sale today (`configuredMeterPriceIds`) are the last resort.
  */
 function isMeterPrice(price: Stripe.Price, configured: Set<string>): boolean {
-	const line = priceLineOf(price);
+	const line = priceLineOfPrice(price);
 	if (line) return line === "runner_minutes";
 	return price.recurring?.usage_type === "metered" || configured.has(price.id);
 }
@@ -1338,11 +1350,17 @@ function firstInvoiceCharge(
  */
 export async function createCheckoutSession(
 	plan: PaidPlan,
-	opts?: {
+	opts: {
 		billingAddress?: OrderBillingAddressInput;
 		immediateStart?: ImmediateStartConsent;
 		/** The currency the pricing page showed (`?currency=` on `/start`), unvalidated. */
 		shownCurrency?: string;
+		/**
+		 * The quote of the price the caller showed (`LivePlanPrice.priceQuote`), bound by `bindQuote`; a missing
+		 * or `null` quote is refused. `/start` passes `SERVER_STARTED_SALE` (it shows no price of its own: hosted
+		 * Checkout shows the Prices it charges), which no browser can send.
+		 */
+		priceQuote: QuoteBinding;
 	},
 ): Promise<{ url: string }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
@@ -1369,10 +1387,14 @@ export async function createCheckoutSession(
 	// plan. An intent's subscription stays `incomplete` until it is paid, the live check does not count
 	// `incomplete`, and Checkout has no sweep, so a Checkout after an unpaid intent still opens a session
 	// beside it (ADR 0004 C21, owned by O6).
+	// The sale, resolved ONCE for this purchase: the shown-currency check and the session read the same
+	// Prices, and a quote the caller showed must be this sale's (lib/billing/sale-prices.ts).
+	const sale = await resolvePlanSale(plan);
+	bindQuote(opts?.priceQuote, sale);
 	// The shown currency, checked against the live prices the session bills, read before the purchase keys.
-	const shown = opts?.shownCurrency === undefined ? null : await liveShownCurrency(plan, opts.shownCurrency);
+	const shown = opts?.shownCurrency === undefined ? null : await liveShownCurrency(sale, opts.shownCurrency);
 	const run = await withOrgPlanPurchaseKeys(actor.orgId, (lease) =>
-		startCheckoutSession(actor, plan, lease, shown, opts?.billingAddress, opts?.immediateStart),
+		startCheckoutSession(actor, sale, lease, shown, opts?.billingAddress, opts?.immediateStart),
 	);
 	if (!run.ran) throw new PurchaseRefusedError(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
 	return run.value;
@@ -1383,8 +1405,8 @@ export async function createCheckoutSession(
  * (lib/billing/shown-currency.ts); null for anything else. A failed Stripe read throws: the sale must
  * not go ahead in a currency nobody checked.
  */
-async function liveShownCurrency(plan: PaidPlan, raw: string): Promise<SupportedCurrency | null> {
-	const ids = planCheckoutLineItems(plan).flatMap((item) => (typeof item.price === "string" ? [item.price] : []));
+async function liveShownCurrency(sale: PlanSale, raw: string): Promise<SupportedCurrency | null> {
+	const ids = planCheckoutLineItems(sale).flatMap((item) => (typeof item.price === "string" ? [item.price] : []));
 	const prices = await Promise.all(
 		ids.map((id) => getStripe().prices.retrieve(id, { expand: ["currency_options"] })),
 	);
@@ -1412,7 +1434,7 @@ const CHECKOUT_SESSION_LIFETIME_SECONDS = 31 * 60;
  */
 async function startCheckoutSession(
 	actor: { orgId: string; userId: string },
-	plan: PaidPlan,
+	sale: PlanSale,
 	lease: PurchaseLease,
 	shown: SupportedCurrency | null,
 	billingAddress?: OrderBillingAddressInput,
@@ -1446,13 +1468,16 @@ async function startCheckoutSession(
 	// pay button (`currencyChangeNote`).
 	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
 	const note = currencyChangeNote(shown, currency);
+	// The purchase's resolved sale (`createCheckoutSession`): no second lookup between the check and the session.
+	const lineItems = planCheckoutLineItems(sale);
+	const plan = sale.plan;
 	// THE MINT DEADLINE (§4.4 rule 2), as before `subscriptions.create`: the session is the payable artifact.
 	await fenceFor(lease, mintDeadlineMs())();
 	const session = await getPurchaseStripe().checkout.sessions.create(
 		{
 			mode: "subscription",
 			customer: customerId,
-			line_items: planCheckoutLineItems(plan),
+			line_items: lineItems,
 			// The session's own key (S17), separate from the subscription's below.
 			metadata: { organization_id: actor.orgId },
 			expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_LIFETIME_SECONDS,
@@ -1551,6 +1576,8 @@ interface IntentOpts {
 	billingEmail?: string;
 	billingAddress?: OrderBillingAddressInput;
 	immediateStart?: ImmediateStartConsent;
+	/** The quote of the price the sheet showed; see `bindQuote` (lib/billing/sale-prices.ts). */
+	priceQuote: QuoteBinding;
 }
 
 /** A subscription awaiting its first payment, for the embedded Payment Element. */
@@ -1578,7 +1605,7 @@ export interface SubscriptionIntent {
  */
 export async function createSubscriptionIntent(
 	plan: PaidPlan,
-	opts?: {
+	opts: {
 		billingEmail?: string;
 		/**
 		 * The billing address the declaration step collected (#7324), written to the customer BEFORE
@@ -1591,8 +1618,13 @@ export async function createSubscriptionIntent(
 		 * required of a consumer: without it the intent is refused before the mint.
 		 */
 		immediateStart?: ImmediateStartConsent;
+		/**
+		 * The quote of the price the sheet showed (`LivePlanPrice.priceQuote`). The intent is refused with
+		 * `priceChanged` when it is not the sale about to be charged (lib/billing/sale-prices.ts).
+		 */
+		priceQuote: QuoteBinding;
 	},
-): Promise<SubscriptionIntent | { error: string }> {
+): Promise<SubscriptionIntent | { error: string } | SaleRefusal> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
 	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
@@ -1621,6 +1653,7 @@ export async function createSubscriptionIntent(
 	} catch (err) {
 		// The live subscription's currency could not be read, so nothing was minted: say so, in words.
 		if (err instanceof CurrencyLockUnreadableError) return intentRefusal(err.message);
+		if (err instanceof SaleRefusedError) return saleRefusal(err);
 		throw err;
 	}
 }
@@ -1647,6 +1680,10 @@ async function startOrgSubscription(
 	opts: IntentOpts | undefined,
 	lease: PurchaseLease,
 ): Promise<SubscriptionIntent | { error: string }> {
+	// The sale, resolved ONCE for this purchase and bound to what the sheet showed, before any Stripe
+	// write: a changed price is refused here, with nothing charged (lib/billing/sale-prices.ts).
+	const sale = await resolvePlanSale(plan);
+	bindQuote(opts?.priceQuote, sale);
 	const fence = fenceFor(lease);
 	// §4.4 rule 1: `ensureCustomer` may update the customer's email or create the customer.
 	await fence();
@@ -1691,6 +1728,8 @@ async function startOrgSubscription(
 	// billing country: EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere (lib/billing/sale-currency.ts). The buyer does
 	// not choose. The Price must carry this currency's option (scripts/stripe-setup.ts).
 	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
+	// The purchase's resolved sale, bound above.
+	const items = planCreateItems(sale, quantity);
 	// THE MINT DEADLINE (§4.4 rule 2), as the create-a-team mint has it: the renewal right before the mint
 	// must leave the lease more than `mintDeadlineMs()`. A mint that outlives the lease anyway is caught by
 	// the artifact gate below (rule 3).
@@ -1698,7 +1737,7 @@ async function startOrgSubscription(
 	const sub = await getPurchaseStripe().subscriptions.create(
 		{
 			customer: customerId,
-			items: planCreateItems(plan, quantity),
+			items,
 			currency,
 			payment_behavior: "default_incomplete",
 			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
@@ -1765,14 +1804,15 @@ async function startOrgSubscription(
  */
 export async function createAiSubscriptionIntent(
 	tier: PaidAiTier,
-	opts?: AiSubscriptionIntentOpts,
-): Promise<SubscriptionIntent | { error: string }> {
+	opts: AiSubscriptionIntentOpts,
+): Promise<SubscriptionIntent | { error: string } | SaleRefusal> {
 	try {
 		return await openAiSubscriptionIntent(tier, opts);
 	} catch (err) {
 		// The live subscription's currency could not be read, so nothing was minted: say so, in words —
 		// a thrown message never reaches the sheet in production.
 		if (err instanceof CurrencyLockUnreadableError) return intentRefusal(err.message);
+		if (err instanceof SaleRefusedError) return saleRefusal(err);
 		throw err;
 	}
 }
@@ -1784,6 +1824,8 @@ interface AiSubscriptionIntentOpts {
 	billingAddress?: OrderBillingAddressInput;
 	/** As `createSubscriptionIntent`'s: required of a consumer, before the mint. */
 	immediateStart?: ImmediateStartConsent;
+	/** As `createSubscriptionIntent`'s: the quote of the AI price the sheet showed. */
+	priceQuote: QuoteBinding;
 }
 
 /** The body of `createAiSubscriptionIntent`; a currency-lock refusal it throws becomes the typed result. */
@@ -1828,6 +1870,9 @@ async function startAiSubscription(
 	tier: PaidAiTier,
 	opts: IntentOpts | undefined,
 ): Promise<SubscriptionIntent> {
+	// The AI sale, resolved ONCE and bound to what the sheet showed, before any Stripe write.
+	const sale = await resolveAiSale(tier);
+	bindQuote(opts?.priceQuote, sale);
 	const customerId = await ensureCustomer(
 		actor.orgId,
 		actor.userId,
@@ -1848,9 +1893,11 @@ async function startAiSubscription(
 	// subscription's, else the declared billing country's (lib/billing/sale-currency.ts). The AI Price
 	// must carry this currency's option (scripts/stripe-setup.ts provisions USD + EUR).
 	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
+	// The AI Price of the purchase's resolved sale, bound above.
+	const aiPrice = sale.price;
 	const sub = await getStripe().subscriptions.create({
 		customer: customerId,
-		items: [{ price: aiPriceIdForTier(tier), quantity: 1 }],
+		items: [{ price: aiPrice, quantity: 1 }],
 		currency,
 		payment_behavior: "default_incomplete",
 		// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
@@ -1930,7 +1977,7 @@ async function recordOrderOrCancel(
  * per-network ceilings from lib/abuse/limits.ts. They are reserved before the Stripe call and given
  * back if no subscription was created.
  */
-export async function startProTrial(opts?: {
+export async function startProTrial(opts: {
 	/**
 	 * The org to start the trial ON, when it is not the ambient one.
 	 *
@@ -1947,7 +1994,14 @@ export async function startProTrial(opts?: {
 	 * ambient path is correct there.
 	 */
 	orgId?: string;
-}): Promise<void> {
+	/**
+	 * The quote of the Pro price the sheet showed for after the trial (`LivePlanPrice.priceQuote`). The trial
+	 * is refused with `priceChanged` when it is not the sale the trial converts into; a missing or `null`
+	 * quote is refused. The create-org sheet and the Start Pro modal send the quote of the price they show.
+	 * A Paddle-routed organization's trial is a local grant and reads no quote.
+	 */
+	priceQuote: QuoteBinding;
+}): Promise<TrialPriceChanged | null> {
 	const actor = opts?.orgId
 		? await authorizeInOrg("manage_billing", { type: "billing" }, opts.orgId)
 		: await authorize("manage_billing", { type: "billing" });
@@ -1999,9 +2053,20 @@ export async function startProTrial(opts?: {
 	// no mint to lease. Every check above has run exactly as for a Stripe trial.
 	if (rail === "paddle") {
 		await startLocalTrial({ orgId: actor.orgId, userId: actor.userId, reservation });
-		return;
+		return null;
 	}
 	requireHostedBilling();
+	// The sale the trial converts into, resolved ONCE and bound to what the sheet showed, before any
+	// Stripe write. A changed price gives the reservation back: nothing was created.
+	let sale: PlanSale;
+	try {
+		sale = await resolvePlanSale("pro");
+		bindQuote(opts?.priceQuote, sale);
+	} catch (err) {
+		await releaseTrial(reservation);
+		if (err instanceof SaleRefusedError) return saleRefusal(err);
+		throw err;
+	}
 	// Given back only while Stripe has created nothing: once the trial exists it stays counted.
 	const minted = { done: false };
 	// The org-plan lease alone (ADR 0004 D3): the trial never took the advisory key, so it has none to keep.
@@ -2009,7 +2074,7 @@ export async function startProTrial(opts?: {
 	let run: LeaseRun<void>;
 	try {
 		run = await runUnderPurchaseLease(`org-plan:${actor.orgId}`, (lease) =>
-			startOrgTrial(actor, lease, () => {
+			startOrgTrial(actor, sale, lease, () => {
 				minted.done = true;
 			}),
 		);
@@ -2021,7 +2086,12 @@ export async function startProTrial(opts?: {
 		if (!minted.done) await releaseTrial(reservation);
 		throw new PurchaseRefusedError(run.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS);
 	}
+	return null;
 }
+
+/** `startProTrial`'s refusal when the price the sheet showed is no longer the one the trial converts into. */
+/** A trial refused before anything started: the price changed, or the sale cannot be made now. */
+export type TrialPriceChanged = SaleRefusal;
 
 /**
  * The trial customer's tax location (stripe-tax.ts `hasStripeTaxLocation`): its address as Stripe has
@@ -2057,6 +2127,7 @@ async function trialTaxLocation(
  */
 async function startOrgTrial(
 	actor: { orgId: string; userId: string },
+	sale: PlanSale,
 	lease: PurchaseLease,
 	onMinted: () => void,
 ): Promise<void> {
@@ -2072,13 +2143,15 @@ async function startOrgTrial(
 	// Automatic tax on the trial, so the invoice it converts into is taxed (stripe-tax.ts
 	// `trialTaxParams`). Stripe needs a tax location for it; §4.4 rule 1 fences that customer write.
 	const taxParam = isStripeTaxEnabled() ? trialTaxParams(await trialTaxLocation(customerId, declared, fence)) : {};
+	// The trial's resolved sale (`startProTrial`), bound to what the sheet showed.
+	const items = planCreateItems(sale, 1);
 	// THE MINT DEADLINE (§4.4 rule 2): the trial has no gate, so this renewal is what keeps its mint from
 	// starting on a lease too short to outlast the purchase client's worst case.
 	await fenceFor(lease, mintDeadlineMs())();
 	const sub = await getPurchaseStripe().subscriptions.create(
 		{
 			customer: customerId,
-			items: planCreateItems("pro", 1),
+			items,
 			currency,
 			trial_period_days: 30,
 			trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
@@ -2238,6 +2311,8 @@ interface NewOrgSubscriptionOpts {
 	 * reads it back yet: the order this purchase lacks belongs at the link, which is #7324's to add.
 	 */
 	immediateStart?: ImmediateStartConsent;
+	/** The quote of the price the sheet showed; see `bindQuote` (lib/billing/sale-prices.ts). */
+	priceQuote: QuoteBinding;
 }
 
 /**
@@ -2250,7 +2325,7 @@ interface NewOrgSubscriptionOpts {
 export type NewOrgSubscriptionStart =
 	| ({ kind: "intent"; notice?: string } & NewOrgSubscriptionIntent)
 	| { kind: "resume"; setup: NewOrgSetupState }
-	| { kind: "refused"; message: string };
+	| { kind: "refused"; message: string; priceChanged?: true; saleUnavailable?: true };
 
 /**
  * Creates an incomplete subscription for an org that doesn't exist yet — the deferred
@@ -2319,8 +2394,22 @@ export async function createNewOrgSubscriptionIntent(
 
 	// One create-a-team purchase per user at a time (#5489): two tabs that each read "nothing in flight"
 	// before either minted would otherwise each mint a payable subscription.
+	// The sale, resolved ONCE for this purchase and bound to what the sheet showed, before any Stripe write.
+	let sale: PlanSale;
+	try {
+		sale = await resolvePlanSale(plan);
+		bindQuote(opts.priceQuote, sale);
+	} catch (err) {
+		if (err instanceof SaleRefusedError) {
+			const refusal = await saleRefusal(err);
+			return "priceChanged" in refusal
+				? { kind: "refused", message: refusal.error, priceChanged: true }
+				: { kind: "refused", message: refusal.error, saleUnavailable: true };
+		}
+		throw err;
+	}
 	const leased = await withUserPurchaseLease(actor.userId, (lease) =>
-		startNewOrgSubscription(actor, plan, opts, lease, consent.performance),
+		startNewOrgSubscription(actor, sale, opts, lease, consent.performance),
 	);
 	if (leased.ran) return localizeNewOrgStart(leased.value);
 	return { kind: "refused", message: await localizeForRequest(leased.lost ? PURCHASE_STOPPED : PURCHASE_IN_PROGRESS) };
@@ -2853,7 +2942,7 @@ async function resumeOrRefuse(sub: Stripe.Subscription, userId: string): Promise
  */
 async function startNewOrgSubscription(
 	actor: { userId: string },
-	plan: PaidPlan,
+	sale: PlanSale,
 	opts: NewOrgSubscriptionOpts,
 	lease: PurchaseLease,
 	performance: OrderPerformance,
@@ -3029,6 +3118,8 @@ async function startNewOrgSubscription(
 	// billing country, EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere (lib/billing/sale-currency.ts). No org exists
 	// yet, so there is no subscription of its own to keep the currency of.
 	const currency = await newOrgSaleCurrency(opts.payer?.billingCountry);
+	// The purchase's resolved sale (`createNewOrgSubscriptionIntent`), bound to what the sheet showed.
+	const items = planCreateItems(sale, 1);
 	// THE MINT DEADLINE (§4.4 rule 2): the renewal right before the mint must leave the lease more than
 	// `mintDeadlineMs()`. It does not stop the lease lapsing while Stripe is still answering — the timeout
 	// is per-stage inactivity, not a total cap — so a mint that outlives the lease is caught by the
@@ -3041,7 +3132,7 @@ async function startNewOrgSubscription(
 	const sub = await getPurchaseStripe().subscriptions.create(
 		{
 			customer: customerId,
-			items: planCreateItems(plan, 1),
+			items,
 			currency,
 			payment_behavior: "default_incomplete",
 			// Card only at launch, saved for the renewals (lib/billing/card-checkout.ts).
@@ -4331,6 +4422,8 @@ function stripeTrialUpgradeRefusalMessage(trialEnd: number | null, locale: Local
  */
 export async function changeSubscriptionPlan(
 	plan: PaidPlan,
+	/** The quote of the price the page showed for `plan`; see `bindQuote`. Required: a missing one is refused. */
+	priceQuote: QuoteBinding,
 ): Promise<{ ok: true }> {
 	const actor = await authorize("manage_billing", { type: "billing" });
 	requireHostedBilling();
@@ -4338,6 +4431,10 @@ export async function changeSubscriptionPlan(
 	// takes OUT of a trial. Exempting it because "they already pay" is how the gate would come to
 	// cover only the first purchase.
 	await gatePaidConversion(actor);
+	// The sale, resolved ONCE and bound to what the page showed, before the subscription is changed:
+	// the seat and meter swap below both come from it.
+	const sale = await resolvePlanSale(plan);
+	bindQuote(priceQuote, sale);
 	const subId = await requireSubscriptionId(actor.orgId);
 	const stripe = getStripe();
 	const sub = await stripe.subscriptions.retrieve(subId);
@@ -4369,10 +4466,8 @@ export async function changeSubscriptionPlan(
 		}
 	}
 
-	const items: Stripe.SubscriptionUpdateParams.Item[] = [
-		{ id: flatItemId, price: priceIdForPlan(plan) },
-	];
-	const meter = meterPriceIdForPlan(plan);
+	const items: Stripe.SubscriptionUpdateParams.Item[] = [{ id: flatItemId, price: sale.seat }];
+	const meter = sale.meter;
 	if (meter && meterItemId) items.push({ id: meterItemId, price: meter });
 	else if (meter) items.push({ price: meter });
 	else if (meterItemId) items.push({ id: meterItemId, deleted: true });

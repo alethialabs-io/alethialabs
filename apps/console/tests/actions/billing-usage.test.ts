@@ -48,6 +48,7 @@ import {
 	getOrgUsage,
 	startProTrial,
 } from "@/app/server/actions/billing";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 // The usage page's org-only reads moved to the read router's usage domain (#6127).
 import { getResourceCounts, getUsageOverTime } from "@/lib/rpc/procedures/usage";
 import { ActionRefusal } from "@/lib/actions/result";
@@ -302,7 +303,7 @@ describe("subscription guards", () => {
 
 	it("createSubscriptionIntent refuses the personal scope", async () => {
 		authz.mockResolvedValue({ orgId: "user-1", userId: "user-1" } as never);
-		await expect(createSubscriptionIntent("pro")).resolves.toEqual({
+		await expect(createSubscriptionIntent("pro", { priceQuote: SERVER_STARTED_SALE })).resolves.toEqual({
 			error: "Create an organization before subscribing to a plan.",
 		});
 	});
@@ -312,14 +313,14 @@ describe("subscription guards", () => {
 		orgBilling.mockResolvedValue(
 			billing({ status: "active", stripeSubscriptionId: "sub_live" }),
 		);
-		await expect(createSubscriptionIntent("pro")).resolves.toEqual({
+		await expect(createSubscriptionIntent("pro", { priceQuote: SERVER_STARTED_SALE })).resolves.toEqual({
 			error: "This organization already has an active subscription — change the plan instead.",
 		});
 	});
 
 	it("startProTrial refuses the personal scope", async () => {
 		authz.mockResolvedValue({ orgId: "user-1", userId: "user-1" } as never);
-		await expect(startProTrial()).rejects.toThrow(/Create an organization/);
+		await expect(startProTrial({ priceQuote: SERVER_STARTED_SALE })).rejects.toThrow(/Create an organization/);
 	});
 
 	it("createCreditPackIntent refuses the free AI tier (packs top up a paid plan)", async () => {
