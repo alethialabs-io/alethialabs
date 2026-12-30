@@ -595,6 +595,11 @@ func (c *Client) doGet(endpoint string, result interface{}) error {
 }
 
 func (c *Client) doPost(endpoint string, payload interface{}, result interface{}) error {
+	return c.doPostWithHeaders(endpoint, payload, nil, result)
+}
+
+// doPostWithHeaders is doPost with extra request headers (an Idempotency-Key, say). Nil sends none.
+func (c *Client) doPostWithHeaders(endpoint string, payload interface{}, headers map[string]string, result interface{}) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("failed to marshal request body: %w", err)
@@ -605,6 +610,9 @@ func (c *Client) doPost(endpoint string, payload interface{}, result interface{}
 		return fmt.Errorf("failed to create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
 	c.setAuthHeaders(req)
 
 	resp, err := c.send(req)
@@ -2335,6 +2343,15 @@ type CreateProjectParams struct {
 	// is written, and the template default (which equals the catalog default) applies. When set, the
 	// server writes it as an explicit cluster row on every `dedicated` environment.
 	NodeShape ProjectNodeShape
+	// The Create project page's shorthand: a starting template (`standard`, `ai`, `custom`) OR the
+	// ids of finished repository scans whose proposal the project starts from. Either makes the
+	// page's project — one production environment — so the server refuses it next to Environments,
+	// Placement or NodeShape, and with a Stage other than production.
+	Template  string
+	FromScans []string
+	// Sent as the Idempotency-Key header when set: a create repeated with the same key and the same
+	// request returns the project the first one made instead of a second project.
+	IdempotencyKey string
 }
 
 // ProjectNodeShape is the node shape a project create may carry: a concrete machine type for the
@@ -2379,6 +2396,8 @@ type createProjectPayload struct {
 	PlacementMode   string            `json:"placement_mode,omitempty"`
 	Environments    []EnvironmentSpec `json:"environments,omitempty"`
 	ProjectNodeShape
+	Template  string   `json:"template,omitempty"`
+	FromScans []string `json:"from_scans,omitempty"`
 }
 
 // CreateProject creates a new project and returns it.
@@ -2393,11 +2412,17 @@ func (c *Client) CreateProject(params CreateProjectParams) (*Project, error) {
 		PlacementMode:    params.Placement,
 		Environments:     params.Environments,
 		ProjectNodeShape: params.NodeShape,
+		Template:         params.Template,
+		FromScans:        params.FromScans,
 	}
 	var successResp struct {
 		Project *Project `json:"project"`
 	}
-	if err := c.doPost(endpoint, payload, &successResp); err != nil {
+	var headers map[string]string
+	if params.IdempotencyKey != "" {
+		headers = map[string]string{"Idempotency-Key": params.IdempotencyKey}
+	}
+	if err := c.doPostWithHeaders(endpoint, payload, headers, &successResp); err != nil {
 		return nil, fmt.Errorf("failed to create project: %w", err)
 	}
 	return successResp.Project, nil

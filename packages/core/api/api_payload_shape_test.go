@@ -769,3 +769,38 @@ func TestGetJobsAttention_AFailedReadSaysWhatItWasReading(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// TestCreateProject_ShorthandTravels pins `project create --template / --from-scan /
+// --idempotency-key`: the template and the scans reach the body under the keys POST
+// /api/cli/projects reads, the key rides the Idempotency-Key header, and a create that sets none of
+// them sends neither key nor header.
+func TestCreateProject_ShorthandTravels(t *testing.T) {
+	var got map[string]interface{}
+	var key string
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = nil
+		json.NewDecoder(r.Body).Decode(&got)
+		key = r.Header.Get("Idempotency-Key")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]any{"project": minimalProjectJSON()})
+	}))
+	if _, err := client.CreateProject(CreateProjectParams{ProjectName: "shop", Region: "eu-west-1",
+		FromScans: []string{"a", "b"}, IdempotencyKey: "run-0001"}); err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	if scans, _ := got["from_scans"].([]interface{}); len(scans) != 2 || scans[0] != "a" {
+		t.Errorf("from_scans = %v, want [a b]", got["from_scans"])
+	}
+	if key != "run-0001" {
+		t.Errorf("Idempotency-Key = %q, want run-0001", key)
+	}
+	if _, err := client.CreateProject(CreateProjectParams{ProjectName: "shop", Region: "eu-west-1", Template: "standard"}); err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	if got["template"] != "standard" {
+		t.Errorf("template = %v, want standard", got["template"])
+	}
+	if _, present := got["from_scans"]; present || key != "" {
+		t.Errorf("unset scans and key must be absent, got body %+v and key %q", got, key)
+	}
+}

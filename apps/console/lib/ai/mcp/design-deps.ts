@@ -30,11 +30,8 @@ import {
 	readCreatedProject,
 	readEnvironmentDesignRevision,
 } from "./design-store";
-import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
-import { isCloudOffered } from "@/lib/cloud-providers/availability";
-import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
-import { attachScanProposal, proposeFromScans } from "@/lib/proposals/server";
 import { McpToolRefusal } from "./served";
+import { attachShorthandScans, shorthandDeps } from "@/lib/projects/create-shorthand-deps";
 
 /** The default design dependencies. */
 export const defaultDesignDeps: DesignDeps = {
@@ -95,22 +92,9 @@ export const defaultDesignDeps: DesignDeps = {
 		if (created.code) throw new McpToolRefusal("forbidden", created.error);
 		return { ok: false, error: created.error };
 	},
-	cloudAccountProvider: async (identityId) => {
-		// The accounts the caller may use, as the create page lists them: verified, on an offered cloud.
-		const identity = (await getVerifiedCloudIdentities()).find((i) => i.id === identityId);
-		if (!identity || !isCloudOffered(identity.provider) || !isCloudProviderSlug(identity.provider)) return null;
-		return identity.provider;
-	},
-	scansProposal: async (jobIds) => {
-		const view = await proposeFromScans(jobIds);
-		if (view === null) return null;
-		if (view.state === "ready") return { state: "ready", proposalId: view.proposal_id };
-		return { state: view.state };
-	},
-	attachScans: async ({ projectId, jobIds, identityId, region }) => {
-		const attached = await attachScanProposal({ project_id: projectId, scan_job_ids: [...jobIds], identity_id: identityId, region });
-		if (!attached.ok) throw new Error(`attach refused: ${attached.reason}`);
-	},
+	cloudAccountProvider: shorthandDeps.cloudAccountProvider,
+	scansProposal: shorthandDeps.scansProposal,
+	attachScans: attachShorthandScans,
 	createdProject: (actor, projectId, jobIds) => readCreatedProject(actor, projectId, jobIds),
 	createEnvironment: async (actor, projectId, input) => {
 		// The CLI route's resolver and verb: the project in the caller's organization, by id or name,

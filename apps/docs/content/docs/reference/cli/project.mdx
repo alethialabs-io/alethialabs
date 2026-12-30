@@ -184,6 +184,9 @@ the tree passes `--no-manifest`.
 | `--placement-mode` | No | Placement of the default environment: `namespace`, `vcluster`, `dedicated` (default `dedicated`) |
 | `--instance-type` | No | Machine type for the cluster nodes, for example `t3.xlarge`. Needs `--cloud-account`, because a machine type belongs to one cloud. Not with `--node-size`. |
 | `--node-size` | No | Node size as vCPU and GiB, for example `4x16`. It is mapped to the nearest machine type of the project's cloud when the cluster deploys. Not with `--instance-type`. |
+| `--template` | No | Start from a template: `standard`, `ai` or `custom`. Makes one production environment. Not with `--from-scan`. |
+| `--from-scan` | No | Start from the proposal of a finished repository scan, by its job id. Repeat it for more scans. Makes one production environment. Not with `--template`. |
+| `--idempotency-key` | No | A key of your choosing. A repeat with the same key and the same values returns the project the first run made, and creates nothing. |
 | `--file` | No | `alethia.yaml` to take the values and the environment matrix from. The file in the current directory is read when present, and the command says so. |
 | `--no-manifest` | No | Read no manifest, not even the one in this directory. Refused together with `--file`. |
 | `--dry-run` | No | Check every input and print the request. Nothing is created. |
@@ -191,6 +194,24 @@ the tree passes `--no-manifest`.
 Every value resolves in one order — the flag, then `ALETHIA_REGION` and the other environment
 variables, then the manifest, then the form, then the default — so a checked-in file supplies what
 the command line leaves out, and a flag overrides the file for one run.
+
+### From a template or a scan
+
+`--template` and `--from-scan` make the project that the console's Create project page makes: one
+production environment, with the components the template or the scans' proposal names.
+
+```bash
+alethia project create shop --region eu-central-1 --cloud-account prod-account --template standard
+```
+
+`--from-scan` takes the job id of a repository scan that was started from the console or by an
+agent's `scan_repo`. A scan must be finished, and it must be yours, or of a repository that your organization's GitHub
+App reads. The project keeps the scans' proposal, so Architecture opens on it. Each of these flags
+takes no environment matrix, `--placement-mode`, `--instance-type` or `--node-size`, and only
+`--stage production`. Pass `--no-manifest` when an `alethia.yaml` is in the directory.
+
+The region must be one that the cloud's project template can build in. A region it cannot build in
+is refused with the list of the ones it can.
 
 ### Node shape
 

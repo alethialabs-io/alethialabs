@@ -63,6 +63,15 @@ var projectCreateSpec = spec.Spec{
 			Description: instanceTypeDescription, Flag: fieldKeyInstanceType, Page: docsProjectPage},
 		{Command: "alethia project create", Key: fieldKeyNodeSize, Title: "Node size",
 			Description: nodeSizeDescription, Flag: fieldKeyNodeSize, Page: docsProjectPage},
+		{Command: "alethia project create", Key: "template", Title: "Template",
+			Description: "Start from a template: one production environment with the template's components (not with --from-scan)",
+			Flag:        "template", Options: "templates", Page: docsProjectPage},
+		{Command: "alethia project create", Key: "from-scan", Title: "From a scan",
+			Description: "Start from the proposal of a finished repository scan, by its job id; repeat for more (not with --template)",
+			Flag:        "from-scan", Repeated: true, Page: docsProjectPage},
+		{Command: "alethia project create", Key: "idempotency-key", Title: "Idempotency key",
+			Description: "A key of your choosing: repeating the create with the same key and the same values returns the project the first run made",
+			Flag:        "idempotency-key", Page: docsProjectPage},
 		{Command: "alethia project create", Key: "file", Title: "Manifest",
 			Description: "alethia.yaml to take the values and the environment matrix from (the one in the current directory when present)",
 			Flag:        "file", Shorthand: "f", Page: docsProjectPage},
@@ -75,8 +84,13 @@ var projectCreateSpec = spec.Spec{
 	Options: map[string][]string{
 		"stages":     environmentStages(),
 		"placements": placementModes(),
+		"templates":  createTemplates,
 	},
 }
+
+// createTemplates are the templates `--template` takes: CREATE_TEMPLATES in
+// apps/console/lib/projects/create-templates.ts, which the create route validates against.
+var createTemplates = []string{"standard", "ai", "custom"}
 
 // projectCreateBinder holds the flag targets projectCreateSpec generated. Set in init().
 var projectCreateBinder *spec.Binder
@@ -204,6 +218,19 @@ To create the project AND deploy it from the file in one step, use "alethia appl
 				"--instance-type names one cloud's machine type, so it needs --cloud-account; use --node-size for a cloud-indifferent size"))
 		}
 
+		// The shorthand — a template or finished scans — makes the Create project page's project:
+		// one production environment, shaped by the template or the scans' proposal. So it takes no
+		// matrix, placement or node shape, and a stage other than production is refused here rather
+		// than after a round trip.
+		template := values.Get("template")
+		fromScans, _ := b.Strings("from-scan")
+		shorthand := template != "" || len(fromScans) > 0
+		if shorthand {
+			if err := shorthandConflict(template, fromScans, values, shape, m); err != nil {
+				fail(err)
+			}
+		}
+
 		identity, err := resolveCloudIdentityID(client, accountRef)
 		if err != nil {
 			fail(err)
@@ -217,7 +244,9 @@ To create the project AND deploy it from the file in one step, use "alethia appl
 		// fileRef is the path only when the file is what SUPPLIED the matrix, so the replay names
 		// `--file` exactly when running the line without it would produce a different project.
 		fileRef := ""
-		if m != nil && len(m.Environments) > 0 {
+		if shorthand {
+			// The template or the scans say what the project holds; there is no matrix to ask for.
+		} else if m != nil && len(m.Environments) > 0 {
 			environments = m.EnvironmentSpecs()
 			fileRef = manifestPath
 		} else if promptsEnabled() {
@@ -237,6 +266,13 @@ To create the project AND deploy it from the file in one step, use "alethia appl
 			Placement:       values.Get("placement"),
 			Environments:    environments,
 			NodeShape:       shape,
+			Template:        template,
+			FromScans:       fromScans,
+			IdempotencyKey:  values.Get("idempotency-key"),
+		}
+		if shorthand {
+			params.Stage = string(stageProduction)
+			params.Placement = ""
 		}
 		// `--stage` and `--placement-mode` describe the DEFAULT environment, and a matrix's first
 		// entry IS the default environment, so when only one of them speaks the matrix is the more
@@ -266,6 +302,27 @@ To create the project AND deploy it from the file in one step, use "alethia appl
 		}
 		printReplay(printer.Err, outFmt, asked, createReplayArgs(params, accountRef, fileRef)...)
 	},
+}
+
+// shorthandConflict refuses what a template or scans cannot be combined with: each other, an
+// environment matrix, a placement, a node shape, and a stage other than production. The server
+// refuses the same (apps/console/lib/validations/cli-request-bodies.ts); saying it here saves the
+// round trip and names the flag.
+func shorthandConflict(template string, fromScans []string, values spec.Values, shape api.ProjectNodeShape, m *manifest.Manifest) error {
+	switch {
+	case template != "" && len(fromScans) > 0:
+		return refusal(clierr.CodeInvalidUsage, "", "--template and --from-scan each say what the project starts from: pass one")
+	case m != nil && len(m.Environments) > 0:
+		return refusal(clierr.CodeInvalidUsage, "",
+			"a template or scans make one production environment, so they take no environment matrix: pass --no-manifest, or leave them out and use the file")
+	case values.Origin("placement") == spec.FromFlag:
+		return refusal(clierr.CodeInvalidUsage, "", "a template or scans place their one environment themselves: drop --placement-mode")
+	case shape.InstanceType != "" || shape.NodeSize != nil:
+		return refusal(clierr.CodeInvalidUsage, "", "a template or scans size their cluster themselves: drop --instance-type and --node-size")
+	case values.Origin("stage") == spec.FromFlag && values.Get("stage") != string(stageProduction):
+		return refusal(clierr.CodeInvalidUsage, "", "a template or scans make one production environment: drop --stage or pass --stage production")
+	}
+	return nil
 }
 
 // announceDiscoveredManifest says that a manifest nobody named was read.
@@ -377,6 +434,12 @@ func createReplayArgs(params api.CreateProjectParams, accountRef, fileRef string
 	}
 	if params.IacVersion != "" {
 		args = append(args, "--iac-version", params.IacVersion)
+	}
+	if params.Template != "" {
+		args = append(args, "--template", params.Template)
+	}
+	for _, id := range params.FromScans {
+		args = append(args, "--from-scan", id)
 	}
 	// The node shape changes the project that comes out (#5266), so a replay without it would
 	// reproduce the catalog default instead of the shape that was asked for.
@@ -509,6 +572,8 @@ type projectCreateRequest struct {
 	PlacementMode   string                `json:"placement_mode,omitempty"`
 	Environments    []api.EnvironmentSpec `json:"environments,omitempty"`
 	api.ProjectNodeShape
+	Template  string   `json:"template,omitempty"`
+	FromScans []string `json:"from_scans,omitempty"`
 }
 
 // runProjectCreate creates the project and reports it: the project's card for a person, one
@@ -520,6 +585,7 @@ func runProjectCreate(c apiClient, p *Printer, params api.CreateProjectParams, d
 			CloudIdentityID: params.CloudIdentityID, Stage: params.Stage,
 			IacVersion: params.IacVersion, PlacementMode: params.Placement,
 			Environments: params.Environments, ProjectNodeShape: params.NodeShape,
+			Template: params.Template, FromScans: params.FromScans,
 		}
 		return p.Result(MutationResult{
 			ID: params.ProjectName, Kind: "project", Action: ResultCreated, DryRun: true,
