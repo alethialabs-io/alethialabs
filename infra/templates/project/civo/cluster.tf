@@ -16,7 +16,14 @@
 #     reads a fresh one from the Civo API at configure time (packages/core/cloud/civo_provider.go).
 
 locals {
-  cluster_name = "${var.project_name}-${var.environment}"
+  # "<project>-<environment>": the cluster, its network and firewall, the stem of every other name,
+  # and the `cluster` label on every node. A Kubernetes label value is at most 63 characters, so a
+  # longer name could not label its nodes. Such a name is cut to 55 characters, trailing separators
+  # dropped, and given "-" and the first 7 hex characters of the full name's sha256: at most 63,
+  # ending in a letter or digit as a label value must. A name that fits is used as it is, so no
+  # existing cluster is renamed.
+  cluster_name_full = "${var.project_name}-${var.environment}"
+  cluster_name      = length(local.cluster_name_full) <= 63 ? local.cluster_name_full : format("%s-%s", replace(substr(local.cluster_name_full, 0, 55), "/[-._]+$/", ""), substr(sha256(local.cluster_name_full), 0, 7))
 
   # Platform base labels. `cluster` is the label a teardown sweep scopes on, so classification
   # labels are merged in UNDER it (base on the merge RHS) and can never shadow it.

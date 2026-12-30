@@ -25,7 +25,7 @@ resource "aws_elasticache_user" "valkey_user" {
   lifecycle {
     precondition {
       condition     = length(local.user_name) <= 40 && can(regex("^[a-z][a-z0-9-]*$", local.user_name)) && !strcontains(local.user_name, "--")
-      error_message = "The cache user id ${local.user_name} must be at most 40 characters of lower-case letters, digits and single hyphens, starting with a letter; it is ${length(local.user_name)}. Shorten or simplify the environment or product name."
+      error_message = "The cache user id ${local.user_name} must be at most 40 characters of lower-case letters, digits and single hyphens, starting with a letter; it is ${length(local.user_name)}. A longer id is shortened (modules/valkey/locals.tf), so check the environment and product name for other characters."
     }
   }
 }

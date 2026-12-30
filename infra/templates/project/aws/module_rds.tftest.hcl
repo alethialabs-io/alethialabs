@@ -512,7 +512,13 @@ run "an_empty_extra_password_and_unencrypted_storage_are_refused" {
   ]
 }
 
-run "a_cluster_identifier_over_63_characters_is_refused" {
+# The derived identifier fits 44 characters, with or without the Enhanced Monitoring role: the role
+# is "<identifier>-enhanced-monitoring" and IAM allows 64. A longer one is cut to 36, "-" and 7 hex
+# characters of the full identifier's sha256 (locals.tf). The AWS provider refused
+# such a role at plan, so no cluster has a longer identifier, and one that fits is never changed.
+# The digests are literals computed outside tofu.
+
+run "a_44_character_identifier_is_unchanged" {
   command = plan
 
   module {
@@ -522,7 +528,110 @@ run "a_cluster_identifier_over_63_characters_is_refused" {
   variables {
     aws_region       = "us-east-1"
     environment      = "production"
-    project_name     = "a-project-name-long-enough-to-push-the-identifier-past-the-limit"
+    project_name     = "a-project-name-twenty-fiv"
+    aws_account_id   = "270587882865"
+    rds_vpc_id       = "vpc-0123456789abcdef0"
+    rds_subnets      = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_logs_exports = ["postgresql"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = ""
+    }
+  }
+
+  assert {
+    condition     = module.aurora_serverless_v2.cluster_identifier == "rds-ue1-production-a-project-name-twenty-fiv"
+    error_message = "A 44-character identifier must be used as it is. Got ${module.aurora_serverless_v2.cluster_identifier}."
+  }
+}
+
+run "a_45_character_identifier_is_shortened" {
+  command = plan
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region       = "us-east-1"
+    environment      = "production"
+    project_name     = "a-project-name-twenty-five"
+    aws_account_id   = "270587882865"
+    rds_vpc_id       = "vpc-0123456789abcdef0"
+    rds_subnets      = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_logs_exports = ["postgresql"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = ""
+    }
+  }
+
+  assert {
+    condition     = module.aurora_serverless_v2.cluster_identifier == "rds-ue1-production-a-project-name-tw-2ace1ee"
+    error_message = "A 45-character identifier is cut to 36 and given a 7-character digest. Got ${module.aurora_serverless_v2.cluster_identifier}."
+  }
+
+  assert {
+    condition     = aws_secretsmanager_secret.dbsecret.name == "rds-ue1-production-a-project-name-twenty-five"
+    error_message = "The credential secrets keep the full stem; only the identifier is shortened."
+  }
+}
+
+run "the_identifier_does_not_depend_on_the_monitoring_role" {
+  command = plan
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region                  = "us-east-1"
+    environment                 = "production"
+    project_name                = "a-project-name-twenty-five"
+    rds_monitoring_role_enabled = false
+    aws_account_id              = "270587882865"
+    rds_vpc_id                  = "vpc-0123456789abcdef0"
+    rds_subnets                 = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    rds_logs_exports            = ["postgresql"]
+    rds_config = {
+      engine         = "aurora-postgresql"
+      engine_version = "16.8"
+      engine_mode    = "provisioned"
+      cluster_family = "aurora-postgresql16"
+      cluster_size   = 1
+      db_port        = 5432
+      db_name        = ""
+    }
+  }
+
+  assert {
+    condition     = module.aurora_serverless_v2.cluster_identifier == "rds-ue1-production-a-project-name-tw-2ace1ee"
+    error_message = "With the Enhanced Monitoring role off, the identifier must be the same as with it on (a_45_character_identifier_is_shortened): switching the role must never replace the cluster. Got ${module.aurora_serverless_v2.cluster_identifier}."
+  }
+}
+
+run "a_caller_cluster_name_over_the_limit_is_refused" {
+  command = plan
+
+  module {
+    source = "./modules/rds"
+  }
+
+  variables {
+    aws_region       = "us-east-1"
+    environment      = "production"
+    project_name     = "alethia-nl"
+    rds_cluster_name = "a-caller-chosen-cluster-name-of-45-characters"
     aws_account_id   = "270587882865"
     rds_vpc_id       = "vpc-0123456789abcdef0"
     rds_subnets      = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
