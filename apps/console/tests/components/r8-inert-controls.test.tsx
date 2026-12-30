@@ -8,10 +8,8 @@
 //    instance with no OAuth app for the provider, where `linkSocial` can only reject — and the
 //    rejection was written into state that the no-accounts branch never rendered.
 //  - Transfer on `~/settings/general`: a live button whose only effect was a "coming soon" toast.
-//  - Design with the agent on `~/new`: once clicked it spun forever, even after the agent closed.
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -63,10 +61,6 @@ vi.mock("@/components/org/upgrade-sheet-provider", () => ({
 
 const { RepositorySelector } = await import("@/components/repository-selector");
 const { renderOrgGeneral } = await import("../support/general-settings");
-const { CreateProjectForm } = await import(
-	"@/components/create-project/create-project-form"
-);
-const { useElenchStore } = await import("@/lib/stores/use-elench-store");
 const { GIT_PROVIDER_NOT_ENABLED, gitProviderAvailability } = await import(
 	"@/lib/connectors/git-providers"
 );
@@ -75,7 +69,6 @@ const NONE = { github: false, gitlab: false, bitbucket: false };
 
 beforeEach(() => {
 	linkSocial.mockReset();
-	useElenchStore.setState({ open: false, seedPrompt: null });
 });
 
 describe("gitProviderAvailability", () => {
@@ -149,21 +142,3 @@ describe("OrgGeneral — Transfer", () => {
 	});
 });
 
-describe("CreateProjectForm — Design with the agent", () => {
-	it("comes back once the agent surface closes", async () => {
-		const user = userEvent.setup();
-		render(
-			<QueryClientProvider client={new QueryClient()}>
-				<CreateProjectForm orgSlug="acme" canCollaborate />
-			</QueryClientProvider>,
-		);
-		await user.type(screen.getByRole("textbox"), "An EKS cluster");
-		const launch = screen.getByRole("button", { name: "Design with the agent" });
-		await user.click(launch);
-		expect(useElenchStore.getState().open).toBe(true);
-		expect(launch).toBeDisabled();
-
-		act(() => useElenchStore.getState().close());
-		await waitFor(() => expect(launch).toBeEnabled());
-	});
-});

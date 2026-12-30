@@ -115,12 +115,12 @@ test.describe("Projects — create validation", () => {
 	test("the import bridge says so when the scan it was handed does not exist", async ({
 		owner,
 	}) => {
-		// `?scan=<jobId>` opens the screen on "Import a repository", following that scan. A
+		// `?scan=<jobId>` opens the screen on the Repository tile, following that scan. A
 		// well-formed id that names no job resolves NOT_FOUND, and the screen has to say that rather
 		// than sit on a spinner — a stale bookmark and a scan still running must not look alike —
 		// and Create stays disabled with its reason.
 		await owner.page.goto(`/${owner.orgSlug}/~/new?scan=${randomUUID()}`);
-		await expect(owner.page.getByRole("radio", { name: "Import a repository", exact: true })).toBeChecked({
+		await expect(owner.page.getByRole("radio", { name: "Repository", exact: true })).toBeChecked({
 			timeout: 45_000,
 		});
 		await expect(owner.page.getByText(/scan was not found/i)).toBeVisible({ timeout: 15_000 });
@@ -145,15 +145,14 @@ test.describe("Projects — the member is refused a create", () => {
 		const denied = `e2e-rbac-member-${stamp}`;
 		const allowed = `e2e-rbac-owner-${stamp}`;
 
+		// The route asks before the form paints (lib/projects/create-gate.ts): a viewer is told who can
+		// create one, and is never handed a form to fill in for a refusal.
 		await member.page.goto(`/${member.orgSlug}/~/new?scratch=blank`);
-		const memberName = member.page.getByLabel(/project name/i);
-		await expect(memberName).toBeVisible({ timeout: 60_000 });
-		await memberName.fill(denied);
-		await member.page.getByRole("button", { name: /create project/i }).click();
-		// A generous window: passing this by being slow would be indistinguishable from passing by
-		// being refused, so wait long enough that a successful create would certainly have landed.
-		await member.page.waitForTimeout(8_000);
-		await expect(member.page).toHaveURL(/\/~\/new/);
+		await expect(member.page.getByText(/^You can't create projects (in |here)/)).toBeVisible({ timeout: 60_000 });
+		await expect(member.page.getByText(/Your role can open projects but not create them\./)).toBeVisible();
+		await expect(member.page.getByLabel(/project name/i)).toHaveCount(0);
+		await expect(member.page.getByRole("button", { name: /create project/i })).toHaveCount(0);
+		await expect(member.page.getByRole("link", { name: "Back to projects" })).toBeVisible();
 
 		await team.page.goto(`/${team.orgSlug}/~/new?scratch=blank`);
 		const ownerName = team.page.getByLabel(/project name/i);

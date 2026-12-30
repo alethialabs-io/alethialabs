@@ -62,9 +62,7 @@ test.describe("Hero happy-path", () => {
 		//    create. Blank needs no cloud identity (an empty project, cloud chosen later on the
 		//    canvas) — which keeps this step hermetic and lands us on the design canvas.
 		await page.goto(`/${orgSlug}/~/new`);
-		await expect(
-			page.getByRole("heading", { name: /deploy the future/i }),
-		).toBeVisible();
+		await expect(page.getByRole("radio", { name: "Repository", exact: true })).toBeVisible();
 		await page
 			.locator("label")
 			.filter({ has: page.getByRole("radio", { name: "Blank", exact: true }) })

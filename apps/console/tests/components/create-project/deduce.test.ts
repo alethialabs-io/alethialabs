@@ -73,6 +73,16 @@ describe("pickAccount", () => {
 		expect(pickAccount("hetzner", ACCOUNTS)).toBe("h1");
 		expect(pickAccount("aws", ACCOUNTS)).toBe("");
 	});
+
+	it("starts on a verified account, never on one missing permissions while a verified one is there", () => {
+		const missing: AccountOption = {
+			...option({ identityId: "a2", provider: "aws", name: "staging", usable: true }),
+			status: "degraded",
+		};
+		const verified = option({ identityId: "a3", provider: "aws", name: "production", usable: true });
+		expect(pickAccount("aws", [missing, verified])).toBe("a3");
+		expect(pickAccount("aws", [missing])).toBe("a2");
+	});
 });
 
 describe("deduceProvider", () => {
@@ -95,6 +105,17 @@ describe("deduceProvider", () => {
 			}),
 		).toEqual({ provider: "azure", reason: "projects" });
 		expect(deduceProvider({ ...base, scanProvider: null })).toEqual({ provider: "aws", reason: "default" });
+	});
+
+	it("starts on the cloud of the first verified account, ahead of one missing permissions", () => {
+		const missing: AccountOption = {
+			...option({ identityId: "a2", provider: "aws", name: "staging", usable: true }),
+			status: "degraded",
+		};
+		const verified = option({ identityId: "g1", provider: "gcp", name: "gcp", usable: true });
+		expect(
+			deduceProvider({ offered: [...OFFERED], scanProvider: null, accounts: [missing, verified], projects: [] }),
+		).toEqual({ provider: "gcp", reason: "account" });
 	});
 
 	it("never deduces a cloud that is not offered", () => {

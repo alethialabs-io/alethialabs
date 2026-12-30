@@ -552,6 +552,7 @@ function CanvasInner({
 					onAttachChart={byoHelmEnabled ? () => setByoDialogOpen(true) : undefined}
 					onAttachIac={byoIacEnabled ? () => setIacDialogOpen(true) : undefined}
 					noticeRegion={noticeRegion}
+					projectName={projectName ?? null}
 				/>
 			)}
 

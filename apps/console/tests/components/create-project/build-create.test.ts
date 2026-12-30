@@ -30,6 +30,7 @@ function values(source: CreateProjectOutput["source"], identityId = ACCOUNT): Cr
 		identityId,
 		region: "nbg1",
 		repos: [],
+		attemptId: "0f8fad5b-d9cb-469f-a165-70867728950e",
 	};
 }
 
@@ -74,7 +75,7 @@ describe("buildCreate", () => {
 		expect(plan.input.project.cloud_identity_id).toBe(ACCOUNT);
 		expect(plan.input.project.environments).toEqual(PRODUCTION_ONLY);
 		expect(plan.input.cluster.instance_types).toEqual([]);
-		expect(plan.attach).toEqual({ scanJobIds: [JOB, JOB_WEB], identityId: ACCOUNT, region: "nbg1" });
+		expect(plan.attach).toEqual({ scanJobIds: [JOB, JOB_WEB] });
 		// What the canvas opens with if the attach fails; a proposal seed replaces it once attached.
 		expect(plan.seed).toEqual({ kind: "blank" });
 	});
@@ -82,7 +83,7 @@ describe("buildCreate", () => {
 	it("an import with no account is still created, unplaced: the proposal is attached unpriced", () => {
 		const plan = buildCreate({ ...values("import", ""), repos: [{ repoUrl: "", ref: "", scanJobId: JOB }] });
 		expect(plan.input.project.cloud_identity_id).toBeNull();
-		expect(plan.attach).toEqual({ scanJobIds: [JOB], identityId: null, region: "nbg1" });
+		expect(plan.attach).toEqual({ scanJobIds: [JOB] });
 	});
 
 	it("attaches nothing for any other starting point", () => {

@@ -38,6 +38,7 @@ import {
 	type SeedParam,
 } from "./empty/seed";
 import { SeedNotice } from "./empty/seed-notice";
+import { type Landing, LandNotice } from "./proposal/land-notice";
 import { ProposalNotice } from "./proposal/proposal-notice";
 import { useProjectProposal } from "./proposal/use-project-proposal";
 
@@ -85,6 +86,8 @@ interface BoardGuideProps {
 	 * Absent (or not mounted yet), the sentence places itself.
 	 */
 	noticeRegion?: HTMLElement | null;
+	/** The project's name, for the notice a project just created lands with; null when not known. */
+	projectName?: string | null;
 }
 
 /**
@@ -116,6 +119,7 @@ export function BoardGuide({
 	onAttachChart,
 	onAttachIac,
 	noticeRegion,
+	projectName = null,
 }: BoardGuideProps) {
 	const board = useBoard();
 	const env = useEnvironmentStatus();
@@ -131,6 +135,11 @@ export function BoardGuide({
 	const appliedSeedKeys = useStore(board.document, (s) => s.appliedSeedKeys);
 	// The template picked on the guide in this session. A seeded one is read from the draft instead.
 	const [picked, setPicked] = useState<AppliedTemplate | null>(null);
+	// How a project the create screen just made landed here, said once at the top until dismissed.
+	// Taken from the seed DURING render (React's "storing information from previous renders"), before
+	// the effect below strips the seed from the URL; `landedFrom` makes it once per seed.
+	const [landing, setLanding] = useState<Landing | null>(null);
+	const [landedFrom, setLandedFrom] = useState<string | null>(null);
 
 	const empty = boardIsEmpty(designNodes, others);
 	const showGuide = empty && !governed && proposal?.state !== "scanning";
@@ -161,6 +170,17 @@ export function BoardGuide({
 		if (offered === undefined) return null;
 		return readSeedParam({ get: (name) => (name === CANVAS_SEED_PARAM ? wire : null) }, offered);
 	}, [wire, offered]);
+	if (seedParam?.status === "ready" && seedParam.wire !== landedFrom) {
+		const { seed } = seedParam;
+		if (seed.kind === "proposal" || seed.kind === "attach") {
+			setLandedFrom(seedParam.wire);
+			setLanding(
+				seed.kind === "proposal"
+					? { kind: "ok", proposalId: seed.proposalId }
+					: { kind: "partial", scanJobIds: seed.scanJobIds },
+			);
+		}
+	}
 
 	/** Take `?seed=` out of the URL, leaving every other param as it is. */
 	const removeSeedParam = useCallback(() => {
@@ -190,6 +210,12 @@ export function BoardGuide({
 		// A proposal is not applied to the draft: it is read from the server and drawn beside the
 		// design (GIT-A3), so the seed has done its job once the board is open. Nothing is recorded.
 		if (seed.kind === "proposal") {
+			removeSeedParam();
+			return;
+		}
+		// The project was made without its proposal: nothing is applied; the notice offers the attach,
+		// once the server confirms the project is one this person has just created.
+		if (seed.kind === "attach") {
 			removeSeedParam();
 			return;
 		}
@@ -272,8 +298,14 @@ export function BoardGuide({
 		}
 	}
 
+	const landNotice =
+		landing !== null && projectName !== null ? (
+			<LandNotice projectId={projectId} projectName={projectName} landing={landing} onDismiss={() => setLanding(null)} />
+		) : null;
+
 	return (
 		<>
+			{landNotice !== null && (noticeRegion ? createPortal(landNotice, noticeRegion) : landNotice)}
 			{noticeRegion ? createPortal(<ProposalNotice projectId={projectId} />, noticeRegion) : <ProposalNotice projectId={projectId} />}
 			{sentence !== null &&
 				(noticeRegion ? (
