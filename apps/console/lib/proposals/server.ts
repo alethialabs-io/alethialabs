@@ -17,6 +17,7 @@
 // accepted change to its draft. Nothing here writes a component table.
 
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { authorize, authorizeRead, currentActor } from "@/lib/authz/guard";
@@ -34,9 +35,13 @@ import { digestFiles, locateSignal, verifyEvidence } from "@/lib/scanner/evidenc
 import { inferStack } from "@/lib/scanner/infer";
 import { mayUseOthersScans } from "./scan-access";
 import type { ScanProposal } from "@/lib/scanner/schema";
+import type { DescribedInference } from "@/lib/scanner/describe";
 import { mergeScansToFormData } from "@/lib/scanner/to-project";
+import { designSaveSchema } from "@/lib/validations/project-form.schema";
 import type { DesignProposalInference, DesignProposalSource } from "@/types/jsonb.types";
 import {
+	type AttachDescribedProposalInput,
+	attachDescribedProposalSchema,
 	type AttachScanProposalInput,
 	type AttachScanProposalResult,
 	attachScanProposalSchema,
@@ -558,6 +563,97 @@ async function placeAttached(
 		region: target.region,
 	});
 	return res.ok ? "placed" : "not_placed";
+}
+
+/** A described proposal as stored, and whether the board's design validator accepted it. */
+export interface StoredDescribedProposal {
+	proposalId: string;
+	changeset: ProposalChangeset;
+	checked: boolean;
+}
+
+/**
+ * Stores what a description proposes (Describe it, create-project SPEC §3) as a `ready` proposal of
+ * origin `agent`, made for the caller and attached to nothing: the same changeset the scan path
+ * materialises (`materialiseChangeset`, placed on the caller's first usable account like a scan's),
+ * with no scans and no sources, and the description's words as each change's reason. Before it is
+ * stored the proposed project is put through the board's design validator (`designSaveSchema`, what
+ * `validate_design` runs), so `checked` says what the screen may claim. The caller has authorized
+ * `create` on projects and metered the model call; nothing here calls a model.
+ */
+export async function storeDescribedProposal(
+	actor: Pick<Actor, "orgId" | "userId">,
+	described: DescribedInference,
+	usage: { model: string; inputTokens?: number; outputTokens?: number; cachedInputTokens?: number },
+): Promise<StoredDescribedProposal> {
+	const placement = await defaultPlacement();
+	const proposalId = randomUUID();
+	const changeset = materialiseChangeset({
+		proposalId,
+		revision: 1,
+		baseDesignRevision: null,
+		inferences: [described.inference],
+		sources: [],
+		evidence: described.evidence,
+		placement,
+		shapeProvider: shapeProvider(),
+		prices: await pricesFor(placement),
+	});
+	const provider = placement?.provider ?? shapeProvider();
+	const design = mergeScansToFormData([{ stack: described.inference.stack, repoUrl: "" }], {
+		identityId: placement?.identity_id ?? "unplaced",
+		provider,
+		region: placement?.region,
+	});
+	const checked = designSaveSchema.safeParse(design).success;
+	await withActorScope(actor, (tx) =>
+		insertProposal(tx, {
+			id: proposalId,
+			org_id: actor.orgId,
+			origin: "agent",
+			status: "ready",
+			scan_job_ids: [],
+			sources: [],
+			inferred_stacks: [described.inference],
+			evidence: described.evidence,
+			changeset,
+			revision: changeset.revision,
+			model: usage.model,
+			input_tokens: usage.inputTokens ?? null,
+			output_tokens: usage.outputTokens ?? null,
+			cached_input_tokens: usage.cachedInputTokens ?? null,
+			created_by: actor.userId,
+		}),
+	);
+	return { proposalId, changeset, checked };
+}
+
+/**
+ * Attaches a described proposal to the project the caller just created (contract
+ * `AttachDescribedProposal`), under the same bar as {@link attachScanProposal}: `edit` on the project.
+ * Only the caller's own, unattached, open proposal of origin `agent` in their organization is
+ * attached; anything else answers `not_found`, as if it did not exist. Placed where the person chose
+ * ({@link placeAttached}), and the answer says whether it is there.
+ */
+export async function attachDescribedProposal(raw: AttachDescribedProposalInput): Promise<AttachScanProposalResult> {
+	const input = attachDescribedProposalSchema.parse(raw);
+	await authorizeRead("edit", { type: "project", id: input.project_id });
+	const actor = await currentActor();
+	const attached = await withActorScope(actor, async (tx) => {
+		await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
+		const row = await findProposal(tx, input.proposal_id);
+		const own =
+			row !== null &&
+			row.origin === "agent" &&
+			row.org_id === actor.orgId &&
+			row.created_by === actor.userId &&
+			row.project_id === null &&
+			row.status !== "closed";
+		return own ? attachProposalToProject(tx, row.id, input.project_id) : null;
+	});
+	if (!attached) return { ok: false, reason: "not_found" };
+	const placement = await placeAttached(attached, { cloud_identity_id: input.identity_id, region: input.region });
+	return { ok: true, proposal_id: attached.id, placement };
 }
 
 /**

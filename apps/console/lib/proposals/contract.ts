@@ -465,6 +465,22 @@ export type ProjectLanding =
 	| { state: "not_new" };
 
 /**
+ * Attaches a described proposal (Describe it, origin `agent`) to a project the caller has just
+ * created, by the proposal's id: only the caller's own, unattached, open proposal of that origin. A
+ * scan proposal is attached by its scans ({@link attachScanProposalSchema}), never by id, so this
+ * cannot reach around the scan path's own checks. `identity_id` and `region` are where to place it.
+ */
+export const attachDescribedProposalSchema = z.object({
+	project_id: z.uuid(),
+	proposal_id: z.uuid(),
+	identity_id: z.uuid().nullable(),
+	region: z.string().min(1),
+});
+
+/** See {@link attachDescribedProposalSchema}. */
+export type AttachDescribedProposalInput = z.infer<typeof attachDescribedProposalSchema>;
+
+/**
  * What a proposal would cost on one cloud account and region, asked WITHOUT placing it there: the
  * create screen prices every account it offers, and only the one chosen is ever placed.
  */
