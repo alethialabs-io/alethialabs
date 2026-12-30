@@ -40,6 +40,23 @@
 		"allProjects": "All projects"
 	},
 	"create": {
+		"fromAgent": {
+			"toggle": "Do this from your agent",
+			"intro": "The same create, from your agent. Built from what this form holds now.",
+			"gap": {
+				"name": "Name the project, and this shows the same create for your agent.",
+				"region": "Pick a region, and this shows the same create for your agent.",
+				"draft": "This shows the same create for your agent once the form has loaded.",
+				"attach": "A Helm chart or an OpenTofu module is attached on Architecture after the project is made, so there is no create to hand to an agent here.",
+				"account": "Pick a cloud account for the template, and this shows the same create for your agent.",
+				"repository": "Import a repository, and this shows the same create for your agent."
+			},
+			"ask": "Ask your agent (Alethia MCP server)",
+			"call": "The MCP call it makes",
+			"copyAll": "Copy all",
+			"copyLabel": "Copy: {what}",
+			"noTerminal": "The terminal cannot make this same create yet. Use your agent, or this page."
+		},
 		"tiles": {
 			"repo": {
 				"title": "Repository",

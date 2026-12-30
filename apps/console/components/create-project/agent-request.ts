@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// "Do this from your agent" (create-project SPEC §3, the disclosure): the create this form holds, said
+// as the sentence to give an agent and the MCP call it becomes. One pure function builds both from
+// the form's values, and a unit test parses the call with the tool's own input schema, so the
+// disclosure cannot show a call the tool refuses.
+//
+// Copied text is runnable: the form's own idempotency key and the scans it already ran, never a
+// placeholder. There is no terminal line yet: `alethia project create` has no template and no
+// `--from-scan`, and its stage defaults to development where this page makes production, so a line
+// would make a different project. It is added when the CLI makes the same create (its own pull
+// request).
+
+import type { CreateProjectOutput } from "./create-project.wizard";
+
+/** The `create_project` arguments the MCP block shows. */
+export interface AgentCreateArgs {
+	name: string;
+	region: string;
+	cloud_account?: string;
+	template?: "standard" | "ai" | "custom";
+	from_scans?: string[];
+	idempotency_key: string;
+}
+
+/** The create, two ways. */
+export interface AgentRequest {
+	readonly sentence: string;
+	readonly mcp: AgentCreateArgs;
+}
+
+/** What the sentence names: the account and the repositories, in words. */
+export interface AgentRequestWords {
+	/** The chosen account's name, or null without one. */
+	readonly account: string | null;
+	/** `owner/name` of each repository added, in order. */
+	readonly repos: readonly string[];
+}
+
+/** Why the form cannot say a create to an agent yet: what the panel tells the person instead. */
+export type AgentGap = "name" | "region" | "draft" | "attach" | "account" | "repository";
+
+/** What the form still lacks before it can say a create to an agent, or null when it can say one. */
+export function agentGap(values: CreateProjectOutput): AgentGap | null {
+	if (values.name.trim() === "") return "name";
+	if (values.region === "") return "region";
+	if (values.attemptId === "") return "draft";
+	// The bring-your-own starts attach a chart or module on Architecture: nothing to say to an agent here.
+	if (values.source === "byo-helm" || values.source === "byo-iac") return "attach";
+	const template = values.source === "standard" || values.source === "ai" || values.source === "custom";
+	if (template && values.identityId === "") return "account";
+	if (values.source === "import" && values.repos.length === 0) return "repository";
+	return null;
+}
+
+/** The create the form holds, as an agent request and its MCP arguments; null while {@link agentGap} names a gap. */
+export function toAgentRequest(values: CreateProjectOutput, words: AgentRequestWords): AgentRequest | null {
+	if (agentGap(values) !== null) return null;
+	const name = values.name.trim();
+	const account = values.identityId === "" ? undefined : values.identityId;
+	const template = values.source === "standard" || values.source === "ai" || values.source === "custom" ? values.source : undefined;
+	const scans = values.source === "import" ? values.repos.map((r) => r.scanJobId) : undefined;
+
+	const mcp: AgentCreateArgs = {
+		name,
+		region: values.region,
+		...(account ? { cloud_account: account } : {}),
+		...(template ? { template } : {}),
+		...(scans ? { from_scans: scans } : {}),
+		idempotency_key: values.attemptId,
+	};
+	const from = words.repos.length > 0 ? ` from ${words.repos.join(" and ")}` : "";
+	const where = words.account ? ` on ${words.account} in ${values.region}` : ` in ${values.region}`;
+	const kind = template ? ` from the ${template} template` : "";
+	const sentence = `Create the Alethia project ${name}${from}${kind}${where}.`;
+
+	return { sentence, mcp };
+}
+
+/** The MCP block's text: the call, as an agent would make it. */
+export function mcpCallText(args: AgentCreateArgs): string {
+	return `create_project(${JSON.stringify(args, null, 2)})`;
+}
