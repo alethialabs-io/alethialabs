@@ -264,6 +264,16 @@ describe("external tool contract — the declared tools", () => {
 		);
 	});
 
+	it("marks a write destructive unless it only adds", () => {
+		// The protocol: `destructiveHint: false` means "the tool performs only additive updates". A tool
+		// that replaces or removes a design's content, a staged change or an open pull request's file is
+		// not one, though none of them reaches the cloud.
+		const additive = coreTools()
+			.filter((tool) => tool.kind !== "read" && !tool.annotations.destructiveHint)
+			.map((tool) => tool.name);
+		expect(additive).toEqual(["create_project", "create_environment", "scan_repo", "plan", "send_feedback"]);
+	});
+
 	it("requires an idempotency key on every write that creates something", () => {
 		const keyed = coreTools()
 			.filter((tool) => "idempotency_key" in tool.inputSchema.shape)
@@ -290,7 +300,7 @@ describe("external tool contract — the declared tools", () => {
 		expect("idempotency_key" in EXTERNAL_TOOLS.open_change_pull_request.inputSchema.shape).toBe(false);
 		expect(EXTERNAL_TOOLS.open_change_pull_request.annotations).toEqual({
 			readOnlyHint: false,
-			destructiveHint: false,
+			destructiveHint: true,
 			idempotentHint: true,
 			openWorldHint: true,
 		});

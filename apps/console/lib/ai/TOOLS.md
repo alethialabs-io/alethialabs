@@ -130,13 +130,13 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `get_usage` | read | read | usage | T/F/T/F | `get_org_usage`, `get_ai_usage`, `get_billing_summary` |
 | `search_docs` | read | read | docs | T/F/T/F | `search_docs` |
 | `validate_design` | read | read | design | T/F/T/F | — |
-| `apply_design_patch` | design | write | design | F/F/T/F | — |
+| `apply_design_patch` | design | write | design | F/T/T/F | — |
 | `create_project` | design | write | design | F/F/T/F | — |
 | `create_environment` | design | write | design | F/F/T/F | — |
-| `open_change_pull_request` | design | write | design | F/F/T/T | — |
+| `open_change_pull_request` | design | write | design | F/T/T/T | — |
 | `read_proposal` | read | read | design | T/F/T/F | — |
-| `decide_proposal_change` | design | write | design | F/F/F/F | — |
-| `place_proposal` | design | write | design | F/F/F/F | — |
+| `decide_proposal_change` | design | write | design | F/T/F/F | — |
+| `place_proposal` | design | write | design | F/T/F/F | — |
 | `scan_repo` | plan | write | scan | F/F/T/T | — |
 | `plan` | plan | write | operations | F/F/T/T | — |
 | `request_apply` | apply | write | operations | F/T/T/T | — |
