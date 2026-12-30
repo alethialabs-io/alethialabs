@@ -50,9 +50,8 @@ const PARKED = z
 	.parse(JSON.parse(readFileSync(join(REPO_ROOT, "docs/beta/parked-clouds.json"), "utf8")))
 	.parked.map((entry) => entry.cloud);
 
-/** A docs page's frontmatter `description`, and the first paragraph of its body. */
-function docsPage(rel: string): { description: string; lead: string } {
-	const source = readFileSync(join(REPO_ROOT, "apps/docs/content/docs", rel), "utf8");
+/** A docs page's frontmatter `description`, and the first paragraph of its body, from its source. */
+function docsPage(source: string): { description: string; lead: string } {
 	const [, frontmatter = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source) ?? [];
 	const description = /^description:\s*(.+)$/m.exec(frontmatter)?.[1] ?? "";
 	const lead = body.trim().split(/\n\s*\n/)[0] ?? "";
@@ -87,8 +86,10 @@ function cloudDrift(text: string): string[] {
 const TEXTS = {
 	"docs llms.txt summary": SUMMARY,
 	"server.json description": REGISTRY_LISTING.description,
-	"docs Get started description": docsPage("get-started/index.mdx").description,
-	"docs home first paragraph": docsPage("index.mdx").lead,
+	"docs Get started description": docsPage(
+		readFileSync(join(REPO_ROOT, "apps/docs/content/docs/get-started/index.mdx"), "utf8"),
+	).description,
+	"docs home first paragraph": docsPage(readFileSync(join(REPO_ROOT, "apps/docs/content/docs/index.mdx"), "utf8")).lead,
 };
 
 describe("agent-facing text outside the console matches the code", () => {

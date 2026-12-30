@@ -10,12 +10,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { ABUSE_LIMIT_KEYS, ABUSE_LIMITS } from "@/lib/abuse/limits";
 
 const DOCS = join(__dirname, "../../../../../docs");
 
 /**
- * The docs module, loaded at run time from its path (see llms-facts.test.ts for why not a static
- * import). It is pure; each export is checked to be a function before it is called.
+ * The docs module, loaded at run time rather than by a static import, which would put an apps/docs
+ * file in the console's type-check (see llms-facts.test.ts). It is pure; each export is checked to
+ * be a function before it is called.
  */
 const loaded: unknown = await import(/* @vite-ignore */ join(DOCS, "lib/llm-markdown.ts"));
 
@@ -59,7 +61,11 @@ describe("docs Markdown for agents", () => {
 		expect(out).not.toContain("abuseLimits.limits.map");
 		expect(out).toContain("| Surface | What is counted | Ceiling | Window | Counted for | Applies to | When you reach it |");
 		expect(out).toContain("| Ceiling | Environment variable | Default |");
-		for (const limit of LIMITS) expect(out).toContain(`\`${limit.env}\``);
+		// Every ceiling the console enforces is in the Markdown, with its override variable and its text.
+		for (const key of ABUSE_LIMIT_KEYS) {
+			expect(out).toContain(`\`${ABUSE_LIMITS[key].env}\``);
+			expect(out).toContain(ABUSE_LIMITS[key].whenReached);
+		}
 	});
 
 	it("leaves a table that does not map over the limits as it is", () => {
