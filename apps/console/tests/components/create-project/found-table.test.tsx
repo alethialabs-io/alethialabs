@@ -122,6 +122,8 @@ describe("FoundTable", () => {
 		const db = within(table).getByRole("row", { name: /checkout-db/ });
 		expect(within(db).getByText("src/db/client.ts:8 · DATABASE_URL")).toBeInTheDocument();
 		expect(within(db).getByText(/\$71/)).toBeInTheDocument();
+		// "/mo" is said once, on the total: a row's cell is the amount alone, under "Per month".
+		expect(within(db).queryByText(/\/mo/)).toBeNull();
 		expect(within(table).getByRole("row", { name: /api/ })).toHaveTextContent("in cluster");
 		expect(within(table).getByRole("row", { name: /^Network/ })).toHaveTextContent("default · not in the code");
 		const total = within(table).getByRole("row", { name: /Total/ });
