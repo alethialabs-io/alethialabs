@@ -101,7 +101,7 @@ test.describe("Hero happy-path", () => {
 		// 8. Land on the evidence surface — the org's "keep proving it" roll-up. Creating a
 		//    project ALWAYS seeds its environment matrix (four rows from
 		//    DEFAULT_ENVIRONMENT_MATRIX — production/staging/dev/preview, declared in
-		//    components/design-project/placement-selector.tsx and fanned out by
+		//    lib/projects/environment-catalog.ts and fanned out by
 		//    insertProjectWithDefaultFabric in lib/queries/projects.ts; two on the legacy path),
 		//    so by now the org has environments and the page renders the posture table. They are
 		//    DRAFT and unverified, which is the honest state for a run that stops before a deploy.

@@ -1,16 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The environments a new project can be created with (#844), as data: the placement selector draws
-// them, and the create builders (the Create project page and MCP's create_project) read the default
-// matrix. A plain module, so a server module can read it without importing the selector's client code.
+// The environments a new project is created with by default (#844), as data: the create builders
+// (the Create project page, MCP's create_project and the CLI's shorthand) read the default matrix.
 
 import type { EnvironmentLifecycle, EnvironmentStage, PlacementMode } from "@/lib/db/schema";
 import type { EnvironmentSpec } from "@/lib/queries/projects";
 
-/** A row in the onboarding environment catalog — the default fan-out the selector starts from. */
-export interface EnvironmentTemplate {
-	/** Also the key of its label and one-line intent, `design.placement.environment.<name>`. */
+/** A row in the environment catalog — one environment of the default fan-out. */
+interface EnvironmentTemplate {
 	name: "production" | "staging" | "dev" | "preview";
 	stage: EnvironmentStage;
 	placement_mode: PlacementMode;
@@ -21,7 +19,7 @@ export interface EnvironmentTemplate {
 }
 
 /** The four environments the front door seeds by default (the #844 matrix). Order is display order. */
-export const ENVIRONMENT_CATALOG: EnvironmentTemplate[] = [
+const ENVIRONMENT_CATALOG: EnvironmentTemplate[] = [
 	{
 		name: "production",
 		stage: "production",
@@ -48,7 +46,7 @@ export const ENVIRONMENT_CATALOG: EnvironmentTemplate[] = [
 	},
 ];
 
-/** The default environment matrix — the initial value the host form seeds the selector with. */
+/** The default environment matrix a new project is created with. */
 export const DEFAULT_ENVIRONMENT_MATRIX: EnvironmentSpec[] =
 	ENVIRONMENT_CATALOG.map((t) => ({
 		name: t.name,
