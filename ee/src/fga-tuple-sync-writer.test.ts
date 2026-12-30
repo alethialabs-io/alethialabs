@@ -178,8 +178,8 @@ describe("what a reconcile leaves alone, and a concurrent write", () => {
 		const legacy: FgaTuple = { user: `user:${USER}`, relation: "project_plan", object: `org:${ORG}` };
 		const added = row({ effect: "deny", permission_key: "project:destroy" });
 		const store = fakeStore([legacy]);
-		// The binding read, then the subject's rows.
-		await writer(store, [[{ reason: null }], [added]]).syncScopedGrant(grantOf(added));
+		// The subject's rows: the sync's one read.
+		await writer(store, [[added]]).syncScopedGrant(grantOf(added));
 		expect(store.tuples.has(keyOf(legacy))).toBe(true);
 		for (const t of tuplesOf(added)) expect(store.tuples.has(keyOf(t))).toBe(true);
 	});
@@ -202,6 +202,62 @@ describe("what a reconcile leaves alone, and a concurrent write", () => {
 		};
 		await sync.removeScopedGrant(grantOf(revoked));
 		for (const t of [...tuplesOf(denyA), ...tuplesOf(denyB)]) expect(store.tuples.has(keyOf(t))).toBe(true);
+	});
+});
+
+describe("syncScopedGrant builds from the rows alone", () => {
+	it("writes nothing for a grant whose row is not there", async () => {
+		const ghost = row({ effect: "deny", permission_key: "project:destroy" });
+		const store = fakeStore([]);
+		await writer(store, [[]]).syncScopedGrant(grantOf(ghost));
+		expect(store.tuples.size).toBe(0);
+	});
+
+	it("writes nothing for a row the org-binding check refuses", async () => {
+		const unbound = row({ permission_key: "project:view", binding_reason: "foreign_role" });
+		const store = fakeStore([]);
+		await writer(store, [[unbound]]).syncScopedGrant(grantOf(unbound));
+		expect(store.tuples.size).toBe(0);
+	});
+});
+
+describe("sweepOrphanTuples", () => {
+	const live = row({ permission_key: "project:view" });
+	const gone = row({ permission_key: "project:deploy" });
+	const goneDeny = row({ effect: "deny", permission_key: "project:destroy" });
+	const structural: FgaTuple[] = [
+		{ user: `user:${USER}`, relation: "member", object: "team:33333333-3333-4333-8333-333333333333" },
+		{ user: `org:${ORG}`, relation: "parent", object: "project:22222222-2222-4222-8222-222222222222" },
+	];
+
+	it("a dry run counts the tuples no row produces, deletes nothing, and ignores membership and hierarchy", async () => {
+		const store = fakeStore([...tuplesOf(live), ...tuplesOf(gone), ...tuplesOf(goneDeny), ...structural]);
+		const result = await writer(store, [[live]]).sweepOrphanTuples({ dryRun: true, cap: 0 });
+		expect(result).toEqual({ candidates: tuplesOf(gone).length + tuplesOf(goneDeny).length, deleted: 0, capped: false });
+		expect(store.log).toEqual([]);
+	});
+
+	it("deletes the orphans, allows before denies, and keeps what a row produces", async () => {
+		const store = fakeStore([...tuplesOf(live), ...tuplesOf(gone), ...tuplesOf(goneDeny), ...structural]);
+		const result = await writer(store, [[live]]).sweepOrphanTuples({ dryRun: false, cap: 100 });
+		expect(result.deleted).toBe(tuplesOf(gone).length + tuplesOf(goneDeny).length);
+		for (const t of [...tuplesOf(live), ...structural]) expect(store.tuples.has(keyOf(t))).toBe(true);
+		expect(store.log.at(-1)).toBe(`-${keyOf(tuplesOf(goneDeny)[0])}`);
+	});
+
+	it("re-reads the rows before deleting: a grant written since the count keeps its tuples", async () => {
+		const store = fakeStore([...tuplesOf(gone)]);
+		// The row now exists (written after any earlier count): nothing is an orphan.
+		const result = await writer(store, [[gone]]).sweepOrphanTuples({ dryRun: false, cap: 100 });
+		expect(result).toEqual({ candidates: 0, deleted: 0, capped: false });
+		for (const t of tuplesOf(gone)) expect(store.tuples.has(keyOf(t))).toBe(true);
+	});
+
+	it("stops deleting at the cap, says so, and deletes an allow before its deny", async () => {
+		const store = fakeStore([...tuplesOf(gone), ...tuplesOf(goneDeny)]);
+		const result = await writer(store, [[]]).sweepOrphanTuples({ dryRun: false, cap: 1 });
+		expect(result).toEqual({ candidates: 2, deleted: 1, capped: true });
+		for (const t of tuplesOf(goneDeny)) expect(store.tuples.has(keyOf(t))).toBe(true);
 	});
 });
 

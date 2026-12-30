@@ -835,30 +835,25 @@ describe("revokeGrant", () => {
 	});
 
 	it("answers `propagating`, not `revoked`, when removing the grant's tuples fails, and still deletes the row", async () => {
-		vi.useFakeTimers();
-		try {
-			const { deleteSpy } = mockDb([
-				{
-					id: "g-1",
-					org_id: "org-1",
-					principal_type: "user",
-					principal_id: "u-5",
-					effect: "allow",
-					role_id: null,
-					permission_key: "project:deploy",
-					resource_type: "project",
-					resource_id: "p-1",
-				},
-			]);
-			removeScopedGrant.mockRejectedValueOnce(new Error("store down"));
-			expect(await revokeGrant({ id: G1 })).toEqual({ ok: true, data: { id: G1, state: "propagating" } });
-			expect(deleteSpy).toHaveBeenCalledTimes(1);
-			// The removal is retried in this process, and the retry is the same call.
-			await vi.advanceTimersByTimeAsync(5_000);
-			expect(removeScopedGrant).toHaveBeenCalledTimes(2);
-		} finally {
-			vi.useRealTimers();
-		}
+		const { deleteSpy } = mockDb([
+			{
+				id: "g-1",
+				org_id: "org-1",
+				principal_type: "user",
+				principal_id: "u-5",
+				effect: "allow",
+				role_id: null,
+				permission_key: "project:deploy",
+				resource_type: "project",
+				resource_id: "p-1",
+			},
+		]);
+		removeScopedGrant.mockRejectedValueOnce(new Error("store down"));
+		expect(await revokeGrant({ id: G1 })).toEqual({ ok: true, data: { id: G1, state: "propagating" } });
+		expect(deleteSpy).toHaveBeenCalledTimes(1);
+		// The request tries once; the retry is the tuple-repair row the delete recorded
+		// (lib/authz/tuple-repair.ts), not a timer in this process.
+		expect(removeScopedGrant).toHaveBeenCalledTimes(1);
 	});
 
 	it("normalizes a non-team principal to user and a non-deny effect to allow for the tuple removal", async () => {

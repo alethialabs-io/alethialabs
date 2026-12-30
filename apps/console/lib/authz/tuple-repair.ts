@@ -1,0 +1,150 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The durable tuple-repair queue's worker. Where OpenFGA decides (ee builds), a grant's tuples ARE its
+// access, so a committed write that leaves them wrong must be repaired even when the process that made
+// it stops first. Postgres records each repair in the same transaction as the write
+// (`authz_tuple_repair`, filled by the triggers in programmables.sql); this drains it.
+//
+// The write's own request makes the first attempt (lib/authz/grant-revoke.ts) and answers
+// `propagating` when it fails. The reconcile loop runs `drainTupleRepairs` every minute: it claims the
+// due rows (`FOR UPDATE SKIP LOCKED`, so two instances never take the same row), re-runs each grant's
+// reconcile and deletes the row once it succeeds. A reconcile that already succeeded changes nothing
+// when run again, so the queue does not track whether the first attempt did. A failed row waits
+// longer each time (`repairBackoffSeconds`), and a row still there after `REPAIR_ALERT_AGE_MINUTES`
+// raises one alert for its organization.
+//
+// With no ee/ loaded the tuple sync is a no-op: every row succeeds and is deleted on its first pass.
+
+import { sql } from "drizzle-orm";
+import { emitAlertEventSafe } from "@/lib/alerts/emit";
+import { grantScopeFromRow } from "@/lib/authz/fga-tuples";
+import { getTupleSync, type ScopedGrant } from "@/lib/authz/tuple-sync";
+import type { Db } from "@/lib/db";
+import { log } from "@/lib/observability/log";
+
+/** The most rows one pass claims. A backlog drains over passes. */
+export const REPAIR_BATCH = 100;
+
+/** How long a row is reported after it was written and is still there, in minutes. */
+export const REPAIR_ALERT_AGE_MINUTES = 15;
+
+/** The longest wait between two attempts at one row, in seconds. */
+const REPAIR_MAX_BACKOFF_SECONDS = 3600;
+
+/** A claimed `authz_tuple_repair` row, as the worker reads it. */
+export type TupleRepairRow = {
+	id: string;
+	kind: string;
+	org_id: string;
+	principal_type: string;
+	principal_id: string;
+	effect: string;
+	role_id: string | null;
+	permission_key: string | null;
+	permission_keys: string[];
+	resource_type: string;
+	resource_id: string | null;
+	attempts: number;
+};
+
+/** What one pass did. */
+export type TupleRepairResult = { repaired: number; failed: number; alerted: number };
+
+/** Seconds to wait before attempt `attempts + 1`: one minute, doubling, capped at an hour. */
+export function repairBackoffSeconds(attempts: number): number {
+	const exponent = Math.max(0, Math.min(attempts - 1, 12));
+	return Math.min(60 * 2 ** exponent, REPAIR_MAX_BACKOFF_SECONDS);
+}
+
+/**
+ * The grant a repair row stands for, as the tuple sync takes it, or null when its scope confers
+ * nothing (an allow row that scopes to nothing, #4584) and so has no tuples. `permission_keys` are the
+ * keys a `remove` takes away; the sync deletes only what those expand to.
+ */
+export function scopedGrantOfRepair(r: TupleRepairRow): ScopedGrant | null {
+	const scope = grantScopeFromRow({
+		orgId: r.org_id,
+		principalType: r.principal_type === "team" ? "team" : "user",
+		principalId: r.principal_id,
+		effect: r.effect === "deny" ? "deny" : "allow",
+		resourceType: r.resource_type,
+		resourceId: r.resource_id,
+	});
+	if (scope === null) return null;
+	return { ...scope, roleId: r.role_id, permissionKey: r.permission_key, permissionKeys: r.permission_keys };
+}
+
+/** Runs one row's reconcile: `sync` writes what the subject's rows need, `remove` also deletes. */
+async function repairOne(r: TupleRepairRow): Promise<void> {
+	const grant = scopedGrantOfRepair(r);
+	if (grant === null) return;
+	if (r.kind === "sync") await getTupleSync().syncScopedGrant(grant);
+	else await getTupleSync().removeScopedGrant(grant);
+}
+
+/** The error's message, bounded, for `last_error`. */
+function errorText(err: unknown): string {
+	const text = err instanceof Error ? err.message : String(err);
+	return text.slice(0, 500);
+}
+
+/**
+ * One pass of the queue: claims up to {@link REPAIR_BATCH} due rows, repairs each and deletes it, or
+ * records the failure and pushes the next attempt back; then reports, once per row, those older than
+ * {@link REPAIR_ALERT_AGE_MINUTES}, as one alert per organization.
+ */
+export async function drainTupleRepairs(db: Db): Promise<TupleRepairResult> {
+	// The claim moves each row 5 minutes ahead, so a pass that dies mid-way leaves its rows to a later
+	// one rather than to a concurrent instance.
+	const claimed = await db.execute<TupleRepairRow>(sql`
+		update authz_tuple_repair
+		set next_attempt_at = now() + interval '5 minutes', attempts = attempts + 1
+		where id in (
+			select id from authz_tuple_repair
+			where next_attempt_at <= now()
+			order by next_attempt_at
+			limit ${REPAIR_BATCH}
+			for update skip locked
+		)
+		returning id, kind, org_id, principal_type, principal_id, effect, role_id, permission_key,
+		          permission_keys, resource_type, resource_id, attempts
+	`);
+	let repaired = 0;
+	let failed = 0;
+	for (const r of claimed) {
+		try {
+			await repairOne(r);
+			await db.execute(sql`delete from authz_tuple_repair where id = ${r.id}`);
+			repaired += 1;
+		} catch (err: unknown) {
+			failed += 1;
+			log.warn("[authz] tuple repair failed; retrying later", { repair_id: r.id, org_id: r.org_id, err });
+			await db.execute(sql`
+				update authz_tuple_repair
+				set last_error = ${errorText(err)},
+				    next_attempt_at = now() + make_interval(secs => ${repairBackoffSeconds(r.attempts)})
+				where id = ${r.id}
+			`);
+		}
+	}
+
+	const late = await db.execute<{ org_id: string; n: number }>(sql`
+		with marked as (
+			update authz_tuple_repair set alerted_at = now()
+			where alerted_at is null and created_at < now() - make_interval(mins => ${REPAIR_ALERT_AGE_MINUTES})
+			returning org_id
+		)
+		select org_id, count(*)::int as n from marked group by org_id
+	`);
+	for (const { org_id, n } of late) {
+		log.error("[authz] access changes not enforced in the tuple store", { org_id, count: n });
+		emitAlertEventSafe(org_id, "authz.grant.revoke", {
+			title: `${n} access change(s) not yet enforced after ${REPAIR_ALERT_AGE_MINUTES} minutes; still retrying`,
+			severity: "critical",
+			action: "revoke",
+			resource_type: "grant",
+		});
+	}
+	return { repaired, failed, alerted: late.length };
+}

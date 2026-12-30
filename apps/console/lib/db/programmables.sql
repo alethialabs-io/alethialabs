@@ -5126,6 +5126,131 @@ CREATE TRIGGER grants_notify_change_insdel
   AFTER INSERT OR DELETE ON public.grants
   FOR EACH ROW EXECUTE FUNCTION public.notify_grant_change();
 
+-- ── Durable tuple repair (authz_tuple_repair; lib/authz/tuple-repair.ts) ─────────────────────────────
+-- Where OpenFGA decides, a grant's tuples ARE its access, so a committed write that leaves them wrong
+-- must be repaired even when the process that made it stops before its own tuple write. These
+-- triggers record the repair IN THE SAME TRANSACTION as the write, whichever code path made it:
+--   · a deleted grant: `remove`, with the keys its tuples expanded to (its key, or its role's keys);
+--   · permissions taken out of a role: `remove` for each grant using the role, with the removed keys;
+--   · a deleted role: `remove` for each grant using it, with the role's keys, read BEFORE the delete,
+--     because the cascade may take `role_permission` first;
+--   · a new deny: `sync` (a deny stored but not in the store excludes nothing).
+-- A new ALLOW is not queued: one missing from the store fails closed. Every value is filtered to what
+-- the table's checks accept, so a repair row can never abort the write it records.
+-- SERVICE-ROLE ONLY: RLS on with no app policy, and the app role keeps no grant on it. The trigger
+-- functions are SECURITY DEFINER for that reason: a write made on the app role must still record its
+-- repair, and must never fail because it cannot.
+ALTER TABLE public.authz_tuple_repair ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.authz_tuple_repair FROM alethia_app';
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.authz_tuple_repair_on_grant_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  INSERT INTO public.authz_tuple_repair
+    (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, permission_keys,
+     resource_type, resource_id)
+  SELECT 'remove', g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, g.permission_key,
+         CASE WHEN g.permission_key IS NOT NULL THEN ARRAY[g.permission_key]
+              ELSE coalesce((SELECT array_agg(rp.permission_key) FROM public.role_permission rp
+                             WHERE rp.role_id = g.role_id), '{}'::text[]) END,
+         g.resource_type, g.resource_id
+  FROM gone g
+  WHERE g.principal_type IN ('user', 'team') AND g.effect IN ('allow', 'deny');
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS grants_tuple_repair_delete ON public.grants;
+CREATE TRIGGER grants_tuple_repair_delete
+  AFTER DELETE ON public.grants
+  REFERENCING OLD TABLE AS gone
+  FOR EACH STATEMENT EXECUTE FUNCTION public.authz_tuple_repair_on_grant_delete();
+
+CREATE OR REPLACE FUNCTION public.authz_tuple_repair_on_deny_insert()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  INSERT INTO public.authz_tuple_repair
+    (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, resource_type, resource_id)
+  SELECT 'sync', g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, g.permission_key,
+         g.resource_type, g.resource_id
+  FROM added g
+  WHERE g.effect = 'deny' AND g.principal_type IN ('user', 'team');
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS grants_tuple_repair_deny_insert ON public.grants;
+CREATE TRIGGER grants_tuple_repair_deny_insert
+  AFTER INSERT ON public.grants
+  REFERENCING NEW TABLE AS added
+  FOR EACH STATEMENT EXECUTE FUNCTION public.authz_tuple_repair_on_deny_insert();
+
+CREATE OR REPLACE FUNCTION public.authz_tuple_repair_on_role_permission_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  INSERT INTO public.authz_tuple_repair
+    (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, permission_keys,
+     resource_type, resource_id)
+  SELECT 'remove', g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, NULL, k.keys,
+         g.resource_type, g.resource_id
+  FROM (SELECT role_id, array_agg(permission_key) AS keys FROM gone GROUP BY role_id) k
+  JOIN public.grants g ON g.role_id = k.role_id
+  WHERE g.principal_type IN ('user', 'team') AND g.effect IN ('allow', 'deny');
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS role_permission_tuple_repair_delete ON public.role_permission;
+CREATE TRIGGER role_permission_tuple_repair_delete
+  AFTER DELETE ON public.role_permission
+  REFERENCING OLD TABLE AS gone
+  FOR EACH STATEMENT EXECUTE FUNCTION public.authz_tuple_repair_on_role_permission_delete();
+
+CREATE OR REPLACE FUNCTION public.authz_tuple_repair_on_role_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $$
+BEGIN
+  INSERT INTO public.authz_tuple_repair
+    (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, permission_keys,
+     resource_type, resource_id)
+  SELECT 'remove', g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, NULL,
+         coalesce((SELECT array_agg(rp.permission_key) FROM public.role_permission rp
+                   WHERE rp.role_id = OLD.id), '{}'::text[]),
+         g.resource_type, g.resource_id
+  FROM public.grants g
+  WHERE g.role_id = OLD.id AND g.principal_type IN ('user', 'team') AND g.effect IN ('allow', 'deny');
+  RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS role_tuple_repair_delete ON public.role;
+CREATE TRIGGER role_tuple_repair_delete
+  BEFORE DELETE ON public.role
+  FOR EACH ROW EXECUTE FUNCTION public.authz_tuple_repair_on_role_delete();
+
 -- role: a custom role's name and description (a built-in role has no org and routes nowhere).
 CREATE OR REPLACE FUNCTION public.notify_role_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

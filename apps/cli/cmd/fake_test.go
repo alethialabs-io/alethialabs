@@ -404,12 +404,16 @@ func (f *fakeClient) CreateRole(name string, permissionKeys []string) (*api.Role
 	return &api.Role{ID: "role1", Name: name, PermissionKeys: permissionKeys}, nil
 }
 
-func (f *fakeClient) UpdateRole(roleID, name, description string, permissionKeys []string) (*api.Role, error) {
+func (f *fakeClient) UpdateRole(roleID, name, description string, permissionKeys []string) (*api.Role, string, error) {
 	f.updatedRoleID, f.updatedRoleN, f.updatedRoleDesc, f.updatedRoleKeys = roleID, name, description, permissionKeys
 	if f.err != nil {
-		return nil, f.err
+		return nil, "", f.err
 	}
-	return &api.Role{ID: roleID, Name: name, Description: description, PermissionKeys: permissionKeys}, nil
+	state := "revoked"
+	if f.grantRevokeState != "" {
+		state = f.grantRevokeState
+	}
+	return &api.Role{ID: roleID, Name: name, Description: description, PermissionKeys: permissionKeys}, state, nil
 }
 
 func (f *fakeClient) DeleteRole(roleID string) (string, error) {

@@ -7,7 +7,8 @@
 // Taking permissions away from a role and deleting one do not need the `customRoles` feature, so they
 // live here and work whether or not ee/ is loaded (lib/authz/access-write.ts). When deny grants use
 // the role these writes give back what the denies excluded; the caller has held them to the ceiling
-// on exactly those keys (lib/authz/custom-role-authoring.ts).
+// on exactly those keys (lib/authz/custom-role-authoring.ts). Both remove the tuples they make stale,
+// awaited; the deletes also queue a durable repair in their own transaction (lib/authz/tuple-repair.ts).
 //
 // Every statement is bounded to the organization's roles that are not built in. Callers have
 // already made the surface's `member:manage_members` check.
@@ -70,6 +71,33 @@ export async function removeCustomRolePermissions(
 				? eq(rolePermission.role_id, roleId)
 				: and(eq(rolePermission.role_id, roleId), notInArray(rolePermission.permission_key, [...keep])),
 		);
+}
+
+/**
+ * Removes the tuples of `removed` — keys just taken out of the organization's role `roleId` — from every
+ * grant of the organization that assigns the role, awaited, and answers `propagating` when one of those
+ * removals failed. The `role_permission` delete queued each repair in its own transaction
+ * (lib/authz/tuple-repair.ts), so a failure here is retried whatever happens to this process.
+ */
+export async function removeRoleKeysAccess(
+	orgId: string,
+	roleId: string,
+	removed: readonly string[],
+): Promise<RevokeState> {
+	if (removed.length === 0) return "revoked";
+	const assigned = await getServiceDb()
+		.select()
+		.from(grants)
+		.where(and(eq(grants.org_id, orgId), eq(grants.role_id, roleId)));
+	let state: RevokeState = "revoked";
+	for (const g of assigned) {
+		const scoped = scopedGrantOfRow(g);
+		if (scoped === null) continue;
+		if ((await removeGrantAccess(orgId, { ...scoped, permissionKeys: removed })) === "propagating") {
+			state = "propagating";
+		}
+	}
+	return state;
 }
 
 /**
