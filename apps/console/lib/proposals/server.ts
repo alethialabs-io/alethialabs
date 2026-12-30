@@ -99,7 +99,7 @@ const SCAN_FAILED =
 	"A repository scan did not finish, so there is nothing to propose from it. Retry the scan, or continue without it.";
 
 /** A job status after which no digest will be written. */
-function isTerminalWithoutDigest(status: string): boolean {
+export function isTerminalWithoutDigest(status: string): boolean {
 	return status === "FAILED" || status === "CANCELLED";
 }
 

@@ -62,7 +62,7 @@ export class AiBudgetError extends Error {
 		 * reached the global daily ceiling (lib/abuse/free-ai-pool.ts). Paid AI tiers are never paused.
 		 */
 		readonly reason: "not_enabled" | "session" | "weekly" | "out" | "paused",
-		/** ISO time the blocking window clears (null when only buying credits helps). */
+		/** ISO time the blocking window clears (null when waiting is not known to help). */
 		readonly resetAt: string | null,
 		/** Whether upgrading the AI plan would lift the block. */
 		readonly upgradable: boolean,
@@ -307,18 +307,22 @@ export async function assertAiAllowed(
 		}
 		// Per-seat fairness cap is the binding limit while the ORG still has included room.
 		if (orgSessionOk && orgWeekOk && (!userSessionOk || !userWeekOk)) {
+			// A cap below the cost of one scan (an admin's limit) never clears, so it gets no reset time.
+			const neverFits =
+				cost > (userWeekOk ? spec.perUserSessionCredits : spec.perUserWeeklyCredits);
 			throwPersonalCap(
 				!userWeekOk,
-				!userWeekOk ? weekResetIso : await sessionResetIso(orgId, userId),
+				neverFits ? null : !userWeekOk ? weekResetIso : await sessionResetIso(orgId, userId),
 			);
 		}
 		// Org included budget exhausted — spend purchased top-ups unless the hard cap says pause.
 		if (!hardCap && (await purchasedBalance(orgId)) >= cost) {
 			return { source: "purchased", credits: cost };
 		}
+		const neverFits = cost > (orgWeekOk ? spec.sessionCredits : spec.weeklyCredits);
 		throwOrgCap(
 			!orgWeekOk,
-			!orgWeekOk ? weekResetIso : await sessionResetIso(orgId),
+			neverFits ? null : !orgWeekOk ? weekResetIso : await sessionResetIso(orgId),
 		);
 	}
 

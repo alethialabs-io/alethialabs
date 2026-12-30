@@ -232,7 +232,7 @@
 				"missing": "Missing a repository?",
 				"adjustAccess": "Adjust GitHub app access",
 				"aiCredits": "Each scan uses AI credits",
-				"scansLeft": "{left} of {cap} scans left today on Hobby",
+				"scansLeft": "{left} of {cap} daily scans left on Hobby; each also uses AI credits",
 				"noScans": "No scans left today on Hobby. The next one is free at 00:00 UTC; until then, start from a template or a blank project.",
 				"noScansTip": "No scans left today",
 				"useTemplate": "Use a template",

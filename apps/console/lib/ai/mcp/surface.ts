@@ -1006,7 +1006,7 @@ export const EXTERNAL_TOOLS = {
 	compare_providers: {
 		title: "Compare clouds on cost",
 		description:
-			"Estimated monthly cost of a scanned stack on each cloud, cheapest first. Needs a finished scan (scan_repo, then get_resource with kind scan).",
+			"Estimated monthly cost of a scanned stack on each cloud, cheapest first. Needs a finished scan (scan_repo, then wait_for_job) and a connected cloud account.",
 		kind: "read",
 		scope: "read",
 		group: "scan",

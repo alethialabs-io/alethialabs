@@ -32,6 +32,7 @@ import type { HandlerContext } from "@/lib/ai/mcp/served";
 import type { ApprovalView } from "@/lib/approvals/read";
 import { ApprovalError } from "@/lib/approvals/refusal";
 import type { Actor } from "@/lib/authz/types";
+import { AiBudgetError } from "@/lib/billing/ai-guard";
 
 const ACTOR: Actor = {
 	userId: "user-1",
@@ -493,6 +494,23 @@ describe("scan_repo", () => {
 		);
 		expect(result).toEqual({ job_id: "job-scan" });
 		expect(queueScan).toHaveBeenCalledWith({ repo: "https://github.com/acme/api", key: "mcp:scan-key-1" });
+	});
+
+	it("answers a spent AI allowance as a typed refusal with its reset time", async () => {
+		const queueScan = vi.fn(async () => {
+			throw new AiBudgetError("Out of AI usage.", "weekly", "2026-12-31T00:00:00.000Z", true);
+		});
+		await expect(
+			createHandlers(deps({ queueScan })).scan_repo.call(
+				{ repo: "https://github.com/acme/api", idempotency_key: "scan-key-1" },
+				CTX,
+			),
+		).rejects.toMatchObject({
+			name: "McpToolRefusal",
+			code: "ai_weekly_budget_exhausted",
+			message: "Out of AI usage.",
+			guidance: { retryAt: "2026-12-31T00:00:00.000Z" },
+		});
 	});
 
 	it("refuses a key too short to be one, before anything is queued", async () => {

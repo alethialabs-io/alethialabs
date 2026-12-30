@@ -105,7 +105,7 @@ async function queueRepoScan(repoUrl: string, opts?: RepoScanOptions): Promise<{
 		orgId: actor.orgId,
 		userId: actor.userId,
 		kind: "scan",
-		// Scan is the FIXED path — book the reserved nominal charge (SCAN_CREDITS).
+		// Scan is the FIXED path — book the reserved charge (SCAN_CREDITS).
 		credits: charge.settle ? undefined : charge.credits,
 		source: charge.source,
 		refId: jobId,
@@ -120,21 +120,16 @@ async function queueRepoScan(repoUrl: string, opts?: RepoScanOptions): Promise<{
  * URL lives in config_snapshot; the runner resolves a git token via /git-token (which
  * falls back to config_snapshot.repo_url for project-less scan jobs).
  *
- * The assistant's `scan_repo` tool calls this in-process, so a refusal is a thrown message it can
- * relay. The console's import panel calls {@link startRepoScan} instead.
+ * The assistant's and the MCP server's `scan_repo` tools call this in-process, so a refusal is thrown
+ * as its own class: the assistant relays its message, and the MCP server also answers its reason and
+ * reset time (lib/ai/mcp/budget-refusal.ts). The console's import panel calls {@link startRepoScan}
+ * instead.
  *
  * Before anything is queued it applies the two scan ceilings (lib/scanner/scan-limits.ts): the Hobby
  * daily scan count and the repository size.
  */
 export async function scanRepo(repoUrl: string, opts?: RepoScanOptions) {
-	try {
-		return await queueRepoScan(repoUrl, opts);
-	} catch (e) {
-		// Surface a clean budget message (never a raw AiBudgetError) so the caller can say
-		// "You're out of AI usage…" with the reset time instead of a stack trace.
-		if (e instanceof AiBudgetError) throw new Error(e.message);
-		throw e;
-	}
+	return queueRepoScan(repoUrl, opts);
 }
 
 const startRepoScanInput = z.object({

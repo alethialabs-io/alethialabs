@@ -17,16 +17,28 @@ export interface HandlerContext {
 	appOrigin: string;
 }
 
+/** What a caller can do about a refusal, where the tool knows. */
+export interface RefusalGuidance {
+	/** ISO 8601 time from which the call can succeed; null when waiting is not known to help. */
+	retryAt?: string | null;
+	/** One sentence for the agent: what to do next. */
+	nextStep?: string;
+}
+
 /** A refusal a tool answers with: a machine-readable code and a sentence for the person. */
 export class McpToolRefusal extends Error {
 	/** The machine-readable reason. */
 	readonly code: string;
 
-	/** Builds the refusal from its reason and the sentence to show. */
-	constructor(code: string, message: string) {
+	/** What the caller can do about it. */
+	readonly guidance: RefusalGuidance;
+
+	/** Builds the refusal from its reason, the sentence to show and, where known, what to do next. */
+	constructor(code: string, message: string, guidance: RefusalGuidance = {}) {
 		super(message);
 		this.name = "McpToolRefusal";
 		this.code = code;
+		this.guidance = guidance;
 	}
 }
 
