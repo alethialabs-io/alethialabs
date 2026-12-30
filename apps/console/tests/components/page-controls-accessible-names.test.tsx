@@ -204,7 +204,6 @@ const UNSWEPT = [
 	"components/ai-elements/prompt-input.tsx",
 	"components/billing/billing-checkout-form.tsx",
 	"components/connectors/provider-config-fields.tsx",
-	"components/create-project/cloud-field.tsx",
 	"components/create-project/region-select.tsx",
 	"components/design-project/byo/byo-iac-dialog.tsx",
 	"components/design-project/canvas/inspector/bindings-field.tsx",

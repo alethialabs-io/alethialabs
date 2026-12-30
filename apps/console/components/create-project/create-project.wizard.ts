@@ -8,10 +8,12 @@
 // one schema, a draft that survives a reload or a git-link round trip, server refusals placed on
 // their field, and nothing submitted silently.
 //
-// WHAT THE DRAFT KEEPS: the starting point, the name, the cloud and region, and the repositories the
-// person added — each with its branch and the scan it started (GIT-A2), so a reload re-reads each
-// row's own scan and nothing is scanned twice. Never the cloud account (re-picked from the accounts
-// on the chosen cloud) and never anything secret — the screen holds no secret. A link may still hand
+// WHAT THE DRAFT KEEPS: the starting point, the name, the cloud account with its cloud and region,
+// and the repositories the person added — each with its branch and the scan it started (GIT-A2), so
+// a reload re-reads each row's own scan and nothing is scanned twice. The account is kept by id: a
+// reload, or the round trip through a git-app install, never swaps the account the person picked for
+// another; an account that is gone or can no longer be chosen is re-picked. Never anything secret —
+// the screen holds no secret, and an account id is not one. A link may still hand
 // the screen a scan in the URL (`?scan=`, the step's external return param): it becomes a row.
 
 import { z } from "zod";
@@ -116,6 +118,8 @@ export const createProjectWizard = defineWizard<CreateProjectValues, CreateProje
 			source: z.enum(CREATE_SOURCES).optional(),
 			name: z.string().optional(),
 			provider: z.enum(CLOUD_PROVIDER_SLUGS).optional(),
+			// Optional, so a version-2 draft written before the account was kept still restores.
+			identityId: z.string().optional(),
 			region: z.string().optional(),
 			repos: z.array(importedRepoSchema).optional(),
 		}),
