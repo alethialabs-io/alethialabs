@@ -14,6 +14,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
+	"github.com/spf13/cobra"
 )
 
 // errBoom is a sentinel error for exercising error paths.
@@ -801,6 +802,18 @@ func TestMutationResult_OmitsAnEmptyState(t *testing.T) {
 	}
 	if strings.Contains(string(out), `"state"`) {
 		t.Errorf("an empty state must be left out: %s", out)
+	}
+}
+
+// TestAccessChanges_HelpSaysPropagatingStillSucceeds locks the help of every command that answers a
+// state: "propagating" is an accepted change, so the command exits 0 and says how to tell.
+func TestAccessChanges_HelpSaysPropagatingStillSucceeds(t *testing.T) {
+	for _, cmd := range []*cobra.Command{grantsAddCmd, grantsRemoveCmd, rolesUpdateCmd, rolesDeleteCmd} {
+		for _, says := range []string{`"state": "propagating"`, "exits 0"} {
+			if !strings.Contains(cmd.Long, says) {
+				t.Errorf("%s help does not say %q:\n%s", cmd.CommandPath(), says, cmd.Long)
+			}
+		}
 	}
 }
 

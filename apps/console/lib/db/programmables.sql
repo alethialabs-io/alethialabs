@@ -5138,7 +5138,9 @@ CREATE TRIGGER grants_notify_change_insdel
 --     store excludes nothing);
 --   · a person put on or taken off a team: `team_member`;
 --   · a resource hierarchy edge added or removed: `edge`.
--- A new ALLOW grant is not queued: one missing from the store fails closed. Every value is filtered to what
+-- A new ALLOW grant is not queued: one missing from the store fails closed.
+-- `narrows` marks a row whose change takes access away (an allow removed, a deny written, a person off
+-- a team, an edge removed); the worker claims those first, so a backlog of additions cannot delay one. Every value is filtered to what
 -- the table's checks accept, so a repair row can never abort the write it records.
 -- SERVICE-ROLE ONLY: RLS on with no app policy, and the app role keeps no grant on it. The trigger
 -- functions are SECURITY DEFINER for that reason: a write made on the app role must still record its
@@ -5160,12 +5162,12 @@ AS $$
 BEGIN
   INSERT INTO public.authz_tuple_repair
     (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, permission_keys,
-     resource_type, resource_id)
+     resource_type, resource_id, narrows)
   SELECT 'remove', g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, g.permission_key,
          CASE WHEN g.permission_key IS NOT NULL THEN ARRAY[g.permission_key]
               ELSE coalesce((SELECT array_agg(rp.permission_key) FROM public.role_permission rp
                              WHERE rp.role_id = g.role_id), '{}'::text[]) END,
-         g.resource_type, g.resource_id
+         g.resource_type, g.resource_id, g.effect = 'allow'
   FROM gone g
   WHERE g.principal_type IN ('user', 'team') AND g.effect IN ('allow', 'deny');
   RETURN NULL;
@@ -5187,9 +5189,10 @@ SET row_security = off
 AS $$
 BEGIN
   INSERT INTO public.authz_tuple_repair
-    (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, resource_type, resource_id)
+    (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, resource_type, resource_id,
+     narrows)
   SELECT 'sync', g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, g.permission_key,
-         g.resource_type, g.resource_id
+         g.resource_type, g.resource_id, true
   FROM added g
   WHERE g.effect = 'deny' AND g.principal_type IN ('user', 'team');
   RETURN NULL;
@@ -5212,9 +5215,9 @@ AS $$
 BEGIN
   INSERT INTO public.authz_tuple_repair
     (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, permission_keys,
-     resource_type, resource_id)
+     resource_type, resource_id, narrows)
   SELECT 'remove', g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, NULL, k.keys,
-         g.resource_type, g.resource_id
+         g.resource_type, g.resource_id, g.effect = 'allow'
   FROM (SELECT role_id, array_agg(permission_key) AS keys FROM gone GROUP BY role_id) k
   JOIN public.grants g ON g.role_id = k.role_id
   WHERE g.principal_type IN ('user', 'team') AND g.effect IN ('allow', 'deny');
@@ -5238,11 +5241,11 @@ AS $$
 BEGIN
   INSERT INTO public.authz_tuple_repair
     (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, permission_keys,
-     resource_type, resource_id)
+     resource_type, resource_id, narrows)
   SELECT 'remove', g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, NULL,
          coalesce((SELECT array_agg(rp.permission_key) FROM public.role_permission rp
                    WHERE rp.role_id = OLD.id), '{}'::text[]),
-         g.resource_type, g.resource_id
+         g.resource_type, g.resource_id, g.effect = 'allow'
   FROM public.grants g
   WHERE g.role_id = OLD.id AND g.principal_type IN ('user', 'team') AND g.effect IN ('allow', 'deny');
   RETURN OLD;
@@ -5265,9 +5268,10 @@ SET row_security = off
 AS $$
 BEGIN
   INSERT INTO public.authz_tuple_repair
-    (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, resource_type, resource_id)
+    (kind, org_id, principal_type, principal_id, effect, role_id, permission_key, resource_type, resource_id,
+     narrows)
   SELECT 'sync', g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, NULL,
-         g.resource_type, g.resource_id
+         g.resource_type, g.resource_id, true
   FROM (SELECT DISTINCT role_id FROM added) k
   JOIN public.grants g ON g.role_id = k.role_id
   WHERE g.effect = 'deny' AND g.principal_type IN ('user', 'team');
@@ -5294,12 +5298,12 @@ SET row_security = off
 AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    INSERT INTO public.authz_tuple_repair (kind, org_id, principal_id, resource_type, resource_id)
-    SELECT 'team_member', t.organization_id, m.user_id, 'team', m.team_id
+    INSERT INTO public.authz_tuple_repair (kind, org_id, principal_id, resource_type, resource_id, narrows)
+    SELECT 'team_member', t.organization_id, m.user_id, 'team', m.team_id, false
     FROM added m LEFT JOIN public.team t ON t.id = m.team_id;
   ELSE
-    INSERT INTO public.authz_tuple_repair (kind, org_id, principal_id, resource_type, resource_id)
-    SELECT 'team_member', t.organization_id, m.user_id, 'team', m.team_id
+    INSERT INTO public.authz_tuple_repair (kind, org_id, principal_id, resource_type, resource_id, narrows)
+    SELECT 'team_member', t.organization_id, m.user_id, 'team', m.team_id, true
     FROM gone m LEFT JOIN public.team t ON t.id = m.team_id;
   END IF;
   RETURN NULL;
@@ -5329,11 +5333,11 @@ SET row_security = off
 AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    INSERT INTO public.authz_tuple_repair (kind, resource_type, resource_id, parent_type, parent_id)
-    SELECT 'edge', e.child_type, e.child_id, e.parent_type, e.parent_id FROM added e;
+    INSERT INTO public.authz_tuple_repair (kind, resource_type, resource_id, parent_type, parent_id, narrows)
+    SELECT 'edge', e.child_type, e.child_id, e.parent_type, e.parent_id, false FROM added e;
   ELSE
-    INSERT INTO public.authz_tuple_repair (kind, resource_type, resource_id, parent_type, parent_id)
-    SELECT 'edge', e.child_type, e.child_id, e.parent_type, e.parent_id FROM gone e;
+    INSERT INTO public.authz_tuple_repair (kind, resource_type, resource_id, parent_type, parent_id, narrows)
+    SELECT 'edge', e.child_type, e.child_id, e.parent_type, e.parent_id, true FROM gone e;
   END IF;
   RETURN NULL;
 END;

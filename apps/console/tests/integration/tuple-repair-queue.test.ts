@@ -72,7 +72,7 @@ vi.mock("@/lib/alerts/emit", () => ({
 	},
 }));
 
-import { drainTupleRepairs, REPAIR_PARK_ATTEMPTS } from "@/lib/authz/tuple-repair";
+import { drainTupleRepairs, REPAIR_BATCH, REPAIR_PARK_ATTEMPTS, REPAIR_REALERT_HOURS } from "@/lib/authz/tuple-repair";
 
 const ORG = randomUUID();
 const ADA = randomUUID();
@@ -169,7 +169,13 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		await addGrant({ effect: "deny", permission_key: "project:destroy" });
 		const rows = await repairs();
 		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({ kind: "sync", effect: "deny", permission_key: "project:destroy", principal_id: ADA });
+		expect(rows[0]).toMatchObject({
+			kind: "sync",
+			effect: "deny",
+			permission_key: "project:destroy",
+			principal_id: ADA,
+			narrows: true,
+		});
 	});
 
 	it("a deleted grant records a remove carrying the key its tuples expanded to", async () => {
@@ -177,7 +183,7 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		await getServiceDb().delete(grants).where(eq(grants.id, id));
 		const rows = await repairs();
 		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({ kind: "remove", effect: "allow", permission_keys: ["project:deploy"] });
+		expect(rows[0]).toMatchObject({ kind: "remove", effect: "allow", permission_keys: ["project:deploy"], narrows: true });
 	});
 
 	it("a write that rolls back records no repair: the row and its repair share one transaction", async () => {
@@ -297,7 +303,14 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		await db.insert(teamMember).values({ teamId: TEAM, userId: ADA });
 		const added = await repairs();
 		expect(added).toHaveLength(1);
-		expect(added[0]).toMatchObject({ kind: "team_member", org_id: ORG, principal_id: ADA, resource_type: "team", resource_id: TEAM });
+		expect(added[0]).toMatchObject({
+			kind: "team_member",
+			org_id: ORG,
+			principal_id: ADA,
+			resource_type: "team",
+			resource_id: TEAM,
+			narrows: false,
+		});
 
 		await makeDue();
 		await drainTupleRepairs(db);
@@ -305,6 +318,7 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		expect(await repairs()).toEqual([]);
 
 		await db.delete(teamMember).where(eq(teamMember.teamId, TEAM));
+		expect((await repairs())[0]).toMatchObject({ kind: "team_member", narrows: true });
 		await makeDue();
 		await drainTupleRepairs(db);
 		expect(h.members.filter((m) => m.teamId === TEAM).at(-1)).toEqual({ kind: "remove", teamId: TEAM, userId: ADA });
@@ -315,9 +329,10 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		const edge = { child_type: "project", child_id: CHILD, parent_type: "org", parent_id: PARENT };
 		await db.insert(resourceHierarchy).values(edge);
 		expect(await edgeRepairs()).toHaveLength(1);
-		expect((await edgeRepairs())[0]).toMatchObject({ kind: "edge", org_id: null, parent_id: PARENT });
+		expect((await edgeRepairs())[0]).toMatchObject({ kind: "edge", org_id: null, parent_id: PARENT, narrows: false });
 
 		await db.delete(resourceHierarchy).where(eq(resourceHierarchy.child_id, CHILD));
+		expect((await edgeRepairs()).map((r) => r.narrows).sort()).toEqual([false, true]);
 		await db
 			.update(authzTupleRepair)
 			.set({ next_attempt_at: sql`timestamptz '2000-01-01 00:00:00+00'` })
@@ -375,6 +390,79 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 			h.fail = true;
 			await drainTupleRepairs(getServiceDb());
 			expect(h.alerts).toContainEqual({ orgId: operator, key: "system.platform.authz_repair_overdue" });
+		} finally {
+			if (previous === undefined) delete process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
+			else process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = previous;
+		}
+	});
+
+	it("a revocation queued after a backlog of additions is claimed first, and the backlog drains in one pass", async () => {
+		const db = getServiceDb();
+		// A bulk import's worth of additions, all due before the revocation.
+		const backlog = REPAIR_BATCH * 2 + 10;
+		await db.insert(authzTupleRepair).values(
+			Array.from({ length: backlog }, () => ({
+				kind: "sync",
+				org_id: ORG,
+				principal_type: "user",
+				principal_id: ADA,
+				effect: "allow",
+				permission_key: "project:view",
+				resource_type: "org",
+				next_attempt_at: sql`timestamptz '2000-01-01 00:00:00+00'`,
+			})),
+		);
+		const id = await addGrant({ permission_key: "project:deploy" });
+		await db.delete(grants).where(eq(grants.id, id));
+		await db
+			.update(authzTupleRepair)
+			.set({ next_attempt_at: sql`timestamptz '2000-01-02 00:00:00+00'` })
+			.where(and(eq(authzTupleRepair.org_id, ORG), eq(authzTupleRepair.kind, "remove")));
+
+		await drainTupleRepairs(db);
+
+		const mine = h.calls.filter((c) => c.grant.orgId === ORG);
+		expect(mine[0]).toMatchObject({ kind: "remove", grant: { permissionKey: "project:deploy" } });
+		expect(mine).toHaveLength(backlog + 1);
+		expect(await repairs()).toEqual([]);
+	});
+
+	it("a row still overdue is reported again once a day, not on every pass", async () => {
+		await addGrant({ effect: "deny", permission_key: "project:destroy" });
+		await getServiceDb()
+			.update(authzTupleRepair)
+			.set({ created_at: sql`now() - interval '3 days'`, alerted_at: sql`now() - interval '1 hour'` })
+			.where(eq(authzTupleRepair.org_id, ORG));
+		h.fail = true;
+		await drainTupleRepairs(getServiceDb());
+		expect(h.alerts.filter((a) => a.orgId === ORG)).toEqual([]);
+
+		await getServiceDb()
+			.update(authzTupleRepair)
+			.set({ alerted_at: sql`now() - make_interval(hours => ${REPAIR_REALERT_HOURS + 1})` })
+			.where(eq(authzTupleRepair.org_id, ORG));
+		await drainTupleRepairs(getServiceDb());
+		expect(h.alerts.filter((a) => a.orgId === ORG)).toEqual([{ orgId: ORG, key: "authz.grant.revoke" }]);
+	});
+
+	it("a parked row keeps the operator alerted once a day", async () => {
+		const previous = process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
+		const operator = randomUUID();
+		process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = operator;
+		try {
+			await addGrant({ effect: "deny", permission_key: "project:destroy" });
+			await getServiceDb()
+				.update(authzTupleRepair)
+				.set({
+					created_at: sql`now() - interval '5 days'`,
+					parked_at: sql`now() - interval '2 days'`,
+					next_attempt_at: sql`'infinity'::timestamptz`,
+					alerted_at: sql`now() - make_interval(hours => ${REPAIR_REALERT_HOURS + 1})`,
+				})
+				.where(eq(authzTupleRepair.org_id, ORG));
+			await drainTupleRepairs(getServiceDb());
+			expect(h.alerts).toContainEqual({ orgId: operator, key: "system.platform.authz_repair_overdue" });
+			expect(h.calls.filter((c) => c.grant.orgId === ORG)).toEqual([]);
 		} finally {
 			if (previous === undefined) delete process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
 			else process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = previous;

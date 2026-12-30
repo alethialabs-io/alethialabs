@@ -113,7 +113,7 @@ change it on the console's Members page.
 --principal takes an email (or a team name) as readily as an id, and --role takes a role
 name; both are looked up against the active org. With no --principal on a terminal, the
 whole grant is asked for. --dry-run resolves every name, prints the grant that would be
-written, and writes nothing.`,
+written, and writes nothing.` + propagatingHelp,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runGrantsAddCmd(cmd); err != nil {
@@ -257,6 +257,15 @@ func runGrantsAdd(c apiClient, p *Printer, params api.AddGrantParams, dryRun boo
 	return printChange(p, MutationResult{ID: grant.ID, Kind: govKindGrant, Action: ResultCreated, Object: grant, State: state}, line)
 }
 
+// propagatingHelp ends the help of every command that changes access: what "propagating" means and
+// why the command still succeeds.
+const propagatingHelp = `
+
+The change is saved when the command returns. If enforcing it everywhere has not finished, the
+output says so and -o json carries "state": "propagating"; enforcement is retried automatically and
+the command still exits 0, as for any accepted change that completes asynchronously. Otherwise
+-o json carries "state": "applied" or "revoked".`
+
 // grantsRemoveYes is the --yes opt-in: skip the confirmation prompt (and make the
 // command usable with --no-input).
 var grantsRemoveYes bool
@@ -270,7 +279,7 @@ undone; assign the grant again to restore it.
 Pass the grant id, or pick one from the organization's grants on a terminal. A grant has
 no name — it IS the binding — so the picker is the only way to name one without its id.
 The command asks before it revokes; with nobody to ask, pass --yes. --dry-run names the
-grant that would be revoked and revokes nothing.`,
+grant that would be revoked and revokes nothing.` + propagatingHelp,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runGrantsRemoveCmd(cmd, args); err != nil {

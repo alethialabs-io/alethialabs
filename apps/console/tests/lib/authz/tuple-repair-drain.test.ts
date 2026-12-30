@@ -29,7 +29,15 @@ vi.mock("@/lib/alerts/emit", () => ({
 }));
 vi.mock("@/lib/observability/log", () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
 
-import { drainTupleRepairs, REPAIR_PARK_ATTEMPTS, type TupleRepairRow } from "@/lib/authz/tuple-repair";
+import {
+	drainTupleRepairs,
+	REPAIR_BATCH,
+	REPAIR_PARK_ATTEMPTS,
+	REPAIR_PASS_BUDGET_MS,
+	resetTupleRepairWarnings,
+	type TupleRepairRow,
+} from "@/lib/authz/tuple-repair";
+import { log } from "@/lib/observability/log";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const USER = "33333333-3333-4333-8333-333333333333";
@@ -77,6 +85,39 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	h.alerts = [];
 	delete process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
+	delete process.env.ALETHIA_DEPLOYMENT_MODE;
+	resetTupleRepairWarnings();
+});
+
+/** A full claim: {@link REPAIR_BATCH} grant rows, each answered by one delete. */
+function fullBatch(): unknown[][] {
+	const rows = Array.from({ length: REPAIR_BATCH }, (_, i) => row({ id: `r-${i}` }));
+	return [rows, ...rows.map(() => [])];
+}
+
+describe("drainTupleRepairs — a backlog", () => {
+	it("keeps claiming while batches come back full, then stops at the first short one", async () => {
+		// full batch · full batch · one row and its delete · late alerts
+		const script = [...fullBatch(), ...fullBatch(), [row({ id: "last" })], [], []];
+		const result = await drainTupleRepairs(scriptedDb(script).db);
+		expect(result.repaired).toBe(REPAIR_BATCH * 2 + 1);
+		expect(h.sync.syncScopedGrant).toHaveBeenCalledTimes(REPAIR_BATCH * 2 + 1);
+	});
+
+	it("stops claiming once the pass has used its time budget, backlog or not", async () => {
+		let t = 0;
+		// Each reading of the clock is a whole budget later than the one before.
+		const clock = () => {
+			const at = t;
+			t += REPAIR_PASS_BUDGET_MS;
+			return at;
+		};
+		// full batch · late alerts: a second claim would read the late-alert answer as a short batch
+		const scripted = scriptedDb([...fullBatch(), []]);
+		const result = await drainTupleRepairs(scripted.db, clock);
+		expect(result.repaired).toBe(REPAIR_BATCH);
+		expect(scripted.calls).toBe(REPAIR_BATCH + 2);
+	});
 });
 
 describe("drainTupleRepairs — what each row kind writes", () => {
@@ -142,6 +183,24 @@ describe("drainTupleRepairs — failures, parking and alerts", () => {
 			{ orgId: ORG, key: "authz.grant.revoke" },
 			{ orgId: "operator-org", key: "system.platform.authz_repair_overdue" },
 		]);
+	});
+
+	it("a hosted deployment with no operator org says so loudly, once per process", async () => {
+		process.env.ALETHIA_DEPLOYMENT_MODE = "hosted";
+		await drainTupleRepairs(scriptedDb([[], []]).db);
+		await drainTupleRepairs(scriptedDb([[], []]).db);
+		const warnings = vi
+			.mocked(log.error)
+			.mock.calls.filter(([message]) => String(message).includes("ALETHIA_PLATFORM_ALERT_ORG_ID is unset"));
+		expect(warnings).toHaveLength(1);
+	});
+
+	it("a self-managed deployment, or a hosted one with an operator org, does not warn", async () => {
+		await drainTupleRepairs(scriptedDb([[], []]).db);
+		process.env.ALETHIA_DEPLOYMENT_MODE = "hosted";
+		process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = "operator-org";
+		await drainTupleRepairs(scriptedDb([[], []]).db);
+		expect(vi.mocked(log.error)).not.toHaveBeenCalled();
 	});
 
 	it("without an operator org, only the organization is alerted", async () => {

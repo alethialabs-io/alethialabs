@@ -14,8 +14,15 @@
 // longer each time (`repairBackoffSeconds`), and a row still there after `REPAIR_ALERT_AGE_MINUTES`
 // raises one alert for its organization AND one for the platform operator, whatever the
 // organization's plan (`system.platform.authz_repair_overdue` on `ALETHIA_PLATFORM_ALERT_ORG_ID`, the
-// route the background-loop alerts take). A row that has failed `REPAIR_PARK_ATTEMPTS` times is
-// PARKED: never retried again, kept for a person, and counted in the operator's alert.
+// route the background-loop alerts take), and again every `REPAIR_REALERT_HOURS` while it is still
+// there. A row that has failed `REPAIR_PARK_ATTEMPTS` times is PARKED: never retried again, kept for a
+// person, and counted in the operator's alert, which keeps repeating while any row is parked. A hosted
+// deployment with no operator org logs that loudly, once per process, because then only the log has it.
+//
+// ORDER. Rows whose change TAKES ACCESS AWAY (`narrows`, set by the triggers) are claimed before the
+// rest, then oldest first; and a pass keeps claiming while it fills whole batches, up to
+// `REPAIR_PASS_BUDGET_MS`. So a bulk import that queues thousands of additions cannot put a revocation
+// queued after it behind them.
 //
 // Rows of kind `team_member` and `edge` stand for a membership or a hierarchy edge rather than a grant;
 // each is reconciled to whether its row exists when it runs (write the tuple if it does, delete it if
@@ -36,6 +43,12 @@ export const REPAIR_BATCH = 100;
 
 /** How long a row is reported after it was written and is still there, in minutes. */
 export const REPAIR_ALERT_AGE_MINUTES = 15;
+
+/** How long one pass keeps claiming batches while a backlog remains, in ms (the loop runs every minute). */
+export const REPAIR_PASS_BUDGET_MS = 30_000;
+
+/** How often a row still overdue or parked is reported again, in hours. */
+export const REPAIR_REALERT_HOURS = 24;
 
 /** After this many failed attempts a row is parked: about two days at the hourly cap. */
 export const REPAIR_PARK_ATTEMPTS = 48;
@@ -136,14 +149,33 @@ function errorText(err: unknown): string {
 	return text.slice(0, 500);
 }
 
+/** Logged once per process when a hosted deployment has no operator org to alert. */
+let operatorWarningLogged = false;
+
 /**
- * One pass of the queue: claims up to {@link REPAIR_BATCH} due rows, repairs each and deletes it, or
- * records the failure and pushes the next attempt back (parking the row after
- * {@link REPAIR_PARK_ATTEMPTS} failures); then reports, once per row, those older than
- * {@link REPAIR_ALERT_AGE_MINUTES}: one alert per organization, and one to the platform operator
- * with the overdue and the parked counts.
+ * On a hosted deployment with no `ALETHIA_PLATFORM_ALERT_ORG_ID`, logs once per process that overdue
+ * and parked repairs reach nobody but the log. A self-managed instance may run without an operator org.
  */
-export async function drainTupleRepairs(db: Db): Promise<TupleRepairResult> {
+function warnIfOperatorUnreachable(): void {
+	if (operatorWarningLogged) return;
+	if (process.env.ALETHIA_DEPLOYMENT_MODE !== "hosted" || process.env.ALETHIA_PLATFORM_ALERT_ORG_ID) return;
+	operatorWarningLogged = true;
+	log.error(
+		"[authz] ALETHIA_PLATFORM_ALERT_ORG_ID is unset on a hosted deployment: overdue and parked tuple repairs alert no operator",
+	);
+}
+
+/** Forgets the once-per-process warning. Tests only. */
+export function resetTupleRepairWarnings(): void {
+	operatorWarningLogged = false;
+}
+
+/**
+ * Claims up to {@link REPAIR_BATCH} due rows, access-narrowing first, then oldest first, and repairs
+ * each: deletes it on success, records the failure and pushes the next attempt back otherwise, parking
+ * the row after {@link REPAIR_PARK_ATTEMPTS} failures.
+ */
+async function drainBatch(db: Db): Promise<{ claimed: number; repaired: number; failed: number; parked: number }> {
 	// The claim moves each row 5 minutes ahead, so a pass that dies mid-way leaves its rows to a later
 	// one rather than to a concurrent instance.
 	const claimed = await db.execute<TupleRepairRow>(sql`
@@ -152,7 +184,7 @@ export async function drainTupleRepairs(db: Db): Promise<TupleRepairResult> {
 		where id in (
 			select id from authz_tuple_repair
 			where next_attempt_at <= now() and parked_at is null
-			order by next_attempt_at
+			order by narrows desc, next_attempt_at
 			limit ${REPAIR_BATCH}
 			for update skip locked
 		)
@@ -188,11 +220,34 @@ export async function drainTupleRepairs(db: Db): Promise<TupleRepairResult> {
 			`);
 		}
 	}
+	return { claimed: claimed.length, repaired, failed, parked };
+}
+
+/**
+ * One pass of the queue: claims and repairs batches ({@link drainBatch}) while they come back full, up
+ * to {@link REPAIR_PASS_BUDGET_MS}; then reports the rows older than {@link REPAIR_ALERT_AGE_MINUTES}
+ * that were not reported in the last {@link REPAIR_REALERT_HOURS}: one alert per organization, and one
+ * to the platform operator with the overdue and the parked counts.
+ */
+export async function drainTupleRepairs(db: Db, now: () => number = Date.now): Promise<TupleRepairResult> {
+	warnIfOperatorUnreachable();
+	const started = now();
+	let repaired = 0;
+	let failed = 0;
+	let parked = 0;
+	for (;;) {
+		const batch = await drainBatch(db);
+		repaired += batch.repaired;
+		failed += batch.failed;
+		parked += batch.parked;
+		if (batch.claimed < REPAIR_BATCH || now() - started >= REPAIR_PASS_BUDGET_MS) break;
+	}
 
 	const late = await db.execute<{ org_id: string | null; n: number }>(sql`
 		with marked as (
 			update authz_tuple_repair set alerted_at = now()
-			where alerted_at is null and created_at < now() - make_interval(mins => ${REPAIR_ALERT_AGE_MINUTES})
+			where created_at < now() - make_interval(mins => ${REPAIR_ALERT_AGE_MINUTES})
+			  and (alerted_at is null or alerted_at < now() - make_interval(hours => ${REPAIR_REALERT_HOURS}))
 			returning org_id
 		)
 		select org_id, count(*)::int as n from marked group by org_id

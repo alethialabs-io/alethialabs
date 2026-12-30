@@ -209,7 +209,8 @@ export const authzActivityLog = pgTable(
  * loop's `tuple-repair` task (lib/authz/tuple-repair.ts) re-runs every row once it is due and deletes
  * it when the reconcile succeeds. Re-running a reconcile that already succeeded changes nothing, so
  * the queue does not need to know whether the first attempt did. A row older than the alert age is
- * reported once (`alerted_at`).
+ * reported, and reported again each day it is still there (`alerted_at`). Rows that take access away
+ * (`narrows`) are claimed before the rest.
  *
  * SERVICE-ROLE ONLY: RLS on with no app policy, and every grant revoked from the app role
  * (programmables.sql). No FK on `org_id` or `role_id`: the row must outlive the role and the grant it

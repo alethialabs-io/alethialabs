@@ -181,7 +181,7 @@ for both, starting from the role's current name and with its current keys ticked
 shows the role as it would be saved and changes nothing.
 
 The four built-in templates cannot be changed. Adding a permission or renaming a role requires
-an Enterprise license; removing permissions works on any plan.`,
+an Enterprise license; removing permissions works on any plan.` + propagatingHelp,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runRolesUpdateCmd(cmd, args); err != nil {
@@ -368,7 +368,7 @@ organization's custom roles. You confirm by typing the role's name. With nobody 
 pass --yes. --dry-run names the role that would be deleted and deletes nothing.
 
 The four built-in templates cannot be deleted: they are not offered, and naming one is
-refused.`,
+refused.` + propagatingHelp,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runRolesDeleteCmd(cmd, args); err != nil {
