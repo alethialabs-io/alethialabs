@@ -124,7 +124,7 @@
 		"chooseAnotherName": "Изберете друго име за проекта.",
 		"enterName": "Въведете име",
 		"nameCheckFailed": "Не успяхме да проверим дали е свободно. Create проверява отново.",
-		"draftNote": "Създава чернова. Нищо не се вдига, докато не deploy-нете от „Архитектура“.",
+		"draftNote": "Нищо не се създава в облака, докато не планирате и внедрите от Architecture.",
 		"submit": "Създайте проект",
 		"regionReason": {
 			"account": "Там, където е ресурсната група на акаунта",
@@ -303,7 +303,15 @@
 			"noAddress": "Добавете поне една латинска, кирилска или гръцка буква или цифра, за да получи проектът адрес.",
 			"useFree": "Използвайте {name}",
 			"available": "Свободно",
+			"namedAfter": "Наименуван по {repo}",
 			"latinSpelling": "Адресът използва изписването на латиница."
+		},
+		"summary": {
+			"blank": "Създава <mono>{name}</mono> — празна Architecture с една среда, <mono>production</mono>.",
+			"onAccount": "Създава <mono>{name}</mono> с една среда, <mono>production</mono>, в {account}, регион {region}.",
+			"scanning": "Създава <mono>{name}</mono> с една среда, <mono>production</mono>, в {account}, регион {region}. Предложението от сканирането ще се появи в Architecture, когато то приключи.",
+			"withProposal": "Създава <mono>{name}</mono> с една среда, <mono>production</mono>, в {account}, регион {region}, с {count, plural, one {един предложен от сканирането компонент} other {# предложени от сканирането компонента}} за преглед.",
+			"noAccount": "Създава <mono>{name}</mono> с една среда, <mono>production</mono>. Облакът, регионът и цените се задават, когато бъде свързан акаунт."
 		}
 	},
 	"addons": {

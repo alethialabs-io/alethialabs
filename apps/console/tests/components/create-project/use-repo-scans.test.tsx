@@ -15,7 +15,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import { useAccountPrices, useRepoScans, useScansProposal } from "@/components/create-project/use-create-project-reads";
+import {
+	useAccountPrices,
+	useNameAvailability,
+	useRepoScans,
+	useScansProposal,
+} from "@/components/create-project/use-create-project-reads";
 import { TOPIC_KEYS } from "@/lib/query/topics";
 import { createCoalescer } from "@/lib/realtime/client/coalescer";
 import { orpc } from "@/lib/rpc/client";
@@ -178,5 +183,22 @@ describe("useAccountPrices — a price per account", () => {
 		expect(prices.get(ACCOUNT)).toEqual({ status: "PRICED", monthly: 212, basis: "live" });
 		expect(prices.get(OTHER)).toEqual({ status: "REFUSED", reason: "unusable_identity" });
 		expect(prices.get(THIRD)).toEqual({ status: "PRICING" });
+	});
+});
+
+describe("useNameAvailability — frozen while a create is in flight", () => {
+	it("keeps the answer it had, and does not read the name again", async () => {
+		const c = new QueryClient({ defaultOptions: { queries: { staleTime: 0, retry: false } } });
+		const key = [...orpc.projects.nameAvailability.queryKey({ input: { name: "checkout" } })];
+		c.setQueryData(key, { available: true, slug: "checkout" });
+		const hook = over(c, () => useNameAvailability("checkout", true, true));
+		// The create just made "checkout": the cache is told the name is now taken, as an invalidation
+		// would learn it. A frozen check neither refetches nor shows "taken".
+		await act(async () => {
+			await c.invalidateQueries({ queryKey: key });
+		});
+		expect(hook.result.current.availability).toEqual({ available: true, slug: "checkout" });
+		expect(hook.result.current.checking).toBe(false);
+		expect(c.getQueryState(key)?.fetchStatus).toBe("idle");
 	});
 });
