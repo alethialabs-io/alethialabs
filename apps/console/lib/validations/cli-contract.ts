@@ -111,6 +111,9 @@ export const clusterWire = createSelectSchema(projectCluster, {
 	})
 	.extend({
 		project_name: z.string(),
+		// projects.resource_name: what the project's cluster objects and kubeconfig context are named
+		// from. Null for a project created before it existed (those keep the name-derived context).
+		resource_name: z.string().nullable(),
 		environment: z.string(),
 		region: z.string(),
 	});

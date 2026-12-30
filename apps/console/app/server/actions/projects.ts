@@ -196,7 +196,7 @@ import {
 	environmentNameProblem,
 	normalizeEnvironmentName,
 } from "@/lib/validations/names";
-import { slugify } from "@/lib/utils/slugify";
+import { legacyDerivedNames, normalizeProjectName, slugify } from "@/lib/utils/slugify";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { sentence } from "@/i18n/sentences";
 
@@ -406,7 +406,7 @@ async function environmentNameExists(
 /**
  * The project-name rule, READ from `project-form.schema.ts` rather than retyped.
  *
- * `.refine(canSlugify)` and the `PROJECT_NAME_MAX_LENGTH` bound are the schema's, so widening or
+ * The content rule (`refineProjectName`) and the `PROJECT_NAME_MAX_LENGTH` bound are the schema's, so widening or
  * narrowing the rule there moves this with it. That matters here more than it usually would: the
  * console's ONE create screen applies all three rules client-side (see `configure-project.tsx`) and
  * the action applied NONE of them, which is the second half of #4644 — `projects.project_name` is
@@ -428,8 +428,8 @@ const PROJECT_NAME_RULE = projectSchema.shape.project_name;
  *   · `too_small` — the schema's own message is "Project name is required"; the console's two name
  *     fields both say "A project name is required", so that is what is returned. A deliberate
  *     override of a message that exists, not a gap being filled.
- *   · anything else — `issue.message` verbatim. Today that is only `.refine(canSlugify)`'s "Enter
- *     at least one letter or number", which needs no help; a rule added to the schema later
+ *   · anything else — `issue.message` verbatim. Today those are `refineProjectName`'s two
+ *     sentences (an invisible character; no Latin, Cyrillic or Greek letter or digit), which need no help; a rule added to the schema later
  *     therefore arrives here with its own wording instead of silently reading as a too-long name.
  *
  * `"Enter a valid project name"` is unreachable while zod reports at least one issue per failure,
@@ -441,7 +441,7 @@ const PROJECT_NAME_RULE = projectSchema.shape.project_name;
  */
 function projectNameProblem(name: unknown): string | null {
 	const parsed = PROJECT_NAME_RULE.safeParse(
-		typeof name === "string" ? name.trim() : name,
+		typeof name === "string" ? normalizeProjectName(name) : name,
 	);
 	if (parsed.success) return null;
 	const issue = parsed.error.issues[0];
@@ -866,7 +866,7 @@ export async function createProject(data: CreateProjectInput, opts?: DesignWrite
 	// Stored trimmed, like `updateProjectName` does. Without it " api" and "api" are two DISTINCT
 	// rows under `projects_org_id_project_name_key` (UNIQUE on (org_id, lower(project_name))) — two
 	// projects the CLI's `alethia project get <name>` cannot tell apart.
-	const project_name = data.project.project_name.trim();
+	const project_name = normalizeProjectName(data.project.project_name);
 
 	const created = await withScope({ ownerId: owner, orgId }, async (tx) => {
 		// Before any row is written: every cloud identity the design names must be one this caller
@@ -981,7 +981,7 @@ export async function tryCreateProject(
 		if (isProjectNameTaken(err)) {
 			return {
 				ok: false,
-				error: new ProjectNameTakenError(data.project.project_name.trim())
+				error: new ProjectNameTakenError(normalizeProjectName(data.project.project_name))
 					.message,
 			};
 		}
@@ -1985,6 +1985,13 @@ async function buildConfigSnapshot(
 			cloud_identity_id: project.cloud_identity_id,
 			project_name: project.project_name,
 			slug: project.slug,
+			// What cloud and cluster objects are named from (projects.resource_name): the slug for a
+			// project created since it existed. Emitted only when set, so a project created before
+			// freezes the same snapshot bytes as before and any runner decodes it. A job that carries
+			// it needs the `project-resource-name` capability, refused to an older runner, never
+			// stripped (lib/runners/snapshot-capabilities.ts): that runner would name the objects
+			// from the display name instead.
+			...(project.resource_name ? { resource_name: project.resource_name } : {}),
 			// M1: the ENVIRONMENT's region wins over the project's. Written once, in the position
 			// the spread put `region` in, so the emitted key ORDER is unchanged too — under the
 			// spread this was `project.region` overwritten in place a few lines down.
@@ -4257,7 +4264,7 @@ export async function updateProjectName(
 	name: string,
 ): Promise<UpdateProjectNameResult> {
 	const actor = await authorize("edit", { type: "project", id: projectId });
-	const project_name = name.trim();
+	const project_name = normalizeProjectName(name);
 	const problem = projectNameProblem(project_name);
 	if (problem) return { ok: false, error: problem };
 	return withActorScope(actor, async (tx) => {
@@ -4265,7 +4272,7 @@ export async function updateProjectName(
 		// reasoning insertProjectWithDefaultFabric records, and it keeps the predicate identical
 		// to the index whether or not a future caller arrives service-role.
 		const [current] = await tx
-			.select({ org_id: projects.org_id })
+			.select({ org_id: projects.org_id, resource_name: projects.resource_name })
 			.from(projects)
 			.where(eq(projects.id, projectId))
 			.limit(1);
@@ -4301,6 +4308,28 @@ export async function updateProjectName(
 					ok: false,
 					error: new ProjectNameTakenError(project_name).message,
 				};
+			// A project created before resource names existed names its objects from its display name, so a
+			// new display name moves them onto the names it derives. None of those may be a newer project's
+			// address, or the two projects' objects would share names.
+			if (current.resource_name === null) {
+				const derived = legacyDerivedNames(project_name);
+				const [addressTaken] = await tx
+					.select({ resource_name: projects.resource_name })
+					.from(projects)
+					.where(
+						and(
+							eq(projects.org_id, current.org_id),
+							inArray(projects.resource_name, derived),
+							ne(projects.id, projectId),
+						),
+					)
+					.limit(1);
+				if (addressTaken)
+					return {
+						ok: false,
+						error: `Another project already uses the address ${addressTaken.resource_name ?? ""}. Choose another name.`,
+					};
+			}
 		}
 
 		try {

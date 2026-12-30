@@ -30,6 +30,7 @@ export function makeProject(id: string, name: string, overrides: Partial<Project
 		last_synced_sha: null,
 		rescan_on_push: false,
 		pr_plan_environments: null,
+		resource_name: null,
 		created_at: at,
 		updated_at: at,
 		cloud_provider: "aws",

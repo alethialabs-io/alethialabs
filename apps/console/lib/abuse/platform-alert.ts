@@ -30,11 +30,17 @@ export const COST_GUARD_FAILED_OPEN_EVENT = "system.platform.cost_guard_failed_o
 
 /** The free AI pool reached its global daily ceiling: free AI turns are paused until 00:00 UTC. */
 export const FREE_AI_PAUSED_EVENT = "system.platform.free_ai_paused";
+/**
+ * A managed runner was refused a job it lacks a capability for (lib/runners/snapshot-capabilities.ts):
+ * the managed pool runs an older runner than the console needs, and the customer cannot fix that.
+ */
+export const MANAGED_RUNNER_OUTDATED_EVENT = "system.platform.managed_runner_outdated";
 
 /** The event keys this module raises. */
 export type PlatformAbuseEvent =
 	| typeof COST_GUARD_FAILED_OPEN_EVENT
-	| typeof FREE_AI_PAUSED_EVENT;
+	| typeof FREE_AI_PAUSED_EVENT
+	| typeof MANAGED_RUNNER_OUTDATED_EVENT;
 
 /** How long one (event, subject) pair stays latched after it emitted, per process. */
 export const PLATFORM_ALERT_LATCH_MS = 15 * 60_000;

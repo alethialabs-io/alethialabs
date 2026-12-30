@@ -441,3 +441,18 @@ func TestOverrideHelpers(t *testing.T) {
 		t.Error("derefString(nil) must be empty")
 	}
 }
+
+// The server stores project names NFC, so a manifest holding the NFD spelling of a name finds the
+// project rather than planning a create the server would refuse as a taken name.
+func TestComputePlan_FindsAnNFCProjectFromAnNFDManifest(t *testing.T) {
+	org := existingOrg()
+	org.projects[0].ProjectName = "Ma\u0439" // "Май", NFC
+	manifest := strings.Replace(planned, "project: Boutique", "project: Ma\u0438\u0306", 1)
+	p, err := ComputePlan(org, mustParse(t, manifest), nil)
+	if err != nil {
+		t.Fatalf("ComputePlan: %v", err)
+	}
+	if p.ProjectID != "p1" {
+		t.Fatalf("the NFD manifest name did not find the NFC project: %q", p.ProjectID)
+	}
+}

@@ -36,6 +36,7 @@ export function clusterItem(over: ClusterOverrides = {}): ClusterListItem {
 		id: PROJECT,
 		project_name: "shop",
 		project_slug: "shop",
+		project_resource_name: null,
 		region: "eu-central-1",
 		environment_id: ENV,
 		environment_stage: "production",

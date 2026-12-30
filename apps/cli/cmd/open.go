@@ -124,11 +124,11 @@ func openURL(target, project string) (string, error) {
 		if project != "" {
 			// NAME or id, as every other --project in this CLI takes. An id has to be
 			// resolved rather than slugified — see resolveProjectName.
-			name, err := openProjectName(client, project)
+			name, projectSlug, err := openProjectName(client, project)
 			if err != nil {
 				return "", err
 			}
-			link, err := projectLink(client, name)
+			link, err := projectLink(client, name, projectSlug)
 			if err != nil {
 				return "", firstRunErr(clierr.CodeConflict, err, "alethia org switch")
 			}
@@ -174,22 +174,22 @@ func openURL(target, project string) (string, error) {
 // resolveClassification applies to a dimension key), and it buys a refusal that names the real
 // projects, or, on a terminal, a picker instead of a retype.
 //
-// A name shared by two projects keeps projectLink's documented residual: such a link is suffixed
-// server-side and 404s rather than opening the wrong project.
-func openProjectName(c projectLister, ref string) (string, error) {
+// It returns the project's name and the slug the server sent for it, which is what the link is
+// built from (an older console sends none, and the link then falls back to the name).
+func openProjectName(c projectLister, ref string) (string, string, error) {
 	configs, err := c.GetConfigurations()
 	if err != nil {
-		return "", fmt.Errorf("resolve --project %q: %w", ref, err)
+		return "", "", fmt.Errorf("resolve --project %q: %w", ref, err)
 	}
 	for _, cfg := range configs {
 		if cfg.ID != ref && !strings.EqualFold(cfg.ProjectName, ref) {
 			continue
 		}
-		if cfg.ProjectName == "" {
-			return "", clierr.New(clierr.CodeConflict,
+		if cfg.ProjectName == "" && cfg.Slug == "" {
+			return "", "", clierr.New(clierr.CodeConflict,
 				fmt.Sprintf("project %q has no name to build a console link from", ref))
 		}
-		return cfg.ProjectName, nil
+		return cfg.ProjectName, cfg.Slug, nil
 	}
 
 	missing := clierr.New(clierr.CodeNotFound,
@@ -198,20 +198,23 @@ func openProjectName(c projectLister, ref string) (string, error) {
 	if ferr := requireInteractiveForm(); ferr != nil {
 		// Nothing can ask which project was meant, so the refusal is the answer.
 		missing.Cause = ferr
-		return "", missing
+		return "", "", missing
 	}
 	options := make([]huh.Option[string], 0, len(configs))
+	// The server's slug for each offered name, so the link the pick opens is the project's own.
+	slugs := make(map[string]string, len(configs))
 	for _, cfg := range configs {
 		if cfg.ProjectName == "" {
 			continue
 		}
+		slugs[cfg.ProjectName] = cfg.Slug
 		options = append(options, huh.NewOption(
 			fmt.Sprintf("%s (%s)", cfg.ProjectName, cfg.EnvironmentStage), cfg.ProjectName))
 	}
 	if len(options) == 0 {
 		// Nothing to offer, so nothing is asked: an empty picker is a box a reader cannot answer,
 		// and "this org has no named project" is a different problem from "you picked none".
-		return "", missing
+		return "", "", missing
 	}
 	chosen := options[0].Value
 	if err := runHuhForm(huh.NewGroup(
@@ -225,9 +228,9 @@ func openProjectName(c projectLister, ref string) (string, error) {
 			Options(options...).
 			Value(&chosen),
 	)); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return chosen, nil
+	return chosen, slugs[chosen], nil
 }
 
 // openProject is the --project value: a project NAME OR ID, the same reference every other command

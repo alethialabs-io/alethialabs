@@ -92,6 +92,7 @@ function project(id: string, name: string): ProjectListItem {
 		last_synced_sha: null,
 		rescan_on_push: false,
 		pr_plan_environments: null,
+		resource_name: null,
 		created_at: at,
 		updated_at: at,
 		cloud_provider: "aws",

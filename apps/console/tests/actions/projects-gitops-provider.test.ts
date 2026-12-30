@@ -259,3 +259,25 @@ describe("planProject — a promotion deploys the plan's snapshot, so it is gate
 		expect(valuesFor(valuesSpy, jobs)).toMatchObject({ job_type: "PLAN" });
 	});
 });
+
+// projects.resource_name reaches the job's snapshot only when set: an older project (NULL) freezes the
+// same snapshot bytes as before, so a released runner, which decodes the snapshot strictly, still runs
+// its jobs. A new project's key needs the project-resource-name capability (snapshot-capabilities.ts).
+describe("planProject — resource_name is on the snapshot only when the project has one", () => {
+	it.each([
+		["an older project (none)", null, false],
+		["a new project", "plashtaniya", true],
+	])("%s", async (_label, resourceName, carried) => {
+		const select = withRepoAndAddons("https://github.com/acme/apps", []);
+		select.set(projects, [
+			{ id: "p1", org_id: "org-1", cloud_identity_id: "ci-1", region: "us-east-1", resource_name: resourceName },
+		]);
+		const { valuesSpy } = setupDb(select, new Map([[jobs, [{ id: "job-r" }]]]));
+
+		await planProject("p1");
+		const snapshot = valuesFor(valuesSpy, jobs).config_snapshot;
+		if (snapshot === null || typeof snapshot !== "object") throw new Error("the job froze no snapshot");
+		expect("resource_name" in snapshot).toBe(carried);
+		expect(Object.entries(snapshot).find(([k]) => k === "resource_name")?.[1]).toBe(carried ? resourceName : undefined);
+	});
+});

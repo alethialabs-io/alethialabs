@@ -12,9 +12,11 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
 	IAC_ENGINE_SNAPSHOT_LIVE,
+	MANAGED_RUNNER_UPDATING,
 	RUNNER_CAPABILITY_ADDON_BYO_MARKER,
 	RUNNER_CAPABILITY_BYO_ADMISSION,
 	RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
+	RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME,
 	RUNNER_CAPABILITY_PLACEMENT_HOST_NAMESPACES,
 	RUNNER_CAPABILITY_PREVIEW_NAMESPACE_PREFIX,
 	iacEngineSnapshot,
@@ -265,5 +267,41 @@ describe("iac_engine (IAC-P2c, #9062)", () => {
 		expect(
 			refusalForRunner("DEPLOY", both, new Set([RUNNER_CAPABILITY_IAC_ENGINE_SELECT, RUNNER_CAPABILITY_ADDON_BYO_MARKER])),
 		).toBeNull();
+	});
+});
+
+describe("resource_name: required of a runner, never stripped", () => {
+	const fresh = fixture("with-project-resource-name.json");
+	const older = fixture("without-project-resource-name.json");
+	const capable = parseRunnerCapabilities(RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME);
+
+	it("refuses a new project's job, of every type, to a runner without the capability, saying to update it", () => {
+		for (const header of [null, `${RUNNER_CAPABILITY_ADDON_BYO_MARKER},${RUNNER_CAPABILITY_IAC_ENGINE_SELECT}`]) {
+			for (const jobType of ["PLAN", "DEPLOY", "DESTROY", "DETECT_DRIFT"]) {
+				const reason = refusalForRunner(jobType, fresh, parseRunnerCapabilities(header));
+				expect(reason).toContain(RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME);
+				expect(reason).toContain("Update the runner, then run the job again.");
+			}
+		}
+	});
+
+	it("serves it as stored to a runner with the capability, and never strips it for one without", () => {
+		expect(refusalForRunner("DEPLOY", fresh, capable)).toBeNull();
+		expect(snapshotForRunner(fresh, capable)).toBe(fresh);
+		expect(snapshotForRunner(fresh, parseRunnerCapabilities(null))).toEqual(fresh);
+	});
+
+	it("serves an older project's job, which carries no key, to any runner", () => {
+		expect("resource_name" in older).toBe(false);
+		expect(refusalForRunner("DEPLOY", older, parseRunnerCapabilities(null))).toBeNull();
+	});
+
+	// On Alethia's managed pool the person cannot update the runner, so they are not told to.
+	it("tells a managed-pool customer to run the job again, never to update a runner", () => {
+		const reason = refusalForRunner("DEPLOY", fresh, parseRunnerCapabilities(null), "managed");
+		expect(reason).toBe(MANAGED_RUNNER_UPDATING);
+		expect(reason).not.toContain("Update the runner");
+		expect(refusalForRunner("DEPLOY", fresh, parseRunnerCapabilities(null), "self")).toContain("Update the runner");
+		expect(refusalForRunner("DEPLOY", fresh, capable, "managed")).toBeNull();
 	});
 });

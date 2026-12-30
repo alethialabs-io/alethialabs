@@ -161,6 +161,7 @@ describe("deriveRuleSet", () => {
 			"system.platform.payment_needs_support",
 			"system.platform.cost_guard_failed_open",
 			"system.platform.free_ai_paused",
+			"system.platform.managed_runner_outdated",
 		]) {
 			expect(keys).toContain(k);
 		}

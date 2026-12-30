@@ -6,6 +6,7 @@ import { getServiceDb } from "@/lib/db";
 import { projectEnvironments, projects } from "@/lib/db/schema";
 import { environmentStage } from "@/lib/db/schema/enums";
 import { MissingDefaultEnvironmentError } from "@/lib/queries/default-environment";
+import { normalizeProjectName } from "@/lib/utils/slugify";
 
 /** A v4-ish UUID, to decide whether to match an `[id]` segment against the id column
  * (comparing a non-uuid string to a uuid column would error at the DB). */
@@ -34,7 +35,8 @@ export async function resolveCliProject(orgId: string, idOrName: string) {
 		// case-SENSITIVE would disagree with the index — `alethia project get Api` failing on a
 		// project the database considers identically named — which is the console/CLI split this
 		// programme exists to close, in miniature.
-		sql`lower(${projects.project_name}) = lower(${idOrName})`,
+		// Names are stored NFC (`normalizeProjectName`), so an NFD spelling of one is the same name.
+		sql`lower(${projects.project_name}) = lower(${normalizeProjectName(idOrName)})`,
 		// Slugs are already lower-case by construction (`slugify` folds and lowercases), so an
 		// exact match here is the same predicate without the wasted function call.
 		eq(projects.slug, idOrName),

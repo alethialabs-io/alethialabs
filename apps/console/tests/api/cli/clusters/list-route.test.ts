@@ -216,6 +216,7 @@ function listRow(overrides: Record<string, unknown> = {}) {
 		updated_at: "2026-06-30T00:00:00.123Z",
 		cursor_key: CURSOR_KEY,
 		project_name: "api-backend",
+		resource_name: null,
 		environment: "production",
 		region: "eu-west-1",
 		...overrides,
