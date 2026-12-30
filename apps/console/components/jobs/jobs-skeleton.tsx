@@ -52,12 +52,17 @@ function RowsSkeleton() {
  *   no description line (polish-wave spec §3, #7738);
  * - one bordered card inset from the sidebar (`WORKSPACE_CARD_MARGIN`): the list column (372px from
  *   1280, 300px at 1024, the whole width on a phone) of two-line row placeholders, and the pane beside
- *   it, empty — which job the link selects is not known here.
+ *   it from `md`. The pane is the default view's job — the top of "Needs attention", which the page
+ *   opens from its first paint (components/jobs/workspace/auto-open.ts) — drawn as `PaneSkeleton` in
+ *   that job's tabs and opening tab, from the opening the route's layout read (`PaneOpeningProvider`).
+ *   With no opening (nothing needs attention, or the read failed) the pane is empty, as the page's is.
  *
  * `showProject` is false on a project's own jobs route, which drops the Project facet exactly as
  * `JobsClient` does when given a `projectId`.
  */
 export function JobsListSkeleton({ showProject = true }: { showProject?: boolean }) {
+	const opening = usePaneOpening();
+	const asked = asWorkspaceTab(useSearchParams().get("tab"));
 	return (
 		<div
 			className={cn("flex flex-col", SHELL_BLEED, JOB_VIEWPORT_HEIGHT)}
@@ -72,7 +77,9 @@ export function JobsListSkeleton({ showProject = true }: { showProject?: boolean
 				<div className={cn("shrink-0 overflow-hidden border-r border-border/40", WORKSPACE_LIST_WIDTH)}>
 					<RowsSkeleton />
 				</div>
-				<div className="min-w-0 flex-1 max-md:hidden" />
+				<div className="min-w-0 flex-1 max-md:hidden">
+					{opening && <PaneSkeleton tabs={opening.tabs} tab={openingTab(opening, asked)} note={opening.note} />}
+				</div>
 			</div>
 		</div>
 	);

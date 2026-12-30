@@ -21,16 +21,47 @@ import { z } from "zod";
  * "Paging": a route that prefetches the first page uses `prefetchInfiniteQuery` with the same
  * `infiniteOptions`).
  */
-export async function prefetchJobsList(queryClient: QueryClient, params: ParamReader, projectId?: string) {
+export async function prefetchJobsList(queryClient: QueryClient, params: ParamReader, projectId?: string): Promise<string | null> {
 	const query = normalizeJobsQuery(filterStateFromUrl(params, DEFAULT_JOBS_FILTERS), projectId);
-	await queryClient.prefetchInfiniteQuery(
-		serverOrpc().jobs.page.infiniteOptions({
-			input: (cursor: string | null) => (cursor === null ? query : { ...query, cursor }),
-			initialPageParam: null,
-			getNextPageParam: (last) => last.nextCursor,
-			retry: retryUnlessRefused,
-		}),
-	);
+	const options = serverOrpc().jobs.page.infiniteOptions({
+		input: (cursor: string | null) => (cursor === null ? query : { ...query, cursor }),
+		initialPageParam: null,
+		getNextPageParam: (last) => last.nextCursor,
+		retry: retryUnlessRefused,
+	});
+	await queryClient.prefetchInfiniteQuery(options);
+	return queryClient.getQueryData(options.queryKey)?.pages[0]?.pinned?.attention[0]?.row.id ?? null;
+}
+
+/**
+ * What a list route prefetches: the list's first page and, for the pane, the job the link selects
+ * (`?job=`) or — with none — the job the default view opens, the top row of the first page's "Needs
+ * attention" group (`components/jobs/workspace/auto-open.ts`). The list is read first because it
+ * names that row; a link that names its job reads both at once. Returns the default job, or null
+ * when the link names one or nothing needs attention.
+ */
+export async function prefetchJobsRoute(queryClient: QueryClient, params: ParamReader, projectId?: string): Promise<string | null> {
+	const selected = selectedJobOf(params);
+	const tab = params.get("tab");
+	if (selected) {
+		await Promise.all([prefetchJobsList(queryClient, params, projectId), prefetchJobPane(queryClient, selected, tab)]);
+		return null;
+	}
+	const top = await prefetchJobsList(queryClient, params, projectId);
+	if (top) await prefetchJobPane(queryClient, top, tab);
+	return top;
+}
+
+/**
+ * How the default view's job opens, for a list route's skeleton (its layout's `PaneOpeningProvider`):
+ * the top attention row of the UNFILTERED first page — a layout is not given the link's filters — or
+ * null when nothing needs attention, and the skeleton then draws the empty pane. The read is the same
+ * key the route's own prefetch asks for on an unfiltered arrival, through the same per-request client,
+ * so the two share one request.
+ */
+export async function readDefaultOpening(queryClient: QueryClient, projectId?: string): Promise<PaneOpening | null> {
+	const top = await prefetchJobsList(queryClient, { get: () => null }, projectId).catch(() => null);
+	return top ? readPaneOpening(queryClient, top) : null;
 }
 
 /** The tab a link names (`?tab=`) when the job has it, else null — the pane's own rule (`currentTab`). */

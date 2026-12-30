@@ -25,11 +25,12 @@
 
 import { RegionError } from "@repo/ui/region-error";
 import { RegionRefusal } from "@/components/errors/region-refusal";
+import { useDefaultJob } from "@/components/jobs/workspace/auto-open";
 import { JobList } from "@/components/jobs/workspace/job-list";
 import { JobPane } from "@/components/jobs/workspace/job-pane";
 import { JobsKeyHints, JobsKeys } from "@/components/jobs/workspace/jobs-keys";
 import { patchWorkspaceParams, useWorkspaceParams, type WorkspaceConfirm } from "@/components/jobs/workspace/use-workspace-params";
-import { JOB_VIEWPORT_HEIGHT, JOBS_TOOLBAR, WORKSPACE_CARD_MARGIN, WORKSPACE_INSET_TOP, WORKSPACE_INSET_X, WORKSPACE_LIST_WIDTH } from "@/components/jobs/workspace/layout";
+import { JOB_VIEWPORT_HEIGHT, JOBS_TOOLBAR, WORKSPACE_CARD_MARGIN, WORKSPACE_INSET_TOP, WORKSPACE_INSET_X, WORKSPACE_LIST_WIDTH, WORKSPACE_SCROLL } from "@/components/jobs/workspace/layout";
 import { ListFooter } from "@/components/list/list-footer";
 import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { JobsRangeControls, jobsToolbarFacets } from "@/components/jobs/jobs-facets";
@@ -53,7 +54,7 @@ import { ListToolbar } from "@repo/ui/list-toolbar";
 import { ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@repo/ui/utils";
 import { SHELL_BLEED } from "@/components/shell/shell-metrics";
@@ -69,8 +70,15 @@ import { SHELL_BLEED } from "@/components/shell/shell-metrics";
  *
  * Pass `focusJobId` on the job's own page (`/~/jobs/<id>`): the list is a rail and the job fills the
  * rest.
+ *
+ * `defaultJobId` is the job the route chose for an arrival with no `?job=` (the top row of "Needs
+ * attention", its pane prefetched): the default view opens it (components/jobs/workspace/auto-open.ts).
  */
-export function JobsClient({ projectId, focusJobId }: { projectId?: string; focusJobId?: string } = {}) {
+export function JobsClient({
+	projectId,
+	focusJobId,
+	defaultJobId = null,
+}: { projectId?: string; focusJobId?: string; defaultJobId?: string | null } = {}) {
 	const router = useRouter();
 	const t = useTranslations("jobs.list");
 	const tFacets = useTranslations("jobs");
@@ -126,7 +134,18 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 	const params = useWorkspaceParams();
 	const search = useSearchParams();
 	const focus = focusJobId !== undefined;
-	const selectedId = focusJobId ?? params.job;
+	// The arrival's default job, drawn from the first paint and then written to the address bar in
+	// place; a deliberate close, a choice or a queued job dismisses it (auto-open.ts).
+	const hrefWith = params.hrefWith;
+	const writeDefault = useCallback(
+		(jobId: string) => window.history.replaceState(null, "", hrefWith({ job: jobId })),
+		[hrefWith],
+	);
+	const fallback = useDefaultJob({ arrival: defaultJobId, linked: params.job, focus }, writeDefault);
+	const selectedId = focusJobId ?? params.job ?? fallback.jobId;
+	// Below `md` the default pane is the server's guess at a width it cannot see: hidden by CSS, with
+	// the list beside it left in view, until the client drops it.
+	const implicit = fallback.implicit && selectedId === fallback.jobId;
 
 	/** This view's query string with a patch applied, for the other route (list ↔ page). */
 	const queryWith = (patch: Parameters<typeof patchWorkspaceParams>[1]): string => {
@@ -140,6 +159,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 	// A click selects with a history entry (Back returns to the previous job); a J/K step replaces
 	// it, so walking the list does not fill the history. On the page route the selection IS the path.
 	const handleSelect = (jobId: string, how: "click" | "key") => {
+		fallback.dismiss();
 		if (focus) {
 			const href = `${listPath}/${jobId}${queryWith({ tab: null, confirm: null, find: null, resource: null, show: null })}`;
 			if (how === "click") router.push(href, { scroll: false });
@@ -171,6 +191,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 
 	/** A re-plan or a deploy queued a job: select it, as a page when we are one. */
 	const onQueued = (jobId: string) => {
+		fallback.dismiss();
 		pushedConfirm.current = false;
 		if (focus) router.push(pageHref(jobId), { scroll: false });
 		else params.set({ job: jobId, confirm: null }, { push: true });
@@ -301,7 +322,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 								className={cn(
 									"flex min-h-0 shrink-0 flex-col border-r border-border/40 transition-opacity",
 									focus ? "w-14" : WORKSPACE_LIST_WIDTH,
-									selectedId && !focus && "max-md:hidden",
+									selectedId && !focus && !implicit && "max-md:hidden",
 									focus && "max-md:hidden",
 									list.isPlaceholderData && "opacity-60",
 								)}
@@ -309,7 +330,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 								{list.query.isError && list.query.data !== undefined && !focus && (
 									<StaleRefreshNotice slot="jobs-list-stale" onRetry={() => void list.query.refetch()} className="border-b px-4 py-1.5" />
 								)}
-								<div className="min-h-0 flex-1 overflow-y-auto">
+								<div className={cn("min-h-0 flex-1", WORKSPACE_SCROLL)}>
 									<JobList
 										list={list}
 										selectedId={selectedId}
@@ -329,7 +350,7 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 							</div>
 							{/* The pane. Keyed by the job, so moving to another job starts its log and
 							    its dialogs afresh. */}
-							<div className={cn("min-w-0 flex-1", !selectedId && "max-md:hidden")}>
+							<div className={cn("min-w-0 flex-1", (!selectedId || implicit) && "max-md:hidden")}>
 								{selectedId ? (
 									<JobPane
 										key={selectedId}
@@ -341,7 +362,10 @@ export function JobsClient({ projectId, focusJobId }: { projectId?: string; focu
 										confirm={params.confirm}
 										onConfirm={setConfirm}
 										onToggleFocus={toggleFocus}
-										onClose={() => params.set({ job: null }, { push: true })}
+										onClose={() => {
+											fallback.dismiss();
+											params.set({ job: null }, { push: true });
+										}}
 										onQueued={onQueued}
 										authorLabel={authorLabel}
 										onRetryAuthors={retryAuthors}

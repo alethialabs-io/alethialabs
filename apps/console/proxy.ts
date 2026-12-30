@@ -4,6 +4,7 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { type NextRequest, NextResponse } from "next/server";
 import { ORG_PATH_HEADER, orgPathToPublish } from "@/lib/authz/org-path";
+import { START_PRO_INTENT_COOKIE, startProIntentTarget } from "@/lib/billing/start-pro-intent";
 import {
 	CLI_MIN_VERSION_HEADER,
 	CLI_REQUEST_ID_HEADER,
@@ -53,6 +54,18 @@ export async function proxy(request: NextRequest) {
 		return NextResponse.redirect(url);
 	}
 
+	// A choice of Pro made on an onboarding page from before the plan question moved: the new
+	// organization's first page becomes the "Start Pro" modal once, and the note is cleared in the same
+	// response (lib/billing/start-pro-intent.ts). A prefetch is left alone, so it cannot spend the note.
+	if (hasSession && !isPrefetch(request)) {
+		const target = startProIntentTarget(path, request.cookies.get(START_PRO_INTENT_COOKIE)?.value);
+		if (target) {
+			const response = NextResponse.redirect(new URL(target, request.nextUrl));
+			response.cookies.delete(START_PRO_INTENT_COOKIE);
+			return response;
+		}
+	}
+
 	// NOTE: we deliberately do NOT bounce `hasSession && isAuthRoute` here. This cookie
 	// check is optimistic (presence only, no DB hit), so a stale/expired cookie would
 	// otherwise trap the user — /login → /dashboard → the server throws Unauthorized →
@@ -80,6 +93,11 @@ export async function proxy(request: NextRequest) {
 	if (isCliApiPath(path)) return cliHandshake(request, forwarded);
 
 	return NextResponse.next({ request: { headers: forwarded } });
+}
+
+/** Whether the request is a router prefetch, which must not act on one-time state. */
+function isPrefetch(request: NextRequest): boolean {
+	return request.headers.has("next-router-prefetch") || request.headers.get("purpose") === "prefetch";
 }
 
 /**

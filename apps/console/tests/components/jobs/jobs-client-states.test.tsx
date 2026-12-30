@@ -19,7 +19,7 @@ const page = vi.hoisted((): { current: Record<string, unknown>; input: Record<st
 	input: {},
 }));
 const route = vi.hoisted((): { params: Record<string, string> } => ({ params: { org: "acme" } }));
-const nav = vi.hoisted(() => ({ push: vi.fn() }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("@/lib/query/use-keyset-list", () => ({
 	useKeysetList: (_procedure: unknown, input: Record<string, unknown>) => {
 		page.input = input;
@@ -30,9 +30,19 @@ vi.mock("@/lib/query/use-activity-query", () => ({ useMembersQuery: () => ({ dat
 // The workspace mounts the job pane, whose actions are server actions; none is called here.
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
 vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
+// The pane is its own suite's subject; here only WHICH job the workspace opens matters.
+vi.mock("@/components/jobs/workspace/job-pane", () => ({
+	JobPane: ({ jobId, onClose }: { jobId: string; onClose: () => void }) => (
+		<div data-testid="job-pane" data-job={jobId}>
+			<button type="button" onClick={onClose}>
+				close pane
+			</button>
+		</div>
+	),
+}));
 vi.mock("next/navigation", () => ({
 	useParams: () => route.params,
-	useRouter: () => ({ push: nav.push, replace: vi.fn() }),
+	useRouter: () => ({ push: nav.push, replace: nav.replace }),
 	usePathname: () => "/acme/~/jobs",
 	useSearchParams: () => new URLSearchParams(),
 }));
@@ -101,6 +111,8 @@ function answered(rows: unknown[], extra: Record<string, unknown> = {}, first: R
 }
 
 beforeEach(() => {
+	nav.push.mockClear();
+	nav.replace.mockClear();
 	page.current = list({ isPending: true }, { isLoading: true });
 	page.input = {};
 	route.params = { org: "acme" };
@@ -172,6 +184,42 @@ describe("the attention group (Jobs final design §0)", () => {
 		expect(groups[0]).toHaveAccessibleName("Needs attention");
 		expect(groups[0]).toHaveTextContent(/not re-run yet/);
 		expect(screen.getAllByRole("option")).toHaveLength(2);
+	});
+
+	// The default view (Jobs final design): the route names the top attention job (`defaultJobId`) and
+	// the workspace draws it from its first render, then writes it to the address bar IN PLACE, so Back
+	// leaves the page rather than returning to a state the page chose (components/jobs/workspace/auto-open.ts).
+	it("draws the route's default job from the first render and writes it in place, never as a push", () => {
+		const replaceState = vi.spyOn(window.history, "replaceState");
+		const failed = { ...JOB, id: "22222222-2222-4222-8222-222222222222", status: "FAILED", error_message: "quota exceeded" };
+		page.current = answered([failed, JOB], {
+			pinned: { attention: [{ row: failed, attention: { kind: "failed", rank: 1 } }], running: [] },
+		});
+		render(<JobsClient defaultJobId={failed.id} />);
+		expect(screen.getByTestId("job-pane")).toHaveAttribute("data-job", failed.id);
+		expect(replaceState).toHaveBeenCalledWith(null, "", `/acme/~/jobs?job=${failed.id}`);
+		expect(nav.push).not.toHaveBeenCalled();
+		expect(nav.replace).not.toHaveBeenCalled();
+		replaceState.mockRestore();
+	});
+
+	it("a deliberate close sticks: the default does not come back", () => {
+		const replaceState = vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+		page.current = answered([JOB], { pinned: { attention: [{ row: JOB, attention: { kind: "failed", rank: 1 } }], running: [] } });
+		render(<JobsClient defaultJobId={JOB.id} />);
+		fireEvent.click(screen.getByRole("button", { name: "close pane" }));
+		expect(screen.queryByTestId("job-pane")).toBeNull();
+		expect(nav.push).toHaveBeenCalledWith("/acme/~/jobs", { scroll: false });
+		replaceState.mockRestore();
+	});
+
+	it("leaves the pane empty when the route names no default job", () => {
+		const replaceState = vi.spyOn(window.history, "replaceState");
+		page.current = answered([JOB], { pinned: { attention: [], running: [] } });
+		render(<JobsClient />);
+		expect(screen.queryByTestId("job-pane")).toBeNull();
+		expect(replaceState).not.toHaveBeenCalled();
+		replaceState.mockRestore();
 	});
 });
 
