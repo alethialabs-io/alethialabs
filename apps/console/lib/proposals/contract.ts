@@ -465,13 +465,26 @@ export const attachDescribedProposalSchema = z.object({
 export type AttachDescribedProposalInput = z.infer<typeof attachDescribedProposalSchema>;
 
 /**
- * The described proposal now open on the project; `not_found` (not the caller's own unattached
- * described proposal, or no such proposal); or `project_has_proposal` (the project already has an
- * open proposal, and a project holds one).
+ * The described proposal now open on the project; `expired` (it is gone — swept, or replaced by a
+ * newer Fill in — or too old to attach: the person fills in again); `not_found` (it exists but is not
+ * the caller's own unattached described proposal); or `project_has_proposal` (the project already
+ * has an open proposal, and a project holds one).
  */
 export type AttachDescribedProposalResult =
 	| { ok: true; proposal_id: string }
-	| { ok: false; reason: "not_found" | "project_has_proposal" };
+	| { ok: false; reason: "expired" | "not_found" | "project_has_proposal" };
+
+/**
+ * Whether the caller's described proposal can still be attached, asked by the create screen BEFORE it
+ * makes the project, so an expired one is said in place and nothing is created without it.
+ */
+export const checkDescribedProposalSchema = z.object({ proposal_id: z.uuid() });
+
+/** See {@link checkDescribedProposalSchema}. */
+export type CheckDescribedProposalInput = z.infer<typeof checkDescribedProposalSchema>;
+
+/** `ok`, or `expired`: gone, not the caller's own unattached one, or past the check window. */
+export type CheckDescribedProposalResult = { ok: true } | { ok: false; reason: "expired" };
 
 /**
  * What a proposal would cost on one cloud account and region, asked WITHOUT placing it there: the

@@ -35,11 +35,15 @@ import { inferStack } from "@/lib/scanner/infer";
 import type { ScanProposal } from "@/lib/scanner/schema";
 import type { DescribedInference } from "@/lib/scanner/describe";
 import { mergeScansToFormData } from "@/lib/scanner/to-project";
+import { DESCRIBED_ATTACH_WINDOW_HOURS, DESCRIBED_CHECK_WINDOW_HOURS } from "./describe-sweep";
 import { designSaveSchema } from "@/lib/validations/project-form.schema";
 import type { DesignProposalInference, DesignProposalSource } from "@/types/jsonb.types";
 import {
 	type AttachDescribedProposalInput,
 	type AttachDescribedProposalResult,
+	type CheckDescribedProposalInput,
+	type CheckDescribedProposalResult,
+	checkDescribedProposalSchema,
 	attachDescribedProposalSchema,
 	type AttachScanProposalInput,
 	type AttachScanProposalResult,
@@ -539,6 +543,38 @@ export async function storeDescribedProposal(
 	return { proposalId, changeset, checked };
 }
 
+/** Whether `row` is the actor's own unattached, open described proposal. */
+function ownDescribed(row: DesignProposal, actor: Pick<Actor, "orgId" | "userId">): boolean {
+	return (
+		row.origin === "agent" &&
+		row.org_id === actor.orgId &&
+		row.created_by === actor.userId &&
+		row.project_id === null &&
+		row.status !== "closed"
+	);
+}
+
+/** Whether `row` was made more than `hours` ago. */
+function olderThan(row: DesignProposal, hours: number): boolean {
+	return row.created_at.getTime() < Date.now() - hours * 3_600_000;
+}
+
+/**
+ * Whether the caller's described proposal can still be attached (contract `CheckDescribedProposal`):
+ * asked by the create screen before it makes the project. Anything but the caller's own unattached
+ * one inside {@link DESCRIBED_CHECK_WINDOW_HOURS} answers `expired`, which the screen says in place
+ * with Fill in again. It reveals nothing a missing id would not: every refusal is the same answer.
+ */
+export async function checkDescribedProposal(raw: CheckDescribedProposalInput): Promise<CheckDescribedProposalResult> {
+	const input = checkDescribedProposalSchema.parse(raw);
+	const actor = await currentActor();
+	const row = await withActorScope(actor, (tx) => findProposal(tx, input.proposal_id));
+	if (row === null || !ownDescribed(row, actor) || olderThan(row, DESCRIBED_CHECK_WINDOW_HOURS)) {
+		return { ok: false, reason: "expired" };
+	}
+	return { ok: true };
+}
+
 /**
  * Whether `err` (or anything it wraps) is the one-open-proposal-per-project unique violation: Postgres
  * code 23505 on `uq_design_proposals_open_per_project`, the loser of two attaches onto one project.
@@ -558,27 +594,24 @@ function isOpenProposalTaken(err: unknown): boolean {
  * Attaches a described proposal to the project the caller just created (contract
  * `AttachDescribedProposal`), under the same bar as {@link attachScanProposal}: `edit` on the project.
  * Only the caller's own, unattached, open proposal of origin `agent` in their organization is
- * attached; anything else answers `not_found`, as if it did not exist. A project that already has an
- * open proposal answers `project_has_proposal` (a project holds one open proposal), including when a
- * concurrent attach wins the race to the unique index. Placed where the person chose.
+ * attached. One that is gone (swept, or replaced by a newer Fill in) or older than
+ * {@link DESCRIBED_ATTACH_WINDOW_HOURS} answers `expired`; one that exists but is not the caller's own
+ * unattached one answers `not_found`. A project that already has an open proposal answers
+ * `project_has_proposal` (a project holds one open proposal), including when a concurrent attach wins
+ * the race to the unique index. Placed where the person chose.
  */
 export async function attachDescribedProposal(raw: AttachDescribedProposalInput): Promise<AttachDescribedProposalResult> {
 	const input = attachDescribedProposalSchema.parse(raw);
 	await authorizeRead("edit", { type: "project", id: input.project_id });
 	const actor = await currentActor();
-	let attached: DesignProposal | "taken" | null;
+	let attached: DesignProposal | "expired" | "taken" | null;
 	try {
 		attached = await withActorScope(actor, async (tx) => {
 			await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
 			const row = await findProposal(tx, input.proposal_id);
-			const own =
-				row !== null &&
-				row.origin === "agent" &&
-				row.org_id === actor.orgId &&
-				row.created_by === actor.userId &&
-				row.project_id === null &&
-				row.status !== "closed";
-			if (!own) return null;
+			if (row === null) return "expired";
+			if (!ownDescribed(row, actor)) return null;
+			if (olderThan(row, DESCRIBED_ATTACH_WINDOW_HOURS)) return "expired";
 			if ((await findOpenProjectProposal(tx, input.project_id)) !== null) return "taken";
 			return attachProposalToProject(tx, row.id, input.project_id);
 		});
@@ -586,6 +619,7 @@ export async function attachDescribedProposal(raw: AttachDescribedProposalInput)
 		if (isOpenProposalTaken(err)) return { ok: false, reason: "project_has_proposal" };
 		throw err;
 	}
+	if (attached === "expired") return { ok: false, reason: "expired" };
 	if (attached === "taken") return { ok: false, reason: "project_has_proposal" };
 	if (!attached) return { ok: false, reason: "not_found" };
 	await placeWhereChosen(attached, input);

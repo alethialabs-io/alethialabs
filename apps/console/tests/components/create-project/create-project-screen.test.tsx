@@ -41,6 +41,7 @@ const {
 	tryCreateProject,
 	attachScanProposal,
 	attachDescribedProposal,
+	checkDescribedProposal,
 	startRepoScan,
 	proposeCreate,
 	toastError,
@@ -52,6 +53,7 @@ const {
 	tryCreateProject: vi.fn(),
 	attachScanProposal: vi.fn(),
 	attachDescribedProposal: vi.fn(),
+	checkDescribedProposal: vi.fn(),
 	startRepoScan: vi.fn(),
 	proposeCreate: vi.fn(),
 	toastError: vi.fn(),
@@ -78,6 +80,7 @@ vi.mock("@/app/server/actions/projects", () => ({
 vi.mock("@/app/server/actions/proposals", () => ({
 	attachScanProposalAction: (...args: unknown[]) => attachScanProposal(...args),
 	attachDescribedProposalAction: (...args: unknown[]) => attachDescribedProposal(...args),
+	checkDescribedProposalAction: (...args: unknown[]) => checkDescribedProposal(...args),
 }));
 vi.mock("@/app/server/actions/scanner", () => ({
 	startRepoScan: (...args: unknown[]) => startRepoScan(...args),
@@ -602,6 +605,7 @@ describe("CreateProjectScreen — Describe it", () => {
 
 	it("blocks Create until it is filled in, then names the project and attaches the proposal", async () => {
 		proposeCreate.mockResolvedValue({ ok: true, data: FILLED });
+		checkDescribedProposal.mockResolvedValue({ ok: true, data: { ok: true } });
 		tryCreateProject.mockResolvedValue({ ok: true, project: { id: "p1", slug: "checkout" } });
 		attachDescribedProposal.mockResolvedValue({ ok: true, data: { ok: true, proposal_id: DESCRIBED } });
 		const user = userEvent.setup();
@@ -636,7 +640,31 @@ describe("CreateProjectScreen — Describe it", () => {
 			region: input.project.region,
 		});
 		expect(attachScanProposal).not.toHaveBeenCalled();
+		expect(checkDescribedProposal).toHaveBeenCalledWith({ proposal_id: DESCRIBED });
 		expect(push).toHaveBeenCalledWith(`/acme/checkout/architecture?seed=v1.proposal.${DESCRIBED}`);
+	});
+
+	it("says in place that a fill left open too long expired, offers Fill in again, and creates nothing", async () => {
+		proposeCreate.mockResolvedValue({ ok: true, data: FILLED });
+		checkDescribedProposal.mockResolvedValue({ ok: true, data: { ok: false, reason: "expired" } });
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await user.click(screen.getByRole("radio", { name: "Describe it" }));
+		await user.type(screen.getByRole("textbox", { name: "Describe what this project runs" }), "An API");
+		await user.click(screen.getByRole("button", { name: "Fill in" }));
+		await waitFor(() => expect(createNow()).toBeEnabled());
+		await user.click(createNow());
+		expect(
+			await screen.findByText(
+				"What you filled in has expired. Fill in again to create the project; your description is still here.",
+			),
+		).toBeInTheDocument();
+		expect(tryCreateProject).not.toHaveBeenCalled();
+		expect(attachDescribedProposal).not.toHaveBeenCalled();
+		expect(push).not.toHaveBeenCalled();
+		expect(screen.getByRole("button", { name: "Fill in" })).toBeEnabled();
+		expect(screen.getByRole("textbox", { name: "Describe what this project runs" })).toHaveValue("An API");
 	});
 
 	it("shows no region hint when the model's words for the place are not the person's own", async () => {

@@ -29,6 +29,19 @@ export const DESCRIBED_PROPOSAL_RETENTION_HOURS = RETENTION_DEFAULT_DAYS.describ
 /** How often the reconcile loop runs this sweep, in minutes. */
 export const DESCRIBED_PROPOSAL_SWEEP_MINUTES = 60;
 
+/**
+ * How old a described proposal may be and still be attached by Create. An hour before the sweep can
+ * reach it (the window less one sweep interval), so an attach never races the sweep.
+ */
+export const DESCRIBED_ATTACH_WINDOW_HOURS = DESCRIBED_PROPOSAL_RETENTION_HOURS - 2;
+
+/**
+ * How old a described proposal may be when the create screen checks it, BEFORE the project is made:
+ * an hour inside the attach window, so a check that passes is followed by an attach that passes
+ * unless the create itself takes over an hour.
+ */
+export const DESCRIBED_CHECK_WINDOW_HOURS = DESCRIBED_ATTACH_WINDOW_HOURS - 1;
+
 /** Max rows one pass deletes, so a backlog drains over passes instead of holding a long lock. */
 const SWEEP_BATCH_LIMIT = 5000;
 
