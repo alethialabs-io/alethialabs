@@ -1,6 +1,6 @@
 {
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
-	"$comment": "SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io> SPDX-License-Identifier: AGPL-3.0-only. The front matter of one beta evidence record. docs/beta/README.md defines the predicates B1-B9, which predicates take a record, and the directory each record lives in.",
+	"$comment": "SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io> SPDX-License-Identifier: AGPL-3.0-only. The front matter of one beta evidence record. docs/beta/README.md defines the predicates B1-B9, which predicates take a record, and the directory each record lives in. It also defines the A3 record: one outside developer's run, which the beta plan's acceptance item A3 reads and which is not a predicate.",
 	"title": "Beta evidence record",
 	"description": "The YAML front matter of one evidence record, parsed to JSON. One record is one observation: one predicate, one cloud (or all), one moment, one build, one verdict.",
 	"type": "object",
@@ -12,8 +12,8 @@
 			"const": 1
 		},
 		"predicate": {
-			"description": "The beta predicate this record is evidence for.",
-			"enum": ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9"]
+			"description": "The beta predicate this record is evidence for, or A3 for one outside developer's run (acceptance item A3, not a predicate).",
+			"enum": ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "A3"]
 		},
 		"cloud": {
 			"description": "The cloud observed, or `all` for a predicate that is not per cloud. The five slugs are B1's offered set and must change with it.",
@@ -98,6 +98,33 @@
 		"edition": {
 			"description": "B8: the edition whose own predicates this record reports. There is no hosted record: B8 derives the hosted edition from B2 and B7 (founder ruling 2026-12-15, docs/beta/README.md).",
 			"enum": ["enterprise", "self-hosted"]
+		},
+		"testerRole": {
+			"description": "A3: the tester's role and company size, never a name, employer or address. Example: `backend developer, 6-person company`.",
+			"type": "string",
+			"pattern": "^[^@<>:/]{3,80}$"
+		},
+		"connected": {
+			"description": "A3: the tester has a tie to the company (works for it, is paid by it, is family or a friend of the founder). A pass needs false.",
+			"type": "boolean"
+		},
+		"unaided": {
+			"description": "A3: nobody helped the tester on any step. Any assist makes it false, and the run a fail.",
+			"type": "boolean"
+		},
+		"minutesToFirstPlan": {
+			"description": "A3: whole minutes from the organisation's creation to the first plan. Absent when the run stopped before a plan.",
+			"type": "integer",
+			"minimum": 0
+		},
+		"minutesToRunning": {
+			"description": "A3: whole minutes from the organisation's creation to a running cluster. Absent when the run stopped before one.",
+			"type": "integer",
+			"minimum": 0
+		},
+		"consentGiven": {
+			"description": "A3: the tester agreed in writing to a role-only record before the session. A record without consent is not written.",
+			"const": true
 		}
 	},
 	"allOf": [
@@ -108,7 +135,7 @@
 		},
 		{
 			"$comment": "Per-cloud predicates name one cloud.",
-			"if": { "properties": { "predicate": { "enum": ["B2", "B3", "B4"] } }, "required": ["predicate"] },
+			"if": { "properties": { "predicate": { "enum": ["B2", "B3", "B4", "A3"] } }, "required": ["predicate"] },
 			"then": { "properties": { "cloud": { "enum": ["aws", "gcp", "azure", "hetzner", "alibaba"] } } }
 		},
 		{
@@ -214,6 +241,18 @@
 			"then": { "required": ["edition"] }
 		},
 		{
+			"$comment": "A3 states who ran it and how; a pass is an unconnected tester, unaided, who reached a plan and a running cluster.",
+			"if": { "properties": { "predicate": { "const": "A3" } }, "required": ["predicate"] },
+			"then": {
+				"required": ["testerRole", "connected", "unaided", "consentGiven"],
+				"if": { "properties": { "verdict": { "const": "pass" } } },
+				"then": {
+					"required": ["minutesToFirstPlan", "minutesToRunning"],
+					"properties": { "connected": { "const": false }, "unaided": { "const": true } }
+				}
+			}
+		},
+		{
 			"$comment": "Fields that belong to one predicate are refused on another.",
 			"allOf": [
 				{
@@ -241,6 +280,19 @@
 				{
 					"if": { "required": ["edition"] },
 					"then": { "properties": { "predicate": { "const": "B8" } } }
+				},
+				{
+					"if": {
+						"anyOf": [
+							{ "required": ["testerRole"] },
+							{ "required": ["connected"] },
+							{ "required": ["unaided"] },
+							{ "required": ["minutesToFirstPlan"] },
+							{ "required": ["minutesToRunning"] },
+							{ "required": ["consentGiven"] }
+						]
+					},
+					"then": { "properties": { "predicate": { "const": "A3" } } }
 				}
 			]
 		}

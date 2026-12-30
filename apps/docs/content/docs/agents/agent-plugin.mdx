@@ -27,21 +27,13 @@ Each skill uses only the tools in the [tool reference](/agents/tools).
 
 ## Before you begin
 
-- Your console origin: the address you sign in to Alethia at. `alethia auth status` prints it as
-  `web origin`. The MCP endpoint is that origin plus `/api/mcp`.
+- The plugin connects to Alethia Cloud, `https://alethialabs.io/api/mcp`, with no setup.
+- If you run your own Alethia, you need your console origin: the address you sign in to Alethia at.
+  `alethia auth status` prints it as `web origin`. Your MCP endpoint is that origin plus `/api/mcp`.
 
 ## Install the plugin
 
 <Steps>
-
-### Set the server address
-
-The plugin has no server address built in. It reads `ALETHIA_MCP_URL` from your environment. Set it
-in the shell you start the agent from:
-
-```bash
-export ALETHIA_MCP_URL=https://<your-console-origin>/api/mcp
-```
 
 ### Install it in your agent
 
@@ -55,12 +47,31 @@ claude plugin install alethia-agent@alethialabs
 
 Start Claude Code, run `/mcp`, and authenticate `alethia`.
 
+**Your own Alethia.** The server address is the plugin's `mcp_url` option. It defaults to Alethia
+Cloud. Change it in `/config`, or in your user `settings.json`:
+
+```json
+{
+  "pluginConfigs": {
+    "alethia-agent@alethialabs": {
+      "options": { "mcp_url": "https://<your-console-origin>/api/mcp" }
+    }
+  }
+}
+```
+
+Claude Code reads this option from user or managed settings only, so a project you clone cannot
+change it.
+
 </Tab>
 <Tab value="Cursor">
 
-Add `alethialabs-io/agent-plugin` as a plugin in Cursor. Its `mcp.json` reads the address as
-`${env:ALETHIA_MCP_URL}`. Start Cursor from a shell where `ALETHIA_MCP_URL` is set, then log in to
-`alethia` in Cursor's MCP settings.
+Add `alethialabs-io/agent-plugin` as a plugin in Cursor, then log in to `alethia` in Cursor's MCP
+settings.
+
+**Your own Alethia.** The plugin's `mcp.json` names Alethia Cloud, and Cursor shows it read-only.
+Turn off the plugin's `alethia` server in Cursor's MCP settings, and add your own server in
+`~/.cursor/mcp.json` with the URL `https://<your-console-origin>/api/mcp`.
 
 </Tab>
 <Tab value="Codex">
@@ -68,13 +79,18 @@ Add `alethialabs-io/agent-plugin` as a plugin in Cursor. Its `mcp.json` reads th
 ```bash
 codex plugin marketplace add alethialabs-io/agent-plugin
 codex plugin add alethia-agent@alethialabs
-codex mcp add alethia --url "$ALETHIA_MCP_URL"
 codex mcp login alethia
 ```
 
-Codex does not read environment variables in a plugin's server settings, so the plugin gives Codex
-the skills only. `codex mcp add` adds the server, with the address from your shell. Also follow
-[Show the tools to the model](/agents/codex#show-the-tools-to-the-model).
+Also follow [Show the tools to the model](/agents/codex#show-the-tools-to-the-model).
+
+**Your own Alethia.** Codex does not read environment variables in a plugin's server settings, so
+the plugin names Alethia Cloud. Add your own server under the same name. It replaces the plugin's:
+
+```bash
+codex mcp add alethia --url https://<your-console-origin>/api/mcp
+codex mcp login alethia
+```
 
 </Tab>
 </Tabs>
