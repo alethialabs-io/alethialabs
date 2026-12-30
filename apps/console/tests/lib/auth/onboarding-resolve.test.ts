@@ -17,7 +17,6 @@ import {
 	deduceBillingCountry,
 	isPersonalMailDomain,
 	resolveOnboarding,
-	suggestedPayerCapacity,
 } from "@/lib/auth/onboarding";
 import { getServiceDb } from "@/lib/db";
 
@@ -166,15 +165,11 @@ describe("countryFromAcceptLanguage", () => {
 	});
 });
 
-describe("suggestedPayerCapacity — one switch, defaulted from what is known", () => {
-	it("suggests a business purchase for a company-domain email", () => {
-		expect(suggestedPayerCapacity("ana@acme.de")).toBe("organization");
+describe("isPersonalMailDomain", () => {
+	it("tells a company domain from a personal mail provider, or no address", () => {
 		expect(isPersonalMailDomain("ana@acme.de")).toBe(false);
-	});
-
-	it("suggests a personal purchase for a personal mail provider, or no address", () => {
-		expect(suggestedPayerCapacity("ana@gmail.com")).toBe("consumer");
-		expect(suggestedPayerCapacity("ANA@Proton.Me")).toBe("consumer");
-		expect(suggestedPayerCapacity(null)).toBe("consumer");
+		expect(isPersonalMailDomain("ana@gmail.com")).toBe(true);
+		expect(isPersonalMailDomain("ANA@Proton.Me")).toBe(true);
+		expect(isPersonalMailDomain(null)).toBe(true);
 	});
 });

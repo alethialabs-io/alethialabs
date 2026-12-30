@@ -120,7 +120,7 @@
 #                      the thing review stops. The floors sit a few percent under the live count
 #                      so an ordinary refactor need not touch them.
 
-baseline: 16
+baseline: 15
 debt: 0
 
 scanned:
@@ -160,9 +160,6 @@ page_title:
   - path: apps/console/components/auth/auth-form.tsx
     hits: 4
     reason: Sign-in is the front door — no sidebar, no breadcrumb, nothing else on the screen says what this is. It keeps the display heading the website uses, so the two halves of arriving look like one product.
-  - path: apps/console/components/auth/onboarding-form.tsx
-    hits: 1
-    reason: The first screen after sign-up, still outside the console shell — it welcomes you, and there is no breadcrumb above it to welcome you instead.
   - path: apps/console/components/auth/consent/consent-heading.tsx
     hits: 1
     reason: A consent screen has to read as its own moment, not as a page inside the console you happen to be on, because the decision it asks for is about handing access to someone else — and it renders outside the shell, with no breadcrumb.

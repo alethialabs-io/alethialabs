@@ -5,7 +5,8 @@
 // The defect it closes: the page asked `isOnboardingComplete` alone, so a reload after the trial
 // started but before the browser marked completion rendered the plan chooser again. Now a live plan
 // finishes setup and lands in the console, and the form only ever renders for a setup that has not
-// started — with every default the page could work out.
+// started — with the provisioned name and the pending terms, and nothing about a plan (the plan and
+// the payer facts are asked at purchase time since the 2026-12-29 redraw).
 
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -15,12 +16,8 @@ const redirect = vi.fn((to: string) => {
 	throw new Error(`NEXT_REDIRECT ${to}`);
 });
 const formProps = vi.fn();
-const headerValues = new Map<string, string>();
 
 vi.mock("next/navigation", () => ({ redirect: (to: string) => redirect(to) }));
-vi.mock("next/headers", () => ({
-	headers: async () => ({ get: (name: string) => headerValues.get(name) ?? null }),
-}));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 vi.mock("@/lib/authz/grants", () => ({ ensureMemberGrant: vi.fn() }));
 vi.mock("@/lib/auth/onboarding", async (importOriginal) => ({
@@ -29,11 +26,6 @@ vi.mock("@/lib/auth/onboarding", async (importOriginal) => ({
 	completeOnboarding: vi.fn(),
 }));
 vi.mock("@/lib/auth/owner", () => ({ getViewer: vi.fn() }));
-vi.mock("@/lib/billing/config", () => ({ isStripeConfigured: vi.fn(() => true) }));
-vi.mock("@/lib/billing/queries", () => ({ getOrgBilling: vi.fn(async () => null) }));
-vi.mock("@/app/server/actions/billing", () => ({
-	getProOffer: vi.fn(async () => ({ kind: "trial", trialDays: 30 })),
-}));
 vi.mock("@/app/server/actions/legal", () => ({
 	getPendingAcceptance: vi.fn(async () => ({
 		satisfied: false,
@@ -75,7 +67,6 @@ async function open(next?: string): Promise<string | null> {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	headerValues.clear();
 	vi.mocked(getViewer).mockResolvedValue({
 		id: "user-1",
 		name: "Ana",
@@ -140,28 +131,15 @@ describe("/onboarding — the form, with what the page could work out", () => {
 		expect(setActiveOrganization).toHaveBeenCalledWith("org-1");
 	});
 
-	it("passes the deduced country, the suggested capacity, the pending terms and the trial", async () => {
-		headerValues.set("cf-ipcountry", "PT");
+	it("passes the provisioned org and the pending terms, and nothing about a plan", async () => {
 		await open();
 
 		expect(screen.getByText("onboarding form")).toBeInTheDocument();
-		expect(formProps).toHaveBeenCalledWith(
-			expect.objectContaining({
-				org: ORG,
-				viewerId: "user-1",
-				country: { code: "PT", source: "location" },
-				capacity: "organization",
-				trial: { kind: "available", days: 30 },
-				terms: [expect.objectContaining({ id: "terms", version: "2026-08-24" })],
-				destination: null,
-			}),
-		);
-	});
-
-	it("falls back to the email's country when the request carries no location", async () => {
-		await open();
-		expect(formProps).toHaveBeenCalledWith(
-			expect.objectContaining({ country: { code: "DE", source: "email" } }),
-		);
+		expect(formProps).toHaveBeenCalledWith({
+			org: ORG,
+			viewerId: "user-1",
+			terms: [expect.objectContaining({ id: "terms", version: "2026-08-24" })],
+			destination: null,
+		});
 	});
 });

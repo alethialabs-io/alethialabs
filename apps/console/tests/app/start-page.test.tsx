@@ -1,188 +1,154 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// #5412: `/start` — the public "Start free trial" CTA — caught EVERY error from
-// `createCheckoutSession` and redirected to billing. A visitor the paid-conversion gate refused
-// was dropped on the billing page with no word about why, and the release gate's /start test could
-// only ever see "fell back to billing".
+// `/start`, the plan hand-off (first-run design 2026-12-29, option 1). It is no longer a page: it
+// goes straight to Checkout when one organization can buy and nothing is left to ask, to the terms
+// when they are pending, and otherwise into the console with the "Start Pro" modal open, where the
+// purchase gate's refusal is shown in place (#5412: shown, never swallowed).
 //
 // These tests call the page itself. Next's real `redirect()` runs, and each answer is read off the
 // thrown value's `digest`, which is how Next tells a redirect from a render.
 
-import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { StartProOrg, StartProView } from "@/app/server/actions/start-pro";
 
-vi.mock("@/app/server/actions/billing", () => ({ createCheckoutSession: vi.fn() }));
-vi.mock("@/app/server/actions/resolve", () => ({
-	getActiveOrgSlug: vi.fn(async () => "acme"),
-}));
+vi.mock("@/app/server/actions/start-pro", () => ({ readStartPro: vi.fn(), startProFor: vi.fn() }));
+vi.mock("@/app/server/actions/resolve", () => ({ getActiveOrgSlug: vi.fn(async () => "acme") }));
 vi.mock("@/lib/billing/config", () => ({ isStripeConfigured: vi.fn(() => true) }));
+vi.mock("@/lib/billing/provider/select", () => ({ salesProvider: vi.fn(() => "stripe") }));
 vi.mock("@/lib/auth/owner", () => ({ getOwner: vi.fn(async () => "user-1") }));
-// The shell's chrome is irrelevant here, and the real one pulls in the privacy client graph.
-vi.mock("@/components/auth/auth-shell", () => ({
-	AuthShell: ({ children }: { children: ReactNode }) => <main>{children}</main>,
-}));
-// The gate is real; only its database is stubbed. The one query it makes is the Terms-acceptance
-// lookup, answered with one row (= accepted), so a real gate run reaches the market check.
-vi.mock("@/lib/db", () => {
-	const chain = {
-		select: () => chain,
-		from: () => chain,
-		where: () => chain,
-		limit: () => Promise.resolve([{ id: "accepted-1" }]),
-	};
-	return { getServiceDb: () => chain };
-});
+const requestHeaders = vi.hoisted(() => ({ current: new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => requestHeaders.current }));
 
 import StartPage from "@/app/start/page";
-import { createCheckoutSession } from "@/app/server/actions/billing";
-import {
-	assertPaidConversionAllowed,
-	PaidConversionNotAllowedError,
-	TEST_MODE_MARKET_FLAG,
-} from "@/lib/billing/eligibility";
+import { readStartPro, startProFor } from "@/app/server/actions/start-pro";
+import { getOwner } from "@/lib/auth/owner";
 
-/** Renders /start; returns the markup it rendered, or the redirect target it threw. */
-async function visit(currency?: string): Promise<{ html: string } | { redirect: string }> {
+/** An organization the person can buy for. */
+function org(slug: string, blocked: StartProOrg["blocked"] = null): StartProOrg {
+	return { id: `id-${slug}`, slug, name: slug, blocked, currency: "eur", priceCents: 1800, consumerPrice: false, payer: null };
+}
+
+/** The modal's view, with no trial left on the account unless asked. */
+function view(orgs: StartProOrg[], trialDays: number | null = null): StartProView {
+	return { orgs, includedMinutes: 500, trialDays, cardCheckoutRefusal: null };
+}
+
+/** Visits /start; returns the redirect target it threw. */
+async function visit(currency?: string): Promise<string> {
 	try {
-		const element = await StartPage({
-			searchParams: Promise.resolve({ plan: "pro", trial: "1", ...(currency === undefined ? {} : { currency }) }),
-		});
-		return { html: renderToStaticMarkup(element) };
+		await StartPage({ searchParams: Promise.resolve({ plan: "pro", trial: "1", ...(currency ? { currency } : {}) }) });
+		throw new Error("rendered instead of redirecting");
 	} catch (e) {
-		const digest =
-			typeof e === "object" && e !== null && "digest" in e && typeof e.digest === "string"
-				? e.digest
-				: "";
+		const digest = typeof e === "object" && e !== null && "digest" in e && typeof e.digest === "string" ? e.digest : "";
 		if (!digest.startsWith("NEXT_REDIRECT;")) throw e;
-		// NEXT_REDIRECT;<type>;<url>;<status>;
-		return { redirect: digest.split(";")[2] ?? "" };
+		return digest.split(";")[2] ?? "";
 	}
 }
 
 beforeEach(() => {
-	vi.mocked(createCheckoutSession).mockReset();
+	requestHeaders.current = new Headers({ "sec-fetch-site": "same-site" });
+	vi.mocked(readStartPro).mockReset();
+	vi.mocked(startProFor).mockReset();
 });
 
-afterEach(() => {
-	vi.unstubAllEnvs();
-});
+describe("/start — no page when nothing is left to ask", () => {
+	it("goes straight to Checkout for one organization with everything on file", async () => {
+		vi.mocked(readStartPro).mockResolvedValue(view([org("acme")]));
+		vi.mocked(startProFor).mockResolvedValue({ ok: true, data: { kind: "checkout", url: "https://checkout.stripe.com/c/cs_test_1" } });
 
-/**
- * The refusal the REAL gate throws for a declared German organization with the Terms accepted —
- * `PAID_MARKETS` is empty, so that is `market_closed`, the refusal every real visitor gets today.
- * Only the acceptance lookup is stubbed (see the `@/lib/db` mock); the sentence is the gate's own.
- */
-async function realMarketClosedRefusal(): Promise<PaidConversionNotAllowedError> {
-	vi.stubEnv(TEST_MODE_MARKET_FLAG, undefined);
-	try {
-		await assertPaidConversionAllowed({
-			userId: "user-1",
-			organizationId: "org-1",
-			capacity: "organization",
-			billingCountry: "DE",
-			// Since #7324 a German organization must say whether it has a VAT number before the market
-			// is asked; "no" is the answer that reaches the market check.
-			vatIdGiven: false,
-		});
-	} catch (err) {
-		if (err instanceof PaidConversionNotAllowedError && err.reason === "market_closed") return err;
-		throw err;
-	}
-	throw new Error("the gate allowed a DE sale with no market open — the premise is gone");
-}
-
-describe("/start — what the trial CTA does", () => {
-	it("redirects into the Checkout session when the gate allows it", async () => {
-		vi.mocked(createCheckoutSession).mockResolvedValue({
-			url: "https://checkout.stripe.com/c/pay/cs_test_123",
-		});
-		expect(await visit()).toEqual({
-			redirect: "https://checkout.stripe.com/c/pay/cs_test_123",
-		});
+		expect(await visit()).toBe("https://checkout.stripe.com/c/cs_test_1");
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout" });
 	});
 
-	it("SHOWS the gate's refusal instead of silently redirecting to billing", async () => {
-		const sentence =
-			"Alethia is not yet able to sell to customers in this country in this capacity.";
-		vi.mocked(createCheckoutSession).mockRejectedValue(
-			new PaidConversionNotAllowedError("market_closed", sentence),
-		);
-		const result = await visit();
-		if (!("html" in result)) {
-			throw new Error(
-				`/start redirected to ${result.redirect} — the refusal was swallowed and the visitor ` +
-					"was never told why the trial did not start.",
-			);
-		}
-		expect(result.html).toContain(sentence);
-		// The way on is still there: billing is where a declaration or a plan is changed.
-		expect(result.html).toContain('href="/acme/~/settings/billing"');
-	});
+	it("hands the pricing page's currency to Checkout, and ignores one the product does not sell", async () => {
+		vi.mocked(readStartPro).mockResolvedValue(view([org("acme")]));
+		vi.mocked(startProFor).mockResolvedValue({ ok: true, data: { kind: "checkout", url: "https://checkout.stripe.com/x" } });
 
-	// A-01. A brand-new account reaches /start before it has accepted the Terms — the route sits
-	// outside `(private)`, so the clickwrap gate never ran. That refusal is one the visitor can
-	// answer on the spot, so it goes to the terms and comes back here, intent intact.
-	it("sends a visitor who has not accepted the Terms to accept them, returning to /start", async () => {
-		vi.mocked(createCheckoutSession).mockRejectedValue(
-			new PaidConversionNotAllowedError(
-				"terms_not_accepted",
-				"Accept the current Terms of Service before subscribing.",
-			),
-		);
-		const result = await visit();
-		if (!("redirect" in result)) throw new Error("/start rendered instead of going to the terms");
-		const target = new URL(result.redirect, "https://console.test");
-		expect(target.pathname).toBe("/accept-terms");
-		expect(target.searchParams.get("next")).toBe("/start?plan=pro&trial=1");
-	});
-
-	// The pricing page's link carries the currency it showed; Checkout must charge that one.
-	it("hands the pricing page's currency to Checkout", async () => {
-		vi.mocked(createCheckoutSession).mockResolvedValue({ url: "https://checkout.stripe.com/c/pay/cs_test_1" });
 		await visit("USD");
-		expect(createCheckoutSession).toHaveBeenCalledWith("pro", { shownCurrency: "usd" });
-	});
-
-	it("ignores a currency the product does not sell", async () => {
-		vi.mocked(createCheckoutSession).mockResolvedValue({ url: "https://checkout.stripe.com/c/pay/cs_test_1" });
+		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout", shownCurrency: "usd" });
 		await visit("gbp");
-		expect(createCheckoutSession).toHaveBeenCalledWith("pro", undefined);
+		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout" });
 	});
 
-	it("keeps the shown currency through the detour to the Terms", async () => {
-		vi.mocked(createCheckoutSession).mockRejectedValue(
-			new PaidConversionNotAllowedError("terms_not_accepted", "Accept the current Terms of Service before subscribing."),
+	it("sends a visitor who has not accepted the Terms to accept them, returning to /start with its currency", async () => {
+		vi.mocked(readStartPro).mockResolvedValue(view([org("acme")]));
+		vi.mocked(startProFor).mockResolvedValue({ ok: true, data: { kind: "terms" } });
+
+		const to = await visit("eur");
+		expect(to.startsWith("/accept-terms?next=")).toBe(true);
+		expect(decodeURIComponent(to.slice("/accept-terms?next=".length))).toMatch(/^\/start\?.*currency=eur/);
+	});
+
+	it("sends a signed-out visitor through sign-in", async () => {
+		vi.mocked(getOwner).mockResolvedValueOnce(null);
+		expect(await visit()).toMatch(/^\/login\?next=/);
+	});
+});
+
+describe("/start — otherwise the Start Pro modal, in the console", () => {
+	it("opens the modal for payer facts still missing, or a refusal, never swallowing it", async () => {
+		vi.mocked(readStartPro).mockResolvedValue(view([org("acme")]));
+		for (const data of [
+			{ kind: "needs-payer", message: "Tell us who is buying." },
+			{ kind: "needs-address", message: "Add a billing address." },
+			{ kind: "refused", reason: "market_closed", message: "Not on sale here yet." },
+		] as const) {
+			vi.mocked(startProFor).mockResolvedValueOnce({ ok: true, data });
+			expect(await visit("eur")).toBe("/acme?start=pro&currency=eur");
+		}
+		vi.mocked(startProFor).mockResolvedValueOnce({ ok: false, error: { kind: "unexpected", ref: "ab12" } });
+		expect(await visit()).toBe("/acme?start=pro");
+	});
+
+	it("opens the modal without trying Checkout when several organizations can buy", async () => {
+		vi.mocked(readStartPro).mockResolvedValue(view([org("acme"), org("blue")]));
+		expect(await visit()).toBe("/acme?start=pro");
+		expect(startProFor).not.toHaveBeenCalled();
+	});
+
+	it("opens it on the first organization that can buy, past one already on a plan", async () => {
+		vi.mocked(readStartPro).mockResolvedValue(
+			view([org("paid", { kind: "plan", plan: "Enterprise" }), org("free")]),
 		);
-		const result = await visit("eur");
-		if (!("redirect" in result)) throw new Error("/start rendered instead of going to the terms");
-		const target = new URL(result.redirect, "https://console.test");
-		expect(target.searchParams.get("next")).toBe("/start?plan=pro&trial=1&currency=eur");
+		vi.mocked(startProFor).mockResolvedValue({ ok: true, data: { kind: "checkout", url: "https://checkout.stripe.com/y" } });
+		expect(await visit()).toBe("https://checkout.stripe.com/y");
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-free", via: "checkout" });
 	});
 
-	it("keeps the billing fallback for a failure that is not a refusal", async () => {
-		vi.mocked(createCheckoutSession).mockRejectedValue(
-			new Error("Create an organization before subscribing to a plan."),
-		);
-		expect(await visit()).toEqual({ redirect: "/acme/~/settings/billing" });
+	it("still goes to Checkout while the account holds its card-less trial, when nothing is left to ask", async () => {
+		vi.mocked(readStartPro).mockResolvedValue(view([org("acme")], 30));
+		vi.mocked(startProFor).mockResolvedValue({ ok: true, data: { kind: "checkout", url: "https://checkout.stripe.com/z" } });
+		expect(await visit()).toBe("https://checkout.stripe.com/z");
 	});
 
-	// #5443. The page heads every refusal "We can't start your trial checkout", and the trial CTA
-	// is exactly what was refused: /start's Checkout IS the 30-day Pro trial. The market_closed
-	// sentence used to go on to say "the Pro trial is unaffected" — directly under that heading,
-	// with no way to any other trial from this page. Rendered from the gate's REAL sentence, not a
-	// copy of it, so rewording the gate cannot quietly bring the contradiction back.
-	it("does not tell a refused visitor that the trial it just refused is unaffected", async () => {
-		const refusal = await realMarketClosedRefusal();
-		vi.mocked(createCheckoutSession).mockRejectedValue(refusal);
-		const result = await visit();
-		if (!("html" in result)) throw new Error(`/start redirected to ${result.redirect}`);
-		expect(result.html).toContain("We can&#x27;t start your trial checkout");
-		expect(result.html).toContain("Alethia is not yet able to sell to customers");
-		// The heading is the page's only word about a trial: the gate's sentence makes no claim
-		// about one, because nothing this page links to can start one.
-		expect(refusal.message).not.toMatch(/trial/i);
-		expect(result.html.match(/trial/gi) ?? []).toHaveLength(1);
+	it("opens the modal on an organization already on a plan, which says so, when it is the only one", async () => {
+		vi.mocked(readStartPro).mockResolvedValue(view([org("team", { kind: "plan", plan: "Pro" })]));
+		expect(await visit()).toBe("/team?start=pro");
+		expect(startProFor).not.toHaveBeenCalled();
+	});
+
+	it("falls back to billing when there is no organization to open it on", async () => {
+		vi.mocked(readStartPro).mockResolvedValue(view([]));
+		expect(await visit()).toBe("/acme/~/settings/billing");
+	});
+});
+
+describe("/start changes nothing on a request the person did not make", () => {
+	it.each([
+		["a link from another site", { "sec-fetch-site": "cross-site" }],
+		["a router prefetch", { "next-router-prefetch": "1" }],
+		["a browser prefetch", { "sec-purpose": "prefetch" }],
+	])("sends %s to the modal instead of Checkout", async (_what, sent) => {
+		requestHeaders.current = new Headers(sent);
+		vi.mocked(readStartPro).mockResolvedValue(view([org("acme")]));
+		expect(await visit()).toBe("/acme?start=pro");
+		expect(startProFor).not.toHaveBeenCalled();
+	});
+
+	it("sends a deployment whose card checkout is off to the modal, which says so", async () => {
+		vi.mocked(readStartPro).mockResolvedValue({ ...view([org("acme")]), cardCheckoutRefusal: "Not yet." });
+		expect(await visit()).toBe("/acme?start=pro");
+		expect(startProFor).not.toHaveBeenCalled();
 	});
 });
