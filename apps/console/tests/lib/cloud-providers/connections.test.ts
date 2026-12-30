@@ -898,6 +898,31 @@ describe("reverifyConnection", () => {
 		expect(db._values).toHaveLength(0);
 		expect(probeHealth).toHaveBeenCalledTimes(1);
 	});
+
+	it("moves the last-passed time when the verify passes", async () => {
+		queue([]);
+		queueVerify("aws");
+		await reverifyConnection(SCOPE, "ci-1");
+		const verify = db._sets.find((v) => v.status === "connected");
+		expect(verify?.last_passed_at).toBeInstanceOf(Date);
+	});
+
+	it.each([
+		["degraded", ["iam:PassRole"]],
+		["disconnected", []],
+	] as const)("leaves the last-passed time alone when the verify comes back %s", async (status, missing) => {
+		vi.mocked(probeHealth).mockResolvedValue({
+			status,
+			accountId: status === "degraded" ? "123456789012" : null,
+			error: "AccessDenied",
+			missingPermissions: [...missing],
+		});
+		queue([]);
+		queue([{ id: "ci", provider: "aws", status: "testing", credentials: {} }], [], [{ id: "ci", provider: "aws", status, credentials: {} }]);
+		await reverifyConnection(SCOPE, "ci-1");
+		expect(db._sets.some((v) => v.status === status)).toBe(true);
+		for (const v of db._sets) expect(v).not.toHaveProperty("last_passed_at");
+	});
 });
 
 // --- disconnectIdentity ---
@@ -919,6 +944,8 @@ describe("disconnectIdentity", () => {
 			credentials: {},
 		});
 		expect(db._sets[0].credentials).not.toHaveProperty("role_arn");
+		// A disconnected account starts over: neither its last check nor its last pass carries across.
+		expect(db._sets[0]).toMatchObject({ last_tested_at: null, last_passed_at: null });
 		// projects reset (sets[1]) orphans the FK
 		expect(db._sets[1]).toEqual({ cloud_identity_id: null });
 		expect(emitAlertEventSafe).toHaveBeenCalledWith(

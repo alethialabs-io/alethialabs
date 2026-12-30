@@ -76,7 +76,7 @@ function SummaryPill({ label, count, tone }: { label: string; count: number; ton
 	return (
 		<div className="flex items-baseline gap-1.5 rounded-md border bg-surface px-2.5 py-1.5">
 			<span className={cn("font-mono text-ui-md tabular-nums", TONE_TEXT[tone])}>{count}</span>
-			<span className="text-ui-2xs uppercase tracking-wide text-text-tertiary">{label}</span>
+			<span className="vx-label text-text-tertiary">{label}</span>
 		</div>
 	);
 }
@@ -96,7 +96,7 @@ function InventoryList({
 		<div className="flex flex-col gap-2">
 			<div className="flex items-center gap-1.5">
 				<Icon className="size-3.5 text-text-tertiary" />
-				<span className="font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-tertiary">
+				<span className="vx-label text-text-tertiary">
 					{title}
 				</span>
 				<span className="font-mono text-ui-2xs text-text-tertiary">({items.length})</span>

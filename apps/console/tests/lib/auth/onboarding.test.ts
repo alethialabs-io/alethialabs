@@ -89,20 +89,21 @@ describe("provisionPrimaryOrg", () => {
 		expect(ensureMemberGrant).not.toHaveBeenCalled();
 	});
 
-	it("provisions an org named after the username, owner member, and owner grant", async () => {
+	it("provisions an org named after the person, owner member, and owner grant", async () => {
 		const calls = makeDb([
 			[], // existingMember: none
+			[], // no invitation waiting for the address
 			[], // taken slugs: none
 			[{ id: "org-1" }], // organization insert returning
 			undefined, // member insert (void)
 		]);
 
-		await provisionPrimaryOrg({ id: "u-1", email: "bob@x.com", username: "bob" });
+		await provisionPrimaryOrg({ id: "u-1", email: "bob@gmail.com", username: "bob" });
 
 		// org insert first, then member insert, both against the real schema tables.
 		expect(calls.insertTargets[0]).toBe(organization);
 		expect(calls.insertTargets[1]).toBe(member);
-		expect(calls.values[0]).toEqual({ name: "bob's Org", slug: "bob" });
+		expect(calls.values[0]).toEqual({ name: "bob", slug: "bob" });
 		expect(calls.values[1]).toEqual({
 			organizationId: "org-1",
 			userId: "u-1",
@@ -115,42 +116,56 @@ describe("provisionPrimaryOrg", () => {
 	it("disambiguates the slug against already-taken org slugs (pickFreeSlug)", async () => {
 		const calls = makeDb([
 			[], // no existing membership
+			[], // no invitation waiting
 			[{ slug: "bob" }], // "bob" already taken
 			[{ id: "org-2" }],
 			undefined,
 		]);
 
-		await provisionPrimaryOrg({ id: "u-2", email: "x@x.com", username: "bob" });
+		await provisionPrimaryOrg({ id: "u-2", email: "x@gmail.com", username: "bob" });
 
-		expect(calls.values[0]).toEqual({ name: "bob's Org", slug: "bob-2" });
+		expect(calls.values[0]).toEqual({ name: "bob", slug: "bob-2" });
 	});
 
 	it("avoids reserved slugs (e.g. docs) via RESERVED_SLUGS", async () => {
-		const calls = makeDb([[], [], [{ id: "org-3" }], undefined]);
-		await provisionPrimaryOrg({ id: "u-3", email: "x@x.com", username: "docs" });
-		expect(calls.values[0]).toEqual({ name: "docs's Org", slug: "docs-2" });
+		const calls = makeDb([[], [], [], [{ id: "org-3" }], undefined]);
+		await provisionPrimaryOrg({ id: "u-3", email: "x@gmail.com", username: "docs" });
+		expect(calls.values[0]).toEqual({ name: "docs", slug: "docs-2" });
 	});
 
-	it("falls back to display name, then email local-part, then 'user' for the handle", async () => {
+	it("for a personal address, falls back to display name, then email local-part, then 'user'", async () => {
 		// name only
-		let calls = makeDb([[], [], [{ id: "o" }], undefined]);
-		await provisionPrimaryOrg({ id: "u", email: "x@x.com", name: "Ada Lovelace" });
-		expect(calls.values[0]).toEqual({ name: "Ada Lovelace's Org", slug: "ada-lovelace" });
+		let calls = makeDb([[], [], [], [{ id: "o" }], undefined]);
+		await provisionPrimaryOrg({ id: "u", email: "x@gmail.com", name: "Ada Lovelace" });
+		expect(calls.values[0]).toEqual({ name: "Ada Lovelace", slug: "ada-lovelace" });
 
 		// email local-part only
-		calls = makeDb([[], [], [{ id: "o" }], undefined]);
-		await provisionPrimaryOrg({ id: "u", email: "carol@x.com" });
-		expect(calls.values[0]).toEqual({ name: "carol's Org", slug: "carol" });
+		calls = makeDb([[], [], [], [{ id: "o" }], undefined]);
+		await provisionPrimaryOrg({ id: "u", email: "carol@gmail.com" });
+		expect(calls.values[0]).toEqual({ name: "carol", slug: "carol" });
 
 		// nothing usable → "user"
-		calls = makeDb([[], [], [{ id: "o" }], undefined]);
-		await provisionPrimaryOrg({ id: "u", email: "@x.com" });
-		expect(calls.values[0]).toEqual({ name: "user's Org", slug: "user" });
+		calls = makeDb([[], [], [], [{ id: "o" }], undefined]);
+		await provisionPrimaryOrg({ id: "u", email: "@gmail.com" });
+		expect(calls.values[0]).toEqual({ name: "user", slug: "user" });
+	});
+
+	// Founder ruling 2026-12-29 (F3): a company address names the company; the onboarding form asks
+	// for the name once, with this prefilled.
+	it("names the company for a company address, and the person when an invitation waits for them", async () => {
+		let calls = makeDb([[], [], [], [{ id: "o" }], undefined]);
+		await provisionPrimaryOrg({ id: "u", email: "dana@acme.io", name: "Dana Okoye" });
+		expect(calls.values[0]).toEqual({ name: "Acme", slug: "acme" });
+
+		calls = makeDb([[], [{ id: "inv-1" }], [], [{ id: "o" }], undefined]);
+		await provisionPrimaryOrg({ id: "u", email: "mei@acme.io", name: "Mei Lin" });
+		expect(calls.values[0]).toEqual({ name: "Mei Lin", slug: "mei-lin" });
 	});
 
 	it("bails (no member insert, no grant) when the org insert returns nothing", async () => {
 		const calls = makeDb([
 			[], // no membership
+			[], // no invitation waiting
 			[], // no taken slugs
 			[], // org insert returning [] → undefined org
 		]);
@@ -308,6 +323,7 @@ describe("ensurePrimaryOrg (the /dashboard <-> /onboarding loop)", () => {
 			[], // getPrimaryOrg: none -> this is the wedged user
 			[{ email: "bob@x.com", name: null, username: "bob" }], // user row
 			[], // provisionPrimaryOrg: existingMember none
+			[], // no invitation waiting
 			[], // taken slugs
 			[{ id: "org-1" }], // organization insert returning
 			undefined, // member insert
@@ -327,6 +343,7 @@ describe("ensurePrimaryOrg (the /dashboard <-> /onboarding loop)", () => {
 			[], // getPrimaryOrg: none
 			[{ email: "bob@x.com", name: null, username: "bob" }], // user row
 			[], // existingMember none
+			[], // no invitation waiting
 			[], // taken slugs
 			[{ id: "org-1" }], // organization insert
 			undefined, // member insert

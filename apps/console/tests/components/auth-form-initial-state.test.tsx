@@ -82,7 +82,7 @@ describe("AuthForm — the remembered email", () => {
 		render(<AuthForm mode="login" />);
 		fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
 
-		expect(screen.getByLabelText("Work email")).toHaveValue("bob@x.com");
+		expect(screen.getByLabelText("Email")).toHaveValue("bob@x.com");
 	});
 
 	it("lets ?email= win over the remembered address", () => {
@@ -90,6 +90,6 @@ describe("AuthForm — the remembered email", () => {
 		useAuthPrefsStore.setState({ lastMethod: "email", lastEmail: "bob@x.com" });
 		render(<AuthForm mode="login" />);
 
-		expect(screen.getByLabelText("Work email")).toHaveValue("alice@y.com");
+		expect(screen.getByLabelText("Email")).toHaveValue("alice@y.com");
 	});
 });

@@ -327,7 +327,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 					<div className="flex flex-wrap items-start justify-between gap-5 px-6 py-[22px]">
 						<div className="flex flex-col gap-[9px]">
 							<div className="flex items-center gap-2.5">
-								<span className="font-display text-display-xs font-semibold tracking-[-0.02em] text-text-primary">
+								<span className="font-display text-display-xs font-semibold tracking-display text-text-primary">
 									{meta.name}
 								</span>
 								{holding ? (
@@ -340,7 +340,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 											label={tState(state)}
 										/>
 										{isEntitled && (
-											<span className="font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary">
+											<span className="vx-label text-text-secondary">
 												{t("monthly")}
 											</span>
 										)}
@@ -374,7 +374,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 							<GiftPlanPrice holding={holding} />
 						) : !isHobby && (
 							<div className="flex flex-col items-end gap-[3px] text-right">
-								<div className="font-display text-display-xs font-semibold tracking-[-0.03em] text-text-primary">
+								<div className="font-display text-display-xs font-semibold tracking-display text-text-primary">
 									{monthly === null ? (
 										meta.priceLabel
 									) : (

@@ -41,7 +41,7 @@ function DriftRow({ detail }: { detail: DriftDetail }) {
 	const t = useTranslations("jobs.outcome.kind");
 	return (
 		<li className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1">
-			<span className="w-16 shrink-0 rounded-sm border border-border px-1.5 text-center font-mono text-ui-3xs uppercase text-text-secondary">
+			<span className="w-16 shrink-0 rounded-sm border border-border px-1.5 text-center text-ui-2xs font-medium text-text-secondary">
 				{t(detail.kind)}
 			</span>
 			<span className="min-w-0 break-all font-mono text-ui-sm text-text-primary">{detail.address}</span>

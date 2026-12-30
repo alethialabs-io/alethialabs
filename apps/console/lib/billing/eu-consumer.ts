@@ -3,8 +3,9 @@
 
 // Who is an EU consumer, as a pure predicate both halves of a purchase read: the tax location and the
 // VAT-inclusive price an EU consumer is shown before the subscription exists. The CURRENCY is no longer
-// decided here — every EU/EEA payer, consumer or business, is billed in EUR (lib/billing/sale-currency.ts,
-// ruling 2026-12-29). No server imports: the sheets are client components.
+// decided here — the currency list (`EUR_BILLING_COUNTRIES`: the EU, the EEA, Andorra, Monaco, San
+// Marino and Vatican City) is wider than this one, which is the EU's member states only
+// (lib/billing/sale-currency.ts, rulings 2026-12-29). No server imports: the sheets are client components.
 
 import { EU_MEMBER_STATES } from "@repo/legal/commerce";
 

@@ -34,7 +34,7 @@ export function JobList({
 							className="shrink-0"
 							suppressHydrationWarning
 						/>
-						<span className="min-w-0 flex-1 truncate font-mono text-ui-2xs uppercase tracking-wide">
+						<span className="vx-label min-w-0 flex-1 truncate">
 							{JOB_LABEL[job.type] ?? job.type}
 						</span>
 						<span className="shrink-0 font-mono text-ui-3xs text-muted-foreground">

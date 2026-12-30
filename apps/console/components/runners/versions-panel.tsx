@@ -25,7 +25,7 @@ import { useTranslations } from "next-intl";
 import { notify } from "@repo/ui/notify";
 import { useRelativeTime } from "@/components/time/relative-time";
 
-const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
+const MONO_LABEL = "vx-label text-muted-foreground";
 
 /** The widest relative time the panel normally prints, so its slot holds that width before hydration. */
 const RELATIVE_SIZER = "less than a minute ago";

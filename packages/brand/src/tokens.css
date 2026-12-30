@@ -16,6 +16,10 @@
   --font-display: var(--font-geist-sans);
   /* Space Grotesk — display lockup voice (auth/onboarding headings, plan names) */
   --font-grotesk: var(--font-space-grotesk);
+  /* The logo's two faces, fixed in every app: an app that changes its interface type (the
+     console set Plex on 2026-12-29) must not change the lockup. Read only by .ah-mark below. */
+  --font-wordmark: var(--font-space-grotesk);
+  --font-wordmark-tag: var(--font-geist-mono);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -267,10 +271,10 @@
   body {
     @apply bg-background text-foreground antialiased;
   }
-  /* Headings — Alethia display voice: Geist, heavy weight, tight tracking.
+  /* Headings — Alethia display voice: the app's display face, heavy weight, tight tracking.
      Explicit font-* utilities still win (higher layer priority). */
   h1, h2, h3, h4 {
-    font-family: var(--font-geist-sans), sans-serif;
+    font-family: var(--font-display), sans-serif;
     font-weight: 700;
     letter-spacing: -0.03em;
   }
@@ -315,14 +319,31 @@
    Alethia brand devices
    ============================================================ */
 
-/* Uppercase mono eyebrow label — section markers (signature device) */
+/* Uppercase mono eyebrow label — section markers (signature device). The console sets it in
+   sentence case in its own stylesheet (apps/console/app/globals.css, 2026-12-29). */
 .vx-eyebrow {
-  font-family: var(--font-geist-mono);
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
   font-weight: 500;
   letter-spacing: var(--tracking-eyebrow);
   text-transform: uppercase;
   color: var(--text-tertiary);
+}
+
+/* Sentence-case label — a section, field or group label in the UI face (direction A, Graphite,
+   2026-12-29: "labels leave mono uppercase"). The console's replacement for the mono uppercase
+   eyebrow written out in utilities; mono stays for machine values (ids, digests, code, logs).
+   In `components`, so a site's own colour or spacing utility still wins. */
+@layer components {
+  .vx-label {
+    font-family: var(--font-sans);
+    font-size: var(--text-ui-sm);
+    font-weight: 600;
+    letter-spacing: 0.005em;
+    line-height: 1.4;
+    text-transform: none;
+    color: var(--text-secondary);
+  }
 }
 
 /* ── The clamp ───────────────────────────────────────────────────────────────
@@ -489,7 +510,7 @@
    enterprise sections, and once in Tailwind on the pricing page — each with
    slightly different tracking. Pair it with `<Badge variant="outline">`. */
 .vx-badge-mono {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -542,7 +563,7 @@
 .vx-prose li + li { margin-top: 0.5rem; }
 .vx-prose strong { color: var(--text-primary); font-weight: 500; }
 .vx-prose code {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 0.8em;
   color: var(--text-primary);
 }
@@ -565,7 +586,7 @@
   color: var(--text-primary);
   padding: 0.125rem 0.375rem;
   border-radius: var(--radius-sm);
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 0.75rem;
 }
 .vx-prose table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
@@ -576,7 +597,7 @@
   vertical-align: top;
 }
 .vx-prose th {
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-family: var(--font-mono), ui-monospace, monospace;
   font-size: 0.6875rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -746,7 +767,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  font-family: var(--font-geist-mono);
+  font-family: var(--font-mono);
   font-size: 0.6875rem;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -808,7 +829,8 @@
    which no app imports.
 
    Space Grotesk is the display face here; it reaches it through --font-grotesk,
-   not --font-display (which is Geist; see the note at the top of this file).
+   not --font-display (which is Geist; see the note at the top of this file). The
+   console maps both to IBM Plex Sans (apps/console/app/globals.css, 2026-12-29).
 
    NOT `@theme inline`, and the distinction is the whole ladder. `inline` compiles a
    utility to the variable's VALUE rather than a `var()` reference — so
@@ -852,6 +874,9 @@
   --text-display-xs: 24px;  /* display voice inside a shell */
   --text-display-2xs: 21px; /* a statement inside a pane: the Evidence truth sentence */
   --tracking-display: -0.022em;
+  /* A title inside the UI (a section heading, a dialog or sheet title, an empty state's title):
+     Tailwind's tracking-tight, named so an app can retune it with its face. The console does. */
+  --tracking-title: -0.025em;
   --leading-display: 0.96;
 }
 @media (max-width: 900px) {
@@ -1096,17 +1121,17 @@
 }
 /* The lockup's wordmark: Space Grotesk 600 at 0.625 x size. */
 .ah-mark__alethia {
-  font-family: var(--font-grotesk), var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-wordmark), system-ui, sans-serif;
   font-weight: 600;
   font-size: calc(var(--mark-s) * .625);
   letter-spacing: -0.02em;
   margin-left: calc(var(--mark-s) * .3);
 }
-/* The lockup's tag: Geist Mono at 0.3125 x size, tracked 0.26em, in currentColor at
+/* The lockup's tag: Geist Mono (--font-wordmark-tag) at 0.3125 x size, tracked 0.26em, in currentColor at
    the canonical asset's 0.55 — a colour, not `opacity`, because opacity is what the
    fold animates. */
 .ah-mark__labs {
-  font-family: var(--font-mono), ui-monospace, monospace;
+  font-family: var(--font-wordmark-tag), ui-monospace, monospace;
   font-weight: 500;
   font-size: calc(var(--mark-s) * .3125);
   letter-spacing: .26em;

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/clierr"
+	"github.com/alethialabs-io/alethialabs/packages/core/api"
 )
 
 // `connector list` over every connection and `connector show`, against the /api/cli/connections
@@ -173,5 +174,31 @@ func TestConnectorShow(t *testing.T) {
 		if !strings.Contains(got.stdout, want) {
 			t.Errorf("card is missing %q:\n%s", want, got.stdout)
 		}
+	}
+}
+
+// TestConnectionCardRows_VerificationTimes shows a cloud account's last check and last pass, and
+// "never" for a failing account no check ever passed — the console Manage dialog's line.
+func TestConnectionCardRows_VerificationTimes(t *testing.T) {
+	labels := func(rows [][]string) map[string]string {
+		m := map[string]string{}
+		for _, r := range rows {
+			m[r[0]] = r[1]
+		}
+		return m
+	}
+	healthy := labels(connectionCardRows(&api.Connection{
+		ID: "ci1", State: "connected", CheckedAt: "2026-01-02T00:00:00Z", LastPassedAt: "2026-01-02T00:00:00Z",
+	}, "json"))
+	if healthy["Last checked"] == "" || healthy["Last passed"] == "" {
+		t.Errorf("healthy account rows = %v", healthy)
+	}
+	failing := labels(connectionCardRows(&api.Connection{ID: "ci2", State: "degraded", CheckedAt: "2026-01-02T00:00:00Z"}, "json"))
+	if failing["Last passed"] != "never" {
+		t.Errorf("never-passed account: Last passed = %q, want never", failing["Last passed"])
+	}
+	git := labels(connectionCardRows(&api.Connection{ID: "link:github", State: "connected"}, "json"))
+	if _, ok := git["Last checked"]; ok {
+		t.Errorf("a connection with no check time shows one: %v", git)
 	}
 }

@@ -40,7 +40,7 @@ import {
 	type PageMeasurement,
 } from "./predicates";
 import { describeOverlayMisses, probeOverlays } from "./overlays";
-import { BODY_ONLY_VARIABLE_DEFECT, describeTypeface, readInterfaceTypeface } from "./typeface";
+import { BODY_ONLY_VARIABLE_DEFECT, describeTypeface, NOT_PLEX_FACE, readInterfaceTypeface } from "./typeface";
 import { createReport, type PredicateId } from "./report";
 import {
 	attachSignals,
@@ -498,17 +498,23 @@ test("the shared error component is still recognisable", async ({ page }) => {
 // GLOBAL-1 of the 2026-12-29 fidelity audit: the font variables sat on <body> while the tokens
 // resolve on <html>, so every signed-in page was set in the system font. The control rebuilds that
 // defect in a blank page first: a reading that cannot call it broken cannot vouch for the console.
-test("the signed-in interface text is set in Geist", async ({ page }) => {
+test("the signed-in interface text is set in IBM Plex", async ({ page }) => {
 	await page.setContent(BODY_ONLY_VARIABLE_DEFECT);
 	const control = await readInterfaceTypeface(page);
 	expect(control.ok, `the typeface control (variable on <body> only) read as fine: ${describeTypeface(control)}`).toBe(false);
+	await page.setContent(NOT_PLEX_FACE);
+	const notPlex = await readInterfaceTypeface(page);
+	expect(
+		!notPlex.ok && !notPlex.sans.isPlex && !notPlex.mono.isPlex,
+		`the typeface control (a face that is not Plex) read as Plex: ${describeTypeface(notPlex)}`,
+	).toBe(true);
 
 	await page.goto(`/${ctx.orgSlug}/~/connectors`, { waitUntil: "domcontentloaded" });
 	await settle(page);
 	const reading = await readInterfaceTypeface(page);
 	expect(
 		reading.ok,
-		`the console's body text is not in the brand face — ${describeTypeface(reading)}. The next/font ` +
-			"variables must sit on <html> (app/layout.tsx), where @repo/brand/tokens.css resolves them.",
+		`the console's text is not in IBM Plex — ${describeTypeface(reading)}. The next/font variables ` +
+			"(@repo/brand/console-fonts) must sit on <html> (app/layout.tsx), where app/globals.css resolves them.",
 	).toBe(true);
 });

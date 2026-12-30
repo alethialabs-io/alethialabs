@@ -130,12 +130,12 @@ describe("ListFooter", () => {
 		expect(list.loadMore).toHaveBeenCalledTimes(1);
 	});
 
-	it("the end: END OF LIST in mono — no count, no 'that's all', and no footer controls", () => {
+	it("the end: a sentence-case 'End of list' label — no count, no 'that's all', and no footer controls", () => {
 		const { container } = render(<ListFooter list={state({ hasMore: false, pagesLoaded: 2 })} />);
 		const end = container.querySelector('[data-slot="list-end"]');
 		expect(end).toHaveTextContent(/^End of list$/);
-		expect(end?.className).toContain("font-mono");
-		expect(end?.className).toContain("uppercase");
+		expect(end?.className).toContain("vx-label");
+		expect(end?.className).not.toContain("uppercase");
 		expect(end?.textContent).not.toMatch(/\d/);
 		// The footer itself is gone: consumers read "nothing left to page" as no `list-footer`.
 		expect(container.querySelector('[data-slot="list-footer"]')).toBeNull();

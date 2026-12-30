@@ -32,7 +32,7 @@ export interface PoolCardActions {
 	onDelete?: () => unknown;
 }
 
-const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
+const MONO_LABEL = "vx-label text-muted-foreground";
 
 /** One capacity slot: filled (online), hatched (online+busy), or dashed (missing vs target). */
 function CapacitySegment({ kind }: { kind: "on" | "busy" | "miss" }) {
@@ -99,7 +99,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 				</div>
 				<div className="min-w-0 flex-1">
 					<div className="flex items-center gap-2">
-						<span className="truncate text-sm font-semibold tracking-tight text-foreground">{label}</span>
+						<span className="truncate text-sm font-semibold tracking-title text-foreground">{label}</span>
 						{/* The shared status device (R6 C-19), as the connected-agent sheet says "Paused". */}
 						{!pool.enabled && (
 							<StatusBadge className="shrink-0" status="paused" tier="disabled" label={t("paused")} />
@@ -175,7 +175,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 					<div className="flex items-baseline justify-between gap-2">
 						<span className={MONO_LABEL}>{t("warmCapacity")}</span>
 						<span className="flex items-baseline gap-1">
-							<span className="text-lg font-semibold tracking-tight text-foreground tabular-nums">{pool.online}</span>
+							<span className="text-lg font-semibold tracking-title text-foreground tabular-nums">{pool.online}</span>
 							<span className="font-mono text-xs text-muted-foreground">{t("target", { target: pool.target })}</span>
 						</span>
 					</div>
@@ -196,7 +196,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 						<span className="font-mono text-ui-xs text-muted-foreground tabular-nums">{pool.rolloutPct}%</span>
 					</div>
 					{pool.fullyRolled || !pool.targetVersion ? (
-						<div className="font-mono text-ui-2xs uppercase tracking-[0.06em] text-muted-foreground">
+						<div className="vx-label text-muted-foreground">
 							{liveTotal > 0 && pool.targetVersion
 								? t("allOn", { count: liveTotal, version: pool.targetVersion })
 								: t("noTarget")}

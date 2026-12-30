@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Which currency a purchase sheet prices its plan in, and what it says beside that price. The sheet
-// never chooses: the server decides the currency from the declared billing country — EUR in the EU and
-// EEA, USD everywhere else (lib/billing/sale-currency.ts, founder ruling 2026-12-29) — and this
+// never chooses: the server decides the currency from the declared billing country — EUR in the EU, the
+// EEA, Andorra, Monaco, San Marino and Vatican City, USD everywhere else (lib/billing/sale-currency.ts, founder ruling 2026-12-29) — and this
 // predicts that decision with the same function, so the summary is in the currency the buyer will be
 // charged in at every step.
 //

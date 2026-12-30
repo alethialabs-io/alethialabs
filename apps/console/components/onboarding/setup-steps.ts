@@ -40,6 +40,12 @@ export interface SetupStep {
 	action: SetupStepAction;
 	/** The same step in a terminal: a real `alethia` command with real flags, nothing to fill in. */
 	command: string;
+	/**
+	 * The viewer's role cannot take this step's action (setup guide Δ1). The description then says
+	 * so, and the panel shows neither the button nor the command, both of which would be refused.
+	 * The step is still counted: whether it is done is an org fact, not the viewer's.
+	 */
+	roleCannot: boolean;
 }
 
 /**
@@ -114,14 +120,22 @@ export function getSetupSteps(
 	const cloud = commandCloud(state, pickedCloud);
 	const account = state.cloudAccount;
 
+	const viewer = state.viewer;
+	/** The refusal sentence for a step, in the consent screen's words: "Your role in {org} ({role}) can't …". */
+	const cant = (key: "cloudCant" | "gitCant" | "inviteCant") =>
+		t(key, { org: viewer.orgName, role: viewer.role ?? t("noRole") });
+
+	const cloudBlocked = state.cloud === "none" && !viewer.may.connectCloud;
 	const cloudStep: SetupStep = {
 		key: "cloud",
 		group: "core",
 		title: t("cloudTitle"),
 		done: state.cloud === "verified",
 		phase: state.cloud === "verifying" ? "running" : "todo",
-		description:
-			state.cloud === "verifying" && account
+		roleCannot: cloudBlocked,
+		description: cloudBlocked
+			? cant("cloudCant")
+			: state.cloud === "verifying" && account
 				? account.accountId
 					? t("cloudDescChecking", { cloud: cloudLabel(account.provider), account: account.accountId })
 					: t("cloudDescCheckingUnnamed", { cloud: cloudLabel(account.provider) })
@@ -142,6 +156,7 @@ export function getSetupSteps(
 		description: t("projectDesc"),
 		action: { kind: "link", label: t("projectCta"), href: globalHref(orgSlug, "new"), emphasis: "primary" },
 		command: "alethia project create",
+		roleCannot: false,
 	};
 
 	const previewRunning = focus?.preview.state === "running" && focus.preview.jobId !== null;
@@ -163,6 +178,7 @@ export function getSetupSteps(
 					? { kind: "link", label: t("previewCta", { project: focus.project.name }), href: projectHref(orgSlug, focus.project.slug), emphasis: "primary" }
 					: { kind: "link", label: t("projectCta"), href: globalHref(orgSlug, "new"), emphasis: "primary" },
 		command: previewRunning ? "alethia jobs logs --latest --follow" : `alethia project preview${projectArg}`,
+		roleCannot: false,
 	};
 
 	const deploy = focus?.deploy;
@@ -202,15 +218,18 @@ export function getSetupSteps(
 			: deployFailed
 				? "alethia jobs logs --latest"
 				: `alethia project deploy${projectArg} --latest-plan`,
+		roleCannot: false,
 	};
 
+	const gitBlocked = state.git === "none" && !viewer.may.connectGit;
 	const gitStep: SetupStep = {
 		key: "git",
 		group: "later",
 		title: t("gitTitle"),
 		done: state.git === "active",
 		phase: state.git === "pending" ? "running" : "todo",
-		description: state.git === "pending" ? t("gitDescPending") : t("gitDesc"),
+		roleCannot: gitBlocked,
+		description: gitBlocked ? cant("gitCant") : state.git === "pending" ? t("gitDescPending") : t("gitDesc"),
 		action:
 			state.git === "pending"
 				? { kind: "link", label: t("openConnectors"), href: `${globalHref(orgSlug, "connectors")}?type=git`, emphasis: "secondary" }
@@ -227,6 +246,7 @@ export function getSetupSteps(
 		description: t("terminalDesc"),
 		action: { kind: "install-cli", label: t("terminalCta") },
 		command: "alethia agent setup",
+		roleCannot: false,
 	};
 
 	const steps: SetupStep[] = [cloudStep, projectStep, previewStep, deployStep, gitStep, terminalStep];
@@ -237,7 +257,14 @@ export function getSetupSteps(
 			title: t("inviteTitle"),
 			done: state.memberCount > 1,
 			phase: state.pendingInvites > 0 ? "running" : "todo",
-			description: state.pendingInvites > 0 ? t("inviteDescPending") : t("inviteDesc"),
+			roleCannot: !viewer.may.invite,
+			description: !viewer.may.invite
+				? cant("inviteCant")
+				: state.pendingInvites > 0
+					? state.pendingInviteEmail
+						? t("inviteDescSentTo", { email: state.pendingInviteEmail, others: state.pendingInvites > 1 ? "more" : "none" })
+						: t("inviteDescPending")
+					: t("inviteDesc"),
 			action: { kind: "link", label: t("inviteCta"), href: globalHref(orgSlug, "settings/members"), emphasis: "primary" },
 			command: "alethia members add",
 		});

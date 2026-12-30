@@ -174,7 +174,7 @@ function SortMenu({
         }
       />
       <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuLabel className="font-mono text-ui-3xs uppercase tracking-wider text-muted-foreground">
+        <DropdownMenuLabel className="vx-label text-muted-foreground">
           {t("sortBy")}
         </DropdownMenuLabel>
         <DropdownMenuRadioGroup
@@ -237,7 +237,7 @@ function CreateMenu({
           }
         />
         <DropdownMenuContent align="end" className="w-64">
-          <DropdownMenuLabel className="font-mono text-ui-3xs uppercase tracking-wider text-muted-foreground">
+          <DropdownMenuLabel className="vx-label text-muted-foreground">
             {t("create")}
           </DropdownMenuLabel>
           <DropdownMenuItem

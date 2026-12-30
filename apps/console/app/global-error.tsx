@@ -16,7 +16,7 @@ import { dateLocaleFor, type Locale, LOCALE_COOKIE, resolveLocale } from "@/i18n
 // route's first load, and `@/i18n/messages` would bundle every namespace in both languages.
 import bgRouteError from "@/i18n/messages/bg/route-error.json";
 import enRouteError from "@/i18n/messages/en/route-error.json";
-import { brandFontVariables } from "@repo/brand/fonts";
+import { consoleFontVariables } from "@repo/brand/console-fonts";
 import { AlethiaMark } from "@repo/brand/lockup";
 import { formatDate } from "@repo/format";
 import { LEGAL_ENTITY } from "@repo/legal/entity";
@@ -69,7 +69,7 @@ export default function GlobalError({
 
 	return (
 		// The font variables on <html>, as in app/layout.tsx: the tokens resolve there.
-		<html lang={locale} className={brandFontVariables}>
+		<html lang={locale} className={consoleFontVariables}>
 			<body className="antialiased">
 				<ErrorState
 					fullPage

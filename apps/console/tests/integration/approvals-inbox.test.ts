@@ -268,7 +268,7 @@ describeIfDb("approvals inbox", () => {
 		expect(idsOf(page.rows)).toEqual([ids.onB]);
 		expect(page.rows[0]?.tab).toBe("others");
 		// The PDP refuses project B to everyone here, so nobody is named.
-		expect(page.rows[0]?.deciders).toEqual({ names: [], more: 0, partial: false, viewerAt: null });
+		expect(page.rows[0]?.deciders).toEqual({ names: [], more: 0, partial: false, viewerAt: null, refused: null });
 	});
 
 	it("has nothing On others when the viewer can decide everything", async () => {

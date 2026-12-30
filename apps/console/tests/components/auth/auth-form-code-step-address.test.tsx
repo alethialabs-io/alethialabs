@@ -71,7 +71,7 @@ describe.each(MODES)("the code step on /%s names the address", (mode) => {
 		h.search = "step=email";
 		render(<AuthForm mode={mode} />);
 		await booted();
-		fireEvent.change(await screen.findByLabelText("Work email"), { target: { value: "ada@example.com" } });
+		fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "ada@example.com" } });
 		fireEvent.click(screen.getByRole("button", { name: /^continue with email/i }));
 
 		// The address is the sentence's own: "…code to ada@example.com.", never "…code to ."
@@ -83,7 +83,7 @@ describe.each(MODES)("the code step on /%s names the address", (mode) => {
 		h.search = "step=email";
 		render(<AuthForm mode={mode} />);
 		await booted();
-		await waitFor(() => expect(screen.getByLabelText("Work email")).toHaveValue("ada@example.com"));
+		await waitFor(() => expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com"));
 		fireEvent.click(screen.getByRole("button", { name: /^continue with email/i }));
 
 		expect(await sentToSentence()).toMatch(/code to ada@example\.com\./);
@@ -103,7 +103,7 @@ describe.each(MODES)("the code step on /%s names the address", (mode) => {
 		h.search = "step=email";
 		const { unmount } = render(<AuthForm mode={mode} />);
 		await booted();
-		const field = await screen.findByLabelText("Work email");
+		const field = await screen.findByLabelText("Email");
 		fireEvent.change(field, { target: { value: "borislav+beta@example.com" } });
 		// Enter in the field submits its form (implicit submission); jsdom does not do that for a key
 		// press, so the submit is fired on the form itself, which is what the browser does.
