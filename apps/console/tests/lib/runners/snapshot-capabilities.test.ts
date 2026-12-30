@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
 	IAC_ENGINE_SNAPSHOT_LIVE,
+	MANAGED_RUNNER_UPDATING,
 	RUNNER_CAPABILITY_ADDON_BYO_MARKER,
 	RUNNER_CAPABILITY_BYO_ADMISSION,
 	RUNNER_CAPABILITY_IAC_ENGINE_SELECT,
@@ -293,5 +294,14 @@ describe("resource_name: required of a runner, never stripped", () => {
 	it("serves an older project's job, which carries no key, to any runner", () => {
 		expect("resource_name" in older).toBe(false);
 		expect(refusalForRunner("DEPLOY", older, parseRunnerCapabilities(null))).toBeNull();
+	});
+
+	// On Alethia's managed pool the person cannot update the runner, so they are not told to.
+	it("tells a managed-pool customer to run the job again, never to update a runner", () => {
+		const reason = refusalForRunner("DEPLOY", fresh, parseRunnerCapabilities(null), "managed");
+		expect(reason).toBe(MANAGED_RUNNER_UPDATING);
+		expect(reason).not.toContain("Update the runner");
+		expect(refusalForRunner("DEPLOY", fresh, parseRunnerCapabilities(null), "self")).toContain("Update the runner");
+		expect(refusalForRunner("DEPLOY", fresh, capable, "managed")).toBeNull();
 	});
 });

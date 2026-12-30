@@ -44,4 +44,25 @@ describe("a new project's address against older projects' derived names", () => 
 	it("takes the plain slug when nothing collides", () => {
 		expect(newAddress("Billing", [{ slug: "shop", project_name: "Shop", resource_name: null }])).toBe("billing");
 	});
+
+	// An older project with a long display name has the AppProject `byo-<segment>` cut to 63 characters,
+	// so a new slug spelling the cut segment would land on it.
+	it("does not take the 63-character cut of an older project's AppProject name", () => {
+		const long = `Ops ${"a".repeat(70)}`;
+		const cut = `ops-${"a".repeat(55)}`;
+		expect(cut).toHaveLength(59);
+		expect(legacyDerivedNames(long)).toContain(cut);
+		expect(newAddress(cut, [{ slug: "ops-long", project_name: long, resource_name: null }])).toBe(`${cut}-2`);
+	});
+
+	// An older project whose name has no Latin letter or digit has the shared AppProject `byo-project`.
+	it("does not take `project`, the AppProject an older non-Latin project fell back to", () => {
+		expect(legacyDerivedNames("Плащания")).toContain("project");
+		expect(newAddress("Project", [{ slug: "p", project_name: "Плащания", resource_name: null }])).toBe("project-2");
+	});
+
+	// Go lowercases İ to a plain i; the segment must be the runner's, not JavaScript's `i` + U+0307.
+	it("derives the segment the runner derives for a dotted capital I", () => {
+		expect(legacyDerivedNames("İstanbul")).toContain("istanbul");
+	});
 });

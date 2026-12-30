@@ -196,7 +196,7 @@ import {
 	environmentNameProblem,
 	normalizeEnvironmentName,
 } from "@/lib/validations/names";
-import { normalizeProjectName, slugify } from "@/lib/utils/slugify";
+import { legacyDerivedNames, normalizeProjectName, slugify } from "@/lib/utils/slugify";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { sentence } from "@/i18n/sentences";
 
@@ -4272,7 +4272,7 @@ export async function updateProjectName(
 		// reasoning insertProjectWithDefaultFabric records, and it keeps the predicate identical
 		// to the index whether or not a future caller arrives service-role.
 		const [current] = await tx
-			.select({ org_id: projects.org_id })
+			.select({ org_id: projects.org_id, resource_name: projects.resource_name })
 			.from(projects)
 			.where(eq(projects.id, projectId))
 			.limit(1);
@@ -4308,6 +4308,28 @@ export async function updateProjectName(
 					ok: false,
 					error: new ProjectNameTakenError(project_name).message,
 				};
+			// A project created before resource names existed names its objects from its display name, so a
+			// new display name moves them onto the names it derives. None of those may be a newer project's
+			// address, or the two projects' objects would share names.
+			if (current.resource_name === null) {
+				const derived = legacyDerivedNames(project_name);
+				const [addressTaken] = await tx
+					.select({ resource_name: projects.resource_name })
+					.from(projects)
+					.where(
+						and(
+							eq(projects.org_id, current.org_id),
+							inArray(projects.resource_name, derived),
+							ne(projects.id, projectId),
+						),
+					)
+					.limit(1);
+				if (addressTaken)
+					return {
+						ok: false,
+						error: `Another project already uses the address ${addressTaken.resource_name ?? ""}. Choose another name.`,
+					};
+			}
 		}
 
 		try {

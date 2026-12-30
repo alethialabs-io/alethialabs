@@ -221,7 +221,16 @@ export function projectNameProblem(raw: string): ProjectNameProblem | null {
  * would share a name (`Bob's API` → `bob-s-api` and a new `Bob S API` → `bob-s-api`).
  */
 export function legacyDerivedNames(projectName: string): string[] {
-	const lower = projectName.trim().toLowerCase();
+	// Go's strings.ToLower maps U+0130 (İ) to a plain `i`; JavaScript gives `i` + U+0307, which the
+	// segment rule would turn into `i-`. Map it first so the segment is the one the runner derives.
+	const lower = projectName.trim().replace(/\u0130/g, "i").toLowerCase();
 	const segment = lower.replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
-	return [segment, slugifyOrEmpty(projectName), lower].filter((n) => n !== "");
+	// The AppProject is `byo-<segment>` cut to 63 characters (Go `names.Bounded`), and `byo-project` when
+	// the segment is empty. A new project's AppProject is `byo-<slug>` whole while the slug is at most 59
+	// characters, so either of those AppProject names is taken by the slug that spells it.
+	const appProject = segment === "" ? "project" : segment.slice(0, LEGACY_APP_PROJECT_SEGMENT_MAX).replace(/-+$/, "");
+	return [...new Set([segment, appProject, slugifyOrEmpty(projectName), lower])].filter((n) => n !== "");
 }
+
+/** The longest segment `byo-<segment>` keeps within a 63-character AppProject name. */
+const LEGACY_APP_PROJECT_SEGMENT_MAX = 63 - "byo-".length;

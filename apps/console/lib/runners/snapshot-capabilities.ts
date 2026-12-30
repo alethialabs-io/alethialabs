@@ -182,15 +182,20 @@ const ADDON_DEPLOYING_JOB_TYPES: ReadonlySet<string> = new Set(["DEPLOY"]);
  * job at once (no other runner may claim it), and stays as the defence should the SQL reading ever
  * disagree with this one. The claim route fails the job through
  * recordJobFailed, so the environment, the promotion and the alert follow as for any failure.
+ *
+ * `operator` says who runs the runner. Where the advice differs, the sentence addresses who can act: a
+ * self-operated runner's operator updates it; on Alethia's managed pool only Alethia can, so the person
+ * is told to run the job again shortly (the claim route also raises a platform alert).
  */
 export function refusalForRunner(
 	jobType: string,
 	snapshot: Record<string, unknown>,
 	capabilities: ReadonlySet<string>,
+	operator: RunnerOperator = "self",
 ): string | null {
 	const engine = iacEngineRefusal(snapshot, capabilities);
 	if (engine) return engine;
-	const resourceName = resourceNameRefusal(snapshot, capabilities);
+	const resourceName = resourceNameRefusal(snapshot, capabilities, operator);
 	if (resourceName) return resourceName;
 	if (capabilities.has(RUNNER_CAPABILITY_ADDON_BYO_MARKER) || !ADDON_DEPLOYING_JOB_TYPES.has(jobType)) {
 		return null;
@@ -215,10 +220,21 @@ function iacEngineRefusal(snapshot: Record<string, unknown>, capabilities: Reado
  * Why a job whose snapshot carries `resource_name` must not be served to a runner with `capabilities`,
  * or `null` when it may be. Any job type, for the same reason as {@link iacEngineRefusal}.
  */
-function resourceNameRefusal(snapshot: Record<string, unknown>, capabilities: ReadonlySet<string>): string | null {
+function resourceNameRefusal(
+	snapshot: Record<string, unknown>,
+	capabilities: ReadonlySet<string>,
+	operator: RunnerOperator,
+): string | null {
 	if (capabilities.has(RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME) || !(RESOURCE_NAME_KEY in snapshot)) return null;
+	if (operator === "managed") return MANAGED_RUNNER_UPDATING;
 	return `This project needs a newer runner: one that names cloud and cluster objects from the project's address (it sends the ${RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME} capability). Update the runner, then run the job again.`;
 }
+
+/** What a person is told when Alethia's own runner cannot run their job yet: nothing for them to update. */
+export const MANAGED_RUNNER_UPDATING = "Alethia's runners are updating. Run the job again in a few minutes.";
+
+/** Who runs a runner (runners.operator): Alethia's managed pool, or the customer. */
+export type RunnerOperator = "managed" | "self";
 
 /** Each gated top-level snapshot key and the capability a runner names to be served it. */
 const TOP_LEVEL_GATES: ReadonlyArray<{ capability: string; key: string }> = [
