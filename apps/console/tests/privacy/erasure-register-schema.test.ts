@@ -66,6 +66,18 @@ describe("the erasure register against the schema", () => {
 		},
 	);
 
+	// A narrowed erase deletes only the rows where its column IS NULL: that column must exist and be
+	// nullable, or the narrowing either fails at run time or deletes nothing ever.
+	it.each(ERASURE_RULES.filter((r) => r.onlyWhereNull !== undefined).map((r) => [r.table, r] as const))(
+		"%s: the column an erase is narrowed to exists and is nullable",
+		(_name, rule) => {
+			expect(rule.disposition).toBe("erase");
+			const column = columnsOf(rule.table).get(rule.onlyWhereNull ?? "");
+			expect(column).toBeTruthy();
+			expect(column?.notNull).toBe(false);
+		},
+	);
+
 	it.each(
 		ERASURE_RULES.filter((r) => r.disposition === "pseudonymize").map(
 			(r) => [r.table, r] as const,

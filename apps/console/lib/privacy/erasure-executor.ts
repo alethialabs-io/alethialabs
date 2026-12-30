@@ -387,7 +387,16 @@ export function statementFor(rule: ErasureRule, subject: ErasureSubject): SQL | 
 	const subjectColumn = resolveColumn(rule, rule.subjectColumn);
 	const subjectValue =
 		rule.subject === "personal_org" ? subject.personalOrgId : subject.userId;
-	const where = sql`${sql.identifier(columnSqlName(subjectColumn))} = ${subjectValue}`;
+	const subjectMatch = sql`${sql.identifier(columnSqlName(subjectColumn))} = ${subjectValue}`;
+	if (rule.onlyWhereNull !== undefined && rule.disposition !== "erase") {
+		// Narrowing a pseudonymize rule would leave the rest of the subject's rows linked while the
+		// report says the table was handled. Only an erase may be narrowed.
+		throw new Error(`The erasure register narrows the ${rule.table} rule, which is not an erase.`);
+	}
+	const where =
+		rule.onlyWhereNull === undefined
+			? subjectMatch
+			: sql`${subjectMatch} and ${sql.identifier(columnSqlName(resolveColumn(rule, rule.onlyWhereNull)))} is null`;
 
 	if (rule.disposition === "erase") {
 		return sql`delete from ${table} where ${where} returning 1`;

@@ -41,6 +41,7 @@ import { designSaveSchema } from "@/lib/validations/project-form.schema";
 import type { DesignProposalInference, DesignProposalSource } from "@/types/jsonb.types";
 import {
 	type AttachDescribedProposalInput,
+	type AttachDescribedProposalResult,
 	attachDescribedProposalSchema,
 	type AttachScanProposalInput,
 	type AttachScanProposalResult,
@@ -71,6 +72,7 @@ import { dockerfilePath, materialiseChangeset } from "./materialise";
 import { editedPayloadProblem } from "./payload";
 import {
 	attachProposalToProject,
+	deleteUnattachedDescribed,
 	findOpenProjectProposal,
 	findProjectProposals,
 	findProposal,
@@ -575,19 +577,28 @@ export interface StoredDescribedProposal {
 /**
  * Stores what a description proposes (Describe it, create-project SPEC §3) as a `ready` proposal of
  * origin `agent`, made for the caller and attached to nothing: the same changeset the scan path
- * materialises (`materialiseChangeset`, placed on the caller's first usable account like a scan's),
- * with no scans and no sources, and the description's words as each change's reason. Before it is
- * stored the proposed project is put through the board's design validator (`designSaveSchema`, what
- * `validate_design` runs), so `checked` says what the screen may claim. The caller has authorized
- * `create` on projects and metered the model call; nothing here calls a model.
+ * materialises (`materialiseChangeset`), with no scans and no sources, and the description's words
+ * as each change's reason. It is stored UNPLACED and unpriced: the screen prices it for the account
+ * the person picks (`proposals.price`), and Create places it there, so no account or price is read
+ * here. Before it is stored, the proposed components are put through the board's design check
+ * (`designSaveSchema`, the check `validate_design` runs), so `checked` says what the screen may claim.
+ *
+ * RETENTION. In the same transaction, the caller's previous unattached described proposal in this
+ * organization is deleted, so a person holds at most one; an unattached one is deleted by the
+ * reconcile loop's `described-proposal-sweep` within 24 hours (lib/proposals/describe-sweep.ts); and
+ * account erasure deletes the unattached ones (lib/privacy/erasure-plan.ts). The person's text is
+ * never stored: only the bounded answer (lib/scanner/describe.ts) — per component its kind, engine,
+ * size, name, confidence and reason (their own words when the model quoted them, else its rationale).
+ *
+ * The caller has authorized `create` on projects and metered the model call; nothing here calls a model.
  */
 export async function storeDescribedProposal(
 	actor: Pick<Actor, "orgId" | "userId">,
 	described: DescribedInference,
 	usage: { model: string; inputTokens?: number; outputTokens?: number; cachedInputTokens?: number },
 ): Promise<StoredDescribedProposal> {
-	const placement = await defaultPlacement();
 	const proposalId = randomUUID();
+	const provider = shapeProvider();
 	const changeset = materialiseChangeset({
 		proposalId,
 		revision: 1,
@@ -595,19 +606,19 @@ export async function storeDescribedProposal(
 		inferences: [described.inference],
 		sources: [],
 		evidence: described.evidence,
-		placement,
-		shapeProvider: shapeProvider(),
-		prices: await pricesFor(placement),
+		placement: null,
+		shapeProvider: provider,
+		prices: null,
 	});
-	const provider = placement?.provider ?? shapeProvider();
 	const design = mergeScansToFormData([{ stack: described.inference.stack, repoUrl: "" }], {
-		identityId: placement?.identity_id ?? "unplaced",
+		identityId: "unplaced",
 		provider,
-		region: placement?.region,
 	});
 	const checked = designSaveSchema.safeParse(design).success;
-	await withActorScope(actor, (tx) =>
-		insertProposal(tx, {
+	await withActorScope(actor, async (tx) => {
+		await lockProposalKey(tx, `proposal-described:${actor.orgId}:${actor.userId}`);
+		await deleteUnattachedDescribed(tx, actor.orgId, actor.userId);
+		return insertProposal(tx, {
 			id: proposalId,
 			org_id: actor.orgId,
 			origin: "agent",
@@ -623,34 +634,60 @@ export async function storeDescribedProposal(
 			output_tokens: usage.outputTokens ?? null,
 			cached_input_tokens: usage.cachedInputTokens ?? null,
 			created_by: actor.userId,
-		}),
-	);
+		});
+	});
 	return { proposalId, changeset, checked };
+}
+
+/**
+ * Whether `err` (or anything it wraps) is the one-open-proposal-per-project unique violation: Postgres
+ * code 23505 on `uq_design_proposals_open_per_project`, the loser of two attaches onto one project.
+ */
+function isOpenProposalTaken(err: unknown): boolean {
+	for (let link: unknown = err, depth = 0; link !== null && typeof link === "object" && depth < 5; depth++) {
+		const code = "code" in link ? link.code : undefined;
+		const constraint = "constraint_name" in link ? link.constraint_name : undefined;
+		if (code === "23505" && constraint === "uq_design_proposals_open_per_project") return true;
+		if (code === "23505" && link instanceof Error && link.message.includes("uq_design_proposals_open_per_project")) return true;
+		link = "cause" in link ? link.cause : null;
+	}
+	return false;
 }
 
 /**
  * Attaches a described proposal to the project the caller just created (contract
  * `AttachDescribedProposal`), under the same bar as {@link attachScanProposal}: `edit` on the project.
  * Only the caller's own, unattached, open proposal of origin `agent` in their organization is
- * attached; anything else answers `not_found`, as if it did not exist. Placed where the person chose
+ * attached; anything else answers `not_found`, as if it did not exist. A project that already has an
+ * open proposal answers `project_has_proposal` (a project holds one open proposal), including when a
+ * concurrent attach wins the race to the unique index. Placed where the person chose
  * ({@link placeAttached}), and the answer says whether it is there.
  */
-export async function attachDescribedProposal(raw: AttachDescribedProposalInput): Promise<AttachScanProposalResult> {
+export async function attachDescribedProposal(raw: AttachDescribedProposalInput): Promise<AttachDescribedProposalResult> {
 	const input = attachDescribedProposalSchema.parse(raw);
 	await authorizeRead("edit", { type: "project", id: input.project_id });
 	const actor = await currentActor();
-	const attached = await withActorScope(actor, async (tx) => {
-		await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
-		const row = await findProposal(tx, input.proposal_id);
-		const own =
-			row !== null &&
-			row.origin === "agent" &&
-			row.org_id === actor.orgId &&
-			row.created_by === actor.userId &&
-			row.project_id === null &&
-			row.status !== "closed";
-		return own ? attachProposalToProject(tx, row.id, input.project_id) : null;
-	});
+	let attached: DesignProposal | "taken" | null;
+	try {
+		attached = await withActorScope(actor, async (tx) => {
+			await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
+			const row = await findProposal(tx, input.proposal_id);
+			const own =
+				row !== null &&
+				row.origin === "agent" &&
+				row.org_id === actor.orgId &&
+				row.created_by === actor.userId &&
+				row.project_id === null &&
+				row.status !== "closed";
+			if (!own) return null;
+			if ((await findOpenProjectProposal(tx, input.project_id)) !== null) return "taken";
+			return attachProposalToProject(tx, row.id, input.project_id);
+		});
+	} catch (err) {
+		if (isOpenProposalTaken(err)) return { ok: false, reason: "project_has_proposal" };
+		throw err;
+	}
+	if (attached === "taken") return { ok: false, reason: "project_has_proposal" };
 	if (!attached) return { ok: false, reason: "not_found" };
 	const placement = await placeAttached(attached, { cloud_identity_id: input.identity_id, region: input.region });
 	return { ok: true, proposal_id: attached.id, placement };

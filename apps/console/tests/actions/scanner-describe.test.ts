@@ -78,7 +78,6 @@ function project(over: Partial<DescribedProject> = {}): DescribedProject {
 		name: "checkout",
 		runtime: "node",
 		framework: null,
-		summary: "A checkout API.",
 		scale: "small",
 		port: null,
 		needs: [
@@ -137,9 +136,23 @@ describe("proposeCreate", () => {
 		spies.assertAiAllowed.mockRejectedValue(new AiBudgetError("out", "weekly", "2027-01-01T00:00:00.000Z", true));
 		expect(await proposeCreate({ prompt: TEXT })).toEqual({
 			ok: true,
-			data: { kind: "out_of_ai", resetAt: "2027-01-01T00:00:00.000Z" },
+			data: { kind: "out_of_ai", reason: "used", resetAt: "2027-01-01T00:00:00.000Z" },
 		});
 		expect(spies.assertAiAllowed).toHaveBeenCalledWith("org-1", "agent", "user-1");
+		expect(spies.describeProject).not.toHaveBeenCalled();
+	});
+
+	it("tells AI that is not turned on, and AI that is paused, apart from usage that is spent", async () => {
+		spies.assertAiAllowed.mockRejectedValueOnce(new AiBudgetError("off", "not_enabled", null, true));
+		expect(await proposeCreate({ prompt: TEXT })).toEqual({
+			ok: true,
+			data: { kind: "out_of_ai", reason: "not_enabled", resetAt: null },
+		});
+		spies.assertAiAllowed.mockRejectedValueOnce(new AiBudgetError("paused", "paused", "2027-01-01T06:00:00.000Z", false));
+		expect(await proposeCreate({ prompt: TEXT })).toEqual({
+			ok: true,
+			data: { kind: "out_of_ai", reason: "paused", resetAt: "2027-01-01T06:00:00.000Z" },
+		});
 		expect(spies.describeProject).not.toHaveBeenCalled();
 	});
 

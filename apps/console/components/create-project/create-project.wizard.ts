@@ -63,7 +63,7 @@ export const SCAN_PARAM = "scan";
 export const IMPORT_NEEDS_REPOSITORY = "Add a repository, or pick another starting point.";
 
 /** What a Describe start that has not been filled in says. */
-export const DESCRIBE_NEEDS_FILL = "Fill in from your description, or pick another way to start.";
+const DESCRIBE_NEEDS_FILL = "Fill in from your description, or pick another way to start.";
 
 /**
  * One repository the person added to an import: its URL (`""` when only its scan is known, from a

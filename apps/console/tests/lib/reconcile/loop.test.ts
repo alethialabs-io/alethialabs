@@ -67,6 +67,10 @@ vi.mock("@/lib/cloud-providers/reverify-sweep", () => ({ sweepCloudReverify: vi.
 vi.mock("@/lib/connectors/pairing-sweep", () => ({
 	sweepExpiredPairings: vi.fn(async () => ({ deleted: 0 })),
 }));
+vi.mock("@/lib/proposals/describe-sweep", () => ({
+	DESCRIBED_PROPOSAL_SWEEP_MINUTES: 60,
+	sweepUnattachedDescribedProposals: vi.fn(async () => ({ deleted: 0 })),
+}));
 vi.mock("@/lib/rate-limit", () => ({
 	sweepExpiredRateLimitBuckets: vi.fn(async () => ({ deleted: 0 })),
 }));
@@ -338,6 +342,7 @@ describe("tick — fan-out", () => {
 			"connector-pairing-sweep",
 			"credit-notice-send",
 			"credit-notice-sweep",
+			"described-proposal-sweep",
 			"drift-schedule",
 			"elench-drafts-sweep",
 			"enterprise-sweep",

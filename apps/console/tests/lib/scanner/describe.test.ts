@@ -13,6 +13,10 @@ vi.mock("ai", () => ({ generateObject }));
 vi.mock("@/lib/config/ai", () => ({ getAiModel: () => ({ model: "model-handle", key: "anthropic/test-model", provider: "anthropic" }) }));
 
 import {
+	boundedProject,
+	DESCRIBE_MAX_NEEDS,
+	DESCRIBE_MAX_OUTPUT_TOKENS,
+	DESCRIBE_TEXT_CAPS,
 	type DescribedProject,
 	describeProject,
 	questionOf,
@@ -30,7 +34,6 @@ function answer(over: Partial<DescribedProject> = {}): DescribedProject {
 		name: "checkout",
 		runtime: "node",
 		framework: null,
-		summary: "A checkout API with a database and a cache.",
 		scale: "small",
 		port: 8080,
 		needs: [
@@ -75,6 +78,56 @@ describe("describeProject", () => {
 			`<description>\n${TEXT}\n</description>\n\n<answer-to-your-question>\nAurora with a reader\n</answer-to-your-question>`,
 		);
 		expect(result).toMatchObject({ model: "anthropic/test-model", inputTokens: 120, outputTokens: 40 });
+	});
+
+	it("caps the call's output and time", async () => {
+		generateObject.mockResolvedValue({ object: answer(), usage: {} });
+		await describeProject(TEXT);
+		const [call] = generateObject.mock.calls[0] ?? [];
+		expect(call.maxOutputTokens).toBe(DESCRIBE_MAX_OUTPUT_TOKENS);
+		expect(call.abortSignal).toBeInstanceOf(AbortSignal);
+	});
+
+	it("bounds an oversized answer before anyone stores it", async () => {
+		const long = "x".repeat(5000);
+		const [need] = answer().needs;
+		if (!need) throw new Error("expected a need");
+		generateObject.mockResolvedValue({
+			object: answer({
+				name: long,
+				runtime: long,
+				framework: long,
+				port: 70_000,
+				needs: Array.from({ length: 40 }, () => ({ ...need, engine: long, name: long, rationale: long, quote: long })),
+				area_quote: long,
+				question: { text: long, choices: [{ label: long, answer: long }, { label: long, answer: long }] },
+			}),
+			usage: {},
+		});
+		const { project } = await describeProject(TEXT);
+		expect(project.name).toHaveLength(DESCRIBE_TEXT_CAPS.name);
+		expect(project.runtime).toHaveLength(DESCRIBE_TEXT_CAPS.runtime);
+		expect(project.framework).toHaveLength(DESCRIBE_TEXT_CAPS.framework);
+		expect(project.port).toBeNull();
+		expect(project.needs).toHaveLength(DESCRIBE_MAX_NEEDS);
+		for (const n of project.needs) {
+			expect(n.engine).toHaveLength(DESCRIBE_TEXT_CAPS.engine);
+			expect(n.name).toHaveLength(DESCRIBE_TEXT_CAPS.needName);
+			expect(n.rationale).toHaveLength(DESCRIBE_TEXT_CAPS.rationale);
+			expect(n.quote).toHaveLength(DESCRIBE_TEXT_CAPS.quote);
+		}
+		expect(project.area_quote).toHaveLength(DESCRIBE_TEXT_CAPS.quote);
+		expect(project.question?.text).toHaveLength(DESCRIBE_TEXT_CAPS.questionText);
+		expect(project.question?.choices[0]?.label).toHaveLength(DESCRIBE_TEXT_CAPS.choiceLabel);
+		expect(project.question?.choices[0]?.answer).toHaveLength(DESCRIBE_TEXT_CAPS.choiceAnswer);
+	});
+});
+
+describe("boundedProject", () => {
+	it("keeps a port in 1–65535 and drops one outside", () => {
+		expect(boundedProject(answer({ port: 8080 })).port).toBe(8080);
+		expect(boundedProject(answer({ port: 0 })).port).toBeNull();
+		expect(boundedProject(answer({ port: 65_536 })).port).toBeNull();
 	});
 
 	it("sends no answer block when there is no answer", async () => {
@@ -139,6 +192,8 @@ describe("toDescribedInference", () => {
 			[{ path: "", signal: "holds carts" }],
 		]);
 		expect(described.inference.stack.container).toEqual({ dockerfile: false, port: 8080 });
+		// No summary of the person's text is kept.
+		expect(described.inference.stack.summary).toBe("");
 		expect(described.name).toBe("checkout");
 		expect(described.area).toBe("Europe");
 		expect(described.areaQuote).toBe("EU customers only");

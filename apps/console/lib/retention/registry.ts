@@ -90,6 +90,9 @@ export const RETENTION_DEFAULT_DAYS = {
 	// The Privacy Policy: "Removed cloud inventory and capability observations: 7 days by default".
 	// Enforced by lib/cloud-providers/sweep.ts with its own default; the register test pins the two.
 	removedInventory: 7,
+	// "Describe it": a proposal made from a description that Create never attached to a project. The
+	// sweep (lib/proposals/describe-sweep.ts) reads this window.
+	describedProposals: 1,
 } as const;
 
 /**
@@ -230,6 +233,24 @@ export const RETENTION_REGISTRY: readonly RetentionEntry[] = [
 			"capability tables (gcRemovedInventory, gcRemovedServiceCapabilities, " +
 			"gcRemovedQuotaCapabilities). The window is the sweep's own default, overridable by " +
 			"ALETHIA_INVENTORY_RETENTION_DAYS; the register test pins that default to this entry.",
+	},
+	{
+		id: "described-proposals",
+		subject:
+			"Proposals made from a description (\"Describe it\") that were never attached to a project — the " +
+			"components asked for, with the words of the description each was quoted from",
+		table: "design_proposals",
+		windowDays: RETENTION_DEFAULT_DAYS.describedProposals,
+		mechanism: "reconcile-task",
+		gcFunction: null,
+		evidence:
+			"Enforced by the described-proposal-sweep task (sweepUnattachedDescribedProposals in " +
+			"lib/proposals/describe-sweep.ts), run hourly by the reconcile loop in bounded batches: an " +
+			"unattached proposal of origin agent is deleted once it is 23 hours old, so none is older than " +
+			"24 hours while the loop runs. A new Fill in by the same person replaces their previous " +
+			"unattached one in the same transaction. The description itself is never stored. Erased on " +
+			"account deletion (lib/privacy/erasure-plan.ts). An attached proposal is the project's record " +
+			"and is not covered by this entry.",
 	},
 	{
 		id: "legal-acceptance",

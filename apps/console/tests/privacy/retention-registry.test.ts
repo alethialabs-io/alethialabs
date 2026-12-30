@@ -25,6 +25,7 @@ import {
 } from "@/lib/retention/registry";
 import { registryIsWellFormed } from "@/lib/retention/health";
 import { SUPPORT_CASE_RETENTION_DAYS } from "@/lib/reconcile/gc";
+import { DESCRIBED_PROPOSAL_RETENTION_HOURS, DESCRIBED_PROPOSAL_SWEEP_MINUTES } from "@/lib/proposals/describe-sweep";
 
 const ROOT = join(process.cwd(), "..", "..");
 const PROGRAMMABLES = readFileSync(
@@ -179,6 +180,19 @@ describe("the register agrees with the TypeScript sweeps", () => {
 		for (const fn of ["gcRemovedInventory", "gcRemovedServiceCapabilities", "gcRemovedQuotaCapabilities"]) {
 			expect(sweep).toContain(`${fn}(RETENTION_DAYS)`);
 		}
+	});
+
+	// "Describe it": the sweep reads its window from the register, and the loop must run it.
+	it("deletes unattached described proposals inside the published window, from the reconcile loop", () => {
+		const entry = retentionEntry("described-proposals");
+		expect(entry?.mechanism).toBe("reconcile-task");
+		expect(entry?.table).toBe("design_proposals");
+		expect(entry?.windowDays).toBe(1);
+		expect(DESCRIBED_PROPOSAL_RETENTION_HOURS).toBe((entry?.windowDays ?? 0) * 24);
+		expect(DESCRIBED_PROPOSAL_SWEEP_MINUTES).toBeLessThan(DESCRIBED_PROPOSAL_RETENTION_HOURS * 60);
+		const loop = source("lib/reconcile/loop.ts");
+		expect(loop).toMatch(/runTask\("described-proposal-sweep", \(\) => sweepUnattachedDescribedProposals\(db\)\)/);
+		expect(loop).toMatch(/"described-proposal-sweep": DESCRIBED_PROPOSAL_SWEEP_MINUTES \* 60_000/);
 	});
 
 	// The backup rotation is real, but the restore does not yet replay the erasure tombstones, so

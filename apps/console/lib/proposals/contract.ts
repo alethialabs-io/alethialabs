@@ -481,6 +481,20 @@ export const attachDescribedProposalSchema = z.object({
 export type AttachDescribedProposalInput = z.infer<typeof attachDescribedProposalSchema>;
 
 /**
+ * The described proposal now open on the project; `not_found` (not the caller's own unattached
+ * described proposal, or no such proposal); or `project_has_proposal` (the project already has an
+ * open proposal, and a project holds one).
+ */
+export type AttachDescribedProposalResult =
+	| {
+			ok: true;
+			proposal_id: string;
+			/** `not_placed`: the chosen cloud account is not one the reader can use, so the proposal stayed where it was made. */
+			placement: "placed" | "not_placed";
+	  }
+	| { ok: false; reason: "not_found" | "project_has_proposal" };
+
+/**
  * What a proposal would cost on one cloud account and region, asked WITHOUT placing it there: the
  * create screen prices every account it offers, and only the one chosen is ever placed.
  */

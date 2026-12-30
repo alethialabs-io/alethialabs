@@ -16,7 +16,7 @@ import { UsageLimitError } from "@/lib/billing/usage-guard";
 import { type Tx, withActorScope } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
 import { type LegacyScanProposalResult, readLegacyScanProposal, storeDescribedProposal } from "@/lib/proposals/server";
-import { type ProposeCreateOutcome, proposeCreateSchema } from "@/lib/scanner/describe-contract";
+import { type DescribeAiRefusal, type ProposeCreateOutcome, proposeCreateSchema } from "@/lib/scanner/describe-contract";
 import { type DescribeResult, describeProject, questionOf, toDescribedInference } from "@/lib/scanner/describe";
 import { notifyScaler } from "@/lib/scaler";
 import { assertScannableRepoUrl, RepoUrlRefusedError } from "@/lib/scanner/repo-url";
@@ -182,13 +182,21 @@ export async function getMergedScanProposal(jobIds: string[]): Promise<LegacySca
 	return readLegacyScanProposal(jobIds);
 }
 
+/** Why the guard refused a Fill in, in the three cases the field words differently. */
+function aiRefusalOf(e: AiBudgetError): DescribeAiRefusal {
+	if (e.reason === "not_enabled") return "not_enabled";
+	if (e.reason === "paused") return "paused";
+	return "used";
+}
+
 /**
  * "Describe it" → Fill in (create-project SPEC §3, CP-01): reads a description of a project with the
  * model and answers what the create form takes from it. The caller must hold `create` on projects,
  * like a scan. The call is metered as an assistant turn: a hold is reserved before the model runs,
  * settled to its real cost after, and released if the call throws. An organization out of AI usage
- * gets the typed `out_of_ai` outcome with the time it clears, so the field can say so and keep the
- * text; it is not an error. A description the model can place becomes a stored proposal (origin
+ * gets the typed `out_of_ai` outcome with why and the time it clears, so the field can say so and
+ * keep the text; it is not an error. A call that dies with its process leaves its hold to the
+ * reconcile loop's `release-ai-holds` sweep (lib/reconcile/ai-holds.ts), which releases it after an hour. A description the model can place becomes a stored proposal (origin
  * `agent`, lib/proposals/server.ts `storeDescribedProposal`) that Create attaches to the project.
  *
  * At most one question: an answer that comes with the description is final, so a second answer
@@ -205,7 +213,7 @@ export async function proposeCreate(
 			try {
 				charge = await assertAiAllowed(actor.orgId, "agent", actor.userId);
 			} catch (e) {
-				if (e instanceof AiBudgetError) return { kind: "out_of_ai", resetAt: e.resetAt };
+				if (e instanceof AiBudgetError) return { kind: "out_of_ai", reason: aiRefusalOf(e), resetAt: e.resetAt };
 				throw e;
 			}
 			const hold: AiHoldContext = { orgId: actor.orgId, userId: actor.userId, kind: "agent" };

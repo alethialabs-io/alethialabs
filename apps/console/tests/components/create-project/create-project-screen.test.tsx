@@ -653,6 +653,18 @@ describe("CreateProjectScreen — Describe it", () => {
 		expect(push).toHaveBeenCalledWith(`/acme/checkout/architecture?seed=v1.proposal.${DESCRIBED}`);
 	});
 
+	it("shows no region hint when the model's words for the place are not the person's own", async () => {
+		proposeCreate.mockResolvedValue({ ok: true, data: { ...FILLED, areaQuote: null } });
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await user.click(screen.getByRole("radio", { name: "Describe it" }));
+		await user.type(screen.getByRole("textbox", { name: "Describe what this project runs" }), "An API in the EU");
+		await user.click(screen.getByRole("button", { name: "Fill in" }));
+		await waitFor(() => expect(screen.getByText(/Filled in: the region, name and 1 component/)).toBeInTheDocument());
+		expect(screen.queryByText(/From your description ·/)).toBeNull();
+	});
+
 	it("Undo puts the form back as it was before Fill in, and keeps the text", async () => {
 		proposeCreate.mockResolvedValue({ ok: true, data: FILLED });
 		const user = userEvent.setup();
