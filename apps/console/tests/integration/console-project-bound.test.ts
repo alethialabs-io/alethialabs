@@ -474,12 +474,12 @@ describeIfDb("org-level reads and writes follow the project their rows name", ()
 			// The same member is served Q; a member without the deny is served P.
 			await expect(actingAs(EDIT_DENIED, () => assignClassification(input("project", Q)))).resolves.toEqual({
 				ok: true,
-				data: { assigned: true, state: "applied" },
+				data: { assigned: true },
 			});
 			expect(await assignedValues(Q)).toContain(VALUE.added);
 			await expect(
 				actingAs(OPERATOR, () => assignClassification(input("project_environment", ENV[P] ?? ""))),
-			).resolves.toEqual({ ok: true, data: { assigned: true, state: "applied" } });
+			).resolves.toEqual({ ok: true, data: { assigned: true } });
 			expect(await assignedValues(ENV[P] ?? "")).toContain(VALUE.added);
 		});
 

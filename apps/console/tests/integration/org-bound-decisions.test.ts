@@ -400,7 +400,7 @@ describeIfDb("actions addressed by id resolve the row within the addressed organ
 						resource_id: a.targetEnvId,
 					}),
 				),
-			).resolves.toEqual({ ok: true, data: { assigned: true, state: "applied" } });
+			).resolves.toEqual({ ok: true, data: { assigned: true } });
 			const rows = await getServiceDb()
 				.select({ org: classificationAssignment.org_id })
 				.from(classificationAssignment)
