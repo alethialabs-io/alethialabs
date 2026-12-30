@@ -5140,7 +5140,8 @@ CREATE TRIGGER grants_notify_change_insdel
 --   · a resource hierarchy edge added or removed: `edge`.
 -- A new ALLOW grant is not queued: one missing from the store fails closed.
 -- `narrows` marks a row whose change takes access away (an allow removed, a deny written, a person off
--- a team, an edge removed); the worker claims those first, so a backlog of additions cannot delay one. Every value is filtered to what
+-- a team or onto one that carries a deny, an edge removed or placed under a parent that carries one);
+-- the worker claims those first, so a backlog of additions cannot delay one. Every value is filtered to what
 -- the table's checks accept, so a repair row can never abort the write it records.
 -- SERVICE-ROLE ONLY: RLS on with no app policy, and the app role keeps no grant on it. The trigger
 -- functions are SECURITY DEFINER for that reason: a write made on the app role must still record its
@@ -5299,7 +5300,11 @@ AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     INSERT INTO public.authz_tuple_repair (kind, org_id, principal_id, resource_type, resource_id, narrows)
-    SELECT 'team_member', t.organization_id, m.user_id, 'team', m.team_id, false
+    -- Joining a team that carries a deny takes access away too.
+    SELECT 'team_member', t.organization_id, m.user_id, 'team', m.team_id,
+           EXISTS (SELECT 1 FROM public.grants g
+                   WHERE g.org_id = t.organization_id AND g.principal_id = m.team_id
+                     AND g.principal_type = 'team' AND g.effect = 'deny')
     FROM added m LEFT JOIN public.team t ON t.id = m.team_id;
   ELSE
     INSERT INTO public.authz_tuple_repair (kind, org_id, principal_id, resource_type, resource_id, narrows)
@@ -5334,7 +5339,12 @@ AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     INSERT INTO public.authz_tuple_repair (kind, resource_type, resource_id, parent_type, parent_id, narrows)
-    SELECT 'edge', e.child_type, e.child_id, e.parent_type, e.parent_id, false FROM added e;
+    -- Placing a resource under a parent that carries a deny takes access away too (the parent's own
+    -- denies; ones further up reach the child through the parent's existing edges).
+    SELECT 'edge', e.child_type, e.child_id, e.parent_type, e.parent_id,
+           EXISTS (SELECT 1 FROM public.grants g
+                   WHERE g.resource_type = e.parent_type AND g.resource_id = e.parent_id AND g.effect = 'deny')
+    FROM added e;
   ELSE
     INSERT INTO public.authz_tuple_repair (kind, resource_type, resource_id, parent_type, parent_id, narrows)
     SELECT 'edge', e.child_type, e.child_id, e.parent_type, e.parent_id, true FROM gone e;

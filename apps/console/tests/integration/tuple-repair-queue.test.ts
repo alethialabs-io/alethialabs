@@ -396,6 +396,19 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		}
 	});
 
+	it("joining a team that carries a deny, or an edge under a parent that carries one, narrows access", async () => {
+		const db = getServiceDb();
+		await addGrant({ principal_type: "team", principal_id: TEAM, effect: "deny", permission_key: "project:destroy" });
+		await addGrant({ effect: "deny", permission_key: "project:destroy", resource_type: "org", resource_id: PARENT });
+		await db.delete(authzTupleRepair).where(eq(authzTupleRepair.org_id, ORG));
+
+		await db.insert(teamMember).values({ teamId: TEAM, userId: ADA });
+		expect(await repairs()).toEqual([expect.objectContaining({ kind: "team_member", narrows: true })]);
+
+		await db.insert(resourceHierarchy).values({ child_type: "project", child_id: CHILD, parent_type: "org", parent_id: PARENT });
+		expect(await edgeRepairs()).toEqual([expect.objectContaining({ kind: "edge", narrows: true })]);
+	});
+
 	it("a revocation queued after a backlog of additions is claimed first, and the backlog drains in one pass", async () => {
 		const db = getServiceDb();
 		// A bulk import's worth of additions, all due before the revocation.
