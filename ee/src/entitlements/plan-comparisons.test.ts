@@ -290,6 +290,9 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
   ],
   "apps/console/lib/rpc/procedures/members.ts": [feature('opts.plan === "community"', "organizations", "inverse")],
   "apps/console/lib/scanner/scan-limits.ts": [
+    // The scans left today, which the create page shows (`readScanAllowance`), and the refusal itself
+    // (`assertScanQuotaAllowed`): one plan rule, read twice.
+    feature('(billing?.plan ?? "community") !== "community"', "scans.unlimitedDaily", "same"),
     feature('(billing?.plan ?? "community") !== "community"', "scans.unlimitedDaily", "same"),
   ],
   "apps/console/lib/test-org/operations.ts": [
