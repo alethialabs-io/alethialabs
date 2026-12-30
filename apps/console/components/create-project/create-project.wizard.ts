@@ -76,6 +76,9 @@ export const createProjectSchema = z
 		identityId: z.string(),
 		region: z.string(),
 		repos: z.array(importedRepoSchema),
+		// Minted once per draft and kept in it, so a retry or a second press sends the same attempt and
+		// the server answers with the project the first one made (sent as `idempotencyKey`, CreateProjectOptions).
+		attemptId: z.string(),
 	})
 	.superRefine((values, ctx) => {
 		if (sourceNeedsCloud(values.source) && values.region === "") {
@@ -105,7 +108,7 @@ export const createProjectWizard = defineWizard<CreateProjectValues, CreateProje
 		{
 			id: "project",
 			label: "Project",
-			fields: ["source", "name", "provider", "identityId", "region", "repos"],
+			fields: ["source", "name", "provider", "identityId", "region", "repos", "attemptId"],
 			schema: createProjectSchema,
 			gate: { kind: "external", returnParams: [SCAN_PARAM] },
 		},
@@ -122,6 +125,8 @@ export const createProjectWizard = defineWizard<CreateProjectValues, CreateProje
 			identityId: z.string().optional(),
 			region: z.string().optional(),
 			repos: z.array(importedRepoSchema).optional(),
+			// Kept, so a reload after a lost answer retries the SAME attempt rather than a new one.
+			attemptId: z.string().optional(),
 		}),
 	},
 });

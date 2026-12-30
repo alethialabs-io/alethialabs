@@ -30,6 +30,7 @@ function values(source: CreateProjectOutput["source"], identityId = ACCOUNT): Cr
 		identityId,
 		region: "nbg1",
 		repos: [],
+		attemptId: "0f8fad5b-d9cb-469f-a165-70867728950e",
 	};
 }
 
