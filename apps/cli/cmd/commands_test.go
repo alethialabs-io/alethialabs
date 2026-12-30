@@ -721,6 +721,20 @@ func TestRunGrantsRemove(t *testing.T) {
 	if f.removedGrant != "g9" {
 		t.Errorf("remove arg not recorded: %q", f.removedGrant)
 	}
+	if strings.Contains(buf.String(), "not finished") {
+		t.Errorf("a revoked grant must not say it is propagating: %s", buf.String())
+	}
+}
+
+func TestRunGrantsRemove_Propagating(t *testing.T) {
+	var buf bytes.Buffer
+	f := &fakeClient{grantRevokeState: api.GrantRevokePropagating}
+	if err := runGrantsRemove(f, testPrinter(&buf, "table"), orgRef{ID: "g9"}); err != nil {
+		t.Fatalf("runGrantsRemove: %v", err)
+	}
+	if !strings.Contains(buf.String(), "has not finished yet") {
+		t.Errorf("expected the propagating sentence: %s", buf.String())
+	}
 }
 
 // --- sso ---

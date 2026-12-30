@@ -44,6 +44,15 @@ vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/authz/tuple-sync", () => ({ getTupleSync: () => ({ resyncRole: h.resyncRole }) }));
 vi.mock("@/lib/enterprise", () => ({ getCustomRolesPort: () => h.port.current }));
+// The target rules on a role that deny grants use (lib/authz/access-guards.ts): no deny grant uses
+// the role, and every rule passes, unless a case says otherwise. Their SQL runs against a real
+// database in tests/integration/access-narrowing-without-feature.test.ts.
+vi.mock("@/lib/authz/access-guards", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/access-guards")>()),
+	denyGrantsUsingRole: vi.fn(async () => []),
+	restoreRefusal: vi.fn(async () => null),
+	roleWidenRefusal: vi.fn(async () => null),
+}));
 // The stored role the rewrite is classified against, and core's narrowing write
 // (lib/authz/custom-role-store.ts); their SQL is tests/integration/roles-authz.test.ts.
 vi.mock("@/lib/authz/custom-role-store", () => ({

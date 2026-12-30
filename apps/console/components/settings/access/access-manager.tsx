@@ -18,7 +18,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Info, Layers, Lock, MoreHorizontal, Plus, Shield, ShieldAlert } from "lucide-react";
+import { Info, Layers, MoreHorizontal, Plus, Shield, ShieldAlert } from "lucide-react";
 import { planMeta } from "@repo/plan-catalog";
 import { useTranslations } from "next-intl";
 import { useCallback, useId, useMemo, useState } from "react";
@@ -175,11 +175,17 @@ export function AccessManager({
     [t],
   );
   /**
-   * Why the viewer cannot ADD a grant, or null when they can: the plan first (no role can fix that),
-   * then the viewer's role. Revoking needs only the role — a revoke narrows access on any plan.
+   * Why the viewer cannot add an ALLOW grant on this plan, or null when they can. Without the
+   * `customRoles` feature the builder still opens, for deny grants only: a deny takes access away, so
+   * it needs the viewer's role and not the plan (lib/authz/access-write.ts). Adding at all, and
+   * revoking, need only the role (`writeReason`).
    */
   const planName = planMeta(FEATURE_UPSELLS.access.requiredPlan).name;
-  const addReason = entitled ? writeReason : t("addPlanReason", { plan: planName });
+  const allowReason = entitled ? null : t("allowPlanReason", { plan: planName });
+  const addReason = writeReason;
+  // A revoke whose access removal is still propagating: the grant is gone, its access not yet
+  // everywhere. Said where the person is looking until they act again (lib/authz/grant-revoke.ts).
+  const [propagating, setPropagating] = useState(false);
 
   // The reads need `member:view`, not the entitlement: an org without it still lists the grants it
   // made while it had it, so they can be revoked. A route that already learned the viewer may not
@@ -226,6 +232,7 @@ export function AccessManager({
   const revocation = useActionMutation(revokeGrant, {
     invalidates: GRANT_READS,
     outcome: { on: "screen" },
+    onSuccess: (data) => setPropagating(data.state === "propagating"),
   });
   /** The grant a revoke is in flight for: its row menu is closed until it settles. */
   const revokingId = revocation.isPending ? revocation.variables?.id : undefined;
@@ -406,6 +413,11 @@ export function AccessManager({
           {!entitled && (
             <Notice className="mb-[18px]">{t("planNotice", { plan: planName })}</Notice>
           )}
+          {propagating && (
+            <Notice className="mb-[18px]" onDismiss={() => setPropagating(false)}>
+              {t("revokePropagating")}
+            </Notice>
+          )}
           <ListToolbar
             search={{
               value: filters.search,
@@ -469,7 +481,7 @@ export function AccessManager({
             actions={
               <DisabledReason reason={addReason}>
                 <Button size="sm" onClick={() => setCreating(true)}>
-                  {entitled ? <Plus size={13} /> : <Lock size={13} />}
+                  <Plus size={13} />
                   {t("add")}
                 </Button>
               </DisabledReason>
@@ -493,6 +505,7 @@ export function AccessManager({
                     options={options}
                     resourceLabel={resourceLabel}
                     projectId={projectId}
+                    allowReason={allowReason}
                     onCancel={() => setCreating(false)}
                     onGranted={() => setCreating(false)}
                   />
@@ -625,12 +638,15 @@ function GrantBuilder({
   options,
   resourceLabel,
   projectId,
+  allowReason,
   onCancel,
   onGranted,
 }: {
   options: GrantOptions;
   resourceLabel: (type: string, id: string | null) => string;
   projectId?: string;
+  /** Why an allow grant cannot be added on this plan, or null: the builder then offers deny only. */
+  allowReason: string | null;
   onCancel: () => void;
   onGranted: () => void;
 }) {
@@ -658,7 +674,7 @@ function GrantBuilder({
     resolver: zodResolver(schema),
     defaultValues: {
       principalId: "",
-      effect: "allow",
+      effect: allowReason === null ? "allow" : "deny",
       mode: "role",
       roleId: "",
       permissionKey: "",
@@ -882,8 +898,8 @@ function GrantBuilder({
                 value={field.value}
                 onChange={field.onChange}
                 options={[
-                  { value: "allow", label: t("effect.allow") },
-                  { value: "deny", label: t("effect.deny") },
+                  { value: "allow", label: t("effect.allow"), disabledReason: allowReason },
+                  { value: "deny", label: t("effect.deny"), disabledReason: null },
                 ]}
               />
             )}
@@ -944,7 +960,10 @@ function GrantBuilderSkeleton() {
   );
 }
 
-/** A small two-option segmented toggle; each option reports whether it is the chosen one. */
+/**
+ * A small two-option segmented toggle; each option reports whether it is the chosen one. An option
+ * with a `disabledReason` cannot be chosen and says why.
+ */
 function Toggle<T extends string>({
   label,
   value,
@@ -955,7 +974,7 @@ function Toggle<T extends string>({
   label: string;
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; disabledReason?: string | null }[];
 }) {
   return (
     <div
@@ -964,20 +983,22 @@ function Toggle<T extends string>({
       className="inline-flex gap-0.5 rounded-sm border border-border-strong bg-surface-sunken p-[2px]"
     >
       {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "rounded-[3px] px-2 py-0.5 text-ui-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
-            o.value === value
-              ? "bg-surface text-text-primary shadow-sm"
-              : "text-text-tertiary hover:text-text-secondary",
-          )}
-        >
-          {o.label}
-        </button>
+        <DisabledReason key={o.value} reason={o.disabledReason ?? null}>
+          <button
+            type="button"
+            aria-pressed={o.value === value}
+            disabled={Boolean(o.disabledReason)}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "rounded-[3px] px-2 py-0.5 text-ui-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+              o.value === value
+                ? "bg-surface text-text-primary shadow-sm"
+                : "text-text-tertiary hover:text-text-secondary",
+            )}
+          >
+            {o.label}
+          </button>
+        </DisabledReason>
       ))}
     </div>
   );

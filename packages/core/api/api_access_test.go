@@ -218,8 +218,27 @@ func TestRemoveGrant_Success(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 	}))
-	if err := client.RemoveGrant("g9"); err != nil {
+	state, err := client.RemoveGrant("g9")
+	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if state != "revoked" {
+		t.Errorf("a bare ok reads as revoked, got %q", state)
+	}
+}
+
+func TestRemoveGrant_Propagating(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "state": "propagating"})
+	}))
+	state, err := client.RemoveGrant("g9")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if state != GrantRevokePropagating {
+		t.Errorf("expected the propagating state, got %q", state)
 	}
 }
 

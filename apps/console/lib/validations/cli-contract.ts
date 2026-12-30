@@ -1372,8 +1372,17 @@ export const cliAgentsResponse = z.object({ agents: z.array(agentWire) });
 /** GET /api/cli/agents/:id result. */
 export const cliAgentResponse = z.object({ agent: agentWire });
 
-/** DELETE member/team/channel/alert/role/grant result. */
+/** DELETE member/team/channel/alert result. */
 export const cliOkResponse = z.object({ ok: z.literal(true) });
+/**
+ * DELETE /api/cli/grants/:id and DELETE /api/cli/roles/:id result: `{ ok: true }`, plus whether the
+ * access removed is gone everywhere (`revoked`) or its removal is still being retried (`propagating`,
+ * lib/authz/grant-revoke.ts).
+ */
+export const cliAccessRemovalResponse = z.object({
+	ok: z.literal(true),
+	state: z.enum(["revoked", "propagating"]),
+});
 
 /**
  * POST /api/cli/projects/:id/addons/bump (#6549): the GitOps add-on bump pull request, or why none

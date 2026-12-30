@@ -22,7 +22,8 @@ var grantsCmd = &cobra.Command{
 on a resource, as an allow or an explicit deny (deny wins). Omit a resource for an
 org-wide grant. List, add, and remove the active organization's grants. Adding an
 allow grant requires an Enterprise license; removing a grant and adding a deny work on
-any plan.`,
+any plan, within your own permissions. Members' role grants are not listed: change a
+member's role with the members commands.`,
 }
 
 var grantsListCmd = &cobra.Command{
@@ -103,7 +104,9 @@ var grantsAddCmd = &cobra.Command{
 	Short: "Assign an access grant",
 	Long: `Assign an access grant. Bind a principal to EXACTLY one of a role (--role) or
 a single permission (--permission), with an allow or deny effect. Omit --resource for
-an org-wide grant. An allow grant requires an Enterprise license; a deny works on any plan.
+an org-wide grant. An allow grant requires an Enterprise license; a deny works on any plan,
+for permissions you hold yourself. Only an owner can deny an owner, and a deny that would
+leave nobody able to manage members is refused.
 
 --principal takes an email (or a team name) as readily as an id, and --role takes a role
 name; both are looked up against the active org. With no --principal on a terminal, the
@@ -299,10 +302,16 @@ func runGrantsRemoveCmd(cmd *cobra.Command, args []string) error {
 	return runGrantsRemove(client, p, ref)
 }
 
-// runGrantsRemove revokes a grant and confirms it.
+// runGrantsRemove revokes a grant and confirms it, saying so when removing its access everywhere
+// has not finished yet.
 func runGrantsRemove(c apiClient, p *Printer, ref orgRef) error {
-	if err := c.RemoveGrant(ref.ID); err != nil {
+	state, err := c.RemoveGrant(ref.ID)
+	if err != nil {
 		return notFoundHint(err, grantPickSpec.ListCmd)
+	}
+	if state == api.GrantRevokePropagating {
+		return printChange(p, removalResult(govKindGrant, ref),
+			"Revoked grant "+ref.ID+". Removing its access everywhere has not finished yet; it is retried automatically.")
 	}
 	return printChange(p, removalResult(govKindGrant, ref), "Revoked grant "+ref.ID)
 }

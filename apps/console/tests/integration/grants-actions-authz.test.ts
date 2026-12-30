@@ -191,22 +191,50 @@ describeIfDb("grants server actions — real PDP gate (P0 escalation fix)", () =
 		expect(await countGrants(OWNER, BUILTIN_ROLE_IDS.owner)).toBe(1);
 	});
 
+	/** Seeds one org-wide single-permission allow for `principalId`: a grant that is not a member's role grant. */
+	async function seedPermissionGrant(principalId: string): Promise<string> {
+		const [row] = await getServiceDb()
+			.insert(grants)
+			.values({
+				org_id: ORG,
+				principal_type: "user",
+				principal_id: principalId,
+				effect: "allow",
+				permission_key: "project:view",
+				resource_type: "org",
+				resource_id: null,
+			})
+			.returning({ id: grants.id });
+		return row.id;
+	}
+
 	it("ALLOWS an owner to revoke a grant", async () => {
+		const id = await seedPermissionGrant(TARGET);
+		expect(await runWithActor(actorFor(OWNER), () => revokeGrant({ id }))).toEqual({
+			ok: true,
+			data: { id, state: "revoked" },
+		});
+		expect(await countGrants(TARGET)).toBe(0);
+	});
+
+	it("REFUSES revoking a member's role grant, even for an owner: roles change on the Members page", async () => {
 		await seedRoleGrant(TARGET, BUILTIN_ROLE_IDS.viewer);
 		const [g] = await getServiceDb()
 			.select({ id: grants.id })
 			.from(grants)
 			.where(and(eq(grants.org_id, ORG), eq(grants.principal_id, TARGET)))
 			.limit(1);
-
-		await runWithActor(actorFor(OWNER), () => revokeGrant({ id: g.id }));
-		expect(await countGrants(TARGET)).toBe(0);
+		expect(await runWithActor(actorFor(OWNER), () => revokeGrant({ id: g.id }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict", code: "membership_grant" },
+		});
+		expect(await countGrants(TARGET, BUILTIN_ROLE_IDS.viewer)).toBe(1);
 	});
 
-	it("a viewer CAN read the access model (member:view parity)", async () => {
+	it("a viewer CAN read the access model (member:view parity), without the members' role grants", async () => {
+		const id = await seedPermissionGrant(TARGET);
 		const rows = await runWithActor(actorFor(VIEWER), () => listAccessGrants());
-		// The two seeded membership grants are visible to a viewer.
-		expect(rows.length).toBeGreaterThanOrEqual(2);
+		expect(rows.map((r) => r.id)).toEqual([id]);
 	});
 
 	it("DENIES an outsider (no member:view) from enumerating grants", async () => {

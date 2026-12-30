@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getPdp } from "@/lib/authz";
 import { authorizeCli } from "@/lib/authz/guard";
+import { accessGuardHttp, grantCreateRefusal } from "@/lib/authz/access-guards";
+import { NOT_MEMBERSHIP_GRANT } from "@/lib/authz/membership-grant";
 import { accessWriteLacksFeature } from "@/lib/authz/access-write";
 import { recordActivity } from "@/lib/authz/activity";
 import {
@@ -85,7 +87,9 @@ function toGrantWire(
 }
 
 /** Lists the active org's access grants, joined to their bound role's name, newest
- * first. Scoped by org_id, gated on `view` of `member` (access administration). */
+ * first. Scoped by org_id, gated on `view` of `member` (access administration). A member's role grant
+ * is not listed: the Members flows change roles, and this API never revokes one
+ * (lib/authz/access-guards.ts). */
 export async function GET(req: Request) {
 	const auth = await authorizeCli(req, "view", { type: "member" });
 	if ("error" in auth) return auth.error;
@@ -105,7 +109,7 @@ export async function GET(req: Request) {
 			})
 			.from(grants)
 			.leftJoin(role, eq(grants.role_id, role.id))
-			.where(eq(grants.org_id, actor.orgId))
+			.where(and(eq(grants.org_id, actor.orgId), NOT_MEMBERSHIP_GRANT))
 			.orderBy(desc(grants.created_at));
 
 		const grantWires = rows.map((r) => ({
@@ -128,7 +132,9 @@ export async function GET(req: Request) {
 
 /** Assigns an access grant (mirrors the assignGrant action) and syncs its PDP
  * tuples. Gated on `manage_members` of `member`; an ALLOW grant also needs the `customRoles` plan
- * feature (402 without it), a deny grant does not. An allow grant to a user whose member row
+ * feature (402 without it), a deny grant does not but is held to the target rules
+ * (lib/authz/access-guards.ts: 403 above the caller's permissions or against an owner by a
+ * non-owner, 409 when it would leave nobody able to manage members). An allow grant to a user whose member row
  * in the org is not active is refused, and so is a role, team principal or scoped resource that is
  * not this org's (400, with the `GrantBindingReason` as `reason`). */
 async function handlePost(req: Request) {
@@ -187,8 +193,21 @@ async function handlePost(req: Request) {
 			{ status: 400 },
 		);
 	}
-	// Privilege ceiling: an allow-grant may not exceed the caller's own effective permissions
-	// (a deny only removes access, so it can't escalate the grantee — skip it).
+	// A deny is held to the target rules (lib/authz/access-guards.ts), the same as assignGrant's.
+	const denyRefused = await grantCreateRefusal(actor, {
+		principalType: input.principal_type,
+		principalId: input.principal_id,
+		effect: input.effect,
+		roleId: input.role_id ?? null,
+		permissionKey: input.permission_key ?? null,
+		resourceType: scope.resourceType,
+		resourceId: resourceIdOf(scope),
+	});
+	if (denyRefused !== null) {
+		const { status, body } = accessGuardHttp(denyRefused);
+		return NextResponse.json(body, { status });
+	}
+	// Privilege ceiling: an allow-grant may not exceed the caller's own effective permissions.
 	if (
 		input.effect === "allow" &&
 		!(await callerCanGrant(actor, input.role_id ?? null, input.permission_key ?? null))

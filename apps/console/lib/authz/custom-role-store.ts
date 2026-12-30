@@ -1,22 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Core's reads and NARROWING writes of an organization's custom roles. The `role` and
+// Core's reads and its removing writes of an organization's custom roles. The `role` and
 // `role_permission` tables are core's (the PDP evaluates a custom role whatever the plan); what ee/
 // holds is the paid capability — authoring a role and widening one — behind the custom roles port.
-// Taking permissions away from a role and deleting one only narrow access, so they live here and
-// work whether or not the organization has the `customRoles` feature, and whether or not ee/ is
-// loaded (lib/authz/access-write.ts).
+// Taking permissions away from a role and deleting one do not need the `customRoles` feature, so they
+// live here and work whether or not ee/ is loaded (lib/authz/access-write.ts). When deny grants use
+// the role these writes give back what the denies excluded; the caller has held them to the ceiling
+// on exactly those keys (lib/authz/custom-role-authoring.ts).
 //
 // Every statement is bounded to the organization's roles that are not built in. Callers have
 // already made the surface's `member:manage_members` check.
 
 import { and, eq, notInArray } from "drizzle-orm";
-import { grantScopeFromRow } from "@/lib/authz/fga-tuples";
-import { getTupleSync } from "@/lib/authz/tuple-sync";
+import { removeGrantAccess, type RevokeState, scopedGrantOfRow } from "@/lib/authz/grant-revoke";
 import { getServiceDb } from "@/lib/db";
 import { grants, role, rolePermission } from "@/lib/db/schema";
-import { log } from "@/lib/observability/log";
 
 /** One of an organization's custom roles as stored. */
 export interface StoredRoleContent {
@@ -75,10 +74,14 @@ export async function removeCustomRolePermissions(
 /**
  * Deletes the organization's custom role `roleId` and answers its name, or null when it had no such
  * role (nothing is deleted then). The grants that assign the role cascade with it (FK); their PDP
- * tuples are removed here too, so a deleted role stops conferring access in the tuple store as well
- * as in Postgres rather than at the next backfill.
+ * tuples are removed here too, awaited, so a deleted role stops conferring access in the tuple store
+ * as well as in Postgres. `state` is `propagating` when one of those removals failed and is being
+ * retried (lib/authz/grant-revoke.ts).
  */
-export async function deleteCustomRole(orgId: string, roleId: string): Promise<{ name: string | null }> {
+export async function deleteCustomRole(
+	orgId: string,
+	roleId: string,
+): Promise<{ name: string | null; state: RevokeState }> {
 	const db = getServiceDb();
 	// Read before the delete: the cascade takes these rows with the role.
 	const assigned = await db
@@ -89,20 +92,12 @@ export async function deleteCustomRole(orgId: string, roleId: string): Promise<{
 		.delete(role)
 		.where(and(eq(role.id, roleId), eq(role.organization_id, orgId), eq(role.is_builtin, false)))
 		.returning({ name: role.name });
-	if (!gone) return { name: null };
+	if (!gone) return { name: null, state: "revoked" };
+	let state: RevokeState = "revoked";
 	for (const g of assigned) {
-		const scope = grantScopeFromRow({
-			orgId: g.org_id,
-			principalType: g.principal_type === "team" ? "team" : "user",
-			principalId: g.principal_id,
-			effect: g.effect === "deny" ? "deny" : "allow",
-			resourceType: g.resource_type,
-			resourceId: g.resource_id,
-		});
-		if (scope === null) continue;
-		void getTupleSync()
-			.removeScopedGrant({ ...scope, roleId: g.role_id, permissionKey: g.permission_key })
-			.catch((err: unknown) => log.error("[authz] grant tuple removal failed", { err, role_id: roleId }));
+		const scoped = scopedGrantOfRow(g);
+		if (scoped === null) continue;
+		if ((await removeGrantAccess(orgId, scoped)) === "propagating") state = "propagating";
 	}
-	return { name: gone.name };
+	return { name: gone.name, state };
 }

@@ -2059,13 +2059,24 @@ func (c *Client) AddGrant(params AddGrantParams) (*Grant, error) {
 	return successResp.Grant, nil
 }
 
-// RemoveGrant revokes an access grant.
-func (c *Client) RemoveGrant(grantID string) error {
+// GrantRevokePropagating is the revoke state the server answers while removing a revoked grant's
+// access is still being retried: the grant is gone, its access not yet everywhere.
+const GrantRevokePropagating = "propagating"
+
+// RemoveGrant revokes an access grant and answers the state the server reports: "revoked", or
+// GrantRevokePropagating. A server that answers only {"ok": true} reads as "revoked".
+func (c *Client) RemoveGrant(grantID string) (string, error) {
 	endpoint := fmt.Sprintf("%s/cli/grants/%s", c.baseURL, url.PathEscape(grantID))
-	if err := c.doDelete(endpoint); err != nil {
-		return fmt.Errorf("failed to remove grant: %w", err)
+	var resp struct {
+		State string `json:"state"`
 	}
-	return nil
+	if err := c.doDeleteResult(endpoint, &resp); err != nil {
+		return "", fmt.Errorf("failed to remove grant: %w", err)
+	}
+	if resp.State == "" {
+		return "revoked", nil
+	}
+	return resp.State, nil
 }
 
 // ListSsoProviders returns the active org's configured SSO identity providers.

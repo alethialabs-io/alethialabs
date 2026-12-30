@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Settings · Access for an org WITHOUT the `customRoles` feature that still holds grants it made
-// while it had it. Adding a grant widens access and stays on the higher plan; revoking one only
-// narrows it and works on any plan (lib/authz/access-write.ts). So the list stays, with a notice
-// saying adding is on the higher plan, Add grant disabled with that reason, and a working Revoke.
+// while it had it. An allow grant widens access and stays on the higher plan; a deny grant and a
+// revoke work on any plan (lib/authz/access-write.ts). So the list stays, with a notice saying allow
+// grants are on the higher plan, a builder that adds deny grants only, and a working Revoke.
 // Drives the REAL `AccessManager`; only the network edges are mocked.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => ({
 
 const h = vi.hoisted(() => ({
 	page: vi.fn<() => Promise<unknown>>(),
-	revokeGrant: vi.fn(async (input: { id: string }) => ({ ok: true, data: { id: input.id } })),
+	revokeGrant: vi.fn(async (input: { id: string }) => ({ ok: true, data: { id: input.id, state: "revoked" } })),
 	assignGrant: vi.fn(),
 }));
 
@@ -106,18 +106,40 @@ beforeEach(() => {
 });
 
 describe("Settings · Access without the customRoles feature", () => {
-	it("lists the grants the org still holds, with a notice that adding is on the higher plan", async () => {
+	it("lists the grants the org still holds, with a notice that allow grants are on the higher plan", async () => {
 		render(tree(true));
 		expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument();
-		expect(screen.getByText(/Adding grants is available on the .+ plan\. The grants below keep working/)).toBeInTheDocument();
+		expect(
+			screen.getByText(/Allow grants are available on the .+ plan\. The grants below keep working\. On your current plan you can revoke them and add deny grants\./),
+		).toBeInTheDocument();
 		expect(screen.queryByText(UPSELL)).toBeNull();
 	});
 
-	it("disables Add grant with the plan as its reason", async () => {
+	it("opens a deny-only builder: Add grant is live, Allow is disabled with the plan as its reason, Deny is chosen", async () => {
+		const user = userEvent.setup();
 		render(tree(true));
 		const add = await screen.findByRole("button", { name: /add grant/i });
-		expect(add).toBeDisabled();
-		expect(description(add)).toMatch(/Adding grants is available on the .+ plan\./);
+		expect(add).toBeEnabled();
+		await user.click(add);
+		const form = await screen.findByRole("form", { name: "New grant" });
+		const effect = within(form).getByRole("group", { name: "Effect" });
+		const allow = within(effect).getByRole("button", { name: "Allow" });
+		expect(allow).toBeDisabled();
+		expect(description(allow)).toMatch(/Allow grants are available on the .+ plan\./);
+		expect(within(effect).getByRole("button", { name: "Deny" })).toHaveAttribute("aria-pressed", "true");
+	});
+
+	it("says so when a revoke's access removal is still propagating", async () => {
+		const user = userEvent.setup();
+		h.revokeGrant.mockResolvedValueOnce({ ok: true, data: { id: "g1", state: "propagating" } });
+		render(tree(true));
+		await user.click(await screen.findByRole("button", { name: "Manage grant for Ada Lovelace" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Revoke access" }));
+		const dialog = await screen.findByRole("alertdialog");
+		await user.click(within(dialog).getByRole("button", { name: "Revoke access" }));
+		expect(
+			await screen.findByText(/The grant is revoked, but removing its access everywhere has not finished yet\./),
+		).toBeInTheDocument();
 	});
 
 	it("revokes a grant: the row menu's Revoke is live and the confirmation sends the revoke", async () => {
@@ -148,6 +170,6 @@ describe("Settings · Access without the customRoles feature", () => {
 		await waitFor(() => expect(h.page).toHaveBeenCalled());
 		expect(await screen.findByText(UPSELL)).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /add grant/i })).toBeNull();
-		expect(screen.queryByText(/Adding grants is available/)).toBeNull();
+		expect(screen.queryByText(/Allow grants are available/)).toBeNull();
 	});
 });

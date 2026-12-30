@@ -7,18 +7,22 @@
 //
 //   1. the classification of the write (lib/authz/access-write.ts): authoring a role, or a rewrite
 //      that adds a permission or renames it, WIDENS access; a rewrite that only removes permissions,
-//      and deleting a role, NARROW it;
+//      and deleting a role, NARROW it — or RESTORE access when deny grants use the role, because each
+//      of those denies then stops excluding what the write removes;
 //   2. for a widening write, the `customRoles` entitlement (defence in depth: the port decides it
 //      again inside ee/) and the ee/ custom roles port that performs it, reached through
-//      `getCustomRolesPort`; a narrowing write needs neither and is performed by core
+//      `getCustomRolesPort`; any other write needs neither and is performed by core
 //      (lib/authz/custom-role-store.ts), so it works on any plan and with no ee/ loaded;
-//   3. the permission registry the keys are filtered to, and the privilege ceiling, enforced here
-//      before any write and handed to the port as well;
+//   3. the permission registry the keys are filtered to, and the privilege ceilings, enforced here
+//      before any write: on the keys the role keeps (handed to the port as well), on the keys a role
+//      used by deny grants gives back, and the target rules for keys added to such a role
+//      (lib/authz/access-guards.ts);
 //   4. the tuple resync (on a rewrite) or removal (on a delete), and the alert and Activity records.
 //
 // The `manage_members` PDP check is NOT here: each surface makes it with its own guard
 // (`authorizeQuiet` for the action, `authorizeCli` for the routes) and passes the resolved actor in.
-// Refusals are thrown as `ActionRefusal` (entitlement, not-found) and `ForbiddenError` (ceiling);
+// Refusals are thrown as `ActionRefusal` (entitlement, not-found, and the target rules as a
+// `conflict` carrying their code) and `ForbiddenError` (the ceiling on the keys a role holds);
 // the action answers them as its `ActionResult`, the CLI routes as HTTP statuses.
 //
 // This is deliberately not a "use server" module: every export of one is a callable endpoint, and
@@ -33,9 +37,16 @@ import type {
 import { ActionRefusal } from "@/lib/actions/result";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { recordActivity } from "@/lib/authz/activity";
-import { type AccessWrite, accessWriteDirection, assertAccessWriteEntitled } from "@/lib/authz/access-write";
+import { accessGuardRefusal, denyGrantsUsingRole, restoreRefusal, roleWidenRefusal } from "@/lib/authz/access-guards";
+import {
+	type AccessWrite,
+	accessWriteDirection,
+	accessWriteRestoredKeys,
+	assertAccessWriteEntitled,
+} from "@/lib/authz/access-write";
 import { actorHoldsAllKeys } from "@/lib/authz/ceiling";
 import { deleteCustomRole, readCustomRole, removeCustomRolePermissions } from "@/lib/authz/custom-role-store";
+import type { RevokeState } from "@/lib/authz/grant-revoke";
 import { PERMISSIONS } from "@/lib/authz/registry";
 import { getTupleSync } from "@/lib/authz/tuple-sync";
 import type { Actor } from "@/lib/authz/types";
@@ -145,10 +156,11 @@ export async function authorCustomRole(actor: Actor, fields: CustomRoleFields): 
 
 /**
  * Rewrites one of `actor`'s org's custom roles (name, description, whole key set). A rewrite that
- * only removes permissions narrows access: core performs it on any plan. Anything else — a key the
- * role does not hold, a new name or description — is authoring and goes through the port, which
- * needs the `customRoles` entitlement. Either way the editor's privilege ceiling applies to the keys
- * the role keeps.
+ * only removes permissions does not need the `customRoles` feature: core performs it on any plan.
+ * Anything else — a key the role does not hold, a new name or description — is authoring and goes
+ * through the port, which needs the feature; a key it adds to a role that deny grants use is also held
+ * to the target rules. Whatever the direction, the editor's ceiling applies to the keys the role keeps,
+ * and, when deny grants use the role, to the keys it gives back by removing them from those denies.
  */
 export async function rewriteCustomRole(
 	actor: Actor,
@@ -162,9 +174,18 @@ export async function rewriteCustomRole(
 		kind: "role.update",
 		stored,
 		next: { name: fields.name, description: fields.description, permissionKeys: keys },
+		deniedBy: (await denyGrantsUsingRole(actor.orgId, roleId)).length,
 	};
+	const direction = accessWriteDirection(write);
+	// What the role's deny grants stop excluding. A widening rewrite can give keys back too (a key
+	// swapped for another), so this is read from the key sets, not only for the `restore` direction.
+	const removed = stored.permissionKeys.filter((key) => !keys.includes(key));
+	if (write.deniedBy > 0) {
+		const refused = await restoreRefusal(actor, removed);
+		if (refused !== null) throw accessGuardRefusal(refused);
+	}
 	let updated: StoredCustomRole;
-	if (accessWriteDirection(write) === "narrow") {
+	if (direction !== "widen") {
 		// The ceiling still holds: a role keeps no key its editor could not have given it.
 		await enforceCeiling(actor, keys, EDITOR_CEILING_REASON);
 		await removeCustomRolePermissions(actor.orgId, roleId, keys);
@@ -175,6 +196,9 @@ export async function rewriteCustomRole(
 		// Checked in core before the port is called; the port checks it again, then answers not-found
 		// for anything but one of this org's roles that is not built in.
 		await enforceCeiling(actor, fields.permissionKeys, EDITOR_CEILING_REASON);
+		const added = keys.filter((key) => !stored.permissionKeys.includes(key));
+		const targetRefused = await roleWidenRefusal(actor, roleId, added);
+		if (targetRefused !== null) throw accessGuardRefusal(targetRefused);
 		updated = unwrap(
 			await port.update(
 				{
@@ -207,13 +231,28 @@ export async function rewriteCustomRole(
 }
 
 /**
- * Deletes one of `actor`'s org's custom roles. Deleting a role only narrows access, so core performs
- * it on any plan (lib/authz/custom-role-store.ts): only this org's roles that are not built in are
- * deleted, the grants assigning the role cascade (FK) and their tuples are removed, and a null name
- * answers that there was no such role.
+ * Deletes one of `actor`'s org's custom roles, on any plan, in core (lib/authz/custom-role-store.ts):
+ * only this org's roles that are not built in are deleted, the grants assigning the role cascade (FK)
+ * and their tuples are removed, and a null name answers that there was no such role. When deny grants
+ * use the role, deleting it gives back what they excluded, so the caller must hold every key the role
+ * holds (a `conflict`, `restore_exceeds_privilege`). `state` is `propagating` while a tuple removal is
+ * still being retried.
  */
-export async function removeCustomRole(actor: Actor, roleId: string): Promise<{ name: string | null }> {
-	assertAccessWriteEntitled(actor, { kind: "role.delete" }, CUSTOM_ROLES_UPSELL);
+export async function removeCustomRole(
+	actor: Actor,
+	roleId: string,
+): Promise<{ name: string | null; state: RevokeState }> {
+	const stored = await readCustomRole(actor.orgId, roleId);
+	if (stored) {
+		const write: AccessWrite = {
+			kind: "role.delete",
+			stored,
+			deniedBy: (await denyGrantsUsingRole(actor.orgId, roleId)).length,
+		};
+		assertAccessWriteEntitled(actor, write, CUSTOM_ROLES_UPSELL);
+		const refused = await restoreRefusal(actor, accessWriteRestoredKeys(write));
+		if (refused !== null) throw accessGuardRefusal(refused);
+	}
 	const gone = await deleteCustomRole(actor.orgId, roleId);
 	emitAlertEventSafe(actor.orgId, "authz.role.delete", {
 		title: "Role deleted",

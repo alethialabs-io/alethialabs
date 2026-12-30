@@ -1,0 +1,241 @@
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+// @vitest-environment node
+
+// The target rules for grant and custom-role writes (lib/authz/access-guards.ts), one describe per
+// rule, against a stubbed database: each query resolves to the rows registered for the table it reads.
+// The ceiling helpers and the role bundles are stubbed per case. The same rules run against real
+// Postgres in tests/integration/access-narrowing-without-feature.test.ts.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ rows: new Map<unknown, unknown[]>() }));
+
+vi.mock("@/lib/db", () => ({
+	getServiceDb: () => ({
+		select: () => {
+			let table: unknown;
+			const chain: Record<string, unknown> = {
+				from: (t: unknown) => {
+					table = t;
+					return chain;
+				},
+				innerJoin: () => chain,
+				where: () => chain,
+				then: (resolve: (v: unknown) => void) => resolve(h.rows.get(table) ?? []),
+			};
+			return chain;
+		},
+	}),
+}));
+vi.mock("@/lib/authz/ceiling", () => ({ actorCanGrant: vi.fn(), actorHoldsAllKeys: vi.fn() }));
+vi.mock("@/lib/authz/role-permissions", () => ({ rolePermissionKeys: vi.fn() }));
+
+import {
+	accessGuardHttp,
+	accessGuardRefusal,
+	grantCreateRefusal,
+	grantRevokeRefusal,
+	isAccessGuardCode,
+	MANAGE_MEMBERS_KEY,
+	restoreRefusal,
+	roleWidenRefusal,
+} from "@/lib/authz/access-guards";
+import { actorCanGrant, actorHoldsAllKeys } from "@/lib/authz/ceiling";
+import { type GrantFacts, isMembershipGrant } from "@/lib/authz/membership-grant";
+import { BUILTIN_ROLE_IDS } from "@/lib/authz/registry";
+import { rolePermissionKeys } from "@/lib/authz/role-permissions";
+import type { Actor } from "@/lib/authz/types";
+import { grants, member, teamMember } from "@/lib/db/schema";
+
+const ORG = "org-1";
+const OWNER = "u-owner";
+const OWNER2 = "u-owner-2";
+const ADMIN = "u-admin";
+const OTHER = "u-other";
+
+/** The actor `userId` in {@link ORG}. */
+function actor(userId: string): Actor {
+	return { credential: "session", userId, orgId: ORG };
+}
+
+/** An org-wide single-permission grant of `effect` to user `principalId`. */
+function grant(principalId: string, effect: "allow" | "deny", permissionKey: string, over: Partial<GrantFacts> = {}): GrantFacts {
+	return {
+		principalType: "user",
+		principalId,
+		effect,
+		roleId: null,
+		permissionKey,
+		resourceType: "org",
+		resourceId: null,
+		...over,
+	};
+}
+
+/** Registers the org's member rows: one active owner (OWNER) and an active admin, plus `extra`. */
+function members(extra: { userId: string; role: string; status: string }[] = []): void {
+	h.rows.set(member, [
+		{ userId: OWNER, role: "owner", status: "active" },
+		{ userId: ADMIN, role: "admin", status: "active" },
+		{ userId: OTHER, role: "viewer", status: "active" },
+		...extra,
+	]);
+}
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	h.rows.clear();
+	members();
+	vi.mocked(actorCanGrant).mockResolvedValue(true);
+	vi.mocked(actorHoldsAllKeys).mockResolvedValue(true);
+	vi.mocked(rolePermissionKeys).mockResolvedValue([]);
+});
+
+describe("membership_grant — a member's role grant is never revoked through the grants API", () => {
+	it("recognises exactly a user's org-wide allow of a built-in role", () => {
+		const membership = grant(OTHER, "allow", "", { roleId: BUILTIN_ROLE_IDS.viewer, permissionKey: null });
+		expect(isMembershipGrant(membership)).toBe(true);
+		expect(isMembershipGrant({ ...membership, principalType: "team" })).toBe(false);
+		expect(isMembershipGrant({ ...membership, effect: "deny" })).toBe(false);
+		expect(isMembershipGrant({ ...membership, resourceType: "project", resourceId: "p-1" })).toBe(false);
+		expect(isMembershipGrant({ ...membership, roleId: "00000000-0000-4000-8000-00000000c0de" })).toBe(false);
+		expect(isMembershipGrant(grant(OTHER, "allow", "project:view"))).toBe(false);
+	});
+
+	it("refuses the revoke, for an owner too", async () => {
+		const membership = grant(OTHER, "allow", "", { roleId: BUILTIN_ROLE_IDS.admin, permissionKey: null });
+		expect(await grantRevokeRefusal(actor(OWNER), membership)).toBe("membership_grant");
+	});
+});
+
+describe("deny_exceeds_privilege — a deny is within the actor's own permissions", () => {
+	it("refuses a deny of a permission the actor cannot grant", async () => {
+		vi.mocked(actorCanGrant).mockResolvedValue(false);
+		expect(await grantCreateRefusal(actor(ADMIN), grant(OTHER, "deny", "billing:manage_billing"))).toBe(
+			"deny_exceeds_privilege",
+		);
+		expect(actorCanGrant).toHaveBeenCalledWith(actor(ADMIN), null, "billing:manage_billing");
+	});
+
+	it("allows a deny within the actor's permissions, and never rules an allow", async () => {
+		expect(await grantCreateRefusal(actor(ADMIN), grant(OTHER, "deny", "project:deploy"))).toBeNull();
+		vi.mocked(actorCanGrant).mockResolvedValue(false);
+		expect(await grantCreateRefusal(actor(ADMIN), grant(OTHER, "allow", "project:deploy"))).toBeNull();
+	});
+});
+
+describe("restore_exceeds_privilege — giving back what a deny excluded is within the actor's own permissions", () => {
+	it("refuses revoking a deny of a permission the actor cannot grant", async () => {
+		vi.mocked(actorCanGrant).mockResolvedValue(false);
+		expect(await grantRevokeRefusal(actor(ADMIN), grant(OTHER, "deny", "billing:manage_billing"))).toBe(
+			"restore_exceeds_privilege",
+		);
+	});
+
+	it("does not hold an allow's revoke to the ceiling: it only narrows", async () => {
+		vi.mocked(actorCanGrant).mockResolvedValue(false);
+		expect(await grantRevokeRefusal(actor(ADMIN), grant(OTHER, "allow", "billing:manage_billing"))).toBeNull();
+	});
+
+	it("holds a role write to the ceiling on exactly the keys it gives back", async () => {
+		expect(await restoreRefusal(actor(ADMIN), [])).toBeNull();
+		expect(actorHoldsAllKeys).not.toHaveBeenCalled();
+		vi.mocked(actorHoldsAllKeys).mockResolvedValue(false);
+		expect(await restoreRefusal(actor(ADMIN), ["billing:manage_billing"])).toBe("restore_exceeds_privilege");
+		expect(actorHoldsAllKeys).toHaveBeenCalledWith(actor(ADMIN), ["billing:manage_billing"]);
+	});
+});
+
+describe("owner_target — only an owner may deny or revoke for an owner", () => {
+	it("refuses an admin's deny of an owner, and an admin's revoke of an owner's grant", async () => {
+		expect(await grantCreateRefusal(actor(ADMIN), grant(OWNER, "deny", "project:deploy"))).toBe("owner_target");
+		expect(await grantRevokeRefusal(actor(ADMIN), grant(OWNER, "allow", "project:deploy"))).toBe("owner_target");
+	});
+
+	it("reaches an owner through a team", async () => {
+		h.rows.set(teamMember, [{ userId: OTHER }, { userId: OWNER }]);
+		expect(
+			await grantCreateRefusal(actor(ADMIN), grant("team-1", "deny", "project:deploy", { principalType: "team" })),
+		).toBe("owner_target");
+	});
+
+	it("lets an owner deny another owner", async () => {
+		members([{ userId: OWNER2, role: "owner", status: "active" }]);
+		expect(await grantCreateRefusal(actor(OWNER), grant(OWNER2, "deny", "project:deploy"))).toBeNull();
+	});
+
+	it("does not count a suspended owner", async () => {
+		members([{ userId: OWNER2, role: "owner", status: "suspended" }]);
+		expect(await grantCreateRefusal(actor(ADMIN), grant(OWNER2, "deny", "project:deploy"))).toBeNull();
+	});
+
+	it("refuses adding a key to a role that a deny grant on an owner uses, for an admin", async () => {
+		h.rows.set(grants, [{ principalType: "user", principalId: OWNER, resourceType: "org" }]);
+		expect(await roleWidenRefusal(actor(ADMIN), "role-1", ["project:deploy"])).toBe("owner_target");
+	});
+});
+
+describe("manager_lockout — nobody loses the last way to manage members", () => {
+	it("refuses a deny of member:manage_members to yourself, even as an owner", async () => {
+		expect(await grantCreateRefusal(actor(OWNER), grant(OWNER, "deny", MANAGE_MEMBERS_KEY))).toBe("manager_lockout");
+	});
+
+	it("refuses a deny of member:manage_members to the last active owner", async () => {
+		members([{ userId: OWNER2, role: "owner", status: "active" }]);
+		// OWNER2 already lost the key to an org-wide deny, so OWNER is the last.
+		h.rows.set(grants, [{ principalType: "user", principalId: OWNER2 }]);
+		expect(await grantCreateRefusal(actor(OWNER2), grant(OWNER, "deny", MANAGE_MEMBERS_KEY))).toBe("manager_lockout");
+	});
+
+	it("allows it while another active owner keeps the key", async () => {
+		members([{ userId: OWNER2, role: "owner", status: "active" }]);
+		expect(await grantCreateRefusal(actor(OWNER2), grant(OWNER, "deny", MANAGE_MEMBERS_KEY))).toBeNull();
+	});
+
+	it("reads a deny of a role that holds the key the same way", async () => {
+		vi.mocked(rolePermissionKeys).mockResolvedValue(["member:view", MANAGE_MEMBERS_KEY]);
+		expect(
+			await grantCreateRefusal(actor(OWNER), grant(OWNER, "deny", "", { roleId: "role-1", permissionKey: null })),
+		).toBe("manager_lockout");
+	});
+
+	it("does not rule a deny scoped to one resource, or one that leaves the key alone", async () => {
+		expect(
+			await grantCreateRefusal(
+				actor(OWNER),
+				grant(OWNER, "deny", MANAGE_MEMBERS_KEY, { resourceType: "project", resourceId: "p-1" }),
+			),
+		).toBeNull();
+		expect(await grantCreateRefusal(actor(OWNER), grant(OWNER, "deny", "project:deploy"))).toBeNull();
+	});
+
+	it("refuses adding member:manage_members to a role an org-wide deny on the actor uses", async () => {
+		h.rows.set(grants, [{ principalType: "user", principalId: OWNER, resourceType: "org" }]);
+		expect(await roleWidenRefusal(actor(OWNER), "role-1", [MANAGE_MEMBERS_KEY])).toBe("manager_lockout");
+		expect(await roleWidenRefusal(actor(OWNER), "role-1", ["project:deploy"])).toBeNull();
+	});
+
+	it("asks nothing of a role no deny grant uses", async () => {
+		expect(await roleWidenRefusal(actor(ADMIN), "role-1", [MANAGE_MEMBERS_KEY])).toBeNull();
+	});
+});
+
+describe("the answers", () => {
+	it("are a conflict carrying the code on the console, and a status with the same sentence on the CLI", () => {
+		const refusal = accessGuardRefusal("owner_target");
+		expect(refusal).toMatchObject({ kind: "conflict", code: "owner_target" });
+		expect(accessGuardHttp("owner_target")).toEqual({
+			status: 403,
+			body: { error: refusal.message, reason: "owner_target" },
+		});
+		expect(accessGuardHttp("membership_grant").status).toBe(409);
+		expect(accessGuardHttp("manager_lockout").status).toBe(409);
+	});
+
+	it("recognise their own codes only", () => {
+		expect(isAccessGuardCode("manager_lockout")).toBe(true);
+		expect(isAccessGuardCode("not_found")).toBe(false);
+		expect(isAccessGuardCode(undefined)).toBe(false);
+	});
+});

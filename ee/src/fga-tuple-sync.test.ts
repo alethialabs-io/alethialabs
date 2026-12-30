@@ -47,10 +47,13 @@ import {
 	grantObject,
 	grantTuplesAllowed,
 	isActiveTeamOrgMember,
+	isGrantTuple,
+	orphanGrantTuples,
 	planBackfillGrants,
 	planRoleResync,
 	planScopedGrantSync,
 	type ReconciledGrantRow,
+	rowsOnObject,
 	staleTuples,
 	memberTuplesInOrg,
 	readAllTuples,
@@ -543,6 +546,34 @@ describe("the writers' plans skip a grant that is not bound to its org", () => {
 	}
 	const keysOf = async (g: ReconciledGrantRow): Promise<string[]> =>
 		g.permission_key ? [g.permission_key] : VIEWER_KEYS;
+
+	it("isGrantTuple: a hierarchy edge and a team membership are not grant tuples", () => {
+		expect(isGrantTuple({ user: `user:${USER}`, relation: "project_view", object: `org:${ORG}` })).toBe(true);
+		expect(isGrantTuple({ user: `user:${USER}`, relation: "perm_deny_edit", object: `project:${PROJECT}` })).toBe(true);
+		expect(isGrantTuple({ user: `org:${ORG}`, relation: "parent", object: `project:${PROJECT}` })).toBe(false);
+		expect(isGrantTuple({ user: `user:${USER}`, relation: "member", object: "team:t-1" })).toBe(false);
+	});
+
+	it("orphanGrantTuples: the grant tuples no row produces, and never an edge or a membership", () => {
+		const kept: FgaTuple = { user: `user:${USER}`, relation: "project_view", object: `org:${ORG}` };
+		const orphan: FgaTuple = { user: `user:${USER}`, relation: "perm_deploy", object: `project:${PROJECT}` };
+		const edge: FgaTuple = { user: `org:${ORG}`, relation: "parent", object: `project:${PROJECT}` };
+		const membership: FgaTuple = { user: `user:${USER}`, relation: "member", object: "team:t-1" };
+		expect(orphanGrantTuples([kept, orphan, orphan, edge, membership], [kept])).toEqual([orphan]);
+		expect(orphanGrantTuples([kept], [kept])).toEqual([]);
+	});
+
+	it("rowsOnObject: the rows a per-subject clear on one object takes with it, to be written back", () => {
+		const orgWide = row();
+		const onProject = row({ permission_key: "project:edit", resource_type: "project", resource_id: PROJECT });
+		const otherProject = row({
+			permission_key: "project:edit",
+			resource_type: "project",
+			resource_id: "77777777-7777-4777-8777-777777777777",
+		});
+		expect(rowsOnObject([orgWide, onProject, otherProject], `org:${ORG}`, fga)).toEqual([orgWide]);
+		expect(rowsOnObject([orgWide, onProject, otherProject], `project:${PROJECT}`, fga)).toEqual([onProject]);
+	});
 
 	it("staleTuples subtracts what a bound row also produces, and deduplicates", () => {
 		const a: FgaTuple = { user: `user:${USER}`, relation: "project_view", object: `org:${ORG}` };

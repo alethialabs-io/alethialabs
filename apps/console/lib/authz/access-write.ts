@@ -1,23 +1,30 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Which writes to an organization's access model need the `customRoles` plan feature. ONE rule,
-// called by every surface that writes grants or custom roles — the console actions
+// How a write to an organization's access model changes who can reach what, and so which gates it
+// passes. ONE rule, called by every surface that writes grants or custom roles — the console actions
 // (app/server/actions/grants.ts, the custom-role path in lib/authz/custom-role-authoring.ts that
 // app/server/actions/roles.ts calls) and the CLI routes (app/api/cli/grants/**, app/api/cli/roles/**
 // through the same authoring path) — so no surface keeps its own copy of it.
 //
-// A write WIDENS access when someone could reach something afterwards that they could not reach
-// before: a new allow grant (which is also how a custom role is assigned), a new custom role, or a
-// rewrite of one that adds a permission or changes its name or description. Those are the paid
-// capability. A write NARROWS access when it can only take reach away: revoking a grant (which is
-// also how a custom role is unassigned), adding a deny grant, a rewrite that only removes
-// permissions, and deleting a custom role. Those stay available whatever the plan, so an
-// organization that no longer has the feature can still take back what it handed out while it did.
+// Evaluation is "deny wins" (lib/authz/evaluate.ts), so a write has three possible directions:
 //
-// The feature is the ONLY gate this decides. The `member:manage_members` permission, the org binding
-// of every reference, the privilege ceiling and the active-membership rule are each surface's own
-// checks and run whatever the answer here is.
+//   widen    someone may reach something afterwards that no grant gave them before: a new allow
+//            grant (also how a custom role is assigned), a new custom role, a rewrite of one that adds
+//            a permission or changes its name or description. Those are the paid capability: they
+//            need the `customRoles` feature, and the surfaces apply the privilege ceiling to them.
+//   restore  a write that removes or shrinks a DENY, which gives back what the deny excluded:
+//            revoking a deny grant, and deleting or removing permissions from a custom role that deny
+//            grants use. What comes back is bounded by the allow grants the org already holds, so it
+//            does not need the feature — an organization must be able to undo its own denies after a
+//            downgrade — but it passes the privilege ceiling on exactly the permissions it gives back.
+//   narrow   a write that can only take reach away: revoking an allow grant (also how a custom role is
+//            unassigned), adding a deny grant, removing permissions from or deleting a custom role no
+//            deny grant uses. It needs neither the feature nor a ceiling on what it removes.
+//
+// The feature is the ONLY gate decided here. The `member:manage_members` permission, the org binding
+// of every reference, the privilege ceilings and the target rules (lib/authz/access-guards.ts) are each
+// surface's own checks and run whatever the answer here is.
 
 import { ActionRefusal } from "@/lib/actions/result";
 import { getEntitlements } from "@/lib/authz/entitlements";
@@ -35,13 +42,16 @@ export interface CustomRoleContent {
 /** One write to an organization's access model, described by what it changes. */
 export type AccessWrite =
 	| { kind: "grant.create"; effect: "allow" | "deny" }
-	| { kind: "grant.revoke" }
+	/** `effect` is the STORED grant's: revoking a deny gives back what it excluded. */
+	| { kind: "grant.revoke"; effect: "allow" | "deny" }
 	| { kind: "role.create" }
-	| { kind: "role.update"; stored: CustomRoleContent; next: CustomRoleContent }
-	| { kind: "role.delete" };
+	/** `deniedBy` counts the deny grants that use the role: each loses what the rewrite removes. */
+	| { kind: "role.update"; stored: CustomRoleContent; next: CustomRoleContent; deniedBy: number }
+	/** `deniedBy` counts the deny grants that use the role: they go with it (FK cascade). */
+	| { kind: "role.delete"; stored: CustomRoleContent; deniedBy: number };
 
-/** Whether a write can give someone more access (`widen`) or only less (`narrow`). */
-export type AccessWriteDirection = "widen" | "narrow";
+/** Whether a write can give someone more access (`widen`), give back what a deny excluded (`restore`), or only take access away (`narrow`). */
+export type AccessWriteDirection = "widen" | "restore" | "narrow";
 
 /** A description as the store keeps it: trimmed, and null when nothing is left. */
 function storedDescription(description: string | null | undefined): string | null {
@@ -63,20 +73,39 @@ function rewriteOnlyRemoves(stored: CustomRoleContent, next: CustomRoleContent):
 	);
 }
 
-/** Classifies `write` as widening or narrowing access. Pure: it reads nothing but its argument. */
+/** The permissions a rewrite takes out of the role: held today, absent from what it asks for. */
+function removedKeys(stored: CustomRoleContent, next: CustomRoleContent): string[] {
+	const kept = new Set(next.permissionKeys);
+	return stored.permissionKeys.filter((key) => !kept.has(key));
+}
+
+/** Classifies `write`. Pure: it reads nothing but its argument. */
 export function accessWriteDirection(write: AccessWrite): AccessWriteDirection {
 	switch (write.kind) {
 		case "grant.create":
 			return write.effect === "deny" ? "narrow" : "widen";
 		case "grant.revoke":
-			return "narrow";
+			return write.effect === "deny" ? "restore" : "narrow";
 		case "role.create":
 			return "widen";
 		case "role.update":
-			return rewriteOnlyRemoves(write.stored, write.next) ? "narrow" : "widen";
+			if (!rewriteOnlyRemoves(write.stored, write.next)) return "widen";
+			return write.deniedBy > 0 && removedKeys(write.stored, write.next).length > 0 ? "restore" : "narrow";
 		case "role.delete":
-			return "narrow";
+			return write.deniedBy > 0 && write.stored.permissionKeys.length > 0 ? "restore" : "narrow";
 	}
+}
+
+/**
+ * The permissions a `restore` role write gives back — the keys the role's deny grants stop
+ * excluding — and nothing for any other write. A deny grant's revoke is not listed here: what it gives
+ * back is its own role or permission, which the caller expands (`actorCanGrant`).
+ */
+export function accessWriteRestoredKeys(write: AccessWrite): string[] {
+	if (accessWriteDirection(write) !== "restore") return [];
+	if (write.kind === "role.update") return removedKeys(write.stored, write.next);
+	if (write.kind === "role.delete") return [...write.stored.permissionKeys];
+	return [];
 }
 
 /** Whether `write` needs the `customRoles` plan feature: exactly the writes that widen access. */

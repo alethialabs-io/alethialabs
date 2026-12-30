@@ -140,6 +140,7 @@ type fakeClient struct {
 	updatedRoleKeys   []string
 	addedGrant        api.AddGrantParams
 	removedGrant      string
+	grantRevokeState  string
 	ssoGetID          string
 	createdSsoSpec    api.SsoProviderSpec
 	updatedSsoID      string
@@ -451,9 +452,12 @@ func (f *fakeClient) AddGrant(params api.AddGrantParams) (*api.Grant, error) {
 	}, nil
 }
 
-func (f *fakeClient) RemoveGrant(grantID string) error {
+func (f *fakeClient) RemoveGrant(grantID string) (string, error) {
 	f.removedGrant = grantID
-	return f.err
+	if f.grantRevokeState == "" {
+		return "revoked", f.err
+	}
+	return f.grantRevokeState, f.err
 }
 
 func (f *fakeClient) ListSsoProviders() ([]api.SsoProvider, error) { return f.ssoProvs, f.err }

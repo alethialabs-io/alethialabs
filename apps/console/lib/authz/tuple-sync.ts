@@ -5,8 +5,11 @@
 // mutation also mirrors to OpenFGA tuples. Core default is a no-op (community runs
 // PostgresRbacPDP, no OpenFGA); the ee/ FgaTupleSync writes to the FGA store. Callers
 // (grants.ts, the hierarchy-edge inserts, team hooks, instrumentation) go through
-// getTupleSync() and never import ee/. Writes are best-effort/fire-and-forget at the
-// call sites — Postgres is authoritative, and backfill() reconciles any drift.
+// getTupleSync() and never import ee/. Postgres is authoritative. Most writes are
+// best-effort at the call sites; a grant REVOKE awaits its removal and answers `propagating`
+// (retrying in-process) when it fails, because a tuple left behind is access left behind
+// (lib/authz/grant-revoke.ts). backfill() runs at boot: it writes every row's tuples and deletes
+// every grant tuple no row produces, so drift in either direction is repaired then — not before.
 
 import type { GrantScope } from "@/lib/authz/fga-tuples";
 import { getEnterprise } from "@/lib/enterprise";

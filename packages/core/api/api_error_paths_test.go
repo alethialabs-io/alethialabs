@@ -163,7 +163,8 @@ func TestWrappers_SurfaceTheirOwnContextOnFailure(t *testing.T) {
 			return err
 		}},
 		{"RemoveGrant", "failed to remove grant", func(c *Client) error {
-			return c.RemoveGrant("g-1")
+			_, err := c.RemoveGrant("g-1")
+			return err
 		}},
 		{"ListSsoProviders", "failed to list SSO providers", func(c *Client) error {
 			_, err := c.ListSsoProviders()

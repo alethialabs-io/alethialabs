@@ -199,7 +199,10 @@ allow:
 
   - mutation: deleteCustomRole
     surface: apps/console/lib/authz/custom-role-authoring.ts
-    reason: not a control of its own. It is the delete step of the role delete the Roles page's "Delete role" (`roles.delete`, confirmed) and `alethia roles delete` (a typed confirmation) reach, after the `member:manage_members` check. Core now performs it on every plan, because deleting a role only narrows access; it deletes only the org's non-built-in role, and the grants that assigned it cascade as they did through the enterprise port before
+    reason: not a control of its own. It is the delete step of the role delete the Roles page's "Delete role" (`roles.delete`, confirmed) and `alethia roles delete` (a typed confirmation) reach, after the `member:manage_members` check. Core now performs it on every plan: deleting a role narrows access, or gives back what deny grants using it excluded, which is held to the actor's own permissions; it deletes only the org's non-built-in role, and the grants that assigned it cascade as they did through the enterprise port before
+  - mutation: removeGrantAccess
+    surface: apps/console/lib/authz/custom-role-store.ts
+    reason: not a control of its own. It is the tuple-removal step of the role delete above (`deleteCustomRole`), run for each grant that assigned the role after those rows cascade, so that the delete answers whether the access is gone everywhere. It removes only the authorization tuples of grants whose rows the confirmed delete already removed
   - mutation: removeCustomRolePermissions
     surface: apps/console/lib/authz/custom-role-authoring.ts
     reason: not a control of its own. It is the save step of a role rewrite that only removes permissions — the Roles page's Edit sheet Save and `alethia roles update` — after the `member:manage_members` check and the editor's privilege ceiling. It deletes only `role_permission` rows of the org's non-built-in role that the rewrite left out, which the enterprise port's rewrite already did as part of replacing the whole key set

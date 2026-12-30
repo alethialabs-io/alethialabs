@@ -20,6 +20,14 @@ vi.mock("@/lib/authz/tuple-sync", () => ({ getTupleSync: vi.fn() }));
 // The org-binding check asks Postgres (lib/authz/grant-binding.ts); here every grant is bound
 // unless a case says otherwise. The refusals themselves run against real Postgres in
 // tests/integration/grant-org-binding.test.ts.
+// The target rules (lib/authz/access-guards.ts) read members, teams and grants; here they pass unless a
+// case says otherwise. Each rule runs against real Postgres in
+// tests/integration/access-narrowing-without-feature.test.ts.
+vi.mock("@/lib/authz/access-guards", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/access-guards")>()),
+	grantCreateRefusal: vi.fn(async () => null),
+	grantRevokeRefusal: vi.fn(async () => null),
+}));
 vi.mock("@/lib/authz/grant-binding", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/authz/grant-binding")>()),
 	grantBindingViolation: vi.fn(async () => null),
@@ -33,6 +41,7 @@ import {
 import type { ActionResult } from "@/lib/actions/result";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getPdp } from "@/lib/authz";
+import { grantCreateRefusal, grantRevokeRefusal } from "@/lib/authz/access-guards";
 import { recordActivity } from "@/lib/authz/activity";
 import { authorize } from "@/lib/authz/guard";
 import { INSTANCE_TYPES } from "@/lib/authz/fga-hierarchy";
@@ -242,18 +251,45 @@ describe("privilege ceiling — a grant above the actor's own permissions is blo
 		expect(insertSpy).not.toHaveBeenCalled();
 	});
 
-	it("a DENY grant skips the ceiling (a deny can't escalate the grantee)", async () => {
+	it("a DENY grant is held to the target rules, not the allow ceiling", async () => {
 		const { insertSpy } = mockDb();
-		can.mockResolvedValue({ allowed: false, reason: "no_grant" }); // would block an allow …
 		await assignGrant({
 			principalType: "user",
 			principalId: "u-1",
-			effect: "deny", // … but a deny is never ceiling-checked
+			effect: "deny",
 			permissionKey: "billing:manage_billing",
 			resourceType: "org",
 		});
+		expect(grantCreateRefusal).toHaveBeenCalledWith(
+			ADMIN_ACTOR,
+			expect.objectContaining({ effect: "deny", permissionKey: "billing:manage_billing", resourceType: "org" }),
+		);
 		expect(insertSpy).toHaveBeenCalledTimes(1);
-		expect(can).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["deny_exceeds_privilege", "You can deny only permissions you hold yourself."],
+		["owner_target", "Only an owner can deny or revoke access for an owner."],
+		[
+			"manager_lockout",
+			"This would leave nobody able to manage members, or take that from you. Make another active member an owner first.",
+		],
+	] as const)("a DENY the target rules refuse (%s) is a conflict with its sentence, and never inserts", async (code, message) => {
+		const { insertSpy } = mockDb();
+		vi.mocked(grantCreateRefusal).mockResolvedValueOnce(code);
+		expect(
+			refusal(
+				await assignGrant({
+					principalType: "user",
+					principalId: "u-1",
+					effect: "deny",
+					permissionKey: "member:manage_members",
+					resourceType: "org",
+				}),
+			),
+		).toEqual({ kind: "conflict", message });
+		expect(insertSpy).not.toHaveBeenCalled();
+		expect(syncScopedGrant).not.toHaveBeenCalled();
 	});
 });
 
@@ -414,18 +450,18 @@ describe("requireAccessAdmin gate — only a write that WIDENS access needs cust
 	it("revokeGrant deletes the grant and removes its tuple without the entitlement: a revoke only narrows access", async () => {
 		const { deleteSpy } = mockDb([ALLOW_ROW]);
 		vi.mocked(authorize).mockResolvedValue(UNENTITLED as never);
-		expect(await revokeGrant({ id: G1 })).toEqual({ ok: true, data: { id: G1 } });
+		expect(await revokeGrant({ id: G1 })).toEqual({ ok: true, data: { id: G1, state: "revoked" } });
 		expect(deleteSpy).toHaveBeenCalledTimes(1);
 		expect(removeScopedGrant).toHaveBeenCalledWith(
 			expect.objectContaining({ orgId: "org-1", effect: "allow", permissionKey: "project:deploy" }),
 		);
-		expect(recordActivity).toHaveBeenCalledWith(UNENTITLED, "revoke", { type: "grant" });
+		expect(recordActivity).toHaveBeenCalledWith(UNENTITLED, "revoke", { type: "grant", id: G1 });
 	});
 
 	it("revokeGrant without the entitlement is still a no-op for another org's grant (the select is on the actor's org)", async () => {
 		const { deleteSpy } = mockDb([]);
 		vi.mocked(authorize).mockResolvedValue(UNENTITLED as never);
-		expect(await revokeGrant({ id: G2 })).toEqual({ ok: true, data: { id: G2 } });
+		expect(await revokeGrant({ id: G2 })).toEqual({ ok: true, data: { id: G2, state: "revoked" } });
 		expect(deleteSpy).not.toHaveBeenCalled();
 		expect(removeScopedGrant).not.toHaveBeenCalled();
 	});
@@ -742,7 +778,62 @@ describe("revokeGrant", () => {
 		);
 		expect(recordActivity).toHaveBeenCalledWith(ADMIN_ACTOR, "revoke", {
 			type: "grant",
+			id: G1,
 		});
+	});
+
+	it.each([
+		["membership_grant", "This is a member's role grant. Change or remove their role on the Members page."],
+		[
+			"restore_exceeds_privilege",
+			"This gives back permissions you do not hold yourself, so you cannot make this change.",
+		],
+		["owner_target", "Only an owner can deny or revoke access for an owner."],
+	] as const)("a revoke the target rules refuse (%s) is a conflict with its sentence, and never deletes", async (code, message) => {
+		const { deleteSpy } = mockDb([
+			{
+				id: "g-9",
+				org_id: "org-1",
+				principal_type: "user",
+				principal_id: "u-5",
+				effect: "deny",
+				role_id: null,
+				permission_key: "billing:manage_billing",
+				resource_type: "org",
+				resource_id: null,
+			},
+		]);
+		vi.mocked(grantRevokeRefusal).mockResolvedValueOnce(code);
+		expect(refusal(await revokeGrant({ id: G1 }))).toEqual({ kind: "conflict", message });
+		expect(deleteSpy).not.toHaveBeenCalled();
+		expect(removeScopedGrant).not.toHaveBeenCalled();
+	});
+
+	it("answers `propagating`, not `revoked`, when removing the grant's tuples fails, and still deletes the row", async () => {
+		vi.useFakeTimers();
+		try {
+			const { deleteSpy } = mockDb([
+				{
+					id: "g-1",
+					org_id: "org-1",
+					principal_type: "user",
+					principal_id: "u-5",
+					effect: "allow",
+					role_id: null,
+					permission_key: "project:deploy",
+					resource_type: "project",
+					resource_id: "p-1",
+				},
+			]);
+			removeScopedGrant.mockRejectedValueOnce(new Error("store down"));
+			expect(await revokeGrant({ id: G1 })).toEqual({ ok: true, data: { id: G1, state: "propagating" } });
+			expect(deleteSpy).toHaveBeenCalledTimes(1);
+			// The removal is retried in this process, and the retry is the same call.
+			await vi.advanceTimersByTimeAsync(5_000);
+			expect(removeScopedGrant).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("normalizes a non-team principal to user and a non-deny effect to allow for the tuple removal", async () => {

@@ -44,6 +44,15 @@ vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/authz/tuple-sync", () => ({ getTupleSync: vi.fn() }));
 vi.mock("@/lib/enterprise", () => ({ getCustomRolesPort: () => h.port.current }));
+// The target rules on a role that deny grants use (lib/authz/access-guards.ts): no deny grant uses
+// the role, and every rule passes, unless a case says otherwise. Their SQL runs against a real
+// database in tests/integration/access-narrowing-without-feature.test.ts.
+vi.mock("@/lib/authz/access-guards", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/access-guards")>()),
+	denyGrantsUsingRole: vi.fn(async () => []),
+	restoreRefusal: vi.fn(async () => null),
+	roleWidenRefusal: vi.fn(async () => null),
+}));
 // Deleting a role is core's narrowing write (lib/authz/custom-role-store.ts), on any plan; its SQL is
 // tests/integration/roles-authz.test.ts. Here it answers the deleted role's name.
 vi.mock("@/lib/authz/custom-role-store", () => ({
@@ -113,7 +122,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	h.actor.current = { userId: "user-1", orgId: "org-1", entitlements: { customRoles: true } };
 	vi.mocked(actorHoldsAllKeys).mockResolvedValue(true);
-	vi.mocked(deleteCustomRole).mockResolvedValue({ name: "Auditors" });
+	vi.mocked(deleteCustomRole).mockResolvedValue({ name: "Auditors", state: "revoked" });
 	acceptingPort();
 });
 
@@ -185,7 +194,7 @@ describe("DELETE /api/cli/roles/:id", () => {
 	it("deletes the org's role in core and records it with its name", async () => {
 		const res = await deleteRole(R1);
 		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ ok: true });
+		expect(await res.json()).toEqual({ ok: true, state: "revoked" });
 		expect(deleteCustomRole).toHaveBeenCalledWith("org-1", R1);
 		expect(recordActivity).toHaveBeenCalledWith(
 			h.actor.current,
@@ -209,7 +218,7 @@ describe("DELETE /api/cli/roles/:id", () => {
 	});
 
 	it("records a null name when the org had no such custom role (a built-in, or another org's)", async () => {
-		vi.mocked(deleteCustomRole).mockResolvedValue({ name: null });
+		vi.mocked(deleteCustomRole).mockResolvedValue({ name: null, state: "revoked" });
 		const res = await deleteRole(R1);
 		expect(res.status).toBe(200);
 		expect(recordActivity).toHaveBeenCalledWith(

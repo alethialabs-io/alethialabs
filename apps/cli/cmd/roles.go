@@ -26,7 +26,8 @@ var rolesCmd = &cobra.Command{
 operator, viewer) are read-only; custom roles are org-scoped and editable. List,
 create, update, and delete the active organization's roles. Creating a custom role,
 adding permissions to one or renaming it requires an Enterprise license; removing
-permissions from one and deleting one work on any plan.`,
+permissions from one and deleting one work on any plan. If a deny uses the role, those
+give back what the deny excluded, so you must hold those permissions yourself.`,
 }
 
 var rolesListCmd = &cobra.Command{

@@ -31,6 +31,13 @@ vi.mock("@/lib/authz/tuple-sync", () => ({
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: () => h.db }));
+// The target rules (lib/authz/access-guards.ts) pass here unless a case says otherwise; each runs
+// against real Postgres in tests/integration/access-narrowing-without-feature.test.ts.
+vi.mock("@/lib/authz/access-guards", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/access-guards")>()),
+	grantCreateRefusal: vi.fn(async () => null),
+	grantRevokeRefusal: vi.fn(async () => null),
+}));
 // Every grant is bound to the org here; the binding refusals run against real Postgres in
 // tests/integration/grant-org-binding.test.ts.
 vi.mock("@/lib/authz/grant-binding", async (importOriginal) => ({
@@ -39,6 +46,7 @@ vi.mock("@/lib/authz/grant-binding", async (importOriginal) => ({
 }));
 
 import { DELETE } from "@/app/api/cli/grants/[id]/route";
+import { grantCreateRefusal, grantRevokeRefusal } from "@/lib/authz/access-guards";
 import { POST } from "@/app/api/cli/grants/route";
 
 const PRINCIPAL = "11111111-1111-4111-8111-111111111111";
@@ -142,7 +150,7 @@ describe("the CLI grant routes without the customRoles feature", () => {
 		const db = makeDb([STORED]);
 		const res = await revoke(GRANT);
 		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ ok: true });
+		expect(await res.json()).toEqual({ ok: true, state: "revoked" });
 		expect(db.deleteSpy).toHaveBeenCalledTimes(1);
 		expect(h.removeScopedGrant).toHaveBeenCalledWith(
 			expect.objectContaining({ orgId: "org-1", effect: "allow", permissionKey: "project:view" }),
@@ -155,6 +163,49 @@ describe("the CLI grant routes without the customRoles feature", () => {
 		expect(res.status).toBe(200);
 		expect(db.deleteSpy).not.toHaveBeenCalled();
 		expect(h.removeScopedGrant).not.toHaveBeenCalled();
+	});
+
+	it("DELETE answers `propagating` when removing the grant's tuples fails; the row is still deleted", async () => {
+		vi.useFakeTimers();
+		try {
+			const db = makeDb([STORED]);
+			h.removeScopedGrant.mockRejectedValueOnce(new Error("store down"));
+			const res = await revoke(GRANT);
+			expect(res.status).toBe(200);
+			expect(await res.json()).toEqual({ ok: true, state: "propagating" });
+			expect(db.deleteSpy).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([
+		["membership_grant", 409],
+		["restore_exceeds_privilege", 403],
+		["owner_target", 403],
+	] as const)("DELETE answers a refused revoke (%s) with %i, its sentence and reason, and deletes nothing", async (code, status) => {
+		const db = makeDb([STORED]);
+		vi.mocked(grantRevokeRefusal).mockResolvedValueOnce(code);
+		const res = await revoke(GRANT);
+		expect(res.status).toBe(status);
+		expect(await res.json()).toEqual(expect.objectContaining({ reason: code, error: expect.any(String) }));
+		expect(db.deleteSpy).not.toHaveBeenCalled();
+		expect(h.removeScopedGrant).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["deny_exceeds_privilege", 403],
+		["owner_target", 403],
+		["manager_lockout", 409],
+	] as const)("POST answers a refused deny (%s) with %i and inserts nothing", async (code, status) => {
+		const db = makeDb([{ status: "active" }]);
+		vi.mocked(grantCreateRefusal).mockResolvedValueOnce(code);
+		const res = await POST(
+			addRequest({ principal_type: "user", principal_id: PRINCIPAL, effect: "deny", permission_key: "member:manage_members" }),
+		);
+		expect(res.status).toBe(status);
+		expect((await res.json()).reason).toBe(code);
+		expect(db.insertSpy).not.toHaveBeenCalled();
 	});
 
 	it("a caller without manage_members is refused both, before any write", async () => {

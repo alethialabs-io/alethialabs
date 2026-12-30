@@ -3,7 +3,8 @@
 
 // The OpenFGA dual-write writer. Postgres is the source of truth; this mirrors grant
 // / hierarchy / team changes into the FGA store, and backfill() reconciles the whole
-// store from Postgres at boot. Uses ONLY core's pure helpers (core.fga.*) + core.db
+// store from Postgres at boot — writing every row's tuples and deleting every grant tuple no row
+// produces (`orphanGrantTuples`). Uses ONLY core's pure helpers (core.fga.*) + core.db
 // (raw SQL) — no core runtime import. Standup-verified (needs a running OpenFGA).
 
 import { OpenFgaClient } from "@openfga/sdk";
@@ -274,6 +275,39 @@ export function staleTuples(stale: readonly FgaTuple[], keep: readonly FgaTuple[
 	return [...out.values()];
 }
 
+/**
+ * Whether `t` is a GRANT tuple — one a grant row expands to — rather than a hierarchy edge
+ * (`parent`, `hierarchyTuple`) or a team membership (`member`, `teamMemberTuple`), which have their
+ * own sources and are never swept as orphans.
+ */
+export function isGrantTuple(t: FgaTuple): boolean {
+	return t.relation !== "parent" && t.relation !== "member";
+}
+
+/**
+ * The grant tuples in the store that no grant row produces: `existing` grant tuples absent from
+ * `expected` (what `planBackfillGrants` writes). These are what a revoke whose tuple removal failed
+ * leaves behind once its row is gone, and `backfill` deletes them. Deduplicated.
+ */
+export function orphanGrantTuples(existing: readonly FgaTuple[], expected: readonly FgaTuple[]): FgaTuple[] {
+	return staleTuples(existing.filter(isGrantTuple), expected);
+}
+
+/**
+ * The rows of one subject whose tuples live on `object` — the set a coarse per-subject×object clear
+ * takes with it, and so the set to write back after one (`FgaTupleSync.rewriteSubjectObject`).
+ */
+export function rowsOnObject(
+	rows: readonly ReconciledGrantRow[],
+	object: string,
+	fga: GrantExpander,
+): ReconciledGrantRow[] {
+	return rows.filter((g) => {
+		const scope = scopeOfRow(fga, g);
+		return scope !== null && grantObject(scope) === object;
+	});
+}
+
 /** What `grantBindingReason` needs: a tagged-SQL runner returning rows. */
 export interface BindingQueryRunner {
 	execute(query: SQL): Promise<unknown[]>;
@@ -443,7 +477,35 @@ export class FgaTupleSync implements TupleSync {
 	 * answers per row (docs/ops/grants-scope-contradictions.sql).
 	 */
 	private async clearGrantTuples(subject: string, grant: GrantScope): Promise<void> {
-		await this.deleteTuples(await this.existingFor(subject, grantObject(grant)));
+		await this.deleteTuplesOrThrow(await this.existingFor(subject, grantObject(grant)));
+	}
+
+	/**
+	 * Writes back the tuples of every grant row the subject of `grant` still holds on the object
+	 * `grant` writes to — the tuples {@link clearGrantTuples} took with it. Without this, revoking (or
+	 * re-syncing) one org-wide grant left the subject's OTHER org-wide grants, their membership role
+	 * among them, without tuples until the next boot's `backfill`.
+	 */
+	private async rewriteSubjectObject(grant: GrantScope): Promise<void> {
+		const rows = await this.core.db.execute<ReconciledGrantRow>(sql`
+			select g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, g.permission_key,
+			       g.resource_type, g.resource_id, ${BINDING_REASON} as binding_reason
+			from grants g
+			where g.org_id = ${grant.orgId} and g.principal_type = ${grant.principalType}
+			  and g.principal_id = ${grant.principalId}
+		`);
+		const { write } = await planBackfillGrants(
+			rowsOnObject(rows, grantObject(grant), this.core.fga),
+			(g) => this.keysFor(g),
+			this.core.fga,
+		);
+		await this.writeTuples(write);
+	}
+
+	/** The permission keys a stored row grants or denies: its one key, or its role's bundle. */
+	private async keysFor(g: ReconciledGrantRow): Promise<readonly string[]> {
+		if (g.permission_key) return [g.permission_key];
+		return g.role_id ? this.core.fga.rolePermissionKeys(g.role_id) : [];
 	}
 
 	private async writeTuples(tuples: FgaTuple[]): Promise<void> {
@@ -462,6 +524,19 @@ export class FgaTupleSync implements TupleSync {
 			await Promise.allSettled(
 				batch.map((t) => this.client.write({ deletes: [t] })),
 			);
+		}
+	}
+
+	/**
+	 * {@link deleteTuples} for tuples just READ from the store, where a failed delete is a tuple that
+	 * still grants or denies: it throws, so a revoke is not reported done while its access remains
+	 * (core's lib/authz/grant-revoke.ts answers `propagating` and retries).
+	 */
+	private async deleteTuplesOrThrow(tuples: FgaTuple[]): Promise<void> {
+		for (const batch of chunk(tuples, BATCH)) {
+			const results = await Promise.allSettled(batch.map((t) => this.client.write({ deletes: [t] })));
+			const failed = results.filter((r) => r.status === "rejected").length;
+			if (failed > 0) throw new Error(`OpenFGA refused ${failed} of ${batch.length} tuple delete(s)`);
 		}
 	}
 
@@ -546,10 +621,12 @@ export class FgaTupleSync implements TupleSync {
 		if (tuples === null) return;
 		await this.clearGrantTuples(grantSubject(grant), grant);
 		await this.writeTuples(tuples);
+		await this.rewriteSubjectObject(grant);
 	}
 
 	async removeScopedGrant(grant: ScopedGrant): Promise<void> {
 		await this.clearGrantTuples(grantSubject(grant), grant);
+		await this.rewriteSubjectObject(grant);
 	}
 
 	async syncHierarchyEdge(edge: HierarchyEdge): Promise<void> {
@@ -589,12 +666,23 @@ export class FgaTupleSync implements TupleSync {
 		for (const scope of planRoleResync(grants, this.core.fga)) {
 			await this.clearGrantTuples(grantSubject(scope), scope);
 			await this.writeTuples(this.core.fga.expandGrant(scope, keys));
+			await this.rewriteSubjectObject(scope);
 		}
 	}
 
 	async backfill(): Promise<void> {
 		// 1. Write (or refresh) the authorization model.
 		await this.client.writeAuthorizationModel(this.core.fga.buildModel());
+
+		// The store's tuples, read BEFORE the rows: every writer inserts its row first, so a tuple read
+		// here whose row the read below does not find is one whose row is gone — an orphan. A store
+		// larger than `readAllTuples`' bound throws there; the sweep is then skipped, not the backfill.
+		let existing: FgaTuple[] | null = null;
+		try {
+			existing = await readAllTuples(this.client, {});
+		} catch (err: unknown) {
+			console.error("[authz] backfill: could not read the store, orphan sweep skipped", err);
+		}
 
 		// 2. Grants → permission tuples (expand each grant's role), and the stale tuples of rows
 		// that may not have any (`planBackfillGrants`).
@@ -603,16 +691,8 @@ export class FgaTupleSync implements TupleSync {
 			       g.resource_type, g.resource_id, ${BINDING_REASON} as binding_reason
 			from grants g
 		`);
-		const { write: tuples, stale } = await planBackfillGrants(
-			grants,
-			async (g) =>
-				g.permission_key
-					? [g.permission_key]
-					: g.role_id
-						? this.core.fga.rolePermissionKeys(g.role_id)
-						: [],
-			this.core.fga,
-		);
+		const { write: tuples, stale } = await planBackfillGrants(grants, (g) => this.keysFor(g), this.core.fga);
+		const orphans = existing === null ? [] : orphanGrantTuples(existing, tuples);
 
 		// 3. Hierarchy edges → parent tuples.
 		const edges = await this.core.db.execute<{
@@ -632,7 +712,7 @@ export class FgaTupleSync implements TupleSync {
 			);
 		}
 
-		await this.deleteTuples(stale);
+		await this.deleteTuples(staleTuples([...stale, ...orphans], tuples));
 		await this.writeTuples(tuples);
 	}
 }
