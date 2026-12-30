@@ -37,6 +37,7 @@ vi.mock("@/lib/db", () => {
 
 import StartPage from "@/app/start/page";
 import { createCheckoutSession } from "@/app/server/actions/billing";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import {
 	assertPaidConversionAllowed,
 	PaidConversionNotAllowedError,
@@ -142,13 +143,13 @@ describe("/start — what the trial CTA does", () => {
 	it("hands the pricing page's currency to Checkout", async () => {
 		vi.mocked(createCheckoutSession).mockResolvedValue({ url: "https://checkout.stripe.com/c/pay/cs_test_1" });
 		await visit("USD");
-		expect(createCheckoutSession).toHaveBeenCalledWith("pro", { shownCurrency: "usd" });
+		expect(createCheckoutSession).toHaveBeenCalledWith("pro", { priceQuote: SERVER_STARTED_SALE, shownCurrency: "usd" });
 	});
 
 	it("ignores a currency the product does not sell", async () => {
 		vi.mocked(createCheckoutSession).mockResolvedValue({ url: "https://checkout.stripe.com/c/pay/cs_test_1" });
 		await visit("gbp");
-		expect(createCheckoutSession).toHaveBeenCalledWith("pro", undefined);
+		expect(createCheckoutSession).toHaveBeenCalledWith("pro", { priceQuote: SERVER_STARTED_SALE });
 	});
 
 	it("keeps the shown currency through the detour to the Terms", async () => {

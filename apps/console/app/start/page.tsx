@@ -78,7 +78,9 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 	if (isStripeConfigured() && salesProvider() !== "paddle") {
 		try {
 			// Server-started: this page shows no price of its own, and Stripe's page shows the Prices it charges.
-			const opts = { priceQuote: SERVER_STARTED_SALE, ...(shown ? { shownCurrency: shown } : {}) };
+			const opts: Parameters<typeof createCheckoutSession>[1] = shown
+				? { priceQuote: SERVER_STARTED_SALE, shownCurrency: shown }
+				: { priceQuote: SERVER_STARTED_SALE };
 			checkoutUrl = (await createCheckoutSession("pro", opts)).url;
 		} catch (err) {
 			// Called in-process from a server component, so the class survives — no server-action
