@@ -3,43 +3,6 @@
 		"loadFailedTitle": "Дизайнът на тази среда не се зареди",
 		"loadFailedDescription": "Предпочетохме да не чертаем дъската, вместо да я покажем празна. Нищо не е променено."
 	},
-	"placement": {
-		"include": "Включете средата {environment}",
-		"default": "По подразбиране",
-		"ephemeral": "Временна",
-		"environment": {
-			"production": {
-				"label": "Production",
-				"description": "Собствен изолиран клъстер."
-			},
-			"staging": {
-				"label": "Staging",
-				"description": "Отделен pre-prod клъстер."
-			},
-			"dev": {
-				"label": "Development",
-				"description": "Namespace в споделен клъстер."
-			},
-			"preview": {
-				"label": "Preview",
-				"description": "Временни namespace-и за pull request-и."
-			}
-		},
-		"mode": {
-			"namespace": {
-				"label": "Namespace",
-				"hint": "Дели клъстер — най-евтино."
-			},
-			"vcluster": {
-				"label": "Виртуален клъстер",
-				"hint": "Собствен control plane в споделен клъстер."
-			},
-			"dedicated": {
-				"label": "Отделен",
-				"hint": "Собствен клъстер (1:1)."
-			}
-		}
-	},
 	"identity": {
 		"none": "Няма свързан облачен акаунт",
 		"connect": "Свържете",

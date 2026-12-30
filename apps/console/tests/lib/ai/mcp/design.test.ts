@@ -428,6 +428,21 @@ describe("create_project", () => {
 			expect(e.cloudAccountProvider).not.toHaveBeenCalled();
 		});
 
+		it("refuses a region no cloud has when no account is named, and answers a project with no address with no url", async () => {
+			const d = deps();
+			expect(await createDesignHandlers(d).create_project.call({ name: "billing", region: "nowhere-1", idempotency_key: "create-key-3" }, CTX)).toMatchObject({
+				errors: [{ path: "/region", code: "region_unknown", fix: "Pass a region of the cloud you will connect." }],
+			});
+			const e = deps({
+				createProject: created(),
+				createdProject: vi.fn(async () => ({ slug: null, orgSlug: null, environmentIds: [], proposalId: null })),
+			});
+			expect(await createDesignHandlers(e).create_project.call({ name: "billing", region: "eu-west-1", idempotency_key: "create-key-3" }, CTX)).toMatchObject({
+				status: "created",
+				url: null,
+			});
+		});
+
 		it("answers the create's region refusal at /region", async () => {
 			const d = deps({
 				createProject: vi.fn(async () => ({ ok: false as const, error: "x is not a region of any cloud.", field: "region" as const })),
@@ -464,6 +479,22 @@ describe("create_project", () => {
 				errors: [{ path: "/from_scans", code: "scan_running" }],
 			});
 			expect(running.createProject).not.toHaveBeenCalled();
+			const failed = deps({
+				cloudAccountProvider: vi.fn(async () => "aws" as const),
+				scansProposal: vi.fn(async () => ({ state: "failed" as const })),
+			});
+			expect(await createDesignHandlers(failed).create_project.call({ ...SHORT, from_scans: [JOB] }, CTX)).toMatchObject({
+				errors: [{ path: "/from_scans", code: "scan_failed" }],
+			});
+			expect(failed.createProject).not.toHaveBeenCalled();
+			const refused = deps({
+				cloudAccountProvider: vi.fn(async () => "aws" as const),
+				scansProposal: vi.fn(async () => null),
+			});
+			expect(await createDesignHandlers(refused).create_project.call({ ...SHORT, from_scans: [JOB] }, CTX)).toMatchObject({
+				errors: [{ path: "/from_scans", code: "scan_not_found" }],
+			});
+			expect(refused.createProject).not.toHaveBeenCalled();
 		});
 
 		it("creates a blank project with no account", async () => {
