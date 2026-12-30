@@ -16,6 +16,7 @@ import (
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/utils/ui"
 	"github.com/alethialabs-io/alethialabs/packages/core/api"
 	"github.com/alethialabs-io/alethialabs/packages/core/names"
+	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/pkg/spec"
@@ -63,6 +64,15 @@ var projectCreateSpec = spec.Spec{
 			Description: instanceTypeDescription, Flag: fieldKeyInstanceType, Page: docsProjectPage},
 		{Command: "alethia project create", Key: fieldKeyNodeSize, Title: "Node size",
 			Description: nodeSizeDescription, Flag: fieldKeyNodeSize, Page: docsProjectPage},
+		{Command: "alethia project create", Key: "template", Title: "Template",
+			Description: "Start as the Create project page does: one production environment, with a template's components or blank (not with --from-scan)",
+			Flag:        "template", Options: "templates", Page: docsProjectPage},
+		{Command: "alethia project create", Key: "from-scan", Title: "From a scan",
+			Description: "Start from the proposal of a finished repository scan, by its job id; repeat for more (not with --template)",
+			Flag:        "from-scan", Repeated: true, Page: docsProjectPage},
+		{Command: "alethia project create", Key: "idempotency-key", Title: "Idempotency key",
+			Description: "A key of your choosing: repeating the create with the same key and the same values returns the project the first run made",
+			Flag:        "idempotency-key", Page: docsProjectPage},
 		{Command: "alethia project create", Key: "file", Title: "Manifest",
 			Description: "alethia.yaml to take the values and the environment matrix from (the one in the current directory when present)",
 			Flag:        "file", Shorthand: "f", Page: docsProjectPage},
@@ -75,8 +85,15 @@ var projectCreateSpec = spec.Spec{
 	Options: map[string][]string{
 		"stages":     environmentStages(),
 		"placements": placementModes(),
+		"templates":  createTemplates,
 	},
 }
+
+// createTemplates are what `--template` takes: CREATE_STARTS in
+// apps/console/lib/projects/create-templates.ts, which the create route validates against —
+// the page's three templates, and `blank`, its empty project with one production environment.
+// TestCreateTemplates_MatchTheConsole holds the two lists equal.
+var createTemplates = []string{"standard", "ai", "custom", "blank"}
 
 // projectCreateBinder holds the flag targets projectCreateSpec generated. Set in init().
 var projectCreateBinder *spec.Binder
@@ -204,6 +221,30 @@ To create the project AND deploy it from the file in one step, use "alethia appl
 				"--instance-type names one cloud's machine type, so it needs --cloud-account; use --node-size for a cloud-indifferent size"))
 		}
 
+		// The shorthand — a template or finished scans — makes the Create project page's project:
+		// one production environment, shaped by the template or the scans' proposal. So it takes no
+		// matrix, placement or node shape, and a stage other than production is refused here rather
+		// than after a round trip.
+		template := values.Get("template")
+		fromScans, _ := b.Strings("from-scan")
+		shorthand := template != "" || len(fromScans) > 0
+		// On a terminal, with nothing yet saying what the project holds, the form asks what to
+		// start from, as the page does: a template, blank, finished scans, or environments one by one.
+		if !shorthand && promptsEnabled() && (m == nil || len(m.Environments) == 0) &&
+			shape.InstanceType == "" && shape.NodeSize == nil &&
+			values.Origin("placement") != spec.FromFlag && values.Origin("stage") != spec.FromFlag {
+			if template, fromScans, err = askCreateStart(); err != nil {
+				fail(err)
+			}
+			shorthand = template != "" || len(fromScans) > 0
+			asked = asked || shorthand
+		}
+		if shorthand {
+			if err := shorthandConflict(template, fromScans, values, shape, m); err != nil {
+				fail(err)
+			}
+		}
+
 		identity, err := resolveCloudIdentityID(client, accountRef)
 		if err != nil {
 			fail(err)
@@ -217,7 +258,9 @@ To create the project AND deploy it from the file in one step, use "alethia appl
 		// fileRef is the path only when the file is what SUPPLIED the matrix, so the replay names
 		// `--file` exactly when running the line without it would produce a different project.
 		fileRef := ""
-		if m != nil && len(m.Environments) > 0 {
+		if shorthand {
+			// The template or the scans say what the project holds; there is no matrix to ask for.
+		} else if m != nil && len(m.Environments) > 0 {
 			environments = m.EnvironmentSpecs()
 			fileRef = manifestPath
 		} else if promptsEnabled() {
@@ -237,6 +280,13 @@ To create the project AND deploy it from the file in one step, use "alethia appl
 			Placement:       values.Get("placement"),
 			Environments:    environments,
 			NodeShape:       shape,
+			Template:        template,
+			FromScans:       fromScans,
+			IdempotencyKey:  values.Get("idempotency-key"),
+		}
+		if shorthand {
+			params.Stage = string(stageProduction)
+			params.Placement = ""
 		}
 		// `--stage` and `--placement-mode` describe the DEFAULT environment, and a matrix's first
 		// entry IS the default environment, so when only one of them speaks the matrix is the more
@@ -266,6 +316,29 @@ To create the project AND deploy it from the file in one step, use "alethia appl
 		}
 		printReplay(printer.Err, outFmt, asked, createReplayArgs(params, accountRef, fileRef)...)
 	},
+}
+
+// shorthandConflict refuses what a template or scans cannot be combined with: each other, an
+// environment matrix, a placement, a node shape, and a stage other than production. A manifest
+// names a stage and a placement only through its environments (designfile Manifest.Lookup), so the
+// matrix refusal is also what keeps a manifest's stage from being overridden in silence. The server
+// refuses the same (apps/console/lib/validations/cli-request-bodies.ts); saying it here saves the
+// round trip and names the flag.
+func shorthandConflict(template string, fromScans []string, values spec.Values, shape api.ProjectNodeShape, m *manifest.Manifest) error {
+	switch {
+	case template != "" && len(fromScans) > 0:
+		return refusal(clierr.CodeInvalidUsage, "", "--template and --from-scan each say what the project starts from: pass one")
+	case m != nil && len(m.Environments) > 0:
+		return refusal(clierr.CodeInvalidUsage, "",
+			"a template or scans make one production environment, so they take no environment matrix: pass --no-manifest, or leave them out and use the file")
+	case values.Origin("placement") == spec.FromFlag:
+		return refusal(clierr.CodeInvalidUsage, "", "a template or scans place their one environment themselves: drop --placement-mode")
+	case shape.InstanceType != "" || shape.NodeSize != nil:
+		return refusal(clierr.CodeInvalidUsage, "", "a template or scans size their cluster themselves: drop --instance-type and --node-size")
+	case values.Origin("stage") == spec.FromFlag && values.Get("stage") != string(stageProduction):
+		return refusal(clierr.CodeInvalidUsage, "", "a template or scans make one production environment: drop --stage or pass --stage production")
+	}
+	return nil
 }
 
 // announceDiscoveredManifest says that a manifest nobody named was read.
@@ -378,6 +451,12 @@ func createReplayArgs(params api.CreateProjectParams, accountRef, fileRef string
 	if params.IacVersion != "" {
 		args = append(args, "--iac-version", params.IacVersion)
 	}
+	if params.Template != "" {
+		args = append(args, "--template", params.Template)
+	}
+	for _, id := range params.FromScans {
+		args = append(args, "--from-scan", id)
+	}
 	// The node shape changes the project that comes out (#5266), so a replay without it would
 	// reproduce the catalog default instead of the shape that was asked for.
 	return append(args, nodeShapeArgs(params.NodeShape)...)
@@ -486,6 +565,73 @@ func promptProjectName() (string, error) {
 	return name, nil
 }
 
+// askCreateStart is the form's "Start from" question. A seam, so command tests can answer it.
+var askCreateStart = defaultAskCreateStart
+
+// startEnvironments, startScans: the two "Start from" answers that are not a template.
+const (
+	startEnvironments = "environments"
+	startScans        = "scans"
+)
+
+// defaultAskCreateStart asks what the project starts from: one of createTemplates, the proposal of
+// finished repository scans (their job ids, as `alethia scan` printed them), or environments asked
+// one by one (an empty answer: the command's own matrix questions follow).
+func defaultAskCreateStart() (string, []string, error) {
+	if err := requireInteractiveForm(); err != nil {
+		return "", nil, err
+	}
+	options := []huh.Option[string]{huh.NewOption("Environments, asked one by one", startEnvironments)}
+	for _, t := range createTemplates {
+		options = append(options, huh.NewOption(createStartLabel(t), t))
+	}
+	options = append(options, huh.NewOption("Finished repository scans", startScans))
+	chosen := startEnvironments
+	if err := runHuhForm(huh.NewGroup(
+		huh.NewSelect[string]().Title("Start from").Options(options...).Value(&chosen),
+	)); err != nil {
+		return "", nil, formError(err)
+	}
+	return resolveCreateStart(chosen, func() (string, error) {
+		return askLine("Scan job ids", "The job id of each finished scan, separated by spaces or commas")
+	})
+}
+
+// resolveCreateStart turns the "Start from" answer into a template or scans: nothing for
+// environments asked one by one, the ids `askIDs` reads for scans, else the template itself.
+func resolveCreateStart(chosen string, askIDs func() (string, error)) (string, []string, error) {
+	switch chosen {
+	case startEnvironments:
+		return "", nil, nil
+	case startScans:
+		line, err := askIDs()
+		if err != nil {
+			return "", nil, err
+		}
+		ids := strings.FieldsFunc(line, func(r rune) bool { return r == ',' || r == ' ' })
+		if len(ids) == 0 {
+			return "", nil, refusal(clierr.CodeValidationFailed, "", "name at least one scan job id")
+		}
+		return "", ids, nil
+	}
+	return chosen, nil, nil
+}
+
+// createStartLabel is how the form names a `--template` value.
+func createStartLabel(t string) string {
+	switch t {
+	case "standard":
+		return "Standard template"
+	case "ai":
+		return "AI template"
+	case "custom":
+		return "Custom template"
+	case "blank":
+		return "Blank: one production environment"
+	}
+	return t
+}
+
 // promptRegion asks for the project's region when it wasn't passed (TTY only).
 //
 // An empty answer is NOT refused here the way an empty project name is: the server's own
@@ -509,6 +655,8 @@ type projectCreateRequest struct {
 	PlacementMode   string                `json:"placement_mode,omitempty"`
 	Environments    []api.EnvironmentSpec `json:"environments,omitempty"`
 	api.ProjectNodeShape
+	Template  string   `json:"template,omitempty"`
+	FromScans []string `json:"from_scans,omitempty"`
 }
 
 // runProjectCreate creates the project and reports it: the project's card for a person, one
@@ -520,6 +668,7 @@ func runProjectCreate(c apiClient, p *Printer, params api.CreateProjectParams, d
 			CloudIdentityID: params.CloudIdentityID, Stage: params.Stage,
 			IacVersion: params.IacVersion, PlacementMode: params.Placement,
 			Environments: params.Environments, ProjectNodeShape: params.NodeShape,
+			Template: params.Template, FromScans: params.FromScans,
 		}
 		return p.Result(MutationResult{
 			ID: params.ProjectName, Kind: "project", Action: ResultCreated, DryRun: true,
@@ -530,14 +679,56 @@ func runProjectCreate(c apiClient, p *Printer, params api.CreateProjectParams, d
 		})
 	}
 	project, err := c.CreateProject(params)
+	if errors.Is(err, api.ErrConsoleTooOld) {
+		return consoleTooOld(params, project)
+	}
 	if err != nil {
 		return projectCreateError(err)
 	}
 	if project == nil {
 		return errAnswerLacks("project", "alethia project list")
 	}
-	return p.Result(MutationResult{ID: project.ID, Kind: "project", Action: ResultCreated, Object: project},
-		func(w io.Writer) { _ = renderProjectCard(w, ui.FormatTable, project) })
+	var object any = project
+	if project.CreatedFrom != nil {
+		object = createdFromScans{Project: project, Shorthand: project.CreatedFrom}
+	}
+	if err := p.Result(MutationResult{ID: project.ID, Kind: "project", Action: ResultCreated, Object: object},
+		func(w io.Writer) { _ = renderProjectCard(w, ui.FormatTable, project) }); err != nil {
+		return err
+	}
+	// Scans whose proposal did not attach leave an empty project: say so, and where to propose from
+	// them, rather than let the card read as the finished project.
+	if len(params.FromScans) > 0 && project.CreatedFrom != nil && project.CreatedFrom.ProposalID == nil {
+		p.Progress(fmt.Sprintf("The scans' proposal was not attached to %s: open its Architecture page in the console and propose from the scans there.", project.ProjectName))
+	}
+	return nil
+}
+
+// createdFromScans is the json answer of a shorthand create: the project, and what the console
+// honoured of the template or the scans (`proposal_id` included).
+type createdFromScans struct {
+	*api.Project
+	Shorthand *api.CreateShorthand `json:"shorthand"`
+}
+
+// consoleTooOld is the refusal for a console that did not confirm the template or the scans: it
+// predates them, so the project it made is not the one asked for. Exit 14, as for any version
+// mismatch. When the console answered with a project, that project EXISTS: the error says so, names
+// it in the message and in `created`, and says what to do with it.
+func consoleTooOld(params api.CreateProjectParams, made *api.Project) error {
+	asked := "--template " + params.Template
+	if len(params.FromScans) > 0 {
+		asked = "--from-scan"
+	}
+	if made == nil || made.ID == "" {
+		return refusal(clierr.CodeConsoleTooOld, "update the console, or create without "+asked,
+			"the console did not confirm %s: it is older than this CLI", asked)
+	}
+	e := refusal(clierr.CodeConsoleTooOld,
+		fmt.Sprintf("delete it with `alethia project delete %s`, or keep it and finish it in the console; update the console to create with %s", made.ID, asked),
+		"the console did not confirm %s: it is older than this CLI, and it created a plain project %s (%s) instead", asked, made.ProjectName, made.ID)
+	e.Created = &clierr.Created{Kind: "project", ID: made.ID, Name: made.ProjectName}
+	return e
 }
 
 // cloudNotOfferedSentence is how the control plane's refusal of a cloud it does not offer ends:

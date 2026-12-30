@@ -128,6 +128,7 @@ const (
 	CodeWaitTimeout          = "wait_timeout"
 	CodeOperationFailed      = "operation_failed"
 	CodeCLITooOld            = "cli_too_old"
+	CodeConsoleTooOld        = "console_too_old"
 	CodeInterrupted          = "interrupted"
 	// CodeApprovalRequired is the control plane's own code for a deploy or destroy that needs a
 	// person's approval (apps/console/lib/approvals/refusal.ts). Registered so the CLI exits 9 on it:
@@ -181,6 +182,7 @@ var codeDefs = []CodeDef{
 	{CodeWaitTimeout, ClassWaitTimeout, "The wait deadline passed while the operation was still running."},
 	{CodeOperationFailed, ClassOperationFailed, "The remote operation finished and reported a failure."},
 	{CodeCLITooOld, ClassCLITooOld, "The control plane requires a newer CLI."},
+	{CodeConsoleTooOld, ClassCLITooOld, "The control plane is older than this CLI and did not confirm part of the request; what it made is named in created."},
 	{CodeInterrupted, ClassInterrupted, "The command was interrupted before it finished."},
 }
 
