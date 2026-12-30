@@ -107,6 +107,8 @@ import { runCreditNoticeSweep } from "@/lib/gifts/notices";
 import { sweepElenchDrafts } from "@/lib/elench/drafts-sweep";
 import { sweepExpiredKubeconfigMints } from "@/lib/kubeconfig-mint/sweep";
 import { sweepProbeSchedule } from "@/lib/probes/dispatch";
+import { drainTupleRepairs } from "@/lib/authz/tuple-repair";
+import { orphanSweepMode, runOrphanTupleSweep } from "@/lib/authz/orphan-tuple-sweep";
 import { sweepExpiredRateLimitBuckets } from "@/lib/rate-limit";
 import { releaseStrandedAiHolds } from "@/lib/reconcile/ai-holds";
 import { gcAuthzActivityLog, gcFleetActions, gcJobLogs } from "@/lib/reconcile/gc";
@@ -225,6 +227,44 @@ describe("tick — the Paddle transaction backfill (#7672)", () => {
 		await tick(new Date(t0.getTime() + 25 * 60 * 60_000));
 		expect(runPaddleTransactionBackfill).toHaveBeenCalledTimes(1);
 		vi.mocked(paddleTransactionBackfillEnabled).mockReturnValue(false);
+	});
+});
+
+describe("tick — the tuple-repair queue (lib/authz/tuple-repair.ts)", () => {
+	it("drains under its own heartbeat, then waits a minute", async () => {
+		const t0 = new Date();
+		await tick(t0);
+		expect(drainTupleRepairs).toHaveBeenCalledTimes(1);
+		expect(getHeartbeats().map((h) => h.task)).toContain("tuple-repair");
+		vi.mocked(drainTupleRepairs).mockClear();
+		await tick(new Date(t0.getTime() + 30_000));
+		expect(drainTupleRepairs).not.toHaveBeenCalled();
+		await tick(new Date(t0.getTime() + 61_000));
+		expect(drainTupleRepairs).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("tick — the orphan tuple sweep (lib/authz/orphan-tuple-sweep.ts)", () => {
+	it("never runs while it is off", async () => {
+		await tick(new Date());
+		expect(runOrphanTupleSweep).not.toHaveBeenCalled();
+	});
+
+	it("runs under its own heartbeat when switched on, then waits a day", async () => {
+		vi.mocked(orphanSweepMode).mockReturnValue("count");
+		try {
+			const t0 = new Date();
+			await tick(t0);
+			expect(runOrphanTupleSweep).toHaveBeenCalledTimes(1);
+			expect(getHeartbeats().map((h) => h.task)).toContain("tuple-orphan-sweep");
+			vi.mocked(runOrphanTupleSweep).mockClear();
+			await tick(new Date(t0.getTime() + 60 * 60_000));
+			expect(runOrphanTupleSweep).not.toHaveBeenCalled();
+			await tick(new Date(t0.getTime() + 25 * 60 * 60_000));
+			expect(runOrphanTupleSweep).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.mocked(orphanSweepMode).mockReturnValue("off");
+		}
 	});
 });
 
