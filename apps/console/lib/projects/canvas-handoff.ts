@@ -20,6 +20,7 @@
 //   v1.template.<templateId>.<provider>
 //   v1.byo.<chart|iac>
 //   v1.proposal.<proposalId>
+//   v1.attach.<scanJobId>[~<scanJobId>…]
 // To keep a seed anywhere else (a store, tab storage), keep this text: it carries the version.
 //
 // A template seed names an OFFERED cloud that a cluster can be provisioned on. `offered` defaults to
@@ -48,6 +49,9 @@ const MAX_PROPOSAL_ID_LENGTH = 64;
 
 /** A proposal id: letters, digits, `-` and `_`, starting with a letter or a digit. A UUID fits. */
 const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/** The most scans one attach seed carries: the create screen's own limit on added repositories. */
+const MAX_ATTACH_SCANS = 10;
 
 /** Every template id. `satisfies` fails the build when the template list and this one differ. */
 const TEMPLATE_IDS = { standard: true, ai: true, custom: true } satisfies Record<TemplateId, true>;
@@ -80,6 +84,10 @@ export const canvasSeedSchema = z.discriminatedUnion("kind", [
 			(value) => typeof value === "string" && isCloudProviderSlug(value),
 		),
 	}),
+	z.strictObject({
+		kind: z.literal("attach"),
+		scanJobIds: z.array(z.uuid()).min(1).max(MAX_ATTACH_SCANS),
+	}),
 	z.strictObject({ kind: z.literal("blank") }),
 	z.strictObject({ kind: z.literal("byo"), attach: z.enum(["chart", "iac"]) }),
 ]);
@@ -94,6 +102,12 @@ export type CanvasSeed =
 			readonly templateId: TemplateId;
 			readonly provider: CloudProviderSlug;
 	  }
+	/**
+	 * The project was made but its scans' proposal could not be attached: the board offers to attach
+	 * it again. Identifiers only — the server places the proposal where the project itself says it
+	 * runs, and honours the attach only for a project this person has just created.
+	 */
+	| { readonly kind: "attach"; readonly scanJobIds: readonly string[] }
 	/** An empty board. */
 	| { readonly kind: "blank" }
 	/** An empty board with the attach flow for the user's own chart or IaC open. */
@@ -139,6 +153,8 @@ function seedValues(seed: CanvasSeed): readonly string[] {
 			return [seed.proposalId];
 		case "template":
 			return [seed.templateId, seed.provider];
+		case "attach":
+			return [seed.scanJobIds.join("~")];
 		case "blank":
 			return [];
 		case "byo":
@@ -157,6 +173,7 @@ function seedCandidate(kind: string, values: readonly string[]): unknown {
 	}
 	if (second !== undefined) return null;
 	if (kind === "proposal") return { kind, proposalId: first };
+	if (kind === "attach") return { kind, scanJobIds: first.split("~") };
 	if (kind === "byo") return { kind, attach: first };
 	return null;
 }

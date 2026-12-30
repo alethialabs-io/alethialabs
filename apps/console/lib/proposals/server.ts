@@ -26,6 +26,7 @@ import { DEFAULT_REGION } from "@/lib/cloud-providers";
 import { isCloudOffered, offeredClouds } from "@/lib/cloud-providers/availability";
 import { assertDesignIdentitiesUsable, CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
 import { type Tx, withActorScope } from "@/lib/db";
+import { pgErrorCode } from "@/lib/db/pg-error";
 import type { DesignProposal } from "@/lib/db/schema";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { getRegionPrices } from "@/lib/pricing/region-prices";
@@ -38,6 +39,7 @@ import {
 	type AttachScanProposalInput,
 	type AttachScanProposalResult,
 	attachScanProposalSchema,
+	type ProjectLanding,
 	type DecideProposalChangeInput,
 	type DecideProposalChangesInput,
 	decideProposalChangeSchema,
@@ -64,9 +66,11 @@ import { editedPayloadProblem } from "./payload";
 import {
 	attachProposalToProject,
 	findOpenProjectProposal,
+	findProjectProposals,
 	findProposal,
 	findScanProposal,
 	insertProposal,
+	loadProjectLanding,
 	loadProjectPlacement,
 	loadScanJobs,
 	loadStagedRows,
@@ -422,35 +426,132 @@ async function projectPlacement(tx: Tx, projectId: string): Promise<ProposalPlac
 }
 
 /**
+ * How long after its create a project still lands as one. The create screen attaches within
+ * seconds of making the project; the window only has to outlast a slow network and a reload.
+ */
+const LAND_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** The Postgres code of a unique violation. */
+const UNIQUE_VIOLATION = "23505";
+
+/** True when `err`, or anything it wraps (drizzle puts the driver's error on `cause`), is a unique violation. */
+function isUniqueViolation(err: unknown): boolean {
+	return pgErrorCode(err) === UNIQUE_VIOLATION;
+}
+
+/** Whether two sets of scan job ids are the same set. */
+function sameScans(a: readonly string[], b: readonly string[]): boolean {
+	const left = [...new Set(a)].sort();
+	const right = [...new Set(b)].sort();
+	return left.length === right.length && left.every((id, i) => id === right[i]);
+}
+
+/** {@link landingOf}'s answer, with where the project runs when it is still to be attached. */
+type LandingRead =
+	| { state: "attached"; proposal_id: string; scan_job_ids: string[] }
+	| { state: "unattached"; placement: { cloud_identity_id: string | null; region: string } }
+	| { state: "not_new" };
+
+/**
+ * How `projectId` lands for `actor`. A project lands as a create only for the person who made it,
+ * within {@link LAND_WINDOW_MS} of making it, and only with the proposal of the scans it was made
+ * from: `attached` when that proposal is on it and still open, `unattached` when it has none at all.
+ * Anything else — another person's project, an old one, one with another proposal, one whose
+ * proposal was set aside — is `not_new`, and nothing is attached to it or said about a create.
+ * `scanIds` null asks only whether a scan proposal is on it.
+ */
+async function landingOf(tx: Tx, actor: Actor, projectId: string, scanIds: readonly string[] | null): Promise<LandingRead> {
+	const project = await loadProjectLanding(tx, projectId);
+	if (!project || project.user_id !== actor.userId) return { state: "not_new" };
+	if (Date.now() - project.created_at.getTime() > LAND_WINDOW_MS) return { state: "not_new" };
+	const proposals = await findProjectProposals(tx, projectId);
+	if (proposals.length === 0) {
+		return { state: "unattached", placement: { cloud_identity_id: project.cloud_identity_id, region: project.region } };
+	}
+	const own = proposals.find(
+		(p) => p.origin === "scan" && p.status !== "closed" && (scanIds === null || sameScans(p.scan_job_ids, scanIds)),
+	);
+	return own && proposals.length === 1
+		? { state: "attached", proposal_id: own.id, scan_job_ids: [...own.scan_job_ids] }
+		: { state: "not_new" };
+}
+
+/**
+ * How a project lands on its board (contract `ProjectLanding`): what the landing notice asks before
+ * it says "Created …" or offers the attach. Read beside the board's proposal read, so it needs what
+ * that read needs; a project the reader cannot see is `not_new`.
+ */
+export async function readProjectLanding(projectId: string): Promise<ProjectLanding> {
+	const actor = await currentActor();
+	const read = await withActorScope(actor, (tx) => landingOf(tx, actor, projectId, null));
+	return read.state === "unattached" ? { state: "unattached" } : read;
+}
+
+/**
  * Attaches the proposal for a set of scans to a project (contract `AttachScanProposal`, the create
- * flow's Create). The proposal is made (or found) for the caller's scans exactly as the screen read
- * it, so nothing is inferred twice; it is attached in whatever state it is in; and a ready one is
- * placed where the person chose. Attaching needs the project's `edit` permission — the same bar as
- * deciding on it — and a proposal is attached once.
+ * flow's Create and the board's "Attach the proposal"). It is honoured only for a project the caller
+ * has just created and that has no other proposal ({@link landingOf}). The proposal is made (or
+ * found) for the caller's scans exactly as the screen read it, so nothing is inferred twice; it is
+ * attached in whatever state it is in; and it is placed where the project runs.
+ *
+ * IDEMPOTENT: the same scans on the same project answer the proposal already there — read before
+ * anything is made, so a retry after an attach that did commit neither inserts nor infers. Two
+ * attaches racing past that read meet the one-open-proposal index, and the loser answers what the
+ * project then holds. Attaching needs the project's `edit` permission — the same bar as deciding on it.
  */
 export async function attachScanProposal(raw: AttachScanProposalInput): Promise<AttachScanProposalResult> {
 	const input = attachScanProposalSchema.parse(raw);
 	await authorizeRead("edit", { type: "project", id: input.project_id });
+	const actor = await currentActor();
+	const before = await withActorScope(actor, (tx) => landingOf(tx, actor, input.project_id, input.scan_job_ids));
+	if (before.state === "attached") return { ok: true, proposal_id: before.proposal_id, placement: "placed" };
+	if (before.state === "not_new") return { ok: false, reason: "not_new" };
+
 	const state = await scanProposalState(input.scan_job_ids);
 	if (!state) return { ok: false, reason: "not_found" };
-	const actor = await currentActor();
-	const attached = await withActorScope(actor, async (tx) => {
-		await lockProposalKey(tx, `proposal-row:${state.row.id}`);
-		return attachProposalToProject(tx, state.row.id, input.project_id);
-	});
-	if (!attached) return { ok: false, reason: "not_found" };
-	const placed = attached.changeset?.placement ?? null;
-	const moved = placed === null || placed.identity_id !== input.identity_id || placed.region !== input.region;
-	if (attached.status === "ready" && input.identity_id !== null && moved) {
-		// A refusal leaves the proposal where it was materialised; the board can place it again.
-		await placeProposal({
-			proposal_id: attached.id,
-			revision: attached.revision,
-			identity_id: input.identity_id,
-			region: input.region,
+	let attached: DesignProposal | null;
+	try {
+		attached = await withActorScope(actor, async (tx) => {
+			await lockProposalKey(tx, `proposal-row:${state.row.id}`);
+			return attachProposalToProject(tx, state.row.id, input.project_id);
 		});
+	} catch (err) {
+		if (!isUniqueViolation(err)) throw err;
+		attached = null;
 	}
-	return { ok: true, proposal_id: attached.id };
+	if (!attached) {
+		const after = await withActorScope(actor, (tx) => landingOf(tx, actor, input.project_id, input.scan_job_ids));
+		return after.state === "attached"
+			? { ok: true, proposal_id: after.proposal_id, placement: "placed" }
+			: { ok: false, reason: after.state === "not_new" ? "not_new" : "not_found" };
+	}
+	return { ok: true, proposal_id: attached.id, placement: await placeAttached(attached, before.placement) };
+}
+
+/**
+ * Places a just-attached proposal where its project runs, and says whether it is there. A project
+ * with no account leaves it unpriced (that is its placement). A scanning proposal is placed when a
+ * read finishes it (`projectPlacement`), so here it is only asked whether the account is usable.
+ */
+async function placeAttached(
+	attached: DesignProposal,
+	target: { cloud_identity_id: string | null; region: string },
+): Promise<"placed" | "not_placed"> {
+	const identityId = target.cloud_identity_id;
+	if (identityId === null) return "placed";
+	if (attached.status !== "ready") {
+		const usable = (await getVerifiedCloudIdentities()).find((i) => i.id === identityId);
+		return usable && isCloudOffered(usable.provider) && isPlacementProvider(usable.provider) ? "placed" : "not_placed";
+	}
+	const placed = attached.changeset?.placement ?? null;
+	if (placed !== null && placed.identity_id === identityId && placed.region === target.region) return "placed";
+	const res = await placeProposal({
+		proposal_id: attached.id,
+		revision: attached.revision,
+		identity_id: identityId,
+		region: target.region,
+	});
+	return res.ok ? "placed" : "not_placed";
 }
 
 /**

@@ -93,6 +93,24 @@ describe("CanvasSeed: round trip", () => {
 	});
 });
 
+describe("CanvasSeed: attach", () => {
+	const A = "00000000-0000-4000-8000-0000000000a1";
+	const B = "00000000-0000-4000-8000-0000000000b2";
+
+	it("carries the scans only, and reads them back", () => {
+		const seed: CanvasSeed = { kind: "attach", scanJobIds: [A, B] };
+		const wire = serialiseCanvasSeed(seed);
+		expect(wire).toBe(`v1.attach.${A}~${B}`);
+		expect(encodeURIComponent(wire)).toBe(wire);
+		expect(parseCanvasSeed(wire)).toEqual({ ok: true, seed });
+	});
+
+	it("refuses a value that is not a job id, and an extra part", () => {
+		expect(parseCanvasSeed("v1.attach.not-a-job")).toEqual({ ok: false, reason: "malformed" });
+		expect(parseCanvasSeed(`v1.attach.eu-west-1.${A}`)).toEqual({ ok: false, reason: "malformed" });
+	});
+});
+
 describe("CanvasSeed: the link", () => {
 	it("opens the project's canvas with the seed in ?seed=", () => {
 		expect(canvasHandoffHref("acme", "shop", { kind: "blank" })).toBe(
