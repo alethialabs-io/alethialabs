@@ -66,6 +66,14 @@ function recorder(rows = 1): ErasureRunner & { seen: { sql: string; params: unkn
 }
 
 describe("the statement one rule runs", () => {
+	it("narrows an erase to the rows where its column is null: a described proposal never attached", () => {
+		const statement = statementFor(ruleFor("design_proposals"), SUBJECT);
+		if (!statement) throw new Error("expected a statement");
+		const { sql: text, params } = render(statement);
+		expect(text).toBe('delete from "design_proposals" where "created_by" = $1 and "project_id" is null returning 1');
+		expect(params).toEqual([SUBJECT.userId]);
+	});
+
 	it("deletes the subject's rows, matched on the column the register names", () => {
 		const statement = statementFor(ruleFor("agent_threads"), SUBJECT);
 		expect(statement).not.toBeNull();

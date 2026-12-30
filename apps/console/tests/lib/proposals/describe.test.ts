@@ -3,11 +3,13 @@
 
 // "Describe it" on the proposal server (create-project SPEC §3):
 //   · a description is stored as a READY proposal of origin `agent`: no scans, no sources, the
-//     description's words as each change's reason, placed on the caller's first usable account and
-//     checked by the board's design validator;
+//     description's words as each change's reason, UNPLACED (no account or price is read: the screen
+//     prices it for the account the person picks) and checked by the board's design check;
+//   · a new Fill in replaces the caller's previous unattached one, so each person holds at most one;
 //   · it reads back by id for its author, and through the project once attached;
 //   · Create attaches it by id, under `edit` on the project, placed where the person chose — and only
-//     the caller's own, unattached, `agent` proposal: never a scan proposal, never another person's.
+//     the caller's own, unattached, `agent` proposal: never a scan proposal, never another person's;
+//     a project that already has an open proposal is a typed refusal.
 //
 // Mocked boundary as in server.test.ts: the guard, the RLS transaction (a pass-through), the
 // repository (an in-memory table), the meter, the verified accounts and the live price table.
@@ -118,16 +120,34 @@ describe("storeDescribedProposal", () => {
 		expect(secret?.why).toEqual([{ repo_url: "", path: "", signal: "holds the payment keys", verified: false }]);
 		// No repository: no source repository change, and nothing names one.
 		expect(stored.changeset.changes.some((c) => c.component_type === "source_repo")).toBe(false);
-		// No usable account: listed unplaced and unpriced.
+		// Unplaced and unpriced.
 		expect(stored.changeset.placement).toBeNull();
 		expect(stored.changeset.changes.every((c) => c.cost === null)).toBe(true);
 	});
 
-	it("places it on the caller's first usable account, priced, like a scan's", async () => {
+	it("reads no cloud account and no price, even when the caller has accounts", async () => {
 		spies.identities.mockResolvedValue([AWS]);
 		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
-		expect(stored.changeset.placement).toMatchObject({ identity_id: AWS.id, provider: "aws" });
-		expect(stored.changeset.changes.find((c) => c.component_type === "database")?.cost?.monthly).toBeGreaterThan(0);
+		expect(spies.identities).not.toHaveBeenCalled();
+		expect(stored.changeset.placement).toBeNull();
+	});
+
+	it("replaces the caller's previous unattached one, and leaves everyone else's", async () => {
+		const first = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		const teammate = { ...who, userId: "00000000-0000-4000-8000-0000000000a2" };
+		const theirs = await server.storeDescribedProposal(teammate, DESCRIBED, USAGE);
+		const second = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		expect(db.value.proposals.map((p) => p.id).sort()).toEqual([theirs.proposalId, second.proposalId].sort());
+		expect(db.value.proposals.some((p) => p.id === first.proposalId)).toBe(false);
+		expect(db.value.locks).toContain(`proposal-described:${who.orgId}:${who.userId}`);
+	});
+
+	it("keeps an attached one when the same person fills in again", async () => {
+		const first = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: first.proposalId, identity_id: null, region: "eu-west-1" });
+		await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		expect(db.value.proposals.some((p) => p.id === first.proposalId && p.project_id === PROJECT)).toBe(true);
+		expect(db.value.proposals).toHaveLength(2);
 	});
 
 	it("reads back by id for its author, and for nobody else while unattached", async () => {
@@ -182,6 +202,17 @@ describe("attachDescribedProposal", () => {
 			await server.attachDescribedProposal({ ...input, proposal_id: "00000000-0000-4000-8000-00000000ffff" }),
 		).toEqual({ ok: false, reason: "not_found" });
 		expect(db.value.proposals.every((p) => p.project_id === null)).toBe(true);
+	});
+
+	it("refuses a project that already has an open proposal, as a typed answer", async () => {
+		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		const [row] = db.value.proposals;
+		if (!row) throw new Error("expected the stored row");
+		db.value.proposals.push({ ...row, id: "00000000-0000-4000-8000-00000000eeee", origin: "scan", project_id: PROJECT });
+		expect(
+			await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId, identity_id: null, region: "eu-west-1" }),
+		).toEqual({ ok: false, reason: "project_has_proposal" });
+		expect(db.value.proposals.find((p) => p.id === stored.proposalId)?.project_id).toBeNull();
 	});
 
 	it("asks for edit on the project before it reads anything", async () => {

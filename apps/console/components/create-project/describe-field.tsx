@@ -6,7 +6,10 @@
 // and Fill in asks the assistant (`proposeCreate`) to fill in the form from it.
 //
 //   empty ─Fill in─► filling ─► filled | question ─answer─► filled
-//     └─(no text)─► invalid          └─► out of AI usage (nothing typed is lost)
+//     └─(no text)─► invalid          └─► no AI turn: used up, not enabled or paused (nothing typed is lost)
+//
+// Each Fill in is one metered AI turn, and the field says so. Stop drops the answer here; the call on
+// the server still finishes and is still charged, and the field says that too.
 //
 // The text and the proposal id live in the create form (react-hook-form, the wizard's draft), so a
 // reload keeps both. What the form takes from a fill — the name, the region — is the screen's to
@@ -27,6 +30,7 @@ import { useFormContext, useWatch } from "react-hook-form";
 import { proposeCreate } from "@/app/server/actions/scanner";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import {
+	type DescribeAiRefusal,
 	DESCRIBE_MAX_CHARS,
 	type DescribeQuestion,
 	type ProposeCreateOutcome,
@@ -62,8 +66,10 @@ export interface DescribeFieldProps {
 	readonly onFilled: (filled: FilledOutcome) => void;
 	/** Undo: the screen puts the form back as it was before Fill in. */
 	readonly onUndo: () => void;
-	/** "Use a template", offered when the assistant is out of AI usage. */
+	/** "Use a template", offered when the assistant cannot take a turn. */
 	readonly onUseTemplate: () => void;
+	/** "Start blank", offered beside it. */
+	readonly onStartBlank: () => void;
 	/** Told whether the assistant's question is waiting for an answer (the footer says so). */
 	readonly onAskingChange: (asking: boolean) => void;
 	/** The create is being sent: nothing here can be pressed. */
@@ -79,6 +85,7 @@ export function DescribeField({
 	onFilled,
 	onUndo,
 	onUseTemplate,
+	onStartBlank,
 	onAskingChange,
 	pending,
 }: DescribeFieldProps) {
@@ -89,7 +96,7 @@ export function DescribeField({
 	const error = form.formState.errors.description?.message;
 	const [question, setQuestion] = useState<DescribeQuestion | null>(null);
 	const [picked, setPicked] = useState<string | null>(null);
-	const [outOfAi, setOutOfAi] = useState<{ resetAt: string | null } | null>(null);
+	const [outOfAi, setOutOfAi] = useState<{ reason: DescribeAiRefusal; resetAt: string | null } | null>(null);
 	const generation = useRef(0);
 
 	/** Shows the question (or takes it away), telling the screen so its footer can say what to do. */
@@ -110,7 +117,7 @@ export function DescribeField({
 			onSuccess: (outcome, variables) => {
 				if (variables.generation !== generation.current) return;
 				if (outcome.kind === "out_of_ai") {
-					setOutOfAi({ resetAt: outcome.resetAt });
+					setOutOfAi({ reason: outcome.reason, resetAt: outcome.resetAt });
 					return;
 				}
 				if (outcome.kind === "unclear") {
@@ -200,8 +207,9 @@ export function DescribeField({
 				<div className="flex flex-wrap items-center gap-2 border-t border-border py-2 pr-2 pl-3">
 					{filling ? (
 						<>
-							<span className="flex-1">
+							<span className="flex flex-1 flex-wrap items-center gap-x-3">
 								<InlineStatus state="pending" pendingLabel={t("reading")} />
+								<span className="text-ui-xs text-muted-foreground">{t("stopNote")}</span>
 							</span>
 							<Button type="button" variant="ghost" size="sm" onClick={stop}>
 								{t("stop")}
@@ -263,15 +271,19 @@ export function DescribeField({
 			) : null}
 
 			{outOfAi ? (
-				<Notice
-					tone="problem"
-					raised
-					action={{ label: t("useTemplate"), onSelect: onUseTemplate }}
-				>
-					{outOfAi.resetAt
-						? t("outOfAi", { date: formatDate(outOfAi.resetAt, "datetime") })
-						: t("outOfAiNoDate")}
-				</Notice>
+				<div className="space-y-2">
+					<Notice tone="problem" raised>
+						{refusalText(t, outOfAi)}
+					</Notice>
+					<div className="flex flex-wrap gap-2">
+						<Button type="button" variant="outline" size="sm" onClick={onUseTemplate}>
+							{t("useTemplate")}
+						</Button>
+						<Button type="button" variant="outline" size="sm" onClick={onStartBlank}>
+							{t("startBlank")}
+						</Button>
+					</div>
+				</div>
 			) : null}
 
 			{!filled && !filling && !question && description.trim() === "" ? (
@@ -299,6 +311,17 @@ export function DescribeField({
 			) : null}
 		</div>
 	);
+}
+
+/** The sentence for a Fill in the assistant could not take: used up, not enabled, or paused. */
+function refusalText(
+	t: ReturnType<typeof useTranslations<"projects.create.describe">>,
+	refusal: { reason: DescribeAiRefusal; resetAt: string | null },
+): string {
+	if (refusal.reason === "not_enabled") return t("aiNotEnabled");
+	const date = refusal.resetAt === null ? null : formatDate(refusal.resetAt, "datetime");
+	if (refusal.reason === "paused") return date === null ? t("aiPausedNoDate") : t("aiPaused", { date });
+	return date === null ? t("outOfAiNoDate") : t("outOfAi", { date });
 }
 
 /** The filled summary: what was filled in, the components with why each is there, and Undo. */

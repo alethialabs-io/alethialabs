@@ -91,6 +91,25 @@ export async function findOpenProjectProposal(tx: Tx, projectId: string): Promis
 	return row ?? null;
 }
 
+/**
+ * Deletes the unattached described proposals (origin `agent`) `userId` made in `orgId`, so a new
+ * Fill in replaces the last one and a person holds at most one. Returns how many went.
+ */
+export async function deleteUnattachedDescribed(tx: Tx, orgId: string, userId: string): Promise<number> {
+	const gone = await tx
+		.delete(designProposals)
+		.where(
+			and(
+				eq(designProposals.org_id, orgId),
+				eq(designProposals.created_by, userId),
+				eq(designProposals.origin, "agent"),
+				isNull(designProposals.project_id),
+			),
+		)
+		.returning({ id: designProposals.id });
+	return gone.length;
+}
+
 /** Inserts a proposal and returns it. */
 export async function insertProposal(tx: Tx, row: NewDesignProposal): Promise<DesignProposal> {
 	const [inserted] = await tx.insert(designProposals).values(row).returning();

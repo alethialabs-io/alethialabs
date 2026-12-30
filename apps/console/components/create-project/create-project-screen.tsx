@@ -663,7 +663,9 @@ export function CreateProjectScreen({
 		setDescribeFill({
 			before,
 			checked: filled.checked,
-			regionQuote: regionSetTo === null ? null : (filled.areaQuote ?? filled.area),
+			// Only the person's own words: a quote the model gave that is not in their text is null, and
+			// then the region is set without a hint rather than with words they never wrote.
+			regionQuote: regionSetTo === null ? null : filled.areaQuote,
 			regionSetTo,
 		});
 	};
@@ -774,6 +776,7 @@ export function CreateProjectScreen({
 								onFilled={onFilled}
 								onUndo={onUndoFill}
 								onUseTemplate={() => form.setValue("source", "standard", { shouldDirty: true, shouldValidate: true })}
+								onStartBlank={() => form.setValue("source", "blank", { shouldDirty: true, shouldValidate: true })}
 								onAskingChange={setAsking}
 								pending={pending}
 							/>

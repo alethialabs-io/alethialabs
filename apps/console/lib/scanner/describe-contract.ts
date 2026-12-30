@@ -37,11 +37,8 @@ export const proposeCreateSchema = z.object({
 	answer: z.string().trim().min(1).max(DESCRIBE_ANSWER_MAX_CHARS).optional(),
 });
 
-/** See {@link proposeCreateSchema}. */
-export type ProposeCreateInput = z.input<typeof proposeCreateSchema>;
-
 /** One choice the assistant offers: the label on the radio, and the answer sent back when it is picked. */
-export interface DescribeChoice {
+interface DescribeChoice {
 	readonly label: string;
 	readonly answer: string;
 }
@@ -52,19 +49,25 @@ export interface DescribeQuestion {
 	readonly choices: readonly DescribeChoice[];
 }
 
+/** Why the assistant could not take a turn: see {@link ProposeCreateOutcome}. */
+export type DescribeAiRefusal = "used" | "not_enabled" | "paused";
+
 /**
  * What Fill in answers:
  *   - `question`: one question with two or three choices; picking one fills in.
  *   - `unclear`: the text does not describe something to run; the field asks for a description.
- *   - `out_of_ai`: the AI budget is spent until `resetAt` (null: only buying credits helps).
+ *   - `out_of_ai`: the assistant cannot take a turn. `reason` says why: `used` — the AI usage is
+ *     spent until `resetAt` (null: only buying credits helps); `not_enabled` — AI is not turned on
+ *     for the organization; `paused` — the platform paused free AI, until `resetAt` when known.
  *   - `filled`: a stored proposal (origin `agent`) and what the form takes from the description —
- *     the name, and the part of the world the description places it in with the words that say so.
- *     `checked` is true when the board's own design validator accepted what was proposed.
+ *     the name, and the part of the world the description places it in with the person's own words
+ *     that say so (null when the model gave none that are really in the text). `checked` is true when
+ *     `validate_design`'s own check accepted the proposed components as a design.
  */
 export type ProposeCreateOutcome =
 	| { kind: "question"; question: DescribeQuestion }
 	| { kind: "unclear" }
-	| { kind: "out_of_ai"; resetAt: string | null }
+	| { kind: "out_of_ai"; reason: DescribeAiRefusal; resetAt: string | null }
 	| {
 			kind: "filled";
 			proposalId: string;

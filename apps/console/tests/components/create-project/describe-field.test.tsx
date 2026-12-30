@@ -7,7 +7,8 @@
 //   filling   "Reading your description and the catalog…" with Stop; Stop drops the answer;
 //   question  one question with radio choices; picking one fills in with that answer;
 //   filled    "Filled in: …", the components with why each is there, the validator foot, and Undo;
-//   error     out of AI usage, with the date and "Use a template"; the text is kept.
+//   error     no AI turn — usage spent (with the date), AI not turned on, or paused — each in its own
+//             words, with "Use a template" and "Start blank"; the text is kept.
 // Plus: Ctrl + Enter fills in, and a description the assistant cannot read as a project is invalid.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -52,6 +53,7 @@ const handlers = {
 	onFilled: vi.fn(),
 	onUndo: vi.fn(),
 	onUseTemplate: vi.fn(),
+	onStartBlank: vi.fn(),
 	onAskingChange: vi.fn(),
 };
 
@@ -109,7 +111,7 @@ describe("DescribeField", () => {
 			"placeholder",
 			"What should this project run? Name the services, data and anything it must not cost.",
 		);
-		expect(screen.getByText("Ctrl + Enter fills in")).toBeInTheDocument();
+		expect(screen.getByText("Ctrl + Enter fills in. Each Fill in uses one AI turn.")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Fill in" })).toBeEnabled();
 		const examples = screen.getByRole("group", { name: "Examples" });
 		expect(examples).toHaveTextContent("An API with Postgres and Redis");
@@ -134,7 +136,8 @@ describe("DescribeField", () => {
 		const user = userEvent.setup();
 		renderField({ description: "An API with Postgres" });
 		await user.click(screen.getByRole("button", { name: "Fill in" }));
-		expect(await screen.findByText("Reading your description and the catalog…")).toBeInTheDocument();
+		expect(await screen.findByText("Reading your description…")).toBeInTheDocument();
+		expect(screen.getByText("Stop drops the answer; the turn is still used.")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Fill in" })).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Stop" }));
 		expect(screen.getByRole("button", { name: "Fill in" })).toBeInTheDocument();
@@ -191,7 +194,7 @@ describe("DescribeField", () => {
 		expect(screen.getByText("“a Postgres database”")).toBeInTheDocument();
 		expect(
 			screen.getByText(
-				"Checked with validate_design: no problems. The components open on Architecture as proposed changes.",
+				"The proposed components pass the board's design check. They open on Architecture as proposed changes.",
 			),
 		).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Fill in again" })).toBeInTheDocument();
@@ -201,25 +204,58 @@ describe("DescribeField", () => {
 	});
 
 	it("error: out of AI usage says until when, offers a template, and keeps the text", async () => {
-		proposeCreate.mockResolvedValueOnce({ ok: true, data: { kind: "out_of_ai", resetAt: "2027-01-02T12:00:00.000Z" } });
+		proposeCreate.mockResolvedValueOnce({
+			ok: true,
+			data: { kind: "out_of_ai", reason: "used", resetAt: "2027-01-02T12:00:00.000Z" },
+		});
 		const user = userEvent.setup();
 		renderField({ description: "An API with Postgres" });
 		await user.click(screen.getByRole("button", { name: "Fill in" }));
-		const notice = await screen.findByText(/The assistant is out of AI usage until .*2027.*nothing you typed is lost\./);
+		const notice = await screen.findByText(
+			/The assistant is out of AI usage until .*2027.*Start from a template or a blank project instead; nothing you typed is lost\./,
+		);
 		expect(notice).toBeInTheDocument();
+		// A repository start runs a scan on the same AI budget, so it is not offered.
+		expect(notice).not.toHaveTextContent(/repository/);
 		await user.click(screen.getByRole("button", { name: "Use a template" }));
 		expect(handlers.onUseTemplate).toHaveBeenCalledTimes(1);
+		await user.click(screen.getByRole("button", { name: "Start blank" }));
+		expect(handlers.onStartBlank).toHaveBeenCalledTimes(1);
 		expect(composer()).toHaveValue("An API with Postgres");
 	});
 
 	it("error without a reset time says so without a date", async () => {
-		proposeCreate.mockResolvedValueOnce({ ok: true, data: { kind: "out_of_ai", resetAt: null } });
+		proposeCreate.mockResolvedValueOnce({ ok: true, data: { kind: "out_of_ai", reason: "used", resetAt: null } });
 		const user = userEvent.setup();
 		renderField({ description: "An API" });
 		await user.click(screen.getByRole("button", { name: "Fill in" }));
 		expect(
 			await screen.findByText(
-				"The assistant is out of AI usage. Start from a repository or a template instead; nothing you typed is lost.",
+				"The assistant is out of AI usage. Start from a template or a blank project instead; nothing you typed is lost.",
+			),
+		).toBeInTheDocument();
+	});
+
+	it("says AI is not turned on, rather than out of usage", async () => {
+		proposeCreate.mockResolvedValueOnce({ ok: true, data: { kind: "out_of_ai", reason: "not_enabled", resetAt: null } });
+		const user = userEvent.setup();
+		renderField({ description: "An API" });
+		await user.click(screen.getByRole("button", { name: "Fill in" }));
+		expect(
+			await screen.findByText(
+				"AI is not turned on for this organization. Start from a template or a blank project instead; nothing you typed is lost.",
+			),
+		).toBeInTheDocument();
+	});
+
+	it("says the assistant is paused, rather than out of usage", async () => {
+		proposeCreate.mockResolvedValueOnce({ ok: true, data: { kind: "out_of_ai", reason: "paused", resetAt: null } });
+		const user = userEvent.setup();
+		renderField({ description: "An API" });
+		await user.click(screen.getByRole("button", { name: "Fill in" }));
+		expect(
+			await screen.findByText(
+				"The assistant is paused for now. Start from a template or a blank project instead; nothing you typed is lost.",
 			),
 		).toBeInTheDocument();
 	});

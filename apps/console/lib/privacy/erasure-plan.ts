@@ -100,6 +100,13 @@ export interface ErasureRule {
 	 * "the identifier was left in place" is the failure mode this register exists to make visible.
 	 */
 	readonly keyRetainedBecause?: string;
+	/**
+	 * For an `erase` rule: only the subject's rows where this column IS NULL go. For a table whose rows
+	 * are the subject's own only until something else takes them over — a described proposal is the
+	 * person's until Create attaches it to a project, and then it is the project's record. The column
+	 * must be nullable (checked against the schema in erasure-register-schema.test.ts).
+	 */
+	readonly onlyWhereNull?: string;
 }
 
 /**
@@ -133,6 +140,18 @@ export const ERASURE_RULES: readonly ErasureRule[] = [
 			"Unsent Elench messages are the subject's own words, and may hold pasted secrets. Keyed by " +
 			"user_id, not by org: the subject has a row per org they wrote in, and the erasure runs on " +
 			"the service role, which RLS does not filter, so every one of them goes (ADR 0001 §9).",
+	},
+	{
+		table: "design_proposals",
+		subjectColumn: "created_by",
+		disposition: "erase",
+		onlyWhereNull: "project_id",
+		reason:
+			"A proposal made from the subject's description (\"Describe it\") that was never attached to a " +
+			"project holds the components they asked for, quoted in their own words, and nothing else " +
+			"references it. Only the UNATTACHED ones go: an attached proposal, and every scan proposal, " +
+			"is the project's record and follows the project. Unattached ones are also swept within 24 " +
+			"hours (lib/proposals/describe-sweep.ts).",
 	},
 	{
 		table: "oauth_access_token",
