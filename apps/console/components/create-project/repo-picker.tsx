@@ -30,14 +30,17 @@ const PROVIDERS: readonly PickerProvider[] = ["github", "gitlab", "bitbucket"];
 const SCROLL_AFTER = 8;
 
 /**
- * The providers the picker offers: GitHub when this instance has its app (repositories come from the
- * org's installation, never a person's link), and GitLab or Bitbucket when the person linked them.
+ * The providers the picker offers: GitHub when this instance offers GitHub sign-in or the org already
+ * has a live installation of its app (`linked` then holds "github"; repositories come from that
+ * installation, never a person's link, so an instance without GitHub sign-in still lists them), and
+ * GitLab or Bitbucket when the instance offers them and the person linked them.
  */
 export function pickerProviders(
 	availability: GitProviderAvailability,
 	linked: readonly string[] | undefined,
 ): PickerProvider[] {
-	return PROVIDERS.filter((p) => availability[p] && (p === "github" || (linked ?? []).includes(p)));
+	const has = (p: PickerProvider) => (linked ?? []).includes(p);
+	return PROVIDERS.filter((p) => (p === "github" ? availability.github || has("github") : availability[p] && has(p)));
 }
 
 /** The repositories whose `owner/name` contains the search, case-insensitively. */
