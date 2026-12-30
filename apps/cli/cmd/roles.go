@@ -181,7 +181,7 @@ for both, starting from the role's current name and with its current keys ticked
 shows the role as it would be saved and changes nothing.
 
 The four built-in templates cannot be changed. Adding a permission or renaming a role requires
-an Enterprise license; removing permissions works on any plan.`,
+an Enterprise license; removing permissions works on any plan.` + propagatingHelp,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runRolesUpdateCmd(cmd, args); err != nil {
@@ -346,7 +346,7 @@ func runRolesUpdate(c apiClient, p *Printer, current api.Role, change roleUpdate
 	if state == api.GrantRevokePropagating {
 		line += ". Removing the access of the permissions you took away has not finished everywhere yet; it is retried automatically."
 	}
-	return printChange(p, MutationResult{ID: role.ID, Kind: govKindRole, Action: ResultUpdated, Object: role}, line)
+	return printChange(p, MutationResult{ID: role.ID, Kind: govKindRole, Action: ResultUpdated, Object: role, State: state}, line)
 }
 
 // rolesDeleteYes is the --yes opt-in: skip the confirmation prompt (and make the
@@ -368,7 +368,7 @@ organization's custom roles. You confirm by typing the role's name. With nobody 
 pass --yes. --dry-run names the role that would be deleted and deletes nothing.
 
 The four built-in templates cannot be deleted: they are not offered, and naming one is
-refused.`,
+refused.` + propagatingHelp,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runRolesDeleteCmd(cmd, args); err != nil {
@@ -447,11 +447,13 @@ func runRolesDelete(c apiClient, p *Printer, ref orgRef) error {
 	if err != nil {
 		return notFoundHint(err, deletableRolePickSpec.ListCmd)
 	}
+	result := removalResult(govKindRole, ref)
+	result.State = state
 	if state == api.GrantRevokePropagating {
-		return printChange(p, removalResult(govKindRole, ref),
+		return printChange(p, result,
 			"Deleted role "+orgRefLabel(ref)+". Removing the access its grants gave has not finished yet; it is retried automatically.")
 	}
-	return printChange(p, removalResult(govKindRole, ref), "Deleted role "+orgRefLabel(ref))
+	return printChange(p, result, "Deleted role "+orgRefLabel(ref))
 }
 
 func init() {
