@@ -32,6 +32,10 @@ export interface ToolErrorAnswer {
 	error: string;
 	/** A sentence for the user. Never a stack, a host, a table or an internal path. */
 	message: string;
+	/** When the call can succeed, ISO 8601; null when waiting is not known to help. Absent when it does not apply. */
+	retry_at?: string | null;
+	/** What the agent should do next, where the refusal knows. */
+	next_step?: string;
 }
 
 /** The code an internal failure is answered with. */
@@ -81,7 +85,15 @@ function legacyCode(err: Error): string {
 
 /** What a call that threw `err` is answered with. */
 export function toolErrorAnswer(err: unknown): ToolErrorAnswer {
-	if (err instanceof McpToolRefusal) return { error: err.code, message: err.message };
+	if (err instanceof McpToolRefusal) {
+		const { retryAt, nextStep } = err.guidance;
+		return {
+			error: err.code,
+			message: err.message,
+			...(retryAt === undefined ? {} : { retry_at: retryAt }),
+			...(nextStep === undefined ? {} : { next_step: nextStep }),
+		};
+	}
 	if (err instanceof ActionRefusal) {
 		return { error: snakeCase(err.code ?? err.kind), message: err.message };
 	}
