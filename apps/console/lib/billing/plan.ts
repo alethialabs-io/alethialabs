@@ -10,10 +10,13 @@
 //   - the community baseline, which is what every organization holds when no enterprise module is
 //     loaded, and what the ee/ resolver answers for an organization with no plan in force;
 //   - each plan's metered allowances (`planQuotas`), which core's own hosted metering reads (the
-//     usage guard, the usage meter, the overage sweep) and which ee/ composes into its grant;
+//     usage guard, the usage meter, the overage sweep) and which ee/ composes into its grant. The
+//     figures are the plan's catalog version in `@repo/plan-catalog` (`PLAN_CATALOG_VERSIONS`), so a
+//     version keeps its allowances after a newer one goes on sale;
 //   - the billing-record lifecycle (is the subscription live, has a manual grant lapsed), which
 //     is a fact about the billing row, read by core's billing code as much as by ee/.
 
+import { type PlanLimits, planCatalogVersion } from "@repo/plan-catalog";
 import type { BillingProviderId } from "@/lib/db/schema/billing-provider";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import type { Entitlements } from "@/lib/authz/types";
@@ -36,42 +39,46 @@ export const COMMUNITY_ENTITLEMENTS: Entitlements = {
 	auditStream: false,
 	sessionPolicy: false,
 	requireSecondFactor: false,
-	quotas: {
-		maxConcurrentJobs: 2,
-		priorityLevel: 0,
-		includedRunnerMinutes: 200,
-		activityRetentionDays: 7,
-	},
+	quotas: quotasOf(communityLimits()),
 };
 
 /** A plan's metered allowances: the quota half of {@link Entitlements}. */
 export type PlanQuotas = Entitlements["quotas"];
 
+/** The organization-plan switch keys of the feature registry, for ee/'s per-version switch tables. */
+export type { PlanSwitchKey } from "@repo/plan-catalog";
+
+/** The quota half of {@link Entitlements} from a catalog version's limits. */
+function quotasOf(limits: PlanLimits): PlanQuotas {
+	return {
+		maxConcurrentJobs: limits["jobs.maxConcurrent"],
+		priorityLevel: limits["jobs.priority"],
+		includedRunnerMinutes: limits["runner.includedMinutes"],
+		activityRetentionDays: limits["activity.retentionDays"],
+	};
+}
+
+/** The Hobby (community) line's limits on sale now: the baseline every organization starts from. */
+function communityLimits(): PlanLimits {
+	const terms = planCatalogVersion("community");
+	if (!terms) throw new Error("The plan catalog has no community version.");
+	return terms.limits;
+}
+
 /**
  * The metered allowances a plan includes while it is in force: concurrency, queue priority, the
  * included managed-runner minutes and the activity retention. Read by core's hosted metering and
  * composed by the ee/ plan ladder into the entitlements it grants; it decides no capability switch.
- * Any plan this does not name gets the community baseline's allowances.
+ *
+ * The figures are the plan's catalog `version` (`@repo/plan-catalog`), or the version on sale now
+ * when none is given — nothing records a subscription's version yet, and each line has one version.
+ * A version the catalog does not know can only come from a newer build (a deploy rolled back past it):
+ * it answers the newest version this build knows for the SAME plan, never a lower plan's allowances.
+ * The ee/ ladder reports it (`plans.unknownVersion`).
  */
-export function planQuotas(plan: BillingPlan): PlanQuotas {
-	switch (plan) {
-		case "pro":
-			return {
-				maxConcurrentJobs: 8,
-				priorityLevel: 10,
-				includedRunnerMinutes: 500,
-				activityRetentionDays: 30,
-			};
-		case "enterprise":
-			return {
-				maxConcurrentJobs: null,
-				priorityLevel: 30,
-				includedRunnerMinutes: 20_000,
-				activityRetentionDays: 365,
-			};
-		default:
-			return COMMUNITY_ENTITLEMENTS.quotas;
-	}
+export function planQuotas(plan: BillingPlan, version?: string | null): PlanQuotas {
+	const terms = planCatalogVersion(plan, version) ?? planCatalogVersion(plan);
+	return terms ? quotasOf(terms.limits) : COMMUNITY_ENTITLEMENTS.quotas;
 }
 
 /** A subscription only grants its plan's paid entitlements while live. */
