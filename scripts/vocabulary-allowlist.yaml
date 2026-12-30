@@ -262,7 +262,7 @@ entries:
     reason: "the settings of a thing (a job snapshot, an environment, a channel, a trust policy, a CLI), not a name for the project record"
   - file: apps/console/i18n/messages/en/projects.json
     phrase: "infrastructure"
-    count: 5
+    count: 3
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/i18n/messages/en/alerts.json
     phrase: "Integrations"
