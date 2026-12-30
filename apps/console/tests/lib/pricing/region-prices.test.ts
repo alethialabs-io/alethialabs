@@ -305,6 +305,20 @@ describe("getRegionPrices — bounded reads", () => {
 		expect(init?.signal).toBeInstanceOf(AbortSignal);
 	});
 
+	it("remembers at most 64 failed regions: past that the oldest is forgotten, and a malformed id is never remembered", async () => {
+		download.mockResolvedValue(new Response("", { status: 503 }));
+		const { getRegionPrices } = await fresh();
+		for (let i = 0; i <= 64; i += 1) await getRegionPrices(`zz-test-${i}`);
+		const before = download.mock.calls.length;
+		// The first failure was forgotten, so that region is read again; the newest is still backed off.
+		await getRegionPrices("zz-test-0");
+		expect(download.mock.calls.length).toBeGreaterThan(before);
+		const after = download.mock.calls.length;
+		await getRegionPrices("zz-test-64");
+		await getRegionPrices("not a region");
+		expect(download.mock.calls.length).toBe(after);
+	});
+
 	it("reads no more than two regions at once: a third answers the built-in rates without fetching", async () => {
 		let release: () => void = () => undefined;
 		const gate = new Promise<void>((resolve) => {
