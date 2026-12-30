@@ -45,18 +45,28 @@ type Target struct {
 	// Project and Env name the context: alethia-<project>-<env>.
 	Project string
 	Env     string
+	// ResourceName is the project's frozen resource name (projects.resource_name), empty for a
+	// project created before it existed. When set it, not Project, names the context.
+	ResourceName string
 	// Server is the API server URL (https).
 	Server string
 	// CAData is the cluster CA bundle, base64-encoded PEM, as kubeconfig's certificate-authority-data.
 	CAData string
 }
 
-// ContextName returns `alethia-<project>-<env>`, each part slugified by the platform's one
-// slugifier (packages/core/names, the twin of the console's slugify), so a project called
-// "Web Shop" and env "prod" file as alethia-web-shop-prod. The same name is used for the
-// kubeconfig's cluster, user and context entries.
+// ContextName returns `alethia-<project>-<env>`. <project> is the project's resource name (its slug,
+// frozen at create) when it has one, which is already [a-z0-9-]; for a project created before resource
+// names existed it is the display name slugified by the platform's one slugifier (packages/core/names,
+// the twin of the console's slugify), exactly as it always was, so a context already in someone's
+// kubeconfig keeps its name: "Web Shop" and env "prod" file as alethia-web-shop-prod. The same name is
+// used for the kubeconfig's cluster, user and context entries. Resource names are unique per
+// organization, so two projects that have them never share a context.
 func (t Target) ContextName() (string, error) {
-	p, e := names.SlugifyOrEmpty(t.Project, 0), names.SlugifyOrEmpty(t.Env, 0)
+	p := t.ResourceName
+	if p == "" {
+		p = names.SlugifyOrEmpty(t.Project, 0)
+	}
+	e := names.SlugifyOrEmpty(t.Env, 0)
 	if p == "" || e == "" {
 		return "", fmt.Errorf("%w: a context name needs a project and an env (got %q, %q)", ErrRender, t.Project, t.Env)
 	}

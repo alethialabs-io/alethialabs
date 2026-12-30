@@ -10,6 +10,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/names"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -163,7 +164,7 @@ func (p *gcpProvider) ProviderTfvars(config *types.ProjectConfig) map[string]int
 	}
 
 	tfvars := map[string]interface{}{
-		"project_name": config.ProjectName,
+		"project_name": names.ProjectResourceName(config.ProjectName, config.ResourceName),
 		"project_id":   config.CloudAccountID,
 		"region":       resolveRegion("gcp", config.Region),
 		"environment":  config.EnvironmentStage,
