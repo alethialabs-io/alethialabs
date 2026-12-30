@@ -29,6 +29,8 @@ export interface FakeProposalDb {
 	proposals: DesignProposal[];
 	loads: { ids: string[]; visible: unknown }[];
 	locks: string[];
+	/** Scans someone other than the caller started, with their repository; none unless a test says so. */
+	startedByOthers?: { id: string; repoUrl: string }[];
 	/** Where each project says it runs, by project id (GIT-A2). */
 	projects?: Record<string, { cloud_identity_id: string | null; region: string }>;
 	/** The project's environments, the default one flagged; absent when a test stages nothing. */
@@ -95,6 +97,8 @@ export function createFakeRepository(db: FakeProposalDb) {
 			db.loads.push({ ids: [...ids], visible });
 			return db.jobs.filter((j) => ids.includes(j.id));
 		},
+		loadScansStartedByOthers: async (_tx: unknown, ids: readonly string[]) =>
+			(db.startedByOthers ?? []).filter((j) => ids.includes(j.id)),
 		findScanProposal: async (_tx: unknown, who: { orgId: string; userId: string }, ids: readonly string[]) =>
 			db.proposals.find(
 				(p) =>

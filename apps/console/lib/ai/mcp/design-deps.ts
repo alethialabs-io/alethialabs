@@ -27,8 +27,13 @@ import {
 	findKeyedDesignWrite,
 	findKeyedProjectCreate,
 	findProjectByName,
+	readCreatedProject,
 	readEnvironmentDesignRevision,
 } from "./design-store";
+import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
+import { isCloudOffered } from "@/lib/cloud-providers/availability";
+import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
+import { attachScanProposal, proposeFromScans } from "@/lib/proposals/server";
 import { McpToolRefusal } from "./served";
 
 /** The default design dependencies. */
@@ -82,12 +87,31 @@ export const defaultDesignDeps: DesignDeps = {
 		if (created.ok) return { ok: true, value: { projectId: created.project.id } };
 		// A concurrent create bound this key to another request first.
 		if (created.code === "key_reused") return { ok: false, error: created.error, keyReused: true };
+		// A region the catalog does not list for the account's cloud (lib/projects/region-problem.ts).
+		if (created.field === "region") return { ok: false, error: created.error, field: "region" };
 		// A refusal about the caller (no permission, a read-only organisation, a connection without
 		// the create scope) is the connection's, answered as `forbidden` like every other tool's
 		// permission refusal, not as a design problem. Its sentence says which fix applies.
 		if (created.code) throw new McpToolRefusal("forbidden", created.error);
 		return { ok: false, error: created.error };
 	},
+	cloudAccountProvider: async (identityId) => {
+		// The accounts the caller may use, as the create page lists them: verified, on an offered cloud.
+		const identity = (await getVerifiedCloudIdentities()).find((i) => i.id === identityId);
+		if (!identity || !isCloudOffered(identity.provider) || !isCloudProviderSlug(identity.provider)) return null;
+		return identity.provider;
+	},
+	scansProposal: async (jobIds) => {
+		const view = await proposeFromScans(jobIds);
+		if (view === null) return null;
+		if (view.state === "ready") return { state: "ready", proposalId: view.proposal_id };
+		return { state: view.state };
+	},
+	attachScans: async ({ projectId, jobIds, identityId, region }) => {
+		const attached = await attachScanProposal({ project_id: projectId, scan_job_ids: [...jobIds], identity_id: identityId, region });
+		if (!attached.ok) throw new Error(`attach refused: ${attached.reason}`);
+	},
+	createdProject: (actor, projectId, jobIds) => readCreatedProject(actor, projectId, jobIds),
 	createEnvironment: async (actor, projectId, input) => {
 		// The CLI route's resolver and verb: the project in the caller's organization, by id or name,
 		// with `edit` held to the token's ceiling. A refusal reads as an absence.

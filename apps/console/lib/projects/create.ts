@@ -36,7 +36,7 @@ import { assertNoNewCredentials } from "@/lib/cloud-providers/credential-knobs";
 import { assertDesignIdentitiesUsable } from "@/lib/cloud-providers/design-identities";
 import { insertCreateTimeClusters, type CreateClusterShape } from "@/lib/cli/create-cluster-shape";
 import { type Tx, withScope } from "@/lib/db";
-import { projectEnvironments, projects } from "@/lib/db/schema";
+import { cloudIdentities, projectEnvironments, projects } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import {
 	CreateKeyTakenError,
@@ -47,6 +47,7 @@ import {
 } from "@/lib/queries/projects";
 import { recordProjectCreated, type ProjectCreateSurface } from "@/lib/projects/created-audit";
 import { ProjectNameInvalidError, projectNameProblem } from "@/lib/projects/name-problem";
+import { regionProblem } from "@/lib/projects/region-problem";
 import { writeComponents } from "@/lib/projects/write-components";
 import { projectColumns } from "@/lib/queries/project-columns";
 import { normalizeProjectName } from "@/lib/utils/slugify";
@@ -151,12 +152,24 @@ function answerKeyed(key: CreateKey, keyed: KeyedProject): CreateProjectOutcome 
 	return { kind: "replayed", project: keyed.project, defaultEnv: keyed.defaultEnv };
 }
 
+/** The cloud of the account `identityId`, as this transaction sees it; null without one or when not visible. */
+async function identityProvider(tx: Tx, identityId: string | null): Promise<string | null> {
+	if (identityId === null) return null;
+	const [row] = await tx
+		.select({ provider: cloudIdentities.provider })
+		.from(cloudIdentities)
+		.where(eq(cloudIdentities.id, identityId))
+		.limit(1);
+	return row?.provider ?? null;
+}
+
 /**
  * Creates a project for an actor its surface has ALREADY authorized for `create` on `project`.
  *
  * Throws the typed refusals its callers map to their own answers: {@link ProjectNameInvalidError},
  * `ProjectNameTakenError`, {@link CreateKeyReusedError}, `CredentialKnobRefusedError`,
- * `CloudIdentityRefusedError`, `CloudNotOfferedError` and `NoDedicatedEnvironmentError`. Anything
+ * `CloudIdentityRefusedError`, `CloudNotOfferedError`, `RegionUnknownError` and
+ * `NoDedicatedEnvironmentError`. Anything
  * else is a defect, and the caller answers it without its text.
  */
 export async function createProjectFromRequest(
@@ -190,6 +203,14 @@ export async function createProjectFromRequest(
 					personalAuthorId: personalIdentityAuthor(actor),
 				});
 			}
+			// The region must be one the account's cloud can plan a project in (a known region of some
+			// cloud without an account): a typed refusal now, not a failed plan later
+			// (lib/projects/region-problem.ts).
+			const regionRefusal = regionProblem(
+				request.project.region,
+				await identityProvider(tx, request.project.cloud_identity_id ?? null),
+			);
+			if (regionRefusal) throw regionRefusal;
 			const { project, defaultEnv } = await insertProjectWithDefaultFabric(tx, {
 				project_name,
 				region: request.project.region,

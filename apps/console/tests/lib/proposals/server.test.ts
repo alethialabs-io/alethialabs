@@ -29,12 +29,17 @@ const spies = vi.hoisted(() => ({
 	recordAiUsage: vi.fn(async () => undefined),
 	identities: vi.fn(async (): Promise<{ id: string; provider: string; name: string; displayId: string }[]> => []),
 	authorizeRead: vi.fn(async (_action: string, _resource: { type: string; id?: string }) => who),
+	covers: vi.fn(async (_actor: unknown, _fullName: string) => false),
 }));
 
 vi.mock("@/lib/authz/guard", () => ({
 	authorize: async () => who,
 	authorizeRead: spies.authorizeRead,
 	currentActor: async () => who,
+}));
+vi.mock("@/lib/git/github-app/connector-state", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/git/github-app/connector-state")>()),
+	activeInstallationCovers: spies.covers,
 }));
 vi.mock("@/lib/jobs/visibility", () => ({ jobVisibleTo: async () => sql.raw("job_visible_to_reader") }));
 vi.mock("@/lib/db", () => ({ withActorScope: (_actor: unknown, fn: (tx: unknown) => unknown) => fn({}) }));
@@ -159,6 +164,9 @@ beforeEach(() => {
 	getVerifiedCloudIdentities.mockResolvedValue([]);
 	spies.authorizeRead.mockReset();
 	spies.authorizeRead.mockImplementation(async () => who);
+	spies.covers.mockReset();
+	spies.covers.mockResolvedValue(false);
+	db.value.startedByOthers = [];
 });
 
 describe("one inference per scan, for every process", () => {
@@ -198,6 +206,33 @@ describe("one inference per scan, for every process", () => {
 		expect(view).toBeNull();
 		expect(db.value.loads[0]?.visible).toBeInstanceOf(SQL);
 		expect(db.value.proposals).toHaveLength(0);
+	});
+});
+
+describe("a scan someone else started (lib/proposals/scan-access.ts)", () => {
+	it("is usable when the organization's GitHub App reads its repository", async () => {
+		db.value.jobs = [job(JOB_API, API)];
+		db.value.startedByOthers = [{ id: JOB_API, repoUrl: API }];
+		spies.covers.mockResolvedValueOnce(true);
+		const view = await (await freshServer()).proposeFromScans([JOB_API]);
+		expect(view?.state).toBe("ready");
+		expect(spies.covers).toHaveBeenCalledWith(who, "acme/api");
+	});
+
+	it("is not there, and nothing is inferred, when the App does not read it", async () => {
+		db.value.jobs = [job(JOB_API, API)];
+		db.value.startedByOthers = [{ id: JOB_API, repoUrl: API }];
+		spies.covers.mockResolvedValueOnce(false);
+		expect(await (await freshServer()).proposeFromScans([JOB_API])).toBeNull();
+		expect(inferStack).not.toHaveBeenCalled();
+		expect(db.value.proposals).toHaveLength(0);
+	});
+
+	it("is the starter's alone for a repository the App cannot speak for", async () => {
+		db.value.jobs = [job(JOB_API, API)];
+		db.value.startedByOthers = [{ id: JOB_API, repoUrl: "https://gitlab.com/acme/api" }];
+		expect(await (await freshServer()).proposeFromScans([JOB_API])).toBeNull();
+		expect(spies.covers).not.toHaveBeenCalled();
 	});
 });
 

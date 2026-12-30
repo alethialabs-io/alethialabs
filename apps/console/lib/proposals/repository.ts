@@ -51,6 +51,23 @@ export async function loadScanJobs(tx: Tx, jobIds: readonly string[], visible: S
 }
 
 /**
+ * The scans among `jobIds` that `userId` did not start, with the repository each read: the ones the
+ * person may use only through the organization's GitHub App (lib/proposals/scan-access.ts).
+ */
+export async function loadScansStartedByOthers(
+	tx: Tx,
+	jobIds: readonly string[],
+	userId: string,
+): Promise<{ id: string; repoUrl: string }[]> {
+	if (jobIds.length === 0) return [];
+	const rows = await tx
+		.select({ id: jobs.id, config_snapshot: jobs.config_snapshot })
+		.from(jobs)
+		.where(and(inArray(jobs.id, [...jobIds]), ne(jobs.user_id, userId)));
+	return rows.map((r) => ({ id: r.id, repoUrl: typeof r.config_snapshot?.repo_url === "string" ? r.config_snapshot.repo_url : "" }));
+}
+
+/**
  * The unattached scan proposal one person made from exactly this set of jobs (`jobIds` sorted), or
  * null. A closed one does not count: it was set aside.
  */
