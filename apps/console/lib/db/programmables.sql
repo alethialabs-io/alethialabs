@@ -4711,6 +4711,81 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- ── Entitlement experiments: entitlement_experiment, entitlement_experiment_assignment ─────────────
+-- SERVICE-ROLE ONLY, the entitlement_grant idiom (lib/db/schema/entitlement-experiment.ts).
+--
+-- An experiment's definition is fixed once recorded: the feature, the treatment, the arms, the salt and
+-- who is eligible never change, because an organization's arm was decided from them. Only its state
+-- moves, forward (draft → running → stopped), with its started/stopped instants. It is never deleted.
+--
+-- An assignment is append-only: an arm is never changed, so a change of weights never reshuffles
+-- anyone. It goes only with its organization (the ON DELETE CASCADE from `organization`; the guard
+-- admits a DELETE once the organization is gone, as entitlement_grant_guard does).
+ALTER TABLE public.entitlement_experiment ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.entitlement_experiment_assignment ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.entitlement_experiment_guard()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND (NEW.id, NEW.key, NEW.feature_key, NEW.effect, NEW.amount, NEW.arms, NEW.salt, NEW.eligibility,
+          NEW.touches_price, NEW.excludes_eu_consumers, NEW.reason, NEW.created_by, NEW.created_at)
+         IS NOT DISTINCT FROM
+         (OLD.id, OLD.key, OLD.feature_key, OLD.effect, OLD.amount, OLD.arms, OLD.salt, OLD.eligibility,
+          OLD.touches_price, OLD.excludes_eu_consumers, OLD.reason, OLD.created_by, OLD.created_at)
+     AND ((OLD.state = 'draft' AND NEW.state IN ('draft', 'running', 'stopped'))
+          OR (OLD.state = 'running' AND NEW.state IN ('running', 'stopped'))
+          OR (OLD.state = 'stopped' AND NEW.state = 'stopped'
+              AND NEW.started_at IS NOT DISTINCT FROM OLD.started_at
+              AND NEW.stopped_at IS NOT DISTINCT FROM OLD.stopped_at))
+  THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'entitlement_experiment is fixed once recorded; only its state may move forward: % is not permitted', TG_OP
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS entitlement_experiment_fixed ON public.entitlement_experiment;
+CREATE TRIGGER entitlement_experiment_fixed
+  BEFORE UPDATE OR DELETE ON public.entitlement_experiment
+  FOR EACH ROW EXECUTE FUNCTION public.entitlement_experiment_guard();
+
+DROP TRIGGER IF EXISTS entitlement_experiment_no_truncate ON public.entitlement_experiment;
+CREATE TRIGGER entitlement_experiment_no_truncate
+  BEFORE TRUNCATE ON public.entitlement_experiment
+  FOR EACH STATEMENT EXECUTE FUNCTION public.entitlement_experiment_guard();
+
+CREATE OR REPLACE FUNCTION public.entitlement_experiment_assignment_worm()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND TG_LEVEL = 'ROW'
+     AND NOT EXISTS (SELECT 1 FROM public.organization WHERE id = OLD.organization_id)
+  THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'entitlement_experiment_assignment is append-only: % is not permitted', TG_OP
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS entitlement_experiment_assignment_no_mutate ON public.entitlement_experiment_assignment;
+CREATE TRIGGER entitlement_experiment_assignment_no_mutate
+  BEFORE UPDATE OR DELETE ON public.entitlement_experiment_assignment
+  FOR EACH ROW EXECUTE FUNCTION public.entitlement_experiment_assignment_worm();
+
+DROP TRIGGER IF EXISTS entitlement_experiment_assignment_no_truncate ON public.entitlement_experiment_assignment;
+CREATE TRIGGER entitlement_experiment_assignment_no_truncate
+  BEFORE TRUNCATE ON public.entitlement_experiment_assignment
+  FOR EACH STATEMENT EXECUTE FUNCTION public.entitlement_experiment_assignment_worm();
+
+REVOKE TRUNCATE ON public.entitlement_experiment, public.entitlement_experiment_assignment FROM PUBLIC;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.entitlement_experiment, public.entitlement_experiment_assignment FROM alethia_app';
+  END IF;
+END $$;
+
 -- ── The board's topics (#6119): `environments` and `addons`. ──────────────────────────────────────
 -- At the END of this file because it reads project_component_tables(), defined above, and reuses
 -- emit_change() / notify_change() from the real-time block near the top.

@@ -55,6 +55,7 @@ export * from "./factura";
 export * from "./early-access";
 export * from "./plan-gifts";
 export * from "./entitlement-grant";
+export * from "./entitlement-experiment";
 export * from "./enterprise";
 export * from "./test-org";
 export * from "./teams";
