@@ -40,6 +40,16 @@
 		"allProjects": "All projects"
 	},
 	"create": {
+		"fromAgent": {
+			"toggle": "Do this from your agent",
+			"intro": "The same create, from your agent. Built from what this form holds now.",
+			"incomplete": "Fill in a name and a region, and a cloud account for a template, and this shows the same create for your agent.",
+			"ask": "Ask your agent (Alethia MCP server)",
+			"call": "The MCP call it makes",
+			"copyAll": "Copy all",
+			"copyLabel": "Copy: {what}",
+			"noTerminal": "The terminal cannot make this same create yet. Use your agent, or this page."
+		},
 		"tiles": {
 			"repo": {
 				"title": "Repository",
