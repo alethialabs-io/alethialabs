@@ -181,10 +181,12 @@ describe("the scan reads address a SCAN the reader may see", () => {
 	});
 
 	it("readScanStatus says what a finished scan found, naming a monorepo's services and only a monorepo's", async () => {
-		const scanned = { status: "SUCCESS", scanned: true, repoUrl: null, ref: null, startedAt: null, reason: null };
+		const scanned = { status: "SUCCESS", scanned: true, repoUrl: "https://github.com/acme/shop", ref: "main", startedAt: null, reason: null };
 		db.row = { ...scanned, seconds: 38, found: 4, services: ["services/api", "services/web", ""] };
 		expect(await readScanStatus("00000000-0000-4000-8000-000000000005")).toEqual({
 			status: "SCANNED",
+			repoUrl: "https://github.com/acme/shop",
+			ref: "main",
 			seconds: 38,
 			found: 4,
 			services: ["services/api", "services/web"],
@@ -192,6 +194,8 @@ describe("the scan reads address a SCAN the reader may see", () => {
 		db.row = { ...scanned, seconds: null, found: 1, services: ["."] };
 		expect(await readScanStatus("00000000-0000-4000-8000-000000000005")).toEqual({
 			status: "SCANNED",
+			repoUrl: "https://github.com/acme/shop",
+			ref: "main",
 			seconds: null,
 			found: 1,
 			services: [],

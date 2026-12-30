@@ -179,7 +179,10 @@ export function materialiseChangeset(input: MaterialiseInput): ProposalChangeset
 	const priced = input.placement !== null;
 	const items = priced ? costItems(form, provider, input.prices) : [];
 	const secrets = { label: clusterCostMeta(provider, provider).secretsService, count: form.secrets.length };
-	const basis: ProposalCost["basis"] = provider === "aws" && input.prices !== null ? "live" : "fallback";
+	// Live only when the table IS a read of AWS's prices: a failed or skipped read answers the
+	// built-in rates, marked `source: "fallback"`, and those are labelled as what they are.
+	const basis: ProposalCost["basis"] =
+		provider === "aws" && input.prices !== null && input.prices.source !== "fallback" ? "live" : "fallback";
 	const previous = new Map((input.previous ?? []).map((c) => [c.key, c]));
 
 	const changes = diffConfig(null, form).map((row): ProposalChange => {
