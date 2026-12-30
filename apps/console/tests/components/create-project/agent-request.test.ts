@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { agentGap, mcpCallText, toAgentRequest } from "@/components/create-project/agent-request";
+import { agentGap, cliLine, mcpCallText, toAgentRequest } from "@/components/create-project/agent-request";
 import type { CreateProjectOutput } from "@/components/create-project/create-project.wizard";
 import { EXTERNAL_TOOLS } from "@/lib/ai/mcp/surface";
 
@@ -79,5 +79,20 @@ describe("toAgentRequest", () => {
 		const text = mcpCallText(r.mcp);
 		expect(text.startsWith("create_project(")).toBe(true);
 		expect(JSON.parse(text.slice("create_project(".length, -1))).toEqual(r.mcp);
+	});
+});
+
+describe("cliLine", () => {
+	it("says the same create as `alethia project create`, with the form's key", () => {
+		const r = toAgentRequest(BASE, WORDS);
+		expect(r?.cli).toBe(
+			`alethia project create billing --region eu-west-1 --cloud-account ${ACCOUNT} --template standard --idempotency-key ${KEY}`,
+		);
+	});
+
+	it("repeats --from-scan per scan, and quotes a name a shell would split", () => {
+		expect(
+			cliLine({ name: "my app's api", region: "eu-west-1", from_scans: ["job-1", "job-2"], idempotency_key: KEY }),
+		).toBe(`alethia project create 'my app'\\''s api' --region eu-west-1 --from-scan job-1 --from-scan job-2 --idempotency-key ${KEY}`);
 	});
 });
