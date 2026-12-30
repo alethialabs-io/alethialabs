@@ -15,7 +15,6 @@
 // modal can show in place, instead of an error with its reason erased at the action boundary.
 
 import { and, asc, eq } from "drizzle-orm";
-import { cookies } from "next/headers";
 import { z } from "zod";
 import { createCheckoutSession, getProOffer, startProTrial } from "@/app/server/actions/billing";
 import { type DeclarePayerInput, declarePayer, payerConversionStatus } from "@/app/server/actions/legal";
@@ -30,8 +29,12 @@ import { displaySaleCurrency } from "@/lib/billing/currency";
 import { type PaidConversionRefusal, PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { immediateStartConsentSchema } from "@/lib/billing/immediate-start";
 import { orderBillingAddressSchema, PaidOrderRefusedError } from "@/lib/billing/paid-order";
+import {
+	DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE,
+	DirectCardCheckoutRefusedError,
+	directCardCheckoutEnabled,
+} from "@/lib/billing/provider/direct-card";
 import { PurchaseRefusedError, VatNumberRefusedError } from "@/lib/billing/purchase-refusal";
-import { START_PRO_INTENT_COOKIE } from "@/lib/billing/start-pro-intent";
 import { planQuotas } from "@/lib/billing/plan";
 import { getOrgBilling, getOrgPlanStanding } from "@/lib/billing/queries";
 import { getServiceDb } from "@/lib/db";
@@ -85,6 +88,18 @@ export interface StartProView {
 	includedMinutes: number;
 	/** The account's one card-less trial, in days, while it still holds it; null otherwise. */
 	trialDays: number | null;
+	/**
+	 * Why paying by card cannot start on this deployment, in the person's words; null when it can.
+	 * While it is set the modal offers no way to pay now, only the trial (if any) and this sentence.
+	 */
+	cardCheckoutRefusal: string | null;
+}
+
+/** Pro's price for one organization: the currency, the list price, and whether it is shown with VAT. */
+export interface StartProPrice {
+	currency: SupportedCurrency;
+	priceCents: number;
+	consumerPrice: boolean;
 }
 
 /**
@@ -104,11 +119,15 @@ export async function readStartPro(): Promise<StartProView> {
 	const orgs = await Promise.all(
 		memberships.flatMap((row) => (row.slug ? [describeOrg({ id: row.id, slug: row.slug, name: row.name })] : [])),
 	);
-	const offer = await getProOffer().catch(() => ({ kind: "none" as const, trialDays: undefined }));
+	const trialDays = await getProOffer().then(
+		(offer) => (offer.kind === "trial" ? (offer.trialDays ?? null) : null),
+		() => null,
+	);
 	return {
 		orgs,
 		includedMinutes: planQuotas("pro").includedRunnerMinutes,
-		trialDays: offer.kind === "trial" ? (offer.trialDays ?? null) : null,
+		trialDays,
+		cardCheckoutRefusal: directCardCheckoutEnabled() ? null : await localizeForRequest(DIRECT_CARD_CHECKOUT_REFUSED_MESSAGE),
 	};
 }
 
@@ -152,6 +171,17 @@ async function describeOrg(row: { id: string; slug: string; name: string }): Pro
 		priceCents: planUnitAmountCents("pro", currency),
 		consumerPrice: isEuConsumer(payer),
 		payer,
+	};
+}
+
+/** Pro's price for an organization as its billing row now stands: the charge's currency and VAT basis. */
+async function priceFor(orgId: string): Promise<StartProPrice> {
+	const billing = await getOrgBilling(orgId);
+	const currency = await displaySaleCurrency(billing, billing?.billingCountry);
+	return {
+		currency,
+		priceCents: planUnitAmountCents("pro", currency),
+		consumerPrice: isEuConsumer(declaredPayer(billing)),
 	};
 }
 
@@ -278,6 +308,10 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 		if (err instanceof PaidOrderRefusedError) {
 			return { kind: "needs-address", message: await localizeForRequest(err.message) };
 		}
+		if (err instanceof DirectCardCheckoutRefusedError) {
+			// Card checkout is not switched on here: retrying cannot help, so say so.
+			throw new ActionRefusal("conflict", await localizeForRequest(err.message));
+		}
 		if (err instanceof PurchaseRefusedError) {
 			// A refusal written for the person (a trial already used, a purchase already in progress):
 			// shown in place, in their words, rather than as "Checkout didn't open".
@@ -290,8 +324,12 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 
 /** What {@link declareStartProPayer} hands back: declared, or why not, where the modal shows it. */
 export type StartProDeclaration =
-	/** Recorded, and the purchase gate would sell to this payer: try the purchase again. */
-	| { kind: "declared" }
+	/**
+	 * Recorded, and the purchase gate would sell to this payer: try the purchase again. `price` is Pro's
+	 * price as the declared facts now decide it (the currency follows the declared country, the VAT
+	 * basis the declared capacity), so the modal shows what the charge will be before it is made.
+	 */
+	| { kind: "declared"; price: StartProPrice }
 	/** The EU VAT register does not list the VAT number: shown under the VAT field. */
 	| { kind: "vat-refused"; message: string }
 	/** Recorded, but the purchase gate refuses this payer, in its own words. */
@@ -319,14 +357,8 @@ export async function declareStartProPayer(
 				throw err;
 			}
 			const verdict = await payerConversionStatus(facts);
-			return verdict.allowed ? { kind: "declared" } : { kind: "refused", reason: verdict.reason, message: verdict.message };
+			if (!verdict.allowed) return { kind: "refused", reason: verdict.reason, message: verdict.message };
+			return { kind: "declared", price: await priceFor(input.orgId) };
 		},
 	})(opts);
-}
-
-/** Clears the one-time "chose Pro on an old onboarding page" note once the modal has opened. */
-export async function forgetStartProIntent(): Promise<void> {
-	// Signed in only: the note is the signed-in person's, and the modal that clears it is too.
-	if (!(await getViewer())) throw new UnauthorizedError();
-	(await cookies()).delete(START_PRO_INTENT_COOKIE);
 }

@@ -17,6 +17,8 @@ vi.mock("@/app/server/actions/resolve", () => ({ getActiveOrgSlug: vi.fn(async (
 vi.mock("@/lib/billing/config", () => ({ isStripeConfigured: vi.fn(() => true) }));
 vi.mock("@/lib/billing/provider/select", () => ({ salesProvider: vi.fn(() => "stripe") }));
 vi.mock("@/lib/auth/owner", () => ({ getOwner: vi.fn(async () => "user-1") }));
+const requestHeaders = vi.hoisted(() => ({ current: new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => requestHeaders.current }));
 
 import StartPage from "@/app/start/page";
 import { readStartPro, startProFor } from "@/app/server/actions/start-pro";
@@ -29,7 +31,7 @@ function org(slug: string, blocked: StartProOrg["blocked"] = null): StartProOrg 
 
 /** The modal's view, with no trial left on the account unless asked. */
 function view(orgs: StartProOrg[], trialDays: number | null = null): StartProView {
-	return { orgs, includedMinutes: 500, trialDays };
+	return { orgs, includedMinutes: 500, trialDays, cardCheckoutRefusal: null };
 }
 
 /** Visits /start; returns the redirect target it threw. */
@@ -45,6 +47,7 @@ async function visit(currency?: string): Promise<string> {
 }
 
 beforeEach(() => {
+	requestHeaders.current = new Headers({ "sec-fetch-site": "same-site" });
 	vi.mocked(readStartPro).mockReset();
 	vi.mocked(startProFor).mockReset();
 });
@@ -128,5 +131,24 @@ describe("/start — otherwise the Start Pro modal, in the console", () => {
 	it("falls back to billing when there is no organization to open it on", async () => {
 		vi.mocked(readStartPro).mockResolvedValue(view([]));
 		expect(await visit()).toBe("/acme/~/settings/billing");
+	});
+});
+
+describe("/start changes nothing on a request the person did not make", () => {
+	it.each([
+		["a link from another site", { "sec-fetch-site": "cross-site" }],
+		["a router prefetch", { "next-router-prefetch": "1" }],
+		["a browser prefetch", { "sec-purpose": "prefetch" }],
+	])("sends %s to the modal instead of Checkout", async (_what, sent) => {
+		requestHeaders.current = new Headers(sent);
+		vi.mocked(readStartPro).mockResolvedValue(view([org("acme")]));
+		expect(await visit()).toBe("/acme?start=pro");
+		expect(startProFor).not.toHaveBeenCalled();
+	});
+
+	it("sends a deployment whose card checkout is off to the modal, which says so", async () => {
+		vi.mocked(readStartPro).mockResolvedValue({ ...view([org("acme")]), cardCheckoutRefusal: "Not yet." });
+		expect(await visit()).toBe("/acme?start=pro");
+		expect(startProFor).not.toHaveBeenCalled();
 	});
 });

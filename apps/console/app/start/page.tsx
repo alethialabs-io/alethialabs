@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getActiveOrgSlug } from "@/app/server/actions/resolve";
 import { readStartPro, startProFor } from "@/app/server/actions/start-pro";
@@ -26,6 +27,11 @@ interface StartPageProps {
  *  - otherwise into the console: that organization's Overview with the "Start Pro" modal open
  *    (`/{slug}?start=pro`), which asks which organization, the payer facts once, and the address, and
  *    shows any refusal of the purchase gate in place (#5412: a refusal is shown, never swallowed).
+ *
+ * ONLY A NAVIGATION THE PERSON MADE goes straight to Checkout, because that path changes things (the
+ * active organization, a Checkout session): a link from another site (`Sec-Fetch-Site: cross-site`)
+ * or a router prefetch is sent to the modal instead, where nothing happens until a button is pressed.
+ * The pricing page is same-site, and the sign-in hop back here is same-origin.
  *
  * Checkout carries Pro's free first month. The account's card-less trial, while it still holds one,
  * is offered only in the modal: `/start` goes to Checkout whenever nothing is left to ask.
@@ -54,7 +60,12 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 
 	const modal = `/${target.slug}?start=pro${shown ? `&currency=${shown}` : ""}`;
 	// A Paddle instance has no hosted Checkout URL: its purchase starts in the console.
-	const direct = eligible.length === 1 && isStripeConfigured() && salesProvider() !== "paddle";
+	const direct =
+		eligible.length === 1 &&
+		view.cardCheckoutRefusal === null &&
+		isStripeConfigured() &&
+		salesProvider() !== "paddle" &&
+		madeByThePerson(await headers());
 	if (!direct) redirect(modal);
 
 	const result = await startProFor({ orgId: target.id, via: "checkout", ...(shown ? { shownCurrency: shown } : {}) });
@@ -64,4 +75,14 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 	}
 	// Anything to ask or to say — payer facts, the address, a refusal, a failure — is the modal's.
 	redirect(modal);
+}
+
+/**
+ * Whether this request is a navigation the person made here or from our own site: not a link from
+ * another site and not a prefetch. A browser too old to send `Sec-Fetch-Site` counts as one.
+ */
+function madeByThePerson(request: Headers): boolean {
+	if (request.has("next-router-prefetch") || request.get("purpose") === "prefetch") return false;
+	if (request.get("sec-purpose")?.includes("prefetch")) return false;
+	return request.get("sec-fetch-site") !== "cross-site";
 }

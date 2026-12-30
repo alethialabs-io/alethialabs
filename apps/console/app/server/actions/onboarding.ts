@@ -32,6 +32,7 @@ import { getEntitlements } from "@/lib/authz/entitlements";
 import { hasAcceptedCurrentDocuments } from "@/lib/billing/eligibility";
 import { START_PRO_INTENT_COOKIE, START_PRO_INTENT_MAX_AGE_SECONDS } from "@/lib/billing/start-pro-intent";
 import { getServiceDb } from "@/lib/db";
+import { pgErrorCode } from "@/lib/db/pg-error";
 import { type CloudProvider, organization } from "@/lib/db/schema";
 import { cliViewableProjectIds } from "@/lib/cli/project-access";
 import { offeredClouds } from "@/lib/cloud-providers/availability";
@@ -107,10 +108,17 @@ export async function configureOnboardingOrg(input: {
 		.limit(1);
 	if (taken) return { ok: false, error: sentence("orgSlugTaken") };
 
-	await getServiceDb()
-		.update(organization)
-		.set({ name, slug, updatedAt: new Date() })
-		.where(eq(organization.id, org.id));
+	try {
+		await getServiceDb()
+			.update(organization)
+			.set({ name, slug, updatedAt: new Date() })
+			.where(eq(organization.id, org.id));
+	} catch (err) {
+		// Another organization took the slug between the check above and this write: the column's
+		// unique index refuses it, and that is the same answer as the check's.
+		if (pgErrorCode(err) === "23505") return { ok: false, error: sentence("orgSlugTaken") };
+		throw err;
+	}
 
 	return { ok: true, slug };
 }

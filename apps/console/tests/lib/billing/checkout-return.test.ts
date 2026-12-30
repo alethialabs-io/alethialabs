@@ -25,6 +25,11 @@ describe("safeNextPath — the return page is not an open redirect", () => {
 		["//evil.test/", "/"],
 		["/\\evil.test", "/"],
 		["javascript:alert(1)", "/"],
+		// A browser strips tab, CR and LF before it parses, so each of these would read as `//evil.test`.
+		["/\t/evil.test", "/"],
+		["/\n/evil.test", "/"],
+		["/\r/evil.test", "/"],
+		["/\u007f/evil.test", "/"],
 		["", "/"],
 		[null, "/"],
 	] as const)("%s → %s", (raw, expected) => {
@@ -53,6 +58,10 @@ describe("readPaymentReturn — what the billing page reads after the forward", 
 
 	it("drops a `back` that would leave this origin", () => {
 		expect(readPaymentReturn("?back=https%3A%2F%2Fevil.test")).toEqual({ kind: "none", back: null });
+		// The encoded control characters, as they arrive on the address and are decoded once.
+		expect(readPaymentReturn("?back=%2F%09%2Fevil.test")).toEqual({ kind: "none", back: null });
+		expect(readPaymentReturn("?back=%2F%0A%2Fevil.test")).toEqual({ kind: "none", back: null });
+		expect(readPaymentReturn("?back=%2F%0D%2Fevil.test")).toEqual({ kind: "none", back: null });
 		expect(readPaymentReturn("?back=%2F%2Fevil.test")).toEqual({ kind: "none", back: null });
 	});
 });

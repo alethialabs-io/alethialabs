@@ -18,9 +18,27 @@ const declareStartProPayer = vi.fn();
 vi.mock("@/app/server/actions/start-pro", () => ({
 	startProFor: (...args: unknown[]) => startProFor(...args),
 	declareStartProPayer: (...args: unknown[]) => declareStartProPayer(...args),
-	forgetStartProIntent: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/analytics/track", () => ({ track: vi.fn() }));
+// The two forms are their own components with their own tests; here each is a stand-in that shows
+// what the modal handed it and answers with fixed facts.
+vi.mock("@/components/billing/payer-declaration-form", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/components/billing/payer-declaration-form")>();
+	return {
+		...actual,
+		PayerDeclarationForm: ({ onDeclare }: { onDeclare: (next: unknown) => void }) => (
+			<button
+				type="button"
+				onClick={() => onDeclare({ capacity: "consumer", billingCountry: "FR", authorityAttestation: null })}
+			>
+				Declare a consumer in France
+			</button>
+		),
+		BillingAddressForm: ({ country, capacity }: { country: string; capacity: string }) => (
+			<p>{`Address form for a ${capacity} in ${country}`}</p>
+		),
+	};
+});
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push, replace, refresh: vi.fn() }),
 	useSearchParams: () => new URLSearchParams(),
@@ -44,8 +62,13 @@ function org(slug: string, blocked: StartProOrg["blocked"] = null, extra: Partia
 }
 
 /** Renders the modal on `orgSlug` with these organizations. */
-function renderIt(orgs: StartProOrg[], orgSlug = "acme", trialDays: number | null = null) {
-	const view: StartProView = { orgs, includedMinutes: 500, trialDays };
+function renderIt(
+	orgs: StartProOrg[],
+	orgSlug = "acme",
+	trialDays: number | null = null,
+	cardCheckoutRefusal: string | null = null,
+) {
+	const view: StartProView = { orgs, includedMinutes: 500, trialDays, cardCheckoutRefusal };
 	return render(<StartProDialog view={view} orgSlug={orgSlug} shownCurrency={null} />);
 }
 
@@ -165,5 +188,66 @@ describe("StartProDialog — what the purchase answered", () => {
 
 		await user.click(screen.getByRole("button", { name: "Start 30-day free trial" }));
 		await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/acme/~/settings/billing?checkout=trial"));
+	});
+});
+
+describe("StartProDialog — a first-time buyer declares the payer", () => {
+	it("goes on to the address with the facts just declared, not back to an empty payer form", async () => {
+		startProFor
+			.mockResolvedValueOnce({ ok: true, data: { kind: "needs-payer", message: "Tell us who is buying." } })
+			.mockResolvedValueOnce({ ok: true, data: { kind: "needs-address" } });
+		declareStartProPayer.mockResolvedValue({
+			ok: true,
+			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true } },
+		});
+		const user = userEvent.setup();
+		renderIt([org("acme")]);
+
+		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
+		await user.click(await screen.findByRole("button", { name: "Declare a consumer in France" }));
+
+		expect(await screen.findByText("Address form for a consumer in FR")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Declare a consumer in France" })).toBeNull();
+		expect(declareStartProPayer).toHaveBeenCalledWith(
+			expect.objectContaining({ capacity: "consumer", billingCountry: "FR" }),
+			{ orgId: "id-acme" },
+		);
+	});
+
+	it("shows the price the declaration decides: a US view, then a French consumer, reads EUR incl. VAT", async () => {
+		startProFor.mockResolvedValueOnce({ ok: true, data: { kind: "needs-payer", message: "Tell us who is buying." } });
+		// The purchase that follows the declaration is held open, so the price is read before it answers.
+		startProFor.mockReturnValueOnce(new Promise(() => undefined));
+		declareStartProPayer.mockResolvedValue({
+			ok: true,
+			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true } },
+		});
+		const user = userEvent.setup();
+		renderIt([org("acme", null, { currency: "usd", priceCents: 2000 })]);
+		expect(screen.getByText(/\$20\.00.*per seat a month excl\. VAT/)).toBeInTheDocument();
+
+		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
+		await user.click(await screen.findByRole("button", { name: "Declare a consumer in France" }));
+
+		// €18.00 net + 20% VAT = €21.60, and no dollar price is left on screen.
+		expect(await screen.findByText(/21\.60.*per seat a month incl\. 20% VAT/)).toBeInTheDocument();
+		expect(screen.queryByText(/\$20\.00/)).toBeNull();
+	});
+});
+
+describe("StartProDialog — card checkout switched off on this deployment", () => {
+	const off = "Paying by card isn't available yet.";
+
+	it("says why and offers no way to pay now", () => {
+		renderIt([org("acme")], "acme", null, off);
+		expect(screen.getByText(off)).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Continue to checkout" })).toBeNull();
+		expect(startProFor).not.toHaveBeenCalled();
+	});
+
+	it("keeps the card-less trial, without Pay now beside it", () => {
+		renderIt([org("acme")], "acme", 30, off);
+		expect(screen.getByRole("button", { name: "Start 30-day free trial" })).toBeEnabled();
+		expect(screen.queryByRole("button", { name: "Pay now" })).toBeNull();
 	});
 });

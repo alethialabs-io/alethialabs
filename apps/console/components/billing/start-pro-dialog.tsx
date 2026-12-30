@@ -14,9 +14,9 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { formatMoney, money } from "@repo/format";
-import { BG_STANDARD_VAT_RATE_PERCENT, consumerGrossPrice, EU_MEMBER_STATES } from "@repo/legal/commerce";
+import { BG_STANDARD_VAT_RATE_PERCENT, consumerGrossPrice } from "@repo/legal/commerce";
 import { Button } from "@repo/ui/button";
 import {
 	Dialog,
@@ -31,9 +31,9 @@ import { Notice } from "@repo/ui/notice";
 import { cn } from "@repo/ui/utils";
 import {
 	declareStartProPayer,
-	forgetStartProIntent,
 	type StartProOrg,
 	type StartProOutcome,
+	type StartProPrice,
 	type StartProView,
 	startProFor,
 } from "@/app/server/actions/start-pro";
@@ -57,8 +57,6 @@ export interface StartProDialogProps {
 	orgSlug: string;
 	/** The currency the pricing page showed (`?currency=`), carried to checkout unvalidated. */
 	shownCurrency: string | null;
-	/** True when a stale onboarding page sent the person here; the one-time note of that is cleared. */
-	forgetIntent?: boolean;
 }
 
 /** Where the modal is: the choice and the price, the payer facts, or the billing address. */
@@ -81,7 +79,7 @@ interface AddressFacts {
 }
 
 /** The "Start Pro" modal. Not now (or Escape) closes it and leaves the organization as it was. */
-export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = false }: StartProDialogProps) {
+export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogProps) {
 	const router = useRouter();
 	const t = useTranslations("checkout.startPro");
 	const tPayer = useTranslations("checkout.payer");
@@ -93,12 +91,16 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 	const [failed, setFailed] = useState(false);
 	const [vatRefusal, setVatRefusal] = useState<string | null>(null);
 	const [facts, setFacts] = useState<AddressFacts | null>(chosen?.payer ?? null);
+	// The facts as of the last declaration, read by the purchase that follows it in the SAME handler —
+	// where the state above still holds the render's value (null for a first-time buyer).
+	const factsNow = useRef<AddressFacts | null>(chosen?.payer ?? null);
+	const [price, setPrice] = useState<StartProPrice | null>(
+		chosen ? { currency: chosen.currency, priceCents: chosen.priceCents, consumerPrice: chosen.consumerPrice } : null,
+	);
 	const [via, setVia] = useState<Via>(view.trialDays !== null ? "trial" : "checkout");
 	const canContinue = chosen !== null && chosen.blocked === null;
-
-	useEffect(() => {
-		if (forgetIntent) void forgetStartProIntent().catch(() => undefined);
-	}, [forgetIntent]);
+	// Card checkout is switched off here: offer no way to pay now, and say why instead.
+	const canPay = view.cardCheckoutRefusal === null;
 
 	/** Closes the modal by dropping `?start=pro` from the address. */
 	function close() {
@@ -113,7 +115,7 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 	}
 
 	/** Acts on what the purchase answered: go to checkout, show the next step, or say why not. */
-	function follow(outcome: StartProOutcome, org: StartProOrg) {
+	function follow(outcome: StartProOutcome, org: StartProOrg, known: AddressFacts | null) {
 		switch (outcome.kind) {
 			case "checkout":
 				track("upgrade_started", { plan: "pro", context: "start_pro" });
@@ -130,11 +132,7 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 				setStep("payer");
 				return;
 			case "needs-address":
-				if (facts) {
-					setStep("address");
-				} else {
-					setStep("payer");
-				}
+				setStep(known ? "address" : "payer");
 				return;
 			case "refused":
 				setRefusal({
@@ -147,6 +145,7 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 
 	/** Starts Pro on the chosen organization, with the address and consent when they were asked. */
 	async function start(how: Via, address?: DeclaredBillingAddress, immediateStart?: ImmediateStartConsent | null) {
+		const known = factsNow.current;
 		if (!chosen || busy) return;
 		setVia(how);
 		setBusy(true);
@@ -160,7 +159,7 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 				...(immediateStart ? { immediateStart } : {}),
 				...(shownCurrency ? { shownCurrency } : {}),
 			});
-			if (result.ok) follow(result.data, chosen);
+			if (result.ok) follow(result.data, chosen, known);
 			else if ("message" in result.error) setRefusal({ message: result.error.message, action: null });
 			else setFailed(true);
 		} catch {
@@ -199,7 +198,16 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 				});
 				return;
 			}
-			setFacts({ capacity: next.capacity, country: next.billingCountry, state: next.billingState ?? null });
+			const declared: AddressFacts = {
+				capacity: next.capacity,
+				country: next.billingCountry,
+				state: next.billingState ?? null,
+			};
+			factsNow.current = declared;
+			setFacts(declared);
+			// The price as the declared facts now decide it: the currency follows the country, the VAT
+			// basis the capacity. Shown before the purchase is tried again.
+			setPrice(result.data.price);
 			setStep("choose");
 		} catch {
 			setFailed(true);
@@ -210,19 +218,18 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 		await start(via);
 	}
 
-	const consumerPrice = facts ? isEuConsumer(facts) : (chosen?.consumerPrice ?? false);
-	const priceLine = chosen
-		? consumerPrice
+	const priceLine = price
+		? price.consumerPrice
 			? t("priceInclVat", {
 					price: formatMoney(
-						consumerGrossPrice(money(chosen.priceCents, chosen.currency)).minor,
-						chosen.currency,
+						consumerGrossPrice(money(price.priceCents, price.currency)).minor,
+						price.currency,
 						formatLocale,
 					),
 					rate: BG_STANDARD_VAT_RATE_PERCENT,
 					minutes: view.includedMinutes,
 				})
-			: t("price", { price: formatMoney(chosen.priceCents, chosen.currency, formatLocale), minutes: view.includedMinutes })
+			: t("price", { price: formatMoney(price.priceCents, price.currency, formatLocale), minutes: view.includedMinutes })
 		: null;
 	const trialLabel = t("startTrial", { days: view.trialDays ?? 30 });
 
@@ -251,6 +258,11 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 									</a>
 								</>
 							) : null}
+						</Notice>
+					) : null}
+					{!canPay && step === "choose" ? (
+						<Notice tone="condition" raised>
+							{view.cardCheckoutRefusal}
 						</Notice>
 					) : null}
 					{failed ? (
@@ -293,14 +305,16 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 						</Button>
 						{view.trialDays !== null ? (
 							<>
-								<Button
-									variant="outline"
-									onClick={() => void start("checkout")}
-									pending={busy && via === "checkout"}
-									disabled={!canContinue || busy}
-								>
-									{t("payNow")}
-								</Button>
+								{canPay ? (
+									<Button
+										variant="outline"
+										onClick={() => void start("checkout")}
+										pending={busy && via === "checkout"}
+										disabled={!canContinue || busy}
+									>
+										{t("payNow")}
+									</Button>
+								) : null}
 								<Button
 									onClick={() => void start("trial")}
 									pending={busy && via === "trial"}
@@ -309,21 +323,16 @@ export function StartProDialog({ view, orgSlug, shownCurrency, forgetIntent = fa
 									{trialLabel}
 								</Button>
 							</>
-						) : (
+						) : canPay ? (
 							<Button onClick={() => void start("checkout")} pending={busy} disabled={!canContinue}>
 								{t("continue")}
 							</Button>
-						)}
+						) : null}
 					</DialogFooter>
 				) : null}
 			</DialogContent>
 		</Dialog>
 	);
-}
-
-/** Whether payer facts are an EU consumer's, who is shown the price with VAT. */
-function isEuConsumer(facts: { capacity: string; country: string }): boolean {
-	return facts.capacity === "consumer" && EU_MEMBER_STATES.includes(facts.country);
 }
 
 /** The organizations as a radio group; one already on a paid plan, or not owned, is disabled and says why. */

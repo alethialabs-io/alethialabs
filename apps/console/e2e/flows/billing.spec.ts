@@ -464,6 +464,62 @@ test.describe("Billing — Stripe test mode", () => {
 		expect(attempts[0], "the browser was sent to a different session than Stripe lists").toContain(session?.id);
 	});
 
+	test("a new organization buys Pro through the Start Pro modal: payer, then address, then Checkout", { tag: "@needs:stripe" }, async ({
+		page,
+	}) => {
+		// A throwaway account: the walk must start with NO payer facts and NO address on file, which no
+		// persona has. Each step is the one the modal asks next, so a step that loops back shows here.
+		test.setTimeout(240_000);
+		const email = `e2e-billing-modal-${Date.now()}-${Math.floor(Math.random() * 1e4)}@alethia.test`;
+		const { orgSlug } = await signUpHobby(page, email, { otpTimeoutMs: 150_000 });
+
+		const attempts: string[] = [];
+		page.on("request", (req) => {
+			if (req.url().includes("checkout.stripe.com")) attempts.push(req.url());
+		});
+		await page.route(/checkout\.stripe\.com/, async (route) => {
+			await route.abort();
+		});
+
+		await page.goto(`/${orgSlug}?start=pro`);
+		const dialog = page.getByRole("dialog", { name: "Start Pro" });
+		await dialog.waitFor({ state: "visible", timeout: 30_000 });
+		// A fresh account still holds its card-less trial, so paying now sits beside it as "Pay now".
+		const payNow = dialog.getByRole("button", { name: "Pay now", exact: true });
+		const pay = (await payNow.count()) > 0 ? payNow : dialog.getByRole("button", { name: "Continue to checkout" });
+		await pay.click();
+
+		// 1. The payer facts, asked once.
+		await dialog.getByRole("radio", { name: /^an organization/i }).check({ timeout: 30_000 });
+		await dialog.getByRole("button", { name: "Select a country" }).click();
+		await page.getByRole("combobox", { name: "Search country", exact: true }).fill("Germany");
+		await page.getByRole("option", { name: /Germany/ }).first().click();
+		await dialog.getByRole("textbox", { name: /authority to bind/i }).fill("Director");
+		await dialog.getByRole("radio", { name: "No", exact: true }).check();
+		await dialog.getByRole("button", { name: "Continue to checkout" }).click();
+
+		// 2. The billing address — reached with the facts just declared, not the payer form again.
+		const billingName = dialog.getByRole("textbox", { name: /Billing name/ });
+		await expect(billingName, "after the payer facts the modal did not move on to the address").toBeVisible({
+			timeout: 30_000,
+		});
+		await expect(dialog.getByRole("radio", { name: /^an organization/i })).toHaveCount(0);
+		await billingName.fill(E2E_BILLING_NAME);
+		await dialog.getByRole("textbox", { name: /Address line 1/ }).fill("Hauptstr. 1");
+		await dialog.getByRole("textbox", { name: /City/ }).fill("Berlin");
+		await dialog.getByRole("textbox", { name: /Postal code/ }).fill("10115");
+		await dialog.getByRole("button", { name: "Continue to checkout" }).click();
+
+		// 3. Checkout: a TEST-mode session the browser is sent to.
+		await expect
+			.poll(() => attempts.length, {
+				timeout: 45_000,
+				message: "the modal never sent the browser to Checkout — read the notice it shows",
+			})
+			.toBeGreaterThan(0);
+		expect(attempts[0]).toContain("cs_test_");
+	});
+
 	test("the /start CTA for an org already on a live trial mints no second Checkout", { tag: "@needs:stripe" }, async ({
 		team,
 	}) => {

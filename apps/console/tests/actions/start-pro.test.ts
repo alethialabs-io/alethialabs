@@ -15,6 +15,7 @@ import { NotOrgMemberError } from "@/lib/auth/errors";
 import { ForbiddenError } from "@/lib/authz/types";
 import { PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { PaidOrderRefusedError } from "@/lib/billing/paid-order";
+import { DirectCardCheckoutRefusedError } from "@/lib/billing/provider/direct-card";
 import { PurchaseRefusedError, VatNumberRefusedError } from "@/lib/billing/purchase-refusal";
 
 /** A billing row's payer facts, as the fake `getOrgBilling` answers them. */
@@ -86,6 +87,10 @@ vi.mock("@/app/server/actions/legal", () => ({
 	declarePayer: vi.fn(async () => ({ capacity: "organization", billingCountry: "DE" })),
 	payerConversionStatus: vi.fn(async () => ({ allowed: true })),
 }));
+vi.mock("@/lib/billing/provider/direct-card", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/billing/provider/direct-card")>();
+	return { ...actual, directCardCheckoutEnabled: vi.fn(() => true) };
+});
 vi.mock("@/lib/i18n/request-sentences", () => ({
 	localizeForRequest: async (m: string) => m,
 	requestLocale: async () => "en",
@@ -96,6 +101,7 @@ import { declarePayer } from "@/app/server/actions/legal";
 import { declareStartProPayer, readStartPro, startProFor } from "@/app/server/actions/start-pro";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import { displaySaleCurrency } from "@/lib/billing/currency";
+import { directCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
 
 const ORG_A = "00000000-0000-4000-8000-00000000000a";
 const ORG_B = "00000000-0000-4000-8000-00000000000b";
@@ -114,6 +120,15 @@ beforeEach(() => {
 });
 
 describe("readStartPro", () => {
+	it("names why card checkout cannot start while it is switched off here, and nothing while it is on", async () => {
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		expect((await readStartPro()).cardCheckoutRefusal).toBeNull();
+
+		vi.mocked(directCardCheckoutEnabled).mockReturnValueOnce(false);
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		expect((await readStartPro()).cardCheckoutRefusal).toEqual(expect.any(String));
+	});
+
 	it("prices in the charge's currency, not a guess from the address or the language", async () => {
 		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
 		h.billing = billingRow("organization", "DE");
@@ -195,6 +210,13 @@ describe("startProFor", () => {
 		});
 	});
 
+	it("returns the card-checkout refusal's sentence rather than a failure to retry", async () => {
+		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new DirectCardCheckoutRefusedError("card_checkout_disabled"));
+		const result = await startProFor({ orgId: ORG_A, via: "checkout" });
+		expect(result).toMatchObject({ ok: false, error: { kind: "conflict" } });
+		expect(result.ok ? null : "message" in result.error ? result.error.message : null).toEqual(expect.any(String));
+	});
+
 	it("returns a purchase refusal's own sentence", async () => {
 		vi.mocked(startProTrial).mockRejectedValueOnce(
 			new PurchaseRefusedError("Your account has already used its free Pro trial."),
@@ -224,7 +246,25 @@ describe("declareStartProPayer", () => {
 	});
 
 	it("declares on the named organization", async () => {
-		expect(await declareStartProPayer(facts, { orgId: ORG_A })).toEqual({ ok: true, data: { kind: "declared" } });
+		expect(await declareStartProPayer(facts, { orgId: ORG_A })).toMatchObject({ ok: true, data: { kind: "declared" } });
 		expect(declarePayer).toHaveBeenCalledWith(facts, { orgId: ORG_A });
+	});
+
+	it("answers with the price the declaration now decides: a French consumer pays in EUR, with VAT", async () => {
+		// Before the declaration the request's country (the US) priced it in dollars; the declared
+		// country now decides the currency, and the consumer capacity the VAT basis.
+		vi.mocked(displaySaleCurrency).mockResolvedValueOnce("eur");
+		vi.mocked(declarePayer).mockImplementationOnce(async () => {
+			h.billing = billingRow("consumer", "FR");
+			return { capacity: "consumer", billingCountry: "FR" };
+		});
+		const consumer = { capacity: "consumer" as const, billingCountry: "FR", authorityAttestation: null };
+
+		const result = await declareStartProPayer(consumer, { orgId: ORG_A });
+		expect(result).toMatchObject({
+			ok: true,
+			data: { kind: "declared", price: { currency: "eur", consumerPrice: true } },
+		});
+		expect(displaySaleCurrency).toHaveBeenCalledWith(expect.objectContaining({ billingCountry: "FR" }), "FR");
 	});
 });

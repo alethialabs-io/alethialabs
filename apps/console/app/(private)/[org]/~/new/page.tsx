@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getCollaborationAccess } from "@/app/server/actions/billing";
 import { CreateProjectForm } from "@/components/create-project/create-project-form";
@@ -12,7 +10,6 @@ import { CreateProjectFormSkeleton } from "@/components/create-project/create-pr
 import { type CreateSource, isCreateSource } from "@/components/create-project/create-project.wizard";
 import { isScanJobId } from "@/components/create-project/scan-job-id";
 import { isByoIacEnabled } from "@/lib/addons/byo-iac-flag";
-import { START_PRO_INTENT_COOKIE } from "@/lib/billing/start-pro-intent";
 import { isByoHelmEnabled } from "@/lib/addons/byo-flag";
 import { offeredClouds } from "@/lib/cloud-providers/availability";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
@@ -67,9 +64,6 @@ export default async function NewProjectPage({
 	}>;
 }) {
 	const { org } = await params;
-	// Someone chose Pro on an onboarding page from before the plan question moved: their first page is
-	// the "Start Pro" modal, which clears the note (lib/billing/start-pro-intent.ts).
-	if ((await cookies()).get(START_PRO_INTENT_COOKIE)?.value === org) redirect(`/${org}?start=pro`);
 	const sp = await searchParams;
 	const scanJobIds = linkedScans(sp.scan);
 	const collab = await getCollaborationAccess();

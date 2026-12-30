@@ -18,19 +18,19 @@
 // sheet resumes from wherever it is next opened — the `back` link is that place.
 
 import type { PaymentIntent } from "@stripe/stripe-js";
+import { safeNext } from "@/lib/auth/safe-next";
 
 /** The console route Stripe returns a redirected card confirmation to. */
 export const CHECKOUT_RETURN_PATH = "/checkout/return";
 
 /**
- * `raw` when it is a path on THIS origin, else `/`. A `next` that could leave the origin — a scheme,
- * a protocol-relative `//host`, a backslash a browser normalises to one — would make the return page
- * an open redirect anyone could link to.
+ * `raw` when it is a path on THIS origin, else `/`. The one same-origin rule every `next` in the
+ * console goes through (`safeNext`, lib/auth/safe-next.ts): no scheme, no `//host`, no backslash, and no
+ * control character — a browser strips tab, CR and LF before it parses, so `/\t/host` would read as
+ * `//host` — anything else would make a return an open redirect anyone could link to.
  */
 export function safeNextPath(raw: string | null | undefined): string {
-	if (!raw || !raw.startsWith("/")) return "/";
-	if (raw.startsWith("//") || raw.includes("\\")) return "/";
-	return raw;
+	return safeNext(raw) ?? "/";
 }
 
 /** The `return_url` for a card confirmation started on `nextPath` (path + query) at `origin`. */

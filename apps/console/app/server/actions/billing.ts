@@ -1943,7 +1943,7 @@ export async function startProTrial(opts?: {
 	// the org's row below; here, only that some billing is wired at all.
 	if (!isStripeConfigured() && !isBillingConfigured()) requireHostedBilling();
 	if (actor.orgId === actor.userId) {
-		throw new PurchaseRefusedError("Create an organization before starting a trial.");
+		throw new PurchaseRefusedError(sentence("createOrgBeforeTrial"));
 	}
 	// The rail the trial starts on: a LOCAL grant for an org whose billing routes to Paddle, a Stripe
 	// trial for every other org. It decides whose market the gate asks, so the trial is judged by the
@@ -1963,7 +1963,7 @@ export async function startProTrial(opts?: {
 		.where(eq(user.id, actor.userId))
 		.limit(1);
 	if (u?.proTrialConsumedAt) {
-		throw new PurchaseRefusedError("Your account has already used its free Pro trial.");
+		throw new PurchaseRefusedError(sentence("trialAlreadyUsed"));
 	}
 	// A live grant org's own row would make `accountHasLiveSubscription` below answer "already used its
 	// free Pro trial" to its owner, which is false for a grant that never trialled: the contract copy
@@ -1971,7 +1971,7 @@ export async function startProTrial(opts?: {
 	if (isLiveGrant(row)) throw new PurchaseRefusedError(CONTRACT_PLAN_REFUSAL);
 	// Robust to a never-stamped flag: refuse if the account already owns a live org.
 	if (await accountHasLiveSubscription(actor.userId)) {
-		throw new PurchaseRefusedError("Your account has already used its free Pro trial.");
+		throw new PurchaseRefusedError(sentence("trialAlreadyUsed"));
 	}
 	// The row predicate (ADR 0004 D5, D7), before any Stripe call: the one the two purchase flows run.
 	const rowRefusal = orgRowBlocksNewPlan(row);

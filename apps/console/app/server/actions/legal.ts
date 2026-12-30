@@ -9,6 +9,7 @@
 // resolved later, an unknown is stored as null rather than as a plausible-looking default, and
 // nothing is ever updated to erase what it previously said.
 
+import { sentence } from "@/i18n/sentences";
 import { VatNumberRefusedError } from "@/lib/billing/purchase-refusal";
 import { headers } from "next/headers";
 import { and, desc, eq } from "drizzle-orm";
@@ -410,10 +411,7 @@ export async function declarePayer(
 	if (vatId && parsed.vatIdStatus === "given" && EU_MEMBER_STATES.includes(parsed.billingCountry)) {
 		const vies = await checkVatNumber(parsed.billingCountry, vatId);
 		if (vies.status === "invalid") {
-			throw new VatNumberRefusedError(
-				"The EU VAT register (VIES) does not list that VAT number. Check it, or answer that the " +
-					"organization has no VAT number only if that is true.",
-			);
+			throw new VatNumberRefusedError(sentence("vatNumberNotListed"));
 		}
 	}
 
