@@ -93,7 +93,7 @@ resource "hcloud_network_subnet" "nodes" {
 # dependency cycle (the same approach the reference module uses).
 resource "hcloud_primary_ip" "control_plane_ipv4" {
   count       = var.control_plane_count
-  name        = "${local.cluster_name}-cp-${count.index + 1}-ipv4"
+  name        = "${local.control_plane_names[count.index]}-ipv4"
   location    = data.hcloud_location.selected.name
   type        = "ipv4"
   auto_delete = false
@@ -102,7 +102,7 @@ resource "hcloud_primary_ip" "control_plane_ipv4" {
 
 resource "hcloud_primary_ip" "worker_ipv4" {
   count       = var.worker_count
-  name        = "${local.cluster_name}-worker-${count.index + 1}-ipv4"
+  name        = "${local.worker_names[count.index]}-ipv4"
   location    = data.hcloud_location.selected.name
   type        = "ipv4"
   auto_delete = false

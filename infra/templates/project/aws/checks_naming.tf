@@ -28,12 +28,11 @@ locals {
   #   A name cannot end with a hyphen or contain two consecutive hyphens.
   #
   # That 40 is quoted. The other three names here are RBAC identifiers (UserId, UserGroupId), and
-  # AWS documents for those only "Length Constraints: Minimum length of 1" plus the pattern
-  # `[a-zA-Z][a-zA-Z0-9\-]*` — no maximum at all. The terraform provider validates neither
-  # (`internal/service/elasticache/user.go` carries no ValidateFunc on user_id). So 40 here is
-  # ADOPTED as the shared ElastiCache identifier budget, not quoted for those three: it is the only
-  # documented number on the surface, and a budget that is too tight costs readability above 40
-  # while a budget that is too loose costs a failed apply. Erring tight is the cheap direction.
+  # the API reference states the same limit for them: CreateUser's UserId and CreateUserGroup's
+  # UserGroupId "can be up to 40 characters long by default". The terraform provider validates
+  # neither (`internal/service/elasticache/user.go` carries no ValidateFunc on user_id), so an
+  # over-long one would plan and be refused by the API at apply; 40 is the shared budget for all
+  # four.
   aws_redis_name_max = 40
 
   # ── The four names ──

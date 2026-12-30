@@ -69,7 +69,31 @@ provider "imager" {}
 provider "helm" {}
 
 locals {
-  cluster_name = "${var.project_name}-${var.environment}"
+  # "<project>-<environment>": the cluster, its network and firewall, the `cluster` label every hcloud
+  # resource carries, and the stem of every server, IP and bucket name.
+  #
+  # A Hetzner label value is at most 63 characters, so a longer name could never be applied: every
+  # labelled resource would be refused. Such a name is cut to 55 characters, trailing separators
+  # dropped, and given "-" and the first 7 hex characters of the full name's sha256: at most 63,
+  # ending in a letter or digit as a label value must. A name that fits is used as it is, so no
+  # existing cluster is renamed.
+  cluster_name_full = "${var.project_name}-${var.environment}"
+  cluster_name      = length(local.cluster_name_full) <= 63 ? local.cluster_name_full : format("%s-%s", replace(substr(local.cluster_name_full, 0, 55), "/[-._]+$/", ""), substr(sha256(local.cluster_name_full), 0, 7))
+
+  # A server name is a hostname label: at most 63 characters. A name that fits is used as it is. A
+  # longer one keeps its suffix ("-cp-1", "-worker-2", "-<pool>-0") and replaces the cluster name in
+  # front of it with a cut of it plus "-" and 7 hex characters of its sha256. Only a name that could
+  # not be applied before takes the short form.
+  #
+  # Each server's primary IP is named "<server>-ipv4", so the IP names are unchanged wherever the
+  # server name is. Hetzner documents no length limit for a primary IP name, and a server name of
+  # 59 to 63 characters that fits keeps an IP name of 64 to 68, exactly as before; this template does
+  # not rely on a 63 there. A SHORTENED server name stops at 58 characters all the same, so that its
+  # IP name is at most 63: a margin taken only where no name existed before, should such a limit
+  # exist.
+  server_name_max       = 63
+  server_name_short_max = 58
+  cluster_name_digest   = substr(sha256(local.cluster_name), 0, 7)
 
   # Platform base labels stamped on every hcloud resource. `cluster` is the load-bearing base label:
   # the teardown sweep (scripts/e2e/hcloud-cleanup.sh) is scoped to `cluster=<name>`, and the hcloud

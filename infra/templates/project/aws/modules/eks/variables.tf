@@ -56,6 +56,20 @@ variable "allow_long_names" {
   type        = bool
   default     = true
   description = "True gives the cluster role and every node-group role an exact name. False makes those names prefixes with a generated suffix; keep false only for a cluster that was created that way, because switching replaces the roles."
+
+  # A role name prefix takes IAM's 64 characters less the 26 of the generated suffix: 38. The cluster
+  # role's prefix is "<cluster>-cluster-" and each node group role's "<group>-eks-node-group-". The
+  # AWS provider already refuses a longer prefix at plan; this says which name and why. It refuses
+  # nothing the provider accepts, so an existing cluster created with prefixes still plans.
+  validation {
+    condition = var.allow_long_names || alltrue([
+      for prefix in concat(
+        ["${var.eks_cluster_name}-cluster-", "${var.eks_cluster_name}-ng-eks-node-group-"],
+        [for g in values(var.extra_node_groups) : "${g.name}-eks-node-group-"],
+      ) : length(prefix) <= 38
+    ])
+    error_message = "allow_long_names is false, so the cluster role and the node group roles are named by prefix, and IAM allows a role name prefix of at most 38 characters. With the cluster name ${var.eks_cluster_name} the prefixes are ${jsonencode([for p in concat(["${var.eks_cluster_name}-cluster-", "${var.eks_cluster_name}-ng-eks-node-group-"], [for g in values(var.extra_node_groups) : "${g.name}-eks-node-group-"]) : p if length(p) > 38])}. Keep allow_long_names false only for a cluster created that way; a new cluster takes the default, true."
+  }
 }
 
 variable "cluster_endpoint_public_access_cidrs" {

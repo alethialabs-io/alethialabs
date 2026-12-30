@@ -13,9 +13,11 @@ resource "aws_kms_key" "rds" {
       error_message = "No short region code for ${var.aws_region}. Pass aws_region_code, or add the region to the table in modules/rds/locals.tf."
     }
 
+    # The derived identifier is shortened to fit (locals.tf), so this refuses only a caller's
+    # rds_cluster_name, which is never rewritten.
     precondition {
-      condition     = length(local.deployed_cluster_identifier) <= 63 && can(regex("^[a-z]", local.deployed_cluster_identifier))
-      error_message = "The cluster identifier ${local.deployed_cluster_identifier} must start with a letter and be at most 63 characters; it is ${length(local.deployed_cluster_identifier)}. Shorten the environment or project name, or set rds_cluster_name."
+      condition     = length(local.deployed_cluster_identifier) <= local.cluster_identifier_max && can(regex("^[a-z]", local.deployed_cluster_identifier))
+      error_message = "The cluster identifier ${local.deployed_cluster_identifier} must start with a letter and be at most ${local.cluster_identifier_max} characters; it is ${length(local.deployed_cluster_identifier)}. ${var.rds_monitoring_role_enabled ? "The Enhanced Monitoring role is named <identifier>-enhanced-monitoring, and IAM allows 64. " : ""}Choose a shorter rds_cluster_name."
     }
   }
 }

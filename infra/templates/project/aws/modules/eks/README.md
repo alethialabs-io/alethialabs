@@ -52,7 +52,13 @@ way: the cluster role and every node role then become name prefixes, and switchi
 
 `eks_cluster_name` may be at most 33 characters: the eks_workers node group name prefix
 `<cluster>-ng-` may carry 37, and the longest workload role, `aws-load-balancer-controller-<cluster>`,
-must fit IAM's 64. The module states both limits as plan-time errors.
+must fit IAM's 64. The module states both limits as plan-time errors. The root template never
+passes a longer name: it shortens `eks-<region>-<environment>-<project>` to 33 characters with a
+digest when it would not fit (`locals.tf`).
+
+With `allow_long_names` false, each role name is a prefix that IAM allows 38 characters, so
+`<cluster>-cluster-`, `<cluster>-ng-eks-node-group-` and every `<name>-eks-node-group-` must fit 38.
+The module refuses the plan when one does not, naming the prefixes.
 
 ## Cluster
 
