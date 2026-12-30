@@ -52,7 +52,7 @@ const saved = process.env.PLATFORM_PROVISION_SECRET;
 beforeEach(() => {
 	process.env.PLATFORM_PROVISION_SECRET = SECRET;
 	h.verifiedStaffEmail.mockResolvedValue("staff@alethialabs.io");
-	h.switchOffFeature.mockResolvedValue({ ok: true, grant: { id: GRANT }, ownersEmailed: 2 });
+	h.switchOffFeature.mockResolvedValue({ ok: true, grant: { id: GRANT }, ownersEmailed: 2, limits: ["Runner tokens stay valid"] });
 	h.revokeLedgerGrant.mockResolvedValue({ ok: true, grant: { id: GRANT }, ownersEmailed: 1 });
 	h.listOrgGrants.mockResolvedValue([{ id: GRANT }]);
 });
@@ -82,6 +82,8 @@ describe("POST /api/internal/platform/entitlements/switch-off", () => {
 		const { status, json } = await read(await switchOff(request("/api/internal/platform/entitlements/switch-off", VALID)));
 		expect(status).toBe(201);
 		expect(json.ownersEmailed).toBe(2);
+		// What the switch-off does not do is in the operator's answer, not only in a doc.
+		expect(json.limits).toEqual(["Runner tokens stay valid"]);
 		expect(h.switchOffFeature).toHaveBeenCalledTimes(1);
 		const [input, actor] = h.switchOffFeature.mock.calls[0];
 		expect(input).toMatchObject({ organizationId: ORG, featureKey: "alerting", incident: "abuse" });
@@ -124,6 +126,8 @@ describe("POST /api/internal/platform/entitlements/switch-off", () => {
 			["org_not_found", 404],
 			["already_off", 409],
 			["until_not_future", 400],
+			["until_required", 400],
+			["until_too_far", 400],
 		] as const) {
 			h.switchOffFeature.mockResolvedValueOnce({ ok: false, reason });
 			const res = await read(await switchOff(request("/api/internal/platform/entitlements/switch-off", VALID)));

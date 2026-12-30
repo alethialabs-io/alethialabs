@@ -65,6 +65,7 @@ function job(runner: JobRunner | null) {
 		execution_metadata: null,
 		approval: null,
 		can: { cancel: true, rerun: true, deploy: true, plan: true },
+		held_by_incident: false,
 	};
 }
 

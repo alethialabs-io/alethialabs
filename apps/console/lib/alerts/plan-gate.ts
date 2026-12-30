@@ -20,6 +20,9 @@
 //     considered and refused: it would drop a paying org's production pages during a blip, which today's
 //     code does not do, and it would email its owners "your plan no longer includes alerting", which is
 //     false. An error never raises or resolves "Alerts paused by the plan".
+//     The cost of that one fail-open case: a process that starts (a deploy, a restart) while the
+//     resolver is failing has no last answer, so it delivers, a switched-off org included, until its
+//     first good read. That is bounded by the outage itself.
 //   · The answer is cached per organization for a minute, so an incident's burst of events reads the
 //     plan once.
 //   · A change is pushed, not waited for: every write to the billing record or the entitlements ledger

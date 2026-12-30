@@ -185,6 +185,30 @@ function QueuedWait({ createdAt, org }: { createdAt: string | Date | null; org: 
 }
 
 /**
+ * A queued job held because Alethia paused the organization's own runners during an incident (a staff
+ * switch-off of bring-your-own runners; the job detail's `held_by_incident`). Said at once, not after
+ * the runner-wait threshold: no runner will take it until the pause is lifted, and the reader is told
+ * why and where to ask.
+ */
+function HeldByIncident({ org }: { org: string }) {
+	const t = useTranslations("jobs.log");
+	return (
+		<EmptyState
+			className="min-h-[40dvh] font-sans"
+			data-state="held-by-incident"
+			icon={<Clock />}
+			title={t("heldByIncidentTitle")}
+			description={t("heldByIncidentDescription")}
+			action={
+				<Button variant="outline" size="sm" nativeButton={false} render={<Link href={globalHref(org, "support")} />}>
+					{t("contactSupport")}
+				</Button>
+			}
+		/>
+	);
+}
+
+/**
  * A job a runner holds that has printed nothing yet: the region-sized `[·]` mark over what is
  * happening, with a mono line of facts the page already has — the job's short id and how long ago
  * it was queued. Never a percentage: nothing here knows how far along the run is.
@@ -244,13 +268,16 @@ function LogEmpty({
 	createdAt,
 	org,
 	jobId,
+	heldByIncident,
 }: {
 	status: string;
 	createdAt: string | Date | null;
 	org: string;
 	jobId: string | undefined;
+	heldByIncident: boolean;
 }) {
 	const t = useTranslations("jobs.log");
+	if (status === "QUEUED" && heldByIncident) return <HeldByIncident org={org} />;
 	if (status === "QUEUED") return <QueuedWait createdAt={createdAt} org={org} />;
 	if (status === "CLAIMED") {
 		return <LogWaiting title={t("claimedTitle")} description={t("claimedDescription")} jobId={jobId} createdAt={createdAt} />;
@@ -502,6 +529,8 @@ export interface JobLogProps {
 	onReconnect: () => void;
 	/** A line to go to (the verdict's "Go to line N"); `seq` makes asking twice for one line count. */
 	goTo?: { line: number; seq: number } | null;
+	/** The job is queued and held by a staff incident switch-off of the org's own runners. */
+	heldByIncident?: boolean;
 }
 
 /**
@@ -529,7 +558,18 @@ export interface JobLogProps {
  * slides with it; once they scroll away its first line is PINNED, so new output never pulls the
  * lines they are reading out from under them. Line numbers are the line's place in the whole log.
  */
-export function JobLog({ logs, status, active, createdAt, org, jobId, stream, onReconnect, goTo = null }: JobLogProps) {
+export function JobLog({
+	logs,
+	status,
+	active,
+	createdAt,
+	org,
+	jobId,
+	stream,
+	onReconnect,
+	goTo = null,
+	heldByIncident = false,
+}: JobLogProps) {
 	const t = useTranslations("jobs.log");
 	const hydrated = useHydrated();
 	const phaseLabel = usePhaseLabel();
@@ -799,7 +839,7 @@ export function JobLog({ logs, status, active, createdAt, org, jobId, stream, on
 					)}
 				>
 					{lines.length === 0 && detached === null ? (
-						<LogEmpty status={status} createdAt={createdAt} org={org} jobId={jobId} />
+						<LogEmpty status={status} createdAt={createdAt} org={org} jobId={jobId} heldByIncident={heldByIncident} />
 					) : detached !== null ? (
 						<div className="pb-10" data-slot="job-log-detached">
 							<div className="mb-2 flex items-center gap-3 px-2 font-sans text-ui-sm text-text-tertiary">

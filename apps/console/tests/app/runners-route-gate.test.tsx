@@ -17,8 +17,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
 	mode: "hosted" as "hosted" | "self-managed",
 	byoRunners: false,
+	switchedOff: false,
 	prefetched: [] as string[],
 }));
+vi.mock("@/lib/entitlements/ledger", () => ({ staffSwitchedOff: async () => h.switchedOff }));
 
 vi.mock("@/lib/authz/guard", () => ({ currentActor: async () => ({ userId: "u1", orgId: "o1" }) }));
 vi.mock("@/lib/authz/entitlements", () => ({ getEntitlements: () => ({ byoRunners: h.byoRunners }) }));
@@ -76,7 +78,7 @@ import { RunnersSkeleton } from "@/components/runners/runners-skeleton";
 
 /** Renders the route for a pristine link; also renders its async prefetching part, if any. */
 async function route(): Promise<ReactNode> {
-	const node = await RunnersRoute({ searchParams: Promise.resolve({}) });
+	const node = await RunnersRoute({ params: Promise.resolve({ org: "acme" }), searchParams: Promise.resolve({}) });
 	if (isValidElement<{ children?: ReactNode }>(node) && node.type === Suspense) {
 		const child = node.props.children;
 		// The prefetching part is an async server component: a plain function of its props.
@@ -87,6 +89,7 @@ async function route(): Promise<ReactNode> {
 
 beforeEach(() => {
 	h.prefetched = [];
+	h.switchedOff = false;
 });
 
 describe("the runners route's plan gate (F021)", () => {
@@ -96,6 +99,19 @@ describe("the runners route's plan gate (F021)", () => {
 		const node = await route();
 		expect(isValidElement(node) && node.type).toBe(FeatureUpsell);
 		expect(isValidElement<{ feature: string }>(node) && node.props.feature).toBe("byoRunners");
+		expect(h.prefetched).toEqual([]);
+	});
+
+	it("an org whose own runners staff paused in an incident is told so, never offered an upgrade, and nothing is prefetched", async () => {
+		h.switchedOff = true;
+		h.byoRunners = false;
+		for (const mode of ["hosted", "self-managed"] as const) {
+			h.mode = mode;
+			const node = await route();
+			expect(isValidElement(node) && node.type).not.toBe(FeatureUpsell);
+			expect(isValidElement(node) && typeof node.type === "function" && node.type.name).toBe("RunnersPausedByIncident");
+			expect(isValidElement<{ org: string }>(node) && node.props.org).toBe("acme");
+		}
 		expect(h.prefetched).toEqual([]);
 	});
 

@@ -216,4 +216,33 @@ describeIfDb("staff incident switch-off", () => {
 			reason: "not_found",
 		});
 	});
+
+	it("bounds a switch-off of the org's own runners, tells the owners teardown is paused and their cloud keeps billing, and states its limits", async () => {
+		const send = mailer(1);
+		const input = { organizationId: ORG, featureKey: "byoRunners" as const, incident: "security" as const, reason: REASON, ownerNotice: NOTICE };
+		expect(await switchOffFeature(input, STAFF, NOW, send)).toEqual({ ok: false, reason: "until_required" });
+		expect(await switchOffFeature({ ...input, until: "2027-01-23T12:00:00.000Z" }, STAFF, NOW, send)).toEqual({
+			ok: false,
+			reason: "until_too_far",
+		});
+		expect(send).not.toHaveBeenCalled();
+
+		const first = await switchOffFeature({ ...input, until: "2027-01-22T12:00:00.000Z" }, STAFF, NOW, send);
+		if (!first.ok) throw new Error(`refused: ${first.reason}`);
+		const text = JSON.stringify(send.mock.calls[0][1]);
+		expect(text).toContain("Deploys AND teardowns on your own runners are paused");
+		expect(text).toContain("your cloud provider keeps billing you");
+		expect(first.limits.join(" ")).toMatch(/Runner tokens stay valid/);
+
+		// Asking again for no longer changes nothing; asking for longer (within the bound, from a later
+		// moment) is a renewal and is recorded.
+		expect(await switchOffFeature({ ...input, until: "2027-01-20T12:00:00.000Z" }, STAFF, NOW, send)).toEqual({
+			ok: false,
+			reason: "already_off",
+		});
+		const later = new Date("2027-01-20T12:00:00.000Z");
+		const renewed = await switchOffFeature({ ...input, until: "2027-01-26T12:00:00.000Z" }, STAFF, later, send);
+		if (!renewed.ok) throw new Error(`refused: ${renewed.reason}`);
+		expect(renewed.grant.validUntil?.toISOString()).toBe("2027-01-26T12:00:00.000Z");
+	});
 });

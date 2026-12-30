@@ -13,7 +13,10 @@
 //     audit, access revocation) never; a feature with a reader outside the resolver not yet, because
 //     the switch-off would hide some screens and leave the feature working;
 //   - a blank reason, a blank owner notice, an end that is not in the future;
-//   - an organization that does not exist, and a feature already switched off for it;
+//   - an organization that does not exist, and a feature already switched off for it for at least as
+//     long as asked (a request reaching further is a renewal, and is recorded);
+//   - a switch-off of bring-your-own runners with no end, or one more than 7 days ahead
+//     (`END_REQUIRED`): it holds teardown too, so it must end by itself unless staff renew it;
 //   - revoking a grant that is not staff's.
 // The database refuses the same shapes again (lib/db/schema/entitlement-grant.ts), so a caller that
 // skipped this module still cannot record one.
@@ -83,13 +86,51 @@ export const revokeGrantInput = z.object({
 /** A validated revocation request. */
 export type RevokeGrantInput = z.infer<typeof revokeGrantInput>;
 
-/** Why a switch-off was refused. */
-export type SwitchOffRefusal = "org_not_found" | "already_off" | "until_not_future";
+/**
+ * Why a switch-off was refused. `until_required` / `until_too_far`: a switch-off of a feature with an
+ * {@link END_REQUIRED} bound needs an end within it (a new call renews it).
+ */
+export type SwitchOffRefusal = "org_not_found" | "already_off" | "until_not_future" | "until_required" | "until_too_far";
 
-/** What a switch-off did. */
+/**
+ * What a switch-off did. `limits` says, for the operator, what the switch-off does NOT do, so nobody
+ * reads it as more than it is.
+ */
 export type SwitchOffResult =
-	| { ok: true; grant: EntitlementGrant; ownersEmailed: number }
+	| { ok: true; grant: EntitlementGrant; ownersEmailed: number; limits: readonly string[] }
 	| { ok: false; reason: SwitchOffRefusal };
+
+/** One day, in milliseconds. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The features whose switch-off must end by itself, and the longest it may last before staff renew it
+ * with a new call. A switch-off of bring-your-own runners holds TEARDOWN too (a compromised runner must
+ * not act), so the customer cannot destroy what their cloud bills them for while it lasts: it can
+ * never be left open by being forgotten.
+ */
+export const END_REQUIRED: Partial<Record<LedgerSwitchKey, number>> = { byoRunners: 7 * DAY_MS };
+
+/**
+ * What the owners must be told, in plain words, about what a switch-off of each feature stops, beyond
+ * staff's own notice. Written per routed feature, so routing another one does not compile until it is.
+ */
+const CONSEQUENCE: Record<LedgerSwitchKey, string> = {
+	teams: "Team management is unavailable while it is off.",
+	alerting: "Alerts are not sent to your destinations while it is off; your rules and destinations are kept.",
+	byoRunners:
+		"Deploys AND teardowns on your own runners are paused until we lift this. Anything already deployed keeps running in your cloud account, and your cloud provider keeps billing you for it. Jobs that only your own runners can run stay queued and start when we lift the pause; jobs already running finish.",
+};
+
+/** What a switch-off of each feature does NOT do, for the operator's response. */
+const LIMITS: Record<LedgerSwitchKey, readonly string[]> = {
+	teams: [],
+	alerting: [],
+	byoRunners: [
+		"Runner tokens stay valid: the organization's runners stay authenticated and finish the jobs they already claimed. Drain or deregister a compromised runner separately.",
+		"Teardown on the organization's own runners is held too; the organization's cloud resources keep running and billing until the switch-off ends.",
+	],
+};
 
 /** Why a revocation was refused. `not_staff_grant`: a contract or experiment grant (see the header). */
 export type RevokeRefusal = "not_found" | "already_revoked" | "notice_required" | "not_staff_grant";
@@ -237,6 +278,11 @@ export async function switchOffFeature(
 		},
 		async () => {
 			if (until && until.getTime() <= now.getTime()) return { ok: false, reason: "until_not_future" };
+			const bound = END_REQUIRED[input.featureKey];
+			if (bound !== undefined) {
+				if (!until) return { ok: false, reason: "until_required" };
+				if (until.getTime() - now.getTime() > bound) return { ok: false, reason: "until_too_far" };
+			}
 			return getServiceDb().transaction(async (tx): Promise<Done> => {
 				const org = await orgSlug(tx, input.organizationId);
 				if (!org) return { ok: false, reason: "org_not_found" };
@@ -251,7 +297,13 @@ export async function switchOffFeature(
 							isNull(entitlementGrant.revokedAt),
 						),
 					);
-				if (live.some((g) => g.validUntil === null || g.validUntil.getTime() > now.getTime())) return { ok: false, reason: "already_off" };
+				// Already off for at least as long as asked: nothing to add. A request reaching further than
+				// every live switch-off is a RENEWAL and is recorded (an overlap is harmless: a switch-off is
+				// a switch-off, however many say so), which is how a bounded switch-off is extended.
+				const covers = (g: { validUntil: Date | null }) =>
+					g.validUntil === null ? true : until !== null && g.validUntil.getTime() >= until.getTime();
+				const inForce = live.filter((g) => g.validUntil === null || g.validUntil.getTime() > now.getTime());
+				if (inForce.some(covers)) return { ok: false, reason: "already_off" };
 				const catalog = await catalogOf(tx, input.organizationId);
 				const [grant] = await tx
 					.insert(entitlementGrant)
@@ -280,12 +332,12 @@ export async function switchOffFeature(
 	await forgetCachedAnswers(input.organizationId, input.featureKey);
 	const ownersEmailed = await tellOwners(mailer, actor, input.organizationId, done.grant.id, {
 		title: `${featureLabel(input.featureKey)} was switched off`,
-		summary: `We switched this feature off for your organization because of ${INCIDENT_WORDS[input.incident]}. ${input.ownerNotice}${
+		summary: `We switched this feature off for your organization because of ${INCIDENT_WORDS[input.incident]}. ${CONSEQUENCE[input.featureKey]} ${input.ownerNotice}${
 			until ? ` It switches back on by itself on ${until.toISOString().slice(0, 10)}.` : " It stays off until we switch it back on."
 		} Reply to this email if you have questions.`,
 		link: billingPath(done.slug, input.organizationId),
 	});
-	return { ok: true, grant: done.grant, ownersEmailed };
+	return { ok: true, grant: done.grant, ownersEmailed, limits: LIMITS[input.featureKey] };
 }
 
 /**

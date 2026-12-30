@@ -396,7 +396,8 @@ $$;
 --
 -- THE RULE (ruling of 2026-11-28: "runners finish the jobs already running but take no new ones beyond
 -- the limits"; "nothing is deleted"), decided here and only here, inside claim_next_job:
---   · A job that tears infrastructure down or only reads it (lapse_exempt_job_type) is ALWAYS claimable,
+--   · A job that tears infrastructure down or only reads it (lapse_exempt_job_type) is ALWAYS claimable
+--     (one exception, not a lapse rule: a staff incident switch-off of the org's own runners holds them),
 --     on the org's own runners and on the managed pool, whatever the plan cap. Teardown and state
 --     repair (lapse_teardown_job_type) never wait at all; the read-only ones are held only to their own
 --     cap (lapse_readonly_concurrency, 4 in flight across every runner, #8153), so a lapsed org cannot
@@ -415,6 +416,8 @@ $$;
 --   · Lapsed-org admission is serialized per org with claim_admission_lock, and re-decided while
 --     holding it, so concurrent claimers cannot together pass Hobby's concurrency.
 
+-- (Except under a staff incident switch-off of bring-your-own runners, which holds every job on the
+-- org's own runners, teardown included: see org_byo_switched_off.)
 -- The job types a lapsed org may always claim: teardown (DESTROY, DESTROY_RUNNER), break-glass state
 -- repair (STATE_SURGERY), and the jobs that only read or report on what exists (PLAN, DETECT_DRIFT,
 -- AUDIT, PROBE_CLUSTER, MINT_KUBECONFIG, and IAC_SCAN, whose result gates a PLAN or DESTROY). A list of
@@ -531,7 +534,7 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
 $$;
 
 -- What a runner of `p_operator` may do with a QUEUED job of `p_type` in `p_org_id`, under the rule above:
---   'admit'  — claim it (every org that is not lapsed, and teardown always);
+--   'admit'  — claim it (every org that is not lapsed, and teardown always, but for the switch-off below);
 --   'wait'   — leave it QUEUED: the lapsed org already runs Hobby's concurrency, or, for an exempt
 --              read-only job, lapse_readonly_concurrency of them;
 --   'refuse' — the org's own runner, past the wind-down: never claim it to run.
