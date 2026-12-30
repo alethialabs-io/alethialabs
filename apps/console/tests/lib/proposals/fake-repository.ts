@@ -29,14 +29,22 @@ export interface FakeProposalDb {
 	proposals: DesignProposal[];
 	loads: { ids: string[]; visible: unknown }[];
 	locks: string[];
-	/** Where each project says it runs, by project id (GIT-A2). */
-	projects?: Record<string, { cloud_identity_id: string | null; region: string }>;
+	/**
+	 * Where each project says it runs, by project id (GIT-A2), and who made it when (the landing
+	 * check); a project with no `user_id` was made by nobody the tests call as.
+	 */
+	projects?: Record<string, { cloud_identity_id: string | null; region: string; user_id?: string; created_at?: Date }>;
 	/** The project's environments, the default one flagged; absent when a test stages nothing. */
 	environments?: { id: string; projectId: string; isDefault: boolean }[];
 	/** The staged changes (`project_changes`); absent when a test stages nothing. */
 	staged?: FakeStagedRow[];
 	/** Member names by user id, for `memberNames`. */
 	names?: Record<string, string>;
+	/**
+	 * A race to replay: the next project-proposals read answers none (it ran before the other attach
+	 * committed), and the next attach meets the one-open-proposal index.
+	 */
+	race?: boolean;
 }
 
 /** Empties `db` in place, so a hoisted reference keeps pointing at the same object. */
@@ -48,6 +56,7 @@ export function resetProposalDb(db: FakeProposalDb): void {
 	db.projects = {};
 	db.environments = [];
 	db.staged = [];
+	db.race = false;
 }
 
 /** True when a staged row is the one `target` names. */
@@ -113,6 +122,12 @@ export function createFakeRepository(db: FakeProposalDb) {
 			return row;
 		},
 		attachProposalToProject: async (_tx: unknown, id: string, projectId: string) => {
+			if (db.race) {
+				db.race = false;
+				// As drizzle throws it: its own error, the driver's on `cause`.
+				const driver = Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" });
+				throw new Error("Failed query: update design_proposals", { cause: driver });
+			}
 			const at = db.proposals.findIndex((p) => p.id === id && p.project_id === null);
 			const current = db.proposals[at];
 			if (!current) return null;
@@ -121,6 +136,18 @@ export function createFakeRepository(db: FakeProposalDb) {
 			return next;
 		},
 		loadProjectPlacement: async (_tx: unknown, projectId: string) => db.projects?.[projectId] ?? null,
+		loadProjectLanding: async (_tx: unknown, projectId: string) => {
+			const project = db.projects?.[projectId];
+			if (!project) return null;
+			return {
+				user_id: project.user_id ?? "",
+				created_at: project.created_at ?? new Date(),
+				cloud_identity_id: project.cloud_identity_id,
+				region: project.region,
+			};
+		},
+		findProjectProposals: async (_tx: unknown, projectId: string) =>
+			db.race ? [] : db.proposals.filter((p) => p.project_id === projectId),
 		stagingEnvironment: async (_tx: unknown, projectId: string, environmentId: string | null) =>
 			(db.environments ?? []).find(
 				(e) => e.projectId === projectId && (environmentId === null ? e.isDefault : e.id === environmentId),
