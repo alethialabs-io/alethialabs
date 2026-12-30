@@ -29,6 +29,29 @@ each change is also written to OpenFGA as relationship tuples, which the OpenFGA
 - **The engines agree.** For any actor, action and resource, both return the same decision, with the
   same allow and deny precedence and inheritance as in [Grants and scopes](/guides/access/grants-and-scopes).
 
+## When a write to OpenFGA fails
+
+Postgres records every change that OpenFGA must follow in the same transaction as the change itself:
+a revoked grant, a permission taken out of a role, a deleted role, and a new deny. Alethia then
+updates OpenFGA. A revoke, a role change that removes permissions and a new deny wait for that update.
+If it fails, the console and the CLI say the change is still being applied. Alethia retries it, first after
+a minute and then less often, until it succeeds, including after a restart. A change that has not been applied after 15
+minutes raises an alert for the organization.
+
+### Remove leftover tuples
+
+Tuples that no grant produces any more can stay in OpenFGA from before these retries existed. To find
+and remove them, set `ALETHIA_TUPLE_ORPHAN_SWEEP`:
+
+| Value | What happens once a day |
+| --- | --- |
+| unset or `off` | Nothing. This is the default. |
+| `count` | Alethia counts the leftover tuples and logs the number. Nothing is deleted. |
+| `delete` | Alethia counts first, then deletes at most `ALETHIA_TUPLE_ORPHAN_SWEEP_CAP` tuples (default 200). The rest wait for the next day. |
+
+Start with `count`, and check the logged number before you switch to `delete`. Before it deletes a
+tuple, Alethia reads the grants again, so a grant added after the count keeps its tuples.
+
 To turn it on, an operator runs the OpenFGA server, creates a store, and sets `OPENFGA_API_URL` and
 `OPENFGA_STORE_ID`. On boot, Alethia writes the generated model and fills OpenFGA with tuples from the
 existing grants. See [Enterprise setup](/self-host/enterprise-setup).
