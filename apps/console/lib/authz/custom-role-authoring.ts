@@ -33,7 +33,7 @@ import type {
 import { ActionRefusal } from "@/lib/actions/result";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { recordActivity } from "@/lib/authz/activity";
-import { accessWriteDirection, assertAccessWriteEntitled } from "@/lib/authz/access-write";
+import { type AccessWrite, accessWriteDirection, assertAccessWriteEntitled } from "@/lib/authz/access-write";
 import { actorHoldsAllKeys } from "@/lib/authz/ceiling";
 import { deleteCustomRole, readCustomRole, removeCustomRolePermissions } from "@/lib/authz/custom-role-store";
 import { PERMISSIONS } from "@/lib/authz/registry";
@@ -66,11 +66,11 @@ export interface CustomRoleFields {
 const ROLE_NOT_FOUND = "Role not found.";
 
 /**
- * The port for `actor`'s widening writes, once the org holds the `customRoles` entitlement. With no
+ * The port for `actor`'s widening `write`, once the org holds the `customRoles` entitlement. With no
  * ee/ loaded there is no port, and the answer is the same `entitlement` refusal as an unentitled org.
  */
-function portFor(actor: Actor): CustomRolesPort {
-	assertAccessWriteEntitled(actor, { kind: "role.create" }, CUSTOM_ROLES_UPSELL);
+function portFor(actor: Actor, write: AccessWrite): CustomRolesPort {
+	assertAccessWriteEntitled(actor, write, CUSTOM_ROLES_UPSELL);
 	const port = getCustomRolesPort();
 	if (!port) throw new ActionRefusal("entitlement", CUSTOM_ROLES_UPSELL, "customRoles");
 	return port;
@@ -118,7 +118,7 @@ function unwrap<T>(result: PortResult<T>): T {
 
 /** Creates a custom role in `actor`'s org, through the entitlement, the ceiling and the port. */
 export async function authorCustomRole(actor: Actor, fields: CustomRoleFields): Promise<StoredCustomRole> {
-	const port = portFor(actor);
+	const port = portFor(actor, { kind: "role.create" });
 	await enforceCeiling(actor, fields.permissionKeys, AUTHOR_CEILING_REASON);
 	const created = unwrap(
 		await port.create(
@@ -158,19 +158,19 @@ export async function rewriteCustomRole(
 	const stored = await readCustomRole(actor.orgId, roleId);
 	if (!stored) throw new ActionRefusal("not-found", ROLE_NOT_FOUND);
 	const keys = sanitize(fields.permissionKeys);
-	const direction = accessWriteDirection({
+	const write: AccessWrite = {
 		kind: "role.update",
 		stored,
 		next: { name: fields.name, description: fields.description, permissionKeys: keys },
-	});
+	};
 	let updated: StoredCustomRole;
-	if (direction === "narrow") {
+	if (accessWriteDirection(write) === "narrow") {
 		// The ceiling still holds: a role keeps no key its editor could not have given it.
 		await enforceCeiling(actor, keys, EDITOR_CEILING_REASON);
 		await removeCustomRolePermissions(actor.orgId, roleId, keys);
 		updated = { id: roleId, name: stored.name, description: stored.description, permissionKeys: keys };
 	} else {
-		const port = portFor(actor);
+		const port = portFor(actor, write);
 		// A role is a MUTABLE bundle, so the ceiling applies to a rewrite exactly as to authoring.
 		// Checked in core before the port is called; the port checks it again, then answers not-found
 		// for anything but one of this org's roles that is not built in.
