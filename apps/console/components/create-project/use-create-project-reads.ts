@@ -29,9 +29,9 @@ export function useLinkedGitProviders() {
  * one, so a row a `?scan=` link handed the screen can be named and scanned again.
  */
 export type RepoScan =
-	| { status: "SCANNING"; jobStatus: string | null; repoUrl?: string; ref?: string }
-	| { status: "SCANNED" }
-	| { status: "FAILED"; jobStatus: string; repoUrl?: string; ref?: string }
+	| { status: "SCANNING"; jobStatus: string | null; repoUrl?: string; ref?: string; startedAt?: string }
+	| { status: "SCANNED"; seconds?: number; found?: number; services?: string[] }
+	| { status: "FAILED"; jobStatus: string; repoUrl?: string; ref?: string; reason?: string }
 	| { status: "NOT_FOUND" }
 	| { status: "ERROR" };
 
@@ -42,19 +42,36 @@ export type RepoScan =
 const TERMINAL_WITHOUT_DIGEST = new Set(["SUCCESS", "FAILED", "CANCELLED"]);
 
 /** A status answer still waiting on a digest, with the repository its job names when it names one. */
-type PendingAnswer = { status: "PENDING"; jobStatus: string; repoUrl?: string | null; ref?: string | null };
+type PendingAnswer = {
+	status: "PENDING";
+	jobStatus: string;
+	repoUrl?: string | null;
+	ref?: string | null;
+	startedAt?: string | null;
+	reason?: string | null;
+};
 
-/** One status answer as a {@link RepoScan}. */
-function repoScanOf(answer: { status: "NOT_FOUND" } | PendingAnswer | { status: "SCANNED" }): RepoScan {
+/** A finished scan's answer: how long it took, what it found and a monorepo's services. */
+type ScannedAnswer = { status: "SCANNED"; seconds?: number | null; found?: number; services?: string[] };
+
+/** One status answer as a {@link RepoScan}; a field the answer leaves out stays out. */
+function repoScanOf(answer: { status: "NOT_FOUND" } | PendingAnswer | ScannedAnswer): RepoScan {
 	if (answer.status === "NOT_FOUND") return { status: "NOT_FOUND" };
-	if (answer.status === "SCANNED") return { status: "SCANNED" };
+	if (answer.status === "SCANNED") {
+		return {
+			status: "SCANNED",
+			...(typeof answer.seconds === "number" ? { seconds: answer.seconds } : {}),
+			...(typeof answer.found === "number" ? { found: answer.found } : {}),
+			...(answer.services && answer.services.length > 0 ? { services: answer.services } : {}),
+		};
+	}
 	const repo = {
 		...(answer.repoUrl ? { repoUrl: answer.repoUrl } : {}),
 		...(answer.ref ? { ref: answer.ref } : {}),
 	};
 	return TERMINAL_WITHOUT_DIGEST.has(answer.jobStatus)
-		? { status: "FAILED", jobStatus: answer.jobStatus, ...repo }
-		: { status: "SCANNING", jobStatus: answer.jobStatus, ...repo };
+		? { status: "FAILED", jobStatus: answer.jobStatus, ...repo, ...(answer.reason ? { reason: answer.reason } : {}) }
+		: { status: "SCANNING", jobStatus: answer.jobStatus, ...repo, ...(answer.startedAt ? { startedAt: answer.startedAt } : {}) };
 }
 
 /**

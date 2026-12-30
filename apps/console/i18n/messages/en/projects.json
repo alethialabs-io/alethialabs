@@ -181,7 +181,8 @@
 				"scanning": "Scanning",
 				"scanned": "Scanned",
 				"failed": "Failed",
-				"unknown": "Unknown"
+				"unknown": "Unknown",
+				"nothing": "Nothing found"
 			},
 			"detail": {
 				"scanning": "Usually under a minute.",
@@ -189,7 +190,13 @@
 				"failed": "The scan did not finish ({status}).",
 				"notFound": "That scan was not found. Remove it and add the repository again.",
 				"error": "We could not check on this scan.",
-				"noResult": "The scan ended without a result."
+				"noResult": "The scan ended without a result.",
+				"running": "{elapsed} so far · usually under a minute. You can create now: the proposal lands on Architecture when it finishes.",
+				"slow": "{elapsed} so far, longer than usual. You can leave this page: the scan keeps running in <jobs>Jobs</jobs>, and Create works now.",
+				"stopped": "The scan stopped: {reason}. Check the repository can be read, then scan again.",
+				"nothing": "No Dockerfile, compose file, Helm chart, manifest or OpenTofu module. Create a blank project from it, or import another repository.",
+				"scannedIn": "Scanned in {elapsed}.",
+				"monorepo": "A monorepo: {count} services found, under {paths}."
 			},
 			"picker": {
 				"provider": {

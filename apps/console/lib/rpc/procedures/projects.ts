@@ -64,8 +64,30 @@ import {
  */
 export type ScanStatus =
 	| { status: "NOT_FOUND" }
-	| { status: "PENDING"; jobStatus: string; repoUrl: string | null; ref: string | null }
-	| { status: "SCANNED" };
+	| {
+			status: "PENDING";
+			jobStatus: string;
+			repoUrl: string | null;
+			ref: string | null;
+			/** When the scan started (else was queued), ISO 8601: the row's elapsed time counts from it. */
+			startedAt: string | null;
+			/** Why a failed scan stopped, in the runner's words, cut to {@link SCAN_REASON_MAX} characters. */
+			reason: string | null;
+	  }
+	| {
+			status: "SCANNED";
+			/** How long the scan took, in whole seconds; null when the job did not record both ends. */
+			seconds: number | null;
+			/** The deployable things it found: Dockerfiles, compose files, Kubernetes manifests and services. */
+			found: number;
+			/** The services of a monorepo, by path, when it found two or more (at most {@link SCAN_SERVICES_MAX}). */
+			services: string[];
+	  };
+
+/** The longest failure reason a row shows. */
+const SCAN_REASON_MAX = 200;
+/** The most service paths a row names. */
+const SCAN_SERVICES_MAX = 10;
 
 /** {@link readScanProposal}'s answer — the scan lifecycle the Configure screen renders. */
 export type ScanProposalResult = LegacyScanProposalResult;
@@ -96,6 +118,25 @@ export async function readScanStatus(jobId: string): Promise<ScanStatus> {
 				// opened knows only the job, and a failed one needs the URL to be scanned again.
 				repoUrl: sql<string | null>`${jobs.config_snapshot} ->> 'repo_url'`,
 				ref: sql<string | null>`${jobs.config_snapshot} ->> 'ref'`,
+				startedAt: sql<string | null>`to_char(coalesce(${jobs.started_at}, ${jobs.created_at}) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
+				seconds: sql<number | null>`floor(extract(epoch from (${jobs.completed_at} - coalesce(${jobs.started_at}, ${jobs.created_at}))))::int`,
+				reason: sql<string | null>`left(${jobs.error_message}, ${SCAN_REASON_MAX})`,
+				// A count and the service paths, worked out in SQL: the digest itself never leaves the
+				// database on a read the jobs topic repeats.
+				found: sql<number>`(
+					coalesce(jsonb_array_length(${jobs.execution_metadata} -> 'repo_digest' -> 'dockerfiles'), 0) +
+					coalesce(jsonb_array_length(${jobs.execution_metadata} -> 'repo_digest' -> 'compose'), 0) +
+					coalesce(jsonb_array_length(${jobs.execution_metadata} -> 'repo_digest' -> 'k8s_manifests'), 0) +
+					coalesce(jsonb_array_length(${jobs.execution_metadata} -> 'repo_digest' -> 'services'), 0)
+				)::int`,
+				services: sql<string[] | null>`(
+					select array_agg(s ->> 'path') from (
+						select s from jsonb_array_elements(
+							case when jsonb_typeof(${jobs.execution_metadata} -> 'repo_digest' -> 'services') = 'array'
+							then ${jobs.execution_metadata} -> 'repo_digest' -> 'services' else '[]'::jsonb end
+						) as s limit ${SCAN_SERVICES_MAX}
+					) as listed
+				)`,
 			})
 			.from(jobs)
 			.where(where)
@@ -103,9 +144,23 @@ export async function readScanStatus(jobId: string): Promise<ScanStatus> {
 		return j ?? null;
 	});
 	if (!job) return { status: "NOT_FOUND" };
-	return job.scanned
-		? { status: "SCANNED" }
-		: { status: "PENDING", jobStatus: job.status, repoUrl: job.repoUrl ?? null, ref: job.ref ?? null };
+	if (job.scanned) {
+		const services = (job.services ?? []).filter((path) => typeof path === "string" && path !== "");
+		return {
+			status: "SCANNED",
+			seconds: job.seconds ?? null,
+			found: job.found ?? 0,
+			services: services.length >= 2 ? services : [],
+		};
+	}
+	return {
+		status: "PENDING",
+		jobStatus: job.status,
+		repoUrl: job.repoUrl ?? null,
+		ref: job.ref ?? null,
+		startedAt: job.startedAt ?? null,
+		reason: job.reason ?? null,
+	};
 }
 
 /**

@@ -4,7 +4,10 @@
 
 import { useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { formatDuration } from "@repo/format";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 
 import { startRepoScan } from "@/app/server/actions/scanner";
 import type { ActionResult, FieldErrors } from "@/lib/actions/result";
@@ -64,14 +67,26 @@ interface RescanVariables {
 	readonly repo: ImportedRepo;
 }
 
-/** The badge and the sentence for one row's scan. */
+/** A scan running longer than this is slow, and its row says the person can leave. */
+export const SLOW_SCAN_MS = 120_000;
+
+/** Whether a finished scan found nothing deployable: a row that says so, not "Scanned". */
+function foundNothing(scan: RepoScan): boolean {
+	return scan.status === "SCANNED" && scan.found === 0;
+}
+
+/** The badge for one row's scan. */
 function RowState({ scan }: { scan: RepoScan }) {
 	const t = useTranslations("projects.create.repos.badge");
 	switch (scan.status) {
 		case "SCANNING":
 			return <StatusBadge status={t("scanning")} tier="pending" />;
 		case "SCANNED":
-			return <StatusBadge status={t("scanned")} tier="active" />;
+			return foundNothing(scan) ? (
+				<StatusBadge status={t("nothing")} tier="idle" />
+			) : (
+				<StatusBadge status={t("scanned")} tier="active" />
+			);
 		case "FAILED":
 		case "NOT_FOUND":
 			return <StatusBadge status={t("failed")} tier="failed" />;
@@ -82,14 +97,47 @@ function RowState({ scan }: { scan: RepoScan }) {
 
 type ReposT = ReturnType<typeof useTranslations<"projects.create.repos">>;
 
+/** The ms a running scan has run at `now`, or null when its start is not known. */
+export function scanElapsedMs(scan: RepoScan, now: number): number | null {
+	if (scan.status !== "SCANNING" || !scan.startedAt) return null;
+	const started = Date.parse(scan.startedAt);
+	return Number.isFinite(started) ? Math.max(0, now - started) : null;
+}
+
+/** "under services/api, services/web and services/worker": the paths, joined the way the locale lists them. */
+function listPaths(paths: readonly string[], locale: string): string {
+	return new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(paths);
+}
+
 /** The line under a row's name: what its scan is doing, in a sentence. */
-function rowDetail(t: ReposT, scan: RepoScan): string {
+function RowDetail({ scan, now, orgSlug }: { scan: RepoScan; now: number; orgSlug: string }) {
+	const t: ReposT = useTranslations("projects.create.repos");
+	const locale = useFormatLocale();
 	switch (scan.status) {
-		case "SCANNING":
-			return t("detail.scanning");
+		case "SCANNING": {
+			const elapsed = scanElapsedMs(scan, now);
+			if (elapsed === null) return t("detail.scanning");
+			const words = formatDuration(elapsed, locale);
+			if (elapsed < SLOW_SCAN_MS) return t("detail.running", { elapsed: words });
+			return t.rich("detail.slow", {
+				elapsed: words,
+				jobs: (chunks) => (
+					<Link href={`/${orgSlug}/~/jobs`} className="text-foreground underline underline-offset-2">
+						{chunks}
+					</Link>
+				),
+			});
+		}
 		case "SCANNED":
-			return t("detail.scanned");
+			if (foundNothing(scan)) return t("detail.nothing");
+			if (scan.services && scan.services.length >= 2) {
+				return t("detail.monorepo", { count: scan.services.length, paths: listPaths(scan.services, locale) });
+			}
+			return typeof scan.seconds === "number"
+				? t("detail.scannedIn", { elapsed: formatDuration(scan.seconds * 1000, locale) })
+				: t("detail.scanned");
 		case "FAILED":
+			if (scan.reason) return t("detail.stopped", { reason: scan.reason.replace(/[.\s]+$/, "") });
 			// A job that SUCCEEDED but left no result is a failed scan too; "did not finish (success)"
 			// would contradict itself.
 			return scan.jobStatus === "SUCCESS"
@@ -100,6 +148,17 @@ function rowDetail(t: ReposT, scan: RepoScan): string {
 		case "ERROR":
 			return t("detail.error");
 	}
+}
+
+/** The time now, ticking once a second while `active`: a running row's elapsed time follows it. */
+function useSecondTick(active: boolean): number {
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		if (!active) return;
+		const timer = setInterval(() => setNow(Date.now()), 1000);
+		return () => clearInterval(timer);
+	}, [active]);
+	return now;
 }
 
 /** One component of the merged proposal, in words: `Database · main`, or the bare kind. */
@@ -138,6 +197,8 @@ interface RepoListProps {
 	scanAllowance: ScanAllowance | null;
 	/** Switches the start to a template (offered when no scans are left). */
 	onUseTemplate: () => void;
+	/** The organization's address, for the link to its jobs. */
+	orgSlug: string;
 }
 
 /**
@@ -164,9 +225,11 @@ export function RepoList({
 	pending,
 	scanAllowance,
 	onUseTemplate,
+	orgSlug,
 }: RepoListProps) {
 	const t = useTranslations("projects.create.repos");
 	const linked = useLinkedGitProviders();
+	const now = useSecondTick(repos.some((r) => scans.get(r.scanJobId)?.status === "SCANNING"));
 	const [picked, setPicked] = useState<string | undefined>(undefined);
 	const [refusal, setRefusal] = useState<string | null>(null);
 	// Scans started from this page since it read the allowance: the count goes down as they start.
@@ -263,7 +326,7 @@ export function RepoList({
 									role={failed || scan.status === "NOT_FOUND" ? "alert" : undefined}
 									className="min-w-0 basis-full text-ui-xs text-muted-foreground sm:flex-1 sm:basis-auto"
 								>
-									{rowDetail(t, scan)}
+									<RowDetail scan={scan} now={now} orgSlug={orgSlug} />
 								</span>
 								<span className="ml-auto flex items-center gap-1">
 									{failed && repoUrl ? (
