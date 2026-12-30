@@ -48,11 +48,6 @@
 	"orgNotSetUp": "Your organization could not be set up. Reload the page to try again.",
 	"ownerOnlyFinish": "Only the organization's owner can finish its setup.",
 	"acceptTermsToContinue": "Accept the Terms to continue.",
-	"selectBillingCountry": "Select the country this organization is billed in.",
-	"roleRequiredDetail": "Say what your role is — a purchase for a company needs someone who can act for it.",
-	"roleRequired": "Say what your role is.",
-	"enterVatNumber": "Enter the organization's VAT number.",
-	"selectUsState": "Select the US state this organization is billed in.",
 	"eligibilityTermsNotAccepted": "Accept the current Terms of Service before subscribing.",
 	"eligibilityCapacityNotDeclared": "Tell us whether you are buying as an individual or on behalf of an organization — the two carry different rights, so we cannot guess.",
 	"addBillingAddress": "Add a billing address before subscribing.",
@@ -189,5 +184,10 @@
 	"exceptionNoEnd": "This exception has no end to renew from.",
 	"renewalNotFound": "Renewal not found.",
 	"renewalNotWaiting": "This renewal is no longer waiting.",
-	"renewalRaced": "Someone renewed this exception at the same time. Open it again to see theirs."
+	"renewalRaced": "Someone renewed this exception at the same time. Open it again to see theirs.",
+	"startProNotMember": "You're not a member of that organization.",
+	"startProWrongOrg": "Open the organization you chose, then start Pro again.",
+	"trialAlreadyUsed": "Your account has already used its free Pro trial.",
+	"createOrgBeforeTrial": "Create an organization before starting a trial.",
+	"vatNumberNotListed": "The EU VAT register (VIES) does not list that VAT number. Check it, or answer that the organization has no VAT number only if that is true."
 }

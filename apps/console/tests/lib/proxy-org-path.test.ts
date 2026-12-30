@@ -48,7 +48,7 @@ describe("the proxy publishes the request path", () => {
 		await expect(published(proxy(at("/login")))).resolves.toBe("/login");
 	});
 
-	// THE TWO BRANCHES THAT PUBLISH NOTHING, pinned so they stay the only two. Both RETURN a
+	// THE THREE BRANCHES THAT PUBLISH NOTHING, pinned so they stay the only three. Both RETURN a
 	// redirect, so no app code runs on them and no reader is left resolving a tenant from a
 	// session — the header's absence there costs nothing. A third early return added above the
 	// publication would be a silent regression, and it would land here as a change to this list.
@@ -58,6 +58,11 @@ describe("the proxy publishes the request path", () => {
 
 	it("...and the /auth/signin → /login back-compat redirect", async () => {
 		await expect(published(proxy(at("/auth/signin")))).resolves.toBeNull();
+	});
+
+	it("...and the one-time hop from a new organization's first page to the Start Pro modal", async () => {
+		const res = proxy(at("/acme/~/new", { cookie: "better-auth.session_token=s; alethia_start_pro=acme" }));
+		await expect(published(res)).resolves.toBeNull();
 	});
 
 	// THE ANTI-FORGERY PROPERTY. `currentActor()` trusts this header completely, so a client that

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { getTranslations } from "next-intl/server";
+import { Suspense } from "react";
+import { CheckoutOutcomeNotice } from "@/components/billing/checkout-outcome-notice";
 import { WithdrawalSection } from "@/components/billing/withdrawal-section";
 import { BillingPanel } from "@/components/settings/billing/billing-panel";
 import { RECENT_INVOICES_INPUT } from "@/components/settings/billing/invoices-filters";
@@ -78,6 +80,10 @@ export default async function BillingPage() {
 
 	return (
 		<StreamedHydrationBoundary state={dehydrateStreamed(queryClient)}>
+			{/* `useSearchParams` needs a boundary; the notice draws nothing until it knows. */}
+			<Suspense fallback={null}>
+				<CheckoutOutcomeNotice />
+			</Suspense>
 			<BillingPanel />
 			{showWithdrawal ? <WithdrawalSection /> : null}
 		</StreamedHydrationBoundary>

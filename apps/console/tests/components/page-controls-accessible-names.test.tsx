@@ -176,9 +176,8 @@ const SWEPT: Record<string, string> = {
 	"components/settings/access/combobox.tsx": "this file",
 	"components/design-project/canvas/inspector/config-fields.tsx": "this file",
 	"components/shell/switcher-trigger.tsx": "shell-chrome-accessible-names.test.tsx",
-	// The US state pickers of the payer declaration and onboarding (#7324).
+	// The US state picker of the payer declaration (#7324). Onboarding's copy left with the payer facts.
 	"components/billing/payer-declaration-form.tsx": "tests/billing/payer-declaration-form.test.tsx",
-	"components/auth/onboarding-form.tsx": "tests/components/onboarding-form-refusal.test.tsx",
 	// The staff test-organization switcher (#7985).
 	"components/test-org/test-org-toolbar.tsx": "tests/components/test-org/test-org-toolbar.test.tsx",
 	// The Talk to sales sheet's company size (#8255): found by its name, "Company size".
