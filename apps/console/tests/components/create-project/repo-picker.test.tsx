@@ -178,9 +178,14 @@ describe("RepoPicker — a URL", () => {
 });
 
 describe("pickerProviders and matchRepositories", () => {
-	it("offers GitHub through its app, and GitLab or Bitbucket only when linked", () => {
+	it("offers GitHub through its app, and GitLab or Bitbucket only when offered and linked", () => {
 		expect(pickerProviders({ github: true, gitlab: true, bitbucket: true }, ["gitlab"])).toEqual(["github", "gitlab"]);
-		expect(pickerProviders({ github: false, gitlab: true, bitbucket: true }, ["github"])).toEqual([]);
+		expect(pickerProviders({ github: false, gitlab: false, bitbucket: true }, ["gitlab"])).toEqual([]);
+	});
+
+	it("offers GitHub on an instance without GitHub sign-in once the org has a live installation", () => {
+		expect(pickerProviders({ github: false, gitlab: false, bitbucket: false }, ["github"])).toEqual(["github"]);
+		expect(pickerProviders({ github: false, gitlab: false, bitbucket: false }, [])).toEqual([]);
 	});
 
 	it("matches the owner and the name, case-insensitively", () => {
