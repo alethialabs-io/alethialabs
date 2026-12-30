@@ -63,9 +63,9 @@ export async function signUpWithOtp(page: Page): Promise<{ email: string; orgSlu
 	const code = await waitForOtp(cursor, { email });
 	await page.locator("input[data-input-otp]").first().fill(code);
 
-	// New accounts land on /onboarding (gated on onboardingCompletedAt). Hobby (community) is the
-	// default-selected plan; name the org, tick the inline terms box and create it → the app drops
-	// us on the new-project screen, /{slug}/~/new (WIZ-W6).
+	// New accounts land on /onboarding (gated on onboardingCompletedAt): one card, the org's name
+	// prefilled, its address and the terms box (first-run redraw 2026-12-29). Every org starts on
+	// Hobby. Name it, tick the box and Continue → the new-project screen, /{slug}/~/new (WIZ-W6).
 	// A unique org name → unique slug, so repeat runs against a shared DB (and a setup + hero run
 	// in one invocation) never collide on the globally-unique org slug.
 	const orgName = `E2E ${email.split("@")[0]}`;
@@ -81,7 +81,7 @@ export async function signUpWithOtp(page: Page): Promise<{ email: string; orgSlu
 	const terms = page.getByRole("checkbox", { name: new RegExp(ACCEPTANCE_LABELS.checkboxPrefix, "i") });
 	await expect(terms).not.toBeChecked();
 	await terms.click();
-	await page.getByRole("button", { name: /create organization/i }).click();
+	await page.getByRole("button", { name: /^continue$/i }).click();
 
 	// Onboarding hands off to /{slug}/~/new. The first segment must NOT be one of the public routes:
 	// `/accept-terms` and `/dashboard` were learned the hard way, when a matcher that only excluded

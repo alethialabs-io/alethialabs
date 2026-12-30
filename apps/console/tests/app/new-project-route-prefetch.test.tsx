@@ -42,6 +42,8 @@ vi.mock("@/lib/connectors/cloud-connect-setup", () => ({
 	getCloudConnectSetup: async () => ({ integrations: [], canManage: true, extraSetup: {} }),
 }));
 vi.mock("@/lib/connectors/git-providers", () => ({ gitProviderAvailability: () => ({}) }));
+// No "chose Pro on an old onboarding page" note: the route renders its form.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 import NewProjectPage from "@/app/(private)/[org]/~/new/page";
 
