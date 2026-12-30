@@ -15,13 +15,13 @@ vi.mock("@/lib/authz/guard", () => ({
 }));
 vi.mock("@/lib/authz/grants", () => ({
 	ensureMemberGrant: vi.fn(),
-	revokeMemberGrant: vi.fn(),
+	suspendMemberGrants: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
 
 import { setMemberSuspended } from "@/app/server/actions/members";
 import { listOrgMembers as getMembers } from "@/lib/rpc/procedures/members";
-import { ensureMemberGrant, revokeMemberGrant } from "@/lib/authz/grants";
+import { ensureMemberGrant, suspendMemberGrants } from "@/lib/authz/grants";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
@@ -209,7 +209,7 @@ describe("members.list (listOrgMembers)", () => {
 });
 
 describe("setMemberSuspended", () => {
-	it("suspends a member: flips status and revokes their PDP grant", async () => {
+	it("suspends a member: flips status and revokes their allow grants", async () => {
 		// Distinct values (not the "m-2" arg) prove the scope flows from the looked-up row.
 		const { setSpy } = mockDb([
 			[{ orgId: "org-1", userId: "user-BBB", role: "member" }], // member lookup
@@ -217,7 +217,7 @@ describe("setMemberSuspended", () => {
 
 		expect(await setMemberSuspended({ memberId: M2, suspended: true })).toEqual({ ok: true, data: expect.anything() });
 		expect(setSpy).toHaveBeenCalledWith({ status: "suspended" });
-		expect(revokeMemberGrant).toHaveBeenCalledWith("org-1", "user-BBB");
+		expect(suspendMemberGrants).toHaveBeenCalledWith("org-1", "user-BBB");
 		expect(ensureMemberGrant).not.toHaveBeenCalled();
 		expect(authorize).toHaveBeenCalledWith("manage_members", {
 			type: "member",
@@ -249,7 +249,7 @@ describe("setMemberSuspended", () => {
 		expect(await setMemberSuspended({ memberId: M2, suspended: false })).toEqual({ ok: true, data: expect.anything() });
 		expect(setSpy).toHaveBeenCalledWith({ status: "active" });
 		expect(ensureMemberGrant).toHaveBeenCalledWith("org-1", "user-BBB", "admin");
-		expect(revokeMemberGrant).not.toHaveBeenCalled();
+		expect(suspendMemberGrants).not.toHaveBeenCalled();
 	});
 
 	it("answers not-found when the member doesn't exist", async () => {
@@ -258,7 +258,7 @@ describe("setMemberSuspended", () => {
 			ok: false,
 			error: { kind: "not-found", message: "Member not found." },
 		});
-		expect(revokeMemberGrant).not.toHaveBeenCalled();
+		expect(suspendMemberGrants).not.toHaveBeenCalled();
 	});
 
 	it("refuses to touch a member from a different org", async () => {
@@ -275,7 +275,7 @@ describe("setMemberSuspended", () => {
 			ok: false,
 			error: { kind: "conflict", message: "The owner can\'t be suspended." },
 		});
-		expect(revokeMemberGrant).not.toHaveBeenCalled();
+		expect(suspendMemberGrants).not.toHaveBeenCalled();
 	});
 
 	// #5465: `member.role` can be comma-joined, and `toPdpRole` reads any `owner` part as owner. The
@@ -289,7 +289,7 @@ describe("setMemberSuspended", () => {
 			error: { kind: "conflict", message: "The owner can\'t be suspended." },
 		});
 			expect(setSpy).not.toHaveBeenCalled();
-			expect(revokeMemberGrant).not.toHaveBeenCalled();
+			expect(suspendMemberGrants).not.toHaveBeenCalled();
 		},
 	);
 

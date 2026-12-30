@@ -190,8 +190,27 @@ func TestDeleteTeam_Success(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 	}))
-	if err := client.DeleteTeam("o1", "t9"); err != nil {
+	state, err := client.DeleteTeam("o1", "t9")
+	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	if state != "revoked" {
+		t.Errorf("a response without a state reads as revoked, got %q", state)
+	}
+}
+
+// TestDeleteTeam_ReturnsTheServersState asserts a state the server sends is returned as it is.
+func TestDeleteTeam_ReturnsTheServersState(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "state": GrantRevokePropagating})
+	}))
+	state, err := client.DeleteTeam("o1", "t9")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if state != GrantRevokePropagating {
+		t.Errorf("state = %q, want %q", state, GrantRevokePropagating)
 	}
 }
 

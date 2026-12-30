@@ -110,7 +110,8 @@ func TestWrappers_SurfaceTheirOwnContextOnFailure(t *testing.T) {
 			return err
 		}},
 		{"DeleteTeam", "failed to delete team", func(c *Client) error {
-			return c.DeleteTeam("org-1", "t-1")
+			_, err := c.DeleteTeam("org-1", "t-1")
+			return err
 		}},
 		{"ListChannels", "failed to list channels", func(c *Client) error {
 			_, err := c.ListChannels()

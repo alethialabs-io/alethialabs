@@ -6,6 +6,8 @@
 //   · E-08 — what the viewer may write is the route's `gate`: without it Create team, Rename team
 //     and Delete team are disabled WITH a reason, never live controls that end in a toast;
 //   · E-14 — a team can be renamed (Better Auth's `updateTeam`), and no slug is invented for it;
+//   · a team is deleted through the `deleteTeam` server action (which revokes its grants with it), and
+//     a delete whose access removal is still propagating says so in place;
 //   · E-15 — the cells are stable: an open row menu survives the list answering again.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -25,7 +27,10 @@ vi.mock("next/navigation", () => ({
 const h = vi.hoisted(() => ({
 	getTeamsPage: vi.fn<(query: unknown) => Promise<TeamsPage>>(),
 	updateTeam: vi.fn(async (_input: unknown) => ({ error: null })),
-	removeTeam: vi.fn(async (_input: unknown) => ({ error: null })),
+	deleteTeam: vi.fn(async (input: { teamId: string }) => ({
+		ok: true,
+		data: { teamId: input.teamId, state: "revoked" },
+	})),
 	createTeam: vi.fn(async (_input: unknown) => ({ error: null })),
 }));
 
@@ -38,11 +43,11 @@ vi.mock("@/lib/auth/client", () => ({
 	authClient: {
 		organization: {
 			updateTeam: (input: unknown) => h.updateTeam(input),
-			removeTeam: (input: unknown) => h.removeTeam(input),
 			createTeam: (input: unknown) => h.createTeam(input),
 		},
 	},
 }));
+vi.mock("@/app/server/actions/teams", () => ({ deleteTeam: (input: { teamId: string }) => h.deleteTeam(input) }));
 vi.mock("@/components/settings/enterprise-gate", () => ({ useEntitlement: () => true }));
 vi.mock("@/components/settings/upgrade/feature-upsell", () => ({ FeatureUpsell: () => null }));
 vi.mock("@/components/settings/teams/manage-team-dialog", () => ({ ManageTeamDialog: () => null }));
@@ -87,7 +92,7 @@ beforeEach(() => {
 	h.getTeamsPage.mockReset();
 	h.getTeamsPage.mockResolvedValue(PAGE);
 	h.updateTeam.mockClear();
-	h.removeTeam.mockClear();
+	h.deleteTeam.mockClear();
 	h.createTeam.mockClear();
 });
 
@@ -165,10 +170,22 @@ describe("delete", () => {
 		const dialog = await screen.findByRole("alertdialog");
 		// R6 E-21: the question names the team it deletes.
 		expect(dialog).toHaveTextContent("Delete team \u201CNetworking\u201D?");
-		expect(h.removeTeam).not.toHaveBeenCalled();
+		expect(h.deleteTeam).not.toHaveBeenCalled();
 		await user.click(within(dialog).getByRole("button", { name: "Delete team" }));
-		await waitFor(() => expect(h.removeTeam).toHaveBeenCalledWith({ teamId: "t1" }));
-		expect(h.removeTeam).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(h.deleteTeam).toHaveBeenCalledWith({ teamId: "t1" }));
+		expect(h.deleteTeam).toHaveBeenCalledTimes(1);
+		expect(screen.queryByText(/has not finished everywhere yet/)).toBeNull();
+	});
+
+	it("says in place when removing the team's grants' access is still propagating", async () => {
+		h.deleteTeam.mockResolvedValueOnce({ ok: true, data: { teamId: "t1", state: "propagating" } });
+		const user = userEvent.setup();
+		render(tree(ALL));
+		await user.click(await screen.findByRole("button", { name: "Manage team Networking" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Delete team" }));
+		const dialog = await screen.findByRole("alertdialog");
+		await user.click(within(dialog).getByRole("button", { name: "Delete team" }));
+		expect(await screen.findByText(/has not finished everywhere yet/)).toBeInTheDocument();
 	});
 });
 

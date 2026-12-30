@@ -37,6 +37,22 @@
 //   manager_lockout            No deny may take `member:manage_members` from the actor themselves, and
 //                              none may leave the org with no active owner still able to manage members.
 //
+// A TEAM'S ROSTER is a grant write too when the team carries grants (`teamRosterRefusal`, called by the
+// console's roster actions and the CLI's roster routes before lib/authz/team-membership.ts writes; the
+// auth library's own roster endpoints are refused at app/api/auth/[...all]/route.ts):
+//
+//   · adding a person to a team gives them what the team's ALLOW grants confer, so it is held to the
+//     ceiling on creating those grants directly (`roster_exceeds_privilege`: the actor holds every key);
+//   · it also denies them what the team's DENY grants exclude, so it is held to `owner_target` and
+//     `manager_lockout` as creating that deny on them would be;
+//   · taking a person off a team that carries denies gives back what they excluded, so it is a restore,
+//     held to `restore_exceeds_privilege` (never for the actor themselves; otherwise the actor's own
+//     permissions on what comes back), with the owner exemption.
+//
+// DELETING a team (`teamDeleteRefusal`, lib/authz/team-delete.ts) revokes every grant it carries: only an
+// owner does that when the team reaches an owner, and lifting its denies is a restore for all of its
+// members at once, refused when one reaches the actor.
+//
 // "Still able to manage members" is read from the grants, not simulated through the PDP: an active
 // owner holds `member:manage_members` through their membership grant, which the grants API can no
 // longer revoke, so an owner keeps it unless an ORG-WIDE deny that includes the key reaches them
@@ -73,7 +89,8 @@ export type AccessGuardCode =
 	| "deny_exceeds_privilege"
 	| "restore_exceeds_privilege"
 	| "owner_target"
-	| "manager_lockout";
+	| "manager_lockout"
+	| "roster_exceeds_privilege";
 
 /** The server sentence each refusal answers with (i18n/sentences, English and Bulgarian). */
 export const ACCESS_GUARD_SENTENCE: Readonly<Record<AccessGuardCode, SentenceKey>> = {
@@ -83,6 +100,7 @@ export const ACCESS_GUARD_SENTENCE: Readonly<Record<AccessGuardCode, SentenceKey
 	restore_exceeds_privilege: "accessRestoreExceedsPrivilege",
 	owner_target: "accessOwnerTarget",
 	manager_lockout: "accessManagerLockout",
+	roster_exceeds_privilege: "accessRosterExceedsPrivilege",
 };
 
 /** The HTTP status each refusal answers with on the CLI. */
@@ -93,6 +111,7 @@ const ACCESS_GUARD_STATUS: Readonly<Record<AccessGuardCode, number>> = {
 	restore_exceeds_privilege: 403,
 	owner_target: 403,
 	manager_lockout: 409,
+	roster_exceeds_privilege: 403,
 };
 
 /** The console's answer to `code`: a `conflict` refusal carrying the sentence and the code. */
@@ -347,4 +366,92 @@ export async function roleWidenRefusal(
 		return "manager_lockout";
 	}
 	return null;
+}
+
+/** The grants team `teamId` carries in `orgId`: each one's id, effect, keys, and whether it is org-wide. */
+async function teamGrants(
+	orgId: string,
+	teamId: string,
+): Promise<{ id: string; effect: "allow" | "deny"; keys: string[]; orgWide: boolean }[]> {
+	const rows = await getServiceDb()
+		.select({
+			id: grants.id,
+			effect: grants.effect,
+			roleId: grants.role_id,
+			permissionKey: grants.permission_key,
+			resourceType: grants.resource_type,
+		})
+		.from(grants)
+		.where(and(eq(grants.org_id, orgId), eq(grants.principal_type, "team"), eq(grants.principal_id, teamId)));
+	const out: { id: string; effect: "allow" | "deny"; keys: string[]; orgWide: boolean }[] = [];
+	for (const r of rows) {
+		out.push({
+			id: r.id,
+			effect: r.effect === "deny" ? "deny" : "allow",
+			keys: await grantKeys(r.roleId, r.permissionKey),
+			orgWide: r.resourceType === "org",
+		});
+	}
+	return out;
+}
+
+/** The distinct keys of `rows`. */
+function keysOf(rows: readonly { keys: readonly string[] }[]): string[] {
+	return [...new Set(rows.flatMap((r) => r.keys))];
+}
+
+/**
+ * Why `actor` may not put `userId` on (`add`) or take them off (`remove`) team `teamId` of the actor's
+ * org, or null (see the header). An add is held to the actor's own permissions on what the team's
+ * allows confer, and to the owner target and the manager lockout of the denies it extends to `userId`;
+ * a removal gives back what those denies excluded from `userId`, so it is refused when `userId` is the
+ * actor and otherwise held to the actor's own permissions on those keys, with the owner exemption and
+ * its credential scope ceiling. A team with no grants adds no rule.
+ */
+export async function teamRosterRefusal(
+	actor: Actor,
+	change: "add" | "remove",
+	teamId: string,
+	userId: string,
+): Promise<AccessGuardCode | null> {
+	const carried = await teamGrants(actor.orgId, teamId);
+	const denies = carried.filter((g) => g.effect === "deny");
+	if (change === "add") {
+		const conferred = keysOf(carried.filter((g) => g.effect === "allow"));
+		if (conferred.length > 0 && !(await actorHoldsAllKeysWithout(actor, conferred, []))) {
+			return "roster_exceeds_privilege";
+		}
+		if (denies.length === 0) return null;
+		if (await targetsOwnerAsNonOwner(actor, [userId])) return "owner_target";
+		const deniesManaging = denies.some((d) => d.orgWide && d.keys.includes(MANAGE_MEMBERS_KEY));
+		if (deniesManaging && (await locksOutManagers(actor, [userId]))) return "manager_lockout";
+		return null;
+	}
+	const keys = keysOf(denies);
+	if (keys.length === 0) return null;
+	if (await ownerActingForThemselves(actor)) {
+		return (await keysWithinScopeCeiling(actor, keys)) ? null : "restore_exceeds_privilege";
+	}
+	if (userId === actor.userId) return "restore_exceeds_privilege";
+	return (await actorHoldsAllKeysWithout(actor, keys, [])) ? null : "restore_exceeds_privilege";
+}
+
+/**
+ * Why `actor` may not delete team `teamId` of the actor's org, revoking every grant it carries, or null.
+ * Only an owner revokes a grant that reaches an owner (`owner_target`); lifting the team's denies gives
+ * back what they excluded from every member at once, so it is the restore rule over all of them: refused
+ * when one reaches the actor, otherwise measured without those rows, with the owner exemption.
+ */
+export async function teamDeleteRefusal(actor: Actor, teamId: string): Promise<AccessGuardCode | null> {
+	const carried = await teamGrants(actor.orgId, teamId);
+	if (carried.length === 0) return null;
+	const members = await principalUsers(actor.orgId, "team", teamId);
+	if (await targetsOwnerAsNonOwner(actor, members)) return "owner_target";
+	const denies = carried.filter((g) => g.effect === "deny");
+	if (denies.length === 0) return null;
+	return liftRefusal(
+		actor,
+		keysOf(denies),
+		denies.map((d) => ({ id: d.id, principalType: "team", principalId: teamId })),
+	);
 }

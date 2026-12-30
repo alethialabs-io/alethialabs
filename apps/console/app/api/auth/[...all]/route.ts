@@ -120,25 +120,55 @@ function upgradeRequired(action: string): Response {
 }
 
 /**
- * The organization plugin's team-ROSTER writes, which no longer run here (#8316). Adding and removing
- * a team member is `lib/authz/team-membership.ts`, reached through the console's server actions and
- * the CLI's `/api/cli/orgs/:id/teams/:teamId/members` routes — one write path. Left open, the
- * plugin's endpoints would be a second one that asks different questions (it admits a SUSPENDED
- * member onto a team), which is exactly the drift the shared path exists to end.
+ * The organization plugin's team writes that no longer run here, each with where the write lives now.
+ * Adding and removing a team member (#8316) is `lib/authz/team-membership.ts`, and deleting a team is
+ * `lib/authz/team-delete.ts`, each reached through the console's server actions and the CLI's
+ * `/api/cli/orgs/:id/teams/…` routes — one write path apiece. Left open, the plugin's endpoints would
+ * be a second one that asks different questions: it admits a SUSPENDED member onto a team, and it
+ * neither applies the access rules to the grants a team carries nor revokes them with the team. They
+ * are also in `DISABLED_AUTH_PATHS` (lib/auth/index.ts), so no other caller of the auth handler
+ * reaches them; this route answers first, with the 410 and the sentence below.
  */
-const RETIRED_ORG_ACTIONS: ReadonlySet<string> = new Set(["add-team-member", "remove-team-member"]);
+const RETIRED_ORG_ACTIONS: ReadonlyMap<string, string> = new Map([
+	[
+		"add-team-member",
+		"Team membership is changed from the console's team settings or with `alethia teams members`, not this endpoint.",
+	],
+	[
+		"remove-team-member",
+		"Team membership is changed from the console's team settings or with `alethia teams members`, not this endpoint.",
+	],
+	["remove-team", "Teams are deleted from the console's team settings or with `alethia teams delete`, not this endpoint."],
+]);
 
-/** The answer a retired organization action gets: gone, and where the write lives now. */
-function retiredOrgAction(action: string): Response {
+/**
+ * True when an invitation request names teams (`teamId`, a string or a list). Accepting such an
+ * invitation puts the person on those teams with no roster rule asked, so it would be a second way
+ * onto a team around `teamRosterRefusal`. The console and the CLI never send it; a person joins a team
+ * after they join the organization, through the roster write path.
+ */
+function invitationNamesTeams(body: unknown): boolean {
+	if (typeof body !== "object" || body === null || !("teamId" in body)) return false;
+	const teams = body.teamId;
+	if (typeof teams === "string") return teams.length > 0;
+	return Array.isArray(teams) && teams.length > 0;
+}
+
+/** The answer an invitation that names teams gets. */
+function invitationTeamsRefused(): Response {
 	return Response.json(
 		{
-			code: "ENDPOINT_RETIRED",
+			code: "INVITATION_TEAMS_UNSUPPORTED",
 			message:
-				"Team membership is changed from the console's team settings or with `alethia teams members`, not this endpoint.",
-			action,
+				"An invitation can't put someone on a team. Add them to the team from the console's team settings or with `alethia teams members` once they have joined.",
 		},
-		{ status: 410 },
+		{ status: 400 },
 	);
+}
+
+/** The answer a retired organization action gets: gone, and where the write lives now. */
+function retiredOrgAction(action: string, message: string): Response {
+	return Response.json({ code: "ENDPOINT_RETIRED", message, action }, { status: 410 });
 }
 
 /**
@@ -168,7 +198,15 @@ export async function POST(req: Request): Promise<Response> {
 	if (ingressFailure) return ingressFailure;
 
 	const retired = orgAction(new URL(req.url).pathname);
-	if (retired !== null && RETIRED_ORG_ACTIONS.has(retired)) return retiredOrgAction(retired);
+	const retiredMessage = retired === null ? undefined : RETIRED_ORG_ACTIONS.get(retired);
+	if (retired !== null && retiredMessage !== undefined) return retiredOrgAction(retired, retiredMessage);
+	if (retired === "invite-member") {
+		const body: unknown = await req
+			.clone()
+			.json()
+			.catch(() => null);
+		if (invitationNamesTeams(body)) return invitationTeamsRefused();
+	}
 	const retiredSso = guardedSsoAction(new URL(req.url).pathname);
 	if (retiredSso !== null && RETIRED_SSO_ACTIONS.has(retiredSso)) return retiredSsoAction(retiredSso);
 

@@ -17,8 +17,9 @@
 //                       org-wide grant (`ensureMemberGrant`, mirrored as `syncMemberGrant`), seats,
 //                       the activity record. Idempotent: an existing membership is left as it is.
 //   setMemberSuspended  app/server/actions/members.ts `setMemberSuspended`: an owner is never
-//                       suspended; suspending revokes every grant (`revokeMemberGrant`, mirrored)
-//                       and cancels the member's pending invitations; reactivating grants the role.
+//                       suspended; suspending revokes every allow grant and keeps the denies
+//                       (`suspendMemberGrants`, mirrored) and cancels the member's pending
+//                       invitations; reactivating grants the role and writes the denies' tuples back.
 //   removeMember        the CLI member DELETE: an owner is never removed; the member row, their
 //                       team rows and pending invitations go in one transaction, then their grants.
 //                       The global `user` row is never touched.
@@ -36,7 +37,7 @@ import type { AlertEventContext } from "@/types/jsonb.types";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { recordActivity } from "@/lib/authz/activity";
 import { roleChangeOwnerRefusal } from "@/lib/authz/active-owner";
-import { ensureMemberGrant, revokeMemberGrant } from "@/lib/authz/grants";
+import { ensureMemberGrant, revokeMemberGrant, suspendMemberGrants } from "@/lib/authz/grants";
 import { cancelPendingInvitationsFrom, deleteOrgTeamMemberships } from "@/lib/authz/member-exit";
 import { toPdpRole } from "@/lib/authz/org-access-control";
 import {
@@ -234,7 +235,7 @@ export async function setMemberSuspended(
 		.set({ status: wanted })
 		.where(and(eq(member.id, m.id), eq(member.organizationId, input.orgId)));
 	if (input.suspended) {
-		await revokeMemberGrant(input.orgId, input.userId);
+		await suspendMemberGrants(input.orgId, input.userId);
 		await cancelPendingInvitationsFrom(db, input.orgId, input.userId);
 	} else {
 		await ensureMemberGrant(input.orgId, input.userId, m.role);

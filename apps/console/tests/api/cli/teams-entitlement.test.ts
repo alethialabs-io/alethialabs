@@ -9,7 +9,9 @@
 //     read through the enterprise module's licence-aware resolver. The entitlement cells are the
 //     four of #7016 — hosted with and without the plan, self-managed licensed (no billing record)
 //     and unlicensed — plus a build with no enterprise module.
-//   · Delete (`DELETE /api/cli/orgs/:id/teams/:teamId`): the caller's role must hold `team:delete`.
+//   · Delete (`DELETE /api/cli/orgs/:id/teams/:teamId`) goes through lib/authz/team-delete.ts, whose
+//     role rule and grant rules are tests/integration/member-team-deny-flows.test.ts; the route's
+//     answers are tests/api/cli/teams-delete.test.ts.
 //
 // The route's PDP check (`member:manage_members`) is exercised through the real guard in
 // orgs-routes-authz.test.ts; here it is stubbed to pass so each refusal below is the new rule's.
@@ -65,7 +67,6 @@ vi.mock("@/lib/db", () => ({
 	}),
 }));
 
-import { DELETE } from "@/app/api/cli/orgs/[id]/teams/[teamId]/route";
 import { POST } from "@/app/api/cli/orgs/[id]/teams/route";
 
 /** Every switch off: what an organization with no billing record resolves to. */
@@ -119,14 +120,6 @@ function create(): Promise<Response> {
 			body: JSON.stringify({ name: "Platform" }),
 		}),
 		{ params: Promise.resolve({ id: "org-1" }) },
-	);
-}
-
-/** Calls the delete route the way `alethia teams delete` does. */
-function remove(): Promise<Response> {
-	return DELETE(
-		new Request("https://console.local/api/cli/orgs/org-1/teams/team-1", { method: "DELETE" }),
-		{ params: Promise.resolve({ id: "org-1", teamId: "team-1" }) },
 	);
 }
 
@@ -217,35 +210,6 @@ describe("POST /api/cli/orgs/:id/teams — who may create a team", () => {
 		expect(await res.json()).toEqual({
 			error: "Only an organization owner or admin can create teams.",
 		});
-		expect(h.planEntitlements).not.toHaveBeenCalled();
-	});
-});
-
-describe("DELETE /api/cli/orgs/:id/teams/:teamId — who may delete a team", () => {
-	it.each(["owner", "admin"])("%s: deleted", async (role) => {
-		callerRole(role);
-		h.limit.mockResolvedValueOnce([{ id: "team-1" }]);
-		const res = await remove();
-		expect(res.status).toBe(200);
-		expect(h.deleteWhere).toHaveBeenCalledTimes(1);
-	});
-
-	it.each(["operator", "viewer", "member"])("%s: refused, nothing deleted", async (role) => {
-		callerRole(role);
-		const res = await remove();
-		expect(res.status).toBe(403);
-		expect(await res.json()).toEqual({
-			error: "Only an organization owner or admin can delete teams.",
-		});
-		expect(h.deleteWhere).not.toHaveBeenCalled();
-	});
-
-	it("is not gated on the plan: an admin deletes a team in an organization without one", async () => {
-		registerEnterprise(null);
-		h.planEntitlements.mockResolvedValue(NO_PLAN);
-		callerRole("admin");
-		h.limit.mockResolvedValueOnce([{ id: "team-1" }]);
-		expect((await remove()).status).toBe(200);
 		expect(h.planEntitlements).not.toHaveBeenCalled();
 	});
 });

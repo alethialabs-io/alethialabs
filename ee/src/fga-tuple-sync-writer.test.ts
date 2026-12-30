@@ -56,8 +56,15 @@ function fakeStore(initial: FgaTuple[], opts: { failDeletes?: boolean; failWrite
 	};
 }
 
-/** A writer over `store`, whose `execute` answers `results` in order. */
-function writer(store: ReturnType<typeof fakeStore>, results: unknown[][]): FgaTupleSync {
+/**
+ * A writer over `store`, whose `execute` answers `results` in order; a role's keys come from `roleKeys`
+ * (none when absent).
+ */
+function writer(
+	store: ReturnType<typeof fakeStore>,
+	results: unknown[][],
+	roleKeys: Readonly<Record<string, readonly string[]>> = {},
+): FgaTupleSync {
 	const queue = [...results];
 	const core = {
 		db: { execute: async () => queue.shift() ?? [] },
@@ -65,7 +72,7 @@ function writer(store: ReturnType<typeof fakeStore>, results: unknown[][]): FgaT
 			grantScopeFromRow,
 			expandGrant,
 			hierarchyTuple,
-			rolePermissionKeys: async () => [],
+			rolePermissionKeys: async (roleId: string) => roleKeys[roleId] ?? [],
 			buildModel: () => ({}),
 		},
 	};
@@ -202,6 +209,57 @@ describe("what a reconcile leaves alone, and a concurrent write", () => {
 		};
 		await sync.removeScopedGrant(grantOf(revoked));
 		for (const t of [...tuplesOf(denyA), ...tuplesOf(denyB)]) expect(store.tuples.has(keyOf(t))).toBe(true);
+	});
+});
+
+describe("syncMemberGrant reconciles a member's role grant", () => {
+	const ROLE_OLD = "44444444-4444-4444-8444-444444444444";
+	const ROLE_NEW = "55555555-5555-4555-8555-555555555555";
+	const roleKeys: Readonly<Record<string, readonly string[]>> = {
+		[ROLE_OLD]: ["project:view"],
+		[ROLE_NEW]: ["project:deploy", "project:edit"],
+	};
+	const oldAllow = row({ role_id: ROLE_OLD, permission_key: null });
+	const newAllow = row({ role_id: ROLE_NEW, permission_key: null });
+	const orgDeny = row({ effect: "deny", permission_key: "project:deploy" });
+	const projectDeny = row({ effect: "deny", permission_key: "project:edit", resource_type: "project", resource_id: PROJECT });
+	const tuplesOfRole = (r: ReconciledGrantRow): FgaTuple[] => expandGrant(scopeOf(r), roleKeys[r.role_id ?? ""] ?? []);
+
+	it("keeps the member's denies, writes them before the new role's allows, and deletes only the old role's", async () => {
+		// A role change after a suspension: the old role's org-wide allows and the org-wide deny are in
+		// the store; the scoped deny's tuples went with the suspension.
+		const store = fakeStore([...tuplesOfRole(oldAllow), ...tuplesOf(orgDeny)]);
+		const rows = [newAllow, orgDeny, projectDeny];
+		await writer(
+			store,
+			[[{ id: ROLE_NEW }], [orgDeny, projectDeny], rows, rows, []],
+			roleKeys,
+		).syncMemberGrant(ORG, USER, "operator");
+
+		expect(tuplesOf(projectDeny).length).toBeGreaterThan(0);
+		for (const t of tuplesOfRole(oldAllow)) expect(store.tuples.has(keyOf(t))).toBe(false);
+		for (const t of [...tuplesOf(orgDeny), ...tuplesOf(projectDeny), ...tuplesOfRole(newAllow)]) {
+			expect(store.tuples.has(keyOf(t))).toBe(true);
+		}
+		// No deny tuple was deleted, and every deny was in the store before the first new allow.
+		expect(store.log.some((e) => e.startsWith("-") && e.includes("_deny_"))).toBe(false);
+		const firstAllow = store.log.findIndex((e) => tuplesOfRole(newAllow).some((t) => e === `+${keyOf(t)}`));
+		const lastDeny = Math.max(...tuplesOf(projectDeny).map((t) => store.log.indexOf(`+${keyOf(t)}`)));
+		expect(firstAllow).toBeGreaterThan(lastDeny);
+	});
+
+	it("never deletes a deny tuple on the org, even one no row produces", async () => {
+		const strayDeny = tuplesOf(orgDeny);
+		const store = fakeStore([...strayDeny]);
+		await writer(store, [[{ id: ROLE_NEW }], [], [newAllow], []], roleKeys).syncMemberGrant(ORG, USER, "operator");
+		for (const t of strayDeny) expect(store.tuples.has(keyOf(t))).toBe(true);
+		for (const t of tuplesOfRole(newAllow)) expect(store.tuples.has(keyOf(t))).toBe(true);
+	});
+
+	it("writes nothing for a role that is not built in", async () => {
+		const store = fakeStore(tuplesOfRole(oldAllow));
+		await writer(store, [[]], roleKeys).syncMemberGrant(ORG, USER, "nobody");
+		expect(store.log).toEqual([]);
 	});
 });
 
