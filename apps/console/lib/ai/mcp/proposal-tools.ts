@@ -39,12 +39,14 @@ const READ: ExternalToolAnnotations = {
 
 /**
  * A decision or a placement: it changes the proposal and the project's staged changes, never the
- * cloud. Not idempotent as a call — each one moves the revision on, so a repeat is refused
- * `stale_revision` rather than answered again.
+ * cloud. Destructive, because neither only adds: a decision replaces or removes the staged change of
+ * the same component, and a placement replaces the proposal's placement and prices. Not idempotent as
+ * a call — each one moves the revision on, so a repeat is refused `stale_revision` rather than
+ * answered again.
  */
 const PROPOSAL_WRITE: ExternalToolAnnotations = {
 	readOnlyHint: false,
-	destructiveHint: false,
+	destructiveHint: true,
 	idempotentHint: false,
 	openWorldHint: false,
 };
