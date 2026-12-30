@@ -142,9 +142,7 @@ function edition(expr: string): Decision {
 /** Every plan-name comparison in the scanned source, by file. */
 const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
   "apps/console/app/(private)/[org]/layout.tsx": [edition('edition.edition !== "enterprise"')],
-  "apps/console/app/(public)/onboarding/onboarding.wizard.ts": [
-    plan('values.plan !== "pro"', "the plan chosen in onboarding"),
-  ],
+  "apps/console/app/(private)/[org]/page.tsx": [plan('search.start === "pro"', "the plan the hand-off sells")],
   "apps/console/app/server/actions/billing.ts": [
     plan('plan === "pro"', "a Pro checkout carries the trial"),
     plan('plan === "pro"', "Pro is billed per seat"),
@@ -158,6 +156,7 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
     plan('input.item.plan === "pro"', "Pro is billed per seat"),
   ],
   "apps/console/app/server/actions/onboarding.ts": [plan('input.plan === "pro"', "the plan chosen in onboarding")],
+  "apps/console/app/server/actions/start-pro.ts": [paid('standing.plan !== "community"', "same")],
   "apps/cli/cmd/license.go": [edition('s.Build == "community"')],
   "apps/console/scripts/seed-demo.ts": [edition('editionState().kind === "enterprise"')],
   "apps/console/scripts/set-org-plan.mjs": [paid('plan === "community"', "inverse"), paid('plan === "community"', "inverse")],
@@ -179,16 +178,6 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
     display('s.plan === "enterprise"', "an alert signal's listed plan"),
   ],
   "apps/console/components/alerts/rule-dialog.tsx": [display('s.plan === "enterprise"', "an alert signal's listed plan")],
-  "apps/console/components/auth/onboarding-form.tsx": [
-    plan('values.plan === "pro"', "the plan chosen in onboarding"),
-    plan('values.plan === "pro"', "the plan chosen in onboarding"),
-    plan('variables.plan === "pro"', "the plan chosen in onboarding"),
-    plan('restoredPlan === "pro"', "the plan chosen in onboarding"),
-    plan('plan === "pro"', "the plan chosen in onboarding"),
-    plan('plan === "pro"', "the plan chosen in onboarding"),
-    display('value === "community"', "a radio option"),
-    display('value === "pro"', "a radio option"),
-  ],
   "apps/console/components/billing/credit-pack-dialog.tsx": [paid('summary.tier === "ai_free"', "inverse")],
   "apps/console/components/billing/upgrade-ai-sheet.tsx": [
     display('entry.id === "ai_plus"', "a catalog entry's id"),
@@ -316,15 +305,13 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
  * diff (where a reviewer sees it), and a removed one fails until it is lowered. Raising it needs a reason
  * in the review: an unproven entry is a plan read nothing checks.
  */
-const UNPROVEN_COUNTS: Readonly<Record<UnprovenClass, number>> = { plan: 41, display: 21, edition: 15 };
+const UNPROVEN_COUNTS: Readonly<Record<UnprovenClass, number>> = { plan: 35, display: 19, edition: 15 };
 
 /** Per file, the plan-name LIST literals it holds (`["pro", "enterprise"]`); see the header. Pinned. */
 const PLAN_LISTS: Readonly<Record<string, number>> = {
-  "apps/console/app/(public)/onboarding/onboarding.wizard.ts": 1,
   "apps/console/app/api/internal/platform/set-plan/route.ts": 1,
   "apps/console/app/server/actions/billing.ts": 1,
   "apps/console/app/server/actions/checkout.ts": 3,
-  "apps/console/app/server/actions/onboarding.ts": 1,
   "apps/console/components/billing/early-access-request-panel.tsx": 1,
   "apps/console/lib/db/schema/early-access.ts": 1,
   "apps/console/lib/test-org/options.ts": 2,
