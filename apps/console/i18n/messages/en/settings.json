@@ -576,6 +576,7 @@
 			"members": "Members"
 		},
 		"deletedToast": "Team deleted",
+		"deletePropagating": "The team is deleted, but removing the access of the grants it carried has not finished everywhere yet. It is retried automatically.",
 		"loadFailedTitle": "Couldn't load teams",
 		"loadFailedDescription": "The team list didn't load. Nothing about your teams changed.",
 		"create": "Create team",

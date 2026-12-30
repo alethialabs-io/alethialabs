@@ -217,12 +217,30 @@ describe("base options", () => {
 		const routes = Object.values(real.emailOTP({ sendVerificationOTP: async () => {} }).endpoints ?? {})
 			.map((e) => e.path)
 			.filter((p): p is string => typeof p === "string");
-		const disabled = opts.disabledPaths.filter((p: string) => !p.startsWith("/oauth2/"));
+		const disabled = opts.disabledPaths.filter(
+			(p: string) => !p.startsWith("/oauth2/") && !p.startsWith("/organization/"),
+		);
 		expect(disabled.sort()).toEqual(
 			routes
 				.filter((p) => !["/email-otp/send-verification-otp", "/sign-in/email-otp", "/email-otp/verify-email"].includes(p))
 				.sort(),
 		);
+	});
+
+	it("does not serve the organization plugin's team writes that have their own write path", async () => {
+		// A team's roster (lib/authz/team-membership.ts) and deleting a team (lib/authz/team-delete.ts).
+		// Pinned against the real organization plugin, so a renamed route cannot quietly come back.
+		const real = await vi.importActual<typeof import("better-auth/plugins")>("better-auth/plugins");
+		const routes = Object.values(real.organization({ teams: { enabled: true } }).endpoints ?? {})
+			.map((e) => e.path)
+			.filter((p): p is string => typeof p === "string");
+		const disabled = opts.disabledPaths.filter((p: string) => p.startsWith("/organization/"));
+		expect(disabled.sort()).toEqual(
+			["/organization/add-team-member", "/organization/remove-team", "/organization/remove-team-member"],
+		);
+		for (const path of disabled) expect(routes).toContain(path);
+		// The custom-role endpoints are not mounted at all: dynamic access control is off.
+		expect(routes).not.toContain("/organization/create-role");
 	});
 
 	it("configures the MCP provider with no consent bypass of its own (#8082)", () => {

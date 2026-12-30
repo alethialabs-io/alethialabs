@@ -9,6 +9,9 @@
 // as the action contract's error kind with the write path's sentence. The target rules for a team
 // carrying deny grants (`teamRosterRefusal`) are asked about the same actor before the write path, and
 // their refusal is the conflict the grant actions answer with.
+//
+// `deleteTeam` is the CLI delete route's twin over `lib/authz/team-delete.ts`: the PDP first, then the
+// write path with the caller's ACTIVE-org actor, and each outcome as the action contract's answer.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ForbiddenError } from "@/lib/authz/types";
@@ -21,6 +24,7 @@ const h = vi.hoisted(() => ({
 	add: vi.fn(),
 	remove: vi.fn(),
 	rosterRefusal: vi.fn(),
+	deleteTeamAndGrants: vi.fn(),
 }));
 
 vi.mock("@/lib/authz/guard", () => ({ authorize: h.authorize, currentActor: vi.fn() }));
@@ -32,12 +36,13 @@ vi.mock("@/lib/authz/access-guards", async () => {
 		accessGuardRefusal: (code: string) => new ActionRefusal("conflict", `refused: ${code}`, undefined, code),
 	};
 });
+vi.mock("@/lib/authz/team-delete", () => ({ deleteTeamAndGrants: h.deleteTeamAndGrants }));
 vi.mock("@/lib/authz/team-membership", () => ({
 	addTeamMembership: h.add,
 	removeTeamMembership: h.remove,
 }));
 
-import { addTeamMember, removeTeamMember } from "@/app/server/actions/teams";
+import { addTeamMember, deleteTeam, removeTeamMember } from "@/app/server/actions/teams";
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -125,5 +130,37 @@ describe("removeTeamMember", () => {
 		});
 		const out = await removeTeamMember({ teamId: TEAM, userId: PERSON });
 		expect(!out.ok && out.error).toEqual({ kind: "conflict", message: "That person is not on this team." });
+	});
+});
+
+describe("deleteTeam", () => {
+	it("asks the PDP, then deletes through the write path with the caller's active-org actor", async () => {
+		h.deleteTeamAndGrants.mockResolvedValue({ kind: "done", state: "propagating" });
+		const out = await deleteTeam({ teamId: TEAM });
+		expect(out).toEqual({ ok: true, data: { teamId: TEAM, state: "propagating" } });
+		expect(h.authorize).toHaveBeenCalledWith("manage_members", { type: "member" });
+		expect(h.deleteTeamAndGrants).toHaveBeenCalledWith({ userId: "caller-1", orgId: "org-active" }, TEAM);
+	});
+
+	it("a refusal of the grant rules is a conflict with its code", async () => {
+		h.deleteTeamAndGrants.mockResolvedValue({ kind: "refused", code: "restore_exceeds_privilege" });
+		const out = await deleteTeam({ teamId: TEAM });
+		expect(!out.ok && out.error).toMatchObject({ kind: "conflict", code: "restore_exceeds_privilege" });
+	});
+
+	it("a role that may not delete teams is forbidden, and a team that is not the org's is not found", async () => {
+		h.deleteTeamAndGrants.mockResolvedValueOnce({ kind: "forbidden" });
+		const forbidden = await deleteTeam({ teamId: TEAM });
+		expect(!forbidden.ok && forbidden.error.kind).toBe("forbidden");
+		h.deleteTeamAndGrants.mockResolvedValueOnce({ kind: "not-found" });
+		const missing = await deleteTeam({ teamId: TEAM });
+		expect(!missing.ok && missing.error.kind).toBe("not-found");
+	});
+
+	it("a PDP denial never reaches the write path", async () => {
+		h.authorize.mockRejectedValue(new ForbiddenError("manage_members", { type: "member" }));
+		const out = await deleteTeam({ teamId: TEAM });
+		expect(!out.ok && out.error.kind).toBe("forbidden");
+		expect(h.deleteTeamAndGrants).not.toHaveBeenCalled();
 	});
 });

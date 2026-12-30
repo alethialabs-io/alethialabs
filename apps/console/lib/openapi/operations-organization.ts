@@ -259,10 +259,16 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		operationId: "deleteTeam",
 		tag: "Access",
 		summary: "Delete a team",
-		description: "The caller's membership role must allow deleting teams (owners and admins). The team's memberships go with it.",
+		description:
+			"The same write the console's team settings make. The caller's membership role must allow deleting teams (owners and admins). The team's memberships go with it, and every grant the team carries is revoked with it. Only an owner deletes a team carrying grants that reach an owner (403, reason `owner_target`). Revoking the team's deny grants gives back what they excluded from its members, so it is refused when one of them reaches the caller, or when the caller does not hold what comes back (403, `restore_exceeds_privilege`); an owner acting for themselves is not held to that. `state` is `propagating` while removing the revoked grants' access is still being retried.",
 		permission: { action: "manage_members", resource: "member" },
 		pathParameters: { ...ORG_ID, teamId: "The team id." },
-		responses: [ok(cliOkResponse, "Deleted."), forbidden, notFound, serverError],
+		responses: [
+			ok(cliAccessRemovalResponse, "Deleted, with the team's grants revoked."),
+			{ status: 403, description: "The caller may not delete teams, or revoking the team's grants is beyond what the caller may do." },
+			notFound,
+			serverError,
+		],
 	},
 	{
 		method: "get",
@@ -282,7 +288,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		tag: "Access",
 		summary: "Add a member to a team",
 		description:
-			"The same write the console's team settings make. The caller's membership role must allow changing members (owners and admins), the person must be an active member of the organization (400 otherwise), and the team must be the organization's (404 otherwise). Adding someone already on the team answers 200 with `added: false` and changes nothing. Adding someone to a team that carries deny grants denies them what those exclude: only an owner adds an owner to such a team (403, reason `owner_target`), and an organization-wide deny of `member:manage_members` may not reach the caller or leave no active owner who keeps it (409, `manager_lockout`).",
+			"The same write the console's team settings make. The caller's membership role must allow changing members (owners and admins), the person must be an active member of the organization (400 otherwise), and the team must be the organization's (404 otherwise). Adding someone already on the team answers 200 with `added: false` and changes nothing. Adding someone to a team that carries allow grants gives them what those confer, so the caller must hold all of it (403, reason `roster_exceeds_privilege`), as when creating those grants directly. Adding someone to a team that carries deny grants denies them what those exclude: only an owner adds an owner to such a team (403, reason `owner_target`), and an organization-wide deny of `member:manage_members` may not reach the caller or leave no active owner who keeps it (409, `manager_lockout`).",
 		permission: { action: "manage_members", resource: "member" },
 		pathParameters: { ...ORG_ID, teamId: "The team id." },
 		body: addTeamMemberBody,
@@ -290,7 +296,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 			ok(cliTeamMemberResponse, "Added to the team.", 201),
 			ok(cliTeamMemberResponse, "Already on the team; nothing changed."),
 			badRequest,
-			{ status: 403, description: "The caller may not change members, or the team carries a deny and the person is an owner while the caller is not." },
+			{ status: 403, description: "The caller may not change members, the team confers permissions the caller does not hold, or the team carries a deny and the person is an owner while the caller is not." },
 			notFound,
 			{ status: 409, description: "The team carries an organization-wide deny of managing members, and adding the person would take that from the caller or leave nobody able to manage members." },
 			serverError,

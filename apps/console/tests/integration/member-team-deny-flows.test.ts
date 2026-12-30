@@ -13,7 +13,12 @@
 //     (`teamRosterRefusal`, "add");
 //   · taking a person off such a team gives back what those denies excluded: never for the actor
 //     themselves, otherwise within the actor's own permissions, and an owner signed in passes
-//     (`teamRosterRefusal`, "remove").
+//     (`teamRosterRefusal`, "remove");
+//   · putting a person on a team that carries ALLOW grants gives them what those confer, so it is held
+//     to the actor's own permissions, as creating the grants directly is (`teamRosterRefusal`, "add");
+//   · deleting a team revokes every grant it carries in the same transaction as the team, and is
+//     refused when it would revoke a grant reaching an owner (non-owner actor) or lift a deny that
+//     reaches the actor or gives back what the actor does not hold (`deleteTeamAndGrants`).
 //
 // The tuple writer is the community build's no-op, so what is held is the rows and the refusals; the
 // ee writer's order for the same flows is ee/src/fga-tuple-sync-writer.test.ts. Unique ids per run;
@@ -25,6 +30,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { teamRosterRefusal } from "@/lib/authz/access-guards";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { setMemberSuspended } from "@/lib/authz/member-lifecycle";
+import { deleteTeamAndGrants } from "@/lib/authz/team-delete";
 import { BUILTIN_ROLE_IDS } from "@/lib/authz/registry";
 import { seedAuthz } from "@/lib/authz/seed";
 import type { Actor, CredentialKind } from "@/lib/authz/types";
@@ -50,8 +56,32 @@ const TARGET = randomUUID(); // a viewer the flows act on
 const DENY_TEAM = randomUUID(); // carries an org-wide deny of billing:manage_billing
 const MANAGERS_DENY_TEAM = randomUUID(); // carries an org-wide deny of member:manage_members
 const PLAIN_TEAM = randomUUID(); // carries no deny
+const BILLING_TEAM = randomUUID(); // carries an org-wide ALLOW of billing:manage_billing
+const DEPLOY_TEAM = randomUUID(); // carries an org-wide ALLOW of project:deploy
 const USERS = [BOSS, ADMIN, TARGET];
-const TEAMS = [DENY_TEAM, MANAGERS_DENY_TEAM, PLAIN_TEAM];
+const TEAMS = [DENY_TEAM, MANAGERS_DENY_TEAM, PLAIN_TEAM, BILLING_TEAM, DEPLOY_TEAM];
+/** Teams the delete tests create, one per test, so a delete does not take a shared team away. */
+const DELETE_TEAMS: string[] = [];
+
+/** Creates a team in ORG with `members` on it, answering its id. */
+async function freshTeam(name: string, members: readonly string[]): Promise<string> {
+	const id = randomUUID();
+	DELETE_TEAMS.push(id);
+	await getServiceDb().insert(team).values({ id, name, organizationId: ORG });
+	if (members.length > 0) {
+		await getServiceDb().insert(teamMember).values(members.map((userId) => ({ teamId: id, userId })));
+	}
+	return id;
+}
+
+/** The grant rows whose principal is team `teamId`. */
+async function grantsOfTeam(teamId: string): Promise<number> {
+	const rows = await getServiceDb()
+		.select({ id: grants.id })
+		.from(grants)
+		.where(and(eq(grants.principal_type, "team"), eq(grants.principal_id, teamId)));
+	return rows.length;
+}
 
 /** An actor in ORG on `credential`. */
 function actorFor(userId: string, credential: CredentialKind = "session"): Actor {
@@ -106,6 +136,8 @@ describeIfDb("member and team flows keep and guard deny grants", () => {
 			{ id: DENY_TEAM, name: "no-billing", organizationId: ORG },
 			{ id: MANAGERS_DENY_TEAM, name: "no-managing", organizationId: ORG },
 			{ id: PLAIN_TEAM, name: "plain", organizationId: ORG },
+			{ id: BILLING_TEAM, name: "billing", organizationId: ORG },
+			{ id: DEPLOY_TEAM, name: "deploy", organizationId: ORG },
 		]);
 	});
 
@@ -115,13 +147,15 @@ describeIfDb("member and team flows keep and guard deny grants", () => {
 		await seedGrant({ principalType: "user", principalId: TARGET, effect: "allow", roleId: BUILTIN_ROLE_IDS.viewer });
 		await seedGrant({ principalType: "team", principalId: DENY_TEAM, effect: "deny", permissionKey: "billing:manage_billing" });
 		await seedGrant({ principalType: "team", principalId: MANAGERS_DENY_TEAM, effect: "deny", permissionKey: "member:manage_members" });
+		await seedGrant({ principalType: "team", principalId: BILLING_TEAM, effect: "allow", permissionKey: "billing:manage_billing" });
+		await seedGrant({ principalType: "team", principalId: DEPLOY_TEAM, effect: "allow", permissionKey: "project:deploy" });
 	});
 
 	afterEach(async () => {
 		const db = getServiceDb();
 		await db.delete(grants).where(eq(grants.org_id, ORG));
 		await db.delete(role).where(and(eq(role.organization_id, ORG), eq(role.is_builtin, false)));
-		await db.delete(teamMember).where(inArray(teamMember.teamId, TEAMS));
+		await db.delete(teamMember).where(inArray(teamMember.teamId, [...TEAMS, ...DELETE_TEAMS]));
 		await db.update(member).set({ status: "active" }).where(eq(member.organizationId, ORG));
 	});
 
@@ -130,7 +164,7 @@ describeIfDb("member and team flows keep and guard deny grants", () => {
 		await db.delete(grants).where(eq(grants.org_id, ORG));
 		await db.delete(authzTupleRepair).where(eq(authzTupleRepair.org_id, ORG));
 		await db.delete(role).where(eq(role.organization_id, ORG));
-		await db.delete(team).where(inArray(team.id, TEAMS));
+		await db.delete(team).where(inArray(team.id, [...TEAMS, ...DELETE_TEAMS]));
 		await purgeAuthzActivityLog(eq(authzActivityLog.org_id, ORG));
 		await db.delete(member).where(eq(member.organizationId, ORG));
 		await db.delete(organization).where(eq(organization.id, ORG));
@@ -201,6 +235,78 @@ describeIfDb("member and team flows keep and guard deny grants", () => {
 			);
 			expect(await teamRosterRefusal(actorFor(BOSS), "remove", DENY_TEAM, BOSS)).toBeNull();
 			expect(await teamRosterRefusal(actorFor(BOSS, "cli_session"), "remove", DENY_TEAM, TARGET)).toBeNull();
+		});
+	});
+
+	describe("putting a person on a team that carries allow grants", () => {
+		it("is held to the actor's own permissions on what the team confers", async () => {
+			// The admin does not hold billing:manage_billing, so they may not confer it through a team.
+			expect(await teamRosterRefusal(actorFor(ADMIN), "add", BILLING_TEAM, TARGET)).toBe("roster_exceeds_privilege");
+			expect(await teamRosterRefusal(actorFor(BOSS), "add", BILLING_TEAM, TARGET)).toBeNull();
+			// The admin holds project:deploy, so they may.
+			expect(await teamRosterRefusal(actorFor(ADMIN), "add", DEPLOY_TEAM, TARGET)).toBeNull();
+		});
+
+		it("taking a person off a team that carries only allows adds no rule", async () => {
+			expect(await teamRosterRefusal(actorFor(ADMIN), "remove", BILLING_TEAM, TARGET)).toBeNull();
+		});
+	});
+
+	describe("deleting a team", () => {
+		it("revokes every grant it carries with the team, and queues their tuple repair", async () => {
+			const id = await freshTeam("doomed", [TARGET]);
+			await seedGrant({ principalType: "team", principalId: id, effect: "allow", permissionKey: "project:deploy" });
+			await seedGrant({ principalType: "team", principalId: id, effect: "deny", permissionKey: "project:destroy" });
+
+			expect(await deleteTeamAndGrants(actorFor(ADMIN), id)).toEqual({ kind: "done", state: "revoked" });
+
+			expect(await grantsOfTeam(id)).toBe(0);
+			const left = await getServiceDb().select({ id: team.id }).from(team).where(eq(team.id, id));
+			expect(left).toEqual([]);
+			const queued = await getServiceDb()
+				.select({ id: authzTupleRepair.id })
+				.from(authzTupleRepair)
+				.where(and(eq(authzTupleRepair.org_id, ORG), eq(authzTupleRepair.principal_id, id)));
+			expect(queued.length).toBeGreaterThanOrEqual(2);
+		});
+
+		it("a team with no grants is deleted by an admin", async () => {
+			const id = await freshTeam("empty", [TARGET]);
+			expect(await deleteTeamAndGrants(actorFor(ADMIN), id)).toEqual({ kind: "done", state: "revoked" });
+		});
+
+		it("lifting a deny that gives back what the actor does not hold is refused, and changes nothing", async () => {
+			const id = await freshTeam("no-billing-2", [TARGET]);
+			await seedGrant({ principalType: "team", principalId: id, effect: "deny", permissionKey: "billing:manage_billing" });
+
+			expect(await deleteTeamAndGrants(actorFor(ADMIN), id)).toEqual({
+				kind: "refused",
+				code: "restore_exceeds_privilege",
+			});
+			expect(await grantsOfTeam(id)).toBe(1);
+		});
+
+		it("lifting a deny that reaches the actor is refused, unless an owner acts for themselves", async () => {
+			const id = await freshTeam("no-managing-2", [ADMIN]);
+			await seedGrant({ principalType: "team", principalId: id, effect: "deny", permissionKey: "project:destroy" });
+			expect(await deleteTeamAndGrants(actorFor(ADMIN), id)).toEqual({
+				kind: "refused",
+				code: "restore_exceeds_privilege",
+			});
+			expect(await deleteTeamAndGrants(actorFor(BOSS), id)).toEqual({ kind: "done", state: "revoked" });
+		});
+
+		it("only an owner deletes a team whose grants reach an owner", async () => {
+			const id = await freshTeam("with-owner", [BOSS]);
+			await seedGrant({ principalType: "team", principalId: id, effect: "allow", permissionKey: "project:deploy" });
+			expect(await deleteTeamAndGrants(actorFor(ADMIN), id)).toEqual({ kind: "refused", code: "owner_target" });
+			expect(await deleteTeamAndGrants(actorFor(BOSS), id)).toEqual({ kind: "done", state: "revoked" });
+		});
+
+		it("a viewer may not delete a team, and another org's team is not found", async () => {
+			const id = await freshTeam("viewer-target", []);
+			expect(await deleteTeamAndGrants(actorFor(TARGET), id)).toEqual({ kind: "forbidden" });
+			expect(await deleteTeamAndGrants(actorFor(ADMIN), randomUUID())).toEqual({ kind: "not-found" });
 		});
 	});
 });
