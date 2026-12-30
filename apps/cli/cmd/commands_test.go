@@ -760,6 +760,50 @@ func TestRunRolesDelete_Propagating(t *testing.T) {
 	}
 }
 
+// TestAccessChanges_JSONCarriesState asserts every access change whose enforcement can lag its write
+// says so under -o json, so a script cannot read a propagating change as finished.
+func TestAccessChanges_JSONCarriesState(t *testing.T) {
+	type stateOnly struct {
+		State string `json:"state"`
+	}
+	runs := map[string]func(f *fakeClient, p *Printer) error{
+		"grants add": func(f *fakeClient, p *Printer) error {
+			params := api.AddGrantParams{PrincipalType: "user", PrincipalID: "u1", Effect: "deny", PermissionKey: "project:deploy"}
+			return runGrantsAdd(f, p, params, false)
+		},
+		"grants remove": func(f *fakeClient, p *Printer) error { return runGrantsRemove(f, p, orgRef{ID: "g9"}) },
+		"roles delete":  func(f *fakeClient, p *Printer) error { return runRolesDelete(f, p, orgRef{ID: "r9"}) },
+		"roles update": func(f *fakeClient, p *Printer) error {
+			return runRolesUpdate(f, p, api.Role{ID: "r9", Name: "release"}, roleUpdate{Name: "release", PermissionKeys: []string{"project:deploy"}}, false)
+		},
+	}
+	for name, run := range runs {
+		var buf bytes.Buffer
+		f := &fakeClient{grantRevokeState: api.GrantRevokePropagating}
+		if err := run(f, testPrinter(&buf, "json")); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var got stateOnly
+		if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+			t.Fatalf("%s: output is not one json object: %v\n%s", name, err, buf.String())
+		}
+		if got.State != api.GrantRevokePropagating {
+			t.Errorf("%s: state = %q, want %q", name, got.State, api.GrantRevokePropagating)
+		}
+	}
+}
+
+// TestMutationResult_OmitsAnEmptyState asserts a change with no enforcement state prints no state key.
+func TestMutationResult_OmitsAnEmptyState(t *testing.T) {
+	out, err := json.Marshal(MutationResult{ID: "t1", Kind: "team", Action: ResultCreated})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), `"state"`) {
+		t.Errorf("an empty state must be left out: %s", out)
+	}
+}
+
 // --- sso ---
 
 func sampleSso() []api.SsoProvider {

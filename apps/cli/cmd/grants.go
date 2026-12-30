@@ -254,7 +254,7 @@ func runGrantsAdd(c apiClient, p *Printer, params api.AddGrantParams, dryRun boo
 	if state == api.GrantRevokePropagating {
 		line += ". Enforcing it everywhere has not finished yet; it is retried automatically."
 	}
-	return printChange(p, MutationResult{ID: grant.ID, Kind: govKindGrant, Action: ResultCreated, Object: grant}, line)
+	return printChange(p, MutationResult{ID: grant.ID, Kind: govKindGrant, Action: ResultCreated, Object: grant, State: state}, line)
 }
 
 // grantsRemoveYes is the --yes opt-in: skip the confirmation prompt (and make the
@@ -314,11 +314,13 @@ func runGrantsRemove(c apiClient, p *Printer, ref orgRef) error {
 	if err != nil {
 		return notFoundHint(err, grantPickSpec.ListCmd)
 	}
+	result := removalResult(govKindGrant, ref)
+	result.State = state
 	if state == api.GrantRevokePropagating {
-		return printChange(p, removalResult(govKindGrant, ref),
+		return printChange(p, result,
 			"Revoked grant "+ref.ID+". Removing its access everywhere has not finished yet; it is retried automatically.")
 	}
-	return printChange(p, removalResult(govKindGrant, ref), "Revoked grant "+ref.ID)
+	return printChange(p, result, "Revoked grant "+ref.ID)
 }
 
 func init() {

@@ -6,18 +6,34 @@
 // here is the database: which writes record a repair, with which keys, and that a rolled-back write
 // records none. The tuple writer is a recording fake (the OpenFGA side is ee/src's writer tests), so
 // the drain is tested for what it does with each row: delete it on success, keep it with a later
-// attempt on failure, and report a row that is too old once.
+// attempt on failure, park it after too many, and report a row that is too old once. A person put on
+// or taken off a team, and a hierarchy edge added or removed, record their own kinds, which the drain
+// reconciles to whether the row exists when it runs.
 
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { ScopedGrant } from "@/lib/authz/tuple-sync";
 import { getServiceDb } from "@/lib/db";
-import { authzTupleRepair, grants, member, organization, role, rolePermission, user } from "@/lib/db/schema";
+import type { HierarchyEdge } from "@/lib/authz/tuple-sync";
+import {
+	authzTupleRepair,
+	grants,
+	member,
+	organization,
+	resourceHierarchy,
+	role,
+	rolePermission,
+	team,
+	teamMember,
+	user,
+} from "@/lib/db/schema";
 import { describeIfDb } from "./db";
 
 const h = vi.hoisted(() => ({
 	calls: [] as { kind: "sync" | "remove"; grant: ScopedGrant }[],
+	members: [] as { kind: "sync" | "remove"; teamId: string; userId: string }[],
+	edges: [] as { kind: "sync" | "remove"; edge: HierarchyEdge }[],
 	fail: false,
 	alerts: [] as { orgId: string; key: string }[],
 }));
@@ -32,6 +48,22 @@ vi.mock("@/lib/authz/tuple-sync", () => ({
 			h.calls.push({ kind: "remove", grant });
 			if (h.fail) throw new Error("store down");
 		},
+		async syncTeamMember(teamId: string, userId: string) {
+			h.members.push({ kind: "sync", teamId, userId });
+			if (h.fail) throw new Error("store down");
+		},
+		async removeTeamMember(teamId: string, userId: string) {
+			h.members.push({ kind: "remove", teamId, userId });
+			if (h.fail) throw new Error("store down");
+		},
+		async syncHierarchyEdge(edge: HierarchyEdge) {
+			h.edges.push({ kind: "sync", edge });
+			if (h.fail) throw new Error("store down");
+		},
+		async removeHierarchyEdge(edge: HierarchyEdge) {
+			h.edges.push({ kind: "remove", edge });
+			if (h.fail) throw new Error("store down");
+		},
 	}),
 }));
 vi.mock("@/lib/alerts/emit", () => ({
@@ -40,11 +72,19 @@ vi.mock("@/lib/alerts/emit", () => ({
 	},
 }));
 
-import { drainTupleRepairs } from "@/lib/authz/tuple-repair";
+import { drainTupleRepairs, REPAIR_PARK_ATTEMPTS } from "@/lib/authz/tuple-repair";
 
 const ORG = randomUUID();
 const ADA = randomUUID();
 const ROLE = randomUUID();
+const TEAM = randomUUID();
+const CHILD = randomUUID(); // an edge's child and parent: resource_hierarchy has no foreign keys
+const PARENT = randomUUID();
+
+/** The repair rows of this file's hierarchy edge. */
+async function edgeRepairs() {
+	return getServiceDb().select().from(authzTupleRepair).where(eq(authzTupleRepair.resource_id, CHILD));
+}
 
 /** This file's repair rows, oldest first. */
 async function repairs() {
@@ -91,23 +131,33 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		await db.insert(user).values({ id: ADA, email: `it-repair-${ADA}@example.test` });
 		await db.insert(organization).values({ id: ORG, name: "repair", slug: `it-repair-${ORG.slice(0, 8)}` });
 		await db.insert(member).values({ organizationId: ORG, userId: ADA, role: "operator", status: "active" });
+		await db.insert(team).values({ id: TEAM, name: "repair-team", organizationId: ORG });
 	});
 
 	beforeEach(async () => {
 		h.calls = [];
+		h.members = [];
+		h.edges = [];
 		h.fail = false;
 		h.alerts = [];
 		const db = getServiceDb();
 		await db.delete(grants).where(eq(grants.org_id, ORG));
 		await db.delete(role).where(eq(role.id, ROLE));
+		await db.delete(teamMember).where(eq(teamMember.teamId, TEAM));
+		await db.delete(resourceHierarchy).where(eq(resourceHierarchy.child_id, CHILD));
 		await db.delete(authzTupleRepair).where(eq(authzTupleRepair.org_id, ORG));
+		await db.delete(authzTupleRepair).where(eq(authzTupleRepair.resource_id, CHILD));
 	});
 
 	afterAll(async () => {
 		const db = getServiceDb();
 		await db.delete(grants).where(eq(grants.org_id, ORG));
 		await db.delete(role).where(eq(role.id, ROLE));
+		await db.delete(teamMember).where(eq(teamMember.teamId, TEAM));
+		await db.delete(team).where(eq(team.id, TEAM));
+		await db.delete(resourceHierarchy).where(eq(resourceHierarchy.child_id, CHILD));
 		await db.delete(authzTupleRepair).where(eq(authzTupleRepair.org_id, ORG));
+		await db.delete(authzTupleRepair).where(eq(authzTupleRepair.resource_id, CHILD));
 		await db.delete(member).where(eq(member.organizationId, ORG));
 		await db.delete(organization).where(eq(organization.id, ORG));
 		await db.delete(user).where(eq(user.id, ADA));
@@ -225,5 +275,109 @@ describeIfDb("authz_tuple_repair — the durable queue behind every tuple write"
 		expect(h.alerts.filter((a) => a.orgId === ORG)).toEqual([{ orgId: ORG, key: "authz.grant.revoke" }]);
 		const [row] = await repairs();
 		expect(row?.alerted_at).not.toBeNull();
+	});
+
+	it("a permission added to a role a deny uses records a sync for that deny, and none for an allow", async () => {
+		const db = getServiceDb();
+		await db.insert(role).values({ id: ROLE, organization_id: ORG, name: "Repairable", is_builtin: false });
+		await db.insert(rolePermission).values({ role_id: ROLE, permission_key: "project:view" });
+		await addGrant({ role_id: ROLE });
+		await addGrant({ role_id: ROLE, effect: "deny" });
+		await db.delete(authzTupleRepair).where(eq(authzTupleRepair.org_id, ORG));
+
+		await db.insert(rolePermission).values({ role_id: ROLE, permission_key: "project:deploy" });
+
+		const rows = await repairs();
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ kind: "sync", effect: "deny", role_id: ROLE, principal_id: ADA });
+	});
+
+	it("a person put on and taken off a team records team_member rows, reconciled to the roster when drained", async () => {
+		const db = getServiceDb();
+		await db.insert(teamMember).values({ teamId: TEAM, userId: ADA });
+		const added = await repairs();
+		expect(added).toHaveLength(1);
+		expect(added[0]).toMatchObject({ kind: "team_member", org_id: ORG, principal_id: ADA, resource_type: "team", resource_id: TEAM });
+
+		await makeDue();
+		await drainTupleRepairs(db);
+		expect(h.members.filter((m) => m.teamId === TEAM)).toEqual([{ kind: "sync", teamId: TEAM, userId: ADA }]);
+		expect(await repairs()).toEqual([]);
+
+		await db.delete(teamMember).where(eq(teamMember.teamId, TEAM));
+		await makeDue();
+		await drainTupleRepairs(db);
+		expect(h.members.filter((m) => m.teamId === TEAM).at(-1)).toEqual({ kind: "remove", teamId: TEAM, userId: ADA });
+	});
+
+	it("a hierarchy edge added and removed records edge rows, reconciled to the edge when drained", async () => {
+		const db = getServiceDb();
+		const edge = { child_type: "project", child_id: CHILD, parent_type: "org", parent_id: PARENT };
+		await db.insert(resourceHierarchy).values(edge);
+		expect(await edgeRepairs()).toHaveLength(1);
+		expect((await edgeRepairs())[0]).toMatchObject({ kind: "edge", org_id: null, parent_id: PARENT });
+
+		await db.delete(resourceHierarchy).where(eq(resourceHierarchy.child_id, CHILD));
+		await db
+			.update(authzTupleRepair)
+			.set({ next_attempt_at: sql`timestamptz '2000-01-01 00:00:00+00'` })
+			.where(eq(authzTupleRepair.resource_id, CHILD));
+		await drainTupleRepairs(db);
+		// Both rows run after the edge is gone, so both delete the tuple.
+		const mine = h.edges.filter((e) => e.edge.childId === CHILD);
+		expect(mine.map((e) => e.kind)).toEqual(["remove", "remove"]);
+		expect(mine[0]?.edge).toEqual({ childType: "project", childId: CHILD, parentType: "org", parentId: PARENT });
+		expect(await edgeRepairs()).toEqual([]);
+	});
+
+	it("a row that fails its last allowed attempt is parked, never claimed again, and reported to the operator", async () => {
+		const previous = process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
+		const operator = randomUUID();
+		process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = operator;
+		try {
+			await addGrant({ effect: "deny", permission_key: "project:destroy" });
+			await getServiceDb()
+				.update(authzTupleRepair)
+				.set({ attempts: REPAIR_PARK_ATTEMPTS - 1 })
+				.where(eq(authzTupleRepair.org_id, ORG));
+			await makeDue();
+			h.fail = true;
+			await drainTupleRepairs(getServiceDb());
+
+			const [row] = await repairs();
+			expect(row?.parked_at).not.toBeNull();
+			expect(row?.attempts).toBe(REPAIR_PARK_ATTEMPTS);
+			expect(h.alerts).toContainEqual({ orgId: operator, key: "system.platform.authz_repair_overdue" });
+
+			h.calls = [];
+			await getServiceDb()
+				.update(authzTupleRepair)
+				.set({ next_attempt_at: sql`timestamptz '2000-01-01 00:00:00+00'` })
+				.where(eq(authzTupleRepair.org_id, ORG));
+			await drainTupleRepairs(getServiceDb());
+			expect(h.calls.filter((c) => c.grant.orgId === ORG)).toEqual([]);
+		} finally {
+			if (previous === undefined) delete process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
+			else process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = previous;
+		}
+	});
+
+	it("an overdue row is reported to the operator too, whatever the organization's plan", async () => {
+		const previous = process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
+		const operator = randomUUID();
+		process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = operator;
+		try {
+			await addGrant({ effect: "deny", permission_key: "project:destroy" });
+			await getServiceDb()
+				.update(authzTupleRepair)
+				.set({ created_at: sql`now() - interval '1 hour'` })
+				.where(eq(authzTupleRepair.org_id, ORG));
+			h.fail = true;
+			await drainTupleRepairs(getServiceDb());
+			expect(h.alerts).toContainEqual({ orgId: operator, key: "system.platform.authz_repair_overdue" });
+		} finally {
+			if (previous === undefined) delete process.env.ALETHIA_PLATFORM_ALERT_ORG_ID;
+			else process.env.ALETHIA_PLATFORM_ALERT_ORG_ID = previous;
+		}
 	});
 });
