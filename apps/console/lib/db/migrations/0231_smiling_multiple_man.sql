@@ -1,0 +1,1 @@
+ALTER TABLE "git_installation_repos" ADD COLUMN "pushed_at" timestamp with time zone;

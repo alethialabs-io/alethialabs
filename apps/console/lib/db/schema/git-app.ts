@@ -266,6 +266,11 @@ export const gitInstallationRepos = pgTable(
 		full_name: text().notNull(),
 		default_branch: text().notNull(),
 		private: boolean().notNull(),
+		/**
+		 * When the repository was last pushed to, as GitHub's listing says or a `push` delivery stamps it;
+		 * null until either has. The create page's picker lists the most recently pushed first.
+		 */
+		pushed_at: timestamp({ withTimezone: true }),
 		removed_at: timestamp({ withTimezone: true }),
 		created_at: ts(),
 		updated_at: ts(),
