@@ -206,6 +206,9 @@ allow:
   - mutation: removeCustomRolePermissions
     surface: apps/console/lib/authz/custom-role-authoring.ts
     reason: not a control of its own. It is the save step of a role rewrite that only removes permissions — the Roles page's Edit sheet Save and `alethia roles update` — after the `member:manage_members` check and the editor's privilege ceiling. It deletes only `role_permission` rows of the org's non-built-in role that the rewrite left out, which the enterprise port's rewrite already did as part of replacing the whole key set
+  - mutation: removeRoleKeysAccess
+    surface: apps/console/lib/authz/custom-role-authoring.ts
+    reason: not a control of its own. It is the tuple-removal step of a role rewrite that took permissions away — the Roles page's Edit sheet Save and `alethia roles update` — after the `member:manage_members` check, the editor's ceiling and the `role_permission` delete. It removes only the authorization tuples of the keys that delete already took out of the role, for the org's grants that assign it, so that the save answers whether that access is gone everywhere
 
 controls:
   # ── organisation & project ─────────────────────────────────────────────────────────────────

@@ -335,15 +335,18 @@ func runRolesUpdate(c apiClient, p *Printer, current api.Role, change roleUpdate
 			Object: plannedRequest{Request: roleUpdateRequest{ID: current.ID, Name: change.Name, PermissionKeys: keys}},
 		}, fmt.Sprintf("Would update role %s to %s with %d permission(s)", current.Name, change.Name, len(keys)))
 	}
-	role, err := c.UpdateRole(current.ID, change.Name, current.Description, keys)
+	role, state, err := c.UpdateRole(current.ID, change.Name, current.Description, keys)
 	if err != nil {
 		return notFoundHint(err, updatableRolePickSpec.ListCmd)
 	}
 	if role == nil {
 		return errNoRecord("role")
 	}
-	return printChange(p, MutationResult{ID: role.ID, Kind: govKindRole, Action: ResultUpdated, Object: role},
-		fmt.Sprintf("Updated role %s (%s) with %d permission(s)", role.Name, role.ID, len(role.PermissionKeys)))
+	line := fmt.Sprintf("Updated role %s (%s) with %d permission(s)", role.Name, role.ID, len(role.PermissionKeys))
+	if state == api.GrantRevokePropagating {
+		line += ". Removing the access of the permissions you took away has not finished everywhere yet; it is retried automatically."
+	}
+	return printChange(p, MutationResult{ID: role.ID, Kind: govKindRole, Action: ResultUpdated, Object: role}, line)
 }
 
 // rolesDeleteYes is the --yes opt-in: skip the confirmation prompt (and make the

@@ -48,7 +48,7 @@ type apiClient interface {
 	ListActivity(limit int) ([]api.ActivityEntry, error)
 	ListRoles() ([]api.Role, error)
 	CreateRole(name string, permissionKeys []string) (*api.Role, error)
-	UpdateRole(roleID, name, description string, permissionKeys []string) (*api.Role, error)
+	UpdateRole(roleID, name, description string, permissionKeys []string) (*api.Role, string, error)
 	DeleteRole(roleID string) (string, error)
 	ListClassificationDimensions() ([]api.ClassificationDimension, error)
 	GetResourceClassifications(kind, id string) ([]api.ClassificationAssignment, error)

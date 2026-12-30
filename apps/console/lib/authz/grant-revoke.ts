@@ -6,12 +6,10 @@
 //
 // A revoke is not reported as done while its access may remain. Postgres is the source of truth, but
 // where OpenFGA is the decision point (ee builds), the grant's tuples ARE the access, so removing them
-// is part of the revoke: it is awaited, and when it fails the answer is `propagating`, not `revoked`.
-// The row is already gone by then and cannot be put back, so the removal is retried in this process
-// (`retrySync`), and an alert is raised. That retry is not a durable queue: should the process stop
-// first, the tuples stay until someone repairs them — `backfill()` at boot writes every row's tuples
-// but does NOT delete a tuple merely because no row produces it. A repair queue that survives a
-// restart (a migration) is the follow-up.
+// is part of the revoke: it is awaited, and when it fails the answer is `propagating`, not `revoked`,
+// and an alert is raised. The retry is durable: the row's delete recorded a repair in the same
+// transaction (`authz_tuple_repair`, written by a trigger), and the reconcile loop re-runs it until it
+// succeeds (lib/authz/tuple-repair.ts), whether or not this process is still there.
 
 import { and, eq } from "drizzle-orm";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
@@ -36,43 +34,19 @@ export type RevokeOutcome =
 	| { kind: "lacks-feature" }
 	| { kind: "refused"; code: AccessGuardCode };
 
-/** The delays, in milliseconds, between the in-process retries of a failed tuple removal. */
-export const REMOVAL_RETRY_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000];
-
 /** Whether a new deny grant is enforced everywhere (`applied`) or its tuple write is still being retried. */
 export type GrantApplyState = "applied" | "propagating";
-
-/** Retries `attemptSync` after each delay in turn until one attempt succeeds; logs each failure. */
-function retrySync(
-	attemptSync: () => Promise<void>,
-	context: Record<string, unknown>,
-	gaveUp: string,
-	attempt = 0,
-): void {
-	const delay = REMOVAL_RETRY_DELAYS_MS[attempt];
-	if (delay === undefined) {
-		log.error(gaveUp, context);
-		return;
-	}
-	const timer = setTimeout(() => {
-		attemptSync().catch((err: unknown) => {
-			log.error("[authz] grant tuple sync retry failed", { ...context, err, attempt: attempt + 1 });
-			retrySync(attemptSync, context, gaveUp, attempt + 1);
-		});
-	}, delay);
-	timer.unref?.();
-}
 
 /**
  * Writes a new DENY grant's PDP tuples and answers whether that finished. A deny stored but not in the
  * tuple store is shown as added while it excludes nothing — the failure in the open direction — so it
- * is awaited like a revoke: on a failure it answers `propagating`, schedules the retries and records a
- * security event. Boot `backfill` also writes it, should the process stop first.
+ * is awaited like a revoke: on a failure it answers `propagating` and records a security event. The
+ * insert queued its repair in the same transaction, so the reconcile loop retries it
+ * (lib/authz/tuple-repair.ts).
  */
 export async function applyDenyAccess(orgId: string, grant: ScopedGrant): Promise<GrantApplyState> {
-	const apply = () => getTupleSync().syncScopedGrant(grant);
 	try {
-		await apply();
+		await getTupleSync().syncScopedGrant(grant);
 		return "applied";
 	} catch (err: unknown) {
 		const context = { org_id: orgId, principal_id: grant.principalId, role_id: grant.roleId };
@@ -83,20 +57,18 @@ export async function applyDenyAccess(orgId: string, grant: ScopedGrant): Promis
 			action: "assign",
 			resource_type: "grant",
 		});
-		retrySync(apply, context, "[authz] deny tuple write gave up; the next boot backfill writes it");
 		return "propagating";
 	}
 }
 
 /**
  * Removes `grant`'s PDP tuples and answers whether that finished. On a failure it answers
- * `propagating`, schedules the retries and records a security event naming the org, so an operator
- * sees a revoke whose access is not yet gone.
+ * `propagating` and records a security event naming the org, so an operator sees a revoke whose
+ * access is not yet gone; the delete that made it queued its repair (lib/authz/tuple-repair.ts).
  */
 export async function removeGrantAccess(orgId: string, grant: ScopedGrant): Promise<RevokeState> {
-	const removal = () => getTupleSync().removeScopedGrant(grant);
 	try {
-		await removal();
+		await getTupleSync().removeScopedGrant(grant);
 		return "revoked";
 	} catch (err: unknown) {
 		const context = { org_id: orgId, principal_id: grant.principalId, role_id: grant.roleId };
@@ -107,7 +79,6 @@ export async function removeGrantAccess(orgId: string, grant: ScopedGrant): Prom
 			action: "revoke",
 			resource_type: "grant",
 		});
-		retrySync(removal, context, "[authz] grant tuple removal gave up; its tuples stay until repaired");
 		return "propagating";
 	}
 }

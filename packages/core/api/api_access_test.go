@@ -87,12 +87,15 @@ func TestUpdateRole_SendsTheWholeRole(t *testing.T) {
 			},
 		})
 	}))
-	role, err := client.UpdateRole("r9", "release", "Ship it", []string{"project:deploy", "project:read"})
+	role, state, err := client.UpdateRole("r9", "release", "Ship it", []string{"project:deploy", "project:read"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if role.ID != "r9" || role.Name != "release" || len(role.PermissionKeys) != 2 {
 		t.Errorf("unexpected role: %+v", role)
+	}
+	if state != "revoked" {
+		t.Errorf("a response without a state reads as revoked, got %q", state)
 	}
 	if body["name"] != "release" || body["description"] != "Ship it" {
 		t.Errorf("unexpected body: %+v", body)
@@ -100,6 +103,24 @@ func TestUpdateRole_SendsTheWholeRole(t *testing.T) {
 	keys, ok := body["permission_keys"].([]any)
 	if !ok || len(keys) != 2 || keys[0] != "project:deploy" || keys[1] != "project:read" {
 		t.Errorf("permission_keys = %#v, want the whole new set", body["permission_keys"])
+	}
+}
+
+// TestUpdateRole_ReturnsTheServersState asserts a state the server sends is returned as it is.
+func TestUpdateRole_ReturnsTheServersState(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]any{
+			"role":  map[string]any{"id": "r9", "name": "release", "is_builtin": false, "permission_keys": []string{}},
+			"state": GrantRevokePropagating,
+		})
+	}))
+	_, state, err := client.UpdateRole("r9", "release", "", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if state != GrantRevokePropagating {
+		t.Errorf("state = %q, want %q", state, GrantRevokePropagating)
 	}
 }
 
@@ -113,7 +134,7 @@ func TestUpdateRole_EmptyKeysAndNoDescription(t *testing.T) {
 			"role": map[string]any{"id": "r9", "name": "parked", "description": nil, "is_builtin": false, "permission_keys": []string{}},
 		})
 	}))
-	if _, err := client.UpdateRole("r9", "parked", "", nil); err != nil {
+	if _, _, err := client.UpdateRole("r9", "parked", "", nil); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if keys, ok := body["permission_keys"].([]any); !ok || len(keys) != 0 {
@@ -126,7 +147,7 @@ func TestUpdateRole_EmptyKeysAndNoDescription(t *testing.T) {
 
 // TestUpdateRole_NamesItselfOnFailure asserts the wrapper's error says what failed.
 func TestUpdateRole_NamesItselfOnFailure(t *testing.T) {
-	_, err := newRefusingClient(t).UpdateRole("r9", "release", "", nil)
+	_, _, err := newRefusingClient(t).UpdateRole("r9", "release", "", nil)
 	if err == nil || !strings.Contains(err.Error(), "failed to update role") {
 		t.Fatalf("err = %v, want it to name the role update", err)
 	}

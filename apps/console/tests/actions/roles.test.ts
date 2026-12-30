@@ -58,6 +58,7 @@ vi.mock("@/lib/authz/custom-role-store", () => ({
 	deleteCustomRole: vi.fn(),
 	readCustomRole: vi.fn(),
 	removeCustomRolePermissions: vi.fn(),
+	removeRoleKeysAccess: vi.fn(),
 }));
 
 import { createRole, deleteRole, updateRole } from "@/app/server/actions/roles";
@@ -65,7 +66,12 @@ import { listCustomRoles } from "@/lib/rpc/procedures/members";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { recordActivity } from "@/lib/authz/activity";
 import { actorHoldsAllKeys } from "@/lib/authz/ceiling";
-import { deleteCustomRole, readCustomRole, removeCustomRolePermissions } from "@/lib/authz/custom-role-store";
+import {
+	deleteCustomRole,
+	readCustomRole,
+	removeCustomRolePermissions,
+	removeRoleKeysAccess,
+} from "@/lib/authz/custom-role-store";
 import { denyGrantsUsingRole, restoreRefusal, roleWidenRefusal } from "@/lib/authz/access-guards";
 import { authorizeQuiet } from "@/lib/authz/guard";
 import { PERMISSIONS } from "@/lib/authz/registry";
@@ -197,6 +203,7 @@ beforeEach(() => {
 	vi.mocked(readCustomRole).mockResolvedValue(STORED);
 	vi.mocked(denyGrantsUsingRole).mockResolvedValue([]);
 	vi.mocked(deleteCustomRole).mockResolvedValue({ name: "Auditors", state: "revoked" });
+	vi.mocked(removeRoleKeysAccess).mockResolvedValue("revoked");
 	standInPort();
 	vi.mocked(getTupleSync).mockReturnValue({
 		resyncRole: vi.fn(() => Promise.resolve()),
@@ -448,7 +455,7 @@ describe("updateRole", () => {
 		expect(emitAlertEventSafe).not.toHaveBeenCalled();
 	});
 
-	it("hands the port the role and the addressed org, resyncs tuples, and emits side-effects", async () => {
+	it("hands the port the role and the addressed org, removes the lost key's access, and emits side-effects", async () => {
 		enterpriseActor();
 		const calls = standInPort();
 		const resyncRole = vi.fn(() => Promise.resolve());
@@ -463,7 +470,9 @@ describe("updateRole", () => {
 			description: undefined,
 			permissionKeys: ["org:view", "junk:key"],
 		});
-		expect(resyncRole).toHaveBeenCalledWith(R1, expect.any(Array));
+		// The role lost project:create: its tuples are removed, awaited, before the answer.
+		expect(removeRoleKeysAccess).toHaveBeenCalledWith("org-1", R1, ["project:create"]);
+		expect(resyncRole).not.toHaveBeenCalled();
 		expect(emitAlertEventSafe).toHaveBeenCalledWith(
 			"org-1",
 			"authz.role.edit",
@@ -485,14 +494,25 @@ describe("updateRole", () => {
 		expect(recordActivity).not.toHaveBeenCalled();
 	});
 
-	it("a failed tuple resync is logged with the role and the caught error under `err`, and the edit still succeeds", async () => {
+	it("a rewrite that removed keys answers propagating while their access removal has not finished", async () => {
+		enterpriseActor();
+		vi.mocked(removeRoleKeysAccess).mockResolvedValue("propagating");
+		expect(await updateRole({ id: R1, name: "Renamed", permissionKeys: ["org:view"] })).toEqual({
+			ok: true,
+			data: { id: R1, state: "propagating" },
+		});
+	});
+
+	it("a failed background resync of ADDED keys is logged with the role and the caught error under `err`, and the edit still succeeds", async () => {
 		enterpriseActor();
 		vi.mocked(getTupleSync).mockReturnValue({
 			resyncRole: vi.fn(() => Promise.reject(new Error("fga down"))),
 		} as never);
 		const logged = vi.spyOn(log, "error").mockImplementation(() => undefined);
 
-		expect(await updateRole({ id: R1, name: "Renamed", permissionKeys: ["org:view"] })).toEqual({ ok: true, data: { id: R1 } });
+		expect(
+			await updateRole({ id: R1, name: "Renamed", permissionKeys: ["org:view", "project:create", "project:deploy"] }),
+		).toEqual({ ok: true, data: { id: R1, state: "revoked" } });
 
 		await vi.waitFor(() =>
 			expect(logged).toHaveBeenCalledWith("[authz] role resync failed", {
@@ -513,10 +533,11 @@ describe("updateRole — a rewrite that only removes permissions narrows access"
 
 		const result = await updateRole({ id: R1, name: "Before", permissionKeys: ["org:view"] });
 
-		expect(result).toEqual({ ok: true, data: { id: R1 } });
+		expect(result).toEqual({ ok: true, data: { id: R1, state: "revoked" } });
 		expect(removeCustomRolePermissions).toHaveBeenCalledWith("org-1", R1, ["org:view"]);
 		expect(calls.update).toHaveLength(0);
-		expect(resyncRole).toHaveBeenCalledWith(R1, expect.any(Array));
+		expect(removeRoleKeysAccess).toHaveBeenCalledWith("org-1", R1, ["project:create"]);
+		expect(resyncRole).not.toHaveBeenCalled();
 		expect(recordActivity).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), "edit", {
 			type: "role",
 			id: R1,
@@ -526,7 +547,10 @@ describe("updateRole — a rewrite that only removes permissions narrows access"
 	it("works with no enterprise module loaded", async () => {
 		enterpriseActor();
 		enterprise.port = null;
-		expect(await updateRole({ id: R1, name: "Before", permissionKeys: [] })).toEqual({ ok: true, data: { id: R1 } });
+		expect(await updateRole({ id: R1, name: "Before", permissionKeys: [] })).toEqual({
+			ok: true,
+			data: { id: R1, state: "revoked" },
+		});
 		expect(removeCustomRolePermissions).toHaveBeenCalledWith("org-1", R1, []);
 	});
 

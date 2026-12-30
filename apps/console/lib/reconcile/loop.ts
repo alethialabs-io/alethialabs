@@ -31,6 +31,8 @@ import { checkNoisyRules } from "@/lib/alerts/rule-stats";
 import { sweepCloudReverify } from "@/lib/cloud-providers/reverify-sweep";
 import { sweepExpiredPairings } from "@/lib/connectors/pairing-sweep";
 import { sweepProbeSchedule } from "@/lib/probes/dispatch";
+import { drainTupleRepairs } from "@/lib/authz/tuple-repair";
+import { orphanSweepMode, runOrphanTupleSweep } from "@/lib/authz/orphan-tuple-sweep";
 import { sweepExpiredRateLimitBuckets } from "@/lib/rate-limit";
 import { registerLoop, superviseLoop } from "@/lib/observability/heartbeats";
 import { log } from "@/lib/observability/log";
@@ -127,6 +129,12 @@ const INTERVALS = {
 	// 1h — the noisy-rule check compares the last hour with the 14 days before it
 	// (lib/alerts/rule-stats.ts).
 	"alerts-noisy-rules": 60 * 60_000,
+	// 1m — an access change whose tuple write failed is not enforced until this repairs it, so it runs
+	// every tick; a row is due a minute after its write at the earliest (lib/authz/tuple-repair.ts).
+	"tuple-repair": 60_000,
+	// 24h — tuples no grant row produces, counted (and, only when switched on, deleted a bounded number
+	// at a time). It reads the whole tuple store, so it runs rarely (lib/authz/orphan-tuple-sweep.ts).
+	"tuple-orphan-sweep": 24 * 60 * 60_000,
 } as const;
 
 declare global {
@@ -228,6 +236,15 @@ export async function tick(now: Date = new Date()): Promise<void> {
 		// down resolves it.
 		if (isDue("alerts-noisy-rules", INTERVALS["alerts-noisy-rules"], now)) {
 			await runTask("alerts-noisy-rules", async () => ({ noisy: await checkNoisyRules(db) }));
+		}
+		// The durable tuple-repair queue: re-run the reconcile of every access change whose tuples a
+		// committed write left wrong, until it succeeds.
+		if (isDue("tuple-repair", INTERVALS["tuple-repair"], now)) {
+			await runTask("tuple-repair", () => drainTupleRepairs(db));
+		}
+		// Orphan tuples: off unless ALETHIA_TUPLE_ORPHAN_SWEEP is `count` or `delete`.
+		if (orphanSweepMode() !== "off" && isDue("tuple-orphan-sweep", INTERVALS["tuple-orphan-sweep"], now)) {
+			await runTask("tuple-orphan-sweep", () => runOrphanTupleSweep());
 		}
 		// Connector pairing expiry: delete pairings an hour past their redeem window.
 		if (isDue("connector-pairing-sweep", INTERVALS["connector-pairing-sweep"], now)) {

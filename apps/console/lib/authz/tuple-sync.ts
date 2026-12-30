@@ -6,11 +6,13 @@
 // PostgresRbacPDP, no OpenFGA); the ee/ FgaTupleSync writes to the FGA store. Callers
 // (grants.ts, the hierarchy-edge inserts, team hooks, instrumentation) go through
 // getTupleSync() and never import ee/. Postgres is authoritative. Most writes are
-// best-effort at the call sites; a grant REVOKE awaits its removal and answers `propagating`
-// (retrying in-process) when it fails, because a tuple left behind is access left behind
-// (lib/authz/grant-revoke.ts). backfill() runs at boot: it writes every row's tuples (and deletes
-// those of rows the org-binding check refuses), so a MISSING tuple is repaired then. A tuple whose row
-// is gone is not swept there; a revoke that could not remove one says `propagating` and alerts.
+// best-effort at the call sites; a grant revoke, a new deny and a role losing permissions await their
+// tuple write and answer `propagating` when it fails (lib/authz/grant-revoke.ts), because a tuple
+// left behind is access left behind. Each of those writes is also recorded, in its own transaction,
+// in the durable repair queue (`authz_tuple_repair`, lib/authz/tuple-repair.ts), which the reconcile
+// loop drains until the store matches. backfill() runs at boot and writes every row's tuples (and
+// deletes those of rows the org-binding check refuses). Tuples no row produces are only removed by
+// the measured orphan sweep (lib/authz/orphan-tuple-sweep.ts), which an operator switches on.
 
 import type { GrantScope } from "@/lib/authz/fga-tuples";
 import { getEnterprise } from "@/lib/enterprise";
@@ -44,6 +46,16 @@ export type ScopedGrant = GrantScope & {
 	permissionKeys?: readonly string[];
 };
 
+/** What one orphan sweep pass found and did. */
+export type OrphanSweepResult = {
+	/** Grant tuples no current grant row produces. */
+	candidates: number;
+	/** How many of them were deleted (0 on a dry run). */
+	deleted: number;
+	/** Whether the cap stopped the pass before every candidate was looked at. */
+	capped: boolean;
+};
+
 export interface TupleSync {
 	/** Set a member's org-wide capabilities to `role`'s permissions (replace prior). */
 	syncMemberGrant(orgId: string, userId: string, role: string): Promise<void>;
@@ -63,6 +75,11 @@ export interface TupleSync {
 	resyncRole(roleId: string, removedKeys?: readonly string[]): Promise<void>;
 	/** Write the model + backfill all tuples from Postgres (idempotent). */
 	backfill(): Promise<void>;
+	/**
+	 * Counts (`dryRun`) or deletes, at most `cap` of them, the grant tuples no grant row produces,
+	 * re-reading the subject's rows immediately before each delete (lib/authz/orphan-tuple-sweep.ts).
+	 */
+	sweepOrphanTuples(opts: { dryRun: boolean; cap: number }): Promise<OrphanSweepResult>;
 }
 
 const NOOP: TupleSync = {
@@ -76,6 +93,9 @@ const NOOP: TupleSync = {
 	async removeTeamMember() {},
 	async resyncRole() {},
 	async backfill() {},
+	async sweepOrphanTuples() {
+		return { candidates: 0, deleted: 0, capped: false };
+	},
 };
 
 /** The active tuple-sync writer — ee's FgaTupleSync when present, else a no-op. */
