@@ -87,6 +87,8 @@ export const defaultDesignDeps: DesignDeps = {
 		if (created.ok) return { ok: true, value: { projectId: created.project.id } };
 		// A concurrent create bound this key to another request first.
 		if (created.code === "key_reused") return { ok: false, error: created.error, keyReused: true };
+		// A region the catalog does not list for the account's cloud (lib/projects/region-problem.ts).
+		if (created.field === "region") return { ok: false, error: created.error, field: "region" };
 		// A refusal about the caller (no permission, a read-only organisation, a connection without
 		// the create scope) is the connection's, answered as `forbidden` like every other tool's
 		// permission refusal, not as a design problem. Its sentence says which fix applies.
@@ -107,9 +109,9 @@ export const defaultDesignDeps: DesignDeps = {
 	},
 	attachScans: async ({ projectId, jobIds, identityId, region }) => {
 		const attached = await attachScanProposal({ project_id: projectId, scan_job_ids: [...jobIds], identity_id: identityId, region });
-		return attached.ok ? attached.proposal_id : null;
+		if (!attached.ok) throw new Error(`attach refused: ${attached.reason}`);
 	},
-	createdProject: (actor, projectId) => readCreatedProject(actor, projectId),
+	createdProject: (actor, projectId, jobIds) => readCreatedProject(actor, projectId, jobIds),
 	createEnvironment: async (actor, projectId, input) => {
 		// The CLI route's resolver and verb: the project in the caller's organization, by id or name,
 		// with `edit` held to the token's ceiling. A refusal reads as an absence.

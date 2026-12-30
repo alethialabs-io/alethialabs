@@ -26,7 +26,15 @@ The shorthand makes the project the console's Create project page makes for the 
 one environment, `production`, in `region`. With `template`, the cluster is shaped for the cloud of
 `cloud_account`, which a template needs. With `from_scans`, the project starts empty and the
 finished scans' proposal is attached, to review on Architecture. With neither, the project is blank.
-Send `design` or the shorthand, not both.
+Send `design` or the shorthand, not both. `region` must be one the account's cloud has (any
+cloud's without an account), and an unknown one is refused with the valid ones. `from_scans` takes
+scans you started, or scans of repositories the organization's GitHub App reads. A connection
+limited to some projects cannot use scans, because a scan belongs to no project.
+
+Repeating a `create_project` call with the same `idempotency_key` returns what the first call made
+and does nothing else: nothing is checked, scanned or attached again. `proposal_id` is then the
+proposal the first call attached, in whatever state it is now, and stays null if that first attach
+failed.
 
 `patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), all or none. Pass the
 design's `revision` as `base_revision`. If the design changed since, the tool answers `conflict`:

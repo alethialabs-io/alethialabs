@@ -1113,7 +1113,7 @@ export const EXTERNAL_TOOLS = {
 	create_project: {
 		title: "Create a project",
 		description:
-			"Create a project, as the console's Create project page does: from a design document, or from the shorthand — a cloud account and region, with a template or the proposal of finished scans, or neither for a blank project. No cloud effect: nothing is provisioned until a plan is approved. A problem you can fix is returned in errors.",
+			"Create a project, as the console's Create project page does: from a design document, or from the shorthand — a cloud account and region, with a template or the proposal of finished scans, or neither for a blank project. No cloud effect: nothing is provisioned until a plan is approved. A problem you can fix is returned in errors. Repeating a call with the same idempotency_key returns what the first call made and does nothing else.",
 		kind: "write",
 		scope: "design",
 		group: "design",
@@ -1132,7 +1132,7 @@ export const EXTERNAL_TOOLS = {
 				.string()
 				.min(1)
 				.optional()
-				.describe("The region of the project's one environment, production. Required with the shorthand."),
+				.describe("The region of the project's one environment, production, as the cloud account's cloud names it (any cloud's without an account). Required with the shorthand; an unknown region is refused with the valid ones."),
 			template: z
 				.enum(CREATE_TEMPLATES)
 				.optional()
@@ -1142,7 +1142,7 @@ export const EXTERNAL_TOOLS = {
 				.min(1)
 				.max(10)
 				.optional()
-				.describe("Job ids of finished scans (scan_repo, then wait_for_job). Their one proposal is attached to the project, to review on Architecture."),
+				.describe("Job ids of finished scans (scan_repo, then wait_for_job): scans you started, or of repositories the organization's GitHub App reads. Their one proposal is attached to the project, to review on Architecture. A connection limited to some projects cannot use scans, which belong to no project."),
 			idempotency_key: idempotencyKey,
 		}),
 		outputSchema: z.object({
@@ -1152,7 +1152,7 @@ export const EXTERNAL_TOOLS = {
 			slug: nullableString.describe("The project's address in its organization."),
 			url: nullableString.describe("The project's page in the console."),
 			environment_ids: z.array(z.string()).describe("The project's environments: production alone for the shorthand."),
-			proposal_id: nullableString.describe("The scans' proposal, attached for review; null without from_scans or when it could not be attached."),
+			proposal_id: nullableString.describe("The scans' proposal the first call attached, in whatever state it is now; null without from_scans, or when that first attach failed (the project is kept)."),
 			errors: z.array(designError),
 		}),
 		replaces: [],
