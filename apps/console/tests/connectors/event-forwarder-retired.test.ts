@@ -67,9 +67,8 @@ describe("the connector templates name no platform or ingestion secret", () => {
 			.filter((name) => /^alethia-.*\.(sh|yaml)$/.test(name))
 			.map((name) => `apps/console/public/${name}`);
 		expect(served.length).toBeGreaterThan(0);
-		for (const file of served) {
-			for (const re of FORBIDDEN) expect(read(file), `${file}: ${re.source}`).not.toMatch(re);
-		}
+		const hits = served.flatMap((file) => FORBIDDEN.filter((re) => re.test(read(file))).map((re) => `${file}: ${re.source}`));
+		expect(hits).toEqual([]);
 	});
 });
 
@@ -81,9 +80,8 @@ describe("each forwarder lives apart from its connector module", () => {
 			expect(existsSync(join(moduleDir, "forwarder"))).toBe(false);
 			expect(existsSync(join(moduleDir, "alethia-events.yaml"))).toBe(false);
 			const topLevelTf = readdirSync(moduleDir).filter((name) => name.endsWith(".tf"));
-			for (const name of topLevelTf) {
-				expect(read(`infra/connector/${cloud}/${name}`), name).not.toMatch(/ingestion_url|archive_file/);
-			}
+			const hits = topLevelTf.filter((name) => /ingestion_url|archive_file/.test(read(`infra/connector/${cloud}/${name}`)));
+			expect(hits).toEqual([]);
 		});
 
 		it(`${cloud}: the events directory says it is not supported yet`, () => {
