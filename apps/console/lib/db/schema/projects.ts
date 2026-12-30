@@ -87,6 +87,13 @@ export const projects = pgTable(
 		// deleted selects nothing and is dropped when the setting is read. Never empty (the CHECK):
 		// "plan nothing on a pull request" is not a setting this column can express by accident.
 		pr_plan_environments: uuid().array(),
+		// The idempotency key the create request that made this project carried, as SHA-256 hex over
+		// the surface, the organization, the caller and the key (never the key itself), and the
+		// SHA-256 of that request. NULL when the create carried no key. Unique per organization (the
+		// partial index below), so two creates with one key cannot both commit: the loser's insert
+		// fails on the index and it is answered from the winner (lib/projects/create.ts).
+		create_key_sha256: text(),
+		create_request_sha256: text(),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 		updated_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
@@ -105,6 +112,11 @@ export const projects = pgTable(
 		check(
 			"projects_pr_plan_environments_not_empty",
 			sql`${t.pr_plan_environments} IS NULL OR cardinality(${t.pr_plan_environments}) > 0`,
+		),
+		// Both hashes or neither, each 64 lowercase hex.
+		check(
+			"projects_create_key_shape",
+			sql`(${t.create_key_sha256} IS NULL) = (${t.create_request_sha256} IS NULL) AND (${t.create_key_sha256} IS NULL OR (${t.create_key_sha256} ~ '^[0-9a-f]{64}$' AND ${t.create_request_sha256} ~ '^[0-9a-f]{64}$'))`,
 		),
 		unique("projects_org_id_slug_key").on(t.org_id, t.slug),
 		// #3145. `project_name` carried NO uniqueness, and duplicates were the DESIGNED
@@ -130,6 +142,9 @@ export const projects = pgTable(
 			t.org_id,
 			sql`lower(${t.project_name})`,
 		),
+		uniqueIndex("projects_org_id_create_key")
+			.on(t.org_id, t.create_key_sha256)
+			.where(sql`${t.create_key_sha256} IS NOT NULL`),
 		index("idx_projects_user").on(t.user_id),
 		index("idx_projects_org").on(t.org_id),
 		index("idx_projects_cloud_identity").on(t.cloud_identity_id),
@@ -145,5 +160,10 @@ export const projects = pgTable(
 	],
 );
 
-export type Project = typeof projects.$inferSelect;
+/**
+ * A project as anything outside the create reads it: every column but the create key and its
+ * request hash, which only lib/projects/create.ts compares and nothing returns
+ * (lib/queries/project-columns.ts).
+ */
+export type Project = Omit<typeof projects.$inferSelect, "create_key_sha256" | "create_request_sha256">;
 export type NewProject = typeof projects.$inferInsert;

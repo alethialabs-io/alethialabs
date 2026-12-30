@@ -12,6 +12,7 @@ import type {
 } from "@/lib/db/schema/enums";
 import {
 	cloudIdentities,
+	type Project,
 	projectEnvironments,
 	projects,
 } from "@/lib/db/schema";
@@ -23,6 +24,7 @@ import type {
 	DnsProviderConfig,
 } from "@/types/jsonb.types";
 import { normalizeProjectName } from "@/lib/utils/slugify";
+import { projectColumns } from "@/lib/queries/project-columns";
 
 type Executor = Db | Tx;
 
@@ -92,7 +94,7 @@ export type CliProjectConfig = {
 	has_cache: boolean;
 };
 
-type ProjectRow = typeof projects.$inferSelect;
+type ProjectRow = Project;
 type EnvRow = typeof projectEnvironments.$inferSelect;
 type IdentityRow = typeof cloudIdentities.$inferSelect;
 type Components = Awaited<ReturnType<typeof readEnvComponents>>;
@@ -212,7 +214,7 @@ export async function getCliConfig(
 	// because an unordered LIMIT over a filter that is only unique BY CONSTRAINT is one migration
 	// away from being undefined again.
 	const [project] = await db
-		.select()
+		.select(projectColumns)
 		.from(projects)
 		.where(
 			and(

@@ -7,7 +7,8 @@
 //   - apply_design_patch reads (and so authorizes) the design first, answers a repeated key with the
 //     revision its first write made and writes nothing, refuses a stale base revision as a conflict,
 //     returns patch and validation problems as data, and saves only a design the validator accepts;
-//   - create_project answers a repeated key with the project it created, refuses a taken name as
+//   - create_project answers a repeated key and request with the project it created, refuses the key
+//     with any other request, refuses a taken name as
 //     data, takes the name argument as the project's name, and returns a server refusal as data;
 //   - open_change_pull_request (#8481) hands the writer the MCP client's marker, answers a render in
 //     flight and an opened pull request, and returns a refusal as data with its sentence.
@@ -64,6 +65,8 @@ function deps(over: Partial<DesignDeps> = {}): DesignDeps {
 		designRevision: vi.fn(async () => 7),
 		findKeyedWrite: vi.fn(async () => null),
 		findProjectByName: vi.fn(async () => null),
+		findKeyedCreate: vi.fn(async () => null),
+		requestHash: (request) => `req:${JSON.stringify(request)}`,
 		keyHash: (actor, key) => `hash:${actor.userId}:${key}`,
 		writeDesign: unexpected("writeDesign"),
 		createProject: unexpected("createProject"),
@@ -208,6 +211,7 @@ describe("create_project", () => {
 		expect(createProject).toHaveBeenCalledWith({
 			design: expect.objectContaining({ project: expect.objectContaining({ project_name: "billing" }) }),
 			keyHash: "hash:user-1:create-key-1",
+			requestHash: `req:${JSON.stringify({ name: "billing", design: DESIGN })}`,
 		});
 	});
 
@@ -216,16 +220,38 @@ describe("create_project", () => {
 		expect(await createDesignHandlers(d).create_project.call(CREATE, CTX)).toMatchObject({ revision: 0 });
 	});
 
-	it("answers a repeated key with the project it created and creates nothing", async () => {
-		const d = deps({ findProjectByName: vi.fn(async () => "p9"), findKeyedWrite: vi.fn(async () => 31) });
+	const SAME_REQUEST = `req:${JSON.stringify({ name: "billing", design: DESIGN })}`;
+
+	it("answers a repeated key and request with the project it created and creates nothing", async () => {
+		const findKeyedCreate = vi.fn(async () => ({ projectId: "p9", revision: 31, projectName: "billing", requestHash: SAME_REQUEST }));
+		const d = deps({ findKeyedCreate, findProjectByName: vi.fn(async () => "p9") });
 		expect(await createDesignHandlers(d).create_project.call(CREATE, CTX)).toEqual({
 			status: "created",
 			project_id: "p9",
 			revision: 31,
 			errors: [],
 		});
-		expect(d.findKeyedWrite).toHaveBeenCalledWith(CTX.actor, "p9", "hash:user-1:create-key-1");
+		expect(findKeyedCreate).toHaveBeenCalledWith(CTX.actor, "hash:user-1:create-key-1");
 		expect(d.createProject).not.toHaveBeenCalled();
+	});
+
+	it("refuses the same key with a different request, even under a free name, and creates nothing", async () => {
+		const findKeyedCreate = vi.fn(async () => ({ projectId: "p9", revision: 31, projectName: "billing", requestHash: SAME_REQUEST }));
+		const d = deps({ findKeyedCreate });
+		expect(await createDesignHandlers(d).create_project.call({ ...CREATE, name: "payments" }, CTX)).toMatchObject({
+			status: "invalid",
+			project_id: null,
+			errors: [{ path: "/idempotency_key", code: "idempotency_key_reused" }],
+		});
+		expect(d.createProject).not.toHaveBeenCalled();
+	});
+
+	it("matches a key recorded before request hashes on its name alone", async () => {
+		const findKeyedCreate = vi.fn(async () => ({ projectId: "p9", revision: 31, projectName: "Billing", requestHash: null }));
+		const replay = await createDesignHandlers(deps({ findKeyedCreate })).create_project.call(CREATE, CTX);
+		expect(replay).toMatchObject({ status: "created", project_id: "p9" });
+		const other = await createDesignHandlers(deps({ findKeyedCreate })).create_project.call({ ...CREATE, name: "payments" }, CTX);
+		expect(other).toMatchObject({ status: "invalid", errors: [{ code: "idempotency_key_reused" }] });
 	});
 
 	it("refuses a name another project holds, as data and without its id", async () => {
@@ -250,6 +276,33 @@ describe("create_project", () => {
 		const result = await createDesignHandlers(d).create_project.call({ ...CREATE, design: { databases: [] } }, CTX);
 		expect(result).toMatchObject({ status: "invalid", project_id: null });
 		expect(d.createProject).not.toHaveBeenCalled();
+	});
+
+	// Two calls in flight at once both pass the checks above (neither has committed); the create's key
+	// index makes one project and answers the other from it (lib/projects/create.ts, raced against
+	// Postgres in tests/integration/project-create-key.test.ts). Here: what each call then says.
+	it("answers two identical calls in flight with the same project", async () => {
+		const createProject = vi.fn(async () => ({ ok: true as const, value: { projectId: "p9" } }));
+		const handlers = createDesignHandlers(deps({ createProject }));
+		const [a, b] = await Promise.all([handlers.create_project.call(CREATE, CTX), handlers.create_project.call(CREATE, CTX)]);
+		expect(a).toMatchObject({ status: "created", project_id: "p9" });
+		expect(b).toMatchObject({ status: "created", project_id: "p9" });
+	});
+
+	it("answers the loser of two calls with one key and different names as idempotency_key_reused", async () => {
+		const createProject = vi
+			.fn<DesignDeps["createProject"]>()
+			.mockResolvedValueOnce({ ok: true, value: { projectId: "p9" } })
+			.mockResolvedValueOnce({ ok: false, error: "This idempotency key was already used for a different create request.", keyReused: true });
+		const handlers = createDesignHandlers(deps({ createProject }));
+		const results = await Promise.all([
+			handlers.create_project.call(CREATE, CTX),
+			handlers.create_project.call({ ...CREATE, name: "payments" }, CTX),
+		]);
+		expect(results.filter((r) => r.status === "created")).toHaveLength(1);
+		expect(results.find((r) => r.status === "invalid")).toMatchObject({
+			errors: [{ path: "/idempotency_key", code: "idempotency_key_reused" }],
+		});
 	});
 
 	it("returns a refusal from the create as data", async () => {

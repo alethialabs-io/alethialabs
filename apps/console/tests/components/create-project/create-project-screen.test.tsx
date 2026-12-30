@@ -581,6 +581,19 @@ describe("CreateProjectScreen — creating", () => {
 		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveAttribute("aria-invalid", "false");
 	});
 
+	it("shows a refusal about the person above the button, on no field, without re-checking the name", async () => {
+		const refusal = "You can't create projects in this organization. Ask an owner or an admin for access.";
+		tryCreateProject.mockResolvedValue({ ok: false, code: "forbidden", error: refusal });
+		const user = userEvent.setup();
+		renderScreen();
+		await user.click(await createButton());
+		await waitFor(() => expect(screen.getByText(refusal)).toBeInTheDocument());
+		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveAttribute("aria-invalid", "false");
+		expect(screen.getByText(refusal)).not.toHaveAttribute("id", "cloud_account_error");
+		expect(toastError).not.toHaveBeenCalled();
+		expect(push).not.toHaveBeenCalled();
+	});
+
 	it("says a name the org already holds before Create, and will not submit it", async () => {
 		reads.availability = { available: false, slug: "my-first-project-2" };
 		renderScreen();

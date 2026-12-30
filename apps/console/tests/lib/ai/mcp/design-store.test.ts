@@ -13,7 +13,9 @@ vi.mock("@/lib/cli/resolve-project", () => ({ resolveCliWriteEnvironment: vi.fn(
 
 import {
 	designKeyHash,
+	designRequestHash,
 	findKeyedDesignWrite,
+	findKeyedProjectCreate,
 	findProjectByName,
 	readDesignRevision,
 	readEnvironmentDesignRevision,
@@ -82,5 +84,25 @@ describe("findProjectByName", () => {
 		expect(await findProjectByName(ACTOR, " API ")).toBe("p1");
 		scopeTo([]);
 		expect(await findProjectByName(ACTOR, "web")).toBeNull();
+	});
+});
+
+describe("designRequestHash", () => {
+	it("is a SHA-256 hex that ignores member order and absent members, and sees every value", () => {
+		const hash = designRequestHash({ name: "api", design: { a: 1, b: [1, 2] } });
+		expect(hash).toMatch(/^[0-9a-f]{64}$/);
+		expect(designRequestHash({ design: { b: [1, 2], a: 1, c: undefined }, name: "api" })).toBe(hash);
+		expect(designRequestHash({ name: "api", design: { a: 1, b: [2, 1] } })).not.toBe(hash);
+		expect(designRequestHash({ name: "web", design: { a: 1, b: [1, 2] } })).not.toBe(hash);
+	});
+});
+
+describe("findKeyedProjectCreate", () => {
+	it("answers the project the key created with what its row recorded, or null", async () => {
+		scopeTo([{ id: 12, projectId: "p1", projectName: "api", requestHash: "r" }]);
+		expect(await findKeyedProjectCreate(ACTOR, "h")).toEqual({ projectId: "p1", revision: 12, projectName: "api", requestHash: "r" });
+		expect(withActorScope).toHaveBeenCalledWith(ACTOR, expect.any(Function));
+		scopeTo([]);
+		expect(await findKeyedProjectCreate(ACTOR, "h")).toBeNull();
 	});
 });
