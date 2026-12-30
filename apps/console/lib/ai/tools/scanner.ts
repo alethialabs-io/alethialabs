@@ -5,8 +5,35 @@ import { tool } from "ai";
 import { z } from "zod";
 import { queueAudit } from "@/app/server/actions/audit";
 import { scanRepo } from "@/app/server/actions/scanner";
-import { readScanProposal } from "@/lib/rpc/procedures/projects";
+import { isTerminalWithoutDigest } from "@/lib/proposals/server";
+import { readScanProposal, type ScanProposalResult } from "@/lib/rpc/procedures/projects";
 import { compareProviders } from "@/lib/scanner/compare";
+
+/** Why a scan has no provider comparison: a stable reason, and a sentence that says it. */
+interface NoComparison {
+	reason: "scan_not_found" | "scan_not_ready" | "scan_failed" | "cloud_account_required";
+	error: string;
+}
+
+/**
+ * Why `res` cannot be compared. Only `scan_not_ready` clears by waiting: a scan that ended without a
+ * result needs another scan, and a finished one needs a verified cloud account to be placed on.
+ */
+function noComparison(res: Exclude<ScanProposalResult, { status: "READY" }>): NoComparison {
+	switch (res.status) {
+		case "NOT_FOUND":
+			return { reason: "scan_not_found", error: "No scan with that id is visible to you." };
+		case "NEEDS_SETUP":
+			return {
+				reason: "cloud_account_required",
+				error: "The scan has finished, but a price needs a connected cloud account and none is verified yet.",
+			};
+		case "PENDING":
+			return isTerminalWithoutDigest(res.jobStatus)
+				? { reason: "scan_failed", error: "The scan ended without a result, so there is nothing to price." }
+				: { reason: "scan_not_ready", error: "The scan has not finished." };
+	}
+}
 
 /**
  * Repo-analyzer tools — point the agent at a repo, infer its infrastructure, and
@@ -101,8 +128,10 @@ export function scannerTools() {
 			inputSchema: z.object({ jobId: z.string() }),
 			execute: async ({ jobId }) => {
 				const res = await readScanProposal(jobId);
-				if (res.status !== "READY")
-					return { error: "Scan not ready — analyze the repo first." };
+				if (res.status !== "READY") {
+					const { error, reason } = noComparison(res);
+					return { error, reason };
+				}
 				const costs = await compareProviders(res.proposal.stack);
 				return {
 					currency: "USD",

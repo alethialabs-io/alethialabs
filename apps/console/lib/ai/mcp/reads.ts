@@ -324,6 +324,14 @@ async function consoleUrl(deps: ReadDeps, ctx: HandlerContext, target: ConsolePa
 	return path === null ? null : new URL(path, ctx.appOrigin).toString();
 }
 
+/** What to do about a scan `compare_providers` cannot price, by the in-app tool's reason. */
+const NO_COMPARISON_STEP = {
+	scan_not_ready: "Call wait_for_job with the scan's job id, then call compare_providers again.",
+	scan_failed: "Call scan_repo again with a new idempotency_key.",
+	cloud_account_required:
+		"Do not wait or retry. Ask the user to connect a cloud account in the console, then call compare_providers again; the scan does not have to run again.",
+} as const;
+
 /** The refusal an id that does not resolve answers with. */
 function notFound(what: string): McpToolRefusal {
 	return new McpToolRefusal("not_found", `No ${what} with that id is visible to this connection.`);
@@ -783,7 +791,8 @@ export function createReadHandlers(deps: ReadDeps): Record<ReadToolName, Handled
 		compare_providers: served(EXTERNAL_TOOLS.compare_providers, async ({ scan_job_id: scanJobId }) => {
 			const compared = await deps.compareProviders(scanJobId);
 			if (compared.costs === undefined) {
-				throw new McpToolRefusal("scan_not_ready", "The scan has not finished. Call wait_for_job, then try again.");
+				if (compared.reason === "scan_not_found") throw notFound("scan");
+				throw new McpToolRefusal(compared.reason, compared.error, { nextStep: NO_COMPARISON_STEP[compared.reason] });
 			}
 			return {
 				costs: compared.costs.map((c) => ({
