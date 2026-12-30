@@ -124,6 +124,9 @@ export const createProjectWizard = defineWizard<CreateProjectValues, CreateProje
 			// Optional, so a version-2 draft written before the account was kept still restores.
 			identityId: z.string().optional(),
 			region: z.string().optional(),
+			// The chosen account (CP-16). A restored one that is gone, unusable or on another cloud is
+			// re-picked by the screen, so an optional field needs no new draft version.
+			identityId: z.string().optional(),
 			repos: z.array(importedRepoSchema).optional(),
 			// Kept, so a reload after a lost answer retries the SAME attempt rather than a new one.
 			attemptId: z.string().optional(),
