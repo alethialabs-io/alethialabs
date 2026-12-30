@@ -31,6 +31,7 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 		"Тагът започва с буква и съдържа само букви, цифри и _ . : - /.",
 	"A webhook, Splunk or Datadog destination needs its secret; an S3 destination takes none.":
 		"Webhook, Splunk или Datadog дестинацията има нужда от своя secret; S3 дестинацията не приема такъв.",
+	"Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address.": "Добавете поне една латинска, кирилска или гръцка буква или цифра, за да получи проектът адрес.",
 	"An S3 destination takes no secret.": "S3 дестинацията не приема secret.",
 	"An organization name is required.": "Въведете име на организацията.",
 	"Binding target is required": "Изберете цел за свързването",
@@ -51,7 +52,6 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 	"Enter an AWS region, such as eu-central-1.": "Въведете AWS регион, например eu-central-1.",
 	"Enter an IAM role ARN.": "Въведете ARN на IAM роля.",
 	"Enter an S3 bucket name.": "Въведете име на S3 bucket.",
-	"Enter at least one letter or number": "Въведете поне една буква или цифра",
 	"Enter the chart path within the repository.": "Въведете пътя до chart-а в хранилището.",
 	"Enter the code.": "Въведете кода.",
 	"Enter the group's value as your identity provider sends it": "Въведете стойността на групата точно както я изпраща Вашият доставчик на идентичност",
@@ -80,6 +80,7 @@ export const VALIDATION_MESSAGES_BG: Readonly<Record<string, string>> = {
 	"Pick at least one event.": "Изберете поне едно събитие.",
 	"Project name is required": "Въведете име на проекта",
 	"Region is required": "Изберете регион",
+	"Remove the invisible or control characters from the name.": "Премахнете невидимите или управляващите знаци от името.",
 	"Remove the spaces at the start or end of the value": "Премахнете интервалите в началото или в края на стойността",
 	"Repo URL is required": "Въведете URL на хранилището",
 	"Select a VPC when using an existing network": "Изберете VPC, когато използвате съществуваща мрежа",

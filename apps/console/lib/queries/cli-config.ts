@@ -22,6 +22,7 @@ import type {
 	ClusterProviderConfig,
 	DnsProviderConfig,
 } from "@/types/jsonb.types";
+import { normalizeProjectName } from "@/lib/utils/slugify";
 
 type Executor = Db | Tx;
 
@@ -37,6 +38,8 @@ export type CliProjectConfig = {
 	user_id: string;
 	cloud_identity_id: string | null;
 	project_name: string;
+	// The project's console address (projects.slug). Links are built from it, never from the name.
+	slug: string | null;
 	// The env's free-text name (what the view emitted as environment_stage — not the enum).
 	environment_stage: string;
 	region: string;
@@ -118,6 +121,7 @@ function toCliConfig(
 		user_id: project.user_id,
 		cloud_identity_id: project.cloud_identity_id,
 		project_name: project.project_name,
+		slug: project.slug,
 		// The view emitted the env's NAME as environment_stage (env identity, not the enum).
 		environment_stage: env.name,
 		region: project.region,
@@ -221,7 +225,7 @@ export async function getCliConfig(
 				// name — every authoring command resolving `Api` at any casing while
 				// `alethia project get api` answered 404. That split is what this programme exists
 				// to close, so it is closed on both sides or neither.
-				sql`lower(${projects.project_name}) = lower(${opts.projectName})`,
+				sql`lower(${projects.project_name}) = lower(${normalizeProjectName(opts.projectName)})`,
 			),
 		)
 		.orderBy(asc(projects.created_at), asc(projects.id))

@@ -42,6 +42,12 @@ export const projects = pgTable(
 		// URL slug (C2), unique per org. Nullable for the additive add + backfill
 		// (migration 0023); the app always sets it on create.
 		slug: text(),
+		// The name every cloud and cluster object of this project is derived from (tfvars
+		// `project_name`, the kubeconfig context, the BYO AppProject). Set once at create to the
+		// project's slug, and never recomputed: a rename keeps it. NULL on a project created before
+		// it existed, whose objects keep being named from `project_name` exactly as they always were
+		// (renaming them would be a migration of live resources).
+		resource_name: text(),
 		region: text().notNull(),
 		iac_version: text().notNull(),
 		estimated_monthly_cost: numeric({ precision: 12, scale: 2, mode: "number" }),

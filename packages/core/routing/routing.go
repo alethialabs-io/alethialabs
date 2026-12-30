@@ -94,14 +94,17 @@ func Jobs(origin, org string) (string, error) {
 	return URL(origin, RouteOrgJobs, map[string]string{"org": org})
 }
 
-// ProjectSlug derives the slug the console minted for a project name.
+// ProjectLinkSlug is the `[project]` segment of a project's console link: the slug the server
+// returned for it. A link is never rebuilt from the name when the slug is known, because the slug
+// is not a function of the name: a second project whose name gives the same slug is suffixed
+// server-side (`pickFreeSlug`), a rename keeps the slug, and a non-Latin name is transliterated.
 //
-// The CLI's `project get` wire carries the name and not the slug, and the console's `[project]`
-// segment resolves the SLUG. The server mints it with the shared slugifier (#3665 generated one
-// implementation into both sides), so the derivation here is the server's own rule — with one
-// stated gap: when two names in an org slug to the same string the server suffixes the second
-// (`pickFreeSlug`), and this cannot know that. Such a link 404s rather than opening the wrong
-// project, which is the acceptable failure.
-func ProjectSlug(projectName string) string {
+// Only a console that predates the slug on the wire sends none; the link is then derived from the
+// name with the shared slugifier, exactly as before, and a name that does not match its project's
+// slug gives a link that 404s rather than one that opens a different project.
+func ProjectLinkSlug(slug, projectName string) string {
+	if slug != "" {
+		return slug
+	}
 	return names.Slugify(projectName, "project", names.SlugMaxLength)
 }

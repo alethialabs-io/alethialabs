@@ -30,6 +30,12 @@ vi.mock("@/lib/crypto/secrets", () => ({ decryptSecret: () => ({}) }));
 // pinned end to end in tests/integration/claim-refusal-failure.test.ts; here only that a refusal
 // calls it.
 const recordJobFailed = vi.fn().mockResolvedValue(undefined);
+// The platform alert a managed runner's refusal raises; recorded, never delivered.
+const raisePlatformAbuseAlert = vi.fn().mockReturnValue(true);
+vi.mock("@/lib/abuse/platform-alert", () => ({
+	MANAGED_RUNNER_OUTDATED_EVENT: "system.platform.managed_runner_outdated",
+	raisePlatformAbuseAlert: (...args: unknown[]) => raisePlatformAbuseAlert(...args),
+}));
 vi.mock("@/lib/jobs/job-failed", () => ({
 	recordJobFailed: (...args: unknown[]) => recordJobFailed(...args),
 }));
@@ -104,8 +110,8 @@ const claimBody = z.object({
 });
 
 /** Claims as `runnerId` and returns the status and body text. */
-async function claim(runnerId = EXECUTOR, headers: Record<string, string> = {}) {
-	verifyRunnerToken.mockResolvedValue({ runnerId, tokenHash: "h", operator: "self", error: null });
+async function claim(runnerId = EXECUTOR, headers: Record<string, string> = {}, operator = "self") {
+	verifyRunnerToken.mockResolvedValue({ runnerId, tokenHash: "h", operator, error: null });
 	const { POST } = await import("@/app/api/jobs/claim/route");
 	const res = await POST(new Request("http://localhost/api/jobs/claim", { method: "POST", headers }));
 	return { status: res.status, text: await res.text() };
@@ -116,6 +122,7 @@ beforeEach(() => {
 	targetRowsPassingGuard = [{ id: TARGET }];
 	jobRowsStillClaimed = [{ id: "job-1" }];
 	recordJobFailed.mockClear();
+	raisePlatformAbuseAlert.mockClear();
 });
 
 describe("POST /api/jobs/claim — runner-lifecycle token handoff", () => {
@@ -247,6 +254,28 @@ describe("POST /api/jobs/claim — snapshot keys gated on the runner's capabilit
 			String(failed?.error_message),
 			expect.anything(),
 		);
+	});
+
+	// A new project's job on Alethia's own runner that cannot run it yet: the customer is told to run it
+	// again shortly, never to update a runner they do not run, and Alethia is alerted.
+	it("tells a managed-pool customer to run the job again, and alerts the platform", async () => {
+		seed("PLAN", { project_name: "Плащания", resource_name: "plashtaniya" });
+		const { status } = await claim(EXECUTOR, {}, "managed");
+		expect(status).toBe(409);
+		const failed = updates.find((u) => u.table === jobs)?.values;
+		expect(String(failed?.error_message)).toBe("Alethia's runners are updating. Run the job again in a few minutes.");
+		expect(raisePlatformAbuseAlert).toHaveBeenCalledWith(
+			expect.objectContaining({ event: "system.platform.managed_runner_outdated", subject: EXECUTOR }),
+		);
+	});
+
+	it("tells a self-hosted runner's operator to update it, and raises no platform alert", async () => {
+		seed("PLAN", { project_name: "Плащания", resource_name: "plashtaniya" });
+		const { status } = await claim();
+		expect(status).toBe(409);
+		const failed = updates.find((u) => u.table === jobs)?.values;
+		expect(String(failed?.error_message)).toContain("Update the runner, then run the job again.");
+		expect(raisePlatformAbuseAlert).not.toHaveBeenCalled();
 	});
 
 	it("serves a DEPLOY with an OCI BYO chart, marker kept, to a runner that advertises it", async () => {

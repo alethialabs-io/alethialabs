@@ -209,6 +209,9 @@ const OPERATOR_CATEGORIES: CatalogCategory[] = [
 			// free AI pool reaching its global daily ceiling. Routed the same way, latched per process.
 			ev("platform.cost_guard_failed_open", "system.platform.cost_guard_failed_open", "Cost guard failed open", "critical"),
 			ev("platform.free_ai_paused", "system.platform.free_ai_paused", "Free AI paused at its daily ceiling", "warning"),
+			// Raised by the job claim (app/api/jobs/claim/route.ts) when a MANAGED runner is refused a job for a
+			// capability it lacks: the managed pool is behind the console, and only Alethia can roll it.
+			ev("platform.managed_runner_outdated", "system.platform.managed_runner_outdated", "Managed runner refused a job it cannot run", "critical"),
 		],
 	},
 ];

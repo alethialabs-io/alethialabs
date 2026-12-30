@@ -66,6 +66,7 @@ const SHOP: ProjectWithProvider = {
 	last_synced_sha: null,
 	rescan_on_push: false,
 	pr_plan_environments: null,
+	resource_name: null,
 	cloud_provider: null,
 	environment_stage: "dev",
 	status: "active",

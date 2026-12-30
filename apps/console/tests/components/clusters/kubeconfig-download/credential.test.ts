@@ -93,4 +93,9 @@ describe("kubeconfigFileName", () => {
 		expect(kubeconfigFileName("My Shop / EU", "Dev_1")).toBe("alethia-my-shop-eu-dev-1.kubeconfig");
 		expect(kubeconfigFileName("../..", "")).toBe("alethia-cluster-cluster.kubeconfig");
 	});
+
+	it("names the project by its resource name when it has one, as the runner names the context", () => {
+		expect(kubeconfigFileName("Плащания", "prod", "plashtaniya")).toBe("alethia-plashtaniya-prod.kubeconfig");
+		expect(kubeconfigFileName("Web Shop", "prod", null)).toBe("alethia-web-shop-prod.kubeconfig");
+	});
 });

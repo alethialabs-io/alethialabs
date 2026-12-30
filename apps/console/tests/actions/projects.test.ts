@@ -638,7 +638,9 @@ describe("createProject", () => {
 	it.each([
 		["", "A project name is required"],
 		["   ", "A project name is required"],
-		["!!!", "Enter at least one letter or number"],
+		["!!!", "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address."],
+		["支付", "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address."],
+		["a\u202Eb", "Remove the invisible or control characters from the name."],
 		["x".repeat(101), "Project name must be 100 characters or fewer"],
 	])(
 		"refuses %j server-side with the sentence the form shows, writing nothing",
@@ -2996,6 +2998,28 @@ describe("updateProjectName", () => {
 		expect(setSpy).toHaveBeenCalledWith(projects, expect.objectContaining({ project_name: "Renamed" }));
 	});
 
+	// An older project (no resource name) names its objects from its display name, so renaming it to
+	// `Bob S API` would move them onto `bob-s-api`, which a newer project already uses as its address.
+	it("REFUSES renaming an older project onto a newer project's address", async () => {
+		const reads = [[{ org_id: "org-1", resource_name: null }], [], [{ resource_name: "bob-s-api" }]];
+		setupDb({
+			select: new Map<unknown, RowsResolver>([[projects, (() => { let n = 0; return () => reads[n++] ?? []; })()]]),
+		});
+		expect(await updateProjectName("p1", "Bob S API")).toEqual({
+			ok: false,
+			error: "Another project already uses the address bob-s-api. Choose another name.",
+		});
+	});
+
+	it("...and does not ask that of a newer project, whose objects keep its address whatever its name", async () => {
+		const reads = [[{ org_id: "org-1", resource_name: "shop" }], [], [{ resource_name: "bob-s-api" }]];
+		setupDb({
+			select: new Map<unknown, RowsResolver>([[projects, (() => { let n = 0; return () => reads[n++] ?? []; })()]]),
+			default: [{ project_name: "Bob S API" }],
+		});
+		expect(await updateProjectName("p1", "Bob S API")).toEqual({ ok: true, project_name: "Bob S API" });
+	});
+
 	// THE PRE-CHECK IS OPTIMISTIC; THE INDEX IS THE AUTHORITY. Two concurrent renames both read an
 	// empty clash probe at READ COMMITTED and both proceed — the loser gets a 23505, and mapping it
 	// here is what makes the race and the ordinary case give the user the same message instead of a
@@ -3023,7 +3047,9 @@ describe("updateProjectName", () => {
 	it.each([
 		["", "A project name is required"],
 		["   ", "A project name is required"],
-		["!!!", "Enter at least one letter or number"],
+		["!!!", "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address."],
+		["支付", "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address."],
+		["a\u202Eb", "Remove the invisible or control characters from the name."],
 		["x".repeat(101), "Project name must be 100 characters or fewer"],
 	])("REFUSES %j with the same sentence the create path gives", async (name, error) => {
 		const { setSpy } = setupDb({});

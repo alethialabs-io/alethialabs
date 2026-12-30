@@ -42,7 +42,7 @@ const APOSTROPHES = /['\u2019\u02bc`]+/g;
  * Prefer {@link slugify}: the empty case is the live bug this module exists to close
  * (`resolveTargetEnvironment` fed the result straight into an ArgoCD destination namespace).
  * Use this one only where an empty answer is the correct answer — an as-you-type slug preview,
- * or {@link canSlugify}'s "would this name survive slugification?" question.
+ * or a "would this name survive slugification?" question.
  */
 export function slugifyOrEmpty(raw: string, maxLength: number = SLUG_MAX_LENGTH): string {
 	const s = raw
@@ -113,9 +113,124 @@ export function slugify(
 	);
 }
 
-/** Whether `raw` survives slugification — i.e. contains at least one letter or digit that
- *  {@link slugifyOrEmpty} keeps. The question a form's "enter at least one letter or number"
- *  refinement is asking. */
-export function canSlugify(raw: string, maxLength: number = SLUG_MAX_LENGTH): boolean {
-	return slugifyOrEmpty(raw, maxLength).length > 0;
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// PROJECT slugs (D2, 2026-12-29). A NEW project's address is derived by `projectSlugOrEmpty`, which
+// also transliterates the letters NFKD cannot fold, so `Плащания` gets `plashtaniya` rather than
+// the fallback. Everything above is UNCHANGED and stays the rule for every other slug (environment
+// names, org slugs, chart ids, classification keys) and for every runtime re-derivation: changing
+// it would move names that already exist. A stored project slug is never recomputed.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The scripts a project name can take its address from, as the name rule's sentence says them. */
+export const PROJECT_ADDRESS_SCRIPTS = "Latin, Cyrillic or Greek";
+
+/**
+ * The transliteration table: lowercase letter → ASCII, for the letters NFKD leaves un-Latin.
+ *
+ * Cyrillic follows the Bulgarian official table, without its word-final `-ия` → `-ia` rule (the
+ * founder's decision: `Плащания` → `plashtaniya`); the letters other Cyrillic alphabets add (`ё`,
+ * `ы`, `є`, `ї`, `ђ`, `љ`, Kazakh `қ`, …) take their common Latin forms. Greek follows ELOT 743
+ * without its digraph rules. Accented letters NFKD splits (`ά`, `ѓ`) need no row; `й`, `ё` and `ї`
+ * do, because NFKD would split them into a base letter and a mark that is then stripped.
+ *
+ * DATA, mirrored byte for byte in packages/core/names and held there by the generated conformance
+ * table: add a row here and there in the same change.
+ */
+const TRANSLITERATION: Readonly<Record<string, string>> = {
+	// Cyrillic
+	а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ж: "zh", з: "z", и: "i", й: "y",
+	к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u",
+	ф: "f", х: "h", ц: "ts", ч: "ch", ш: "sh", щ: "sht", ъ: "a", ь: "y", ю: "yu", я: "ya",
+	ё: "yo", ы: "y", э: "e", є: "ye", і: "i", ї: "yi", ґ: "g", ђ: "dj", ј: "j", љ: "lj",
+	њ: "nj", ћ: "c", џ: "dz", ѕ: "dz", ў: "u",
+	ғ: "gh", қ: "q", ң: "ng", ү: "u", ұ: "u", һ: "h", ә: "a", ө: "o",
+	// Greek
+	α: "a", β: "v", γ: "g", δ: "d", ε: "e", ζ: "z", η: "i", θ: "th", ι: "i", κ: "k",
+	λ: "l", μ: "m", ν: "n", ξ: "x", ο: "o", π: "p", ρ: "r", σ: "s", ς: "s", τ: "t",
+	υ: "y", φ: "f", χ: "ch", ψ: "ps", ω: "o",
+	// Latin letters with no decomposition
+	ß: "ss", æ: "ae", œ: "oe", ø: "o", đ: "d", ð: "d", þ: "th", ł: "l", ı: "i", ħ: "h",
+	ŧ: "t", ŋ: "n", ĸ: "k",
+};
+
+/** `raw` lowercased, with every letter of {@link TRANSLITERATION} replaced by its ASCII form. */
+function transliterate(raw: string): string {
+	let out = "";
+	for (const ch of raw.toLowerCase()) out += TRANSLITERATION[ch] ?? ch;
+	return out;
 }
+
+/**
+ * A project name as it is validated, compared and stored: trimmed and in Unicode NFC, so a name
+ * typed on one keyboard and pasted from a decomposed (NFD) source are the same name with one
+ * address.
+ */
+export function normalizeProjectName(raw: string): string {
+	return raw.normalize("NFC").trim();
+}
+
+/**
+ * A NEW project's slug, which may be empty: NFC, transliterated, accent-folded, then the shared
+ * pipeline of {@link slugifyOrEmpty}. The table runs twice: before NFKD for the letters NFKD would
+ * split (`й`), after it for the base letters NFKD exposes from a precomposed one (`ή` → `η`).
+ */
+export function projectSlugOrEmpty(raw: string, maxLength: number = SLUG_MAX_LENGTH): string {
+	const folded = transliterate(
+		transliterate(raw.normalize("NFC")).normalize("NFKD").replace(COMBINING_MARKS, ""),
+	);
+	return slugifyOrEmpty(folded, maxLength);
+}
+
+/** A NEW project's slug, never empty: the name rule refuses a name with no address, so `fallback`
+ *  is reached only by a caller that skipped it. */
+export function projectSlug(raw: string, fallback = "project"): string {
+	return projectSlugOrEmpty(raw) || slugify(fallback, "project");
+}
+
+/**
+ * Control, format (bidi overrides, zero-width), surrogate, line and paragraph separator characters,
+ * and every default-ignorable code point (combining grapheme joiner, variation selectors, the Hangul
+ * fillers): each renders as nothing, so `ab` and `a\u034Fb` would be two names that look the same.
+ * A lone surrogate is refused because it is stored as U+FFFD, so the stored name is not the one checked.
+ */
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+
+/** Why a project name is refused, or null. Applied to the {@link normalizeProjectName} form. */
+export type ProjectNameProblem = "empty" | "invisible" | "no-address";
+
+/**
+ * The project name rule's content half (the length cap is the schema's): something must be typed,
+ * nothing invisible or controlling (a bidi override, a zero-width space, NUL, a Hangul filler), and
+ * the name must give the project an address — a Latin, Cyrillic or Greek letter, or a digit.
+ * The Go mirror is `names.ProjectNameProblem`, held to the generated conformance table.
+ */
+export function projectNameProblem(raw: string): ProjectNameProblem | null {
+	const name = normalizeProjectName(raw);
+	if (name === "") return "empty";
+	if (INVISIBLE.test(name)) return "invisible";
+	if (projectSlugOrEmpty(name) === "") return "no-address";
+	return null;
+}
+
+/**
+ * The names a project created before resource names existed (`projects.resource_name` NULL) has its
+ * cluster and cloud objects under, as the runner derives them from its display name: the BYO AppProject
+ * segment (Go `names.LegacyObjectSegment`), the kubeconfig context segment (`slugifyOrEmpty`, Go
+ * `names.SlugifyOrEmpty`), and the display name itself, lowercased, which the templates name cloud
+ * objects from. A new project's resource name must equal none of them, or the two projects' objects
+ * would share a name (`Bob's API` → `bob-s-api` and a new `Bob S API` → `bob-s-api`).
+ */
+export function legacyDerivedNames(projectName: string): string[] {
+	// Go's strings.ToLower maps U+0130 (İ) to a plain `i`; JavaScript gives `i` + U+0307, which the
+	// segment rule would turn into `i-`. Map it first so the segment is the one the runner derives.
+	const lower = projectName.trim().replace(/\u0130/g, "i").toLowerCase();
+	const segment = lower.replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+	// The AppProject is `byo-<segment>` cut to 63 characters (Go `names.Bounded`), and `byo-project` when
+	// the segment is empty. A new project's AppProject is `byo-<slug>` whole while the slug is at most 59
+	// characters, so either of those AppProject names is taken by the slug that spells it.
+	const appProject = segment === "" ? "project" : segment.slice(0, LEGACY_APP_PROJECT_SEGMENT_MAX).replace(/-+$/, "");
+	return [...new Set([segment, appProject, slugifyOrEmpty(projectName), lower])].filter((n) => n !== "");
+}
+
+/** The longest segment `byo-<segment>` keeps within a 63-character AppProject name. */
+const LEGACY_APP_PROJECT_SEGMENT_MAX = 63 - "byo-".length;

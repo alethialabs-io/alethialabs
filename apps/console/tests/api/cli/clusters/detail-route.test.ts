@@ -57,6 +57,7 @@ function clusterRow(over: Record<string, unknown> = {}) {
 		created_at: "2026-01-01T00:00:00.000Z",
 		updated_at: "2026-01-01T00:00:00.000Z",
 		project_name: "web",
+		resource_name: null,
 		environment: "prod",
 		region: "westeurope",
 		project_id: PROJECT_ID,
