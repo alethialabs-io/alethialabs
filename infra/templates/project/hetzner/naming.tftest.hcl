@@ -218,3 +218,81 @@ run "the_longest_inputs_fit" {
     error_message = "A cluster name over 63 characters is cut to 55 with a digest, and every name built on it fits."
   }
 }
+
+# The cluster name's boundary: 63 characters is the longest label value and is kept; 64 is cut to 55
+# with a digest. (Their server names pass 63 either way, so both runs also take the short servers.)
+run "a_63_character_cluster_name_is_unchanged" {
+  command = plan
+
+  variables {
+    project_name = "a-project-name-of-forty-two-characters-abc"
+    environment  = "an-environment-of-20"
+  }
+
+  assert {
+    condition = alltrue([
+      length(local.cluster_name) == 63,
+      local.cluster_name == "a-project-name-of-forty-two-characters-abc-an-environment-of-20",
+      hcloud_firewall.this.labels["cluster"] == "a-project-name-of-forty-two-characters-abc-an-environment-of-20",
+      output.talos_cluster_name == "a-project-name-of-forty-two-characters-abc-an-environment-of-20",
+      hcloud_server.control_planes["a-project-name-of-forty-two-characters-abc-an-environment-of-20-cp-1"].name == "a-project-name-of-forty-two-characters-abc-an-7b71b1c-cp-1",
+    ])
+    error_message = "A 63-character cluster name must be used as it is. Got ${local.cluster_name}."
+  }
+}
+
+run "a_64_character_cluster_name_is_shortened" {
+  command = plan
+
+  variables {
+    project_name = "a-project-name-of-forty-three-characters-ab"
+    environment  = "an-environment-of-20"
+  }
+
+  assert {
+    condition = alltrue([
+      local.cluster_name == "a-project-name-of-forty-three-characters-ab-an-environm-705ba64",
+      hcloud_firewall.this.labels["cluster"] == "a-project-name-of-forty-three-characters-ab-an-environm-705ba64",
+      hcloud_server.control_planes["a-project-name-of-forty-three-characters-ab-an-environm-705ba64-cp-1"].name == "a-project-name-of-forty-three-characters-ab-a-17037a4-cp-1",
+    ])
+    error_message = "A 64-character cluster name is cut to 55 and given a 7-character digest. Got ${local.cluster_name}."
+  }
+}
+
+# A server name's boundary: with a 58-character cluster name, "<cluster>-cp-1" is 63 and kept (its IP
+# name too), while "<cluster>-worker-1" is 67 and shortened.
+run "a_63_character_server_name_is_unchanged" {
+  command = plan
+
+  variables {
+    project_name = "a-project-name-thirty-seven-character"
+    environment  = "an-environment-of-20"
+  }
+
+  assert {
+    condition = alltrue([
+      hcloud_server.control_planes["a-project-name-thirty-seven-character-an-environment-of-20-cp-1"].name == "a-project-name-thirty-seven-character-an-environment-of-20-cp-1",
+      hcloud_primary_ip.control_plane_ipv4[0].name == "a-project-name-thirty-seven-character-an-environment-of-20-cp-1-ipv4",
+      hcloud_server.workers["a-project-name-thirty-seven-character-an-environment-of-20-worker-1"].name == "a-project-name-thirty-seven-character-an-c5437a9-worker-1",
+    ])
+    error_message = "A 63-character server name must be used as it is, and a 67-character one shortened."
+  }
+}
+
+# With a 59-character cluster name, "<cluster>-cp-1" is 64 and shortened.
+run "a_64_character_server_name_is_shortened" {
+  command = plan
+
+  variables {
+    project_name = "a-project-name-thirty-seven-characters"
+    environment  = "an-environment-of-20"
+  }
+
+  assert {
+    condition = alltrue([
+      hcloud_server.control_planes["a-project-name-thirty-seven-characters-an-environment-of-20-cp-1"].name == "a-project-name-thirty-seven-characters-an-env-1ed55fa-cp-1",
+      hcloud_primary_ip.control_plane_ipv4[0].name == "a-project-name-thirty-seven-characters-an-env-1ed55fa-cp-1-ipv4",
+    ])
+    error_message = "A 64-character server name is shortened to 58 with its suffix kept."
+  }
+}

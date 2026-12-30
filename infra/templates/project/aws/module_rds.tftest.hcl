@@ -512,9 +512,9 @@ run "an_empty_extra_password_and_unencrypted_storage_are_refused" {
   ]
 }
 
-# The derived identifier fits 44 characters while the Enhanced Monitoring role is created (the
-# default): the role is "<identifier>-enhanced-monitoring" and IAM allows 64. A longer one is cut to
-# 36, "-" and 7 hex characters of the full identifier's sha256 (locals.tf). The AWS provider refused
+# The derived identifier fits 44 characters, with or without the Enhanced Monitoring role: the role
+# is "<identifier>-enhanced-monitoring" and IAM allows 64. A longer one is cut to 36, "-" and 7 hex
+# characters of the full identifier's sha256 (locals.tf). The AWS provider refused
 # such a role at plan, so no cluster has a longer identifier, and one that fits is never changed.
 # The digests are literals computed outside tofu.
 
@@ -587,7 +587,7 @@ run "a_45_character_identifier_is_shortened" {
   }
 }
 
-run "without_the_monitoring_role_the_identifier_may_take_63" {
+run "the_identifier_does_not_depend_on_the_monitoring_role" {
   command = plan
 
   module {
@@ -597,7 +597,7 @@ run "without_the_monitoring_role_the_identifier_may_take_63" {
   variables {
     aws_region                  = "us-east-1"
     environment                 = "production"
-    project_name                = "a-project-name-long-enough-to-push-the-identifier-past-the-limit"
+    project_name                = "a-project-name-twenty-five"
     rds_monitoring_role_enabled = false
     aws_account_id              = "270587882865"
     rds_vpc_id                  = "vpc-0123456789abcdef0"
@@ -615,8 +615,8 @@ run "without_the_monitoring_role_the_identifier_may_take_63" {
   }
 
   assert {
-    condition     = module.aurora_serverless_v2.cluster_identifier == "rds-ue1-production-a-project-name-long-enough-to-push-t-798689e"
-    error_message = "Without the Enhanced Monitoring role the identifier is cut to 63. Got ${module.aurora_serverless_v2.cluster_identifier}."
+    condition     = module.aurora_serverless_v2.cluster_identifier == "rds-ue1-production-a-project-name-tw-2ace1ee"
+    error_message = "With the Enhanced Monitoring role off, the identifier must be the same as with it on (a_45_character_identifier_is_shortened): switching the role must never replace the cluster. Got ${module.aurora_serverless_v2.cluster_identifier}."
   }
 }
 

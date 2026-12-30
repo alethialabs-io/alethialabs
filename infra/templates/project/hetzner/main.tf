@@ -82,10 +82,15 @@ locals {
 
   # A server name is a hostname label: at most 63 characters. A name that fits is used as it is. A
   # longer one keeps its suffix ("-cp-1", "-worker-2", "-<pool>-0") and replaces the cluster name in
-  # front of it with a cut of it plus "-" and 7 hex characters of its sha256, to 58 characters in all,
-  # so that the server's primary IP, named "<server>-ipv4", is at most 63 as well. Only a name that
-  # could not be applied before takes the short form. The IP names follow the server names, so they
-  # are unchanged wherever the server name is.
+  # front of it with a cut of it plus "-" and 7 hex characters of its sha256. Only a name that could
+  # not be applied before takes the short form.
+  #
+  # Each server's primary IP is named "<server>-ipv4", so the IP names are unchanged wherever the
+  # server name is. Hetzner documents no length limit for a primary IP name, and a server name of
+  # 59 to 63 characters that fits keeps an IP name of 64 to 68, exactly as before; this template does
+  # not rely on a 63 there. A SHORTENED server name stops at 58 characters all the same, so that its
+  # IP name is at most 63: a margin taken only where no name existed before, should such a limit
+  # exist.
   server_name_max       = 63
   server_name_short_max = 58
   cluster_name_digest   = substr(sha256(local.cluster_name), 0, 7)

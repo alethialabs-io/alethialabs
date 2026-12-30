@@ -41,10 +41,11 @@ locals {
   # The digest is of the FULL name, so two environments that share a 32-character prefix do not
   # land on one cache.
   #
-  # No live name changes. A cache name or user id over 40 characters was refused at plan by the
-  # preconditions in network.tf and auth.tf before this fallback existed, and the user group exists
-  # only beside the user, so its id was at most 39. Every name that exists today fits and keeps its
-  # bytes.
+  # No live name changes. ElastiCache itself refuses all three over 40: the serverless cache name is
+  # at most 40 characters, and the API reference gives CreateUser's UserId and CreateUserGroup's
+  # UserGroupId as "up to 40 characters long by default". So no such name was ever created (the
+  # preconditions in network.tf and auth.tf, added later, refuse them at plan too), and every name
+  # that exists today fits and keeps its bytes.
   name_max             = 40
   cache_name_full      = "${local.name_stem}-valkey"
   user_name_full       = "${local.name_stem}-valkey-user"

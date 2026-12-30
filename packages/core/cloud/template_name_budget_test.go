@@ -32,8 +32,9 @@ type templateName struct {
 }
 
 const (
-	failsAtApply  = "nothing refuses it: the plan passes and the provider refuses the apply"
-	refusedAtPlan = "a precondition refuses the plan"
+	failsAtApply            = "nothing refuses it: the plan passes and the provider refuses the apply"
+	refusedAtPlan           = "a precondition or variable validation refuses the plan"
+	refusedByProviderAtPlan = "the provider's own schema validation refuses the plan"
 )
 
 // templateNames lists the capped names that are NOT already shortened by a digest. Names the
@@ -42,12 +43,17 @@ const (
 // Gateway, Alibaba Tablestore and Container Registry, and the names in shortenedNames below) fit at
 // any input length and are not listed.
 //
-// AWS and Hetzner have no entry any more. On AWS the EKS cluster name is shortened to 33 characters,
-// which bounds every IAM role named after it (the longest prefix is 29 characters, so 62 of 64),
-// and the Valkey names and the RDS identifier are shortened to their own caps. On Hetzner the
-// cluster name is shortened to the 63 a label value holds and every server name to the 63 a
-// hostname holds.
+// Hetzner has no entry any more: the cluster name is shortened to the 63 a label value holds and
+// every server and bucket name to 63. On AWS the EKS cluster name is shortened to 33 characters,
+// which bounds every IAM role named after it (the longest prefix is 29 characters, so 62 of 64), and
+// the Valkey names and the RDS identifier are shortened to their own caps; the two AWS names below
+// are not shortened yet.
 var templateNames = []templateName{
+	// AWS: an S3 bucket, "<project>-s3-<3>-<env>-<suffix>", limited to 63 and refused at plan by
+	// modules/s3's validation. The suffix is at least one character.
+	{"aws", "aws/modules/s3/variables.tf", `length(lower(replace("${var.project_name}-s3-xxx-${var.environment}-${b.bucket_name_suffix}", "/[^-a-zA-Z0-9]/", ""))) <= 63`, len("-s3-xxx-") + len("-") + 1, 63, refusedAtPlan},
+	// AWS: the opt-in Redis Firehose log role, "role-<3>-<env>-<project>", an IAM role name (64).
+	{"aws", "aws/modules/redis/locals.tf", `firehose_role_name     = "role-${local.name_stem}"`, len("role-") + 3 + 1 + 1, 64, refusedByProviderAtPlan},
 	// GCP: every id shares the stem "<env>-<project>", held to 30 by a precondition (NAMING-001).
 	{"gcp", "gcp/checks_naming.tf", `gcp_name_stem_len = length("${var.environment}-${var.project_name}")`, 1, 30, refusedAtPlan},
 	// Azure: the AKS cluster name, "aks-<3>-<env>-<project>", limited to 63.
@@ -87,9 +93,10 @@ var shortenedNames = []shortenedName{
 }
 
 // todaysBudgets pins, per cloud, the largest len(environment) + len(project_name) every listed name
-// accepts. AWS and Hetzner left this table when their capped names were shortened; a change to it
-// must be made here on purpose.
+// accepts. Hetzner left this table when its capped names were shortened, and AWS's budget rose from
+// 28 to the two names still listed; a change to it must be made here on purpose.
 var todaysBudgets = map[string]int{
+	"aws":     53, // an S3 bucket with a one-character suffix, refused at plan
 	"gcp":     29, // the shared stem, refused at plan
 	"azure":   54, // the AKS cluster name
 	"alibaba": 62, // the ACK cluster name
@@ -125,8 +132,8 @@ func TestTemplateNameBudgets(t *testing.T) {
 
 // TestTemplateNameBudgetsAtTheLongestInputs states what the budget means at the inputs' own caps:
 // the longest resource name with the longest environment name exceeds every listed cloud's budget,
-// so such a pair is refused at plan on GCP and fails at apply on Azure and Alibaba. It pins the
-// size of the gap that remains.
+// so such a pair is refused at plan on GCP and by AWS's S3 and Firehose names, and fails at apply on
+// Azure and Alibaba. It pins the size of the gap that remains.
 func TestTemplateNameBudgetsAtTheLongestInputs(t *testing.T) {
 	longest := names.SlugMaxLength + names.EnvironmentNameMaxLength
 	if longest != 103 {
