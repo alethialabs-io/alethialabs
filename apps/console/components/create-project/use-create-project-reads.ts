@@ -6,7 +6,7 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { orpc } from "@/lib/rpc/client";
-import type { ProposalView } from "@/lib/proposals/contract";
+import type { ProposalChange, ProposalView } from "@/lib/proposals/contract";
 import { isScanJobId } from "./scan-job-id";
 
 // THE CREATE FLOW'S READS (#6131), over the read router's `projects.*` procedures
@@ -131,7 +131,13 @@ export function useScansProposal(jobIds: readonly string[], enabled: boolean): P
 /** One account's price for the proposal, as the Cloud row and the Estimate show it. */
 export type AccountPrice =
 	| { status: "PRICING" }
-	| { status: "PRICED"; monthly: number | null; basis: "live" | "fallback" | null }
+	| {
+			status: "PRICED";
+			monthly: number | null;
+			basis: "live" | "fallback" | null;
+			/** The proposal's changes as this account would shape and price them. */
+			changes: readonly ProposalChange[];
+	  }
 	| { status: "REFUSED"; reason: "not_found" | "not_ready" | "unusable_identity" }
 	| { status: "ERROR" };
 
@@ -166,7 +172,13 @@ export function useAccountPrices(
 		const answer = read?.data;
 		if (read?.isError) prices.set(p.identityId, { status: "ERROR" });
 		else if (!answer) prices.set(p.identityId, { status: "PRICING" });
-		else if (answer.ok) prices.set(p.identityId, { status: "PRICED", monthly: answer.monthly, basis: answer.basis });
+		else if (answer.ok)
+			prices.set(p.identityId, {
+				status: "PRICED",
+				monthly: answer.monthly,
+				basis: answer.basis,
+				changes: answer.changes,
+			});
 		else prices.set(p.identityId, { status: "REFUSED", reason: answer.reason });
 	});
 	return prices;
