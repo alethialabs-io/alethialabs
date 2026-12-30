@@ -166,6 +166,18 @@ describe("assertAiAllowed", () => {
 		expect(err.reason).toBe("weekly");
 	});
 
+	it("gives no reset time when a cap is below the cost of one scan, because it never clears", async () => {
+		vi.mocked(sumCredits).mockResolvedValue(0);
+		vi.mocked(purchasedBalance).mockResolvedValue(0);
+		vi.mocked(aiTierSpec).mockReturnValue(spec({ sessionCredits: 4, weeklyCredits: 4 }));
+		const org = await assertAiAllowed("org-1", "scan").catch((e) => e);
+		expect(org).toMatchObject({ reason: "weekly", resetAt: null, upgradable: true });
+
+		vi.mocked(aiTierSpec).mockReturnValue(spec({ perUserSessionCredits: 4 }));
+		const seat = await assertAiAllowed("org-1", "scan", "user-1").catch((e) => e);
+		expect(seat).toMatchObject({ reason: "session", resetAt: null, upgradable: false });
+	});
+
 	it("does not read the per-user ledger when no userId is passed (back-compat)", async () => {
 		vi.mocked(sumCredits).mockResolvedValue(0);
 		await assertAiAllowed("org-1", "scan");
