@@ -470,14 +470,27 @@ type LandingRead =
 	| { state: "not_new" };
 
 /**
- * How `projectId` lands for `actor`. A project lands as a create only for the person who made it,
- * within {@link LAND_WINDOW_MS} of making it, and only with the proposal of the scans it was made
- * from: `attached` when that proposal is on it and still open, `unattached` when it has none at all.
- * Anything else — another person's project, an old one, one with another proposal, one whose
- * proposal was set aside — is `not_new`, and nothing is attached to it or said about a create.
- * `scanIds` null asks only whether a scan proposal is on it.
+ * The proposal a create landed with: an import's, named by its scans; a description's, by its id
+ * (origin `agent`). `null` asks only whether either kind is on the project.
  */
-async function landingOf(tx: Tx, actor: Actor, projectId: string, scanIds: readonly string[] | null): Promise<LandingRead> {
+type LandingMatch = { kind: "scans"; scanIds: readonly string[] } | { kind: "described"; proposalId: string } | null;
+
+/** Whether `p` is the proposal `match` names; see {@link LandingMatch}. */
+function landsWith(p: DesignProposal, match: LandingMatch): boolean {
+	if (match === null) return p.origin === "scan" || p.origin === "agent";
+	if (match.kind === "scans") return p.origin === "scan" && sameScans(p.scan_job_ids, match.scanIds);
+	return p.origin === "agent" && p.id === match.proposalId;
+}
+
+/**
+ * How `projectId` lands for `actor`. A project lands as a create only for the person who made it,
+ * within {@link LAND_WINDOW_MS} of making it, and only with the proposal it was made from — the one
+ * of its scans, or the one its description filled in: `attached` when that proposal is on it and
+ * still open, `unattached` when it has none at all. Anything else — another person's project, an old
+ * one, one with another proposal, one whose proposal was set aside — is `not_new`, and nothing is
+ * attached to it or said about a create.
+ */
+async function landingOf(tx: Tx, actor: Actor, projectId: string, match: LandingMatch): Promise<LandingRead> {
 	const project = await loadProjectLanding(tx, projectId);
 	if (!project || project.user_id !== actor.userId) return { state: "not_new" };
 	if (Date.now() - project.created_at.getTime() > LAND_WINDOW_MS) return { state: "not_new" };
@@ -485,9 +498,7 @@ async function landingOf(tx: Tx, actor: Actor, projectId: string, scanIds: reado
 	if (proposals.length === 0) {
 		return { state: "unattached", placement: { cloud_identity_id: project.cloud_identity_id, region: project.region } };
 	}
-	const own = proposals.find(
-		(p) => p.origin === "scan" && p.status !== "closed" && (scanIds === null || sameScans(p.scan_job_ids, scanIds)),
-	);
+	const own = proposals.find((p) => p.status !== "closed" && landsWith(p, match));
 	return own && proposals.length === 1
 		? { state: "attached", proposal_id: own.id, scan_job_ids: [...own.scan_job_ids] }
 		: { state: "not_new" };
@@ -520,7 +531,7 @@ export async function attachScanProposal(raw: AttachScanProposalInput): Promise<
 	const input = attachScanProposalSchema.parse(raw);
 	await authorizeRead("edit", { type: "project", id: input.project_id });
 	const actor = await currentActor();
-	const before = await withActorScope(actor, (tx) => landingOf(tx, actor, input.project_id, input.scan_job_ids));
+	const before = await withActorScope(actor, (tx) => landingOf(tx, actor, input.project_id, { kind: "scans", scanIds: input.scan_job_ids }));
 	if (before.state === "attached") return { ok: true, proposal_id: before.proposal_id, placement: "placed" };
 	if (before.state === "not_new") return { ok: false, reason: "not_new" };
 
@@ -537,7 +548,9 @@ export async function attachScanProposal(raw: AttachScanProposalInput): Promise<
 		attached = null;
 	}
 	if (!attached) {
-		const after = await withActorScope(actor, (tx) => landingOf(tx, actor, input.project_id, input.scan_job_ids));
+		const after = await withActorScope(actor, (tx) =>
+			landingOf(tx, actor, input.project_id, { kind: "scans", scanIds: input.scan_job_ids }),
+		);
 		return after.state === "attached"
 			? { ok: true, proposal_id: after.proposal_id, placement: "placed" }
 			: { ok: false, reason: after.state === "not_new" ? "not_new" : "not_found" };
@@ -676,55 +689,55 @@ export async function checkDescribedProposal(raw: CheckDescribedProposalInput): 
 }
 
 /**
- * Whether `err` (or anything it wraps) is the one-open-proposal-per-project unique violation: Postgres
- * code 23505 on `uq_design_proposals_open_per_project`, the loser of two attaches onto one project.
- */
-function isOpenProposalTaken(err: unknown): boolean {
-	for (let link: unknown = err, depth = 0; link !== null && typeof link === "object" && depth < 5; depth++) {
-		const code = "code" in link ? link.code : undefined;
-		const constraint = "constraint_name" in link ? link.constraint_name : undefined;
-		if (code === "23505" && constraint === "uq_design_proposals_open_per_project") return true;
-		if (code === "23505" && link instanceof Error && link.message.includes("uq_design_proposals_open_per_project")) return true;
-		link = "cause" in link ? link.cause : null;
-	}
-	return false;
-}
-
-/**
  * Attaches a described proposal to the project the caller just created (contract
- * `AttachDescribedProposal`), under the same bar as {@link attachScanProposal}: `edit` on the project.
- * Only the caller's own, unattached, open proposal of origin `agent` in their organization is
- * attached. One that is gone (swept, or replaced by a newer Fill in) or older than
- * {@link DESCRIBED_ATTACH_WINDOW_HOURS} answers `expired`; one that exists but is not the caller's own
- * unattached one answers `not_found`. A project that already has an open proposal answers
- * `project_has_proposal` (a project holds one open proposal), including when a concurrent attach wins
- * the race to the unique index. Placed where the person chose ({@link placeAttached}), and the
- * answer says whether it is there.
+ * `AttachDescribedProposal`), under the same bar and the same binding as {@link attachScanProposal}:
+ * `edit` on the project, and only a project the caller has just created that holds no other proposal
+ * ({@link landingOf}) — anything else is `not_new`. Only the caller's own, unattached, open proposal
+ * of origin `agent` in their organization is attached. One that is gone (swept, or replaced by a
+ * newer Fill in) or older than {@link DESCRIBED_ATTACH_WINDOW_HOURS} answers `expired`; one that
+ * exists but is not the caller's own unattached one answers `not_found`. It is placed where the
+ * project runs ({@link placeAttached}), and the answer says whether it is there.
+ *
+ * IDEMPOTENT: the same proposal already on the project answers ok, read before anything is written;
+ * two attaches racing past that read meet the one-open-proposal index, and the loser answers what the
+ * project then holds.
  */
 export async function attachDescribedProposal(raw: AttachDescribedProposalInput): Promise<AttachDescribedProposalResult> {
 	const input = attachDescribedProposalSchema.parse(raw);
 	await authorizeRead("edit", { type: "project", id: input.project_id });
 	const actor = await currentActor();
-	let attached: DesignProposal | "expired" | "taken" | null;
+	const match: LandingMatch = { kind: "described", proposalId: input.proposal_id };
+	const before = await withActorScope(actor, (tx) => landingOf(tx, actor, input.project_id, match));
+	if (before.state === "attached") return { ok: true, proposal_id: before.proposal_id, placement: "placed" };
+	if (before.state === "not_new") return { ok: false, reason: "not_new" };
+
+	let attached: DesignProposal | "expired" | "taken" | "already" | null;
 	try {
 		attached = await withActorScope(actor, async (tx) => {
 			await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
 			const row = await findProposal(tx, input.proposal_id);
 			if (row === null) return "expired";
+			// A concurrent replay that waited on the lock finds the first one's attach.
+			if (row.project_id === input.project_id && ownDescribed({ ...row, project_id: null }, actor)) return "already";
 			if (!ownDescribed(row, actor)) return null;
 			if (olderThan(row, DESCRIBED_ATTACH_WINDOW_HOURS)) return "expired";
 			if ((await findOpenProjectProposal(tx, input.project_id)) !== null) return "taken";
 			return attachProposalToProject(tx, row.id, input.project_id);
 		});
 	} catch (err) {
-		if (isOpenProposalTaken(err)) return { ok: false, reason: "project_has_proposal" };
-		throw err;
+		if (!isUniqueViolation(err)) throw err;
+		attached = "taken";
 	}
 	if (attached === "expired") return { ok: false, reason: "expired" };
-	if (attached === "taken") return { ok: false, reason: "project_has_proposal" };
+	if (attached === "already") return { ok: true, proposal_id: input.proposal_id, placement: "placed" };
+	if (attached === "taken") {
+		const after = await withActorScope(actor, (tx) => landingOf(tx, actor, input.project_id, match));
+		return after.state === "attached"
+			? { ok: true, proposal_id: after.proposal_id, placement: "placed" }
+			: { ok: false, reason: "not_new" };
+	}
 	if (!attached) return { ok: false, reason: "not_found" };
-	const placement = await placeAttached(attached, { cloud_identity_id: input.identity_id, region: input.region });
-	return { ok: true, proposal_id: attached.id, placement };
+	return { ok: true, proposal_id: attached.id, placement: await placeAttached(attached, before.placement) };
 }
 
 /**

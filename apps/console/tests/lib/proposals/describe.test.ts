@@ -144,8 +144,9 @@ describe("storeDescribedProposal", () => {
 	});
 
 	it("keeps an attached one when the same person fills in again", async () => {
+		db.value.projects = { [PROJECT]: { cloud_identity_id: null, region: "eu-west-1", user_id: who.userId, created_at: new Date() } };
 		const first = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
-		await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: first.proposalId, identity_id: null, region: "eu-west-1" });
+		expect(await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: first.proposalId })).toMatchObject({ ok: true });
 		await server.storeDescribedProposal(who, DESCRIBED, USAGE);
 		expect(db.value.proposals.some((p) => p.id === first.proposalId && p.project_id === PROJECT)).toBe(true);
 		expect(db.value.proposals).toHaveLength(2);
@@ -160,15 +161,18 @@ describe("storeDescribedProposal", () => {
 });
 
 describe("attachDescribedProposal", () => {
-	it("attaches the caller's proposal under edit on the project, placed where the person chose", async () => {
+	/** PROJECT as the caller just made it, on `identity` in `region`. */
+	function madeNow(identity: string | null, region: string, extra: { user_id?: string; created_at?: Date } = {}) {
+		db.value.projects = { [PROJECT]: { cloud_identity_id: identity, region, user_id: who.userId, created_at: new Date(), ...extra } };
+	}
+
+	beforeEach(() => madeNow(null, "eu-west-1"));
+
+	it("attaches the caller's proposal under edit on the project, placed where the PROJECT runs", async () => {
 		spies.identities.mockResolvedValue([AWS, GCP]);
+		madeNow(GCP.id, "europe-west3");
 		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
-		const attached = await server.attachDescribedProposal({
-			project_id: PROJECT,
-			proposal_id: stored.proposalId,
-			identity_id: GCP.id,
-			region: "europe-west3",
-		});
+		const attached = await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId });
 		expect(attached).toEqual({ ok: true, proposal_id: stored.proposalId, placement: "placed" });
 		expect(spies.authorizeRead).toHaveBeenCalledWith("edit", { type: "project", id: PROJECT });
 		const view = await server.readProjectProposal(PROJECT);
@@ -178,11 +182,33 @@ describe("attachDescribedProposal", () => {
 		expect(db.value.locks).toContain(`proposal-row:${stored.proposalId}`);
 	});
 
-	it("attaches once: a second attach answers not_found", async () => {
+	it("answers not_placed when the project's account is not one the caller can use", async () => {
+		spies.identities.mockResolvedValue([AWS]);
+		madeNow(GCP.id, "europe-west3");
 		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
-		const input = { project_id: PROJECT, proposal_id: stored.proposalId, identity_id: null, region: "eu-west-1" };
+		expect(await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId })).toEqual({
+			ok: true,
+			proposal_id: stored.proposalId,
+			placement: "not_placed",
+		});
+	});
+
+	it("is idempotent: the same proposal attached again answers ok, and the board lands on it", async () => {
+		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		const input = { project_id: PROJECT, proposal_id: stored.proposalId };
 		expect(await server.attachDescribedProposal(input)).toMatchObject({ ok: true });
-		expect(await server.attachDescribedProposal({ ...input, project_id: "00000000-0000-4000-8000-00000000e002" })).toEqual({
+		expect(await server.attachDescribedProposal(input)).toEqual({ ok: true, proposal_id: stored.proposalId, placement: "placed" });
+		expect(db.value.proposals.filter((p) => p.project_id === PROJECT)).toHaveLength(1);
+		// The landing the board reads after a Describe create: "Created …" with this proposal.
+		expect(await server.readProjectLanding(PROJECT)).toEqual({ state: "attached", proposal_id: stored.proposalId, scan_job_ids: [] });
+	});
+
+	it("attaches once: the same proposal on another project answers not_found", async () => {
+		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		expect(await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId })).toMatchObject({ ok: true });
+		const OTHER = "00000000-0000-4000-8000-00000000e002";
+		db.value.projects = { ...db.value.projects, [OTHER]: { cloud_identity_id: null, region: "eu-west-1", user_id: who.userId, created_at: new Date() } };
+		expect(await server.attachDescribedProposal({ project_id: OTHER, proposal_id: stored.proposalId })).toEqual({
 			ok: false,
 			reason: "not_found",
 		});
@@ -190,13 +216,11 @@ describe("attachDescribedProposal", () => {
 
 	it("refuses another person's proposal, a scan proposal and one that does not exist", async () => {
 		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
-		spies.currentActor.mockImplementation(async () => ({ ...who, userId: "00000000-0000-4000-8000-0000000000a2" }));
-		const input = { project_id: PROJECT, proposal_id: stored.proposalId, identity_id: null, region: "eu-west-1" };
-		expect(await server.attachDescribedProposal(input)).toEqual({ ok: false, reason: "not_found" });
-
-		spies.currentActor.mockImplementation(async () => who);
+		const input = { project_id: PROJECT, proposal_id: stored.proposalId };
 		const [row] = db.value.proposals;
 		if (!row) throw new Error("expected the stored row");
+		db.value.proposals = [{ ...row, created_by: "00000000-0000-4000-8000-0000000000a2" }];
+		expect(await server.attachDescribedProposal(input)).toEqual({ ok: false, reason: "not_found" });
 		db.value.proposals = [{ ...row, origin: "scan" }];
 		expect(await server.attachDescribedProposal(input)).toEqual({ ok: false, reason: "not_found" });
 		// Gone (swept, replaced, or never there) is `expired`: the screen asks for Fill in again.
@@ -206,14 +230,45 @@ describe("attachDescribedProposal", () => {
 		expect(db.value.proposals.every((p) => p.project_id === null)).toBe(true);
 	});
 
-	it("refuses a project that already has an open proposal, as a typed answer", async () => {
+	it("refuses not_new: a project someone else made, an old one, or one that holds another proposal", async () => {
+		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		const input = { project_id: PROJECT, proposal_id: stored.proposalId };
+		madeNow(null, "eu-west-1", { user_id: "00000000-0000-4000-8000-0000000000a2" });
+		expect(await server.attachDescribedProposal(input)).toEqual({ ok: false, reason: "not_new" });
+		madeNow(null, "eu-west-1", { created_at: new Date(Date.now() - 25 * 60 * 60 * 1000) });
+		expect(await server.attachDescribedProposal(input)).toEqual({ ok: false, reason: "not_new" });
+		madeNow(null, "eu-west-1");
+		const [row] = db.value.proposals;
+		if (!row) throw new Error("expected the stored row");
+		db.value.proposals.push({ ...row, id: "00000000-0000-4000-8000-00000000eeee", origin: "scan", project_id: PROJECT });
+		expect(await server.attachDescribedProposal(input)).toEqual({ ok: false, reason: "not_new" });
+		expect(db.value.proposals.find((p) => p.id === stored.proposalId)?.project_id).toBeNull();
+	});
+
+	it("answers ok for a concurrent replay that waited on the lock behind the first attach", async () => {
+		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
+		const [row] = db.value.proposals;
+		if (!row) throw new Error("expected the stored row");
+		// The first attach committed while this one waited; this one's landing read ran before it.
+		db.value.proposals = [{ ...row, project_id: PROJECT }];
+		db.value.race = true;
+		expect(await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId })).toEqual({
+			ok: true,
+			proposal_id: stored.proposalId,
+			placement: "placed",
+		});
+	});
+
+	it("answers not_new when another proposal wins the race to the project's one open slot", async () => {
 		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
 		const [row] = db.value.proposals;
 		if (!row) throw new Error("expected the stored row");
 		db.value.proposals.push({ ...row, id: "00000000-0000-4000-8000-00000000eeee", origin: "scan", project_id: PROJECT });
-		expect(
-			await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId, identity_id: null, region: "eu-west-1" }),
-		).toEqual({ ok: false, reason: "project_has_proposal" });
+		db.value.race = true;
+		expect(await server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId })).toEqual({
+			ok: false,
+			reason: "not_new",
+		});
 		expect(db.value.proposals.find((p) => p.id === stored.proposalId)?.project_id).toBeNull();
 	});
 
@@ -221,7 +276,7 @@ describe("attachDescribedProposal", () => {
 		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
 		const [row] = db.value.proposals;
 		if (!row) throw new Error("expected the stored row");
-		const input = { project_id: PROJECT, proposal_id: stored.proposalId, identity_id: null, region: "eu-west-1" };
+		const input = { project_id: PROJECT, proposal_id: stored.proposalId };
 		db.value.proposals = [{ ...row, created_at: new Date(Date.now() - (DESCRIBED_ATTACH_WINDOW_HOURS * 60 + 1) * 60_000) }];
 		expect(await server.attachDescribedProposal(input)).toEqual({ ok: false, reason: "expired" });
 		db.value.proposals = [{ ...row, created_at: new Date(Date.now() - (DESCRIBED_ATTACH_WINDOW_HOURS * 60 - 5) * 60_000) }];
@@ -231,12 +286,13 @@ describe("attachDescribedProposal", () => {
 	it("asks for edit on the project before it reads anything", async () => {
 		const stored = await server.storeDescribedProposal(who, DESCRIBED, USAGE);
 		spies.authorizeRead.mockRejectedValueOnce(new Error("forbidden"));
-		await expect(
-			server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId, identity_id: null, region: "eu-west-1" }),
-		).rejects.toThrow("forbidden");
+		await expect(server.attachDescribedProposal({ project_id: PROJECT, proposal_id: stored.proposalId })).rejects.toThrow(
+			"forbidden",
+		);
 		expect(db.value.proposals[0]?.project_id).toBeNull();
 	});
 });
+
 
 describe("checkDescribedProposal", () => {
 	it("answers ok for the caller's own unattached one inside the check window", async () => {

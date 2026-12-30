@@ -529,12 +529,7 @@ export function CreateProjectScreen({
 							project_id: projectId,
 							scan_job_ids: [...attach.scanJobIds],
 						})
-					: await attachDescribedProposalAction({
-							project_id: projectId,
-							proposal_id: attach.proposalId,
-							identity_id: attach.identityId,
-							region: attach.region,
-						});
+					: await attachDescribedProposalAction({ project_id: projectId, proposal_id: attach.proposalId });
 			return res.ok && res.data.ok ? { kind: "proposal", proposalId: res.data.proposal_id } : attachAgain(attach, fallback);
 		} catch {
 			return attachAgain(attach, fallback);

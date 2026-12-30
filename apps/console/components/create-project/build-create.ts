@@ -25,8 +25,8 @@ export const PRODUCTION_ONLY: EnvironmentSpec[] = DEFAULT_ENVIRONMENT_MATRIX.fil
 
 /**
  * The proposal to attach to the project once it exists. An import's is named by the scans it is made
- * from, in whatever state they are in, and is placed where the project itself runs (no account:
- * unpriced). A description's is the proposal Fill in stored, placed where the person chose.
+ * from, in whatever state they are in; a description's is the proposal Fill in stored. Either is
+ * placed where the project itself runs (no account: unpriced).
  */
 export type ProposalAttach =
 	| {
@@ -36,8 +36,6 @@ export type ProposalAttach =
 	| {
 			readonly kind: "proposal";
 			readonly proposalId: string;
-			readonly identityId: string | null;
-			readonly region: string;
 	  };
 
 /**
@@ -95,7 +93,7 @@ export function buildCreate(values: CreateProjectOutput): CreatePlan {
 			return {
 				input: { ...empty, project: { ...empty.project, cloud_identity_id: identityId } },
 				seed: { kind: "blank" },
-				attach: { kind: "proposal", proposalId: values.proposalId, identityId, region: values.region },
+				attach: { kind: "proposal", proposalId: values.proposalId },
 			};
 		}
 		case "standard":

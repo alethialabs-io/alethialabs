@@ -7,8 +7,9 @@
 //
 //   1. Attach is the real `UPDATE … WHERE project_id IS NULL`: it attaches once; a second attach, a
 //      teammate's attach and an attach of a scan proposal all answer `not_found` and change nothing.
-//   2. A project that already has an open proposal is the typed `project_has_proposal`, not a 500 from
-//      the unique index.
+//   2. Attach is bound to the create like a scan attach: a project that already holds a proposal, or
+//      one another person made, is the typed `not_new` (not a 500 from the unique index), and the
+//      same proposal attached again answers ok, so a retried create lands on its proposal.
 //   3. A new Fill in replaces the same person's previous unattached one, and nobody else's.
 //   4. The sweep deletes unattached described proposals past their window, and never an attached one
 //      or a younger one.
@@ -121,9 +122,11 @@ describeIfDb("described proposals against Postgres: attach, replace, sweep, eras
 
 	it("attaches once, through the real UPDATE; a second attach changes nothing", async () => {
 		const stored = await storeDescribedProposal(as(ORG), DESCRIBED, USAGE);
-		const input = { project_id: project, proposal_id: stored.proposalId, identity_id: null, region: "eu-central-1" };
+		const input = { project_id: project, proposal_id: stored.proposalId };
 		expect(await attachDescribedProposal(input)).toEqual({ ok: true, proposal_id: stored.proposalId, placement: "placed" });
 		expect((await reread(stored.proposalId))?.project_id).toBe(project);
+		// A replay (a retried create, a reload) answers the proposal already there.
+		expect(await attachDescribedProposal(input)).toEqual({ ok: true, proposal_id: stored.proposalId, placement: "placed" });
 		const other = await seedProject();
 		expect(await attachDescribedProposal({ ...input, project_id: other })).toEqual({ ok: false, reason: "not_found" });
 		expect((await reread(stored.proposalId))?.project_id).toBe(project);
@@ -133,28 +136,29 @@ describeIfDb("described proposals against Postgres: attach, replace, sweep, eras
 		const theirs = await storeDescribedProposal(as(TEAMMATE), DESCRIBED, USAGE);
 		as(ORG);
 		const fresh = await seedProject();
-		expect(
-			await attachDescribedProposal({ project_id: fresh, proposal_id: theirs.proposalId, identity_id: null, region: "eu-central-1" }),
-		).toEqual({ ok: false, reason: "not_found" });
+		expect(await attachDescribedProposal({ project_id: fresh, proposal_id: theirs.proposalId })).toEqual({ ok: false, reason: "not_found" });
 		const [scan] = await getServiceDb()
 			.insert(designProposals)
 			.values({ org_id: ORG, origin: "scan", status: "scanning", created_by: ORG })
 			.returning({ id: designProposals.id });
-		expect(
-			await attachDescribedProposal({ project_id: fresh, proposal_id: scan.id, identity_id: null, region: "eu-central-1" }),
-		).toEqual({ ok: false, reason: "not_found" });
+		expect(await attachDescribedProposal({ project_id: fresh, proposal_id: scan.id })).toEqual({ ok: false, reason: "not_found" });
 		expect((await reread(theirs.proposalId))?.project_id).toBeNull();
 		expect((await reread(scan.id))?.project_id).toBeNull();
 	});
 
-	it("answers project_has_proposal for a project that already has an open proposal", async () => {
+	it("answers not_new for a project that already has an open proposal, or that someone else made", async () => {
 		const taken = await seedProject();
 		await getServiceDb().insert(designProposals).values({ org_id: ORG, project_id: taken, origin: "scan", status: "scanning", created_by: ORG });
 		const stored = await storeDescribedProposal(as(ORG), DESCRIBED, USAGE);
-		expect(
-			await attachDescribedProposal({ project_id: taken, proposal_id: stored.proposalId, identity_id: null, region: "eu-central-1" }),
-		).toEqual({ ok: false, reason: "project_has_proposal" });
+		expect(await attachDescribedProposal({ project_id: taken, proposal_id: stored.proposalId })).toEqual({ ok: false, reason: "not_new" });
 		expect((await reread(stored.proposalId))?.project_id).toBeNull();
+		const mine = await seedProject();
+		const theirs = await storeDescribedProposal(as(TEAMMATE), DESCRIBED, USAGE);
+		expect(await attachDescribedProposal({ project_id: mine, proposal_id: theirs.proposalId })).toEqual({
+			ok: false,
+			reason: "not_new",
+		});
+		expect((await reread(theirs.proposalId))?.project_id).toBeNull();
 	});
 
 	it("replaces the same person's previous unattached one, and nobody else's", async () => {
@@ -223,7 +227,7 @@ describeIfDb("described proposals against Postgres: attach, replace, sweep, eras
 			.set({ created_at: sql`now() - interval '22 hours 30 minutes'` })
 			.where(eq(designProposals.id, stored.proposalId));
 		const fresh = await seedProject();
-		const input = { project_id: fresh, proposal_id: stored.proposalId, identity_id: null, region: "eu-central-1" };
+		const input = { project_id: fresh, proposal_id: stored.proposalId };
 		expect(await checkDescribedProposal({ proposal_id: stored.proposalId })).toEqual({ ok: false, reason: "expired" });
 		expect(await attachDescribedProposal(input)).toEqual({ ok: false, reason: "expired" });
 		await getServiceDb().delete(designProposals).where(eq(designProposals.id, stored.proposalId));

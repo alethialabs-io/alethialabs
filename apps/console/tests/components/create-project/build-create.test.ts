@@ -89,14 +89,14 @@ describe("buildCreate", () => {
 		expect(plan.attach).toEqual({ kind: "scans", scanJobIds: [JOB] });
 	});
 
-	it("a description is an empty project on the chosen account, with the proposal Fill in stored to attach", () => {
+	it("a description is an empty project on the chosen account, with the proposal Fill in stored to attach where it runs", () => {
 		const PROPOSAL = "22222222-2222-4222-8222-222222222222";
 		const plan = buildCreate({ ...values("describe"), description: "An API with Postgres", proposalId: PROPOSAL });
 		expect(plan.input.project.cloud_identity_id).toBe(ACCOUNT);
 		expect(plan.input.cluster.instance_types).toEqual([]);
-		expect(plan.attach).toEqual({ kind: "proposal", proposalId: PROPOSAL, identityId: ACCOUNT, region: "nbg1" });
+		expect(plan.attach).toEqual({ kind: "proposal", proposalId: PROPOSAL });
 		expect(plan.seed).toEqual({ kind: "blank" });
-		expect(buildCreate({ ...values("describe", ""), proposalId: PROPOSAL }).attach).toMatchObject({ identityId: null });
+		expect(buildCreate({ ...values("describe", ""), proposalId: PROPOSAL }).input.project.cloud_identity_id).toBeNull();
 	});
 
 	it("attaches nothing for any other starting point", () => {

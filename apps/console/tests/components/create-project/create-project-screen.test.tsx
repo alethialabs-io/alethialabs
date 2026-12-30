@@ -621,7 +621,7 @@ describe("CreateProjectScreen — Describe it", () => {
 		proposeCreate.mockResolvedValue({ ok: true, data: FILLED });
 		checkDescribedProposal.mockResolvedValue({ ok: true, data: { ok: true } });
 		tryCreateProject.mockResolvedValue({ ok: true, project: { id: "p1", slug: "checkout" } });
-		attachDescribedProposal.mockResolvedValue({ ok: true, data: { ok: true, proposal_id: DESCRIBED } });
+		attachDescribedProposal.mockResolvedValue({ ok: true, data: { ok: true, proposal_id: DESCRIBED, placement: "placed" } });
 		const user = userEvent.setup();
 		renderScreen();
 		await createButton();
@@ -647,12 +647,7 @@ describe("CreateProjectScreen — Describe it", () => {
 		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
 		const [input] = tryCreateProject.mock.calls[0] ?? [];
 		expect(input.cluster.instance_types).toEqual([]);
-		expect(attachDescribedProposal).toHaveBeenCalledWith({
-			project_id: "p1",
-			proposal_id: DESCRIBED,
-			identity_id: HZ,
-			region: input.project.region,
-		});
+		expect(attachDescribedProposal).toHaveBeenCalledWith({ project_id: "p1", proposal_id: DESCRIBED });
 		expect(attachScanProposal).not.toHaveBeenCalled();
 		expect(checkDescribedProposal).toHaveBeenCalledWith({ proposal_id: DESCRIBED });
 		expect(push).toHaveBeenCalledWith(`/acme/checkout/architecture?seed=v1.proposal.${DESCRIBED}`);
