@@ -796,7 +796,7 @@ export function CreateProjectScreen({
 						</div>
 					) : null}
 					{ruleError === null ? (
-						<p className="mt-2 font-mono text-ui-xs text-muted-foreground" aria-busy={checking || undefined}>
+						<p className="mt-2 font-mono text-ui-sm text-muted-foreground" aria-busy={checking || undefined}>
 							{orgSlug}/<span className="text-foreground">{slug}</span>
 							{checkFailed ? (
 								<span className="ml-2 font-sans text-muted-foreground">· {t("nameCheckFailed")}</span>
@@ -806,7 +806,7 @@ export function CreateProjectScreen({
 						</p>
 					) : null}
 					{ruleError === null && spellsInLatin(values.name) ? (
-						<p className="mt-1 text-ui-xs text-muted-foreground">{t("name.latinSpelling")}</p>
+						<p className="mt-1 text-ui-sm text-muted-foreground">{t("name.latinSpelling")}</p>
 					) : null}
 				</FieldRow>
 
