@@ -78,12 +78,15 @@ describe("the proposal tools' declarations", () => {
 		expect(handlers.decide_proposal_change.scope).toBe("design");
 		expect(handlers.place_proposal.scope).toBe("design");
 		// Neither write reaches the cloud, and neither claims to be safe to repeat: a repeat is stale.
-		expect(PROPOSAL_TOOLS.decide_proposal_change.annotations).toEqual({
-			readOnlyHint: false,
-			destructiveHint: false,
-			idempotentHint: false,
-			openWorldHint: false,
-		});
+		// Both replace what is there (a staged change; the placement and prices), so both are destructive.
+		for (const tool of [PROPOSAL_TOOLS.decide_proposal_change, PROPOSAL_TOOLS.place_proposal]) {
+			expect(tool.annotations).toEqual({
+				readOnlyHint: false,
+				destructiveHint: true,
+				idempotentHint: false,
+				openWorldHint: false,
+			});
+		}
 	});
 });
 
