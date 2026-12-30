@@ -11,7 +11,7 @@ import { CopyButton } from "@repo/ui/copy-button";
 import { ChevronDown, ChevronUp, Terminal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
-import { type AgentRequest, mcpCallText } from "./agent-request";
+import { type AgentGap, type AgentRequest, mcpCallText } from "./agent-request";
 
 /** The disclosure's toggle; the panel renders where the screen puts {@link AgentPanel}. */
 export function useAgentDisclosure() {
@@ -42,18 +42,27 @@ function Block({ label, text }: { label: string; text: string }) {
 				<span>{label}</span>
 				<CopyButton text={text} label={t("copyLabel", { what: label })} />
 			</div>
-			<pre className="whitespace-pre-wrap break-all font-mono text-ui-sm text-foreground">{text}</pre>
+			<pre className="whitespace-pre-wrap break-all font-mono text-ui-sm leading-5 text-foreground">{text}</pre>
 		</div>
 	);
 }
 
 /** The open disclosure: the sentence and the MCP call, or why there is nothing to say yet. */
-export function AgentPanel({ panelId, request }: { panelId: string; request: AgentRequest | null }) {
+export function AgentPanel({
+	panelId,
+	request,
+	gap,
+}: {
+	panelId: string;
+	request: AgentRequest | null;
+	/** Why `request` is null: the one thing the form still lacks, said instead of the create. */
+	gap: AgentGap | null;
+}) {
 	const t = useTranslations("projects.create.fromAgent");
 	return (
-		<div id={panelId} data-slot="agent-panel" className="border border-border bg-muted/40">
+		<div id={panelId} data-slot="agent-panel" className="border border-border bg-surface-sunken">
 			<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-ui-sm text-muted-foreground">
-				<span>{request ? t("intro") : t("incomplete")}</span>
+				<span>{request ? t("intro") : t(`gap.${gap ?? "draft"}`)}</span>
 				{request ? (
 					<CopyButton
 						text={`${request.sentence}\n\n${mcpCallText(request.mcp)}`}

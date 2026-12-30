@@ -38,17 +38,29 @@ export interface AgentRequestWords {
 	readonly repos: readonly string[];
 }
 
-/** The create the form holds, as an agent request and its MCP arguments; null while the form cannot say one. */
+/** Why the form cannot say a create to an agent yet: what the panel tells the person instead. */
+export type AgentGap = "name" | "region" | "draft" | "attach" | "account" | "repository";
+
+/** What the form still lacks before it can say a create to an agent, or null when it can say one. */
+export function agentGap(values: CreateProjectOutput): AgentGap | null {
+	if (values.name.trim() === "") return "name";
+	if (values.region === "") return "region";
+	if (values.attemptId === "") return "draft";
+	// The bring-your-own starts attach a chart or module on Architecture: nothing to say to an agent here.
+	if (values.source === "byo-helm" || values.source === "byo-iac") return "attach";
+	const template = values.source === "standard" || values.source === "ai" || values.source === "custom";
+	if (template && values.identityId === "") return "account";
+	if (values.source === "import" && values.repos.length === 0) return "repository";
+	return null;
+}
+
+/** The create the form holds, as an agent request and its MCP arguments; null while {@link agentGap} names a gap. */
 export function toAgentRequest(values: CreateProjectOutput, words: AgentRequestWords): AgentRequest | null {
+	if (agentGap(values) !== null) return null;
 	const name = values.name.trim();
-	if (name === "" || values.region === "" || values.attemptId === "") return null;
 	const account = values.identityId === "" ? undefined : values.identityId;
 	const template = values.source === "standard" || values.source === "ai" || values.source === "custom" ? values.source : undefined;
 	const scans = values.source === "import" ? values.repos.map((r) => r.scanJobId) : undefined;
-	// The bring-your-own starts attach a chart or module on Architecture: nothing to say to an agent here.
-	if (values.source === "byo-helm" || values.source === "byo-iac") return null;
-	if (template !== undefined && account === undefined) return null;
-	if (scans !== undefined && scans.length === 0) return null;
 
 	const mcp: AgentCreateArgs = {
 		name,

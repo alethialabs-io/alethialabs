@@ -64,7 +64,7 @@ import { type CreateSummary, createSummary } from "./create-summary";
 import { freeNameFor, type NameProblem, nameProblem, spellsInLatin } from "./name-line";
 import { RegionSelect } from "./region-select";
 import { AgentPanel, AgentToggle, useAgentDisclosure } from "./agent-panel";
-import { toAgentRequest } from "./agent-request";
+import { agentGap, toAgentRequest } from "./agent-request";
 import { RepoList, repoLabel, rowLabel, rowRepoUrl } from "./repo-list";
 import { randomUuid } from "@/lib/random-id";
 import { CreateReadOnlyNotice } from "./create-blocked";
@@ -957,7 +957,9 @@ export function CreateProjectScreen({
 						/>
 					</div>
 				</div>
-				{agent.open ? <AgentPanel panelId={agent.panelId} request={agentRequest} /> : null}
+				{agent.open ? (
+					<AgentPanel panelId={agent.panelId} request={agentRequest} gap={agentGap(values)} />
+				) : null}
 			</form>
 			{cloudConnect.dialog}
 		</FormProvider>
