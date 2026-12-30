@@ -167,6 +167,19 @@ func ByoProjectName(slug string) string {
 	return names.Bounded(byoProjectPrefix + s)
 }
 
+// ByoProjectNameFor is the AppProject name for a project's BYO charts, from the project's frozen
+// resource name (its slug) when it has one, and otherwise from its display name through the frozen
+// ByoProjectName, so an AppProject that is already applied keeps its name. Two projects with
+// resource names never share an AppProject: resource names are slugs, unique per organization. The
+// display-name path is the only one that could fall back to the shared `byo-project`, and it is
+// reached only by a project created before resource names existed.
+func ByoProjectNameFor(projectName, resourceName string) string {
+	if resourceName != "" {
+		return names.BoundedUnique(byoProjectPrefix + resourceName)
+	}
+	return ByoProjectName(projectName)
+}
+
 // ByoChartNamespace is the namespace a BYO chart deploys into when none of its own is chosen:
 // "byo-<chart id>" (#6446). The chart id is the add-on id the console derives (chartSlug), so this is
 // the same name the console's attach form offers as the default (byoChartNamespace in
