@@ -16,6 +16,17 @@ receipt + control report pulled from the control plane (`receipt.json` /
 job reached `SUCCESS` (node readiness, pod status, ArgoCD app health, the
 CNI/cloud-integration bootstrap).
 
+## What the signed `receipt.json` in a bundle does and does not show
+
+Every `receipt.json` here was signed by a key the test made for that one run and did not keep
+(`test/e2e/t1_provision_test.go`, `ResolveT2ReceiptKey` in `test/e2e/t2_provision_test.go`); that is
+why no two bundles share a `key_id`. So a bundle's receipt shows the receipt format and that the
+file was not altered after it was signed: it verifies under the public key it carries. It does
+**not** show that Alethia's platform signed it, and no published key will verify it:
+`alethia verify receipt --file <bundle>/receipt.json` reports trust `self` and exits non-zero, which
+is the correct answer for these files. To check a receipt against Alethia's published key, use one
+from your own apply: [Verify a receipt yourself](https://alethialabs.io/docs/guides/jobs/verify-a-receipt).
+
 ## Proof capture v2 — scrubbed, fail-closed, captured on pass **and** fail (BYOC A0.4)
 
 The bundle is produced by **`demos/proofs/capture-proof.sh <provider>`**, which runs on

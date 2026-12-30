@@ -47,6 +47,8 @@ alethia verify receipt --job <job-id>
 
 The command checks the signature and exits non-zero when it cannot, so a pipeline can gate on it.
 `alethia verify show --job <job-id>` prints the report. See [Verify commands](/reference/cli/verify).
+To check a receipt file with no account, against the key Alethia publishes, see
+[Verify a receipt yourself](/guides/jobs/verify-a-receipt).
 
 A receipt always verifies under the public key it carries, whoever made it, so that alone proves only
 that it was not altered. The CLI checks the signature against a key it trusts and says which:
@@ -82,4 +84,5 @@ listed on the Evidence page.
 
 - [Elench](/concepts/elench)
 - [Verify commands](/reference/cli/verify)
+- [Verify a receipt yourself](/guides/jobs/verify-a-receipt)
 - [Override a verify failure](/guides/jobs/verify-override)

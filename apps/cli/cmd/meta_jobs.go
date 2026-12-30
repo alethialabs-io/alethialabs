@@ -108,6 +108,7 @@ var metaJobs = []cmdmeta.Meta{
 			{Cmd: "alethia verify receipt --latest --status SUCCESS", Note: "Check the signature on the newest finished plan or deploy."},
 			{Cmd: "alethia verify receipt --latest --type DEPLOY --project web -o json", Note: "The verdict and the receipt as JSON."},
 			{Cmd: "alethia verify receipt --latest --status SUCCESS --key-file ./alethia-signing.pub", Note: "Verify against a public key you hold, not the control plane's set."},
+			{Cmd: "alethia verify receipt --file ./receipt.json --key-file ./alethia-signing.pub", Note: "Check a downloaded receipt offline, with no sign-in."},
 		},
 	},
 	{

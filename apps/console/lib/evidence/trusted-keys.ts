@@ -5,7 +5,7 @@ import "server-only";
 import type { z } from "zod";
 import type { Actor } from "@/lib/authz/types";
 import { withActorScope } from "@/lib/db";
-import { platformSigningKey } from "@/lib/evidence/platform-key";
+import { platformKeyEntries } from "@/lib/evidence/platform-key";
 import { getOrgSigningKeys } from "@/lib/queries/signing";
 import type { signingKeyWire } from "@/lib/validations/cli-contract";
 
@@ -15,7 +15,7 @@ export type TrustedSigningKey = z.infer<typeof signingKeyWire>;
 /**
  * The trusted-key set for evidence-receipt verification (#2331): the organization's retained
  * key_id → public key history (`org_signing_key`, append-only across rotation, so an old receipt
- * stays verifiable) plus the platform key the runner signs with today, when the deployment has one.
+ * stays verifiable) plus the platform keys: the one the runner signs with today and any retired after a rotation.
  * PUBLIC key material only: custody detail (`key_ref`, `backend`) is not a verifier's business.
  *
  * The one reader behind `alethia verify receipt` (through the CLI route) and the MCP `get_evidence`
@@ -33,19 +33,9 @@ export async function readTrustedSigningKeys(actor: Actor): Promise<TrustedSigni
 		status: k.status,
 		active: k.active,
 	}));
-	// Absent when the deployment configures no signing key: its receipts carry `algorithm:"none"`
-	// and there is nothing to vouch for.
-	const platform = platformSigningKey();
-	if (platform) {
-		keys.push({
-			key_id: platform.keyId,
-			public_key: platform.publicKey,
-			algorithm: platform.algorithm,
-			source: "platform" as const,
-			provider: null,
-			status: null,
-			active: true,
-		});
-	}
+	// The current platform key and any retired ones (lib/evidence/platform-key.ts), from the same
+	// function the public key document serves. None when the deployment configures no signing key:
+	// its receipts carry `algorithm:"none"` and there is nothing to vouch for.
+	keys.push(...platformKeyEntries());
 	return keys;
 }
