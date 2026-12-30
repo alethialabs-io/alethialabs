@@ -145,7 +145,7 @@ describe("StartProDialog — what the purchase answered", () => {
 		renderIt([org("acme")]);
 
 		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
-		expect(await screen.findByRole("radio", { name: /an organization/i })).toBeInTheDocument();
+		expect(await screen.findByRole("button", { name: "Declare a consumer in France" })).toBeInTheDocument();
 	});
 
 	it("sends pending terms to the accept-terms page, returning to the modal", async () => {
