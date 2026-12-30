@@ -161,6 +161,11 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
   "apps/cli/cmd/license.go": [edition('s.Build == "community"')],
   "apps/console/scripts/seed-demo.ts": [edition('editionState().kind === "enterprise"')],
   "apps/console/scripts/set-org-plan.mjs": [paid('plan === "community"', "inverse"), paid('plan === "community"', "inverse")],
+  "apps/console/lib/billing/sync.ts": [
+    plan('priceLineOf(price) !== "pro"', "which plan an earlier Price sells, by its line tag"),
+    plan('line !== "ai_plus"', "which AI tier an earlier Price sells, by its line tag"),
+    plan('line !== "ai_max"', "which AI tier an earlier Price sells, by its line tag"),
+  ],
   "apps/console/lib/billing/trial/notices.ts": [plan('eq(ob.plan, "pro")', "the trial notices are about the Pro trial")],
   "apps/console/lib/gifts/notices.ts": [plan("b.plan = 'enterprise'", "Enterprise is invoiced off-provider")],
   "packages/enterprise-api/src/index.ts": [edition('value === "community"'), edition('value === "enterprise"')],
@@ -311,7 +316,7 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
  * diff (where a reviewer sees it), and a removed one fails until it is lowered. Raising it needs a reason
  * in the review: an unproven entry is a plan read nothing checks.
  */
-const UNPROVEN_COUNTS: Readonly<Record<UnprovenClass, number>> = { plan: 38, display: 21, edition: 15 };
+const UNPROVEN_COUNTS: Readonly<Record<UnprovenClass, number>> = { plan: 41, display: 21, edition: 15 };
 
 /** Per file, the plan-name LIST literals it holds (`["pro", "enterprise"]`); see the header. Pinned. */
 const PLAN_LISTS: Readonly<Record<string, number>> = {
