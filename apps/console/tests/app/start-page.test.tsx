@@ -67,9 +67,9 @@ describe("/start — no page when nothing is left to ask", () => {
 		vi.mocked(startProFor).mockResolvedValue({ ok: true, data: { kind: "checkout", url: "https://checkout.stripe.com/x" } });
 
 		await visit("USD");
-		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout", shownCurrency: "usd" });
+		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: SERVER_STARTED_SALE, shownCurrency: "usd" });
 		await visit("gbp");
-		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout" });
+		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: SERVER_STARTED_SALE });
 	});
 
 	it("sends a visitor who has not accepted the Terms to accept them, returning to /start with its currency", async () => {
