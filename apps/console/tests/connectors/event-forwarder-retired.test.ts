@@ -3,8 +3,9 @@
 // @vitest-environment node
 
 // The cloud event forwarders are unsupported until each can authenticate as one connection. These
-// tests pin what that means for the customer-run templates:
+// tests pin what that means, at both ends:
 //
+//   * the console's ingestion endpoint answers 410 Gone, whatever is sent, and reaches nothing else;
 //   * no file a customer can run from `infra/connector/` names a platform secret or asks for an
 //     ingestion secret: neither the templates nor the forwarder sources, nor the copies the console
 //     serves and the CLI embeds;
@@ -15,8 +16,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { POST } from "@/app/api/cloud-events/[provider]/route";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
+
+/** The retired endpoint's source, read to prove what it does not touch. */
+const ROUTE = "apps/console/app/api/cloud-events/[provider]/route.ts";
 
 /** Directories never walked: tool output and dependency caches, not repository content. */
 const SKIP_DIRS = new Set(["node_modules", ".terraform", ".build"]);
@@ -88,4 +93,30 @@ describe("each forwarder lives apart from its connector module", () => {
 			expect(read(`infra/connector/${cloud}/events/README.md`)).toMatch(/Not supported yet/);
 		});
 	}
+});
+
+describe("POST /api/cloud-events/[provider]", () => {
+	it("answers 410 Gone", async () => {
+		const res = await POST();
+		expect(res.status).toBe(410);
+		const body: unknown = await res.json();
+		expect(body).toEqual({ error: expect.stringContaining("not available") });
+	});
+
+	it("exports no other method", async () => {
+		const mod: Record<string, unknown> = { ...(await import("@/app/api/cloud-events/[provider]/route")) };
+		expect(Object.keys(mod).sort()).toEqual(["POST"]);
+	});
+
+	it("reads no credential, no request and no database", () => {
+		const source = read(ROUTE);
+		const code = source
+			.split("\n")
+			.filter((line) => !line.trimStart().startsWith("//"))
+			.join("\n");
+		expect(code).not.toMatch(/process\.env/);
+		expect(code).not.toMatch(/isInternalAuthorized|bearerMatches/);
+		expect(code).not.toMatch(/getServiceDb|@\/lib\/db/);
+		expect(code).not.toMatch(/req\.json|request\.json/);
+	});
 });
