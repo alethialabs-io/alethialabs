@@ -27,6 +27,14 @@ type Op struct {
 	Type string `json:"type"`
 }
 
+// Created names what a failed command nevertheless made, so a script can delete or keep it: a
+// request the control plane carried out only in part (code console_too_old) still made a project.
+type Created struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // Error is a classified CLI failure.
 //
 // Code is the precise, stable contract and Exit is the coarse one: a script branches on the exit
@@ -58,6 +66,8 @@ type Error struct {
 	// Blockers is what still blocks a delete or a release (code delete_blocked), or nil. The rows
 	// and their sentences are the control plane's, the same the console's delete dialog shows.
 	Blockers []api.DeleteBlocker
+	// Created is what the command made before it failed; nil when it made nothing.
+	Created *Created
 	// Cause is the underlying error, reachable through errors.Is and errors.As.
 	Cause error
 }

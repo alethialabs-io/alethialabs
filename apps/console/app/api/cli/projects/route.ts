@@ -2,15 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { z } from "zod";
+import type { Actor } from "@/lib/authz/types";
 import { authorizeCli, type CliAuthorization } from "@/lib/authz/guard";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
 import { RegionUnknownError } from "@/lib/projects/region-problem";
+import { planShorthandCreate, scanSet, shorthandOfCliBody, shorthandRequestShape } from "@/lib/projects/create-shorthand";
+import { readCreatedProject } from "@/lib/ai/mcp/design-store";
+import { attachShorthandScans, shorthandDeps } from "@/lib/projects/create-shorthand-deps";
+import { runWithActor } from "@/lib/authz/actor-context";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { ProjectNameTakenError } from "@/lib/queries/projects";
-import { CreateKeyReusedError, createProjectFromRequest, type CreateKey } from "@/lib/projects/create";
+import { CreateKeyReusedError, createProjectFromRequest, replayCreate, type CreateKey } from "@/lib/projects/create";
 import { CREATE_FORBIDDEN_SENTENCE } from "@/lib/projects/create-refusals";
 import { ProjectNameInvalidError } from "@/lib/projects/name-problem";
 import { IDEMPOTENCY_KEY_HEADER, idempotencyCallerOf, parseIdempotencyKey } from "@/lib/cli/idempotency";
@@ -40,9 +45,66 @@ function createKeyOf(req: Request, auth: CliAuthorization, bodyText: string): Cr
 	);
 	return {
 		keySha256: createHash("sha256").update(`cli:${auth.actor.orgId}:${caller}:${parsed.key}`).digest("hex"),
-		requestSha256: createHash("sha256").update(bodyText).digest("hex"),
+		requestSha256: createHash("sha256").update(canonicalCreateBody(bodyText)).digest("hex"),
 	};
 }
+
+/**
+ * The proposal of `scans` attached to the project just made, or null. Read after the create has
+ * committed, so a failed read answers null (the CLI says the proposal was not attached) rather than
+ * failing a request whose project exists.
+ */
+async function attachedProposalId(actor: Actor, projectId: string, scans: readonly string[]): Promise<string | null> {
+	try {
+		return (await readCreatedProject(actor, projectId, scans)).proposalId;
+	} catch (err) {
+		log.warn("[cli] project create: the attached proposal could not be read", { project_id: projectId, err });
+		return null;
+	}
+}
+
+/** The shorthand keys of a create body, read loosely: only to bind an idempotency key. */
+const shorthandKeys = z.object({
+	project_name: z.string(),
+	region: z.string().optional(),
+	cloud_identity_id: z.string().optional(),
+	template: z.string().optional(),
+	from_scans: z.array(z.string()).optional(),
+});
+
+/**
+ * The body as an idempotency key binds it. A shorthand create binds its normalized arguments, the
+ * shape MCP's `create_project` binds (`shorthandRequestShape`), so the scans in another order or the
+ * name in another Unicode form repeat as a replay. Any other body is bound as sent.
+ */
+function canonicalCreateBody(bodyText: string): string {
+	let raw: unknown = null;
+	try {
+		raw = JSON.parse(bodyText);
+	} catch {
+		return bodyText;
+	}
+	const keys = shorthandKeys.safeParse(raw);
+	if (!keys.success || (keys.data.template === undefined && keys.data.from_scans === undefined)) return bodyText;
+	const { project_name: name, region, cloud_identity_id: cloudAccount, template, from_scans: fromScans } = keys.data;
+	// Every other key is bound too, as sent with its keys sorted, so a keyed repeat that changes the
+	// stage, the OpenTofu version or a shape is refused as a reused key, never replayed.
+	const others = otherKeys.safeParse(raw);
+	const rest = others.success
+		? Object.fromEntries(
+				Object.entries(others.data)
+					.filter(([k]) => !SHORTHAND_KEYS.has(k))
+					.sort(([a], [b]) => a.localeCompare(b)),
+			)
+		: {};
+	return JSON.stringify({ surface: "cli", ...shorthandRequestShape({ name, region, cloudAccount, template, fromScans }), rest });
+}
+
+/** The keys {@link shorthandRequestShape} normalizes; every other key is bound as sent. */
+const SHORTHAND_KEYS = new Set(["project_name", "region", "cloud_identity_id", "template", "from_scans"]);
+
+/** A create body as an object of keys, read only to bind its other keys. */
+const otherKeys = z.record(z.string(), z.unknown());
 
 /**
  * The guard's refusal, typed. A bare 403 (`{"error":"Forbidden"}`) from the permission check becomes
@@ -114,6 +176,9 @@ async function handlePost(req: Request) {
 		const envRefusal = parsed.error.issues.find(
 			(i) => i.code === "custom" && i.path[0] === "environments",
 		);
+		const shorthandRefusal = parsed.error.issues.find(
+			(i) => i.code === "custom" && (i.path[0] === "template" || i.path[0] === "from_scans"),
+		);
 		// The project name follows the console's rule (`projectNameSchema`), and its refusal is the
 		// console's sentence, so the same name is refused in the same words on every surface.
 		const nameRefusal = parsed.error.issues.find((i) => i.path[0] === "project_name");
@@ -121,6 +186,7 @@ async function handlePost(req: Request) {
 			{
 				error:
 					nameRefusal?.message ??
+					shorthandRefusal?.message ??
 					shapeRefusal?.message ??
 					(envRefusal ? `${envRefusal.path.join(".")}: ${envRefusal.message}` : "Invalid request body"),
 			},
@@ -130,9 +196,14 @@ async function handlePost(req: Request) {
 	const body = parsed.data;
 
 	try {
+		// A repeat of a keyed create is answered from the first one before anything is read again: an
+		// account or a scan that has since gone does not turn a replay into a refusal.
+		const key = createKeyOf(req, auth, bodyText);
+		const replay = key ? await replayCreate(actor, key) : null;
+
 		// The cloud account is read for the wire's `cloud_provider`, by id AND the identity RLS
 		// policy's tenancy (#5479, #5481): an `org` identity of this org, or — for a device login —
-		// the caller's own `personal` one.
+		// the caller's own `personal` one. A replay answers without it when it has since gone.
 		let cloudProvider = "";
 		if (body.cloud_identity_id) {
 			const [ci] = await getServiceDb()
@@ -140,19 +211,35 @@ async function handlePost(req: Request) {
 				.from(cloudIdentities)
 				.where(actorIdentityWhere(body.cloud_identity_id, actor.orgId, personalIdentityAuthor(actor)))
 				.limit(1);
-			if (!ci) {
+			if (!ci && !replay) {
 				return NextResponse.json({ error: "Cloud identity not found" }, { status: 400 });
 			}
-			cloudProvider = ci.provider;
+			cloudProvider = ci?.provider ?? "";
 		}
+
+		// The shorthand (`--template`, `--from-scan`): the Create project page's project, checked and
+		// built by the same planner MCP's create_project uses, read as this caller. `blank` is the
+		// page's empty project: neither a template nor scans.
+		const shorthandInput = shorthandOfCliBody(body, (actor.ceiling?.projectIds ?? null) !== null);
+		const shorthand = shorthandInput !== null;
+		const scans = body.from_scans ? scanSet(body.from_scans) : null;
+		const planned = shorthandInput && !replay
+			? await runWithActor(actor, () => planShorthandCreate(shorthandInput, shorthandDeps))
+			: null;
+		if (planned && !planned.ok) {
+			const { field, code, message } = planned.problem;
+			return NextResponse.json({ error: message, code, field }, { status: 400 });
+		}
+		const design = planned?.ok ? planned.design : null;
 
 		// The one create every surface runs (lib/projects/create.ts): project, default Fabric,
 		// environments, project→org edge, the node shape when one was asked for, and the CREATED row,
 		// in one transaction. With no shape nothing is written for it, and the template default (= the
 		// catalog default) applies.
-		const outcome = await createProjectFromRequest(actor, {
+		const outcome = replay ?? await createProjectFromRequest(actor, {
 			surface: "cli",
-			project: {
+			design: design ?? undefined,
+			project: design ? design.project : {
 				project_name: body.project_name,
 				region: body.region,
 				cloud_identity_id: body.cloud_identity_id ?? null,
@@ -163,9 +250,23 @@ async function handlePost(req: Request) {
 				placement_mode: body.placement_mode,
 				environments: body.environments,
 			},
-			clusterShape: requestedShape(body),
-			key: createKeyOf(req, auth, bodyText),
+			clusterShape: design ? null : requestedShape(body),
+			key,
 		});
+
+		// The scans' proposal is attached once, by the request that made the project; a replay
+		// attaches nothing. The project stays when the attach fails, and the answer says so: its
+		// `proposal_id` is null, and the CLI prints how to propose from the scans on Architecture.
+		if (planned?.ok && planned.attach && outcome.kind !== "replayed") {
+			const attach = planned.attach;
+			const projectId = outcome.project.id;
+			await runWithActor(actor, () => attachShorthandScans({ projectId, ...attach })).catch((err: unknown) => {
+				log.warn("[cli] project create: the scans' proposal was not attached", { project_id: projectId, err });
+			});
+		}
+		const shorthandAnswer = shorthand
+			? { template: body.template ?? null, from_scans: scans, proposal_id: scans ? await attachedProposalId(actor, outcome.project.id, scans) : null }
+			: undefined;
 
 		const { project } = outcome;
 		const response = {
@@ -183,6 +284,7 @@ async function handlePost(req: Request) {
 				created_at: project.created_at.toISOString(),
 				updated_at: project.updated_at.toISOString(),
 			},
+			...(shorthandAnswer ? { shorthand: shorthandAnswer } : {}),
 		};
 		// A replay answers with what the first create made, as 200 rather than 201. Each status is a
 		// literal so the OpenAPI drift check (tests/lib/openapi/drift.test.ts) can read it.
@@ -223,4 +325,4 @@ async function handlePost(req: Request) {
 
 // Exported through withCliIdempotency, so an `Idempotency-Key` on these requests is honoured
 // (lib/cli/idempotency.ts).
-export const POST = withCliIdempotency(handlePost);
+export const POST = withCliIdempotency(handlePost, undefined, canonicalCreateBody);
