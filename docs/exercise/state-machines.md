@@ -25,7 +25,7 @@ scripts, migrations, seed data or type declarations.
 
 ## Summary
 
-28 machines · 45 machine-typed columns · 295 write sites.
+28 machines · 45 machine-typed columns · 296 write sites.
 
 | Machine | Enum | Columns | Sites | Unguarded | Dynamic | Declared table |
 |---|---|---|---|---|---|---|
@@ -40,7 +40,7 @@ scripts, migrations, seed data or type declarations.
 | cloud identity (connector) | `cloud_identity_status` | 1 | 13 | 11 | 2 | implicit |
 | connector catalog status | `connector_status` | 1 | 0 | 0 | 0 | implicit |
 | connector health check | `connector_health_status` | 1 | 3 | 1 | 0 | implicit |
-| design proposal (scan) | `design_proposal_status` | 1 | 6 | 4 | 2 | implicit |
+| design proposal (scan) | `design_proposal_status` | 1 | 7 | 4 | 2 | implicit |
 | GitHub installation | `git_installation_status` | 1 | 3 | 2 | 3 | implicit |
 | PR plan | `git_pr_plan_status` | 1 | 5 | 1 | 3 | implicit |
 | git pull request | `git_pull_request_state` | 1 | 2 | 1 | 2 | implicit |
@@ -444,6 +444,7 @@ Declared table: none — implicit (the sites below are its table).
 | `apps/console/lib/proposals/server.ts › scanProposalState` | `design_proposals.status` | via-insert:insertProposal | `scanning` | — | — |
 | `apps/console/lib/proposals/server.ts › advanceScanProposal` | `design_proposals.status` | via:updateProposal | `failed` | unguarded | `eq(designProposals.id, id)` |
 | `apps/console/lib/proposals/server.ts › advanceScanProposal #2` | `design_proposals.status` | via:updateProposal | `ready` | unguarded | `eq(designProposals.id, id)` |
+| `apps/console/lib/proposals/server.ts › storeDescribedProposal` | `design_proposals.status` | via-insert:insertProposal | `ready` | — | — |
 | `apps/console/lib/proposals/server.ts › setProposalAside` | `design_proposals.status` | via:updateProposal | `closed` | unguarded | `eq(designProposals.id, id)` |
 
 ## GitHub installation

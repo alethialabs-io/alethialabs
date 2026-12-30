@@ -192,7 +192,7 @@ export function regionGroupForTimeZone(timeZone: string): RegionGroup | null {
  * The cloud's region in `group`: its default region when that is in the group, else the group's first
  * — skipping the regions in `blocked` (ones the account cannot use).
  */
-function regionInGroup(provider: CloudProviderSlug, group: RegionGroup, blocked: ReadonlySet<string> = new Set()): string | null {
+export function regionInGroup(provider: CloudProviderSlug, group: RegionGroup, blocked: ReadonlySet<string> = new Set()): string | null {
 	const labels = REGION_LABELS[provider] ?? {};
 	const fallback = DEFAULT_REGION[provider];
 	if (labels[fallback]?.group === group && !blocked.has(fallback)) return fallback;

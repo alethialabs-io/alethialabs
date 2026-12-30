@@ -21,14 +21,18 @@
 import type { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import {
+	attachDescribedProposalSchema,
 	attachScanProposalSchema,
+	checkDescribedProposalSchema,
 	decideProposalChangeSchema,
 	decideProposalChangesSchema,
 	placeProposalSchema,
 	setProposalAsideSchema,
 } from "@/lib/proposals/contract";
 import {
+	attachDescribedProposal,
 	attachScanProposal,
+	checkDescribedProposal,
 	decideProposalChange,
 	decideProposalChanges,
 	placeProposal,
@@ -75,5 +79,27 @@ export async function attachScanProposalAction(raw: z.input<typeof attachScanPro
 	return defineAction({
 		input: attachScanProposalSchema,
 		run: ({ input }) => attachScanProposal(input),
+	})(raw);
+}
+
+/**
+ * Whether the proposal the create screen's description made (Describe it) can still be attached:
+ * asked before the project is made, so an expired one is said in place and nothing is created.
+ */
+export async function checkDescribedProposalAction(raw: z.input<typeof checkDescribedProposalSchema>) {
+	return defineAction({
+		input: checkDescribedProposalSchema,
+		run: ({ input }) => checkDescribedProposal(input),
+	})(raw);
+}
+
+/**
+ * Attaches the proposal the create screen's description made (Describe it) to the project it just
+ * created, by the proposal's id, placed where the person chose. Only the caller's own unattached one.
+ */
+export async function attachDescribedProposalAction(raw: z.input<typeof attachDescribedProposalSchema>) {
+	return defineAction({
+		input: attachDescribedProposalSchema,
+		run: ({ input }) => attachDescribedProposal(input),
 	})(raw);
 }

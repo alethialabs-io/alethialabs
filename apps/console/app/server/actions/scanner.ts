@@ -9,13 +9,15 @@ import { signedJob } from "@/lib/db/signed-job";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult, FieldRefusal } from "@/lib/actions/result";
 import { authorize } from "@/lib/authz/guard";
-import { AiBudgetError, assertAiAllowed } from "@/lib/billing/ai-guard";
-import { recordAiUsage } from "@/lib/billing/ai-quota";
+import { AiBudgetError, type AiCharge, type AiHoldContext, assertAiAllowed, releaseAiHold } from "@/lib/billing/ai-guard";
+import { meteringFailed, recordAiUsage } from "@/lib/billing/ai-quota";
 import { assertJobQuotaAllowed } from "@/lib/billing/job-quota";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
 import { type Tx, withActorScope } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
-import { type LegacyScanProposalResult, readLegacyScanProposal } from "@/lib/proposals/server";
+import { type LegacyScanProposalResult, readLegacyScanProposal, storeDescribedProposal } from "@/lib/proposals/server";
+import { type DescribeAiRefusal, type ProposeCreateOutcome, proposeCreateSchema } from "@/lib/scanner/describe-contract";
+import { type DescribeResult, describeProject, questionOf, toDescribedInference } from "@/lib/scanner/describe";
 import { notifyScaler } from "@/lib/scaler";
 import { assertScannableRepoUrl, RepoUrlRefusedError } from "@/lib/scanner/repo-url";
 import { assertRepositorySizeAllowed, assertScanQuotaAllowed, RepositoryTooLargeError } from "@/lib/scanner/scan-limits";
@@ -178,4 +180,84 @@ export async function startRepoScan(
 export async function getMergedScanProposal(jobIds: string[]): Promise<LegacyScanProposalResult> {
 	if (jobIds.length === 0) return { status: "NOT_FOUND" };
 	return readLegacyScanProposal(jobIds);
+}
+
+/** Why the guard refused a Fill in, in the three cases the field words differently. */
+function aiRefusalOf(e: AiBudgetError): DescribeAiRefusal {
+	if (e.reason === "not_enabled") return "not_enabled";
+	if (e.reason === "paused") return "paused";
+	return "used";
+}
+
+/**
+ * "Describe it" → Fill in (create-project SPEC §3, CP-01): reads a description of a project with the
+ * model and answers what the create form takes from it. The caller must hold `create` on projects,
+ * like a scan. The call is metered as an assistant turn: a hold is reserved before the model runs,
+ * settled to its real cost after, and released if the call throws. An organization out of AI usage
+ * gets the typed `out_of_ai` outcome with why and the time it clears, so the field can say so and
+ * keep the text; it is not an error. A call that dies with its process leaves its hold to the
+ * reconcile loop's `release-ai-holds` sweep (lib/reconcile/ai-holds.ts), which releases it after an hour. A description the model can place becomes a stored proposal (origin
+ * `agent`, lib/proposals/server.ts `storeDescribedProposal`) that Create attaches to the project.
+ *
+ * At most one question: an answer that comes with the description is final, so a second answer
+ * never asks again.
+ */
+export async function proposeCreate(
+	raw: z.input<typeof proposeCreateSchema>,
+): Promise<ActionResult<ProposeCreateOutcome>> {
+	return defineAction({
+		input: proposeCreateSchema,
+		run: async ({ input }): Promise<ProposeCreateOutcome> => {
+			const actor = await authorize("create", { type: "project" });
+			let charge: AiCharge;
+			try {
+				charge = await assertAiAllowed(actor.orgId, "agent", actor.userId);
+			} catch (e) {
+				if (e instanceof AiBudgetError) return { kind: "out_of_ai", reason: aiRefusalOf(e), resetAt: e.resetAt };
+				throw e;
+			}
+			const hold: AiHoldContext = { orgId: actor.orgId, userId: actor.userId, kind: "agent" };
+			let described: DescribeResult;
+			try {
+				described = await describeProject(input.prompt, input.answer);
+			} catch (e) {
+				await releaseAiHold(charge, hold).catch(meteringFailed(actor.orgId));
+				throw e;
+			}
+			await recordAiUsage({
+				orgId: actor.orgId,
+				userId: actor.userId,
+				kind: "agent",
+				// Metered: no explicit credits, so they are derived from this call's real cost.
+				source: charge.source,
+				holdId: charge.settle ? charge.holdId : undefined,
+				model: described.model,
+				inputTokens: described.inputTokens,
+				outputTokens: described.outputTokens,
+				cachedInputTokens: described.cachedInputTokens,
+			}).catch(meteringFailed(actor.orgId));
+
+			const project = described.project;
+			if (!project.describes_a_project) return { kind: "unclear" };
+			const question = input.answer ? null : questionOf(project);
+			if (question) return { kind: "question", question };
+			const texts = input.answer ? [input.prompt, input.answer] : [input.prompt];
+			const inference = toDescribedInference(project, texts);
+			const stored = await storeDescribedProposal(actor, inference, {
+				model: described.model,
+				inputTokens: described.inputTokens,
+				outputTokens: described.outputTokens,
+				cachedInputTokens: described.cachedInputTokens,
+			});
+			return {
+				kind: "filled",
+				proposalId: stored.proposalId,
+				name: inference.name,
+				area: inference.area,
+				areaQuote: inference.areaQuote,
+				changeset: stored.changeset,
+				checked: stored.checked,
+			};
+		},
+	})(raw);
 }

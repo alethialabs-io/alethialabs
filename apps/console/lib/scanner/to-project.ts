@@ -23,6 +23,7 @@ const SERVICE_KINDS: InferredNeed["kind"][] = [
 /** One scanned repo's inference result, for merging into a single project. */
 export interface ScanInput {
 	stack: InferredStack;
+	/** The repository it was read from; `""` for a description (Describe it), which has none. */
 	repoUrl: string;
 	ref?: string;
 	/** Monorepo-aware services detected in the repo (carried onto the source repo row). */
@@ -236,10 +237,11 @@ export function mergeScansToFormData(
 		network: dd("network"),
 		cluster: dd("cluster"),
 		dns: { ...dd("dns"), enabled: false },
-		// The single GitOps destination (Phase C generates/points manifests here).
-		repositories: { apps_destination_repo: primary.repoUrl },
-		// Every scanned repo (1:N), carrying its monorepo services.
-		source_repos: inputs.map((i) => ({
+		// The single GitOps destination (Phase C generates/points manifests here). A description has
+		// no repository, so it names none: one is attached in Architecture.
+		repositories: primary.repoUrl === "" ? {} : { apps_destination_repo: primary.repoUrl },
+		// Every scanned repo (1:N), carrying its monorepo services. A description is not a repository.
+		source_repos: inputs.filter((i) => i.repoUrl !== "").map((i) => ({
 			repo_url: i.repoUrl,
 			ref: i.ref ?? null,
 			scan_path: "",
