@@ -54,6 +54,7 @@ export * from "./usage-charge";
 export * from "./factura";
 export * from "./early-access";
 export * from "./plan-gifts";
+export * from "./entitlement-grant";
 export * from "./enterprise";
 export * from "./test-org";
 export * from "./teams";

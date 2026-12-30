@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Entitlements } from "@/lib/authz/types";
 import { COMMUNITY_ENTITLEMENTS, type OrgPlanStanding, type PlanQuotas, planQuotas } from "@/lib/billing/plan";
 import type { BillingPlan } from "@/lib/db/schema/enums";
+import type { LedgerGrant } from "@/lib/entitlements/ledger";
 import { planEntitlements, resolveOrgEntitlements } from "./index";
 import { UnknownPlanError } from "./versions";
 
@@ -152,13 +153,18 @@ describe("planEntitlements — the ladder", () => {
 describe("resolveOrgEntitlements — from the billing record's standing", () => {
   /** The ladder inputs with a billing read answering `standing`. */
   function withStanding(standing: OrgPlanStanding) {
-    return { ...PLANS, standing: vi.fn<(orgId: string) => Promise<OrgPlanStanding>>(async () => standing) };
+    return {
+      ...PLANS,
+      standing: vi.fn<(orgId: string) => Promise<OrgPlanStanding>>(async () => standing),
+      grants: vi.fn<(orgId: string) => Promise<readonly LedgerGrant[]>>(async () => []),
+    };
   }
 
   it("grants the plan while it is in force, reading the organization it was given", async () => {
     const inputs = withStanding({ plan: "enterprise", inForce: true });
     expect(await resolveOrgEntitlements("org_1", inputs)).toEqual(ENTERPRISE);
     expect(inputs.standing).toHaveBeenCalledWith("org_1");
+    expect(inputs.grants).toHaveBeenCalledWith("org_1");
     expect(await resolveOrgEntitlements("org_1", withStanding({ plan: "pro", inForce: true }))).toEqual(PRO);
   });
 
@@ -177,7 +183,20 @@ describe("resolveOrgEntitlements — from the billing record's standing", () => 
       standing: async (): Promise<OrgPlanStanding> => {
         throw new Error("billing read failed");
       },
+      grants: async (): Promise<readonly LedgerGrant[]> => [],
     };
     await expect(resolveOrgEntitlements("org_1", inputs)).rejects.toThrow("billing read failed");
+  });
+
+  it("does not answer when the ledger cannot be read, even on a plan in force", async () => {
+    // A skipped ledger read would drop a staff switch-off: the whole resolution fails instead.
+    const inputs = {
+      ...PLANS,
+      standing: async (): Promise<OrgPlanStanding> => ({ plan: "enterprise", inForce: true }),
+      grants: async (): Promise<readonly LedgerGrant[]> => {
+        throw new Error("ledger read failed");
+      },
+    };
+    await expect(resolveOrgEntitlements("org_1", inputs)).rejects.toThrow("ledger read failed");
   });
 });
