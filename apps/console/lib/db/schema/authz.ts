@@ -9,7 +9,9 @@
 import {
 	bigint,
 	boolean,
+	check,
 	index,
+	integer,
 	jsonb,
 	pgTable,
 	primaryKey,
@@ -183,7 +185,61 @@ export const authzActivityLog = pgTable(
 	],
 );
 
+/**
+ * The durable tuple-repair queue: one row per grant whose OpenFGA tuples must be brought in line
+ * with Postgres after a write. Postgres writes it, never the application: triggers in
+ * programmables.sql insert a row in the SAME transaction as the write that makes the tuples wrong —
+ * a deleted grant (`remove`, with the keys its tuples expanded to), a permission taken out of a role
+ * some grants use (`remove`, the removed keys), a new deny (`sync`). So a change that committed always
+ * has its repair recorded, whichever code path made it, and a process that stops before its tuple
+ * write cannot lose it.
+ *
+ * The write's own request still makes the first attempt (lib/authz/grant-revoke.ts); the reconcile
+ * loop's `tuple-repair` task (lib/authz/tuple-repair.ts) re-runs every row once it is due and deletes
+ * it when the reconcile succeeds. Re-running a reconcile that already succeeded changes nothing, so
+ * the queue does not need to know whether the first attempt did. A row older than the alert age is
+ * reported once (`alerted_at`).
+ *
+ * SERVICE-ROLE ONLY: RLS on with no app policy, and every grant revoked from the app role
+ * (programmables.sql). No FK on `org_id` or `role_id`: the row must outlive the role and the grant it
+ * repairs. It holds ids only, and lives minutes.
+ */
+export const authzTupleRepair = pgTable(
+	"authz_tuple_repair",
+	{
+		id: uuid().primaryKey().defaultRandom(),
+		// 'remove' (delete what `permission_keys` expanded to, keep what the subject's rows still need)
+		// or 'sync' (write what the subject's rows need).
+		kind: text().notNull(),
+		org_id: uuid().notNull(),
+		principal_type: text().notNull(),
+		principal_id: uuid().notNull(),
+		effect: text().notNull(),
+		role_id: uuid(),
+		permission_key: text(),
+		permission_keys: text().array().notNull().default(sql`'{}'::text[]`),
+		resource_type: text().notNull(),
+		resource_id: uuid(),
+		attempts: integer().notNull().default(0),
+		last_error: text(),
+		// The first attempt is the request's own; the queue waits a minute before it re-runs the row.
+		next_attempt_at: timestamp({ withTimezone: true })
+			.notNull()
+			.default(sql`now() + interval '1 minute'`),
+		alerted_at: timestamp({ withTimezone: true }),
+		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		index("idx_authz_tuple_repair_due").on(t.next_attempt_at),
+		index("idx_authz_tuple_repair_created").on(t.created_at),
+		check("authz_tuple_repair_kind", sql`${t.kind} IN ('remove', 'sync')`),
+		check("authz_tuple_repair_principal_type", sql`${t.principal_type} IN ('user', 'team')`),
+		check("authz_tuple_repair_effect", sql`${t.effect} IN ('allow', 'deny')`),
+	],
+);
+
 export type Permission = typeof permission.$inferSelect;
 export type Role = typeof role.$inferSelect;
 export type Grant = typeof grants.$inferSelect;
 export type ResourceHierarchyEdge = typeof resourceHierarchy.$inferSelect;
+export type AuthzTupleRepair = typeof authzTupleRepair.$inferSelect;

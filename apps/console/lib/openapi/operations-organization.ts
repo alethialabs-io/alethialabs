@@ -30,6 +30,7 @@ import {
 	cliOrgSettingsResponse,
 	cliOrgsResponse,
 	cliRoleResponse,
+	cliRoleUpdateResponse,
 	cliRolesResponse,
 	cliSigningKeysResponse,
 	cliSsoProviderCreatedResponse,
@@ -339,7 +340,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		pathParameters: { id: "The custom role id." },
 		body: updateRoleBody,
 		responses: [
-			ok(cliRoleResponse, "The updated role."),
+			ok(cliRoleUpdateResponse, "The updated role. `state` is `propagating` while removing the access of the permissions it took away has not finished; it is retried automatically."),
 			badRequest,
 			planRequired("Custom roles need an Enterprise licence."),
 			{

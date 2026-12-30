@@ -32,6 +32,7 @@ import {
 	type FormSectionDef,
 } from "@/components/forms/accordion-form";
 import type { ActionResult } from "@/lib/actions/result";
+import type { RevokeState } from "@/lib/authz/grant-revoke";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { roleDisplayName } from "@/lib/authz/registry";
 import { orpc } from "@/lib/rpc/client";
@@ -57,6 +58,8 @@ interface RoleSheetProps {
 	/** Built-in roles offered as "start from a template" when creating. */
 	templates: RoleRow[];
 	canManage: boolean;
+	/** Told when a saved rewrite's removed permissions are not yet removed everywhere. */
+	onPropagating?: () => void;
 }
 
 const BLANK: RoleInput = { name: "", description: "", permissionKeys: [] };
@@ -67,8 +70,11 @@ interface RoleSave {
 	values: RoleInput;
 }
 
-/** Creates or rewrites the role, answering in the one `ActionResult` shape either way. */
-async function saveRole({ id, values }: RoleSave): Promise<ActionResult<{ id: string }>> {
+/**
+ * Creates or rewrites the role, answering in the one `ActionResult` shape either way. A rewrite also
+ * answers whether removing the access of the permissions it took away has finished.
+ */
+async function saveRole({ id, values }: RoleSave): Promise<ActionResult<{ id: string; state?: RevokeState }>> {
 	const fields = {
 		name: values.name,
 		permissionKeys: values.permissionKeys,
@@ -89,6 +95,7 @@ export function RoleSheet({
 	role,
 	templates,
 	canManage,
+	onPropagating,
 }: RoleSheetProps) {
 	const [openSection, setOpenSection] = useState("identity");
 	const isEdit = role != null;
@@ -122,9 +129,10 @@ export function RoleSheet({
 		invalidates: [orpc.members.key()],
 		outcome: { on: "screen" },
 		form: { instance: form, fields: ROLE_FIELDS },
-		onSuccess: () => {
+		onSuccess: (data) => {
 			form.reset(form.getValues());
 			onOpenChange(false);
+			if (data.state === "propagating") onPropagating?.();
 		},
 	});
 

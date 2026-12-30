@@ -17,7 +17,9 @@
 //      before any write: on the keys the role keeps (handed to the port as well), on the keys a role
 //      used by deny grants gives back, and the target rules for keys added to such a role
 //      (lib/authz/access-guards.ts);
-//   4. the tuple resync (on a rewrite) or removal (on a delete), and the alert and Activity records.
+//   4. the tuple removal of every key a rewrite or a delete takes away, awaited and answered as
+//      `propagating` when it failed (it is also queued durably, lib/authz/tuple-repair.ts); the resync
+//      of keys a rewrite adds; and the alert and Activity records.
 //
 // The `manage_members` PDP check is NOT here: each surface makes it with its own guard
 // (`authorizeQuiet` for the action, `authorizeCli` for the routes) and passes the resolved actor in.
@@ -45,7 +47,12 @@ import {
 	assertAccessWriteEntitled,
 } from "@/lib/authz/access-write";
 import { actorHoldsAllKeys } from "@/lib/authz/ceiling";
-import { deleteCustomRole, readCustomRole, removeCustomRolePermissions } from "@/lib/authz/custom-role-store";
+import {
+	deleteCustomRole,
+	readCustomRole,
+	removeCustomRolePermissions,
+	removeRoleKeysAccess,
+} from "@/lib/authz/custom-role-store";
 import type { RevokeState } from "@/lib/authz/grant-revoke";
 import { PERMISSIONS } from "@/lib/authz/registry";
 import { getTupleSync } from "@/lib/authz/tuple-sync";
@@ -161,12 +168,14 @@ export async function authorCustomRole(actor: Actor, fields: CustomRoleFields): 
  * through the port, which needs the feature; a key it adds to a role that deny grants use is also held
  * to the target rules. Whatever the direction, the editor's ceiling applies to the keys the role keeps,
  * and, when deny grants use the role, to the keys it gives back by removing them from those denies.
+ * The tuples of the keys a rewrite removes are removed before it answers; `state` is `propagating`
+ * when that has not finished.
  */
 export async function rewriteCustomRole(
 	actor: Actor,
 	roleId: string,
 	fields: CustomRoleFields,
-): Promise<StoredCustomRole> {
+): Promise<{ role: StoredCustomRole; state: RevokeState }> {
 	const stored = await readCustomRole(actor.orgId, roleId);
 	if (!stored) throw new ActionRefusal("not-found", ROLE_NOT_FOUND);
 	const keys = sanitize(fields.permissionKeys);
@@ -218,11 +227,16 @@ export async function rewriteCustomRole(
 			),
 		);
 	}
-	// Re-expand every grant on this role so its tuples reflect the new permissions; the tuples of the
-	// keys it lost are the only ones deleted.
-	void getTupleSync()
-		.resyncRole(roleId, removed)
-		.catch((err: unknown) => log.error("[authz] role resync failed", { err, role_id: roleId }));
+	// The keys the role lost: their tuples are removed before answering, because a tuple left behind is
+	// access left behind (and a deny's tuple left behind is the deny's exclusion, still on). Each grant's
+	// reconcile also writes what its rows now need, so the keys added beside them are written too.
+	const state = await removeRoleKeysAccess(actor.orgId, roleId, removed);
+	// Keys only added: a missing allow fails closed, so their resync stays in the background.
+	if (removed.length === 0) {
+		void getTupleSync()
+			.resyncRole(roleId)
+			.catch((err: unknown) => log.error("[authz] role resync failed", { err, role_id: roleId }));
+	}
 
 	emitAlertEventSafe(actor.orgId, "authz.role.edit", {
 		title: `Role permissions changed: ${updated.name}`,
@@ -233,7 +247,7 @@ export async function rewriteCustomRole(
 		resource_id: roleId,
 	});
 	recordActivity(actor, "edit", { type: "role", id: roleId });
-	return updated;
+	return { role: updated, state };
 }
 
 /**
