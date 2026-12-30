@@ -45,5 +45,13 @@ const RunnerCapabilityByoAdmission = "byo-admission"
 // when no runner that has it is live (docs/design/iac-engine-selection.md §2.1).
 const RunnerCapabilityIacEngineSelect = "iac-engine-select"
 
+// RunnerCapabilityProjectResourceName: the runner reads ProjectConfig.ResourceName (the top-level
+// `resource_name`, projects.resource_name) and names the project's cloud and cluster objects from it
+// (names.ProjectResourceName). NOT safe to strip, like RunnerCapabilityIacEngineSelect: a runner
+// without it would name a new project's objects from the display name, and an upgraded runner would
+// then rename them. The console sends the key only for a project created since the column existed,
+// and a job carrying it requires this capability.
+const RunnerCapabilityProjectResourceName = "project-resource-name"
+
 // RunnerSnapshotCapabilities is every capability this build advertises.
-var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission, RunnerCapabilityIacEngineSelect}
+var RunnerSnapshotCapabilities = []string{RunnerCapabilityAddonByoMarker, RunnerCapabilityPreviewNamespacePrefix, RunnerCapabilityPlacementHostNamespaces, RunnerCapabilityByoAdmission, RunnerCapabilityIacEngineSelect, RunnerCapabilityProjectResourceName}

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/catalog"
+	"github.com/alethialabs-io/alethialabs/packages/core/names"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -255,7 +256,7 @@ func (p *hetznerProvider) ProviderTfvars(config *types.ProjectConfig) map[string
 	}
 
 	tfvars := map[string]interface{}{
-		"project_name": config.ProjectName,
+		"project_name": names.ProjectResourceName(config.ProjectName, config.ResourceName),
 		"environment":  config.EnvironmentStage,
 		"region":       orDefault(resolveRegion("hetzner", config.Region), "fsn1"),
 
