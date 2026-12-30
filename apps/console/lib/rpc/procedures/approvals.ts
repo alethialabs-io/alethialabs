@@ -62,7 +62,10 @@ export interface ApprovalSheet {
 	blockSince: string | null;
 	/** Why Approve lives only in the full review for this viewer (design §2); null when it may be approved in place. */
 	reviewKind: ReviewKind | null;
-	/** Who can decide it, when the viewer cannot approve it (no permission, or their own under the rule). */
+	/**
+	 * Who can decide it, while it waits — the viewer first when they can, the requester apart when the
+	 * different-approver rule refuses them. Null once it is no longer waiting.
+	 */
 	deciders: Deciders | null;
 	/**
 	 * Until when the viewer's sign-in is fresh enough to decide (`DECIDER_SESSION_MAX_AGE_MS` after it
@@ -128,9 +131,10 @@ export async function readApprovalSheet(id: string): Promise<ApprovalSheet | nul
 			})
 		: null;
 	const approveBlock = facts?.approveBlock ?? null;
-	const cannotApprove = pending && (!canDecide || approveBlock?.reason === "self_approval");
+	// Who can decide is asked for every waiting request, not only one the viewer cannot approve: the
+	// Jobs Approval tab names the deciders, the viewer first, either way (Jobs final design §4, S5).
 	const [deciders, blockSince, freshUntil] = await Promise.all([
-		cannotApprove
+		pending
 			? decidersFor(actor, [
 					{
 						key: approval.id,

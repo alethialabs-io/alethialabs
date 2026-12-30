@@ -33,7 +33,7 @@ export function CheckoutOrderSummary({ quote, fallbackNet, children }: CheckoutO
 	const percent = quote ? vatPercent(quote) : null;
 	return (
 		<div className="border border-border" data-testid="checkout-order-summary">
-			<div className="flex items-center justify-between border-b border-border px-4 py-2.5 font-mono text-ui-2xs uppercase tracking-wide text-text-tertiary">
+			<div className="vx-label flex items-center justify-between border-b border-border px-4 py-2.5 text-text-tertiary">
 				<span>{t("product")}</span>
 				<span>{t("cost")}</span>
 			</div>

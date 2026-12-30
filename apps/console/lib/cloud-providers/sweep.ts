@@ -10,6 +10,7 @@
 import { notDemoAccount } from "@/lib/cloud-providers/demo-sweep";
 import { and, eq, lt, ne, or, sql } from "drizzle-orm";
 import { recordTrustSubject } from "@/lib/cloud-providers/trust-subject-record";
+import { lastPassedPatch } from "@/lib/cloud-providers/last-passed";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
 import { persistableErrorText } from "@/lib/errors";
@@ -123,6 +124,7 @@ async function persistHealth(
 			status: result.status,
 			last_error: persistableErrorText(result.error),
 			last_tested_at: new Date(),
+			...lastPassedPatch(result.status),
 			verified_account_id: result.accountId,
 			missing_permissions: result.missingPermissions,
 			updated_at: new Date(),

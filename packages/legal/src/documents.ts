@@ -32,6 +32,14 @@ export interface LegalDocumentVersion {
 	 * that was hashed, byte for byte: moving it changed no hash and no version.
 	 */
 	readonly source: string;
+	/**
+	 * One plain-words line saying what this version changed, shown on the `/accept-terms` gate to a
+	 * person who accepted an earlier version (never to a first acceptance, #5009). English and
+	 * Bulgarian, because the gate is shown in either. Optional: a version sealed before the gate had
+	 * this line carries none. It is a summary for the reader, not part of the sealed text, so it is not
+	 * covered by `contentHash` — the page is what a person accepts.
+	 */
+	readonly whatChanged?: { readonly en: string; readonly bg: string };
 }
 
 /**
@@ -83,14 +91,31 @@ export const LEGAL_DOCUMENTS: readonly LegalDocumentVersion[] = [
 		// (ЗЗП чл. 181н, ал. 2; чл. 182, ал. 2). It names the body the Consumer rights page already named,
 		// which the Terms already pointed to, and changes no right or obligation, so, like the VAT-number
 		// re-seal of 2026-12-01, no re-acceptance is asked for.
-		version: "2026-12-07",
-		effectiveDate: "2026-12-07",
+		// Bumped on 2026-12-30 (founder ruling 2026-12-29, "Yes, and ship it"), in both languages:
+		// section 5 gains "Changes to your plan's price or what it includes". Removing or reducing an
+		// included benefit now gets the same treatment as a price rise: a valid reason, at least 30
+		// days' emailed notice to the owners, billing admins and billing email, the change applies from
+		// the first renewal after that, and the subscriber may cancel before it (no refund beyond the
+		// Refund Policy). A consumer also gets the statutory right to end the contract free of charge
+		// within 30 days with a refund of the prepaid unused part (Directive (EU) 2019/770 art. 19;
+		// ЗПЦСЦУПС чл. 21). A lower price or an added benefit applies by the next renewal without notice.
+		// Staff switch off a paid feature for one organization only for abuse, a security incident, a
+		// failed payment or a legal requirement, with a recorded reason and an email to the owners.
+		// Sections 8 and 15 point to it. Sources, sentence by sentence, are recorded outside the repo
+		// (terms-benefit-notice-sources-2026-12-30.md). That changes what a reader agrees to, so it is a
+		// NEW version and every user re-accepts through the console gate.
+		version: "2026-12-30",
+		effectiveDate: "2026-12-30",
 		path: "/terms",
 		locales: ["en", "bg-BG"],
 		acceptanceRequired: true,
 		contentHash:
-			"308437172ec938b5b5b61646c13ca07ba33b847cdac30fbdbea5463517cb2dcf",
+			"5aeaeda2cd72db1925a9131c9bc0a5506251e80ca900064c78cc33e841f9ebbb",
 		source: "packages/legal/src/pages/terms.tsx",
+		whatChanged: {
+			en: "What changed: if we raise your plan’s price or take away something it includes, we email you at least 30 days ahead, the change starts at your first renewal after that, and you can cancel before it. We switch off a paid feature for your organization only in the cases the Terms list, such as abuse or a security incident, and we email the owners when we do.",
+			bg: "Какво е променено: ако повишим цената на плана Ви или премахнем нещо, което той включва, Ви уведомяваме по имейл най-малко 30 дни предварително, промяната започва от първото Ви подновяване след това и можете да прекратите абонамента преди него. Изключваме платена функция за Вашата организация само в случаите, изброени в Общите условия, например при злоупотреба или инцидент със сигурността, и уведомяваме собствениците по имейл, когато го направим.",
+		},
 	},
 	{
 		id: "privacy",

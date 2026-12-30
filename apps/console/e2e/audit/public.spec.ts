@@ -193,9 +193,9 @@ test("the signed-out pass measured every public route the manifest names", () =>
 
 // The signed-out face of GLOBAL-1 (see routes.spec.ts): /login is the first page a visitor reads, and
 // it shipped in the system font too. The positive control lives in routes.spec.ts.
-test("the sign-in page is set in Geist", async ({ page }) => {
+test("the sign-in page is set in IBM Plex", async ({ page }) => {
 	await page.goto("/login", { waitUntil: "domcontentloaded" });
 	await settleLab(page);
 	const reading = await readInterfaceTypeface(page);
-	expect(reading.ok, `/login is not in the brand face — ${describeTypeface(reading)}`).toBe(true);
+	expect(reading.ok, `/login is not in IBM Plex — ${describeTypeface(reading)}`).toBe(true);
 });

@@ -537,6 +537,7 @@ describe("external tool contract — schemas", () => {
 				connected: false,
 				token_health: null,
 				health: null,
+				accounts: [],
 			},
 			cloud_identity: { id: "ci1", name: "prod", display_id: "1234", provider: "aws" },
 			approval: {

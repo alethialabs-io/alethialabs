@@ -310,6 +310,15 @@ export function readTools(opts?: { environmentId?: string | null }) {
 						connected: c.connected,
 						token_health: c.token_health,
 						health: connectorHealth(c),
+						// A cloud connector's accounts, each with its own health and the times it was last
+						// checked and last PASSED (the Connectors page's "checked … · last passed …").
+						accounts: (c.accounts ?? []).map((a) => ({
+							id: a.identityId,
+							name: a.name,
+							status: a.status,
+							checked_at: a.testedAt ?? null,
+							last_passed_at: a.passedAt ?? null,
+						})),
 					})),
 				};
 			},
@@ -332,7 +341,7 @@ export function readTools(opts?: { environmentId?: string | null }) {
 
 		get_org_usage: tool({
 			description:
-				"Get the active org's managed-runner usage this period: minutes used vs the plan's included allowance, overage minutes + estimated cost, running jobs, and the concurrency limit. The cost is `overage_cost_minor` in MINOR units with its ISO code in `overage_currency` (the org's billing currency: EUR in the EU/EEA, USD elsewhere) — read those two together and never assume dollars; `overage_cost_usd` is deprecated and null unless the currency is USD. Real numbers for a usage dashboard. PDP-gated read.",
+				"Get the active org's managed-runner usage this period: minutes used vs the plan's included allowance, overage minutes + estimated cost, running jobs, and the concurrency limit. The cost is `overage_cost_minor` in MINOR units with its ISO code in `overage_currency` (the org's billing currency: EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere) — read those two together and never assume dollars; `overage_cost_usd` is deprecated and null unless the currency is USD. Real numbers for a usage dashboard. PDP-gated read.",
 			inputSchema: z.object({}),
 			execute: async () => {
 				const u = await getOrgUsage();
@@ -343,7 +352,7 @@ export function readTools(opts?: { environmentId?: string | null }) {
 					overage_minutes: u.overageMinutes,
 					// MINOR units with their ISO code, as `get_billing_summary`'s `unit_amount`
 					// + `currency`: the estimate is in the org's billing currency (EUR in the
-					// EU/EEA, USD elsewhere). `overage_cost_usd` is the deprecated major-unit
+					// EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere). `overage_cost_usd` is the deprecated major-unit
 					// key kept for widgets pinned before the pair existed; it is null unless the
 					// currency really is USD, so it never states euros as dollars.
 					overage_cost_minor: u.overageCost.minor,

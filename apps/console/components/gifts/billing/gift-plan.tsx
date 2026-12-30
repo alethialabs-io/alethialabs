@@ -77,7 +77,7 @@ export function GiftPlanBadges({ holding }: { holding: NonNullable<GiftPlanState
 				tier="active"
 				label={holding.source === "gift" ? t("badgeGift") : t("badgePass")}
 			/>
-			<span className="font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary">
+			<span className="vx-label text-text-secondary">
 				{t("until", { date: noticeDay(holding.until, locale) })}
 			</span>
 		</>
@@ -116,7 +116,7 @@ export function GiftPlanPrice({ holding }: { holding: NonNullable<GiftPlanState[
 	const locale = dateLocaleFor(useLocale());
 	return (
 		<div className="flex flex-col items-end gap-[3px] text-right">
-			<div className="font-display text-ui-xl font-semibold tracking-[-0.02em] text-text-primary">{t("noCharge")}</div>
+			<div className="font-display text-ui-xl font-semibold tracking-title text-text-primary">{t("noCharge")}</div>
 			<div className="font-mono text-ui-2xs text-text-tertiary">{t("until", { date: noticeDay(holding.until, locale) }).toLowerCase()}</div>
 		</div>
 	);

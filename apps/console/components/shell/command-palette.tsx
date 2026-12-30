@@ -8,7 +8,7 @@
 // jobs) pulled from the same stores the rest of the shell uses. Selecting an entry navigates
 // and closes. Mounted once by the AppShell.
 
-import { Box, ClipboardList, Cloud, type LucideIcon, Plus, UserPlus } from "lucide-react";
+import { Box, ClipboardList, Cloud, ListChecks, type LucideIcon, Plus, UserPlus } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
@@ -33,6 +33,7 @@ import { globalHref, projectHref, projectSettingsHref } from "@/lib/routing";
 import { SHORTCUT_PALETTE_TOGGLE } from "@/lib/shortcuts/registry";
 import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { useCommandPalette } from "@/lib/stores/use-command-palette";
+import { useSetupGuideStore } from "@/lib/stores/use-setup-guide-store";
 import { useRecentJobsQuery } from "@/lib/query/use-jobs-query";
 import { useActiveOrgSlug } from "@/lib/stores/use-workspace-store";
 import { settingsPlanSlot } from "@/components/shell/shell-edition";
@@ -51,13 +52,20 @@ export interface PaletteEntry {
 	icon: LucideIcon;
 	/** Secondary muted text shown on the right (e.g. a job id). */
 	hint?: string;
+	/**
+	 * Set on an entry that opens a panel of this shell rather than a page: `href` is then only its
+	 * key. The setup guide is one: once its steps are done its pill retires, and this is the way back
+	 * to it (first-run design 2026-12-29, setup guide D1).
+	 */
+	opens?: "setup-guide";
 }
 
-/** The Actions group's three labels, in the interface language. */
+/** The Actions group's labels, in the interface language. */
 export interface PaletteActionLabels {
 	createProject: string;
 	connectCloudAccount: string;
 	inviteMember: string;
+	setupGuide: string;
 }
 
 /** The Actions labels in English, from the console vocabulary — the default, and the English catalogue's text. */
@@ -65,6 +73,7 @@ const ENGLISH_ACTION_LABELS: PaletteActionLabels = {
 	createProject: `Create a ${PROJECT.one}`,
 	connectCloudAccount: `Connect a ${CLOUD_ACCOUNT.one}`,
 	inviteMember: `Invite an ${ORGANIZATION.one} member`,
+	setupGuide: "Setup guide",
 };
 
 /**
@@ -90,6 +99,7 @@ export function paletteActions(
 			href: globalHref(orgSlug, "settings/members"),
 			icon: UserPlus,
 		},
+		{ group: "Actions", label: labels.setupGuide, href: "#setup-guide", icon: ListChecks, opens: "setup-guide" },
 	];
 }
 
@@ -113,6 +123,7 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 	const open = useCommandPalette((s) => s.open);
 	const setOpen = useCommandPalette((s) => s.setOpen);
 	const toggle = useCommandPalette((s) => s.toggle);
+	const openSetupGuide = useSetupGuideStore((s) => s.setOpen);
 	const { data: projects = [] } = useProjectsQuery();
 	const { data: jobs = [] } = useRecentJobsQuery();
 
@@ -197,6 +208,7 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 				createProject: t("actions.createProject"),
 				connectCloudAccount: t("actions.connectCloudAccount"),
 				inviteMember: t("actions.inviteMember"),
+				setupGuide: t("actions.setupGuide"),
 			}),
 		[orgSlug, t],
 	);
@@ -213,10 +225,11 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 	);
 	const groups = groupResults(results, (e) => e.group);
 
-	/** Routes to an entry and dismisses the palette. */
-	const go = (href: string) => {
+	/** Takes an entry (routes to its page, or opens its panel) and dismisses the palette. */
+	const go = (entry: PaletteEntry) => {
 		setOpen(false);
-		router.push(href);
+		if (entry.opens === "setup-guide") openSetupGuide(true);
+		else router.push(entry.href);
 	};
 
 	return (
@@ -233,7 +246,7 @@ export function CommandPalette({ selfRunners = false }: { selfRunners?: boolean 
 				{groups.map(({ group, items }) => (
 					<CommandGroup key={group} heading={t(`groups.${group}`)}>
 						{items.map((e) => (
-							<CommandItem key={e.href} onSelect={() => go(e.href)}>
+							<CommandItem key={e.href} onSelect={() => go(e)}>
 								<e.icon />
 								<span>{e.label}</span>
 								{e.hint && (

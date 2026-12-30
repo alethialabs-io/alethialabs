@@ -26,7 +26,7 @@ export function ConsentHeading({ eyebrow, title, children, id }: ConsentHeadingP
 			<p className="vx-eyebrow">{eyebrow}</p>
 			<h1
 				id={id}
-				className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary"
+				className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary"
 			>
 				{title}
 			</h1>

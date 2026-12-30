@@ -47,7 +47,7 @@ export function OrgAvatar({ name, logo, size = 40, className }: OrgAvatarProps) 
 		<div
 			style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }}
 			className={cn(
-				"flex shrink-0 items-center justify-center rounded-lg bg-ink font-grotesk font-semibold tracking-[-0.02em] text-ink-foreground",
+				"flex shrink-0 items-center justify-center rounded-lg bg-ink font-display font-semibold tracking-title text-ink-foreground",
 				className,
 			)}
 		>

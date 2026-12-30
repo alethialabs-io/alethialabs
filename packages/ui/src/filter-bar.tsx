@@ -52,7 +52,7 @@ export function FilterBarReset({ count, onReset, className, label = "Reset" }: F
 			type="button"
 			onClick={onReset}
 			className={cn(
-				"px-1 font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-secondary transition-colors hover:text-text-primary",
+				"vx-label px-1 text-text-secondary transition-colors hover:text-text-primary",
 				className,
 			)}
 		>

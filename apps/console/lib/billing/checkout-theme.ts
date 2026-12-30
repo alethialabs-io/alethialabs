@@ -5,7 +5,7 @@
 // one part of our checkout we do not render ourselves:
 //
 //   stripeTokenAppearance(dark)   Stripe Elements Appearance API (variables + rules), per theme.
-//   STRIPE_TOKEN_FONTS            the `fonts` option that makes Geist available INSIDE Stripe's iframe.
+//   STRIPE_TOKEN_FONTS            the `fonts` option that makes IBM Plex Sans available INSIDE Stripe's iframe.
 //
 // The Element sits across a cross-origin iframe boundary, so it can read neither a CSS custom property
 // nor an `oklch()` colour: every value is a literal, taken from @repo/brand/ramp-srgb (the one
@@ -73,13 +73,17 @@ export function frameTokens(dark: boolean) {
 
 // ── Stripe ───────────────────────────────────────────────────────────────────────────────────────
 
-/** Geist, the console's interface face (packages/brand/src/fonts.ts), as Stripe's iframe can load it. */
+/**
+ * IBM Plex Sans, the console's interface face (packages/brand/src/console-fonts.ts), as Stripe's
+ * iframe can load it. The iframe is Stripe's origin, so it cannot read our self-hosted file; Google
+ * Fonts serves the same family under the same name.
+ */
 export const STRIPE_TOKEN_FONTS: CssFontSource[] = [
-	{ cssSrc: "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" },
+	{ cssSrc: "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" },
 ];
 
-/** The font stack the Element uses — Geist, then the console's own fallbacks. */
-const SANS = "Geist, ui-sans-serif, system-ui, sans-serif";
+/** The font stack the Element uses — IBM Plex Sans, then the console's own fallbacks. */
+const SANS = '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif';
 
 /**
  * The Stripe Elements appearance derived from the tokens. Squared corners (`rounded-none` on Input

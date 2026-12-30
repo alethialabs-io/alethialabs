@@ -239,7 +239,7 @@ export function EnvChain({
 					) : null}
 
 					{model.stillRuns.length > 0 ? (
-						<p className="mt-6 font-mono text-ui-2xs uppercase tracking-widest text-text-tertiary">
+						<p className="vx-label mt-6 text-text-tertiary">
 							{t("latestAttempt", { when: model.truthAt ? formatRecentDate(model.truthAt, "datetime", undefined, zone, locale) : "" })}
 						</p>
 					) : null}
@@ -254,7 +254,7 @@ export function EnvChain({
 
 					{model.stillRuns.length > 0 ? (
 						<section className="mt-4" aria-labelledby={stillRunsId}>
-							<p id={stillRunsId} className="font-mono text-ui-2xs uppercase tracking-widest text-text-tertiary">
+							<p id={stillRunsId} className="vx-label text-text-tertiary">
 								{t("inForce", { when: model.stillRunsAt ? formatRecentDate(model.stillRunsAt, "datetime", undefined, zone, locale) : "" })}
 							</p>
 							<ol className="mt-3" aria-labelledby={stillRunsId}>
@@ -410,7 +410,7 @@ function sentenceKey(truth: Exclude<TruthKey, "appliedSigned" | "appliedUnsigned
 function TruthText({ title, why }: { title: string; why: string }) {
 	return (
 		<div className="mt-5">
-			<p className="max-w-[44ch] font-grotesk text-display-2xs font-medium leading-snug tracking-display text-text-primary">{title}</p>
+			<p className="max-w-[44ch] font-display text-display-2xs font-semibold leading-statement tracking-display text-text-primary">{title}</p>
 			<p className="mt-1.5 max-w-[72ch] text-ui-md leading-relaxed text-text-secondary">{why}</p>
 		</div>
 	);

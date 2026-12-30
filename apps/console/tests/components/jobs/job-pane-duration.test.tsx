@@ -9,6 +9,20 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+// The pane reads the viewer, which follows the live session. Left real, better-auth's session atom
+// mounts here and unmounts on nanostores' delayed timer, which can fire after the file's jsdom window
+// is gone: `target.removeEventListener is not a function`, an unhandled error that fails the shard
+// although every test passed (queue run 52583318226). A session that never answers is all this file
+// needs. `get` returns ONE object: `useSyncExternalStore` re-renders whenever the snapshot is a new one.
+const PENDING_SESSION = vi.hoisted(() => ({ data: null, isPending: true, error: null, settled: false }));
+vi.mock("@/lib/auth/client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/auth/client")>()),
+	liveSession: {
+		subscribe: () => () => {},
+		get: () => PENDING_SESSION,
+		onPossibleChange: () => () => {},
+	},
+}));
 vi.mock("@/app/server/actions/jobs", () => ({ applyPlan: vi.fn(), cancelJob: vi.fn(), rerunJob: vi.fn() }));
 vi.mock("@/app/server/actions/canvas-writes", () => ({ planEnvironmentAction: vi.fn() }));
 vi.mock("next/navigation", () => ({

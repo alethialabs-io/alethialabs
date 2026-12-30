@@ -33,7 +33,7 @@ import { Cloud, Server, Star } from "lucide-react";
 import Link from "next/link";
 import { useRelativeTime } from "@/components/time/relative-time";
 
-const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
+const MONO_LABEL = "vx-label text-muted-foreground";
 
 /** Which operator + provisioning mode a runner has, as its catalogue key. */
 function operatorKey(runner: RunnerRow): "managed" | "deployed" | "registered" {
@@ -103,7 +103,7 @@ export function RunnerCard({
 			<div className="flex items-start gap-2.5 border-b border-border p-4">
 				<div className="min-w-0 flex-1">
 					<div className="flex items-center gap-1.5">
-						<span className="truncate text-sm font-semibold tracking-tight text-foreground">{runner.name}</span>
+						<span className="truncate text-sm font-semibold tracking-title text-foreground">{runner.name}</span>
 						{runner.is_default && (
 							<>
 								<Star className="h-3 w-3 shrink-0 fill-foreground text-foreground" aria-hidden />

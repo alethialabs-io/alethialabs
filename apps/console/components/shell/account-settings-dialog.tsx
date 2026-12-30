@@ -235,7 +235,7 @@ export function AccountSettingsDialog({
 						</Avatar>
 						<div className="grid flex-1 gap-4 sm:grid-cols-2">
 							<div className="space-y-1">
-								<Label className="flex items-center gap-1.5 text-ui-xs font-medium uppercase tracking-wider text-muted-foreground">
+								<Label className="vx-label flex items-center gap-1.5 text-muted-foreground">
 									<User className="h-3 w-3" />
 									{t("displayName")}
 								</Label>
@@ -244,7 +244,7 @@ export function AccountSettingsDialog({
 								</p>
 							</div>
 							<div className="space-y-1">
-								<Label className="flex items-center gap-1.5 text-ui-xs font-medium uppercase tracking-wider text-muted-foreground">
+								<Label className="vx-label flex items-center gap-1.5 text-muted-foreground">
 									<Mail className="h-3 w-3" />
 									{t("email")}
 								</Label>
@@ -253,7 +253,7 @@ export function AccountSettingsDialog({
 								</p>
 							</div>
 							<div className="space-y-1">
-								<Label className="flex items-center gap-1.5 text-ui-xs font-medium uppercase tracking-wider text-muted-foreground">
+								<Label className="vx-label flex items-center gap-1.5 text-muted-foreground">
 									<Shield className="h-3 w-3" />
 									{t("authentication")}
 								</Label>
@@ -270,7 +270,7 @@ export function AccountSettingsDialog({
 								</div>
 							</div>
 							<div className="space-y-1">
-								<Label className="flex items-center gap-1.5 text-ui-xs font-medium uppercase tracking-wider text-muted-foreground">
+								<Label className="vx-label flex items-center gap-1.5 text-muted-foreground">
 									<Calendar className="h-3 w-3" />
 									{t("memberSince")}
 								</Label>

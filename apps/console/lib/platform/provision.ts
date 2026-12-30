@@ -335,7 +335,7 @@ export async function setOrgPlan(input: SetOrgPlanInput, tx?: Tx): Promise<void>
 
 /**
  * The currency an off-Stripe plan's welcome email states the extra-minute rate in: the organization's
- * declared billing country's (EUR in the EU/EEA, USD elsewhere). There is no Stripe subscription to
+ * declared billing country's (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere). There is no Stripe subscription to
  * lock it and no buyer request behind an operator call, so USD when no country is declared or the row
  * cannot be read — the email is never held back for it.
  */

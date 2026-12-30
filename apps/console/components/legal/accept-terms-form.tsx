@@ -21,6 +21,7 @@ import {
 	gateText,
 	noticeLine,
 	requiredMessage,
+	whatChangedLines,
 } from "@/components/legal/terms-acceptance-copy";
 import { ROOT_SERVER_ERROR } from "@/lib/actions/form-errors";
 
@@ -96,6 +97,7 @@ export function AcceptTermsForm({
 	const accepted = useWatch({ control, name: "accepted" });
 	const copy = gateHeading(documents, locale);
 	const text = gateText(documents, locale);
+	const changes = whatChangedLines(documents, locale);
 	const notice = noticeLine(undefined, locale);
 	const failure = errors.root?.server?.message;
 
@@ -121,10 +123,15 @@ export function AcceptTermsForm({
 	return (
 		<form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-6">
 			<div className="flex flex-col gap-2">
-				<h1 className="font-grotesk text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
+				<h1 className="font-display text-display-sm font-semibold leading-[1.05] tracking-display text-text-primary">
 					{copy.heading}
 				</h1>
 				<p className="text-ui-md text-text-tertiary">{copy.body}</p>
+				{changes.map((line) => (
+					<p key={line} className="text-ui-md text-text-secondary">
+						{line}
+					</p>
+				))}
 			</div>
 
 			<div className="flex flex-col gap-2">

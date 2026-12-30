@@ -75,7 +75,7 @@ export function ProveFactor({
 			{passkey && app ? (
 				<div className="flex items-center gap-3" aria-hidden="true">
 					<span className="h-px flex-1 bg-border" />
-					<span className="font-mono text-ui-2xs uppercase tracking-[0.18em] text-text-tertiary">or</span>
+					<span className="vx-label text-text-tertiary">or</span>
 					<span className="h-px flex-1 bg-border" />
 				</div>
 			) : null}

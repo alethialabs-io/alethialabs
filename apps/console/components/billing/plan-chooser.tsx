@@ -116,7 +116,7 @@ export function PlanChooser({ plans, value, onChange }: PlanChooserProps) {
 							<div key={group.label} className="space-y-1.5">
 								<div className="flex items-center gap-2">
 									<Icon className="h-3.5 w-3.5 text-muted-foreground" />
-									<p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+									<p className="vx-label text-muted-foreground">
 										{group.label}
 									</p>
 								</div>

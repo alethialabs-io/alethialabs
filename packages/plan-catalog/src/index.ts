@@ -318,19 +318,26 @@ export function runnerOverageAmountMinor(minutes: number, currency: SupportedCur
 
 // ── Currency resolution (shared by the console billing flow + the marketing pricing page) ──
 
-/** EU + EEA country codes billed in EUR (ISO 3166-1 alpha-2). */
-export const EU_COUNTRIES: ReadonlySet<string> = new Set([
+/**
+ * The country codes billed in EUR (ISO 3166-1 alpha-2): the EU's 27 member states, the three other EEA
+ * states, and the four microstates that use the euro under an agreement with the EU (founder rulings
+ * 2026-12-29). This is a CURRENCY list only — whether a buyer is in the EU for VAT is
+ * `EU_MEMBER_STATES` in @repo/legal/commerce, and that list is not this one.
+ */
+export const EUR_BILLING_COUNTRIES: ReadonlySet<string> = new Set([
 	// EU
 	"AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU",
 	"IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE",
-	// EEA (euro-adjacent) — bill in EUR too
+	// The rest of the EEA
 	"IS", "LI", "NO",
+	// Andorra, Monaco, San Marino, Vatican City: outside the EU, on the euro
+	"AD", "MC", "SM", "VA",
 ]);
 
-/** The billing currency for a country code — EUR for the EU/EEA, USD otherwise. */
+/** The billing currency for a country code — EUR for `EUR_BILLING_COUNTRIES`, USD otherwise. */
 export function resolveCurrency(country?: string | null): SupportedCurrency {
 	const cc = country?.trim().toUpperCase();
-	return cc && EU_COUNTRIES.has(cc) ? "eur" : "usd";
+	return cc && EUR_BILLING_COUNTRIES.has(cc) ? "eur" : "usd";
 }
 
 // ── Standalone AI product catalog ──────────────────────────────────────────────────

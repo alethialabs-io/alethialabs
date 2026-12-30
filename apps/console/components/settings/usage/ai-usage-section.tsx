@@ -60,7 +60,7 @@ function PctMeter({
 	return (
 		<div className="border-r border-border px-6 py-4 last:border-r-0">
 			<div className="mb-[9px] flex items-baseline justify-between">
-				<span className="font-mono text-ui-2xs uppercase tracking-[0.1em] text-text-tertiary">
+				<span className="vx-label text-text-tertiary">
 					{label}
 				</span>
 				<span
@@ -146,7 +146,7 @@ function AiCard({ ai }: { ai: AiUsageSummary }) {
 	const prices = useQuery(
 		orpc.billing.liveAiPrices.queryOptions({ staleTime: 5 * 60_000, retry: retryUnlessRefused }),
 	);
-	// In the organization's billing currency (EUR in the EU/EEA, USD elsewhere), as it is charged.
+	// In the organization's billing currency (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere), as it is charged.
 	const currency = useOrgSaleCurrency();
 	const aiPrice = aiPriceView(ai.tier, prices.data?.[ai.tier], currency);
 	const meta = aiPlanMeta(ai.tier);
