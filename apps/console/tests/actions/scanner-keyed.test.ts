@@ -39,7 +39,7 @@ import { scanRepo, startRepoScan } from "@/app/server/actions/scanner";
 import { authorize } from "@/lib/authz/guard";
 import { ForbiddenError } from "@/lib/authz/types";
 import { assertScannableRepoUrl, RepoUrlRefusedError } from "@/lib/scanner/repo-url";
-import { assertAiAllowed } from "@/lib/billing/ai-guard";
+import { AiBudgetError, assertAiAllowed } from "@/lib/billing/ai-guard";
 import { recordAiUsage } from "@/lib/billing/ai-quota";
 import { withActorScope } from "@/lib/db";
 import { UsageLimitError } from "@/lib/billing/usage-guard";
@@ -170,6 +170,18 @@ describe("the scan ceilings (#6872)", () => {
 		const result = await startRepoScan({ repoUrl: "https://github.com/acme/api" });
 		expect(result).toMatchObject({ ok: false, error: { kind: "entitlement" } });
 		expect(assertAiAllowed).not.toHaveBeenCalled();
+		expect(tx.insert).not.toHaveBeenCalled();
+	});
+
+	it("throws the budget refusal as its own class, and the console gets it as an entitlement refusal", async () => {
+		const { tx } = txWith([]);
+		const refusal = new AiBudgetError("Out of AI usage.", "session", "2026-12-30T15:00:00.000Z", true);
+		vi.mocked(assertAiAllowed).mockRejectedValue(refusal);
+		await expect(scanRepo("https://github.com/acme/api")).rejects.toBe(refusal);
+		expect(await startRepoScan({ repoUrl: "https://github.com/acme/api" })).toMatchObject({
+			ok: false,
+			error: { kind: "entitlement", message: "Out of AI usage." },
+		});
 		expect(tx.insert).not.toHaveBeenCalled();
 	});
 

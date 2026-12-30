@@ -34,11 +34,13 @@ import { approvePathForOrg } from "@/lib/approvals/http";
 import type { ApprovalView } from "@/lib/approvals/read";
 import type { ApplyOperation } from "@/lib/approvals/types";
 import { type Actor, ForbiddenError } from "@/lib/authz/types";
+import { AiBudgetError } from "@/lib/billing/ai-guard";
 import { isEnumMember } from "@/lib/coerce";
 import type { ProjectDeleteCall, ProjectDeleteRequestOutcome } from "@/lib/deletion/project-delete-request";
 import type { ReleaseCall, ReleaseOutcome } from "@/lib/deletion/release-request";
 import { readJobStatus } from "@/lib/rpc/procedures/jobs";
 import { destroyPlanFor, findOwnApproval, readOwnOrgApproval, requestOwnApproval } from "./approval-store";
+import { budgetRefusal } from "./budget-refusal";
 import { readJobLogPage, type JobLogPage } from "./job-logs";
 import { DESIGN_TOOL_NAMES } from "./design";
 import { ACCESS_TOOL_NAMES } from "./identity";
@@ -290,11 +292,16 @@ export function isHandledToolName(name: string): name is HandledToolName {
 export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<OperationToolName, HandledTool> {
 	return {
 		scan_repo: served(EXTERNAL_TOOLS.scan_repo, async (input) => {
-			const { jobId } = await deps.queueScan({
-				repo: input.repo,
-				key: `${MCP_KEY_PREFIX}${input.idempotency_key}`,
-			});
-			return { job_id: jobId };
+			try {
+				const { jobId } = await deps.queueScan({
+					repo: input.repo,
+					key: `${MCP_KEY_PREFIX}${input.idempotency_key}`,
+				});
+				return { job_id: jobId };
+			} catch (err) {
+				if (err instanceof AiBudgetError) throw budgetRefusal(err);
+				throw err;
+			}
 		}),
 
 		send_feedback: served(EXTERNAL_TOOLS.send_feedback, async (input, ctx) => ({

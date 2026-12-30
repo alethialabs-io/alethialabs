@@ -59,6 +59,10 @@ rules and refusal codes.
 | `cancel_job` | `plan` | `job_id` | The job's status after the cancel. |
 | `send_feedback` | none | `text`, `missing_capability` (optional) | Whether the team received it (`false` when self-managed). |
 
+A scan uses AI credits. When too few are left, `scan_repo` starts nothing and answers
+`ai_session_budget_exhausted` or `ai_weekly_budget_exhausted`, with `retry_at`, the time the limit
+resets, and `next_step`. If `retry_at` is `null`, waiting does not help.
+
 ## Related
 
 - [MCP tool reference](/agents/tools)

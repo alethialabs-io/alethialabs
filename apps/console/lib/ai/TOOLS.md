@@ -54,6 +54,14 @@ schema, answering structured content and the same JSON as text. Their handlers l
 
 The in-app read tools are no longer listed under their in-app names.
 
+**How a refusal is answered.** `isError: true`, with `{ error, message }`: a stable snake_case code and
+a sentence (`lib/ai/mcp/tool-error.ts`). A refusal that knows more adds `retry_at` (ISO 8601, or null
+when waiting is not known to help) and `next_step`, one sentence for the agent. When the AI allowance
+refuses a `scan_repo`, the code is `ai_session_budget_exhausted`, `ai_weekly_budget_exhausted`,
+`ai_credits_exhausted`, `ai_paused` or `ai_not_enabled` (`lib/ai/mcp/budget-refusal.ts`), and nothing
+was queued or charged. `compare_providers` answers why a scan has no comparison: `scan_not_ready` (the
+only one that clears by waiting), `scan_failed`, `cloud_account_required` or `not_found`.
+
 **How an apply or a destroy runs.** The first `request_apply` (or `request_destroy`) records a pending
 approval bound to the plan, its digest, the environment and the calling OAuth client, and returns the
 console link. A person approves it in the console. When the agent calls the same tool again for the
