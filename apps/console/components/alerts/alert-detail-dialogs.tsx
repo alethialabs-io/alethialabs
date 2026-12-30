@@ -25,8 +25,10 @@ import { useAlertsOverlay } from "@/components/alerts/alerts-overlay";
 import { ChannelIcon } from "@/components/alerts/channel-icon";
 import { resolvableByHand, SnoozeMenu } from "@/components/alerts/open-now";
 import { SEVERITY_TIER } from "@/components/alerts/severity";
+import { useRelativeTime } from "@/components/time/relative-time";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { MAP_SIGNALS } from "@/lib/alerts/map-catalogue";
+import { driftAuthorNote } from "@/lib/alerts/drift-author";
 import { ALERT_SIGNALS } from "@/lib/alerts/signals";
 import type { AlertFix } from "@/lib/queries/alert-detail";
 import { clusterHref, globalHref, jobDetailHref } from "@/lib/routing";
@@ -120,14 +122,25 @@ function WhereText({ project, environment }: { project: string; environment: str
 	);
 }
 
-/** The resources a drift scan found changed: an address, what changed, and its type. Paths only, never values. */
-function DriftChanges({ details }: { details: DriftDetail[] }) {
+/**
+ * The resources a drift scan found changed: since when the change has stood outside Alethia, who made
+ * it as far as the cloud records it (lib/alerts/drift-author.ts), and per resource an address, what
+ * changed, and its type. Paths only, never values.
+ */
+function DriftChanges({ details, since }: { details: DriftDetail[]; since: string }) {
 	const t = useTranslations("alerts.detail");
 	const id = useId();
+	const when = useTimelineWhen();
+	const ago = useRelativeTime();
+	const author = driftAuthorNote(details);
 	return (
 		<section aria-labelledby={id} className="space-y-2">
 			<p id={id} className={BLOCK_LABEL}>
 				{t("whatChanged")}
+			</p>
+			<p className="text-ui-sm text-text-secondary">
+				{t("driftSince", { at: when(since), ago: ago(since) })}
+				{author ? ` ${t(`driftNoAuthor.${author.cloud}`)}` : null}
 			</p>
 			{details.length === 0 ? (
 				<p className="text-ui-sm text-text-secondary">{t("driftNone")}</p>
@@ -175,7 +188,18 @@ function FixBox({ title, body, children }: { title: string; body: string; childr
  * alert lists what changed and plans the environment back to its design; the others open the job,
  * the request, the cluster or the destination. Nothing is drawn for an alert with no such place.
  */
-function AlertFixSection({ fix, environment, onOpenDestination }: { fix: AlertFix; environment: string; onOpenDestination: (id: string) => void }) {
+function AlertFixSection({
+	fix,
+	environment,
+	since,
+	onOpenDestination,
+}: {
+	fix: AlertFix;
+	environment: string;
+	/** When the alert opened: the first scan that found the condition. */
+	since: string;
+	onOpenDestination: (id: string) => void;
+}) {
 	const t = useTranslations("alerts.detail.fix");
 	const org = useActiveOrgSlug();
 	const router = useRouter();
@@ -198,7 +222,7 @@ function AlertFixSection({ fix, environment, onOpenDestination }: { fix: AlertFi
 		case "drift":
 			return (
 				<>
-					<DriftChanges details={fix.details} />
+					<DriftChanges details={fix.details} since={since} />
 					<FixBox title={t("driftTitle", { env: environment })} body={t("driftBody")}>
 						<Button
 							variant="outline"
@@ -376,6 +400,7 @@ function AlertDialog({ id, canRespond, onClose }: { id: string; canRespond: bool
 						<AlertFixSection
 							fix={detail.fix}
 							environment={a.environmentName ?? a.projectName ?? where}
+							since={a.firstAt}
 							onOpenDestination={(channel) => overlay.go({ alert: null, open: channel })}
 						/>
 					) : null}
