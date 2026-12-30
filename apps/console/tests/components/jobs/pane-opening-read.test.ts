@@ -28,9 +28,22 @@ const procedure = (name: string) => ({
 		queryFn: () => reads[name](input),
 	}),
 });
+/** One page of the list as the read answers it: the attention group's rows, by id. */
+type ListPage = { nextCursor: string | null; pinned: { attention: { row: { id: string } }[] } | null };
+const listRead = vi.fn<(input: unknown) => Promise<ListPage>>();
+/** The list's infinite helpers, shaped as the real utilities shape them for `prefetchInfiniteQuery`. */
+const pageProcedure = {
+	infiniteOptions: (o: { input: (cursor: string | null) => unknown; initialPageParam: null; getNextPageParam: (last: ListPage) => string | null }) => ({
+		queryKey: ["jobs", "page"],
+		queryFn: ({ pageParam }: { pageParam: string | null }) => listRead(o.input(pageParam)),
+		initialPageParam: o.initialPageParam,
+		getNextPageParam: o.getNextPageParam,
+	}),
+};
 vi.mock("@/lib/rpc/server", () => ({
 	serverOrpc: () => ({
 		jobs: {
+			page: pageProcedure,
 			detail: procedure("detail"),
 			approvalReview: procedure("approvalReview"),
 			logsHead: procedure("logsHead"),
@@ -40,7 +53,7 @@ vi.mock("@/lib/rpc/server", () => ({
 	}),
 }));
 
-import { prefetchJobPane, readPaneOpening } from "@/components/jobs/jobs-prefetch";
+import { prefetchJobPane, prefetchJobsRoute, readDefaultOpening, readPaneOpening } from "@/components/jobs/jobs-prefetch";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
@@ -62,6 +75,7 @@ function job(approval: { status: string; expires_at: string; consumed_job_id?: s
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 beforeEach(() => {
+	listRead.mockReset();
 	for (const read of Object.values(reads)) read.mockClear();
 	detail.mockReset();
 	review.mockReset();
@@ -153,5 +167,51 @@ describe("prefetchJobPane", () => {
 		const qc = client();
 		await prefetchJobPane(qc, ID, "approval");
 		expect(qc.getQueryData(["jobs", "status", { id: RUN }])).toEqual({ status: "SUCCESS" });
+	});
+});
+
+// The default view (Jobs final design): the list route opens the top "Needs attention" job from its
+// first paint, so the server names that job and prefetches its pane (components/jobs/workspace/auto-open.ts).
+describe("prefetchJobsRoute", () => {
+	const OTHER = "22222222-2222-4222-8222-222222222222";
+	/** A link's query string. */
+	const link = (query: Record<string, string>) => ({ get: (name: string) => query[name] ?? null });
+
+	it("names the top attention job of the first page and prefetches its pane", async () => {
+		listRead.mockResolvedValue({ nextCursor: null, pinned: { attention: [{ row: { id: ID } }, { row: { id: OTHER } }] } });
+		detail.mockResolvedValue(job(null));
+		const qc = client();
+		expect(await prefetchJobsRoute(qc, link({}))).toBe(ID);
+		expect(qc.getQueryData(["jobs", "detail", { id: ID }])).toMatchObject({ id: ID });
+	});
+
+	it("names nothing and reads no pane when nothing needs attention, or when the list read failed", async () => {
+		listRead.mockResolvedValue({ nextCursor: null, pinned: { attention: [] } });
+		expect(await prefetchJobsRoute(client(), link({}))).toBeNull();
+		listRead.mockRejectedValue(new Error("down"));
+		expect(await prefetchJobsRoute(client(), link({}))).toBeNull();
+		expect(detail).not.toHaveBeenCalled();
+	});
+
+	it("a link that names its job wins: that pane is read and no default is named", async () => {
+		listRead.mockResolvedValue({ nextCursor: null, pinned: { attention: [{ row: { id: ID } }] } });
+		detail.mockResolvedValue(job(null));
+		expect(await prefetchJobsRoute(client(), link({ job: OTHER }))).toBeNull();
+		expect(detail).toHaveBeenCalledWith({ id: OTHER });
+		expect(detail).not.toHaveBeenCalledWith({ id: ID });
+	});
+});
+
+describe("readDefaultOpening", () => {
+	it("is the top attention job's opening, for the list skeleton's pane", async () => {
+		listRead.mockResolvedValue({ nextCursor: null, pinned: { attention: [{ row: { id: ID } }] } });
+		detail.mockResolvedValue(job(WAITING));
+		review.mockResolvedValue(reviewWith(null));
+		expect(await readDefaultOpening(client())).toEqual({ tabs: ["changes", "log", "approval", "details"], tab: "approval", note: false });
+	});
+
+	it("is null when nothing needs attention, so the skeleton's pane stays empty", async () => {
+		listRead.mockResolvedValue({ nextCursor: null, pinned: { attention: [] } });
+		expect(await readDefaultOpening(client())).toBeNull();
 	});
 });

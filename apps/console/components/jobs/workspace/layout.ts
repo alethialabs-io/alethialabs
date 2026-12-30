@@ -10,7 +10,15 @@
 // the space beside the list and every tab fills it, so there is no second column any more.
 
 /**
- * The height of the job view's frame — one screen, less the topbar.
+ * The height of the job view's frame — one screen, less the topbar, from `lg`; below `lg` at least
+ * that, and as tall as its content.
+ *
+ * WHY TWO FORMS. From `lg` the workspace is the approved desktop design: a frame one screen tall in
+ * which the list and the pane each keep their place (`WORKSPACE_SCROLL`). Below `lg` the pane is too
+ * narrow for a job's tab to fit beside the list (434px at 768), and a tab that overflows a one-screen
+ * frame scrolled inside the pane — a second scroll container under the shell's `<main>` (RUBRIC R3,
+ * release-gate run 52550902413). There the frame grows with its content instead, and the page
+ * scrolls in `<main>` like every other page.
  *
  * DERIVED, not guessed. `AppShell`'s root is `h-dvh` and `Topbar` is `h-[53px]`, so `<main>` is
  * exactly this tall. The string this replaces was `h-[calc(100vh-3.5rem)]`, which was wrong twice
@@ -21,7 +29,21 @@
  * Exported because the route skeletons need the identical value, and two copies of a viewport
  * calculation drift the moment the topbar does.
  */
-export const JOB_VIEWPORT_HEIGHT = "h-[calc(100dvh-53px)]";
+export const JOB_VIEWPORT_HEIGHT = "min-h-[calc(100dvh-53px)] lg:h-[calc(100dvh-53px)]";
+
+/**
+ * A region that scrolls inside the workspace — the list, and a job's reading tabs — where the frame is
+ * one screen tall (`lg` up, `JOB_VIEWPORT_HEIGHT`); below `lg` the region takes its content's height
+ * and the page scrolls in `<main>`.
+ */
+export const WORKSPACE_SCROLL = "lg:overflow-y-auto";
+
+/**
+ * The log tab's height below `lg`, where the frame grows with its content: one screen less the topbar,
+ * so the log keeps its own scroller there too. A log is a terminal that follows its tail as lines
+ * arrive (`job-log.tsx`), which needs a box of fixed height; from `lg` the frame gives it one.
+ */
+export const JOB_LOG_TAB_HEIGHT = "max-lg:h-[calc(100dvh-53px)]";
 
 /**
  * The strip above the log: the line count on the left, the stream's state on the right.

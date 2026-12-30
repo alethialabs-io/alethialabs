@@ -71,6 +71,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/tabs";
 import { TooltipProvider } from "@repo/ui/tooltip";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { cn } from "@repo/ui/utils";
+import { JOB_LOG_TAB_HEIGHT, WORKSPACE_SCROLL } from "./layout";
 import { type QueryKey, useQuery } from "@tanstack/react-query";
 import {
 	ArrowLeft,
@@ -401,7 +402,7 @@ function LoadedPane({
 	const menuReplan = rerunnable !== null && isTerminal && primary !== "replan";
 
 	return (
-		<Tabs value={tab} onValueChange={onTabChange} className="flex h-full min-h-0 flex-col gap-0" data-slot="job-pane">
+		<Tabs value={tab} onValueChange={onTabChange} className="flex min-h-0 flex-col gap-0 lg:h-full" data-slot="job-pane">
 			<header className="shrink-0 border-b border-border/40 px-[18px] pt-3.5">
 				<div className="flex items-start gap-3">
 					<Button
@@ -572,7 +573,7 @@ function LoadedPane({
 			</header>
 
 			{/* `data-jobs-reading` marks a reading region: J and K do not move the list from inside it. */}
-				<TabsContent value="changes" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
+				<TabsContent value="changes" className={cn("min-h-0 px-5 py-4", WORKSPACE_SCROLL)} data-jobs-reading="">
 					<ChangesTab
 						jobId={job.id}
 						jobHref={jobHref}
@@ -580,7 +581,7 @@ function LoadedPane({
 						onReplan={driftPlan ? () => onConfirm("replan") : undefined}
 					/>
 				</TabsContent>
-				<TabsContent value="log" className="flex min-h-0 flex-col" data-jobs-reading="">
+				<TabsContent value="log" className={cn("flex min-h-0 flex-col", JOB_LOG_TAB_HEIGHT)} data-jobs-reading="">
 					<Verdict
 						job={job}
 						org={org}
@@ -603,7 +604,7 @@ function LoadedPane({
 						onReconnect={log.reconnect}
 					/>
 				</TabsContent>
-				<TabsContent value="approval" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
+				<TabsContent value="approval" className={cn("min-h-0 px-5 py-4", WORKSPACE_SCROLL)} data-jobs-reading="">
 					{job.approval && (
 						<ApprovalTab
 							jobId={job.id}
@@ -613,7 +614,7 @@ function LoadedPane({
 						/>
 					)}
 				</TabsContent>
-				<TabsContent value="details" className="min-h-0 overflow-y-auto px-5 py-4" data-jobs-reading="">
+				<TabsContent value="details" className={cn("min-h-0 px-5 py-4", WORKSPACE_SCROLL)} data-jobs-reading="">
 					<DetailsTab
 						job={job}
 						org={org}
