@@ -43,6 +43,8 @@ const API_ONLY = new Set([
 	"pass the IdP metadata as a URL or a document, not both",
 	"repository must be owner/name",
 	"send at least one setting",
+	// POST /api/cli/projects only: `alethia project create --template / --from-scan`.
+	"A template or scans make one production environment: send stage production",
 ]);
 
 /** The literal strings the schemas pass to a check, or as a `message:` or `error:`. */
