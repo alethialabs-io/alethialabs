@@ -139,6 +139,14 @@ const HEX8 = /\b[0-9a-f]{8}\b/i;
 /** The same digest as the approval review prints it for comparing by eye: "0861 ea90". */
 const SPLIT_DIGEST = /\b[0-9a-f]{4} [0-9a-f]{4}\b/i;
 
+/**
+ * A whole SHA-256 in hex, as the Approval tab prints a plan's digest under its glance form. The audit
+ * plans afresh every run, so the digest is the run's; HEX8 cannot reach it, because 64 hex
+ * characters in a row hold no word boundary at the eighth. Seen once the jobs list opened its top
+ * request beside the list: the line wraps at 768, and the two runs' digests differed by 0.3%.
+ */
+const SHA256_HEX = /\b[0-9a-f]{64}\b/i;
+
 /** The regions that change between runs, as locators on `page`. */
 function masksFor(page: Page, runStrings: readonly string[]): Locator[] {
 	const masks: Locator[] = [page.locator("time"), page.locator("img"), page.locator('[data-slot="avatar"]')];
@@ -157,6 +165,7 @@ function masksFor(page: Page, runStrings: readonly string[]): Locator[] {
 	masks.push(page.getByText(AGO));
 	masks.push(page.getByText(HEX8));
 	masks.push(page.getByText(SPLIT_DIGEST));
+	masks.push(page.getByText(SHA256_HEX));
 	return masks;
 }
 
