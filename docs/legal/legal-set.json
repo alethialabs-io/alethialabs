@@ -2296,7 +2296,7 @@
 				},
 				{
 					"path": "apps/console/lib/billing/use-live-plan-price.ts",
-					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\),\\s*loading: data === null",
 					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
 				},
 				{
@@ -2322,7 +2322,7 @@
 				},
 				{
 					"path": "apps/console/lib/billing/use-live-plan-price.ts",
-					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\),\\s*loading: data === null",
 					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
 				},
 				{
@@ -2348,7 +2348,7 @@
 				},
 				{
 					"path": "apps/console/lib/billing/use-live-plan-price.ts",
-					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\),\\s*loading: data === null",
 					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
 				},
 				{
@@ -2374,7 +2374,7 @@
 				},
 				{
 					"path": "apps/console/lib/billing/use-live-plan-price.ts",
-					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\), loading: data === null",
+					"pattern": "consumerLabel: consumerLabelOf\\(unitAmount\\),\\s*loading: data === null",
 					"shows": "Every console plan price read through the live-price hook carries the consumer line; the plan cards render it beside the price."
 				},
 				{
