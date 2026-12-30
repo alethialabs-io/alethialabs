@@ -6,6 +6,7 @@
 
 import "server-only";
 import { mcpResourceUrl } from "@/lib/auth";
+import { AI_CATALOG_MEDIA_TYPE, buildAiCatalog } from "./ai-catalog";
 import type { DiscoveryOrigins } from "./documents";
 import { buildServerCard, SERVER_CARD_MEDIA_TYPE } from "./server-card";
 
@@ -55,4 +56,43 @@ export function serverCardResponse(request: Request): Response {
 		JSON.stringify(buildServerCard(mcpResourceUrl), null, 2),
 		wantsCardType ? SERVER_CARD_MEDIA_TYPE : "application/json",
 	);
+}
+
+/** A public JSON 404: the document is not served by this deployment. */
+function publicNotFound(): Response {
+	return new Response(JSON.stringify({ error: "not_found" }), {
+		status: 404,
+		headers: { ...PUBLIC_HEADERS, "content-type": "application/json" },
+	});
+}
+
+/**
+ * The AI Catalog (`/.well-known/ai-catalog.json`). Sent as the catalog media type when the client
+ * asks for it, else as plain JSON, which the specification also accepts. A 404 when this deployment
+ * serves no MCP endpoint, so the catalog never lists a server that is not there.
+ */
+export function aiCatalogResponse(request: Request): Response {
+	if (mcpResourceUrl === null) return publicNotFound();
+	const wantsCatalogType = (request.headers.get("accept") ?? "").includes(AI_CATALOG_MEDIA_TYPE);
+	return publicText(
+		JSON.stringify(buildAiCatalog(mcpResourceUrl), null, 2),
+		wantsCatalogType ? AI_CATALOG_MEDIA_TYPE : "application/json",
+	);
+}
+
+/** What a domain-verification token may contain: one line of URL-safe characters. */
+const CHALLENGE_TOKEN = /^[A-Za-z0-9._~-]{8,512}$/;
+
+/**
+ * OpenAI's domain-verification token (`/.well-known/openai-apps-challenge`), as plain text. The value
+ * is configuration, `OPENAI_APPS_CHALLENGE_TOKEN`, never code: OpenAI issues it per submission. With
+ * no token, or one that is not a single URL-safe line, the path is a 404 like any other unserved
+ * `.well-known` document.
+ */
+export function openAiAppsChallengeResponse(token: string | undefined = process.env.OPENAI_APPS_CHALLENGE_TOKEN): Response {
+	const value = token?.trim() ?? "";
+	if (!CHALLENGE_TOKEN.test(value)) return publicNotFound();
+	return new Response(value, {
+		headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=300" },
+	});
 }

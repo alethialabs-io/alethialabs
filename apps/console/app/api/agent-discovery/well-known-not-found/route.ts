@@ -6,7 +6,7 @@ import { publicPreflight } from "@/lib/ai/agent-discovery/responses";
 /**
  * Every `/.well-known/` path this console does not serve (next.config.ts rewrites the rest here,
  * after the documents it does serve). Without it the `/{org}` wildcard answered such a path with the
- * sign-in page, so `/.well-known/ai-catalog.json` read as an HTML page with status 200 to a directory
+ * sign-in page, so a path such as `/.well-known/agent-card.json` read as an HTML page with status 200 to a directory
  * that indexes from it. A crawler or client needs a plain 404 to know the document is not here.
  */
 function notFound(): Response {
