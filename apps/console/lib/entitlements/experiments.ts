@@ -35,25 +35,17 @@ import {
 	entitlementExperimentAssignment,
 	entitlementGrant,
 	organizationBilling,
+	PRICE_BEARING_FEATURE_KEYS,
 } from "@/lib/db/schema";
 import { billingPlan, type BillingPlan } from "@/lib/db/schema/enums";
 import { isEuConsumer } from "@/lib/billing/eu-consumer";
 import type { EntitlementExperimentArm } from "@/types/jsonb.types";
 import { LEDGER_SWITCH_KEYS } from "./routed";
 
-/**
- * The features whose value changes what an organization is charged: the included runner minutes and
- * whether overage is billed (the Stripe meter's tiers), and the AI tier's included credits (what a
- * top-up is bought against). A treatment on one of them is a price experiment.
- */
-export const PRICE_BEARING_FEATURE_KEYS = [
-	"runner.includedMinutes",
-	"runner.overage",
-	"ai.sessionCredits",
-	"ai.weeklyCredits",
-	"ai.perUserSessionCredits",
-	"ai.perUserWeeklyCredits",
-] as const satisfies readonly FeatureKey[];
+// The price-bearing features are defined beside the table, whose CHECK derives `touches_price` from
+// them (lib/db/schema/entitlement-experiment.ts): included runner minutes and whether overage is
+// billed (the Stripe meter's tiers), and the AI tier's included credits (what a top-up is bought
+// against).
 
 /** Whether a treatment on `key` changes what an organization is charged. */
 export function isPriceBearing(key: FeatureKey): boolean {

@@ -15,8 +15,8 @@ import {
 	type EligibilityFacts,
 	eligibility,
 	isPriceBearing,
-	PRICE_BEARING_FEATURE_KEYS,
 } from "@/lib/entitlements/experiments";
+import { PRICE_BEARING_FEATURE_KEYS } from "@/lib/db/schema/entitlement-experiment";
 import { LEDGER_SWITCH_KEYS } from "@/lib/entitlements/routed";
 
 const ARMS = [

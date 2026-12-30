@@ -49,6 +49,21 @@ function sqlList(values: readonly string[]): string {
 	return values.map((v) => `'${v}'`).join(", ");
 }
 
+/**
+ * The features whose treatment changes what an organization is charged: included runner minutes,
+ * billed overage, and the AI credits. An experiment on one of them is a PRICE experiment. The
+ * database decides this, not the caller: `entitlement_experiment_touches_price_derived` ties
+ * `touches_price` to this list, so a row cannot claim a price feature is not one.
+ */
+export const PRICE_BEARING_FEATURE_KEYS = [
+	"runner.includedMinutes",
+	"runner.overage",
+	"ai.sessionCredits",
+	"ai.weeklyCredits",
+	"ai.perUserSessionCredits",
+	"ai.perUserWeeklyCredits",
+] as const satisfies readonly FeatureKey[];
+
 /** One experiment. */
 export const entitlementExperiment = pgTable(
 	"entitlement_experiment",
@@ -86,6 +101,10 @@ export const entitlementExperiment = pgTable(
 		check("entitlement_experiment_arms_two_or_more", sql`jsonb_typeof(${t.arms}) = 'array' AND jsonb_array_length(${t.arms}) >= 2`),
 		// No price experiment on an EU consumer (founder ruling 2026-12-29; counsel question R2-L1).
 		check("entitlement_experiment_price_excludes_eu_consumers", sql`NOT ${t.touchesPrice} OR ${t.excludesEuConsumers}`),
+		check(
+			"entitlement_experiment_touches_price_derived",
+			sql.raw(`touches_price = (feature_key IN (${sqlList(PRICE_BEARING_FEATURE_KEYS)}))`),
+		),
 		check("entitlement_experiment_state_known", sql.raw(`state IN (${sqlList(ENTITLEMENT_EXPERIMENT_STATES)})`)),
 		check("entitlement_experiment_reason_given", sql`length(btrim(${t.reason})) > 0`),
 		check("entitlement_experiment_salt_given", sql`length(${t.salt}) >= 8`),

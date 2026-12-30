@@ -1,5 +1,5 @@
 {
-  "id": "aec1201e-ce0c-4087-8a47-3ab326a1bb99",
+  "id": "ce2ec0bf-a156-4b28-adc2-88b4fe48a659",
   "prevId": "23fdbd75-c3d2-47be-85f6-175b8115103d",
   "version": "7",
   "dialect": "postgresql",
@@ -21219,6 +21219,10 @@
         "entitlement_experiment_price_excludes_eu_consumers": {
           "name": "entitlement_experiment_price_excludes_eu_consumers",
           "value": "NOT \"entitlement_experiment\".\"touches_price\" OR \"entitlement_experiment\".\"excludes_eu_consumers\""
+        },
+        "entitlement_experiment_touches_price_derived": {
+          "name": "entitlement_experiment_touches_price_derived",
+          "value": "touches_price = (feature_key IN ('runner.includedMinutes', 'runner.overage', 'ai.sessionCredits', 'ai.weeklyCredits', 'ai.perUserSessionCredits', 'ai.perUserWeeklyCredits'))"
         },
         "entitlement_experiment_state_known": {
           "name": "entitlement_experiment_state_known",

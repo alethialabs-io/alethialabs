@@ -22,6 +22,7 @@ CREATE TABLE "entitlement_experiment" (
 	CONSTRAINT "entitlement_experiment_amount_only_on_raise" CHECK ("entitlement_experiment"."amount" IS NULL OR ("entitlement_experiment"."effect" = 'raise_limit' AND "entitlement_experiment"."amount" >= 0)),
 	CONSTRAINT "entitlement_experiment_arms_two_or_more" CHECK (jsonb_typeof("entitlement_experiment"."arms") = 'array' AND jsonb_array_length("entitlement_experiment"."arms") >= 2),
 	CONSTRAINT "entitlement_experiment_price_excludes_eu_consumers" CHECK (NOT "entitlement_experiment"."touches_price" OR "entitlement_experiment"."excludes_eu_consumers"),
+	CONSTRAINT "entitlement_experiment_touches_price_derived" CHECK (touches_price = (feature_key IN ('runner.includedMinutes', 'runner.overage', 'ai.sessionCredits', 'ai.weeklyCredits', 'ai.perUserSessionCredits', 'ai.perUserWeeklyCredits'))),
 	CONSTRAINT "entitlement_experiment_state_known" CHECK (state IN ('draft', 'running', 'stopped')),
 	CONSTRAINT "entitlement_experiment_reason_given" CHECK (length(btrim("entitlement_experiment"."reason")) > 0),
 	CONSTRAINT "entitlement_experiment_salt_given" CHECK (length("entitlement_experiment"."salt") >= 8)

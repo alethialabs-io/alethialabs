@@ -113,6 +113,25 @@ describeIfDb("entitlement experiments", () => {
 		);
 	});
 
+	it("decides what touches price itself: a price feature claimed not to, or another feature claimed to, is refused", async () => {
+		// A direct insert cannot launder a price experiment past the EU-consumer rule by leaving the flag off.
+		expect(
+			await refusalText(() =>
+				getServiceDb().insert(entitlementExperiment).values(priceExperiment({ touchesPrice: false, excludesEuConsumers: false })),
+			),
+		).toMatch(/entitlement_experiment_touches_price_derived/);
+		expect(await refusalText(() => getServiceDb().insert(entitlementExperiment).values(priceExperiment({ touchesPrice: false })))).toMatch(
+			/entitlement_experiment_touches_price_derived/,
+		);
+		expect(
+			await refusalText(() =>
+				getServiceDb()
+					.insert(entitlementExperiment)
+					.values(priceExperiment({ featureKey: "alerting", effect: "enable", amount: null, touchesPrice: true })),
+			),
+		).toMatch(/entitlement_experiment_touches_price_derived/);
+	});
+
 	it("never assigns an EU consumer or an undeclared buyer to a price experiment, and writes nothing for them", async () => {
 		const [experiment] = await getServiceDb().insert(entitlementExperiment).values(priceExperiment()).returning();
 		expect(await assignToExperiment(experiment.id, EU_CONSUMER, NOW)).toEqual({ assigned: false, reason: "eu_consumer" });
