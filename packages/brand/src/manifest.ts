@@ -11,7 +11,7 @@ export default function manifest(): MetadataRoute.Manifest {
 		name: "Alethia",
 		short_name: "Alethia",
 		description:
-			"Configure multi-cloud infrastructure in the browser. Deploy from the terminal.",
+			"Let your coding agent build your cloud. You approve every apply.",
 		start_url: "/",
 		display: "standalone",
 		background_color: BRAND_BLACK,
