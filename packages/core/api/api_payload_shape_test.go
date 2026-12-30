@@ -5,6 +5,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -767,5 +768,84 @@ func TestGetJobsAttention_AFailedReadSaysWhatItWasReading(t *testing.T) {
 	}))
 	if _, err := client.GetJobsAttention(""); err == nil || !strings.Contains(err.Error(), "jobs that need attention") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// TestCreateProject_ShorthandTravels pins `project create --template / --from-scan /
+// --idempotency-key`: the template and the scans reach the body under the keys POST
+// /api/cli/projects reads, the key rides the Idempotency-Key header, and a create that sets none of
+// them sends neither key nor header.
+func TestCreateProject_ShorthandTravels(t *testing.T) {
+	var got map[string]interface{}
+	var key string
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = nil
+		json.NewDecoder(r.Body).Decode(&got)
+		key = r.Header.Get("Idempotency-Key")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]any{"project": minimalProjectJSON(), "shorthand": map[string]any{
+			"template": got["template"], "from_scans": got["from_scans"], "proposal_id": nil,
+		}})
+	}))
+	if _, err := client.CreateProject(CreateProjectParams{ProjectName: "shop", Region: "eu-west-1",
+		FromScans: []string{"a", "b"}, IdempotencyKey: "run-0001"}); err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	if scans, _ := got["from_scans"].([]interface{}); len(scans) != 2 || scans[0] != "a" {
+		t.Errorf("from_scans = %v, want [a b]", got["from_scans"])
+	}
+	if key != "run-0001" {
+		t.Errorf("Idempotency-Key = %q, want run-0001", key)
+	}
+	if _, err := client.CreateProject(CreateProjectParams{ProjectName: "shop", Region: "eu-west-1", Template: "standard"}); err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	if got["template"] != "standard" {
+		t.Errorf("template = %v, want standard", got["template"])
+	}
+	if _, present := got["from_scans"]; present || key != "" {
+		t.Errorf("unset scans and key must be absent, got body %+v and key %q", got, key)
+	}
+}
+
+// TestCreateProject_OlderConsoleIsRefused replays what a console from before the shorthand answers:
+// a project, no `shorthand`. It ignored the template or the scans and made a plain project, so the
+// create is ErrConsoleTooOld, with the project it made returned beside the error. A changed echo
+// (another template, another set of scans) is the same; the scans in another order are not.
+func TestCreateProject_OlderConsoleIsRefused(t *testing.T) {
+	var answer map[string]any
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(answer)
+	}))
+	recorded := map[string]any{"project": minimalProjectJSON()} // an older console's whole answer
+	echo := func(template any, scans any) map[string]any {
+		return map[string]any{"project": minimalProjectJSON(),
+			"shorthand": map[string]any{"template": template, "from_scans": scans, "proposal_id": "p-1"}}
+	}
+	for name, tc := range map[string]struct {
+		params CreateProjectParams
+		answer map[string]any
+		want   error
+	}{
+		"template, older console":   {CreateProjectParams{Template: "ai"}, recorded, ErrConsoleTooOld},
+		"scans, older console":      {CreateProjectParams{FromScans: []string{"a"}}, recorded, ErrConsoleTooOld},
+		"another template echoed":   {CreateProjectParams{Template: "ai"}, echo("standard", nil), ErrConsoleTooOld},
+		"other scans echoed":        {CreateProjectParams{FromScans: []string{"a", "b"}}, echo(nil, []string{"a"}), ErrConsoleTooOld},
+		"scans echoed in any order": {CreateProjectParams{FromScans: []string{"B", "a"}}, echo(nil, []string{"a", "b"}), nil},
+		"plain create, older":       {CreateProjectParams{}, recorded, nil},
+	} {
+		answer = tc.answer
+		tc.params.ProjectName, tc.params.Region = "shop", "eu-west-1"
+		project, err := client.CreateProject(tc.params)
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+		}
+		if project == nil {
+			t.Errorf("%s: the project the console made must be returned", name)
+		}
+		if tc.want == nil && len(tc.params.FromScans) > 0 && (project.CreatedFrom == nil || *project.CreatedFrom.ProposalID != "p-1") {
+			t.Errorf("%s: proposal id not carried: %+v", name, project.CreatedFrom)
+		}
 	}
 }
