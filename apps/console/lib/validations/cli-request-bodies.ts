@@ -20,6 +20,7 @@ import { cliProjectNodeShapeRequest } from "@/lib/validations/cli-contract";
 import { environmentNameSchema, namespaceSchema } from "@/lib/validations/names";
 import { environmentMatrixSchema } from "@/lib/validations/project-form.schema";
 import { projectNameSchema } from "@/lib/validations/project-name";
+import { CREATE_TEMPLATES } from "@/lib/projects/create-templates";
 
 /**
  * The request-body validators of the `/api/cli` routes.
@@ -64,8 +65,35 @@ export const createProjectBody = z
 		placement_mode: z.enum(placementMode.enumValues).optional(),
 		environments: environmentMatrixSchema.optional(),
 		...cliProjectNodeShapeRequest.shape,
+		// The Create project page's shorthand (lib/projects/create-shorthand.ts): a template, or the
+		// proposal of finished scans. Each makes the page's project: one production environment.
+		template: z.enum(CREATE_TEMPLATES).optional(),
+		from_scans: z.array(z.string().min(1)).min(1).max(10).optional(),
 	})
 	.superRefine((body, ctx) => {
+		if (body.template !== undefined || body.from_scans !== undefined) {
+			const field = body.template !== undefined ? "template" : "from_scans";
+			const shaped =
+				body.environments !== undefined ||
+				body.placement_mode !== undefined ||
+				body.instance_type !== undefined ||
+				body.node_size !== undefined;
+			if (shaped) {
+				ctx.addIssue({
+					code: "custom",
+					path: [field],
+					message:
+						"A template or scans make the Create project page's project, so they take no environments, placement, machine type or node size",
+				});
+			}
+			if (body.stage !== "production") {
+				ctx.addIssue({
+					code: "custom",
+					path: [field],
+					message: "A template or scans make one production environment: send stage production",
+				});
+			}
+		}
 		if (body.instance_type !== undefined && body.node_size !== undefined) {
 			ctx.addIssue({
 				code: "custom",

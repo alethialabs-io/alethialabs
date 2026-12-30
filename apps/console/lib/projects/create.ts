@@ -146,6 +146,20 @@ async function keyedProject(tx: Tx, actor: Actor, keySha256: string): Promise<Ke
 	};
 }
 
+/**
+ * The answer a create with `key` would give WITHOUT checking anything else: the project the key
+ * already made (a replay of the same request; {@link CreateKeyReusedError} for another), or null when
+ * the key made nothing yet. For a surface that reads things before it builds the request (the CLI's
+ * template and scans), so a replay is answered from the first create, not refused by a read that has
+ * since changed.
+ */
+export async function replayCreate(actor: Actor, key: CreateKey): Promise<CreateProjectOutcome | null> {
+	return withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
+		const keyed = await keyedProject(tx, actor, key.keySha256);
+		return keyed ? answerKeyed(key, keyed) : null;
+	});
+}
+
 /** The answer to a key a project already carries: a replay of the same request, else a refusal. */
 function answerKeyed(key: CreateKey, keyed: KeyedProject): CreateProjectOutcome {
 	if (keyed.requestSha256 !== key.requestSha256) throw new CreateKeyReusedError();

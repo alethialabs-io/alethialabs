@@ -25,10 +25,9 @@ import "server-only";
 import { z } from "zod";
 import type { Actor } from "@/lib/authz/types";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
-import { buildCreate } from "@/components/create-project/build-create";
 import { projectHref } from "@/lib/routing";
 import { log } from "@/lib/observability/log";
-import { regionProblem } from "@/lib/projects/region-problem";
+import { planShorthandCreate, scanSet, type ShorthandProblem } from "@/lib/projects/create-shorthand";
 import { normalizeProjectName } from "@/lib/utils/slugify";
 import type { AddEnvironmentInput, AddEnvironmentOutcome, EnvironmentWire } from "@/lib/environments/add-environment";
 import type { ChangeOrigin, OpenedVia } from "@/lib/git/change-pr/change-pr";
@@ -221,8 +220,15 @@ function argumentProblem(path: string, code: string, message: string, fix: strin
 	return { ok: false, problem: { path, code, message, fix } };
 }
 
-/** A canonical UUID, as job and account ids are; anything else is answered as not found, never queried. */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The fix an agent can act on, in this tool's own terms, where it differs from the shared sentence. */
+const MCP_FIX: Partial<Record<ShorthandProblem["code"], string>> = {
+	cloud_account_unusable: 'Pick one from list_resources({kind: "cloud_identity"}).',
+	cloud_account_required: 'Pass cloud_account, from list_resources({kind: "cloud_identity"}).',
+	scan_not_found: "Pass the job ids scan_repo returned for scans you started, or of repositories the organization's GitHub App reads.",
+	scan_running: "Call wait_for_job for each scan, then create again.",
+	scan_failed: "Scan the repositories again with scan_repo, or create without from_scans.",
+	template_with_scans: "Leave out template or from_scans.",
+};
 
 /** True when the call uses the shorthand rather than a design. */
 function isShorthand(input: CreateProjectArgs): boolean {
@@ -242,7 +248,7 @@ export function createRequestShape(input: CreateProjectArgs): unknown {
 		cloud_account: input.cloud_account?.toLowerCase() ?? null,
 		region: input.region ?? null,
 		template: input.template ?? null,
-		from_scans: input.from_scans ? [...new Set(input.from_scans.map((id) => id.toLowerCase()))].sort() : null,
+		from_scans: input.from_scans ? scanSet(input.from_scans) : null,
 	};
 }
 
@@ -254,7 +260,7 @@ export function createRequestShape(input: CreateProjectArgs): unknown {
  */
 async function createRequest(input: CreateProjectArgs, deps: DesignDeps): Promise<CreateRequest> {
 	const { design, cloud_account: account, region, template } = input;
-	const scans = input.from_scans ? [...new Set(input.from_scans.map((id) => id.toLowerCase()))].sort() : undefined;
+	const scans = input.from_scans ? scanSet(input.from_scans) : undefined;
 	if (design !== undefined) {
 		if (isShorthand(input)) {
 			return argumentProblem(
@@ -266,78 +272,18 @@ async function createRequest(input: CreateProjectArgs, deps: DesignDeps): Promis
 		}
 		return { ok: true, design, attach: null };
 	}
-	if (template !== undefined && scans !== undefined) {
-		return argumentProblem("/template", "template_with_scans", "Start from a template or from scans, not both.", "Leave out template or from_scans.");
-	}
 	if (region === undefined) {
 		return argumentProblem("/region", "region_required", "Name the region of the project's environment.", "Pass region, for example eu-central-1.");
 	}
-	const accountUnusable = argumentProblem(
-		"/cloud_account",
-		"cloud_account_unusable",
-		"No usable cloud account with that id is visible to this connection.",
-		'Pick one from list_resources({kind: "cloud_identity"}).',
+	const planned = await planShorthandCreate(
+		{ name: input.name, cloudAccount: account, region, template, fromScans: scans },
+		deps,
 	);
-	let provider: CloudProviderSlug | null = null;
-	if (account !== undefined) {
-		if (!UUID.test(account)) return accountUnusable;
-		provider = await deps.cloudAccountProvider(account);
-		if (provider === null) return accountUnusable;
-	} else if (template !== undefined) {
-		return argumentProblem(
-			"/cloud_account",
-			"cloud_account_required",
-			"A template needs a cloud account: its cluster is shaped for that account's cloud.",
-			'Pass cloud_account, from list_resources({kind: "cloud_identity"}).',
-		);
+	if (!planned.ok) {
+		const { field, code, message, fix } = planned.problem;
+		return argumentProblem(`/${field}`, code, message, MCP_FIX[code] ?? fix);
 	}
-	// The create checks the region too (lib/projects/create.ts, the same function); here it is
-	// answered at its own argument, before any scan is read.
-	const unknownRegion = regionProblem(region, provider);
-	if (unknownRegion) {
-		return argumentProblem(
-			"/region",
-			"region_unknown",
-			unknownRegion.message,
-			provider ? `Pass one of: ${unknownRegion.valid.join(", ")}.` : "Pass a region of the cloud you will connect.",
-		);
-	}
-	if (scans !== undefined) {
-		const notFound = argumentProblem(
-			"/from_scans",
-			"scan_not_found",
-			"A scan in from_scans is not one this connection can use.",
-			"Pass the job ids scan_repo returned for scans you started, of repositories the organization's GitHub App can read.",
-		);
-		if (!scans.every((id) => UUID.test(id))) return notFound;
-		const proposal = await deps.scansProposal(scans);
-		if (proposal === null) return notFound;
-		if (proposal.state === "scanning") {
-			return argumentProblem("/from_scans", "scan_running", "A scan in from_scans is still running.", "Call wait_for_job for each scan, then create again.");
-		}
-		if (proposal.state === "failed") {
-			return argumentProblem(
-				"/from_scans",
-				"scan_failed",
-				"The scans in from_scans could not be turned into a proposal.",
-				"Scan the repositories again with scan_repo, or create without from_scans.",
-			);
-		}
-	}
-	const plan = buildCreate({
-		source: template ?? (scans !== undefined ? "import" : "blank"),
-		name: input.name,
-		provider: provider ?? "aws",
-		identityId: account ?? "",
-		region,
-		repos: (scans ?? []).map((scanJobId) => ({ repoUrl: "", ref: "", scanJobId })),
-		attemptId: "",
-	});
-	return {
-		ok: true,
-		design: { ...plan.input },
-		attach: plan.attach ? { jobIds: plan.attach.scanJobIds } : null,
-	};
+	return { ok: true, design: { ...planned.design }, attach: planned.attach };
 }
 
 /** The design tool handlers, over `deps`. */
@@ -398,7 +344,7 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			});
 			/** The answer for a project this request made: now, or the first time its key was sent. Read only. */
 			const answer = async (projectId: string, revision: number) => {
-				const scans = input.design === undefined && input.from_scans ? [...new Set(input.from_scans.map((id) => id.toLowerCase()))].sort() : null;
+				const scans = input.design === undefined && input.from_scans ? scanSet(input.from_scans) : null;
 				const made = await deps.createdProject(ctx.actor, projectId, scans);
 				return {
 					status: "created" as const,

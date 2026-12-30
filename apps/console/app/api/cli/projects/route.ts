@@ -5,12 +5,15 @@ import { z } from "zod";
 import { authorizeCli, type CliAuthorization } from "@/lib/authz/guard";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
 import { RegionUnknownError } from "@/lib/projects/region-problem";
+import { planShorthandCreate } from "@/lib/projects/create-shorthand";
+import { attachShorthandScans, shorthandDeps } from "@/lib/projects/create-shorthand-deps";
+import { runWithActor } from "@/lib/authz/actor-context";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { ProjectNameTakenError } from "@/lib/queries/projects";
-import { CreateKeyReusedError, createProjectFromRequest, type CreateKey } from "@/lib/projects/create";
+import { CreateKeyReusedError, createProjectFromRequest, replayCreate, type CreateKey } from "@/lib/projects/create";
 import { CREATE_FORBIDDEN_SENTENCE } from "@/lib/projects/create-refusals";
 import { ProjectNameInvalidError } from "@/lib/projects/name-problem";
 import { IDEMPOTENCY_KEY_HEADER, idempotencyCallerOf, parseIdempotencyKey } from "@/lib/cli/idempotency";
@@ -114,6 +117,9 @@ async function handlePost(req: Request) {
 		const envRefusal = parsed.error.issues.find(
 			(i) => i.code === "custom" && i.path[0] === "environments",
 		);
+		const shorthandRefusal = parsed.error.issues.find(
+			(i) => i.code === "custom" && (i.path[0] === "template" || i.path[0] === "from_scans"),
+		);
 		// The project name follows the console's rule (`projectNameSchema`), and its refusal is the
 		// console's sentence, so the same name is refused in the same words on every surface.
 		const nameRefusal = parsed.error.issues.find((i) => i.path[0] === "project_name");
@@ -121,6 +127,7 @@ async function handlePost(req: Request) {
 			{
 				error:
 					nameRefusal?.message ??
+					shorthandRefusal?.message ??
 					shapeRefusal?.message ??
 					(envRefusal ? `${envRefusal.path.join(".")}: ${envRefusal.message}` : "Invalid request body"),
 			},
@@ -146,13 +153,41 @@ async function handlePost(req: Request) {
 			cloudProvider = ci.provider;
 		}
 
+		// The shorthand (`--template`, `--from-scan`): the Create project page's project, checked and
+		// built by the same planner MCP's create_project uses, read as this caller.
+		const shorthand = body.template !== undefined || body.from_scans !== undefined;
+		const key = createKeyOf(req, auth, bodyText);
+		// A repeat of a shorthand create is answered from the first one before anything is read again:
+		// an account or a scan that has since gone does not turn a replay into a refusal.
+		const replay = shorthand && key ? await replayCreate(actor, key) : null;
+		const planned = shorthand && !replay
+			? await runWithActor(actor, () =>
+					planShorthandCreate(
+						{
+							name: body.project_name,
+							region: body.region,
+							cloudAccount: body.cloud_identity_id,
+							template: body.template,
+							fromScans: body.from_scans,
+						},
+						shorthandDeps,
+					),
+				)
+			: null;
+		if (planned && !planned.ok) {
+			const { field, code, message } = planned.problem;
+			return NextResponse.json({ error: message, code, field }, { status: 400 });
+		}
+		const design = planned?.ok ? planned.design : null;
+
 		// The one create every surface runs (lib/projects/create.ts): project, default Fabric,
 		// environments, project→org edge, the node shape when one was asked for, and the CREATED row,
 		// in one transaction. With no shape nothing is written for it, and the template default (= the
 		// catalog default) applies.
-		const outcome = await createProjectFromRequest(actor, {
+		const outcome = replay ?? await createProjectFromRequest(actor, {
 			surface: "cli",
-			project: {
+			design: design ?? undefined,
+			project: design ? design.project : {
 				project_name: body.project_name,
 				region: body.region,
 				cloud_identity_id: body.cloud_identity_id ?? null,
@@ -163,9 +198,20 @@ async function handlePost(req: Request) {
 				placement_mode: body.placement_mode,
 				environments: body.environments,
 			},
-			clusterShape: requestedShape(body),
-			key: createKeyOf(req, auth, bodyText),
+			clusterShape: design ? null : requestedShape(body),
+			key,
 		});
+
+		// The scans' proposal is attached once, by the request that made the project; a replay
+		// attaches nothing. The project stays when the attach fails: Architecture has the scans to
+		// propose from again.
+		if (planned?.ok && planned.attach && outcome.kind !== "replayed") {
+			const attach = planned.attach;
+			const projectId = outcome.project.id;
+			await runWithActor(actor, () => attachShorthandScans({ projectId, ...attach })).catch((err: unknown) => {
+				log.warn("[cli] project create: the scans' proposal was not attached", { project_id: projectId, err });
+			});
+		}
 
 		const { project } = outcome;
 		const response = {
