@@ -11,6 +11,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	ERASURE_RULES,
+	type ErasureRule,
 	VENDOR_ERASURES,
 	buildErasurePlan,
 	planToScope,
@@ -30,11 +31,29 @@ describe("the erasure register", () => {
 		}
 	});
 
-	it("lists each table once", () => {
-		const seen = new Set<string>();
+	// One rule per table, with ONE exception shape: an erase narrowed by `onlyWhereNull`, followed by a
+	// pseudonymize of the same subject column for the rows it left (design_proposals). The erase must
+	// come first, or the pseudonymize would unlink the rows the erase was meant to delete.
+	it("lists each table once, except a narrowed erase followed by a pseudonymize of what it leaves", () => {
+		const byTable = new Map<string, ErasureRule[]>();
+		for (const r of ERASURE_RULES) byTable.set(r.table, [...(byTable.get(r.table) ?? []), r]);
+		const doubled = [...byTable.entries()].filter(([, rules]) => rules.length > 1);
+		expect(doubled.map(([table]) => table)).toEqual(["design_proposals"]);
+		for (const [, rules] of doubled) {
+			expect(rules.map((r) => r.disposition)).toEqual(["erase", "pseudonymize"]);
+			const [narrowed, rest] = rules;
+			expect(narrowed?.onlyWhereNull).toBeTruthy();
+			expect(rest?.subjectColumn).toBe(narrowed?.subjectColumn);
+			if (!narrowed || !rest) throw new Error("expected two rules");
+			expect(ERASURE_RULES.indexOf(narrowed)).toBeLessThan(ERASURE_RULES.indexOf(rest));
+		}
+	});
+
+	// A narrowed erase must say what it leaves behind and why; a reason with no narrowing is a stray.
+	it("requires a stated reason exactly when an erase is narrowed", () => {
 		for (const r of ERASURE_RULES) {
-			expect(seen.has(r.table)).toBe(false);
-			seen.add(r.table);
+			const narrowed = r.onlyWhereNull !== undefined;
+			expect(narrowed ? (r.narrowedBecause?.length ?? 0) > 40 : r.narrowedBecause === undefined).toBe(true);
 		}
 	});
 

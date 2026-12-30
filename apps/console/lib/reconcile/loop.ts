@@ -30,6 +30,7 @@ import { sweepSilentRefreshers } from "@/lib/alerts/gitops-credential-alerts";
 import { checkNoisyRules } from "@/lib/alerts/rule-stats";
 import { sweepCloudReverify } from "@/lib/cloud-providers/reverify-sweep";
 import { sweepExpiredPairings } from "@/lib/connectors/pairing-sweep";
+import { DESCRIBED_PROPOSAL_SWEEP_MINUTES, sweepUnattachedDescribedProposals } from "@/lib/proposals/describe-sweep";
 import { sweepProbeSchedule } from "@/lib/probes/dispatch";
 import { drainTupleRepairs } from "@/lib/authz/tuple-repair";
 import { orphanSweepMode, runOrphanTupleSweep } from "@/lib/authz/orphan-tuple-sweep";
@@ -84,6 +85,10 @@ const INTERVALS = {
 	// (the code is stored hashed, the ids are public), so the cadence only bounds the dead rows
 	// (lib/connectors/pairing-sweep.ts).
 	"connector-pairing-sweep": 15 * 60_000,
+	// 1h — a described proposal Create never attached is deleted inside its 24-hour window: the sweep
+	// cuts at the window less this interval, so none is older than 24 hours while the loop runs
+	// (lib/proposals/describe-sweep.ts).
+	"described-proposal-sweep": DESCRIBED_PROPOSAL_SWEEP_MINUTES * 60_000,
 	// 24h — draft retention is counted in days (discarded 24h, everything else 30 days), so a daily
 	// pass keeps a discarded draft at most about two days. The silent claims it settles are a
 	// backstop: every draft action settles its own row or scope first (lib/elench/drafts-sweep.ts).
@@ -249,6 +254,10 @@ export async function tick(now: Date = new Date()): Promise<void> {
 		// Connector pairing expiry: delete pairings an hour past their redeem window.
 		if (isDue("connector-pairing-sweep", INTERVALS["connector-pairing-sweep"], now)) {
 			await runTask("connector-pairing-sweep", () => sweepExpiredPairings(db));
+		}
+		// Described proposals (Describe it): delete the unattached ones past their 24-hour window.
+		if (isDue("described-proposal-sweep", INTERVALS["described-proposal-sweep"], now)) {
+			await runTask("described-proposal-sweep", () => sweepUnattachedDescribedProposals(db));
 		}
 		// Elench drafts retention (ADR 0001 §9): settle silent claims, then delete discarded drafts
 		// past 24h and drafts unwritten for 30 days. Never deletes a `sending` row.

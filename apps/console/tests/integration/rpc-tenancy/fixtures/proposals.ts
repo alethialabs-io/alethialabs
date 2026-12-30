@@ -25,6 +25,13 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ jobIds: [org === "x" ? s.scanJobX : s.scanJobY] }),
 			reveals: (out) => field(out, "state") === "scanning",
 		},
+		// One proposal by id (Describe it, after a reload): the addressed org's proposal answers itself;
+		// another org's is invisible under RLS and answers none.
+		"proposals.byId": {
+			kind: "by-id",
+			input: (s, org) => ({ proposalId: org === "x" ? s.proposalX : s.proposalY }),
+			reveals: (out, s, org) => field(out, "proposal_id") === (org === "x" ? s.proposalX : s.proposalY),
+		},
 		// Pricing a proposal on an account (GIT-A2) is addressed by the proposal: the addressed org's one is
 		// found (still scanning, so not ready to price); another org's is invisible under RLS, `not_found`.
 		"proposals.price": {

@@ -70,12 +70,46 @@ describe("foundRows", () => {
 		expect(network?.name).toBe(network?.kind);
 	});
 
+	it("gives a description's reason as its words, quoted only when they are the person's own", () => {
+		const described = change({
+			key: "cache:carts",
+			component_type: "cache",
+			payload: { name: "carts" },
+			why: [{ repo_url: "", path: "", signal: "a Redis cache for carts", verified: true }],
+		});
+		const reasoned = change({
+			key: "secret:app",
+			component_type: "secret",
+			payload: { name: "app" },
+			why: [{ repo_url: "", path: "", signal: "holds the API keys", verified: false }],
+		});
+		const [cache, secret] = foundRows([described, reasoned], null);
+		expect(cache?.foundIn).toBe("a Redis cache for carts");
+		expect(cache?.quoted).toBe(true);
+		expect(secret?.foundIn).toBe("holds the API keys");
+		expect(secret?.quoted).toBe(false);
+	});
+
 	it("writes evidence without a line number when it has none", () => {
 		expect(evidenceLine({ repo_url: API, path: "Dockerfile", signal: "", verified: true })).toBe("Dockerfile");
 	});
 });
 
 describe("FoundTable", () => {
+	it("for a description, heads the reason column Why, quotes the person's words and calls the rest default", () => {
+		const described = change({
+			key: "database:checkout-db",
+			component_type: "database",
+			payload: { name: "checkout-db", engine: "postgres", engine_version: "16" },
+			why: [{ repo_url: "", path: "", signal: "a Postgres database", verified: true }],
+		});
+		render(<FoundTable rows={foundRows([described, NETWORK], null)} pricing={{ state: "unpriced" }} reasons="why" />);
+		const table = screen.getByRole("table", { name: "What Create starts with" });
+		expect(within(table).getByRole("columnheader", { name: "Why" })).toBeInTheDocument();
+		expect(within(table).getByText("“a Postgres database”")).toBeInTheDocument();
+		expect(within(table).getByText("default")).toBeInTheDocument();
+	});
+
 	it("prices every row and the total on the chosen account", () => {
 		const table = renderTable([DB, NETWORK, SERVICE], {
 			state: "priced",
