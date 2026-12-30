@@ -7,7 +7,6 @@
 // write organization/member directly; resolveOrgScope reads these tables anyway.
 
 import { and, asc, eq, isNull } from "drizzle-orm";
-import type { PayerCapacity } from "@repo/legal/commerce";
 import { COUNTRY_OPTIONS } from "@repo/ui/countries";
 import { ensureMemberGrant } from "@/lib/authz/grants";
 import { getServiceDb } from "@/lib/db";
@@ -384,13 +383,4 @@ const PERSONAL_MAIL_DOMAINS: ReadonlySet<string> = new Set([
 export function isPersonalMailDomain(email: string | null | undefined): boolean {
 	const domain = emailDomain(email);
 	return domain === "" || PERSONAL_MAIL_DOMAINS.has(domain);
-}
-
-/**
- * The payer capacity to show as the default: `organization` for an address at a company's own
- * domain, `consumer` otherwise. Shown as one switch the person can turn; what they submit is what
- * `declarePayer` records.
- */
-export function suggestedPayerCapacity(email: string | null | undefined): PayerCapacity {
-	return isPersonalMailDomain(email) ? "consumer" : "organization";
 }

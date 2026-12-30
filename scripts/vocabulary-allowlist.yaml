@@ -226,8 +226,8 @@ entries:
     reason: "the privacy team (people who handle an erasure request), and the Teams object (its breadcrumb)"
   - file: apps/console/i18n/messages/en/onboarding.json
     phrase: "team"
-    count: 3
-    reason: "the people an organization holds, the Teams feature an organization offers, and the setup guide's invite-your-team step"
+    count: 1
+    reason: "the setup guide's invite-your-team step"
   - file: apps/console/i18n/messages/en/onboarding.json
     phrase: "infrastructure"
     count: 1

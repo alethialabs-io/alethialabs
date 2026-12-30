@@ -86,7 +86,7 @@ describe("/cli/login — failures say what failed and what to do (A-27)", () => 
 
 		await user.click(await screen.findByRole("button", { name: /^approve$/i }));
 
-		expect(await screen.findByText("Approval failed")).toBeInTheDocument();
+		expect(await screen.findByText("Couldn't approve")).toBeInTheDocument();
 		expect(screen.getByRole("alert").textContent).toMatch(/belongs to another account/i);
 
 		await user.click(screen.getByRole("button", { name: /try again/i }));
@@ -99,9 +99,9 @@ describe("/cli/login — failures say what failed and what to do (A-27)", () => 
 		const user = userEvent.setup();
 		render(<CliLoginPage />);
 
-		await user.click(await screen.findByRole("button", { name: /isn't me/i }));
+		await user.click(await screen.findByRole("button", { name: /^deny$/i }));
 
-		expect(await screen.findByText("Refusal not recorded")).toBeInTheDocument();
+		expect(await screen.findByText("Denial not recorded")).toBeInTheDocument();
 		expect(screen.queryByText(/authentication failed/i)).toBeNull();
 		expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
 	});
@@ -123,12 +123,16 @@ describe("/cli/login — failures say what failed and what to do (A-27)", () => 
 		expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
 	});
 
-	it("offers nothing to press on a link that never parsed — the instruction is the way on", async () => {
+	it("offers nothing to press on a link that never parsed — starting again is the way on", async () => {
 		h.search = "device_code=not-a-uuid&user_code=nope";
 		render(<CliLoginPage />);
 
 		expect(await screen.findByText("This sign-in link can't be used")).toBeInTheDocument();
-		expect(screen.getByText(/run `alethia login`/i)).toBeInTheDocument();
+		expect(screen.getByText(/start the sign-in again from your terminal/i)).toBeInTheDocument();
+		// No command text (first-run CLI Δ1): the docs link carries it.
+		expect(document.body.textContent).not.toMatch(/alethia login/);
+		const docs = screen.getByRole("link", { name: /signing in from a terminal/i });
+		expect(docs.getAttribute("href")).toBe("/docs/reference/cli/authentication#login");
 		expect(screen.queryByRole("button")).toBeNull();
 	});
 
