@@ -1,5 +1,11 @@
 # @repo/brand
 
+## 0.8.2
+
+### Patch Changes
+
+- 0497832: The social card and the web app manifest carry the public one-liner: "Let your coding agent build your cloud. You approve every apply."
+
 ## 0.8.1
 
 ### Patch Changes
