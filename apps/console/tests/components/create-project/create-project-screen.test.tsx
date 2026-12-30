@@ -401,7 +401,7 @@ describe("CreateProjectScreen — an import", () => {
 		await importShopApi(user);
 		expect(startRepoScan).toHaveBeenCalledWith({ repoUrl: "https://github.com/acme/shop-api", ref: "main" });
 		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
-		expect(screen.getByText(/still running\. You can create now/)).toBeInTheDocument();
+		expect(screen.getByText("Usually under a minute.")).toBeInTheDocument();
 		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("shop-api");
 		expect(screen.getByText("Named after acme/shop-api")).toBeInTheDocument();
 		expect(createNow()).toBeEnabled();
@@ -461,6 +461,9 @@ describe("CreateProjectScreen — an import", () => {
 		renderScreen();
 		await createButton();
 		await importShopApi(user);
+		// The list closes to the added row; "Add another repository" opens it again.
+		expect(screen.queryByRole("button", { name: "Pick shop-api" })).not.toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Add another repository" }));
 		await user.click(screen.getByRole("button", { name: "Pick shop-api" }));
 		expect(screen.getByRole("alert")).toHaveTextContent("Already added. acme/shop-api on main is in this project.");
 		expect(startRepoScan).toHaveBeenCalledTimes(1);
@@ -504,7 +507,8 @@ describe("CreateProjectScreen — an import", () => {
 		// Said once, in the estimate: the account rows carry the account's health, not a price.
 		expect(screen.getAllByText(/\$64/)).toHaveLength(1);
 		expect(screen.getByText(/built-in prices/)).toBeInTheDocument();
-		expect(screen.getByText("Scanned. Review each proposed component on Architecture before you deploy.")).toBeInTheDocument();
+		// The footer says nothing about a finished scan: the row and the summary already do.
+		expect(screen.queryByText(/Review each proposed component/)).not.toBeInTheDocument();
 	});
 
 	it("follows a scan a link hands it, and says when that scan was not found", async () => {

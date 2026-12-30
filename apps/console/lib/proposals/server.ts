@@ -142,8 +142,23 @@ async function defaultPlacement(): Promise<ProposalPlacement | null> {
 /** The live price table for a placement: AWS's, when it can be read; otherwise null (fallback rates). */
 async function pricesFor(placement: ProposalPlacement | null) {
 	if (placement?.provider !== "aws") return null;
-	return getRegionPrices(placement.region).catch(() => null);
+	// AWS publishes a region's EC2 offer as one file of several hundred MB, so a cold read can take
+	// minutes. Past PRICES_WAIT_MS the proposal is priced on the built-in rates (basis "fallback")
+	// instead of leaving the page waiting; the read carries on and fills the cache for the next ask.
+	const live = getRegionPrices(placement.region).catch(() => null);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const waited = new Promise<null>((resolve) => {
+		timer = setTimeout(() => resolve(null), PRICES_WAIT_MS);
+	});
+	try {
+		return await Promise.race([live, waited]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
+
+/** How long a price read waits for live AWS prices before it uses the built-in rates. */
+const PRICES_WAIT_MS = 8_000;
 
 /** The cloud an unplaced changeset's payloads are shaped for: the first one offered that can be placed on. */
 function shapeProvider() {
