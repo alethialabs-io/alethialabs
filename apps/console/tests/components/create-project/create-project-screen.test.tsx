@@ -690,6 +690,18 @@ describe("CreateProjectScreen — Describe it", () => {
 		expect(push).toHaveBeenCalledWith(`/acme/checkout/architecture?seed=v1.proposal.${DESCRIBED}`);
 	});
 
+	it("says a described project needs an account for prices, since it has no scan to compare", async () => {
+		proposeCreate.mockResolvedValue({ ok: true, data: FILLED });
+		const user = userEvent.setup();
+		renderScreen({ integrations: INTEGRATIONS.filter((i) => i.slug !== "hetzner") });
+		await createButton();
+		await user.click(screen.getByRole("radio", { name: "Describe it" }));
+		await user.type(screen.getByRole("textbox", { name: "Describe what this project runs" }), "An API");
+		await user.click(screen.getByRole("button", { name: "Fill in" }));
+		expect(await screen.findByText(/^Not priced: prices need a cloud account/)).toBeInTheDocument();
+		expect(screen.queryByRole("status", { name: "Estimating the cost on each cloud" })).toBeNull();
+	});
+
 	it("says in place that a fill left open too long expired, offers Fill in again, and creates nothing", async () => {
 		proposeCreate.mockResolvedValue({ ok: true, data: FILLED });
 		checkDescribedProposal.mockResolvedValue({ ok: true, data: { ok: false, reason: "expired" } });
