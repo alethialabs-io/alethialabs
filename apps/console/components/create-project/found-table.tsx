@@ -8,7 +8,7 @@
 // shapes are the cloud-neutral ones and there is no price column; both follow the account once one is
 // chosen. While the chosen account is being priced the price cells hold their place.
 
-import { formatMonthlyRate } from "@repo/format";
+import { formatMoney, formatMonthlyRate } from "@repo/format";
 import { Skeleton } from "@repo/ui/skeleton";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@repo/ui/table";
 import type { LucideIcon } from "lucide-react";
@@ -109,7 +109,15 @@ export function FoundTable({ rows, pricing, reasons = "foundIn" }: FoundTablePro
 		if (pricing.state === "pricing") return <Skeleton className="ml-auto h-3 w-9" />;
 		if (monthly === null) return t("unpricedRow");
 		if (monthly === 0) return t("inCluster");
-		return formatMonthlyRate(monthly);
+		// The column is headed "Per month", so a row's cell is the amount alone; "/mo" is said once, on
+		// the total. The amount keeps its cents, as the total does: one column, one precision.
+		return formatMoney(Math.round(monthly * 100), "USD");
+	};
+
+	/** One row's reason: its line of code, the quoted words of the description, or the default. */
+	const reasonCell = (row: FoundRow) => {
+		if (row.foundIn === null) return reasons === "why" ? t("describeDefault") : t("notInCode");
+		return row.quoted ? t("quoted", { text: row.foundIn }) : row.foundIn;
 	};
 
 	/** One row's reason: its line of code, the quoted words of the description, or the default. */

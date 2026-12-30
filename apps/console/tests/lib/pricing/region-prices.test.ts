@@ -237,3 +237,104 @@ describe("getRegionPrices — caching", () => {
 		expect(second).toEqual(first);
 	});
 });
+
+// The read is bounded: a region's offer files are hundreds of MB, parsed
+// in-process. Every caller during a cold read shares one read; a failed read backs off instead of
+// being repeated on every request; and a failed read's answer is labelled the built-in rates.
+
+/** An empty offer file: a read that succeeds and finds no SKUs. */
+function offer(): Response {
+	return new Response(JSON.stringify({ products: {}, terms: { OnDemand: {} } }), { status: 200 });
+}
+
+/** A fresh module, so each test starts with a cold cache and nothing in flight. */
+async function fresh() {
+	vi.resetModules();
+	return import("@/lib/pricing/region-prices");
+}
+
+describe("getRegionPrices — bounded reads", () => {
+	const download = vi.fn<typeof fetch>();
+
+	beforeEach(() => {
+		download.mockReset();
+		vi.stubGlobal("fetch", download);
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it("shares one read among concurrent cold callers for a region", async () => {
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		download.mockImplementation(async () => {
+			await gate;
+			return offer();
+		});
+		const { getRegionPrices } = await fresh();
+		const calls = Array.from({ length: 5 }, () => getRegionPrices("eu-west-1"));
+		release();
+		const answers = await Promise.all(calls);
+		// One read: one download per offer file (EC2, RDS, ElastiCache, EKS), not one per caller.
+		expect(download).toHaveBeenCalledTimes(4);
+		expect(answers.every((a) => a.source === "live")).toBe(true);
+		// And the next caller reads the cache.
+		await getRegionPrices("eu-west-1");
+		expect(download).toHaveBeenCalledTimes(4);
+	});
+
+	it("labels a failed read's answer as the built-in rates, and does not read the region again during the back-off", async () => {
+		download.mockResolvedValue(new Response("", { status: 503 }));
+		const { getRegionPrices } = await fresh();
+		const first = await getRegionPrices("eu-west-1");
+		expect(first.source).toBe("fallback");
+		const downloads = download.mock.calls.length;
+		const second = await getRegionPrices("eu-west-1");
+		expect(second.source).toBe("fallback");
+		expect(download.mock.calls.length).toBe(downloads);
+	});
+
+	it("aborts a download that runs past its deadline", async () => {
+		download.mockResolvedValue(offer());
+		const { getRegionPrices } = await fresh();
+		await getRegionPrices("eu-west-1");
+		const init = download.mock.calls[0]?.[1];
+		expect(init?.signal).toBeInstanceOf(AbortSignal);
+	});
+
+	it("remembers at most 64 failed regions: past that the oldest is forgotten, and a malformed id is never remembered", async () => {
+		download.mockResolvedValue(new Response("", { status: 503 }));
+		const { getRegionPrices } = await fresh();
+		for (let i = 0; i <= 64; i += 1) await getRegionPrices(`zz-test-${i}`);
+		const before = download.mock.calls.length;
+		// The first failure was forgotten, so that region is read again; the newest is still backed off.
+		await getRegionPrices("zz-test-0");
+		expect(download.mock.calls.length).toBeGreaterThan(before);
+		const after = download.mock.calls.length;
+		await getRegionPrices("zz-test-64");
+		await getRegionPrices("not a region");
+		expect(download.mock.calls.length).toBe(after);
+	});
+
+	it("reads no more than two regions at once: a third answers the built-in rates without fetching", async () => {
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		download.mockImplementation(async () => {
+			await gate;
+			return offer();
+		});
+		const { getRegionPrices } = await fresh();
+		const a = getRegionPrices("eu-west-1");
+		const b = getRegionPrices("us-east-1");
+		const third = await getRegionPrices("eu-central-1");
+		expect(third.source).toBe("fallback");
+		expect(download).toHaveBeenCalledTimes(8);
+		release();
+		await Promise.all([a, b]);
+	});
+});
