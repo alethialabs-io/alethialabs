@@ -171,7 +171,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	// declared billing country — lib/billing/sale-currency.ts). Read only beside `clientSecret`.
 	const [currency, setCurrency] = useState<SupportedCurrency>("usd");
 	// The capacity and country as the payer is filling them in, before the declaration is submitted —
-	// enough to price the plan summary for this buyer (an EU/EEA country sees EUR) while they answer.
+	// enough to price the plan summary for this buyer (a country billed in euros sees EUR) while they answer.
 	const [draft, setDraft] = useState<DeclarationDraft | null>(null);
 
 	const [inviteEmail, setInviteEmail] = useState("");
@@ -193,7 +193,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 	);
 
 	// The plan is priced in the currency this buyer will be charged in (lib/billing/sheet-currency.ts):
-	// the intent's once it exists, else the declared (or typed) billing country's — EUR in the EU/EEA,
+	// the intent's once it exists, else the declared (or typed) billing country's — EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City,
 	// USD elsewhere — else the server's answer for the organization. The buyer does not choose.
 	const buyer = declaration ?? declared ?? draft;
 	const displayCurrency = sheetCurrency({

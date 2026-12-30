@@ -130,7 +130,7 @@ function emailPlanItem(sub: Stripe.Subscription): Stripe.SubscriptionItem | unde
  * below already did — so two emails about one subscription can no longer name two different plans.
  */
 function planLabelFromSub(sub: Stripe.Subscription): string {
-	return planMeta(planFromSubscription(sub, emailPlanItem(sub)?.price.id) ?? "pro").name;
+	return planMeta(planFromSubscription(sub, emailPlanItem(sub)?.price) ?? "pro").name;
 }
 
 // ── Resolution helpers ──────────────────────────────────────────────────────
@@ -495,7 +495,7 @@ export async function sendPlanWelcomeEmailForOrg(args: {
 export async function sendPlanWelcomeEmail(sub: Stripe.Subscription): Promise<void> {
 	await sendPlanWelcomeEmailForOrg({
 		orgId: sub.metadata?.organization_id,
-		plan: planFromSubscription(sub, emailPlanItem(sub)?.price.id),
+		plan: planFromSubscription(sub, emailPlanItem(sub)?.price),
 		isTrial: sub.status === "trialing",
 		to: await recipient(sub.customer),
 		currency: asSupportedCurrency(sub.currency.toLowerCase()),

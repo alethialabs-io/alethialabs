@@ -350,7 +350,7 @@ export function WidgetGrid({ className }: { className?: string }) {
 					className="flex cursor-grabbing flex-col overflow-hidden border border-foreground bg-background opacity-95 shadow-lg"
 				>
 					<div className="flex h-7 flex-none items-center border-b border-border px-2">
-						<span className="min-w-0 flex-1 truncate font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+						<span className="vx-label min-w-0 flex-1 truncate text-muted-foreground">
 							{activeWidget.title}
 						</span>
 					</div>

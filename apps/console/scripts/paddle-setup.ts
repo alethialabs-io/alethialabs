@@ -87,8 +87,8 @@ export const TAX_MODE_FIELD = "alethia_tax_mode";
  * The euro-area member states as of 2026 (ISO 3166-1 alpha-2): the twenty members of 2025 plus
  * Bulgaria, which adopted the euro on 2026-01-01. A buyer in one of these countries is charged the
  * EUR amount; everyone else is charged USD. @repo/legal holds no euro-area list, so it lives here.
- * Note it is narrower than @repo/plan-catalog's EU_COUNTRIES (EU + EEA), which drives the console's
- * own currency toggle.
+ * Note it is narrower than @repo/plan-catalog's EUR_BILLING_COUNTRIES (the EU, the EEA, Andorra,
+ * Monaco, San Marino and Vatican City), which decides the console's Stripe currency.
  */
 export const EUROZONE_COUNTRIES: readonly string[] = [
 	"AT",

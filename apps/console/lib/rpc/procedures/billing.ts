@@ -669,7 +669,7 @@ export interface SalesOpenView {
 	/**
 	 * The currency the organization is sold to and billed in, decided by the server
 	 * (`orgSaleCurrency`, lib/billing/sale-currency.ts): a live subscription's, else the declared
-	 * billing country's (EUR in the EU/EEA, USD elsewhere), else — before any country is declared —
+	 * billing country's (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere), else — before any country is declared —
 	 * the request's. The sheets price their plan in it until the payer declares a country, and until
 	 * the intent says what it was actually minted in. There is no toggle: the buyer does not choose.
 	 */

@@ -33,7 +33,7 @@ import { Cloud, Server, Star } from "lucide-react";
 import Link from "next/link";
 import { useRelativeTime } from "@/components/time/relative-time";
 
-const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
+const MONO_LABEL = "vx-label text-muted-foreground";
 
 /** Which operator + provisioning mode a runner has, as its catalogue key. */
 function operatorKey(runner: RunnerRow): "managed" | "deployed" | "registered" {

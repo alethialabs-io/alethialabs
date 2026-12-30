@@ -178,6 +178,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 						missing_permissions: cloudIdentities.missing_permissions,
 						created_at: cloudIdentities.created_at,
 						last_tested_at: cloudIdentities.last_tested_at,
+						last_passed_at: cloudIdentities.last_passed_at,
 						user_id: cloudIdentities.user_id,
 					})
 					.from(cloudIdentities)
@@ -343,6 +344,7 @@ async function readConnectorsFor(actor: Actor | null): Promise<ConnectorWithConn
 				scope: ci.scope,
 				createdAt: ci.created_at instanceof Date ? ci.created_at.toISOString() : undefined,
 				testedAt: ci.last_tested_at instanceof Date ? ci.last_tested_at.toISOString() : undefined,
+				passedAt: ci.last_passed_at instanceof Date ? ci.last_passed_at.toISOString() : undefined,
 			}));
 
 			// A `degraded` account authenticated fine — it just can't see everything we provision into.

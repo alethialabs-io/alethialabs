@@ -33,7 +33,7 @@ export const RAIL_CLASS = "rounded-lg border border-border bg-surface p-2 shadow
 
 /** A rail bucket's heading ("Built-in", "Custom"). */
 export const RAIL_HEADING_CLASS =
-	"px-2.5 py-2 font-mono text-ui-3xs uppercase tracking-[0.12em] text-text-tertiary";
+	"vx-label px-2.5 py-2 text-text-tertiary";
 
 /** A rail row's box. The active/hover background is the row's own. */
 export const RAIL_ROW_CLASS =

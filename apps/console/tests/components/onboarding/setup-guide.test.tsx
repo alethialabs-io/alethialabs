@@ -59,6 +59,8 @@ const FRESH: GettingStartedState = {
 	canInvite: true,
 	memberCount: 1,
 	pendingInvites: 0,
+	pendingInviteEmail: null,
+	viewer: { orgName: "Acme", role: "Owner", may: { connectCloud: true, connectGit: true, invite: true } },
 };
 
 /** FRESH with a verified AWS account and the boutique project. */
@@ -234,6 +236,59 @@ describe("getSetupSteps — the seven steps", () => {
 		const steps = getSetupSteps({ ...FRESH, git: "pending", pendingInvites: 1 });
 		expect(step(steps, "git")).toMatchObject({ done: false, phase: "running", description: "Waiting for a GitHub owner to approve the installation." });
 		expect(step(steps, "invite")).toMatchObject({ done: false, phase: "running" });
+	});
+
+	it("a pending invitation names the address it waits on, and says when there are others (D5)", () => {
+		const one = getSetupSteps({ ...FRESH, pendingInvites: 1, pendingInviteEmail: "mei@acme.example" });
+		expect(step(one, "invite").description).toBe("Invitation sent to mei@acme.example.");
+		const two = getSetupSteps({ ...FRESH, pendingInvites: 2, pendingInviteEmail: "mei@acme.example" });
+		expect(step(two, "invite").description).toBe("Invitations sent to mei@acme.example and others.");
+		// The address is withheld from a viewer who may not invite; the step then says so generically.
+		const unnamed = getSetupSteps({ ...FRESH, pendingInvites: 1, pendingInviteEmail: null });
+		expect(step(unnamed, "invite").description).toBe("An invitation is waiting to be accepted.");
+	});
+
+	describe("a step the viewer's role cannot do says so in place of its button (Δ1)", () => {
+		const MEMBER: GettingStartedState = {
+			...WITH_PROJECT,
+			viewer: { orgName: "Acme Cloud", role: "Viewer", may: { connectCloud: false, connectGit: false, invite: false } },
+		};
+
+		it("blocks connect a repository and invite, in the consent screen's words", () => {
+			const steps = getSetupSteps(MEMBER);
+			expect(step(steps, "git")).toMatchObject({
+				roleCannot: true,
+				description: "Your role in Acme Cloud (Viewer) can't connect repositories. An owner or admin can.",
+			});
+			expect(step(steps, "invite")).toMatchObject({
+				roleCannot: true,
+				description: "Your role in Acme Cloud (Viewer) can't invite people. An owner or admin can.",
+			});
+		});
+
+		it("blocks connecting a cloud only while there is none to look at", () => {
+			const none = step(getSetupSteps({ ...MEMBER, cloud: "none", cloudAccount: null, hasCloud: false }), "cloud");
+			expect(none).toMatchObject({
+				roleCannot: true,
+				description: "Your role in Acme Cloud (Viewer) can't connect cloud accounts. An owner or admin can.",
+			});
+			// A check someone else started is something this viewer can watch, so it is not blocked.
+			const checking = step(
+				getSetupSteps({ ...MEMBER, cloud: "verifying", cloudAccount: { provider: "aws", accountId: null }, hasCloud: false }),
+				"cloud",
+			);
+			expect(checking.roleCannot).toBe(false);
+		});
+
+		it("still counts a blocked step: whether it is done is an org fact", () => {
+			const steps = getSetupSteps(MEMBER);
+			expect(steps).toHaveLength(7);
+			expect(currentStep(steps)?.key).toBe("preview");
+		});
+
+		it("blocks nothing for an owner", () => {
+			expect(getSetupSteps(WITH_PROJECT).filter((s) => s.roleCannot)).toEqual([]);
+		});
 	});
 
 	it("names no cloud in its fixed copy: which clouds are offered is the server's answer", () => {

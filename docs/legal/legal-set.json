@@ -9,11 +9,11 @@
 			"source": "packages/legal/src/pages/terms.tsx",
 			"status": "current",
 			"sealed": true,
-			"version": "2026-12-07",
-			"displayedDate": "2026-12-07",
-			"contentHash": "308437172ec938b5b5b61646c13ca07ba33b847cdac30fbdbea5463517cb2dcf",
+			"version": "2026-12-30",
+			"displayedDate": "2026-12-30",
+			"contentHash": "5aeaeda2cd72db1925a9131c9bc0a5506251e80ca900064c78cc33e841f9ebbb",
 			"betaTerms": {
-				"version": "2026-12-07",
+				"version": "2026-12-30",
 				"beta": [
 					"Alethia is in public beta until we announce that it is generally available.",
 					"Alethia е в публична бета версия, докато не обявим, че е общодостъпна."
@@ -1038,7 +1038,7 @@
 			"document": "terms-acceptance",
 			"kind": "consent",
 			"status": "tied",
-			"quote": "> I have read and accept the Terms of Service (version 2026-12-07).",
+			"quote": "> I have read and accept the Terms of Service (version 2026-12-30).",
 			"evidence": [
 				{
 					"path": "packages/legal/src/documents.ts",
@@ -1057,8 +1057,8 @@
 				},
 				{
 					"path": "packages/legal/src/documents.ts",
-					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-12-07\",",
-					"shows": "The Terms of Service are sealed at version 2026-12-07, the version the example prints."
+					"pattern": "id: \"terms\",\\s*title: \"Terms of Service\",(?:\\s*//[^\\n]*)*\\s*version: \"2026-12-30\",",
+					"shows": "The Terms of Service are sealed at version 2026-12-30, the version the example prints."
 				}
 			],
 			"owner": "LEG-L5",
@@ -1363,11 +1363,11 @@
 			"document": "terms",
 			"kind": "commerce",
 			"status": "outside-repo",
-			"quote": "If we change the price of your plan, we tell you at least 30 days before the new price applies to a renewal",
+			"quote": "we email a notice to your organization’s owners, its billing admins, and its billing email address at least 30 days before the change applies to you.",
 			"evidence": [],
-			"requires": "A procedure: nothing in the repository sends a price-change notice. The founder confirmed the 30-day commitment on 2026-12-01 (explainer item 19); settled by a notice sent at least 30 days before any price change.",
+			"requires": "A procedure: nothing in the repository sends a price-change or benefit-change notice yet. The founder confirmed the 30-day commitment on 2026-12-01 (explainer item 19) and extended it to a removed or reduced included benefit on 2026-12-29 (Terms 2026-12-30); settled by a notice emailed to the owners, billing admins and billing email at least 30 days before the renewal from which the change applies.",
 			"owner": "LEG-L2",
-			"verifiedOn": "2026-12-01"
+			"verifiedOn": "2026-12-30"
 		},
 		{
 			"id": "consumer-rights.alethia-seller",
@@ -2566,11 +2566,33 @@
 			"document": "terms",
 			"kind": "commerce",
 			"status": "outside-repo",
-			"quote": "Ако променим цената на плана Ви, Ви уведомяваме най-малко 30 дни преди новата цена да се приложи за подновяване",
+			"quote": "изпращаме уведомление по имейл до собствениците на организацията Ви, до нейните администратори по плащанията и до имейл адреса ѝ за плащания най-малко 30 дни преди промяната да се приложи за Вас.",
 			"evidence": [],
-			"requires": "A procedure: nothing in the repository sends a price-change notice. The founder confirmed the 30-day commitment on 2026-12-01 (explainer item 19); settled by a notice sent at least 30 days before any price change.",
+			"requires": "A procedure: nothing in the repository sends a price-change or benefit-change notice yet. The founder confirmed the 30-day commitment on 2026-12-01 (explainer item 19) and extended it to a removed or reduced included benefit on 2026-12-29 (Terms 2026-12-30); settled by a notice emailed to the owners, billing admins and billing email at least 30 days before the renewal from which the change applies.",
 			"owner": "LEG-L2",
-			"verifiedOn": "2026-12-01"
+			"verifiedOn": "2026-12-30"
+		},
+		{
+			"id": "terms.feature-switch-off",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "outside-repo",
+			"quote": "When we do, we record the reason, and we email your organization’s owners what we switched off and why",
+			"evidence": [],
+			"requires": "A procedure and, later, the entitlements ledger: nothing in the repository yet switches off a single paid feature for one organization, records a reason for it, or emails the owners. Until it does, staff must not switch off a paid feature by hand without writing the reason down and emailing the owners. Founder ruling 2026-12-29 (abuse or security incident only, recorded reason, email to the owners); Terms 2026-12-30.",
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-30"
+		},
+		{
+			"id": "terms.bg.feature-switch-off",
+			"document": "terms",
+			"kind": "commerce",
+			"status": "outside-repo",
+			"quote": "Когато го направим, записваме причината и изпращаме имейл до собствениците на организацията Ви какво сме изключили и защо",
+			"evidence": [],
+			"requires": "A procedure and, later, the entitlements ledger: nothing in the repository yet switches off a single paid feature for one organization, records a reason for it, or emails the owners. Until it does, staff must not switch off a paid feature by hand without writing the reason down and emailing the owners. Founder ruling 2026-12-29 (abuse or security incident only, recorded reason, email to the owners); Terms 2026-12-30.",
+			"owner": "LEG-L2",
+			"verifiedOn": "2026-12-30"
 		},
 		{
 			"id": "consumer-rights.immediate-start-required",

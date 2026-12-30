@@ -127,9 +127,19 @@
 		"done": " (done)",
 		"ring": "{done} of {total} steps done",
 		"allDoneTitle": "{org} is set up.",
-		"allDoneBody": "The guide steps aside now.",
+		"allDoneBody": "The guide steps aside now. Find it again in the command palette, “Setup guide”.",
 		"announceDone": "{step}, done.",
 		"inProgress": "In progress",
-		"failed": "Failed"
+		"failed": "Failed",
+		"cloudCant": "Your role in {org} ({role}) can't connect cloud accounts. An owner or admin can.",
+		"gitCant": "Your role in {org} ({role}) can't connect repositories. An owner or admin can.",
+		"inviteCant": "Your role in {org} ({role}) can't invite people. An owner or admin can.",
+		"noRole": "none",
+		"inviteDescSentTo": "{others, select, more {Invitations sent to {email} and others.} other {Invitation sent to {email}.}}",
+		"copyCommand": "Copy command",
+		"loadFailed": "Couldn't load the setup guide.",
+		"retry": "Try again",
+		"pillFailedLabel": "Setup guide, couldn't load",
+		"allDoneBodyShortcut": "The guide steps aside now. Find it again under {shortcut}, “Setup guide”."
 	}
 }

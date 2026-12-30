@@ -108,9 +108,11 @@ test.describe("Navigation shell — unknown routes (404)", () => {
 		await expect(owner.page.getByRole("heading", { name: "Nothing here.", exact: true })).toBeVisible();
 		await expect(owner.page.getByRole("link", { name: /go home/i })).toBeVisible();
 		// AND NOT the root app/not-found.tsx, which is what actually rendered before #3891. Its
-		// reason line is its own and it is the only 404 in the console carrying a "Sign in"
-		// action — so a positive assertion on the org copy alone passes on the wrong page the
-		// moment somebody rewords a line. Both halves are asserted for that reason.
+		// reason line is its own — so a positive assertion on the org copy alone passes on the
+		// wrong page the moment somebody rewords a line. Both halves are asserted for that reason.
+		// The root 404 offers "Sign in" only to a signed-out visitor (first-run design 2026-12-29),
+		// so for this signed-in owner the reason line is what tells the two apart; the absent Sign
+		// in link still holds on both and is kept as the no-"you were signed out" check.
 		await expect(owner.page.getByText(ROOT_REASON, { exact: true })).toHaveCount(0);
 		await expect(owner.page.getByRole("link", { name: /sign in/i })).toHaveCount(0);
 		await expect(owner.page).not.toHaveURL(/\/login/);

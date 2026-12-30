@@ -32,7 +32,7 @@ export interface PoolCardActions {
 	onDelete?: () => unknown;
 }
 
-const MONO_LABEL = "font-mono text-ui-3xs uppercase tracking-[0.12em] text-muted-foreground";
+const MONO_LABEL = "vx-label text-muted-foreground";
 
 /** One capacity slot: filled (online), hatched (online+busy), or dashed (missing vs target). */
 function CapacitySegment({ kind }: { kind: "on" | "busy" | "miss" }) {
@@ -196,7 +196,7 @@ export function PoolCard({ pool, economics, canManage, onEdit, onToggle, onDelet
 						<span className="font-mono text-ui-xs text-muted-foreground tabular-nums">{pool.rolloutPct}%</span>
 					</div>
 					{pool.fullyRolled || !pool.targetVersion ? (
-						<div className="font-mono text-ui-2xs uppercase tracking-[0.06em] text-muted-foreground">
+						<div className="vx-label text-muted-foreground">
 							{liveTotal > 0 && pool.targetVersion
 								? t("allOn", { count: liveTotal, version: pool.targetVersion })
 								: t("noTarget")}

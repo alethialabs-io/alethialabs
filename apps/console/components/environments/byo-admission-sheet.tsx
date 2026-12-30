@@ -189,7 +189,7 @@ export function ByoAdmissionSheet({
 						<div>
 							{/* The sheet's accessible name: "BYO admission <environment>". */}
 							<SheetTitle className="flex flex-col gap-1.5 font-normal">
-								<span className="font-mono text-ui-2xs uppercase tracking-[0.16em] text-text-tertiary">
+								<span className="vx-label text-text-tertiary">
 									{t("title")}
 								</span>
 								<span className="font-mono text-ui-xl text-text-primary">{envName}</span>

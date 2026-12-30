@@ -223,7 +223,7 @@ export function PromoteDialog({
 						) : (
 							<div>
 								<div className="mb-2 flex items-baseline justify-between">
-									<span className="font-mono text-ui-2xs uppercase tracking-[0.14em] text-text-tertiary">
+									<span className="vx-label text-text-tertiary">
 										{t("planPreview")}
 									</span>
 									<span className="font-mono text-ui-xs text-text-secondary">
@@ -238,7 +238,7 @@ export function PromoteDialog({
 											<li key={`${c.component_type}-${c.key}-${i}`} className="flex items-start gap-2.5 p-2.5">
 												<Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 												<div className="min-w-0 text-xs">
-													<span className="font-mono text-ui-2xs uppercase tracking-wide text-muted-foreground">
+													<span className="vx-label text-muted-foreground">
 														{tOp(c.op)}
 													</span>{" "}
 													<span className="text-foreground">{c.component_type}</span>{" "}

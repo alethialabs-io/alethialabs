@@ -464,6 +464,18 @@ export const LIST_ITEM_SCHEMAS = {
 		token_health: nullableString,
 		/** connected, degraded, testing, failed, expired or unverified; null when nothing is connected. */
 		health: nullableString,
+		/** A cloud connector's accounts; empty for every other kind. */
+		accounts: z.array(
+			z.strictObject({
+				id: z.string(),
+				name: z.string(),
+				status: z.string(),
+				checked_at: nullableString.describe("When the account was last verified, passed or failed (ISO 8601)."),
+				last_passed_at: nullableString.describe(
+					"When a verification of the account last passed (ISO 8601); null when none is on record.",
+				),
+			}),
+		),
 	}),
 	cloud_identity: z.strictObject({
 		id: z.string(),

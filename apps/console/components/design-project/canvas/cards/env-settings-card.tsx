@@ -373,7 +373,7 @@ function EnvironmentStatusView() {
 					<SectionHeading level={3} title="Running now" />
 					<div className="flex items-center gap-2 border border-border bg-surface-sunken px-2.5 py-1.5">
 						<StatusBadge status="running" tier="live" className="shrink-0" />
-						<span className="font-mono text-ui-2xs uppercase tracking-wide">
+						<span className="vx-label">
 							{JOB_LABEL[env.activeJob.type] ?? env.activeJob.type}
 						</span>
 					</div>

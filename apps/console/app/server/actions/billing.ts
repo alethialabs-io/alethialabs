@@ -182,6 +182,7 @@ import {
 import { slugifyOrEmpty } from "@/lib/utils/slugify";
 import { displayName } from "@/lib/user-display";
 import { isOrgPlanSubscription, mapStatus, planFromSubscription, syncSubscriptionToBilling } from "@/lib/billing/sync";
+import { priceLineOf } from "@/lib/billing/price-line";
 import { computeUsage, type UsageSummary } from "@/lib/billing/usage";
 import {
 	queryJobMinutesByOrg,
@@ -395,6 +396,18 @@ function configuredMeterPriceIds(): Set<string> {
 		if (id) ids.add(id);
 	}
 	return ids;
+}
+
+/**
+ * Whether a subscription item's Price is the metered runner-minutes line. Read off the Price itself
+ * first — its `alethia_line` tag, then its `usage_type` — so an item on an EARLIER meter Price, one
+ * `stripe:setup` has since replaced, is still the meter; the env ids of the Prices on sale today
+ * (`configuredMeterPriceIds`) are the last resort for an untagged Price.
+ */
+function isMeterPrice(price: Stripe.Price, configured: Set<string>): boolean {
+	const line = priceLineOf(price);
+	if (line) return line === "runner_minutes";
+	return price.recurring?.usage_type === "metered" || configured.has(price.id);
 }
 
 /**
@@ -1426,7 +1439,7 @@ async function startCheckoutSession(
 	// Stripe Tax (lib/billing/stripe-tax.ts): automatic tax, a required billing address, and the tax-ID
 	// field for a buyer declared outside the EU only (an EU VAT number comes from the declaration).
 	const tax = checkoutTaxParams(order.billingCountry);
-	// The currency is decided from the DECLARED billing country (EUR in the EU/EEA, USD elsewhere —
+	// The currency is decided from the DECLARED billing country (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere —
 	// lib/billing/sale-currency.ts), always passed explicitly so Stripe's own IP lookup cannot pick a
 	// different one. When that differs from what the pricing page showed, Checkout says so beside the
 	// pay button (`currencyChangeNote`).
@@ -1674,7 +1687,7 @@ async function startOrgSubscription(
 	const quantity =
 		plan === "pro" ? Math.max(1, await countBillableSeats(actor.orgId)) : 1;
 	// Resolve the billing currency BEFORE creating the subscription (Stripe locks it), from the declared
-	// billing country: EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts). The buyer does
+	// billing country: EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere (lib/billing/sale-currency.ts). The buyer does
 	// not choose. The Price must carry this currency's option (scripts/stripe-setup.ts).
 	const currency = await orgSaleCurrency(await getOrgBilling(actor.orgId), order.billingCountry);
 	// THE MINT DEADLINE (§4.4 rule 2), as the create-a-team mint has it: the renewal right before the mint
@@ -2052,7 +2065,7 @@ async function startOrgTrial(
 	// The declared payer (the gate already required it) decides the currency pin and the tax location.
 	const declared = await getOrgBilling(actor.orgId);
 	// Decide the currency now so the trial's eventual paid invoice bills correctly (Stripe locks it
-	// at creation): from the declared billing country, EUR in the EU/EEA, USD elsewhere
+	// at creation): from the declared billing country, EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere
 	// (lib/billing/sale-currency.ts).
 	const currency = await orgSaleCurrency(declared, declared?.billingCountry);
 	// Automatic tax on the trial, so the invoice it converts into is taxed (stripe-tax.ts
@@ -2278,7 +2291,7 @@ export async function createNewOrgSubscriptionIntent(
 	requireHostedBilling();
 	// Stripe-direct card checkout is off until the NRA e-shop registration exists (direct-card.ts).
 	assertDirectCardCheckoutEnabled();
-	// The currency the sale will be charged in, from the declared billing country (EUR in the EU/EEA, USD
+	// The currency the sale will be charged in, from the declared billing country (EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD
 	// elsewhere — lib/billing/sale-currency.ts); the mint (`startNewOrgSubscription`) decides the same way.
 	const newOrgCurrency = await newOrgSaleCurrency(opts.payer?.billingCountry);
 	// The org does not exist yet, so the context is assembled from what the caller declared. Note
@@ -3012,7 +3025,7 @@ async function startNewOrgSubscription(
 
 	const taxParam = subscriptionTaxParams();
 	// The billing currency, decided before the sub is created (Stripe locks it): from the declared
-	// billing country, EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts). No org exists
+	// billing country, EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere (lib/billing/sale-currency.ts). No org exists
 	// yet, so there is no subscription of its own to keep the currency of.
 	const currency = await newOrgSaleCurrency(opts.payer?.billingCountry);
 	// THE MINT DEADLINE (§4.4 rule 2): the renewal right before the mint must leave the lease more than
@@ -4015,7 +4028,7 @@ async function openCreditPackIntent(packId: string, opts?: CreditPackIntentOpts)
 	// The pack is invoiced in the organization's billing currency: its live subscription's (a pack needs
 	// a paid AI plan, and we keep one-off charges in the subscription's currency so the organization's
 	// billing stays in one; Stripe itself would invoice another), else the declared billing country's —
-	// EUR in the EU/EEA, USD elsewhere (lib/billing/sale-currency.ts). An unreadable lock refuses.
+	// EUR in the EU, the EEA, Andorra, Monaco, San Marino and Vatican City, USD elsewhere (lib/billing/sale-currency.ts). An unreadable lock refuses.
 	const packRow = await getOrgBilling(actor.orgId);
 	const currency = await orgSaleCurrency(packRow, packRow?.billingCountry);
 	const amountMinor = packAmountMinor(pack, currency);
@@ -4334,15 +4347,18 @@ export async function changeSubscriptionPlan(
 	let flatItemId: string | undefined;
 	let meterItemId: string | undefined;
 	for (const it of sub.items.data) {
-		if (meterIds.has(it.price.id)) meterItemId = it.id;
-		else flatItemId = it.id;
+		if (!isMeterPrice(it.price, meterIds)) flatItemId = it.id;
+		// Two meter lines is not a shape the platform creates; swapping one would leave the other billing on
+		// its old price, so the change is refused rather than half made.
+		else if (meterItemId) throw new Error("Subscription has more than one runner-minutes line item.");
+		else meterItemId = it.id;
 	}
 	if (!flatItemId) throw new Error("Subscription has no plan line item.");
 	const trialing = sub.status === "trialing";
 	if (trialing) {
 		// The plan the subscription grants now, resolved as the webhook resolves it (metadata.plan, then
 		// the price map) so a custom-priced Enterprise line still reads as Enterprise.
-		const granted = planFromSubscription(sub, sub.items.data.find((it) => it.id === flatItemId)?.price.id);
+		const granted = planFromSubscription(sub, sub.items.data.find((it) => it.id === flatItemId)?.price);
 		const currentPlan = granted === "pro" || granted === "enterprise" ? granted : null;
 		if (isStripePlanUpgrade(currentPlan, plan)) {
 			throw new ActionRefusal(
