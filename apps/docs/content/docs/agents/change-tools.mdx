@@ -17,10 +17,16 @@ A problem you can fix comes back in `errors`, not as a tool error.
 
 | Tool | Scope | Arguments | Returns |
 | --- | --- | --- | --- |
-| `create_project` | `design` | `name`, `design`, `idempotency_key` | `status` (`created` or `invalid`), the `project_id` and its `revision`. |
+| `create_project` | `design` | `name`, `idempotency_key`, and either `design` or the shorthand: `region`, optional `cloud_account`, and `template` or `from_scans` | `status` (`created` or `invalid`), the `project_id`, its `revision`, `slug`, `url` and `environment_ids`, and the `proposal_id` attached from `from_scans`. |
 | `create_environment` | `design` | `project_id`, `name`, and optional `stage`, `region`, `placement_mode`, `fabric`, `namespace`, `lifecycle`, as [`alethia project env add`](/reference/cli/project#alethia-project-env) takes them | `status` (`created`, `exists` or `invalid`) and the `environment`. A name the project already has answers `exists`. |
 | `apply_design_patch` | `design` | `project_id`, `environment_id` (optional), `base_revision`, `patch`, `idempotency_key` | `status` (`applied`, `invalid`, `conflict` or `pull_request_opened`) and the new `revision`. |
 | `open_change_pull_request` | `design` | `project_id` | Opens a pull request from staged changes ([git mode](/reference/cli/changes)). |
+
+The shorthand makes the project the console's Create project page makes for the same choices:
+one environment, `production`, in `region`. With `template`, the cluster is shaped for the cloud of
+`cloud_account`, which a template needs. With `from_scans`, the project starts empty and the
+finished scans' proposal is attached, to review on Architecture. With neither, the project is blank.
+Send `design` or the shorthand, not both.
 
 `patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), all or none. Pass the
 design's `revision` as `base_revision`. If the design changed since, the tool answers `conflict`:

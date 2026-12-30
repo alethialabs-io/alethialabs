@@ -27,8 +27,13 @@ import {
 	findKeyedDesignWrite,
 	findKeyedProjectCreate,
 	findProjectByName,
+	readCreatedProject,
 	readEnvironmentDesignRevision,
 } from "./design-store";
+import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
+import { isCloudOffered } from "@/lib/cloud-providers/availability";
+import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
+import { attachScanProposal, proposeFromScans } from "@/lib/proposals/server";
 import { McpToolRefusal } from "./served";
 
 /** The default design dependencies. */
@@ -88,6 +93,23 @@ export const defaultDesignDeps: DesignDeps = {
 		if (created.code) throw new McpToolRefusal("forbidden", created.error);
 		return { ok: false, error: created.error };
 	},
+	cloudAccountProvider: async (identityId) => {
+		// The accounts the caller may use, as the create page lists them: verified, on an offered cloud.
+		const identity = (await getVerifiedCloudIdentities()).find((i) => i.id === identityId);
+		if (!identity || !isCloudOffered(identity.provider) || !isCloudProviderSlug(identity.provider)) return null;
+		return identity.provider;
+	},
+	scansProposal: async (jobIds) => {
+		const view = await proposeFromScans(jobIds);
+		if (view === null) return null;
+		if (view.state === "ready") return { state: "ready", proposalId: view.proposal_id };
+		return { state: view.state };
+	},
+	attachScans: async ({ projectId, jobIds, identityId, region }) => {
+		const attached = await attachScanProposal({ project_id: projectId, scan_job_ids: [...jobIds], identity_id: identityId, region });
+		return attached.ok ? attached.proposal_id : null;
+	},
+	createdProject: (actor, projectId) => readCreatedProject(actor, projectId),
 	createEnvironment: async (actor, projectId, input) => {
 		// The CLI route's resolver and verb: the project in the caller's organization, by id or name,
 		// with `edit` held to the token's ceiling. A refusal reads as an absence.

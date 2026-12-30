@@ -24,6 +24,9 @@
 import "server-only";
 import { z } from "zod";
 import type { Actor } from "@/lib/authz/types";
+import type { CloudProviderSlug } from "@/lib/cloud-providers";
+import { buildCreate } from "@/components/create-project/build-create";
+import { projectHref } from "@/lib/routing";
 import type { AddEnvironmentInput, AddEnvironmentOutcome, EnvironmentWire } from "@/lib/environments/add-environment";
 import type { ChangeOrigin, OpenedVia } from "@/lib/git/change-pr/change-pr";
 import type { ChangePullRequestRequest } from "@/lib/git/change-pr/request";
@@ -94,6 +97,19 @@ export interface DesignDeps {
 		keyHash: string;
 		requestHash: string;
 	}): Promise<DesignWriteResult<{ projectId: string }> | { ok: false; error: string; keyReused: true }>;
+	/** The cloud of the caller's usable cloud account `identityId`, or null when there is none. */
+	cloudAccountProvider(identityId: string): Promise<CloudProviderSlug | null>;
+	/**
+	 * Where the proposal of scans `jobIds` stands: its id once every scan has finished, `scanning`
+	 * while one runs, `failed` when it could not be made, or null when a scan is not one the caller can read.
+	 */
+	scansProposal(
+		jobIds: readonly string[],
+	): Promise<{ state: "ready"; proposalId: string } | { state: "scanning" } | { state: "failed" } | null>;
+	/** Attaches the proposal of scans `jobIds` to project `projectId`, placed on the account; its id, or null. */
+	attachScans(input: { projectId: string; jobIds: readonly string[]; identityId: string | null; region: string }): Promise<string | null>;
+	/** A created project's address, its organization's, and its environments, for the answer. */
+	createdProject(actor: Actor, projectId: string): Promise<{ slug: string | null; orgSlug: string | null; environmentIds: string[] }>;
 	/**
 	 * Opens, or brings up to date, the change pull request of git-managed project `projectId` from its
 	 * staged rows, through the board's writer; authorizes the caller for `edit` on the project, else throws.
@@ -170,6 +186,106 @@ const REFUSAL_PATH = {
 	name_taken: "/name",
 } as const;
 
+/** `create_project`'s arguments, as the handler reads them. */
+type CreateProjectArgs = z.output<(typeof EXTERNAL_TOOLS)["create_project"]["inputSchema"]>;
+
+/** What a create request comes to: the design to create, what its key is bound to, and the scans to attach. */
+type CreateRequest =
+	| {
+			ok: true;
+			design: Record<string, unknown>;
+			hashed: unknown;
+			attach: { jobIds: readonly string[]; identityId: string | null; region: string } | null;
+	  }
+	| { ok: false; problem: DesignProblem };
+
+/** One problem with a shorthand argument, at `path`. */
+function argumentProblem(path: string, code: string, message: string, fix: string): { ok: false; problem: DesignProblem } {
+	return { ok: false, problem: { path, code, message, fix } };
+}
+
+/**
+ * The design a `create_project` call creates. A `design` is taken as sent, and its key is bound to the
+ * name and the design, as it always was. The shorthand builds the design the Create project page
+ * builds for the same choices (`buildCreate`): a template on the account's cloud, an empty project
+ * with the scans' proposal to attach, or an empty project. Its key is bound to the arguments.
+ */
+async function createRequest(input: CreateProjectArgs, deps: DesignDeps): Promise<CreateRequest> {
+	const { design, cloud_account: account, region, template, from_scans: scans } = input;
+	const shorthand = account !== undefined || region !== undefined || template !== undefined || scans !== undefined;
+	if (design !== undefined) {
+		if (shorthand) {
+			return argumentProblem(
+				"/design",
+				"design_with_shorthand",
+				"Send a design or the shorthand (cloud_account, region, template, from_scans), not both.",
+				"Leave out design, or leave out the shorthand arguments.",
+			);
+		}
+		return { ok: true, design, hashed: { name: input.name.trim(), design }, attach: null };
+	}
+	if (template !== undefined && scans !== undefined) {
+		return argumentProblem("/template", "template_with_scans", "Start from a template or from scans, not both.", "Leave out template or from_scans.");
+	}
+	if (region === undefined) {
+		return argumentProblem("/region", "region_required", "Name the region of the project's environment.", "Pass region, for example eu-central-1.");
+	}
+	let provider: CloudProviderSlug = "aws";
+	if (account !== undefined) {
+		const cloud = await deps.cloudAccountProvider(account);
+		if (cloud === null) {
+			return argumentProblem(
+				"/cloud_account",
+				"cloud_account_unusable",
+				"No usable cloud account with that id is visible to this connection.",
+				'Pick one from list_resources({kind: "cloud_identity"}).',
+			);
+		}
+		provider = cloud;
+	} else if (template !== undefined) {
+		return argumentProblem(
+			"/cloud_account",
+			"cloud_account_required",
+			"A template needs a cloud account: its cluster is shaped for that account's cloud.",
+			'Pass cloud_account, from list_resources({kind: "cloud_identity"}).',
+		);
+	}
+	if (scans !== undefined) {
+		const proposal = await deps.scansProposal(scans);
+		if (proposal === null) {
+			return argumentProblem("/from_scans", "scan_not_found", "A scan in from_scans is not one this connection can read.", "Pass the job ids scan_repo returned.");
+		}
+		if (proposal.state === "scanning") {
+			return argumentProblem("/from_scans", "scan_running", "A scan in from_scans is still running.", "Call wait_for_job for each scan, then create again.");
+		}
+		if (proposal.state === "failed") {
+			return argumentProblem(
+				"/from_scans",
+				"scan_failed",
+				"The scans in from_scans could not be turned into a proposal.",
+				"Scan the repositories again with scan_repo, or create without from_scans.",
+			);
+		}
+	}
+	const plan = buildCreate({
+		source: template ?? (scans !== undefined ? "import" : "blank"),
+		name: input.name,
+		provider,
+		identityId: account ?? "",
+		region,
+		repos: (scans ?? []).map((scanJobId) => ({ repoUrl: "", ref: "", scanJobId })),
+		attemptId: "",
+	});
+	return {
+		ok: true,
+		design: { ...plan.input },
+		hashed: { name: input.name.trim(), cloud_account: account ?? null, region, template: template ?? null, from_scans: scans ?? null },
+		attach: plan.attach
+			? { jobIds: plan.attach.scanJobIds, identityId: plan.attach.identityId, region: plan.attach.region }
+			: null,
+	};
+}
+
 /** The design tool handlers, over `deps`. */
 export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, HandledTool> {
 	return {
@@ -220,22 +336,43 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 				status: "invalid" as const,
 				project_id: null,
 				revision: null,
+				slug: null,
+				url: null,
+				environment_ids: [],
+				proposal_id: null,
 				errors,
 			});
+			const request = await createRequest(input, deps);
+			if (!request.ok) return invalid([request.problem]);
+			/** The answer for a project this request made (now, or the first time its key was sent). */
+			const created = async (projectId: string, revision: number) => {
+				const proposalId = request.attach
+					? await deps.attachScans({ projectId, ...request.attach })
+					: null;
+				const made = await deps.createdProject(ctx.actor, projectId);
+				return {
+					status: "created" as const,
+					project_id: projectId,
+					revision,
+					slug: made.slug,
+					url: made.slug && made.orgSlug ? new URL(projectHref(made.orgSlug, made.slug), ctx.appOrigin).toString() : null,
+					environment_ids: made.environmentIds,
+					proposal_id: proposalId,
+					errors: [],
+				};
+			};
 			// A key is bound to the WHOLE request it was first sent with, not to the name: a repeat of the
 			// same request is answered with what it made, and the same key with any other request is
 			// refused, never treated as new. A row from before request hashes were recorded is matched
 			// on its name, which is all it recorded.
-			const requestHash = deps.requestHash({ name: input.name.trim(), design: input.design });
+			const requestHash = deps.requestHash(request.hashed);
 			const keyed = await deps.findKeyedCreate(ctx.actor, keyHash);
 			if (keyed !== null) {
 				const sameRequest =
 					keyed.requestHash === null
 						? keyed.projectName.toLowerCase() === input.name.trim().toLowerCase()
 						: keyed.requestHash === requestHash;
-				if (sameRequest) {
-					return { status: "created" as const, project_id: keyed.projectId, revision: keyed.revision, errors: [] };
-				}
+				if (sameRequest) return created(keyed.projectId, keyed.revision);
 				return invalid([keyReused]);
 			}
 			const existing = await deps.findProjectByName(ctx.actor, input.name);
@@ -250,15 +387,14 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 				]);
 			}
 			// The name argument is the project's name; the design's own, if any, is replaced by it.
-			const project = isRecord(input.design.project) ? input.design.project : {};
-			const validated = validateDesign({ ...input.design, project: { ...project, project_name: input.name } });
+			const project = isRecord(request.design.project) ? request.design.project : {};
+			const validated = validateDesign({ ...request.design, project: { ...project, project_name: input.name } });
 			if (!validated.ok) return invalid(validated.errors);
-			const created = await deps.createProject({ design: validated.design, keyHash, requestHash });
-			if (!created.ok && "keyReused" in created) return invalid([keyReused]);
-			if (!created.ok) return invalid([writeRefusal("", created.error)]);
-			const { projectId } = created.value;
-			const revision = (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? 0;
-			return { status: "created" as const, project_id: projectId, revision, errors: [] };
+			const made = await deps.createProject({ design: validated.design, keyHash, requestHash });
+			if (!made.ok && "keyReused" in made) return invalid([keyReused]);
+			if (!made.ok) return invalid([writeRefusal("", made.error)]);
+			const { projectId } = made.value;
+			return created(projectId, (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? 0);
 		}),
 
 		create_environment: served(EXTERNAL_TOOLS.create_environment, async (input, ctx) => {

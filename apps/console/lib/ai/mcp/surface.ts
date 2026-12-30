@@ -122,6 +122,9 @@ const jsonObject = z.record(z.string(), z.json());
 /** A string that may be absent in the underlying row. */
 const nullableString = z.string().nullable();
 
+/** The templates `create_project` starts from: the Create project page's own (components/create-project/templates.ts). */
+export const CREATE_TEMPLATES = ["standard", "ai", "custom"] as const;
+
 /** The statuses a job moves through, as every tool that reports one answers it. */
 const JOB_STATUS_TEXT =
 	"QUEUED, CLAIMED, PROCESSING, then one of SUCCESS, FAILED or CANCELLED, after which it changes no more.";
@@ -1110,20 +1113,46 @@ export const EXTERNAL_TOOLS = {
 	create_project: {
 		title: "Create a project",
 		description:
-			"Create a project from a design. No cloud effect: nothing is provisioned until a plan is approved. An invalid design is returned as data.",
+			"Create a project, as the console's Create project page does: from a design document, or from the shorthand — a cloud account and region, with a template or the proposal of finished scans, or neither for a blank project. No cloud effect: nothing is provisioned until a plan is approved. A problem you can fix is returned in errors.",
 		kind: "write",
 		scope: "design",
 		group: "design",
 		annotations: RECORD_WRITE,
 		inputSchema: z.object({
 			name: z.string().min(1).max(100),
-			design: jsonObject,
+			design: jsonObject
+				.optional()
+				.describe("A whole design document, as validate_design checks it. Leave it out to use the shorthand below; never both."),
+			cloud_account: z
+				.string()
+				.min(1)
+				.optional()
+				.describe('The cloud account\'s id, as list_resources({kind: "cloud_identity"}) returns it. A template needs one; a blank project or one from scans may be created without it.'),
+			region: z
+				.string()
+				.min(1)
+				.optional()
+				.describe("The region of the project's one environment, production. Required with the shorthand."),
+			template: z
+				.enum(CREATE_TEMPLATES)
+				.optional()
+				.describe("Start from a template, shaped for the cloud account's cloud. Not with from_scans."),
+			from_scans: z
+				.array(z.string().min(1))
+				.min(1)
+				.max(10)
+				.optional()
+				.describe("Job ids of finished scans (scan_repo, then wait_for_job). Their one proposal is attached to the project, to review on Architecture."),
 			idempotency_key: idempotencyKey,
 		}),
 		outputSchema: z.object({
 			status: z.enum(["created", "invalid"]),
 			project_id: nullableString,
 			revision: z.number().int().nonnegative().nullable(),
+			slug: nullableString.describe("The project's address in its organization."),
+			url: nullableString.describe("The project's page in the console."),
+			environment_ids: z.array(z.string()).describe("The project's environments: production alone for the shorthand."),
+			proposal_id: nullableString.describe("The scans' proposal, attached for review; null without from_scans or when it could not be attached."),
 			errors: z.array(designError),
 		}),
 		replaces: [],
