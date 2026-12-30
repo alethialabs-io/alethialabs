@@ -89,14 +89,14 @@ vi.mock("@/components/create-project/use-create-project-reads", () => ({
 	}),
 	useLinkedGitProviders: () => ({ data: [] }),
 }));
-// The picker, as a button per repository: what the real selector hands back when one is picked.
-vi.mock("@/components/repository-selector", () => ({
-	RepositorySelector: ({ onRepositorySelect }: { onRepositorySelect: (repo: { url: string; default_branch: string }) => void }) => (
+// The picker, as a button per repository: what the real list hands back when Import is pressed.
+vi.mock("@/components/create-project/repo-picker", () => ({
+	RepoPicker: ({ onImport }: { onImport: (url: string, ref: string) => void }) => (
 		<div>
-			<button type="button" onClick={() => onRepositorySelect({ url: "https://github.com/acme/shop-api", default_branch: "main" })}>
+			<button type="button" onClick={() => onImport("https://github.com/acme/shop-api", "main")}>
 				Pick shop-api
 			</button>
-			<button type="button" onClick={() => onRepositorySelect({ url: "https://github.com/acme/shop-web", default_branch: "main" })}>
+			<button type="button" onClick={() => onImport("https://github.com/acme/shop-web", "main")}>
 				Pick shop-web
 			</button>
 		</div>

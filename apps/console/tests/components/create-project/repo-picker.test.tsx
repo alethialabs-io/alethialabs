@@ -99,8 +99,8 @@ describe("RepoPicker — scans left", () => {
 	it("says how many scans are left today on Hobby", async () => {
 		fetchRepositoriesByProvider.mockResolvedValue({ repositories: [repo("acme/checkout")], githubApp: INSTALLED });
 		renderPicker({ allowance: { left: 2, cap: 3 } });
-		expect(await screen.findByText("2 of 3 scans left today on Hobby")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Import acme/checkout" })).toBeEnabled();
+		expect(await screen.findByRole("button", { name: "Import acme/checkout" })).toBeEnabled();
+		expect(screen.getByText("2 of 3 scans left today on Hobby")).toBeInTheDocument();
 	});
 
 	it("refuses Import up front when none are left, and offers a template", async () => {
