@@ -268,8 +268,7 @@ function resolveImport(repoRoot, fromFile, spec) {
  *
  * ONE LEVEL, deliberately and statedly. A console page is overwhelmingly a server component whose
  * whole body is `return <SomethingClient … />`, so the container that owns the page width lives in
- * that one import — `~/alerts` is `<AlertsPage/>` and the 1200px is in `alerts-page.tsx`, `~/new`
- * is `<CreateProjectForm/>` and the `max-w-5xl` is in `create-project-form.tsx`. Reading the page
+ * that one import — `~/alerts` is `<AlertsPage/>` and the 1200px is in `alerts-page.tsx`. Reading the page
  * file alone would report 35 of 36 pages as "sets no width", which is not a measurement of
  * anything. Following the graph transitively would drag in the whole component tree and start
  * counting a dialog's `mx-auto max-w-md` as the page width. One level is where the signal is; a

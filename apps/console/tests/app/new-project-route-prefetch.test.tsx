@@ -27,8 +27,6 @@ vi.mock("@/lib/rpc/server", async () => {
 	return { serverOrpc: () => orpc };
 });
 vi.mock("@/lib/query/client", () => ({ getQueryClient: () => h.client }));
-vi.mock("@/app/server/actions/billing", () => ({ getCollaborationAccess: async () => ({ canInvite: true }) }));
-vi.mock("@/components/create-project/create-project-form", () => ({ CreateProjectForm: () => null }));
 vi.mock("@/components/create-project/create-project-screen", () => ({ CreateProjectScreen: () => null }));
 vi.mock("@/components/create-project/create-project-skeletons", () => ({ CreateProjectFormSkeleton: () => null }));
 vi.mock("@/components/create-project/create-project.wizard", () => ({

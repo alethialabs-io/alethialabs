@@ -474,10 +474,9 @@
 				"Projects — not-found + auth › project surfaces do not bounce an authenticated persona to /login": "passed"
 			},
 			"flows/projects.spec.ts": {
-				"Projects — the create front door (/~/new) › opens on the composer and both on-ramps, with none of the retired manual form": "passed",
-				"Projects — the create front door (/~/new) › an example prompt seeds the composer": "passed",
+				"Projects — the create front door (/~/new) › opens on the tiles, with none of the retired hero or manual form": "passed",
 				"Projects — the create front door (/~/new) › Import Git Repository offers GitHub, GitLab and Bitbucket linking": "passed",
-				"Projects — the create front door (/~/new) › the scratch tiles are named by their titles": "passed",
+				"Projects — the create front door (/~/new) › the tiles and template choices are named by their titles": "passed",
 				"Projects — the create front door (/~/new) › the front door has no serious a11y violations": "passed",
 				"Projects — start from scratch → Configure › the Blank starting point asks for no cloud": "passed",
 				"Projects — start from scratch → Configure › the project name field derives a live slug preview": "passed",

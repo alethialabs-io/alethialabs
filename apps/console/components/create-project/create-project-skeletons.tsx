@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The create screen's loading shape (RUBRIC B2: the skeleton is the final layout).
-//   · CreateProjectSkeleton     ↔ the whole route: the agent prompt, then the form
+//   · CreateProjectSkeleton     ↔ the whole route
 //   · CreateProjectFormSkeleton ↔ create-project-screen.tsx (the page's Suspense fallback)
-// Both are drawn from the screen's own parts — `FieldRow`, the starting-point grid and option box
-// (`source-options.ts`), the option copy — so the rows, the columns and the option heights cannot
+// Both are drawn from the screen's own parts — `FieldRow`, the tile grid and tile box
+// (`source-options.ts`), the tile copy — so the rows, the columns and the option heights cannot
 // drift from the screen. Text the viewer must not read yet is the real text, invisible inside its
 // bar, so a bar is as wide as the text and wraps where it wraps.
 //
@@ -18,8 +18,7 @@ import type { ReactNode } from "react";
 import { SkeletonRoot } from "@/components/skeleton/skeleton-root";
 import { Skeleton } from "@repo/ui/skeleton";
 
-import { EXAMPLE_PROMPTS, examplePromptLabel } from "./example-prompts";
-import { SOURCE_GRID_CLASS, SOURCE_OPTION_CLASS, sourceOptions } from "./source-options";
+import { SOURCE_GRID_CLASS, SOURCE_OPTION_CLASS, START_TILES } from "./source-options";
 
 /** The number of clouds the skeleton draws: the release's four. */
 const CLOUD_TILES = 4;
@@ -54,68 +53,26 @@ export function FieldRow({
 	);
 }
 
-/** The agent prompt above the form, at rest. */
-export function AgentPromptSkeleton() {
-	const tAgent = useTranslations("projects.create.agent");
-	return (
-		<section className="space-y-5">
-			<div className="flex items-center justify-between gap-4">
-				<Skeleton className="h-9 w-72 max-w-full sm:h-10" />
-				<Skeleton className="h-8 w-28 shrink-0 rounded-full" />
-			</div>
-			<div className="rounded-xl border border-border bg-card shadow-sm">
-				<div className="flex items-start gap-3 p-4 pb-2">
-					<Skeleton className="mt-0.5 size-7 shrink-0 rounded-md" />
-					{/* The empty prompt: ONE line of its rung under its 4px top pad, as the empty
-					    textarea is (it sizes to its content, and its placeholder is not content). */}
-					<div data-slot="prompt-skeleton" className="min-w-0 flex-1 pt-1 text-ui-lg">
-						<div className="flex h-[1lh] items-center">
-							<Skeleton className="h-4 w-full" />
-						</div>
-					</div>
-				</div>
-				<div className="flex items-center justify-between px-4 pb-3">
-					<Skeleton className="h-3 w-12" />
-					<Skeleton className="size-9 rounded-md" />
-				</div>
-			</div>
-			<div className="flex flex-wrap gap-2" aria-hidden="true">
-				{EXAMPLE_PROMPTS.map((ex) => (
-					<Skeleton key={ex} className="rounded-full border border-transparent px-3 py-1.5 text-left text-xs">
-						<span className="invisible">{examplePromptLabel(tAgent(`examples.${ex}`))}</span>
-					</Skeleton>
-				))}
-			</div>
-		</section>
-	);
-}
-
 /**
  * The form at rest on "Standard": the starting points in their own grid with their own copy, the
  * four cloud tiles and the account line, the region select, the name field with its slug line, and
  * the footer with a Create-sized placeholder.
  */
-export function CreateProjectFormSkeleton({
-	byoHelmEnabled,
-	byoIacEnabled,
-}: {
-	byoHelmEnabled: boolean;
-	byoIacEnabled: boolean;
-}) {
+export function CreateProjectFormSkeleton() {
 	const t = useTranslations("projects.create");
 	return (
 		<SkeletonRoot className="space-y-6" data-testid="create-project-form-skeleton">
 			<FieldRow label={t("fields.startFrom")}>
 				<div className={SOURCE_GRID_CLASS} aria-hidden="true">
-					{sourceOptions({ byoHelmEnabled, byoIacEnabled }).map((option) => (
+					{START_TILES.map((option) => (
 						<div key={option.value} data-slot="source-option-skeleton" className={SOURCE_OPTION_CLASS}>
 							<Skeleton className="mt-0.5 size-4 shrink-0" />
 							<div className="min-w-0">
 								<Skeleton className="block text-ui-sm">
-									<span className="invisible">{t(`sources.${option.value}.title`)}</span>
+									<span className="invisible">{t(`tiles.${option.value}.title`)}</span>
 								</Skeleton>
 								<Skeleton className="mt-0.5 block text-ui-xs">
-									<span className="invisible">{t(`sources.${option.value}.description`)}</span>
+									<span className="invisible">{t(`tiles.${option.value}.description`)}</span>
 								</Skeleton>
 							</div>
 						</div>
@@ -153,18 +110,11 @@ export function CreateProjectFormSkeleton({
 	);
 }
 
-/** The whole route at rest: the agent prompt, then the form. */
-export function CreateProjectSkeleton({
-	byoHelmEnabled,
-	byoIacEnabled,
-}: {
-	byoHelmEnabled: boolean;
-	byoIacEnabled: boolean;
-}) {
+/** The whole route at rest: the form. */
+export function CreateProjectSkeleton() {
 	return (
-		<SkeletonRoot className="space-y-9 pb-20">
-			<AgentPromptSkeleton />
-			<CreateProjectFormSkeleton byoHelmEnabled={byoHelmEnabled} byoIacEnabled={byoIacEnabled} />
+		<SkeletonRoot className="pb-20">
+			<CreateProjectFormSkeleton />
 		</SkeletonRoot>
 	);
 }

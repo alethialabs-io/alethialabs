@@ -56,11 +56,12 @@ import {
 import { RegionSelect } from "./region-select";
 import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
 import { SourceField } from "./source-field";
-import { sourceOptions } from "./source-options";
+import { defaultSource, templateChoices } from "./source-options";
 import {
 	type AccountPrice,
 	type RepoScan,
 	useAccountPrices,
+	useLinkedGitProviders,
 	useNameAvailability,
 	useRepoScans,
 	useScansProposal,
@@ -280,13 +281,19 @@ export function CreateProjectScreen({
 	const [connected, setConnected] = useState<ConnectedAccount | null>(null);
 	const accounts = withConnected(cloudAccounts(integrations, offered), connected, (cloud) => t("accountName", { cloud }));
 	const timeZone = useBrowserTimeZone();
+	// Prefetched by the route, so the default below is known at first paint and never moves.
+	const linkedGit = useLinkedGitProviders();
 
 	// The defaults, worked out once for the form's first values; a restored draft replaces them.
 	const [defaults] = useState((): CreateProjectValues => {
 		const { provider } = deduceProvider({ offered, scanProvider: null, accounts, projects: existing });
 		const { region } = deduceRegion({ provider, scanRegion: null, projects: existing, timeZone });
 		return {
-			source: linkScans.length > 0 ? "import" : (initialSource ?? "standard"),
+			source: defaultSource({
+				linkScans: linkScans.length,
+				requested: initialSource,
+				githubApp: (linkedGit.data ?? []).includes("github"),
+			}),
 			name: deduceName({ scanName: null, repoUrl: null, existingNames }),
 			provider,
 			identityId: pickAccount(provider, accounts),
@@ -592,24 +599,25 @@ export function CreateProjectScreen({
 				{wizard.restored ? <WizardRestoredNotice onStartOver={wizard.discard} /> : null}
 
 				<FieldRow label={t("fields.startFrom")}>
-					<div className="space-y-3">
-						<SourceField options={sourceOptions({ byoHelmEnabled, byoIacEnabled })} />
-						{source === "import" ? (
-							<RepoList
-								repos={repos}
-								scans={scans}
-								merged={proposal?.state === "ready" ? proposal.changeset : null}
-								onAdd={onAddRepository}
-								onRemove={onRemoveRepository}
-								onRescanned={onRescanned}
-								onRetryRead={retryScanRead}
-								onCreateWithoutScan={onCreateWithoutScan}
-								providerAvailability={providerAvailability}
-								pending={pending}
-							/>
-						) : null}
-					</div>
+					<SourceField templates={templateChoices({ byoHelmEnabled, byoIacEnabled })} />
 				</FieldRow>
+
+				{source === "import" ? (
+					<FieldRow label={t("fields.repository")}>
+						<RepoList
+							repos={repos}
+							scans={scans}
+							merged={proposal?.state === "ready" ? proposal.changeset : null}
+							onAdd={onAddRepository}
+							onRemove={onRemoveRepository}
+							onRescanned={onRescanned}
+							onRetryRead={retryScanRead}
+							onCreateWithoutScan={onCreateWithoutScan}
+							providerAvailability={providerAvailability}
+							pending={pending}
+						/>
+					</FieldRow>
+				) : null}
 
 				{needsCloud ? (
 					<FieldRow label={t("fields.cloud")}>

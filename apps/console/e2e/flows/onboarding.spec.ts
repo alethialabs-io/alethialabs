@@ -122,12 +122,12 @@ function isNewProjectScreen(url: URL): boolean {
 
 /**
  * Waits for "Create organization" to hand off to the new-project screen (WIZ-W6), and checks it is
- * the screen itself rather than a waypoint: its own heading, inside the console shell. A new account
+ * the screen itself rather than a waypoint: its Start from tiles, inside the console shell. A new account
  * accepts the Terms on the onboarding form, so no `/accept-terms` stop sits between the two.
  */
 async function throughToNewProject(page: Page, timeoutMs: number): Promise<void> {
 	await page.waitForURL((url) => isNewProjectScreen(url), { timeout: timeoutMs });
-	await expect(page.getByRole("heading", { name: /deploy the future/i })).toBeVisible({
+	await expect(page.getByRole("radio", { name: "Repository", exact: true })).toBeVisible({
 		timeout: timeoutMs,
 	});
 	await expect(page).not.toHaveURL(/\/accept-terms/);

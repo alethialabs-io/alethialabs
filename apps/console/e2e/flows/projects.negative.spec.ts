@@ -115,12 +115,12 @@ test.describe("Projects — create validation", () => {
 	test("the import bridge says so when the scan it was handed does not exist", async ({
 		owner,
 	}) => {
-		// `?scan=<jobId>` opens the screen on "Import a repository", following that scan. A
+		// `?scan=<jobId>` opens the screen on the Repository tile, following that scan. A
 		// well-formed id that names no job resolves NOT_FOUND, and the screen has to say that rather
 		// than sit on a spinner — a stale bookmark and a scan still running must not look alike —
 		// and Create stays disabled with its reason.
 		await owner.page.goto(`/${owner.orgSlug}/~/new?scan=${randomUUID()}`);
-		await expect(owner.page.getByRole("radio", { name: "Import a repository", exact: true })).toBeChecked({
+		await expect(owner.page.getByRole("radio", { name: "Repository", exact: true })).toBeChecked({
 			timeout: 45_000,
 		});
 		await expect(owner.page.getByText(/scan was not found/i)).toBeVisible({ timeout: 15_000 });

@@ -40,48 +40,40 @@
 		"allProjects": "Всички проекти"
 	},
 	"create": {
-		"agent": {
-			"emptyPrompt": "Първо опишете какво искате да пуснете.",
-			"heading": "Deploy-нете бъдещето.",
-			"collaborate": "Работете с екипа",
-			"promptLabel": "Опишете инфраструктурата си",
-			"promptPlaceholder": "Помолете агента да проектира Вашата инфраструктура — напр. EKS клъстер за AI inference API с Postgres + pgvector…",
-			"opening": "Отваряме агента…",
-			"submit": "Проектирайте с агента",
-			"examples": {
-				"inference": "EKS клъстер за AI inference API — GPU node pool с autoscaling, Postgres + pgvector, Redis.",
-				"training": "GPU клъстер за трениране в AWS — spot node pool, споделен storage, Postgres база за метаданни.",
-				"rag": "RAG бекенд — Postgres + pgvector, Redis и object store, вързани към малък клъстер."
-			}
-		},
-		"sources": {
-			"import": {
-				"title": "Импортирайте хранилище",
-				"description": "Сканирайте git хранилище — Alethia сама разпознава стека."
+		"tiles": {
+			"repo": {
+				"title": "Хранилище",
+				"description": "Сканира хранилище и предлага дизайн."
 			},
-			"standard": {
-				"title": "Стандартен",
-				"description": "Клъстер и apps хранилище за ArgoCD."
-			},
-			"ai": {
-				"title": "AI натоварвания",
-				"description": "Същият клъстер с RAG стек само на CPU."
+			"template": {
+				"title": "Шаблон",
+				"description": "Клъстер, готов за проектиране."
 			},
 			"blank": {
 				"title": "Празен",
-				"description": "Празна „Архитектура“ — добавяте компонентите сами."
+				"description": "Празна „Архитектура“."
+			}
+		},
+		"templates": {
+			"standard": {
+				"label": "Стандартен",
+				"line": "Клъстерът и стартово apps хранилище, което копирате за ArgoCD."
+			},
+			"ai": {
+				"label": "AI натоварвания (CPU)",
+				"line": "Същият клъстер и RAG стартер само на CPU. Не се създава GPU."
 			},
 			"custom": {
-				"title": "Само клъстер",
-				"description": "Само клъстерът, без стартово хранилище."
+				"label": "Само клъстер",
+				"line": "Същият клъстер, без стартер. Свържете свои хранилища в „Архитектура“."
 			},
 			"byo-helm": {
-				"title": "Ваш Helm chart",
-				"description": "Deploy-нете chart от git през ArgoCD."
+				"label": "Ваш Helm chart",
+				"line": "Празен проект, който отваря свързването на chart в „Архитектура“."
 			},
 			"byo-iac": {
-				"title": "Ваш IaC модул",
-				"description": "Plan, проверка и apply на OpenTofu модул."
+				"label": "Ваш OpenTofu модул",
+				"line": "Празен проект, който отваря свързването на модул в „Архитектура“."
 			}
 		},
 		"fields": {
@@ -91,7 +83,9 @@
 			"projectName": "Име на проекта",
 			"estimate": "Прогноза",
 			"selectRegion": "Изберете регион",
-			"regionUnavailable": "Не е достъпен за този акаунт"
+			"regionUnavailable": "Не е достъпен за този акаунт",
+			"template": "Шаблон",
+			"repository": "Хранилище"
 		},
 		"cloud": {
 			"pricing": "Изчисляваме цената",

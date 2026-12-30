@@ -329,10 +329,10 @@ describe("CreateProjectScreen — an import", () => {
 	/** The Create button as it is now (the footer re-renders it as its reason changes). */
 	const createNow = () => screen.getByRole("button", { name: "Create project" });
 
-	/** Opens the screen on "Import a repository" and adds shop-api (its scan answers `job`). */
+	/** Opens the screen on the Repository tile and adds shop-api (its scan answers `job`). */
 	async function importShopApi(user: ReturnType<typeof userEvent.setup>, job = JOB) {
 		startRepoScan.mockResolvedValueOnce({ ok: true, data: { jobId: job } });
-		await user.click(screen.getByRole("radio", { name: /Import a repository/ }));
+		await user.click(screen.getByRole("radio", { name: "Repository" }));
 		await user.click(screen.getByRole("button", { name: "Pick shop-api" }));
 		await waitFor(() => expect(screen.getByRole("list", { name: "Repositories" })).toBeInTheDocument());
 	}
@@ -460,7 +460,7 @@ describe("CreateProjectScreen — an import", () => {
 		reads.scans.set(JOB, { status: "NOT_FOUND" });
 		renderScreen();
 		await createButton();
-		expect(screen.getByRole("radio", { name: /Import a repository/ })).toBeChecked();
+		expect(screen.getByRole("radio", { name: "Repository" })).toBeChecked();
 		expect(screen.getByText(/scan was not found/)).toBeInTheDocument();
 		expect(createNow()).toBeDisabled();
 	});
