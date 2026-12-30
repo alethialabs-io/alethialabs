@@ -4,6 +4,8 @@
 import { docs } from 'fumadocs-mdx:collections/server';
 import { type InferPageType, loader } from 'fumadocs-core/source';
 import { lucideIconsPlugin } from 'fumadocs-core/source/lucide-icons';
+import abuseLimits from '../generated/abuse-limits.json';
+import { prefixDocsLinks, renderLimitTables } from './llm-markdown';
 
 const content = docs.toFumadocsSource();
 
@@ -30,10 +32,15 @@ export function getPageImage(page: InferPageType<typeof source>) {
   };
 }
 
+/**
+ * A page as Markdown for agents (app/llms.mdx, llms-full.txt): its title, then its processed text
+ * with links that keep the `/docs` base path and the limits tables rendered (lib/llm-markdown.ts).
+ */
 export async function getLLMText(page: InferPageType<typeof source>) {
   const processed = await page.data.getText('processed');
+  const text = prefixDocsLinks(renderLimitTables(processed, abuseLimits.limits));
 
   return `# ${page.data.title}
 
-${processed}`;
+${text}`;
 }
