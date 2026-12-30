@@ -27,8 +27,16 @@ import { nodeOfKind } from "../graph/types";
 import { cardIdentity } from "../nodes/node-name";
 import { InspectorFrame } from "../inspector-shell/inspector-frame";
 import { useCloseInspector } from "../inspector-shell/subject";
-import { confidenceWord, draftNodeFor, kindOfChange, reasonCount, stagedDecisionSentence, undecided } from "./proposal-model";
-import { proposedFlag, proposedSpec, stagedFlag } from "./proposal-node";
+import {
+	confidenceWord,
+	draftNodeFor,
+	kindOfChange,
+	proposedSpec,
+	reasonCount,
+	stagedDecisionSentence,
+	undecided,
+} from "./proposal-model";
+import { proposedFlag, stagedFlag } from "./proposal-node";
 import { useProjectProposal } from "./use-project-proposal";
 import { type BoardDecision, useProposalDecisions } from "./use-proposal-decisions";
 

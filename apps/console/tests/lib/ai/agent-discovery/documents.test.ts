@@ -21,16 +21,25 @@ vi.mock("@/lib/ai/mcp/server", () => ({
 	serverInstructions: (listed: ReadonlySet<string>) => `INSTRUCTIONS FOR ${listed.size} TOOLS`,
 }));
 
+import {
+	AI_CATALOG_MEDIA_TYPE,
+	AI_CATALOG_SPEC_VERSION,
+	aiCatalogIdentifier,
+	buildAiCatalog,
+} from "@/lib/ai/agent-discovery/ai-catalog";
 import { offeredCloudNames, renderAgentsMd, renderRootLlmsTxt } from "@/lib/ai/agent-discovery/documents";
 import { REGISTRY_LISTING } from "@/lib/ai/agent-discovery/registry-listing";
 import {
+	aiCatalogResponse,
 	discoveryOrigins,
+	openAiAppsChallengeResponse,
 	publicPreflight,
 	serverCardResponse,
 } from "@/lib/ai/agent-discovery/responses";
 import { buildServerCard, SERVER_CARD_MEDIA_TYPE, SERVER_CARD_SCHEMA } from "@/lib/ai/agent-discovery/server-card";
 import { AGENT_SCOPES, listExternalTools } from "@/lib/ai/mcp/surface";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { withHiddenConnectors } from "@/lib/connectors/listing";
 
 const ORIGINS = { origin: "https://console.example.com", mcpUrl: "https://console.example.com/api/mcp" };
 
@@ -62,6 +71,17 @@ describe("/llms.txt", () => {
 		await withHiddenClouds(["civo"], () => {
 			expect(offeredCloudNames()).toContain("Civo");
 			expect(renderRootLlmsTxt(ORIGINS)).toContain("Civo");
+		});
+	});
+
+	it("leaves out a parked cloud, which a newcomer cannot connect, unless the operator lists it again", async () => {
+		// Alibaba Cloud is offered (an organization already on it keeps working) but parked: its
+		// connector is unlisted, so neither document promises it to an agent arriving now.
+		expect(offeredCloudNames()).toEqual(["Amazon Web Services", "Google Cloud Platform", "Microsoft Azure", "Hetzner Cloud"]);
+		expect(renderRootLlmsTxt(ORIGINS)).not.toContain("Alibaba");
+		expect(renderAgentsMd(ORIGINS)).not.toContain("Alibaba");
+		await withHiddenConnectors(["alibaba"], () => {
+			expect(renderRootLlmsTxt(ORIGINS)).toContain("Alibaba Cloud");
 		});
 	});
 
@@ -116,6 +136,65 @@ describe("the MCP server card", () => {
 	it("is a 404 when the deployment serves no MCP endpoint", () => {
 		authState.mcpResourceUrl = null;
 		expect(serverCardResponse(new Request("http://intranet/.well-known/mcp.json")).status).toBe(404);
+	});
+});
+
+describe("the AI Catalog", () => {
+	it("lists this deployment's MCP server with the same Server Card /.well-known/mcp.json serves", async () => {
+		const catalog = buildAiCatalog("https://console.example.com/api/mcp");
+		expect(catalog.specVersion).toBe(AI_CATALOG_SPEC_VERSION);
+		expect(catalog.entries).toHaveLength(1);
+		const [entry] = catalog.entries;
+		// One builder, one source: the inline card IS the served card, and both name the registry listing.
+		const served: unknown = await serverCardResponse(new Request("https://console.example.com/.well-known/mcp.json")).json();
+		expect(entry?.data).toEqual(served);
+		expect(entry?.type).toBe(SERVER_CARD_MEDIA_TYPE);
+		expect(entry?.version).toBe(REGISTRY_LISTING.version);
+		expect(entry?.description).toBe(REGISTRY_LISTING.description);
+		expect(entry?.displayName).toBe(REGISTRY_LISTING.title);
+		expect(entry?.data.name).toBe(REGISTRY_LISTING.name);
+	});
+
+	it("names the deployment's own domain as publisher, never another one", () => {
+		expect(aiCatalogIdentifier("https://alethialabs.io/api/mcp")).toBe("urn:air:alethialabs.io:alethia:mcp");
+		expect(aiCatalogIdentifier("https://alethia.example.com/api/mcp")).toBe("urn:air:alethia.example.com:alethia:mcp");
+	});
+
+	it("is served publicly as JSON, or as the catalog media type when asked", async () => {
+		const plain = aiCatalogResponse(new Request("https://console.example.com/.well-known/ai-catalog.json"));
+		expect(plain.status).toBe(200);
+		expect(plain.headers.get("content-type")).toBe("application/json");
+		expect(plain.headers.get("access-control-allow-origin")).toBe("*");
+		const body: unknown = await plain.json();
+		expect(body).toEqual(buildAiCatalog("https://console.example.com/api/mcp"));
+		const typed = aiCatalogResponse(
+			new Request("https://console.example.com/.well-known/ai-catalog.json", { headers: { accept: AI_CATALOG_MEDIA_TYPE } }),
+		);
+		expect(typed.headers.get("content-type")).toBe(AI_CATALOG_MEDIA_TYPE);
+	});
+
+	it("is a 404 when the deployment serves no MCP endpoint", () => {
+		authState.mcpResourceUrl = null;
+		expect(aiCatalogResponse(new Request("http://intranet/.well-known/ai-catalog.json")).status).toBe(404);
+	});
+});
+
+describe("the OpenAI apps domain challenge", () => {
+	it("serves the configured token as plain text", async () => {
+		const response = openAiAppsChallengeResponse("abc123-TOKEN_value.x");
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+		expect(await response.text()).toBe("abc123-TOKEN_value.x");
+	});
+
+	it("is a 404 when no token is configured", () => {
+		expect(openAiAppsChallengeResponse(undefined).status).toBe(404);
+		expect(openAiAppsChallengeResponse("   ").status).toBe(404);
+	});
+
+	it("is a 404 for a value that is not one URL-safe line, so configuration cannot inject markup", () => {
+		expect(openAiAppsChallengeResponse("<script>alert(1)</script>").status).toBe(404);
+		expect(openAiAppsChallengeResponse("line-one\nline-two").status).toBe(404);
 	});
 });
 

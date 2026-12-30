@@ -15,8 +15,10 @@ import { attachScanProposalAction } from "@/app/server/actions/proposals";
 import { useCloudConnect } from "@/components/cloud-connect/use-cloud-connect";
 import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
+import { track } from "@/lib/analytics/track";
 import { type CloudProviderSlug, PROVIDERS, REGION_LABELS } from "@/lib/cloud-providers";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
+import type { ProposalChange } from "@/lib/proposals/contract";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 import { errorDigest } from "@/lib/errors";
 import { kindOfChange } from "@/components/design-project/canvas/proposal/proposal-model";
@@ -63,6 +65,9 @@ import {
 import { type CreateSummary, createSummary } from "./create-summary";
 import { freeNameFor, type NameProblem, nameProblem, spellsInLatin } from "./name-line";
 import { RegionSelect } from "./region-select";
+import { AgentPanel, AgentToggle, useAgentDisclosure } from "./agent-panel";
+import { agentGap, toAgentRequest } from "./agent-request";
+import { type FoundPricing, type FoundRow, foundRows } from "./found-table";
 import { RepoList, repoLabel, rowLabel, rowRepoUrl } from "./repo-list";
 import { randomUuid } from "@/lib/random-id";
 import { CreateReadOnlyNotice } from "./create-blocked";
@@ -442,9 +447,23 @@ export function CreateProjectScreen({
 		pricedAccounts.map((a) => ({ identityId: a.identityId, region: values.region })),
 	);
 	const chosenAccount = pricedAccounts.find((a) => a.identityId === values.identityId);
+	// "Do this from your agent": the same create, from what the form holds now.
+	const agent = useAgentDisclosure();
+	const agentRequest = agent.open
+		? toAgentRequest(values, {
+				account: accounts.find((a) => a.identityId === values.identityId)?.name ?? null,
+				repos: (values.source === "import" ? values.repos : [])
+					.map((r) => rowLabel(r, "", scans.get(r.scanJobId)))
+					.filter((label) => label !== ""),
+			})
+		: null;
 	const estimatePlacement = chosenAccount
 		? `${PROVIDERS[values.provider].shortName} · ${chosenAccount.name} · ${values.region}`
 		: null;
+	const found = foundOf(
+		proposal?.state === "ready" ? proposal.changeset.changes : null,
+		chosenAccount ? { provider: values.provider, region: values.region, price: prices.get(chosenAccount.identityId) } : null,
+	);
 
 	/**
 	 * Attaches an import's proposal to the project just created, and answers the seed the canvas opens
@@ -509,6 +528,9 @@ export function CreateProjectScreen({
 				return;
 			}
 			const { project, seed } = created;
+			// The catalog's `project_created` step had no emitter anywhere, so the analytics funnel
+			// jumped from a connected cloud straight to a queued deploy. Consent-gated like every track().
+			track("project_created", { start: seed.kind });
 			// Back from the canvas then says the project was made, rather than offering a fresh form one
 			// press away from a second one.
 			rememberCreate(orgSlug, { slug: project.slug ?? "", name: project.project_name, at: Date.now() });
@@ -777,7 +799,7 @@ export function CreateProjectScreen({
 							<RepoList
 								repos={repos}
 								scans={scans}
-								merged={proposal?.state === "ready" ? proposal.changeset : null}
+								found={found}
 								onAdd={onAddRepository}
 								onRemove={onRemoveRepository}
 								onRescanned={onRescanned}
@@ -935,17 +957,46 @@ export function CreateProjectScreen({
 						) : null}
 						{blocker === null ? <p className="text-ui-sm text-muted-foreground">{t("draftNote")}</p> : null}
 					</div>
-					<WizardFooter
-						back={null}
-						primary={{ kind: "submit", label: t("submit"), onPress: () => void wizard.submit() }}
-						pending={pending}
-						disabledReason={blocker ?? undefined}
-					/>
+					<div className="flex flex-wrap items-center gap-2">
+						<AgentToggle open={agent.open} panelId={agent.panelId} onToggle={agent.toggle} />
+						<WizardFooter
+							back={null}
+							primary={{ kind: "submit", label: t("submit"), onPress: () => void wizard.submit() }}
+							pending={pending}
+							disabledReason={blocker ?? undefined}
+						/>
+					</div>
 				</div>
+				{agent.open ? (
+					<AgentPanel panelId={agent.panelId} request={agentRequest} gap={agentGap(values)} />
+				) : null}
 			</form>
 			{cloudConnect.dialog}
 		</FormProvider>
 	);
+}
+
+/**
+ * What the found table shows: the merged proposal's components, shaped and priced for the chosen
+ * account once its price is in (the shapes follow the cloud), on that cloud's shapes while it is
+ * priced, and cloud-neutral with no account. Null until the proposal is ready.
+ */
+function foundOf(
+	merged: readonly ProposalChange[] | null,
+	on: { provider: CloudProviderSlug; region: string; price: AccountPrice | undefined } | null,
+): { rows: FoundRow[]; pricing: FoundPricing } | null {
+	if (merged === null) return null;
+	if (on === null) return { rows: foundRows(merged, null), pricing: { state: "unpriced" } };
+	const cloud = PROVIDERS[on.provider].shortName;
+	const price = on.price;
+	if (price === undefined || price.status === "PRICING") {
+		return { rows: foundRows(merged, on.provider), pricing: { state: "pricing", cloud } };
+	}
+	if (price.status !== "PRICED") return { rows: foundRows(merged, on.provider), pricing: { state: "failed" } };
+	return {
+		rows: foundRows(price.changes, on.provider),
+		pricing: { state: "priced", cloud, region: on.region, basis: price.basis, total: price.monthly },
+	};
 }
 
 /**

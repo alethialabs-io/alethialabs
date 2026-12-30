@@ -89,6 +89,7 @@ async function main(): Promise<void> {
 		"@/lib/seed/first-run-org"
 	);
 	const { seedActivity } = await import("@/lib/seed/activity");
+	const { seedCreateProject, teardownCreateProject } = await import("@/lib/seed/create-project");
 	const { editionState } = await import("@/lib/enterprise");
 	const { personalScopeHoldsDemo, readSeedTargetStats, seedOrgRefusal, seedTargetHostRefusal, seedTargetRefusal } = await import("@/lib/seed/guards");
 	const { getDatabaseConfig } = await import("@/lib/config/database");
@@ -156,6 +157,7 @@ async function main(): Promise<void> {
 		console.log(`↺ Refreshing demo org (${slug}) — tearing down prior demo data…`);
 		await teardownFirstRunOrg(db, { id, slug, ownerId });
 		await teardownStageOrgs(db, { slug });
+		await teardownCreateProject(db, orgId);
 		await b.teardownOrg(db, orgId, id, slug);
 		if (reset && flag("reset-only")) {
 			console.log("✓ Reset complete (--reset-only).");
@@ -180,6 +182,8 @@ async function main(): Promise<void> {
 	await seedApprovals(ctx, seeded, connectors);
 	await seedAlerts(ctx, seeded);
 	await seedActivity(ctx, seeded);
+	// The Create project states: the GitHub installation, its repositories and three scans.
+	const scans = await seedCreateProject(ctx, connectors.aws);
 
 	const envCount = seeded.reduce((s, p) => s + p.envs.length, 0);
 	console.log("✓ Demo seed complete.");
@@ -188,6 +192,8 @@ async function main(): Promise<void> {
 	console.log(`  connectors     ${Object.keys(connectors).join(", ")}`);
 	console.log(`  empty org      ${slug}-first-run (switch to it for the first-run screens)`);
 	console.log(`  later stages   ${slug}-first-run-cloud (no project) · ${slug}-first-run-project (never previewed)`);
+	console.log(`  create scans   /${slug}/~/new?scan=${scans.done} (finished) · ?scan=${scans.running} (running) · ?scan=${scans.stopped} (stopped)`);
+	if (scans.placeholderApp) console.log("  github app     none configured: registered a placeholder so the repository picker lists the seeded repos");
 	console.log(`  login          sign in with ${ownerEmail} (dev: OTP prints to the console log)`);
 	console.log(`  refresh        pnpm -C apps/console run seed:demo --slug ${slug}`);
 	console.log(`  teardown       pnpm -C apps/console run seed:demo --slug ${slug} --reset --reset-only`);

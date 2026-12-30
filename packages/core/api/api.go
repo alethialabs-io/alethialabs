@@ -6,6 +6,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -595,6 +596,11 @@ func (c *Client) doGet(endpoint string, result interface{}) error {
 }
 
 func (c *Client) doPost(endpoint string, payload interface{}, result interface{}) error {
+	return c.doPostWithHeaders(endpoint, payload, nil, result)
+}
+
+// doPostWithHeaders is doPost with extra request headers (an Idempotency-Key, say). Nil sends none.
+func (c *Client) doPostWithHeaders(endpoint string, payload interface{}, headers map[string]string, result interface{}) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("failed to marshal request body: %w", err)
@@ -605,6 +611,9 @@ func (c *Client) doPost(endpoint string, payload interface{}, result interface{}
 		return fmt.Errorf("failed to create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
 	c.setAuthHeaders(req)
 
 	resp, err := c.send(req)
@@ -2317,6 +2326,9 @@ type Project struct {
 	EstimatedMonthlyCost *float64  `json:"estimated_monthly_cost"`
 	CreatedAt            time.Time `json:"created_at"`
 	UpdatedAt            time.Time `json:"updated_at"`
+	// CreatedFrom is what a shorthand create's answer said it honoured; nil on every other read. Not
+	// a key of the project on the wire: it is the create answer's `shorthand`, beside the project.
+	CreatedFrom *CreateShorthand `json:"-"`
 }
 
 // Environment is one of a project's deployment targets. Region is nil when it inherits
@@ -2374,6 +2386,15 @@ type CreateProjectParams struct {
 	// is written, and the template default (which equals the catalog default) applies. When set, the
 	// server writes it as an explicit cluster row on every `dedicated` environment.
 	NodeShape ProjectNodeShape
+	// The Create project page's shorthand: a starting template (`standard`, `ai`, `custom`) OR the
+	// ids of finished repository scans whose proposal the project starts from. Either makes the
+	// page's project — one production environment — so the server refuses it next to Environments,
+	// Placement or NodeShape, and with a Stage other than production.
+	Template  string
+	FromScans []string
+	// Sent as the Idempotency-Key header when set: a create repeated with the same key and the same
+	// request returns the project the first one made instead of a second project.
+	IdempotencyKey string
 }
 
 // ProjectNodeShape is the node shape a project create may carry: a concrete machine type for the
@@ -2418,6 +2439,30 @@ type createProjectPayload struct {
 	PlacementMode   string            `json:"placement_mode,omitempty"`
 	Environments    []EnvironmentSpec `json:"environments,omitempty"`
 	ProjectNodeShape
+	Template  string   `json:"template,omitempty"`
+	FromScans []string `json:"from_scans,omitempty"`
+}
+
+// CreateShorthand is what a console says it honoured of a shorthand create (`template`,
+// `from_scans`): the start it made the project from, and the proposal of the scans it attached. A
+// console that predates the shorthand sends none of it, and has made a different project.
+type CreateShorthand struct {
+	Template  *string  `json:"template"`
+	FromScans []string `json:"from_scans"`
+	// ProposalID is the proposal of exactly these scans attached to the project: null without scans,
+	// and null when the attach did not happen (the project stays; Architecture proposes again).
+	ProposalID *string `json:"proposal_id"`
+}
+
+// ErrConsoleTooOld is returned when the console did not confirm a part of the request it was asked
+// for: it is older than this CLI, and dropped what it did not know. Whatever it made is a different
+// project from the one asked for.
+var ErrConsoleTooOld = errors.New("the console did not confirm a part of the request: it is older than this CLI")
+
+// createProjectResponse is the answer of POST /api/cli/projects.
+type createProjectResponse struct {
+	Project   *Project         `json:"project"`
+	Shorthand *CreateShorthand `json:"shorthand,omitempty"`
 }
 
 // CreateProject creates a new project and returns it.
@@ -2432,14 +2477,65 @@ func (c *Client) CreateProject(params CreateProjectParams) (*Project, error) {
 		PlacementMode:    params.Placement,
 		Environments:     params.Environments,
 		ProjectNodeShape: params.NodeShape,
+		Template:         params.Template,
+		FromScans:        params.FromScans,
 	}
-	var successResp struct {
-		Project *Project `json:"project"`
+	var successResp createProjectResponse
+	var headers map[string]string
+	if params.IdempotencyKey != "" {
+		headers = map[string]string{"Idempotency-Key": params.IdempotencyKey}
 	}
-	if err := c.doPost(endpoint, payload, &successResp); err != nil {
+	if err := c.doPostWithHeaders(endpoint, payload, headers, &successResp); err != nil {
 		return nil, fmt.Errorf("failed to create project: %w", err)
 	}
+	if err := confirmShorthand(params, successResp.Shorthand); err != nil {
+		return successResp.Project, err
+	}
+	if successResp.Project != nil {
+		successResp.Project.CreatedFrom = successResp.Shorthand
+	}
 	return successResp.Project, nil
+}
+
+// confirmShorthand checks that the console honoured the template and the scans it was sent. A
+// console that predates them ignores the keys and creates a plain project, so an answer without
+// the echo, or with a different one, is ErrConsoleTooOld rather than a success.
+func confirmShorthand(params CreateProjectParams, got *CreateShorthand) error {
+	if params.Template == "" && len(params.FromScans) == 0 {
+		return nil
+	}
+	if got == nil {
+		return ErrConsoleTooOld
+	}
+	if params.Template != "" && (got.Template == nil || *got.Template != params.Template) {
+		return ErrConsoleTooOld
+	}
+	if len(params.FromScans) > 0 && !sameScanSet(params.FromScans, got.FromScans) {
+		return ErrConsoleTooOld
+	}
+	return nil
+}
+
+// sameScanSet reports whether two lists of scan job ids name the same scans, ignoring order, case
+// and repeats, as the console reads them.
+func sameScanSet(a, b []string) bool {
+	set := func(ids []string) map[string]bool {
+		out := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			out[strings.ToLower(strings.TrimSpace(id))] = true
+		}
+		return out
+	}
+	sa, sb := set(a), set(b)
+	if len(sa) != len(sb) {
+		return false
+	}
+	for id := range sa {
+		if !sb[id] {
+			return false
+		}
+	}
+	return true
 }
 
 // ListEnvironments returns a project's environments (default first).

@@ -10,6 +10,7 @@ import { SIGN_IN_POLICY_TOOLS } from "@/lib/ai/mcp/identity/sign-in-policy";
 import { SSO_POLICY_TOOLS } from "@/lib/ai/mcp/identity/sso-policy";
 import { PROPOSAL_TOOLS } from "@/lib/ai/mcp/proposal-tools";
 import { isDeniedToolName } from "@/lib/ai/tools/registry";
+import { CREATE_TEMPLATES } from "@/lib/projects/create-templates";
 import { environmentLifecycle, environmentStage, placementMode } from "@/lib/db/schema/enums";
 import { CHANGE_CONFLICT_STATUSES, CHANGE_PULL_REQUEST_REFUSALS } from "@/lib/git/change-pr/outcome";
 
@@ -122,8 +123,6 @@ const jsonObject = z.record(z.string(), z.json());
 /** A string that may be absent in the underlying row. */
 const nullableString = z.string().nullable();
 
-/** The templates `create_project` starts from: the Create project page's own (components/create-project/templates.ts). */
-export const CREATE_TEMPLATES = ["standard", "ai", "custom"] as const;
 
 /** The statuses a job moves through, as every tool that reports one answers it. */
 const JOB_STATUS_TEXT =

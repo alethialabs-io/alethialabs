@@ -81,3 +81,30 @@ describe("the well-known OAuth discovery rewrites", () => {
 		}
 	});
 });
+
+describe("every other well-known path", () => {
+	it("answers a JSON 404 rather than the sign-in page, after every document the console serves", async () => {
+		const rewrites = await beforeFileRewrites();
+		const fallback = { source: "/.well-known/:path*", destination: "/api/agent-discovery/well-known-not-found" };
+		expect(rewrites).toContainEqual(fallback);
+		// Next takes the first rewrite that matches, so the fallback must come after every specific one.
+		const at = rewrites.findIndex((rule) => rule.source === fallback.source);
+		const specific = rewrites
+			.map((rule, index) => ({ rule, index }))
+			.filter(({ rule }) => rule.source.startsWith("/.well-known/") && rule.source !== fallback.source);
+		expect(specific.length).toBeGreaterThan(0);
+		for (const { index } of specific) expect(index).toBeLessThan(at);
+	});
+
+	it("routes the AI Catalog and the OpenAI domain challenge to their documents, before the fallback", async () => {
+		const rewrites = await beforeFileRewrites();
+		const at = rewrites.findIndex((rule) => rule.source === "/.well-known/:path*");
+		for (const rule of [
+			{ source: "/.well-known/ai-catalog.json", destination: "/api/agent-discovery/ai-catalog" },
+			{ source: "/.well-known/openai-apps-challenge", destination: "/api/agent-discovery/openai-apps-challenge" },
+		]) {
+			expect(rewrites).toContainEqual(rule);
+			expect(rewrites.findIndex((r) => r.source === rule.source)).toBeLessThan(at);
+		}
+	});
+});

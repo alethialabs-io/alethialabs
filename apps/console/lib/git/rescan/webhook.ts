@@ -12,7 +12,7 @@ import { installationInstaller } from "@/lib/git/pr-loop/store";
 import { registerWebhookHandler } from "@/lib/git/webhooks/dispatch";
 import { handlePushEvent, type PushEventDeps } from "./push";
 import { planAllowsRescan, queueRescan } from "./rescan";
-import { findSourcesByRepository, hasOutstandingRescan } from "./store";
+import { findSourcesByRepository, hasOutstandingRescan, stampRepositoryPushed } from "./store";
 
 /** The production collaborators of the `push` handler. */
 const pushEventDeps: PushEventDeps = {
@@ -22,6 +22,7 @@ const pushEventDeps: PushEventDeps = {
 	loopActor,
 	hasOutstandingRescan,
 	queueRescan,
+	stampPushed: stampRepositoryPushed,
 };
 
 registerWebhookHandler("push", (ctx) => handlePushEvent(ctx, pushEventDeps));

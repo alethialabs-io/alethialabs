@@ -12,18 +12,6 @@ export interface GitHubRepo {
 	private: boolean;
 	default_branch: string;
 }
-/**
- *  Type for GitLab repository returned by the GitLab API. This is used to type the response when creating a new repository via the GitLab API.
- */
-export interface GitLabRepo {
-	id: number;
-	name: string;
-	path_with_namespace: string;
-	web_url: string;
-	visibility: string;
-	default_branch?: string;
-}
-
 export interface Repository {
 	id: string;
 	name: string;

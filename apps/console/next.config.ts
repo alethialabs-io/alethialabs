@@ -7,6 +7,7 @@ import { withPostHogConfig } from "@posthog/nextjs-config";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { authAliasRedirects } from "./lib/auth/auth-routes";
+import { publicShortPathRedirects } from "./lib/public-short-paths";
 
 // Cross-origin dev/proxy origins to allow (the public tunnel — Cloudflare quick tunnel /
 // ngrok — that `dev:stack`, or the sandbox box's tunnel, front the app with). Without this, Next blocks
@@ -221,8 +222,10 @@ const nextConfig: NextConfig = withNextIntl({
 	// A redirect, not a rewrite, so the address bar and any bookmark settle on the canonical page —
 	// and it runs before the proxy and the filesystem, so the `/{org}` wildcard never reads one of
 	// these as an org slug and sends a signed-out visitor to `/login?next=%2Fsign-up`.
+	// The short public addresses (`/evidence`, `/self-host`, `/changelog`, `/compare`): temporary
+	// redirects to the pages they name, never on the install host (lib/public-short-paths.ts).
 	async redirects() {
-		return authAliasRedirects();
+		return [...authAliasRedirects(), ...publicShortPathRedirects()];
 	},
 	async rewrites() {
 		// get.alethialabs.io: the CLI install script at the root (`curl -fsSL https://get.alethialabs.io | sh`),
@@ -298,14 +301,24 @@ const nextConfig: NextConfig = withNextIntl({
 		);
 		// The public documents an AI agent probes a site for (lib/ai/agent-discovery). `beforeFiles`
 		// for the same reason as the OAuth documents: without these the `/{org}` wildcard claimed
-		// all three paths and redirected an agent to /login.
+		// these paths and redirected an agent to /login.
 		const agentDiscovery = [
 			{ source: "/llms.txt", destination: "/api/agent-discovery/llms.txt" },
 			{ source: "/AGENTS.md", destination: "/api/agent-discovery/agents.md" },
 			{ source: "/.well-known/mcp.json", destination: "/api/mcp/server-card" },
+			// AI Catalog v0.9: the deployment's MCP server, with its Server Card inline (ai-catalog.ts).
+			{ source: "/.well-known/ai-catalog.json", destination: "/api/agent-discovery/ai-catalog" },
+			// OpenAI's domain verification: the token from OPENAI_APPS_CHALLENGE_TOKEN, else a 404.
+			{ source: "/.well-known/openai-apps-challenge", destination: "/api/agent-discovery/openai-apps-challenge" },
+		];
+		// Every OTHER root `.well-known` path: a JSON 404, not the `/{org}` wildcard's sign-in page with
+		// status 200. Directories probe this prefix and read a 200 as a
+		// document. LAST, so the documents above match first; nothing in public/ sits under the prefix.
+		const wellKnownFallback = [
+			{ source: "/.well-known/:path*", destination: "/api/agent-discovery/well-known-not-found" },
 		];
 		return {
-			beforeFiles: [...getHost, ...oauthMetadata, ...agentDiscovery],
+			beforeFiles: [...getHost, ...oauthMetadata, ...agentDiscovery, ...wellKnownFallback],
 			afterFiles: [...docs, ...posthog],
 		};
 	},

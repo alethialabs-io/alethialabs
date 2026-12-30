@@ -48,6 +48,27 @@ type projExit struct{ code int }
 // projServer is the mutable fake control plane the TestProj_ suite drives. Each field
 // is what the matching endpoint returns; failOn injects a 500 on any request whose
 // path contains one of its substrings.
+// shorthandEcho is what the console echoes of the last create's template and scans, as
+// POST /api/cli/projects does; nil for a plain create, or as an older console.
+func (s *projServer) shorthandEcho() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.oldConsole || len(s.posts) == 0 {
+		return nil
+	}
+	body := s.posts[len(s.posts)-1].Body
+	template, hasTemplate := body["template"]
+	scans, hasScans := body["from_scans"]
+	if !hasTemplate && !hasScans {
+		return nil
+	}
+	echo := map[string]any{"template": template, "from_scans": scans, "proposal_id": nil}
+	if hasScans && !s.unattached {
+		echo["proposal_id"] = "prop-1"
+	}
+	return echo
+}
+
 type projServer struct {
 	mu     sync.Mutex
 	failOn []string
@@ -102,6 +123,12 @@ type projServer struct {
 	createMessage string
 	// noJob makes POST /api/jobs answer 200 with no job in the body.
 	noJob bool
+	// oldConsole makes POST /api/cli/projects answer as a console that predates the shorthand: the
+	// project, and no `shorthand` echo of the template or scans it was sent.
+	oldConsole bool
+	// unattached makes a create from scans answer `proposal_id: null`: the project was made and its
+	// scans' proposal was not attached.
+	unattached bool
 	// plansSucceed makes a poll that follows a queued PLAN answer SUCCESS without advancing
 	// jobStatuses, so `alethia apply` — which previews each environment before it deploys it —
 	// walks jobStatuses through its DEPLOYs alone.
@@ -393,11 +420,15 @@ func (s *projServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}})
 	case p == "/api/cli/projects" && s.createRefused(w, enc):
 	case p == "/api/cli/projects":
-		_ = enc.Encode(map[string]any{"project": map[string]any{
+		answer := map[string]any{"project": map[string]any{
 			"id": "p1", "project_name": "api", "slug": "api", "region": "eu-west-1",
 			"cloud_provider": "aws", "environment_stage": "development", "status": "DRAFT",
 			"iac_version": "1.11.4",
-		}})
+		}}
+		if shorthand := s.shorthandEcho(); shorthand != nil {
+			answer["shorthand"] = shorthand
+		}
+		_ = enc.Encode(answer)
 	case strings.HasSuffix(p, "/environments"):
 		if r.Method == http.MethodPost {
 			_ = enc.Encode(map[string]any{"environment": map[string]any{
