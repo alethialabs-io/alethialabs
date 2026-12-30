@@ -1,5 +1,11 @@
 # @repo/nra
 
+## 0.1.14
+
+### Patch Changes
+
+- @repo/legal@0.14.1
+
 ## 0.1.13
 
 ### Patch Changes
