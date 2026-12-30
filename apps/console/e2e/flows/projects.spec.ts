@@ -26,6 +26,7 @@
 // NOT call cleanupOrg (sibling QA agents share this persona org during the parallel run).
 
 import type { Page } from "@playwright/test";
+import { signUpWithOtp } from "../fixtures/auth";
 import { test, expect } from "../fixtures/qa";
 import { scanA11y } from "../helpers/a11y";
 import { db } from "../helpers/db";
@@ -42,7 +43,7 @@ function ownerId(s: { userId?: string; orgId?: string }): Owner {
 }
 
 /**
- * The cloud ACCOUNT named `name` ("E2E AWS account"), by the label around its radio. The field lists
+ * The cloud ACCOUNT named `name` (a seeded account's own name), by the label around its radio. The field lists
  * the org's connected accounts, never a cloud with none; the radio is visually hidden, so a person
  * clicks the label, and so does this.
  */
@@ -229,28 +230,35 @@ test.describe("Projects — start from scratch → Configure", () => {
 test.describe("Projects — the template path", () => {
 	test.describe.configure({ timeout: 120_000 });
 
+	// The persona orgs are shared by every spec, and several seed cloud accounts into them, so the
+	// empty state is only reachable in an org of its own: a new sign-up, which has never connected one.
 	test("with no account connected, the Standard starting point offers Connect and still creates", async ({
-		owner,
+		page,
 	}) => {
-		await owner.page.goto(`/${owner.orgSlug}/~/new?scratch=template`);
-		await expect(owner.page.getByRole("radio", { name: "Standard", exact: true })).toBeChecked({
+		const { orgSlug } = await signUpWithOtp(page);
+		await page.goto(`/${orgSlug}/~/new?scratch=template`);
+		await expect(page.getByRole("radio", { name: "Standard", exact: true })).toBeChecked({
 			timeout: 45_000,
 		});
 		// No account is listed for a cloud the org has not connected; the field says so and offers to
 		// connect one, and the region waits for the account's cloud.
-		await expect(owner.page.getByText("No cloud account connected yet")).toBeVisible();
-		await expect(owner.page.getByRole("button", { name: "Connect AWS", exact: true })).toBeVisible();
-		await expect(owner.page.getByText(/Chosen with the account/)).toBeVisible();
-		await expect(owner.page.getByRole("button", { name: /create project/i })).toBeEnabled();
+		await expect(page.getByText("No cloud account connected yet")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Connect AWS", exact: true })).toBeVisible();
+		await expect(page.getByText(/Chosen with the account/)).toBeVisible();
+		await expect(page.getByRole("button", { name: /create project/i })).toBeEnabled();
 	});
 
+	// Each account this file seeds has a name of its own: the persona org holds the accounts other
+	// specs (and earlier attempts) seeded too, so a shared name would match several rows.
 	test("a seeded account is listed by name, chosen, and reads Verified", async ({ owner }) => {
-		await seedCloudIdentity(ownerId(owner), { provider: "aws" });
+		const name = `E2E AWS ${Date.now()}`;
+		await seedCloudIdentity(ownerId(owner), { provider: "aws", name });
 		await owner.page.goto(`/${owner.orgSlug}/~/new?scratch=template`);
-		const aws = owner.page.getByRole("radio", { name: /E2E AWS account/ });
+		const aws = owner.page.getByRole("radio", { name: new RegExp(name) });
 		await expect(aws).toHaveCount(1, { timeout: 45_000 });
+		await accountChoice(owner.page, name).click();
 		await expect(aws).toBeChecked();
-		await expect(accountChoice(owner.page, "E2E AWS account")).toContainText("Verified");
+		await expect(accountChoice(owner.page, name)).toContainText("Verified");
 		await expect(owner.page.getByRole("radio", { name: /digitalocean|civo/i })).toHaveCount(0);
 		await expect(owner.page.getByRole("combobox", { name: "Region" })).toBeVisible();
 	});
@@ -263,8 +271,11 @@ test.describe("Projects — the template path", () => {
 		// GCP, pick each in turn, and assert the REGION follows the cloud (each cloud's region codes
 		// have their own shape: `eu-west-1` against `europe-west1`). The create then lands on GCP,
 		// and the created ROW is checked: `cloud_identity_id` must be the GCP identity.
-		const aws = await seedCloudIdentity(ownerId(owner), { provider: "aws" });
-		const gcp = await seedCloudIdentity(ownerId(owner), { provider: "gcp" });
+		const stamp = Date.now();
+		const awsName = `E2E AWS ${stamp}`;
+		const gcpName = `E2E GCP ${stamp}`;
+		const aws = await seedCloudIdentity(ownerId(owner), { provider: "aws", name: awsName });
+		const gcp = await seedCloudIdentity(ownerId(owner), { provider: "gcp", name: gcpName });
 		await owner.page.goto(`/${owner.orgSlug}/~/new?scratch=template`);
 		const uniq = `e2e-template-${Date.now()}`;
 		const name = owner.page.getByLabel(/project name/i);
@@ -275,9 +286,9 @@ test.describe("Projects — the template path", () => {
 		// option list carries every region code too. The trigger's text is the label run into the
 		// code ("Frankfurteu-central-1"), so the patterns have no leading word boundary.
 		const region = owner.page.getByRole("combobox", { name: "Region" });
-		await accountChoice(owner.page, "E2E AWS account").click({ timeout: 30_000 });
+		await accountChoice(owner.page, awsName).click({ timeout: 30_000 });
 		await expect(region).toHaveText(/(us|eu|ap|sa)-[a-z]+-\d\b/, { timeout: 15_000 });
-		await accountChoice(owner.page, "E2E GCP account").click();
+		await accountChoice(owner.page, gcpName).click();
 		await expect(region).toHaveText(/(us|europe|asia|southamerica)-[a-z]+\d\b/, { timeout: 15_000 });
 
 		const create = owner.page.getByRole("button", { name: /create project/i });
