@@ -326,7 +326,7 @@ func TestWriteJSON_Envelope(t *testing.T) {
 	}
 	wantBare := `{"error":{"code":"internal","class":"unclassified","exit_code":1,"message":"boom",` +
 		`"hint":null,"docs_url":null,"retryable":false,"retry_after_seconds":null,"request_id":null,` +
-		`"http_status":null,"operation":null,"blockers":null},"schema":"alethia.error/v1"}` + "\n"
+		`"http_status":null,"operation":null,"blockers":null,"created":null},"schema":"alethia.error/v1"}` + "\n"
 	if bare.String() != wantBare {
 		t.Errorf("got:\n%s\nwant:\n%s", bare.String(), wantBare)
 	}

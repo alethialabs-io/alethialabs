@@ -182,7 +182,7 @@ var codeDefs = []CodeDef{
 	{CodeWaitTimeout, ClassWaitTimeout, "The wait deadline passed while the operation was still running."},
 	{CodeOperationFailed, ClassOperationFailed, "The remote operation finished and reported a failure."},
 	{CodeCLITooOld, ClassCLITooOld, "The control plane requires a newer CLI."},
-	{CodeConsoleTooOld, ClassCLITooOld, "The control plane is older than this CLI and did not confirm part of the request."},
+	{CodeConsoleTooOld, ClassCLITooOld, "The control plane is older than this CLI and did not confirm part of the request; what it made is named in created."},
 	{CodeInterrupted, ClassInterrupted, "The command was interrupted before it finished."},
 }
 

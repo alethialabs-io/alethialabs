@@ -227,8 +227,11 @@ Each of these flags takes no environment matrix, `--placement-mode`, `--instance
 `--node-size`, and only `--stage production`. Pass `--no-manifest` when an `alethia.yaml` is in the
 directory. On a terminal, the form asks what to start from when no flag says it.
 
-A console that is older than the CLI does not know these flags. The command then exits with code
-14 (`console_too_old`), because the project that the console made is not the one you asked for.
+A console that is older than the CLI does not know these flags. It creates a plain project
+instead, without the template or the scans. The command then exits with code 14 (`console_too_old`)
+and names the project it created, by name and id; under `--output json` the error's `created` field
+holds them. Delete that project with `alethia project delete`, or keep it and finish it in the
+console.
 
 The region must be one that the cloud's project template can build in. A region it cannot build in
 is refused with the list of the ones it can.
