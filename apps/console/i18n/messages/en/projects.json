@@ -205,6 +205,23 @@
 		"timeout": {
 			"body": "Create didn't answer, so it isn't known yet whether {name} was made. Trying again is safe: it can't make a second one.",
 			"retry": "Try again"
+		},
+		"blocked": {
+			"forbiddenTitle": "You can't create projects in {org}",
+			"forbiddenTitlePersonal": "You can't create projects here",
+			"forbiddenWho": "Your role can open projects but not create them. {names} can create one, or change your role.",
+			"forbiddenNoOne": "Your role can open projects but not create them. An owner or an admin can create one, or change your role.",
+			"namesJoiner": " or ",
+			"backToProjects": "Back to projects",
+			"readOnly": "{org} is read-only until its plan is renewed, so nothing can be created.",
+			"readOnlyFoot": "{org} is read-only until its plan is renewed.",
+			"openBilling": "Open billing"
+		},
+		"loadError": {
+			"title": "The create form didn't load",
+			"description": "Couldn't load the accounts and repositories it fills in from just now. Nothing was created.",
+			"retry": "Try again",
+			"ref": "ref {digest}"
 		}
 	},
 	"addons": {
