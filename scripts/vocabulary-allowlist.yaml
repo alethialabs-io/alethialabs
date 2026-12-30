@@ -217,10 +217,6 @@ entries:
     count: 2
     reason: "the cloud resources a project deploys, or infrastructure as code — prose about the estate, not a name for the project record"
   - file: apps/console/i18n/messages/en/shell.json
-    phrase: "infrastructure"
-    count: 1
-    reason: "the site description: the cloud resources a project deploys — prose about the estate, not a name for the project record"
-  - file: apps/console/i18n/messages/en/shell.json
     phrase: "team"
     count: 5
     reason: "the privacy team (people who handle an erasure request), and the Teams object (its breadcrumb)"

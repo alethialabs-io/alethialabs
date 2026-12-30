@@ -6,7 +6,7 @@ import { BRAND_BLACK, BRAND_INK, RAMP } from "./ramp-srgb";
 import { ImageResponse } from "next/og";
 
 export const alt =
-	"Alethia — configure multi-cloud infrastructure in the browser, deploy from the terminal";
+	"Alethia — let your coding agent build your cloud. You approve every apply.";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -57,8 +57,7 @@ export default function OpengraphImage() {
 						textAlign: "center",
 					}}
 				>
-					Configure multi-cloud infrastructure in the browser. Deploy from the
-					terminal.
+					Let your coding agent build your cloud. You approve every apply.
 				</div>
 			</div>
 		),

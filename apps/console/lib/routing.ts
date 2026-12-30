@@ -8,6 +8,7 @@
 
 import { AUTH_ALIAS_SEGMENTS } from "@/lib/auth/auth-routes";
 import { MARKETING_RESERVED_SEGMENTS } from "@/lib/marketing-zone";
+import { PUBLIC_SHORT_PATH_SEGMENTS } from "@/lib/public-short-paths";
 
 /** Reserved org segment for the personal (no organization) scope. */
 export const PERSONAL_ORG_SLUG = "~";
@@ -83,6 +84,9 @@ export const RESERVED_SLUGS = new Set([
 	// The auth pages' other spellings (`/sign-up`, `/register`, …): redirected to `/signup` and
 	// `/login` by next.config.ts, so an org slugged after one could never be reached.
 	...AUTH_ALIAS_SEGMENTS,
+	// The short public addresses (`/evidence`, `/compare`, …): redirected by next.config.ts to the
+	// pages they name (lib/public-short-paths.ts), so an org slugged after one could never be reached.
+	...PUBLIC_SHORT_PATH_SEGMENTS,
 	...MARKETING_RESERVED_SEGMENTS,
 ]);
 

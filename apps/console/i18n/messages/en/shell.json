@@ -376,7 +376,7 @@
 		"backToProjects": "Back to projects"
 	},
 	"site": {
-		"description": "Configure multi-cloud infrastructure in the browser. Deploy from the terminal."
+		"description": "Let your coding agent build your cloud. You approve every apply. Kubernetes in your own cloud account, from your repo."
 	},
 	"outcome": {
 		"offline": "Nothing was changed because you're offline. Nothing was sent.",
