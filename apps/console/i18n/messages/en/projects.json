@@ -55,7 +55,7 @@
 			"call": "The MCP call it makes",
 			"copyAll": "Copy all",
 			"copyLabel": "Copy: {what}",
-			"noTerminal": "The terminal cannot make this same create yet. Use your agent, or this page."
+			"terminal": "Or in a terminal"
 		},
 		"tiles": {
 			"repo": {

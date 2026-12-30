@@ -7,10 +7,8 @@
 // disclosure cannot show a call the tool refuses.
 //
 // Copied text is runnable: the form's own idempotency key and the scans it already ran, never a
-// placeholder. There is no terminal line yet: `alethia project create` has no template and no
-// `--from-scan`, and its stage defaults to development where this page makes production, so a line
-// would make a different project. It is added when the CLI makes the same create (its own pull
-// request).
+// placeholder. The terminal line is `alethia project create` with `--template` or `--from-scan`,
+// which makes the same create (one production environment) through the same planner.
 
 import type { CreateProjectOutput } from "./create-project.wizard";
 
@@ -24,10 +22,12 @@ export interface AgentCreateArgs {
 	idempotency_key: string;
 }
 
-/** The create, two ways. */
+/** The create, three ways. */
 export interface AgentRequest {
 	readonly sentence: string;
 	readonly mcp: AgentCreateArgs;
+	/** The `alethia project create` line that makes the same create. */
+	readonly cli: string;
 }
 
 /** What the sentence names: the account and the repositories, in words. */
@@ -75,7 +75,22 @@ export function toAgentRequest(values: CreateProjectOutput, words: AgentRequestW
 	const kind = template ? ` from the ${template} template` : "";
 	const sentence = `Create the Alethia project ${name}${from}${kind}${where}.`;
 
-	return { sentence, mcp };
+	return { sentence, mcp, cli: cliLine(mcp) };
+}
+
+/** One shell word: as is when it is plainly safe, else single-quoted. Pure. */
+function shellWord(word: string): string {
+	return /^[A-Za-z0-9._\-/:@]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The `alethia project create` line for the same arguments. Pure. */
+export function cliLine(args: AgentCreateArgs): string {
+	const parts = ["alethia", "project", "create", shellWord(args.name), "--region", shellWord(args.region)];
+	if (args.cloud_account) parts.push("--cloud-account", shellWord(args.cloud_account));
+	if (args.template) parts.push("--template", args.template);
+	for (const id of args.from_scans ?? []) parts.push("--from-scan", shellWord(id));
+	parts.push("--idempotency-key", shellWord(args.idempotency_key));
+	return parts.join(" ");
 }
 
 /** The MCP block's text: the call, as an agent would make it. */
