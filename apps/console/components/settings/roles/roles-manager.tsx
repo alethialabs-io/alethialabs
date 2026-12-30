@@ -264,15 +264,15 @@ export function RolesManager() {
 		setSheetOpen(true);
 	}
 
-	// A delete whose access removal is still propagating: the role is gone, the access it gave not
-	// yet everywhere — said in place until dismissed.
-	const [propagating, setPropagating] = useState(false);
+	// A delete, or a rewrite that took permissions away, whose access removal is still propagating: the
+	// change is saved, the access it removes not yet gone everywhere — said in place until dismissed.
+	const [propagating, setPropagating] = useState<"deletePropagating" | "editPropagating" | null>(null);
 	const removal = useActionMutation(deleteRole, {
 		invalidates: ROLE_READS,
 		outcome: { on: "screen" },
 		onSuccess: ({ id, state }) => {
 			if (selectedId === id) setSelectedId("");
-			setPropagating(state === "propagating");
+			setPropagating(state === "propagating" ? "deletePropagating" : null);
 		},
 	});
 	/** The role a delete is in flight for: its Edit/Delete are disabled until it settles. */
@@ -297,8 +297,8 @@ export function RolesManager() {
 	return (
 		<div>
 			{propagating && (
-				<Notice className="mb-[18px]" onDismiss={() => setPropagating(false)}>
-					{t("deletePropagating")}
+				<Notice className="mb-[18px]" onDismiss={() => setPropagating(null)}>
+					{t(propagating)}
 				</Notice>
 			)}
 			<ListToolbar
@@ -440,6 +440,7 @@ export function RolesManager() {
 				role={editingRole}
 				templates={builtin}
 				canManage={canManage}
+				onPropagating={() => setPropagating("editPropagating")}
 			/>
 
 			{/* The console's one confirmation (R6 E-21): it names the role, stays open while the

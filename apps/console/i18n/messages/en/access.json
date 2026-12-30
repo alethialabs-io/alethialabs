@@ -881,6 +881,7 @@
 		},
 		"manager": {
 			"deletePropagating": "The role is deleted, but removing the access it gave everywhere has not finished yet. It is retried automatically.",
+			"editPropagating": "The role is saved, but removing the access of the permissions you took away has not finished everywhere yet. It is retried automatically.",
 			"planReason": "Custom roles are available on the {plan} plan.",
 			"deleted": "Role deleted",
 			"loadFailedTitle": "Couldn't load roles",

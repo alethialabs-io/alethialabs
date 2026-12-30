@@ -107,28 +107,31 @@ async function insertRole(
 	};
 }
 
-/** Rewrites one of the addressed org's custom roles. Gated like {@link createRole}. */
+/**
+ * Rewrites one of the addressed org's custom roles. Gated like {@link createRole}. `state` is
+ * `propagating` while removing the access of the permissions it took away has not finished.
+ */
 export async function updateRole(
 	raw: z.input<typeof updateRoleInput>,
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; state: RevokeState }>> {
 	return defineAction({
 		input: updateRoleInput,
-		run: async ({ input }) => {
-			await rewriteRole(input.id, input.name, input.permissionKeys, input.description);
-			return { id: input.id };
-		},
+		run: async ({ input }) => ({
+			id: input.id,
+			state: await rewriteRole(input.id, input.name, input.permissionKeys, input.description),
+		}),
 	})(raw);
 }
 
-/** The body of {@link updateRole}, on validated input. */
+/** The body of {@link updateRole}, on validated input: answers the removal state. */
 async function rewriteRole(
 	id: string,
 	name: string,
 	permissionKeys: string[],
 	description?: string,
-): Promise<void> {
+): Promise<RevokeState> {
 	const actor = await requireManageMembers();
-	await rewriteCustomRole(actor, id, { name, description, permissionKeys });
+	return (await rewriteCustomRole(actor, id, { name, description, permissionKeys })).state;
 }
 
 /**

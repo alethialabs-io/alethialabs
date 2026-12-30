@@ -76,6 +76,14 @@ vi.mock("@/lib/elench/drafts-sweep", () => ({
 vi.mock("@/lib/reconcile/state-locks", () => ({
 	releaseCancelledStateLocks: vi.fn(async () => ({ jobs: 0, released: 0 })),
 }));
+vi.mock("@/lib/authz/tuple-repair", () => ({
+	drainTupleRepairs: vi.fn(async () => ({ repaired: 0, failed: 0, alerted: 0 })),
+}));
+// Off unless an operator switches it on (ALETHIA_TUPLE_ORPHAN_SWEEP), so it is not in the fan-out.
+vi.mock("@/lib/authz/orphan-tuple-sweep", () => ({
+	orphanSweepMode: vi.fn(() => "off"),
+	runOrphanTupleSweep: vi.fn(async () => ({ candidates: 0, deleted: 0, capped: 0 })),
+}));
 vi.mock("@/lib/reconcile/gc", () => ({
 	gcJobLogs: vi.fn(async () => ({ deleted: 0 })),
 	gcFleetActions: vi.fn(async () => ({ deleted: 0 })),
@@ -306,6 +314,7 @@ describe("tick — fan-out", () => {
 			"release-ai-holds",
 			"release-cancelled-state-locks",
 			"trial-notice-sweep",
+			"tuple-repair",
 		]);
 	});
 

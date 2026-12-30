@@ -5,7 +5,7 @@ import { authorizeCli } from "@/lib/authz/guard";
 import { removeCustomRole, rewriteCustomRole } from "@/lib/authz/custom-role-authoring";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
-import { cliAccessRemovalResponse, cliRoleResponse } from "@/lib/validations/cli-contract";
+import { cliAccessRemovalResponse, cliRoleUpdateResponse } from "@/lib/validations/cli-contract";
 import { updateRoleBody } from "@/lib/validations/cli-request-bodies";
 import { authoringRefusalResponse } from "../authoring-refusal";
 import { withCliIdempotency } from "@/lib/cli/idempotency";
@@ -17,7 +17,8 @@ import { withCliIdempotency } from "@/lib/cli/idempotency";
  * entitlement and goes through the ee/ custom roles port. Both answer not-found for a built-in role
  * or another org's, apply the editor privilege ceiling to the keys kept, and — for a role deny grants
  * use — the ceiling on the keys given back and the target rules on the keys added
- * (lib/authz/access-guards.ts); then the tuple resync of every grant on the role, and the alert and
+ * (lib/authz/access-guards.ts); then the tuples of the removed keys are removed (awaited: `state` is
+ * `propagating` while that has not finished) and those of added keys written, and the alert and
  * Activity records. Gated on `manage_members` of `member`; refusals are answered by
  * {@link authoringRefusalResponse}. */
 async function handlePut(
@@ -35,12 +36,12 @@ async function handlePut(
 	}
 
 	try {
-		const updated = await rewriteCustomRole(actor, id, {
+		const { role: updated, state } = await rewriteCustomRole(actor, id, {
 			name: parsed.data.name,
 			description: parsed.data.description,
 			permissionKeys: parsed.data.permission_keys,
 		});
-		return cliJson(cliRoleResponse, {
+		return cliJson(cliRoleUpdateResponse, {
 			role: {
 				id: updated.id,
 				name: updated.name,
@@ -48,6 +49,7 @@ async function handlePut(
 				is_builtin: false,
 				permission_keys: updated.permissionKeys,
 			},
+			state,
 		});
 	} catch (err: unknown) {
 		const refused = authoringRefusalResponse(err);

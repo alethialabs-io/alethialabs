@@ -1910,8 +1910,10 @@ func (c *Client) CreateRole(name string, permissionKeys []string) (*Role, error)
 }
 
 // UpdateRole rewrites a custom role: its name, its description and its WHOLE permission-key set.
-// The route replaces every field, so a caller changing one passes the others as they are.
-func (c *Client) UpdateRole(roleID, name, description string, permissionKeys []string) (*Role, error) {
+// The route replaces every field, so a caller changing one passes the others as they are. It also
+// answers the state the server reports for removing the access of the keys taken away: "revoked", or
+// GrantRevokePropagating; a server that answers no state reads as "revoked".
+func (c *Client) UpdateRole(roleID, name, description string, permissionKeys []string) (*Role, string, error) {
 	endpoint := fmt.Sprintf("%s/cli/roles/%s", c.baseURL, url.PathEscape(roleID))
 	if permissionKeys == nil {
 		permissionKeys = []string{}
@@ -1921,12 +1923,16 @@ func (c *Client) UpdateRole(roleID, name, description string, permissionKeys []s
 		payload["description"] = description
 	}
 	var successResp struct {
-		Role *Role `json:"role"`
+		Role  *Role  `json:"role"`
+		State string `json:"state"`
 	}
 	if err := c.doPut(endpoint, payload, &successResp); err != nil {
-		return nil, fmt.Errorf("failed to update role: %w", err)
+		return nil, "", fmt.Errorf("failed to update role: %w", err)
 	}
-	return successResp.Role, nil
+	if successResp.State == "" {
+		return successResp.Role, "revoked", nil
+	}
+	return successResp.Role, successResp.State, nil
 }
 
 // DeleteRole deletes a custom role and answers the state the server reports for removing the access
