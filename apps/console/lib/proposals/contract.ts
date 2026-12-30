@@ -480,7 +480,16 @@ export type PriceProposalInput = z.infer<typeof priceProposalSchema>;
 /**
  * A proposal's monthly total on a placement. `monthly` is null when no change could be priced;
  * `basis` is `fallback` when any change was priced on the built-in table rather than live prices.
+ * `changes` are the proposal's changes as that placement would shape and price them (its rejected
+ * ones left out), so a table can say each component's shape and price on the cloud it is priced
+ * on. Nothing is stored: the proposal keeps its own placement.
  */
 export type ProposalPriceResult =
-	| { ok: true; placement: ProposalPlacement; monthly: number | null; basis: ProposalCost["basis"] | null }
+	| {
+			ok: true;
+			placement: ProposalPlacement;
+			monthly: number | null;
+			basis: ProposalCost["basis"] | null;
+			changes: ProposalChange[];
+	  }
 	| { ok: false; reason: Extract<ProposalRefusalReason, "not_found" | "not_ready" | "unusable_identity"> };
