@@ -1,0 +1,47 @@
+// @vitest-environment node
+// SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The Evidence export's PDF summary (lib/evidence/summary-pdf.tsx). It runs in the node environment
+// for the reason tests/lib/billing/factura/render.test.ts gives: under jsdom @react-pdf resolves its
+// browser build, and the console renders on the server.
+
+import { describe, expect, it } from "vitest";
+import { COLUMNS_PER_BLOCK, columnBlocks, renderSummaryPdf } from "@/lib/evidence/summary-pdf";
+import type { SheetColumn } from "@/lib/evidence/summary-sheet";
+
+/** A sheet column for environment `n`, every check passed. */
+function column(n: number): SheetColumn {
+	return {
+		environmentId: `env-${n}`,
+		projectName: "payments-api",
+		environmentName: `prod-${n}`,
+		cells: {
+			keyless: { kind: "pass" },
+			fed: { kind: "pass" },
+			lp: { kind: "excepted" },
+			fw: { kind: "na" },
+			ssh: { kind: "na" },
+			signed: { kind: "signed" },
+			drift: { kind: "changed", count: 2 },
+			vulns: { kind: "noscan" },
+		},
+	};
+}
+
+describe("the PDF summary", () => {
+	it("splits a wide scope into blocks rather than squeezing every environment into one table", () => {
+		const blocks = columnBlocks(Array.from({ length: COLUMNS_PER_BLOCK * 2 + 1 }, (_, i) => column(i)));
+		expect(blocks.map((b) => b.length)).toEqual([COLUMNS_PER_BLOCK, COLUMNS_PER_BLOCK, 1]);
+		expect(columnBlocks([])).toEqual([]);
+	});
+
+	it("renders a PDF, for a sheet and for an empty one", async () => {
+		const generatedAt = new Date("2026-12-30T12:00:00.000Z");
+		const pdf = await renderSummaryPdf({ columns: [column(1), column(2)], scope: "prod", asOfDay: "2026-12-30", generatedAt });
+		expect(new TextDecoder().decode(pdf.subarray(0, 5))).toBe("%PDF-");
+		expect(pdf.byteLength).toBeGreaterThan(1000);
+		const empty = await renderSummaryPdf({ columns: [], scope: "env", asOfDay: "2026-12-30", generatedAt });
+		expect(new TextDecoder().decode(empty.subarray(0, 5))).toBe("%PDF-");
+	});
+});

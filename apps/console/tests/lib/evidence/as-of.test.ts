@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 import { dayIn, endOfDayIn, exportCut, isDay } from "@/lib/evidence/as-of";
-import { csvField, sheetColumn, summarySheet, summarySheetCsv, usedRows } from "@/lib/evidence/summary-sheet";
+import { checksCsv, csvField, sheetColumn, summarySheet, summarySheetCsv, usedRows } from "@/lib/evidence/summary-sheet";
 import type { EvidenceApplied, EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
 import type { SignedReceipt, VerifyReport, VerifyStatus } from "@/types/jsonb.types";
 
@@ -199,5 +199,47 @@ describe("the summary sheet", () => {
 		expect(csv).toContain("Keyless credentials,pass\n");
 		expect(csv).toContain("Signed receipt,unsigned\n");
 		expect(csv).toContain("Matches what was deployed,never\n");
+	});
+});
+
+describe("the CSV of every check", () => {
+	it("writes one line per control of the apply in force, then its proof and its two checks after apply", () => {
+		const { csv, rows } = checksCsv(
+			[
+				env({
+					applied: applied(report([["KEYLESS-001", "pass"], ["LEASTPRIV-001", "fail"], ["CUSTOM-9", "not_evaluable"]]), {
+						excepted: ["LEASTPRIV-001"],
+					}),
+					drift: { inSync: false, drifted: 2, scannedAt: "2026-12-24T08:00:00.000Z", details: [] },
+				}),
+				env({ environmentId: "e9", projectName: "never", applied: null }),
+			],
+			[recorded(["LEASTPRIV-001"])],
+		);
+		const lines = csv.trimEnd().split("\n");
+		expect(lines[0]).toBe("Project,Environment,Stage,Apply job,Applied at,Plan SHA-256,Check,Control,Result");
+		const lead = `payments-api,production,production,job-d,2026-12-20T10:10:00.000Z,${"a".repeat(64)}`;
+		expect(lines.slice(1)).toEqual([
+			`${lead},Keyless credentials,KEYLESS-001,pass`,
+			// A failure applied on a recorded exception reads "excepted", as on the sheet.
+			`${lead},Least privilege,LEASTPRIV-001,excepted`,
+			// A control the map does not know keeps its own title; one that could not be judged is a gap.
+			`${lead},CUSTOM-9,CUSTOM-9,gap`,
+			`${lead},Signed receipt,,signed`,
+			`${lead},Matches what was deployed,,2 changed`,
+			`${lead},No critical or high vulnerabilities,,no scan`,
+		]);
+		// The environment with nothing applied has no lines.
+		expect(rows).toBe(6);
+	});
+
+	it("says failed, not excepted, when only the receipt names the exception", () => {
+		const { csv } = checksCsv([env({ applied: applied(report([["LEASTPRIV-001", "fail"]]), { excepted: ["LEASTPRIV-001"] }) })]);
+		expect(csv).toContain(",Least privilege,LEASTPRIV-001,fail\n");
+	});
+
+	it("writes a name a spreadsheet would read as a formula as plain text", () => {
+		const { csv } = checksCsv([env({ projectName: "=cmd|' /C calc'!A0", applied: applied(report([["KEYLESS-001", "pass"]])) })]);
+		expect(csv.split("\n")[1]?.startsWith("'=cmd|' /C calc'!A0,")).toBe(true);
 	});
 });
