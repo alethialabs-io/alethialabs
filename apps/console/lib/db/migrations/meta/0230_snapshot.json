@@ -1,5 +1,5 @@
 {
-  "id": "a71d6a37-6821-4732-a628-9d461ded39df",
+  "id": "700a0d57-38e9-446e-bbf9-d6de06322323",
   "prevId": "68f09e8e-d41a-4098-a958-bea88e825d77",
   "version": "7",
   "dialect": "postgresql",
@@ -16378,6 +16378,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "narrows": {
+          "name": "narrows",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -21894,7 +21901,29 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "idx_team_member_team_user": {
+          "name": "idx_team_member_team_user",
+          "columns": [
+            {
+              "expression": "team_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "team_member_team_id_team_id_fk": {
           "name": "team_member_team_id_team_id_fk",

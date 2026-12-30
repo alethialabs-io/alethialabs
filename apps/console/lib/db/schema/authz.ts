@@ -243,6 +243,10 @@ export const authzTupleRepair = pgTable(
 		alerted_at: timestamp({ withTimezone: true }),
 		// Set when the row was given up on after too many failed attempts; it is not retried after.
 		parked_at: timestamp({ withTimezone: true }),
+		// True when the change this row repairs TAKES ACCESS AWAY (an allow removed, a deny added, a
+		// person taken off a team, an edge removed). The triggers set it; the worker claims these rows
+		// first, so a backlog of additions cannot put a revocation behind it.
+		narrows: boolean().notNull().default(false),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
 	(t) => [
