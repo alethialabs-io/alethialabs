@@ -429,14 +429,13 @@ export const proposalScanJobIdsSchema = z
 /**
  * Attaches the proposal for a set of scans to a project the caller has just created. The scans may
  * still be running: the proposal is attached in whatever state it is in, and a reader of the project
- * finishes it once they are done (`ReadProjectProposal`). `identity_id` and `region` are where the
- * person chose to place it; a ready proposal is placed there at once, a scanning one when it is ready.
+ * finishes it once they are done (`ReadProjectProposal`). It is placed where the project itself runs
+ * (its cloud account and region): a ready proposal at once, a scanning one when it is ready. Attaching
+ * again is idempotent: the same scans on the same project answer the proposal already there.
  */
 export const attachScanProposalSchema = z.object({
 	project_id: z.uuid(),
 	scan_job_ids: proposalScanJobIdsSchema,
-	identity_id: z.uuid().nullable(),
-	region: z.string().min(1),
 });
 
 /** See {@link attachScanProposalSchema}. */
@@ -446,7 +445,24 @@ export type AttachScanProposalInput = z.infer<typeof attachScanProposalSchema>;
  * The proposal now open on the project, or `not_found`: a scan the caller may not see, or a proposal
  * already attached to a project.
  */
-export type AttachScanProposalResult = { ok: true; proposal_id: string } | { ok: false; reason: "not_found" };
+export type AttachScanProposalResult =
+	| {
+			ok: true;
+			proposal_id: string;
+			/** `not_placed`: the project's cloud account is not one the reader can use, so the proposal stayed where it was made. */
+			placement: "placed" | "not_placed";
+	  }
+	/** `not_new`: the project is not one this person has just created from these scans; nothing was attached. */
+	| { ok: false; reason: "not_found" | "not_new" };
+
+/**
+ * How a project lands: `attached` with the proposal its scans made, `unattached` (just created by
+ * this person, nothing attached yet), or `not_new` (anything else: say nothing about a create).
+ */
+export type ProjectLanding =
+	| { state: "attached"; proposal_id: string; scan_job_ids: string[] }
+	| { state: "unattached" }
+	| { state: "not_new" };
 
 /**
  * What a proposal would cost on one cloud account and region, asked WITHOUT placing it there: the

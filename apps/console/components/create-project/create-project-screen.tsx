@@ -214,15 +214,10 @@ export function scansSentence(
 
 /**
  * The seed for a project made without its proposal: the board then says so and offers to attach it
- * again with the same scans, account and region. `fallback` when those do not fit a seed (no region).
+ * again with the same scans. `fallback` when they do not fit a seed.
  */
 function attachAgain(attach: ProposalAttach, fallback: CanvasSeed): CanvasSeed {
-	const seed: CanvasSeed = {
-		kind: "attach",
-		scanJobIds: [...attach.scanJobIds],
-		identityId: attach.identityId,
-		region: attach.region,
-	};
+	const seed: CanvasSeed = { kind: "attach", scanJobIds: [...attach.scanJobIds] };
 	return canvasSeedSchema.safeParse(seed).success ? seed : fallback;
 }
 
@@ -361,8 +356,6 @@ export function CreateProjectScreen({
 			const res = await attachScanProposalAction({
 				project_id: projectId,
 				scan_job_ids: [...attach.scanJobIds],
-				identity_id: attach.identityId,
-				region: attach.region,
 			});
 			return res.ok && res.data.ok ? { kind: "proposal", proposalId: res.data.proposal_id } : attachAgain(attach, fallback);
 		} catch {

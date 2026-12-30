@@ -196,13 +196,14 @@ export function BoardGuide({
 		// A proposal is not applied to the draft: it is read from the server and drawn beside the
 		// design (GIT-A3), so the seed has done its job once the board is open. Nothing is recorded.
 		if (seed.kind === "proposal") {
-			setLanding({ kind: "ok" });
+			setLanding({ kind: "ok", proposalId: seed.proposalId });
 			removeSeedParam();
 			return;
 		}
-		// The project was made without its proposal: nothing is applied; the notice offers the attach.
+		// The project was made without its proposal: nothing is applied; the notice offers the attach,
+		// once the server confirms the project is one this person has just created.
 		if (seed.kind === "attach") {
-			setLanding({ kind: "partial", scanJobIds: seed.scanJobIds, identityId: seed.identityId, region: seed.region });
+			setLanding({ kind: "partial", scanJobIds: seed.scanJobIds });
 			removeSeedParam();
 			return;
 		}

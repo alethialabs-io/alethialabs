@@ -96,24 +96,17 @@ describe("CanvasSeed: round trip", () => {
 describe("CanvasSeed: attach", () => {
 	const A = "00000000-0000-4000-8000-0000000000a1";
 	const B = "00000000-0000-4000-8000-0000000000b2";
-	const ID = "00000000-0000-4000-8000-0000000000c3";
 
-	it("carries the scans, the account and the region, and reads them back", () => {
-		const seed: CanvasSeed = { kind: "attach", scanJobIds: [A, B], identityId: ID, region: "eu-west-1" };
+	it("carries the scans only, and reads them back", () => {
+		const seed: CanvasSeed = { kind: "attach", scanJobIds: [A, B] };
 		const wire = serialiseCanvasSeed(seed);
-		expect(wire).toBe(`v1.attach.eu-west-1.${ID}.${A}~${B}`);
+		expect(wire).toBe(`v1.attach.${A}~${B}`);
 		expect(encodeURIComponent(wire)).toBe(wire);
 		expect(parseCanvasSeed(wire)).toEqual({ ok: true, seed });
 	});
 
-	it("writes no account as none", () => {
-		const seed: CanvasSeed = { kind: "attach", scanJobIds: [A], identityId: null, region: "fsn1" };
-		expect(serialiseCanvasSeed(seed)).toBe(`v1.attach.fsn1.none.${A}`);
-		expect(parseCanvasSeed(`v1.attach.fsn1.none.${A}`)).toEqual({ ok: true, seed });
-	});
-
-	it("refuses a value that is not a job id, and a missing part", () => {
-		expect(parseCanvasSeed("v1.attach.eu-west-1.none.not-a-job")).toEqual({ ok: false, reason: "malformed" });
+	it("refuses a value that is not a job id, and an extra part", () => {
+		expect(parseCanvasSeed("v1.attach.not-a-job")).toEqual({ ok: false, reason: "malformed" });
 		expect(parseCanvasSeed(`v1.attach.eu-west-1.${A}`)).toEqual({ ok: false, reason: "malformed" });
 	});
 });

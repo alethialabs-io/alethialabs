@@ -142,7 +142,8 @@
 		"review": "Review {count, plural, one {# change} other {# changes}}",
 		"partial": "Created {name}, but the scan's proposal could not be attached, so the board is empty. The scan itself is fine. Attaching again is safe.",
 		"partialAgain": "The proposal still could not be attached to {name}. The scan itself is fine; try again in a moment, or design the board yourself.",
-		"attach": "Attach the proposal"
+		"attach": "Attach the proposal",
+		"notPlaced": "Attached the scan's proposal to {name}, but it could not be placed on the project's cloud account, so it is priced on the default one. Choose the account on the board."
 	},
 	"proposalNotice": {
 		"ifAllAccepted": "{amount} if all accepted",
