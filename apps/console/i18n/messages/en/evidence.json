@@ -692,7 +692,22 @@
 	},
 	"exportWindow": {
 		"title": "Export proof",
-		"subtitle": "A bundle you can hand to an auditor. Everything in it can be checked without an Alethia account.",
+		"subtitle": "A file you can hand to an auditor. Anyone can check the receipts in it against the published keys, without access to Alethia.",
+		"formatLabel": "Format",
+		"format": {
+			"bundle": {
+				"title": "Proof bundle (.zip)",
+				"body": "Receipts, keys with the dates each was in force, log proofs, exceptions and drift checks, plus the PDF summary and the CSV. What an auditor can verify."
+			},
+			"pdf": {
+				"title": "PDF summary",
+				"body": "The summary sheet below, for an auditor to read."
+			},
+			"csv": {
+				"title": "CSV of every check",
+				"body": "One row per check, environment and apply, to filter or import."
+			}
+		},
 		"includeLabel": "What to include",
 		"scope": {
 			"env": {
@@ -735,6 +750,14 @@
 				"name": "summary.csv",
 				"body": "The sheet above, with every environment"
 			},
+			"summaryPdf": {
+				"name": "summary.pdf",
+				"body": "The same sheet as a PDF, to read"
+			},
+			"checks": {
+				"name": "checks.csv",
+				"body": "Every check of every apply, one row each: environment, check, result, plan digest, time"
+			},
 			"readme": {
 				"name": "README.txt",
 				"body": "What each file is, and how to check a receipt without Alethia"
@@ -746,10 +769,18 @@
 		},
 		"recorded": "Recorded in the activity log.",
 		"cancel": "Cancel",
-		"prepare": "Prepare bundle",
+		"prepare": "Prepare export",
 		"preparing": "Preparing…",
-		"readyTitle": "Your bundle is ready",
+		"readyTitle": "Proof ready",
 		"readyCounts": "{environments, plural, one {# environment} other {# environments}}, {receipts, plural, one {# receipt} other {# receipts}}",
+		"readyRows": "{environments, plural, one {# environment} other {# environments}} · {rows, plural, one {# row} other {# rows}}",
+		"readyEnvironments": "{environments, plural, one {# environment} other {# environments}}",
+		"readyAsOf": "as of {when}",
+		"readyBody": {
+			"bundle": "Receipts, keys, exceptions and drift checks, with the PDF summary and the CSV. What an auditor can verify.",
+			"pdf": "The summary sheet, for an auditor to read.",
+			"csv": "One row per check: environment, check, result, plan digest, time."
+		},
 		"readyExpires": "The link works until {when}.",
 		"close": "Close",
 		"download": "Download",
