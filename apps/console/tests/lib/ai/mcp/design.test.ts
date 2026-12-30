@@ -17,6 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { EXTERNAL_TOOLS } from "@/lib/ai/mcp/surface";
 import { createDesignHandlers, type DesignDeps, validateDesign } from "@/lib/ai/mcp/design";
 import type { HandlerContext } from "@/lib/ai/mcp/served";
 import type { EnvironmentWire } from "@/lib/environments/add-environment";
@@ -75,7 +76,7 @@ function deps(over: Partial<DesignDeps> = {}): DesignDeps {
 		cloudAccountProvider: unexpected("cloudAccountProvider"),
 		scansProposal: unexpected("scansProposal"),
 		attachScans: unexpected("attachScans"),
-		createdProject: vi.fn(async () => ({ slug: "billing", orgSlug: "acme", environmentIds: ["env-1"] })),
+		createdProject: vi.fn(async () => ({ slug: "billing", orgSlug: "acme", environmentIds: ["env-1"], proposalId: null })),
 		...over,
 	};
 }
@@ -339,38 +340,106 @@ describe("create_project", () => {
 			);
 		});
 
-		it("creates an empty project from finished scans and attaches their proposal, placed on the account", async () => {
-			const attachScans = vi.fn(async () => "prop-1");
+		const JOB = "770e8400-e29b-41d4-a716-446655440001";
+		const JOB2 = "770e8400-e29b-41d4-a716-446655440002";
+		const attached = () => vi.fn(async () => ({ slug: "billing", orgSlug: "acme", environmentIds: ["env-1"], proposalId: "prop-1" }));
+
+		it("creates an empty project from finished scans and attaches their proposal once, placed on the account", async () => {
+			const attachScans = vi.fn(async () => undefined);
+			const createdProject = attached();
 			const d = deps({
 				createProject: created(),
 				cloudAccountProvider: vi.fn(async () => "aws" as const),
 				scansProposal: vi.fn(async () => ({ state: "ready" as const, proposalId: "prop-1" })),
 				attachScans,
+				createdProject,
 			});
-			const result = await createDesignHandlers(d).create_project.call({ ...SHORT, from_scans: ["job-1"] }, CTX);
+			const result = await createDesignHandlers(d).create_project.call({ ...SHORT, from_scans: [JOB] }, CTX);
 			expect(result).toMatchObject({ status: "created", proposal_id: "prop-1", environment_ids: ["env-1"] });
-			expect(attachScans).toHaveBeenCalledWith({ projectId: "p9", jobIds: ["job-1"], identityId: ACCOUNT, region: "eu-west-1" });
+			expect(attachScans).toHaveBeenCalledTimes(1);
+			expect(attachScans).toHaveBeenCalledWith({ projectId: "p9", jobIds: [JOB], identityId: ACCOUNT, region: "eu-west-1" });
+			expect(createdProject).toHaveBeenCalledWith(CTX.actor, "p9", [JOB]);
 		});
 
-		it("attaches again on a replay of the same request, and creates nothing", async () => {
-			const hash = `req:${JSON.stringify({ name: "billing", cloud_account: ACCOUNT, region: "eu-west-1", template: null, from_scans: ["job-1"] })}`;
-			const attachScans = vi.fn(async () => "prop-1");
+		it("keeps the project when the attach fails, and says proposal_id null", async () => {
 			const d = deps({
-				findKeyedCreate: vi.fn(async () => ({ projectId: "p9", revision: 0, projectName: "billing", requestHash: hash })),
+				createProject: created(),
 				cloudAccountProvider: vi.fn(async () => "aws" as const),
 				scansProposal: vi.fn(async () => ({ state: "ready" as const, proposalId: "prop-1" })),
-				attachScans,
+				attachScans: vi.fn(async () => {
+					throw new Error("attach refused");
+				}),
 			});
-			expect(await createDesignHandlers(d).create_project.call({ ...SHORT, from_scans: ["job-1"] }, CTX)).toMatchObject({
+			expect(await createDesignHandlers(d).create_project.call({ ...SHORT, from_scans: [JOB] }, CTX)).toMatchObject({
 				status: "created",
-				proposal_id: "prop-1",
+				project_id: "p9",
+				proposal_id: null,
 			});
+		});
+
+		it("answers a replay from what the first call made: no check, no scan read, no attach", async () => {
+			const hash = `req:${JSON.stringify({ name: "billing", cloud_account: ACCOUNT, region: "eu-west-1", template: null, from_scans: [JOB, JOB2] })}`;
+			const d = deps({
+				findKeyedCreate: vi.fn(async () => ({ projectId: "p9", revision: 0, projectName: "billing", requestHash: hash })),
+				// The account and the scans have since gone: a replay does not ask.
+				cloudAccountProvider: vi.fn(async () => null),
+				createdProject: attached(),
+			});
+			// The same scans in another order, and the name in NFD: the same request.
+			const replay = await createDesignHandlers(d).create_project.call(
+				{ ...SHORT, name: "billing".normalize("NFD"), from_scans: [JOB2, JOB] },
+				CTX,
+			);
+			expect(replay).toMatchObject({ status: "created", project_id: "p9", proposal_id: "prop-1" });
+			expect(d.cloudAccountProvider).not.toHaveBeenCalled();
+			expect(d.scansProposal).not.toHaveBeenCalled();
+			expect(d.attachScans).not.toHaveBeenCalled();
 			expect(d.createProject).not.toHaveBeenCalled();
+		});
+
+		it("never matches a key recorded before request hashes with a shorthand call", async () => {
+			const d = deps({ findKeyedCreate: vi.fn(async () => ({ projectId: "p9", revision: 0, projectName: "billing", requestHash: null })) });
+			expect(await createDesignHandlers(d).create_project.call({ ...SHORT, from_scans: [JOB] }, CTX)).toMatchObject({
+				status: "invalid",
+				errors: [{ code: "idempotency_key_reused" }],
+			});
+		});
+
+		it("refuses a region the account's cloud does not have, listing the ones it does", async () => {
+			const d = deps({ cloudAccountProvider: vi.fn(async () => "aws" as const) });
+			const result = EXTERNAL_TOOLS.create_project.outputSchema.parse(
+				await createDesignHandlers(d).create_project.call({ ...SHORT, region: "europe-west1" }, CTX),
+			);
+			expect(result).toMatchObject({ status: "invalid", errors: [{ path: "/region", code: "region_unknown" }] });
+			expect(result.errors[0]?.fix).toContain("eu-central-1");
+			expect(d.createProject).not.toHaveBeenCalled();
+		});
+
+		it("answers a malformed scan or account id as not found, without reading it", async () => {
+			const d = deps({ cloudAccountProvider: vi.fn(async () => "aws" as const) });
+			expect(await createDesignHandlers(d).create_project.call({ ...SHORT, from_scans: ["job-1"] }, CTX)).toMatchObject({
+				errors: [{ path: "/from_scans", code: "scan_not_found" }],
+			});
+			expect(d.scansProposal).not.toHaveBeenCalled();
+			const e = deps({ cloudAccountProvider: vi.fn(async () => "aws" as const) });
+			expect(await createDesignHandlers(e).create_project.call({ ...SHORT, cloud_account: "nope" }, CTX)).toMatchObject({
+				errors: [{ path: "/cloud_account", code: "cloud_account_unusable" }],
+			});
+			expect(e.cloudAccountProvider).not.toHaveBeenCalled();
+		});
+
+		it("answers the create's region refusal at /region", async () => {
+			const d = deps({
+				createProject: vi.fn(async () => ({ ok: false as const, error: "x is not a region of any cloud.", field: "region" as const })),
+			});
+			expect(await createDesignHandlers(d).create_project.call({ name: "billing", region: "eu-west-1", idempotency_key: "create-key-3" }, CTX)).toMatchObject({
+				errors: [{ path: "/region", code: "region_unknown" }],
+			});
 		});
 
 		it.each([
 			["a design with the shorthand", { ...SHORT, design: DESIGN }, "/design", "design_with_shorthand"],
-			["a template with scans", { ...SHORT, template: "standard", from_scans: ["job-1"] }, "/template", "template_with_scans"],
+			["a template with scans", { ...SHORT, template: "standard", from_scans: [JOB] }, "/template", "template_with_scans"],
 			["no region", { name: "billing", template: "standard", cloud_account: ACCOUNT, idempotency_key: "create-key-3" }, "/region", "region_required"],
 			["a template with no account", { name: "billing", region: "eu-west-1", template: "standard", idempotency_key: "create-key-3" }, "/cloud_account", "cloud_account_required"],
 		] as const)("refuses %s as data, and creates nothing", async (_what, args, path, code) => {
@@ -391,7 +460,7 @@ describe("create_project", () => {
 				cloudAccountProvider: vi.fn(async () => "aws" as const),
 				scansProposal: vi.fn(async () => ({ state: "scanning" as const })),
 			});
-			expect(await createDesignHandlers(running).create_project.call({ ...SHORT, from_scans: ["job-1"] }, CTX)).toMatchObject({
+			expect(await createDesignHandlers(running).create_project.call({ ...SHORT, from_scans: [JOB] }, CTX)).toMatchObject({
 				errors: [{ path: "/from_scans", code: "scan_running" }],
 			});
 			expect(running.createProject).not.toHaveBeenCalled();

@@ -338,7 +338,7 @@ export type CreateRefusalCode = CreateCallerRefusalCode | "key_reused" | "key_in
 /** {@link tryCreateProject}'s result: the created project, or a refusal to render. */
 export type CreateProjectResult =
 	| { ok: true; project: Project }
-	| (ProjectRefusal & { code?: CreateRefusalCode });
+	| (ProjectRefusal & { code?: CreateRefusalCode; field?: "region" });
 
 /** {@link updateProjectName}'s result: the persisted name, or a refusal to render. */
 export type UpdateProjectNameResult =

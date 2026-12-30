@@ -12,7 +12,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const IDENTITY = "11111111-1111-4111-8111-111111111111";
 const PROJECT_ID = "22222222-2222-4222-8222-222222222222";
-const TX = { tx: true };
+// The create's transaction. Its one read here is the account's cloud, for the region rule
+// (lib/projects/region-problem.ts).
+const TX = {
+	tx: true,
+	select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ provider: "aws" }] }) }) }),
+};
 
 vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	// Real: the identity lookup asks it which arms the credential gets (#5481).
