@@ -4,6 +4,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 )
@@ -38,5 +39,26 @@ func TestGetPublicReceiptKeys_NotPublished(t *testing.T) {
 	}))
 	if _, err := client.GetPublicReceiptKeys(); err == nil {
 		t.Fatal("want an error for a 404")
+	}
+}
+
+// A body that is not the key document is an error, not an empty set.
+func TestGetPublicReceiptKeys_NotJSON(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<html>sign in</html>"))
+	}))
+	if _, err := client.GetPublicReceiptKeys(); err == nil {
+		t.Fatal("want an error for a body that is not JSON")
+	}
+}
+
+// An unreachable control plane is a transport error, which the CLI classifies as unavailable.
+func TestGetPublicReceiptKeys_Unreachable(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	client.baseURL = "http://127.0.0.1:1/api"
+	_, err := client.GetPublicReceiptKeys()
+	var te *TransportError
+	if !errors.As(err, &te) {
+		t.Fatalf("err = %v, want a TransportError", err)
 	}
 }

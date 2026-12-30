@@ -10,6 +10,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -139,6 +141,7 @@ func TestReadReceiptFile_Malformed(t *testing.T) {
 		"no algorithm":         `{"receipt":{"version":"elench-receipt-1"}}`,
 		"no receipt version":   `{"algorithm":"ed25519","receipt":{}}`,
 		"envelope, no receipt": `{"job_id":"j","ok":true,"signature":{"verified":true}}`,
+		"receipt of the wrong type": `{"algorithm":"ed25519","receipt":"not an object"}`,
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -198,5 +201,128 @@ func TestVerifyReceiptFile_CommittedProofIsSelfConsistentOnly(t *testing.T) {
 	}
 	if trustLevel(res.Signature.Trust) != trustSelf || !res.Signature.Verified {
 		t.Fatalf("signature = %+v, want verified self-consistent with trust self", res.Signature)
+	}
+}
+
+// publicKeysEnv stands up a control plane that serves ONLY the public key document, with no
+// credentials on disk, and returns a runner through the real cobra tree plus a count of requests.
+// Every other path fails the test: --file must reach nothing that needs a sign-in.
+func publicKeysEnv(t *testing.T, keys []map[string]any) (func(args ...string) error, *int) {
+	t.Helper()
+	isolatedHome(t)
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if r.URL.Path != api.PublicReceiptKeysPath {
+			t.Errorf("--file reached %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "" {
+			t.Error("a credential was sent to the public key document")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"signing_keys": keys})
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("ALETHIA_WEB_ORIGIN", srv.URL)
+	t.Setenv("ALETHIA_NO_UPDATE_CHECK", "1")
+	resetVerifyFlags(t)
+	return func(args ...string) error {
+		execRootArgs(args)
+		return rootCmd.Execute()
+	}, &hits
+}
+
+func TestVerifyReceiptCmd_File(t *testing.T) {
+	sr, pub := signedFixture(t, sampleReport())
+	path := writeReceiptFile(t, sr)
+	keyFile := filepath.Join(t.TempDir(), "platform.pub")
+	if err := os.WriteFile(keyFile, []byte(base64.StdEncoding.EncodeToString(pub)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("published platform key, no sign-in", func(t *testing.T) {
+		run, hits := publicKeysEnv(t, []map[string]any{wireKey(pub, "platform")})
+		exited, code, err := connInvoke(t, run, "verify", "receipt", "--file", path)
+		if err != nil || exited {
+			t.Fatalf("want a clean exit, got exited=%v code=%d err=%v", exited, code, err)
+		}
+		if *hits != 1 {
+			t.Fatalf("requests = %d, want the one key document fetch", *hits)
+		}
+	})
+
+	t.Run("pinned key file makes no request", func(t *testing.T) {
+		run, hits := publicKeysEnv(t, nil)
+		exited, code, err := connInvoke(t, run, "verify", "receipt", "--file", path, "--key-file", keyFile)
+		if err != nil || exited {
+			t.Fatalf("want a clean exit, got exited=%v code=%d err=%v", exited, code, err)
+		}
+		if *hits != 0 {
+			t.Fatalf("requests = %d, want none", *hits)
+		}
+	})
+
+	t.Run("key not published exits 1", func(t *testing.T) {
+		other, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run, _ := publicKeysEnv(t, []map[string]any{wireKey(other, "platform")})
+		exited, code, _ := connInvoke(t, run, "verify", "receipt", "--file", path)
+		if !exited || code != clierr.ExitUnclassified {
+			t.Fatalf("want exit %d, got exited=%v code=%d", clierr.ExitUnclassified, exited, code)
+		}
+	})
+
+	t.Run("a job id with --file is a usage error", func(t *testing.T) {
+		run, hits := publicKeysEnv(t, nil)
+		exited, code, _ := connInvoke(t, run, "verify", "receipt", "job-1", "--file", path)
+		if !exited || code != clierr.ExitUsage {
+			t.Fatalf("want exit %d, got exited=%v code=%d", clierr.ExitUsage, exited, code)
+		}
+		if *hits != 0 {
+			t.Fatalf("requests = %d, want none", *hits)
+		}
+	})
+
+	t.Run("a file that is not a receipt is a usage error", func(t *testing.T) {
+		run, _ := publicKeysEnv(t, nil)
+		bad := writeRawReceiptFile(t, []byte("{}"))
+		exited, code, _ := connInvoke(t, run, "verify", "receipt", "--file", bad)
+		if !exited || code != clierr.ExitUsage {
+			t.Fatalf("want exit %d, got exited=%v code=%d", clierr.ExitUsage, exited, code)
+		}
+	})
+}
+
+// The card names the file and where the keys came from, above the receipt's own rows.
+func TestRunVerifyReceiptFile_Card(t *testing.T) {
+	sr, pub := signedFixture(t, sampleReport())
+	var out bytes.Buffer
+	if err := runVerifyReceiptFile(&out, ui.FormatTable, "r.json", sr, publishedKeys(pub), "https://example.test/keys", verifyOpts{}); err != nil {
+		t.Fatalf("runVerifyReceiptFile: %v", err)
+	}
+	for _, want := range []string{"r.json", "https://example.test/keys", "platform"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("card does not mention %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// A file larger than any receipt is refused before it is parsed.
+func TestReadReceiptFile_TooLarge(t *testing.T) {
+	path := writeRawReceiptFile(t, bytes.Repeat([]byte(" "), receiptFileLimit+1))
+	_, err := readReceiptFile(path)
+	if err == nil || clierr.From(err).Exit != clierr.ExitUsage {
+		t.Fatalf("err = %v, want a usage error", err)
+	}
+}
+
+// A fetch error passes through platformKeysOnly unchanged.
+func TestPlatformKeysOnly_PassesErrors(t *testing.T) {
+	want := errors.New("down")
+	if _, err := platformKeysOnly(func() ([]api.SigningKey, error) { return nil, want })(); !errors.Is(err, want) {
+		t.Fatalf("err = %v", err)
 	}
 }
