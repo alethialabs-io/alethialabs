@@ -20,6 +20,7 @@ import {
 /** The starting point a tile stands for when it is picked. A template keeps the last choice made. */
 function sourceForTile(tile: StartTile, lastTemplate: TemplateSource): CreateSource {
 	if (tile === "repo") return "import";
+	if (tile === "describe") return "describe";
 	if (tile === "blank") return "blank";
 	return lastTemplate;
 }
@@ -36,12 +37,12 @@ export function SourceField({ templates }: { templates: { cluster: TemplateSourc
 	const tile = tileOf(source);
 	const t = useTranslations("projects.create");
 	const [lastTemplate, setLastTemplate] = useState<TemplateSource>(
-		source === "import" || source === "blank" ? "standard" : source,
+		source === "import" || source === "describe" || source === "blank" ? "standard" : source,
 	);
 
 	/** Sets the starting point as a person's edit, so the draft and the dirty state follow. */
 	const choose = (next: CreateSource) => {
-		if (next !== "import" && next !== "blank") setLastTemplate(next);
+		if (next !== "import" && next !== "describe" && next !== "blank") setLastTemplate(next);
 		setValue("source", next, { shouldDirty: true, shouldValidate: true });
 	};
 
@@ -89,7 +90,7 @@ export function SourceField({ templates }: { templates: { cluster: TemplateSourc
 					})}
 				</div>
 			</fieldset>
-			{tile === "template" && source !== "import" && source !== "blank" ? (
+			{tile === "template" && source !== "import" && source !== "describe" && source !== "blank" ? (
 				<fieldset>
 					<legend className="sr-only">{t("fields.template")}</legend>
 					<div className="flex flex-wrap items-center gap-2">

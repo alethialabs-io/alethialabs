@@ -111,6 +111,13 @@ export function createFakeRepository(db: FakeProposalDb) {
 		findProposal: async (_tx: unknown, id: string) => db.proposals.find((p) => p.id === id) ?? null,
 		findOpenProjectProposal: async (_tx: unknown, projectId: string) =>
 			db.proposals.find((p) => p.project_id === projectId && p.status !== "closed") ?? null,
+		deleteUnattachedDescribed: async (_tx: unknown, orgId: string, userId: string) => {
+			const before = db.proposals.length;
+			db.proposals = db.proposals.filter(
+				(p) => !(p.org_id === orgId && p.created_by === userId && p.origin === "agent" && p.project_id === null),
+			);
+			return before - db.proposals.length;
+		},
 		insertProposal: async (_tx: unknown, insert: NewDesignProposal) => {
 			const row = rowFrom(insert);
 			db.proposals.push(row);

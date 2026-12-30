@@ -216,12 +216,15 @@ export async function planShorthandCreate(input: ShorthandInput, deps: Shorthand
 		region,
 		repos: (scans ?? []).map((scanJobId) => ({ repoUrl: "", ref: "", scanJobId })),
 		attemptId: "",
+		description: "",
+		proposalId: "",
 	});
 	return {
 		ok: true,
 		design: plan.input,
-		attach: plan.attach
-			? { jobIds: plan.attach.scanJobIds, identityId: plan.attach.identityId, region: plan.attach.region }
-			: null,
+		attach:
+			plan.attach?.kind === "scans"
+				? { jobIds: plan.attach.scanJobIds, identityId: plan.attach.identityId, region: plan.attach.region }
+				: null,
 	};
 }

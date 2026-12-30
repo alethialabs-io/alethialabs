@@ -26,6 +26,8 @@ const BASE: CreateProjectOutput = {
 	region: "eu-west-1",
 	repos: [],
 	attemptId: KEY,
+	description: "",
+	proposalId: "",
 };
 const WORDS = { account: "prod-aws", repos: [] };
 const schema = EXTERNAL_TOOLS.create_project.inputSchema;
@@ -66,6 +68,7 @@ describe("toAgentRequest", () => {
 		["a template without an account", { ...BASE, identityId: "" }, "account"],
 		["an import with no repositories", { ...BASE, source: "import" as const }, "repository"],
 		["a chart to bring", { ...BASE, source: "byo-helm" as const }, "attach"],
+		["a description", { ...BASE, source: "describe" as const, description: "An API with Postgres", proposalId: "p-1" }, "describe"],
 	])("says nothing for %s, and names what is missing", (_what, values, gap) => {
 		expect(toAgentRequest(values, WORDS)).toBeNull();
 		expect(agentGap(values)).toBe(gap);
@@ -164,7 +167,7 @@ describe("the page, the MCP call and the CLI line make the same create", () => {
 
 		expect(viaMcp.design).toEqual(page.input);
 		expect(viaCli.design).toEqual(page.input);
-		const pageScans = page.attach ? [...page.attach.scanJobIds].sort() : null;
+		const pageScans = page.attach?.kind === "scans" ? [...page.attach.scanJobIds].sort() : null;
 		for (const plan of [viaMcp, viaCli]) {
 			expect(plan.attach ? [...plan.attach.jobIds] : null).toEqual(pageScans);
 		}

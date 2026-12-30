@@ -17,6 +17,7 @@
 // accepted change to its draft. Nothing here writes a component table.
 
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
 import { authorize, authorizeRead, currentActor } from "@/lib/authz/guard";
@@ -33,9 +34,18 @@ import { digestFiles, locateSignal, verifyEvidence } from "@/lib/scanner/evidenc
 import { inferStack } from "@/lib/scanner/infer";
 import { mayUseOthersScans } from "./scan-access";
 import type { ScanProposal } from "@/lib/scanner/schema";
+import type { DescribedInference } from "@/lib/scanner/describe";
 import { mergeScansToFormData } from "@/lib/scanner/to-project";
+import { DESCRIBED_ATTACH_WINDOW_HOURS, DESCRIBED_CHECK_WINDOW_HOURS } from "./describe-sweep";
+import { designSaveSchema } from "@/lib/validations/project-form.schema";
 import type { DesignProposalInference, DesignProposalSource } from "@/types/jsonb.types";
 import {
+	type AttachDescribedProposalInput,
+	type AttachDescribedProposalResult,
+	type CheckDescribedProposalInput,
+	type CheckDescribedProposalResult,
+	checkDescribedProposalSchema,
+	attachDescribedProposalSchema,
 	type AttachScanProposalInput,
 	type AttachScanProposalResult,
 	attachScanProposalSchema,
@@ -64,6 +74,7 @@ import { dockerfilePath, materialiseChangeset } from "./materialise";
 import { editedPayloadProblem } from "./payload";
 import {
 	attachProposalToProject,
+	deleteUnattachedDescribed,
 	findOpenProjectProposal,
 	findProposal,
 	findScanProposal,
@@ -445,17 +456,179 @@ export async function attachScanProposal(raw: AttachScanProposalInput): Promise<
 		return attachProposalToProject(tx, state.row.id, input.project_id);
 	});
 	if (!attached) return { ok: false, reason: "not_found" };
+	await placeWhereChosen(attached, input);
+	return { ok: true, proposal_id: attached.id };
+}
+
+/**
+ * Places a just-attached proposal where the person chose, when it is ready and is not there already.
+ * A refusal leaves the proposal where it was materialised; the board can place it again.
+ */
+async function placeWhereChosen(attached: DesignProposal, chosen: { identity_id: string | null; region: string }): Promise<void> {
 	const placed = attached.changeset?.placement ?? null;
-	const moved = placed === null || placed.identity_id !== input.identity_id || placed.region !== input.region;
-	if (attached.status === "ready" && input.identity_id !== null && moved) {
-		// A refusal leaves the proposal where it was materialised; the board can place it again.
+	const moved = placed === null || placed.identity_id !== chosen.identity_id || placed.region !== chosen.region;
+	if (attached.status === "ready" && chosen.identity_id !== null && moved) {
 		await placeProposal({
 			proposal_id: attached.id,
 			revision: attached.revision,
-			identity_id: input.identity_id,
-			region: input.region,
+			identity_id: chosen.identity_id,
+			region: chosen.region,
 		});
 	}
+}
+
+/** A described proposal as stored, and whether the board's design validator accepted it. */
+export interface StoredDescribedProposal {
+	proposalId: string;
+	changeset: ProposalChangeset;
+	checked: boolean;
+}
+
+/**
+ * Stores what a description proposes (Describe it, create-project SPEC §3) as a `ready` proposal of
+ * origin `agent`, made for the caller and attached to nothing: the same changeset the scan path
+ * materialises (`materialiseChangeset`), with no scans and no sources, and the description's words
+ * as each change's reason. It is stored UNPLACED and unpriced: the screen prices it for the account
+ * the person picks (`proposals.price`), and Create places it there, so no account or price is read
+ * here. Before it is stored, the proposed components are put through the board's design check
+ * (`designSaveSchema`, the check `validate_design` runs), so `checked` says what the screen may claim.
+ *
+ * RETENTION. In the same transaction, the caller's previous unattached described proposal in this
+ * organization is deleted, so a person holds at most one; an unattached one is deleted by the
+ * reconcile loop's `described-proposal-sweep` within 24 hours (lib/proposals/describe-sweep.ts); and
+ * account erasure deletes the unattached ones (lib/privacy/erasure-plan.ts). The person's text is
+ * never stored: only the bounded answer (lib/scanner/describe.ts) — per component its kind, engine,
+ * size, name, confidence and reason (their own words when the model quoted them, else its rationale).
+ *
+ * The caller has authorized `create` on projects and metered the model call; nothing here calls a model.
+ */
+export async function storeDescribedProposal(
+	actor: Pick<Actor, "orgId" | "userId">,
+	described: DescribedInference,
+	usage: { model: string; inputTokens?: number; outputTokens?: number; cachedInputTokens?: number },
+): Promise<StoredDescribedProposal> {
+	const proposalId = randomUUID();
+	const provider = shapeProvider();
+	const changeset = materialiseChangeset({
+		proposalId,
+		revision: 1,
+		baseDesignRevision: null,
+		inferences: [described.inference],
+		sources: [],
+		evidence: described.evidence,
+		placement: null,
+		shapeProvider: provider,
+		prices: null,
+	});
+	const design = mergeScansToFormData([{ stack: described.inference.stack, repoUrl: "" }], {
+		identityId: "unplaced",
+		provider,
+	});
+	const checked = designSaveSchema.safeParse(design).success;
+	await withActorScope(actor, async (tx) => {
+		await lockProposalKey(tx, `proposal-described:${actor.orgId}:${actor.userId}`);
+		await deleteUnattachedDescribed(tx, actor.orgId, actor.userId);
+		return insertProposal(tx, {
+			id: proposalId,
+			org_id: actor.orgId,
+			origin: "agent",
+			status: "ready",
+			scan_job_ids: [],
+			sources: [],
+			inferred_stacks: [described.inference],
+			evidence: described.evidence,
+			changeset,
+			revision: changeset.revision,
+			model: usage.model,
+			input_tokens: usage.inputTokens ?? null,
+			output_tokens: usage.outputTokens ?? null,
+			cached_input_tokens: usage.cachedInputTokens ?? null,
+			created_by: actor.userId,
+		});
+	});
+	return { proposalId, changeset, checked };
+}
+
+/** Whether `row` is the actor's own unattached, open described proposal. */
+function ownDescribed(row: DesignProposal, actor: Pick<Actor, "orgId" | "userId">): boolean {
+	return (
+		row.origin === "agent" &&
+		row.org_id === actor.orgId &&
+		row.created_by === actor.userId &&
+		row.project_id === null &&
+		row.status !== "closed"
+	);
+}
+
+/** Whether `row` was made more than `hours` ago. */
+function olderThan(row: DesignProposal, hours: number): boolean {
+	return row.created_at.getTime() < Date.now() - hours * 3_600_000;
+}
+
+/**
+ * Whether the caller's described proposal can still be attached (contract `CheckDescribedProposal`):
+ * asked by the create screen before it makes the project. Anything but the caller's own unattached
+ * one inside {@link DESCRIBED_CHECK_WINDOW_HOURS} answers `expired`, which the screen says in place
+ * with Fill in again. It reveals nothing a missing id would not: every refusal is the same answer.
+ */
+export async function checkDescribedProposal(raw: CheckDescribedProposalInput): Promise<CheckDescribedProposalResult> {
+	const input = checkDescribedProposalSchema.parse(raw);
+	const actor = await currentActor();
+	const row = await withActorScope(actor, (tx) => findProposal(tx, input.proposal_id));
+	if (row === null || !ownDescribed(row, actor) || olderThan(row, DESCRIBED_CHECK_WINDOW_HOURS)) {
+		return { ok: false, reason: "expired" };
+	}
+	return { ok: true };
+}
+
+/**
+ * Whether `err` (or anything it wraps) is the one-open-proposal-per-project unique violation: Postgres
+ * code 23505 on `uq_design_proposals_open_per_project`, the loser of two attaches onto one project.
+ */
+function isOpenProposalTaken(err: unknown): boolean {
+	for (let link: unknown = err, depth = 0; link !== null && typeof link === "object" && depth < 5; depth++) {
+		const code = "code" in link ? link.code : undefined;
+		const constraint = "constraint_name" in link ? link.constraint_name : undefined;
+		if (code === "23505" && constraint === "uq_design_proposals_open_per_project") return true;
+		if (code === "23505" && link instanceof Error && link.message.includes("uq_design_proposals_open_per_project")) return true;
+		link = "cause" in link ? link.cause : null;
+	}
+	return false;
+}
+
+/**
+ * Attaches a described proposal to the project the caller just created (contract
+ * `AttachDescribedProposal`), under the same bar as {@link attachScanProposal}: `edit` on the project.
+ * Only the caller's own, unattached, open proposal of origin `agent` in their organization is
+ * attached. One that is gone (swept, or replaced by a newer Fill in) or older than
+ * {@link DESCRIBED_ATTACH_WINDOW_HOURS} answers `expired`; one that exists but is not the caller's own
+ * unattached one answers `not_found`. A project that already has an open proposal answers
+ * `project_has_proposal` (a project holds one open proposal), including when a concurrent attach wins
+ * the race to the unique index. Placed where the person chose.
+ */
+export async function attachDescribedProposal(raw: AttachDescribedProposalInput): Promise<AttachDescribedProposalResult> {
+	const input = attachDescribedProposalSchema.parse(raw);
+	await authorizeRead("edit", { type: "project", id: input.project_id });
+	const actor = await currentActor();
+	let attached: DesignProposal | "expired" | "taken" | null;
+	try {
+		attached = await withActorScope(actor, async (tx) => {
+			await lockProposalKey(tx, `proposal-row:${input.proposal_id}`);
+			const row = await findProposal(tx, input.proposal_id);
+			if (row === null) return "expired";
+			if (!ownDescribed(row, actor)) return null;
+			if (olderThan(row, DESCRIBED_ATTACH_WINDOW_HOURS)) return "expired";
+			if ((await findOpenProjectProposal(tx, input.project_id)) !== null) return "taken";
+			return attachProposalToProject(tx, row.id, input.project_id);
+		});
+	} catch (err) {
+		if (isOpenProposalTaken(err)) return { ok: false, reason: "project_has_proposal" };
+		throw err;
+	}
+	if (attached === "expired") return { ok: false, reason: "expired" };
+	if (attached === "taken") return { ok: false, reason: "project_has_proposal" };
+	if (!attached) return { ok: false, reason: "not_found" };
+	await placeWhereChosen(attached, input);
 	return { ok: true, proposal_id: attached.id };
 }
 

@@ -5,6 +5,7 @@
 // refusal is shown. A new project starts with production alone; a template needs no account; the
 // refusal goes to the field the screen can show is at fault, never to the name by default.
 // #6873 (GIT-A2): an import inlines nothing — it is an empty project with its scans' proposal to attach.
+// Describe it does the same with the proposal its Fill in stored.
 
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -31,6 +32,8 @@ function values(source: CreateProjectOutput["source"], identityId = ACCOUNT): Cr
 		region: "nbg1",
 		repos: [],
 		attemptId: "0f8fad5b-d9cb-469f-a165-70867728950e",
+		description: "",
+		proposalId: "",
 	};
 }
 
@@ -75,7 +78,7 @@ describe("buildCreate", () => {
 		expect(plan.input.project.cloud_identity_id).toBe(ACCOUNT);
 		expect(plan.input.project.environments).toEqual(PRODUCTION_ONLY);
 		expect(plan.input.cluster.instance_types).toEqual([]);
-		expect(plan.attach).toEqual({ scanJobIds: [JOB, JOB_WEB], identityId: ACCOUNT, region: "nbg1" });
+		expect(plan.attach).toEqual({ kind: "scans", scanJobIds: [JOB, JOB_WEB], identityId: ACCOUNT, region: "nbg1" });
 		// What the canvas opens with if the attach fails; a proposal seed replaces it once attached.
 		expect(plan.seed).toEqual({ kind: "blank" });
 	});
@@ -83,7 +86,17 @@ describe("buildCreate", () => {
 	it("an import with no account is still created, unplaced: the proposal is attached unpriced", () => {
 		const plan = buildCreate({ ...values("import", ""), repos: [{ repoUrl: "", ref: "", scanJobId: JOB }] });
 		expect(plan.input.project.cloud_identity_id).toBeNull();
-		expect(plan.attach).toEqual({ scanJobIds: [JOB], identityId: null, region: "nbg1" });
+		expect(plan.attach).toEqual({ kind: "scans", scanJobIds: [JOB], identityId: null, region: "nbg1" });
+	});
+
+	it("a description is an empty project on the chosen account, with the proposal Fill in stored to attach", () => {
+		const PROPOSAL = "22222222-2222-4222-8222-222222222222";
+		const plan = buildCreate({ ...values("describe"), description: "An API with Postgres", proposalId: PROPOSAL });
+		expect(plan.input.project.cloud_identity_id).toBe(ACCOUNT);
+		expect(plan.input.cluster.instance_types).toEqual([]);
+		expect(plan.attach).toEqual({ kind: "proposal", proposalId: PROPOSAL, identityId: ACCOUNT, region: "nbg1" });
+		expect(plan.seed).toEqual({ kind: "blank" });
+		expect(buildCreate({ ...values("describe", ""), proposalId: PROPOSAL }).attach).toMatchObject({ identityId: null });
 	});
 
 	it("attaches nothing for any other starting point", () => {
