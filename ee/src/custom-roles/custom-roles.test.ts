@@ -77,9 +77,9 @@ const dialect = new PgDialect();
 /**
  * The port's dependencies over a database that holds one custom role, {@link ROLE}, in {@link ORG}
  * (unless `roleExists` is false), recording every statement. `entitled` lists the organizations
- * that hold `customRoles`.
+ * that hold `customRoles`; `inserted`, when given, is what the role insert returns.
  */
-function deps(opts: { entitled: string[]; roleExists?: boolean }) {
+function deps(opts: { entitled: string[]; roleExists?: boolean; inserted?: unknown[] }) {
   const statements: Statement[] = [];
   const roleExists = opts.roleExists ?? true;
   const d: CustomRolesPortDeps = {
@@ -88,7 +88,8 @@ function deps(opts: { entitled: string[]; roleExists?: boolean }) {
         const rendered = dialect.sqlToQuery(query);
         statements.push({ sql: rendered.sql.replace(/\s+/g, " "), params: rendered.params });
         const text = rendered.sql;
-        if (text.startsWith("insert into role ")) return [{ id: NEW_ROLE, name: rendered.params[1], description: rendered.params[2] }];
+        if (text.startsWith("insert into role "))
+          return opts.inserted ?? [{ id: NEW_ROLE, name: rendered.params[1], description: rendered.params[2] }];
         if (text.startsWith("select id from role")) return roleExists ? [{ id: ROLE }] : [];
         return [];
       },
@@ -227,6 +228,23 @@ describe("create", () => {
     expect(result).toMatchObject({ ok: true, value: { description: null, permissionKeys: [] } });
     expect(statements).toHaveLength(1);
     expect(statements[0]?.params).toEqual([ORG, "Empty", null]);
+  });
+
+  it("answers the given name when the insert returns the id alone", async () => {
+    const { deps: d } = deps({ entitled: [ORG], inserted: [{ id: NEW_ROLE }] });
+    const result = await customRolesPort(d).create(
+      { organizationId: ORG, name: "Eng", permissionKeys: [] },
+      context().ctx,
+    );
+    expect(result).toEqual({ ok: true, value: { id: NEW_ROLE, name: "Eng", description: null, permissionKeys: [] } });
+  });
+
+  it("throws, writing no permission rows, when the insert returns no row", async () => {
+    const { deps: d, statements } = deps({ entitled: [ORG], inserted: [] });
+    await expect(
+      customRolesPort(d).create({ organizationId: ORG, name: "Eng", permissionKeys: ["org:view"] }, context().ctx),
+    ).rejects.toThrow("custom roles: the role insert returned no id");
+    expect(statements).toHaveLength(1);
   });
 });
 

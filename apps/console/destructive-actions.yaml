@@ -197,6 +197,13 @@ allow:
     surface: apps/console/components/gifts/redeem/redeem-screen.tsx
     reason: not a control a person clicks. The chooser calls it on its own, in the same submit, after a redemption into the organization that submit just created was refused; the server removes that organization only while it is under half an hour old, empty and solely the caller's (lib/gifts/discard-new-org.ts, #8080)
 
+  - mutation: deleteCustomRole
+    surface: apps/console/lib/authz/custom-role-authoring.ts
+    reason: not a control of its own. It is the delete step of the role delete the Roles page's "Delete role" (`roles.delete`, confirmed) and `alethia roles delete` (a typed confirmation) reach, after the `member:manage_members` check. Core now performs it on every plan, because deleting a role only narrows access; it deletes only the org's non-built-in role, and the grants that assigned it cascade as they did through the enterprise port before
+  - mutation: removeCustomRolePermissions
+    surface: apps/console/lib/authz/custom-role-authoring.ts
+    reason: not a control of its own. It is the save step of a role rewrite that only removes permissions — the Roles page's Edit sheet Save and `alethia roles update` — after the `member:manage_members` check and the editor's privilege ceiling. It deletes only `role_permission` rows of the org's non-built-in role that the rewrite left out, which the enterprise port's rewrite already did as part of replacing the whole key set
+
 controls:
   # ── organisation & project ─────────────────────────────────────────────────────────────────
   - id: org.delete
