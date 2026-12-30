@@ -260,7 +260,7 @@ describe("CreateProjectScreen — a read-only organization", () => {
 			screen.getByText("Acme Cloud is read-only until its plan is renewed, so nothing can be created."),
 		).toBeInTheDocument();
 		expect(screen.getByRole("textbox", { name: "Project name" }).closest("[inert]")).not.toBeNull();
-		expect(screen.getByText("Acme Cloud is read-only until its plan is renewed.")).toBeInTheDocument();
+		expect(document.querySelector('[data-slot="create-blocked"]')).toHaveTextContent("Acme Cloud is read-only until its plan is renewed.");
 		await user.click(button);
 		expect(tryCreateProject).not.toHaveBeenCalled();
 	});
