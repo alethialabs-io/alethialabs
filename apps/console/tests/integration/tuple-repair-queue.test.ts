@@ -55,11 +55,16 @@ async function repairs() {
 		.orderBy(authzTupleRepair.created_at);
 }
 
-/** Makes this file's rows due now, so a drain takes them without waiting the first minute. */
+/**
+ * Makes this file's rows due, and the FIRST due, so a drain takes them without waiting the first
+ * minute. Every integration file's grant writes queue rows that no test drains, and they fall due
+ * while the suite runs; a drain claims the oldest due rows a batch at a time, so rows made due only
+ * just now would queue behind them.
+ */
 async function makeDue(): Promise<void> {
 	await getServiceDb()
 		.update(authzTupleRepair)
-		.set({ next_attempt_at: sql`now() - interval '1 second'` })
+		.set({ next_attempt_at: sql`timestamptz '2000-01-01 00:00:00+00'` })
 		.where(eq(authzTupleRepair.org_id, ORG));
 }
 
