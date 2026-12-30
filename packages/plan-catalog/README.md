@@ -10,3 +10,5 @@ import { type PlanId, SUPPORTED_CURRENCIES } from "@alethialabs/plan-catalog";
 ```
 
 This package describes the plans. Which plan grants which capability is decided elsewhere.
+
+Each line's terms are kept per catalog version (`PLAN_CATALOG_VERSIONS`, `AI_CATALOG_VERSIONS`): price, overage rate and limits. The lists are append-only, so a version stays readable after a newer one goes on sale. `FEATURES` registers every switch and limit a plan or AI tier can carry, with its class: `security`, `paid` or `operational`.

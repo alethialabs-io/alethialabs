@@ -20,6 +20,7 @@
 // type-import `AiTier`; the client display copy lives in @repo/plan-catalog, so client
 // components never need to import this module.
 
+import { currentAiCatalogVersion } from "@repo/plan-catalog";
 import {
 	type AiSubscriptionIds,
 	hasAiSubscription,
@@ -89,36 +90,33 @@ export interface AiTierSpec {
  *
  * The `perUser*` sub-caps bound any single seat to a fraction of the org cap so one member
  * can't exhaust the whole workspace's included allowance.
+ *
+ * The figures are each tier's catalog version (`@repo/plan-catalog`), so a published version keeps
+ * its allowances after a newer one goes on sale.
  */
 export const AI_TIERS: Record<AiTier, AiTierSpec> = {
-	ai_free: {
-		enabled: true,
-		advisor: "none",
-		sessionCredits: 130, // ≈$0.13/session (510/4, rounded up)
-		weeklyCredits: 510, // ≈$0.51/week — the governor
-		// Per-seat sub-cap = the full org cap (free orgs are usually a single seat).
-		perUserSessionCredits: 130, // ≈$0.13/session
-		perUserWeeklyCredits: 510, // ≈$0.51/week
-	},
-	ai_plus: {
-		enabled: true,
-		advisor: "sonnet",
-		sessionCredits: 3_750, // ≈$3.75/session (15,000/4)
-		weeklyCredits: 15_000, // ≈$15/week — the governor
-		// Per-seat sub-cap (paid orgs have several seats sharing the pool).
-		perUserSessionCredits: 2_300, // ≈$2.30/session (9,200/4)
-		perUserWeeklyCredits: 9_200, // ≈$9.20/week
-	},
-	ai_max: {
-		enabled: true,
-		advisor: "sonnet",
-		sessionCredits: 18_750, // ≈$18.75/session (75,000/4)
-		weeklyCredits: 75_000, // ≈$75/week — the governor
-		// Per-seat sub-cap (larger teams share the pool).
-		perUserSessionCredits: 11_500, // ≈$11.50/session (46,000/4)
-		perUserWeeklyCredits: 46_000, // ≈$46/week
-	},
+	ai_free: tierSpec("ai_free"),
+	ai_plus: tierSpec("ai_plus"),
+	ai_max: tierSpec("ai_max"),
 };
+
+/**
+ * One tier's spec from its catalog version on sale now (`AI_CATALOG_VERSIONS` in
+ * `@repo/plan-catalog`, where each figure is annotated with its dollar value). The advisor is Sonnet
+ * where the version switches `ai.advisor` on; deep reasoning (`ai.deepReasoning`, Max only) is what
+ * lets a message route to Opus, decided in lib/config/ai.ts.
+ */
+function tierSpec(tier: AiTier): AiTierSpec {
+	const { switches, limits } = currentAiCatalogVersion(tier);
+	return {
+		enabled: true,
+		advisor: switches["ai.advisor"] ? "sonnet" : "none",
+		sessionCredits: limits["ai.sessionCredits"],
+		weeklyCredits: limits["ai.weeklyCredits"],
+		perUserSessionCredits: limits["ai.perUserSessionCredits"],
+		perUserWeeklyCredits: limits["ai.perUserWeeklyCredits"],
+	};
+}
 
 /** The spec for a tier (never throws — every AiTier has an entry). */
 export function aiTierSpec(tier: AiTier): AiTierSpec {

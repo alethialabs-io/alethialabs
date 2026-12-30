@@ -18,6 +18,10 @@
 
 import { cloudListLabel } from "@repo/cloud-catalog";
 import { AI_PLAN_TEXT_BG, PLAN_TEXT_BG } from "./bg";
+import { currentAiCatalogVersion, currentPlanCatalogVersion } from "./versions";
+
+export * from "./features";
+export * from "./versions";
 
 /** The billing plan tiers, matching the `billing_plan` pgEnum in the console schema. */
 export type CatalogPlanId = "community" | "pro" | "enterprise";
@@ -119,12 +123,23 @@ export interface PlanCatalogEntry {
 	checkoutFeatures?: CheckoutFeature[];
 }
 
+/**
+ * The list price of a catalog version. The amounts are written once, in the version (./versions.ts);
+ * the display entries below read the version on sale now, so the advertised number and the version a
+ * buyer is sold on cannot differ. Throws for a version with no list price, which no entry that calls
+ * this has.
+ */
+function listPrice(version: { readonly line: string; readonly price: PriceByCurrency | null }): PriceByCurrency {
+	if (version.price === null) throw new Error(`Catalog line "${version.line}" has no list price.`);
+	return version.price;
+}
+
 export const PLAN_CATALOG: PlanCatalogEntry[] = [
 	{
 		id: "community",
 		name: "Hobby",
 		priceLabel: "Free",
-		priceMonthly: { usd: 0, eur: 0 },
+		priceMonthly: listPrice(currentPlanCatalogVersion("community")),
 		tagline: "Your own Projects — just you.",
 		paid: false,
 		highlights: [
@@ -152,7 +167,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
 		id: "pro",
 		name: "Pro",
 		priceLabel: "$20 / seat / mo",
-		priceMonthly: { usd: 2000, eur: 1800 },
+		priceMonthly: listPrice(currentPlanCatalogVersion("pro")),
 		perSeat: true,
 		tagline: "Collaborate in a shared organization.",
 		paid: true,
@@ -300,12 +315,16 @@ export function planUnitAmountCents(
  * minutes: $0.012 / €0.011 per minute. Per 1000 because a per-minute rate is a fraction of a cent
  * and `PriceByCurrency` holds whole minor units. The Stripe meter price (`scripts/stripe-setup.ts`)
  * quotes the same two numbers, and the Paddle overage charge (console `lib/billing/paddle/overage.ts`)
- * is priced from here.
+ * is priced from here. The rate is the Pro version on sale now (./versions.ts).
  */
-export const RUNNER_MINUTE_OVERAGE_PER_1000: Readonly<Required<PriceByCurrency>> = {
-	usd: 1200,
-	eur: 1100,
-};
+export const RUNNER_MINUTE_OVERAGE_PER_1000: Readonly<Required<PriceByCurrency>> = proOverageRate();
+
+/** The overage rate of the Pro version on sale now. Throws if that version sells no overage. */
+function proOverageRate(): Readonly<Required<PriceByCurrency>> {
+	const rate = currentPlanCatalogVersion("pro").overagePer1000;
+	if (rate === null) throw new Error("The current Pro catalog version sells no runner-minute overage.");
+	return rate;
+}
 
 /**
  * What `minutes` of overage cost in `currency`, in whole minor units. Rounded DOWN: a fraction of
@@ -344,14 +363,14 @@ export function resolveCurrency(country?: string | null): SupportedCurrency {
 // AI is a SEPARATE metered product from the org plan (Hobby/Pro/Enterprise): everyone
 // gets a usable free allowance (AI Free), and AI Plus / AI Max are their own subscription
 // that raises the session/weekly limits + deepens what Elench can do. Display copy only —
-// the authoritative allowances live in the console (lib/billing/ai-plan.ts `AI_TIERS`) and
-// the charge amount in Stripe (STRIPE_PRICE_AI_*). Kept structurally identical to the
-// console's `AiTier` union so it stays a zero-dependency package.
+// each tier's credits, switches and price are its catalog version (./versions.ts), which the
+// console's `AI_TIERS` (lib/billing/ai-plan.ts) reads, and the charge amount is the Stripe price.
+// Kept structurally identical to the console's `AiTier` union so it stays a zero-dependency package.
 //
 // Copy rule: NO model names (Sonnet/Opus/executor) — tiers are described by what Elench
 // does for the user, never by which model serves it (guarded by the package tests).
 //
-// Prices below (USD + EUR) are the FINAL maintainer-approved customer amounts (AI Plus
+// Prices (USD + EUR, in ./versions.ts) are the FINAL maintainer-approved customer amounts (AI Plus
 // $20/€18, AI Max $100/€90). They drive display + Stripe provisioning; the cost-of-serve
 // (lib/billing/model-costs.ts) remains the authoritative per-model cost basis.
 
@@ -382,7 +401,7 @@ export const AI_PLAN_CATALOG: AiPlanCatalogEntry[] = [
 		id: "ai_free",
 		name: "AI Free",
 		priceLabel: "Free",
-		priceMonthly: { usd: 0, eur: 0 },
+		priceMonthly: currentAiCatalogVersion("ai_free").price,
 		tagline: "Included with every workspace.",
 		paid: false,
 		advisor: "Everyday help from Elench",
@@ -396,7 +415,7 @@ export const AI_PLAN_CATALOG: AiPlanCatalogEntry[] = [
 		id: "ai_plus",
 		name: "AI Plus",
 		priceLabel: "$20 / mo",
-		priceMonthly: { usd: 2000, eur: 1800 },
+		priceMonthly: currentAiCatalogVersion("ai_plus").price,
 		tagline: "For teams that work with Elench every day.",
 		paid: true,
 		advisor: "Deeper planning and review",
@@ -411,7 +430,7 @@ export const AI_PLAN_CATALOG: AiPlanCatalogEntry[] = [
 		id: "ai_max",
 		name: "AI Max",
 		priceLabel: "$100 / mo",
-		priceMonthly: { usd: 10000, eur: 9000 },
+		priceMonthly: currentAiCatalogVersion("ai_max").price,
 		tagline: "Our most capable Elench, with the most room to work.",
 		paid: true,
 		advisor: "Deep reasoning on demand",
