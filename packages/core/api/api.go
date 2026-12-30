@@ -1929,13 +1929,21 @@ func (c *Client) UpdateRole(roleID, name, description string, permissionKeys []s
 	return successResp.Role, nil
 }
 
-// DeleteRole deletes a custom role.
-func (c *Client) DeleteRole(roleID string) error {
+// DeleteRole deletes a custom role and answers the state the server reports for removing the access
+// of the grants that assigned it: "revoked", or GrantRevokePropagating. A server that answers only
+// {"ok": true} reads as "revoked".
+func (c *Client) DeleteRole(roleID string) (string, error) {
 	endpoint := fmt.Sprintf("%s/cli/roles/%s", c.baseURL, url.PathEscape(roleID))
-	if err := c.doDelete(endpoint); err != nil {
-		return fmt.Errorf("failed to delete role: %w", err)
+	var resp struct {
+		State string `json:"state"`
 	}
-	return nil
+	if err := c.doDeleteResult(endpoint, &resp); err != nil {
+		return "", fmt.Errorf("failed to delete role: %w", err)
+	}
+	if resp.State == "" {
+		return "revoked", nil
+	}
+	return resp.State, nil
 }
 
 // ClassificationValue is one allowed value on a dimension.
@@ -2030,9 +2038,11 @@ func (c *Client) ListGrants() ([]Grant, error) {
 	return successResp.Grants, nil
 }
 
-// AddGrant assigns an access grant. Empty optional fields are omitted from the payload
-// so the server applies its defaults (effect=allow, resource_type=org).
-func (c *Client) AddGrant(params AddGrantParams) (*Grant, error) {
+// AddGrant assigns an access grant and answers the state the server reports: "applied", or
+// GrantRevokePropagating while a new deny's enforcement is still being retried. A server that
+// answers no state reads as "applied". Empty optional fields are omitted from the payload so the
+// server applies its defaults (effect=allow, resource_type=org).
+func (c *Client) AddGrant(params AddGrantParams) (*Grant, string, error) {
 	endpoint := fmt.Sprintf("%s/cli/grants", c.baseURL)
 	payload := map[string]interface{}{
 		"principal_type": params.PrincipalType,
@@ -2055,20 +2065,35 @@ func (c *Client) AddGrant(params AddGrantParams) (*Grant, error) {
 	}
 	var successResp struct {
 		Grant *Grant `json:"grant"`
+		State string `json:"state"`
 	}
 	if err := c.doPost(endpoint, payload, &successResp); err != nil {
-		return nil, fmt.Errorf("failed to add grant: %w", err)
+		return nil, "", fmt.Errorf("failed to add grant: %w", err)
 	}
-	return successResp.Grant, nil
+	if successResp.State == "" {
+		return successResp.Grant, "applied", nil
+	}
+	return successResp.Grant, successResp.State, nil
 }
 
-// RemoveGrant revokes an access grant.
-func (c *Client) RemoveGrant(grantID string) error {
+// GrantRevokePropagating is the revoke state the server answers while removing a revoked grant's
+// access is still being retried: the grant is gone, its access not yet everywhere.
+const GrantRevokePropagating = "propagating"
+
+// RemoveGrant revokes an access grant and answers the state the server reports: "revoked", or
+// GrantRevokePropagating. A server that answers only {"ok": true} reads as "revoked".
+func (c *Client) RemoveGrant(grantID string) (string, error) {
 	endpoint := fmt.Sprintf("%s/cli/grants/%s", c.baseURL, url.PathEscape(grantID))
-	if err := c.doDelete(endpoint); err != nil {
-		return fmt.Errorf("failed to remove grant: %w", err)
+	var resp struct {
+		State string `json:"state"`
 	}
-	return nil
+	if err := c.doDeleteResult(endpoint, &resp); err != nil {
+		return "", fmt.Errorf("failed to remove grant: %w", err)
+	}
+	if resp.State == "" {
+		return "revoked", nil
+	}
+	return resp.State, nil
 }
 
 // ListSsoProviders returns the active org's configured SSO identity providers.

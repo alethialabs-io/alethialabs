@@ -496,7 +496,8 @@ export async function listRoles(search?: string): Promise<RoleRow[]> {
  * scope/role/effect facets over the unfiltered grants of the same scope. `projectId` selects the
  * universe (the project-scoped Access surface), matched inside the addressed org. Each row carries
  * the read's `asOf`. Enumerating grants requires `member:view`, ENFORCED (a denial is recorded) —
- * mirroring the CLI `GET /api/cli/grants` gate.
+ * mirroring the CLI `GET /api/cli/grants` gate. Members' role grants are not listed: the Members page
+ * changes roles, and the grants API never revokes one (lib/authz/access-guards.ts).
  */
 export async function readGrantsPage(
 	filters: FiltersOf<typeof grantsFilterFields>,

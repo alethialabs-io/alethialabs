@@ -31,7 +31,8 @@ export async function generateMetadata() {
  * scope. The `customRoles` entitlement is resolved here, on the server, so the first paint is the
  * list (or the upsell) rather than an upsell shown while the client store loads (#5850).
  *
- * #6129 (B1): with the entitlement, the first page of the project's grants walk — pristine (`{ projectId }`, the facet
+ * #6129 (B1): with or without the entitlement (an org without it still lists, and may revoke, the
+ * grants it made while it had it), the first page of the project's grants walk — pristine (`{ projectId }`, the facet
  * universe) and for the link's filters — and the grant builder's options are prefetched in-process
  * exactly as the org Access page prefetches them, so the browser fetches nothing on mount. The
  * pristine read goes first and alone: a viewer without `member:view` is refused there once, and gets
@@ -54,7 +55,6 @@ export default async function ProjectAccessPage({
 	const projectId = (await resolveProjectOr404(project)) ?? notFound();
 	const actor = await currentActor();
 	const { customRoles } = getEntitlements(actor);
-	if (!customRoles) return <AccessManager projectId={projectId} customRoles={false} />;
 
 	const filtered = accessQueryFromUrl(paramReader(await searchParams), projectId);
 	const queryClient = getQueryClient();
@@ -89,7 +89,12 @@ export default async function ProjectAccessPage({
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isPeopleRead })}>
-			<AccessManager projectId={projectId} customRoles forbidden={forbidden} canManage={canManage} />
+			<AccessManager
+				projectId={projectId}
+				customRoles={customRoles}
+				forbidden={forbidden}
+				canManage={canManage}
+			/>
 		</HydrationBoundary>
 	);
 }

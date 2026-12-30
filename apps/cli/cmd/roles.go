@@ -24,8 +24,10 @@ var rolesCmd = &cobra.Command{
 	Short:   "Manage RBAC roles",
 	Long: `Roles are permission bundles. The four built-in templates (owner, admin,
 operator, viewer) are read-only; custom roles are org-scoped and editable. List,
-create, update, and delete the active organization's roles. Custom roles require an
-Enterprise license.`,
+create, update, and delete the active organization's roles. Creating a custom role,
+adding permissions to one or renaming it requires an Enterprise license; removing
+permissions from one and deleting one work on any plan. If a deny uses the role, those
+give back what the deny excluded, so you must hold those permissions yourself.`,
 }
 
 var rolesListCmd = &cobra.Command{
@@ -178,8 +180,8 @@ organization's custom roles. With no --rename and no --permission on a terminal,
 for both, starting from the role's current name and with its current keys ticked. --dry-run
 shows the role as it would be saved and changes nothing.
 
-The four built-in templates cannot be changed. Changing custom roles requires an Enterprise
-license.`,
+The four built-in templates cannot be changed. Adding a permission or renaming a role requires
+an Enterprise license; removing permissions works on any plan.`,
 	Args: cobra.MaximumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		if err := runRolesUpdateCmd(cmd, args); err != nil {
@@ -435,10 +437,16 @@ func runRolesDeleteCmd(cmd *cobra.Command, args []string) error {
 	return runRolesDelete(client, p, ref)
 }
 
-// runRolesDelete deletes a custom role and confirms it.
+// runRolesDelete deletes a custom role and confirms it, saying so when removing the access of the
+// grants that assigned it has not finished yet.
 func runRolesDelete(c apiClient, p *Printer, ref orgRef) error {
-	if err := c.DeleteRole(ref.ID); err != nil {
+	state, err := c.DeleteRole(ref.ID)
+	if err != nil {
 		return notFoundHint(err, deletableRolePickSpec.ListCmd)
+	}
+	if state == api.GrantRevokePropagating {
+		return printChange(p, removalResult(govKindRole, ref),
+			"Deleted role "+orgRefLabel(ref)+". Removing the access its grants gave has not finished yet; it is retried automatically.")
 	}
 	return printChange(p, removalResult(govKindRole, ref), "Deleted role "+orgRefLabel(ref))
 }

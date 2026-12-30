@@ -290,7 +290,8 @@ describeIfDb("a grant's role, team and resource belong to the grant's org", () =
 		it("CONTROL: this org's custom role, a built-in role, its project and its team are accepted", async () => {
 			const requests: GrantRequest[] = [
 				{ principalType: "user", principalId: TARGET, effect: "allow", roleId: ROLE_A, resourceType: "org" },
-				{ principalType: "user", principalId: TARGET, effect: "allow", roleId: BUILTIN_ROLE_IDS.viewer, resourceType: "org" },
+				// A built-in role on one project: org-wide, it is a member's role and set on Members.
+				{ principalType: "user", principalId: TARGET, effect: "allow", roleId: BUILTIN_ROLE_IDS.viewer, resourceType: "project", resourceId: PROJ_A },
 				{ principalType: "user", principalId: TARGET, effect: "allow", permissionKey: "project:view", resourceType: "project", resourceId: PROJ_A },
 				{ principalType: "team", principalId: TEAM_A, effect: "allow", permissionKey: "project:view", resourceType: "org" },
 			];

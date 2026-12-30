@@ -81,7 +81,16 @@ export class PostgresRbacPDP implements Pdp {
 		db: Db,
 		actor: Actor,
 		permKey: string,
+		excludedGrantIds: readonly string[] = [],
 	): Promise<GrantRow[]> {
+		// The rows a caller asks to be left out (`canWithout`): none for every decision the PDP makes.
+		const excluded =
+			excludedGrantIds.length === 0
+				? sql``
+				: sql`and not (g.id = any(array[${sql.join(
+						excludedGrantIds.map((id) => sql`${id}`),
+						sql`, `,
+					)}]::uuid[]))`;
 		// The actor's own grants PLUS grants to any team they belong to.
 		//
 		// `resource_type` is projected because a grant's scope is not readable from
@@ -129,6 +138,7 @@ export class PostgresRbacPDP implements Pdp {
 			      g.org_id, g.principal_type, g.principal_id, g.role_id, g.resource_type, g.resource_id
 			    ) is null
 			  )
+			  ${excluded}
 		`);
 	}
 
@@ -182,11 +192,28 @@ export class PostgresRbacPDP implements Pdp {
 		action: Action,
 		resource: ResourceRef,
 	): Promise<Decision> {
+		return this.canWithout(actor, action, resource, []);
+	}
+
+	/**
+	 * {@link can} as it would answer if the grant rows `excludedGrantIds` did not exist — the question
+	 * a write that REMOVES those rows asks of its author's ceiling (lib/authz/ceiling.ts,
+	 * `actorHoldsAllKeysWithout`): revoking a deny gives back what it excluded, and the author's own
+	 * permissions are measured without the deny being revoked. Not part of the `Pdp` interface: no
+	 * authorization decision is ever made without a stored row.
+	 */
+	async canWithout(
+		actor: Actor,
+		action: Action,
+		resource: ResourceRef,
+		excludedGrantIds: readonly string[],
+	): Promise<Decision> {
 		const db = getServiceDb();
 		const rows = await this.matchingGrants(
 			db,
 			actor,
 			permissionKey(resource.type, action),
+			excludedGrantIds,
 		);
 		if (rows.length === 0) return { allowed: false, reason: "no_grant" };
 

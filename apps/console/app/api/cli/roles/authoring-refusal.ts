@@ -7,11 +7,14 @@
 //   entitlement (no `customRoles`, or no ee/ loaded) → 402, the upsell this route always answered
 //   the privilege ceiling (`ForbiddenError`)          → 403, with its reason
 //   not-found                                         → 404
+//   a target rule (a `conflict` with an access-guard code, lib/authz/access-guards.ts)
+//                                                     → its status (403 or 409), sentence and reason
 //
 // Anything else is not a refusal and is answered as a 500 by the route.
 
 import { NextResponse } from "next/server";
 import { ActionRefusal } from "@/lib/actions/result";
+import { accessGuardHttp, isAccessGuardCode } from "@/lib/authz/access-guards";
 import {
 	AUTHOR_CEILING_REASON,
 	EDITOR_CEILING_REASON,
@@ -32,6 +35,10 @@ export function authoringRefusalResponse(err: unknown): NextResponse | null {
 		}
 		if (err.kind === "not-found") {
 			return NextResponse.json({ error: err.message }, { status: 404 });
+		}
+		if (err.kind === "conflict" && isAccessGuardCode(err.code)) {
+			const { status, body } = accessGuardHttp(err.code);
+			return NextResponse.json(body, { status });
 		}
 		return null;
 	}
