@@ -40,6 +40,7 @@ import RunnersError from "@/app/(private)/[org]/~/runners/error";
 import BillingError from "@/app/(private)/[org]/~/settings/billing/error";
 import SettingsError from "@/app/(private)/[org]/~/settings/error";
 import SupportError from "@/app/(private)/[org]/~/support/error";
+import NewProjectError from "@/app/(private)/[org]/~/new/error";
 import ProjectClustersError from "@/app/(private)/[org]/[project]/clusters/error";
 import EnvironmentsError from "@/app/(private)/[org]/[project]/environments/error";
 import ProjectError from "@/app/(private)/[org]/[project]/error";
@@ -76,6 +77,7 @@ const REGIONS: Array<[name: string, Boundary, title: string]> = [
 	["settings", SettingsError, "Settings didn't load"],
 	["billing", BillingError, "Billing didn't load"],
 	["support", SupportError, "Support didn't load"],
+	["create form", NewProjectError, "The create form didn't load"],
 ];
 
 /** A server error as the boundary receives it: Next strips the message and keeps a digest. */
