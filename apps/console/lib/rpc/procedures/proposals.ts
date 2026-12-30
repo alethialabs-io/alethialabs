@@ -13,7 +13,7 @@ import "server-only";
 
 import { z } from "zod";
 import { priceProposalSchema, proposalScanJobIdsSchema } from "@/lib/proposals/contract";
-import { priceProposal, proposeFromScans, readProjectProposal, readStagedProposalDecisions } from "@/lib/proposals/server";
+import { priceProposal, proposeFromScans, readProjectProposal, readProposal, readStagedProposalDecisions } from "@/lib/proposals/server";
 import { query } from "@/lib/rpc/base";
 
 /**
@@ -38,6 +38,13 @@ export const proposalsRouter = {
 	fromScans: query
 		.input(z.object({ jobIds: proposalScanJobIdsSchema }))
 		.handler(async ({ input }) => proposeFromScans(input.jobIds)),
+	/**
+	 * One proposal by id, as stored: never scans and never calls a model; null for one the reader may
+	 * not see. The create screen reads the proposal its description made (Describe it) after a reload.
+	 */
+	byId: query
+		.input(z.object({ proposalId: z.uuid() }))
+		.handler(async ({ input }) => readProposal(input.proposalId)),
 	/** What a proposal would cost on one cloud account and region, without placing it there. */
 	price: query.input(priceProposalSchema).handler(async ({ input }) => priceProposal(input)),
 };

@@ -21,6 +21,7 @@
 import type { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import {
+	attachDescribedProposalSchema,
 	attachScanProposalSchema,
 	decideProposalChangeSchema,
 	decideProposalChangesSchema,
@@ -28,6 +29,7 @@ import {
 	setProposalAsideSchema,
 } from "@/lib/proposals/contract";
 import {
+	attachDescribedProposal,
 	attachScanProposal,
 	decideProposalChange,
 	decideProposalChanges,
@@ -75,5 +77,16 @@ export async function attachScanProposalAction(raw: z.input<typeof attachScanPro
 	return defineAction({
 		input: attachScanProposalSchema,
 		run: ({ input }) => attachScanProposal(input),
+	})(raw);
+}
+
+/**
+ * Attaches the proposal the create screen's description made (Describe it) to the project it just
+ * created, by the proposal's id, placed where the person chose. Only the caller's own unattached one.
+ */
+export async function attachDescribedProposalAction(raw: z.input<typeof attachDescribedProposalSchema>) {
+	return defineAction({
+		input: attachDescribedProposalSchema,
+		run: ({ input }) => attachDescribedProposal(input),
 	})(raw);
 }
