@@ -48,6 +48,12 @@ const MAX_REGION_READS = 2;
 const FETCH_TIMEOUT_MS = 120_000;
 /** How long a region whose read failed answers the fallback before it is read again. */
 const FAILURE_BACKOFF_MS = 10 * 60 * 1000;
+/**
+ * The most failed regions remembered. Only a well-formed region id reaches a read, but any such id
+ * is accepted, so the map is capped: past it the oldest failure is forgotten, which only means that
+ * region may be read once more sooner.
+ */
+const MAX_FAILED_REGIONS = 64;
 
 const EC2_INSTANCE_TYPES = [
 	"t3.medium", "t3.large", "t3.xlarge",
@@ -102,6 +108,8 @@ export async function getRegionPrices(region: string): Promise<RegionPrices> {
 	if (running) return running;
 	const failed = failedAt.get(region);
 	if (failed !== undefined && Date.now() - failed < FAILURE_BACKOFF_MS) return getFallbackPrices(region);
+	// A malformed region id is refused before anything is remembered about it.
+	if (!AWS_REGION_RE.test(region)) return getFallbackPrices(region);
 	if (inFlight.size >= MAX_REGION_READS) return getFallbackPrices(region);
 
 	const read = readRegionPrices(region).finally(() => inFlight.delete(region));
@@ -202,8 +210,19 @@ async function readRegionPrices(region: string): Promise<RegionPrices> {
 		return result;
 	} catch (err) {
 		log.error("Failed to fetch pricing", { region, err });
-		failedAt.set(region, Date.now());
+		recordFailure(region);
 		return getFallbackPrices(region);
+	}
+}
+
+/** Remembers `region`'s failed read, forgetting the oldest one past {@link MAX_FAILED_REGIONS}. */
+function recordFailure(region: string): void {
+	failedAt.delete(region);
+	failedAt.set(region, Date.now());
+	while (failedAt.size > MAX_FAILED_REGIONS) {
+		const oldest = failedAt.keys().next();
+		if (oldest.done) break;
+		failedAt.delete(oldest.value);
 	}
 }
 
