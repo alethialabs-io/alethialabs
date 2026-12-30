@@ -157,6 +157,7 @@ func resetVerifyFlags(t *testing.T) {
 		_ = verifyCmd.PersistentFlags().Set("job", "")
 		_ = verifyReceiptCmd.Flags().Set("key", "")
 		_ = verifyReceiptCmd.Flags().Set("key-file", "")
+		_ = verifyReceiptCmd.Flags().Set("file", "")
 		_ = verifyReceiptCmd.Flags().Set("allow-unsigned", "false")
 		_ = verifyReceiptCmd.Flags().Set("allow-untrusted", "false")
 		for _, cmd := range []*cobra.Command{verifyReceiptCmd, verifyShowCmd} {
