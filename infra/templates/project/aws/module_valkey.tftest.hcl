@@ -379,7 +379,10 @@ run "the_security_group_name_and_access_string_can_be_set" {
   }
 }
 
-run "a_cache_name_over_40_characters_is_refused_at_plan_time" {
+# A cache name, user id or user group id over 40 characters is cut to 32 and given "-" and 7 hex
+# characters of the full name's sha256 (locals.tf). These were refused at plan before, so no such name
+# exists. The digests are literals computed outside tofu.
+run "names_over_40_characters_are_shortened" {
   command = plan
 
   module {
@@ -393,14 +396,28 @@ run "a_cache_name_over_40_characters_is_refused_at_plan_time" {
     vpc_id                           = "vpc-0123456789abcdef0"
     subnet_ids                       = ["subnet-0123456789abcdef0"]
     redis_allowed_security_group_ids = []
-    create_valkey_user_and_secret    = false
   }
 
-  expect_failures = [aws_security_group.valkey_sg]
+  assert {
+    condition = alltrue([
+      local.cache_name == "ue1-production-a-product-name-th-d459145",
+      aws_elasticache_user.valkey_user[0].user_id == "ue1-production-a-product-name-th-2e50b45",
+      aws_elasticache_user.valkey_user[0].user_name == "ue1-production-a-product-name-th-2e50b45",
+      aws_elasticache_user_group.valkey_users[0].user_group_id == "ue1-production-a-product-name-th-ef7fbb1",
+      output.user_name == "ue1-production-a-product-name-th-2e50b45",
+    ])
+    error_message = "Over-long names must be cut to 32 with a 7-character digest of the full name."
+  }
+
+  assert {
+    condition     = aws_security_group.valkey_sg.name == "valkey-serverless-sg" && local.name_stem == "ue1-production-a-product-name-that-is-too-long"
+    error_message = "The security group name and the name stem (the cache's NamePrefix tag) are not shortened."
+  }
 }
 
-# 'ue1-production-alethia-nl2345-valkey' is 36 characters and fits; the user id adds five more.
-run "a_user_id_over_40_characters_is_refused_at_plan_time" {
+# Each name is judged on its own: here the cache name (36) and the user group id (40) fit and are
+# unchanged, and only the user id (41) is shortened.
+run "only_the_name_over_40_is_shortened" {
   command = plan
 
   module {
@@ -416,7 +433,41 @@ run "a_user_id_over_40_characters_is_refused_at_plan_time" {
     redis_allowed_security_group_ids = []
   }
 
-  expect_failures = [aws_elasticache_user.valkey_user]
+  assert {
+    condition = alltrue([
+      local.cache_name == "ue1-production-alethia-nl2345-valkey",
+      aws_elasticache_user_group.valkey_users[0].user_group_id == "ue1-production-alethia-nl2345-valkey-grp",
+      aws_elasticache_user.valkey_user[0].user_id == "ue1-production-alethia-nl2345-va-20f3d89",
+    ])
+    error_message = "A name that fits 40 must be used as it is; only the over-long user id is shortened."
+  }
+}
+
+# Today's default names, as every existing cache has them.
+run "names_that_fit_are_unchanged" {
+  command = plan
+
+  module {
+    source = "./modules/valkey"
+  }
+
+  variables {
+    aws_region                       = "us-east-1"
+    environment                      = "production"
+    product_name                     = "alethia-nl"
+    vpc_id                           = "vpc-0123456789abcdef0"
+    subnet_ids                       = ["subnet-0123456789abcdef0"]
+    redis_allowed_security_group_ids = []
+  }
+
+  assert {
+    condition = alltrue([
+      local.cache_name == "ue1-production-alethia-nl-valkey",
+      aws_elasticache_user.valkey_user[0].user_id == "ue1-production-alethia-nl-valkey-user",
+      aws_elasticache_user_group.valkey_users[0].user_group_id == "ue1-production-alethia-nl-valkey-grp",
+    ])
+    error_message = "Names that fit must keep the form <stem>-valkey, <stem>-valkey-user and <stem>-valkey-grp."
+  }
 }
 
 run "a_region_without_a_code_is_refused" {

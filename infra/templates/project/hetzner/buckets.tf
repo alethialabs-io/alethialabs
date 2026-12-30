@@ -45,6 +45,17 @@ locals {
   # Keyed by bucket name for a stable for_each. The full bucket name is namespaced by
   # cluster so multiple projects/environments don't collide in Hetzner's flat S3 namespace.
   buckets_by_name = { for b in var.buckets : b.name => b }
+
+  # "<cluster>-<bucket>". An S3 bucket name is at most 63 characters, so a longer one could never be
+  # created; it is cut to 55, trailing separators dropped, and given "-" and the first 7 hex
+  # characters of the full name's sha256. A name that fits is used as it is.
+  bucket_names = {
+    for name, b in local.buckets_by_name : name => (
+      length("${local.cluster_name}-${name}") <= 63
+      ? "${local.cluster_name}-${name}"
+      : format("%s-%s", replace(substr("${local.cluster_name}-${name}", 0, 55), "/[-.]+$/", ""), substr(sha256("${local.cluster_name}-${name}"), 0, 7))
+    )
+  }
 }
 
 # One bucket per entry. acl maps public_access -> a canned ACL; force_destroy lets a
@@ -52,7 +63,7 @@ locals {
 resource "minio_s3_bucket" "bucket" {
   for_each = local.buckets_by_name
 
-  bucket        = "${local.cluster_name}-${each.value.name}"
+  bucket        = local.bucket_names[each.key]
   acl           = each.value.public_access ? "public-read" : "private"
   force_destroy = true
 }

@@ -9,7 +9,7 @@
 
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { ProposalChangeset, ProposalView } from "@/lib/proposals/contract";
+import type { ProjectLanding, ProposalChangeset, ProposalView } from "@/lib/proposals/contract";
 import type { StagedProposalDecision } from "@/lib/proposals/stage";
 import { useDesignNodes } from "@/lib/canvas/store/use-board";
 import { orpc } from "@/lib/rpc/client";
@@ -30,6 +30,19 @@ export function useProjectProposal(projectId: string, enabled = true): ProposalV
 	// a scan, and a transport failure is the query layer's to retry, not the board's to show.
 	return query.error ? null : undefined;
 }
+
+/**
+ * Whether the project still lands as the create that made it (the board's landing notice), read
+ * with the proposal in the same query: `undefined` while it is read, `not_new` for an answer without it.
+ */
+export function useProjectLanding(projectId: string): ProjectLanding | undefined {
+	const query = useQuery(projectProposalQuery(projectId));
+	if (query.data !== undefined) return query.data.landing ?? NOT_NEW;
+	return query.error ? NOT_NEW : undefined;
+}
+
+/** The landing that says nothing about a create. */
+const NOT_NEW: ProjectLanding = { state: "not_new" };
 
 /** No staged decisions: the answer while the proposal is read, and for none. */
 const NONE_STAGED: readonly StagedProposalDecision[] = [];

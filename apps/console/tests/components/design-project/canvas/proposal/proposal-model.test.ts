@@ -26,10 +26,11 @@ import {
 	stagedDecisionSentence,
 	undecidedMonthly,
 } from "@/components/design-project/canvas/proposal/proposal-model";
+import { landCounts, landingNotice } from "@/components/design-project/canvas/proposal/land-notice";
 import { proposalCardNodes } from "@/components/design-project/canvas/proposal/use-project-proposal";
 import { buildDefaultFormValues } from "@/components/design-project/source-project";
 import { boardFor } from "@/lib/canvas/store/board";
-import type { ProposalChange, ProposalChangeset } from "@/lib/proposals/contract";
+import type { ProjectLanding, ProposalChange, ProposalChangeset } from "@/lib/proposals/contract";
 
 const SCOPE = "proj-a3:env-a";
 const board = boardFor(SCOPE);
@@ -209,5 +210,41 @@ describe("accepting into the draft", () => {
 		expect(applyToDraft(REPO, null, writer())).toBe(true);
 		expect(draftHolds(REPO, nodes())).toBe(true);
 		expect(applyToDraft(REPO, null, writer())).toBe(false);
+	});
+});
+
+describe("landCounts", () => {
+	it("counts the drawn components apart from the repository link, and all undecided changes together", () => {
+		expect(landCounts(changeset([DB, CACHE, REPO]))).toEqual({ components: 2, links: 1, changes: 3 });
+	});
+
+	it("leaves out what is already decided", () => {
+		expect(landCounts(changeset([{ ...DB, decision: "accepted" }, CACHE]))).toEqual({ components: 1, links: 0, changes: 1 });
+	});
+});
+
+describe("landingNotice", () => {
+	const SCAN = "00000000-0000-4000-8000-0000000000a1";
+	const OTHER = "00000000-0000-4000-8000-0000000000b2";
+	const attached: ProjectLanding = { state: "attached", proposal_id: PROPOSAL, scan_job_ids: [SCAN] };
+
+	it("says the ordinary landing only for the proposal the hand-off names", () => {
+		expect(landingNotice({ kind: "ok", proposalId: PROPOSAL }, attached)).toBe("ok");
+		expect(landingNotice({ kind: "ok", proposalId: "another" }, attached)).toBeNull();
+	});
+
+	it("offers the attach only on a project just made with nothing attached", () => {
+		expect(landingNotice({ kind: "partial", scanJobIds: [SCAN] }, { state: "unattached" })).toBe("partial");
+		expect(landingNotice({ kind: "ok", proposalId: PROPOSAL }, { state: "unattached" })).toBeNull();
+	});
+
+	it("reads a replayed attach link on a project attached since as the ordinary landing, not a failure", () => {
+		expect(landingNotice({ kind: "partial", scanJobIds: [SCAN] }, attached)).toBe("ok");
+		expect(landingNotice({ kind: "partial", scanJobIds: [OTHER] }, attached)).toBeNull();
+	});
+
+	it("says nothing about a create on a project that is not new", () => {
+		expect(landingNotice({ kind: "ok", proposalId: PROPOSAL }, { state: "not_new" })).toBeNull();
+		expect(landingNotice({ kind: "partial", scanJobIds: [SCAN] }, { state: "not_new" })).toBeNull();
 	});
 });

@@ -13,7 +13,13 @@ import "server-only";
 
 import { z } from "zod";
 import { priceProposalSchema, proposalScanJobIdsSchema } from "@/lib/proposals/contract";
-import { priceProposal, proposeFromScans, readProjectProposal, readStagedProposalDecisions } from "@/lib/proposals/server";
+import {
+	priceProposal,
+	proposeFromScans,
+	readProjectLanding,
+	readProjectProposal,
+	readStagedProposalDecisions,
+} from "@/lib/proposals/server";
 import { query } from "@/lib/rpc/base";
 
 /**
@@ -22,13 +28,18 @@ import { query } from "@/lib/rpc/base";
  * the decisions the CLI or an agent staged on it (`staged`, #8826), which the board draws as decided.
  */
 export const proposalsRouter = {
-	/** The proposal attached to a project and still open on it: scanning, failed, or its changeset. */
+	/**
+	 * The proposal attached to a project and still open on it: scanning, failed, or its changeset.
+	 * `landing` says whether the project still lands as the create that made it — for the person who
+	 * made it, shortly after — which is what the board's landing notice asks before it says "Created …".
+	 */
 	forProject: query
 		.input(z.object({ projectId: z.string().uuid() }))
 		.handler(async ({ input }) => {
 			const proposal = await readProjectProposal(input.projectId);
 			const staged = proposal?.state === "ready" ? await readStagedProposalDecisions(input.projectId) : [];
-			return { projectId: input.projectId, proposal, staged };
+			const landing = await readProjectLanding(input.projectId);
+			return { projectId: input.projectId, proposal, staged, landing };
 		}),
 	/**
 	 * The create screen's proposal (GIT-A2): the one proposal for the scans it holds, made on the

@@ -33,6 +33,7 @@ const DEFAULTS: CreateProjectValues = {
 	identityId: "",
 	region: "eu-west-1",
 	repos: [],
+	attemptId: "0f8fad5b-d9cb-469f-a165-70867728950e",
 };
 
 /** The engine running the create-project wizard over a query string held in state. */

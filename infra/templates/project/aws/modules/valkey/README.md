@@ -21,12 +21,17 @@ Name stem: `<region code>-<environment>-<product_name>`, for example `ue1-produc
 region code comes from `aws_region_code` when given, otherwise from the table in `locals.tf`; a
 region with no code stops the plan.
 
-| Thing | Name | Limit checked at plan time |
+| Thing | Name | Limit |
 |---|---|---|
 | Cache | `<stem>-valkey` | 40 characters |
 | Cache user (id and name), and the secret | `<stem>-valkey-user` | 40 characters, letters, digits and single hyphens |
-| User group | `<stem>-valkey-grp` | (shorter than the user id) |
+| User group | `<stem>-valkey-grp` | 40 characters |
 | Security group | `security_group_name`, default `valkey-serverless-sg` | |
+
+A cache name, user id or user group id over 40 characters is cut to 32, trailing hyphens dropped,
+and given `-` and the first 7 hex characters of the full name's sha256, so it fits whatever the
+inputs. A name that fits is never changed. The user id must still start with a letter and hold only
+lower-case letters, digits and single hyphens; the plan stops otherwise.
 
 The security group's default name is fixed, so two caches in one VPC collide on it. Give the
 second one its own `security_group_name`. Renaming an existing group replaces it.

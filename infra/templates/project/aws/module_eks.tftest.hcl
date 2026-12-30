@@ -613,3 +613,151 @@ run "the_root_names_the_cluster_and_exports_it" {
     error_message = "With a cluster every cluster output must resolve."
   }
 }
+
+# The root's cluster name is "eks-<region short>-<environment>-<project>" while it fits the 33
+# characters the module allows, and a cut of it with a digest when it does not (locals.tf). No name
+# that fits may change: renaming the cluster replaces it, and every role and policy named after it.
+# The expected digests are literals computed outside tofu.
+
+# 33 characters, the longest that fits: used as it is, and so is every role built on it.
+run "a_33_character_root_cluster_name_is_unchanged" {
+  command = plan
+
+  variables {
+    provision_eks = true
+    project_name  = "alethia-nl2345"
+  }
+
+  assert {
+    condition = alltrue([
+      output.eks_cluster_name == "eks-ue1-production-alethia-nl2345",
+      module.irsa_fluentbit_cloudwatch[0].iam_role_name == "irsa-fluentbit-cloudwatch-eks-ue1-production-alethia-nl2345",
+      module.irsa_karpenter[0].iam_role_name == "KarpenterIRSA-eks-ue1-production-alethia-nl2345",
+    ])
+    error_message = "A 33-character cluster name and the roles named after it must be used as they are. Got ${coalesce(output.eks_cluster_name, "null")}."
+  }
+}
+
+# The e2e nightly's shape: environment "<run id>-<attempt>", 32 characters in all. Unchanged.
+run "the_e2e_nightly_cluster_name_is_unchanged" {
+  command = plan
+
+  variables {
+    provision_eks = true
+    environment   = "30790581805-1"
+  }
+
+  assert {
+    condition     = output.eks_cluster_name == "eks-ue1-30790581805-1-alethia-nl"
+    error_message = "The e2e nightly's cluster name must be used as it is. Got ${coalesce(output.eks_cluster_name, "null")}."
+  }
+}
+
+# 34 characters: cut to 25, "-" and 7 hex characters of the full name's sha256. It used to be refused
+# by the module, so no cluster has this name.
+run "a_34_character_root_cluster_name_is_shortened" {
+  command = plan
+
+  variables {
+    provision_eks = true
+    project_name  = "alethia-nl23456"
+  }
+
+  assert {
+    condition     = output.eks_cluster_name == "eks-ue1-production-alethi-6a687e1"
+    error_message = "A 34-character cluster name is shortened to 33. Got ${coalesce(output.eks_cluster_name, "null")}."
+  }
+}
+
+# The longest inputs, a 63-character project name and a 40-character environment: the cluster and
+# every role named after it fit, and the subnet tags name the cluster as it is created.
+run "the_longest_inputs_name_a_cluster_that_fits" {
+  command = plan
+
+  variables {
+    provision_eks = true
+    project_name  = "a-long-project-name-that-is-exactly-sixty-three-characters-long"
+    environment   = "an-environment-name-of-forty-characters1"
+  }
+
+  assert {
+    condition = alltrue([
+      output.eks_cluster_name == "eks-ue1-an-environment-na-5492bf9",
+      local.eks_name == "eks-ue1-an-environment-na-5492bf9",
+      module.irsa_fluentbit_cloudwatch[0].iam_role_name == "irsa-fluentbit-cloudwatch-eks-ue1-an-environment-na-5492bf9",
+      module.irsa_karpenter[0].iam_role_name == "KarpenterIRSA-eks-ue1-an-environment-na-5492bf9",
+    ])
+    error_message = "The longest inputs must give the 33-character cluster name and roles built on it. Got ${coalesce(output.eks_cluster_name, "null")}."
+  }
+
+  assert {
+    condition = alltrue([
+      for role in ["irsa-fluentbit-cloudwatch-", "KarpenterIRSA-", "rds-iam-auth-", "ecr-build-", "helm-repo-pull-", "ecr-pull-xacct-", "aws-load-balancer-controller-"] :
+      length("${role}${output.eks_cluster_name}") <= 64
+    ])
+    error_message = "Every role named after the cluster must fit IAM's 64 characters."
+  }
+}
+
+# Without a cluster, the name is read only by the subnet tags, which keep the full name: a long-named
+# cluster-less stack plans no change.
+run "without_a_cluster_the_name_stays_full" {
+  command = plan
+
+  variables {
+    provision_eks = false
+    project_name  = "a-long-project-name-that-is-exactly-sixty-three-characters-long"
+    environment   = "an-environment-name-of-forty-characters1"
+  }
+
+  assert {
+    condition     = local.eks_name == "eks-ue1-an-environment-name-of-forty-characters1-a-long-project-name-that-is-exactly-sixty-three-characters-long"
+    error_message = "Without a cluster the subnet tags must keep the full name. Got ${local.eks_name}."
+  }
+}
+
+# With allow_long_names = false the roles are named by a prefix IAM caps at 38 characters. A short
+# cluster name, as such a cluster was created with, plans; a longer one is refused by the module with
+# the prefixes named, where the provider refused it before.
+run "role_prefixes_that_fit_plan" {
+  command = plan
+
+  module {
+    source = "./modules/eks"
+  }
+
+  variables {
+    eks_cluster_name         = "eks-ue1-prod-demo"
+    allow_long_names         = false
+    vpc_id                   = "vpc-0123456789abcdef0"
+    subnet_ids               = ["subnet-0123456789abcdef0"]
+    control_plane_subnet_ids = ["subnet-0123456789abcdef3"]
+    secrets_kms_key_arns     = []
+    secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:x-*"]
+  }
+
+  assert {
+    condition     = module.eks.cluster_name == "eks-ue1-prod-demo"
+    error_message = "A cluster whose role name prefixes fit 38 characters must plan with allow_long_names = false."
+  }
+}
+
+run "role_prefixes_over_38_are_refused" {
+  command = plan
+
+  module {
+    source = "./modules/eks"
+  }
+
+  variables {
+    eks_cluster_name         = "eks-ue1-production-a-33-character"
+    allow_long_names         = false
+    vpc_id                   = "vpc-0123456789abcdef0"
+    subnet_ids               = ["subnet-0123456789abcdef0"]
+    control_plane_subnet_ids = ["subnet-0123456789abcdef3"]
+    secrets_kms_key_arns     = []
+    secret_resource_arns     = ["arn:aws:secretsmanager:us-east-1:270587882865:secret:x-*"]
+  }
+
+  expect_failures = [var.allow_long_names]
+}

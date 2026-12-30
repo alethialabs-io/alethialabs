@@ -25,12 +25,10 @@ export const PRODUCTION_ONLY: EnvironmentSpec[] = DEFAULT_ENVIRONMENT_MATRIX.fil
 
 /**
  * The proposal to attach to an import's project once it exists: the scans it is made from, in
- * whatever state they are in, and where the person chose to place it (no account: unpriced).
+ * whatever state they are in. It is placed where the project itself runs (no account: unpriced).
  */
 export interface ProposalAttach {
 	readonly scanJobIds: readonly string[];
-	readonly identityId: string | null;
-	readonly region: string;
 }
 
 /**
@@ -78,7 +76,7 @@ export function buildCreate(values: CreateProjectOutput): CreatePlan {
 			return {
 				input: { ...empty, project: { ...empty.project, cloud_identity_id: identityId } },
 				seed: { kind: "blank" },
-				attach: { scanJobIds: values.repos.map((r) => r.scanJobId), identityId, region: values.region },
+				attach: { scanJobIds: values.repos.map((r) => r.scanJobId) },
 			};
 		}
 		case "standard":
