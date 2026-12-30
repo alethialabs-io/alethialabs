@@ -464,6 +464,14 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
           // "already a member, nothing to accept" told them they were in when they are locked out,
           // and an invitation does not reactivate a membership — reactivating is an admin's action.
           beforeAcceptInvitation: async ({ invitation, user }) => {
+            // An invitation that names teams was not written by the console or the CLI; accepting it
+            // would put the person on those teams around the roster rules, so it is refused.
+            if (typeof invitation.teamId === "string" && invitation.teamId.length > 0) {
+              throw new APIError("BAD_REQUEST", {
+                code: "INVITATION_TEAMS_UNSUPPORTED",
+                message: "This invitation names a team, which invitations can no longer do. Ask an admin to invite you again.",
+              });
+            }
             if (await core.isOrgMember(invitation.organizationId, user.id)) {
               if (await core.isNonActiveMember(invitation.organizationId, user.id)) {
                 throw new APIError("FORBIDDEN", {
@@ -499,7 +507,16 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
           // (an ACTIVE member row and the route's permission in the path org, #5480) and by the PDP,
           // which denies a member who is not active. `beforeAcceptInvitation` re-checks the inviter
           // of every invitation at acceptance, whichever path wrote it.
+          // An invitation may not name teams: accepting it would put the person on them with no
+          // roster rule asked (lib/authz/access-guards.ts `teamRosterRefusal`). The auth route
+          // refuses this first; this holds it for any other caller of the endpoint.
           beforeCreateInvitation: async ({ invitation, inviter }) => {
+            if (invitation.teamId) {
+              throw new APIError("BAD_REQUEST", {
+                code: "INVITATION_TEAMS_UNSUPPORTED",
+                message: "An invitation can't put someone on a team. Add them to the team once they have joined.",
+              });
+            }
             if (await core.isNonActiveMember(invitation.organizationId, inviter.id)) {
               throw new APIError("FORBIDDEN", {
                 code: "MEMBER_NOT_ACTIVE",

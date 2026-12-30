@@ -13,7 +13,11 @@
 // `afterAddTeamMember` / `afterRemoveTeamMember`: the OpenFGA `team:T#member@user:U` tuple).
 //
 // What the CALLER does first, and these do not: the PDP check (`member:manage_members`, through
-// `authorize` in the server action and `authorizeCli` + `ensureCliOrgAccess` in the CLI route). These
+// `authorize` in the server action and `authorizeCli` + `authorizeCliOrg` in the CLI route), then the
+// target rules for a team that carries deny grants (`teamRosterRefusal`, lib/authz/access-guards.ts:
+// an add extends those denies to the person, a removal gives back what they excluded). The identity
+// provider's own changes (`addTeamMemberAsSystem` / `removeTeamMemberAsSystem`) have no actor to hold
+// to them. These
 // add the plugin's own rules behind it, in the plugin's order:
 //
 //   1. the caller holds an ACTIVE membership in the org whose role carries the plugin's permission

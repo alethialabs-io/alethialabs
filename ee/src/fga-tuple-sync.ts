@@ -498,10 +498,17 @@ export class FgaTupleSync implements TupleSync {
 	 * unless another row of the same subject writes to that object. See the #4583 audit
 	 * (docs/ops/grants-scope-contradictions.sql).
 	 */
-	private async reconcileSubjectObject(grant: GrantScope, removable: readonly FgaTuple[]): Promise<void> {
+	private async reconcileSubjectObject(
+		grant: GrantScope,
+		removable: readonly FgaTuple[] | ((existing: readonly FgaTuple[]) => readonly FgaTuple[]),
+	): Promise<void> {
 		const existing = await this.existingFor(grantSubject(grant), grantObject(grant));
 		const needed = await this.neededFor(grant.orgId, grant.principalType, grant.principalId, grantObject(grant));
-		const plan = planSubjectObjectReconcile(existing, needed, removable);
+		const plan = planSubjectObjectReconcile(
+			existing,
+			needed,
+			typeof removable === "function" ? removable(existing) : removable,
+		);
 		await this.writeTuplesOrThrow(plan.writeDenies);
 		await this.deleteTuplesOrThrow(plan.deleteAllows);
 		await this.writeTuplesOrThrow(plan.writeAllows);
@@ -620,23 +627,41 @@ export class FgaTupleSync implements TupleSync {
 		return rows[0]?.id ?? null;
 	}
 
+	/**
+	 * Brings a member's tuples in line with their grant rows after core set their role grant
+	 * (`ensureMemberGrant`: an invitation, a role change, a reactivation). Built from the rows, in the
+	 * reconcile's order, so no step leaves the member holding an allow their deny excludes:
+	 *
+	 *   1. every object other than the org on which the member holds a DENY row gets its tuples
+	 *      written (a suspension deleted them with the rest; nothing is deleted here);
+	 *   2. the org object is reconciled with the member's org-wide ALLOW tuples as removable — the old
+	 *      role's keys go, the new role's are written after any org-wide deny, and a deny tuple is
+	 *      never deleted here (lifting a deny is a restore, decided where its row is deleted);
+	 *   3. their membership of the org's teams is written back from `team_member`.
+	 *
+	 * Each step throws when the store refuses it (core logs it; the member's rows stay the truth).
+	 */
 	async syncMemberGrant(orgId: string, userId: string, role: string): Promise<void> {
-		const roleId = await this.builtinRoleId(role);
-		if (!roleId) return;
-		const keys = await this.core.fga.rolePermissionKeys(roleId);
-		const tuples = this.core.fga.expandGrant(
-			{
-				orgId,
-				principalType: "user",
-				principalId: userId,
-				effect: "allow",
-				resourceType: "org",
-			},
-			keys,
+		if (!(await this.builtinRoleId(role))) return;
+		const denies = await this.core.db.execute<ReconciledGrantRow>(sql`
+			select g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, g.permission_key,
+			       g.resource_type, g.resource_id, ${BINDING_REASON} as binding_reason
+			from grants g
+			where g.org_id = ${orgId}::uuid and g.principal_type = 'user'
+			  and g.principal_id = ${userId}::uuid and g.effect = 'deny'
+		`);
+		const orgObject = `org:${orgId}`;
+		const done = new Set<string>([orgObject]);
+		for (const row of denies) {
+			const scope = scopeOfRow(this.core.fga, row);
+			if (scope === null || done.has(grantObject(scope))) continue;
+			done.add(grantObject(scope));
+			await this.reconcileSubjectObject(scope, []);
+		}
+		await this.reconcileSubjectObject(
+			{ orgId, principalType: "user", principalId: userId, effect: "allow", resourceType: "org" },
+			(existing) => existing.filter((t) => !isDenyTuple(t)),
 		);
-		// Replace: drop the user's existing org-wide tuples, then write the new set.
-		await this.deleteTuples(await this.existingFor(`user:${userId}`, `org:${orgId}`));
-		await this.writeTuples(tuples);
 		// And their membership of the org's teams, from `team_member`: `revokeMemberGrant` deletes
 		// those tuples, so a member granted again (reactivation) gets them back here.
 		const teams = await this.core.db.execute<{ team_id: string }>(sql`

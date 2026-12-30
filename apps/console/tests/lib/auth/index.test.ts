@@ -217,12 +217,30 @@ describe("base options", () => {
 		const routes = Object.values(real.emailOTP({ sendVerificationOTP: async () => {} }).endpoints ?? {})
 			.map((e) => e.path)
 			.filter((p): p is string => typeof p === "string");
-		const disabled = opts.disabledPaths.filter((p: string) => !p.startsWith("/oauth2/"));
+		const disabled = opts.disabledPaths.filter(
+			(p: string) => !p.startsWith("/oauth2/") && !p.startsWith("/organization/"),
+		);
 		expect(disabled.sort()).toEqual(
 			routes
 				.filter((p) => !["/email-otp/send-verification-otp", "/sign-in/email-otp", "/email-otp/verify-email"].includes(p))
 				.sort(),
 		);
+	});
+
+	it("does not serve the organization plugin's team writes that have their own write path", async () => {
+		// A team's roster (lib/authz/team-membership.ts) and deleting a team (lib/authz/team-delete.ts).
+		// Pinned against the real organization plugin, so a renamed route cannot quietly come back.
+		const real = await vi.importActual<typeof import("better-auth/plugins")>("better-auth/plugins");
+		const routes = Object.values(real.organization({ teams: { enabled: true } }).endpoints ?? {})
+			.map((e) => e.path)
+			.filter((p): p is string => typeof p === "string");
+		const disabled = opts.disabledPaths.filter((p: string) => p.startsWith("/organization/"));
+		expect(disabled.sort()).toEqual(
+			["/organization/add-team-member", "/organization/remove-team", "/organization/remove-team-member"],
+		);
+		for (const path of disabled) expect(routes).toContain(path);
+		// The custom-role endpoints are not mounted at all: dynamic access control is off.
+		expect(routes).not.toContain("/organization/create-role");
 	});
 
 	it("configures the MCP provider with no consent bypass of its own (#8082)", () => {
@@ -567,7 +585,7 @@ describe("databaseHooks.user.create.before (REL-L10 sign-up controls)", () => {
 	});
 });
 
-describe("disabled OAuth provider endpoints over HTTP (real Better Auth + MCP provider)", () => {
+describe("disabled endpoints over HTTP (real Better Auth + MCP provider + organization plugin)", () => {
 	// The option-level tests above pin the list; these drive the real handler so a renamed endpoint or
 	// a disabledPaths matching change cannot leave a path served while the list still reads right.
 	const ORIGIN = "https://app.test";
@@ -591,7 +609,7 @@ describe("disabled OAuth provider endpoints over HTTP (real Better Auth + MCP pr
 			await vi.importActual<typeof import("better-auth/adapters/memory")>(
 				"better-auth/adapters/memory",
 			);
-		const { emailOTP, jwt } =
+		const { emailOTP, jwt, organization } =
 			await vi.importActual<typeof import("better-auth/plugins")>("better-auth/plugins");
 		const { mcp } = await vi.importActual<typeof import("@better-auth/mcp")>("@better-auth/mcp");
 		const models = [
@@ -607,6 +625,11 @@ describe("disabled OAuth provider endpoints over HTTP (real Better Auth + MCP pr
 			"oauthResource",
 			"oauthClientResource",
 			"oauthClientAssertion",
+			"organization",
+			"member",
+			"invitation",
+			"team",
+			"teamMember",
 		];
 		let lastCode = "";
 		const real = betterAuth({
@@ -623,6 +646,9 @@ describe("disabled OAuth provider endpoints over HTTP (real Better Auth + MCP pr
 					},
 				}),
 				jwt(),
+				// The organization plugin with teams, as the console mounts it, so its disabled team
+				// writes are tested against the real routes too.
+				organization({ teams: { enabled: true } }),
 				mcp({
 					loginPage: "/login",
 					consentPage: "/auth/oauth/consent",

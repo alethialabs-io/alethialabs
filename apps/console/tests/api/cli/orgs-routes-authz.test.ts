@@ -31,7 +31,7 @@ vi.mock("@/lib/authz/grants", async (importOriginal) => ({
 	revokeMemberGrant: vi.fn(),
 }));
 
-const { CALLER, ORG_B, held, db } = vi.hoisted(() => ({
+const { CALLER, ORG_B, held, db, deleteTeamAndGrants } = vi.hoisted(() => ({
 	CALLER: "11111111-1111-4111-8111-111111111111",
 	ORG_B: "22222222-2222-4222-8222-222222222222",
 	/** The permission keys the caller holds in ORG_B. Their personal org holds everything. */
@@ -42,7 +42,10 @@ const { CALLER, ORG_B, held, db } = vi.hoisted(() => ({
 		returning: vi.fn(),
 		deleteWhere: vi.fn(),
 	},
+	/** The team delete's write path (lib/authz/team-delete.ts), whose rules are its own tests'. */
+	deleteTeamAndGrants: vi.fn(async () => ({ kind: "done", state: "revoked" })),
 }));
+vi.mock("@/lib/authz/team-delete", () => ({ deleteTeamAndGrants }));
 
 // The team routes also read the organization's teams entitlement (#7050); here it is granted, so the
 // team writes below answer for the guard and the caller's role alone (teams-entitlement.test.ts
@@ -159,7 +162,7 @@ describe("a member of org B without manage_members there (#5479)", () => {
 			params: Promise.resolve({ id: ORG_B, teamId: TEAM_ID }),
 		});
 		expect(res.status).toBe(403);
-		expect(db.deleteWhere).not.toHaveBeenCalled();
+		expect(deleteTeamAndGrants).not.toHaveBeenCalled();
 	});
 });
 

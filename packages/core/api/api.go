@@ -1537,13 +1537,21 @@ func (c *Client) CreateTeam(orgID, name string) (*Team, error) {
 	return successResp.Team, nil
 }
 
-// DeleteTeam deletes a team from the organization.
-func (c *Client) DeleteTeam(orgID, teamID string) error {
+// DeleteTeam deletes a team from the organization, revoking the grants it carries, and answers the
+// state the server reports for removing their access: "revoked", or GrantRevokePropagating. A server
+// that answers only {"ok": true} reads as "revoked".
+func (c *Client) DeleteTeam(orgID, teamID string) (string, error) {
 	endpoint := fmt.Sprintf("%s/cli/orgs/%s/teams/%s", c.baseURL, url.PathEscape(orgID), url.PathEscape(teamID))
-	if err := c.doDelete(endpoint); err != nil {
-		return fmt.Errorf("failed to delete team: %w", err)
+	var resp struct {
+		State string `json:"state"`
 	}
-	return nil
+	if err := c.doDeleteResult(endpoint, &resp); err != nil {
+		return "", fmt.Errorf("failed to delete team: %w", err)
+	}
+	if resp.State == "" {
+		return "revoked", nil
+	}
+	return resp.State, nil
 }
 
 // teamMembersEndpoint is the roster collection of one team.

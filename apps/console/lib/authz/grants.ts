@@ -24,8 +24,10 @@ function mirror(run: Promise<void>): void {
 
 /**
  * Sets a member's org-wide PDP grant to `role` (so the PDP authorizes them within
- * the org). Idempotent SET semantics — replaces any existing org-scope grant for the
- * user — so it's safe whether it fires on add, role-change, or a double event.
+ * the org). Idempotent SET semantics — replaces the user's org-wide ALLOW grants of a built-in role
+ * (the shape of a member's role grant) — so it's safe whether it fires on add, role-change, or a
+ * double event. Every other grant of the user stays: a deny placed on them (a role change or a
+ * reactivation must not lift it), and a custom role or single permission given to them org-wide.
  *
  * A role outside the recognised set writes NO grant — and SAYS SO. It used to return in
  * silence, and that silence is the whole of #3730: Better Auth's built-in `member` role (the
@@ -81,6 +83,8 @@ export async function ensureMemberGrant(
 			where org_id = ${orgId}::uuid and principal_type = 'user'
 			  and principal_id = ${userId}::uuid
 			  and resource_type = 'org' and resource_id is null
+			  and effect = 'allow'
+			  and role_id in (select id from role where is_builtin)
 		`);
 		await tx.execute(sql`
 			insert into grants (org_id, principal_type, principal_id, role_id, resource_type)
@@ -177,6 +181,22 @@ export async function inviterRefusal(
 		if (row && row.email.trim().toLowerCase() === platformEmail) return null;
 	}
 	return INVITER_NOT_ACTIVE_MESSAGE;
+}
+
+/**
+ * Takes away what a SUSPENDED member was given in an org: every ALLOW grant of the user there, org-wide
+ * and scoped. Their DENY grants stay: a deny confers nothing (and both PDPs refuse a member who is not
+ * active anyway), and a suspend followed by a reactivation must not lift a deny placed on them.
+ * Reactivation writes their role grant back (`ensureMemberGrant`), whose tuple sync also writes the
+ * kept denies' tuples back first. The tuples go as on a removal: all of the user's in the org.
+ */
+export async function suspendMemberGrants(orgId: string, userId: string): Promise<void> {
+	await getServiceDb().execute(sql`
+		delete from grants
+		where org_id = ${orgId}::uuid and principal_type = 'user'
+		  and principal_id = ${userId}::uuid and effect = 'allow'
+	`);
+	mirror(getTupleSync().revokeMemberGrant(orgId, userId));
 }
 
 /**

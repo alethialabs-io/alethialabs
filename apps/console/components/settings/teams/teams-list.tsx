@@ -8,8 +8,10 @@
 // on the keyset contract (`useKeysetList` + the server-mode table's `ListFooter`, LST-8 #7490). No
 // count pill: the console carries no list counts.
 //
-// Writes go to Better Auth's organization endpoints (createTeam/updateTeam/removeTeam, and the
-// member roster in ManageTeamDialog) through `useActionMutation`, so each is pending while in flight
+// Writes go through `useActionMutation`: creating and renaming a team to Better Auth's organization
+// endpoints (createTeam/updateTeam), deleting one to the `deleteTeam` server action (which also revokes
+// the team's grants, and says when removing their access is still propagating), and the member roster
+// in ManageTeamDialog to the roster actions, so each is pending while in flight
 // and the list is invalidated when it settles; a `members` hint refreshes it when someone else
 // changes a team. What the viewer may write is the route's `gate` (teams-gate.ts — the same
 // access-control statements the writes check), so a control they cannot use is disabled with its
@@ -24,11 +26,11 @@ import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import type { TeamRow } from "@/app/server/actions/teams";
+import { deleteTeam, type TeamRow } from "@/app/server/actions/teams";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { DataTable } from "@/components/data-table";
+import { Notice } from "@repo/ui/notice";
 import { RegionError } from "@repo/ui/region-error";
-import { viaAuth } from "@/components/settings/members/auth-action";
 import { PeopleListSkeleton } from "@/components/settings/members/people-skeleton";
 import { Button } from "@repo/ui/button";
 import { DisabledReason } from "@repo/ui/disabled-reason";
@@ -47,7 +49,6 @@ import { FeatureUpsell } from "@/components/settings/upgrade/feature-upsell";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import { authClient } from "@/lib/auth/client";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
 import { hrefWithParamPatch, selectionFromUrl, selectionPatch } from "@/lib/query/view-url-params";
@@ -345,14 +346,14 @@ export function TeamsList({
 		list.isPlaceholderData ||
 		filters.search !== search;
 
-	const removeTeam = useActionMutation(
-		({ teamId }: { teamId: string }) =>
-			viaAuth(() => authClient.organization.removeTeam({ teamId })),
-		{
-			invalidates: TEAM_READS,
-			outcome: { on: "screen" },
-		},
-	);
+	// A delete whose revoked grants' access is still being removed: the team is gone, its access not
+	// yet everywhere — said in place until dismissed.
+	const [propagating, setPropagating] = useState(false);
+	const removeTeam = useActionMutation(deleteTeam, {
+		invalidates: TEAM_READS,
+		outcome: { on: "screen" },
+		onSuccess: ({ state }) => setPropagating(state === "propagating"),
+	});
 	/** The team a delete is in flight for: its row menu is closed until it settles. */
 	const removingId = removeTeam.isPending ? removeTeam.variables?.teamId : undefined;
 
@@ -413,6 +414,11 @@ export function TeamsList({
 
 	return (
 		<div aria-busy={busy}>
+			{propagating && (
+				<Notice className="mb-[18px]" onDismiss={() => setPropagating(false)}>
+					{t("deletePropagating")}
+				</Notice>
+			)}
 			{/* With the upsell as the body there is nothing to filter, so the row carries only the
 			    disabled Create team (F017). */}
 			<ListToolbar

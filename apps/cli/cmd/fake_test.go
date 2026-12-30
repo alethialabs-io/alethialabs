@@ -237,9 +237,12 @@ func (f *fakeClient) CreateTeam(orgID, name string) (*api.Team, error) {
 	return &api.Team{ID: "team1", Name: name}, nil
 }
 
-func (f *fakeClient) DeleteTeam(orgID, teamID string) error {
+func (f *fakeClient) DeleteTeam(orgID, teamID string) (string, error) {
 	f.deletedTeam = teamID
-	return f.err
+	if f.grantRevokeState == "" {
+		return "revoked", f.err
+	}
+	return f.grantRevokeState, f.err
 }
 
 func (f *fakeClient) ListTeamMembers(orgID, teamID string) ([]api.TeamMember, error) {
