@@ -6,8 +6,11 @@ package types
 import "time"
 
 type ConfigurationSummary struct {
-	ID                   string           `json:"id"`
-	ProjectName          string           `json:"project_name"`
+	ID          string `json:"id"`
+	ProjectName string `json:"project_name"`
+	// Slug is the project's console address. Empty from a console that predates it; a link then falls
+	// back to deriving it from the name (routing.ProjectLinkSlug).
+	Slug                 string           `json:"slug,omitempty"`
 	EnvironmentStage     EnvironmentStage `json:"environment_stage"`
 	Status               ProjectStatus    `json:"status"`
 	Region               string           `json:"region"`
@@ -56,7 +59,9 @@ type Configuration struct {
 	ID               string  `json:"id"`
 	LastDownloadedAt *string `json:"last_downloaded_at"`
 	// Name                    string    `json:"name"`
-	ProjectName            string         `json:"project_name"`
+	ProjectName string `json:"project_name"`
+	// Slug is the project's console address; empty from a console that predates it.
+	Slug                   string         `json:"slug,omitempty"`
 	RedisAllowedCidrBlocks *string        `json:"redis_allowed_cidr_blocks"`
 	SesQueuesTopics        *string        `json:"ses_queues_topics"`
 	Status                 *ProjectStatus `json:"status"`

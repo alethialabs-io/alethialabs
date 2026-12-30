@@ -402,6 +402,7 @@ function ClusterDetail({
 					<KubeconfigDownload
 						clusterId={cluster.id}
 						projectName={data.project_name}
+						resourceName={data.project_resource_name}
 						environment={data.environment_stage}
 						allowed={data.can_download_kubeconfig}
 					/>

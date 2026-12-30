@@ -13,7 +13,6 @@ import { describe, expect, it } from "vitest";
 
 import {
 	SLUG_MAX_LENGTH,
-	canSlugify,
 	finishSlugDraft,
 	slugify,
 	slugifyDraft,
@@ -101,15 +100,6 @@ describe("slugify", () => {
 	});
 });
 
-describe("canSlugify", () => {
-	it("answers the question a form refinement is asking", () => {
-		expect(canSlugify("Acme")).toBe(true);
-		expect(canSlugify("1")).toBe(true);
-		expect(canSlugify("@#$%")).toBe(false);
-		expect(canSlugify("")).toBe(false);
-	});
-});
-
 // #5453 — the org URL fields re-slug their own value on every keystroke. With `slugifyOrEmpty`
 // that trimmed the trailing dash, so `acme-` became `acme` and the next letter made `acmec`: a
 // hyphen could not be typed. The keystroke normaliser keeps it; submission finishes it.
@@ -169,5 +159,22 @@ describe("the server's slug format check — unchanged by #5453", () => {
 describe("the slugifier's length is the org-slug rule's", () => {
 	it("cuts to exactly the org-slug cap", () => {
 		expect(SLUG_MAX_LENGTH).toBe(ORG_SLUG_MAX_LENGTH);
+	});
+});
+
+// The rule every slug but a NEW project's keeps: byte-for-byte what it was before project slugs
+// learned to transliterate. Moving any of these would move a stored or matched name.
+describe("slugifyOrEmpty is unchanged by project transliteration", () => {
+	it.each([
+		["Плащания", ""],
+		["Shop Плащания", "shop"],
+		["Straße", "stra-e"],
+		["Łódź", "odz"],
+		["Ærø", "r"],
+		["Søren's API", "s-rens-api"],
+		["Đakovo", "akovo"],
+		["Test Ж", "test"],
+	])("%s → %s", (input, want) => {
+		expect(slugifyOrEmpty(input)).toBe(want);
 	});
 });

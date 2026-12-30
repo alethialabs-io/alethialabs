@@ -463,7 +463,7 @@
 			},
 			"flows/projects.negative.spec.ts": {
 				"Projects — create validation › an empty name is refused with the schema's own message": "passed",
-				"Projects — create validation › a name that slugs away entirely is refused (needs a letter or number)": "passed",
+				"Projects — create validation › a name that slugs away entirely is refused (needs an address)": "passed",
 				"Projects — create validation › the import bridge says so when the scan it was handed does not exist": "passed",
 				"Projects — the member is refused a create › a member is refused the create that the owner of the same org completes": "passed",
 				"Projects — duplicate name behavior › a duplicate display name is refused, and no second project is created": "passed",

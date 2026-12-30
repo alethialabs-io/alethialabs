@@ -23,6 +23,7 @@ export const OPERATOR_ALERT_EVENT = "system.platform.payment_needs_support";
  * `tax_threshold` is a turnover threshold and period (lib/billing/invoice-facts.ts), keyed on the
  * threshold rather than a customer so it is never collapsed with that customer's other alerts.
  * `catalog_version` is a plan and catalog version this build does not know (catalog-version-alert.ts).
+ * `price` is a Stripe Price id: a sell-now Price that does not match the catalog (sale-prices.ts).
  */
 interface OperatorAlertSubject {
 	type:
@@ -32,7 +33,8 @@ interface OperatorAlertSubject {
 		| "paddle_transaction"
 		| "user"
 		| "tax_threshold"
-		| "catalog_version";
+		| "catalog_version"
+		| "price";
 	id: string;
 }
 

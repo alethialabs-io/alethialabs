@@ -21,13 +21,17 @@ vi.mock("@/lib/db", () => ({
 			select: () => {
 				throw new Error("the database must not be queried for a refused body");
 			},
-			transaction: () => {
-				throw new Error("the database must not be written for a refused body");
-			},
 		};
 	},
+	withScope: () => {
+		throw new Error("the database must not be written for a refused body");
+	},
 }));
-vi.mock("@/lib/queries/projects", () => ({ insertProjectWithDefaultFabric: vi.fn() }));
+vi.mock("@/lib/queries/projects", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/queries/projects")>()),
+	insertProjectWithDefaultFabric: vi.fn(),
+}));
+vi.mock("@/lib/projects/created-audit", () => ({ recordProjectCreated: vi.fn() }));
 
 import { POST } from "@/app/api/cli/projects/route";
 import { insertProjectWithDefaultFabric } from "@/lib/queries/projects";

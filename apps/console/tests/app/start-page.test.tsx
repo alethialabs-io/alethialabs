@@ -23,10 +23,11 @@ vi.mock("next/headers", () => ({ headers: async () => requestHeaders.current }))
 import StartPage from "@/app/start/page";
 import { readStartPro, startProFor } from "@/app/server/actions/start-pro";
 import { getOwner } from "@/lib/auth/owner";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 
 /** An organization the person can buy for. */
 function org(slug: string, blocked: StartProOrg["blocked"] = null): StartProOrg {
-	return { id: `id-${slug}`, slug, name: slug, blocked, currency: "eur", priceCents: 1800, consumerPrice: false, payer: null };
+	return { id: `id-${slug}`, slug, name: slug, blocked, currency: "eur", priceCents: 1800, consumerPrice: false, priceQuote: null, payer: null };
 }
 
 /** The modal's view, with no trial left on the account unless asked. */
@@ -58,7 +59,7 @@ describe("/start — no page when nothing is left to ask", () => {
 		vi.mocked(startProFor).mockResolvedValue({ ok: true, data: { kind: "checkout", url: "https://checkout.stripe.com/c/cs_test_1" } });
 
 		expect(await visit()).toBe("https://checkout.stripe.com/c/cs_test_1");
-		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout" });
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: SERVER_STARTED_SALE });
 	});
 
 	it("hands the pricing page's currency to Checkout, and ignores one the product does not sell", async () => {
@@ -66,9 +67,9 @@ describe("/start — no page when nothing is left to ask", () => {
 		vi.mocked(startProFor).mockResolvedValue({ ok: true, data: { kind: "checkout", url: "https://checkout.stripe.com/x" } });
 
 		await visit("USD");
-		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout", shownCurrency: "usd" });
+		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: SERVER_STARTED_SALE, shownCurrency: "usd" });
 		await visit("gbp");
-		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout" });
+		expect(startProFor).toHaveBeenLastCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: SERVER_STARTED_SALE });
 	});
 
 	it("sends a visitor who has not accepted the Terms to accept them, returning to /start with its currency", async () => {
@@ -113,7 +114,7 @@ describe("/start — otherwise the Start Pro modal, in the console", () => {
 		);
 		vi.mocked(startProFor).mockResolvedValue({ ok: true, data: { kind: "checkout", url: "https://checkout.stripe.com/y" } });
 		expect(await visit()).toBe("https://checkout.stripe.com/y");
-		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-free", via: "checkout" });
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-free", via: "checkout", priceQuote: SERVER_STARTED_SALE });
 	});
 
 	it("still goes to Checkout while the account holds its card-less trial, when nothing is left to ask", async () => {

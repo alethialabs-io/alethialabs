@@ -4,6 +4,7 @@
 
 import { settlePendingRenewal, takePendingRenewal } from "@/lib/evidence/pending-exception";
 import { projectOrgRefusal } from "@/lib/projects/project-org";
+import { surfaceOf } from "@/lib/projects/created-audit";
 import { applyRegionMove } from "@/lib/projects/region-move-write";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -12,7 +13,6 @@ import { z } from "zod";
 import { evaluate, resolveK8sVersion } from "@/lib/compat";
 import { asCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import {
-	assertNoNewCredentials,
 	CredentialKnobRefusedError,
 	stripDesignCredentials,
 } from "@/lib/cloud-providers/credential-knobs";
@@ -21,12 +21,7 @@ import {
 	assertDesignIdentitiesUsable,
 	CloudIdentityRefusedError,
 } from "@/lib/cloud-providers/design-identities";
-import {
-	PROJECT_NAME_MAX_LENGTH,
-	helmRegistryProviderConfigSchema,
-	deriveDuplicateName,
-	projectSchema,
-} from "@/lib/validations/project-form.schema";
+import { deriveDuplicateName } from "@/lib/validations/project-form.schema";
 import { signedJob } from "@/lib/db/signed-job";
 import { DELETE_BLOCKED_CODE, deleteBlockedMessage } from "@/lib/deletion/blockers";
 import { listDeleteBlockers } from "@/lib/deletion/list";
@@ -38,7 +33,7 @@ import { recordAllowed } from "@/lib/authz/activity";
 import { authorize, authorizeDeferred, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { assertProjectInActorOrg } from "@/lib/promotions/org-binding";
 import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
-import type { Actor } from "@/lib/authz/types";
+import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { ApplyAuthorizationError, requireApplyAuthorization } from "@/lib/approvals/types";
 import {
 	configurationHashOf,
@@ -53,7 +48,12 @@ import type { CloudProvider } from "@/lib/db/schema/enums";
 import { getServiceDb, type Tx, withActorScope, withScope } from "@/lib/db";
 import { assertComponentWritable } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
-import { insertServiceBindings } from "@/lib/db/service-bindings-sync";
+import { writeComponents } from "@/lib/projects/write-components";
+import { type CreateKeyFor, createProjectForCaller, tryCreateProjectForCaller } from "@/lib/projects/create-for-caller";
+import { CreateKeyInvalidError } from "@/lib/projects/create";
+import { consoleCreateKey, createRequestHash } from "@/lib/projects/request-hash";
+import { type CreateRefusalCode as CreateCallerRefusalCode, createRefusalFor } from "@/lib/projects/create-refusals";
+import { ProjectNameInvalidError, projectNameProblem } from "@/lib/projects/name-problem";
 import {
 	clusterAdminsByCluster,
 	serviceBindingsByOwner,
@@ -101,8 +101,6 @@ import {
 	projectStorageBuckets,
 	projectTopics,
 	projects,
-	clusterAdmins,
-	topicSubscriptions,
 } from "@/lib/db/schema";
 import {
 	resolveAddOnInstall,
@@ -122,7 +120,6 @@ import type { AddOnInstallSpec } from "@/lib/addons/types";
 import {
 	normalizeWebhookCaConsumers,
 	type WebhookCaConsumer,
-	webhookCaConsumersSchema,
 } from "@/lib/addons/webhook-ca-consumers";
 import { resolveClassificationSnapshot } from "@/lib/classification/snapshot";
 import { resolveServingCluster } from "@/lib/queries/cluster-for-env";
@@ -196,9 +193,10 @@ import {
 	environmentNameProblem,
 	normalizeEnvironmentName,
 } from "@/lib/validations/names";
-import { slugify } from "@/lib/utils/slugify";
+import { legacyDerivedNames, normalizeProjectName, slugify } from "@/lib/utils/slugify";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { sentence } from "@/i18n/sentences";
+import { projectColumns } from "@/lib/queries/project-columns";
 
 /**
  * A refusal to queue a job that the USER can act on — every one of them names its remedy ("link a
@@ -328,10 +326,19 @@ function unsupportedKindGateError(
  */
 type ProjectRefusal = { ok: false; error: string };
 
+/**
+ * Why a create was refused when the refusal is not about a field on the form: the caller's
+ * (`forbidden`, `read_only`, `scope`, lib/projects/create-refusals.ts), or `key_reused` — the same
+ * idempotency key was sent before with a different request — or `key_invalid`, a key that is empty or
+ * longer than {@link CONSOLE_KEY_MAX}. A form shows these above its button,
+ * never on a field.
+ */
+export type CreateRefusalCode = CreateCallerRefusalCode | "key_reused" | "key_invalid" | "attempt_changed";
+
 /** {@link tryCreateProject}'s result: the created project, or a refusal to render. */
 export type CreateProjectResult =
 	| { ok: true; project: Project }
-	| ProjectRefusal;
+	| (ProjectRefusal & { code?: CreateRefusalCode });
 
 /** {@link updateProjectName}'s result: the persisted name, or a refusal to render. */
 export type UpdateProjectNameResult =
@@ -403,78 +410,6 @@ async function environmentNameExists(
 	return Boolean(row);
 }
 
-/**
- * The project-name rule, READ from `project-form.schema.ts` rather than retyped.
- *
- * `.refine(canSlugify)` and the `PROJECT_NAME_MAX_LENGTH` bound are the schema's, so widening or
- * narrowing the rule there moves this with it. That matters here more than it usually would: the
- * console's ONE create screen applies all three rules client-side (see `configure-project.tsx`) and
- * the action applied NONE of them, which is the second half of #4644 — `projects.project_name` is
- * an unbounded `text()` column, so the action was reachable with a name no schema had seen.
- */
-const PROJECT_NAME_RULE = projectSchema.shape.project_name;
-
-/**
- * Why this project name is refused, or `null` if it is fine.
- *
- * The PREDICATE is always the schema's — nothing here decides whether a name passes. What is
- * decided here is the WORDING, and the mapping below is not a pass-through, so read it as three
- * separate calls rather than one:
- *
- *   · `too_big` — the schema passes NO message to its `.max()`, so zod's default ("Too big:
- *     expected string to have <=100 characters") is what a user would otherwise be shown. The
- *     sentence written here is the one `updateProjectName` and the Configure form already show, and
- *     its NUMBER is interpolated from `PROJECT_NAME_MAX_LENGTH` rather than typed.
- *   · `too_small` — the schema's own message is "Project name is required"; the console's two name
- *     fields both say "A project name is required", so that is what is returned. A deliberate
- *     override of a message that exists, not a gap being filled.
- *   · anything else — `issue.message` verbatim. Today that is only `.refine(canSlugify)`'s "Enter
- *     at least one letter or number", which needs no help; a rule added to the schema later
- *     therefore arrives here with its own wording instead of silently reading as a too-long name.
- *
- * `"Enter a valid project name"` is unreachable while zod reports at least one issue per failure,
- * and exists so a `safeParse` that somehow failed with an empty `issues` array cannot return `null`
- * — which would read as "this name is fine".
- *
- * @param name the display name as submitted
- * @returns a sentence to show the user, or null when the name passes
- */
-function projectNameProblem(name: unknown): string | null {
-	const parsed = PROJECT_NAME_RULE.safeParse(
-		typeof name === "string" ? name.trim() : name,
-	);
-	if (parsed.success) return null;
-	const issue = parsed.error.issues[0];
-	if (!issue) return "Enter a valid project name";
-	if (issue.code === "too_small") return "A project name is required";
-	if (issue.code === "too_big")
-		return `Project name must be ${PROJECT_NAME_MAX_LENGTH} characters or fewer`;
-	return issue.message;
-}
-
-/**
- * A name `projectNameProblem` refuses, as something a caller can CATCH.
- *
- * `createProject` keeps the throwing shape (see its JSDoc), so the only way {@link tryCreateProject}
- * can tell "the name broke a rule" apart from "the database fell over" is the error's TYPE. A bare
- * `new Error(problem)` is indistinguishable from either.
- *
- * THIS CLASS IS THE REASON THE GUARD CAN STAY FIRST. Without a catchable type the wrapper would have
- * to re-ask the rule before delegating — which means before `authorize`, since the wrapper is its own
- * `"use server"` export — and an unauthenticated POST to that action id would get the validator's
- * answer. With it, the rule is asked once, inside `createProject`, after its `authorize`, and the
- * refusal travels back out as a value. It is caught in exactly one place; `grep ProjectNameInvalid`
- * is the whole audit.
- *
- * NOT exported: in a `"use server"` file every runtime export becomes a POST-addressable action, so
- * a class cannot be one. `instanceof` still works — `tryCreateProject` is in this module.
- */
-class ProjectNameInvalidError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "ProjectNameInvalidError";
-	}
-}
 
 // ============================================================
 // Types — form-facing shapes mapped to the project DB columns below.
@@ -492,11 +427,11 @@ type ComponentInsert<T> = Omit<
 >;
 
 /**
- * What a design write (`createProject`, `updateProjectDesign`) can carry besides the design: the
- * idempotency key of the MCP design tools (lib/ai/mcp/design.ts). It is a SHA-256 hex the caller
- * derived from the organisation, the person and its own key, and it is recorded on the write's
- * audit row, which is append-only. A repeated tool call finds the row by it and answers with the
- * first result instead of writing again.
+ * What a design write (`updateProjectDesign`) can carry besides the design: the idempotency key of
+ * the MCP design tools (lib/ai/mcp/design.ts). It is a SHA-256 hex the caller derived from the
+ * organisation, the person and its own key, and it is recorded on the write's audit row, which is
+ * append-only. A repeated tool call finds the row by it and answers with the first result instead of
+ * writing again. A create takes {@link CreateProjectOptions} instead.
  */
 export interface DesignWriteOptions {
 	idempotencyKey?: string;
@@ -601,7 +536,7 @@ export interface CreateProjectInput {
 		"resolved_image"
 	> & {
 		// Form-only field (not a project_services column since the contract phase, #1426): bindings
-		// persist to the service_bindings child table via insertServiceBindings below.
+		// persist to the service_bindings child table via insertServiceBindings (lib/projects/write-components.ts).
 		bindings?: ServiceBinding[];
 	})[];
 }
@@ -612,145 +547,6 @@ export interface CreateProjectInput {
 
 /** A withOwnerScope transaction handle (the arg drizzle passes the callback). */
 type ComponentTx = Parameters<Parameters<typeof withActorScope>[1]>[0];
-
-
-/** Inserts a form's component rows for one (project, environment). The single source of the
- * per-table form→column mapping, shared by createProject / updateProjectDesign /
- * duplicateEnvironment so environment scoping stays consistent across all three. */
-async function writeComponents(
-	tx: ComponentTx,
-	projectId: string,
-	environmentId: string,
-	data: CreateProjectInput,
-) {
-	const base = { project_id: projectId, environment_id: environmentId };
-	await tx.insert(projectNetwork).values({ ...base, ...data.network });
-
-	// The cluster belongs to a FABRIC, not an environment, so its row must carry `fabric_id` from
-	// the moment it is written. Nothing else sets it at runtime: the only filler was a
-	// migration-time backfill in programmables.sql, which cannot reach a project created after it
-	// ran. A null here does not read as a null — it reads as the entire isolation ladder being
-	// unreachable, because `namespace`/`vcluster` envs own no cluster row and resolve ONLY by
-	// Fabric (lib/queries/cluster-for-env.ts). See the same fix in lib/cli/project-components.ts.
-	const [envRow] = await tx
-		.select({
-			fabric_id: projectEnvironments.fabric_id,
-			placement_mode: projectEnvironments.placement_mode,
-		})
-		.from(projectEnvironments)
-		.where(eq(projectEnvironments.id, environmentId))
-		.limit(1);
-	const clusterBase =
-		envRow?.placement_mode === "dedicated" && envRow.fabric_id
-		? { ...base, fabric_id: envRow.fabric_id }
-		: base;
-
-	// Dual-write the cluster's admins: the row keeps its cluster_admins JSONB (rollback net, dropped
-	// in a follow-up) AND each admin is normalized into cluster_admins (username + text[] groups + FK).
-	const [insertedCluster] = await tx
-		.insert(projectCluster)
-		.values({ ...clusterBase, ...data.cluster })
-		.returning({ id: projectCluster.id });
-	if (insertedCluster && data.cluster?.cluster_admins?.length) {
-		await tx.insert(clusterAdmins).values(
-			data.cluster.cluster_admins.map((a, i) => ({
-				cluster_id: insertedCluster.id,
-				username: a.username,
-				groups: a.groups,
-				ordinal: i,
-			})),
-		);
-	}
-	await tx.insert(projectDns).values({ ...base, ...data.dns });
-	await tx
-		.insert(projectRepositories)
-		.values({ ...base, ...data.repositories });
-	if (data.source_repos?.length)
-		await tx
-			.insert(projectSourceRepos)
-			.values(data.source_repos.map((r) => ({ ...base, ...r })));
-	if (data.databases?.length)
-		await tx
-			.insert(projectDatabases)
-			.values(data.databases.map((db) => ({ ...base, ...db })));
-	if (data.caches?.length)
-		await tx
-			.insert(projectCaches)
-			.values(data.caches.map((c) => ({ ...base, ...c })));
-	if (data.queues?.length)
-		await tx
-			.insert(projectQueues)
-			.values(data.queues.map((q) => ({ ...base, ...q })));
-	if (data.topics?.length) {
-		// Dual-write: the topic row still carries `subscriptions` JSONB (the rollback net, dropped in a
-		// follow-up), AND each subscription is normalized into topic_subscriptions (enum protocol + FK).
-		// `ordinal` preserves author order so the config-snapshot array stays byte-identical.
-		const insertedTopics = await tx
-			.insert(projectTopics)
-			.values(data.topics.map((t) => ({ ...base, ...t })))
-			.returning({ id: projectTopics.id, name: projectTopics.name });
-		const topicIdByName = new Map(insertedTopics.map((r) => [r.name, r.id]));
-		const subRows = data.topics.flatMap((t) => {
-			const topicId = topicIdByName.get(t.name);
-			if (!topicId) return [];
-			return (t.subscriptions ?? []).map((s, i) => ({
-				topic_id: topicId,
-				protocol: s.protocol,
-				endpoint: s.endpoint,
-				ordinal: i,
-			}));
-		});
-		if (subRows.length) await tx.insert(topicSubscriptions).values(subRows);
-	}
-	if (data.nosql_tables?.length)
-		await tx
-			.insert(projectNosqlTables)
-			.values(data.nosql_tables.map((n) => ({ ...base, ...n })));
-	if (data.secrets?.length)
-		await tx
-			.insert(projectSecrets)
-			.values(data.secrets.map((s) => ({ ...base, ...s })));
-	if (data.storage_buckets?.length)
-		await tx
-			.insert(projectStorageBuckets)
-			.values(data.storage_buckets.map((b) => ({ ...base, ...b })));
-	if (data.container_registries?.length)
-		await tx
-			.insert(projectContainerRegistries)
-			.values(data.container_registries.map((r) => ({ ...base, ...r })));
-	if (data.helm_registries?.length)
-		await tx.insert(projectHelmRegistries).values(
-			data.helm_registries.map((r) => ({
-				...base,
-				...r,
-				// Re-validate provider_config at the write seam, not only in the inspector. This action
-				// is a public entry point and provider_config is spread whole into config_snapshot, so a
-				// crafted request could otherwise persist an unknown/secret knob. `.strip()` drops any
-				// key the catalog never declared (a secret-flagged one included) and fails closed on a
-				// malformed host/URL that would break the seeded repo-cred prefix-match.
-				provider_config:
-					r.provider_config == null
-						? r.provider_config
-						: helmRegistryProviderConfigSchema.parse(r.provider_config),
-			})),
-		);
-	if (data.services?.length) {
-		// Each binding is normalized into service_bindings (+ its injections), keyed by service name
-		// (unique per env). The parent `bindings` JSONB was dropped in the contract phase (#1426), so
-		// strip the form-only `bindings` field from the row insert — the child write below owns it.
-		const insertedServices = await tx
-			.insert(projectServices)
-			.values(data.services.map(({ bindings: _bindings, ...s }) => ({ ...base, ...s })))
-			.returning({ id: projectServices.id, name: projectServices.name });
-		const svcIdByName = new Map(insertedServices.map((r) => [r.name, r.id]));
-		for (const s of data.services) {
-			const serviceId = svcIdByName.get(s.name);
-			if (serviceId && s.bindings?.length) {
-				await insertServiceBindings(tx, { service_id: serviceId }, s.bindings);
-			}
-		}
-	}
-}
 
 /** Deletes every component row for one (project, environment) — the delete half of the canvas
  * delete-then-insert reconcile, scoped so other environments are untouched. */
@@ -807,6 +603,40 @@ async function clearComponents(
 }
 
 /**
+ * What a console create can carry besides the design: the caller's own idempotency key, as the
+ * caller chose it. The server binds it to the organization and the person and hashes the request
+ * itself (`consoleKeyFor`); a digest sent from the browser is never taken as one.
+ */
+export interface CreateProjectOptions {
+	/** Any string of 1 to 200 characters; the same key with the same design makes one project. */
+	idempotencyKey?: string;
+}
+
+/** The longest idempotency key a console create takes. */
+const CONSOLE_KEY_MAX = 200;
+
+/**
+ * The create key for a console create, derived on the server once the guard has named the caller:
+ * the caller's key bound to the organization and the person, and the SHA-256 of the design. None
+ * when no key was sent. A key that is not a string of 1 to {@link CONSOLE_KEY_MAX} characters is
+ * refused ({@link CreateKeyInvalidError}), and only once the guard has run: the derivation is what
+ * throws, and it is called after `authorize`, so the action answers nothing about its input first.
+ */
+function consoleKeyFor(data: CreateProjectInput, opts: CreateProjectOptions | undefined): CreateKeyFor | undefined {
+	if (opts === undefined || !("idempotencyKey" in opts) || opts.idempotencyKey === undefined) return undefined;
+	const raw = opts.idempotencyKey;
+	if (typeof raw !== "string" || raw.length === 0 || raw.length > CONSOLE_KEY_MAX) {
+		return () => {
+			throw new CreateKeyInvalidError(CONSOLE_KEY_MAX);
+		};
+	}
+	return (actor) => ({
+		keySha256: consoleCreateKey(actor.orgId, actor.userId, raw),
+		requestSha256: createRequestHash(data),
+	});
+}
+
+/**
  * Creates a project, THROWING on a refusal.
  *
  * Kept as the throwing shape because every caller destructures `{ project }` from it and a
@@ -840,81 +670,11 @@ async function clearComponents(
  * parse above the guard answers a question for a caller who has not cleared it. That is also why
  * the wrapper below re-asks nothing.
  */
-export async function createProject(data: CreateProjectInput, opts?: DesignWriteOptions) {
-	// Recorded AFTER the insert (#6735): `authorize()` recorded the create before the project had an
-	// id, so the Activity line could never name it — and recorded it for a create that was refused.
-	const actor = await authorizeDeferred("create", { type: "project" });
-	const problem = projectNameProblem(data.project.project_name);
-	if (problem) throw new ProjectNameInvalidError(problem);
-	// Parsed behind `authorize` like the name: this is a POST-addressable action, so the TypeScript
-	// type is a hope, not a check, and an unknown consumer would install cert-manager on a claim
-	// nothing verified. A closed enum, so the failure is a defect, not a user-facing refusal.
-	const webhook_ca_consumers = webhookCaConsumersSchema.parse(
-		data.project.webhook_ca_consumers ?? [],
-	);
-	// A NEW project stores nothing yet, so no credential in a component's provider_config is
-	// grandfathered: every one is refused, behind the guard and before any row is written (#5565).
-	assertNoNewCredentials(data, []);
-	const owner = actor.userId;
-	// A project belongs to the ACTIVE ORG, not the creating user. In the community build these are the
-	// same value (`actor.orgId === userId`), so everything below is byte-identical there. They diverge
-	// only under EE, where the active org is a real multi-member organization — and that divergence is
-	// the whole bug: `withOwnerScope`/the `set_org_id` trigger stamped `org_id = user_id`, so every read
-	// (which filters `projects.org_id = actor.orgId`) missed the project and its own creator couldn't
-	// see it. Scope the whole transaction to the org and stamp the org id explicitly.
-	const orgId = actor.orgId;
-	// Stored trimmed, like `updateProjectName` does. Without it " api" and "api" are two DISTINCT
-	// rows under `projects_org_id_project_name_key` (UNIQUE on (org_id, lower(project_name))) — two
-	// projects the CLI's `alethia project get <name>` cannot tell apart.
-	const project_name = data.project.project_name.trim();
-
-	const created = await withScope({ ownerId: owner, orgId }, async (tx) => {
-		// Before any row is written: every cloud identity the design names must be one this caller
-		// may use (an org identity, or a person's own personal one).
-		await assertDesignIdentitiesUsable(tx, data, {
-			orgId,
-			personalAuthorId: personalIdentityAuthor(actor),
-		});
-		// M1: environment_stage is no longer a project column — it seeds the default env.
-		const { environment_stage, ...projectFields } = data.project;
-
-		// The default Fabric + Prod(dedicated)/Preview(namespace) placement + project→org edge are
-		// the shared front-door invariant — the SAME core the CLI route (POST /api/cli/projects)
-		// runs, so the two creation paths can never drift.
-		const { project, defaultEnv } = await insertProjectWithDefaultFabric(tx, {
-			project_name,
-			region: projectFields.region,
-			cloud_identity_id: projectFields.cloud_identity_id ?? null,
-			iac_version: projectFields.iac_version,
-			environment_stage,
-			placement_mode: projectFields.placement_mode,
-			environments: projectFields.environments,
-			webhook_ca_consumers,
-			owner,
-			orgId,
-		});
-
-		// Components belong to the default environment (tx rolls back on any failure).
-		await writeComponents(tx, project.id, defaultEnv.id, data);
-
-		await tx.insert(auditLog).values({
-			project_id: project.id,
-			user_id: owner,
-			action: "CREATED",
-			changes: {
-				project_name,
-				environment: data.project.environment_stage,
-				// The environment whose design this row wrote: its revision is counted per environment
-				// (lib/projects/design-revision.ts).
-				environment_id: defaultEnv.id,
-				...designWriteKey(opts),
-			},
-		});
-
-		return { project };
-	});
-	recordAllowed(actor, "create", { type: "project", id: created.project.id }, { resourceName: project_name });
-	return created;
+export async function createProject(data: CreateProjectInput, opts?: CreateProjectOptions) {
+	// The guard, the one create and its audit row live in lib/projects/create-for-caller.ts, which is
+	// not a server action, so the MCP tools can hand it a key the server derived. Here the key is
+	// derived from the caller's own key, after the guard has named the caller.
+	return createProjectForCaller(data, consoleKeyFor(data, opts));
 }
 
 /**
@@ -940,53 +700,25 @@ export async function createProject(data: CreateProjectInput, opts?: DesignWrite
  * ProjectNameInvalidError}. The ordering that matters is `authorize` → parse → write.
  *
  * @param data the same `CreateProjectInput` `createProject` takes
- * @param opts the same `DesignWriteOptions` `createProject` takes
+ * @param opts the same `CreateProjectOptions` `createProject` takes
  * @returns the created project, or `{ ok: false, error }` with a sentence to show
  */
 export async function tryCreateProject(
 	data: CreateProjectInput,
-	opts?: DesignWriteOptions,
+	opts?: CreateProjectOptions,
 ): Promise<CreateProjectResult> {
-	try {
-		const { project } = await createProject(data, opts);
-		return { ok: true, project };
-	} catch (err) {
-		// The name rule, asked by `createProject` AFTER its `authorize` (see above). Its message is
-		// already a sentence written for a user — `projectNameProblem` produced it.
-		if (err instanceof ProjectNameInvalidError) {
-			return { ok: false, error: err.message };
-		}
-		// The pre-check and the index race both land on this class (see
-		// `insertProjectWithDefaultFabric`); `isProjectNameTaken` covers a raw 23505 that reached
-		// here unmapped, and its sentence is REBUILT rather than read off the driver error, whose
-		// text is "Failed query: insert into …".
-		if (err instanceof ProjectNameTakenError) {
-			return { ok: false, error: err.message };
-		}
-		// A credential in a component's provider_config (#5565). The message names the component and
-		// the key — never the value — and says where the value goes instead.
-		if (err instanceof CredentialKnobRefusedError) {
-			return { ok: false, error: err.message };
-		}
-		// A cloud account the caller may not use. The message names where in the design, never
-		// whether the id exists.
-		if (err instanceof CloudIdentityRefusedError) {
-			return { ok: false, error: err.message };
-		}
-		// The account is on a cloud this deployment does not offer (#6811, #6964). The sentence names
-		// the cloud, read from the stored account row, and nothing was written.
-		if (err instanceof CloudNotOfferedError) {
-			return { ok: false, error: err.message };
-		}
-		if (isProjectNameTaken(err)) {
-			return {
-				ok: false,
-				error: new ProjectNameTakenError(data.project.project_name.trim())
-					.message,
-			};
-		}
-		throw err;
+	const result = await tryCreateProjectForCaller(data, consoleKeyFor(data, opts));
+	// The same key, sent before with a different request. From the create screen, whose key is the
+	// draft's attempt id, that is an attempt resent with other values after the first may already have
+	// made the project.
+	if (!result.ok && result.code === "key_reused" && opts?.idempotencyKey !== undefined) {
+		return {
+			ok: false,
+			code: "attempt_changed",
+			error: "An earlier Create with other values may already have made this project. Check All projects before creating again.",
+		};
 	}
+	return result;
 }
 
 /**
@@ -1044,7 +776,7 @@ export async function updateProjectDesign(
 		// attributed to one environment below, so it moves every environment's revision: otherwise a
 		// stale patch to another environment would pass its revision check and write the old project
 		// fields back over this save (a lost update).
-		const [storedProject] = await tx.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+		const [storedProject] = await tx.select(projectColumns).from(projects).where(eq(projects.id, projectId)).limit(1);
 		const changesProjectRow = changesStoredRow(storedProject, projectFields);
 		await tx
 			.update(projects)
@@ -1087,7 +819,7 @@ export async function getProjectsList() {
 		// off `projects` into project_environments) so list consumers keep reading them.
 		const rows = await tx
 			.select({
-				project: projects,
+				project: projectColumns,
 				env_name: projectEnvironments.name,
 				env_status: projectEnvironments.status,
 			})
@@ -1116,7 +848,7 @@ export async function getProject(
 	const actor = await authorize("view", { type: "project", id: projectId });
 	return withActorScope(actor, async (tx) => {
 		const [project] = await tx
-			.select()
+			.select(projectColumns)
 			.from(projects)
 			.where(eq(projects.id, projectId))
 			.limit(1);
@@ -1325,7 +1057,7 @@ async function buildConfigSnapshot(
 	const orgId = actor.orgId;
 	return withRolledBackScope({ ownerId: owner, orgId }, candidate !== undefined, async (tx) => {
 		const [project] = await tx
-			.select()
+			.select(projectColumns)
 			.from(projects)
 			.where(eq(projects.id, projectId))
 			.limit(1);
@@ -1985,6 +1717,13 @@ async function buildConfigSnapshot(
 			cloud_identity_id: project.cloud_identity_id,
 			project_name: project.project_name,
 			slug: project.slug,
+			// What cloud and cluster objects are named from (projects.resource_name): the slug for a
+			// project created since it existed. Emitted only when set, so a project created before
+			// freezes the same snapshot bytes as before and any runner decodes it. A job that carries
+			// it needs the `project-resource-name` capability, refused to an older runner, never
+			// stripped (lib/runners/snapshot-capabilities.ts): that runner would name the objects
+			// from the display name instead.
+			...(project.resource_name ? { resource_name: project.resource_name } : {}),
 			// M1: the ENVIRONMENT's region wins over the project's. Written once, in the position
 			// the spread put `region` in, so the emitted key ORDER is unchanged too — under the
 			// spread this was `project.region` overwritten in place a few lines down.
@@ -4257,7 +3996,7 @@ export async function updateProjectName(
 	name: string,
 ): Promise<UpdateProjectNameResult> {
 	const actor = await authorize("edit", { type: "project", id: projectId });
-	const project_name = name.trim();
+	const project_name = normalizeProjectName(name);
 	const problem = projectNameProblem(project_name);
 	if (problem) return { ok: false, error: problem };
 	return withActorScope(actor, async (tx) => {
@@ -4265,7 +4004,7 @@ export async function updateProjectName(
 		// reasoning insertProjectWithDefaultFabric records, and it keeps the predicate identical
 		// to the index whether or not a future caller arrives service-role.
 		const [current] = await tx
-			.select({ org_id: projects.org_id })
+			.select({ org_id: projects.org_id, resource_name: projects.resource_name })
 			.from(projects)
 			.where(eq(projects.id, projectId))
 			.limit(1);
@@ -4301,6 +4040,28 @@ export async function updateProjectName(
 					ok: false,
 					error: new ProjectNameTakenError(project_name).message,
 				};
+			// A project created before resource names existed names its objects from its display name, so a
+			// new display name moves them onto the names it derives. None of those may be a newer project's
+			// address, or the two projects' objects would share names.
+			if (current.resource_name === null) {
+				const derived = legacyDerivedNames(project_name);
+				const [addressTaken] = await tx
+					.select({ resource_name: projects.resource_name })
+					.from(projects)
+					.where(
+						and(
+							eq(projects.org_id, current.org_id),
+							inArray(projects.resource_name, derived),
+							ne(projects.id, projectId),
+						),
+					)
+					.limit(1);
+				if (addressTaken)
+					return {
+						ok: false,
+						error: `Another project already uses the address ${addressTaken.resource_name ?? ""}. Choose another name.`,
+					};
+			}
 		}
 
 		try {
@@ -4343,7 +4104,7 @@ export type ProjectWithProvider = Project & {
 /** The project + its default environment + cloud provider, the shape every project surface reads. */
 function projectSelect() {
 	return {
-		project: projects,
+		project: projectColumns,
 		cloud_provider: cloudIdentities.provider,
 		env_id: projectEnvironments.id,
 		env_name: projectEnvironments.name,

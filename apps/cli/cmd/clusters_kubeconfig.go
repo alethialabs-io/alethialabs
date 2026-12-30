@@ -208,7 +208,7 @@ func runClusterKubeconfig(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	target := kubeaccess.Target{Project: cluster.ProjectName, Env: cluster.Environment}
+	target := kubeaccess.Target{Project: cluster.ProjectName, ResourceName: cluster.ResourceName, Env: cluster.Environment}
 	name, err := target.ContextName()
 	if err != nil {
 		return err

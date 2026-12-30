@@ -50,6 +50,9 @@ export interface ClusterData {
 	project_name: string;
 	/** The project's URL slug, for links into it; null on a project written before slugs. */
 	project_slug: string | null;
+	/** projects.resource_name: what the cluster's objects and kubeconfig context are named from;
+	 *  null on a project created before it existed (those keep the name-derived context). */
+	project_resource_name: string | null;
 	region: string;
 	/** The id of the environment that owns this cluster — what a missing cluster's actions act on. */
 	environment_id: string | null;
@@ -160,6 +163,7 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 				id: projects.id,
 				project_name: projects.project_name,
 				project_slug: projects.slug,
+				project_resource_name: projects.resource_name,
 				region: sql<string>`coalesce(${projectCluster.region}, ${projects.region})`,
 				environment_stage: projectEnvironments.name,
 				environment_status: projectEnvironments.status,
@@ -284,6 +288,7 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 				id: r.id,
 				project_name: r.project_name,
 				project_slug: r.project_slug,
+				project_resource_name: r.project_resource_name,
 				region: r.region,
 				environment_id: envId,
 				environment_stage: r.environment_stage,

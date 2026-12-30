@@ -225,7 +225,8 @@ export function evidenceReceiptHref(orgSlug: string, environmentId: string): str
 
 /**
  * Picks a slug that doesn't collide with `taken` by appending `-2`, `-3`, …
- * (used by createZone / createProject to keep the per-scope unique constraints).
+ * (used by createZone / createProject to keep the per-scope unique constraints). The base is cut
+ * so that base and suffix together stay within the 63-character slug limit.
  */
 export function pickFreeSlug(
 	base: string,
@@ -233,7 +234,15 @@ export function pickFreeSlug(
 ): string {
 	const used = new Set(taken.filter((s): s is string => !!s));
 	if (!used.has(base)) return base;
+	/** `base` with the suffix for `n`, the base cut (and any dash the cut exposes trimmed) to fit 63. */
+	const candidate = (n: number) => {
+		const suffix = `-${n}`;
+		return `${base.slice(0, PICK_FREE_SLUG_MAX - suffix.length).replace(/-+$/, "")}${suffix}`;
+	};
 	let n = 2;
-	while (used.has(`${base}-${n}`)) n++;
-	return `${base}-${n}`;
+	while (used.has(candidate(n))) n++;
+	return candidate(n);
 }
+
+/** The slug limit `pickFreeSlug` keeps a suffixed slug within (DNS-1123 label, `SLUG_MAX_LENGTH`). */
+const PICK_FREE_SLUG_MAX = 63;

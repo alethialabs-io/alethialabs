@@ -82,19 +82,17 @@ test.describe("Projects — create validation", () => {
 		// The screen fills a name in (#6843); emptying it is the person's doing.
 		await owner.page.getByLabel(/project name/i).fill("");
 		await create.click();
-		// `project-form.schema.ts` states this rule as `.min(1, "Project name is required")`, and
-		// #4269 made the Configure step say it in those words rather than "Name your project.".
-		// The sentence is shown twice — inline beside the field (#4738) and once as a toast — so a
-		// page-wide `getByText` resolves two elements. Read it where it belongs: the name input's
+		// The create form words each name rule once, in its own sentence (CP-31, CP-33:
+		// components/create-project/name-line.ts). Read it where it belongs: the name input's
 		// accessible description, which `aria-describedby="project_name_error"` points at.
 		await expect(owner.page.getByLabel(/project name/i)).toHaveAccessibleDescription(
-			/project name is required/i,
+			"Enter a project name.",
 			{ timeout: 15_000 },
 		);
 		await expect(owner.page).toHaveURL(/\/~\/new/);
 	});
 
-	test("a name that slugs away entirely is refused (needs a letter or number)", async ({
+	test("a name that slugs away entirely is refused (needs an address)", async ({
 		owner,
 	}) => {
 		await owner.page.goto(`/${owner.orgSlug}/~/new?scratch=blank`);
@@ -102,11 +100,11 @@ test.describe("Projects — create validation", () => {
 		await expect(name).toBeVisible({ timeout: 45_000 });
 		await name.fill("!!! @@@ ###");
 		await owner.page.getByRole("button", { name: /create project/i }).click();
-		// The schema's second rule — `.refine(canSlugify, "Enter at least one letter or number")`.
-		// Before #4269 the Configure step ran neither, and this name created a project whose slug
-		// came from `slugify`'s FALLBACK: `/{org}/project`. Read from the field's description for
-		// the same reason as above: the toast repeats the sentence.
-		await expect(name).toHaveAccessibleDescription(/enter at least one letter or number/i, {
+		// The schema's content rule — `refineProjectName`: no letter or digit at all, so the form says
+		// that in those words. Before #4269 the Configure step ran neither, and this name created a
+		// project whose slug came from `slugify`'s FALLBACK: `/{org}/project`. Read from the field's
+		// description for the same reason as above.
+		await expect(name).toHaveAccessibleDescription("Use at least one letter or number. “!!! @@@ ###” has none.", {
 			timeout: 15_000,
 		});
 		expect(await projectCount(owner.orgId!, "!!! @@@ ###")).toBe(0);

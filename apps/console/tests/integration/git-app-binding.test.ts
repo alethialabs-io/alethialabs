@@ -16,8 +16,10 @@ import { getServiceDb } from "@/lib/db";
 import { gitInstallationRepos, gitInstallations } from "@/lib/db/schema";
 import type { GitHubInstallation, GitHubInstallationRepository } from "@/lib/git/github-app/app-client";
 import { bindInstallation } from "@/lib/git/github-app/binding";
+import { readActiveInstallationRepos } from "@/lib/git/github-app/connector-state";
 import { mintTokenForBoundRepo } from "@/lib/git/github-app/repo-token";
 import { alethiaUserForGitHubUser } from "@/lib/git/github-app/user-link";
+import { stampRepositoryPushed } from "@/lib/git/rescan/store";
 import { APP_ROLE_DISTINCT, describeIfDb } from "./db";
 
 // Community tenancy: orgId === userId (personal org).
@@ -175,6 +177,32 @@ describeIfDb("binding a GitHub App installation to one org (GIT-G1)", () => {
 			ok: false,
 			reason: "permission_denied",
 		});
+	});
+
+	it.skipIf(!APP_ROLE_DISTINCT)("lists the most recently pushed first, and a push stamp is never moved back", async () => {
+		const id = newInstallationId();
+		const org = randomUUID();
+		const at = (day: number) => new Date(Date.UTC(2026, 11, day));
+		const listed = (pushed: Date) => [
+			{ ...repo("31"), pushedAt: pushed },
+			{ ...repo("32"), pushedAt: at(10) },
+			repo("33"),
+		];
+		const bind = (pushed: Date) =>
+			bindInstallation({ actor: { userId: org, orgId: org }, registrationId: null, installation: installation(id), repositories: listed(pushed) });
+		const first = await bind(at(5));
+		if (!first.ok) throw new Error("expected a binding");
+		bound.push(first.gitInstallationId);
+		const names = async () => (await readActiveInstallationRepos({ userId: org, orgId: org })).map((r) => r.full_name);
+		expect(await names()).toEqual(["acme/r32", "acme/r31", "acme/r33"]);
+
+		// A push stamps r31 past r32; a later listing that still says the older time does not undo it.
+		const r31 = (await reposOf(first.gitInstallationId)).get("31");
+		if (!r31) throw new Error("expected r31");
+		await stampRepositoryPushed(r31.id, at(20));
+		await bind(at(5));
+		expect(await names()).toEqual(["acme/r31", "acme/r32", "acme/r33"]);
+		expect((await reposOf(first.gitInstallationId)).get("31")?.pushed_at?.toISOString()).toBe(at(20).toISOString());
 	});
 
 	it("maps an unlinked or malformed GitHub user id to nobody", async () => {

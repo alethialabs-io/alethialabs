@@ -67,6 +67,8 @@ export async function cliConfigurationSummaries(orgId: string, projectIds: reado
 		.select({
 			id: projects.id,
 			project_name: projects.project_name,
+			// The console address of the project. Links are built from this, never from the name.
+			slug: projects.slug,
 			// M1: environment + status from the project's default environment.
 			environment_stage: projectEnvironments.name,
 			status: projectEnvironments.status,

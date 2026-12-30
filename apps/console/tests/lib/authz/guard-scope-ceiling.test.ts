@@ -219,3 +219,37 @@ describe("a device-login session has no ceiling", () => {
 		expect(result.actor.ceiling).toBeUndefined();
 	});
 });
+
+describe("a read-only organization (its plan lapsed)", () => {
+	const READ_ONLY_BODY = {
+		error: "This organization is read-only because its plan lapsed. Renew the plan to make changes.",
+		code: "read_only",
+	};
+
+	it("answers a device login's write 403 with the read_only code", async () => {
+		vi.mocked(getActiveScope).mockResolvedValue({ userId: "u-1", orgId: "org-A", readOnly: "plan_lapsed" });
+		const result = await call({ sub: "u-1", type: "access" }, "create", { type: "project" });
+		if (!("error" in result)) throw new Error("expected a refusal");
+		expect(result.error.status).toBe(403);
+		expect(await result.error.json()).toEqual(READ_ONLY_BODY);
+	});
+
+	it("answers a service token's write 403 with the read_only code, not insufficient_scope", async () => {
+		vi.mocked(getActiveScope).mockImplementation(async (userId: string, orgId?: string) => ({
+			userId,
+			orgId: orgId ?? userId,
+			readOnly: "plan_lapsed",
+		}));
+		const all = tokenPayload({ service_token_scopes: ALL, service_token_project_ids: null });
+		const result = await call(all, "create", { type: "project" });
+		if (!("error" in result)) throw new Error("expected a refusal");
+		expect(result.error.status).toBe(403);
+		expect(await result.error.json()).toEqual(READ_ONLY_BODY);
+	});
+
+	it("still lets a device login read", async () => {
+		vi.mocked(getActiveScope).mockResolvedValue({ userId: "u-1", orgId: "org-A", readOnly: "plan_lapsed" });
+		const result = await call({ sub: "u-1", type: "access" }, "view", { type: "project", id: PROJECT_A });
+		expect("error" in result).toBe(false);
+	});
+});

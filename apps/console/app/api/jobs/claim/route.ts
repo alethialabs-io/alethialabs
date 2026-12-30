@@ -31,6 +31,7 @@ import {
 	refusalForRunner,
 	snapshotForRunner,
 } from "@/lib/runners/snapshot-capabilities";
+import { MANAGED_RUNNER_OUTDATED_EVENT, raisePlatformAbuseAlert } from "@/lib/abuse/platform-alert";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
@@ -85,7 +86,7 @@ function leftClaimed(jobId: string): NextResponse {
  * attached only where that type's allow-list row says so, and an unknown type gets the row alone.
  */
 export async function POST(req: Request) {
-	const { runnerId, tokenHash, error: authError } =
+	const { runnerId, tokenHash, operator: runnerOperator, error: authError } =
 		await verifyRunnerToken(req);
 	if (authError) return authError;
 
@@ -167,8 +168,20 @@ export async function POST(req: Request) {
 		// this runner (no other runner may take it), no live runner in the job's pool advertises the
 		// capability (nobody else could run it), or the SQL reading of the snapshot
 		// (job_required_capabilities) ever disagrees with this one — the defence this check is kept for.
-		const capabilityRefusal = refusalForRunner(job.job_type, job.config_snapshot, capabilities);
+		const operator = runnerOperator === "managed" ? "managed" : "self";
+		const capabilityRefusal = refusalForRunner(job.job_type, job.config_snapshot, capabilities, operator);
 		if (capabilityRefusal) {
+			// A managed runner that cannot run a job means Alethia's pool is behind the console: the person
+			// is told to run it again shortly, and Alethia is told to roll the pool.
+			if (operator === "managed") {
+				raisePlatformAbuseAlert({
+					event: MANAGED_RUNNER_OUTDATED_EVENT,
+					subject: runnerId,
+					title: "Managed runner refused a job it cannot run",
+					summary: `Managed runner ${runnerId} was refused job ${job.id}: ${capabilityRefusal}`,
+					severity: "critical",
+				});
+			}
 			if (!(await failClaimedJob(db, job.id, runnerId, capabilityRefusal))) return leftClaimed(job.id);
 			await recordJobFailed(db, job.id, job, capabilityRefusal, claimLog(job.id));
 			return NextResponse.json({ error: capabilityRefusal }, { status: 409 });

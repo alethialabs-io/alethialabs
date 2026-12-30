@@ -619,4 +619,32 @@ describe("price metadata (alethia_line)", () => {
 		expect(isOrgPlanSubscription(sub(lineItem("price_ai_max_2026_01", "ai_max")))).toBe(false);
 		expect(isOrgPlanSubscription(sub(lineItem("price_pro_2026_01", "pro")))).toBe(true);
 	});
+
+	// The lookup key (lib/billing/price-keys.ts) places an UNTAGGED price the env does not name.
+	it("an untagged price the env does not name is placed by its lookup key, sell-now or versioned", () => {
+		expect(planForPrice({ id: "x", metadata: {}, lookup_key: "alethia_pro_monthly" })).toBe("pro");
+		expect(planForPrice({ id: "x", metadata: {}, lookup_key: "alethia_pro_monthly__v1" })).toBe("pro");
+		expect(aiTierForPrice({ id: "x", metadata: {}, lookup_key: "alethia_ai_max_monthly__v1" })).toBe("ai_max");
+		expect(planForPrice({ id: "x", metadata: {}, lookup_key: "alethia_runner_minutes_pro" })).toBeNull();
+		expect(aiTierForPrice({ id: "x", metadata: {}, lookup_key: "alethia_pro_monthly" })).toBeNull();
+	});
+
+	it("the tag decides over the key, and the env over both", () => {
+		expect(planForPrice({ id: "x", metadata: { alethia_line: "ai_plus" }, lookup_key: "alethia_pro_monthly" })).toBeNull();
+		expect(aiTierForPrice({ id: "x", metadata: { alethia_line: "ai_plus" }, lookup_key: "alethia_pro_monthly" })).toBe(
+			"ai_plus",
+		);
+		// `unmanaged` is a tag: a key on that price does not make it a line.
+		expect(planForPrice({ id: "x", metadata: { alethia_line: "unmanaged" }, lookup_key: "alethia_pro_monthly" })).toBeNull();
+		expect(planForPrice({ id: "price_ai_plus_now", metadata: {}, lookup_key: "alethia_pro_monthly" })).toBeNull();
+		expect(aiTierForPrice({ id: "price_pro_now", metadata: {}, lookup_key: "alethia_ai_max_monthly" })).toBeNull();
+	});
+
+	it.each(["alethia_pro_monthly__v", "alethia_pro_monthly_v1", "alethia_pro_monthly__v1/x", "pro_special", null])(
+		"lookup key %j is not a platform key: an untagged price stays unplaced",
+		(key) => {
+			expect(planForPrice({ id: "x", metadata: {}, lookup_key: key })).toBeNull();
+			expect(aiTierForPrice({ id: "x", metadata: {}, lookup_key: key })).toBeNull();
+		},
+	);
 });

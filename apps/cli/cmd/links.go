@@ -83,18 +83,14 @@ func resolveOrgSlug(c orgSlugFetcher) (string, error) {
 // request carries are one value and cannot drift apart.
 func scopeIsCliConfig() bool { return api.OrgOverride() == "" && serviceToken() == "" }
 
-// projectLink is the console URL for a project, addressed by NAME.
-//
-// The name is slugified here because that is what the console's `[project]` segment resolves and
-// the CLI's project wire carries the name. `routing.ProjectSlug` is the server's own rule, with the
-// stated gap that a second project whose name slugs identically is suffixed server-side — such a
-// link 404s rather than opening the wrong project.
-func projectLink(c orgSlugFetcher, projectName string) (string, error) {
+// projectLink is the console URL for a project, addressed by the SLUG the server returned for it
+// (routing.ProjectLinkSlug). The name is used only when the console sent no slug.
+func projectLink(c orgSlugFetcher, projectName, projectSlug string) (string, error) {
 	slug, err := resolveOrgSlug(c)
 	if err != nil {
 		return "", err
 	}
-	return routing.Project(WebOrigin(), slug, routing.ProjectSlug(projectName))
+	return routing.Project(WebOrigin(), slug, routing.ProjectLinkSlug(projectSlug, projectName))
 }
 
 // orgLink is the console URL for the active organization's overview.

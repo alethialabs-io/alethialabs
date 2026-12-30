@@ -10,8 +10,8 @@
 // RunnerSnapshotCapabilities); a runner that names none — every runner built before the header — is
 // served the snapshot exactly as it was before the key.
 //
-// Two cases are refused instead of stripped — a DEPLOY holding an OCI BYO chart, and any job carrying
-// `iac_engine` — see refusalForRunner.
+// Three cases are refused instead of stripped — a DEPLOY holding an OCI BYO chart, and any job
+// carrying `iac_engine` or `resource_name` — see refusalForRunner.
 //
 // Applied at CLAIM, to the copy in the response: the stored snapshot, and the signature verified over
 // it, are unchanged. The two halves are pinned by the shared fixtures in
@@ -72,6 +72,21 @@ export const RUNNER_CAPABILITY_IAC_ENGINE_SELECT = "iac-engine-select";
 
 /** The top-level snapshot key {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT} gates. */
 const IAC_ENGINE_KEY = "iac_engine";
+
+/**
+ * The runner reads the top-level `resource_name` and names a project's cloud and cluster objects from
+ * it (projects.resource_name). Mirrors Go `types.RunnerCapabilityProjectResourceName`.
+ *
+ * REFUSED, never stripped. A runner without it decodes the snapshot strictly, so the key fails the job;
+ * and served without the key it would name the project's objects from the display name, which a
+ * runner that has it would then rename (a replacement, for a cluster). The key is on the snapshot only
+ * for a project created since the column existed, so every older project's jobs are served to any
+ * runner exactly as before. SQL half: `job_required_capabilities` in lib/db/programmables.sql.
+ */
+export const RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME = "project-resource-name";
+
+/** The top-level snapshot key {@link RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME} gates. */
+const RESOURCE_NAME_KEY = "resource_name";
 
 /**
  * Whether {@link iacEngineSnapshot} writes `iac_engine` onto new snapshots. TRUE since runner 0.20.0,
@@ -142,8 +157,10 @@ const ADDON_DEPLOYING_JOB_TYPES: ReadonlySet<string> = new Set(["DEPLOY"]);
 /**
  * Why this job must NOT be served to a runner with `capabilities`, or `null` when it may be.
  *
- * FAIL CLOSED, for two cases. The first is any job whose snapshot carries `iac_engine` (IAC-P2) on a
- * runner without {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT}: see `iacEngineRefusal`.
+ * FAIL CLOSED, for three cases. The first is any job whose snapshot carries `iac_engine` (IAC-P2) on a
+ * runner without {@link RUNNER_CAPABILITY_IAC_ENGINE_SELECT}: see `iacEngineRefusal`. The second is any
+ * job whose snapshot carries `resource_name` on a runner without
+ * {@link RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME}: see `resourceNameRefusal`.
  *
  * The second is an OCI BYO chart. Stripping `byo` is safe when every BYO chart in the snapshot is a git
  * source: a runner without the capability still recognises those as BYO by their source and pins
@@ -165,14 +182,21 @@ const ADDON_DEPLOYING_JOB_TYPES: ReadonlySet<string> = new Set(["DEPLOY"]);
  * job at once (no other runner may claim it), and stays as the defence should the SQL reading ever
  * disagree with this one. The claim route fails the job through
  * recordJobFailed, so the environment, the promotion and the alert follow as for any failure.
+ *
+ * `operator` says who runs the runner. Where the advice differs, the sentence addresses who can act: a
+ * self-operated runner's operator updates it; on Alethia's managed pool only Alethia can, so the person
+ * is told to run the job again shortly (the claim route also raises a platform alert).
  */
 export function refusalForRunner(
 	jobType: string,
 	snapshot: Record<string, unknown>,
 	capabilities: ReadonlySet<string>,
+	operator: RunnerOperator = "self",
 ): string | null {
 	const engine = iacEngineRefusal(snapshot, capabilities);
 	if (engine) return engine;
+	const resourceName = resourceNameRefusal(snapshot, capabilities, operator);
+	if (resourceName) return resourceName;
 	if (capabilities.has(RUNNER_CAPABILITY_ADDON_BYO_MARKER) || !ADDON_DEPLOYING_JOB_TYPES.has(jobType)) {
 		return null;
 	}
@@ -191,6 +215,26 @@ function iacEngineRefusal(snapshot: Record<string, unknown>, capabilities: Reado
 	if (capabilities.has(RUNNER_CAPABILITY_IAC_ENGINE_SELECT) || !(IAC_ENGINE_KEY in snapshot)) return null;
 	return `This environment needs a runner that chooses its OpenTofu engine (it sends the ${RUNNER_CAPABILITY_IAC_ENGINE_SELECT} capability). An older runner would run the engine baked into its image, which can be older than the one that last applied this environment, and Alethia never applies an environment with an older engine. Update the runner, then run the job again.`;
 }
+
+/**
+ * Why a job whose snapshot carries `resource_name` must not be served to a runner with `capabilities`,
+ * or `null` when it may be. Any job type, for the same reason as {@link iacEngineRefusal}.
+ */
+function resourceNameRefusal(
+	snapshot: Record<string, unknown>,
+	capabilities: ReadonlySet<string>,
+	operator: RunnerOperator,
+): string | null {
+	if (capabilities.has(RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME) || !(RESOURCE_NAME_KEY in snapshot)) return null;
+	if (operator === "managed") return MANAGED_RUNNER_UPDATING;
+	return `This project needs a newer runner: one that names cloud and cluster objects from the project's address (it sends the ${RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME} capability). Update the runner, then run the job again.`;
+}
+
+/** What a person is told when Alethia's own runner cannot run their job yet: nothing for them to update. */
+export const MANAGED_RUNNER_UPDATING = "Alethia's runners are updating. Run the job again in a few minutes.";
+
+/** Who runs a runner (runners.operator): Alethia's managed pool, or the customer. */
+export type RunnerOperator = "managed" | "self";
 
 /** Each gated top-level snapshot key and the capability a runner names to be served it. */
 const TOP_LEVEL_GATES: ReadonlyArray<{ capability: string; key: string }> = [

@@ -197,6 +197,7 @@ async function createButton() {
 }
 
 beforeEach(() => {
+	window.sessionStorage.clear();
 	vi.clearAllMocks();
 	resetTestPage();
 	page.search = "";
@@ -242,6 +243,22 @@ describe("CreateProjectScreen — what it works out", () => {
 		expect(accounts.map((radio) => radio.getAttribute("value"))).toEqual([HZ]);
 		expect(screen.queryByText(/DigitalOcean/)).toBeNull();
 		expect(screen.queryByText(/Not connected/)).toBeNull();
+	});
+
+	it("says in the footer what Create will make, before it is pressed", async () => {
+		renderScreen();
+		await createButton();
+		const summary = document.querySelector('[data-slot="create-summary"]');
+		expect(summary?.textContent).toMatch(/^Creates my-first-project with one environment, production, on hz-main in \S+\.$/);
+		expect(screen.getByText("Nothing is provisioned until you plan and deploy from Architecture.")).toBeInTheDocument();
+	});
+
+	it("says a blank project is an empty Architecture", async () => {
+		renderScreen({ initialSource: "blank" });
+		await createButton();
+		expect(document.querySelector('[data-slot="create-summary"]')?.textContent).toBe(
+			"Creates my-first-project, an empty Architecture with one environment, production.",
+		);
 	});
 
 	it("asks nothing about a cloud for a blank project", async () => {
@@ -366,6 +383,7 @@ describe("CreateProjectScreen — an import", () => {
 		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
 		expect(screen.getByText(/still running\. You can create now/)).toBeInTheDocument();
 		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("shop-api");
+		expect(screen.getByText("Named after acme/shop-api")).toBeInTheDocument();
 		expect(createNow()).toBeEnabled();
 
 		await user.click(createNow());
@@ -565,6 +583,75 @@ describe("CreateProjectScreen — creating", () => {
 		expect(push).toHaveBeenCalledWith("/acme/my-first-project/architecture?seed=v1.template.standard.hetzner");
 	});
 
+	it("sends the draft's attempt id, and remembers the project for Back", async () => {
+		tryCreateProject.mockResolvedValue({
+			ok: true,
+			project: { id: "p1", slug: "my-first-project", project_name: "my-first-project" },
+		});
+		const user = userEvent.setup();
+		renderScreen();
+		await user.click(await createButton());
+		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+		const [, opts] = tryCreateProject.mock.calls[0] ?? [];
+		expect(opts.idempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+		expect(JSON.parse(window.sessionStorage.getItem("alethia:created-project:acme") ?? "{}")).toMatchObject({
+			slug: "my-first-project",
+			name: "my-first-project",
+		});
+	});
+
+	it("says a create that did not answer may have happened, and Try again sends the same attempt", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			tryCreateProject.mockReturnValueOnce(new Promise(() => undefined));
+			tryCreateProject.mockResolvedValueOnce({
+				ok: true,
+				project: { id: "p1", slug: "my-first-project", project_name: "my-first-project" },
+			});
+			const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+			renderScreen();
+			await user.click(await createButton());
+			act(() => {
+				vi.advanceTimersByTime(15_000);
+			});
+			const notice = await screen.findByText(/Create didn't answer, so it isn't known yet whether my-first-project was made\./);
+			expect(notice).toHaveTextContent("Trying again is safe: it can't make a second one.");
+			expect(push).not.toHaveBeenCalled();
+
+			await user.click(screen.getByRole("button", { name: "Try again" }));
+			await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+			const [first, second] = tryCreateProject.mock.calls.map((call) => call[1].idempotencyKey);
+			expect(second).toBe(first);
+			expect(screen.queryByText(/Create didn't answer/)).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("after Back from a new project, says it was made and offers it before a second one", async () => {
+		window.sessionStorage.setItem(
+			"alethia:created-project:acme",
+			JSON.stringify({ slug: "checkout", name: "checkout", at: Date.now() - 60_000 }),
+		);
+		const user = userEvent.setup();
+		renderScreen();
+		expect(await screen.findByText(/You created checkout a moment ago\./)).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Open checkout" })).toHaveAttribute("href", "/acme/checkout/architecture");
+		await user.click(screen.getByRole("button", { name: "Start another project" }));
+		expect(screen.queryByText(/You created checkout/)).toBeNull();
+		expect(window.sessionStorage.getItem("alethia:created-project:acme")).toBeNull();
+	});
+
+	it("does not mention a create older than half an hour", async () => {
+		window.sessionStorage.setItem(
+			"alethia:created-project:acme",
+			JSON.stringify({ slug: "checkout", name: "checkout", at: Date.now() - 31 * 60_000 }),
+		);
+		renderScreen();
+		await createButton();
+		expect(screen.queryByText(/You created checkout/)).toBeNull();
+	});
+
 	it("cannot be submitted twice while the first create is in flight", async () => {
 		tryCreateProject.mockReturnValue(new Promise(() => undefined));
 		const user = userEvent.setup();
@@ -599,6 +686,19 @@ describe("CreateProjectScreen — creating", () => {
 		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveAttribute("aria-invalid", "false");
 	});
 
+	it("shows a refusal about the person above the button, on no field, without re-checking the name", async () => {
+		const refusal = "You can't create projects in this organization. Ask an owner or an admin for access.";
+		tryCreateProject.mockResolvedValue({ ok: false, code: "forbidden", error: refusal });
+		const user = userEvent.setup();
+		renderScreen();
+		await user.click(await createButton());
+		await waitFor(() => expect(screen.getByText(refusal)).toBeInTheDocument());
+		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveAttribute("aria-invalid", "false");
+		expect(screen.getByText(refusal)).not.toHaveAttribute("id", "cloud_account_error");
+		expect(toastError).not.toHaveBeenCalled();
+		expect(push).not.toHaveBeenCalled();
+	});
+
 	it("says a name the org already holds before Create, and will not submit it", async () => {
 		reads.availability = { available: false, slug: "my-first-project-2" };
 		renderScreen();
@@ -606,6 +706,38 @@ describe("CreateProjectScreen — creating", () => {
 		expect(screen.getByText(/already exists in this organization/)).toBeInTheDocument();
 		expect(create).toBeDisabled();
 		expect(create).toHaveAccessibleDescription("Choose another project name.");
+	});
+
+	it("offers a free name for a taken one, and takes it in one press", async () => {
+		reads.availability = { available: false, slug: "my-first-project-2" };
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await user.click(screen.getByRole("button", { name: "Use my-first-project-2" }));
+		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("my-first-project-2");
+	});
+
+	it("says an empty name in the form's own words, and drops the address until there is one", async () => {
+		const user = userEvent.setup();
+		renderScreen({ initialSource: "blank" });
+		await createButton();
+		const field = screen.getByRole("textbox", { name: "Project name" });
+		await user.clear(field);
+		await user.click(screen.getByRole("button", { name: "Create project" }));
+		await waitFor(() => expect(field).toHaveAccessibleDescription("Enter a project name."));
+		expect(screen.queryByText(/^acme\//)).toBeNull();
+	});
+
+	it("says the address is the Latin spelling of a Cyrillic name, and that a free one is available", async () => {
+		reads.availability = { available: true, slug: "plashtaniya" };
+		const user = userEvent.setup();
+		renderScreen({ initialSource: "blank" });
+		await createButton();
+		const field = screen.getByRole("textbox", { name: "Project name" });
+		await user.clear(field);
+		await user.type(field, "Плащания");
+		expect(await screen.findByText("The address uses the Latin spelling.")).toBeInTheDocument();
+		expect(await screen.findByText(/Available/)).toBeInTheDocument();
 	});
 });
 
@@ -634,5 +766,18 @@ describe("CreateProjectScreen — a reload", () => {
 		expect(screen.getByRole("radio", { name: /AI workloads/ })).toBeChecked();
 		// The account itself is kept, not re-picked as the first one.
 		expect(screen.getByRole("radio", { name: /hz-main/ })).toBeChecked();
+	});
+
+	it("keeps the chosen account in the draft", async () => {
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		const field = screen.getByRole("textbox", { name: "Project name" });
+		await user.clear(field);
+		await user.type(field, "kept");
+		await waitFor(() => {
+			const drafts = Object.keys(window.sessionStorage).map((k) => window.sessionStorage.getItem(k) ?? "");
+			expect(drafts.some((d) => d.includes(`"identityId":"${HZ}"`))).toBe(true);
+		});
 	});
 });

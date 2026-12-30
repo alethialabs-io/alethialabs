@@ -23,6 +23,9 @@ import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import { withActorScope } from "@/lib/db";
 import { auditLog, projects } from "@/lib/db/schema";
 import { DESIGN_WRITE_ACTIONS, designWritesOfEnvironment } from "@/lib/projects/design-revision";
+import { normalizeProjectName } from "@/lib/utils/slugify";
+import { createRequestHash } from "@/lib/projects/request-hash";
+import type { KeyedCreate } from "./design";
 
 /** The value a design write records for `key`, bound to the caller's organisation and person. */
 export function designKeyHash(actor: Actor, key: string): string {
@@ -93,9 +96,44 @@ export async function findProjectByName(actor: Actor, name: string): Promise<str
 			.select({ id: projects.id })
 			.from(projects)
 			.where(
-				and(eq(projects.org_id, actor.orgId), sql`lower(${projects.project_name}) = lower(${name.trim()})`),
+				and(eq(projects.org_id, actor.orgId), sql`lower(${projects.project_name}) = lower(${normalizeProjectName(name)})`),
 			)
 			.limit(1);
 		return row?.id ?? null;
+	});
+}
+
+/** The SHA-256 hex of a create request (lib/projects/request-hash.ts). */
+export function designRequestHash(request: unknown): string {
+	return createRequestHash(request);
+}
+
+/**
+ * The project the actor's organisation created under `keyHash`: the CREATED row that recorded the
+ * key, its project's name, and the request hash the row recorded (null on a row from before request
+ * hashes were recorded). Null when no create recorded the key, or its project is gone.
+ */
+export async function findKeyedProjectCreate(actor: Actor, keyHash: string): Promise<KeyedCreate | null> {
+	return withActorScope(actor, async (tx) => {
+		const [row] = await tx
+			.select({
+				id: auditLog.id,
+				projectId: projects.id,
+				projectName: projects.project_name,
+				requestHash: sql<string | null>`${auditLog.changes}->>'request_sha256'`,
+			})
+			.from(auditLog)
+			.innerJoin(projects, eq(projects.id, auditLog.project_id))
+			.where(
+				and(
+					eq(projects.org_id, actor.orgId),
+					eq(auditLog.action, "CREATED"),
+					sql`${auditLog.changes}->>'idempotency_key' = ${keyHash}`,
+				),
+			)
+			.orderBy(desc(auditLog.id))
+			.limit(1);
+		if (!row) return null;
+		return { projectId: row.projectId, revision: row.id, projectName: row.projectName, requestHash: row.requestHash };
 	});
 }

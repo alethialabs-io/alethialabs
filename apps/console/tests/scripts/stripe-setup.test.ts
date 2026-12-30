@@ -32,6 +32,8 @@ import {
 	paymentMethodUpdateParams,
 	readState,
 	resolveKey,
+	RETIRED_AT_METADATA_KEY,
+	RETIREMENT_GRACE_SECONDS,
 	runSetup,
 	SAAS_TAX_CODE,
 	SELLER_VAT_ID,
@@ -39,6 +41,8 @@ import {
 	type StripeKeyEnv,
 	WEBHOOK_EVENTS,
 } from "../../scripts/stripe-setup";
+import { SELL_NOW_LOOKUP_KEYS } from "../../lib/billing/price-keys";
+import { PRICE_CATALOG_VERSION_METADATA_KEY } from "../../lib/billing/price-line";
 import { STRIPE_INVOICE_FOOTER } from "../../lib/billing/receipt-footer";
 import {
 	emptyAccount,
@@ -65,6 +69,25 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 /** Runs the CLI against `acct` with a test key, collecting output. */
 function run(acct: FakeAccount, argv: string[], env: StripeKeyEnv = { STRIPE_API_KEY: TEST_KEY }) {
 	return runSetup(argv, env, () => fakeClient(acct), (l) => lines.push(l), join(dir, "secrets"));
+}
+
+/** The console's configured fallback ids, as the operator gives them to an archiving run. */
+const FALLBACK_ENV = {
+	STRIPE_PRICE_PRO: "price_env_pro",
+	STRIPE_PRICE_METER_PRO: "price_env_meter",
+	STRIPE_PRICE_AI_PLUS: "price_env_ai_plus",
+	STRIPE_PRICE_AI_MAX: "price_env_ai_max",
+};
+
+/** Runs the CLI against a LIVE-mode `acct`, with the fallback ids given: the only run that may archive. */
+function runLive(acct: FakeAccount, argv: string[], env: StripeKeyEnv = { STRIPE_API_KEY: LIVE_KEY, ...FALLBACK_ENV }) {
+	acct.livemode = true;
+	return run(acct, [...argv, "--live"], env);
+}
+
+/** Moves `price`'s retirement stamp back past the grace period, as if it had been retired long ago. */
+function retiredLongAgo(price: { metadata: Record<string, string> }): void {
+	price.metadata[RETIRED_AT_METADATA_KEY] = String(Math.floor(Date.now() / 1000) - RETIREMENT_GRACE_SECONDS - 60);
 }
 
 describe("keys and modes", () => {
@@ -239,7 +262,7 @@ describe("--apply", () => {
 		expect(plan.errors).toEqual([]);
 	});
 
-	it("replaces a price whose tax behaviour is unspecified: new price takes the lookup key, old one archived", async () => {
+	it("replaces a price whose tax behaviour is unspecified: new price takes the lookup key, old one retired, NOT archived", async () => {
 		const acct = emptyAccount();
 		await run(acct, ["--apply"]);
 		const old = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
@@ -253,7 +276,34 @@ describe("--apply", () => {
 		const current = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
 		expect(current?.id).not.toBe(old.id);
 		expect(current?.tax_behavior).toBe("exclusive");
-		expect(old.active).toBe(false);
+		// Never archived in the run that moves the key: stamped, keyed by version, still active.
+		expect(old).toMatchObject({ active: true, lookup_key: "alethia_pro_monthly__v1" });
+		expect(Number(old.metadata[RETIRED_AT_METADATA_KEY])).toBeGreaterThan(0);
+	});
+
+	it("replaces a holder tagged with another catalog version even when its amounts match, and converges", async () => {
+		// A new version that changed only the seat price leaves the meter's amounts as they were; the
+		// console sells the pair only when both carry the version on sale now, so the meter is re-issued too.
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const meter = acct.prices.find((p) => p.lookup_key === "alethia_runner_minutes_pro");
+		const seat = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+		if (!meter || !seat) throw new Error("no pro prices");
+		const current = meter.metadata[PRICE_CATALOG_VERSION_METADATA_KEY];
+		meter.metadata[PRICE_CATALOG_VERSION_METADATA_KEY] = "0";
+		lines = [];
+		expect(await run(acct, ["--plan"])).toBe(0);
+		expect(lines.join("\n")).toContain(`± price alethia_runner_minutes_pro: replace ${meter.id} (catalog version "0" → "${current}")`);
+		expect(lines.join("\n")).not.toContain("± price alethia_pro_monthly");
+
+		expect(await run(acct, ["--apply"])).toBe(0);
+		const reissued = acct.prices.find((p) => p.lookup_key === "alethia_runner_minutes_pro");
+		expect(reissued?.id).not.toBe(meter.id);
+		expect(reissued?.metadata[PRICE_CATALOG_VERSION_METADATA_KEY]).toBe(current);
+		expect(acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly")?.id).toBe(seat.id);
+		// A re-run finds nothing more to do: the pair is one version.
+		const plan = computePlan(await readState(fakeClient(acct), undefined));
+		expect(plan.actions.filter((a) => a.kind === "price.create")).toEqual([]);
 	});
 
 	it("replaces a price that drifted from the catalog amount (no discounts survive)", async () => {
@@ -266,6 +316,177 @@ describe("--apply", () => {
 		await run(acct, ["--apply"]);
 		expect(acct.prices.find((p) => p.lookup_key === "alethia_ai_plus_monthly")?.unit_amount).toBe(
 			aiPlanUnitAmountCents("ai_plus"),
+		);
+	});
+
+	it("keeps a replaced price that a live subscription bills on ACTIVE, under its versioned key, and archives it in a later live run once unused", async () => {
+		const acct = emptyAccount();
+		await runLive(acct, ["--apply"]);
+		const old = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+		if (!old) throw new Error("no pro price");
+		acct.subscriptions.push({ id: "sub_live", status: "active", prices: [old.id] });
+		old.unit_amount = 1;
+		lines = [];
+		expect(await runLive(acct, ["--plan"])).toBe(0);
+		expect(lines.join("\n")).toContain("the old one takes alethia_pro_monthly__v1, is stamped retired and stays active");
+
+		lines = [];
+		expect(await runLive(acct, ["--apply"])).toBe(0);
+		const current = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+		expect(current?.id).not.toBe(old.id);
+		expect(old).toMatchObject({ active: true, lookup_key: "alethia_pro_monthly__v1" });
+		expect(lines).toContain("✓ Converged: a second plan is empty.");
+
+		// Past the grace, still in use: it stays active.
+		retiredLongAgo(old);
+		const kept = computePlan(await readState(fakeClient(acct), undefined, new Set(Object.values(FALLBACK_ENV))));
+		expect(kept.actions).toEqual([]);
+		expect(kept.ok).toContain(`price ${old.id} (retired pro) stays active: 1+ live subscription(s) bill on it`);
+
+		// The subscription ends: the next live run archives the price and keeps its key.
+		const sub = acct.subscriptions[0];
+		if (!sub) throw new Error("no subscription");
+		sub.status = "canceled";
+		lines = [];
+		expect(await runLive(acct, ["--plan"])).toBe(0);
+		expect(lines.join("\n")).toContain(
+			`- price ${old.id}: archive (retired past the grace period, no live subscription bills on it)`,
+		);
+		expect(lines.join("\n")).toContain("1 to archive");
+		expect(await runLive(acct, ["--apply"])).toBe(0);
+		expect(old).toMatchObject({ active: false, lookup_key: "alethia_pro_monthly__v1" });
+	});
+
+	describe("a retired, unused price is archived only when every condition holds", () => {
+		/** A live account whose Pro price was replaced, the old one unused. */
+		async function retiredUnused(): Promise<{ acct: FakeAccount; old: FakeAccount["prices"][number] }> {
+			const acct = emptyAccount();
+			await runLive(acct, ["--apply"]);
+			const old = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+			if (!old) throw new Error("no pro price");
+			old.unit_amount = 1;
+			await runLive(acct, ["--apply"]);
+			return { acct, old };
+		}
+
+		it("not within the grace period after the key moved", async () => {
+			const { acct, old } = await retiredUnused();
+			lines = [];
+			await runLive(acct, ["--apply"]);
+			expect(old.active).toBe(true);
+			expect(lines.join("\n")).toContain("No changes.");
+		});
+
+		it("past the grace period: archived", async () => {
+			const { acct, old } = await retiredUnused();
+			retiredLongAgo(old);
+			await runLive(acct, ["--apply"]);
+			expect(old.active).toBe(false);
+		});
+
+		it("never in test mode: a subscription on a test clock is not listed, so its use is unknown", async () => {
+			const acct = emptyAccount();
+			await run(acct, ["--apply"]);
+			const old = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+			if (!old) throw new Error("no pro price");
+			old.unit_amount = 1;
+			await run(acct, ["--apply"], { STRIPE_API_KEY: TEST_KEY, ...FALLBACK_ENV });
+			retiredLongAgo(old);
+			await run(acct, ["--apply"], { STRIPE_API_KEY: TEST_KEY, ...FALLBACK_ENV });
+			expect(old.active).toBe(true);
+			const plan = computePlan(await readState(fakeClient(acct), undefined, new Set(Object.values(FALLBACK_ENV))));
+			expect(plan.ok.join("\n")).toContain("a test-mode price");
+		});
+
+		it("never without the fallback ids", async () => {
+			const { acct, old } = await retiredUnused();
+			retiredLongAgo(old);
+			lines = [];
+			await runLive(acct, ["--apply"], { STRIPE_API_KEY: LIVE_KEY });
+			expect(old.active).toBe(true);
+			expect(lines.join("\n")).toContain("STRIPE_PRICE_* not all set");
+		});
+
+		it("never the configured fallback price itself", async () => {
+			const { acct, old } = await retiredUnused();
+			retiredLongAgo(old);
+			await runLive(acct, ["--apply"], { STRIPE_API_KEY: LIVE_KEY, ...FALLBACK_ENV, STRIPE_PRICE_PRO: old.id });
+			expect(old.active).toBe(true);
+		});
+
+		it("an unstamped retired price is stamped first, and its grace runs from then", async () => {
+			const { acct, old } = await retiredUnused();
+			delete old.metadata[RETIRED_AT_METADATA_KEY];
+			await runLive(acct, ["--apply"]);
+			expect(old.active).toBe(true);
+			expect(Number(old.metadata[RETIRED_AT_METADATA_KEY])).toBeGreaterThan(0);
+		});
+	});
+
+	it("counts an incomplete_expired subscription as ended, and any other status as live", async () => {
+		const acct = emptyAccount();
+		await runLive(acct, ["--apply"]);
+		const old = acct.prices.find((p) => p.lookup_key === "alethia_ai_max_monthly");
+		if (!old) throw new Error("no ai max price");
+		acct.subscriptions.push({ id: "sub_expired", status: "incomplete_expired", prices: [old.id] });
+		old.unit_amount = 1;
+		await runLive(acct, ["--apply"]);
+		retiredLongAgo(old);
+		await runLive(acct, ["--apply"]);
+		expect(old).toMatchObject({ active: false, lookup_key: "alethia_ai_max_monthly__v1" });
+
+		const acct2 = emptyAccount();
+		await runLive(acct2, ["--apply"]);
+		const old2 = acct2.prices.find((p) => p.lookup_key === "alethia_ai_max_monthly");
+		if (!old2) throw new Error("no ai max price");
+		acct2.subscriptions.push({ id: "sub_past_due", status: "past_due", prices: [old2.id] });
+		old2.unit_amount = 1;
+		await runLive(acct2, ["--apply"]);
+		retiredLongAgo(old2);
+		await runLive(acct2, ["--apply"]);
+		expect(old2.active).toBe(true);
+	});
+
+	it("gives a versioned key to one price per catalog version: a second replacement in one version keeps no key", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const first = acct.prices.find((p) => p.lookup_key === "alethia_ai_plus_monthly");
+		if (!first) throw new Error("no ai plus price");
+		first.unit_amount = 1;
+		await run(acct, ["--apply"]);
+		const second = acct.prices.find((p) => p.lookup_key === "alethia_ai_plus_monthly");
+		if (!second) throw new Error("no replacement");
+		second.unit_amount = 2;
+		lines = [];
+		expect(await run(acct, ["--apply"])).toBe(0);
+		expect(first.lookup_key).toBe("alethia_ai_plus_monthly__v1");
+		expect(second).toMatchObject({ active: true, lookup_key: null });
+		expect(acct.prices.find((p) => p.lookup_key === "alethia_ai_plus_monthly")?.unit_amount).toBe(
+			aiPlanUnitAmountCents("ai_plus"),
+		);
+		expect(computePlan(await readState(fakeClient(acct), undefined)).actions).toEqual([]);
+	});
+
+	it("never re-keys a price whose key a person set, and never archives a hand-made price", async () => {
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const current = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+		if (!current) throw new Error("no pro price");
+		acct.prices.push({ ...current, id: "price_keyed_by_hand", lookup_key: "pro_special" });
+		acct.prices.push({ ...current, id: "price_hand_tagged", lookup_key: null, nickname: "Acme custom" });
+		lines = [];
+		await run(acct, ["--apply"]);
+		// Retired (stamped), never re-keyed, and not archived by this test-mode run.
+		expect(acct.prices.find((p) => p.id === "price_keyed_by_hand")).toMatchObject({
+			active: true,
+			lookup_key: "pro_special",
+		});
+		expect(acct.prices.find((p) => p.id === "price_hand_tagged")).toMatchObject({ active: true, lookup_key: null });
+	});
+
+	it("writes the console's sell-now lookup keys", () => {
+		expect(DESIRED_PRICES.map((d) => [d.productTag, d.lookupKey])).toEqual(
+			Object.entries(SELL_NOW_LOOKUP_KEYS).map(([line, key]) => [line, key]),
 		);
 	});
 
@@ -304,6 +525,8 @@ describe("--apply", () => {
 		const out = lines.join("\n");
 		expect(out).toContain(`~ price ${current.id}: metadata alethia_line (none) → pro, alethia_catalog_version (none) → 1`);
 		expect(out).toContain("~ price price_old_pro (archived): metadata alethia_line (none) → pro");
+		// It is retired, so it is also given the versioned key, which no price holds.
+		expect(out).toContain("~ price price_old_pro (archived): lookup key (none) → alethia_pro_monthly__v1");
 		expect(out).toContain(`~ price ${ai.id}: metadata alethia_catalog_version (none) → 1`);
 		expect(out).toContain("0 to replace");
 
@@ -313,6 +536,7 @@ describe("--apply", () => {
 		expect(acct.writes.filter((w) => w.startsWith("prices.create"))).toHaveLength(4);
 		expect(acct.prices.find((p) => p.id === "price_old_pro")).toMatchObject({
 			active: false,
+			lookup_key: "alethia_pro_monthly__v1",
 			metadata: { alethia_line: "pro", alethia_catalog_version: "1" },
 		});
 		expect(ai.metadata).toEqual({ alethia_line: "ai_plus", alethia_catalog_version: "1" });

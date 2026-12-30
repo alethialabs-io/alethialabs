@@ -47,6 +47,14 @@ export type ValidDesign = z.output<typeof designSaveSchema>;
 /** A write's outcome: done, or a refusal the caller can act on. */
 type DesignWriteResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/** A create a key already made: its project, its design revision, and what it recorded. */
+export interface KeyedCreate {
+	projectId: string;
+	revision: number;
+	projectName: string;
+	requestHash: string | null;
+}
+
 /** Everything the design tools reach outside themselves. */
 export interface DesignDeps {
 	/** The design of one environment; authorizes the caller to view the project, else throws. */
@@ -60,6 +68,13 @@ export interface DesignDeps {
 	findKeyedWrite(actor: Actor, projectId: string, keyHash: string): Promise<number | null>;
 	/** The id of the organisation's project named `name`, or null. */
 	findProjectByName(actor: Actor, name: string): Promise<string | null>;
+	/**
+	 * The project a create that recorded `keyHash` made in the actor's organisation, with the request
+	 * hash and the name it recorded (the hash is null on a row written before it was recorded), or null.
+	 */
+	findKeyedCreate(actor: Actor, keyHash: string): Promise<KeyedCreate | null>;
+	/** The SHA-256 hex of a create request: the same request always hashes the same. */
+	requestHash(request: unknown): string;
 	/** `key` as the value a design write records. */
 	keyHash(actor: Actor, key: string): string;
 	/** Saves `design` to one environment of the project (its own when `environmentId` is undefined). */
@@ -69,8 +84,16 @@ export interface DesignDeps {
 		design: ValidDesign;
 		keyHash: string;
 	}): Promise<DesignWriteResult<null>>;
-	/** Creates a project from `design`. */
-	createProject(input: { design: ValidDesign; keyHash: string }): Promise<DesignWriteResult<{ projectId: string }>>;
+	/**
+	 * Creates a project from `design`. `keyReused` marks the refusal of a key a concurrent create
+	 * bound to a different request first (the check above cannot see an uncommitted twin; the
+	 * create's unique key index can).
+	 */
+	createProject(input: {
+		design: ValidDesign;
+		keyHash: string;
+		requestHash: string;
+	}): Promise<DesignWriteResult<{ projectId: string }> | { ok: false; error: string; keyReused: true }>;
 	/**
 	 * Opens, or brings up to date, the change pull request of git-managed project `projectId` from its
 	 * staged rows, through the board's writer; authorizes the caller for `edit` on the project, else throws.
@@ -186,6 +209,12 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 		}),
 
 		create_project: served(EXTERNAL_TOOLS.create_project, async (input, ctx) => {
+			const keyReused: DesignProblem = {
+				path: "/idempotency_key",
+				code: "idempotency_key_reused",
+				message: "This idempotency key was already used for a different create request.",
+				fix: "Send a new idempotency key for a new request, or repeat the first request unchanged.",
+			};
 			const keyHash = deps.keyHash(ctx.actor, input.idempotency_key);
 			const invalid = (errors: DesignProblem[]) => ({
 				status: "invalid" as const,
@@ -193,10 +222,24 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 				revision: null,
 				errors,
 			});
+			// A key is bound to the WHOLE request it was first sent with, not to the name: a repeat of the
+			// same request is answered with what it made, and the same key with any other request is
+			// refused, never treated as new. A row from before request hashes were recorded is matched
+			// on its name, which is all it recorded.
+			const requestHash = deps.requestHash({ name: input.name.trim(), design: input.design });
+			const keyed = await deps.findKeyedCreate(ctx.actor, keyHash);
+			if (keyed !== null) {
+				const sameRequest =
+					keyed.requestHash === null
+						? keyed.projectName.toLowerCase() === input.name.trim().toLowerCase()
+						: keyed.requestHash === requestHash;
+				if (sameRequest) {
+					return { status: "created" as const, project_id: keyed.projectId, revision: keyed.revision, errors: [] };
+				}
+				return invalid([keyReused]);
+			}
 			const existing = await deps.findProjectByName(ctx.actor, input.name);
 			if (existing !== null) {
-				const repeated = await deps.findKeyedWrite(ctx.actor, existing, keyHash);
-				if (repeated !== null) return { status: "created" as const, project_id: existing, revision: repeated, errors: [] };
 				return invalid([
 					{
 						path: "/name",
@@ -210,7 +253,8 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 			const project = isRecord(input.design.project) ? input.design.project : {};
 			const validated = validateDesign({ ...input.design, project: { ...project, project_name: input.name } });
 			if (!validated.ok) return invalid(validated.errors);
-			const created = await deps.createProject({ design: validated.design, keyHash });
+			const created = await deps.createProject({ design: validated.design, keyHash, requestHash });
+			if (!created.ok && "keyReused" in created) return invalid([keyReused]);
 			if (!created.ok) return invalid([writeRefusal("", created.error)]);
 			const { projectId } = created.value;
 			const revision = (await deps.findKeyedWrite(ctx.actor, projectId, keyHash)) ?? 0;

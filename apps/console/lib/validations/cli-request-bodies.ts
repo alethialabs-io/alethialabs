@@ -19,6 +19,7 @@ import { resourceKindSchema } from "@/lib/validations/classification";
 import { cliProjectNodeShapeRequest } from "@/lib/validations/cli-contract";
 import { environmentNameSchema, namespaceSchema } from "@/lib/validations/names";
 import { environmentMatrixSchema } from "@/lib/validations/project-form.schema";
+import { projectNameSchema } from "@/lib/validations/project-name";
 
 /**
  * The request-body validators of the `/api/cli` routes.
@@ -53,7 +54,9 @@ import { environmentMatrixSchema } from "@/lib/validations/project-form.schema";
  * say it belongs to. */
 export const createProjectBody = z
 	.object({
-		project_name: z.string().min(1).max(120),
+		// The console's name rule (trimmed, 1–100, at least one letter or digit), not a looser one of
+		// its own: a name the CLI accepted used to be one the console could not rename to itself.
+		project_name: projectNameSchema,
 		region: z.string().min(1),
 		cloud_identity_id: z.string().uuid().optional(),
 		stage: z.enum(environmentStage.enumValues).default("development"),

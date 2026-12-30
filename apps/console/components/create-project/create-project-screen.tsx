@@ -5,7 +5,7 @@
 import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatMonthlyRate } from "@repo/format";
 import { FormProvider } from "react-hook-form";
 
@@ -20,19 +20,25 @@ import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import type { ProposalChange } from "@/lib/proposals/contract";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 import { errorDigest } from "@/lib/errors";
+import { kindOfChange } from "@/components/design-project/canvas/proposal/proposal-model";
 import { canvasHandoffHref, type CanvasSeed } from "@/lib/projects/canvas-handoff";
 import type { ConnectedAccount } from "@/lib/projects/connected-account";
 import { projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
-import { slugify } from "@/lib/utils/slugify";
+import { projectSlug } from "@/lib/utils/slugify";
 import { projectSchema } from "@/lib/validations/project-form.schema";
 import { useWizard } from "@/lib/wizard/use-wizard";
+import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
+import { Notice } from "@repo/ui/notice";
 import { WizardFooter, WizardFormError, WizardRestoredNotice } from "@repo/ui/wizard";
+import { GitBranch } from "lucide-react";
+import Link from "next/link";
 
-import { buildCreate, type CreatePlan, type ProposalAttach, refusalFields } from "./build-create";
+import { buildCreate, type CreatePlan, FORM_REFUSAL_KEY, type ProposalAttach, refusalFields } from "./build-create";
 import { CloudField } from "./cloud-field";
+import { forgetCreate, parseRecentCreate, recentCreateRaw, rememberCreate } from "./recent-create";
 import {
 	type CreateProjectOutput,
 	type CreateProjectValues,
@@ -55,12 +61,15 @@ import {
 	defaultAccount,
 	pickAccount,
 } from "./deduce";
+import { type CreateSummary, createSummary } from "./create-summary";
+import { freeNameFor, type NameProblem, nameProblem, spellsInLatin } from "./name-line";
 import { RegionSelect } from "./region-select";
 import { type FoundPricing, type FoundRow, foundRows } from "./found-table";
-import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
+import { RepoList, repoLabel, rowLabel, rowRepoUrl } from "./repo-list";
 import { CreateReadOnlyNotice } from "./create-blocked";
 import { TIME_ZONE_COOKIE } from "./time-zone";
 import type { ScanAllowance } from "@/lib/scanner/scan-limits";
+import { randomUuid } from "@/lib/random-id";
 import { SourceField } from "./source-field";
 import { defaultSource, templateChoices } from "./source-options";
 import {
@@ -74,15 +83,37 @@ import {
 } from "./use-create-project-reads";
 
 /** The project a successful create returns, and the seed its canvas opens with. */
-interface Created {
-	readonly project: Extract<CreateProjectResult, { ok: true }>["project"];
-	readonly seed: CanvasSeed;
-}
+type Created =
+	| { readonly kind: "created"; readonly project: Extract<CreateProjectResult, { ok: true }>["project"]; readonly seed: CanvasSeed }
+	/** No answer within {@link CREATE_TIMEOUT_MS}: it is not known whether the project was made. */
+	| { readonly kind: "timeout" };
 
 /** What the create mutation is handed. */
 interface CreateVariables {
 	readonly plan: CreatePlan;
 	readonly name: string;
+	/** The draft's attempt id: the same on every retry of this create. */
+	readonly attemptId: string;
+}
+
+/**
+ * How long Create waits for an answer before saying it has none. The request is not cancelled: it
+ * may still make the project, which is why Try again sends the same attempt and gets that project
+ * back instead of a second one.
+ */
+const CREATE_TIMEOUT_MS = 15_000;
+
+/** `promise`'s value, or `"timeout"` when it has not settled within `ms`. */
+async function withinTime<T>(promise: Promise<T>, ms: number): Promise<T | "timeout"> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<"timeout">((resolve) => {
+		timer = setTimeout(() => resolve("timeout"), ms);
+	});
+	try {
+		return await Promise.race([promise, late]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**
@@ -101,6 +132,39 @@ function projectsChangedKeys() {
 
 /** What the region hint says about where a region came from. */
 type CreateT = ReturnType<typeof useTranslations<"projects.create">>;
+
+/** The footer's sentence, with the project's name set in mono. */
+function summaryText(t: CreateT, summary: CreateSummary): ReactNode {
+	const mono = (chunks: ReactNode) => <span className="font-mono">{chunks}</span>;
+	switch (summary.key) {
+		case "blank":
+			return t.rich("summary.blank", { name: summary.name, mono });
+		case "noAccount":
+			return t.rich("summary.noAccount", { name: summary.name, mono });
+		case "onAccount":
+			return t.rich("summary.onAccount", { ...summary, mono });
+		case "scanning":
+			return t.rich("summary.scanning", { ...summary, mono });
+		case "withProposal":
+			return t.rich("summary.withProposal", { ...summary, mono });
+	}
+}
+
+/** A name rule's sentence, in the interface language (CP-31, CP-33). */
+function nameProblemText(t: CreateT, problem: NameProblem): string {
+	switch (problem.key) {
+		case "empty":
+			return t("name.empty");
+		case "tooLong":
+			return t("name.tooLong", { count: problem.count });
+		case "invisible":
+			return t("name.invisible");
+		case "noLetter":
+			return t("name.noLetter", { name: problem.name });
+		case "noAddress":
+			return t("name.noAddress");
+	}
+}
 
 /** Why a region was preselected, as the line beside the select says it. */
 function regionReasonText(t: CreateT, reason: RegionReason, cloud: string): string {
@@ -295,6 +359,13 @@ export function CreateProjectScreen({
 	}));
 	const existingNames = existing.map((p) => p.project_name);
 	const [connected, setConnected] = useState<ConnectedAccount | null>(null);
+	const [timedOut, setTimedOut] = useState(false);
+	// Storage is the browser's: null on the server and while hydrating, the tab's record after that.
+	// Its age is judged when the screen opens, once.
+	const recentRaw = useSyncExternalStore(noTimeZoneChanges, () => recentCreateRaw(orgSlug), () => null);
+	const [openedAt] = useState(() => Date.now());
+	const [dismissed, setDismissed] = useState(false);
+	const recent = dismissed ? null : parseRecentCreate(recentRaw, openedAt);
 	const accounts = withConnected(cloudAccounts(integrations, offered), connected, (cloud) => t("accountName", { cloud }));
 	const browserZone = useBrowserTimeZone();
 	// The server's reading first: it is the one the first paint was deduced from, so nothing moves.
@@ -322,6 +393,7 @@ export function CreateProjectScreen({
 			identityId: pickAccount(provider, accounts),
 			region,
 			repos: reposFromLink(linkScans),
+			attemptId: randomUuid(),
 		};
 	});
 
@@ -391,12 +463,21 @@ export function CreateProjectScreen({
 	};
 
 	/** The create, with a refusal placed on the field it is about (`refusalFields`). */
-	const createAction = async ({ plan, name }: CreateVariables): Promise<ActionResult<Created>> => {
+	const createAction = async ({ plan, name, attemptId }: CreateVariables): Promise<ActionResult<Created>> => {
 		try {
-			const res = await tryCreateProject(plan.input);
+			const res = await withinTime(tryCreateProject(plan.input, { idempotencyKey: attemptId }), CREATE_TIMEOUT_MS);
+			if (res === "timeout") return { ok: true, data: { kind: "timeout" } };
 			if (res.ok) {
 				const seed = plan.attach ? await attachProposal(res.project.id, plan.attach, plan.seed) : plan.seed;
-				return { ok: true, data: { project: res.project, seed } };
+				return { ok: true, data: { kind: "created", project: res.project, seed } };
+			}
+			// A refusal about the person (no permission, a read-only org) belongs to no field: it is
+			// shown above the button, and the name is not re-checked for it.
+			if (res.code) {
+				return {
+					ok: false,
+					error: { kind: "validation", message: res.error, fields: { [FORM_REFUSAL_KEY]: [res.error] } },
+				};
 			}
 			const fields = await refusalFields({
 				message: res.error,
@@ -421,18 +502,28 @@ export function CreateProjectScreen({
 		outcome: { on: "screen" },
 		invalidates: projectsChangedKeys(),
 		form: { target: wizard },
-		onSuccess: ({ project, seed }) => {
+		onSuccess: (created) => {
+			if (created.kind === "timeout") {
+				setTimedOut(true);
+				return;
+			}
+			const { project, seed } = created;
+			// Back from the canvas then says the project was made, rather than offering a fresh form one
+			// press away from a second one.
+			rememberCreate(orgSlug, { slug: project.slug ?? "", name: project.project_name, at: Date.now() });
 			wizard.complete();
 			router.push(handoffHref(orgSlug, project.slug ?? "", seed, offered));
 		},
 	});
-	// A successful create stays busy until the canvas replaces this screen: no second press.
-	const pending = create.isPending || create.isSuccess;
+	// A successful create stays busy until the canvas replaces this screen: no second press. A create
+	// that did not answer is not busy: Try again is the way forward.
+	const pending = create.isPending || (create.isSuccess && create.data.kind === "created");
 
 	useEffect(() => {
 		onValid.current = (parsed) => {
 			if (pending) return;
-			create.mutate({ plan: buildCreate(parsed), name: parsed.name });
+			setTimedOut(false);
+			create.mutate({ plan: buildCreate(parsed), name: parsed.name, attemptId: parsed.attemptId });
 		};
 	});
 
@@ -529,12 +620,16 @@ export function CreateProjectScreen({
 	const provider = values.provider;
 	const cloudName = PROVIDERS[provider].shortName;
 	const regionDeduced = deduceRegion({ provider, scanRegion: null, projects: existing, timeZone, account: accountRegions });
-	const slug = availability?.slug ?? slugify(values.name, "project");
+	const slug = availability?.slug ?? projectSlug(values.name);
 	const taken =
 		errors.name === undefined && availability?.available === false
 			? t("nameTaken", { name: values.name.trim() })
 			: null;
-	const nameError = errors.name?.message ?? taken;
+	// A rule the name breaks, in this form's words; a refusal the server put on the field keeps its own.
+	const broken = errors.name ? nameProblem(values.name) : null;
+	const ruleError = broken ? nameProblemText(t, broken) : (errors.name?.message ?? null);
+	const nameError = ruleError ?? taken;
+	const freeName = taken === null ? null : freeNameFor(values.name, existingNames);
 	// The taken name is said once, under the field; the button's reason points there rather than
 	// repeating the sentence.
 	const readOnly = readOnlyOrg !== null;
@@ -543,6 +638,25 @@ export function CreateProjectScreen({
 		(source === "import" ? importBlocker(t, repos, scans) : null) ??
 		(taken === null ? null : t("chooseAnotherName"));
 	const scansLine = source === "import" ? scansSentence(t, repos, scans) : null;
+	// The repository the name was taken from, said beside it while the name is still that one.
+	const nameRepoUrl = repos.map((r) => rowRepoUrl(r, scans.get(r.scanJobId))).find((u) => u !== "") ?? null;
+	const namedAfter =
+		nameRepoUrl !== null && values.name === deduceName({ scanName: null, repoUrl: nameRepoUrl, existingNames })
+			? repoLabel(nameRepoUrl)
+			: null;
+	// What Create will make, said before it is pressed (CP-13, CP-38).
+	const summary = createSummary({
+		name: values.name.trim(),
+		needsCloud,
+		account: accounts.find((a) => a.identityId === values.identityId)?.name ?? null,
+		region: values.region,
+		scansRunning: source === "import" && repos.some((r) => scans.get(r.scanJobId)?.status === "SCANNING"),
+		proposedChanges:
+			source === "import" && proposal?.state === "ready"
+				? // Counted as the found table lists them: no removals, and not the source repository itself.
+					proposal.changeset.changes.filter((c) => c.op !== "DELETE" && kindOfChange(c) !== null).length
+				: null,
+	});
 
 	/**
 	 * The person picked an account. The cloud is the account's, so the region is re-deduced when the
@@ -604,7 +718,12 @@ export function CreateProjectScreen({
 			return;
 		}
 		const current = form.getValues();
-		create.mutate({ plan: buildCreate({ ...current, source: "blank", name: parsed.data }), name: parsed.data });
+		setTimedOut(false);
+		create.mutate({
+			plan: buildCreate({ ...current, source: "blank", name: parsed.data }),
+			name: parsed.data,
+			attemptId: current.attemptId,
+		});
 	};
 
 	/** The connect sheet for a cloud, when the cloud has a connector to open. */
@@ -627,6 +746,22 @@ export function CreateProjectScreen({
 			>
 				{readOnlyOrg !== null ? <CreateReadOnlyNotice orgSlug={orgSlug} orgName={readOnlyOrg} /> : null}
 				{wizard.restored ? <WizardRestoredNotice onStartOver={wizard.discard} /> : null}
+				{recent && !wizard.restored ? (
+					<Notice
+						action={{
+							label: t("recent.startAnother"),
+							onSelect: () => {
+								forgetCreate(orgSlug);
+								setDismissed(true);
+							},
+						}}
+					>
+						{t("recent.created", { name: recent.name })}{" "}
+						<Link href={projectHref(orgSlug, recent.slug)} className="text-foreground underline underline-offset-2">
+							{t("recent.open", { name: recent.name })}
+						</Link>
+					</Notice>
+				) : null}
 
 				{/* While the organization is read-only the fields stay readable and cannot be changed. */}
 				<div className="space-y-6" inert={readOnly || undefined}>
@@ -711,22 +846,45 @@ export function CreateProjectScreen({
 							{...form.register("name")}
 						/>
 						{nameError ? (
-							<p
-								id="project_name_error"
-								role={errors.name ? "alert" : "status"}
-								className="mt-2 text-ui-sm text-destructive"
-							>
-								{nameError}
+							<div className="mt-2 flex flex-wrap items-center gap-2">
+								<p
+									id="project_name_error"
+									role={errors.name ? "alert" : "status"}
+									className="text-ui-sm text-destructive"
+								>
+									{nameError}
+								</p>
+								{freeName !== null && ruleError === null ? (
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() => form.setValue("name", freeName, { shouldDirty: true, shouldValidate: true })}
+									>
+										{t("name.useFree", { name: freeName })}
+									</Button>
+								) : null}
+							</div>
+						) : null}
+						{ruleError === null ? (
+							<p className="mt-2 font-mono text-ui-sm text-muted-foreground" aria-busy={checking || undefined}>
+								{orgSlug}/<span className="text-foreground">{slug}</span>
+								{checkFailed ? (
+									<span className="ml-2 font-sans text-muted-foreground">· {t("nameCheckFailed")}</span>
+								) : availability?.available === true && !checking ? (
+									<span className="ml-2 font-sans text-muted-foreground">· {t("name.available")}</span>
+								) : null}
+								{namedAfter !== null ? (
+									<span className="ml-3 inline-flex items-center gap-1 font-sans text-muted-foreground">
+										<GitBranch aria-hidden="true" className="size-3" />
+										{t("name.namedAfter", { repo: namedAfter })}
+									</span>
+								) : null}
 							</p>
 						) : null}
-						<p className="mt-2 font-mono text-ui-xs text-muted-foreground" aria-busy={checking || undefined}>
-							{orgSlug}/<span className="text-foreground">{slug}</span>
-							{checkFailed ? (
-								<span className="ml-2 font-sans text-muted-foreground">
-									· {t("nameCheckFailed")}
-								</span>
-							) : null}
-						</p>
+						{ruleError === null && spellsInLatin(values.name) ? (
+							<p className="mt-1 text-ui-sm text-muted-foreground">{t("name.latinSpelling")}</p>
+						) : null}
 					</FieldRow>
 
 					{source === "import" && needsCloud ? (
@@ -742,6 +900,15 @@ export function CreateProjectScreen({
 				</div>
 
 				<WizardFormError message={wizard.formError} />
+				{timedOut && !pending ? (
+					<Notice
+						tone="problem"
+						raised
+						action={{ label: t("timeout.retry"), onSelect: () => void wizard.submit() }}
+					>
+						{t("timeout.body", { name: values.name.trim() })}
+					</Notice>
+				) : null}
 
 				<div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
 					<div className="min-w-70 flex-1 space-y-1">
@@ -758,9 +925,12 @@ export function CreateProjectScreen({
 								{blocker}
 							</p>
 						) : null}
-						<p className="text-ui-sm text-muted-foreground">
-							{t("draftNote")}
-						</p>
+						{blocker === null && summary !== null ? (
+							<p data-slot="create-summary" className="text-ui-md text-foreground">
+								{summaryText(t, summary)}
+							</p>
+						) : null}
+						{blocker === null ? <p className="text-ui-sm text-muted-foreground">{t("draftNote")}</p> : null}
 					</div>
 					<WizardFooter
 						back={null}

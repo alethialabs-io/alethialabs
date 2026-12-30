@@ -120,11 +120,11 @@
 				"viewerNamed": "Only owners and admins can connect one: {names}. You can still create the project; it is planned once an account is connected."
 			}
 		},
-		"nameTaken": "A project named \"{name}\" already exists in this organization.",
+		"nameTaken": "A project named “{name}” already exists in this organization.",
 		"chooseAnotherName": "Choose another project name.",
 		"enterName": "Enter a name",
-		"nameCheckFailed": "could not check whether this name is free",
-		"draftNote": "Creates a draft. Nothing is provisioned until you deploy from Architecture.",
+		"nameCheckFailed": "Couldn't check whether it is free. Create still checks.",
+		"draftNote": "Nothing is provisioned until you plan and deploy from Architecture.",
 		"submit": "Create project",
 		"regionReason": {
 			"account": "Where this account's resource group is",
@@ -297,6 +297,33 @@
 			"description": "Couldn't load the accounts and repositories it fills in from just now. Nothing was created.",
 			"retry": "Try again",
 			"ref": "ref {digest}"
+		},
+		"recent": {
+			"created": "You created {name} a moment ago.",
+			"open": "Open {name}",
+			"startAnother": "Start another project"
+		},
+		"timeout": {
+			"body": "Create didn't answer, so it isn't known yet whether {name} was made. Trying again is safe: it can't make a second one.",
+			"retry": "Try again"
+		},
+		"name": {
+			"empty": "Enter a project name.",
+			"tooLong": "Use 100 characters or fewer. This one is {count}.",
+			"invisible": "Remove the invisible or control characters from the name.",
+			"noLetter": "Use at least one letter or number. “{name}” has none.",
+			"noAddress": "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address.",
+			"useFree": "Use {name}",
+			"available": "Available",
+			"namedAfter": "Named after {repo}",
+			"latinSpelling": "The address uses the Latin spelling."
+		},
+		"summary": {
+			"blank": "Creates <mono>{name}</mono>, an empty Architecture with one environment, <mono>production</mono>.",
+			"onAccount": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>, on {account} in {region}.",
+			"scanning": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>, on {account} in {region}. The scan's proposal lands on Architecture when it finishes.",
+			"withProposal": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>, on {account} in {region}, with {count, plural, one {the scan's proposed component} other {the scan's # proposed components}} to review.",
+			"noAccount": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>. Its cloud, region and prices are set when an account is connected."
 		}
 	},
 	"addons": {
@@ -436,7 +463,8 @@
 		"errors": {
 			"nameRequired": "A project name is required",
 			"nameTooLong": "Project name must be {max} characters or fewer",
-			"nameNeedsAlnum": "Enter at least one letter or number",
+			"nameNeedsAlnum": "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address.",
+			"nameInvisible": "Remove the invisible or control characters from the name.",
 			"selectAccount": "Select a cloud account",
 			"selectRegion": "Select a region"
 		}

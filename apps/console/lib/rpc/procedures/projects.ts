@@ -26,7 +26,7 @@ import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { pickFreeSlug, RESERVED_PROJECT_CHILD_SLUGS } from "@/lib/routing";
 import { query } from "@/lib/rpc/base";
 import { type LegacyScanProposalResult, readLegacyScanProposal } from "@/lib/proposals/server";
-import { slugify } from "@/lib/utils/slugify";
+import { normalizeProjectName, projectSlug } from "@/lib/utils/slugify";
 import {
 	deriveDuplicateName,
 	PROJECT_NAME_MAX_LENGTH,
@@ -222,7 +222,7 @@ export interface NameAvailability {
  */
 export async function readNameAvailability(name: string): Promise<NameAvailability> {
 	const actor = await authorize("view", { type: "project" });
-	const wanted = name.trim();
+	const wanted = normalizeProjectName(name);
 	const existing = await withActorScope(actor, async (tx) => {
 		const rows = await tx
 			.select({ slug: projects.slug, project_name: projects.project_name })
@@ -232,7 +232,7 @@ export async function readNameAvailability(name: string): Promise<NameAvailabili
 	});
 	const lower = wanted.toLowerCase();
 	const taken = existing.some((r) => r.project_name.toLowerCase() === lower);
-	const slug = pickFreeSlug(slugify(wanted, "project"), [
+	const slug = pickFreeSlug(projectSlug(wanted), [
 		...existing.map((r) => r.slug),
 		...RESERVED_PROJECT_CHILD_SLUGS,
 	]);

@@ -118,8 +118,10 @@ func ComputePlan(c PlanReader, m *Manifest, catalog *api.AddonCatalogDocument) (
 	var matches []types.ConfigurationSummary
 	for _, cfg := range configs {
 		// Case-insensitive, because the server's uniqueness index is on lower(project_name)
-		// — `Boutique` and `boutique` are one project there, so they must be one here.
-		if strings.EqualFold(cfg.ProjectName, m.Project) {
+		// — `Boutique` and `boutique` are one project there, so they must be one here. Both sides
+		// NFC (names.NormalizeProjectName): the server stores names NFC, so a manifest holding the
+		// NFD spelling of one is the same name.
+		if strings.EqualFold(names.NormalizeProjectName(cfg.ProjectName), names.NormalizeProjectName(m.Project)) {
 			matches = append(matches, cfg)
 		}
 	}
