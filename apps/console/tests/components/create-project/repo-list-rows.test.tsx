@@ -29,7 +29,7 @@ function renderRow(scan: RepoScan) {
 			<RepoList
 				repos={[{ repoUrl: "https://github.com/acme/checkout", ref: "main", scanJobId: JOB }]}
 				scans={new Map([[JOB, scan]])}
-				merged={null}
+				found={null}
 				onAdd={vi.fn()}
 				onRemove={vi.fn()}
 				onRescanned={vi.fn()}

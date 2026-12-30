@@ -16,7 +16,8 @@ import type { ProposalChange, ProposalChangeset } from "@/lib/proposals/contract
 import { parseProposalChangeKey } from "@/lib/proposals/contract";
 import type { StagedDecider, StagedProposalDecision } from "@/lib/proposals/stage";
 import { PROJECT_NODE_ID } from "@/lib/canvas/store/types";
-import { SINGLETON_KINDS } from "../graph/node-registry";
+import type { CloudProviderSlug } from "@/lib/cloud-providers";
+import { NODE_REGISTRY, type NodeFact, SINGLETON_KINDS } from "../graph/node-registry";
 import type { CanvasNode, NodeKind } from "../graph/types";
 
 /** The board kind each proposal component type is drawn as. A source repository has no card. */
@@ -248,5 +249,29 @@ export function applyToDraft(change: ProposalChange, identityId: string | null, 
 			if (!existing) return false;
 			writer.removeNodes([existing.id]);
 			return true;
+	}
+}
+
+/**
+ * The one-line spec of a proposed component, read through its kind's own card facts ("postgres 16 ·
+ * db.t4g.medium"), so a proposed database reads like a database. Empty when the kind has none to say.
+ */
+export function proposedSpec(kind: NodeKind | null, change: ProposalChange, provider: CloudProviderSlug | null): string {
+	if (kind === null) return "";
+	// The same correlated-union limit base-node.tsx documents: a kind's facts take that kind's config,
+	// which TypeScript cannot prove through the keyed lookup. The payload is that kind's form fragment.
+	// @ts-expect-error the per-kind facts function is not callable with a payload the type cannot see
+	const factsOf: (ctx: { config: Record<string, unknown>; provider: CloudProviderSlug | null }) => NodeFact[] =
+		NODE_REGISTRY[kind].card.facts;
+	try {
+		const facts = factsOf({ config: change.payload, provider });
+		return facts
+			.map((f) => f.value)
+			.filter(Boolean)
+			.slice(0, 2)
+			.join(" · ");
+	} catch {
+		// A fact that cannot read a partial payload is not worth a broken card.
+		return "";
 	}
 }

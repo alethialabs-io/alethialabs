@@ -637,11 +637,12 @@ export async function priceProposal(raw: PriceProposalInput): Promise<ProposalPr
 		prices: await pricesFor(placement),
 		previous: row.changeset.changes,
 	});
-	const priced = changeset.changes.filter((c) => c.decision !== "rejected" && c.cost !== null);
-	if (priced.length === 0) return { ok: true, placement, monthly: null, basis: null };
+	const changes = changeset.changes.filter((c) => c.decision !== "rejected");
+	const priced = changes.filter((c) => c.cost !== null);
+	if (priced.length === 0) return { ok: true, placement, monthly: null, basis: null, changes };
 	const monthly = priced.reduce((sum, c) => sum + (c.op === "DELETE" ? -1 : 1) * (c.cost?.monthly ?? 0), 0);
 	const basis = priced.some((c) => c.cost?.basis === "fallback") ? "fallback" : "live";
-	return { ok: true, placement, monthly, basis };
+	return { ok: true, placement, monthly, basis, changes };
 }
 
 /** One decision as {@link applyDecisions} takes it: a key, and what was decided. */
