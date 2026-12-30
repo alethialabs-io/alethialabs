@@ -89,6 +89,17 @@ export class CreateKeyReusedError extends Error {
 	}
 }
 
+/**
+ * A console create whose idempotency key is empty or longer than the action takes. Refused rather than
+ * ignored: an ignored key turns the caller's retry into a second create, answered "name taken".
+ */
+export class CreateKeyInvalidError extends Error {
+	constructor(max: number) {
+		super(`An idempotency key must be 1 to ${max} characters.`);
+		this.name = "CreateKeyInvalidError";
+	}
+}
+
 /** The project a key created, as `keyedProject` reads it: the row clients see, and the hash kept beside it. */
 interface KeyedProject {
 	readonly project: CreateProjectCoreResult["project"];

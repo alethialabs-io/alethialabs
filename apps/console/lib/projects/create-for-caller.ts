@@ -15,7 +15,7 @@ import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
-import { type CreateKey, CreateKeyReusedError, createProjectFromRequest } from "@/lib/projects/create";
+import { type CreateKey, CreateKeyInvalidError, CreateKeyReusedError, createProjectFromRequest } from "@/lib/projects/create";
 import { createRefusalFor } from "@/lib/projects/create-refusals";
 import { surfaceOf } from "@/lib/projects/created-audit";
 import { ProjectNameInvalidError } from "@/lib/projects/name-problem";
@@ -82,6 +82,10 @@ export async function tryCreateProjectForCaller(
 		// The same idempotency key, sent before with a different request (MCP's keyed create).
 		if (err instanceof CreateKeyReusedError) {
 			return { ok: false, code: "key_reused", error: err.message };
+		}
+		// A key the action does not take (empty, or over its length), refused after the guard.
+		if (err instanceof CreateKeyInvalidError) {
+			return { ok: false, code: "key_invalid", error: err.message };
 		}
 		// The name rule, asked by `createProject` AFTER its `authorize` (see above). Its message is
 		// already a sentence written for a user — `projectNameProblem` produced it.

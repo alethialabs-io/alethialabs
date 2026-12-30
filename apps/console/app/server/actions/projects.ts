@@ -50,6 +50,7 @@ import { assertComponentWritable } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 import { writeComponents } from "@/lib/projects/write-components";
 import { type CreateKeyFor, createProjectForCaller, tryCreateProjectForCaller } from "@/lib/projects/create-for-caller";
+import { CreateKeyInvalidError } from "@/lib/projects/create";
 import { consoleCreateKey, createRequestHash } from "@/lib/projects/request-hash";
 import { type CreateRefusalCode as CreateCallerRefusalCode, createRefusalFor } from "@/lib/projects/create-refusals";
 import { ProjectNameInvalidError, projectNameProblem } from "@/lib/projects/name-problem";
@@ -328,10 +329,11 @@ type ProjectRefusal = { ok: false; error: string };
 /**
  * Why a create was refused when the refusal is not about a field on the form: the caller's
  * (`forbidden`, `read_only`, `scope`, lib/projects/create-refusals.ts), or `key_reused` — the same
- * idempotency key was sent before with a different request. A form shows these above its button,
+ * idempotency key was sent before with a different request — or `key_invalid`, a key that is empty or
+ * longer than {@link CONSOLE_KEY_MAX}. A form shows these above its button,
  * never on a field.
  */
-export type CreateRefusalCode = CreateCallerRefusalCode | "key_reused";
+export type CreateRefusalCode = CreateCallerRefusalCode | "key_reused" | "key_invalid";
 
 /** {@link tryCreateProject}'s result: the created project, or a refusal to render. */
 export type CreateProjectResult =
@@ -616,11 +618,18 @@ const CONSOLE_KEY_MAX = 200;
 /**
  * The create key for a console create, derived on the server once the guard has named the caller:
  * the caller's key bound to the organization and the person, and the SHA-256 of the design. None
- * when no usable key was sent.
+ * when no key was sent. A key that is not a string of 1 to {@link CONSOLE_KEY_MAX} characters is
+ * refused ({@link CreateKeyInvalidError}), and only once the guard has run: the derivation is what
+ * throws, and it is called after `authorize`, so the action answers nothing about its input first.
  */
 function consoleKeyFor(data: CreateProjectInput, opts: CreateProjectOptions | undefined): CreateKeyFor | undefined {
-	const raw = opts?.idempotencyKey;
-	if (typeof raw !== "string" || raw.length === 0 || raw.length > CONSOLE_KEY_MAX) return undefined;
+	if (opts === undefined || !("idempotencyKey" in opts) || opts.idempotencyKey === undefined) return undefined;
+	const raw = opts.idempotencyKey;
+	if (typeof raw !== "string" || raw.length === 0 || raw.length > CONSOLE_KEY_MAX) {
+		return () => {
+			throw new CreateKeyInvalidError(CONSOLE_KEY_MAX);
+		};
+	}
 	return (actor) => ({
 		keySha256: consoleCreateKey(actor.orgId, actor.userId, raw),
 		requestSha256: createRequestHash(data),

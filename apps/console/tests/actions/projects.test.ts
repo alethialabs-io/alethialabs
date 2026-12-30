@@ -883,6 +883,30 @@ describe("tryCreateProject", () => {
 		});
 	});
 
+	// An ignored key would turn the caller's retry into a second create, answered "name taken".
+	it.each([["empty", ""], ["over 200 characters", "k".repeat(201)]])(
+		"REFUSES a key that is %s with key_invalid, writing nothing",
+		async (_label, sent) => {
+			const { valuesSpy } = setupDb({ select: new Map([[projects, []]]) });
+			expect(await tryCreateProject(baseInput as never, { idempotencyKey: sent })).toEqual({
+				ok: false,
+				code: "key_invalid",
+				error: "An idempotency key must be 1 to 200 characters.",
+			});
+			expect(valuesSpy).not.toHaveBeenCalled();
+		},
+	);
+
+	// A caller the guard refuses learns nothing about its key: it gets the guard's refusal, not key_invalid.
+	it("asks the guard before it answers anything about the key", async () => {
+		vi.mocked(authorize).mockRejectedValue(new ForbiddenError("create", { type: "project" }));
+		setupDb({});
+		expect(await tryCreateProject(baseInput as never, { idempotencyKey: "" })).toMatchObject({
+			ok: false,
+			code: "forbidden",
+		});
+	});
+
 	// An unexpected failure is a DEFECT, not advice. Turning it into `{ ok: false, error }` would
 	// render a stack-shaped sentence as though the user could act on it — worse than the digest.
 	it("RETHROWS anything that is not a refusal", async () => {

@@ -151,15 +151,15 @@ describeIfAppRole("project create — one key, one project, one CREATED row", ()
 		expect(after).toHaveLength(before.length);
 	});
 
-	it("creates and replays for a CLI device login, recording the person's session", async () => {
-		const device: Actor = { userId: USER, orgId: ORG, credential: "session" };
+	it("creates and replays for a CLI device login, recording its CLI session credential", async () => {
+		const device: Actor = { userId: USER, orgId: ORG, credential: "cli_session" };
 		const key = freshKey();
 		const first = await create("cli-device", key, device, "cli");
 		const again = await create("cli-device", key, device, "cli");
 		expect([first.kind, again.kind]).toEqual(["created", "replayed"]);
 		expect(again.project.id).toBe(first.project.id);
 		expect(await createdChanges(first.project.id)).toMatchObject({
-			credential: "session",
+			credential: "cli_session",
 			surface: "cli",
 			idempotency_key: key.keySha256,
 		});
