@@ -124,7 +124,7 @@ export function scannerTools() {
 
 		compare_providers: tool({
 			description:
-				"Compare the estimated monthly cost of a scanned stack on each cloud this deployment offers (cheapest first).",
+				"Compare the estimated monthly cost of a scanned stack on each cloud this deployment offers (cheapest first). Clouds in not_estimated have a part with no known price: name them and what is missing, and never rank them.",
 			inputSchema: z.object({ jobId: z.string() }),
 			execute: async ({ jobId }) => {
 				const res = await readScanProposal(jobId);
@@ -132,14 +132,15 @@ export function scannerTools() {
 					const { error, reason } = noComparison(res);
 					return { error, reason };
 				}
-				const costs = await compareProviders(res.proposal.stack);
+				const { ranked, notEstimated } = await compareProviders(res.proposal.stack);
 				return {
 					currency: "USD",
-					costs: costs.map((c) => ({
+					costs: ranked.map((c) => ({
 						provider: c.provider,
 						region: c.region,
 						monthly: c.monthly,
 					})),
+					not_estimated: notEstimated,
 				};
 			},
 		}),

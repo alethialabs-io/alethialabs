@@ -13,6 +13,7 @@
 //
 // Do not add `"use server"` here.
 
+import { CATALOG } from "@/lib/cloud-providers/generated/catalog";
 import type { AwsPricingResponse } from "@/types/aws-pricing.types";
 import { log } from "@/lib/observability/log";
 
@@ -38,7 +39,7 @@ const EC2_INSTANCE_TYPES = [
 ];
 
 const CACHE_NODE_TYPES = [
-	"cache.t3.micro", "cache.t3.small", "cache.t3.medium", "cache.r6g.large",
+	"cache.t3.micro", "cache.t3.small", "cache.t3.medium", "cache.r6g.large", "cache.r6g.xlarge",
 ];
 
 // AWS region slug, e.g. "us-east-1", "ap-southeast-2". Validates the only
@@ -132,12 +133,14 @@ export async function getRegionPrices(region: string): Promise<RegionPrices> {
 			}
 		}
 
-		// ElastiCache Redis prices (take lowest on-demand per node type)
+		// ElastiCache Redis prices (take lowest on-demand per node type). The offer also lists the
+		// Extended Support surcharge under the same engine and node type; it is lower than the node's
+		// own rate, so it has to be left out or it would win.
 		const cachePrices: Record<string, number> = {};
 		for (const [sku, product] of Object.entries(cacheData.products)) {
 			const a = product.attributes;
 			const nodeType = a.cacheNodeType || a.instanceType || "";
-			if (CACHE_NODE_TYPES.includes(nodeType) && a.cacheEngine === "Redis") {
+			if (CACHE_NODE_TYPES.includes(nodeType) && a.cacheEngine === "Redis" && !(a.usagetype || "").includes("ExtendedSupport")) {
 				const price = getOnDemandPrice(cacheData, sku);
 				if (price !== null) {
 					if (!(nodeType in cachePrices) || price < cachePrices[nodeType]) {
@@ -166,12 +169,16 @@ export async function getRegionPrices(region: string): Promise<RegionPrices> {
 	}
 }
 
-/** Static list prices used when the AWS pricing API cannot be reached. */
+/**
+ * Static list prices used when the AWS pricing API cannot be reached. The NAT, Aurora and cache
+ * rates are the catalog's own, so the two fallbacks cannot disagree.
+ */
 function getFallbackPrices(region: string): RegionPrices {
+	const { nat, database, cache } = CATALOG.service_rates.aws;
 	return {
 		eksControlPlane: 0.10,
-		natGateway: 0.048,
-		auroraACU: 0.14,
+		natGateway: nat.model === "gateway" ? nat.hourly_usd : 0.048,
+		auroraACU: database.model === "capacity" ? database.hourly_usd : 0.14,
 		wafWebACL: 5.0,
 		ec2: {
 			"t3.medium": 0.0456, "t3.large": 0.0912, "t3.xlarge": 0.1824,
@@ -179,10 +186,10 @@ function getFallbackPrices(region: string): RegionPrices {
 			"c5.large": 0.096, "c5.xlarge": 0.192,
 			"r5.large": 0.141, "r5.xlarge": 0.282,
 		},
-		cache: {
-			"cache.t3.micro": 0.014, "cache.t3.small": 0.029,
-			"cache.t3.medium": 0.058, "cache.r6g.large": 0.183,
-		},
+		cache:
+			cache.model === "instance"
+				? Object.fromEntries(cache.skus.map((s) => [s.sku, s.hourly_usd]))
+				: {},
 		region,
 		fetchedAt: new Date().toISOString(),
 	};

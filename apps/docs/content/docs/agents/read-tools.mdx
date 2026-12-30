@@ -20,7 +20,7 @@ connected with `?readonly` still sees them.
 | `get_evidence` | `job_id` | The job's signed evidence receipt, and whether its signature verifies against a key your organization or Alethia vouches for, as [`alethia verify receipt`](/reference/cli/verify#alethia-verify-receipt) checks it. `ok` is true only then. |
 | `catalog` | `provider` (optional) | Every service a design can contain, per cloud; with `provider`, also its regions, instance types, versions and engines. |
 | `cidr_for_hosts` | `hosts`, `base` (optional), `cloud` (optional) | The smallest CIDR block that fits, valid for the cloud. |
-| `compare_providers` | `scan_job_id` | A finished scan's monthly cost on each cloud, cheapest first. Needs a connected cloud account; without one, the tool answers `cloud_account_required`. |
+| `compare_providers` | `scan_job_id` | A finished scan's monthly cost on each cloud, cheapest first. `not_estimated` lists the clouds left out of the ranking, and what has no price there. Needs a connected cloud account; without one, the tool answers `cloud_account_required`. |
 | `get_usage` | `kind` (`runner_minutes`, `ai` or `billing`) | Runner minutes, AI credits, or plan and seats. |
 | `search_docs` | `query`, `top_k` (1 to 8, default 4) | The best-matching passages of these docs, with URLs. |
 | `wait_for_job` | `job_id` or `approval_id`, `timeout_s` (up to 50) | Where the job or approval stands, and when to ask again. |

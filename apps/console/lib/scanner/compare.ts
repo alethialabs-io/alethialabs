@@ -23,6 +23,20 @@ export interface ProviderCost {
 	items: CostItem[];
 }
 
+/** A cloud the comparison leaves out of the ranking, and the lines it has no price for. */
+export interface UnrankedProvider {
+	provider: CloudProviderSlug;
+	region: string;
+	/** What was not priced, e.g. `ApsaraDB for Redis · not estimated`. */
+	missing: string[];
+}
+
+/** The clouds with a complete estimate, cheapest first, and the ones without. */
+export interface ProviderComparison {
+	ranked: ProviderCost[];
+	notEstimated: UnrankedProvider[];
+}
+
 /**
  * The clouds a comparison prices: the ones this deployment offers (lib/cloud-providers/availability.ts)
  * that a proposal can be placed on. A hand-written list here once priced Alibaba, which is hidden,
@@ -58,24 +72,37 @@ function costInputForProvider(stack: InferredStack, provider: CloudProviderSlug)
 
 /**
  * Estimate the inferred stack's monthly cost on each offered cloud ({@link comparedProviders}:
- * cluster + nat + dbs + caches + nosql + secrets), priced with live region prices where available
- * (AWS) and the cost model's fallback rates otherwise. Ranked cheapest-first.
+ * cluster + nat + dbs + caches + nosql + secrets), from that cloud's own rates: AWS's live price
+ * table on AWS, the catalog's elsewhere. Ranked cheapest-first. A cloud with a line nobody has a
+ * price for is not ranked: its total would look cheap because something is missing from it.
  */
 export async function compareProviders(
 	stack: InferredStack,
-): Promise<ProviderCost[]> {
+): Promise<ProviderComparison> {
 	const results = await Promise.all(
 		comparedProviders().map(async (provider) => {
 			const region = DEFAULT_REGION[provider];
-			const prices = await getRegionPrices(region).catch(() => null);
+			const prices = provider === "aws" ? await getRegionPrices(region).catch(() => null) : null;
 			// A hypothetical stack placed wholly on `provider`: the cluster and the project share it.
-			const { items, total } = computeCostItems(
+			const { items, total, complete } = computeCostItems(
 				costInputForProvider(stack, provider),
 				prices,
 				clusterCostMeta(provider, provider),
 			);
-			return { provider, region, monthly: Math.round(total), items };
+			return { provider, region, monthly: Math.round(total), items, complete };
 		}),
 	);
-	return results.sort((a, b) => a.monthly - b.monthly);
+	return {
+		ranked: results
+			.filter((r) => r.complete)
+			.map(({ provider, region, monthly, items }) => ({ provider, region, monthly, items }))
+			.sort((a, b) => a.monthly - b.monthly),
+		notEstimated: results
+			.filter((r) => !r.complete)
+			.map(({ provider, region, items }) => ({
+				provider,
+				region,
+				missing: [...new Set(items.filter((i) => i.cost === null).map((i) => i.detail ?? i.label))],
+			})),
+	};
 }
