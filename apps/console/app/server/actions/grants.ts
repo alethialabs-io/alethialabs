@@ -21,12 +21,17 @@ import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { actorCanGrant } from "@/lib/authz/ceiling";
 import { grantBindingViolation } from "@/lib/authz/grant-binding";
 import { parseGrantResource } from "@/lib/authz/fga-tuples";
-import { type RevokeState, revokeOrgGrant } from "@/lib/authz/grant-revoke";
+import {
+	applyDenyAccess,
+	type GrantApplyState,
+	type RevokeState,
+	revokeOrgGrant,
+} from "@/lib/authz/grant-revoke";
 import { INACTIVE_PRINCIPAL_MESSAGE, lacksActiveMembership } from "@/lib/authz/grants";
 import { resourceIdOf } from "@/lib/authz/grant-scope";
 import { authorize } from "@/lib/authz/guard";
 import { PERMISSIONS } from "@/lib/authz/registry";
-import { getTupleSync } from "@/lib/authz/tuple-sync";
+import { getTupleSync, type ScopedGrant } from "@/lib/authz/tuple-sync";
 import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { grants, role, user } from "@/lib/db/schema";
@@ -105,22 +110,26 @@ const assignGrantInputSchema = z.object({
  * non-owner, a deny that would leave nobody able to manage members — lib/authz/access-guards.ts, a
  * `conflict` with its sentence and code), an allow-grant that exceeds the grantor's own permissions,
  * and an allow-grant to a user without an ACTIVE member row in the org — suspended, removed, or never
- * a member (#5472). Then syncs the grant's PDP tuples and records the security event.
+ * a member (#5472). Then syncs the grant's PDP tuples — awaited for a deny, whose `state` is
+ * `propagating` while they are still being written — and records the security event.
  */
 export async function assignGrant(
 	raw: z.input<typeof assignGrantInputSchema>,
-): Promise<ActionResult<{ assigned: true }>> {
+): Promise<ActionResult<{ assigned: true; state: GrantApplyState }>> {
 	return defineAction({
 		input: assignGrantInputSchema,
 		run: async ({ input }) => {
-			await writeGrant(input);
-			return { assigned: true as const };
+			const state = await writeGrant(input);
+			return { assigned: true as const, state };
 		},
 	})(raw);
 }
 
-/** The body of {@link assignGrant}, on input whose SHAPE is already checked. */
-async function writeGrant(input: AssignGrantInput): Promise<void> {
+/**
+ * The body of {@link assignGrant}, on input whose SHAPE is already checked. Answers `propagating`
+ * while a new deny's tuples are still being written.
+ */
+async function writeGrant(input: AssignGrantInput): Promise<GrantApplyState> {
 	const actor = await requireAccessAdmin({ kind: "grant.create", effect: input.effect });
 	const hasRole = Boolean(input.roleId);
 	const hasPerm = Boolean(input.permissionKey);
@@ -201,17 +210,25 @@ async function writeGrant(input: AssignGrantInput): Promise<void> {
 			resource_id: resourceId,
 		});
 
-	void getTupleSync()
-		.syncScopedGrant({
-			orgId: actor.orgId,
-			principalType: input.principalType,
-			principalId: input.principalId,
-			effect: input.effect,
-			...scope,
-			roleId: input.roleId ?? null,
-			permissionKey: input.permissionKey ?? null,
-		})
-		.catch((err: unknown) => log.error("[authz] grant tuple sync failed", { err }));
+	const scoped: ScopedGrant = {
+		orgId: actor.orgId,
+		principalType: input.principalType,
+		principalId: input.principalId,
+		effect: input.effect,
+		...scope,
+		roleId: input.roleId ?? null,
+		permissionKey: input.permissionKey ?? null,
+	};
+	// A deny is awaited: one stored but not enforced is shown as added while it excludes nothing
+	// (lib/authz/grant-revoke.ts). An allow that fails to sync fails closed, so it stays best-effort.
+	let state: GrantApplyState = "applied";
+	if (input.effect === "deny") {
+		state = await applyDenyAccess(actor.orgId, scoped);
+	} else {
+		void getTupleSync()
+			.syncScopedGrant(scoped)
+			.catch((err: unknown) => log.error("[authz] grant tuple sync failed", { err }));
+	}
 
 	// Security event: an access grant was assigned (gated to advancedAlerting in emit).
 	emitAlertEventSafe(actor.orgId, "authz.grant.assign", {
@@ -223,6 +240,7 @@ async function writeGrant(input: AssignGrantInput): Promise<void> {
 		resource_id: resourceId ?? undefined,
 	});
 	recordActivity(actor, "assign", { type: "grant" });
+	return state;
 }
 
 const revokeGrantInput = z.object({ id: z.string().uuid() });

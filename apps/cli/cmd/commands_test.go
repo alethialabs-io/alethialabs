@@ -726,6 +726,18 @@ func TestRunGrantsRemove(t *testing.T) {
 	}
 }
 
+func TestRunGrantsAdd_DenyPropagating(t *testing.T) {
+	var buf bytes.Buffer
+	f := &fakeClient{grantRevokeState: api.GrantRevokePropagating}
+	params := api.AddGrantParams{PrincipalType: "user", PrincipalID: "u1", Effect: "deny", PermissionKey: "project:deploy"}
+	if err := runGrantsAdd(f, testPrinter(&buf, "table"), params, false); err != nil {
+		t.Fatalf("runGrantsAdd: %v", err)
+	}
+	if !strings.Contains(buf.String(), "has not finished yet") {
+		t.Errorf("expected the propagating sentence: %s", buf.String())
+	}
+}
+
 func TestRunGrantsRemove_Propagating(t *testing.T) {
 	var buf bytes.Buffer
 	f := &fakeClient{grantRevokeState: api.GrantRevokePropagating}

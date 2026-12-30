@@ -185,7 +185,7 @@ export async function rewriteCustomRole(
 		const refused = await restoreRefusal(
 			actor,
 			removed,
-			denies.map((d) => d.id),
+			denies,
 		);
 		if (refused !== null) throw accessGuardRefusal(refused);
 	}
@@ -218,9 +218,10 @@ export async function rewriteCustomRole(
 			),
 		);
 	}
-	// Re-expand every grant on this role so its tuples reflect the new permissions.
+	// Re-expand every grant on this role so its tuples reflect the new permissions; the tuples of the
+	// keys it lost are the only ones deleted.
 	void getTupleSync()
-		.resyncRole(roleId)
+		.resyncRole(roleId, removed)
 		.catch((err: unknown) => log.error("[authz] role resync failed", { err, role_id: roleId }));
 
 	emitAlertEventSafe(actor.orgId, "authz.role.edit", {
@@ -240,8 +241,8 @@ export async function rewriteCustomRole(
  * only this org's roles that are not built in are deleted, the grants assigning the role cascade (FK)
  * and their tuples are removed, and a null name answers that there was no such role. When deny grants
  * use the role, deleting it gives back what they excluded, so the caller must hold every key the role
- * holds, measured without those deny grants (a `conflict`, `restore_exceeds_privilege`); an owner
- * acting for themselves always may. `state` is `propagating` while a tuple removal is
+ * holds, measured without those deny grants, and never when one of them reaches the caller (a
+ * `conflict`, `restore_exceeds_privilege`); an owner acting for themselves always may. `state` is `propagating` while a tuple removal is
  * still being retried.
  */
 export async function removeCustomRole(
@@ -256,7 +257,7 @@ export async function removeCustomRole(
 		const refused = await restoreRefusal(
 			actor,
 			accessWriteRestoredKeys(write),
-			denies.map((d) => d.id),
+			denies,
 		);
 		if (refused !== null) throw accessGuardRefusal(refused);
 	}

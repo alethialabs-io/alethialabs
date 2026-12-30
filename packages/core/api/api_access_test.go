@@ -215,7 +215,7 @@ func TestAddGrant_Success(t *testing.T) {
 			},
 		})
 	}))
-	grant, err := client.AddGrant(AddGrantParams{
+	grant, state, err := client.AddGrant(AddGrantParams{
 		PrincipalType: "user",
 		PrincipalID:   "u1",
 		PermissionKey: "project:deploy",
@@ -225,6 +225,24 @@ func TestAddGrant_Success(t *testing.T) {
 	}
 	if grant.ID != "g9" || grant.PermissionKey != "project:deploy" {
 		t.Errorf("unexpected grant: %+v", grant)
+	}
+	if state != "applied" {
+		t.Errorf("a response without a state reads as applied, got %q", state)
+	}
+}
+
+func TestAddGrant_Propagating(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertAuth(t, r)
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]any{"grant": map[string]any{"id": "g9", "effect": "deny"}, "state": "propagating"})
+	}))
+	_, state, err := client.AddGrant(AddGrantParams{PrincipalType: "user", PrincipalID: "u1", Effect: "deny", PermissionKey: "project:deploy"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if state != GrantRevokePropagating {
+		t.Errorf("expected the propagating state, got %q", state)
 	}
 }
 

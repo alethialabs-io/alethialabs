@@ -445,7 +445,7 @@ describe("requireAccessAdmin gate — only a write that WIDENS access needs cust
 				permissionKey: "project:deploy",
 				resourceType: "project",
 				resourceId: "p-1",
-			})).toEqual({ ok: true, data: { assigned: true } });
+			})).toEqual({ ok: true, data: { assigned: true, state: "applied" } });
 		expect(insertSpy).toHaveBeenCalledTimes(1);
 		expect(valuesSpy).toHaveBeenCalledWith(expect.objectContaining({ org_id: "org-1", effect: "deny" }));
 		expect(syncScopedGrant).toHaveBeenCalledWith(expect.objectContaining({ effect: "deny" }));
@@ -715,6 +715,27 @@ describe("assignGrant persistence", () => {
 		);
 	});
 
+	it("awaits a DENY's tuple write and answers propagating when it fails: the deny is stored, not yet enforced", async () => {
+		const { insertSpy } = mockDb();
+		syncScopedGrant.mockRejectedValueOnce(new Error("fga down"));
+		const logged = vi.spyOn(log, "error").mockImplementation(() => undefined);
+		await expect(
+			assignGrant({
+				principalType: "user",
+				principalId: "u-1",
+				effect: "deny",
+				permissionKey: "project:view",
+				resourceType: "org",
+			}),
+		).resolves.toEqual({ ok: true, data: { assigned: true, state: "propagating" } });
+		expect(insertSpy).toHaveBeenCalledTimes(1);
+		expect(logged).toHaveBeenCalledWith(
+			"[authz] deny tuple write failed; retrying",
+			expect.objectContaining({ err: expect.objectContaining({ message: "fga down" }) }),
+		);
+		logged.mockRestore();
+	});
+
 	it("swallows a tuple-sync failure without rejecting the action", async () => {
 		mockDb();
 		syncScopedGrant.mockRejectedValueOnce(new Error("fga down"));
@@ -727,7 +748,7 @@ describe("assignGrant persistence", () => {
 				permissionKey: "project:view",
 				resourceType: "project",
 			}),
-		).resolves.toEqual({ ok: true, data: { assigned: true } });
+		).resolves.toEqual({ ok: true, data: { assigned: true, state: "applied" } });
 		// The sync is fire-and-forget, so its failure is logged on a later tick, the error under `err`.
 		await vi.waitFor(() =>
 			expect(logged).toHaveBeenCalledWith("[authz] grant tuple sync failed", {
@@ -790,7 +811,7 @@ describe("revokeGrant", () => {
 		["membership_grant", "This is a member's role grant. Change or remove their role on the Members page."],
 		[
 			"restore_exceeds_privilege",
-			"This gives back permissions you do not hold yourself, so you cannot make this change.",
+			"This gives back permissions you do not hold yourself, or removes a deny that applies to you. Ask an owner to make this change.",
 		],
 		["owner_target", "Only an owner can deny or revoke access for an owner."],
 	] as const)("a revoke the target rules refuse (%s) is a conflict with its sentence, and never deletes", async (code, message) => {

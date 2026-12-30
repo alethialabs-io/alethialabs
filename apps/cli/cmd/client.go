@@ -55,7 +55,7 @@ type apiClient interface {
 	AssignClassification(kind, id, dimensionKey, valueSlug string) ([]api.ClassificationAssignment, error)
 	UnassignClassification(kind, id, valueSlug string) error
 	ListGrants() ([]api.Grant, error)
-	AddGrant(params api.AddGrantParams) (*api.Grant, error)
+	AddGrant(params api.AddGrantParams) (*api.Grant, string, error)
 	RemoveGrant(grantID string) (string, error)
 	ListSsoProviders() ([]api.SsoProvider, error)
 	GetSsoProvider(id string) (*api.SsoProvider, error)

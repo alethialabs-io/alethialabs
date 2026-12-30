@@ -40,6 +40,7 @@ import { roleDisplayName } from "@/lib/authz/registry";
 import { useGrantOptionsQuery } from "@/lib/query/use-access-grants-query";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { useListSearchShortcut } from "@/lib/shortcuts/use-list-search-shortcut";
+import type { GrantApplyState } from "@/lib/authz/grant-revoke";
 import type { AccessGrantListRow } from "@/lib/queries/access-grants";
 import { orpc } from "@/lib/rpc/client";
 import { lookup } from "@/lib/typed-object";
@@ -183,9 +184,10 @@ export function AccessManager({
   const planName = planMeta(FEATURE_UPSELLS.access.requiredPlan).name;
   const allowReason = entitled ? null : t("allowPlanReason", { plan: planName });
   const addReason = writeReason;
-  // A revoke whose access removal is still propagating: the grant is gone, its access not yet
-  // everywhere. Said where the person is looking until they act again (lib/authz/grant-revoke.ts).
-  const [propagating, setPropagating] = useState(false);
+  // A revoke whose access removal, or a deny whose enforcement, is still propagating: the row is
+  // written, the authorization store not yet. Said where the person is looking until they act again
+  // (lib/authz/grant-revoke.ts).
+  const [propagating, setPropagating] = useState<"revokePropagating" | "denyPropagating" | null>(null);
 
   // The reads need `member:view`, not the entitlement: an org without it still lists the grants it
   // made while it had it, so they can be revoked. A route that already learned the viewer may not
@@ -232,7 +234,7 @@ export function AccessManager({
   const revocation = useActionMutation(revokeGrant, {
     invalidates: GRANT_READS,
     outcome: { on: "screen" },
-    onSuccess: (data) => setPropagating(data.state === "propagating"),
+    onSuccess: (data) => setPropagating(data.state === "propagating" ? "revokePropagating" : null),
   });
   /** The grant a revoke is in flight for: its row menu is closed until it settles. */
   const revokingId = revocation.isPending ? revocation.variables?.id : undefined;
@@ -414,8 +416,8 @@ export function AccessManager({
             <Notice className="mb-[18px]">{t("planNotice", { plan: planName })}</Notice>
           )}
           {propagating && (
-            <Notice className="mb-[18px]" onDismiss={() => setPropagating(false)}>
-              {t("revokePropagating")}
+            <Notice className="mb-[18px]" onDismiss={() => setPropagating(null)}>
+              {t(propagating)}
             </Notice>
           )}
           <ListToolbar
@@ -507,7 +509,10 @@ export function AccessManager({
                     projectId={projectId}
                     allowReason={allowReason}
                     onCancel={() => setCreating(false)}
-                    onGranted={() => setCreating(false)}
+                    onGranted={(state) => {
+                      setCreating(false);
+                      setPropagating(state === "propagating" ? "denyPropagating" : null);
+                    }}
                   />
                 ) : optionsQuery.isError ? (
                   <RegionError
@@ -648,7 +653,8 @@ function GrantBuilder({
   /** Why an allow grant cannot be added on this plan, or null: the builder then offers deny only. */
   allowReason: string | null;
   onCancel: () => void;
-  onGranted: () => void;
+  /** Called with the write's state: `propagating` while a deny is not yet enforced everywhere. */
+  onGranted: (state: GrantApplyState) => void;
 }) {
   const ids = {
     principal: useId(),
@@ -691,7 +697,7 @@ function GrantBuilder({
     form: { instance: form, fields: GRANT_FIELDS },
     onRefusal: (error) =>
       form.setError("root.server", { type: "server", message: error.message }),
-    onSuccess: () => onGranted(),
+    onSuccess: (data) => onGranted(data.state),
   });
 
   const principalOpts = options.principals.map((p) => ({

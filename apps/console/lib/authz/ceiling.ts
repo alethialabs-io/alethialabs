@@ -96,3 +96,18 @@ export async function actorHoldsAllKeysWithout(
 	}
 	return true;
 }
+
+/**
+ * Whether every key in `keys` is inside `actor`'s credential scope ceiling (lib/authz/scope-ceiling.ts)
+ * — the limit an owner's exemption from the deny and restore ceilings still answers to, so a narrowed
+ * owner credential cannot deny or give back a key outside its scopes.
+ */
+export async function keysWithinScopeCeiling(actor: Actor, keys: readonly string[]): Promise<boolean> {
+	for (const key of keys) {
+		if (!isPermissionKey(key)) continue;
+		const def = PERMISSION_BY_KEY.get(key);
+		if (!def) continue;
+		if (!(await ceilingDecision(actor, def.action, { type: def.resource })).allowed) return false;
+	}
+	return true;
+}

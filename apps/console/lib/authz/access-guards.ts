@@ -21,14 +21,17 @@
 //   deny_exceeds_privilege     A deny is within the actor's own permissions: you may deny only what
 //                              you could grant (`actorCanGrant`).
 //   restore_exceeds_privilege  A write that gives back what a deny excluded (revoking a deny, shrinking
-//                              or deleting a role deny grants use) is within the actor's own
-//                              permissions on exactly what it gives back, measured WITHOUT the deny
-//                              rows being removed (`actorHoldsAllKeysWithout`), so a deny on the actor
-//                              themselves does not count against taking it back.
+//                              or deleting a role deny grants use) never lifts a deny that reaches the
+//                              actor (directly or through a team): a deny on a manager would otherwise
+//                              be advisory. Any other such write is within the actor's own permissions
+//                              on exactly what it gives back, measured WITHOUT the deny rows being
+//                              removed (`actorHoldsAllKeysWithout`).
 //
-// An ACTIVE OWNER acting for themselves passes both ceilings: the owner role is every key, so an owner
-// may remove any deny in their org — one on themselves, or one an admin placed earlier — and there is
-// always a way out of a deny.
+// An ACTIVE OWNER acting for themselves — a person signed in (`session`) or their CLI (`cli_session`),
+// never an agent or a service token — passes both ceilings and the self-deny rule: the owner role is
+// every key, so an owner may remove any deny in their org, one on themselves included, and there is
+// always a way out of a deny. The bypass never widens a limited credential: the credential's scope
+// ceiling still holds on every key (`keysWithinScopeCeiling`).
 //   owner_target               Only an owner may deny or revoke a grant whose principal is, or includes,
 //                              an active owner.
 //   manager_lockout            No deny may take `member:manage_members` from the actor themselves, and
@@ -46,8 +49,7 @@
 
 import { and, eq, inArray, or } from "drizzle-orm";
 import { ActionRefusal } from "@/lib/actions/result";
-import { personalIdentityAuthor } from "@/lib/authz/actor-credential";
-import { actorCanGrant, actorHoldsAllKeysWithout } from "@/lib/authz/ceiling";
+import { actorCanGrant, actorHoldsAllKeysWithout, keysWithinScopeCeiling } from "@/lib/authz/ceiling";
 import { toPdpRole } from "@/lib/authz/org-access-control";
 import {
 	type GrantFacts,
@@ -56,7 +58,7 @@ import {
 	memberRoleGrantRoleId,
 } from "@/lib/authz/membership-grant";
 import { rolePermissionKeys } from "@/lib/authz/role-permissions";
-import type { Actor } from "@/lib/authz/types";
+import type { Actor, CredentialKind } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { grants, member, rolePermission, team, teamMember } from "@/lib/db/schema";
 import { type SentenceKey, sentence } from "@/i18n/sentences";
@@ -147,13 +149,47 @@ async function actorIsOwner(actor: Actor): Promise<boolean> {
 }
 
 /**
- * Whether `actor` is an owner acting as THEMSELVES — the exemption from the deny and restore
- * ceilings. A service token's `userId` is the profile that minted it, not a person present, so it
- * does not carry its minter's ownership here (`personalIdentityAuthor`).
+ * The credential kinds an owner's exemption from the deny and restore ceilings travels on: the person
+ * in a browser, and the CLI they signed in. An agent (`agent_oauth`, `agent_in_app`) acts for the
+ * owner but is not the owner deciding, and a service token's `userId` is only the profile that
+ * minted it.
  */
+const OWNER_BYPASS_CREDENTIALS: ReadonlySet<CredentialKind> = new Set<CredentialKind>(["session", "cli_session"]);
+
+/** Whether `actor` is an owner acting as THEMSELVES — the exemption from the deny and restore ceilings. */
 async function ownerActingForThemselves(actor: Actor): Promise<boolean> {
-	if (personalIdentityAuthor(actor) !== actor.userId) return false;
+	if (!OWNER_BYPASS_CREDENTIALS.has(actor.credential)) return false;
 	return actorIsOwner(actor);
+}
+
+/** The users any of `denies` reaches in `orgId` (directly, or as members of a team). */
+async function usersReachedBy(
+	orgId: string,
+	denies: readonly { principalType: string; principalId: string }[],
+): Promise<Set<string>> {
+	const users = new Set<string>();
+	for (const d of denies) {
+		for (const u of await principalUsers(orgId, d.principalType, d.principalId)) users.add(u);
+	}
+	return users;
+}
+
+/**
+ * The restore ceiling for lifting `denies`, which give back `keys`: an owner acting for themselves
+ * within their credential's scope; nobody else when a lifted deny reaches them; otherwise the
+ * actor's own permissions without the lifted rows.
+ */
+async function liftRefusal(
+	actor: Actor,
+	keys: readonly string[],
+	denies: readonly { id?: string; principalType: string; principalId: string }[],
+): Promise<AccessGuardCode | null> {
+	if (await ownerActingForThemselves(actor)) {
+		return (await keysWithinScopeCeiling(actor, keys)) ? null : "restore_exceeds_privilege";
+	}
+	if ((await usersReachedBy(actor.orgId, denies)).has(actor.userId)) return "restore_exceeds_privilege";
+	const ids = denies.flatMap((d) => (d.id ? [d.id] : []));
+	return (await actorHoldsAllKeysWithout(actor, keys, ids)) ? null : "restore_exceeds_privilege";
 }
 
 /**
@@ -214,9 +250,10 @@ async function targetsOwnerAsNonOwner(actor: Actor, targets: readonly string[]):
  */
 export async function grantCreateRefusal(actor: Actor, g: GrantFacts): Promise<AccessGuardCode | null> {
 	if (g.effect !== "deny") return hasMembershipShape(g) ? "membership_role_grant" : null;
-	if (!(await ownerActingForThemselves(actor)) && !(await actorCanGrant(actor, g.roleId, g.permissionKey))) {
-		return "deny_exceeds_privilege";
-	}
+	const withinCeiling = (await ownerActingForThemselves(actor))
+		? await keysWithinScopeCeiling(actor, await grantKeys(g.roleId, g.permissionKey))
+		: await actorCanGrant(actor, g.roleId, g.permissionKey);
+	if (!withinCeiling) return "deny_exceeds_privilege";
 	const targets = await principalUsers(actor.orgId, g.principalType, g.principalId);
 	if (await targetsOwnerAsNonOwner(actor, targets)) return "owner_target";
 	if (
@@ -231,17 +268,17 @@ export async function grantCreateRefusal(actor: Actor, g: GrantFacts): Promise<A
 
 /**
  * Why `actor` may not revoke stored grant `g`, or null: the member's role grant is never revoked here;
- * a deny's revoke gives back what it excluded and so is held to the ceiling, measured without `g`
- * itself (an owner acting for themselves passes it); and only an owner revokes a grant that reaches an
- * owner.
+ * a deny's revoke gives back what it excluded, so it is refused when the deny reaches the actor and
+ * otherwise held to the ceiling measured without `g` (an owner acting for themselves passes both); and
+ * only an owner revokes a grant that reaches an owner.
  */
 export async function grantRevokeRefusal(actor: Actor, g: GrantFacts): Promise<AccessGuardCode | null> {
 	if (hasMembershipShape(g) && isMembershipGrant(g, await memberRoleGrantRoleId(actor.orgId, g.principalId))) {
 		return "membership_grant";
 	}
-	if (g.effect === "deny" && !(await ownerActingForThemselves(actor))) {
-		const keys = await grantKeys(g.roleId, g.permissionKey);
-		if (!(await actorHoldsAllKeysWithout(actor, keys, g.id ? [g.id] : []))) return "restore_exceeds_privilege";
+	if (g.effect === "deny") {
+		const refused = await liftRefusal(actor, await grantKeys(g.roleId, g.permissionKey), [g]);
+		if (refused !== null) return refused;
 	}
 	const targets = await principalUsers(actor.orgId, g.principalType, g.principalId);
 	if (await targetsOwnerAsNonOwner(actor, targets)) return "owner_target";
@@ -249,18 +286,17 @@ export async function grantRevokeRefusal(actor: Actor, g: GrantFacts): Promise<A
 }
 
 /**
- * Why `actor` may not give back `restoredKeys` (a role write classed `restore`), or null. Measured
- * without `denyGrantIds`, the deny grants whose exclusion the write lifts; an owner acting for
- * themselves passes it.
+ * Why `actor` may not give back `restoredKeys` (a role write classed `restore`), or null. `denies` are
+ * the deny grants whose exclusion the write lifts: refused when one reaches the actor, otherwise
+ * measured without them; an owner acting for themselves passes both.
  */
 export async function restoreRefusal(
 	actor: Actor,
 	restoredKeys: readonly string[],
-	denyGrantIds: readonly string[],
+	denies: readonly { id: string; principalType: string; principalId: string }[],
 ): Promise<AccessGuardCode | null> {
 	if (restoredKeys.length === 0) return null;
-	if (await ownerActingForThemselves(actor)) return null;
-	return (await actorHoldsAllKeysWithout(actor, restoredKeys, denyGrantIds)) ? null : "restore_exceeds_privilege";
+	return liftRefusal(actor, restoredKeys, denies);
 }
 
 /** The deny grants in `orgId` that use role `roleId`: their principals and whether each is org-wide. */

@@ -14,6 +14,7 @@
 
 import { and, eq, notInArray } from "drizzle-orm";
 import { removeGrantAccess, type RevokeState, scopedGrantOfRow } from "@/lib/authz/grant-revoke";
+import { rolePermissionKeys } from "@/lib/authz/role-permissions";
 import { getServiceDb } from "@/lib/db";
 import { grants, role, rolePermission } from "@/lib/db/schema";
 
@@ -83,11 +84,12 @@ export async function deleteCustomRole(
 	roleId: string,
 ): Promise<{ name: string | null; state: RevokeState }> {
 	const db = getServiceDb();
-	// Read before the delete: the cascade takes these rows with the role.
+	// Read before the delete: the cascade takes these rows, and the role's keys, with the role.
 	const assigned = await db
 		.select()
 		.from(grants)
 		.where(and(eq(grants.org_id, orgId), eq(grants.role_id, roleId)));
+	const keys = assigned.length > 0 ? await rolePermissionKeys(roleId) : [];
 	const [gone] = await db
 		.delete(role)
 		.where(and(eq(role.id, roleId), eq(role.organization_id, orgId), eq(role.is_builtin, false)))
@@ -97,7 +99,7 @@ export async function deleteCustomRole(
 	for (const g of assigned) {
 		const scoped = scopedGrantOfRow(g);
 		if (scoped === null) continue;
-		if ((await removeGrantAccess(orgId, scoped)) === "propagating") state = "propagating";
+		if ((await removeGrantAccess(orgId, { ...scoped, permissionKeys: keys })) === "propagating") state = "propagating";
 	}
 	return { name: gone.name, state };
 }

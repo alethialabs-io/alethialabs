@@ -158,7 +158,7 @@
 	"accessMembershipGrant": "This is a member's role grant. Change or remove their role on the Members page.",
 	"accessMembershipRoleGrant": "A built-in role across the whole organization is a member's role. Change it on the Members page.",
 	"accessDenyExceedsPrivilege": "You can deny only permissions you hold yourself.",
-	"accessRestoreExceedsPrivilege": "This gives back permissions you do not hold yourself, so you cannot make this change.",
+	"accessRestoreExceedsPrivilege": "This gives back permissions you do not hold yourself, or removes a deny that applies to you. Ask an owner to make this change.",
 	"accessOwnerTarget": "Only an owner can deny or revoke access for an owner.",
 	"accessManagerLockout": "This would leave nobody able to manage members, or take that from you. Make another active member an owner first.",
 	"grantRoleOrPermission": "Provide exactly one of a role or a single permission.",

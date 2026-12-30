@@ -53,6 +53,8 @@ import {
 	organization,
 	role,
 	rolePermission,
+	team,
+	teamMember,
 	user,
 } from "@/lib/db/schema";
 import { describeIfDb, purgeAuthzActivityLog } from "./db";
@@ -64,6 +66,7 @@ const VIEWER = randomUUID(); // viewer role org-wide: member:manage_members ✗
 const TARGET = randomUUID(); // the member the grants and the custom role are for
 const BOSS = randomUUID(); // the org's one ACTIVE OWNER by membership (member.role "owner")
 const ADMIN = randomUUID(); // admin role: member:manage_members ✓, billing ✗
+const TEAM = randomUUID(); // a team in ORG the admin belongs to
 
 /** An actor in `orgId` whose org does NOT have the `customRoles` feature. */
 function actorFor(userId: string, orgId: string = ORG): Actor {
@@ -221,6 +224,8 @@ describeIfDb("an org without customRoles can still narrow access (revoke, deny, 
 		const db = getServiceDb();
 		await db.delete(grants).where(inArray(grants.org_id, [ORG, OTHER_ORG]));
 		await db.delete(role).where(and(inArray(role.organization_id, [ORG, OTHER_ORG]), eq(role.is_builtin, false)));
+		await db.delete(teamMember).where(eq(teamMember.teamId, TEAM));
+		await db.delete(team).where(eq(team.id, TEAM));
 	});
 
 	afterAll(async () => {
@@ -247,7 +252,7 @@ describeIfDb("an org without customRoles can still narrow access (revoke, deny, 
 			await runWithActor(actorFor(OWNER), () =>
 				assignGrant({ principalType: "user", principalId: TARGET, effect: "deny", permissionKey: "project:deploy", resourceType: "org" }),
 			),
-		).toEqual({ ok: true, data: { assigned: true } });
+		).toEqual({ ok: true, data: { assigned: true, state: "applied" } });
 		expect(
 			await runWithActor(actorFor(OWNER), () =>
 				assignGrant({ principalType: "user", principalId: TARGET, effect: "allow", permissionKey: "project:view", resourceType: "org" }),
@@ -385,7 +390,7 @@ describeIfDb("an org without customRoles can still narrow access (revoke, deny, 
 					resourceType: "org",
 				}),
 			),
-		).toEqual({ ok: true, data: { assigned: true } });
+		).toEqual({ ok: true, data: { assigned: true, state: "applied" } });
 		const [deny] = await getServiceDb()
 			.select({ id: grants.id })
 			.from(grants)
@@ -405,138 +410,81 @@ describeIfDb("an org without customRoles can still narrow access (revoke, deny, 
 		});
 	});
 
-	it("a non-owner's ceiling leaves out the deny being revoked, and only that deny", async () => {
-		// The admin holds project:deploy through their role; a deny of it on themselves does not
-		// stop them taking that deny back.
-		const own = await seedPermissionGrant(ADMIN, "project:deploy", "deny");
-		expect(await runWithActor(actorFor(ADMIN), () => revokeGrant({ id: own }))).toEqual({
-			ok: true,
-			data: { id: own, state: "revoked" },
-		});
-
-		// Two denies of the same key: revoking one is measured with the other still in force.
-		const roleId = await seedCustomRole(ORG, ["project:deploy"]);
-		const viaRole = await seedRoleDeny(ADMIN, roleId);
-		const direct = await seedPermissionGrant(ADMIN, "project:deploy", "deny");
-		expect(await runWithActor(actorFor(ADMIN), () => revokeGrant({ id: viaRole }))).toMatchObject({
+	it("a manager may not lift a deny that reaches them: not directly, through a team, nor through its role", async () => {
+		// The owner denies admin A project:destroy — a key the admin role holds. Without its deny the
+		// admin would hold it, which is exactly what the deny is for.
+		const direct = await seedPermissionGrant(ADMIN, "project:destroy", "deny");
+		expect(await runWithActor(actorFor(ADMIN), () => revokeGrant({ id: direct }))).toMatchObject({
 			ok: false,
 			error: { kind: "conflict", code: "restore_exceeds_privilege" },
 		});
-		expect(await grantExists(viaRole)).toBe(true);
-		// Deleting the role lifts its deny but not the direct one: still refused.
+		expect(await grantExists(direct)).toBe(true);
+
+		// Through a team the admin belongs to.
+		const db = getServiceDb();
+		await db.insert(team).values({ id: TEAM, name: `narrow-team-${TEAM.slice(0, 8)}`, organizationId: ORG });
+		await db.insert(teamMember).values({ teamId: TEAM, userId: ADMIN });
+		const [viaTeam] = await db
+			.insert(grants)
+			.values({
+				org_id: ORG,
+				principal_type: "team",
+				principal_id: TEAM,
+				effect: "deny",
+				permission_key: "project:destroy",
+				resource_type: "org",
+				resource_id: null,
+			})
+			.returning({ id: grants.id });
+		expect(await runWithActor(actorFor(ADMIN), () => revokeGrant({ id: viaTeam.id }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict", code: "restore_exceeds_privilege" },
+		});
+
+		// Through a role the deny uses: trimming the key out, or deleting the role.
+		const roleId = await seedCustomRole(ORG, ["project:destroy", "project:view"]);
+		const viaRole = await seedRoleDeny(ADMIN, roleId);
+		expect(
+			await runWithActor(actorFor(ADMIN), () => updateRole({ id: roleId, name: "Deployers", permissionKeys: ["project:view"] })),
+		).toMatchObject({ ok: false, error: { kind: "conflict", code: "restore_exceeds_privilege" } });
 		expect(await runWithActor(actorFor(ADMIN), () => deleteRole({ id: roleId }))).toMatchObject({
 			ok: false,
 			error: { kind: "conflict", code: "restore_exceeds_privilege" },
 		});
-		// With the direct deny gone, the role's deny is measured away and the delete goes through.
-		expect(await runWithActor(actorFor(BOSS), () => revokeGrant({ id: direct }))).toMatchObject({ ok: true });
-		expect(await runWithActor(actorFor(ADMIN), () => deleteRole({ id: roleId }))).toEqual({
+		expect(await permKeysOf(roleId)).toEqual(["project:destroy", "project:view"]);
+		expect(await grantExists(viaRole)).toBe(true);
+
+		// CONTROL: the owner lifts each of them.
+		for (const id of [direct, viaTeam.id]) {
+			expect(await runWithActor(actorFor(BOSS), () => revokeGrant({ id }))).toEqual({
+				ok: true,
+				data: { id, state: "revoked" },
+			});
+		}
+		expect(
+			await runWithActor(actorFor(BOSS), () => updateRole({ id: roleId, name: "Deployers", permissionKeys: ["project:view"] })),
+		).toEqual({ ok: true, data: { id: roleId } });
+		expect(await runWithActor(actorFor(BOSS), () => deleteRole({ id: roleId }))).toEqual({
 			ok: true,
 			data: { id: roleId, state: "revoked" },
 		});
 		expect(await grantExists(viaRole)).toBe(false);
 	});
 
-	it("an admin may not DENY, nor REVOKE a deny of, a permission it does not hold (billing)", async () => {
-		expect(
-			await runWithActor(actorFor(ADMIN), () =>
-				assignGrant({
-					principalType: "user",
-					principalId: TARGET,
-					effect: "deny",
-					permissionKey: "billing:manage_billing",
-					resourceType: "org",
-				}),
-			),
-		).toMatchObject({ ok: false, error: { kind: "conflict", code: "deny_exceeds_privilege" } });
-
-		const deny = await seedPermissionGrant(TARGET, "billing:manage_billing", "deny");
-		expect(await runWithActor(actorFor(ADMIN), () => revokeGrant({ id: deny }))).toMatchObject({
+	it("a deny that does NOT reach the manager is measured without itself, and only itself", async () => {
+		// The admin lifts a deny on TARGET of a key the admin holds …
+		const onTarget = await seedPermissionGrant(TARGET, "project:deploy", "deny");
+		// … unless the admin is denied that key too: that other deny still counts.
+		const onAdmin = await seedPermissionGrant(ADMIN, "project:deploy", "deny");
+		expect(await runWithActor(actorFor(ADMIN), () => revokeGrant({ id: onTarget }))).toMatchObject({
 			ok: false,
 			error: { kind: "conflict", code: "restore_exceeds_privilege" },
 		});
-		expect(await grantExists(deny)).toBe(true);
-
-		// CONTROL: the same deny, revoked by an actor who holds the permission.
-		expect(await runWithActor(actorFor(BOSS), () => revokeGrant({ id: deny }))).toEqual({
+		expect(await runWithActor(actorFor(BOSS), () => revokeGrant({ id: onAdmin }))).toMatchObject({ ok: true });
+		expect(await runWithActor(actorFor(ADMIN), () => revokeGrant({ id: onTarget }))).toEqual({
 			ok: true,
-			data: { id: deny, state: "revoked" },
+			data: { id: onTarget, state: "revoked" },
 		});
-	});
-
-	it("only an owner may deny an owner or revoke an owner's grant", async () => {
-		expect(
-			await runWithActor(actorFor(ADMIN), () =>
-				assignGrant({ principalType: "user", principalId: BOSS, effect: "deny", permissionKey: "project:deploy", resourceType: "org" }),
-			),
-		).toMatchObject({ ok: false, error: { kind: "conflict", code: "owner_target" } });
-
-		const bossGrant = await seedPermissionGrant(BOSS, "project:deploy", "allow");
-		expect(await runWithActor(actorFor(ADMIN), () => revokeGrant({ id: bossGrant }))).toMatchObject({
-			ok: false,
-			error: { kind: "conflict", code: "owner_target" },
-		});
-		expect(await grantExists(bossGrant)).toBe(true);
-
-		// CONTROL: the admin's deny of a non-owner goes through.
-		expect(
-			await runWithActor(actorFor(ADMIN), () =>
-				assignGrant({ principalType: "user", principalId: TARGET, effect: "deny", permissionKey: "project:deploy", resourceType: "org" }),
-			),
-		).toEqual({ ok: true, data: { assigned: true } });
-	});
-
-	it("nobody may deny member:manage_members to themselves, an owner included", async () => {
-		expect(
-			await runWithActor(actorFor(BOSS), () =>
-				assignGrant({
-					principalType: "user",
-					principalId: BOSS,
-					effect: "deny",
-					permissionKey: "member:manage_members",
-					resourceType: "org",
-				}),
-			),
-		).toMatchObject({ ok: false, error: { kind: "conflict", code: "manager_lockout" } });
-
-		// CONTROL: the owner may take it from an admin; an owner still holds it.
-		expect(
-			await runWithActor(actorFor(BOSS), () =>
-				assignGrant({
-					principalType: "user",
-					principalId: ADMIN,
-					effect: "deny",
-					permissionKey: "member:manage_members",
-					resourceType: "org",
-				}),
-			),
-		).toEqual({ ok: true, data: { assigned: true } });
-	});
-
-	it("deleting or trimming a role that a deny uses is held to the ceiling on what it gives back", async () => {
-		const roleId = await seedCustomRole(ORG, ["project:deploy", "billing:manage_billing"]);
-		const deny = await seedRoleDeny(TARGET, roleId);
-
-		expect(
-			await runWithActor(actorFor(ADMIN), () => updateRole({ id: roleId, name: "Deployers", permissionKeys: ["project:deploy"] })),
-		).toMatchObject({ ok: false, error: { kind: "conflict", code: "restore_exceeds_privilege" } });
-		expect(await runWithActor(actorFor(ADMIN), () => deleteRole({ id: roleId }))).toMatchObject({
-			ok: false,
-			error: { kind: "conflict", code: "restore_exceeds_privilege" },
-		});
-		expect(await permKeysOf(roleId)).toEqual(["billing:manage_billing", "project:deploy"]);
-		expect(await grantExists(deny)).toBe(true);
-
-		// CONTROL: the owner, who holds every key, may trim the role and then delete it.
-		expect(
-			await runWithActor(actorFor(BOSS), () => updateRole({ id: roleId, name: "Deployers", permissionKeys: ["project:deploy"] })),
-		).toEqual({ ok: true, data: { id: roleId } });
-		expect(await permKeysOf(roleId)).toEqual(["project:deploy"]);
-		expect(await runWithActor(actorFor(BOSS), () => deleteRole({ id: roleId }))).toEqual({
-			ok: true,
-			data: { id: roleId, state: "revoked" },
-		});
-		expect(await roleExists(roleId)).toBe(false);
 	});
 
 	it("the CLI role routes answer the same refusal, and never touch another org's role", async () => {

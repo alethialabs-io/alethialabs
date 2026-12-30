@@ -290,13 +290,15 @@ describe("POST /api/cli/grants — a reference outside the caller's org", () => 
 });
 
 describe("POST /api/cli/grants — a failed tuple sync", () => {
-	it("is reported through the logger with the error under `err`, and the grant still stands", async () => {
+	it("a DENY is awaited: the grant stands, the answer is propagating, and the error is logged under `err`", async () => {
 		const failure = new Error("openfga unreachable");
 		syncScopedGrant.mockRejectedValue(failure);
 		const res = await POST(req(grantBody({ resource_type: "project", resource_id: RESOURCE })));
 		expect(res.status).toBe(201);
-		await vi.waitFor(() =>
-			expect(logError).toHaveBeenCalledWith("[authz] grant tuple sync failed", { err: failure }),
+		expect(await res.json()).toMatchObject({ state: "propagating" });
+		expect(logError).toHaveBeenCalledWith(
+			"[authz] deny tuple write failed; retrying",
+			expect.objectContaining({ err: failure }),
 		);
 	});
 });

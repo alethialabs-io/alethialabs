@@ -160,7 +160,7 @@ describe("PUT /api/cli/roles/:id", () => {
 			description: "Ship to prod",
 			permissionKeys: ["project:deploy", "project:read"],
 		});
-		expect(h.resyncRole).toHaveBeenCalledWith(R1);
+		expect(h.resyncRole).toHaveBeenCalledWith(R1, expect.any(Array));
 		expect(emitAlertEventSafe).toHaveBeenCalledWith(
 			"org-1",
 			"authz.role.edit",
@@ -235,7 +235,7 @@ describe("PUT /api/cli/roles/:id", () => {
 			});
 			expect(removeCustomRolePermissions).toHaveBeenCalledWith("org-1", R1, ["org:view"]);
 			expect(calls).toHaveLength(0);
-			expect(h.resyncRole).toHaveBeenCalledWith(R1);
+			expect(h.resyncRole).toHaveBeenCalledWith(R1, expect.any(Array));
 			expect(recordActivity).toHaveBeenCalledWith(h.actor.current, "edit", { type: "role", id: R1 });
 
 			h.port.current = null;

@@ -463,7 +463,7 @@ describe("updateRole", () => {
 			description: undefined,
 			permissionKeys: ["org:view", "junk:key"],
 		});
-		expect(resyncRole).toHaveBeenCalledWith(R1);
+		expect(resyncRole).toHaveBeenCalledWith(R1, expect.any(Array));
 		expect(emitAlertEventSafe).toHaveBeenCalledWith(
 			"org-1",
 			"authz.role.edit",
@@ -516,7 +516,7 @@ describe("updateRole — a rewrite that only removes permissions narrows access"
 		expect(result).toEqual({ ok: true, data: { id: R1 } });
 		expect(removeCustomRolePermissions).toHaveBeenCalledWith("org-1", R1, ["org:view"]);
 		expect(calls.update).toHaveLength(0);
-		expect(resyncRole).toHaveBeenCalledWith(R1);
+		expect(resyncRole).toHaveBeenCalledWith(R1, expect.any(Array));
 		expect(recordActivity).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), "edit", {
 			type: "role",
 			id: R1,
@@ -560,7 +560,7 @@ describe("updateRole — a rewrite that only removes permissions narrows access"
 			ok: false,
 			error: { kind: "conflict", code: "restore_exceeds_privilege" },
 		});
-		expect(restoreRefusal).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), ["project:create"], ["g-9"]);
+		expect(restoreRefusal).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), ["project:create"], [{ id: "g-9", principalType: "user", principalId: "u-9", orgWide: true }]);
 		expect(removeCustomRolePermissions).not.toHaveBeenCalled();
 	});
 
@@ -630,7 +630,7 @@ describe("deleteRole", () => {
 			ok: false,
 			error: { kind: "conflict", code: "restore_exceeds_privilege" },
 		});
-		expect(restoreRefusal).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), STORED.permissionKeys, ["g-9"]);
+		expect(restoreRefusal).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), STORED.permissionKeys, [{ id: "g-9", principalType: "user", principalId: "u-9", orgWide: true }]);
 		expect(deleteCustomRole).not.toHaveBeenCalled();
 	});
 

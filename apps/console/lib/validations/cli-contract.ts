@@ -790,6 +790,11 @@ export const cliClassificationAssignmentsResponse = z.object({
 export const cliGrantsResponse = z.object({ grants: z.array(grantWire) });
 /** POST /api/cli/grants result. */
 export const cliGrantResponse = z.object({ grant: grantWire });
+/**
+ * POST /api/cli/grants result: the created grant, and `state` — `propagating` while a new DENY's
+ * tuples are still being written (it is not yet enforced everywhere), `applied` otherwise.
+ */
+export const cliGrantCreateResponse = cliGrantResponse.extend({ state: z.enum(["applied", "propagating"]) });
 /** GET /api/cli/sso result. */
 export const cliSsoProvidersResponse = z.object({
 	sso_providers: z.array(ssoProviderWire),

@@ -441,18 +441,22 @@ func (f *fakeClient) UnassignClassification(kind, id, valueSlug string) error {
 
 func (f *fakeClient) ListGrants() ([]api.Grant, error) { return f.grants, f.err }
 
-func (f *fakeClient) AddGrant(params api.AddGrantParams) (*api.Grant, error) {
+func (f *fakeClient) AddGrant(params api.AddGrantParams) (*api.Grant, string, error) {
 	f.addedGrant = params
 	if f.err != nil {
-		return nil, f.err
+		return nil, "", f.err
+	}
+	state := "applied"
+	if f.grantRevokeState != "" {
+		state = f.grantRevokeState
 	}
 	if f.createdGr != nil {
-		return f.createdGr, nil
+		return f.createdGr, state, nil
 	}
 	return &api.Grant{
 		ID: "grant1", PrincipalType: params.PrincipalType, PrincipalID: params.PrincipalID,
 		Effect: params.Effect, PermissionKey: params.PermissionKey, ResourceType: params.ResourceType,
-	}, nil
+	}, state, nil
 }
 
 func (f *fakeClient) RemoveGrant(grantID string) (string, error) {

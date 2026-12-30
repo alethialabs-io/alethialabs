@@ -22,7 +22,7 @@ import {
 	cliBillingResponse,
 	cliClassificationAssignmentsResponse,
 	cliClassificationDimensionsResponse,
-	cliGrantResponse,
+	cliGrantCreateResponse,
 	cliGrantsResponse,
 	cliInvitationResponse,
 	cliMembersResponse,
@@ -359,7 +359,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		tag: "Access",
 		summary: "Delete a custom role",
 		description:
-			"Grants on the role are deleted with it, and so is the access they gave. A built-in role is never deleted; naming one changes nothing. Works on every plan. When deny grants use the role, deleting it gives back what they excluded, so the caller must hold every permission the role holds without those deny grants, unless the caller is an owner (403, reason `restore_exceeds_privilege`). `state` is `propagating` while removing the grants' access everywhere is still being retried.",
+			"Grants on the role are deleted with it, and so is the access they gave. A built-in role is never deleted; naming one changes nothing. Works on every plan. When deny grants use the role, deleting it gives back what they excluded, so the caller must hold every permission the role holds without those deny grants, and none of them may apply to the caller, unless the caller is an owner signed in or on their CLI (403, reason `restore_exceeds_privilege`). `state` is `propagating` while removing the grants' access everywhere is still being retried.",
 		permission: { action: "manage_members", resource: "member" },
 		pathParameters: { id: "The custom role id." },
 		responses: [
@@ -388,7 +388,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		permission: { action: "manage_members", resource: "member" },
 		body: createGrantBody,
 		responses: [
-			ok(cliGrantResponse, "The created grant.", 201),
+			ok(cliGrantCreateResponse, "The created grant. `state` is `propagating` while a new deny is not yet enforced everywhere; it is retried automatically.", 201),
 			badRequest,
 			planRequired("Access management needs an Enterprise licence."),
 			{ status: 403, description: "The grant would exceed the caller's own permissions, or a deny reaches an owner and the caller is not one." },
@@ -404,7 +404,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		summary: "Revoke an access grant",
 		permission: { action: "manage_members", resource: "member" },
 		description:
-			"Works on every plan. A member's role grant (the organization-wide grant of the built-in role their membership holds) is not revoked here (409, reason `membership_grant`): change the role through the members routes. Revoking a deny grant gives back what it excluded, so the caller must hold it without that deny, unless the caller is an owner (403, `restore_exceeds_privilege`). Only an owner revokes a grant that reaches an owner (403, `owner_target`). `state` is `propagating` while removing the grant's access everywhere is still being retried.",
+			"Works on every plan. A member's role grant (the organization-wide grant of the built-in role their membership holds) is not revoked here (409, reason `membership_grant`): change the role through the members routes. Revoking a deny grant gives back what it excluded, so the caller must hold it without that deny and the deny must not apply to the caller, unless the caller is an owner signed in or on their CLI (403, `restore_exceeds_privilege`). Only an owner revokes a grant that reaches an owner (403, `owner_target`). `state` is `propagating` while removing the grant's access everywhere is still being retried.",
 		pathParameters: { id: "The grant id." },
 		responses: [
 			ok(cliAccessRemovalResponse, "Revoked, or there was nothing to revoke."),

@@ -2035,9 +2035,11 @@ func (c *Client) ListGrants() ([]Grant, error) {
 	return successResp.Grants, nil
 }
 
-// AddGrant assigns an access grant. Empty optional fields are omitted from the payload
-// so the server applies its defaults (effect=allow, resource_type=org).
-func (c *Client) AddGrant(params AddGrantParams) (*Grant, error) {
+// AddGrant assigns an access grant and answers the state the server reports: "applied", or
+// GrantRevokePropagating while a new deny's enforcement is still being retried. A server that
+// answers no state reads as "applied". Empty optional fields are omitted from the payload so the
+// server applies its defaults (effect=allow, resource_type=org).
+func (c *Client) AddGrant(params AddGrantParams) (*Grant, string, error) {
 	endpoint := fmt.Sprintf("%s/cli/grants", c.baseURL)
 	payload := map[string]interface{}{
 		"principal_type": params.PrincipalType,
@@ -2059,12 +2061,16 @@ func (c *Client) AddGrant(params AddGrantParams) (*Grant, error) {
 		payload["resource_id"] = params.ResourceID
 	}
 	var successResp struct {
-		Grant *Grant `json:"grant"`
+		Grant *Grant  `json:"grant"`
+		State string `json:"state"`
 	}
 	if err := c.doPost(endpoint, payload, &successResp); err != nil {
-		return nil, fmt.Errorf("failed to add grant: %w", err)
+		return nil, "", fmt.Errorf("failed to add grant: %w", err)
 	}
-	return successResp.Grant, nil
+	if successResp.State == "" {
+		return successResp.Grant, "applied", nil
+	}
+	return successResp.Grant, successResp.State, nil
 }
 
 // GrantRevokePropagating is the revoke state the server answers while removing a revoked grant's

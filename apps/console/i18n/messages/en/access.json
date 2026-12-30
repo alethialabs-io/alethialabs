@@ -961,6 +961,7 @@
 		"add": "Add grant",
 		"allowPlanReason": "Allow grants are available on the {plan} plan.",
 		"planNotice": "Allow grants are available on the {plan} plan. The grants below keep working. On your current plan you can revoke them and add deny grants.",
+		"denyPropagating": "The deny is added, but enforcing it everywhere has not finished yet. It is retried automatically.",
 		"revokePropagating": "The grant is revoked, but removing its access everywhere has not finished yet. It is retried automatically.",
 		"newTitle": "New grant",
 		"newDescription": "Bind a member or team to a role or permission on a scope. Inheritance is computed from the scope you pick.",

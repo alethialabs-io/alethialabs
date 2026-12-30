@@ -17,17 +17,18 @@ import {
 } from "@/lib/authz/registry";
 import { parseGrantResource } from "@/lib/authz/fga-tuples";
 import { GRANT_BINDING_MESSAGE, grantBindingViolation } from "@/lib/authz/grant-binding";
+import { applyDenyAccess, type GrantApplyState } from "@/lib/authz/grant-revoke";
 import { resourceIdOf } from "@/lib/authz/grant-scope";
 import { INACTIVE_PRINCIPAL_MESSAGE, lacksActiveMembership } from "@/lib/authz/grants";
 import { rolePermissionKeys } from "@/lib/authz/role-permissions";
-import { getTupleSync } from "@/lib/authz/tuple-sync";
+import { getTupleSync, type ScopedGrant } from "@/lib/authz/tuple-sync";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { grants, role } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import {
-	cliGrantResponse,
+	cliGrantCreateResponse,
 	cliGrantsResponse,
 } from "@/lib/validations/cli-contract";
 import { log } from "@/lib/observability/log";
@@ -257,17 +258,25 @@ async function handlePost(req: Request) {
 			roleName = r?.name ?? null;
 		}
 
-		void getTupleSync()
-			.syncScopedGrant({
-				orgId: actor.orgId,
-				principalType: input.principal_type,
-				principalId: input.principal_id,
-				effect: input.effect,
-				...scope,
-				roleId: input.role_id ?? null,
-				permissionKey: input.permission_key ?? null,
-			})
-			.catch((err: unknown) => log.error("[authz] grant tuple sync failed", { err }));
+		const scoped: ScopedGrant = {
+			orgId: actor.orgId,
+			principalType: input.principal_type,
+			principalId: input.principal_id,
+			effect: input.effect,
+			...scope,
+			roleId: input.role_id ?? null,
+			permissionKey: input.permission_key ?? null,
+		};
+		// A deny is awaited and answers `propagating` until it is enforced (lib/authz/grant-revoke.ts),
+		// the same as assignGrant; an allow that fails to sync fails closed and stays best-effort.
+		let state: GrantApplyState = "applied";
+		if (input.effect === "deny") {
+			state = await applyDenyAccess(actor.orgId, scoped);
+		} else {
+			void getTupleSync()
+				.syncScopedGrant(scoped)
+				.catch((err: unknown) => log.error("[authz] grant tuple sync failed", { err }));
+		}
 
 		emitAlertEventSafe(actor.orgId, "authz.grant.assign", {
 			title: `Grant assigned: ${input.effect} ${input.permission_key ?? "role"} on ${resourceType}`,
@@ -280,8 +289,8 @@ async function handlePost(req: Request) {
 		recordActivity(actor, "assign", { type: "grant", id: created.id });
 
 		return cliJson(
-			cliGrantResponse,
-			{ grant: toGrantWire(created, roleName) },
+			cliGrantCreateResponse,
+			{ grant: toGrantWire(created, roleName), state },
 			{ status: 201 },
 		);
 	} catch (err: unknown) {

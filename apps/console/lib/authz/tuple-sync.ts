@@ -36,6 +36,12 @@ export type ScopedGrant = GrantScope & {
 	/** A role bundle XOR a single permission key. */
 	roleId: string | null;
 	permissionKey: string | null;
+	/**
+	 * For a REMOVAL, the keys the grant's role held, when the caller read them before they could be
+	 * gone (a role delete cascades its `role_permission` rows). The writer deletes only tuples the
+	 * removed grant expanded to; left out, it reads the role's keys itself.
+	 */
+	permissionKeys?: readonly string[];
 };
 
 export interface TupleSync {
@@ -50,8 +56,11 @@ export interface TupleSync {
 	removeHierarchyEdge(edge: HierarchyEdge): Promise<void>;
 	syncTeamMember(teamId: string, userId: string): Promise<void>;
 	removeTeamMember(teamId: string, userId: string): Promise<void>;
-	/** Re-expand every grant referencing a role (after its permissions changed). */
-	resyncRole(roleId: string): Promise<void>;
+	/**
+	 * Re-expand every grant referencing a role (after its permissions changed). `removedKeys` are the
+	 * keys taken out of the role: only their tuples are deleted.
+	 */
+	resyncRole(roleId: string, removedKeys?: readonly string[]): Promise<void>;
 	/** Write the model + backfill all tuples from Postgres (idempotent). */
 	backfill(): Promise<void>;
 }

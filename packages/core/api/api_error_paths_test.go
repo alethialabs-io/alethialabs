@@ -159,7 +159,7 @@ func TestWrappers_SurfaceTheirOwnContextOnFailure(t *testing.T) {
 			return err
 		}},
 		{"AddGrant", "failed to add grant", func(c *Client) error {
-			_, err := c.AddGrant(AddGrantParams{PrincipalType: "user", PrincipalID: "u-1"})
+			_, _, err := c.AddGrant(AddGrantParams{PrincipalType: "user", PrincipalID: "u-1"})
 			return err
 		}},
 		{"RemoveGrant", "failed to remove grant", func(c *Client) error {
