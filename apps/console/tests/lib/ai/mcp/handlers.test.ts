@@ -513,6 +513,19 @@ describe("scan_repo", () => {
 		});
 	});
 
+	it("passes any other failure on unchanged", async () => {
+		const failure = new Error("A repository URL is required.");
+		const queueScan = vi.fn(async () => {
+			throw failure;
+		});
+		await expect(
+			createHandlers(deps({ queueScan })).scan_repo.call(
+				{ repo: "https://github.com/acme/api", idempotency_key: "scan-key-1" },
+				CTX,
+			),
+		).rejects.toBe(failure);
+	});
+
 	it("refuses a key too short to be one, before anything is queued", async () => {
 		const queueScan = vi.fn(async () => ({ jobId: "job-scan" }));
 		await expect(
