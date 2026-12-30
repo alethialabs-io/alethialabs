@@ -5,7 +5,7 @@
 import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatMonthlyRate } from "@repo/format";
 import { FormProvider } from "react-hook-form";
 
@@ -58,6 +58,7 @@ import {
 	defaultAccount,
 	pickAccount,
 } from "./deduce";
+import { type CreateSummary, createSummary } from "./create-summary";
 import { freeNameFor, type NameProblem, nameProblem, spellsInLatin } from "./name-line";
 import { RegionSelect } from "./region-select";
 import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
@@ -127,6 +128,23 @@ function projectsChangedKeys() {
 
 /** What the region hint says about where a region came from. */
 type CreateT = ReturnType<typeof useTranslations<"projects.create">>;
+
+/** The footer's sentence, with the project's name set in mono. */
+function summaryText(t: CreateT, summary: CreateSummary): ReactNode {
+	const mono = (chunks: ReactNode) => <span className="font-mono">{chunks}</span>;
+	switch (summary.key) {
+		case "blank":
+			return t.rich("summary.blank", { name: summary.name, mono });
+		case "noAccount":
+			return t.rich("summary.noAccount", { name: summary.name, mono });
+		case "onAccount":
+			return t.rich("summary.onAccount", { ...summary, mono });
+		case "scanning":
+			return t.rich("summary.scanning", { ...summary, mono });
+		case "withProposal":
+			return t.rich("summary.withProposal", { ...summary, mono });
+	}
+}
 
 /** A name rule's sentence, in the interface language (CP-31, CP-33). */
 function nameProblemText(t: CreateT, problem: NameProblem): string {
@@ -619,6 +637,18 @@ export function CreateProjectScreen({
 		(source === "import" ? importBlocker(t, repos, scans) : null) ??
 		(taken === null ? null : t("chooseAnotherName"));
 	const scansLine = source === "import" ? scansSentence(t, repos, scans) : null;
+	// What Create will make, said before it is pressed (CP-13, CP-38).
+	const summary = createSummary({
+		name: values.name.trim(),
+		needsCloud,
+		account: accounts.find((a) => a.identityId === values.identityId)?.name ?? null,
+		region: values.region,
+		scansRunning: source === "import" && repos.some((r) => scans.get(r.scanJobId)?.status === "SCANNING"),
+		proposedChanges:
+			source === "import" && proposal?.state === "ready"
+				? proposal.changeset.changes.filter((c) => c.op !== "DELETE").length
+				: null,
+	});
 
 	/**
 	 * The person picked an account. The cloud is the account's, so the region is re-deduced when the
@@ -882,9 +912,12 @@ export function CreateProjectScreen({
 								{blocker}
 							</p>
 						) : null}
-						<p className="text-ui-sm text-muted-foreground">
-							{t("draftNote")}
-						</p>
+						{blocker === null && summary !== null ? (
+							<p data-slot="create-summary" className="text-ui-sm text-foreground">
+								{summaryText(t, summary)}
+							</p>
+						) : null}
+						{blocker === null ? <p className="text-ui-sm text-muted-foreground">{t("draftNote")}</p> : null}
 					</div>
 					<WizardFooter
 						back={null}
