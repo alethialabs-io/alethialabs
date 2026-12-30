@@ -41,6 +41,8 @@ export interface PushEventDeps {
 	loopActor: (installedBy: string, orgId: string) => Promise<Actor | null>;
 	hasOutstandingRescan: (userId: string, source: RescanSource) => Promise<boolean>;
 	queueRescan: (actor: Actor, source: RescanSource, sha: string) => Promise<void>;
+	/** Records that the repository row was just pushed to, for the create page's "last pushed" order. */
+	stampPushed: (repoRowId: string, at: Date) => Promise<void>;
 }
 
 /** True when a push of `branch` at `sha` asks for a re-scan of `source`, before the plan and debounce checks. */
@@ -61,6 +63,13 @@ export async function handlePushEvent(ctx: WebhookContext, deps: PushEventDeps):
 	const parsed = pushEventSchema.safeParse(ctx.delivery.payload);
 	if (!parsed.success) return;
 	const { ref, after, deleted } = parsed.data;
+	// Any push, a tag or a branch deletion included, is a push: the picker's order says when the
+	// repository last moved. A failed stamp costs the order, never the re-scan.
+	try {
+		await deps.stampPushed(repository.id, new Date());
+	} catch (err) {
+		log.warn("[rescan] recording the push time failed", { err });
+	}
 	if (deleted || !ref.startsWith(BRANCH_REF) || !COMMIT_SHA.test(after) || /^0+$/.test(after)) return;
 	const branch = ref.slice(BRANCH_REF.length);
 	const orgId = ctx.installation.orgId;

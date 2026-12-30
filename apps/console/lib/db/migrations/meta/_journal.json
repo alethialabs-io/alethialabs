@@ -1604,6 +1604,13 @@
       "when": 1798580149996,
       "tag": "0228_fuzzy_stature",
       "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1798605657857,
+      "tag": "0229_milky_bloodstrike",
+      "breakpoints": true
     }
   ]
 }

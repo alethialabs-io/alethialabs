@@ -70,6 +70,7 @@ function res(
 		status,
 		json: async () => (typeof body === "string" ? JSON.parse(body) : body),
 		text: async () => text,
+		headers: new Headers(),
 	} as never;
 }
 
@@ -161,7 +162,7 @@ describe("fetchAllRepositories", () => {
 			provider: "gitlab",
 		});
 		expect(fetchMock.mock.calls[0][0]).toBe(
-			"https://gitlab.com/api/v4/projects?membership=true&per_page=100&order_by=updated_at",
+			"https://gitlab.com/api/v4/projects?membership=true&per_page=100&pagination=keyset&order_by=id&sort=desc",
 		);
 	});
 

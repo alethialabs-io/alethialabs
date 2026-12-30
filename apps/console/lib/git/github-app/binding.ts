@@ -125,6 +125,7 @@ export async function bindInstallation(input: {
 							full_name: r.fullName,
 							default_branch: r.defaultBranch,
 							private: r.private,
+							pushed_at: r.pushedAt ?? null,
 						})),
 					)
 					.onConflictDoUpdate({
@@ -133,6 +134,8 @@ export async function bindInstallation(input: {
 							full_name: sql`excluded.full_name`,
 							default_branch: sql`excluded.default_branch`,
 							private: sql`excluded.private`,
+							// A push stamped since the listing is kept: GREATEST ignores a null.
+							pushed_at: sql`greatest(${gitInstallationRepos.pushed_at}, excluded.pushed_at)`,
 							removed_at: null,
 							updated_at: new Date(),
 						},

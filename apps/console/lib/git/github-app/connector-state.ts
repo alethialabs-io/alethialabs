@@ -164,7 +164,8 @@ export interface InstallationRepoRow {
 }
 
 /**
- * The repositories the org's ACTIVE installations can see now (`removed_at` null), by name, at most
+ * The repositories the org's ACTIVE installations can see now (`removed_at` null), most recently
+ * pushed first (one never pushed to, or not yet stamped, after them), then by name, at most
  * {@link PICKER_REPO_CAP}. A suspended installation lends nothing: the App cannot read its
  * repositories. Same scoping as {@link readLiveInstallations}.
  */
@@ -186,7 +187,7 @@ export async function readActiveInstallationRepos(actor: { userId: string; orgId
 					isNull(gitInstallationRepos.removed_at),
 				),
 			)
-			.orderBy(asc(gitInstallationRepos.full_name))
+			.orderBy(sql`${gitInstallationRepos.pushed_at} desc nulls last`, asc(gitInstallationRepos.full_name))
 			.limit(PICKER_REPO_CAP),
 	);
 }
