@@ -838,7 +838,7 @@ func TestCreateProject_OlderConsoleIsRefused(t *testing.T) {
 		answer = tc.answer
 		tc.params.ProjectName, tc.params.Region = "shop", "eu-west-1"
 		project, err := client.CreateProject(tc.params)
-		if !errors.Is(err, tc.want) && !(err == nil && tc.want == nil) {
+		if !errors.Is(err, tc.want) {
 			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
 		}
 		if project == nil {
