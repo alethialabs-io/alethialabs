@@ -63,6 +63,8 @@ export interface FilterFixtures {
 	invoiceIds: string[];
 	serviceTokenIds: string[];
 	approvalIds: string[];
+	/** The clusters under management (the production one first), for `/[org]/~/clusters/[cluster]`. */
+	clusterIds: string[];
 }
 
 /**
@@ -119,6 +121,7 @@ export async function seedFilterFixtures(owner: Owner): Promise<FilterFixtures> 
 		invoiceIds: [],
 		serviceTokenIds: [],
 		approvalIds: [],
+		clusterIds: [],
 	};
 	try {
 		await seedRows(owner, stamp, written);
@@ -257,6 +260,12 @@ async function seedRows(owner: Owner, stamp: number, written: FilterFixtures): P
 			status: "PENDING",
 		})}`;
 	await sql`update project_environments set last_deployed_at = now() where id in ${sql([project.envId, staging.id])}`;
+	// The cluster record (`/[org]/~/clusters/[cluster]`) needs one of those ids. They go with the
+	// project, so `cleanFilterFixtures()` has nothing extra to delete.
+	const clusters = await sql<{ id: string }[]>`
+		select id from project_cluster where project_id = ${project.projectId}
+		order by (environment_id = ${project.envId}) desc`;
+	written.clusterIds.push(...clusters.map((c) => c.id));
 
 	// Teams (`/[org]/~/settings/teams`): the run's org already has teams, all in the 1–5 bucket, so
 	// the Size facet had nothing narrower than the list. An EMPTY team puts a row in "No members"

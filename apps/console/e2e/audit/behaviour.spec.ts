@@ -290,6 +290,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
 					supportCaseId: fixtures.supportCaseIds[0],
 					approvalId: fixtures.approvalIds[0],
 					accessChangeId: accessChange.id,
+					clusterId: fixtures.clusterIds[0],
 				},
 			};
 			saveState();

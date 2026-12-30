@@ -100,7 +100,12 @@ async function auditRoute(route: string, page: Page): Promise<void> {
 	let url: string;
 	try {
 		if (record === undefined) throw new Error("the route is not in the manifest");
-		url = materialize(record, { ...ctx, projectSlug: fixtures?.project.slug, jobId: fixtures?.jobIds[0] });
+		url = materialize(record, {
+			...ctx,
+			projectSlug: fixtures?.project.slug,
+			jobId: fixtures?.jobIds[0],
+			clusterId: fixtures?.clusterIds[0],
+		});
 	} catch (err) {
 		const reason = `the route could not be materialised: ${err instanceof Error ? err.message : String(err)}`;
 		for (const id of ["F8", "F9", "F10"] as const) report.notMeasured({ route, url: route, predicate: id, reason });

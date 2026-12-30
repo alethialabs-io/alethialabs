@@ -39,6 +39,8 @@ export interface AuditContext {
 	approvalId?: string;
 	/** A waiting access change request, for `/[org]/~/approvals/changes/[id]`. */
 	accessChangeId?: string;
+	/** A cluster under management, for `/[org]/~/clusters/[cluster]`. */
+	clusterId?: string;
 }
 
 /**
@@ -83,11 +85,19 @@ export async function resolveOwner(orgSlug: string): Promise<Owner> {
  * Writes the MINIMUM the parameterised routes need: one project (with its environment), one job,
  * one support case, one waiting approval (with the plan it approves) and one waiting access change.
  * Nothing else — every extra row is a page that can no longer answer T5.
+ *
+ * The project's cluster row is put under management by stamping its environment's
+ * `last_deployed_at` (`managedClusterPredicate`), so the cluster record has a cluster to show. The
+ * stamp feeds no background loop: the drift and probe schedulers and the reaper select environments
+ * by a successful deploy JOB, and none is written (the same reasoning as `seed-filters.ts`).
  */
 export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 	const project = await seedProject(ctx.owner, { name: `Audit ${Date.now()}` });
 	const job = await seedJob(ctx.owner, { projectId: project.projectId, envId: project.envId });
 	const sql = db();
+	await sql`update project_environments set last_deployed_at = now() where id = ${project.envId}`;
+	const [cluster] = await sql<{ id: string }[]>`
+		select id from project_cluster where environment_id = ${project.envId} limit 1`;
 	const [supportCase] = await sql<{ id: string }[]>`
 		insert into support_cases ${sql({
 			user_id: ctx.owner.userId,
@@ -115,6 +125,7 @@ export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 	ctx.supportCaseId = supportCase.id;
 	ctx.approvalId = approval.id;
 	ctx.accessChangeId = accessChange.id;
+	ctx.clusterId = cluster?.id;
 }
 
 /**
@@ -142,6 +153,7 @@ export function saveContext(ctx: AuditContext): void {
 				supportCaseId: ctx.supportCaseId,
 				approvalId: ctx.approvalId,
 				accessChangeId: ctx.accessChangeId,
+				clusterId: ctx.clusterId,
 			},
 			null,
 			2,
@@ -160,6 +172,7 @@ export function restoreContext(ctx: AuditContext): void {
 	if ("supportCaseId" in saved && typeof saved.supportCaseId === "string") ctx.supportCaseId = saved.supportCaseId;
 	if ("approvalId" in saved && typeof saved.approvalId === "string") ctx.approvalId = saved.approvalId;
 	if ("accessChangeId" in saved && typeof saved.accessChangeId === "string") ctx.accessChangeId = saved.accessChangeId;
+	if ("clusterId" in saved && typeof saved.clusterId === "string") ctx.clusterId = saved.clusterId;
 }
 
 /**
@@ -174,6 +187,7 @@ export function restoreContext(ctx: AuditContext): void {
 function valueFor(param: RouteParam, route: string, ctx: AuditContext): string | null {
 	if (param.name === "org") return ctx.orgSlug;
 	if (param.name === "project") return ctx.projectSlug ?? null;
+	if (param.name === "cluster") return ctx.clusterId ?? null;
 	if (param.catchAll && param.optional) return "";
 	if (param.name === "id") {
 		if (route.startsWith("/[org]/~/jobs/")) return ctx.jobId ?? null;
