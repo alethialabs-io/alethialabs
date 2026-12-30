@@ -106,6 +106,24 @@ func TestUpdateRole_SendsTheWholeRole(t *testing.T) {
 	}
 }
 
+// TestUpdateRole_ReturnsTheServersState asserts a state the server sends is returned as it is.
+func TestUpdateRole_ReturnsTheServersState(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]any{
+			"role":  map[string]any{"id": "r9", "name": "release", "is_builtin": false, "permission_keys": []string{}},
+			"state": GrantRevokePropagating,
+		})
+	}))
+	_, state, err := client.UpdateRole("r9", "release", "", nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if state != GrantRevokePropagating {
+		t.Errorf("state = %q, want %q", state, GrantRevokePropagating)
+	}
+}
+
 // TestUpdateRole_EmptyKeysAndNoDescription asserts an emptied role sends `[]` (the route requires
 // the key set; `null` would be a 400) and that an empty description is left out rather than sent.
 func TestUpdateRole_EmptyKeysAndNoDescription(t *testing.T) {
