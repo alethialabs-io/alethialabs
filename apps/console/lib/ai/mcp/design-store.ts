@@ -21,7 +21,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Actor } from "@/lib/authz/types";
 import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import { withActorScope } from "@/lib/db";
-import { auditLog, projects } from "@/lib/db/schema";
+import { auditLog, organization, projectEnvironments, projects } from "@/lib/db/schema";
 import { DESIGN_WRITE_ACTIONS, designWritesOfEnvironment } from "@/lib/projects/design-revision";
 import { normalizeProjectName } from "@/lib/utils/slugify";
 import { createRequestHash } from "@/lib/projects/request-hash";
@@ -100,6 +100,31 @@ export async function findProjectByName(actor: Actor, name: string): Promise<str
 			)
 			.limit(1);
 		return row?.id ?? null;
+	});
+}
+
+/**
+ * A project the actor's organization holds: its address, the organization's, and its environments'
+ * ids in the order they were made. An empty answer for a project it cannot see.
+ */
+export async function readCreatedProject(
+	actor: Actor,
+	projectId: string,
+): Promise<{ slug: string | null; orgSlug: string | null; environmentIds: string[] }> {
+	return withActorScope(actor, async (tx) => {
+		const [row] = await tx
+			.select({ slug: projects.slug, orgSlug: organization.slug })
+			.from(projects)
+			.innerJoin(organization, eq(organization.id, projects.org_id))
+			.where(and(eq(projects.id, projectId), eq(projects.org_id, actor.orgId)))
+			.limit(1);
+		if (!row) return { slug: null, orgSlug: null, environmentIds: [] };
+		const envs = await tx
+			.select({ id: projectEnvironments.id })
+			.from(projectEnvironments)
+			.where(eq(projectEnvironments.project_id, projectId))
+			.orderBy(projectEnvironments.created_at);
+		return { slug: row.slug, orgSlug: row.orgSlug, environmentIds: envs.map((e) => e.id) };
 	});
 }
 

@@ -4,11 +4,8 @@
 
 import { useTranslations } from "next-intl";
 import { coerceEnum } from "@/lib/coerce";
-import type {
-	EnvironmentLifecycle,
-	EnvironmentStage,
-	PlacementMode,
-} from "@/lib/db/schema";
+import type { PlacementMode } from "@/lib/db/schema";
+import { ENVIRONMENT_CATALOG, type EnvironmentTemplate } from "@/lib/projects/environment-catalog";
 import type { EnvironmentSpec } from "@/lib/queries/projects";
 import { cn } from "@repo/ui/utils";
 import {
@@ -20,59 +17,8 @@ import {
 } from "@repo/ui/select";
 import { Switch } from "@repo/ui/switch";
 
-/** A row in the onboarding environment catalog — the default fan-out the selector starts from. */
-interface EnvironmentTemplate {
-	/** Also the key of its label and one-line intent, `design.placement.environment.<name>`. */
-	name: "production" | "staging" | "dev" | "preview";
-	stage: EnvironmentStage;
-	placement_mode: PlacementMode;
-	namespace?: string;
-	lifecycle?: EnvironmentLifecycle;
-	/** Production is the default env — always on, can't be toggled off. */
-	required?: boolean;
-}
-
-/** The four environments the front door seeds by default (the #844 matrix). Order is display order. */
-const ENVIRONMENT_CATALOG: EnvironmentTemplate[] = [
-	{
-		name: "production",
-		stage: "production",
-		placement_mode: "dedicated",
-		required: true,
-	},
-	{
-		name: "staging",
-		stage: "staging",
-		placement_mode: "dedicated",
-	},
-	{
-		name: "dev",
-		stage: "development",
-		placement_mode: "namespace",
-		namespace: "dev",
-	},
-	{
-		name: "preview",
-		stage: "development",
-		placement_mode: "namespace",
-		namespace: "preview",
-		lifecycle: "ephemeral",
-	},
-];
-
 /** Placement options in cost/isolation order; their copy is `design.placement.mode.<mode>`. */
 const PLACEMENT_ORDER: PlacementMode[] = ["namespace", "vcluster", "dedicated"];
-
-/** The default environment matrix — the initial value the host form seeds the selector with. */
-export const DEFAULT_ENVIRONMENT_MATRIX: EnvironmentSpec[] =
-	ENVIRONMENT_CATALOG.map((t) => ({
-		name: t.name,
-		stage: t.stage,
-		placement_mode: t.placement_mode,
-		lifecycle: t.lifecycle,
-		namespace: t.placement_mode === "dedicated" ? null : (t.namespace ?? t.name),
-		is_default: t.required ?? false,
-	}));
 
 interface PlacementSelectorProps {
 	/** The enabled environments (a subset of the catalog); production is always present. */
