@@ -383,6 +383,10 @@ The predicates are defined in `docs/beta/README.md`; this section only evaluates
 
 </details>
 
+## Acceptance item A3 — five outside developers, unaided
+
+**A3: ? not measured** — 0 run(s) recorded, 0 passed, median minutes to first plan none; A3 needs 5 runs. Not one of B1–B9 and in no count above. Read from the A3 records in `docs/beta/evidence/a3/` (docs/beta/README.md, "Where records live").
+
 ## Where the programme actually is
 
 **29 of 29 proof cells are proven.** 0 failing · 0 contested (the ledger and the board disagree) · 0 stale (cause fixed, needs a re-run) · 0 blocked · 0 never run.
