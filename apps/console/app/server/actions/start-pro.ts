@@ -36,7 +36,11 @@ import {
 } from "@/lib/billing/provider/direct-card";
 import { PurchaseRefusedError, VatNumberRefusedError } from "@/lib/billing/purchase-refusal";
 import { planQuotas } from "@/lib/billing/plan";
+import { getPlanPrice, type LivePlanPrice } from "@/lib/billing/pricing";
 import { getOrgBilling, getOrgPlanStanding } from "@/lib/billing/queries";
+import { alertOperator } from "@/lib/billing/operator-alert";
+import { PriceChangedError, SALE_UNAVAILABLE, SaleRefusedError } from "@/lib/billing/sale-prices";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { getServiceDb } from "@/lib/db";
 import { member, organization, user } from "@/lib/db/schema";
 import { localizeForRequest } from "@/lib/i18n/request-sentences";
@@ -78,6 +82,11 @@ export interface StartProOrg {
 	 * pays VAT on top and must be shown what they pay (`consumerGrossPrice`); else it is shown "excl. VAT".
 	 */
 	consumerPrice: boolean;
+	/**
+	 * The quote of the sale `priceCents` was read from (`LivePlanPrice.priceQuote`), sent back with the
+	 * purchase so it charges exactly what was shown; null when the figure is the catalog's.
+	 */
+	priceQuote: string | null;
 	/** The payer facts already declared on it, for the address step; null when none are. */
 	payer: { capacity: PayerCapacity; country: string; state: string | null } | null;
 }
@@ -100,6 +109,8 @@ export interface StartProPrice {
 	currency: SupportedCurrency;
 	priceCents: number;
 	consumerPrice: boolean;
+	/** As {@link StartProOrg.priceQuote}. */
+	priceQuote: string | null;
 }
 
 /**
@@ -116,8 +127,9 @@ export async function readStartPro(): Promise<StartProView> {
 		.innerJoin(organization, eq(organization.id, member.organizationId))
 		.where(and(eq(member.userId, viewer.id), eq(member.status, "active")))
 		.orderBy(asc(member.createdAt));
+	const live = await getPlanPrice("pro");
 	const orgs = await Promise.all(
-		memberships.flatMap((row) => (row.slug ? [describeOrg({ id: row.id, slug: row.slug, name: row.name })] : [])),
+		memberships.flatMap((row) => (row.slug ? [describeOrg({ id: row.id, slug: row.slug, name: row.name }, live)] : [])),
 	);
 	const trialDays = await getProOffer().then(
 		(offer) => (offer.kind === "trial" ? (offer.trialDays ?? null) : null),
@@ -147,7 +159,7 @@ async function mayManageBilling(orgId: string): Promise<boolean> {
 }
 
 /** One membership as the modal lists it: why it is blocked, and the price it would pay. */
-async function describeOrg(row: { id: string; slug: string; name: string }): Promise<StartProOrg> {
+async function describeOrg(row: { id: string; slug: string; name: string }, live: LivePlanPrice): Promise<StartProOrg> {
 	const [standing, billing, mayBuy] = await Promise.all([
 		getOrgPlanStanding(row.id),
 		getOrgBilling(row.id),
@@ -168,21 +180,31 @@ async function describeOrg(row: { id: string; slug: string; name: string }): Pro
 		name: row.name,
 		blocked,
 		currency,
-		priceCents: planUnitAmountCents("pro", currency),
+		priceCents: proPriceCents(live, currency),
 		consumerPrice: isEuConsumer(payer),
+		priceQuote: live.priceQuote,
 		payer,
 	};
 }
 
 /** Pro's price for an organization as its billing row now stands: the charge's currency and VAT basis. */
 async function priceFor(orgId: string): Promise<StartProPrice> {
-	const billing = await getOrgBilling(orgId);
+	const [billing, live] = await Promise.all([getOrgBilling(orgId), getPlanPrice("pro")]);
 	const currency = await displaySaleCurrency(billing, billing?.billingCountry);
 	return {
 		currency,
-		priceCents: planUnitAmountCents("pro", currency),
+		priceCents: proPriceCents(live, currency),
 		consumerPrice: isEuConsumer(declaredPayer(billing)),
+		priceQuote: live.priceQuote,
 	};
+}
+
+/**
+ * Pro's price in `currency` as the sale on now states it (Stripe, read by `getPlanPrice`), else the
+ * catalog's figure: the amount the quote sent back with the purchase charges.
+ */
+function proPriceCents(live: LivePlanPrice, currency: SupportedCurrency): number {
+	return live.amounts[currency]?.minor ?? planUnitAmountCents("pro", currency);
 }
 
 /** Whether declared payer facts are an EU consumer's: the one buyer shown a price with VAT. */
@@ -223,6 +245,16 @@ const startProInput = z.object({
 	immediateStart: immediateStartConsentSchema.optional(),
 	/** The currency the pricing page showed (`?currency=`), checked against Stripe by the checkout. */
 	shownCurrency: z.string().max(8).optional(),
+	/**
+	 * The quote of the price the modal showed ({@link StartProPrice.priceQuote}); required, and a quote
+	 * that is not the sale's now is refused (`price-changed`). `/start`, which shows no price and sends
+	 * the browser to Stripe's page, passes `SERVER_STARTED_SALE`, which no browser can send.
+	 */
+	priceQuote: z.union([
+		z.string().max(200),
+		z.null(),
+		z.custom<typeof SERVER_STARTED_SALE>((value) => value === SERVER_STARTED_SALE),
+	]),
 });
 
 /** What {@link startProFor} hands back: where to go next, or what to show in place. */
@@ -238,7 +270,11 @@ export type StartProOutcome =
 	/** Checkout needs the billing address (or a consumer's immediate-start consent) first. */
 	| { kind: "needs-address"; message: string }
 	/** The purchase gate refused, for a reason the person can read; the plan is unchanged. */
-	| { kind: "refused"; reason: PaidConversionRefusal; message: string };
+	| { kind: "refused"; reason: PaidConversionRefusal; message: string }
+	/** The price changed since the modal showed it: nothing was bought; `price` is the one on sale now. */
+	| { kind: "price-changed"; message: string; price: StartProPrice }
+	/** Pro cannot be sold right now (the operator has been told): nothing was bought. */
+	| { kind: "unavailable"; message: string };
 
 /** The gate refusals a declaration answers: the modal sends these back to the payer step. */
 const PAYER_REASONS: ReadonlySet<PaidConversionRefusal> = new Set([
@@ -282,7 +318,12 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 	}
 	try {
 		if (input.via === "trial") {
-			await startProTrial({ orgId: input.orgId });
+			const refused = await startProTrial({ orgId: input.orgId, priceQuote: input.priceQuote });
+			if (refused) {
+				// Already in the request's language (billing.ts `saleRefusal`).
+				if ("priceChanged" in refused) return priceChanged(input.orgId, refused.error);
+				return { kind: "unavailable", message: refused.error };
+			}
 			const [row] = await getServiceDb()
 				.select({ slug: organization.slug })
 				.from(organization)
@@ -294,11 +335,17 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 		const { url } = await createCheckoutSession("pro", {
 			billingAddress: input.billingAddress,
 			immediateStart: input.immediateStart,
+			priceQuote: input.priceQuote,
 			...(shown ? { shownCurrency: shown } : {}),
 		});
 		return { kind: "checkout", url };
 	} catch (err) {
 		// In-process, so the classes survive: no action boundary sits between here and the gate.
+		if (err instanceof SaleRefusedError) {
+			const message = await localizeForRequest(err.message);
+			if (err instanceof PriceChangedError) return priceChanged(input.orgId, message);
+			return { kind: "unavailable", message };
+		}
 		if (err instanceof PaidConversionNotAllowedError) {
 			if (err.reason === "terms_not_accepted") return { kind: "terms" };
 			const message = await localizeForRequest(err.message);
@@ -320,6 +367,25 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 		log.warn("start_pro.failed", { orgId: input.orgId, via: input.via, error: String(err) });
 		throw err;
 	}
+}
+
+/**
+ * The answer to a purchase refused on its price: the price on sale now, for the person to review and
+ * buy at. When that price carries no quote either (Stripe unread, or a figure only the catalog states),
+ * no purchase from the modal can succeed, so it is `unavailable` and the operator is told, rather than
+ * the same figure offered again as a new one.
+ */
+async function priceChanged(orgId: string, message: string): Promise<StartProOutcome> {
+	const price = await priceFor(orgId);
+	if (price.priceQuote !== null) return { kind: "price-changed", message, price };
+	await alertOperator({
+		title: "Pro cannot be priced for sale",
+		subject: { type: "price", id: "pro" },
+		summary:
+			"The Start Pro modal has no Stripe-stated price to show for Pro (the price lookup failed, or the Price lacks a currency option), so purchases from it are refused. Re-run stripe:setup or check the Stripe Price.",
+		once: `start-pro-unpriced:${new Date().toISOString().slice(0, 10)}`,
+	});
+	return { kind: "unavailable", message: await localizeForRequest(SALE_UNAVAILABLE) };
 }
 
 /** What {@link declareStartProPayer} hands back: declared, or why not, where the modal shows it. */

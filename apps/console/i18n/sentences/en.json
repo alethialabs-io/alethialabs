@@ -97,6 +97,8 @@
 	"noPermission": "You don't have permission to do that.",
 	"supportCaseNotFound": "This case doesn't exist, or you don't have access to it.",
 	"supportCaseChanged": "This case changed while you were looking at it. Refresh and try again.",
+	"priceChanged": "The price changed since this page loaded. Nothing was charged. Review the new price, then try again.",
+	"saleUnavailable": "This plan can't be bought right now. Nothing was charged. We've been told and are fixing it. Try again later.",
 	"createOrgBeforeSubscribing": "Create an organization before subscribing to a plan.",
 	"releaseEmailsNotOffered": "Release emails are not offered on this instance.",
 	"exceptionNotFound": "Exception not found.",

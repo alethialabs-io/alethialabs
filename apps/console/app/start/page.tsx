@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { getActiveOrgSlug } from "@/app/server/actions/resolve";
 import { readStartPro, startProFor } from "@/app/server/actions/start-pro";
 import { getOwner } from "@/lib/auth/owner";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { isStripeConfigured } from "@/lib/billing/config";
 import { salesProvider } from "@/lib/billing/provider/select";
 import { startTrialPath } from "@/lib/billing/shown-currency";
@@ -68,7 +69,13 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 		madeByThePerson(await headers());
 	if (!direct) redirect(modal);
 
-	const result = await startProFor({ orgId: target.id, via: "checkout", ...(shown ? { shownCurrency: shown } : {}) });
+	// Server-started: this page shows no price, and Stripe's page shows the Prices it charges.
+	const result = await startProFor({
+		orgId: target.id,
+		via: "checkout",
+		priceQuote: SERVER_STARTED_SALE,
+		...(shown ? { shownCurrency: shown } : {}),
+	});
 	if (result.ok && result.data.kind === "checkout") redirect(result.data.url);
 	if (result.ok && result.data.kind === "terms") {
 		redirect(`/accept-terms?next=${encodeURIComponent(selfPath)}`);

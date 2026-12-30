@@ -134,7 +134,7 @@ import { track } from "@/lib/analytics/track";
 import { ORG_SLUG_MAX } from "@/lib/billing/billing-field-caps";
 import { checkoutErrorMessage } from "@/lib/billing/intent-error";
 import { openPaddleCheckout } from "@/lib/billing/paddle-js";
-import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
+import { reloadLivePlanPrices, useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
 import { sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
 import { orpc } from "@/lib/rpc/client";
 import { orgHost } from "@/lib/org-url";
@@ -308,6 +308,19 @@ function subscribeClaims(listener: () => void): () => void {
 /** Which sheet answers the URL now: the claimant, else the first mounted. */
 function answeringSheet(): string | null {
 	return sheets.claimedBy ?? sheets.mounted[0] ?? null;
+}
+
+/**
+ * The server refused the trial before it started: the price changed since the sheet loaded it
+ * (`priceChanged`), or the sale cannot be made now. `message` is the server's sentence.
+ */
+class TrialRefused extends Error {
+	readonly priceChanged: boolean;
+	constructor(message: string, priceChanged: boolean) {
+		super(message);
+		this.name = "TrialRefused";
+		this.priceChanged = priceChanged;
+	}
 }
 
 /**
@@ -851,6 +864,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				customerId: customerId ?? undefined,
 				payer: newOrgPayer(next),
 				...newOrgPurchaseDetails(next),
+				// What the buyer was shown: the server charges exactly this, or refuses (`priceChanged`).
+				priceQuote: proPrice.priceQuote,
 			});
 			if (intent.kind === "resume") {
 				setDeclared(null);
@@ -858,6 +873,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				return;
 			}
 			if (intent.kind === "refused") {
+				// The price changed since the sheet loaded it: show the new one for review, charge nothing.
+				if (intent.priceChanged) reloadLivePlanPrices();
 				dispatch({ type: "refusal-set", message: intent.message });
 				return;
 			}
@@ -954,7 +971,10 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				// The org just created, NOT the ambient one — this sheet is open on a page inside the
 				// CURRENT org, so ambient would burn the account's one trial on the wrong org and then
 				// delete the new org in the catch below.
-				await startProTrial({ orgId: org.id });
+				const trial = await startProTrial({ orgId: org.id, priceQuote: proPrice.priceQuote });
+				// Refused before anything started (the price changed since the sheet loaded it, or the sale cannot
+				// be made now): the org goes, as on any failed trial (below), and the sheet says why.
+				if (trial) throw new TrialRefused(trial.error, "priceChanged" in trial);
 				track("trial_started", { plan: "pro", context: "create_org" });
 			} catch (trialErr) {
 				// Roll back the just-created org — a failed trial must not orphan it.
@@ -967,8 +987,13 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			await fetchWorkspace();
 			dispatch({ type: "trial-started" });
 			notify.done(t("trialStarted"), { subject: "org-setup:trial" });
-		} catch {
-			sayProblem(t("trialFailed"));
+		} catch (err) {
+			if (err instanceof TrialRefused) {
+				if (err.priceChanged) reloadLivePlanPrices();
+				sayProblem(err.message);
+			} else {
+				sayProblem(t("trialFailed"));
+			}
 		} finally {
 			dispatch({ type: "busy-set", busy: false });
 		}

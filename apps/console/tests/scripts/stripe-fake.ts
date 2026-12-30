@@ -4,7 +4,7 @@
 // An in-memory Stripe account implementing the narrow `StripeClient` surface of
 // scripts/stripe-setup.ts, for tests/scripts/stripe-setup.test.ts and stripe-check.test.ts. It keeps
 // the rules the tool relies on: a lookup key belongs to one price, and moving it needs
-// `transfer_lookup_key`; a webhook secret is returned only by create; Stripe Tax turns `active` once a
+// `transfer_lookup_key` (on create and on update); a subscription bills on the prices of its items; a webhook secret is returned only by create; Stripe Tax turns `active` once a
 // head office is set; a tax registration cannot be edited; the account's default invoice tax IDs are a
 // dashboard setting the API does not write (`setInvoiceDefaultTaxIds` stands in for the person).
 
@@ -18,6 +18,7 @@ import {
 	type PriceView,
 	type ProductView,
 	type StripeClient,
+	type SubscriptionView,
 	type TaxIdView,
 	type TaxRegistrationView,
 	type TaxSettingsView,
@@ -28,6 +29,11 @@ import {
 /** A price as the fake stores it: the view plus its lookup key. */
 export interface FakePrice extends PriceView {
 	lookup_key: string | null;
+}
+
+/** A subscription as the fake stores it: its status and the prices its items bill on. */
+export interface FakeSubscription extends SubscriptionView {
+	prices: string[];
 }
 
 /** The fake account's contents and the write calls made against it. */
@@ -42,6 +48,9 @@ export interface FakeAccount {
 	portals: PortalView[];
 	webhooks: (WebhookView & { secret: string })[];
 	pmcs: PaymentMethodConfigView[];
+	subscriptions: FakeSubscription[];
+	/** Whether this is a live-mode account: every price it creates carries it, as Stripe's do. */
+	livemode: boolean;
 	/** Every write, as "<resource>.<method> <id?>". */
 	writes: string[];
 }
@@ -113,6 +122,7 @@ export function emptyAccount(): FakeAccount {
 		},
 		products: [],
 		prices: [],
+		livemode: false,
 		meters: [],
 		tax: {
 			status: "pending",
@@ -125,6 +135,7 @@ export function emptyAccount(): FakeAccount {
 		portals: [permissivePortal()],
 		webhooks: [],
 		pmcs: [{ ...defaultPaymentMethods("pmc_other"), is_default: false }, defaultPaymentMethods()],
+		subscriptions: [],
 		writes: [],
 	};
 }
@@ -203,7 +214,13 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 					);
 				}
 				const keys = p.lookup_keys ?? [];
-				return page(acct.prices.filter((x) => x.lookup_key !== null && keys.includes(x.lookup_key)), p.limit, undefined);
+				return page(
+					acct.prices.filter(
+						(x) => x.lookup_key !== null && keys.includes(x.lookup_key) && (p.active === undefined || x.active === p.active),
+					),
+					p.limit,
+					undefined,
+				);
 			},
 			create: (p) => {
 				const holder = acct.prices.find((x) => p.lookup_key && x.lookup_key === p.lookup_key);
@@ -235,6 +252,7 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 					metadata: meta(p.metadata),
 					nickname: p.nickname ?? null,
 					lookup_key: p.lookup_key ?? null,
+					livemode: acct.livemode,
 				};
 				acct.prices.push(price);
 				acct.writes.push(`prices.create ${price.id}`);
@@ -243,12 +261,34 @@ export function fakeClient(acct: FakeAccount): StripeClient {
 			update: (pid, p) => {
 				const price = acct.prices.find((x) => x.id === pid);
 				if (!price) return Promise.reject(new Error(`no price ${pid}`));
+				if (p.lookup_key !== undefined) {
+					const holder = acct.prices.find((x) => x.id !== pid && x.lookup_key === p.lookup_key);
+					if (holder && !p.transfer_lookup_key) {
+						return Promise.reject(new Error(`lookup_key ${p.lookup_key} is already used by ${holder.id}`));
+					}
+					if (holder) holder.lookup_key = null;
+					price.lookup_key = p.lookup_key;
+				}
 				if (p.active !== undefined) price.active = p.active;
 				// Stripe merges metadata keys into what the price already carries.
 				if (p.metadata) price.metadata = { ...price.metadata, ...meta(p.metadata) };
 				acct.writes.push(`prices.update ${pid}`);
 				return Promise.resolve(price);
 			},
+		},
+		subscriptions: {
+			// As Stripe documents it (docs.stripe.com/api/subscriptions/list): an omitted `status` lists every
+			// subscription but the canceled ones; `price` keeps those with an item on that price.
+			list: (p) =>
+				page(
+					acct.subscriptions.filter(
+						(x) =>
+							(p.price === undefined || x.prices.includes(p.price)) &&
+							(p.status === undefined ? x.status !== "canceled" : p.status === "all" || x.status === p.status),
+					),
+					p.limit,
+					p.starting_after,
+				),
 		},
 		billing: {
 			meters: {
