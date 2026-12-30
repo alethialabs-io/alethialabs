@@ -12,7 +12,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FetchRepositoriesResult, Repository } from "@/app/server/actions/git/types";
 
 const fetchRepositoriesByProvider = vi.hoisted(() => vi.fn<(provider: string) => Promise<FetchRepositoriesResult>>());
-vi.mock("@/app/server/actions/git/repositories", () => ({ fetchRepositoriesByProvider }));
+// The read router, answered by the stand-in: the key is the provider, as the real read's is.
+vi.mock("@/lib/rpc/client", () => ({
+	orpc: {
+		projects: {
+			repositories: {
+				queryOptions: ({ input }: { input: { provider: string } }) => ({
+					queryKey: ["projects", "repositories", input.provider],
+					queryFn: () => fetchRepositoriesByProvider(input.provider),
+				}),
+			},
+		},
+	},
+}));
 vi.mock("@/components/connectors/connectors-query", () => ({ githubAppInstallHref: (to: string) => `/install?to=${to}` }));
 
 const { RepoPicker, matchRepositories, pickerProviders } = await import("@/components/create-project/repo-picker");

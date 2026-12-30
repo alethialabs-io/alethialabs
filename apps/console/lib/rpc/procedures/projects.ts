@@ -10,6 +10,7 @@ import {
 	type CloudIdentityOption,
 	getVerifiedCloudIdentities,
 } from "@/app/server/actions/aws/identities";
+import { fetchRepositoriesByProvider } from "@/app/server/actions/git/repositories";
 import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { auth } from "@/lib/auth";
 import { getOwner } from "@/lib/auth/owner";
@@ -280,6 +281,7 @@ export async function readDuplicateTargets(projectId: string): Promise<Duplicate
 const byScanJob = z.object({ jobId: z.string().uuid() });
 const byProject = z.object({ projectId: z.string().uuid() });
 const byName = z.object({ name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH) });
+const byGitProvider = z.object({ provider: z.enum(["github", "gitlab", "bitbucket"]) });
 
 /**
  * The projects domain's read procedures (ADR 0005 D1). Pre-created and wired into the root router
@@ -292,6 +294,12 @@ export const projectsRouter = {
 	scanStatus: query.input(byScanJob).handler(({ input }) => readScanStatus(input.jobId)),
 	scanProposal: query.input(byScanJob).handler(({ input }) => readScanProposal(input.jobId)),
 	nameAvailability: query.input(byName).handler(({ input }) => readNameAvailability(input.name)),
+	/**
+	 * The repositories the create page lists inline (CP-24): GitHub's from the org's app
+	 * installations, GitLab's and Bitbucket's through the caller's own link. A GET read, so the list
+	 * never queues behind the page's writes as a server action would.
+	 */
+	repositories: query.input(byGitProvider).handler(({ input }) => fetchRepositoriesByProvider(input.provider)),
 	duplicateTargets: query
 		.input(byProject)
 		.handler(({ input }) => readDuplicateTargets(input.projectId)),

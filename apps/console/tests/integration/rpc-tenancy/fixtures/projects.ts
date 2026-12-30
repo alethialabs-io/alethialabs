@@ -41,6 +41,15 @@ export const feature: TenancyFeature = {
 			input: (s, org) => ({ name: projectNameOf(s, org) }),
 			reveals: (out) => field(out, "available") === false,
 		},
+		// The repositories of the org's GitHub app installations, or of the caller's own GitLab or
+		// Bitbucket link. The fixture seeds no installation, so both addresses answer the app's state
+		// with no repositories: the claim is only that the read answers at both, with no rows to mix.
+		"projects.repositories": {
+			kind: "gated",
+			reason: "the org's GitHub app installations, of which the fixture seeds none, so neither address lists a repository",
+			input: { provider: "github" },
+			enterprise: { x: "ok", y: "ok" },
+		},
 		"projects.duplicateTargets": {
 			kind: "by-id",
 			input: (s, org) => ({ projectId: projectOf(s, org) }),

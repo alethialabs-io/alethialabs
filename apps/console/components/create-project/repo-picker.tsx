@@ -10,10 +10,10 @@ import { type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
-import { fetchRepositoriesByProvider } from "@/app/server/actions/git/repositories";
-import type { FetchRepositoriesResult, Repository } from "@/app/server/actions/git/types";
+import type { Repository } from "@/app/server/actions/git/types";
 import { githubAppInstallHref } from "@/components/connectors/connectors-query";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
+import { orpc } from "@/lib/rpc/client";
 import type { ScanAllowance } from "@/lib/scanner/scan-limits";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
@@ -92,9 +92,7 @@ export function RepoPicker({
 	const [manual, setManual] = useState(false);
 
 	const listing = useQuery({
-		queryKey: ["create-project", "repositories", provider],
-		queryFn: (): Promise<FetchRepositoriesResult> =>
-			provider === null ? Promise.resolve({ repositories: [] }) : fetchRepositoriesByProvider(provider),
+		...orpc.projects.repositories.queryOptions({ input: { provider: provider ?? "github" } }),
 		enabled: provider !== null,
 		staleTime: 60_000,
 	});
