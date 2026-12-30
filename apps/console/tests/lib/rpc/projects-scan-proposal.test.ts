@@ -158,6 +158,46 @@ describe("the scan reads address a SCAN the reader may see", () => {
 		expect(where.params).toEqual(["00000000-0000-4000-8000-000000000005", "ANALYZE_REPO"]);
 	});
 
+	it("readScanStatus says when a running scan started and why a failed one stopped", async () => {
+		db.row = {
+			status: "FAILED",
+			scanned: false,
+			repoUrl: "https://github.com/acme/shop",
+			ref: null,
+			startedAt: "2026-12-30T10:00:00Z",
+			seconds: null,
+			reason: "could not clone the repository (403)",
+			found: 0,
+			services: null,
+		};
+		expect(await readScanStatus("00000000-0000-4000-8000-000000000005")).toEqual({
+			status: "PENDING",
+			jobStatus: "FAILED",
+			repoUrl: "https://github.com/acme/shop",
+			ref: null,
+			startedAt: "2026-12-30T10:00:00Z",
+			reason: "could not clone the repository (403)",
+		});
+	});
+
+	it("readScanStatus says what a finished scan found, naming a monorepo's services and only a monorepo's", async () => {
+		const scanned = { status: "SUCCESS", scanned: true, repoUrl: null, ref: null, startedAt: null, reason: null };
+		db.row = { ...scanned, seconds: 38, found: 4, services: ["services/api", "services/web", ""] };
+		expect(await readScanStatus("00000000-0000-4000-8000-000000000005")).toEqual({
+			status: "SCANNED",
+			seconds: 38,
+			found: 4,
+			services: ["services/api", "services/web"],
+		});
+		db.row = { ...scanned, seconds: null, found: 1, services: ["."] };
+		expect(await readScanStatus("00000000-0000-4000-8000-000000000005")).toEqual({
+			status: "SCANNED",
+			seconds: null,
+			found: 1,
+			services: [],
+		});
+	});
+
 	it("readScanProposal loads the job through the jobs visibility rule", async () => {
 		await readScanProposal("00000000-0000-4000-8000-000000000005");
 		const [load] = proposals.value.loads;
