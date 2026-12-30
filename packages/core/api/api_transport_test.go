@@ -64,7 +64,7 @@ func TestVerbs_NonJSONErrorBodyKeepsStatusCode(t *testing.T) {
 		},
 		{
 			name: "DELETE", method: "DELETE",
-			call: func(c *Client) error { return c.DeleteRole("r1") },
+			call: func(c *Client) error { _, err := c.DeleteRole("r1"); return err },
 		},
 	}
 
@@ -97,7 +97,7 @@ func TestVerbs_JSONErrorBodySurfacesServerMessage(t *testing.T) {
 		{name: "GET", call: func(c *Client) error { _, err := c.GetRunners(); return err }},
 		{name: "POST", call: func(c *Client) error { _, err := c.CreateBootstrapJob(); return err }},
 		{name: "PUT", call: func(c *Client) error { _, err := c.SetFleetPool("aws", FleetPoolUpdate{}); return err }},
-		{name: "DELETE", call: func(c *Client) error { return c.DeleteRole("r1") }},
+		{name: "DELETE", call: func(c *Client) error { _, err := c.DeleteRole("r1"); return err }},
 	}
 
 	for _, tt := range tests {
@@ -126,7 +126,7 @@ func TestVerbs_TransportFailure(t *testing.T) {
 		{name: "GET", call: func(c *Client) error { _, err := c.GetRunners(); return err }},
 		{name: "POST", call: func(c *Client) error { _, err := c.CreateBootstrapJob(); return err }},
 		{name: "PUT", call: func(c *Client) error { _, err := c.SetFleetPool("aws", FleetPoolUpdate{}); return err }},
-		{name: "DELETE", call: func(c *Client) error { return c.DeleteRole("r1") }},
+		{name: "DELETE", call: func(c *Client) error { _, err := c.DeleteRole("r1"); return err }},
 		{name: "repositories", call: func(c *Client) error { _, err := c.GetRepositories("github"); return err }},
 		{name: "bootstrap status", call: func(c *Client) error { return c.UpdateBootstrapJobStatus("bj-1", "FAILED", "boom") }},
 		{name: "unregister cluster", call: func(c *Client) error { return c.UnregisterCluster("cl-1", "") }},

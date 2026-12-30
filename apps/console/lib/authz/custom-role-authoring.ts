@@ -170,18 +170,23 @@ export async function rewriteCustomRole(
 	const stored = await readCustomRole(actor.orgId, roleId);
 	if (!stored) throw new ActionRefusal("not-found", ROLE_NOT_FOUND);
 	const keys = sanitize(fields.permissionKeys);
+	const denies = await denyGrantsUsingRole(actor.orgId, roleId);
 	const write: AccessWrite = {
 		kind: "role.update",
 		stored,
 		next: { name: fields.name, description: fields.description, permissionKeys: keys },
-		deniedBy: (await denyGrantsUsingRole(actor.orgId, roleId)).length,
+		deniedBy: denies.length,
 	};
 	const direction = accessWriteDirection(write);
 	// What the role's deny grants stop excluding. A widening rewrite can give keys back too (a key
 	// swapped for another), so this is read from the key sets, not only for the `restore` direction.
 	const removed = stored.permissionKeys.filter((key) => !keys.includes(key));
 	if (write.deniedBy > 0) {
-		const refused = await restoreRefusal(actor, removed);
+		const refused = await restoreRefusal(
+			actor,
+			removed,
+			denies.map((d) => d.id),
+		);
 		if (refused !== null) throw accessGuardRefusal(refused);
 	}
 	let updated: StoredCustomRole;
@@ -235,7 +240,8 @@ export async function rewriteCustomRole(
  * only this org's roles that are not built in are deleted, the grants assigning the role cascade (FK)
  * and their tuples are removed, and a null name answers that there was no such role. When deny grants
  * use the role, deleting it gives back what they excluded, so the caller must hold every key the role
- * holds (a `conflict`, `restore_exceeds_privilege`). `state` is `propagating` while a tuple removal is
+ * holds, measured without those deny grants (a `conflict`, `restore_exceeds_privilege`); an owner
+ * acting for themselves always may. `state` is `propagating` while a tuple removal is
  * still being retried.
  */
 export async function removeCustomRole(
@@ -244,13 +250,14 @@ export async function removeCustomRole(
 ): Promise<{ name: string | null; state: RevokeState }> {
 	const stored = await readCustomRole(actor.orgId, roleId);
 	if (stored) {
-		const write: AccessWrite = {
-			kind: "role.delete",
-			stored,
-			deniedBy: (await denyGrantsUsingRole(actor.orgId, roleId)).length,
-		};
+		const denies = await denyGrantsUsingRole(actor.orgId, roleId);
+		const write: AccessWrite = { kind: "role.delete", stored, deniedBy: denies.length };
 		assertAccessWriteEntitled(actor, write, CUSTOM_ROLES_UPSELL);
-		const refused = await restoreRefusal(actor, accessWriteRestoredKeys(write));
+		const refused = await restoreRefusal(
+			actor,
+			accessWriteRestoredKeys(write),
+			denies.map((d) => d.id),
+		);
 		if (refused !== null) throw accessGuardRefusal(refused);
 	}
 	const gone = await deleteCustomRole(actor.orgId, roleId);

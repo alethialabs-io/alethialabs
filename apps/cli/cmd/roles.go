@@ -437,10 +437,16 @@ func runRolesDeleteCmd(cmd *cobra.Command, args []string) error {
 	return runRolesDelete(client, p, ref)
 }
 
-// runRolesDelete deletes a custom role and confirms it.
+// runRolesDelete deletes a custom role and confirms it, saying so when removing the access of the
+// grants that assigned it has not finished yet.
 func runRolesDelete(c apiClient, p *Printer, ref orgRef) error {
-	if err := c.DeleteRole(ref.ID); err != nil {
+	state, err := c.DeleteRole(ref.ID)
+	if err != nil {
 		return notFoundHint(err, deletableRolePickSpec.ListCmd)
+	}
+	if state == api.GrantRevokePropagating {
+		return printChange(p, removalResult(govKindRole, ref),
+			"Deleted role "+orgRefLabel(ref)+". Removing the access its grants gave has not finished yet; it is retried automatically.")
 	}
 	return printChange(p, removalResult(govKindRole, ref), "Deleted role "+orgRefLabel(ref))
 }

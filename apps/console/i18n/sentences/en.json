@@ -156,6 +156,7 @@
 	"botCredentialGone": "That bot credential no longer exists.",
 	"accessNeedsEnterprise": "Access management requires an Enterprise license.",
 	"accessMembershipGrant": "This is a member's role grant. Change or remove their role on the Members page.",
+	"accessMembershipRoleGrant": "A built-in role across the whole organization is a member's role. Change it on the Members page.",
 	"accessDenyExceedsPrivilege": "You can deny only permissions you hold yourself.",
 	"accessRestoreExceedsPrivilege": "This gives back permissions you do not hold yourself, so you cannot make this change.",
 	"accessOwnerTarget": "Only an owner can deny or revoke access for an owner.",

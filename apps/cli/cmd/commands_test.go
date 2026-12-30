@@ -737,6 +737,17 @@ func TestRunGrantsRemove_Propagating(t *testing.T) {
 	}
 }
 
+func TestRunRolesDelete_Propagating(t *testing.T) {
+	var buf bytes.Buffer
+	f := &fakeClient{grantRevokeState: api.GrantRevokePropagating}
+	if err := runRolesDelete(f, testPrinter(&buf, "table"), orgRef{ID: "r9"}); err != nil {
+		t.Fatalf("runRolesDelete: %v", err)
+	}
+	if !strings.Contains(buf.String(), "has not finished yet") {
+		t.Errorf("expected the propagating sentence: %s", buf.String())
+	}
+}
+
 // --- sso ---
 
 func sampleSso() []api.SsoProvider {

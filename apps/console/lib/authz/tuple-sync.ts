@@ -8,8 +8,9 @@
 // getTupleSync() and never import ee/. Postgres is authoritative. Most writes are
 // best-effort at the call sites; a grant REVOKE awaits its removal and answers `propagating`
 // (retrying in-process) when it fails, because a tuple left behind is access left behind
-// (lib/authz/grant-revoke.ts). backfill() runs at boot: it writes every row's tuples and deletes
-// every grant tuple no row produces, so drift in either direction is repaired then — not before.
+// (lib/authz/grant-revoke.ts). backfill() runs at boot: it writes every row's tuples (and deletes
+// those of rows the org-binding check refuses), so a MISSING tuple is repaired then. A tuple whose row
+// is gone is not swept there; a revoke that could not remove one says `propagating` and alerts.
 
 import type { GrantScope } from "@/lib/authz/fga-tuples";
 import { getEnterprise } from "@/lib/enterprise";

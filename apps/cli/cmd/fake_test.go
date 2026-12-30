@@ -412,9 +412,12 @@ func (f *fakeClient) UpdateRole(roleID, name, description string, permissionKeys
 	return &api.Role{ID: roleID, Name: name, Description: description, PermissionKeys: permissionKeys}, nil
 }
 
-func (f *fakeClient) DeleteRole(roleID string) error {
+func (f *fakeClient) DeleteRole(roleID string) (string, error) {
 	f.deletedRole = roleID
-	return f.err
+	if f.grantRevokeState == "" {
+		return "revoked", f.err
+	}
+	return f.grantRevokeState, f.err
 }
 
 func (f *fakeClient) ListClassificationDimensions() ([]api.ClassificationDimension, error) {

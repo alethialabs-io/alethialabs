@@ -49,7 +49,7 @@ type apiClient interface {
 	ListRoles() ([]api.Role, error)
 	CreateRole(name string, permissionKeys []string) (*api.Role, error)
 	UpdateRole(roleID, name, description string, permissionKeys []string) (*api.Role, error)
-	DeleteRole(roleID string) error
+	DeleteRole(roleID string) (string, error)
 	ListClassificationDimensions() ([]api.ClassificationDimension, error)
 	GetResourceClassifications(kind, id string) ([]api.ClassificationAssignment, error)
 	AssignClassification(kind, id, dimensionKey, valueSlug string) ([]api.ClassificationAssignment, error)

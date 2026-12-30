@@ -287,7 +287,7 @@ func TestVerbs_UnbuildableRequestURL(t *testing.T) {
 		{"GET", func(c *Client) error { _, err := c.GetRunners(); return err }},
 		{"POST", func(c *Client) error { _, err := c.CreateBootstrapJob(); return err }},
 		{"PUT", func(c *Client) error { _, err := c.SetFleetPool("aws", FleetPoolUpdate{}); return err }},
-		{"DELETE", func(c *Client) error { return c.DeleteRole("r-1") }},
+		{"DELETE", func(c *Client) error { _, err := c.DeleteRole("r-1"); return err }},
 		{"repositories", func(c *Client) error { _, err := c.GetRepositories("github"); return err }},
 		{"bootstrap status", func(c *Client) error { return c.UpdateBootstrapJobStatus("bj-1", "FAILED", "boom") }},
 		{"unregister cluster", func(c *Client) error { return c.UnregisterCluster("cl-1", "prod-cluster") }},

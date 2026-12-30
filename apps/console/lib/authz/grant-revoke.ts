@@ -8,10 +8,10 @@
 // where OpenFGA is the decision point (ee builds), the grant's tuples ARE the access, so removing them
 // is part of the revoke: it is awaited, and when it fails the answer is `propagating`, not `revoked`.
 // The row is already gone by then and cannot be put back, so the removal is retried in this process
-// (`retryRemoval`) and, should the process stop first, swept by `backfill()` at the next boot, which
-// deletes every grant tuple no row produces (ee/src/fga-tuple-sync.ts, `orphanGrantTuples`). Neither
-// is a durable queue: a repair table that survives a restart needs a migration and is the follow-up
-// named in the PR.
+// (`retryRemoval`), and an alert is raised. That retry is not a durable queue: should the process stop
+// first, the tuples stay until someone repairs them — `backfill()` at boot writes every row's tuples
+// but does NOT delete a tuple merely because no row produces it. A repair queue that survives a
+// restart (a migration) is the follow-up.
 
 import { and, eq } from "drizzle-orm";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
@@ -94,8 +94,8 @@ export function scopedGrantOfRow(g: typeof grants.$inferSelect): ScopedGrant | n
 
 /**
  * Revokes grant `id` of `actor`'s org: reads it (bounded to the org), refuses what the target rules
- * refuse (lib/authz/access-guards.ts — a membership grant, a deny above the actor's ceiling, an
- * owner's grant by a non-owner), deletes the row, removes its tuples, and records the security event
+ * refuse (lib/authz/access-guards.ts — the member's role grant, a deny above the actor's ceiling
+ * measured without it, an owner's grant by a non-owner), deletes the row, removes its tuples, and records the security event
  * and the Activity entry. The caller has made its `member:manage_members` check.
  */
 export async function revokeOrgGrant(actor: Actor, id: string): Promise<RevokeOutcome> {
@@ -109,6 +109,7 @@ export async function revokeOrgGrant(actor: Actor, id: string): Promise<RevokeOu
 	const effect = g.effect === "deny" ? "deny" : "allow";
 	if (accessWriteLacksFeature(actor, { kind: "grant.revoke", effect })) return { kind: "lacks-feature" };
 	const refused = await grantRevokeRefusal(actor, {
+		id: g.id,
 		principalType: g.principal_type,
 		principalId: g.principal_id,
 		effect: g.effect,

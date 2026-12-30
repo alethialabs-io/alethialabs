@@ -554,13 +554,13 @@ describe("updateRole — a rewrite that only removes permissions narrows access"
 
 	it("holds a shrink of a role deny grants use to the ceiling on the keys it removes, and writes nothing past it", async () => {
 		communityActor();
-		vi.mocked(denyGrantsUsingRole).mockResolvedValue([{ principalType: "user", principalId: "u-9", orgWide: true }]);
+		vi.mocked(denyGrantsUsingRole).mockResolvedValue([{ id: "g-9", principalType: "user", principalId: "u-9", orgWide: true }]);
 		vi.mocked(restoreRefusal).mockResolvedValueOnce("restore_exceeds_privilege");
 		expect(await updateRole({ id: R1, name: "Before", permissionKeys: ["org:view"] })).toMatchObject({
 			ok: false,
 			error: { kind: "conflict", code: "restore_exceeds_privilege" },
 		});
-		expect(restoreRefusal).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), ["project:create"]);
+		expect(restoreRefusal).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), ["project:create"], ["g-9"]);
 		expect(removeCustomRolePermissions).not.toHaveBeenCalled();
 	});
 
@@ -579,7 +579,7 @@ describe("updateRole — adding a key to a role that deny grants use", () => {
 	it("is held to the target rules on the keys it adds, and the port is never reached past a refusal", async () => {
 		enterpriseActor();
 		const calls = standInPort();
-		vi.mocked(denyGrantsUsingRole).mockResolvedValue([{ principalType: "user", principalId: "u-9", orgWide: true }]);
+		vi.mocked(denyGrantsUsingRole).mockResolvedValue([{ id: "g-9", principalType: "user", principalId: "u-9", orgWide: true }]);
 		vi.mocked(roleWidenRefusal).mockResolvedValueOnce("manager_lockout");
 		expect(
 			await updateRole({ id: R1, name: "Before", permissionKeys: ["org:view", "project:create", "member:manage_members"] }),
@@ -594,8 +594,14 @@ describe("updateRole — adding a key to a role that deny grants use", () => {
 describe("deleteRole", () => {
 	it("deletes the role for an org WITHOUT the customRoles entitlement: a delete only narrows access", async () => {
 		communityActor();
-		expect(await deleteRole({ id: R1 })).toEqual({ ok: true, data: { id: R1 } });
+		expect(await deleteRole({ id: R1 })).toEqual({ ok: true, data: { id: R1, state: "revoked" } });
 		expect(deleteCustomRole).toHaveBeenCalledWith("org-1", R1);
+	});
+
+	it("answers propagating while the access of its grants is still being removed", async () => {
+		communityActor();
+		vi.mocked(deleteCustomRole).mockResolvedValueOnce({ name: "Auditors", state: "propagating" });
+		expect(await deleteRole({ id: R1 })).toEqual({ ok: true, data: { id: R1, state: "propagating" } });
 	});
 
 	it("deletes the org's role in core, with no port, and emits the destroy side-effects", async () => {
@@ -618,20 +624,20 @@ describe("deleteRole", () => {
 
 	it("holds a delete of a role deny grants use to the ceiling on every key it holds: it gives them back", async () => {
 		communityActor();
-		vi.mocked(denyGrantsUsingRole).mockResolvedValue([{ principalType: "user", principalId: "u-9", orgWide: true }]);
+		vi.mocked(denyGrantsUsingRole).mockResolvedValue([{ id: "g-9", principalType: "user", principalId: "u-9", orgWide: true }]);
 		vi.mocked(restoreRefusal).mockResolvedValueOnce("restore_exceeds_privilege");
 		expect(await deleteRole({ id: R1 })).toMatchObject({
 			ok: false,
 			error: { kind: "conflict", code: "restore_exceeds_privilege" },
 		});
-		expect(restoreRefusal).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), STORED.permissionKeys);
+		expect(restoreRefusal).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), STORED.permissionKeys, ["g-9"]);
 		expect(deleteCustomRole).not.toHaveBeenCalled();
 	});
 
 	it("asks no restore ceiling of a delete no deny grant uses", async () => {
 		communityActor();
 		await deleteRole({ id: R1 });
-		expect(restoreRefusal).toHaveBeenCalledWith(expect.anything(), []);
+		expect(restoreRefusal).toHaveBeenCalledWith(expect.anything(), [], []);
 		expect(deleteCustomRole).toHaveBeenCalledWith("org-1", R1);
 	});
 

@@ -1926,13 +1926,21 @@ func (c *Client) UpdateRole(roleID, name, description string, permissionKeys []s
 	return successResp.Role, nil
 }
 
-// DeleteRole deletes a custom role.
-func (c *Client) DeleteRole(roleID string) error {
+// DeleteRole deletes a custom role and answers the state the server reports for removing the access
+// of the grants that assigned it: "revoked", or GrantRevokePropagating. A server that answers only
+// {"ok": true} reads as "revoked".
+func (c *Client) DeleteRole(roleID string) (string, error) {
 	endpoint := fmt.Sprintf("%s/cli/roles/%s", c.baseURL, url.PathEscape(roleID))
-	if err := c.doDelete(endpoint); err != nil {
-		return fmt.Errorf("failed to delete role: %w", err)
+	var resp struct {
+		State string `json:"state"`
 	}
-	return nil
+	if err := c.doDeleteResult(endpoint, &resp); err != nil {
+		return "", fmt.Errorf("failed to delete role: %w", err)
+	}
+	if resp.State == "" {
+		return "revoked", nil
+	}
+	return resp.State, nil
 }
 
 // ClassificationValue is one allowed value on a dimension.

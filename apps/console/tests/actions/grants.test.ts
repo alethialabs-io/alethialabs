@@ -268,13 +268,17 @@ describe("privilege ceiling — a grant above the actor's own permissions is blo
 	});
 
 	it.each([
+		[
+			"membership_role_grant",
+			"A built-in role across the whole organization is a member's role. Change it on the Members page.",
+		],
 		["deny_exceeds_privilege", "You can deny only permissions you hold yourself."],
 		["owner_target", "Only an owner can deny or revoke access for an owner."],
 		[
 			"manager_lockout",
 			"This would leave nobody able to manage members, or take that from you. Make another active member an owner first.",
 		],
-	] as const)("a DENY the target rules refuse (%s) is a conflict with its sentence, and never inserts", async (code, message) => {
+	] as const)("a write the target rules refuse (%s) is a conflict with its sentence, and never inserts", async (code, message) => {
 		const { insertSpy } = mockDb();
 		vi.mocked(grantCreateRefusal).mockResolvedValueOnce(code);
 		expect(

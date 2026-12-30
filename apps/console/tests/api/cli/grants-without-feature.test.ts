@@ -194,10 +194,11 @@ describe("the CLI grant routes without the customRoles feature", () => {
 	});
 
 	it.each([
+		["membership_role_grant", 409],
 		["deny_exceeds_privilege", 403],
 		["owner_target", 403],
 		["manager_lockout", 409],
-	] as const)("POST answers a refused deny (%s) with %i and inserts nothing", async (code, status) => {
+	] as const)("POST answers a refused write (%s) with %i and inserts nothing", async (code, status) => {
 		const db = makeDb([{ status: "active" }]);
 		vi.mocked(grantCreateRefusal).mockResolvedValueOnce(code);
 		const res = await POST(

@@ -359,7 +359,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		tag: "Access",
 		summary: "Delete a custom role",
 		description:
-			"Grants on the role are deleted with it, and so is the access they gave. A built-in role is never deleted; naming one changes nothing. Works on every plan. When deny grants use the role, deleting it gives back what they excluded, so the caller must hold every permission the role holds (403, reason `restore_exceeds_privilege`). `state` is `propagating` while removing the grants' access everywhere is still being retried.",
+			"Grants on the role are deleted with it, and so is the access they gave. A built-in role is never deleted; naming one changes nothing. Works on every plan. When deny grants use the role, deleting it gives back what they excluded, so the caller must hold every permission the role holds without those deny grants, unless the caller is an owner (403, reason `restore_exceeds_privilege`). `state` is `propagating` while removing the grants' access everywhere is still being retried.",
 		permission: { action: "manage_members", resource: "member" },
 		pathParameters: { id: "The custom role id." },
 		responses: [
@@ -384,7 +384,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		tag: "Access",
 		summary: "Assign an access grant",
 		description:
-			"Binds a user or team to exactly one of a role or a single permission, at the organization or one resource, as allow or deny. An allow grant needs the custom roles feature and may not exceed the caller's own permissions (403). A deny grant works on every plan; it may not cover a permission the caller does not hold (403, reason `deny_exceeds_privilege`), only an owner denies an owner (403, `owner_target`), and an organization-wide deny of `member:manage_members` may not reach the caller or leave no active owner who keeps it (409, `manager_lockout`). A principal without an active membership, or a role, team or resource that is not this organization's, is refused with 400.",
+			"Binds a user or team to exactly one of a role or a single permission, at the organization or one resource, as allow or deny. An allow grant needs the custom roles feature and may not exceed the caller's own permissions (403); an organization-wide allow of a built-in role to a user is a member's role, set on the Members page, and is refused (409, reason `membership_role_grant`). A deny grant works on every plan; it may not cover a permission the caller does not hold, unless the caller is an owner (403, reason `deny_exceeds_privilege`), only an owner denies an owner (403, `owner_target`), and an organization-wide deny of `member:manage_members` may not reach the caller or leave no active owner who keeps it (409, `manager_lockout`). A principal without an active membership, or a role, team or resource that is not this organization's, is refused with 400.",
 		permission: { action: "manage_members", resource: "member" },
 		body: createGrantBody,
 		responses: [
@@ -392,7 +392,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 			badRequest,
 			planRequired("Access management needs an Enterprise licence."),
 			{ status: 403, description: "The grant would exceed the caller's own permissions, or a deny reaches an owner and the caller is not one." },
-			{ status: 409, description: "The deny would leave nobody able to manage members, or take that from the caller." },
+			{ status: 409, description: "An organization-wide built-in role for a user (set it on the Members page), or a deny that would leave nobody able to manage members or take that from the caller." },
 			serverError,
 		],
 	},
@@ -404,7 +404,7 @@ export const ORGANIZATION_OPERATIONS: readonly OpenApiOperation[] = [
 		summary: "Revoke an access grant",
 		permission: { action: "manage_members", resource: "member" },
 		description:
-			"Works on every plan. A member's built-in role grant is not revoked here (409, reason `membership_grant`): change the role through the members routes. Revoking a deny grant gives back what it excluded, so the caller must hold it (403, `restore_exceeds_privilege`). Only an owner revokes a grant that reaches an owner (403, `owner_target`). `state` is `propagating` while removing the grant's access everywhere is still being retried.",
+			"Works on every plan. A member's role grant (the organization-wide grant of the built-in role their membership holds) is not revoked here (409, reason `membership_grant`): change the role through the members routes. Revoking a deny grant gives back what it excluded, so the caller must hold it without that deny, unless the caller is an owner (403, `restore_exceeds_privilege`). Only an owner revokes a grant that reaches an owner (403, `owner_target`). `state` is `propagating` while removing the grant's access everywhere is still being retried.",
 		pathParameters: { id: "The grant id." },
 		responses: [
 			ok(cliAccessRemovalResponse, "Revoked, or there was nothing to revoke."),
