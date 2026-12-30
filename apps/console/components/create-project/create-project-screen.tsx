@@ -5,7 +5,7 @@
 import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatMonthlyRate } from "@repo/format";
 import { FormProvider } from "react-hook-form";
 
@@ -19,6 +19,7 @@ import { type CloudProviderSlug, PROVIDERS, REGION_LABELS } from "@/lib/cloud-pr
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 import { errorDigest } from "@/lib/errors";
+import { kindOfChange } from "@/components/design-project/canvas/proposal/proposal-model";
 import { canvasHandoffHref, type CanvasSeed, canvasSeedSchema } from "@/lib/projects/canvas-handoff";
 import type { ConnectedAccount } from "@/lib/projects/connected-account";
 import { projectHref } from "@/lib/routing";
@@ -31,6 +32,7 @@ import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
 import { Notice } from "@repo/ui/notice";
 import { WizardFooter, WizardFormError, WizardRestoredNotice } from "@repo/ui/wizard";
+import { GitBranch } from "lucide-react";
 import Link from "next/link";
 
 import { buildCreate, type CreatePlan, FORM_REFUSAL_KEY, type ProposalAttach, refusalFields } from "./build-create";
@@ -58,9 +60,10 @@ import {
 	defaultAccount,
 	pickAccount,
 } from "./deduce";
+import { type CreateSummary, createSummary } from "./create-summary";
 import { freeNameFor, type NameProblem, nameProblem, spellsInLatin } from "./name-line";
 import { RegionSelect } from "./region-select";
-import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
+import { RepoList, repoLabel, rowLabel, rowRepoUrl } from "./repo-list";
 import { randomUuid } from "@/lib/random-id";
 import { CreateReadOnlyNotice } from "./create-blocked";
 import { TIME_ZONE_COOKIE } from "./time-zone";
@@ -127,6 +130,23 @@ function projectsChangedKeys() {
 
 /** What the region hint says about where a region came from. */
 type CreateT = ReturnType<typeof useTranslations<"projects.create">>;
+
+/** The footer's sentence, with the project's name set in mono. */
+function summaryText(t: CreateT, summary: CreateSummary): ReactNode {
+	const mono = (chunks: ReactNode) => <span className="font-mono">{chunks}</span>;
+	switch (summary.key) {
+		case "blank":
+			return t.rich("summary.blank", { name: summary.name, mono });
+		case "noAccount":
+			return t.rich("summary.noAccount", { name: summary.name, mono });
+		case "onAccount":
+			return t.rich("summary.onAccount", { ...summary, mono });
+		case "scanning":
+			return t.rich("summary.scanning", { ...summary, mono });
+		case "withProposal":
+			return t.rich("summary.withProposal", { ...summary, mono });
+	}
+}
 
 /** A name rule's sentence, in the interface language (CP-31, CP-33). */
 function nameProblemText(t: CreateT, problem: NameProblem): string {
@@ -588,7 +608,7 @@ export function CreateProjectScreen({
 	}, [wizard.ready, accountRegionsKey]);
 
 	const nameRuleOk = projectSchema.shape.project_name.safeParse(values.name.trim()).success;
-	const { availability, checking, failed: checkFailed } = useNameAvailability(values.name, nameRuleOk);
+	const { availability, checking, failed: checkFailed } = useNameAvailability(values.name, nameRuleOk, pending);
 
 	// Until the engine has read the draft (`ready`), the form is drawn at its defaults and held INERT,
 	// never swapped for the skeleton: the server render is then the form itself, so a first paint
@@ -619,6 +639,25 @@ export function CreateProjectScreen({
 		(source === "import" ? importBlocker(t, repos, scans) : null) ??
 		(taken === null ? null : t("chooseAnotherName"));
 	const scansLine = source === "import" ? scansSentence(t, repos, scans) : null;
+	// The repository the name was taken from, said beside it while the name is still that one.
+	const nameRepoUrl = repos.map((r) => rowRepoUrl(r, scans.get(r.scanJobId))).find((u) => u !== "") ?? null;
+	const namedAfter =
+		nameRepoUrl !== null && values.name === deduceName({ scanName: null, repoUrl: nameRepoUrl, existingNames })
+			? repoLabel(nameRepoUrl)
+			: null;
+	// What Create will make, said before it is pressed (CP-13, CP-38).
+	const summary = createSummary({
+		name: values.name.trim(),
+		needsCloud,
+		account: accounts.find((a) => a.identityId === values.identityId)?.name ?? null,
+		region: values.region,
+		scansRunning: source === "import" && repos.some((r) => scans.get(r.scanJobId)?.status === "SCANNING"),
+		proposedChanges:
+			source === "import" && proposal?.state === "ready"
+				? // Counted as the found table lists them: no removals, and not the source repository itself.
+					proposal.changeset.changes.filter((c) => c.op !== "DELETE" && kindOfChange(c) !== null).length
+				: null,
+	});
 
 	/**
 	 * The person picked an account. The cloud is the account's, so the region is re-deduced when the
@@ -838,6 +877,12 @@ export function CreateProjectScreen({
 								) : availability?.available === true && !checking ? (
 									<span className="ml-2 font-sans text-muted-foreground">· {t("name.available")}</span>
 								) : null}
+								{namedAfter !== null ? (
+									<span className="ml-3 inline-flex items-center gap-1 font-sans text-muted-foreground">
+										<GitBranch aria-hidden="true" className="size-3" />
+										{t("name.namedAfter", { repo: namedAfter })}
+									</span>
+								) : null}
 							</p>
 						) : null}
 						{ruleError === null && spellsInLatin(values.name) ? (
@@ -883,9 +928,12 @@ export function CreateProjectScreen({
 								{blocker}
 							</p>
 						) : null}
-						<p className="text-ui-sm text-muted-foreground">
-							{t("draftNote")}
-						</p>
+						{blocker === null && summary !== null ? (
+							<p data-slot="create-summary" className="text-ui-md text-foreground">
+								{summaryText(t, summary)}
+							</p>
+						) : null}
+						{blocker === null ? <p className="text-ui-sm text-muted-foreground">{t("draftNote")}</p> : null}
 					</div>
 					<WizardFooter
 						back={null}

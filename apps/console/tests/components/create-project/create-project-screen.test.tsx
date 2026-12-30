@@ -245,6 +245,22 @@ describe("CreateProjectScreen — what it works out", () => {
 		expect(screen.queryByText(/Not connected/)).toBeNull();
 	});
 
+	it("says in the footer what Create will make, before it is pressed", async () => {
+		renderScreen();
+		await createButton();
+		const summary = document.querySelector('[data-slot="create-summary"]');
+		expect(summary?.textContent).toMatch(/^Creates my-first-project with one environment, production, on hz-main in \S+\.$/);
+		expect(screen.getByText("Nothing is provisioned until you plan and deploy from Architecture.")).toBeInTheDocument();
+	});
+
+	it("says a blank project is an empty Architecture", async () => {
+		renderScreen({ initialSource: "blank" });
+		await createButton();
+		expect(document.querySelector('[data-slot="create-summary"]')?.textContent).toBe(
+			"Creates my-first-project, an empty Architecture with one environment, production.",
+		);
+	});
+
 	it("asks nothing about a cloud for a blank project", async () => {
 		renderScreen({ initialSource: "blank" });
 		await createButton();
@@ -367,6 +383,7 @@ describe("CreateProjectScreen — an import", () => {
 		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
 		expect(screen.getByText(/still running\. You can create now/)).toBeInTheDocument();
 		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("shop-api");
+		expect(screen.getByText("Named after acme/shop-api")).toBeInTheDocument();
 		expect(createNow()).toBeEnabled();
 
 		await user.click(createNow());
@@ -745,5 +762,18 @@ describe("CreateProjectScreen — a reload", () => {
 		expect(screen.getByRole("radio", { name: /AI workloads/ })).toBeChecked();
 		// The account itself is kept, not re-picked as the first one.
 		expect(screen.getByRole("radio", { name: /hz-main/ })).toBeChecked();
+	});
+
+	it("keeps the chosen account in the draft", async () => {
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		const field = screen.getByRole("textbox", { name: "Project name" });
+		await user.clear(field);
+		await user.type(field, "kept");
+		await waitFor(() => {
+			const drafts = Object.keys(window.sessionStorage).map((k) => window.sessionStorage.getItem(k) ?? "");
+			expect(drafts.some((d) => d.includes(`"identityId":"${HZ}"`))).toBe(true);
+		});
 	});
 });
