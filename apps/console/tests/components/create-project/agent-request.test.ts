@@ -167,7 +167,7 @@ describe("the page, the MCP call and the CLI line make the same create", () => {
 
 		expect(viaMcp.design).toEqual(page.input);
 		expect(viaCli.design).toEqual(page.input);
-		const pageScans = page.attach ? [...page.attach.scanJobIds].sort() : null;
+		const pageScans = page.attach?.kind === "scans" ? [...page.attach.scanJobIds].sort() : null;
 		for (const plan of [viaMcp, viaCli]) {
 			expect(plan.attach ? [...plan.attach.jobIds] : null).toEqual(pageScans);
 		}
