@@ -33,47 +33,66 @@ type templateName struct {
 
 const (
 	failsAtApply  = "nothing refuses it: the plan passes and the provider refuses the apply"
-	warnsAtPlan   = "a check block warns at plan; the provider refuses the apply"
 	refusedAtPlan = "a precondition refuses the plan"
 )
 
 // templateNames lists the capped names that are NOT already shortened by a digest. Names the
 // templates already shorten (ElastiCache Redis, EKS node groups, the GKE node pool, Azure Key Vault,
 // resource group, storage, ACR, Cosmos DB, Service Bus, Managed Redis, WAF policy, Application
-// Gateway, Alibaba Tablestore and Container Registry) fit at any input length and are not listed.
+// Gateway, Alibaba Tablestore and Container Registry, and the names in shortenedNames below) fit at
+// any input length and are not listed.
+//
+// AWS and Hetzner have no entry any more. On AWS the EKS cluster name is shortened to 33 characters,
+// which bounds every IAM role named after it (the longest prefix is 29 characters, so 62 of 64),
+// and the Valkey names and the RDS identifier are shortened to their own caps. On Hetzner the
+// cluster name is shortened to the 63 a label value holds and every server name to the 63 a
+// hostname holds.
 var templateNames = []templateName{
-	// AWS. The region code is 3 characters (aws_regions_short); eks_name is "eks-<3>-<env>-<project>",
-	// 9 characters of overhead. IAM role names are limited to 64, the EKS cluster name to 100, an
-	// Aurora cluster identifier to 63. The serverless cache name takes ElastiCache's 40.
-	{"aws", "aws/locals.tf", `eks_name             = "eks-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}"`, 9, 100, warnsAtPlan},
-	{"aws", "aws/irsa.tf", `role_name                  = "irsa-fluentbit-cloudwatch-${local.eks_name}"`, 26 + 9, 64, failsAtApply},
-	{"aws", "aws/irsa.tf", `role_name                  = "KarpenterIRSA-${local.eks_name}"`, 14 + 9, 64, failsAtApply},
-	{"aws", "aws/irsa.tf", `role_name                  = "rds-iam-auth-${local.eks_name}"`, 13 + 9, 64, failsAtApply},
-	{"aws", "aws/irsa.tf", `role_name                  = "ecr-build-${local.eks_name}"`, 10 + 9, 64, warnsAtPlan},
-	{"aws", "aws/helm-repo-pull.tf", `role_name                  = "helm-repo-pull-${local.eks_name}"`, 15 + 9, 64, warnsAtPlan},
-	{"aws", "aws/registry-pull.tf", `role_name                  = "ecr-pull-xacct-${local.eks_name}"`, 15 + 9, 64, warnsAtPlan},
-	{"aws", "aws/modules/valkey/locals.tf", `cache_name      = "${local.name_stem}-valkey"`, 3 + 1 + 1 + len("-valkey"), 40, failsAtApply},
-	{"aws", "aws/modules/rds/locals.tf", `cluster_identifier = var.rds_cluster_name != "" ? var.rds_cluster_name : "rds-${local.name_stem}"`, len("rds-") + 3 + 1 + 1, 63, failsAtApply},
 	// GCP: every id shares the stem "<env>-<project>", held to 30 by a precondition (NAMING-001).
 	{"gcp", "gcp/checks_naming.tf", `gcp_name_stem_len = length("${var.environment}-${var.project_name}")`, 1, 30, refusedAtPlan},
 	// Azure: the AKS cluster name, "aks-<3>-<env>-<project>", limited to 63.
 	{"azure", "azure/locals.tf", `aks_name = "aks-${local.location_short}-${var.environment}-${var.project_name}"`, len("aks-") + 3 + 1 + 1, 63, failsAtApply},
 	// Alibaba: the ACK cluster name, "<project>-<env>", taken as a 63-character label.
 	{"alibaba", "alibaba/locals.tf", `ack_name     = "${var.project_name}-${var.environment}"`, 1, 63, failsAtApply},
-	// Hetzner: a server is named "<project>-<env>-worker-<n>" and must be a hostname label (63); n
-	// is taken as two digits.
-	{"hetzner", "hetzner/servers.tf", `"${local.cluster_name}-worker-${i + 1}" => {`, 1 + len("-worker-") + 2, 63, failsAtApply},
+}
+
+// shortenedName is a capped name a template shortens with a digest once it would pass its limit, and
+// leaves byte for byte as it is while it fits. The expression is the fallback's own text, so a
+// change that drops the shortening fails here; the tofu tests next to each template pin the names
+// themselves, the ones that fit and the shortened ones.
+type shortenedName struct {
+	file, expr string
+}
+
+var shortenedNames = []shortenedName{
+	// AWS: the EKS cluster name, to the 33 characters modules/eks allows (aws/module_eks.tftest.hcl).
+	{"aws/locals.tf", `eks_name_short = length(local.eks_name_full) <= local.eks_name_max ? local.eks_name_full : format("%s-%s", replace(substr(local.eks_name_full, 0, local.eks_name_max - 8), "/[-_]+$/", ""), substr(sha256(local.eks_name_full), 0, 7))`},
+	// AWS: the serverless Valkey cache name, user id and user group id, to ElastiCache's 40
+	// (aws/module_valkey.tftest.hcl).
+	{"aws/modules/valkey/locals.tf", `cache_name      = length(local.cache_name_full) <= local.name_max ? local.cache_name_full : format(`},
+	{"aws/modules/valkey/locals.tf", `user_name       = length(local.user_name_full) <= local.name_max ? local.user_name_full : format(`},
+	{"aws/modules/valkey/locals.tf", `user_group_name = length(local.user_group_name_full) <= local.name_max ? local.user_group_name_full : format(`},
+	// AWS: the Aurora cluster identifier, to 44 while the Enhanced Monitoring role is created and 63
+	// otherwise (aws/module_rds.tftest.hcl).
+	{"aws/modules/rds/locals.tf", `? local.derived_cluster_identifier_full`},
+	// Hetzner: the cluster name to 63, the server names to 63 and the bucket names to 63
+	// (hetzner/naming.tftest.hcl).
+	{"hetzner/main.tf", `cluster_name      = length(local.cluster_name_full) <= 63 ? local.cluster_name_full : format(`},
+	{"hetzner/servers.tf", `length("${local.cluster_name}-worker-${i + 1}") <= local.server_name_max`},
+	{"hetzner/buckets.tf", `length("${local.cluster_name}-${name}") <= 63`},
+	// Civo: the cluster name to 63, the bucket and credential names to 63 (civo/naming.tftest.hcl).
+	{"civo/cluster.tf", `cluster_name      = length(local.cluster_name_full) <= 63 ? local.cluster_name_full : format(`},
+	{"civo/buckets.tf", `length("${local.cluster_name}-${b.name}") <= 63`},
+	{"civo/buckets.tf", `length("${local.cluster_name}-objects") <= 63`},
 }
 
 // todaysBudgets pins, per cloud, the largest len(environment) + len(project_name) every listed name
-// accepts. A follow-up shortens the names that fail at apply; until then this is the limit, and a
-// change to it must be made here on purpose.
+// accepts. AWS and Hetzner left this table when their capped names were shortened; a change to it
+// must be made here on purpose.
 var todaysBudgets = map[string]int{
-	"aws":     28, // the serverless Valkey cache name
 	"gcp":     29, // the shared stem, refused at plan
 	"azure":   54, // the AKS cluster name
 	"alibaba": 62, // the ACK cluster name
-	"hetzner": 52, // the worker server name
 }
 
 // TestTemplateNameBudgets pins today's per-cloud budget on environment name plus resource name, and
@@ -105,9 +124,9 @@ func TestTemplateNameBudgets(t *testing.T) {
 }
 
 // TestTemplateNameBudgetsAtTheLongestInputs states what the budget means at the inputs' own caps:
-// the longest resource name with the longest environment name exceeds every cloud's budget, so
-// such a pair is refused at plan only on GCP and otherwise fails at apply (or, for EKS, warns
-// first). It pins the size of the gap the follow-up has to close.
+// the longest resource name with the longest environment name exceeds every listed cloud's budget,
+// so such a pair is refused at plan on GCP and fails at apply on Azure and Alibaba. It pins the
+// size of the gap that remains.
 func TestTemplateNameBudgetsAtTheLongestInputs(t *testing.T) {
 	longest := names.SlugMaxLength + names.EnvironmentNameMaxLength
 	if longest != 103 {
@@ -121,6 +140,21 @@ func TestTemplateNameBudgetsAtTheLongestInputs(t *testing.T) {
 	for _, n := range templateNames {
 		if n.enforced == "" {
 			t.Errorf("%s %s: say what refuses an over-long name", n.cloud, n.file)
+		}
+	}
+}
+
+// TestShortenedTemplateNames checks that each digest fallback listed in shortenedNames is still
+// written that way in its template.
+func TestShortenedTemplateNames(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "infra", "templates", "project")
+	for _, n := range shortenedNames {
+		src, err := os.ReadFile(filepath.Join(root, n.file))
+		if err != nil {
+			t.Fatalf("read %s: %v", n.file, err)
+		}
+		if !strings.Contains(string(src), n.expr) {
+			t.Errorf("%s no longer contains %q: update this table", n.file, n.expr)
 		}
 	}
 }

@@ -33,8 +33,12 @@ otherwise from the table in `locals.tf`; a region with no code stops the plan.
 | Secret key alias | `alias/<stem>_rds_secret_key` |
 
 The upstream module lower-cases the name and drops every character other than a letter, a digit
-or a hyphen. The plan stops when the resulting identifier is longer than 63 characters or does not
-start with a letter. Changing the identifier, the engine, the family, the admin user or the initial
+or a hyphen. The identifier may be at most 63 characters, and while the Enhanced Monitoring role is
+created (`rds_monitoring_role_enabled`, the default) at most 44, so that the role's name fits IAM's
+64. A derived `rds-<stem>` over that limit is cut to the limit less 8 characters, trailing hyphens
+dropped, and given `-` and the first 7 hex characters of the full identifier's sha256; one that fits
+is never changed. A `rds_cluster_name` is never rewritten: the plan stops when it is over the limit
+or does not start with a letter. Changing the identifier, the engine, the family, the admin user or the initial
 database name of an existing cluster replaces it, and a replaced cluster is a lost database.
 
 ## Cluster

@@ -37,9 +37,10 @@ resource "aws_security_group" "valkey_sg" {
       error_message = "No short region code for ${var.aws_region}. Pass aws_region_code, or add the region to the table in modules/valkey/locals.tf."
     }
 
+    # The cache name is shortened to fit (locals.tf); this guards that derivation.
     precondition {
-      condition     = length(local.cache_name) <= 40
-      error_message = "The cache name ${local.cache_name} is ${length(local.cache_name)} characters; ElastiCache allows 40. Shorten the environment or product name."
+      condition     = length(local.cache_name) <= local.name_max
+      error_message = "The cache name ${local.cache_name} is ${length(local.cache_name)} characters; ElastiCache allows ${local.name_max}. The shortening in modules/valkey/locals.tf is wrong."
     }
   }
 }

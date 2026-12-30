@@ -33,8 +33,30 @@ locals {
 
   # Deployed names. The cluster identifier and the secret names cannot change in place: a changed
   # formula replaces the cluster (and with it the data) or the secrets.
-  name_stem          = "${local.region_code}-${var.environment}-${var.project_name}"
-  cluster_identifier = var.rds_cluster_name != "" ? var.rds_cluster_name : "rds-${local.name_stem}"
+  name_stem = "${local.region_code}-${var.environment}-${var.project_name}"
+
+  # The derived identifier, "rds-<stem>", as the cluster module deploys it (see
+  # deployed_cluster_identifier below). It caps at 63 characters, and the Enhanced Monitoring role,
+  # "<identifier>-enhanced-monitoring", at IAM's 64, which leaves the identifier 44 while that role
+  # is created. An identifier that fits is used as it is. A longer one is cut to the cap less 8
+  # characters, trailing hyphens dropped, and given "-" and the first 7 hex characters of the full
+  # identifier's sha256.
+  #
+  # No live cluster is renamed by this. The role has been created by default since the template
+  # was written and nothing switches it off, the AWS provider refuses a role name over 64 characters
+  # at plan, and the precondition in kms.tf refused an identifier over 63. So no identifier over 44
+  # ever planned, and every one that exists keeps its bytes. A caller's rds_cluster_name is never
+  # rewritten: it is checked by that precondition instead.
+  derived_cluster_identifier_full     = "rds-${local.name_stem}"
+  derived_cluster_identifier_deployed = lower(replace(local.derived_cluster_identifier_full, "/[^-a-zA-Z0-9]/", ""))
+  cluster_identifier_max              = var.rds_monitoring_role_enabled ? 64 - length("-enhanced-monitoring") : 63
+  derived_cluster_identifier = (
+    length(local.derived_cluster_identifier_deployed) <= local.cluster_identifier_max
+    ? local.derived_cluster_identifier_full
+    : format("%s-%s", replace(substr(local.derived_cluster_identifier_deployed, 0, local.cluster_identifier_max - 8), "/-+$/", ""), substr(sha256(local.derived_cluster_identifier_deployed), 0, 7))
+  )
+
+  cluster_identifier = var.rds_cluster_name != "" ? var.rds_cluster_name : local.derived_cluster_identifier
   master_secret_name = "rds-${local.name_stem}"
   extra_secret_name  = "rds-${local.name_stem}-extra"
   secret_key_alias   = "alias/${local.name_stem}_rds_secret_key"

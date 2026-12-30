@@ -69,7 +69,26 @@ provider "imager" {}
 provider "helm" {}
 
 locals {
-  cluster_name = "${var.project_name}-${var.environment}"
+  # "<project>-<environment>": the cluster, its network and firewall, the `cluster` label every hcloud
+  # resource carries, and the stem of every server, IP and bucket name.
+  #
+  # A Hetzner label value is at most 63 characters, so a longer name could never be applied: every
+  # labelled resource would be refused. Such a name is cut to 55 characters, trailing separators
+  # dropped, and given "-" and the first 7 hex characters of the full name's sha256: at most 63,
+  # ending in a letter or digit as a label value must. A name that fits is used as it is, so no
+  # existing cluster is renamed.
+  cluster_name_full = "${var.project_name}-${var.environment}"
+  cluster_name      = length(local.cluster_name_full) <= 63 ? local.cluster_name_full : format("%s-%s", replace(substr(local.cluster_name_full, 0, 55), "/[-._]+$/", ""), substr(sha256(local.cluster_name_full), 0, 7))
+
+  # A server name is a hostname label: at most 63 characters. A name that fits is used as it is. A
+  # longer one keeps its suffix ("-cp-1", "-worker-2", "-<pool>-0") and replaces the cluster name in
+  # front of it with a cut of it plus "-" and 7 hex characters of its sha256, to 58 characters in all,
+  # so that the server's primary IP, named "<server>-ipv4", is at most 63 as well. Only a name that
+  # could not be applied before takes the short form. The IP names follow the server names, so they
+  # are unchanged wherever the server name is.
+  server_name_max       = 63
+  server_name_short_max = 58
+  cluster_name_digest   = substr(sha256(local.cluster_name), 0, 7)
 
   # Platform base labels stamped on every hcloud resource. `cluster` is the load-bearing base label:
   # the teardown sweep (scripts/e2e/hcloud-cleanup.sh) is scoped to `cluster=<name>`, and the hcloud

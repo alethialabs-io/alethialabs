@@ -55,7 +55,25 @@ locals {
 
   vpc_name             = "vpc-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}-common"
   vpc_s3_endpoint_name = "s3-gateway-vpc-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}-common"
-  eks_name             = "eks-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}"
+
+  # The EKS cluster name, "eks-<region short>-<environment>-<project>", and the stem of every role,
+  # policy and node group the cluster owns. modules/eks refuses a name over 33 characters: its node
+  # group name prefix "<name>-ng-" may carry 37 and the role "aws-load-balancer-controller-<name>"
+  # IAM's 64. So a name that fits is used as it is, and a longer one is cut to 25 characters and
+  # given "-" and the first 7 hex characters of the full name's sha256: 33 characters, still
+  # starting "eks-", and different for every full name.
+  #
+  # No live cluster is renamed by this. A name over 33 characters never planned with the cluster
+  # on, so every existing cluster has a name that fits and keeps it byte for byte.
+  #
+  # Only the cluster takes the short form. Without a cluster the name is read only by the subnet
+  # tags in networking.tf, and those keep the full name, so a cluster-less stack whose name is long
+  # plans no change. Switching the cluster on later moves those tags to the cluster's real name,
+  # which the load balancer controller's subnet discovery needs.
+  eks_name_full  = "eks-${local.aws_regions_short[var.region]}-${var.environment}-${var.project_name}"
+  eks_name_max   = 33
+  eks_name_short = length(local.eks_name_full) <= local.eks_name_max ? local.eks_name_full : format("%s-%s", replace(substr(local.eks_name_full, 0, local.eks_name_max - 8), "/[-_]+$/", ""), substr(sha256(local.eks_name_full), 0, 7))
+  eks_name       = var.provision_eks ? local.eks_name_short : local.eks_name_full
 
   # KMS keys the cluster's external-secrets role may decrypt with: the database credentials key and
   # the Redis secret key, when those exist. The list is empty when neither exists.
