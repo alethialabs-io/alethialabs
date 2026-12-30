@@ -26,6 +26,7 @@ import {
 	readJobLogWindow,
 } from "@/lib/jobs/log-reads";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
+import { mayReadScanJob } from "@/lib/proposals/scan-access";
 import { type JobsFilterQuery, queryJobsAttention, queryJobsPage } from "@/lib/queries/jobs";
 import {
 	KEYSET_DEFAULT_LIMIT,
@@ -410,24 +411,35 @@ export async function readJobStatus(jobId: string) {
 	});
 }
 
-/** A plan/deploy job's outcome and execution metadata. Refuses (not-found) a job the reader cannot see. */
+/**
+ * A plan/deploy job's outcome and execution metadata. Refuses (not-found) a job the reader cannot see,
+ * and a repository scan whose results the reader may not read (lib/proposals/scan-access.ts): a scan's
+ * metadata carries the repository digest the scan rule protects.
+ */
 export async function readPlanResult(jobId: string) {
 	const actor = await authorize("view", { type: "job", id: jobId });
 	const visible = await jobVisibleTo(actor);
-	return withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
-		const [row] = await tx
+	const row = await withScope({ ownerId: actor.userId, orgId: actor.orgId }, async (tx) => {
+		const [found] = await tx
 			.select({
 				status: jobs.status,
 				job_type: jobs.job_type,
 				error_message: jobs.error_message,
 				execution_metadata: jobs.execution_metadata,
+				user_id: jobs.user_id,
+				config_snapshot: jobs.config_snapshot,
 			})
 			.from(jobs)
 			.where(and(eq(jobs.id, jobId), visible))
 			.limit(1);
-		if (!row) throw jobNotFound();
-		return row;
+		return found;
 	});
+	if (!row) throw jobNotFound();
+	const { user_id: userId, config_snapshot: snapshot, ...result } = row;
+	if (!(await mayReadScanJob(actor, { id: jobId, job_type: row.job_type, user_id: userId, config_snapshot: snapshot }))) {
+		throw jobNotFound();
+	}
+	return result;
 }
 
 /** A job row as a link target: its id, status and when it was created. */

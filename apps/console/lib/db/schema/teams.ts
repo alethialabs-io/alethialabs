@@ -9,7 +9,7 @@
 //
 // Matches the Better Auth organization-plugin schema used by the console.
 
-import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth";
 import { organization } from "./organizations";
 
@@ -34,7 +34,11 @@ export const teamMember = pgTable("team_member", {
 		.references(() => user.id, { onDelete: "cascade" }),
 	membershipKey: text().unique(),
 	createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+	// A person's place on one team: the roster write paths and the tuple-repair worker's existence
+	// check (lib/authz/tuple-repair.ts) look rows up by this pair.
+	index("idx_team_member_team_user").on(t.teamId, t.userId),
+]);
 
 export type Team = typeof team.$inferSelect;
 export type TeamMember = typeof teamMember.$inferSelect;

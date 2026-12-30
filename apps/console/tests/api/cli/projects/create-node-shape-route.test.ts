@@ -12,7 +12,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const IDENTITY = "11111111-1111-4111-8111-111111111111";
 const PROJECT_ID = "22222222-2222-4222-8222-222222222222";
-const TX = { tx: true };
+// The create's transaction. Its one read here is the account's cloud, for the region rule
+// (lib/projects/region-problem.ts).
+const TX = {
+	tx: true,
+	select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ provider: "aws" }] }) }) }),
+};
 
 vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	// Real: the identity lookup asks it which arms the credential gets (#5481).
@@ -72,6 +77,22 @@ function post(body: Record<string, unknown>) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+});
+
+describe("POST /api/cli/projects — the region rule (lib/projects/region-problem.ts)", () => {
+	it("creates in ca-central-1, a region the AWS template plans though the region picker's catalog omits it", async () => {
+		const res = await post({ cloud_identity_id: IDENTITY, region: "ca-central-1" });
+		expect(res.status).toBe(201);
+	});
+
+	it("refuses an AWS region the template cannot plan with 400 region_unknown and the valid ones, creating nothing", async () => {
+		const res = await post({ cloud_identity_id: IDENTITY, region: "europe-west1" });
+		expect(res.status).toBe(400);
+		const body = await res.json();
+		expect(body).toMatchObject({ code: "region_unknown" });
+		expect(body.valid).toContain("ca-central-1");
+		expect(insertProjectWithDefaultFabric).not.toHaveBeenCalled();
+	});
 });
 
 describe("POST /api/cli/projects — node shape (#5266)", () => {

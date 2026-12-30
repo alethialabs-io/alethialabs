@@ -15,7 +15,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import { useAccountPrices, useRepoScans, useScansProposal } from "@/components/create-project/use-create-project-reads";
+import {
+	useAccountPrices,
+	useNameAvailability,
+	useRepoScans,
+	useScansProposal,
+} from "@/components/create-project/use-create-project-reads";
 import { TOPIC_KEYS } from "@/lib/query/topics";
 import { createCoalescer } from "@/lib/realtime/client/coalescer";
 import { orpc } from "@/lib/rpc/client";
@@ -78,6 +83,20 @@ describe("useRepoScans — each row's scan", () => {
 			ref: "main",
 		});
 		expect(scans.get(JOB_WEB)).toEqual({ status: "SCANNING", jobStatus: "QUEUED", repoUrl: "https://github.com/acme/shop-web" });
+	});
+
+	it("carries when a running scan started, why a failed one stopped and what a finished one found", () => {
+		const c = client();
+		seedStatus(c, JOB, { status: "PENDING", jobStatus: "PROCESSING", repoUrl: null, ref: null, startedAt: "2026-12-30T10:00:00Z", reason: null });
+		seedStatus(c, JOB_WEB, { status: "PENDING", jobStatus: "FAILED", repoUrl: null, ref: null, startedAt: null, reason: "clone failed (403)" });
+		const first = over(c, () => useRepoScans([JOB, JOB_WEB])).result.current.scans;
+		expect(first.get(JOB)).toEqual({ status: "SCANNING", jobStatus: "PROCESSING", startedAt: "2026-12-30T10:00:00Z" });
+		expect(first.get(JOB_WEB)).toEqual({ status: "FAILED", jobStatus: "FAILED", reason: "clone failed (403)" });
+		seedStatus(c, JOB, { status: "SCANNED", seconds: 38, found: 3, services: ["services/api", "services/web"] });
+		seedStatus(c, JOB_WEB, { status: "SCANNED", seconds: null, found: 0, services: [] });
+		const second = over(c, () => useRepoScans([JOB, JOB_WEB])).result.current.scans;
+		expect(second.get(JOB)).toEqual({ status: "SCANNED", seconds: 38, found: 3, services: ["services/api", "services/web"] });
+		expect(second.get(JOB_WEB)).toEqual({ status: "SCANNED", found: 0 });
 	});
 
 	it("a scan the reader cannot see is NOT_FOUND, and a value that cannot be a job id is too, without a read", () => {
@@ -164,5 +183,22 @@ describe("useAccountPrices — a price per account", () => {
 		expect(prices.get(ACCOUNT)).toEqual({ status: "PRICED", monthly: 212, basis: "live" });
 		expect(prices.get(OTHER)).toEqual({ status: "REFUSED", reason: "unusable_identity" });
 		expect(prices.get(THIRD)).toEqual({ status: "PRICING" });
+	});
+});
+
+describe("useNameAvailability — frozen while a create is in flight", () => {
+	it("keeps the answer it had, and does not read the name again", async () => {
+		const c = new QueryClient({ defaultOptions: { queries: { staleTime: 0, retry: false } } });
+		const key = [...orpc.projects.nameAvailability.queryKey({ input: { name: "checkout" } })];
+		c.setQueryData(key, { available: true, slug: "checkout" });
+		const hook = over(c, () => useNameAvailability("checkout", true, true));
+		// The create just made "checkout": the cache is told the name is now taken, as an invalidation
+		// would learn it. A frozen check neither refetches nor shows "taken".
+		await act(async () => {
+			await c.invalidateQueries({ queryKey: key });
+		});
+		expect(hook.result.current.availability).toEqual({ available: true, slug: "checkout" });
+		expect(hook.result.current.checking).toBe(false);
+		expect(c.getQueryState(key)?.fetchStatus).toBe("idle");
 	});
 });

@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { authorizeCli, type CliAuthorization } from "@/lib/authz/guard";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
+import { RegionUnknownError } from "@/lib/projects/region-problem";
 import { getServiceDb } from "@/lib/db";
 import { cloudIdentities } from "@/lib/db/schema";
 import { actorIdentityWhere } from "@/lib/runners/claim-identity";
@@ -200,6 +201,9 @@ async function handlePost(req: Request) {
 		// The key was bound earlier to another body: the code `withCliIdempotency` gives the same case.
 		if (err instanceof CreateKeyReusedError) {
 			return NextResponse.json({ error: err.message, code: "idempotency_key_reused" }, { status: 422 });
+		}
+		if (err instanceof RegionUnknownError) {
+			return NextResponse.json({ error: err.message, code: "region_unknown", valid: err.valid }, { status: 400 });
 		}
 		if (err instanceof NoDedicatedEnvironmentError) {
 			return NextResponse.json({ error: err.message }, { status: 400 });
