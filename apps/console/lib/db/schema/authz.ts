@@ -192,7 +192,18 @@ export const authzActivityLog = pgTable(
  * a deleted grant (`remove`, with the keys its tuples expanded to), a permission taken out of a role
  * some grants use (`remove`, the removed keys), a new deny (`sync`). So a change that committed always
  * has its repair recorded, whichever code path made it, and a process that stops before its tuple
- * write cannot lose it.
+ * write cannot lose it. Since the first kinds, also: a permission added to a role a deny uses (`sync`),
+ * a person put on or taken off a team (`team_member`), and a resource hierarchy edge added or removed
+ * (`edge`).
+ *
+ * Which columns a row carries depends on its kind (`authz_tuple_repair_shape`): a grant row (`remove`,
+ * `sync`) carries the grant's org, principal, effect and scope; a `team_member` row carries the person
+ * (`principal_id`), the team (`resource_id`) and the team's org when it still exists; an `edge` row
+ * carries the child (`resource_type`, `resource_id`) and the parent (`parent_type`, `parent_id`), and no
+ * org. A `team_member` or `edge` row is reconciled to whether its row exists when it runs.
+ *
+ * A row that keeps failing is PARKED (`parked_at`, never retried) and reported to the operator; see
+ * lib/authz/tuple-repair.ts.
  *
  * The write's own request still makes the first attempt (lib/authz/grant-revoke.ts); the reconcile
  * loop's `tuple-repair` task (lib/authz/tuple-repair.ts) re-runs every row once it is due and deletes
@@ -211,15 +222,18 @@ export const authzTupleRepair = pgTable(
 		// 'remove' (delete what `permission_keys` expanded to, keep what the subject's rows still need)
 		// or 'sync' (write what the subject's rows need).
 		kind: text().notNull(),
-		org_id: uuid().notNull(),
-		principal_type: text().notNull(),
-		principal_id: uuid().notNull(),
-		effect: text().notNull(),
+		org_id: uuid(),
+		principal_type: text(),
+		principal_id: uuid(),
+		effect: text(),
 		role_id: uuid(),
 		permission_key: text(),
 		permission_keys: text().array().notNull().default(sql`'{}'::text[]`),
-		resource_type: text().notNull(),
+		resource_type: text(),
 		resource_id: uuid(),
+		// An `edge` row's parent.
+		parent_type: text(),
+		parent_id: uuid(),
 		attempts: integer().notNull().default(0),
 		last_error: text(),
 		// The first attempt is the request's own; the queue waits a minute before it re-runs the row.
@@ -227,12 +241,18 @@ export const authzTupleRepair = pgTable(
 			.notNull()
 			.default(sql`now() + interval '1 minute'`),
 		alerted_at: timestamp({ withTimezone: true }),
+		// Set when the row was given up on after too many failed attempts; it is not retried after.
+		parked_at: timestamp({ withTimezone: true }),
 		created_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
 	},
 	(t) => [
 		index("idx_authz_tuple_repair_due").on(t.next_attempt_at),
 		index("idx_authz_tuple_repair_created").on(t.created_at),
-		check("authz_tuple_repair_kind", sql`${t.kind} IN ('remove', 'sync')`),
+		check("authz_tuple_repair_kind", sql`${t.kind} IN ('remove', 'sync', 'team_member', 'edge')`),
+		check(
+			"authz_tuple_repair_shape",
+			sql`(${t.kind} IN ('remove', 'sync') AND ${t.org_id} IS NOT NULL AND ${t.principal_type} IS NOT NULL AND ${t.principal_id} IS NOT NULL AND ${t.effect} IS NOT NULL AND ${t.resource_type} IS NOT NULL) OR (${t.kind} = 'team_member' AND ${t.principal_id} IS NOT NULL AND ${t.resource_id} IS NOT NULL) OR (${t.kind} = 'edge' AND ${t.resource_type} IS NOT NULL AND ${t.resource_id} IS NOT NULL AND ${t.parent_type} IS NOT NULL AND ${t.parent_id} IS NOT NULL)`,
+		),
 		check("authz_tuple_repair_principal_type", sql`${t.principal_type} IN ('user', 'team')`),
 		check("authz_tuple_repair_effect", sql`${t.effect} IN ('allow', 'deny')`),
 	],
