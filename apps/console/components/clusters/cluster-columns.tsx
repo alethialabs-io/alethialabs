@@ -10,13 +10,12 @@ import { ProviderIcon } from "@repo/ui/provider-icon";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { Server } from "lucide-react";
 import Link from "next/link";
-import { createContext, useContext } from "react";
 import { useTranslations } from "next-intl";
 import { cloudLabel, lastRunHref } from "@/components/clusters/cloud-label";
 import { type Posture, clusterPosture } from "@/components/clusters/cluster-posture";
 import { healthDetail, postureWordText } from "@/components/clusters/clusters-facets";
 import { RelativeStamp } from "@/components/environments/env-ui";
-import { projectHref } from "@/lib/routing";
+import { clusterHref, projectHref } from "@/lib/routing";
 import type { ClusterListItem } from "@/lib/rpc/procedures/clusters";
 
 /** One table row: the cluster, its posture derived once, and the CLUSTER's id as the row's identity
@@ -37,33 +36,23 @@ export function clusterRows(clusters: readonly ClusterListItem[]): ClusterRow[] 
 }
 
 /**
- * What opens a row's record. The page provides it; the environment cell reads it. A context rather
- * than a column option, so the columns do not depend on a handler that changes with the URL: they
- * are built once per route and a cell keeps its identity (and its focus) while the page re-renders.
+ * The row's real control: a link named for its environment and project to the cluster's own page, so
+ * the record is reachable by Tab, opens in a new tab like any link, and is named for assistive tech —
+ * not only by a click on the row.
  */
-export const ClusterOpenContext = createContext<(row: ClusterRow) => void>(() => {});
-
-/**
- * The row's real control: a button named for its environment and project that opens the record, so
- * the record is reachable by Tab and named for assistive tech, not only by a click on the row.
- */
-function OpenClusterButton({ row }: { row: ClusterRow }) {
-	const open = useContext(ClusterOpenContext);
+function OpenClusterLink({ row, orgSlug }: { row: ClusterRow; orgSlug: string }) {
 	const t = useTranslations("environments.clusters");
 	const { cluster } = row;
 	return (
-		<button
-			type="button"
+		<Link
+			href={clusterHref(orgSlug, row.id)}
 			className="w-fit max-w-full truncate text-left font-mono text-ui-md font-medium text-text-primary hover:underline"
 			aria-label={t("openIn", { environment: cluster.environment_stage, project: cluster.project_name })}
-			onClick={(event) => {
-				// The row is clickable too; this click is the button's alone.
-				event.stopPropagation();
-				open(row);
-			}}
+			// The row is clickable too; this click is the link's alone.
+			onClick={(event) => event.stopPropagation()}
 		>
 			{cluster.environment_stage}
-		</button>
+		</Link>
 	);
 }
 
@@ -148,7 +137,7 @@ export function clusterColumnCount(showProject: boolean): number {
 
 /**
  * The columns. `showProject` is false on a project's own Clusters page, whose rows are all one
- * project's. The environment cell opens the row's record through {@link ClusterOpenContext}.
+ * project's. The environment cell links to the row's record, the cluster's own page.
  */
 export function buildClusterColumns({
 	showProject,
@@ -166,7 +155,7 @@ export function buildClusterColumns({
 				const { cluster } = row.original;
 				return (
 					<div className="flex min-w-0 flex-col">
-						<OpenClusterButton row={row.original} />
+						<OpenClusterLink row={row.original} orgSlug={orgSlug} />
 						{cluster.project_cluster.cluster_name && (
 							<span className="truncate font-mono text-ui-2xs text-text-tertiary">
 								{cluster.project_cluster.cluster_name}

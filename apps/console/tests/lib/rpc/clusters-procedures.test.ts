@@ -158,6 +158,15 @@ function baseRow(over: Record<string, unknown>) {
 		environment_tier_stage: "production",
 		last_deployed_at: new Date("2026-11-01T00:00:00Z"),
 		provider: "gcp",
+		account_name: null,
+		account_id: null,
+		instance_types: null,
+		node_size: null,
+		node_desired_size: 2,
+		node_min_size: 2,
+		node_max_size: 5,
+		node_disk_size_gb: null,
+		cluster_monthly_cost: null,
 		cluster_id: "c1",
 		cluster_created_at: new Date("2026-10-01T00:00:00Z"),
 		cluster_environment_id: "e1",
@@ -384,6 +393,52 @@ describe("readClusterList", () => {
 		expect(c.status_since).toBe("2026-11-01T00:00:00.000Z");
 		// Scoped to the address's org and the environments this list holds.
 		expect(h.evidenceAsked).toEqual([{ orgId: "o1", ids: ["e1"] }]);
+	});
+
+	it("states what the cluster is: node pool, nodes, disk, estimate, account, last deploy, latest drift scan", async () => {
+		h.results = [
+			[
+				baseRow({
+					account_name: "Acme GCP",
+					account_id: "acme-prod-123",
+					instance_types: ["e2-standard-4"],
+					node_desired_size: 3,
+					node_min_size: 2,
+					node_max_size: 6,
+					node_disk_size_gb: 80,
+					cluster_monthly_cost: 612,
+				}),
+			],
+			[],
+			[],
+			[GCP_DEPLOY],
+		];
+		h.drift.set("e1", {
+			scannedAt: "2026-11-09T00:00:00Z",
+			details: [
+				{ address: "google_compute_firewall.a", type: "google_compute_firewall", kind: "modified" },
+				{ address: "google_compute_firewall.b", type: "google_compute_firewall", kind: "modified" },
+			],
+		});
+		const [c] = await readClusterList(ACTOR);
+		expect(c.facts).toEqual({
+			instance_types: ["e2-standard-4"],
+			node_size: null,
+			nodes: { desired: 3, min: 2, max: 6 },
+			node_disk_size_gb: 80,
+			monthly_estimate: 612,
+			last_deployed_at: "2026-11-01T00:00:00.000Z",
+			account: { name: "Acme GCP", account_id: "acme-prod-123" },
+			drift: { checked_at: "2026-11-09T00:00:00Z", drifted: 2 },
+		});
+	});
+
+	it("a cluster whose cloud account the viewer cannot read names no account, and an unscanned one no drift", async () => {
+		h.results = [[baseRow({})], [], [], [GCP_DEPLOY]];
+		const [c] = await readClusterList(ACTOR);
+		expect(c.facts.account).toBeNull();
+		expect(c.facts.drift).toBeNull();
+		expect(c.facts.instance_types).toEqual([]);
 	});
 
 	it("a drift scan OLDER than the last deploy does not mark the cluster missing — the deploy replaced it", async () => {

@@ -8,13 +8,13 @@
 // led by the environment. A refresh that fails after data arrived keeps the rows.
 //
 // And the list is on the filter standard: the read's input is the normalized query, a project is a
-// SCOPE in that input and never a filter, and the open row is in the URL. And on the list standard
+// SCOPE in that input and never a filter, and a row leads to the cluster's own page. And on the list standard
 // (LST-3 #7485): the read is `useKeysetList(orpc.clusters.page, query)`, the table is in server
 // mode with its footer, there is no count and no `?page=`.
 
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GettingStartedState } from "@/app/server/actions/onboarding";
@@ -27,6 +27,7 @@ const h = vi.hoisted(() => ({
 	query: {} as Record<string, unknown>,
 	inputs: [] as unknown[],
 	replace: vi.fn(),
+	push: vi.fn(),
 	search: new URLSearchParams(),
 	project: undefined as string | undefined,
 	handlers: {} as Record<string, FakeHandler>,
@@ -64,7 +65,7 @@ vi.mock("@/lib/stores/use-workspace-store", () => ({ useActiveOrgSlug: () => "ac
 vi.mock("next/navigation", () => ({
 	useParams: () => ({ project: h.project }),
 	usePathname: () => (h.project ? `/acme/${h.project}/clusters` : "/acme/~/clusters"),
-	useRouter: () => ({ replace: h.replace, push: vi.fn(), refresh: vi.fn() }),
+	useRouter: () => ({ replace: h.replace, push: h.push, refresh: vi.fn() }),
 	useSearchParams: () => h.search,
 }));
 vi.mock("@/app/server/actions/missing-cluster", () => ({ markEnvironmentDestroyedAction: vi.fn() }));
@@ -142,7 +143,7 @@ function renderList(projectId?: string) {
 
 /** The environments the table's rows lead with, in order. */
 function rowEnvironments(): string[] {
-	return screen.getAllByRole("button", { name: /^Open .+ in .+$/ }).map((button) => button.textContent ?? "");
+	return screen.getAllByRole("link", { name: /^Open .+ in .+$/ }).map((link) => link.textContent ?? "");
 }
 
 beforeEach(() => {
@@ -201,7 +202,7 @@ describe("ClustersClient — pending, refused, failed and empty are distinct", (
 		expect(screen.getByText("alethia connector aws")).toBeInTheDocument();
 		// The list it will become, as an outline — never a cluster that does not exist.
 		expect(screen.getByRole("table", { name: /once a cluster is deployed/i })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: /^Open .+ in .+$/ })).toBeNull();
+		expect(screen.queryByRole("link", { name: /^Open .+ in .+$/ })).toBeNull();
 	});
 
 	it("a project with no clusters shows ITS next step — the project's own preview, not the org's", async () => {
@@ -250,8 +251,8 @@ describe("ClustersClient — the table", () => {
 		renderList();
 		expect(screen.getByRole("table")).toBeInTheDocument();
 		expect(rowEnvironments()).toEqual(["production", "staging", "production"]);
-		expect(screen.getByRole("button", { name: "Open staging in shop" })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Open production in search" })).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Open staging in shop" })).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Open production in search" })).toBeInTheDocument();
 		expect(screen.getByRole("columnheader", { name: /project/i })).toBeInTheDocument();
 		// One row, no description line, and no count anywhere in it (lib/query/README.md → "Counts").
 		expect(document.querySelector('[data-slot="page-toolbar"]')).toBeNull();
@@ -369,66 +370,31 @@ describe("ClustersClient — the filter standard", () => {
 	});
 });
 
-describe("ClustersClient — the open row is in the URL", () => {
-	it("opening a row writes its cluster id into `?selected=`", async () => {
+describe("ClustersClient — a row leads to the cluster's own page", () => {
+	it("the row's environment is a link to the cluster's page", () => {
 		h.query = { ...h.query, isLoading: false, data: page([cluster("c1", "production")]) };
 		renderList();
-		await userEvent.click(screen.getByRole("button", { name: "Open production in shop" }));
-		expect(h.replace).toHaveBeenCalledWith("/acme/~/clusters?selected=c1", { scroll: false });
+		expect(screen.getByRole("link", { name: "Open production in shop" })).toHaveAttribute("href", "/acme/~/clusters/c1");
 	});
 
-	it("a link that names a row opens its record", () => {
-		h.search = new URLSearchParams("selected=c2");
+	it("a click anywhere on the row opens the same page", async () => {
 		h.query = { ...h.query, isLoading: false, data: page([cluster("c1", "production"), cluster("c2", "staging")]) };
 		renderList();
-		expect(screen.getByRole("dialog", { name: "staging · shop" })).toBeInTheDocument();
+		const row = screen.getByRole("link", { name: "Open staging in shop" }).closest("tr");
+		expect(row).not.toBeNull();
+		if (row) await userEvent.click(row);
+		expect(h.push).toHaveBeenCalledWith("/acme/~/clusters/c2");
 	});
 
-	it("a deep link to a cluster that is not on a loaded page (page 3) opens it at once, read by id", async () => {
-		const FAR = "33333333-3333-4333-8333-333333333333";
-		h.search = new URLSearchParams(`selected=${FAR}`);
-		// Two rows loaded and more to come: the selected cluster's row is pages away.
-		h.query = { ...h.query, isLoading: false, data: page([cluster("c1", "production"), cluster("c2", "staging")], 120, "next") };
-		const asked: unknown[] = [];
-		h.handlers["clusters.detail"] = async (input) => {
-			asked.push(input);
-			return cluster(FAR, "qa", "billing");
-		};
-		renderList();
-		expect(await screen.findByRole("dialog", { name: "qa · billing" })).toBeInTheDocument();
-		expect(asked).toEqual([{ clusterId: FAR }]);
-		// Nothing was paged to get there.
-		expect(h.loadMore).not.toHaveBeenCalled();
-	});
-
-	it("on a project's list the by-id read carries the project as its scope", async () => {
-		const FAR = "33333333-3333-4333-8333-333333333333";
+	it("a project's list leads to the same org-level page", () => {
 		h.project = "shop";
-		h.search = new URLSearchParams(`selected=${FAR}`);
-		h.query = { ...h.query, isLoading: false, data: page([cluster("c1", "production")], 120, "next") };
-		const asked: unknown[] = [];
-		h.handlers["clusters.detail"] = async (input) => {
-			asked.push(input);
-			return null;
-		};
-		renderList("p2");
-		await waitFor(() => expect(asked).toEqual([{ clusterId: FAR, projectId: "p2" }]));
-		// The cluster is not visible in this scope: nothing opens.
-		expect(screen.queryByRole("dialog")).toBeNull();
+		h.query = { ...h.query, isLoading: false, data: page([cluster("c1", "production")]) };
+		renderList("p1");
+		expect(screen.getByRole("link", { name: "Open production in shop" })).toHaveAttribute("href", "/acme/~/clusters/c1");
 	});
 
-	it("a loaded row opens from the page, with no by-id read", () => {
-		h.search = new URLSearchParams("selected=c2");
-		h.query = { ...h.query, isLoading: false, data: page([cluster("c1", "production"), cluster("c2", "staging")]) };
-		h.handlers["clusters.detail"] = async () => {
-			throw new Error("must not be asked");
-		};
-		renderList();
-		expect(screen.getByRole("dialog", { name: "staging · shop" })).toBeInTheDocument();
-	});
-
-	it("a link that names a row the list does not have opens nothing", () => {
-		h.search = new URLSearchParams("selected=gone");
+	it("opens no drawer: the list has no dialog", () => {
+		h.search = new URLSearchParams("selected=c1");
 		h.query = { ...h.query, isLoading: false, data: page([cluster("c1", "production")]) };
 		renderList();
 		expect(screen.queryByRole("dialog")).toBeNull();

@@ -721,7 +721,7 @@ describe("ReviewView: a plan that has been deployed", () => {
 		);
 		expect(within(links).getByRole("link", { name: "Open the cluster" })).toHaveAttribute(
 			"href",
-			"/acme/~/clusters?selected=cluster-1",
+			"/acme/~/clusters/cluster-1",
 		);
 		expect(within(links).getByRole("link", { name: "See the Evidence receipt" })).toHaveAttribute(
 			"href",

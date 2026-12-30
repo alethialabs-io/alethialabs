@@ -154,16 +154,16 @@ test.describe("Deploy jobs — a finished deploy reaches every surface", () => {
 	test("the project's clusters page names the cluster and its endpoint", async ({ owner }) => {
 		await visit(owner.page, `/${owner.orgSlug}/${deployed.slug}/clusters`);
 		// The clusters are a table since #6819, one row per cluster and led by the ENVIRONMENT; the
-		// row's first cell is the control that opens the cluster's record, where the endpoint is.
-		const open = owner.page.getByRole("button", { name: `Open production in ${deployed.name}` });
+		// row's first cell links to the cluster's record — its own page since the 2026-12-29 design —
+		// where the endpoint is.
+		const open = owner.page.getByRole("link", { name: `Open production in ${deployed.name}` });
 		await expect(open).toBeVisible({ timeout: 25_000 });
 		await open.click();
-		const record = owner.page.getByRole("dialog");
+		await expect(owner.page).toHaveURL(new RegExp(`/${owner.orgSlug}/~/clusters/[0-9a-f-]{36}$`), { timeout: 15_000 });
+		const record = owner.page.locator('[data-slot="cluster-record"]');
 		await expect(record).toBeVisible({ timeout: 15_000 });
 		await expect(record.getByText(CLUSTER_ENDPOINT, { exact: true })).toBeVisible();
 		await expect(record.getByRole("button", { name: "Copy cluster endpoint" })).toBeVisible();
-		// The open row is in the URL, so the record is a link.
-		await expect(owner.page).toHaveURL(/[?&]selected=/);
 	});
 
 	// The titles of this test and the next still say "card" and "grid": a title is the key of its
@@ -171,21 +171,17 @@ test.describe("Deploy jobs — a finished deploy reaches every surface", () => {
 	// the table and the record (#6819).
 	test("the cluster card offers ArgoCD and its password recipe", async ({ owner }) => {
 		await visit(owner.page, `/${owner.orgSlug}/${deployed.slug}/clusters`);
-		const open = owner.page.getByRole("button", { name: `Open production in ${deployed.name}` });
+		const open = owner.page.getByRole("link", { name: `Open production in ${deployed.name}` });
 		await expect(open).toBeVisible({ timeout: 25_000 });
 		await open.click();
-		const record = owner.page.getByRole("dialog");
-		await expect(record.getByText(ARGOCD_URL, { exact: true })).toBeVisible({ timeout: 15_000 });
-		// One link, not a button nested in an anchor (#6819).
-		await expect(record.getByRole("link", { name: "Open ArgoCD in a new tab" })).toHaveAttribute(
-			"href",
-			ARGOCD_URL,
-		);
-		// The admin password is never stored, so the record hands over the command instead — the
-		// distinction is the whole reason this block exists.
-		await expect(
-			record.getByRole("button", { name: "Copy ArgoCD admin password command" }),
-		).toBeVisible();
+		const record = owner.page.locator('[data-slot="cluster-record"]');
+		await expect(record.getByRole("link", { name: "Open ArgoCD" })).toHaveAttribute("href", ARGOCD_URL, {
+			timeout: 15_000,
+		});
+		// The admin password's recipe is no longer printed on the page (clusters design 2026-12-29):
+		// the record links to the docs that say how to sign in.
+		await expect(record.getByRole("link", { name: "How to sign in to ArgoCD" })).toBeVisible();
+		await expect(record.getByRole("button", { name: "Copy ArgoCD admin password command" })).toHaveCount(0);
 	});
 
 	test("the org clusters grid shows the same cluster", async ({ owner }) => {
@@ -199,7 +195,7 @@ test.describe("Deploy jobs — a finished deploy reaches every surface", () => {
 		// The org list has a Project column the project's own list does not; the row is still led by
 		// the environment.
 		await expect(
-			owner.page.getByRole("button", { name: `Open production in ${deployed.name}` }),
+			owner.page.getByRole("link", { name: `Open production in ${deployed.name}` }),
 		).toBeVisible({ timeout: 25_000 });
 		await expect(owner.page.getByRole("columnheader", { name: "Project" })).toBeVisible();
 	});

@@ -142,6 +142,13 @@ export const ANCESTOR_REDIRECTS: Record<
  */
 export const UNRESOLVED_JOB_LABEL = "Job";
 
+/**
+ * The crumb of a cluster's page (`/{org}/~/clusters/<id>`) before its record is read. The header
+ * replaces it with the cluster's name ("production · payments-api") once the page's read is in the
+ * cache; the trail itself never prints the id.
+ */
+export const UNRESOLVED_CLUSTER_LABEL = "Cluster";
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** True when `seg` is a v4-shaped UUID — the console's id shape in a URL. */
@@ -228,6 +235,8 @@ export function buildCrumbs(
 					);
 				} else if (rest[j - 1] === "jobs") {
 					out.push({ label: jobLabel(s) ?? UNRESOLVED_JOB_LABEL });
+				} else if (rest[j - 1] === "clusters" && isLast) {
+					out.push({ label: UNRESOLVED_CLUSTER_LABEL });
 				} else if (rest[j - 1] === "cases" && rest[j - 2] === "support") {
 					out.push({ label: caseLabel(s) ?? "Case" });
 				} else {

@@ -6,18 +6,17 @@
 // so these pin the param names the pages read, not just the paths.
 
 import { describe, expect, it } from "vitest";
-import { SELECTION_PARAM } from "@/lib/query/view-url-params";
 import { readView } from "@/components/evidence/evidence-url";
 import { clusterHref, evidenceReceiptHref } from "@/lib/routing";
 
 describe("clusterHref", () => {
-	it("is the clusters list with the cluster's drawer open", () => {
-		expect(clusterHref("acme", "c-1")).toBe("/acme/~/clusters?selected=c-1");
+	it("is the cluster's own page", () => {
+		expect(clusterHref("acme", "c-1")).toBe("/acme/~/clusters/c-1");
 	});
 
-	it("opens the drawer through the param the list reads", () => {
-		const url = new URL(clusterHref("acme", "c 1"), "https://x.test");
-		expect(url.searchParams.get(SELECTION_PARAM)).toBe("c 1");
+	it("encodes the id as one path segment", () => {
+		const url = new URL(clusterHref("acme", "c/1"), "https://x.test");
+		expect(url.pathname).toBe("/acme/~/clusters/c%2F1");
 	});
 });
 
