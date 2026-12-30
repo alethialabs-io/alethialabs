@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/names"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -116,7 +117,7 @@ func (p *alibabaProvider) ProviderTfvars(config *types.ProjectConfig) map[string
 	}
 
 	tfvars := map[string]interface{}{
-		"project_name":    config.ProjectName,
+		"project_name":    names.ProjectResourceName(config.ProjectName, config.ResourceName),
 		"region":          resolveRegion("alibaba", config.Region),
 		"environment":     config.EnvironmentStage,
 		"alibaba_account": config.CloudAccountID,

@@ -5,6 +5,20 @@ release-please from commit messages, so hand-written notes live here instead. Ke
 of `CHANGELOG.md` stops them colliding with release-please's entries when `staging` is promoted
 to `main`.
 
+## Projects named from their address (`project-resource-name`)
+
+This runner reads an optional `resource_name` from a job and, when it is present, names the
+project's cloud and cluster objects from it: the OpenTofu `project_name`, the destroy workspace, the
+kubeconfig context and the BYO Argo CD AppProject. It advertises the `project-resource-name`
+capability. A job without `resource_name` is named exactly as before, so nothing that exists today
+is renamed.
+
+**Upgrade self-hosted runners before your console reaches the release that gives new projects a
+resource name.** From that release, a job for a project created after it carries `resource_name`,
+and a runner that does not advertise `project-resource-name` is refused that job. The job fails with
+a message saying to update the runner. Jobs for projects created earlier run on any runner. In a pool
+with both old and new runners, the new runners take those jobs.
+
 ## AWS: IRSA roles name their exact ServiceAccounts (#6556)
 
 Every IRSA role in the AWS project template now trusts only its exact ServiceAccounts, matched with
