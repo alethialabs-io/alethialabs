@@ -589,6 +589,8 @@ export function CreateProjectScreen({
 		<FormProvider {...form}>
 			<form
 				noValidate
+				// The shell reserves the scrollbar's gutter for this page: it grows as lists open.
+				data-scrollbar-stable=""
 				className="space-y-6"
 				inert={booting}
 				aria-busy={booting || undefined}

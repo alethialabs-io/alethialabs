@@ -165,9 +165,16 @@ function ShellFrame({
 					</Suspense>
 				</div>
 				{/* Below `md` the breadcrumb is a strip under the topbar, and `<main>` starts under it
-				    (`./crumb-strip.ts`). The scrollbar's gutter is always reserved, so a page that grows past
-				    the window (a list opening) does not shift its content sideways. */}
-				<main className={cn("flex-1 overflow-y-auto [scrollbar-gutter:stable]", MAIN_UNDER_CRUMB_STRIP)}>
+				    (`./crumb-strip.ts`). A page that grows past the window while it is used (the create
+				    screen, as a list opens) marks itself `data-scrollbar-stable`, and only then is the
+				    scrollbar's gutter reserved, so its content does not shift sideways. Every other page
+				    keeps the full width it is measured and photographed at. */}
+				<main
+					className={cn(
+						"flex-1 overflow-y-auto [&:has([data-scrollbar-stable])]:[scrollbar-gutter:stable]",
+						MAIN_UNDER_CRUMB_STRIP,
+					)}
+				>
 					<Suspense fallback={<MainPending />}>
 						<div className={SHELL_GUTTER}>
 							{unframed ? (
