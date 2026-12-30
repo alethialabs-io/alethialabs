@@ -5,6 +5,7 @@
 //
 //   - the docs site's `/docs/llms.txt` summary and instruction block (apps/docs/app/llms.txt/render-index.ts)
 //   - the MCP Registry listing, `server.json`
+//   - the docs' "Get started" page description and the docs home page's first sentence
 //
 // Both drifted before anything read them. The docs told agents the MCP tools were "read-only" while
 // the server declared design, plan, apply-request and destroy-request tools, and both named four
@@ -13,17 +14,23 @@
 //
 // What is checked, against the tool contract (lib/ai/mcp/surface.ts) and the catalog's availability:
 //
-//   1. each text names every cloud the catalog offers and no cloud it hides;
+//   1. each text names every cloud a newcomer can connect, and no cloud the catalog hides or parks.
+//      "Can connect" is offered by the catalog (`availability`) AND listed for a new connection
+//      (`listed` in packages/core/categories/catalog.json). A parked cloud (docs/beta/parked-clouds.json,
+//      Alibaba Cloud since 2026-12-26) stays offered for the organizations already on it, so
+//      availability alone said five clouds while the beta promises four;
 //   2. the docs never call the MCP tools read-only while the contract declares a write tool, and
 //      every tool it names in backticks is a declared tool;
 //   3. the listing's description fits the registry's limit.
 
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { REGISTRY_LISTING, REGISTRY_TEXT_MAX } from "@/lib/ai/agent-discovery/registry-listing";
 import { listExternalTools } from "@/lib/ai/mcp/surface";
 import { CLOUD_AVAILABILITY, CONNECTABLE_CLOUDS, PROVIDERS } from "@/lib/cloud-providers/generated/catalog";
+import { UNLISTED_CONNECTORS } from "@/lib/connectors/registry.generated";
 
 /**
  * The docs module, loaded at run time from its path. A static import would put an apps/docs file in
@@ -35,6 +42,28 @@ const { AGENT_INSTRUCTIONS, SUMMARY } = z
 	.object({ AGENT_INSTRUCTIONS: z.string().min(1), SUMMARY: z.string().min(1) })
 	.parse(await import(/* @vite-ignore */ DOCS_LLMS_MODULE));
 
+const REPO_ROOT = join(__dirname, "../../../../../..");
+
+/** The clouds parked out of the beta (docs/beta/parked-clouds.json), by slug. */
+const PARKED = z
+	.object({ parked: z.array(z.object({ cloud: z.string() })) })
+	.parse(JSON.parse(readFileSync(join(REPO_ROOT, "docs/beta/parked-clouds.json"), "utf8")))
+	.parked.map((entry) => entry.cloud);
+
+/** A docs page's frontmatter `description`, and the first paragraph of its body. */
+function docsPage(rel: string): { description: string; lead: string } {
+	const source = readFileSync(join(REPO_ROOT, "apps/docs/content/docs", rel), "utf8");
+	const [, frontmatter = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source) ?? [];
+	const description = /^description:\s*(.+)$/m.exec(frontmatter)?.[1] ?? "";
+	const lead = body.trim().split(/\n\s*\n/)[0] ?? "";
+	return { description, lead };
+}
+
+/** Whether a newcomer can connect the cloud: offered by the catalog and listed for a new connection. */
+function connectable(slug: (typeof CONNECTABLE_CLOUDS)[number]): boolean {
+	return CLOUD_AVAILABILITY[slug] === "available" && !Object.hasOwn(UNLISTED_CONNECTORS, slug);
+}
+
 /** Whether `text` names `word` as a whole word (case-sensitive, so "DO" is not "do"). */
 function names(text: string, word: string): boolean {
 	return new RegExp(`(^|[^A-Za-z])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z]|$)`).test(text);
@@ -45,12 +74,12 @@ function namesCloud(text: string, slug: (typeof CONNECTABLE_CLOUDS)[number]): bo
 	return names(text, PROVIDERS[slug].name) || names(text, PROVIDERS[slug].shortName);
 }
 
-/** The clouds a text gets wrong: offered and missing, or hidden and named. */
+/** The clouds a text gets wrong: connectable and missing, or hidden or parked and named. */
 function cloudDrift(text: string): string[] {
 	return CONNECTABLE_CLOUDS.flatMap((slug) => {
-		const offered = CLOUD_AVAILABILITY[slug] === "available";
-		if (offered && !namesCloud(text, slug)) return [`missing offered cloud ${slug}`];
-		if (!offered && namesCloud(text, slug)) return [`names hidden cloud ${slug}`];
+		const promised = connectable(slug);
+		if (promised && !namesCloud(text, slug)) return [`missing offered cloud ${slug}`];
+		if (!promised && namesCloud(text, slug)) return [`names hidden or parked cloud ${slug}`];
 		return [];
 	});
 }
@@ -58,10 +87,18 @@ function cloudDrift(text: string): string[] {
 const TEXTS = {
 	"docs llms.txt summary": SUMMARY,
 	"server.json description": REGISTRY_LISTING.description,
+	"docs Get started description": docsPage("get-started/index.mdx").description,
+	"docs home first paragraph": docsPage("index.mdx").lead,
 };
 
 describe("agent-facing text outside the console matches the code", () => {
+	it("parks a cloud only by also unlisting its connector, so the two lists cannot disagree", () => {
+		expect(PARKED.length).toBeGreaterThan(0);
+		expect(PARKED.filter((slug) => !Object.hasOwn(UNLISTED_CONNECTORS, slug))).toEqual([]);
+	});
+
 	it.each(Object.entries(TEXTS))("%s names exactly the offered clouds", (_label, text) => {
+		expect(text.length).toBeGreaterThan(0);
 		expect(cloudDrift(text)).toEqual([]);
 	});
 

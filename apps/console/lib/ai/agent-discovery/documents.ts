@@ -12,7 +12,10 @@
 //
 // Nothing here is typed twice. The tools come from the declared MCP contract (`lib/ai/mcp/surface.ts`),
 // the agent rules from the server's own `instructions` (`lib/ai/mcp/server.ts`), the scopes from
-// `AGENT_SCOPES`, and the clouds from what this deployment offers (`lib/cloud-providers/availability.ts`).
+// `AGENT_SCOPES`, and the clouds from what this deployment offers (`lib/cloud-providers/availability.ts`)
+// less the ones a newcomer cannot connect (`lib/connectors/listing.ts`): a PARKED cloud such as
+// Alibaba Cloud since 2026-12-26 stays offered for the organizations already on it, but an agent
+// reading these documents is a newcomer, so it is not promised here.
 
 import "server-only";
 import { serverInstructions } from "@/lib/ai/mcp/server";
@@ -20,6 +23,7 @@ import { AGENT_SCOPES, listExternalTools, type NamedExternalTool, type ToolKind 
 import { protectedResourceMetadataPath } from "@/lib/auth/mcp-resource";
 import { offeredClouds } from "@/lib/cloud-providers/availability";
 import { PROVIDERS } from "@/lib/cloud-providers/generated/catalog";
+import { isConnectorListed } from "@/lib/connectors/listing";
 import { REGISTRY_LISTING } from "./registry-listing";
 
 /**
@@ -39,9 +43,15 @@ export interface DiscoveryOrigins {
 	mcpUrl: string | null;
 }
 
-/** The display names of the clouds this deployment offers, in catalog order. */
+/**
+ * The display names of the clouds a newcomer can connect on this deployment, in catalog order: every
+ * cloud it offers whose connector is listed for a new connection (or re-enabled by the operator). A
+ * parked cloud (`listed: false` in packages/core/categories/catalog.json) is left out.
+ */
 export function offeredCloudNames(): string[] {
-	return offeredClouds().map((slug) => PROVIDERS[slug].name);
+	return offeredClouds()
+		.filter((slug) => isConnectorListed(slug))
+		.map((slug) => PROVIDERS[slug].name);
 }
 
 /** `a`, `a and b`, `a, b and c`. */

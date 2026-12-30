@@ -304,8 +304,14 @@ const nextConfig: NextConfig = withNextIntl({
 			{ source: "/AGENTS.md", destination: "/api/agent-discovery/agents.md" },
 			{ source: "/.well-known/mcp.json", destination: "/api/mcp/server-card" },
 		];
+		// Every OTHER root `.well-known` path: a JSON 404, not the `/{org}` wildcard's sign-in page with
+		// status 200. Directories probe this prefix (`ai-catalog.json` among them) and read a 200 as a
+		// document. LAST, so the documents above match first; nothing in public/ sits under the prefix.
+		const wellKnownFallback = [
+			{ source: "/.well-known/:path*", destination: "/api/agent-discovery/well-known-not-found" },
+		];
 		return {
-			beforeFiles: [...getHost, ...oauthMetadata, ...agentDiscovery],
+			beforeFiles: [...getHost, ...oauthMetadata, ...agentDiscovery, ...wellKnownFallback],
 			afterFiles: [...docs, ...posthog],
 		};
 	},
