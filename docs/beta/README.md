@@ -237,6 +237,20 @@ B9 has two parts. Both must pass.
     `scripts/e2e/change-gate.sh`). A leg the change gate did not run reads `CARRIED` and counts as
     green: the code under test is the code that was proven green on that cloud within the week.
 
+## Acceptance item A3 — five outside developers (not a predicate)
+
+The beta plan's acceptance item A3 is not one of B1–B9 and does not change any of them. It is
+recorded here because its evidence uses the same record format.
+
+- **Measured:** five people unconnected to the company take the product from sign-up to a running
+  cluster without help, each observed in one session.
+- **Instrument:** `manual`. The observer writes one record per run, with `predicate: A3`. The record
+  names the tester's role only: never a name, employer, e-mail address or account id.
+- **Met** when there are at least five runs, at most one of them failed, and the median
+  `minutesToFirstPlan` over all runs is 15 or less. A run with no first plan counts as over 15. Every
+  recorded run counts: none is dropped to improve the result. Fewer than five runs is not measured.
+- `scripts/programme-rollup.mjs` reports A3 on its own line in `PROGRAMME.md`, outside the B1–B9 count.
+
 ## The evidence record
 
 An evidence record is a Markdown file. It starts with YAML front matter and continues with prose that
@@ -253,8 +267,8 @@ predicate has one.
 | Field | Value |
 |---|---|
 | `schemaVersion` | `1` |
-| `predicate` | `B1` to `B9` |
-| `cloud` | `aws`, `gcp`, `azure`, `hetzner`, or `all`. B2, B3 and B4 name one cloud. B1, B5, B6, B7 and B8 use `all` |
+| `predicate` | `B1` to `B9`, or `A3` for an outside developer's run |
+| `cloud` | `aws`, `gcp`, `azure`, `hetzner`, or `all`. B2, B3, B4 and A3 name one cloud. B1, B5, B6, B7 and B8 use `all` |
 | `date` | When the observation was made, in UTC, for example `2026-12-14T10:32:00Z` |
 | `buildSha` | The full 40-character commit SHA of the build under test |
 | `verdict` | `pass`, `fail` or `not-measured` |
@@ -280,6 +294,12 @@ The schema refuses each of these on any other predicate.
 | B7 | `tombstonesReplayed` | `true` or `false` | `true` |
 | B7 | `durationSeconds` | whole seconds from an empty box to a serving console | required |
 | B8 | `edition` | `enterprise` or `self-hosted` (`hosted` is derived from B2 and B7) | always required |
+| A3 | `testerRole` | the tester's role and company size, for example `backend developer, 6-person company`; no `@`, `:` or `/` | always required |
+| A3 | `connected` | `true` when the tester has a tie to the company | `false` |
+| A3 | `unaided` | `true` when nobody helped on any step | `true` |
+| A3 | `consentGiven` | `true`: the tester agreed in writing to a role-only record | always required, always `true` |
+| A3 | `minutesToFirstPlan` | whole minutes from the organisation's creation to the first plan | required |
+| A3 | `minutesToRunning` | whole minutes from the organisation's creation to a running cluster | required |
 
 The cloud list in the schema is B1's offered set, parked clouds included: a record may still name a
 parked cloud, and it is read and not counted. If B1's set changes, the schema changes in the same pull
@@ -323,6 +343,7 @@ made only of digits into a number. The schema expects both as strings.
 | B5 | `docs/beta/evidence/b5/` | `<YYYY-MM-DD>-live-billing.md` |
 | B7, restore drill | `docs/beta/evidence/b7/` | `<YYYY-MM-DD>-restore-drill.md` |
 | B8 | `docs/beta/evidence/b8/` | `<YYYY-MM-DD>-<edition>.md` |
+| A3 | `docs/beta/evidence/a3/` | `<YYYY-MM-DD>-tester-<n>.md` |
 
 The `docs/beta/evidence/` directories do not exist yet. The first record in each creates it.
 
