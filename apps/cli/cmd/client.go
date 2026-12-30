@@ -49,14 +49,14 @@ type apiClient interface {
 	ListRoles() ([]api.Role, error)
 	CreateRole(name string, permissionKeys []string) (*api.Role, error)
 	UpdateRole(roleID, name, description string, permissionKeys []string) (*api.Role, error)
-	DeleteRole(roleID string) error
+	DeleteRole(roleID string) (string, error)
 	ListClassificationDimensions() ([]api.ClassificationDimension, error)
 	GetResourceClassifications(kind, id string) ([]api.ClassificationAssignment, error)
 	AssignClassification(kind, id, dimensionKey, valueSlug string) ([]api.ClassificationAssignment, error)
 	UnassignClassification(kind, id, valueSlug string) error
 	ListGrants() ([]api.Grant, error)
-	AddGrant(params api.AddGrantParams) (*api.Grant, error)
-	RemoveGrant(grantID string) error
+	AddGrant(params api.AddGrantParams) (*api.Grant, string, error)
+	RemoveGrant(grantID string) (string, error)
 	ListSsoProviders() ([]api.SsoProvider, error)
 	GetSsoProvider(id string) (*api.SsoProvider, error)
 	CreateSsoProvider(spec api.SsoProviderSpec) (*api.SsoProvider, *api.SsoDomainVerification, error)

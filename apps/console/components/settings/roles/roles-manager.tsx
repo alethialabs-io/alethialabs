@@ -44,6 +44,7 @@ import { DisabledReason } from "@repo/ui/disabled-reason";
 import { EmptyState } from "@repo/ui/empty";
 import { FilterEmpty } from "@repo/ui/filter-bar";
 import { ListToolbar } from "@repo/ui/list-toolbar";
+import { Notice } from "@repo/ui/notice";
 import { Spinner } from "@repo/ui/spinner";
 import { cn } from "@repo/ui/utils";
 import {
@@ -263,11 +264,15 @@ export function RolesManager() {
 		setSheetOpen(true);
 	}
 
+	// A delete whose access removal is still propagating: the role is gone, the access it gave not
+	// yet everywhere — said in place until dismissed.
+	const [propagating, setPropagating] = useState(false);
 	const removal = useActionMutation(deleteRole, {
 		invalidates: ROLE_READS,
 		outcome: { on: "screen" },
-		onSuccess: ({ id }) => {
+		onSuccess: ({ id, state }) => {
 			if (selectedId === id) setSelectedId("");
+			setPropagating(state === "propagating");
 		},
 	});
 	/** The role a delete is in flight for: its Edit/Delete are disabled until it settles. */
@@ -291,6 +296,11 @@ export function RolesManager() {
 
 	return (
 		<div>
+			{propagating && (
+				<Notice className="mb-[18px]" onDismiss={() => setPropagating(false)}>
+					{t("deletePropagating")}
+				</Notice>
+			)}
 			<ListToolbar
 				search={{
 					value: filters.search,

@@ -14,16 +14,24 @@ import { and, desc, eq } from "drizzle-orm";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
 import { recordActivity } from "@/lib/authz/activity";
+import { accessGuardRefusal, grantCreateRefusal } from "@/lib/authz/access-guards";
+import { NOT_MEMBERSHIP_GRANT } from "@/lib/authz/membership-grant";
+import { type AccessWrite, assertAccessWriteEntitled } from "@/lib/authz/access-write";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { actorCanGrant } from "@/lib/authz/ceiling";
 import { grantBindingViolation } from "@/lib/authz/grant-binding";
-import { getEntitlements } from "@/lib/authz/entitlements";
-import { grantScopeFromRow, parseGrantResource } from "@/lib/authz/fga-tuples";
+import { parseGrantResource } from "@/lib/authz/fga-tuples";
+import {
+	applyDenyAccess,
+	type GrantApplyState,
+	type RevokeState,
+	revokeOrgGrant,
+} from "@/lib/authz/grant-revoke";
 import { INACTIVE_PRINCIPAL_MESSAGE, lacksActiveMembership } from "@/lib/authz/grants";
 import { resourceIdOf } from "@/lib/authz/grant-scope";
 import { authorize } from "@/lib/authz/guard";
 import { PERMISSIONS } from "@/lib/authz/registry";
-import { getTupleSync } from "@/lib/authz/tuple-sync";
+import { getTupleSync, type ScopedGrant } from "@/lib/authz/tuple-sync";
 import { ForbiddenError } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { grants, role, user } from "@/lib/db/schema";
@@ -33,20 +41,15 @@ import { sentence } from "@/i18n/sentences";
 const VALID_KEYS: ReadonlySet<string> = new Set(PERMISSIONS.map((p) => p.key));
 
 /**
- * Gate for mutating access grants. Enforces `member:manage_members` via the PDP FIRST
- * (a viewer/operator without it is denied and the denial is recorded), THEN the
- * Enterprise (customRoles) entitlement — mirroring the CLI route
- * (app/api/cli/grants). Both gates must pass; returns the resolved actor.
+ * Gate for adding access grants. Enforces `member:manage_members` via the PDP FIRST (a
+ * viewer/operator without it is denied and the denial is recorded), THEN the `customRoles` plan
+ * feature for a write that WIDENS access — an allow grant. A deny grant does not need the feature
+ * (lib/authz/access-write.ts, the one rule the CLI grant routes apply too); the target rules of
+ * lib/authz/access-guards.ts hold it instead. Returns the resolved actor.
  */
-async function requireAccessAdmin() {
+async function requireAccessAdmin(write: AccessWrite) {
 	const actor = await authorize("manage_members", { type: "member" });
-	if (!getEntitlements(actor).customRoles) {
-		throw new ActionRefusal(
-			"entitlement",
-			sentence("accessNeedsEnterprise"),
-			"customRoles",
-		);
-	}
+	assertAccessWriteEntitled(actor, write, sentence("accessNeedsEnterprise"));
 	return actor;
 }
 
@@ -99,29 +102,35 @@ const assignGrantInputSchema = z.object({
  * Writes one access grant, after refusing every request it cannot store faithfully: a malformed
  * request (no `effect`, an unknown `principalType`, …; a `validation` result, decided from the
  * request alone before the PDP is asked), then — in this order, inside `writeGrant` — a caller
- * without `member:manage_members` or the Enterprise entitlement, a role-and-permission pair (or
- * neither), an unknown permission key, the org kind carrying a resource id, an unrecognised
- * resource kind, an allow-grant that exceeds the grantor's own permissions, and an allow-grant to a
- * user without an ACTIVE member row in the org — suspended, removed, or never a member (#5472) — and
- * a role, team principal or scoped resource that is not this org's (a `ForbiddenError` whose reason
- * is the `GrantBindingReason`). Then syncs the grant's PDP tuples and records
- * the security event.
+ * without `member:manage_members`, an ALLOW grant in an org without the `customRoles` feature (a
+ * deny grant needs no feature), a role-and-permission pair (or neither), an unknown permission key,
+ * the org kind carrying a resource id, an unrecognised resource kind, a role, team principal or scoped
+ * resource that is not this org's (a `ForbiddenError` whose reason is the `GrantBindingReason`), a
+ * deny the target rules refuse (a deny above the grantor's own permissions, an owner denied by a
+ * non-owner, a deny that would leave nobody able to manage members — lib/authz/access-guards.ts, a
+ * `conflict` with its sentence and code), an allow-grant that exceeds the grantor's own permissions,
+ * and an allow-grant to a user without an ACTIVE member row in the org — suspended, removed, or never
+ * a member (#5472). Then syncs the grant's PDP tuples — awaited for a deny, whose `state` is
+ * `propagating` while they are still being written — and records the security event.
  */
 export async function assignGrant(
 	raw: z.input<typeof assignGrantInputSchema>,
-): Promise<ActionResult<{ assigned: true }>> {
+): Promise<ActionResult<{ assigned: true; state: GrantApplyState }>> {
 	return defineAction({
 		input: assignGrantInputSchema,
 		run: async ({ input }) => {
-			await writeGrant(input);
-			return { assigned: true as const };
+			const state = await writeGrant(input);
+			return { assigned: true as const, state };
 		},
 	})(raw);
 }
 
-/** The body of {@link assignGrant}, on input whose SHAPE is already checked. */
-async function writeGrant(input: AssignGrantInput): Promise<void> {
-	const actor = await requireAccessAdmin();
+/**
+ * The body of {@link assignGrant}, on input whose SHAPE is already checked. Answers `propagating`
+ * while a new deny's tuples are still being written.
+ */
+async function writeGrant(input: AssignGrantInput): Promise<GrantApplyState> {
+	const actor = await requireAccessAdmin({ kind: "grant.create", effect: input.effect });
 	const hasRole = Boolean(input.roleId);
 	const hasPerm = Boolean(input.permissionKey);
 	if (hasRole === hasPerm) {
@@ -152,8 +161,19 @@ async function writeGrant(input: AssignGrantInput): Promise<void> {
 	if (unbound !== null) {
 		throw new ForbiddenError("manage_members", { type: "member" }, unbound);
 	}
-	// Privilege ceiling: an allow-grant may not exceed the grantor's own effective permissions
-	// (a deny-grant only removes access, so it can never escalate the grantee — skip it).
+	// A deny is held to the target rules: within the grantor's own permissions, never against an
+	// owner unless the grantor is one, never leaving the org without a member manager.
+	const denyRefused = await grantCreateRefusal(actor, {
+		principalType: input.principalType,
+		principalId: input.principalId,
+		effect: input.effect,
+		roleId: input.roleId ?? null,
+		permissionKey: input.permissionKey ?? null,
+		resourceType: scope.resourceType,
+		resourceId: resourceIdOf(scope),
+	});
+	if (denyRefused !== null) throw accessGuardRefusal(denyRefused);
+	// Privilege ceiling: an allow-grant may not exceed the grantor's own effective permissions.
 	if (
 		input.effect === "allow" &&
 		!(await actorCanGrant(actor, input.roleId ?? null, input.permissionKey ?? null))
@@ -190,17 +210,25 @@ async function writeGrant(input: AssignGrantInput): Promise<void> {
 			resource_id: resourceId,
 		});
 
-	void getTupleSync()
-		.syncScopedGrant({
-			orgId: actor.orgId,
-			principalType: input.principalType,
-			principalId: input.principalId,
-			effect: input.effect,
-			...scope,
-			roleId: input.roleId ?? null,
-			permissionKey: input.permissionKey ?? null,
-		})
-		.catch((err: unknown) => log.error("[authz] grant tuple sync failed", { err }));
+	const scoped: ScopedGrant = {
+		orgId: actor.orgId,
+		principalType: input.principalType,
+		principalId: input.principalId,
+		effect: input.effect,
+		...scope,
+		roleId: input.roleId ?? null,
+		permissionKey: input.permissionKey ?? null,
+	};
+	// A deny is awaited: one stored but not enforced is shown as added while it excludes nothing
+	// (lib/authz/grant-revoke.ts). An allow that fails to sync fails closed, so it stays best-effort.
+	let state: GrantApplyState = "applied";
+	if (input.effect === "deny") {
+		state = await applyDenyAccess(actor.orgId, scoped);
+	} else {
+		void getTupleSync()
+			.syncScopedGrant(scoped)
+			.catch((err: unknown) => log.error("[authz] grant tuple sync failed", { err }));
+	}
 
 	// Security event: an access grant was assigned (gated to advancedAlerting in emit).
 	emitAlertEventSafe(actor.orgId, "authz.grant.assign", {
@@ -212,65 +240,42 @@ async function writeGrant(input: AssignGrantInput): Promise<void> {
 		resource_id: resourceId ?? undefined,
 	});
 	recordActivity(actor, "assign", { type: "grant" });
+	return state;
 }
 
 const revokeGrantInput = z.object({ id: z.string().uuid() });
 
 /**
- * Revokes one of the addressed org's grants and removes its PDP tuples. A grant of another org, or
- * one already gone, is a no-op: the select and the delete are both on `org_id = actor.orgId`.
+ * Revokes one of the addressed org's grants (lib/authz/grant-revoke.ts, shared with the CLI). Needs
+ * `member:manage_members` and NOT the `customRoles` feature, so an org that no longer has the feature
+ * can still remove a grant it made while it did. Refused, as a `conflict` with its sentence: a
+ * member's role grant (the Members page changes roles), a deny whose removal would give back more
+ * than the caller holds, and an owner's grant revoked by a non-owner. A grant of another org, or one
+ * already gone, is a no-op. `state` is `propagating` while the access removal is still being retried.
  */
 export async function revokeGrant(
 	raw: z.input<typeof revokeGrantInput>,
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; state: RevokeState }>> {
 	return defineAction({
 		input: revokeGrantInput,
-		run: async ({ input }) => {
-			await deleteGrant(input.id);
-			return { id: input.id };
-		},
+		run: async ({ input }) => ({ id: input.id, state: await deleteGrant(input.id) }),
 	})(raw);
 }
 
 /** The body of {@link revokeGrant}, on validated input. */
-async function deleteGrant(id: string): Promise<void> {
-	const actor = await requireAccessAdmin();
-	const db = getServiceDb();
-	const [g] = await db
-		.select()
-		.from(grants)
-		.where(and(eq(grants.id, id), eq(grants.org_id, actor.orgId)))
-		.limit(1);
-	if (!g) return;
-	await db.delete(grants).where(and(eq(grants.id, id), eq(grants.org_id, actor.orgId)));
-
-	// The row is raw columns, so it is narrowed rather than spread into a `ScopedGrant`. A null
-	// scope is an ALLOW row that confers nothing (the #4584 ruling, via `targetForEffect`); it has
-	// no object to clear, which is what ee's writer already did for it (a no-op).
-	const scope = grantScopeFromRow({
-		orgId: g.org_id,
-		principalType: g.principal_type === "team" ? "team" : "user",
-		principalId: g.principal_id,
-		effect: g.effect === "deny" ? "deny" : "allow",
-		resourceType: g.resource_type,
-		resourceId: g.resource_id,
-	});
-	if (scope !== null) {
-		void getTupleSync()
-			.removeScopedGrant({ ...scope, roleId: g.role_id, permissionKey: g.permission_key })
-			.catch((err: unknown) => log.error("[authz] grant tuple removal failed", { err }));
+async function deleteGrant(id: string): Promise<RevokeState> {
+	const actor = await authorize("manage_members", { type: "member" });
+	const outcome = await revokeOrgGrant(actor, id);
+	switch (outcome.kind) {
+		case "absent":
+			return "revoked";
+		case "lacks-feature":
+			throw new ActionRefusal("entitlement", sentence("accessNeedsEnterprise"), "customRoles");
+		case "refused":
+			throw accessGuardRefusal(outcome.code);
+		case "done":
+			return outcome.state;
 	}
-
-	// Security event: an access grant was revoked (gated to advancedAlerting in emit).
-	emitAlertEventSafe(actor.orgId, "authz.grant.revoke", {
-		title: `Grant revoked: ${g.effect} ${g.permission_key ?? "role"} on ${g.resource_type}`,
-		severity: "warning",
-		actor_id: actor.userId,
-		action: "revoke",
-		resource_type: g.resource_type,
-		resource_id: g.resource_id ?? undefined,
-	});
-	recordActivity(actor, "revoke", { type: "grant" });
 }
 
 export interface AccessGrantRow {
@@ -289,7 +294,8 @@ export interface AccessGrantRow {
 /**
  * Every grant in the active org, enriched for the Access table. When `projectId` is given the list
  * is scoped to grants bound to that project (`resource_type = "project"` and `resource_id`), for the
- * project-scoped Access surface; without it, every org grant is returned.
+ * project-scoped Access surface; without it, every org grant but the members' role grants, which the
+ * Members page manages (lib/authz/access-guards.ts).
  */
 export async function listAccessGrants(projectId?: string): Promise<AccessGrantRow[]> {
 	// Enumerating grants requires `member:view` (viewers keep parity; non-members are
@@ -319,7 +325,7 @@ export async function listAccessGrants(projectId?: string): Promise<AccessGrantR
 						eq(grants.resource_type, "project"),
 						eq(grants.resource_id, projectId),
 					)
-				: eq(grants.org_id, actor.orgId),
+				: and(eq(grants.org_id, actor.orgId), NOT_MEMBERSHIP_GRANT),
 		)
 		.orderBy(desc(grants.created_at));
 

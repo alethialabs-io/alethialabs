@@ -22,6 +22,7 @@ import {
 	removeCustomRole,
 	rewriteCustomRole,
 } from "@/lib/authz/custom-role-authoring";
+import type { RevokeState } from "@/lib/authz/grant-revoke";
 import type { PermissionDef } from "@/lib/authz/registry";
 import type { Actor } from "@/lib/authz/types";
 
@@ -130,21 +131,21 @@ async function rewriteRole(
 	await rewriteCustomRole(actor, id, { name, description, permissionKeys });
 }
 
-/** Deletes one of the addressed org's custom roles. Gated like {@link createRole}. */
+/**
+ * Deletes one of the addressed org's custom roles. Gated like {@link createRole}. `state` is
+ * `propagating` while removing the access of the grants that assigned it is still being retried.
+ */
 export async function deleteRole(
 	raw: z.input<typeof deleteRoleInput>,
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; state: RevokeState }>> {
 	return defineAction({
 		input: deleteRoleInput,
-		run: async ({ input }) => {
-			await removeRole(input.id);
-			return { id: input.id };
-		},
+		run: async ({ input }) => ({ id: input.id, state: await removeRole(input.id) }),
 	})(raw);
 }
 
-/** The body of {@link deleteRole}, on validated input. */
-async function removeRole(id: string): Promise<void> {
+/** The body of {@link deleteRole}, on validated input: answers the revoke state. */
+async function removeRole(id: string): Promise<RevokeState> {
 	const actor = await requireManageMembers();
-	await removeCustomRole(actor, id);
+	return (await removeCustomRole(actor, id)).state;
 }

@@ -47,10 +47,14 @@ import {
 	grantObject,
 	grantTuplesAllowed,
 	isActiveTeamOrgMember,
+	isDenyTuple,
+	isGrantTuple,
 	planBackfillGrants,
 	planRoleResync,
 	planScopedGrantSync,
+	planSubjectObjectReconcile,
 	type ReconciledGrantRow,
+	rowsOnObject,
 	staleTuples,
 	memberTuplesInOrg,
 	readAllTuples,
@@ -543,6 +547,58 @@ describe("the writers' plans skip a grant that is not bound to its org", () => {
 	}
 	const keysOf = async (g: ReconciledGrantRow): Promise<string[]> =>
 		g.permission_key ? [g.permission_key] : VIEWER_KEYS;
+
+	it("isGrantTuple: a hierarchy edge and a team membership are not grant tuples", () => {
+		expect(isGrantTuple({ user: `user:${USER}`, relation: "project_view", object: `org:${ORG}` })).toBe(true);
+		expect(isGrantTuple({ user: `user:${USER}`, relation: "perm_deny_edit", object: `project:${PROJECT}` })).toBe(true);
+		expect(isGrantTuple({ user: `org:${ORG}`, relation: "parent", object: `project:${PROJECT}` })).toBe(false);
+		expect(isGrantTuple({ user: `user:${USER}`, relation: "member", object: "team:t-1" })).toBe(false);
+	});
+
+	it("isDenyTuple: an explicit-deny relation, and nothing else", () => {
+		expect(isDenyTuple({ user: `user:${USER}`, relation: "project_deny_view", object: `org:${ORG}` })).toBe(true);
+		expect(isDenyTuple({ user: `user:${USER}`, relation: "project_view", object: `org:${ORG}` })).toBe(false);
+	});
+
+	it("planSubjectObjectReconcile: only the difference, denies written first and deleted last; only removable tuples go", () => {
+		const keepAllow: FgaTuple = { user: `user:${USER}`, relation: "project_view", object: `org:${ORG}` };
+		const goneAllow: FgaTuple = { user: `user:${USER}`, relation: "project_deploy", object: `org:${ORG}` };
+		const newAllow: FgaTuple = { user: `user:${USER}`, relation: "project_edit", object: `org:${ORG}` };
+		const goneDeny: FgaTuple = { user: `user:${USER}`, relation: "project_deny_destroy", object: `org:${ORG}` };
+		const newDeny: FgaTuple = { user: `user:${USER}`, relation: "project_deny_edit", object: `org:${ORG}` };
+		const membership: FgaTuple = { user: `user:${USER}`, relation: "member", object: "team:t-1" };
+		const unrecognised: FgaTuple = { user: `user:${USER}`, relation: "project_plan", object: `org:${ORG}` };
+		expect(
+			planSubjectObjectReconcile(
+				[keepAllow, goneAllow, goneDeny, membership, unrecognised],
+				[keepAllow, newAllow, newDeny, newDeny],
+				[goneAllow, goneDeny, keepAllow, membership],
+			),
+		).toEqual({
+			writeDenies: [newDeny],
+			deleteAllows: [goneAllow],
+			writeAllows: [newAllow],
+			deleteDenies: [goneDeny],
+		});
+		expect(planSubjectObjectReconcile([keepAllow, unrecognised], [keepAllow], [])).toEqual({
+			writeDenies: [],
+			deleteAllows: [],
+			writeAllows: [],
+			deleteDenies: [],
+		});
+	});
+
+	it("rowsOnObject: the rows a subject×object reconcile keeps the store equal to", () => {
+		const orgWide = row();
+		const onProject = row({ permission_key: "project:edit", resource_type: "project", resource_id: PROJECT });
+		const otherProject = row({
+			permission_key: "project:edit",
+			resource_type: "project",
+			resource_id: "77777777-7777-4777-8777-777777777777",
+		});
+		expect(rowsOnObject([orgWide, onProject, otherProject], `org:${ORG}`, fga)).toEqual([orgWide]);
+		expect(rowsOnObject([orgWide, onProject, otherProject], `project:${PROJECT}`, fga)).toEqual([onProject]);
+	});
 
 	it("staleTuples subtracts what a bound row also produces, and deduplicates", () => {
 		const a: FgaTuple = { user: `user:${USER}`, relation: "project_view", object: `org:${ORG}` };

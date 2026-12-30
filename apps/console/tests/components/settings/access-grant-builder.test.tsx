@@ -26,7 +26,7 @@ vi.mock("next/navigation", () => ({
 
 const h = vi.hoisted(() => ({
 	options: vi.fn<() => Promise<unknown>>(),
-	assignGrant: vi.fn(async (_input: unknown) => ({ ok: true, data: { assigned: true } })),
+	assignGrant: vi.fn(async (_input: unknown) => ({ ok: true, data: { assigned: true, state: "applied" } })),
 }));
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));

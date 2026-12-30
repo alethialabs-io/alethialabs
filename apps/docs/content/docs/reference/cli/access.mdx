@@ -21,7 +21,14 @@ global [`-o, --output <table|json|csv>`](/reference/cli/identity#output-formats)
 <Callout type="info">
 Authoring **custom roles** and **access grants**, and registering, changing or removing **SSO
 providers**, requires an **Enterprise** license. Listing roles (the built-in templates) and reading
-SSO providers work on any plan. SSO provider secrets and config JSON are never returned by the API.
+SSO providers work on any plan. These also work on any plan: `grants remove`, `grants add` with a
+deny, `roles update` that only removes permissions, and `roles delete`. You can deny, or give back
+by removing a deny, only permissions you hold yourself, and you cannot remove a deny that applies to
+you. An owner can remove any deny. Only an owner
+can deny or revoke an owner's access, and no command can leave the organization with nobody able to
+manage members. `grants list` does not show members' role grants, and `grants add` refuses a
+built-in role for the whole organization: change a member's role on the Members page. SSO provider
+secrets and config JSON are never returned by the API.
 </Callout>
 
 <Callout type="info">

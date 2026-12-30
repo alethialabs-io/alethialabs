@@ -44,12 +44,29 @@ vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/authz/tuple-sync", () => ({ getTupleSync: vi.fn() }));
 vi.mock("@/lib/enterprise", () => ({ getCustomRolesPort: () => h.port.current }));
+// The target rules on a role that deny grants use (lib/authz/access-guards.ts): no deny grant uses
+// the role, and every rule passes, unless a case says otherwise. Their SQL runs against a real
+// database in tests/integration/access-narrowing-without-feature.test.ts.
+vi.mock("@/lib/authz/access-guards", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/access-guards")>()),
+	denyGrantsUsingRole: vi.fn(async () => []),
+	restoreRefusal: vi.fn(async () => null),
+	roleWidenRefusal: vi.fn(async () => null),
+}));
+// Deleting a role is core's narrowing write (lib/authz/custom-role-store.ts), on any plan; its SQL is
+// tests/integration/roles-authz.test.ts. Here it answers the deleted role's name.
+vi.mock("@/lib/authz/custom-role-store", () => ({
+	deleteCustomRole: vi.fn(),
+	readCustomRole: vi.fn(),
+	removeCustomRolePermissions: vi.fn(),
+}));
 
 import { DELETE } from "@/app/api/cli/roles/[id]/route";
 import { POST } from "@/app/api/cli/roles/route";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { recordActivity } from "@/lib/authz/activity";
 import { actorHoldsAllKeys } from "@/lib/authz/ceiling";
+import { deleteCustomRole } from "@/lib/authz/custom-role-store";
 
 /** The id the stand-in port gives a created role (a uuid: the wire contract checks it). */
 const R1 = "00000000-0000-4000-8000-0000000000b1";
@@ -57,12 +74,11 @@ const R1 = "00000000-0000-4000-8000-0000000000b1";
 /** What the stand-in port was handed. */
 interface PortCalls {
 	create: { input: CustomRoleCreateInput; ctx: CustomRolesPortContext }[];
-	delete: { organizationId: string; roleId: string }[];
 }
 
 /** A port that accepts every write as given and never calls the ceiling it is handed. */
-function acceptingPort(deletedName: string | null = "Auditors"): PortCalls {
-	const calls: PortCalls = { create: [], delete: [] };
+function acceptingPort(): PortCalls {
+	const calls: PortCalls = { create: [] };
 	const stored = (input: CustomRoleCreateInput): PortResult<StoredCustomRole> => ({
 		ok: true,
 		value: { id: R1, name: input.name, description: null, permissionKeys: [...input.permissionKeys] },
@@ -73,10 +89,6 @@ function acceptingPort(deletedName: string | null = "Auditors"): PortCalls {
 			return stored(input);
 		},
 		update: async (input) => stored(input),
-		delete: async (input) => {
-			calls.delete.push(input);
-			return { ok: true, value: { name: deletedName } };
-		},
 	};
 	return calls;
 }
@@ -87,7 +99,6 @@ function refusingPort(reason: "not-entitled" | "not-found", message: string): vo
 	h.port.current = {
 		create: async () => refused,
 		update: async () => refused,
-		delete: async () => refused,
 	};
 }
 
@@ -111,6 +122,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	h.actor.current = { userId: "user-1", orgId: "org-1", entitlements: { customRoles: true } };
 	vi.mocked(actorHoldsAllKeys).mockResolvedValue(true);
+	vi.mocked(deleteCustomRole).mockResolvedValue({ name: "Auditors", state: "revoked" });
 	acceptingPort();
 });
 
@@ -177,12 +189,13 @@ describe("POST /api/cli/roles", () => {
 });
 
 describe("DELETE /api/cli/roles/:id", () => {
-	it("deletes the role through the port and records it with its name", async () => {
-		const calls = acceptingPort("Auditors");
+	// Deleting a role only narrows access, so it needs `manage_members` (the route's guard) and NOT
+	// the `customRoles` feature or the ee/ port (lib/authz/access-write.ts).
+	it("deletes the org's role in core and records it with its name", async () => {
 		const res = await deleteRole(R1);
 		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ ok: true });
-		expect(calls.delete).toEqual([{ organizationId: "org-1", roleId: R1 }]);
+		expect(await res.json()).toEqual({ ok: true, state: "revoked" });
+		expect(deleteCustomRole).toHaveBeenCalledWith("org-1", R1);
 		expect(recordActivity).toHaveBeenCalledWith(
 			h.actor.current,
 			"destroy",
@@ -191,18 +204,28 @@ describe("DELETE /api/cli/roles/:id", () => {
 		);
 	});
 
-	it("answers 402 with the upsell when no enterprise module provides the port", async () => {
+	it("deletes the role for an org without the feature, and with no enterprise module loaded", async () => {
+		h.actor.current = { userId: "user-1", orgId: "org-1" };
 		h.port.current = null;
 		const res = await deleteRole(R1);
-		expect(res.status).toBe(402);
-		expect(await res.json()).toEqual({ error: "Custom roles require an Enterprise license." });
+		expect(res.status).toBe(200);
+		expect(deleteCustomRole).toHaveBeenCalledWith("org-1", R1);
+		expect(emitAlertEventSafe).toHaveBeenCalledWith(
+			"org-1",
+			"authz.role.delete",
+			expect.objectContaining({ resource_id: R1, action: "delete" }),
+		);
 	});
 
-	it("answers 404 for the port's not-found refusal", async () => {
-		refusingPort("not-found", "No such role.");
+	it("records a null name when the org had no such custom role (a built-in, or another org's)", async () => {
+		vi.mocked(deleteCustomRole).mockResolvedValue({ name: null, state: "revoked" });
 		const res = await deleteRole(R1);
-		expect(res.status).toBe(404);
-		expect(await res.json()).toEqual({ error: "No such role." });
-		expect(emitAlertEventSafe).not.toHaveBeenCalled();
+		expect(res.status).toBe(200);
+		expect(recordActivity).toHaveBeenCalledWith(
+			h.actor.current,
+			"destroy",
+			{ type: "role", id: R1 },
+			{ resourceName: null },
+		);
 	});
 });

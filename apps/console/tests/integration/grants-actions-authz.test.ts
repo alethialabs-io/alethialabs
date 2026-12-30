@@ -118,8 +118,10 @@ describeIfDb("grants server actions — real PDP gate (P0 escalation fix)", () =
 		// Both PDPs grant nothing in a non-personal org to an actor who is not an ACTIVE member of
 		// it (#5472), so every actor here is a member, as they are in production.
 		await db.insert(member).values([
-			{ organizationId: ORG, userId: OWNER, role: "viewer" },
-			{ organizationId: ORG, userId: ADMIN, role: "viewer" },
+			// The member role each actor's role grant is for: that row is the member's role grant
+			// (lib/authz/membership-grant.ts), the one the grants API never lists or revokes.
+			{ organizationId: ORG, userId: OWNER, role: "owner" },
+			{ organizationId: ORG, userId: ADMIN, role: "admin" },
 			{ organizationId: ORG, userId: VIEWER, role: "viewer" },
 			{ organizationId: ORG, userId: OUTSIDER, role: "viewer" },
 			{ organizationId: ORG, userId: TARGET, role: "viewer" },
@@ -166,11 +168,11 @@ describeIfDb("grants server actions — real PDP gate (P0 escalation fix)", () =
 				principalType: "user",
 				principalId: TARGET,
 				effect: "allow",
-				roleId: BUILTIN_ROLE_IDS.viewer,
+				permissionKey: "project:view",
 				resourceType: "org",
 			}),
 		);
-		expect(await countGrants(TARGET, BUILTIN_ROLE_IDS.viewer)).toBe(1);
+		expect(await countGrants(TARGET)).toBe(1);
 	});
 
 	it("DENIES a viewer revoking the owner's grant — the owner's grant survives", async () => {
@@ -191,22 +193,50 @@ describeIfDb("grants server actions — real PDP gate (P0 escalation fix)", () =
 		expect(await countGrants(OWNER, BUILTIN_ROLE_IDS.owner)).toBe(1);
 	});
 
+	/** Seeds one org-wide single-permission allow for `principalId`: a grant that is not a member's role grant. */
+	async function seedPermissionGrant(principalId: string): Promise<string> {
+		const [row] = await getServiceDb()
+			.insert(grants)
+			.values({
+				org_id: ORG,
+				principal_type: "user",
+				principal_id: principalId,
+				effect: "allow",
+				permission_key: "project:view",
+				resource_type: "org",
+				resource_id: null,
+			})
+			.returning({ id: grants.id });
+		return row.id;
+	}
+
 	it("ALLOWS an owner to revoke a grant", async () => {
+		const id = await seedPermissionGrant(TARGET);
+		expect(await runWithActor(actorFor(OWNER), () => revokeGrant({ id }))).toEqual({
+			ok: true,
+			data: { id, state: "revoked" },
+		});
+		expect(await countGrants(TARGET)).toBe(0);
+	});
+
+	it("REFUSES revoking a member's role grant, even for an owner: roles change on the Members page", async () => {
 		await seedRoleGrant(TARGET, BUILTIN_ROLE_IDS.viewer);
 		const [g] = await getServiceDb()
 			.select({ id: grants.id })
 			.from(grants)
 			.where(and(eq(grants.org_id, ORG), eq(grants.principal_id, TARGET)))
 			.limit(1);
-
-		await runWithActor(actorFor(OWNER), () => revokeGrant({ id: g.id }));
-		expect(await countGrants(TARGET)).toBe(0);
+		expect(await runWithActor(actorFor(OWNER), () => revokeGrant({ id: g.id }))).toMatchObject({
+			ok: false,
+			error: { kind: "conflict", code: "membership_grant" },
+		});
+		expect(await countGrants(TARGET, BUILTIN_ROLE_IDS.viewer)).toBe(1);
 	});
 
-	it("a viewer CAN read the access model (member:view parity)", async () => {
+	it("a viewer CAN read the access model (member:view parity), without the members' role grants", async () => {
+		const id = await seedPermissionGrant(TARGET);
 		const rows = await runWithActor(actorFor(VIEWER), () => listAccessGrants());
-		// The two seeded membership grants are visible to a viewer.
-		expect(rows.length).toBeGreaterThanOrEqual(2);
+		expect(rows.map((r) => r.id)).toEqual([id]);
 	});
 
 	it("DENIES an outsider (no member:view) from enumerating grants", async () => {
@@ -227,7 +257,9 @@ describeIfDb("grants server actions — real PDP gate (P0 escalation fix)", () =
 	// admin could self-grant owner and gain billing. The ceiling denies any grant of a permission
 	// set the grantor doesn't themselves hold.
 
-	it("DENIES an admin self-granting the OWNER role — throws, no owner grant lands", async () => {
+	it("DENIES an admin self-granting the OWNER role — refused, no owner grant lands", async () => {
+		// An org-wide built-in role is a member's role: the grants API creates none, whoever asks
+		// (the Members page changes roles). The ceiling below is exercised with a single permission.
 		expect(await runWithActor(actorFor(ADMIN), () =>
 				assignGrant({
 					principalType: "user",
@@ -236,7 +268,7 @@ describeIfDb("grants server actions — real PDP gate (P0 escalation fix)", () =
 					roleId: BUILTIN_ROLE_IDS.owner, // … the owner role (adds billing the admin lacks)
 					resourceType: "org",
 				}),
-			)).toMatchObject({ ok: false, error: { kind: "forbidden" } });
+			)).toMatchObject({ ok: false, error: { kind: "conflict", code: "membership_role_grant" } });
 		expect(await countGrants(ADMIN, BUILTIN_ROLE_IDS.owner)).toBe(0);
 	});
 
@@ -253,29 +285,44 @@ describeIfDb("grants server actions — real PDP gate (P0 escalation fix)", () =
 		expect(await countGrants(TARGET)).toBe(0);
 	});
 
-	it("ALLOWS an owner to grant the OWNER role (owner holds everything)", async () => {
-		await runWithActor(actorFor(OWNER), () =>
-			assignGrant({
-				principalType: "user",
-				principalId: TARGET,
-				effect: "allow",
-				roleId: BUILTIN_ROLE_IDS.owner,
-				resourceType: "org",
-			}),
-		);
-		expect(await countGrants(TARGET, BUILTIN_ROLE_IDS.owner)).toBe(1);
+	it("REFUSES an owner an extra org-wide built-in role allow: roles change on the Members page", async () => {
+		for (const roleId of [BUILTIN_ROLE_IDS.owner, BUILTIN_ROLE_IDS.viewer]) {
+			expect(
+				await runWithActor(actorFor(OWNER), () =>
+					assignGrant({ principalType: "user", principalId: TARGET, effect: "allow", roleId, resourceType: "org" }),
+				),
+			).toMatchObject({ ok: false, error: { kind: "conflict", code: "membership_role_grant" } });
+		}
+		expect(await countGrants(TARGET)).toBe(0);
 	});
 
-	it("ALLOWS an admin to grant a SUBSET role (viewer ⊆ admin)", async () => {
+	it("an EXISTING extra org-wide built-in role allow is listed and revocable (it is not the member's role grant)", async () => {
+		// TARGET is a viewer; an admin-role row written before the grants API refused them.
+		await seedRoleGrant(TARGET, BUILTIN_ROLE_IDS.admin);
+		const [extra] = await getServiceDb()
+			.select({ id: grants.id })
+			.from(grants)
+			.where(and(eq(grants.org_id, ORG), eq(grants.principal_id, TARGET)))
+			.limit(1);
+		const listed = await runWithActor(actorFor(OWNER), () => listAccessGrants());
+		expect(listed.map((r) => r.id)).toEqual([extra.id]);
+		expect(await runWithActor(actorFor(OWNER), () => revokeGrant({ id: extra.id }))).toMatchObject({
+			ok: true,
+			data: { id: extra.id },
+		});
+		expect(await countGrants(TARGET)).toBe(0);
+	});
+
+	it("ALLOWS an admin to grant a SUBSET permission (project:view ⊆ admin)", async () => {
 		await runWithActor(actorFor(ADMIN), () =>
 			assignGrant({
 				principalType: "user",
 				principalId: TARGET,
 				effect: "allow",
-				roleId: BUILTIN_ROLE_IDS.viewer,
+				permissionKey: "project:view",
 				resourceType: "org",
 			}),
 		);
-		expect(await countGrants(TARGET, BUILTIN_ROLE_IDS.viewer)).toBe(1);
+		expect(await countGrants(TARGET)).toBe(1);
 	});
 });
