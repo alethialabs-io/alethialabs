@@ -215,7 +215,10 @@ describe("what a reconcile leaves alone, and a concurrent write", () => {
 describe("syncMemberGrant reconciles a member's role grant", () => {
 	const ROLE_OLD = "44444444-4444-4444-8444-444444444444";
 	const ROLE_NEW = "55555555-5555-4555-8555-555555555555";
-	const roleKeys = { [ROLE_OLD]: ["project:view"], [ROLE_NEW]: ["project:deploy", "project:edit"] };
+	const roleKeys: Readonly<Record<string, readonly string[]>> = {
+		[ROLE_OLD]: ["project:view"],
+		[ROLE_NEW]: ["project:deploy", "project:edit"],
+	};
 	const oldAllow = row({ role_id: ROLE_OLD, permission_key: null });
 	const newAllow = row({ role_id: ROLE_NEW, permission_key: null });
 	const orgDeny = row({ effect: "deny", permission_key: "project:deploy" });
