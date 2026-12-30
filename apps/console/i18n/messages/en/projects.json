@@ -172,8 +172,6 @@
 			"tryAgain": "Try again",
 			"removeLabel": "Remove {repo}",
 			"remove": "Remove",
-			"oneDesign": "One design from {count, plural, one {this repository} other {these repositories}}. It opens in Architecture as proposed changes to review; nothing is provisioned.",
-			"proposedComponents": "Proposed components",
 			"adding": "Adding {repo} and starting its scan.",
 			"addingUnnamed": "Adding the repository and starting its scan.",
 			"createWithoutScans": "Create without the scans",
@@ -262,6 +260,24 @@
 					"invalid": "Enter a full URL, like https://github.com/acme/checkout.",
 					"httpsOnly": "Use an https:// URL."
 				}
+			},
+			"found": {
+				"label": "What Create starts with",
+				"kind": "Kind",
+				"component": "Component",
+				"shape": "Shape",
+				"foundIn": "Found in",
+				"perMonth": "Per month",
+				"notInCode": "default · not in the code",
+				"inCluster": "in cluster",
+				"unpricedRow": "unpriced",
+				"total": "Total",
+				"livePrices": "live {cloud} prices, {region}",
+				"builtInPrices": "built-in {cloud} prices, {region}",
+				"repricing": "re-mapping for {cloud}…",
+				"unpricedNote": "Not priced yet. Shapes and prices follow the cloud account once one is chosen.",
+				"failedNote": "Not priced: this account could not price the proposal. Shapes follow its cloud.",
+				"note": "Each is a proposed change. You accept or edit it on Architecture before anything is planned."
 			}
 		},
 		"regionWithAccount": "Chosen with the account. Each cloud has its own regions.",

@@ -17,6 +17,7 @@ import type { ActionResult } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { type CloudProviderSlug, PROVIDERS, REGION_LABELS } from "@/lib/cloud-providers";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
+import type { ProposalChange } from "@/lib/proposals/contract";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 import { errorDigest } from "@/lib/errors";
 import { canvasHandoffHref, type CanvasSeed } from "@/lib/projects/canvas-handoff";
@@ -55,6 +56,7 @@ import {
 	pickAccount,
 } from "./deduce";
 import { RegionSelect } from "./region-select";
+import { type FoundPricing, type FoundRow, foundRows } from "./found-table";
 import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
 import { CreateReadOnlyNotice } from "./create-blocked";
 import { TIME_ZONE_COOKIE } from "./time-zone";
@@ -364,6 +366,10 @@ export function CreateProjectScreen({
 	const estimatePlacement = chosenAccount
 		? `${PROVIDERS[values.provider].shortName} · ${chosenAccount.name} · ${values.region}`
 		: null;
+	const found = foundOf(
+		proposal?.state === "ready" ? proposal.changeset.changes : null,
+		chosenAccount ? { provider: values.provider, region: values.region, price: prices.get(chosenAccount.identityId) } : null,
+	);
 
 	/**
 	 * Attaches an import's proposal to the project just created, and answers the seed the canvas opens
@@ -633,7 +639,7 @@ export function CreateProjectScreen({
 							<RepoList
 								repos={repos}
 								scans={scans}
-								merged={proposal?.state === "ready" ? proposal.changeset : null}
+								found={found}
 								onAdd={onAddRepository}
 								onRemove={onRemoveRepository}
 								onRescanned={onRescanned}
@@ -767,6 +773,29 @@ export function CreateProjectScreen({
 			{cloudConnect.dialog}
 		</FormProvider>
 	);
+}
+
+/**
+ * What the found table shows: the merged proposal's components, shaped and priced for the chosen
+ * account once its price is in (the shapes follow the cloud), on that cloud's shapes while it is
+ * priced, and cloud-neutral with no account. Null until the proposal is ready.
+ */
+function foundOf(
+	merged: readonly ProposalChange[] | null,
+	on: { provider: CloudProviderSlug; region: string; price: AccountPrice | undefined } | null,
+): { rows: FoundRow[]; pricing: FoundPricing } | null {
+	if (merged === null) return null;
+	if (on === null) return { rows: foundRows(merged, null), pricing: { state: "unpriced" } };
+	const cloud = PROVIDERS[on.provider].shortName;
+	const price = on.price;
+	if (price === undefined || price.status === "PRICING") {
+		return { rows: foundRows(merged, on.provider), pricing: { state: "pricing", cloud } };
+	}
+	if (price.status !== "PRICED") return { rows: foundRows(merged, on.provider), pricing: { state: "failed" } };
+	return {
+		rows: foundRows(price.changes, on.provider),
+		pricing: { state: "priced", cloud, region: on.region, basis: price.basis, total: price.monthly },
+	};
 }
 
 /**

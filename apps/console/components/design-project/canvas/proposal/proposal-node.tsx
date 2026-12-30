@@ -18,16 +18,15 @@
 
 import type { NodeProps } from "@xyflow/react";
 import { cn } from "@repo/ui/utils";
-import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { useAnyNode } from "@/lib/canvas/store/use-board";
 import type { ProposalChange } from "@/lib/proposals/contract";
-import { NODE_REGISTRY, type NodeFact } from "../graph/node-registry";
-import { type CanvasNode, type NodeKind, nodeOfKind } from "../graph/types";
+import { type CanvasNode, nodeOfKind } from "../graph/types";
 import { CardDescription, PENDING_MARK, PROPOSED_OUTLINE_CLASS } from "../nodes/card-marks";
 import { cardIdentity } from "../nodes/node-name";
 import {
 	confidenceWord,
 	priceLabel,
+	proposedSpec,
 	reasonCount,
 	reasonsLabel,
 	stagedDeciderPhrase,
@@ -47,30 +46,6 @@ export function proposedFlag(op: ProposalChange["op"]): string {
 	if (op === "UPDATE") return "Proposed edit";
 	if (op === "DELETE") return "Proposed removal";
 	return PENDING_MARK.proposed.word;
-}
-
-/**
- * The one-line spec of a proposed component, read through its kind's own card facts ("postgres 16 ·
- * db.t4g.medium"), so a proposed database reads like a database. Empty when the kind has none to say.
- */
-export function proposedSpec(kind: NodeKind | null, change: ProposalChange, provider: CloudProviderSlug | null): string {
-	if (kind === null) return "";
-	// The same correlated-union limit base-node.tsx documents: a kind's facts take that kind's config,
-	// which TypeScript cannot prove through the keyed lookup. The payload is that kind's form fragment.
-	// @ts-expect-error the per-kind facts function is not callable with a payload the type cannot see
-	const factsOf: (ctx: { config: Record<string, unknown>; provider: CloudProviderSlug | null }) => NodeFact[] =
-		NODE_REGISTRY[kind].card.facts;
-	try {
-		const facts = factsOf({ config: change.payload, provider });
-		return facts
-			.map((f) => f.value)
-			.filter(Boolean)
-			.slice(0, 2)
-			.join(" · ");
-	} catch {
-		// A fact that cannot read a partial payload is not worth a broken card.
-		return "";
-	}
 }
 
 /** React Flow node renderer for a `proposal` kind. */

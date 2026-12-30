@@ -534,6 +534,10 @@ describe("attaching from the create flow, finishing on read, and pricing", () =>
 		expect(priced.placement).toEqual({ identity_id: account("hetzner").id, provider: "hetzner", region: "fsn1" });
 		expect(priced.monthly).toBeGreaterThan(0);
 		expect(priced.basis).toBe("fallback");
+		// The changes come back shaped and priced for the account asked about, and their costs add up.
+		expect(priced.changes.length).toBeGreaterThan(0);
+		const sum = priced.changes.reduce((total, c) => total + (c.cost?.monthly ?? 0), 0);
+		expect(sum).toBeCloseTo(priced.monthly ?? -1);
 		expect(db.value.proposals[0]?.revision).toBe(read.changeset.revision);
 		expect(db.value.proposals[0]?.changeset?.placement?.provider).toBe("aws");
 		expect(

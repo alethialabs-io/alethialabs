@@ -163,6 +163,7 @@ describe("useAccountPrices — a price per account", () => {
 			placement: { identity_id: ACCOUNT, provider: "aws", region: "eu-central-1" },
 			monthly: 212,
 			basis: "live",
+			changes: [],
 		});
 		c.setQueryData([...orpc.proposals.price.queryKey({ input: { proposal_id: PROPOSAL, identity_id: OTHER, region: "eu-central-1" } })], {
 			ok: false,
@@ -175,7 +176,7 @@ describe("useAccountPrices — a price per account", () => {
 				{ identityId: THIRD, region: "eu-central-1" },
 			]),
 		).result.current;
-		expect(prices.get(ACCOUNT)).toEqual({ status: "PRICED", monthly: 212, basis: "live" });
+		expect(prices.get(ACCOUNT)).toEqual({ status: "PRICED", monthly: 212, basis: "live", changes: [] });
 		expect(prices.get(OTHER)).toEqual({ status: "REFUSED", reason: "unusable_identity" });
 		expect(prices.get(THIRD)).toEqual({ status: "PRICING" });
 	});
