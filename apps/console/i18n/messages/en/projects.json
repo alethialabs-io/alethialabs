@@ -209,7 +209,7 @@
 		"blocked": {
 			"forbiddenTitle": "You can't create projects in {org}",
 			"forbiddenTitlePersonal": "You can't create projects here",
-			"forbiddenWho": "Your role can open projects but not create them. {names} can create one, or change your role.",
+			"forbiddenWho": "Your role can open projects but not create them. {count, plural, one {{names} can create one, or change your role.} other {{names} can create one, or change your role.}}",
 			"forbiddenNoOne": "Your role can open projects but not create them. An owner or an admin can create one, or change your role.",
 			"namesJoiner": " or ",
 			"backToProjects": "Back to projects",
