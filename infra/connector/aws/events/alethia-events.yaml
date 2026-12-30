@@ -8,9 +8,8 @@ Description: >-
   (the cross-account role). Stays entirely in the customer account; only normalized signals leave it
   ({kind, native_id, region, deleted} for inventory, {kind, axis, region} for capability) — never credentials.
 
-# NOTE: deploy/verify in a real AWS account (CloudTrail must be enabled in the region for the management
-# events below to reach EventBridge). The console side (the ingester + the normalized contract) is live;
-# this is the in-account forwarder half.
+# NOT SUPPORTED YET. The console endpoint this posts to answers 410 Gone until the forwarder can
+# authenticate as one connection (see README.md beside this file). Do not deploy this stack.
 # REGION SCOPE: `account:EnableRegion`/`DisableRegion` are GLOBAL events delivered to CloudTrail/EventBridge
 # in us-east-1 ONLY — deploy this stack (or at least the RegionOptStatusRule) in us-east-1 to catch them.
 # Service Quotas + EC2 events are regional, so a per-region stack copy covers those in each active region.
@@ -19,19 +18,14 @@ Metadata:
   AWS::CloudFormation::Interface:
     ParameterGroups:
       - Label: { default: "Alethia ingestion" }
-        Parameters: [IngestionUrl, IngestionSecret]
+        Parameters: [IngestionUrl]
     ParameterLabels:
       IngestionUrl: { default: "Alethia ingestion base URL" }
-      IngestionSecret: { default: "Ingestion bearer secret (ALETHIA_CRON_SECRET)" }
 
 Parameters:
   IngestionUrl:
     Type: String
     Description: "Base URL of the Alethia console, e.g. https://app.alethialabs.io"
-  IngestionSecret:
-    Type: String
-    NoEcho: true
-    Description: "Shared bearer secret the forwarder presents (matches the console's ALETHIA_CRON_SECRET)."
 
 Resources:
   ForwarderRole:
@@ -58,7 +52,6 @@ Resources:
       Environment:
         Variables:
           INGESTION_URL: !Ref IngestionUrl
-          INGESTION_SECRET: !Ref IngestionSecret
       Code:
         ZipFile: |
           // Maps an EC2 / Service-Quotas / region-opt CloudTrail event (via EventBridge) → Alethia's
@@ -81,7 +74,6 @@ Resources:
               method: "POST",
               headers: {
                 "content-type": "application/json",
-                authorization: `Bearer ${process.env.INGESTION_SECRET}`,
               },
               body: JSON.stringify({ account_id: accountId, events }),
             });

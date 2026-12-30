@@ -59,7 +59,6 @@ functions.cloudEvent("forward", async (cloudEvent) => {
 		method: "POST",
 		headers: {
 			"content-type": "application/json",
-			authorization: `Bearer ${process.env.INGESTION_SECRET}`,
 		},
 		body: JSON.stringify({
 			account_id: process.env.GCP_PROJECT_ID,

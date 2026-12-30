@@ -7,18 +7,14 @@
 # (/api/cloud-events/azure). Opt-in companion to the federated-identity connector; only normalized
 # {kind, native_id, region, deleted} events leave the subscription — never credentials.
 #
-# NOTE: deploy/verify in a real Azure subscription. The console ingester + normalized contract are live;
-# this is the in-subscription forwarder half.
+# NOT SUPPORTED YET. The console endpoint this posts to answers 410 Gone until the forwarder can
+# authenticate as one connection (see README.md beside this file). Do not apply this module.
 
-# subscription_id and location are declared in main.tf (same module). Declaring either here again is
-# a "Duplicate variable declaration" that fails `tofu validate` for the whole directory.
+# Its own module, apart from the connector module in the parent directory, so applying the connector
+# never asks for anything this file needs. Providers, subscription_id and location are in versions.tf.
 variable "ingestion_url" {
   type        = string
   description = "Base URL of the Alethia console, e.g. https://app.alethialabs.io"
-}
-variable "ingestion_secret" {
-  type      = string
-  sensitive = true
 }
 
 resource "azurerm_resource_group" "forwarder" {
@@ -56,7 +52,6 @@ resource "azurerm_linux_function_app" "forwarder" {
   }
   app_settings = {
     INGESTION_URL         = var.ingestion_url
-    INGESTION_SECRET      = var.ingestion_secret
     AZURE_SUBSCRIPTION_ID = var.subscription_id
     # The forwarder source (./forwarder) is deployed separately (func publish) or via WEBSITE_RUN_FROM_PACKAGE.
   }

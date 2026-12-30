@@ -99,9 +99,9 @@ export function seedCredentials(provider: SeedProvider) {
 /**
  * The account the seeded identity's probe "authenticated as" (`verified_account_id`).
  *
- * ONE VALUE FOR SEVEN PROVIDERS WAS A COLLISION STANDING IN THE FIXTURES. That column is how
- * `app/api/cloud-events/[provider]/route.ts` resolves an inbound cloud event back to an identity,
- * and `lib/cloud-providers/events/ingest.ts` names a cross-provider collision on it as a hazard.
+ * ONE VALUE FOR SEVEN PROVIDERS WAS A COLLISION STANDING IN THE FIXTURES. That column names the
+ * cloud account a connection proved it can act in, and two providers sharing one value would make
+ * any lookup by it ambiguous.
  * The token clouds return null: their account id is the token's owner, which self-managed mode
  * never learns.
  */
