@@ -560,22 +560,27 @@ describe("the writers' plans skip a grant that is not bound to its org", () => {
 		expect(isDenyTuple({ user: `user:${USER}`, relation: "project_view", object: `org:${ORG}` })).toBe(false);
 	});
 
-	it("planSubjectObjectReconcile: only the difference, denies written first and deleted last", () => {
+	it("planSubjectObjectReconcile: only the difference, denies written first and deleted last; only removable tuples go", () => {
 		const keepAllow: FgaTuple = { user: `user:${USER}`, relation: "project_view", object: `org:${ORG}` };
 		const goneAllow: FgaTuple = { user: `user:${USER}`, relation: "project_deploy", object: `org:${ORG}` };
 		const newAllow: FgaTuple = { user: `user:${USER}`, relation: "project_edit", object: `org:${ORG}` };
 		const goneDeny: FgaTuple = { user: `user:${USER}`, relation: "project_deny_destroy", object: `org:${ORG}` };
 		const newDeny: FgaTuple = { user: `user:${USER}`, relation: "project_deny_edit", object: `org:${ORG}` };
 		const membership: FgaTuple = { user: `user:${USER}`, relation: "member", object: "team:t-1" };
+		const unrecognised: FgaTuple = { user: `user:${USER}`, relation: "project_plan", object: `org:${ORG}` };
 		expect(
-			planSubjectObjectReconcile([keepAllow, goneAllow, goneDeny, membership], [keepAllow, newAllow, newDeny, newDeny]),
+			planSubjectObjectReconcile(
+				[keepAllow, goneAllow, goneDeny, membership, unrecognised],
+				[keepAllow, newAllow, newDeny, newDeny],
+				[goneAllow, goneDeny, keepAllow, membership],
+			),
 		).toEqual({
 			writeDenies: [newDeny],
 			deleteAllows: [goneAllow],
 			writeAllows: [newAllow],
 			deleteDenies: [goneDeny],
 		});
-		expect(planSubjectObjectReconcile([keepAllow], [keepAllow])).toEqual({
+		expect(planSubjectObjectReconcile([keepAllow, unrecognised], [keepAllow], [])).toEqual({
 			writeDenies: [],
 			deleteAllows: [],
 			writeAllows: [],

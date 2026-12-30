@@ -37,6 +37,8 @@ function fakeStore(initial: FgaTuple[], opts: { failDeletes?: boolean; failWrite
 			async write(body: { writes?: FgaTuple[]; deletes?: FgaTuple[] }) {
 				if (body.deletes?.length && opts.failDeletes) throw new Error("delete refused");
 				if (body.writes?.length && opts.failWrites) throw new Error("write refused");
+				// OpenFGA refuses a whole batch when one of its tuples already exists.
+				if (body.writes?.some((t) => tuples.has(keyOf(t)))) throw new Error("tuple already exists");
 				for (const t of body.deletes ?? []) {
 					tuples.delete(keyOf(t));
 					log.push(`-${keyOf(t)}`);
@@ -158,6 +160,48 @@ describe("removeScopedGrant", () => {
 		await expect(writer(refused, [[allow, deny]]).removeScopedGrant(grantOf(revoked))).rejects.toThrow(/refused/);
 		// Nothing was written, so no allow arrived without its deny.
 		expect(refused.tuples.size).toBe(0);
+	});
+});
+
+describe("what a reconcile leaves alone, and a concurrent write", () => {
+	const revoked = row({ permission_key: "project:deploy" });
+
+	it("never deletes a tuple it does not recognise — one no row needs and the revoked grant did not write", async () => {
+		const legacy: FgaTuple = { user: `user:${USER}`, relation: "project_plan", object: `org:${ORG}` };
+		const store = fakeStore([...tuplesOf(revoked), legacy]);
+		await writer(store, [[]]).removeScopedGrant(grantOf(revoked));
+		for (const t of tuplesOf(revoked)) expect(store.tuples.has(keyOf(t))).toBe(false);
+		expect(store.tuples.has(keyOf(legacy))).toBe(true);
+	});
+
+	it("a sync deletes nothing", async () => {
+		const legacy: FgaTuple = { user: `user:${USER}`, relation: "project_plan", object: `org:${ORG}` };
+		const added = row({ effect: "deny", permission_key: "project:destroy" });
+		const store = fakeStore([legacy]);
+		// The binding read, then the subject's rows.
+		await writer(store, [[{ reason: null }], [added]]).syncScopedGrant(grantOf(added));
+		expect(store.tuples.has(keyOf(legacy))).toBe(true);
+		for (const t of tuplesOf(added)) expect(store.tuples.has(keyOf(t))).toBe(true);
+	});
+
+	it("counts a tuple another reconcile wrote first as written, and still writes the rest of the batch", async () => {
+		const denyA = row({ effect: "deny", permission_key: "project:destroy" });
+		const denyB = row({ effect: "deny", permission_key: "project:edit" });
+		const store = fakeStore([]);
+		const sync = writer(store, [[denyA, denyB]]);
+		// denyA's tuple lands from another reconcile after this one read the store and planned it missing.
+		const racing = tuplesOf(denyA);
+		const realWrite = store.client.write.bind(store.client);
+		let first = true;
+		store.client.write = async (body: { writes?: FgaTuple[]; deletes?: FgaTuple[] }) => {
+			if (first && body.writes?.length) {
+				first = false;
+				for (const t of racing) store.tuples.set(keyOf(t), t); // the other reconcile lands first
+			}
+			return realWrite(body);
+		};
+		await sync.removeScopedGrant(grantOf(revoked));
+		for (const t of [...tuplesOf(denyA), ...tuplesOf(denyB)]) expect(store.tuples.has(keyOf(t))).toBe(true);
 	});
 });
 
