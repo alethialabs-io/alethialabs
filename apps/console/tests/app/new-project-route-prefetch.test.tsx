@@ -41,6 +41,7 @@ vi.mock("@/lib/connectors/cloud-connect-setup", () => ({
 }));
 vi.mock("@/lib/connectors/git-providers", () => ({ gitProviderAvailability: () => ({}) }));
 // No "chose Pro on an old onboarding page" note: the route renders its form.
+vi.mock("@/lib/projects/create-gate", () => ({ readCreateGate: async () => ({ kind: "ok" }) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 import NewProjectPage from "@/app/(private)/[org]/~/new/page";

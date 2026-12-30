@@ -53,6 +53,7 @@ const REGION_BOUNDARIES = [
 	"app/(private)/[org]/~/settings/error.tsx",
 	"app/(private)/[org]/~/settings/billing/error.tsx",
 	"app/(private)/[org]/~/support/error.tsx",
+	"app/(private)/[org]/~/new/error.tsx",
 ] as const;
 
 /** Every .tsx file under `dir`, recursively. */

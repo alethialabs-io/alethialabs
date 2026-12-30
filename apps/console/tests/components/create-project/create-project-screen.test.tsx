@@ -150,6 +150,8 @@ function renderScreen(
 		regions?: Record<string, { homeRegion: string | null; unavailable: string[] }>;
 		/** Whether the viewer may connect accounts (default: yes). */
 		canManage?: boolean;
+		/** Set when the organization is read-only. */
+		readOnlyOrg?: string;
 	} = {},
 ) {
 	const client =
@@ -180,6 +182,7 @@ function renderScreen(
 				byoIacEnabled={false}
 				providerAvailability={{ github: true, gitlab: false, bitbucket: false }}
 				initialSource={options.initialSource ?? null}
+				readOnlyOrg={options.readOnlyOrg ?? null}
 			/>
 		</QueryClientProvider>,
 	);
@@ -245,6 +248,21 @@ describe("CreateProjectScreen — what it works out", () => {
 		renderScreen({ initialSource: "blank" });
 		await createButton();
 		expect(screen.queryAllByRole("radio").filter((radio) => radio.getAttribute("name") === "cloud-account")).toEqual([]);
+	});
+});
+
+describe("CreateProjectScreen — a read-only organization", () => {
+	it("says why nothing can be created, keeps the fields readable and never submits", async () => {
+		const user = userEvent.setup();
+		renderScreen({ readOnlyOrg: "Acme Cloud" });
+		const button = await createButton();
+		expect(
+			screen.getByText("Acme Cloud is read-only until its plan is renewed, so nothing can be created."),
+		).toBeInTheDocument();
+		expect(screen.getByRole("textbox", { name: "Project name" }).closest("[inert]")).not.toBeNull();
+		expect(screen.getByText("Acme Cloud is read-only until its plan is renewed.")).toBeInTheDocument();
+		await user.click(button);
+		expect(tryCreateProject).not.toHaveBeenCalled();
 	});
 });
 
