@@ -48,6 +48,9 @@ export type PlanQuotas = Entitlements["quotas"];
 /** The organization-plan switch keys of the feature registry, for ee/'s per-version switch tables. */
 export type { PlanSwitchKey } from "@repo/plan-catalog";
 
+/** The registry's feature keys and the protected ones, for ee/'s ledger composition. */
+export type { FeatureKey, ProtectedFeatureKey } from "@repo/plan-catalog";
+
 /** The quota half of {@link Entitlements} from a catalog version's limits. */
 function quotasOf(limits: PlanLimits): PlanQuotas {
 	return {
