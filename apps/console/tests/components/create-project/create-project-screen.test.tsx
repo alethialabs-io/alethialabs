@@ -672,6 +672,38 @@ describe("CreateProjectScreen — creating", () => {
 		expect(create).toBeDisabled();
 		expect(create).toHaveAccessibleDescription("Choose another project name.");
 	});
+
+	it("offers a free name for a taken one, and takes it in one press", async () => {
+		reads.availability = { available: false, slug: "my-first-project-2" };
+		const user = userEvent.setup();
+		renderScreen();
+		await createButton();
+		await user.click(screen.getByRole("button", { name: "Use my-first-project-2" }));
+		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("my-first-project-2");
+	});
+
+	it("says an empty name in the form's own words, and drops the address until there is one", async () => {
+		const user = userEvent.setup();
+		renderScreen({ initialSource: "blank" });
+		await createButton();
+		const field = screen.getByRole("textbox", { name: "Project name" });
+		await user.clear(field);
+		await user.click(screen.getByRole("button", { name: "Create project" }));
+		await waitFor(() => expect(field).toHaveAccessibleDescription("Enter a project name."));
+		expect(screen.queryByText(/^acme\//)).toBeNull();
+	});
+
+	it("says the address is the Latin spelling of a Cyrillic name, and that a free one is available", async () => {
+		reads.availability = { available: true, slug: "plashtaniya" };
+		const user = userEvent.setup();
+		renderScreen({ initialSource: "blank" });
+		await createButton();
+		const field = screen.getByRole("textbox", { name: "Project name" });
+		await user.clear(field);
+		await user.type(field, "Плащания");
+		expect(await screen.findByText("The address uses the Latin spelling.")).toBeInTheDocument();
+		expect(await screen.findByText(/Available/)).toBeInTheDocument();
+	});
 });
 
 describe("CreateProjectScreen — a reload", () => {
