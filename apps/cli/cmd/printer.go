@@ -280,6 +280,10 @@ type MutationResult struct {
 	DryRun bool `json:"dry_run"`
 	// Object is the subject as the control plane returned it, or nil.
 	Object any `json:"object"`
+	// State is set by an access change whose enforcement can lag its write (a grant added or revoked,
+	// a role trimmed or deleted): "applied" or "revoked" when it is enforced everywhere, "propagating"
+	// while it is still being retried. Empty, and left out of json, for every other change.
+	State string `json:"state,omitempty"`
 }
 
 // mutationResultColumns are the csv columns of a MutationResult. Object has no column: a nested
