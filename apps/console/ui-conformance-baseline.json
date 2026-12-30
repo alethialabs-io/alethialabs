@@ -23,12 +23,12 @@
 		"notInstrumented": 1,
 		"fromBuild": 1,
 		"publicRoutes": 15,
-		"findings": 21,
-		"findingFiles": 14,
+		"findings": 20,
+		"findingFiles": 13,
 		"liveNotMeasured": 371
 	},
 	"ledgers": {
-		"baseline": 15,
+		"baseline": 14,
 		"debt": 0
 	},
 	"live": {
@@ -16596,11 +16596,11 @@
 	"reconciliation": {
 		"byRule": {
 			"page_title": {
-				"total": 16,
-				"decision": 16,
+				"total": 15,
+				"decision": 15,
 				"debt": 0,
 				"unlisted": 0,
-				"inPageClosure": 6,
+				"inPageClosure": 5,
 				"chromeOnly": 1,
 				"sharedPackage": 0,
 				"offTree": 9,
