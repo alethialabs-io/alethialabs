@@ -214,28 +214,24 @@ function brokenRow(
 	return null;
 }
 
-/** The footer's sentence about the scans: how many still run, or that all are done. */
+/**
+ * The footer's sentence about the scans, said only when one of them cannot be carried into the
+ * project. A running or finished scan needs no sentence of its own: the summary already says the
+ * proposal lands on Architecture when it finishes, or how many components it proposes.
+ */
 export function scansSentence(
 	t: CreateT,
 	repos: readonly ImportedRepo[],
 	scans: ReadonlyMap<string, RepoScan>,
 ): string | null {
-	if (repos.length === 0) return null;
 	const broken = brokenRow(repos, scans);
-	if (broken) {
-		const url = rowRepoUrl(broken.repo, broken.scan);
-		const repo = rowLabel(broken.repo, "", broken.scan);
-		if (broken.scan.status === "NOT_FOUND") {
-			return url ? t("import.notFoundNamed", { repo }) : t("import.notFoundUnnamed");
-		}
-		return url ? t("import.didNotScan", { repo }) : t("import.didNotScanUnnamed");
+	if (!broken) return null;
+	const url = rowRepoUrl(broken.repo, broken.scan);
+	const repo = rowLabel(broken.repo, "", broken.scan);
+	if (broken.scan.status === "NOT_FOUND") {
+		return url ? t("import.notFoundNamed", { repo }) : t("import.notFoundUnnamed");
 	}
-	const running = repos.filter((r) => scans.get(r.scanJobId)?.status !== "SCANNED").length;
-	if (running === 1) {
-		return repos.length === 1 ? t("import.oneRunning") : t("import.oneOfManyRunning");
-	}
-	if (running > 1) return t("import.manyRunning", { count: running });
-	return repos.length === 1 ? t("import.scanned") : t("import.allScanned", { count: repos.length });
+	return url ? t("import.didNotScan", { repo }) : t("import.didNotScanUnnamed");
 }
 
 /** The scans a `?scan=` link hands the screen, as rows whose repository is not known yet. */
@@ -630,6 +626,16 @@ export function CreateProjectScreen({
 		}
 		form.clearErrors(["identityId", "region"]);
 	};
+
+	// A row a `?scan=` link opened learns its repository only from its scan's status read; the project
+	// is then named after it, as an added one is, while the name is still the one worked out for it.
+	const firstRepoUrl = repos.map((r) => rowRepoUrl(r, scans.get(r.scanJobId))).find((u) => u !== "") ?? null;
+	useEffect(() => {
+		if (firstRepoUrl === null || form.getFieldState("name").isDirty) return;
+		if (form.getValues("name") !== defaults.name) return;
+		form.setValue("name", deduceName({ scanName: null, repoUrl: firstRepoUrl, existingNames }));
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- only a newly learned repository renames
+	}, [firstRepoUrl]);
 
 	/** A repository was added: a row, and the project named after the first one unless the name was typed. */
 	const onAddRepository = (repo: ImportedRepo) => {

@@ -76,6 +76,9 @@ export type ScanStatus =
 	  }
 	| {
 			status: "SCANNED";
+			/** The repository and branch the scan is of: a row a `?scan=` link opened names it from here. */
+			repoUrl: string | null;
+			ref: string | null;
 			/** How long the scan took, in whole seconds; null when the job did not record both ends. */
 			seconds: number | null;
 			/** The deployable things it found: Dockerfiles, compose files, Kubernetes manifests and services. */
@@ -148,6 +151,8 @@ export async function readScanStatus(jobId: string): Promise<ScanStatus> {
 		const services = (job.services ?? []).filter((path) => typeof path === "string" && path !== "");
 		return {
 			status: "SCANNED",
+			repoUrl: job.repoUrl ?? null,
+			ref: job.ref ?? null,
 			seconds: job.seconds ?? null,
 			found: job.found ?? 0,
 			services: services.length >= 2 ? services : [],
