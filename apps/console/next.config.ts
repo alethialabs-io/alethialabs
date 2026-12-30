@@ -298,14 +298,18 @@ const nextConfig: NextConfig = withNextIntl({
 		);
 		// The public documents an AI agent probes a site for (lib/ai/agent-discovery). `beforeFiles`
 		// for the same reason as the OAuth documents: without these the `/{org}` wildcard claimed
-		// all three paths and redirected an agent to /login.
+		// these paths and redirected an agent to /login.
 		const agentDiscovery = [
 			{ source: "/llms.txt", destination: "/api/agent-discovery/llms.txt" },
 			{ source: "/AGENTS.md", destination: "/api/agent-discovery/agents.md" },
 			{ source: "/.well-known/mcp.json", destination: "/api/mcp/server-card" },
+			// AI Catalog v0.9: the deployment's MCP server, with its Server Card inline (ai-catalog.ts).
+			{ source: "/.well-known/ai-catalog.json", destination: "/api/agent-discovery/ai-catalog" },
+			// OpenAI's domain verification: the token from OPENAI_APPS_CHALLENGE_TOKEN, else a 404.
+			{ source: "/.well-known/openai-apps-challenge", destination: "/api/agent-discovery/openai-apps-challenge" },
 		];
 		// Every OTHER root `.well-known` path: a JSON 404, not the `/{org}` wildcard's sign-in page with
-		// status 200. Directories probe this prefix (`ai-catalog.json` among them) and read a 200 as a
+		// status 200. Directories probe this prefix and read a 200 as a
 		// document. LAST, so the documents above match first; nothing in public/ sits under the prefix.
 		const wellKnownFallback = [
 			{ source: "/.well-known/:path*", destination: "/api/agent-discovery/well-known-not-found" },
