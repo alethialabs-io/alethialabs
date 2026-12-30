@@ -23,6 +23,12 @@ describe("toolErrorAnswer — refusals", () => {
 		});
 	});
 
+	it("adds when to retry and what to do next only where the refusal knows them", () => {
+		const err = new McpToolRefusal("ai_paused", "Paused.", { retryAt: null, nextStep: "Ask an admin." });
+		expect(toolErrorAnswer(err)).toEqual({ error: "ai_paused", message: "Paused.", retry_at: null, next_step: "Ask an admin." });
+		expect(Object.keys(toolErrorAnswer(new McpToolRefusal("not_found", "No job.")))).toEqual(["error", "message"]);
+	});
+
 	it("answers a server action's refusal by its kind, in snake_case, not by its class name", () => {
 		expect(toolErrorAnswer(new ActionRefusal("not-found", "Job not found."))).toEqual({
 			error: "not_found",

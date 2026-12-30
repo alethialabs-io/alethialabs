@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { AI_CATALOG_VERSIONS } from "@repo/plan-catalog";
 import { describe, expect, it } from "vitest";
 import {
 	AI_CREDIT_PACKS,
@@ -30,12 +31,37 @@ describe("costToCredits", () => {
 
 describe("creditsFor", () => {
 	it("charges the fixed nominal cost for a scan and nothing for metered turns", () => {
-		// Scan is the only fixed-cost kind; its real cost is on the runner job.
+		// Scan is the only fixed-cost kind.
 		expect(creditsFor("scan")).toBe(SCAN_CREDITS);
-		expect(SCAN_CREDITS).toBe(200);
+		expect(SCAN_CREDITS).toBe(30);
 		// Metered turns settle their real cost — no fixed per-message charge.
 		expect(creditsFor("agent")).toBe(0);
 		expect(creditsFor("support")).toBe(0);
+	});
+});
+
+// Ranges over every PUBLISHED version of every AI line in the catalog (not only the version on sale: an
+// organization can be held to an older one), and over all four caps the guard checks a scan against.
+// It does not range over an admin's own spend limit, which may be set below one scan on purpose.
+describe("a scan fits every AI tier", () => {
+	const versions = Object.values(AI_CATALOG_VERSIONS).flat();
+
+	it("reads the tiers from the catalog", () => {
+		expect(new Set(versions.map((v) => v.line))).toEqual(new Set(Object.keys(AI_CATALOG_VERSIONS)));
+		expect(versions.map((v) => v.line)).toContain("ai_free");
+	});
+
+	it.each(versions)("$line v$version", ({ limits }) => {
+		expect(SCAN_CREDITS).toBeLessThanOrEqual(limits["ai.sessionCredits"]);
+		expect(SCAN_CREDITS).toBeLessThanOrEqual(limits["ai.perUserSessionCredits"]);
+		expect(SCAN_CREDITS).toBeLessThanOrEqual(limits["ai.weeklyCredits"]);
+		expect(SCAN_CREDITS).toBeLessThanOrEqual(limits["ai.perUserWeeklyCredits"]);
+	});
+
+	it("gives a new free organization 4 scans in a session and 17 in a week", () => {
+		const free = AI_CATALOG_VERSIONS.ai_free.at(-1)?.limits;
+		expect(Math.floor((free?.["ai.sessionCredits"] ?? 0) / SCAN_CREDITS)).toBe(4);
+		expect(Math.floor((free?.["ai.weeklyCredits"] ?? 0) / SCAN_CREDITS)).toBe(17);
 	});
 });
 
