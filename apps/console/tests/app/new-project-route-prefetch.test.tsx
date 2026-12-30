@@ -27,8 +27,6 @@ vi.mock("@/lib/rpc/server", async () => {
 	return { serverOrpc: () => orpc };
 });
 vi.mock("@/lib/query/client", () => ({ getQueryClient: () => h.client }));
-vi.mock("@/app/server/actions/billing", () => ({ getCollaborationAccess: async () => ({ canInvite: true }) }));
-vi.mock("@/components/create-project/create-project-form", () => ({ CreateProjectForm: () => null }));
 vi.mock("@/components/create-project/create-project-screen", () => ({ CreateProjectScreen: () => null }));
 vi.mock("@/components/create-project/create-project-skeletons", () => ({ CreateProjectFormSkeleton: () => null }));
 vi.mock("@/components/create-project/create-project.wizard", () => ({
@@ -55,8 +53,8 @@ const params = Promise.resolve({ org: "acme" });
 /** Runs the route and its form step, as a request would; returns the state the step hands down. */
 async function render(searchParams: { scan?: string | string[]; source?: string }): Promise<DehydratedState> {
 	const page = await NewProjectPage({ params, searchParams: Promise.resolve(searchParams) });
-	if (!isValidElement<{ children: ReactNode[] }>(page)) throw new Error("the route returned no element");
-	const suspense = page.props.children[1];
+	if (!isValidElement<{ children: ReactNode }>(page)) throw new Error("the route returned no element");
+	const suspense = page.props.children;
 	if (!isValidElement<{ children: ReactNode }>(suspense)) throw new Error("no Suspense boundary");
 	const step = suspense.props.children;
 	if (!isValidElement(step) || typeof step.type !== "function") throw new Error("no form step");

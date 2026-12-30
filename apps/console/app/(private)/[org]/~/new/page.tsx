@@ -3,8 +3,6 @@
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { Suspense } from "react";
-import { getCollaborationAccess } from "@/app/server/actions/billing";
-import { CreateProjectForm } from "@/components/create-project/create-project-form";
 import { CreateProjectScreen } from "@/components/create-project/create-project-screen";
 import { CreateProjectFormSkeleton } from "@/components/create-project/create-project-skeletons";
 import { type CreateSource, isCreateSource } from "@/components/create-project/create-project.wizard";
@@ -45,12 +43,11 @@ function requestedSource(sp: {
 }
 
 /**
- * `/{org}/~/new` — one screen. The design agent's prompt on top, then the create form: start from,
- * cloud, region and name, with every value it can work out already filled in. An import follows its
+ * `/{org}/~/new` — one screen, the create form: start from, cloud, region and name, with every value
+ * it can work out already filled in. An import follows its
  * scan in place (`?scan=<jobId>`), and Create lands on the new project's canvas.
  *
- * The prompt draws at once; the form waits on its reads inside a Suspense boundary whose fallback is
- * the form's own shape. What the form's first paint reads — the git accounts, the org's projects,
+ * The form waits on its reads inside a Suspense boundary whose fallback is the form's own shape. What the form's first paint reads — the git accounts, the org's projects,
  * each linked scan's status — is PREFETCHED here and hydrated, so nothing it shows is fetched on mount.
  */
 export default async function NewProjectPage({
@@ -67,12 +64,10 @@ export default async function NewProjectPage({
 	const { org } = await params;
 	const sp = await searchParams;
 	const scanJobIds = linkedScans(sp.scan);
-	const collab = await getCollaborationAccess();
 	const flags = { byoHelmEnabled: isByoHelmEnabled(), byoIacEnabled: isByoIacEnabled() };
 	return (
-		<div className="space-y-9 pb-20">
-			<CreateProjectForm orgSlug={org} canCollaborate={collab.canInvite} />
-			<Suspense fallback={<CreateProjectFormSkeleton {...flags} />}>
+		<div className="pb-20">
+			<Suspense fallback={<CreateProjectFormSkeleton />}>
 				<FormStep org={org} scanJobIds={scanJobIds} initialSource={requestedSource(sp)} {...flags} />
 			</Suspense>
 		</div>

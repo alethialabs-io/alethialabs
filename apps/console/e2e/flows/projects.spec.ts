@@ -8,10 +8,10 @@
 //
 // WHAT `/{org}/~/new` IS NOW (#6843). It was a two-step flow — a chooser, then a "Configure your
 // project" screen reached by `?scratch=<kind>` or `?scan=<jobId>` — and before that one manual form.
-// It is ONE SCREEN now: the "Deploy the future." composer that hands its prompt to the Elench
-// modal, then the create form — "Start from" (Import a repository, Standard, AI workloads, Blank,
-// Cluster only, and the BYO options behind their flags, as one radio group), Cloud and Region (only
-// for a starting point that creates a cluster), and Name. Every value is filled in where it can be
+// It is ONE SCREEN now: the create form — "Start from" (the Repository, Template and Blank tiles,
+// and under Template its choices: Standard, AI workloads (CPU), Cluster only, and the BYO options
+// behind their flags), Cloud and Region (only for a starting point that creates a cluster), and
+// Name. Every value is filled in where it can be
 // worked out. An older `?scratch=<kind>` link still opens on that starting point; `?scan=<jobId>`
 // follows the scan in place. Create makes a DRAFT and lands on the canvas with a `?seed=`.
 //
@@ -68,50 +68,27 @@ async function projectCloudIdentity(
 }
 
 test.describe("Projects — the create front door (/~/new)", () => {
-	test("opens on the composer and both on-ramps, with none of the retired manual form", async ({
-		owner,
-	}) => {
+	test("opens on the tiles, with none of the retired hero or manual form", async ({ owner }) => {
 		await owner.page.goto(`/${owner.orgSlug}/~/new`);
-		await expect(
-			owner.page.getByRole("heading", { name: /deploy the future/i }),
-		).toBeVisible({ timeout: 15_000 });
 		await expect(owner.page).not.toHaveURL(/\/login/);
-		// The composer and its submit control.
-		await expect(owner.page.getByPlaceholder(/ask the design agent/i)).toBeVisible();
-		await expect(
-			owner.page.getByRole("button", { name: "Design with the agent" }),
-		).toBeVisible();
-		// Both ways to start: importing a repository, and the starting points beside it.
-		await expect(owner.page.getByRole("radio", { name: "Import a repository", exact: true })).toBeVisible({
+		// The tiles: a repository, a template (opened on Standard when no GitHub app is installed), or blank.
+		await expect(owner.page.getByRole("radio", { name: "Repository", exact: true })).toBeVisible({
 			timeout: 45_000,
 		});
+		await expect(owner.page.getByRole("radio", { name: "Template", exact: true })).toBeChecked();
 		await expect(owner.page.getByRole("radio", { name: "Standard", exact: true })).toBeChecked();
-		// The retired manual form is asserted ABSENT rather than left unmentioned: its controls are
-		// what this file used to drive, and a front door that grew them back would otherwise be
-		// indistinguishable from one that never had them.
-		await expect(
-			owner.page.getByRole("button", { name: /create empty project/i }),
-		).toHaveCount(0);
-	});
-
-	test("an example prompt seeds the composer", async ({ owner }) => {
-		await owner.page.goto(`/${owner.orgSlug}/~/new`);
-		const composer = owner.page.getByPlaceholder(/ask the design agent/i);
-		await expect(composer).toBeVisible({ timeout: 15_000 });
-		await expect(composer).toHaveValue("");
-		// The chips render the example's head (everything before its em dash) and set the FULL
-		// example as the prompt, so the assertion is containment, not equality.
-		await owner.page
-			.getByRole("button", { name: /an eks cluster for an ai inference api/i })
-			.click();
-		await expect(composer).toHaveValue(/EKS cluster for an AI inference API/i);
+		// The retired hero and manual form are asserted ABSENT rather than left unmentioned: a front
+		// door that grew them back would otherwise be indistinguishable from one that never had them.
+		await expect(owner.page.getByRole("heading", { name: /deploy the future/i })).toHaveCount(0);
+		await expect(owner.page.getByRole("button", { name: "Design with the agent" })).toHaveCount(0);
+		await expect(owner.page.getByRole("button", { name: /create empty project/i })).toHaveCount(0);
 	});
 
 	test("Import Git Repository offers GitHub, GitLab and Bitbucket linking", async ({ owner }) => {
 		await owner.page.goto(`/${owner.orgSlug}/~/new`);
 		await owner.page
 			.locator("label")
-			.filter({ has: owner.page.getByRole("radio", { name: "Import a repository", exact: true }) })
+			.filter({ has: owner.page.getByRole("radio", { name: "Repository", exact: true }) })
 			.click({ timeout: 45_000 });
 		// The QA personas sign up with an emailed code and link no git account, so the panel renders
 		// its unlinked branch. These are PRESENCE assertions and nothing clicks them: GitHub's starts the
@@ -139,17 +116,12 @@ test.describe("Projects — the create front door (/~/new)", () => {
 		}
 	});
 
-	test("the scratch tiles are named by their titles", async ({ owner }) => {
-		await owner.page.goto(`/${owner.orgSlug}/~/new`);
-		await expect(
-			owner.page.getByRole("heading", { name: /deploy the future/i }),
-		).toBeVisible({ timeout: 15_000 });
-		// `exact` is the point of the assertion. Before #4269 a tile's accessible name was its
-		// title and its description run together, so it changed with the copy and no exact name
-		// existed to ask for. Each starting point is a radio named by its title alone, its
-		// description attached as the description. The ungated ones are asserted; BYO Helm / BYO IaC
-		// ride server flags and are not guaranteed on every leg.
-		for (const title of ["Import a repository", "Standard", "AI workloads", "Blank", "Cluster only"]) {
+	test("the tiles and template choices are named by their titles", async ({ owner }) => {
+		await owner.page.goto(`/${owner.orgSlug}/~/new?scratch=template`);
+		// `exact` is the point of the assertion (#4269): each is a radio named by its title alone, its
+		// description attached as the description. BYO Helm / BYO IaC ride server flags and are not
+		// guaranteed on every leg.
+		for (const title of ["Repository", "Template", "Blank", "Standard", "AI workloads (CPU)", "Cluster only"]) {
 			await expect(owner.page.getByRole("radio", { name: title, exact: true })).toBeVisible({
 				timeout: 45_000,
 			});
@@ -158,7 +130,6 @@ test.describe("Projects — the create front door (/~/new)", () => {
 
 	test("the front door has no serious a11y violations", async ({ owner }) => {
 		await owner.page.goto(`/${owner.orgSlug}/~/new`);
-		await owner.page.getByRole("heading", { name: /deploy the future/i }).waitFor();
 		await owner.page.getByRole("button", { name: "Create project" }).waitFor({ timeout: 45_000 });
 		const violations = await scanA11y(owner.page);
 		// axe is optional locally (no-ops to []); only fail when it actually finds serious issues.
@@ -339,9 +310,9 @@ test.describe("Projects — org overview grid", () => {
 		// and this budget is the whole first hit of a route under three parallel workers. At 20 s it
 		// flaked once and passed on the retry, which is a cost the ratchet forgives and a reader
 		// does not: an intermittent red here reads as "the Create menu stopped working".
-		await expect(
-			owner.page.getByRole("heading", { name: /deploy the future/i }),
-		).toBeVisible({ timeout: 60_000 });
+		await expect(owner.page.getByRole("radio", { name: "Repository", exact: true })).toBeVisible({
+			timeout: 60_000,
+		});
 	});
 });
 

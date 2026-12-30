@@ -120,7 +120,7 @@
 #                      the thing review stops. The floors sit a few percent under the live count
 #                      so an ordinary refactor need not touch them.
 
-baseline: 15
+baseline: 14
 debt: 0
 
 scanned:
@@ -184,9 +184,6 @@ page_title:
   - path: apps/console/components/agent/elench/elench-empty-landing.tsx
     hits: 1
     reason: The agent's invitation above an empty composer. It is the prompt, not the name of a page — the breadcrumb already says where you are, and there is nothing on screen yet for a title to title.
-  - path: apps/console/components/create-project/create-project-form.tsx
-    hits: 1
-    reason: The same invitation, on the surface where a project starts; it opens the composer rather than labelling the route — the breadcrumb labels the route — and the two openers must read alike.
   - path: apps/console/components/alerts/alerts-page.tsx
     hits: 1
     reason: An `sr-only` landmark, and the only heading in this list that is never painted. No console page shows a title any more, but a route still needs one outline root or its three sections are orphans — a screen reader has no breadcrumb to fall back on.

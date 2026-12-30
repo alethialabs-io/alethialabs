@@ -40,58 +40,52 @@
 		"allProjects": "All projects"
 	},
 	"create": {
-		"agent": {
-			"emptyPrompt": "Describe what you want to run first.",
-			"heading": "Deploy the future.",
-			"collaborate": "Collaborate",
-			"promptLabel": "Describe your infrastructure",
-			"promptPlaceholder": "Ask the design agent to design your infrastructure — e.g. an EKS cluster for an AI inference API, with a Postgres + pgvector store…",
-			"opening": "Opening the design agent…",
-			"submit": "Design with the agent",
-			"examples": {
-				"inference": "An EKS cluster for an AI inference API — autoscaling GPU node pool, Postgres + pgvector, Redis.",
-				"training": "A GPU training cluster on AWS — spot node pool, shared storage, a Postgres metadata database.",
-				"rag": "Postgres + pgvector, Redis, and an object store wired into a small cluster for a RAG backend."
-			}
-		},
-		"sources": {
-			"import": {
-				"title": "Import a repository",
-				"description": "Scan a git repository; Alethia infers the stack."
+		"tiles": {
+			"repo": {
+				"title": "Repository",
+				"description": "Scan a repository; it proposes the design."
 			},
-			"standard": {
-				"title": "Standard",
-				"description": "A cluster and an apps repository for ArgoCD."
-			},
-			"ai": {
-				"title": "AI workloads",
-				"description": "The same cluster with a CPU-only RAG stack."
+			"template": {
+				"title": "Template",
+				"description": "A cluster, ready to design on."
 			},
 			"blank": {
 				"title": "Blank",
-				"description": "An empty Architecture; add components yourself."
+				"description": "An empty Architecture."
+			}
+		},
+		"templates": {
+			"standard": {
+				"label": "Standard",
+				"line": "The cluster, then a starter apps repository to copy for ArgoCD."
+			},
+			"ai": {
+				"label": "AI workloads (CPU)",
+				"line": "The same cluster, then a CPU-only RAG starter. No GPU is provisioned."
 			},
 			"custom": {
-				"title": "Cluster only",
-				"description": "The cluster, and no starter repository."
+				"label": "Cluster only",
+				"line": "The same cluster and no starter. Attach your own repositories on Architecture."
 			},
 			"byo-helm": {
-				"title": "Your Helm chart",
-				"description": "Deploy a chart from git through ArgoCD."
+				"label": "Your Helm chart",
+				"line": "An empty project that opens the chart attach on Architecture."
 			},
 			"byo-iac": {
-				"title": "Your IaC module",
-				"description": "Plan, verify and apply an OpenTofu module."
+				"label": "Your OpenTofu module",
+				"line": "An empty project that opens the module attach on Architecture."
 			}
 		},
 		"fields": {
 			"startFrom": "Start from",
-			"cloud": "Cloud",
+			"cloud": "Cloud account",
 			"region": "Region",
 			"projectName": "Project name",
 			"estimate": "Estimate",
 			"selectRegion": "Select a region",
-			"regionUnavailable": "Not available for this account"
+			"regionUnavailable": "Not available for this account",
+			"template": "Template",
+			"repository": "Repository"
 		},
 		"cloud": {
 			"pricing": "Pricing",
