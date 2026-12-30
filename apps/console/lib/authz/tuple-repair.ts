@@ -171,7 +171,7 @@ export async function drainTupleRepairs(db: Db): Promise<TupleRepairResult> {
 			failed += 1;
 			if (r.attempts >= REPAIR_PARK_ATTEMPTS) {
 				parked += 1;
-				log.error("[authz] tuple repair parked after repeated failures", { repair_id: r.id, org_id: r.org_id, err });
+				log.error("[authz] tuple repair parked after repeated failures", { repair_id: r.id, org_id: r.org_id ?? undefined, err });
 				await db.execute(sql`
 					update authz_tuple_repair
 					set last_error = ${errorText(err)}, parked_at = now(), next_attempt_at = 'infinity'
@@ -179,7 +179,7 @@ export async function drainTupleRepairs(db: Db): Promise<TupleRepairResult> {
 				`);
 				continue;
 			}
-			log.warn("[authz] tuple repair failed; retrying later", { repair_id: r.id, org_id: r.org_id, err });
+			log.warn("[authz] tuple repair failed; retrying later", { repair_id: r.id, org_id: r.org_id ?? undefined, err });
 			await db.execute(sql`
 				update authz_tuple_repair
 				set last_error = ${errorText(err)},
@@ -200,7 +200,7 @@ export async function drainTupleRepairs(db: Db): Promise<TupleRepairResult> {
 	let overdue = 0;
 	for (const { org_id, n } of late) {
 		overdue += n;
-		log.error("[authz] access changes not enforced in the tuple store", { org_id, count: n });
+		log.error("[authz] access changes not enforced in the tuple store", { org_id: org_id ?? undefined, count: n });
 		if (org_id === null) continue;
 		emitAlertEventSafe(org_id, "authz.grant.revoke", {
 			title: `${n} access change(s) not yet enforced after ${REPAIR_ALERT_AGE_MINUTES} minutes; still retrying`,
