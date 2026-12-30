@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.25.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.24.0...runner-v0.25.0) (2026-12-30)
+
+
+### Features
+
+* **cloud:** civo provisioning template + provider — managed Kubernetes, hidden until a floor proof ([#10058](https://github.com/alethialabs-io/alethialabs/issues/10058)) ([0a3b1ff](https://github.com/alethialabs-io/alethialabs/commit/0a3b1ffd216d86376b5db3ddaa7fc9438e33afaf))
+* **cloud:** ovh foundation — enum + migration, hidden catalog entry, runner service-account export ([#10063](https://github.com/alethialabs-io/alethialabs/issues/10063)) ([854a223](https://github.com/alethialabs-io/alethialabs/commit/854a223365dbfc223b04cf294fa1cee4a11f5239))
+* **e2e:** an unarmed, dispatch-only civo leg in the T2 nightly (floor only) ([#10264](https://github.com/alethialabs-io/alethialabs/issues/10264)) ([6e830c3](https://github.com/alethialabs-io/alethialabs/commit/6e830c32c64cf9e7dccaaeac9c08f1fec193ad67))
+* **runner:** job phases, a per-resource apply record, and the plan's before-values and paths ([#10129](https://github.com/alethialabs-io/alethialabs/issues/10129)) ([4597a26](https://github.com/alethialabs-io/alethialabs/commit/4597a26c16adb00eca5480cd3f86ffed9b578c9b))
+* **runner:** name a project's objects from an optional resource_name ([#10492](https://github.com/alethialabs-io/alethialabs/issues/10492)) ([d45b1d2](https://github.com/alethialabs-io/alethialabs/commit/d45b1d290dbc21bf6fbbd374ad9aabab746a8992))
+
+
+### Bug Fixes
+
+* **runner:** mint a read-only kubeconfig on civo; refuse its year-long admin certificate by the 8h cap ([#10287](https://github.com/alethialabs-io/alethialabs/issues/10287)) ([02d42db](https://github.com/alethialabs-io/alethialabs/commit/02d42db70f107d44dd881f657409ad5e11b1322d))
+
 ## [0.24.0](https://github.com/alethialabs-io/alethialabs/compare/runner-v0.23.2...runner-v0.24.0) (2026-12-24)
 
 
