@@ -19,6 +19,16 @@ When a file carries its own SPDX identifier, that file-level identifier controls
 The default AGPL licence applies only when no more specific repository exception
 or third-party notice applies.
 
+The root [`LICENSE`](LICENSE) file holds the verbatim `AGPL-3.0-only` text, so
+that tools such as GitHub can identify it. It is the default licence above and
+does not widen it: content under `ee/` is governed by [`ee/LICENSE`](ee/LICENSE),
+third-party components incorporated into this repository stay under the licence
+their owner provided (for example, the AWS Load Balancer Controller IAM policy
+under `infra/templates/project/aws/modules/eks/policies/` is under Apache-2.0),
+and the other exceptions in the map keep their own licences. Until 2026-12-30 the
+same scope statement stood at the top of `LICENSE`; it moved here unchanged in
+meaning.
+
 What may live in this repository at all — the product, its contributor tooling and `ee/`, but
 not the company's own finance, marketing, infrastructure or operations — is stated in
 `docs/public-surface.md` and enforced by `pnpm check:public-surface`.
