@@ -67,8 +67,6 @@ const SHOP: ProjectWithProvider = {
 	rescan_on_push: false,
 	pr_plan_environments: null,
 	resource_name: null,
-	create_key_sha256: null,
-	create_request_sha256: null,
 	cloud_provider: null,
 	environment_stage: "dev",
 	status: "active",

@@ -42,6 +42,7 @@ import {
 	keysetSortKey,
 } from "@/lib/queries/keyset";
 import { repoLabel } from "@/lib/repos/repo-label";
+import { projectColumns } from "@/lib/queries/project-columns";
 import { pickFreeSlug, RESERVED_PROJECT_CHILD_SLUGS } from "@/lib/routing";
 import { legacyDerivedNames, normalizeProjectName, projectSlug } from "@/lib/utils/slugify";
 import {
@@ -512,7 +513,8 @@ export async function insertProjectWithDefaultFabric(
 				org_id: input.orgId,
 			})
 			.onConflictDoNothing({ target: [projects.org_id, projects.slug] })
-			.returning();
+			// Never the key digests: the created row goes back to the caller (projectColumns).
+			.returning(projectColumns);
 
 	let inserted: Awaited<ReturnType<typeof insertProject>>;
 	try {
@@ -947,7 +949,7 @@ export async function queryProjectsPage(
 	const [fetched, first] = await Promise.all([
 		tx
 			.select({
-				project: projects,
+				project: projectColumns,
 				cloud_provider: cloudIdentities.provider,
 				env_id: projectEnvironments.id,
 				env_name: projectEnvironments.name,

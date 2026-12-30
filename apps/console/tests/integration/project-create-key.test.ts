@@ -6,7 +6,10 @@
 //   · two creates with one key, at once, make ONE project: `projects_org_id_create_key` makes the
 //     second insert wait for the first transaction and then fail, and the loser is answered from the
 //     winner — the same project for the same request, a refusal for another;
-//   · the project and its CREATED row commit together or not at all.
+//   · the project and its CREATED row commit together or not at all;
+//   · the CLI's two callers (a device login and a service token) create, and replay, on this
+//     connection, and the CREATED row names which one acted;
+//   · a replay hands back only the caller's own create, and no create answer carries the key digests.
 
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
@@ -41,13 +44,22 @@ function freshKey(): CreateKey {
 	return { keySha256: hex(), requestSha256: hex() };
 }
 
-/** One create of `name` with `key`. */
-function create(name: string, key?: CreateKey) {
-	return createProjectFromRequest(ACTOR, {
-		surface: "mcp",
+/** One create of `name` with `key`, by `actor` (the MCP caller by default) from `surface`. */
+function create(name: string, key?: CreateKey, actor: Actor = ACTOR, surface: "mcp" | "cli" = "mcp") {
+	return createProjectFromRequest(actor, {
+		surface,
 		project: { project_name: name, environment_stage: "development", region: "eu-west-1", iac_version: "1.11.4" },
 		key,
 	});
+}
+
+/** The CREATED row's `changes` for project `id`. */
+async function createdChanges(id: string): Promise<unknown> {
+	const [row] = await getServiceDb()
+		.select({ changes: auditLog.changes })
+		.from(auditLog)
+		.where(and(eq(auditLog.project_id, id), eq(auditLog.action, "CREATED")));
+	return row?.changes;
 }
 
 /** The org's projects named `name`. */
@@ -137,5 +149,52 @@ describeIfAppRole("project create — one key, one project, one CREATED row", ()
 			.innerJoin(projects, eq(projects.id, auditLog.project_id))
 			.where(eq(projects.org_id, ORG));
 		expect(after).toHaveLength(before.length);
+	});
+
+	it("creates and replays for a CLI device login, recording the person's session", async () => {
+		const device: Actor = { userId: USER, orgId: ORG, credential: "session" };
+		const key = freshKey();
+		const first = await create("cli-device", key, device, "cli");
+		const again = await create("cli-device", key, device, "cli");
+		expect([first.kind, again.kind]).toEqual(["created", "replayed"]);
+		expect(again.project.id).toBe(first.project.id);
+		expect(await createdChanges(first.project.id)).toMatchObject({
+			credential: "session",
+			surface: "cli",
+			idempotency_key: key.keySha256,
+		});
+	});
+
+	it("creates and replays for a CLI service token, recording which token acted", async () => {
+		const tokenId = randomUUID();
+		const token: Actor = { userId: USER, orgId: ORG, credential: "service_token", credentialRef: tokenId };
+		const key = freshKey();
+		const first = await create("cli-token", key, token, "cli");
+		const again = await create("cli-token", key, token, "cli");
+		expect([first.kind, again.kind]).toEqual(["created", "replayed"]);
+		expect(again.project.id).toBe(first.project.id);
+		expect(await createdChanges(first.project.id)).toMatchObject({
+			credential: "service_token",
+			credential_ref: tokenId,
+			surface: "cli",
+		});
+	});
+
+	it("never hands another person's create back, even for the same key digest", async () => {
+		const key = freshKey();
+		await create("mine", key);
+		const other: Actor = { ...ACTOR, userId: randomUUID() };
+		await expect(create("theirs", key, other)).rejects.toBeInstanceOf(CreateKeyReusedError);
+		expect(await projectsNamed("theirs")).toHaveLength(0);
+	});
+
+	it("returns no key digest with a created or a replayed project", async () => {
+		const key = freshKey();
+		const first = await create("no-digests", key);
+		const again = await create("no-digests", key);
+		for (const outcome of [first, again]) {
+			expect(Object.keys(outcome.project)).not.toContain("create_key_sha256");
+			expect(Object.keys(outcome.project)).not.toContain("create_request_sha256");
+		}
 	});
 });

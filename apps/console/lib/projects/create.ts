@@ -48,6 +48,7 @@ import {
 import { recordProjectCreated, type ProjectCreateSurface } from "@/lib/projects/created-audit";
 import { ProjectNameInvalidError, projectNameProblem } from "@/lib/projects/name-problem";
 import { writeComponents } from "@/lib/projects/write-components";
+import { projectColumns } from "@/lib/queries/project-columns";
 import { normalizeProjectName } from "@/lib/utils/slugify";
 
 /** The project fields every surface sends: the `project` member of a console design. */
@@ -88,34 +89,54 @@ export class CreateKeyReusedError extends Error {
 	}
 }
 
+/** The project a key created, as `keyedProject` reads it: the row clients see, and the hash kept beside it. */
+interface KeyedProject {
+	readonly project: CreateProjectCoreResult["project"];
+	readonly defaultEnv: CreateProjectCoreResult["defaultEnv"];
+	/** SHA-256 of the request the key first came with; compared here, never returned. */
+	readonly requestSha256: string | null;
+}
+
 /**
- * The project a key created in the actor's org, with its default environment and the request the key
- * came with; null when no project carries the key.
+ * The project the ACTING PERSON created in the actor's org under this key, with its default
+ * environment and the request the key came with; null when they have none.
+ *
+ * The key digest already covers the surface, the organization, the person and (for a token) the
+ * token, so another caller's key cannot equal it. The person filter states the same rule in the
+ * query, so a replay can only ever hand back the caller's own create.
  */
-async function keyedProject(
-	tx: Tx,
-	actor: Actor,
-	keySha256: string,
-): Promise<{ project: CreateProjectCoreResult["project"]; defaultEnv: CreateProjectCoreResult["defaultEnv"] } | null> {
+async function keyedProject(tx: Tx, actor: Actor, keySha256: string): Promise<KeyedProject | null> {
 	const [row] = await tx
-		.select({ project: projects, envId: projectEnvironments.id, stage: projectEnvironments.stage })
+		.select({
+			project: projectColumns,
+			requestSha256: projects.create_request_sha256,
+			envId: projectEnvironments.id,
+			stage: projectEnvironments.stage,
+		})
 		.from(projects)
 		.leftJoin(
 			projectEnvironments,
 			and(eq(projectEnvironments.project_id, projects.id), eq(projectEnvironments.is_default, true)),
 		)
-		.where(and(eq(projects.org_id, actor.orgId), eq(projects.create_key_sha256, keySha256)))
+		.where(
+			and(
+				eq(projects.org_id, actor.orgId),
+				eq(projects.user_id, actor.userId),
+				eq(projects.create_key_sha256, keySha256),
+			),
+		)
 		.limit(1);
 	if (!row) return null;
-	return { project: row.project, defaultEnv: { id: row.envId ?? "", stage: row.stage ?? "" } };
+	return {
+		project: row.project,
+		defaultEnv: { id: row.envId ?? "", stage: row.stage ?? "" },
+		requestSha256: row.requestSha256,
+	};
 }
 
 /** The answer to a key a project already carries: a replay of the same request, else a refusal. */
-function answerKeyed(
-	key: CreateKey,
-	keyed: { project: CreateProjectCoreResult["project"]; defaultEnv: CreateProjectCoreResult["defaultEnv"] },
-): CreateProjectOutcome {
-	if (keyed.project.create_request_sha256 !== key.requestSha256) throw new CreateKeyReusedError();
+function answerKeyed(key: CreateKey, keyed: KeyedProject): CreateProjectOutcome {
+	if (keyed.requestSha256 !== key.requestSha256) throw new CreateKeyReusedError();
 	return { kind: "replayed", project: keyed.project, defaultEnv: keyed.defaultEnv };
 }
 

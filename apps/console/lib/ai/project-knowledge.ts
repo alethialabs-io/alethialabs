@@ -15,6 +15,7 @@ import { type Tx, withActorScope, withOwnerScope } from "@/lib/db";
 import { agentContext, jobs, projectEnvironments, projects } from "@/lib/db/schema";
 import type { AgentContext } from "@/lib/db/schema";
 import { orgAgentContextEnabled } from "./org-agent-context-flag";
+import { projectColumns } from "@/lib/queries/project-columns";
 
 /** Actor scope for the agent-context reads — the real `{ userId, orgId }` (community: equal). */
 type ReadActor = { userId: string; orgId: string };
@@ -206,7 +207,7 @@ export async function buildProjectKnowledge(
 ): Promise<string> {
 	const read = async (tx: Tx): Promise<ProjectFacts | null> => {
 		const [p] = await tx
-			.select()
+			.select(projectColumns)
 			.from(projects)
 			.where(eq(projects.id, projectId))
 			.limit(1);

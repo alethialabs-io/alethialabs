@@ -31,8 +31,6 @@ export function makeProject(id: string, name: string, overrides: Partial<Project
 		rescan_on_push: false,
 		pr_plan_environments: null,
 		resource_name: null,
-		create_key_sha256: null,
-		create_request_sha256: null,
 		created_at: at,
 		updated_at: at,
 		cloud_provider: "aws",

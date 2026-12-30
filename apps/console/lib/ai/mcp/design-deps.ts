@@ -6,7 +6,8 @@
 // lib/ai/mcp/design-store.ts, and the change-PR request the CLI's `changes open-pr` route makes.
 
 import "server-only";
-import { getProjectAsFormData, tryCreateProject, updateProjectDesign } from "@/app/server/actions/projects";
+import { getProjectAsFormData, updateProjectDesign } from "@/app/server/actions/projects";
+import { tryCreateProjectForCaller } from "@/lib/projects/create-for-caller";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
 import { z } from "zod";
@@ -75,7 +76,9 @@ export const defaultDesignDeps: DesignDeps = {
 		return requestChangePullRequest(actor, projectId, origin);
 	},
 	createProject: async ({ design, keyHash, requestHash }) => {
-		const created = await tryCreateProject(design, { idempotencyKey: keyHash, requestSha256: requestHash });
+		// The key and request digests were derived on the server from the agent's key and arguments
+		// (lib/ai/mcp/design.ts), so they go to the create directly, not through a server action.
+		const created = await tryCreateProjectForCaller(design, () => ({ keySha256: keyHash, requestSha256: requestHash }));
 		if (created.ok) return { ok: true, value: { projectId: created.project.id } };
 		// A concurrent create bound this key to another request first.
 		if (created.code === "key_reused") return { ok: false, error: created.error, keyReused: true };

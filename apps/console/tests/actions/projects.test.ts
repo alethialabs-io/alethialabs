@@ -125,6 +125,7 @@ import {
 	updateProjectDesign,
 	updateProjectName,
 } from "@/app/server/actions/projects";
+import { consoleCreateKey, createRequestHash } from "@/lib/projects/request-hash";
 import { webhookCaConsumersForTemplate } from "@/lib/addons/webhook-ca-consumers";
 import { PROJECT_NAME_MAX_LENGTH } from "@/lib/validations/project-form.schema";
 import { ActionRefusal } from "@/lib/actions/result";
@@ -863,12 +864,22 @@ describe("tryCreateProject", () => {
 				[projectEnvironments, [{ id: "env-1" }, { id: "env-preview" }]],
 			]),
 		});
-		const key = "a".repeat(64);
-		const request = "b".repeat(64);
-		await tryCreateProject(baseInput as never, { idempotencyKey: key, requestSha256: request });
+		// A value shaped like a stored digest is still only the caller's key: the server binds it to the
+		// organization and the person and hashes the design itself, so it is never stored as sent.
+		const sent = "a".repeat(64);
+		await tryCreateProject(baseInput as never, { idempotencyKey: sent });
 		expect(valuesFor(valuesSpy, auditLog)).toMatchObject({
 			action: "CREATED",
-			changes: { credential: "session", surface: "console", idempotency_key: key, request_sha256: request },
+			changes: {
+				credential: "session",
+				surface: "console",
+				idempotency_key: consoleCreateKey("org-1", "user-1", sent),
+				request_sha256: createRequestHash(baseInput),
+			},
+		});
+		expect(valuesFor(valuesSpy, projects)).toMatchObject({
+			create_key_sha256: consoleCreateKey("org-1", "user-1", sent),
+			create_request_sha256: createRequestHash(baseInput),
 		});
 	});
 

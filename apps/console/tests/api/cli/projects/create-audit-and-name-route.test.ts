@@ -65,7 +65,6 @@ const PROJECT = {
 	iac_version: "1.11.4",
 	cloud_identity_id: null,
 	estimated_monthly_cost: null,
-	create_request_sha256: null,
 	created_at: new Date("2026-01-01T00:00:00.000Z"),
 	updated_at: new Date("2026-01-01T00:00:00.000Z"),
 };
@@ -143,7 +142,8 @@ describe("POST /api/cli/projects — the CREATED audit row", () => {
 	it("answers a key a project already carries for the same body with that project, 200, and writes nothing", async () => {
 		keyed.rows = [
 			{
-				project: { ...PROJECT, create_request_sha256: createHash("sha256").update(JSON.stringify(BODY)).digest("hex") },
+				project: PROJECT,
+				requestSha256: createHash("sha256").update(JSON.stringify(BODY)).digest("hex"),
 				envId: "env-1",
 				stage: "production",
 			},
@@ -155,7 +155,7 @@ describe("POST /api/cli/projects — the CREATED audit row", () => {
 	});
 
 	it("refuses a key a project already carries for another body, 422 idempotency_key_reused", async () => {
-		keyed.rows = [{ project: { ...PROJECT, create_request_sha256: "0".repeat(64) }, envId: "env-1", stage: "production" }];
+		keyed.rows = [{ project: PROJECT, requestSha256: "0".repeat(64), envId: "env-1", stage: "production" }];
 		const res = await post({}, "retry-1");
 		expect(res.status).toBe(422);
 		expect((await res.json()).code).toBe("idempotency_key_reused");

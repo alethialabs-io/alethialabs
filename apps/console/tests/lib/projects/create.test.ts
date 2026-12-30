@@ -50,11 +50,11 @@ const PROJECT_FIELDS = {
 	region: "eu-west-1",
 	iac_version: "1.11.4",
 };
-const WINNER = { id: "p-winner", project_name: "billing", create_request_sha256: KEY.requestSha256 };
+const WINNER = { id: "p-winner", project_name: "billing" };
 
 /** A keyed-project row as the lookup returns it. */
 function keyedRow(requestSha256: string) {
-	return [{ project: { ...WINNER, create_request_sha256: requestSha256 }, envId: "env-1", stage: "development" }];
+	return [{ project: WINNER, requestSha256, envId: "env-1", stage: "development" }];
 }
 
 /** Runs one create with the shared fields and `key`. */

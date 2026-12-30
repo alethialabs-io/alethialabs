@@ -49,7 +49,8 @@ import { getServiceDb, type Tx, withActorScope, withScope } from "@/lib/db";
 import { assertComponentWritable } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 import { writeComponents } from "@/lib/projects/write-components";
-import { CreateKeyReusedError, createProjectFromRequest } from "@/lib/projects/create";
+import { type CreateKeyFor, createProjectForCaller, tryCreateProjectForCaller } from "@/lib/projects/create-for-caller";
+import { consoleCreateKey, createRequestHash } from "@/lib/projects/request-hash";
 import { type CreateRefusalCode as CreateCallerRefusalCode, createRefusalFor } from "@/lib/projects/create-refusals";
 import { ProjectNameInvalidError, projectNameProblem } from "@/lib/projects/name-problem";
 import {
@@ -194,6 +195,7 @@ import {
 import { legacyDerivedNames, normalizeProjectName, slugify } from "@/lib/utils/slugify";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { sentence } from "@/i18n/sentences";
+import { projectColumns } from "@/lib/queries/project-columns";
 
 /**
  * A refusal to queue a job that the USER can act on — every one of them names its remedy ("link a
@@ -423,19 +425,14 @@ type ComponentInsert<T> = Omit<
 >;
 
 /**
- * What a design write (`createProject`, `updateProjectDesign`) can carry besides the design: the
- * idempotency key of the MCP design tools (lib/ai/mcp/design.ts). It is a SHA-256 hex the caller
- * derived from the organisation, the person and its own key, and it is recorded on the write's
- * audit row, which is append-only. A repeated tool call finds the row by it and answers with the
- * first result instead of writing again.
+ * What a design write (`updateProjectDesign`) can carry besides the design: the idempotency key of
+ * the MCP design tools (lib/ai/mcp/design.ts). It is a SHA-256 hex the caller derived from the
+ * organisation, the person and its own key, and it is recorded on the write's audit row, which is
+ * append-only. A repeated tool call finds the row by it and answers with the first result instead of
+ * writing again. A create takes {@link CreateProjectOptions} instead.
  */
 export interface DesignWriteOptions {
 	idempotencyKey?: string;
-	/**
-	 * SHA-256 hex of the whole request the key came with (a create only). Recorded beside the key so
-	 * that a repeat of the key with a DIFFERENT request is refused instead of answered as a retry.
-	 */
-	requestSha256?: string;
 }
 
 /** A SHA-256 hex: the only shape a design-write idempotency key is recorded in. */
@@ -604,6 +601,33 @@ async function clearComponents(
 }
 
 /**
+ * What a console create can carry besides the design: the caller's own idempotency key, as the
+ * caller chose it. The server binds it to the organization and the person and hashes the request
+ * itself (`consoleKeyFor`); a digest sent from the browser is never taken as one.
+ */
+export interface CreateProjectOptions {
+	/** Any string of 1 to 200 characters; the same key with the same design makes one project. */
+	idempotencyKey?: string;
+}
+
+/** The longest idempotency key a console create takes. */
+const CONSOLE_KEY_MAX = 200;
+
+/**
+ * The create key for a console create, derived on the server once the guard has named the caller:
+ * the caller's key bound to the organization and the person, and the SHA-256 of the design. None
+ * when no usable key was sent.
+ */
+function consoleKeyFor(data: CreateProjectInput, opts: CreateProjectOptions | undefined): CreateKeyFor | undefined {
+	const raw = opts?.idempotencyKey;
+	if (typeof raw !== "string" || raw.length === 0 || raw.length > CONSOLE_KEY_MAX) return undefined;
+	return (actor) => ({
+		keySha256: consoleCreateKey(actor.orgId, actor.userId, raw),
+		requestSha256: createRequestHash(data),
+	});
+}
+
+/**
  * Creates a project, THROWING on a refusal.
  *
  * Kept as the throwing shape because every caller destructures `{ project }` from it and a
@@ -637,36 +661,12 @@ async function clearComponents(
  * parse above the guard answers a question for a caller who has not cleared it. That is also why
  * the wrapper below re-asks nothing.
  */
-export async function createProject(data: CreateProjectInput, opts?: DesignWriteOptions) {
-	// Recorded AFTER the insert (#6735): `authorize()` recorded the create before the project had an
-	// id, so the Activity line could never name it — and recorded it for a create that was refused.
-	const actor = await authorizeDeferred("create", { type: "project" });
-	// Everything after the guard is the one create every surface runs (lib/projects/create.ts): the
-	// name rule, the design's identities and credentials, the insert, the components and the CREATED
-	// row, in one transaction scoped to the actor's org.
-	const key =
-		opts?.idempotencyKey && opts.requestSha256 && SHA256_HEX.test(opts.idempotencyKey) && SHA256_HEX.test(opts.requestSha256)
-			? { keySha256: opts.idempotencyKey, requestSha256: opts.requestSha256 }
-			: undefined;
-	const outcome = await createProjectFromRequest(actor, {
-		surface: surfaceOf(actor.credential),
-		project: data.project,
-		design: data,
-		key,
-	});
-	// A replay is the project an earlier create with this key made; only a new project is recorded.
-	if (outcome.kind === "replayed") return { project: outcome.project };
-	recordAllowed(
-		actor,
-		"create",
-		{ type: "project", id: outcome.project.id },
-		{ resourceName: outcome.project.project_name },
-	);
-	return { project: outcome.project };
+export async function createProject(data: CreateProjectInput, opts?: CreateProjectOptions) {
+	// The guard, the one create and its audit row live in lib/projects/create-for-caller.ts, which is
+	// not a server action, so the MCP tools can hand it a key the server derived. Here the key is
+	// derived from the caller's own key, after the guard has named the caller.
+	return createProjectForCaller(data, consoleKeyFor(data, opts));
 }
-
-/** A SHA-256 hex digest: the only shape an idempotency key or request hash is accepted in. */
-const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /**
  * Creates a project, RETURNING a refusal the caller can render.
@@ -691,67 +691,14 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
  * ProjectNameInvalidError}. The ordering that matters is `authorize` → parse → write.
  *
  * @param data the same `CreateProjectInput` `createProject` takes
- * @param opts the same `DesignWriteOptions` `createProject` takes
+ * @param opts the same `CreateProjectOptions` `createProject` takes
  * @returns the created project, or `{ ok: false, error }` with a sentence to show
  */
 export async function tryCreateProject(
 	data: CreateProjectInput,
-	opts?: DesignWriteOptions,
+	opts?: CreateProjectOptions,
 ): Promise<CreateProjectResult> {
-	try {
-		const { project } = await createProject(data, opts);
-		return { ok: true, project };
-	} catch (err) {
-		// The guard's refusal. `authorizeDeferred` has already recorded the denial; what is
-		// returned says only what the person can do about it, never the PDP's reason or the resource.
-		// A lapsed plan is told apart because its fix is different: billing, not an owner's grant.
-		// Only the create guard's own refusal is answered (`createRefusalFor`); a ForbiddenError from
-		// anything further down is a defect, rethrown below with the rest.
-		if (err instanceof ForbiddenError) {
-			const refusal = createRefusalFor(err);
-			if (refusal) return { ok: false, ...refusal };
-			throw err;
-		}
-		// The same idempotency key, sent before with a different request (MCP's keyed create).
-		if (err instanceof CreateKeyReusedError) {
-			return { ok: false, code: "key_reused", error: err.message };
-		}
-		// The name rule, asked by `createProject` AFTER its `authorize` (see above). Its message is
-		// already a sentence written for a user — `projectNameProblem` produced it.
-		if (err instanceof ProjectNameInvalidError) {
-			return { ok: false, error: err.message };
-		}
-		// The pre-check and the index race both land on this class (see
-		// `insertProjectWithDefaultFabric`); `isProjectNameTaken` covers a raw 23505 that reached
-		// here unmapped, and its sentence is REBUILT rather than read off the driver error, whose
-		// text is "Failed query: insert into …".
-		if (err instanceof ProjectNameTakenError) {
-			return { ok: false, error: err.message };
-		}
-		// A credential in a component's provider_config (#5565). The message names the component and
-		// the key — never the value — and says where the value goes instead.
-		if (err instanceof CredentialKnobRefusedError) {
-			return { ok: false, error: err.message };
-		}
-		// A cloud account the caller may not use. The message names where in the design, never
-		// whether the id exists.
-		if (err instanceof CloudIdentityRefusedError) {
-			return { ok: false, error: err.message };
-		}
-		// The account is on a cloud this deployment does not offer (#6811, #6964). The sentence names
-		// the cloud, read from the stored account row, and nothing was written.
-		if (err instanceof CloudNotOfferedError) {
-			return { ok: false, error: err.message };
-		}
-		if (isProjectNameTaken(err)) {
-			return {
-				ok: false,
-				error: new ProjectNameTakenError(normalizeProjectName(data.project.project_name))
-					.message,
-			};
-		}
-		throw err;
-	}
+	return tryCreateProjectForCaller(data, consoleKeyFor(data, opts));
 }
 
 /**
@@ -809,7 +756,7 @@ export async function updateProjectDesign(
 		// attributed to one environment below, so it moves every environment's revision: otherwise a
 		// stale patch to another environment would pass its revision check and write the old project
 		// fields back over this save (a lost update).
-		const [storedProject] = await tx.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+		const [storedProject] = await tx.select(projectColumns).from(projects).where(eq(projects.id, projectId)).limit(1);
 		const changesProjectRow = changesStoredRow(storedProject, projectFields);
 		await tx
 			.update(projects)
@@ -852,7 +799,7 @@ export async function getProjectsList() {
 		// off `projects` into project_environments) so list consumers keep reading them.
 		const rows = await tx
 			.select({
-				project: projects,
+				project: projectColumns,
 				env_name: projectEnvironments.name,
 				env_status: projectEnvironments.status,
 			})
@@ -881,7 +828,7 @@ export async function getProject(
 	const actor = await authorize("view", { type: "project", id: projectId });
 	return withActorScope(actor, async (tx) => {
 		const [project] = await tx
-			.select()
+			.select(projectColumns)
 			.from(projects)
 			.where(eq(projects.id, projectId))
 			.limit(1);
@@ -1090,7 +1037,7 @@ async function buildConfigSnapshot(
 	const orgId = actor.orgId;
 	return withRolledBackScope({ ownerId: owner, orgId }, candidate !== undefined, async (tx) => {
 		const [project] = await tx
-			.select()
+			.select(projectColumns)
 			.from(projects)
 			.where(eq(projects.id, projectId))
 			.limit(1);
@@ -4137,7 +4084,7 @@ export type ProjectWithProvider = Project & {
 /** The project + its default environment + cloud provider, the shape every project surface reads. */
 function projectSelect() {
 	return {
-		project: projects,
+		project: projectColumns,
 		cloud_provider: cloudIdentities.provider,
 		env_id: projectEnvironments.id,
 		env_name: projectEnvironments.name,

@@ -160,5 +160,10 @@ export const projects = pgTable(
 	],
 );
 
-export type Project = typeof projects.$inferSelect;
+/**
+ * A project as anything outside the create reads it: every column but the create key and its
+ * request hash, which only lib/projects/create.ts compares and nothing returns
+ * (lib/queries/project-columns.ts).
+ */
+export type Project = Omit<typeof projects.$inferSelect, "create_key_sha256" | "create_request_sha256">;
 export type NewProject = typeof projects.$inferInsert;

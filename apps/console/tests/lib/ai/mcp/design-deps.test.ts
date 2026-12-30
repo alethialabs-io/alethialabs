@@ -17,9 +17,9 @@ vi.mock("@/lib/management-mode/gate", () => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/server/actions/projects", () => ({
 	getProjectAsFormData: vi.fn(),
-	tryCreateProject: vi.fn(),
 	updateProjectDesign: vi.fn(),
 }));
+vi.mock("@/lib/projects/create-for-caller", () => ({ tryCreateProjectForCaller: vi.fn() }));
 vi.mock("@/lib/cli/resolve-project", () => ({ resolveCliWriteEnvironment: vi.fn() }));
 vi.mock("@/lib/authz/guard", () => ({ authorize: vi.fn(async () => ({ userId: "u1", orgId: "o1" })) }));
 vi.mock("@/lib/git/change-pr/request", () => ({ requestChangePullRequest: vi.fn() }));
@@ -34,7 +34,8 @@ vi.mock("@/lib/ai/mcp/design-store", () => ({
 	readEnvironmentDesignRevision: vi.fn(),
 }));
 
-import { getProjectAsFormData, tryCreateProject, updateProjectDesign } from "@/app/server/actions/projects";
+import { getProjectAsFormData, updateProjectDesign } from "@/app/server/actions/projects";
+import { tryCreateProjectForCaller } from "@/lib/projects/create-for-caller";
 import { defaultDesignDeps } from "@/lib/ai/mcp/design-deps";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
 import { addProjectEnvironment, findEnvironmentByName } from "@/lib/environments/add-environment";
@@ -107,14 +108,17 @@ describe("defaultDesignDeps", () => {
 		expect(updateProjectDesign).not.toHaveBeenCalled();
 	});
 
-	it("creates through tryCreateProject with the key and the request hash, passing a refusal through", async () => {
-		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: true, project: { id: "p9" } } as never);
+	it("creates through tryCreateProjectForCaller with the key and the request hash, passing a refusal through", async () => {
+		vi.mocked(tryCreateProjectForCaller).mockResolvedValueOnce({ ok: true, project: { id: "p9" } } as never);
 		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).toEqual({
 			ok: true,
 			value: { projectId: "p9" },
 		});
-		expect(tryCreateProject).toHaveBeenCalledWith(DESIGN, { idempotencyKey: "h", requestSha256: "r" });
-		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: false, error: "That name is taken." } as never);
+		// The digests go to the create as a function of the caller, never through the server action.
+		const keyFor = vi.mocked(tryCreateProjectForCaller).mock.calls[0]?.[1];
+		expect(vi.mocked(tryCreateProjectForCaller).mock.calls[0]?.[0]).toBe(DESIGN);
+		expect(keyFor?.({ userId: "u1", orgId: "o1", credential: "agent_oauth" })).toEqual({ keySha256: "h", requestSha256: "r" });
+		vi.mocked(tryCreateProjectForCaller).mockResolvedValueOnce({ ok: false, error: "That name is taken." } as never);
 		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).toEqual({
 			ok: false,
 			error: "That name is taken.",
@@ -122,7 +126,7 @@ describe("defaultDesignDeps", () => {
 	});
 
 	it("answers a refusal about the person as the forbidden tool refusal, not as a design problem", async () => {
-		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: false, code: "forbidden", error: "You can't create projects." } as never);
+		vi.mocked(tryCreateProjectForCaller).mockResolvedValueOnce({ ok: false, code: "forbidden", error: "You can't create projects." } as never);
 		await expect(defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).rejects.toMatchObject({
 			code: "forbidden",
 			message: "You can't create projects.",
@@ -130,7 +134,7 @@ describe("defaultDesignDeps", () => {
 	});
 	it("answers a scope refusal as the forbidden tool refusal with its own sentence", async () => {
 		const sentence = "This token or agent connection can't create projects: it does not have the design scope. Use a credential that has it.";
-		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: false, code: "scope", error: sentence } as never);
+		vi.mocked(tryCreateProjectForCaller).mockResolvedValueOnce({ ok: false, code: "scope", error: sentence } as never);
 		await expect(defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).rejects.toMatchObject({
 			code: "forbidden",
 			message: sentence,
@@ -138,7 +142,7 @@ describe("defaultDesignDeps", () => {
 	});
 
 	it("answers a key a concurrent create bound to another request as keyReused, not as a tool refusal", async () => {
-		vi.mocked(tryCreateProject).mockResolvedValueOnce({ ok: false, code: "key_reused", error: "reused" } as never);
+		vi.mocked(tryCreateProjectForCaller).mockResolvedValueOnce({ ok: false, code: "key_reused", error: "reused" } as never);
 		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).toEqual({
 			ok: false,
 			error: "reused",
