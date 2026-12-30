@@ -170,7 +170,7 @@ export function RepoPicker({
 		body = (
 			<ul aria-busy="true" aria-label={t("loading")} className="divide-y divide-border">
 				{[0, 1, 2, 3, 4, 5].map((i) => (
-					<li key={i} className="flex items-center gap-3 px-3 py-2.5">
+					<li key={i} className="flex min-h-12 items-center gap-3 px-3 py-2">
 						<Skeleton className="size-4" />
 						<span className="flex-1 space-y-1">
 							<Skeleton className="h-3" style={{ width: `${40 - i * 3}%` }} />
@@ -238,14 +238,14 @@ export function RepoPicker({
 				className={rows.length > SCROLL_AFTER ? "max-h-96 divide-y divide-border overflow-y-auto" : "divide-y divide-border"}
 			>
 				{rows.map((repo) => (
-					<li key={`${repo.provider}:${repo.id}`} data-list-item="" className="flex items-center gap-3 px-3 py-2.5">
+					<li key={`${repo.provider}:${repo.id}`} data-list-item="" className="flex min-h-12 items-center gap-3 px-3 py-2">
 						<GitBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-						<span className="min-w-0 flex-1">
-							<span className="flex items-center gap-1.5">
+						<span className="flex min-w-0 flex-1 flex-col gap-1">
+							<span className="flex items-center gap-2">
 								<span className="truncate font-mono text-ui-md text-foreground">{repo.full_name}</span>
 								{repo.private ? <Lock aria-label={t("private")} className="size-3 shrink-0 text-muted-foreground" /> : null}
 							</span>
-							<span className="block text-ui-xs text-muted-foreground">{repo.default_branch}</span>
+							<span className="block truncate text-ui-sm text-muted-foreground">{repo.default_branch}</span>
 						</span>
 						<Button
 							type="button"
@@ -291,7 +291,7 @@ export function RepoPicker({
 							{app?.accountLogin ? t("source", { account: app.accountLogin, provider: t(`provider.${provider}`) }) : t(`provider.${provider}`)}
 						</span>
 					)}
-					<label className="relative min-w-40 flex-1">
+					<label className="relative min-w-50 flex-1">
 						<Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
 						<Input
 							type="search"
@@ -312,7 +312,7 @@ export function RepoPicker({
 					</div>
 				) : null}
 				{body}
-				<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-ui-xs text-muted-foreground">
+				<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-ui-sm text-muted-foreground">
 					<span>
 						{manageUrl ? (
 							<>
