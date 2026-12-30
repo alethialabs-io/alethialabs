@@ -24,15 +24,25 @@ export function costToCredits(costMicros: number): number {
 }
 
 /**
- * A repo scan's FIXED nominal charge in the cost-of-serve unit (≈$0.20). A scan's real
- * cost lands on the runner job (a clone + static parse), not the AI ledger, so it has no
- * per-turn token cost to settle — it stays a fixed reservation booked up front.
+ * A repo scan's FIXED charge in the cost-of-serve unit (≈$0.03), booked up front when it is queued.
+ *
+ * Why 30: the clone and static parse run on the runner job, and the one model call that reads the
+ * digest (lib/scanner/infer.ts) is ESTIMATED at $0.01–0.045 at the default model's list price; its
+ * real cost is recorded as `cost_micros` on a second, 0-credit ledger row. A scan is allowed only
+ * when the WHOLE charge fits the window, so the charge must stay at or under every AI tier's session
+ * cap, or that tier can never scan: at 200 the free tier (130 a session) could not. At 30 a free
+ * organization fits 4 scans in a session and 17 in a week, and one still fits beside a chat turn's
+ * 100-credit hold.
+ *
+ * What bounds the spend: the tier's session and weekly caps, the free AI pool's daily ceiling, the
+ * daily scan count and the repository size (lib/abuse/limits.ts). `ai-credits.test.ts` fails if this
+ * outgrows any tier in the catalog.
  */
-export const SCAN_CREDITS = 200;
+export const SCAN_CREDITS = 30;
 
 /**
- * Credits a FIXED-cost AI action reserves up front. Only `scan` is fixed today (its real
- * cost is on the runner job, not the AI ledger). Metered chat turns do NOT use this — they
+ * Credits a FIXED-cost AI action reserves up front. Only `scan` is fixed today (see
+ * {@link SCAN_CREDITS}). Metered chat turns do NOT use this — they
  * settle their real cost-of-serve after the turn (see `costToCredits` + the guard's settle
  * path), so there is no per-message credit here.
  */

@@ -646,10 +646,23 @@ describe("compare_providers", () => {
 		});
 	});
 
-	it("refuses a scan that has not finished", async () => {
-		const compareProviders = vi.fn(async () => ({ error: "Scan not ready — analyze the repo first." }));
+	it.each([
+		{ reason: "scan_not_ready" as const, code: "scan_not_ready", step: /wait_for_job/ },
+		{ reason: "scan_failed" as const, code: "scan_failed", step: /scan_repo/ },
+		{ reason: "cloud_account_required" as const, code: "cloud_account_required", step: /connect a cloud account/ },
+	])("refuses $reason with its own code, sentence and next step", async ({ reason, code, step }) => {
+		const compareProviders = vi.fn(async () => ({ reason, error: "Why." }));
 		await expect(call(deps({ compareProviders }), "compare_providers", { scan_job_id: "scan-1" })).rejects.toMatchObject({
-			code: "scan_not_ready",
+			code,
+			message: "Why.",
+			guidance: { nextStep: expect.stringMatching(step) },
+		});
+	});
+
+	it("answers a scan that is not visible like every other unknown id", async () => {
+		const compareProviders = vi.fn(async () => ({ reason: "scan_not_found" as const, error: "Why." }));
+		await expect(call(deps({ compareProviders }), "compare_providers", { scan_job_id: "scan-1" })).rejects.toMatchObject({
+			code: "not_found",
 		});
 	});
 });
