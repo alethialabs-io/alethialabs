@@ -2061,7 +2061,7 @@ func (c *Client) AddGrant(params AddGrantParams) (*Grant, string, error) {
 		payload["resource_id"] = params.ResourceID
 	}
 	var successResp struct {
-		Grant *Grant  `json:"grant"`
+		Grant *Grant `json:"grant"`
 		State string `json:"state"`
 	}
 	if err := c.doPost(endpoint, payload, &successResp); err != nil {
