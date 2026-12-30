@@ -467,9 +467,12 @@ export async function runRpcTenancySuite(opts: {
 			// A job on each org's project: the addressed `jobs.project` read needs one (#6121).
 			seeded.projectJobX = await seedJob(W, ORG_X, { project_id: seeded.projectX });
 			seeded.projectJobY = await seedJob(W, ORG_Y, { project_id: seeded.projectY });
-			// #6131: a repository scan per org, as `/~/new` queues one — project-less, no digest yet.
-			seeded.scanJobX = await seedJob(W, ORG_X, { job_type: "ANALYZE_REPO" });
-			seeded.scanJobY = await seedJob(W, ORG_Y, { job_type: "ANALYZE_REPO" });
+			// #6131: a repository scan per org, as `/~/new` queues one — project-less, no digest yet. The
+			// caller started them: a colleague's scan is readable only when the org's GitHub App reads its
+			// repository (lib/proposals/scan-access.ts; tests/integration/mcp-create-project.test.ts), and
+			// this file is about the org the read is addressed to, not that rule.
+			seeded.scanJobX = await seedJob(U, ORG_X, { job_type: "ANALYZE_REPO" });
+			seeded.scanJobY = await seedJob(U, ORG_Y, { job_type: "ANALYZE_REPO" });
 			// #6874: a proposal open on each org's project, W's, still scanning — the board's proposal
 			// read addresses it by the project. It goes with the project (ON DELETE CASCADE).
 			const seedProposal = async (orgId: string, projectId: string): Promise<string> => {

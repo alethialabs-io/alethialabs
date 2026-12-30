@@ -3,43 +3,6 @@
 		"loadFailedTitle": "Couldn't load this environment's design",
 		"loadFailedDescription": "The board was not drawn rather than shown blank. Nothing was changed."
 	},
-	"placement": {
-		"include": "Include the {environment} environment",
-		"default": "Default",
-		"ephemeral": "Ephemeral",
-		"environment": {
-			"production": {
-				"label": "Production",
-				"description": "Its own isolated cluster."
-			},
-			"staging": {
-				"label": "Staging",
-				"description": "A dedicated pre-prod cluster."
-			},
-			"dev": {
-				"label": "Development",
-				"description": "A namespace on a shared cluster."
-			},
-			"preview": {
-				"label": "Preview",
-				"description": "Ephemeral namespaces for pull requests."
-			}
-		},
-		"mode": {
-			"namespace": {
-				"label": "Namespace",
-				"hint": "Shares a cluster — cheapest."
-			},
-			"vcluster": {
-				"label": "Virtual cluster",
-				"hint": "Own control plane on a shared cluster."
-			},
-			"dedicated": {
-				"label": "Dedicated",
-				"hint": "Its own cluster (1:1)."
-			}
-		}
-	},
 	"identity": {
 		"none": "No cloud account connected",
 		"connect": "Connect",

@@ -209,7 +209,6 @@ const UNSWEPT = [
 	"components/design-project/canvas/inspector/bindings-field.tsx",
 	"components/design-project/canvas/inspector/connector-select.tsx",
 	"components/design-project/cloud-identity-selector.tsx",
-	"components/design-project/placement-selector.tsx",
 	"components/environments/new-environment-dialog.tsx",
 	"components/environments/promote-dialog.tsx",
 	"components/org/org-purchase-ui.tsx",

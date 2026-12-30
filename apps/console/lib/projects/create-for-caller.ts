@@ -19,6 +19,7 @@ import { type CreateKey, CreateKeyInvalidError, CreateKeyReusedError, createProj
 import { createRefusalFor } from "@/lib/projects/create-refusals";
 import { surfaceOf } from "@/lib/projects/created-audit";
 import { ProjectNameInvalidError } from "@/lib/projects/name-problem";
+import { RegionUnknownError } from "@/lib/projects/region-problem";
 import { isProjectNameTaken, ProjectNameTakenError } from "@/lib/queries/projects";
 import { normalizeProjectName } from "@/lib/utils/slugify";
 
@@ -113,6 +114,10 @@ export async function tryCreateProjectForCaller(
 		// the cloud, read from the stored account row, and nothing was written.
 		if (err instanceof CloudNotOfferedError) {
 			return { ok: false, error: err.message };
+		}
+		// A region the catalog does not list for the account's cloud; the sentence lists the ones it does.
+		if (err instanceof RegionUnknownError) {
+			return { ok: false, error: err.message, field: "region" as const };
 		}
 		if (isProjectNameTaken(err)) {
 			return {

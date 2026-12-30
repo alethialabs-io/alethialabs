@@ -32,6 +32,7 @@ import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { getRegionPrices } from "@/lib/pricing/region-prices";
 import { digestFiles, locateSignal, verifyEvidence } from "@/lib/scanner/evidence";
 import { inferStack } from "@/lib/scanner/infer";
+import { mayUseOthersScans } from "./scan-access";
 import type { ScanProposal } from "@/lib/scanner/schema";
 import { mergeScansToFormData } from "@/lib/scanner/to-project";
 import type { DesignProposalInference, DesignProposalSource } from "@/types/jsonb.types";
@@ -73,6 +74,7 @@ import {
 	loadProjectLanding,
 	loadProjectPlacement,
 	loadScanJobs,
+	loadScansStartedByOthers,
 	loadStagedRows,
 	lockProposalKey,
 	memberNames,
@@ -190,7 +192,8 @@ interface ScanProposalState {
 
 /**
  * The proposal for a set of repository scans, made on the first read and stored. Null when any job
- * is not an ANALYZE_REPO job the reader may see. Until every scan has written its digest the
+ * is not an ANALYZE_REPO job the reader may see, or is one someone else started of a repository the
+ * organization's GitHub App does not read (lib/proposals/scan-access.ts). Until every scan has written its digest the
  * proposal is `scanning`; a scan that ended without one makes it `failed`. Once all are in, each
  * repository is inferred ONCE (and metered), the evidence is checked, and the changeset is
  * materialised for the reader's first usable cloud account — all of them merged into one changeset.
@@ -205,6 +208,9 @@ async function scanProposalState(jobIds: readonly string[]): Promise<ScanProposa
 		await lockProposalKey(tx, `proposal:${actor.orgId}:${actor.userId}:${ids.join(",")}`);
 		const scanJobs = await loadScanJobs(tx, ids, visible);
 		if (scanJobs.length !== ids.length) return null;
+		// A visible scan is not enough: one someone else started is usable only through the org's
+		// GitHub App (lib/proposals/scan-access.ts). The same answer as a scan that is not there.
+		if (!(await mayUseOthersScans(actor, await loadScansStartedByOthers(tx, ids, actor.userId)))) return null;
 		const ordered = ids.flatMap((id) => scanJobs.filter((j) => j.id === id));
 
 		const sources: DesignProposalSource[] = ordered.map((j) => ({

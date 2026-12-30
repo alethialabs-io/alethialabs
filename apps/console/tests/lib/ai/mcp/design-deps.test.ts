@@ -31,8 +31,11 @@ vi.mock("@/lib/ai/mcp/design-store", () => ({
 	findKeyedDesignWrite: vi.fn(),
 	findKeyedProjectCreate: vi.fn(),
 	findProjectByName: vi.fn(),
+	readCreatedProject: vi.fn(),
 	readEnvironmentDesignRevision: vi.fn(),
 }));
+vi.mock("@/app/server/actions/aws/identities", () => ({ getVerifiedCloudIdentities: vi.fn() }));
+vi.mock("@/lib/proposals/server", () => ({ proposeFromScans: vi.fn(), attachScanProposal: vi.fn() }));
 
 import { getProjectAsFormData, updateProjectDesign } from "@/app/server/actions/projects";
 import { tryCreateProjectForCaller } from "@/lib/projects/create-for-caller";
@@ -47,6 +50,9 @@ import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-kno
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
 import { guardComponentWrite } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
+import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
+import { attachScanProposal, proposeFromScans } from "@/lib/proposals/server";
+import { readCreatedProject } from "@/lib/ai/mcp/design-store";
 
 const DESIGN = { project: { project_name: "api" } } as never;
 
@@ -207,5 +213,52 @@ describe("defaultDesignDeps.createEnvironment", () => {
 		vi.mocked(findEnvironmentByName).mockResolvedValueOnce(null).mockResolvedValueOnce(ENV);
 		vi.mocked(addProjectEnvironment).mockResolvedValueOnce({ ok: false, reason: "name_taken", message: "taken" });
 		expect(await defaultDesignDeps.createEnvironment(ACTOR, "p1", INPUT)).toEqual({ status: "exists", environment: ENV });
+	});
+});
+
+describe("the create shorthand's reads", () => {
+	const ACTOR = { userId: "u1", orgId: "o1" } as never;
+
+	it("answers a create refused for its region at the region", async () => {
+		vi.mocked(tryCreateProjectForCaller).mockResolvedValueOnce({ ok: false, error: "nowhere-1 is not a region", field: "region" } as never);
+		expect(await defaultDesignDeps.createProject({ design: DESIGN, keyHash: "h", requestHash: "r" })).toEqual({
+			ok: false,
+			error: "nowhere-1 is not a region",
+			field: "region",
+		});
+	});
+
+	it("answers the cloud of a verified account on an offered cloud, and null for any other", async () => {
+		vi.mocked(getVerifiedCloudIdentities).mockResolvedValue([
+			{ id: "a1", provider: "aws" },
+			{ id: "d1", provider: "digitalocean" },
+		] as never);
+		expect(await defaultDesignDeps.cloudAccountProvider("a1")).toBe("aws");
+		expect(await defaultDesignDeps.cloudAccountProvider("d1")).toBeNull();
+		expect(await defaultDesignDeps.cloudAccountProvider("missing")).toBeNull();
+	});
+
+	it("says where the scans' proposal stands", async () => {
+		vi.mocked(proposeFromScans).mockResolvedValueOnce(null);
+		expect(await defaultDesignDeps.scansProposal(["j1"])).toBeNull();
+		vi.mocked(proposeFromScans).mockResolvedValueOnce({ state: "ready", proposal_id: "pr1" } as never);
+		expect(await defaultDesignDeps.scansProposal(["j1"])).toEqual({ state: "ready", proposalId: "pr1" });
+		vi.mocked(proposeFromScans).mockResolvedValueOnce({ state: "scanning" } as never);
+		expect(await defaultDesignDeps.scansProposal(["j1"])).toEqual({ state: "scanning" });
+	});
+
+	it("attaches the scans' proposal, and throws when the attach is refused", async () => {
+		const input = { projectId: "p1", jobIds: ["j1"] };
+		vi.mocked(attachScanProposal).mockResolvedValueOnce({ ok: true } as never);
+		await expect(defaultDesignDeps.attachScans(input)).resolves.toBeUndefined();
+		expect(attachScanProposal).toHaveBeenCalledWith({ project_id: "p1", scan_job_ids: ["j1"] });
+		vi.mocked(attachScanProposal).mockResolvedValueOnce({ ok: false, reason: "stale" } as never);
+		await expect(defaultDesignDeps.attachScans(input)).rejects.toThrow(/stale/);
+	});
+
+	it("reads what the create made through the store", async () => {
+		vi.mocked(readCreatedProject).mockResolvedValueOnce({ slug: "s", orgSlug: "o", environmentIds: [], proposalId: null });
+		expect(await defaultDesignDeps.createdProject(ACTOR, "p1", null)).toMatchObject({ slug: "s" });
+		expect(readCreatedProject).toHaveBeenCalledWith(ACTOR, "p1", null);
 	});
 });

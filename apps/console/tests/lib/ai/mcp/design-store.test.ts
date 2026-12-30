@@ -17,6 +17,7 @@ import {
 	findKeyedDesignWrite,
 	findKeyedProjectCreate,
 	findProjectByName,
+	readCreatedProject,
 	readDesignRevision,
 	readEnvironmentDesignRevision,
 } from "@/lib/ai/mcp/design-store";
@@ -104,5 +105,26 @@ describe("findKeyedProjectCreate", () => {
 		expect(withActorScope).toHaveBeenCalledWith(ACTOR, expect.any(Function));
 		scopeTo([]);
 		expect(await findKeyedProjectCreate(ACTOR, "h")).toBeNull();
+	});
+});
+
+describe("readCreatedProject", () => {
+	it("answers nothing for a project the actor's organization does not hold", async () => {
+		const tx = scopeTo([]);
+		expect(await readCreatedProject(ACTOR, "p1", ["j1"])).toEqual({ slug: null, orgSlug: null, environmentIds: [], proposalId: null });
+		expect(tx.select).toHaveBeenCalledTimes(1);
+	});
+
+	it("answers the address and the environments, and reads no proposal without scans", async () => {
+		const tx = scopeTo([{ slug: "api", orgSlug: "acme" }], [{ id: "e1" }, { id: "e2" }]);
+		expect(await readCreatedProject(ACTOR, "p1", null)).toEqual({ slug: "api", orgSlug: "acme", environmentIds: ["e1", "e2"], proposalId: null });
+		expect(tx.select).toHaveBeenCalledTimes(2);
+	});
+
+	it("answers the first proposal of exactly those scans, or null before one is attached", async () => {
+		scopeTo([{ slug: "api", orgSlug: "acme" }], [{ id: "e1" }], [{ id: "pr1" }]);
+		expect((await readCreatedProject(ACTOR, "p1", ["j1"])).proposalId).toBe("pr1");
+		scopeTo([{ slug: "api", orgSlug: "acme" }], [{ id: "e1" }], []);
+		expect((await readCreatedProject(ACTOR, "p1", ["j1"])).proposalId).toBeNull();
 	});
 });
