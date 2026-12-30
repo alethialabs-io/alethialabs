@@ -8,6 +8,7 @@ import {
 	REGION_LABELS,
 } from "@/lib/cloud-providers";
 import { groupRegions } from "@/lib/cloud-providers/region-groups";
+import { creatableRegions } from "@/lib/projects/region-problem";
 import {
 	Select,
 	SelectContent,
@@ -41,8 +42,11 @@ export function RegionSelect({
 }: RegionSelectProps) {
 	const t = useTranslations("projects.create.fields");
 	const blocked = new Set(unavailable);
+	// Only the regions a project on this cloud can be created in (lib/projects/region-problem.ts): a
+	// catalog region the project template cannot plan is not offered.
+	const creatable = creatableRegions(provider);
 	const groups = groupRegions(
-		Object.keys(REGION_LABELS[provider] ?? {}),
+		Object.keys(REGION_LABELS[provider] ?? {}).filter((code) => creatable === null || creatable.includes(code)),
 		provider,
 	);
 

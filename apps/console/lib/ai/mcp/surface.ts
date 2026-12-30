@@ -1152,7 +1152,7 @@ export const EXTERNAL_TOOLS = {
 			slug: nullableString.describe("The project's address in its organization."),
 			url: nullableString.describe("The project's page in the console."),
 			environment_ids: z.array(z.string()).describe("The project's environments: production alone for the shorthand."),
-			proposal_id: nullableString.describe("The scans' proposal the first call attached, in whatever state it is now; null without from_scans, or when that first attach failed (the project is kept)."),
+			proposal_id: nullableString.describe("The first proposal of exactly these scans attached to the project, in whatever state it is now; null without from_scans, and null until a proposal of those scans is attached (a failed attach keeps the project)."),
 			errors: z.array(designError),
 		}),
 		replaces: [],

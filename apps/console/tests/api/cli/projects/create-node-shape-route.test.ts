@@ -79,6 +79,22 @@ beforeEach(() => {
 	vi.clearAllMocks();
 });
 
+describe("POST /api/cli/projects — the region rule (lib/projects/region-problem.ts)", () => {
+	it("creates in ca-central-1, a region the AWS template plans though the region picker's catalog omits it", async () => {
+		const res = await post({ cloud_identity_id: IDENTITY, region: "ca-central-1" });
+		expect(res.status).toBe(201);
+	});
+
+	it("refuses an AWS region the template cannot plan with 400 region_unknown and the valid ones, creating nothing", async () => {
+		const res = await post({ cloud_identity_id: IDENTITY, region: "europe-west1" });
+		expect(res.status).toBe(400);
+		const body = await res.json();
+		expect(body).toMatchObject({ code: "region_unknown" });
+		expect(body.valid).toContain("ca-central-1");
+		expect(insertProjectWithDefaultFabric).not.toHaveBeenCalled();
+	});
+});
+
 describe("POST /api/cli/projects — node shape (#5266)", () => {
 	it("writes no cluster row when no shape is given — the template default (= catalog default) applies", async () => {
 		const res = await post({ cloud_identity_id: IDENTITY });

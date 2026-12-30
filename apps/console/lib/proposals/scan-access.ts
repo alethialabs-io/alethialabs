@@ -31,3 +31,22 @@ export async function mayUseOthersScans(
 	}
 	return true;
 }
+
+/**
+ * Whether `actor` may read what a visible job holds about the repository it scanned: true for every
+ * job that is not a repository scan, and for a scan under the rule above. A job read that returns a
+ * scan's stored results (its execution metadata carries the repository digest) asks this, so the
+ * digest is not readable around the rule through a generic job read.
+ */
+export async function mayReadScanJob(
+	actor: { userId: string; orgId: string },
+	job: { id: string; job_type: string; user_id: string; config_snapshot: unknown },
+): Promise<boolean> {
+	if (job.job_type !== "ANALYZE_REPO" || job.user_id === actor.userId) return true;
+	const snapshot = job.config_snapshot;
+	const repoUrl =
+		typeof snapshot === "object" && snapshot !== null && "repo_url" in snapshot && typeof snapshot.repo_url === "string"
+			? snapshot.repo_url
+			: "";
+	return mayUseOthersScans(actor, [{ id: job.id, repoUrl }]);
+}

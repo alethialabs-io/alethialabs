@@ -49,7 +49,18 @@ import { ensureMemberGrant } from "@/lib/authz/grants";
 import { seedAuthz } from "@/lib/authz/seed";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
-import { cloudIdentities, designProposals, jobs, member, organization, projects, user } from "@/lib/db/schema";
+import {
+	cloudIdentities,
+	designProposals,
+	gitInstallationRepos,
+	gitInstallations,
+	jobs,
+	member,
+	organization,
+	projects,
+	user,
+} from "@/lib/db/schema";
+import { readPlanResult } from "@/lib/rpc/procedures/jobs";
 import { describeIfDb, seedJob } from "./db";
 
 const ORG = randomUUID();
@@ -67,7 +78,8 @@ const ACTOR: Actor = {
 };
 const CTX = { actor: ACTOR, appOrigin: "https://console.test" };
 const REPO = "https://github.com/acme/it-mcp-create";
-const seeded = { mine: "", theirs: "", colleagues: "", otherAccount: "" };
+const COVERED_REPO = `https://github.com/acme/it-mcp-covered-${ORG.slice(0, 8)}`;
+const seeded = { mine: "", theirs: "", colleagues: "", colleaguesCovered: "", otherAccount: "", installation: "" };
 
 const handlers = createDesignHandlers(defaultDesignDeps);
 
@@ -117,6 +129,29 @@ describeIfDb("MCP create_project shorthand, with its real dependencies", () => {
 		seeded.mine = await scan(USER, ORG, REPO);
 		seeded.colleagues = await scan(COLLEAGUE, ORG, "https://gitlab.com/acme/it-mcp-create");
 		seeded.theirs = await scan(OUTSIDER, OTHER_ORG, REPO);
+		seeded.colleaguesCovered = await scan(COLLEAGUE, ORG, COVERED_REPO);
+		// The org's GitHub App reads COVERED_REPO (and nothing on GitLab).
+		const [inst] = await db
+			.insert(gitInstallations)
+			.values({
+				installation_id: `${Date.now()}${Math.floor(Math.random() * 1e6)}`,
+				account_id: "1",
+				account_login: "acme",
+				account_type: "organization",
+				repository_selection: "selected",
+				org_id: ORG,
+				installed_by: COLLEAGUE,
+				status: "active",
+			})
+			.returning({ id: gitInstallations.id });
+		seeded.installation = inst.id;
+		await db.insert(gitInstallationRepos).values({
+			git_installation_id: inst.id,
+			provider_repo_id: "4242",
+			full_name: COVERED_REPO.replace("https://github.com/", ""),
+			default_branch: "main",
+			private: true,
+		});
 		const [account] = await db
 			.insert(cloudIdentities)
 			.values({ user_id: OUTSIDER, org_id: OTHER_ORG, scope: "org", provider: "aws", name: "theirs", is_verified: true, status: "connected" })
@@ -127,6 +162,8 @@ describeIfDb("MCP create_project shorthand, with its real dependencies", () => {
 	afterAll(async () => {
 		const db = getServiceDb();
 		await db.delete(designProposals).where(inArray(designProposals.org_id, [ORG, OTHER_ORG]));
+		await db.delete(gitInstallationRepos).where(eq(gitInstallationRepos.git_installation_id, seeded.installation));
+		await db.delete(gitInstallations).where(eq(gitInstallations.id, seeded.installation));
 		await db.delete(projects).where(inArray(projects.org_id, [ORG, OTHER_ORG]));
 		await db.delete(jobs).where(inArray(jobs.org_id, [ORG, OTHER_ORG]));
 		await db.delete(cloudIdentities).where(inArray(cloudIdentities.org_id, [ORG, OTHER_ORG]));
@@ -172,6 +209,18 @@ describeIfDb("MCP create_project shorthand, with its real dependencies", () => {
 	it("does not let a member build on a colleague's scan of a repository the org's App does not read", async () => {
 		const a = await create({ name: "it-colleague", region: "eu-west-1", from_scans: [seeded.colleagues], idempotency_key: `k-${randomUUID()}` });
 		expect(a).toMatchObject({ status: "invalid", errors: [{ path: "/from_scans", code: "scan_not_found" }] });
+	});
+
+	it("lets a member build on a colleague's scan of a repository the org's App reads", async () => {
+		const a = await create({ name: "it-covered", region: "eu-west-1", from_scans: [seeded.colleaguesCovered], idempotency_key: `k-${randomUUID()}` });
+		expect(a).toMatchObject({ status: "created", errors: [] });
+		expect(a.proposal_id).not.toBeNull();
+	});
+
+	it("does not hand a colleague's scan results out through the plan-result read either", async () => {
+		await expect(runWithActor(ACTOR, () => readPlanResult(seeded.colleagues))).rejects.toThrow();
+		await expect(runWithActor(ACTOR, () => readPlanResult(seeded.colleaguesCovered))).resolves.toMatchObject({ job_type: "ANALYZE_REPO" });
+		await expect(runWithActor(ACTOR, () => readPlanResult(seeded.mine))).resolves.toMatchObject({ job_type: "ANALYZE_REPO" });
 	});
 
 	it("answers another organization's cloud account, a missing one and a malformed one alike", async () => {
