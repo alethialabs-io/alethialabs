@@ -31,6 +31,21 @@ export function reportUnknownCatalogVersion(plan: BillingPlan, version: string):
 	});
 }
 
+/**
+ * Raises the operator alert once per process for a billing record whose plan is not a catalog line.
+ * The resolution itself fails (nothing is granted); this names why. Never throws, and never waits.
+ */
+export function reportUnknownPlan(plan: string): void {
+	const key = `plan:${plan}`;
+	if (reported.has(key)) return;
+	reported.add(key);
+	void alertOperator({
+		title: "Unknown billing plan",
+		subject: { type: "catalog_version", id: key },
+		summary: `A billing record names the plan "${plan}", which is not a plan this build knows. Requests for organizations on it fail until the record is corrected or a build that knows the plan is deployed.`,
+	});
+}
+
 /** Forgets what was reported. For tests. */
 export function forgetReportedCatalogVersions(): void {
 	reported.clear();

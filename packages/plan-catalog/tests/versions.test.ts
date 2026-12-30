@@ -4,13 +4,21 @@
 // The catalog versions and the feature registry. Every published version is restated by hand below:
 // a published version is the terms someone bought, so changing one in place is a defect even when
 // the new figure is right. Publish a new version instead, and add its own literal here.
+//
+// The `@ts-expect-error` lines below are the proof that a removal, or an experiment on a protected
+// control, cannot be expressed. Vitest does not check types, so this file is in the package's
+// tsconfig and `check-types` reads it: widening a type makes a directive unused, and that fails CI.
+// (tests/availability.test.ts is excluded there: it reads repository files through `node:fs`, this
+// package has no Node types, and it holds no type-level assertion.)
 
 import { describe, expect, it } from "vitest";
 import {
 	AI_CATALOG_VERSIONS,
 	AI_PLAN_CATALOG,
 	type AiCatalogVersion,
+	type AiPlanId,
 	aiCatalogVersion,
+	type CatalogPlanId,
 	currentAiCatalogVersion,
 	currentPlanCatalogVersion,
 	type ExperimentChange,
@@ -30,6 +38,7 @@ import {
 	planCatalogVersion,
 	planMeta,
 	RUNNER_MINUTE_OVERAGE_PER_1000,
+	UnknownCatalogLineError,
 } from "../src/index";
 
 /** Every published organization-plan version, written out by hand. */
@@ -179,6 +188,15 @@ describe("version lookup", () => {
 		expect(aiCatalogVersion("ai_plus", "1")?.limits["ai.weeklyCredits"]).toBe(15_000);
 		expect(aiCatalogVersion("ai_plus", "0")).toBeNull();
 	});
+	it("a name that is not a line is a named error, never a lower plan", () => {
+		// Read from storage past the types: they cannot rule it out at run time.
+		const plan: CatalogPlanId = JSON.parse('"platinum"');
+		const tier: AiPlanId = JSON.parse('"ai_ultra"');
+		expect(() => planCatalogVersion(plan)).toThrow(UnknownCatalogLineError);
+		expect(() => planCatalogVersion(plan, "1")).toThrow(UnknownCatalogLineError);
+		expect(() => currentPlanCatalogVersion(plan)).toThrow(UnknownCatalogLineError);
+		expect(() => aiCatalogVersion(tier)).toThrow(UnknownCatalogLineError);
+	});
 });
 
 describe("the display catalog reads the current version", () => {
@@ -239,9 +257,10 @@ describe("the feature registry", () => {
 		}
 	});
 
-	it("protects every sign-in, offboarding and audit control, the security class included", () => {
+	it("protects every sign-in, offboarding, audit and revocation control, the security class included", () => {
 		expect(protectedFeatures()).toEqual([
 			"sso",
+			"customRoles",
 			"activityExport",
 			"advancedAlerting",
 			"agentPolicy",
@@ -255,6 +274,13 @@ describe("the feature registry", () => {
 		expect([...PROTECTED_FEATURE_KEYS].sort()).toEqual(protectedFeatures().sort());
 		for (const key of featuresOfClass("security")) expect(FEATURES[key].protected).toBe(true);
 		for (const key of featureKeys()) expect(isRemovableFeature(key)).toBe(!FEATURES[key].protected);
+		// Teams only gates creating a team; removing it narrows and strands nothing.
+		expect(isRemovableFeature("teams")).toBe(true);
+	});
+
+	it("no protected feature is experimentable: ending an experiment would take it away again", () => {
+		const experimentable = featureKeys().filter((key) => FEATURES[key].experimentable);
+		for (const key of PROTECTED_FEATURE_KEYS) expect(experimentable).not.toContain(key);
 	});
 
 	it("a protected feature depends only on protected features, and enforced SSO needs SSO", () => {
@@ -273,6 +299,11 @@ describe("the feature registry", () => {
 		// @ts-expect-error a protected feature is not a RemovableFeatureKey
 		const refused: RemovableFeatureKey = "scim";
 		expect(isRemovableFeature(refused)).toBe(false);
+		// @ts-expect-error customRoles is protected: revoking a grant is gated on it
+		const revocation: RemovableFeatureKey = "customRoles";
+		expect(isRemovableFeature(revocation)).toBe(false);
+		const teams: RemovableFeatureKey = "teams";
+		expect(isRemovableFeature(teams)).toBe(true);
 	});
 
 	it("an experiment only adds, for any organization: a switch turned on, a limit raised", () => {
@@ -292,6 +323,9 @@ describe("the feature registry", () => {
 		// @ts-expect-error a security control is never part of an experiment
 		const security: ExperimentChange = { key: "requireSecondFactor", on: true };
 		expect(security.key).toBe("requireSecondFactor");
+		// @ts-expect-error nor is any protected control: an experiment may not ADD one either
+		const scim: ExperimentChange = { key: "scim", on: true };
+		expect(scim.key).toBe("scim");
 	});
 
 	it("gives every limit a unit and no switch one", () => {

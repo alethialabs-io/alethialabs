@@ -57,7 +57,7 @@ import { type MemberLifecycle, memberLifecycle } from "@/lib/authz/member-lifecy
 import { rolePermissionKeys } from "@/lib/authz/role-permissions";
 import type { TupleSync } from "@/lib/authz/tuple-sync";
 import type { Entitlements, Pdp, ResolvedScope } from "@/lib/authz/types";
-import { reportUnknownCatalogVersion } from "@/lib/billing/catalog-version-alert";
+import { reportUnknownCatalogVersion, reportUnknownPlan } from "@/lib/billing/catalog-version-alert";
 import { COMMUNITY_ENTITLEMENTS, planQuotas } from "@/lib/billing/plan";
 import { getOrgPlanStanding } from "@/lib/billing/queries";
 import { getOpenFgaConfig, isOpenFgaEnabled } from "@/lib/config/openfga";
@@ -251,6 +251,8 @@ export interface CoreContext {
     quotas: typeof planQuotas;
     /** Raises the operator alert for a catalog version this build does not know. */
     unknownVersion?: typeof reportUnknownCatalogVersion;
+    /** Raises the operator alert for a billing record whose plan is not a catalog line. */
+    unknownPlan?: typeof reportUnknownPlan;
     /** An org's plan and whether it is in force, from its billing record (the hosted path). */
     standing: typeof getOrgPlanStanding;
   };
@@ -531,6 +533,7 @@ function loadEnterprise(): void {
         community: COMMUNITY_ENTITLEMENTS,
         quotas: planQuotas,
         unknownVersion: reportUnknownCatalogVersion,
+        unknownPlan: reportUnknownPlan,
         standing: getOrgPlanStanding,
       },
       fga: {

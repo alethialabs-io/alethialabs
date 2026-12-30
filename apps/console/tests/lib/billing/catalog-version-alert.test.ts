@@ -8,7 +8,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: vi.fn(async () => true) }));
 
-import { forgetReportedCatalogVersions, reportUnknownCatalogVersion } from "@/lib/billing/catalog-version-alert";
+import {
+	forgetReportedCatalogVersions,
+	reportUnknownCatalogVersion,
+	reportUnknownPlan,
+} from "@/lib/billing/catalog-version-alert";
 import { alertOperator } from "@/lib/billing/operator-alert";
 
 beforeEach(() => {
@@ -33,5 +37,16 @@ describe("reportUnknownCatalogVersion", () => {
 	it("does not wait for the alert, and a failing alert does not throw", () => {
 		vi.mocked(alertOperator).mockImplementationOnce(() => new Promise<boolean>(() => undefined));
 		expect(reportUnknownCatalogVersion("pro", "9")).toBeUndefined();
+	});
+});
+
+describe("reportUnknownPlan", () => {
+	it("raises the operator alert once per plan name", () => {
+		reportUnknownPlan("platinum");
+		reportUnknownPlan("platinum");
+		expect(alertOperator).toHaveBeenCalledTimes(1);
+		expect(alertOperator).toHaveBeenCalledWith(
+			expect.objectContaining({ title: "Unknown billing plan", subject: { type: "catalog_version", id: "plan:platinum" } }),
+		);
 	});
 });
