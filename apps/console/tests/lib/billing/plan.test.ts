@@ -60,6 +60,20 @@ describe("planQuotas", () => {
 			activityRetentionDays: 365,
 		});
 	});
+
+	it("reads a named catalog version the same as the current one while each plan has one", () => {
+		for (const plan of ["community", "pro", "enterprise"] as const) {
+			expect(planQuotas(plan, "1")).toEqual(planQuotas(plan));
+		}
+	});
+
+	it("answers the newest known version of the SAME plan for a catalog version this build does not know", () => {
+		// A rolled-back build reading a newer build's version never drops the plan to Hobby's allowances.
+		for (const plan of ["community", "pro", "enterprise"] as const) {
+			expect(planQuotas(plan, "999")).toEqual(planQuotas(plan));
+		}
+		expect(planQuotas("enterprise", "999")).not.toEqual(COMMUNITY_ENTITLEMENTS.quotas);
+	});
 });
 
 describe("isBillingActive", () => {
