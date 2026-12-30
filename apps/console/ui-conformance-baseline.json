@@ -15,20 +15,20 @@
 	},
 	"totals": {
 		"routes": 49,
-		"redirectOnly": 5,
-		"real": 44,
+		"redirectOnly": 6,
+		"real": 43,
 		"predicates": 47,
 		"scoredHere": 24,
 		"live": 21,
 		"notInstrumented": 1,
 		"fromBuild": 1,
 		"publicRoutes": 15,
-		"findings": 22,
-		"findingFiles": 15,
+		"findings": 21,
+		"findingFiles": 14,
 		"liveNotMeasured": 371
 	},
 	"ledgers": {
-		"baseline": 16,
+		"baseline": 15,
 		"debt": 0
 	},
 	"live": {
@@ -122,12 +122,12 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 44,
+			"pass": 43,
 			"fail": 0,
-			"na": 5,
+			"na": 6,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 5
+				"redirect-only": 6
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -136,12 +136,12 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 44,
+			"pass": 43,
 			"fail": 0,
-			"na": 5,
+			"na": 6,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 5
+				"redirect-only": 6
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -150,12 +150,12 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 44,
+			"pass": 43,
 			"fail": 0,
-			"na": 5,
+			"na": 6,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 5
+				"redirect-only": 6
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -164,12 +164,12 @@
 			"family": "S",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 44,
+			"pass": 43,
 			"fail": 0,
-			"na": 5,
+			"na": 6,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 5
+				"redirect-only": 6
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -178,12 +178,12 @@
 			"family": "T",
 			"instrument": "check-route-states",
 			"owner": null,
-			"pass": 44,
+			"pass": 43,
 			"fail": 0,
-			"na": 5,
+			"na": 6,
 			"notMeasured": 0,
 			"naReasons": {
-				"redirect-only": 5
+				"redirect-only": 6
 			},
 			"notMeasuredReasons": {},
 			"score": 1
@@ -3886,23 +3886,23 @@
 		},
 		{
 			"route": "/checkout/return",
-			"redirectOnly": false,
+			"redirectOnly": true,
 			"families": {
 				"S": {
 					"instrumented": 4,
 					"of": 4,
-					"pass": 4,
+					"pass": 0,
 					"fail": 0,
-					"na": 0,
+					"na": 4,
 					"notMeasured": 0,
-					"score": 1
+					"score": null
 				},
 				"T": {
 					"instrumented": 7,
 					"of": 7,
-					"pass": 3,
+					"pass": 2,
 					"fail": 0,
-					"na": 1,
+					"na": 2,
 					"notMeasured": 3,
 					"score": 1
 				},
@@ -3944,9 +3944,9 @@
 				}
 			},
 			"overall": {
-				"pass": 16,
+				"pass": 11,
 				"fail": 0,
-				"na": 8,
+				"na": 13,
 				"notMeasured": 21,
 				"score": 1
 			}
@@ -15394,27 +15394,32 @@
 		{
 			"route": "/checkout/return",
 			"predicate": "S1",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/checkout/return",
 			"predicate": "S2",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/checkout/return",
 			"predicate": "S3",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/checkout/return",
 			"predicate": "S4",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/checkout/return",
 			"predicate": "T1",
-			"verdict": "PASS"
+			"verdict": "N/A",
+			"reason": "redirect-only"
 		},
 		{
 			"route": "/checkout/return",
@@ -16591,14 +16596,14 @@
 	"reconciliation": {
 		"byRule": {
 			"page_title": {
-				"total": 17,
-				"decision": 17,
+				"total": 16,
+				"decision": 16,
 				"debt": 0,
 				"unlisted": 0,
 				"inPageClosure": 6,
 				"chromeOnly": 1,
 				"sharedPackage": 0,
-				"offTree": 10,
+				"offTree": 9,
 				"predicate": "H1",
 				"owner": null
 			},
@@ -16741,10 +16746,6 @@
 			},
 			{
 				"file": "apps/console/components/auth/consent/consent-heading.tsx",
-				"hits": 1
-			},
-			{
-				"file": "apps/console/components/auth/onboarding-form.tsx",
 				"hits": 1
 			},
 			{

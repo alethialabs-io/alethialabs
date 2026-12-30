@@ -82,7 +82,7 @@ as its code.
 
 ## What this scored
 
-**49 private routes** · 5 redirect-only · 44 real pages.
+**49 private routes** · 6 redirect-only · 43 real pages.
 **15 public routes**, measured signed out — see *The public routes* below.
 
 RUBRIC.md defines **47 predicates**. This report scores **45** of them —
@@ -98,7 +98,7 @@ RUBRIC.md defines **47 predicates**. This report scores **45** of them —
 | `scripts/check-shared-surface.mjs` | every H-family occurrence, per file |
 | `scripts/check-filter-standard.mjs` | F1–F6 per filter SURFACE, joined to the routes whose closure reaches it |
 | `apps/console/tests/lib/queries/filter-standard-facets.test.ts` | F7 — the behaviour RUBRIC.md says a matcher cannot answer |
-| `apps/console/shared-surface-allowlist.yaml` | which occurrences are a recorded decision (`baseline: 16`) and which are measured drift (`debt: 0`) |
+| `apps/console/shared-surface-allowlist.yaml` | which occurrences are a recorded decision (`baseline: 15`) and which are measured drift (`debt: 0`) |
 | `apps/console/ui-conformance-live.json` | T5–T7, R1–R8, F8–F10 and B1–B5 as MEASURED, imported from a CI run of the Playwright `audit` and `audit-interaction` projects |
 | `apps/console/docs/ui-conformance/RUBRIC.md` | the predicate set itself, read out of its own tables |
 
@@ -208,11 +208,11 @@ has a column of its own for the same reason — it is a fact about the instrumen
 
 | id | family | instrument | PASS | FAIL | N/A | NOT MEASURED | score | N/A reasons |
 |---|---|---|---:|---:|---:|---:|---:|---|
-| **S1** | S | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
-| **S2** | S | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
-| **S3** | S | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
-| **S4** | S | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
-| **T1** | T | `check-route-states` | 44 | 0 | 5 | 0 | 1.00 | `redirect-only` 5 |
+| **S1** | S | `check-route-states` | 43 | 0 | 6 | 0 | 1.00 | `redirect-only` 6 |
+| **S2** | S | `check-route-states` | 43 | 0 | 6 | 0 | 1.00 | `redirect-only` 6 |
+| **S3** | S | `check-route-states` | 43 | 0 | 6 | 0 | 1.00 | `redirect-only` 6 |
+| **S4** | S | `check-route-states` | 43 | 0 | 6 | 0 | 1.00 | `redirect-only` 6 |
+| **T1** | T | `check-route-states` | 43 | 0 | 6 | 0 | 1.00 | `redirect-only` 6 |
 | **T2** | T | `check-route-states` | 49 | 0 | 0 | 0 | 1.00 | — |
 | **T3** | T | `check-route-states` | 13 | 0 | 36 | 0 | 1.00 | `does-not-call-not-found` 36 |
 | **T4** | T | `check-route-states` | 49 | 0 | 0 | 0 | 1.00 | — |
@@ -365,7 +365,7 @@ implied by a missing suffix, because a suffix that is usually absent is read as 
 | `/[org]/~/support/my-cases` | 4/4 · 1.00 | 5/5 · 1.00 | 9/9 · 1.00 | 10/10 · 1.00 | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
 | `/[org]/~/support/submit` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
 | `/[org]/~/usage` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 8/8 · 1.00 · 2 withheld | 3/3 · 1.00 · 2 withheld | **1.00** · 4 withheld of 47 |
-| `/checkout/return` | 4/4 · 1.00 | 3/3 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
+| `/checkout/return` · | all N/A | 2/2 · 1.00 · 3 withheld | 9/9 · 1.00 | all N/A or withheld | all withheld (10) | all withheld (5) | **1.00** · 21 withheld of 47 |
 | `/cli/login` | 4/4 · 1.00 | 4/4 · 1.00 | 9/9 · 1.00 | all N/A | 6/6 · 1.00 · 2 withheld | 2/2 · 1.00 · 3 withheld | **1.00** · 5 withheld of 47 |
 | `/dashboard/[[...rest]]` · | all N/A | 3/3 · 1.00 | 9/9 · 1.00 | all N/A | 4/4 · 1.00 · 2 withheld | all N/A | **1.00** · 2 withheld of 47 |
 
@@ -376,7 +376,7 @@ the console errors it produces and the time it takes to land are real and are me
 
 ## Where every shared-surface occurrence landed
 
-`check-shared-surface` found **22 occurrences across 15 files**. This section
+`check-shared-surface` found **21 occurrences across 14 files**. This section
 accounts for all of them twice — once by ledger, once by reach — so a rule or a file falling out
 of the scoreboard cannot be quiet.
 
@@ -387,12 +387,12 @@ of the scoreboard cannot be quiet.
 | `format` | H5 | 4 | 4 | 0 | 0 | 1 | 3 | 0 | 0 |
 | `ink_alpha` | **none** — #4309 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `layer_token` | H7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `page_title` | H1 | 17 | 17 | 0 | 0 | 6 | 1 | 0 | 10 |
+| `page_title` | H1 | 16 | 16 | 0 | 0 | 6 | 1 | 0 | 9 |
 | `section_header` | H2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `stat_strip` | H6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `status_badge` | H3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `type_scale` | H8 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **total** | | 22 | 22 | 0 | 0 | 7 | 4 | 0 | 11 |
+| **total** | | 21 | 21 | 0 | 0 | 7 | 4 | 0 | 10 |
 
 **`unlisted` is the column to read first.** A non-zero value means the guard is red — an
 occurrence neither a `reason:` nor a `lifts:` entry accounts for. It is not a defect of this
@@ -421,7 +421,7 @@ file. Fixing one of these is worth more than its occurrence count suggests, not 
 
 _None — every occurrence in this bucket has been lifted._
 
-**Outside every private route's module graph** — 6 files, all under `apps/console`.
+**Outside every private route's module graph** — 5 files, all under `apps/console`.
 Public routes (sign-in, onboarding, OAuth consent, accepting terms) and console modules no private
 page imports. The route manifest is scoped to `app/(private)`, so these are outside the rubric's
 stated subject and are listed here rather than scored. A file reached only through `@repo/*` is
@@ -433,7 +433,6 @@ stated subject and are listed here rather than scored. A file reached only throu
 | `apps/console/components/auth/step-up-sso.tsx` | 2 |
 | `apps/console/components/account/security/step-up/step-up-card.tsx` | 1 |
 | `apps/console/components/auth/consent/consent-heading.tsx` | 1 |
-| `apps/console/components/auth/onboarding-form.tsx` | 1 |
 | `apps/console/components/legal/accept-terms-form.tsx` | 1 |
 
 _Generated by `apps/console/scripts/audit-report.mjs`. Do not edit below the marker — run `pnpm -C apps/console run audit:report --write`._
