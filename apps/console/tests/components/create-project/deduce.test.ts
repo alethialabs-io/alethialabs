@@ -35,30 +35,37 @@ function cloud(
 }
 
 describe("cloudAccounts", () => {
-	it("lists accounts on offered clouds and names a connected cloud that is not offered", () => {
-		const { accounts, unoffered } = cloudAccounts(
+	it("lists the connected accounts on offered clouds with their health, and nothing else", () => {
+		const accounts = cloudAccounts(
 			[
 				cloud("aws", [
 					{ identityId: "a1", status: "failed" },
 					{ identityId: "a2", status: "connected" },
 				]),
 				cloud("digitalocean", [{ identityId: "x1", status: "connected" }]),
+				cloud("gcp", []),
 				cloud("hetzner", [{ identityId: "h1", status: "degraded" }]),
+				cloud("azure", [{ identityId: "z1", status: "testing" }]),
 			],
 			[...OFFERED],
 		);
-		expect(accounts.map((a) => [a.identityId, a.provider, a.usable])).toEqual([
-			["a1", "aws", false],
-			["a2", "aws", true],
-			["h1", "hetzner", true],
+		expect(accounts.map((a) => [a.identityId, a.provider, a.status, a.usable])).toEqual([
+			["a1", "aws", "failed", false],
+			["a2", "aws", "connected", true],
+			["h1", "hetzner", "degraded", true],
+			["z1", "azure", "testing", false],
 		]);
-		expect(unoffered.map((c) => c.slug)).toEqual(["digitalocean"]);
 	});
 });
 
+/** An account option with the defaults a test does not care about. */
+function option(over: Pick<AccountOption, "identityId" | "provider" | "name" | "usable">): AccountOption {
+	return { label: null, status: over.usable ? "connected" : "failed", missingPermissions: [], testedAt: null, lastError: null, ...over };
+}
+
 const ACCOUNTS: AccountOption[] = [
-	{ identityId: "a1", provider: "aws", name: "broken", label: null, usable: false },
-	{ identityId: "h1", provider: "hetzner", name: "hz", label: null, usable: true },
+	option({ identityId: "a1", provider: "aws", name: "broken", usable: false }),
+	option({ identityId: "h1", provider: "hetzner", name: "hz", usable: true }),
 ];
 
 describe("pickAccount", () => {
