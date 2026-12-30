@@ -608,7 +608,7 @@ export function CreateProjectScreen({
 	}, [wizard.ready, accountRegionsKey]);
 
 	const nameRuleOk = projectSchema.shape.project_name.safeParse(values.name.trim()).success;
-	const { availability, checking, failed: checkFailed } = useNameAvailability(values.name, nameRuleOk);
+	const { availability, checking, failed: checkFailed } = useNameAvailability(values.name, nameRuleOk, pending);
 
 	// Until the engine has read the draft (`ready`), the form is drawn at its defaults and held INERT,
 	// never swapped for the skeleton: the server render is then the form itself, so a first paint

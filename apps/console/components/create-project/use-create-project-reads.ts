@@ -161,18 +161,20 @@ export function useAccountPrices(
  * answer for the name currently in the field — an answer for what was typed a moment ago is not
  * shown as if it were about this one.
  */
-export function useNameAvailability(name: string, enabled: boolean) {
+export function useNameAvailability(name: string, enabled: boolean, frozen = false) {
 	const wanted = name.trim();
 	const debounced = useDebouncedValue(wanted, 300);
 	const settled = debounced === wanted;
 	const query = useQuery({
 		...orpc.projects.nameAvailability.queryOptions({ input: { name: debounced } }),
-		enabled: enabled && debounced.length > 0,
+		// Frozen while a create is in flight: the answer it had stays, and nothing asks again, so the
+		// project this very create just made is never read back as "already exists".
+		enabled: enabled && !frozen && debounced.length > 0,
 	});
 	const current = enabled && settled && query.data ? query.data : undefined;
 	return {
 		availability: current,
-		checking: enabled && wanted.length > 0 && (!settled || query.isFetching),
+		checking: enabled && !frozen && wanted.length > 0 && (!settled || query.isFetching),
 		// The check itself failed for this name: said, so a missing "taken" is not read as "free".
 		failed: enabled && settled && query.isError,
 	};
