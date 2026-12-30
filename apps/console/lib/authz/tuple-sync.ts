@@ -5,8 +5,12 @@
 // mutation also mirrors to OpenFGA tuples. Core default is a no-op (community runs
 // PostgresRbacPDP, no OpenFGA); the ee/ FgaTupleSync writes to the FGA store. Callers
 // (grants.ts, the hierarchy-edge inserts, team hooks, instrumentation) go through
-// getTupleSync() and never import ee/. Writes are best-effort/fire-and-forget at the
-// call sites — Postgres is authoritative, and backfill() reconciles any drift.
+// getTupleSync() and never import ee/. Postgres is authoritative. Most writes are
+// best-effort at the call sites; a grant REVOKE awaits its removal and answers `propagating`
+// (retrying in-process) when it fails, because a tuple left behind is access left behind
+// (lib/authz/grant-revoke.ts). backfill() runs at boot: it writes every row's tuples (and deletes
+// those of rows the org-binding check refuses), so a MISSING tuple is repaired then. A tuple whose row
+// is gone is not swept there; a revoke that could not remove one says `propagating` and alerts.
 
 import type { GrantScope } from "@/lib/authz/fga-tuples";
 import { getEnterprise } from "@/lib/enterprise";
@@ -32,6 +36,12 @@ export type ScopedGrant = GrantScope & {
 	/** A role bundle XOR a single permission key. */
 	roleId: string | null;
 	permissionKey: string | null;
+	/**
+	 * For a REMOVAL, the keys the grant's role held, when the caller read them before they could be
+	 * gone (a role delete cascades its `role_permission` rows). The writer deletes only tuples the
+	 * removed grant expanded to; left out, it reads the role's keys itself.
+	 */
+	permissionKeys?: readonly string[];
 };
 
 export interface TupleSync {
@@ -46,8 +56,11 @@ export interface TupleSync {
 	removeHierarchyEdge(edge: HierarchyEdge): Promise<void>;
 	syncTeamMember(teamId: string, userId: string): Promise<void>;
 	removeTeamMember(teamId: string, userId: string): Promise<void>;
-	/** Re-expand every grant referencing a role (after its permissions changed). */
-	resyncRole(roleId: string): Promise<void>;
+	/**
+	 * Re-expand every grant referencing a role (after its permissions changed). `removedKeys` are the
+	 * keys taken out of the role: only their tuples are deleted.
+	 */
+	resyncRole(roleId: string, removedKeys?: readonly string[]): Promise<void>;
 	/** Write the model + backfill all tuples from Postgres (idempotent). */
 	backfill(): Promise<void>;
 }

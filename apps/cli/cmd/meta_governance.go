@@ -150,7 +150,7 @@ var metaGovernance = []cmdmeta.Meta{
 	{
 		Path: "alethia grants add", Mutates: true, DryRun: cmdmeta.DryRunClient, Output: cmdmeta.OutputTable,
 		Examples: []cmdmeta.Example{
-			{Cmd: "alethia grants add --principal ada@example.com --role viewer", Note: "Give one person the viewer role across the organization"},
+			{Cmd: "alethia grants add --principal ada@example.com --role deployers", Note: "Give one person a custom role across the organization"},
 			{Cmd: "alethia grants add --principal-type team --principal platform --permission project:deploy --resource-type project", Note: "Let a team deploy every project"},
 			{Cmd: "alethia grants add --principal ada@example.com --permission project:delete --effect deny", Note: "Deny one permission, whatever else allows it"},
 		},

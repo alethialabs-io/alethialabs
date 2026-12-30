@@ -4,6 +4,7 @@
 import "server-only";
 import { and, eq, ilike, inArray, isNull, or, type SQL } from "drizzle-orm";
 import type { AccessGrantRow } from "@/app/server/actions/grants";
+import { NOT_MEMBERSHIP_GRANT } from "@/lib/authz/membership-grant";
 import { roleDisplayName } from "@/lib/authz/registry";
 import { getServiceDb } from "@/lib/db";
 import { likeTerm } from "@/lib/db/like";
@@ -165,11 +166,14 @@ export async function queryAccessGrantsPage(
 	const effects = narrowTo(GRANT_EFFECTS, query.effects);
 	const roles = nonEmpty(query.roles);
 
-	// The universe: this org, narrowed to one project's grants on the project-scoped surface.
+	// The universe: this org, narrowed to one project's grants on the project-scoped surface, without
+	// the members' role grants — the Members page changes roles, and the grants API never revokes one
+	// (lib/authz/access-guards.ts).
 	const scopeConditions = [
 		eq(grants.org_id, orgId),
 		query.projectId ? eq(grants.resource_type, "project") : undefined,
 		query.projectId ? eq(grants.resource_id, query.projectId) : undefined,
+		NOT_MEMBERSHIP_GRANT,
 	].filter((c) => c !== undefined);
 
 	// "organization" is a CONSTANT the Scope column renders for an org-wide grant, not a

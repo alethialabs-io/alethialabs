@@ -28,10 +28,12 @@ export async function generateMetadata() {
  * `/{org}/~/settings/access` — the org's access grants (#6129, the jobs slice's shape).
  *
  * The `customRoles` entitlement is resolved here, on the server, so the first paint is the list
- * or the upsell rather than an upsell shown while the client store loads (#5850). With it, the
- * first page of the grants walk (pristine, and for the link's filters) and the grant builder's
- * options are prefetched in-process through the read router, so the browser fetches nothing on mount. Both reads require
- * `member:view`; a viewer without it gets the no-access render on the first paint (`forbidden`).
+ * or the upsell rather than an upsell shown while the client store loads (#5850). With or without
+ * it, the first page of the grants walk (pristine, and for the link's filters) and the grant
+ * builder's options are prefetched in-process through the read router, so the browser fetches
+ * nothing on mount: an org without the entitlement still lists the grants it made while it had it,
+ * with a working Revoke (a revoke only narrows access). Both reads require `member:view`; a viewer
+ * without it gets the no-access render on the first paint (`forbidden`).
  *
  * Whether the viewer may add and revoke grants is decided here too, with the question
  * `assignGrant` and `revokeGrant` ask (`member:manage_members`), and asked QUIETLY — a viewer who may
@@ -46,7 +48,6 @@ export default async function AccessPage({
 }) {
 	const actor = await currentActor();
 	const { customRoles } = getEntitlements(actor);
-	if (!customRoles) return <AccessManager customRoles={false} />;
 
 	const filtered = accessQueryFromUrl(paramReader(await searchParams));
 	const queryClient = getQueryClient();
@@ -84,7 +85,7 @@ export default async function AccessPage({
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isPeopleRead })}>
-			<AccessManager customRoles forbidden={forbidden} canManage={canManage} />
+			<AccessManager customRoles={customRoles} forbidden={forbidden} canManage={canManage} />
 		</HydrationBoundary>
 	);
 }

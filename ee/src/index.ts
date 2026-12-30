@@ -691,8 +691,9 @@ export const register: EnterpriseEntrypoint<CoreContext, EnterpriseModule> = (
     // Per-org entitlement resolution — the resolver the gates above read.
     resolveEntitlements,
 
-    // The custom roles capability port: creating, rewriting and deleting a custom role, each
-    // operation deciding the `customRoles` entitlement itself. Evaluating a role stays core's PDP.
+    // The custom roles capability port: creating and rewriting a custom role, each operation
+    // deciding the `customRoles` entitlement itself. Evaluating a role, deleting one and removing
+    // its permissions stay core's.
     customRoles: customRolesPort({ db: core.db, resolveEntitlements }),
 
     // The advanced alerting capability port: builds security-event alerts, and every operation

@@ -145,7 +145,7 @@ func TestAddGrant_OptionalFieldsAreOmittedOrSent(t *testing.T) {
 			var got capture
 			client := newCapturingClient(t, &got, `{"grant":{"id":"g-1"}}`)
 
-			grant, err := client.AddGrant(tt.params)
+			grant, _, err := client.AddGrant(tt.params)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

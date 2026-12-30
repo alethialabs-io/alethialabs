@@ -190,6 +190,19 @@ describe("queryAccessGrantsPage", () => {
 		expect(vi.mocked(ilike).mock.calls.length).toBeGreaterThan(0);
 	});
 
+	it("leaves members' role grants out of BOTH passes, on every plan", async () => {
+		const dialect = new PgDialect({ casing: "snake_case" });
+		/** A chain's `where`, rendered as the service db renders it. */
+		const whereOf = (args: unknown[] | undefined) =>
+			dialect.sqlToQuery(sql.join((args ?? []).filter((a): a is SQL => a instanceof SQL), sql`, `)).sql;
+		const MEMBERSHIP_EXCLUSION = /"principal_type" <> \$\d+ or .*"resource_type" <> \$\d+ or .*"resource_id" is not null or .*"effect" <> \$\d+ or .*"role_id" is null or not \(\s*exists \(\s*select 1 from member m/;
+
+		const passes = seed([], []);
+		await queryAccessGrantsPage("org-1", {});
+		expect(whereOf(passes[0].argsOf("where"))).toMatch(MEMBERSHIP_EXCLUSION);
+		expect(whereOf(passes[1].argsOf("where"))).toMatch(MEMBERSHIP_EXCLUSION);
+	});
+
 	it("falls back through team name, user name, email, then a truncated id", async () => {
 		seed(
 			[

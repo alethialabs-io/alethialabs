@@ -1,23 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { and, eq } from "drizzle-orm";
-import { emitAlertEventSafe } from "@/lib/alerts/emit";
-import { authorizeCli } from "@/lib/authz/guard";
-import { getEntitlements } from "@/lib/authz/entitlements";
-import { recordActivity } from "@/lib/authz/activity";
-import { grantScopeFromRow } from "@/lib/authz/fga-tuples";
-import { getTupleSync } from "@/lib/authz/tuple-sync";
-import { getServiceDb } from "@/lib/db";
-import { grants } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
+import { authorizeCli } from "@/lib/authz/guard";
+import { accessGuardHttp } from "@/lib/authz/access-guards";
+import { revokeOrgGrant } from "@/lib/authz/grant-revoke";
 import { cliJson } from "@/lib/cli/respond";
-import { cliOkResponse } from "@/lib/validations/cli-contract";
-import { log } from "@/lib/observability/log";
+import { cliAccessRemovalResponse } from "@/lib/validations/cli-contract";
 import { withCliIdempotency } from "@/lib/cli/idempotency";
 
-/** Revokes an access grant (mirrors the revokeGrant action) and removes its PDP
- * tuples. Gated on `manage_members` of `member` + customRoles. */
+/** Revokes an access grant through the same path as the revokeGrant action
+ * (lib/authz/grant-revoke.ts) and removes its PDP tuples. Gated on `manage_members` of `member`; no
+ * `customRoles` feature needed (lib/authz/access-write.ts). Refused by the target rules
+ * (lib/authz/access-guards.ts) with their sentence and `reason`: a member's role grant (409), a deny
+ * whose removal gives back more than the caller holds and an owner's grant revoked by a non-owner
+ * (403). A grant of another org, or one already gone, answers `ok` and changes nothing. `state` is
+ * `propagating` while the access removal is still being retried. */
 async function handleDelete(
 	req: Request,
 	{ params }: { params: Promise<{ id: string }> },
@@ -27,54 +25,23 @@ async function handleDelete(
 	const { actor } = auth;
 	const { id } = await params;
 
-	if (!getEntitlements(actor).customRoles) {
-		return NextResponse.json(
-			{ error: "Access management requires an Enterprise license." },
-			{ status: 402 },
-		);
-	}
-
 	try {
-		const db = getServiceDb();
-		const [g] = await db
-			.select()
-			.from(grants)
-			.where(and(eq(grants.id, id), eq(grants.org_id, actor.orgId)))
-			.limit(1);
-		if (!g) return cliJson(cliOkResponse, { ok: true });
-
-		await db
-			.delete(grants)
-			.where(and(eq(grants.id, id), eq(grants.org_id, actor.orgId)));
-
-		// The row is raw columns, so it is narrowed rather than spread into a `ScopedGrant`. A null
-		// scope is an ALLOW row that confers nothing (the #4584 ruling, via `targetForEffect`); it
-		// has no object to clear, which is what ee's writer already did for it (a no-op).
-		const scope = grantScopeFromRow({
-			orgId: g.org_id,
-			principalType: g.principal_type === "team" ? "team" : "user",
-			principalId: g.principal_id,
-			effect: g.effect === "deny" ? "deny" : "allow",
-			resourceType: g.resource_type,
-			resourceId: g.resource_id,
-		});
-		if (scope !== null) {
-			void getTupleSync()
-				.removeScopedGrant({ ...scope, roleId: g.role_id, permissionKey: g.permission_key })
-				.catch((err: unknown) => log.error("[authz] grant tuple removal failed", { err }));
+		const outcome = await revokeOrgGrant(actor, id);
+		switch (outcome.kind) {
+			case "absent":
+				return cliJson(cliAccessRemovalResponse, { ok: true, state: "revoked" });
+			case "lacks-feature":
+				return NextResponse.json(
+					{ error: "Access management requires an Enterprise license." },
+					{ status: 402 },
+				);
+			case "refused": {
+				const { status, body } = accessGuardHttp(outcome.code);
+				return NextResponse.json(body, { status });
+			}
+			case "done":
+				return cliJson(cliAccessRemovalResponse, { ok: true, state: outcome.state });
 		}
-
-		emitAlertEventSafe(actor.orgId, "authz.grant.revoke", {
-			title: `Grant revoked: ${g.effect} ${g.permission_key ?? "role"} on ${g.resource_type}`,
-			severity: "warning",
-			actor_id: actor.userId,
-			action: "revoke",
-			resource_type: g.resource_type,
-			resource_id: g.resource_id ?? undefined,
-		});
-		recordActivity(actor, "revoke", { type: "grant", id });
-
-		return cliJson(cliOkResponse, { ok: true });
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : "Internal Server Error";
 		return NextResponse.json({ error: message }, { status: 500 });

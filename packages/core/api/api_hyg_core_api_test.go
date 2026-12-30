@@ -76,7 +76,7 @@ var hygCoreAPIVerbs = []struct {
 	{name: "doGet", call: func(c *Client) error { _, err := c.GetRunners(); return err }},
 	{name: "doPost", call: func(c *Client) error { _, err := c.CreateBootstrapJob(); return err }},
 	{name: "doPut", call: func(c *Client) error { _, err := c.SetFleetPool("aws", FleetPoolUpdate{}); return err }},
-	{name: "doDelete", call: func(c *Client) error { return c.DeleteRole("r1") }},
+	{name: "doDelete", call: func(c *Client) error { return c.RemoveRunner("rn1") }},
 	{name: "GetRepositories", call: func(c *Client) error { _, err := c.GetRepositories("github"); return err }},
 }
 
