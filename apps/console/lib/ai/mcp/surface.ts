@@ -1006,7 +1006,7 @@ export const EXTERNAL_TOOLS = {
 	compare_providers: {
 		title: "Compare clouds on cost",
 		description:
-			"Estimated monthly cost of a scanned stack on each cloud, cheapest first. not_estimated lists the clouds left out because a part has no known price, and names the part. Needs a finished scan (scan_repo, then wait_for_job) and a connected cloud account.",
+			"What a scanned stack would cost per month on each cloud, cheapest first. Works without a cloud account. The figures are a list-price estimate in each cloud's default region, not a quote; leaves_out names what they do not count. not_estimated lists the clouds left out because a part has no known price, and names the part. Needs a finished scan (scan_repo, then wait_for_job).",
 		kind: "read",
 		scope: "read",
 		group: "scan",
@@ -1016,6 +1016,8 @@ export const EXTERNAL_TOOLS = {
 			costs: z.array(
 				z.object({ provider: z.string(), region: nullableString, monthly: money }),
 			),
+			basis: z.literal("list_price_estimate"),
+			leaves_out: z.array(z.string()),
 			not_estimated: z.array(
 				z.object({ provider: z.string(), region: nullableString, missing: z.array(z.string()) }),
 			),

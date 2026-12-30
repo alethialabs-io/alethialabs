@@ -32,6 +32,7 @@ import type { DesignProposal } from "@/lib/db/schema";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { getRegionPrices } from "@/lib/pricing/region-prices";
 import { digestFiles, locateSignal, verifyEvidence } from "@/lib/scanner/evidence";
+import { type ProviderComparison, compareProviders } from "@/lib/scanner/compare";
 import { inferStack } from "@/lib/scanner/infer";
 import { mayUseOthersScans } from "./scan-access";
 import type { ScanProposal } from "@/lib/scanner/schema";
@@ -393,6 +394,30 @@ export async function readLegacyScanProposal(jobIds: readonly string[]): Promise
 		// The first repository's stack heads the display; the merged project carries them all.
 		proposal: { stack: first.stack, proposedProject, provider: placement.provider, identityId: placement.identity_id },
 	};
+}
+
+/** Where a comparison of scans stands: no such scan, still waiting for one, or the figures. */
+export type ScanComparisonResult =
+	| { status: "NOT_FOUND" }
+	| { status: "PENDING"; jobStatus: string }
+	| { status: "READY"; comparison: ProviderComparison };
+
+/**
+ * What the scanned repositories would cost on each offered cloud, from list prices. It needs no cloud
+ * account: nothing is placed, and the figures are public. The scans are read by the same rule as
+ * {@link readLegacyScanProposal}, and their stored inferences are priced together, so the create
+ * screen and `compare_providers` answer the same figures for the same scans.
+ */
+export async function compareScanCosts(jobIds: readonly string[]): Promise<ScanComparisonResult> {
+	const state = await scanProposalState(jobIds);
+	if (!state) return { status: "NOT_FOUND" };
+	const waiting = pendingJobs(state)[0];
+	if (waiting) return { status: "PENDING", jobStatus: waiting.status };
+	if (state.row.status !== "ready" || state.row.inferred_stacks.length === 0) {
+		return { status: "PENDING", jobStatus: state.jobs[0]?.status ?? "QUEUED" };
+	}
+	const needs = state.row.inferred_stacks.flatMap((inference) => inference.stack.needs);
+	return { status: "READY", comparison: await compareProviders({ needs }) };
 }
 
 /** Reads one proposal by id (contract `ReadProposal`). Never scans and never calls a model. */

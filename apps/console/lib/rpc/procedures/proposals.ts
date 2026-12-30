@@ -14,6 +14,7 @@ import "server-only";
 import { z } from "zod";
 import { priceProposalSchema, proposalScanJobIdsSchema } from "@/lib/proposals/contract";
 import {
+	compareScanCosts,
 	priceProposal,
 	proposeFromScans,
 	readProjectLanding,
@@ -57,6 +58,10 @@ export const proposalsRouter = {
 	byId: query
 		.input(z.object({ proposalId: z.uuid() }))
 		.handler(async ({ input }) => readProposal(input.proposalId)),
+	/** What the scans would cost on each offered cloud, from list prices. Needs no cloud account. */
+	compare: query
+		.input(z.object({ jobIds: proposalScanJobIdsSchema }))
+		.handler(async ({ input }) => compareScanCosts(input.jobIds)),
 	/** What a proposal would cost on one cloud account and region, without placing it there. */
 	price: query.input(priceProposalSchema).handler(async ({ input }) => priceProposal(input)),
 };

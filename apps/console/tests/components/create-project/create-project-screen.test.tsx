@@ -25,7 +25,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
-import type { AccountPrice, RepoScan } from "@/components/create-project/use-create-project-reads";
+import type { AccountPrice, RepoScan, ScansComparison } from "@/components/create-project/use-create-project-reads";
 import type { ProposalView } from "@/lib/proposals/contract";
 import type { ConnectedAccount } from "@/lib/projects/connected-account";
 import { orpc } from "@/lib/rpc/client";
@@ -65,6 +65,7 @@ const {
 		scans: new Map<string, RepoScan>(),
 		proposal: undefined as ProposalView | null | undefined,
 		prices: new Map<string, AccountPrice>(),
+		comparison: { status: "PRICING" } as ScansComparison,
 		availability: undefined as { available: boolean; slug: string } | undefined,
 	},
 }));
@@ -101,6 +102,7 @@ vi.mock("@/components/create-project/use-create-project-reads", () => ({
 		retry: vi.fn(),
 	}),
 	useScansProposal: (_jobIds: readonly string[], enabled: boolean) => (enabled ? reads.proposal : undefined),
+	useScansComparison: () => reads.comparison,
 	useAccountPrices: (proposalId: string | null) => (proposalId === null ? new Map() : reads.prices),
 	useNameAvailability: (_name: string, enabled: boolean) => ({
 		availability: enabled ? reads.availability : undefined,
@@ -224,6 +226,7 @@ beforeEach(() => {
 	reads.scans = new Map();
 	reads.proposal = undefined;
 	reads.prices = new Map();
+	reads.comparison = { status: "PRICING" };
 	reads.availability = undefined;
 	connect.onConnected = null;
 });
@@ -480,12 +483,40 @@ describe("CreateProjectScreen — an import", () => {
 		renderScreen({ integrations: INTEGRATIONS.filter((i) => i.slug !== "hetzner") });
 		await createButton();
 		await importShopApi(user);
-		expect(screen.getByText(/Not priced: prices need a cloud account/)).toBeInTheDocument();
+		expect(screen.getByText("Priced when the scans finish.")).toBeInTheDocument();
 		expect(createNow()).toBeEnabled();
 		await user.click(createNow());
 		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
 		expect(tryCreateProject.mock.calls[0]?.[0].project.cloud_identity_id).toBeNull();
 		expect(attachScanProposal.mock.calls[0]?.[0]).toEqual({ project_id: "p1", scan_job_ids: [JOB] });
+	});
+
+	it("compares the clouds at list prices with no cloud account, and says it is an estimate", async () => {
+		reads.scans.set(JOB, { status: "SCANNED" });
+		reads.proposal = {
+			state: "ready",
+			proposal_id: PROPOSAL,
+			origin: "scan",
+			changeset: { proposal_id: PROPOSAL, revision: 1, base_design_revision: null, placement: null, changes: [] },
+		};
+		reads.comparison = {
+			status: "READY",
+			comparison: {
+				ranked: [
+					{ provider: "hetzner", region: "fsn1", monthly: 58, items: [] },
+					{ provider: "gcp", region: "europe-west1", monthly: 186, items: [] },
+				],
+				notEstimated: [{ provider: "alibaba", region: "ap-southeast-1", missing: ["ApsaraDB for Redis · not estimated"] }],
+			},
+		};
+		const user = userEvent.setup();
+		renderScreen({ integrations: INTEGRATIONS.filter((i) => i.slug !== "hetzner") });
+		await createButton();
+		await importShopApi(user);
+		const figures = screen.getAllByRole("definition").map((d) => d.textContent);
+		expect(figures).toEqual([expect.stringContaining("$58"), expect.stringContaining("$186"), "Not estimated"]);
+		expect(screen.getByText(/List-price estimate in each cloud's default region, not a quote/)).toBeInTheDocument();
+		expect(createNow()).toBeEnabled();
 	});
 
 	it("prices the proposal on the account once every scan has finished, and says the estimate", async () => {

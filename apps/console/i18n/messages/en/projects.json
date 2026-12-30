@@ -173,7 +173,12 @@
 			"notFoundUnnamed": "A linked scan could not be found, so the design cannot include it."
 		},
 		"estimate": {
+			"perCloud": "Estimated cost per cloud",
+			"comparing": "Estimating the cost on each cloud",
+			"listPrices": "List-price estimate in each cloud's default region, not a quote. Leaves out data transfer, usage-based services, taxes and discounts. Choose an account for a price per component.",
+			"notEstimated": "Not estimated",
 			"needsAccount": "Not priced: prices need a cloud account. The proposal is still drawn, each component marked unpriced.",
+			"notCompared": "The estimate could not be read. Choose a cloud account to price the proposal.",
 			"afterScans": "Priced when the scans finish.",
 			"pricingOn": "Pricing on {placement}",
 			"whileLoading": "Create is available while the price loads; it uses the account and region shown.",
@@ -302,7 +307,7 @@
 				"livePrices": "live {cloud} prices, {region}",
 				"builtInPrices": "built-in {cloud} prices, {region}",
 				"repricing": "re-mapping for {cloud}…",
-				"unpricedNote": "Not priced yet. Shapes and prices follow the cloud account once one is chosen.",
+				"unpricedNote": "The estimate below compares clouds. Shapes and prices per component follow the cloud account once one is chosen.",
 				"failedNote": "Not priced: this account could not price the proposal. Shapes follow its cloud.",
 				"note": "Each is a proposed change. You accept or edit it on Architecture before anything is planned.",
 				"why": "Why",
