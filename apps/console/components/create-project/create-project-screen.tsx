@@ -19,6 +19,7 @@ import { type CloudProviderSlug, PROVIDERS, REGION_LABELS } from "@/lib/cloud-pr
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 import { errorDigest } from "@/lib/errors";
+import { kindOfChange } from "@/components/design-project/canvas/proposal/proposal-model";
 import { canvasHandoffHref, type CanvasSeed, canvasSeedSchema } from "@/lib/projects/canvas-handoff";
 import type { ConnectedAccount } from "@/lib/projects/connected-account";
 import { projectHref } from "@/lib/routing";
@@ -31,6 +32,7 @@ import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
 import { Notice } from "@repo/ui/notice";
 import { WizardFooter, WizardFormError, WizardRestoredNotice } from "@repo/ui/wizard";
+import { GitBranch } from "lucide-react";
 import Link from "next/link";
 
 import { buildCreate, type CreatePlan, FORM_REFUSAL_KEY, type ProposalAttach, refusalFields } from "./build-create";
@@ -61,7 +63,7 @@ import {
 import { type CreateSummary, createSummary } from "./create-summary";
 import { freeNameFor, type NameProblem, nameProblem, spellsInLatin } from "./name-line";
 import { RegionSelect } from "./region-select";
-import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
+import { RepoList, repoLabel, rowLabel, rowRepoUrl } from "./repo-list";
 import { randomUuid } from "@/lib/random-id";
 import { CreateReadOnlyNotice } from "./create-blocked";
 import { TIME_ZONE_COOKIE } from "./time-zone";
@@ -637,6 +639,12 @@ export function CreateProjectScreen({
 		(source === "import" ? importBlocker(t, repos, scans) : null) ??
 		(taken === null ? null : t("chooseAnotherName"));
 	const scansLine = source === "import" ? scansSentence(t, repos, scans) : null;
+	// The repository the name was taken from, said beside it while the name is still that one.
+	const nameRepoUrl = repos.map((r) => rowRepoUrl(r, scans.get(r.scanJobId))).find((u) => u !== "") ?? null;
+	const namedAfter =
+		nameRepoUrl !== null && values.name === deduceName({ scanName: null, repoUrl: nameRepoUrl, existingNames })
+			? repoLabel(nameRepoUrl)
+			: null;
 	// What Create will make, said before it is pressed (CP-13, CP-38).
 	const summary = createSummary({
 		name: values.name.trim(),
@@ -646,7 +654,8 @@ export function CreateProjectScreen({
 		scansRunning: source === "import" && repos.some((r) => scans.get(r.scanJobId)?.status === "SCANNING"),
 		proposedChanges:
 			source === "import" && proposal?.state === "ready"
-				? proposal.changeset.changes.filter((c) => c.op !== "DELETE").length
+				? // Counted as the found table lists them: no removals, and not the source repository itself.
+					proposal.changeset.changes.filter((c) => c.op !== "DELETE" && kindOfChange(c) !== null).length
 				: null,
 	});
 
@@ -866,6 +875,12 @@ export function CreateProjectScreen({
 									<span className="ml-2 font-sans text-muted-foreground">· {t("nameCheckFailed")}</span>
 								) : availability?.available === true && !checking ? (
 									<span className="ml-2 font-sans text-muted-foreground">· {t("name.available")}</span>
+								) : null}
+								{namedAfter !== null ? (
+									<span className="ml-3 inline-flex items-center gap-1 font-sans text-muted-foreground">
+										<GitBranch aria-hidden="true" className="size-3" />
+										{t("name.namedAfter", { repo: namedAfter })}
+									</span>
 								) : null}
 							</p>
 						) : null}

@@ -296,6 +296,7 @@
 			"noAddress": "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address.",
 			"useFree": "Use {name}",
 			"available": "Available",
+			"namedAfter": "Named after {repo}",
 			"latinSpelling": "The address uses the Latin spelling."
 		},
 		"summary": {

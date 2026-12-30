@@ -383,6 +383,7 @@ describe("CreateProjectScreen — an import", () => {
 		expect(screen.getByText("acme/shop-api")).toBeInTheDocument();
 		expect(screen.getByText(/still running\. You can create now/)).toBeInTheDocument();
 		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("shop-api");
+		expect(screen.getByText("Named after acme/shop-api")).toBeInTheDocument();
 		expect(createNow()).toBeEnabled();
 
 		await user.click(createNow());
