@@ -168,26 +168,36 @@
 			}
 		}
 	},
-	"return": {
-		"title": "Payment",
-		"description": "Where your bank sends you back after confirming a card payment.",
-		"eyebrow": "Payment",
-		"checking": "Checking your payment",
-		"succeeded": {
-			"message": "Payment confirmed. Your purchase is being applied to your account — it can take a few seconds.",
-			"action": "Continue"
-		},
-		"processing": {
-			"message": "Your bank is still confirming the payment. Your purchase is applied as soon as it does; you can leave this page.",
-			"action": "Continue"
-		},
-		"failed": {
-			"message": "Your bank didn't confirm the payment, so you have not been charged. Go back and try again, or use another card.",
-			"action": "Go back"
-		}
-	},
 	"intentError": {
 		"fallback": "Couldn't start the purchase. Billing may not be configured on this deployment. Try again, or contact support if it persists.",
 		"checkoutClosed": "Checkout was closed before the payment went through. Nothing was charged."
+	},
+	"startPro": {
+		"title": "Start Pro",
+		"which": "Which organization",
+		"price": "{price} per seat a month excl. VAT, {minutes, number} runner minutes included",
+		"priceInclVat": "{price} per seat a month incl. {rate}% VAT, {minutes, number} runner minutes included",
+		"firstMonthFree": "first month free",
+		"trialNoCard": "{days} days free, no card",
+		"onPlanAlready": "On {plan} already",
+		"ownerOnly": "Ask an owner to buy a plan",
+		"ownerOnlyNamed": "Ask {owner}, an owner, to buy a plan",
+		"continue": "Continue to checkout",
+		"payNow": "Pay now",
+		"startTrial": "Start {days}-day free trial",
+		"notNow": "Not now",
+		"opening": "Opening checkout",
+		"checkoutFailed": "Checkout didn't open. Nothing was charged. Try again.",
+		"trialFailed": "The trial didn't start. Nothing changed. Try again."
+	},
+	"outcome": {
+		"title": "Payment result",
+		"description": "Where a card payment confirmed by your bank comes back to.",
+		"checkoutComplete": "Checkout is complete. Pro starts on {org} as soon as Stripe confirms the payment, usually within a few seconds.",
+		"trialStarted": "Your Pro trial is on for {org}.",
+		"succeeded": "Your bank confirmed the payment. It is being applied to {org} and shows here within a few seconds.",
+		"processing": "Your bank is still confirming the payment. It is applied as soon as the bank confirms it.",
+		"failed": "Your bank didn't confirm the payment. Nothing was charged.",
+		"back": "Back to where you were"
 	}
 }

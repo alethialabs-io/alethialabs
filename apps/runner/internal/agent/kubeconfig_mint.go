@@ -360,7 +360,7 @@ func (w *Runner) mintCredential(ctx context.Context, job *Job, provider string, 
 		return none, nil, failure
 	}
 	private := kubeaccess.ClassifyEndpoint(ctx, admin.server, seams.resolver).Reach.PrivateEndpoint()
-	target := kubeaccess.Target{Project: vc.ProjectName, Env: mintEnvName(vc), Server: admin.server, CAData: admin.caData}
+	target := kubeaccess.Target{Project: vc.ProjectName, ResourceName: vc.ResourceName, Env: mintEnvName(vc), Server: admin.server, CAData: admin.caData}
 
 	cred := types.KubeconfigMintCredential{Shape: spec.Shape, Tier: spec.Tier}
 	switch spec.Tier {

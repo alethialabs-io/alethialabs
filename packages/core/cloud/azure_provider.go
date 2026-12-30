@@ -9,6 +9,7 @@ import (
 	"io"
 	"sort"
 
+	"github.com/alethialabs-io/alethialabs/packages/core/names"
 	"github.com/alethialabs-io/alethialabs/packages/core/types"
 )
 
@@ -120,7 +121,7 @@ func (p *azureProvider) ProviderTfvars(config *types.ProjectConfig) map[string]i
 	}
 
 	tfvars := map[string]interface{}{
-		"project_name":    config.ProjectName,
+		"project_name":    names.ProjectResourceName(config.ProjectName, config.ResourceName),
 		"subscription_id": config.CloudAccountID,
 		"location":        resolveRegion("azure", config.Region),
 		"environment":     config.EnvironmentStage,

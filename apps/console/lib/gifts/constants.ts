@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The numbers of gifted plan time (#7984), in one place. Changing what a pass gives, how many a plan
-// hands out or how long a code lives is an edit here and nowhere else.
+// The numbers of gifted plan time (#7984), in one place. Changing what a pass gives or how long a
+// code lives is an edit here and nowhere else. How many passes a plan hands out is part of the plan's
+// terms, so it is the plan's catalog version in `@repo/plan-catalog`, read below.
 
+import { currentPlanCatalogVersion } from "@repo/plan-catalog";
 import type { BillingPlan } from "@/lib/db/schema/enums";
 import type { GiftPlan } from "@/lib/db/schema/plan-gifts";
 
@@ -24,10 +26,12 @@ export const GIFT_MONTH_DAYS = 30;
  * Guest passes a PAYING organization receives per calendar month (UTC), by its own plan: 3 on Pro
  * (`pro`), 10 on Enterprise (ruling of 2026-11-28). Unused passes
  * do not roll over: the allowance counts passes issued in the current month only. Hobby gets none.
+ * The figures are each plan's catalog version on sale now (`guestPasses.perMonth` in
+ * `@repo/plan-catalog`).
  */
 export const GUEST_PASSES_PER_MONTH: Readonly<Partial<Record<BillingPlan, number>>> = {
-	pro: 3,
-	enterprise: 10,
+	pro: currentPlanCatalogVersion("pro").limits["guestPasses.perMonth"],
+	enterprise: currentPlanCatalogVersion("enterprise").limits["guestPasses.perMonth"],
 };
 
 /** The plan a guest pass gives. */
