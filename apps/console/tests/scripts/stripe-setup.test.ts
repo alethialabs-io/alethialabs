@@ -42,6 +42,7 @@ import {
 	WEBHOOK_EVENTS,
 } from "../../scripts/stripe-setup";
 import { SELL_NOW_LOOKUP_KEYS } from "../../lib/billing/price-keys";
+import { PRICE_CATALOG_VERSION_METADATA_KEY } from "../../lib/billing/price-line";
 import { STRIPE_INVOICE_FOOTER } from "../../lib/billing/receipt-footer";
 import {
 	emptyAccount,
@@ -278,6 +279,31 @@ describe("--apply", () => {
 		// Never archived in the run that moves the key: stamped, keyed by version, still active.
 		expect(old).toMatchObject({ active: true, lookup_key: "alethia_pro_monthly__v1" });
 		expect(Number(old.metadata[RETIRED_AT_METADATA_KEY])).toBeGreaterThan(0);
+	});
+
+	it("replaces a holder tagged with another catalog version even when its amounts match, and converges", async () => {
+		// A new version that changed only the seat price leaves the meter's amounts as they were; the
+		// console sells the pair only when both carry the version on sale now, so the meter is re-issued too.
+		const acct = emptyAccount();
+		await run(acct, ["--apply"]);
+		const meter = acct.prices.find((p) => p.lookup_key === "alethia_runner_minutes_pro");
+		const seat = acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly");
+		if (!meter || !seat) throw new Error("no pro prices");
+		const current = meter.metadata[PRICE_CATALOG_VERSION_METADATA_KEY];
+		meter.metadata[PRICE_CATALOG_VERSION_METADATA_KEY] = "0";
+		lines = [];
+		expect(await run(acct, ["--plan"])).toBe(0);
+		expect(lines.join("\n")).toContain(`± price alethia_runner_minutes_pro: replace ${meter.id} (catalog version "0" → "${current}")`);
+		expect(lines.join("\n")).not.toContain("± price alethia_pro_monthly");
+
+		expect(await run(acct, ["--apply"])).toBe(0);
+		const reissued = acct.prices.find((p) => p.lookup_key === "alethia_runner_minutes_pro");
+		expect(reissued?.id).not.toBe(meter.id);
+		expect(reissued?.metadata[PRICE_CATALOG_VERSION_METADATA_KEY]).toBe(current);
+		expect(acct.prices.find((p) => p.lookup_key === "alethia_pro_monthly")?.id).toBe(seat.id);
+		// A re-run finds nothing more to do: the pair is one version.
+		const plan = computePlan(await readState(fakeClient(acct), undefined));
+		expect(plan.actions.filter((a) => a.kind === "price.create")).toEqual([]);
 	});
 
 	it("replaces a price that drifted from the catalog amount (no discounts survive)", async () => {

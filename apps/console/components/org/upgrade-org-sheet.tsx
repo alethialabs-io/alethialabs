@@ -285,7 +285,7 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 			if (!active) return;
 			if ("error" in intent) {
 				// The price changed since the sheet loaded it: show the new one for review, charge nothing.
-				if (intent.priceChanged) reloadLivePlanPrices();
+				if ("priceChanged" in intent) reloadLivePlanPrices();
 				setError(intent.error);
 				return;
 			}

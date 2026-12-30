@@ -414,7 +414,7 @@ describe("portal and lifecycle", () => {
 
 	it("changes a Paddle plan through the gate and the adapter", async () => {
 		h.getOrgBilling.mockResolvedValue(row({ aiPaddleSubscriptionId: "sub_ai", aiSubscriptionStatus: "active" }));
-		await expect(changeSubscriptionPlanTo({ item: { kind: "ai_tier", tier: "ai_max" } })).resolves.toEqual({
+		await expect(changeSubscriptionPlanTo({ item: { kind: "ai_tier", tier: "ai_max" }, priceQuote: null })).resolves.toEqual({
 			ok: true,
 			data: { ok: true },
 		});
@@ -430,7 +430,7 @@ describe("portal and lifecycle", () => {
 		adapter.changePlan.mockRejectedValueOnce(
 			new PaddleTrialUpgradeRefused("sub_1", new Date("2026-12-15T10:00:00Z")),
 		);
-		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "enterprise" } })).resolves.toMatchObject({
+		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "enterprise" }, priceQuote: null })).resolves.toMatchObject({
 			ok: false,
 			error: { kind: "conflict", message: "You can upgrade or add seats after your gift ends on 15 Dec 2026." },
 		});
@@ -441,7 +441,7 @@ describe("portal and lifecycle", () => {
 		adapter.changePlan.mockRejectedValueOnce(
 			new PaddleTrialUpgradeRefused("sub_1", new Date("2026-12-15T10:00:00Z"), "item"),
 		);
-		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "pro" } })).resolves.toMatchObject({
+		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "pro" }, priceQuote: null })).resolves.toMatchObject({
 			ok: false,
 			error: { kind: "conflict", message: "You can change this after your gift ends on 15 Dec 2026." },
 		});
@@ -450,7 +450,7 @@ describe("portal and lifecycle", () => {
 	it("still refuses without a date when Paddle reported no trial period", async () => {
 		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "trialing", paddleSubscriptionId: "sub_1" }));
 		adapter.changePlan.mockRejectedValueOnce(new PaddleTrialUpgradeRefused("sub_1", null));
-		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "pro" } })).resolves.toMatchObject({
+		await expect(changeSubscriptionPlanTo({ item: { kind: "plan", plan: "pro" }, priceQuote: null })).resolves.toMatchObject({
 			ok: false,
 			error: { kind: "conflict", message: "You can upgrade or add seats after your gift ends." },
 		});
@@ -459,7 +459,7 @@ describe("portal and lifecycle", () => {
 	it("does not turn any other adapter failure into a customer-facing refusal", async () => {
 		h.getOrgBilling.mockResolvedValue(row({ plan: "pro", status: "trialing", paddleSubscriptionId: "sub_1" }));
 		adapter.changePlan.mockRejectedValueOnce(new Error("Subscription sub_1 carries none of our catalog prices."));
-		const res = await changeSubscriptionPlanTo({ item: { kind: "plan", plan: "enterprise" } });
+		const res = await changeSubscriptionPlanTo({ item: { kind: "plan", plan: "enterprise" }, priceQuote: null });
 		expect(res).toMatchObject({ ok: false });
 		expect(res).not.toMatchObject({ error: { kind: "conflict" } });
 	});

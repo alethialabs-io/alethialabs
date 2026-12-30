@@ -251,7 +251,7 @@ export function UpgradeAiSheet({ open, onOpenChange, onUpgraded }: UpgradeAiShee
 			// A refusal the server put in words (the currency could not be confirmed, or the price changed
 			// since the sheet loaded it, which re-reads the prices for review): shown as it is.
 			if ("error" in intent) {
-				if (intent.priceChanged) setPriceGeneration((g) => g + 1);
+				if ("priceChanged" in intent) setPriceGeneration((g) => g + 1);
 				setError(intent.error);
 				return;
 			}

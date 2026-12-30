@@ -34,14 +34,14 @@ describe("saleSpec reads the catalog version on sale now", () => {
 	it("stripe:setup creates exactly these terms (one reading of the catalog)", () => {
 		const fromSetup = DESIRED_PRICES.map((d) =>
 			d.kind === "flat"
-				? { line: d.productTag, usd: d.usd, eur: d.eur }
-				: { line: d.productTag, included: d.included, usd: d.overageUsd, eur: d.overageEur },
+				? { line: d.productTag, version: d.version, usd: d.usd, eur: d.eur }
+				: { line: d.productTag, version: d.version, included: d.included, usd: d.overageUsd, eur: d.overageEur },
 		);
 		const fromSpec = DESIRED_PRICES.map((d) => {
 			const spec = saleSpec(d.productTag);
 			return spec.kind === "flat"
-				? { line: spec.line, usd: spec.usd, eur: spec.eur }
-				: { line: spec.line, included: spec.included, usd: spec.overageUsd, eur: spec.overageEur };
+				? { line: spec.line, version: spec.version, usd: spec.usd, eur: spec.eur }
+				: { line: spec.line, version: spec.version, included: spec.included, usd: spec.overageUsd, eur: spec.overageEur };
 		});
 		expect(fromSetup).toEqual(fromSpec);
 	});

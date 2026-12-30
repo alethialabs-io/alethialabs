@@ -309,15 +309,15 @@ import { withPurchaseLock } from "@/lib/billing/purchase-lock";
 import {
 	attachTaxIdToCustomer,
 	cancelSubscription,
-	changeSubscriptionPlan,
-	createAiSubscriptionIntent,
+	changeSubscriptionPlan as boundChangeSubscriptionPlan,
+	createAiSubscriptionIntent as boundCreateAiSubscriptionIntent,
 	createBillingPortalSession,
-	createCheckoutSession,
+	createCheckoutSession as boundCreateCheckoutSession,
 	createCreditPackIntent,
-	createNewOrgSubscriptionIntent,
+	createNewOrgSubscriptionIntent as boundCreateNewOrgSubscriptionIntent,
 	confirmCardSaved,
 	createSetupIntent,
-	createSubscriptionIntent,
+	createSubscriptionIntent as boundCreateSubscriptionIntent,
 	detachPaymentMethod,
 	getBillingDetails,
 	getCollaborationAccess,
@@ -331,7 +331,7 @@ import {
 	saveTaxId,
 	setCustomerBillingAddress,
 	setDefaultPaymentMethod,
-	startProTrial,
+	startProTrial as boundStartProTrial,
 	updateBillingAddress,
 } from "@/app/server/actions/billing";
 // The billing page's READS moved to the read router's billing domain (#6127); their bodies are
@@ -349,7 +349,11 @@ import { getOrgBilling, upsertOrgBilling } from "@/lib/billing/queries";
 import { listOrgInvoices } from "@/lib/billing/invoices";
 import { getPurchaseStripe, getStripe } from "@/lib/billing/stripe";
 import { STRIPE_INVOICE_FOOTER } from "@/lib/billing/receipt-footer";
-import { forgetSalePrices, PriceChangedError } from "@/lib/billing/sale-prices";
+import {
+	forgetSalePrices,
+	PriceChangedError,
+} from "@/lib/billing/sale-prices";
+import { type QuoteBinding, SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { matching } from "../lib/billing/sale-price-fixtures";
 import { syncSubscriptionToBilling } from "@/lib/billing/sync";
 import { openHold } from "@/lib/billing/payment-holds/store";
@@ -388,6 +392,33 @@ import {
 	meterPriceIdForPlan,
 	planForPriceId,
 } from "@/lib/billing/config";
+
+// Every client-facing purchase REQUIRES the quote of the price its sheet showed (lib/billing/sale-prices.ts).
+// The tests below that are about something else start their sale as the server does, unbound
+// (`SERVER_STARTED_SALE`); the binding tests pass a quote of their own, which takes precedence, and the
+// `bound*` names are the actions themselves.
+type Unquoted<T> = Omit<T, "priceQuote"> & { priceQuote?: QuoteBinding };
+const createCheckoutSession = (
+	plan: Parameters<typeof boundCreateCheckoutSession>[0],
+	opts?: Unquoted<Parameters<typeof boundCreateCheckoutSession>[1]>,
+) => boundCreateCheckoutSession(plan, { priceQuote: SERVER_STARTED_SALE, ...opts });
+const createSubscriptionIntent = (
+	plan: Parameters<typeof boundCreateSubscriptionIntent>[0],
+	opts?: Unquoted<Parameters<typeof boundCreateSubscriptionIntent>[1]>,
+) => boundCreateSubscriptionIntent(plan, { priceQuote: SERVER_STARTED_SALE, ...opts });
+const createAiSubscriptionIntent = (
+	tier: Parameters<typeof boundCreateAiSubscriptionIntent>[0],
+	opts?: Unquoted<Parameters<typeof boundCreateAiSubscriptionIntent>[1]>,
+) => boundCreateAiSubscriptionIntent(tier, { priceQuote: SERVER_STARTED_SALE, ...opts });
+const createNewOrgSubscriptionIntent = (
+	plan: Parameters<typeof boundCreateNewOrgSubscriptionIntent>[0],
+	opts: Unquoted<Parameters<typeof boundCreateNewOrgSubscriptionIntent>[1]>,
+) => boundCreateNewOrgSubscriptionIntent(plan, { priceQuote: SERVER_STARTED_SALE, ...opts });
+const startProTrial = (opts?: Unquoted<Parameters<typeof boundStartProTrial>[0]>) =>
+	boundStartProTrial({ priceQuote: SERVER_STARTED_SALE, ...opts });
+const changeSubscriptionPlan = (plan: Parameters<typeof boundChangeSubscriptionPlan>[0], quote: QuoteBinding = SERVER_STARTED_SALE) =>
+	boundChangeSubscriptionPlan(plan, quote);
+
 
 const authz = vi.mocked(authorize);
 const authzInOrg = vi.mocked(authorizeInOrg);
@@ -832,6 +863,14 @@ describe("createSubscriptionIntent", () => {
 	it("a catalog figure (null quote) is refused the same way: the sheet loads the live price", async () => {
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
 		expect(await createSubscriptionIntent("pro", { priceQuote: null })).toMatchObject({ priceChanged: true });
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+	});
+
+	it("a call that sends no quote at all is refused the same way: only the server can start an unbound sale", async () => {
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1" } as never);
+		// What a browser that forgot the field sends; the type requires it, the wire cannot.
+		const noQuote: Parameters<typeof boundCreateSubscriptionIntent>[1] = JSON.parse("{}");
+		expect(await boundCreateSubscriptionIntent("pro", noQuote)).toMatchObject({ priceChanged: true });
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 	});
 
@@ -1411,6 +1450,16 @@ describe("startProTrial", () => {
 		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
 		const r = await startProTrial({ priceQuote: "price_pro_old" });
 		expect(r).toEqual({ error: expect.stringContaining("The price changed"), priceChanged: true });
+		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
+		expect(releaseTrial).toHaveBeenCalled();
+	});
+
+	it("a call with no quote is refused like a changed price, and the reservation is given back", async () => {
+		db.queue.push([{ proTrialConsumedAt: null }]);
+		db.queue.push([]);
+		orgBilling.mockResolvedValue({ stripeCustomerId: "cus_1", status: "none" } as never);
+		const noQuote: Parameters<typeof boundStartProTrial>[0] = JSON.parse("{}");
+		expect(await boundStartProTrial(noQuote)).toMatchObject({ priceChanged: true });
 		expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 		expect(releaseTrial).toHaveBeenCalled();
 	});

@@ -31,9 +31,12 @@ import {
 	resolvePlanSale,
 	SALE_PRICE_LOOKUP_TIMEOUT_MS,
 	SALE_PRICE_TTL_MS,
+	SALE_UNAVAILABLE,
 	saleQuote,
+	SaleRefusedError,
 	SaleVersionMismatchError,
 } from "@/lib/billing/sale-prices";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { log } from "@/lib/observability/log";
 import { KEY, matching } from "./sale-price-fixtures";
 
@@ -183,8 +186,19 @@ describe("bindQuote: what is shown is what is charged", () => {
 		}
 	});
 
-	it("does not bind a server-started sale (no quote)", () => {
-		expect(() => bindQuote(undefined, sale)).not.toThrow();
+	it("refuses a missing quote; only the server's marker, which no browser can send, is unbound", () => {
+		expect(() => bindQuote(undefined, sale)).toThrow(PriceChangedError);
+		expect(() => bindQuote(SERVER_STARTED_SALE, sale)).not.toThrow();
+	});
+
+	it("types each refusal for the sheet: a changed price, or a sale that cannot be made now", () => {
+		expect(new PriceChangedError()).toBeInstanceOf(SaleRefusedError);
+		expect(new PriceChangedError().outcome).toBe("priceChanged");
+		const mismatch = new SaleVersionMismatchError("price_seat", "price_meter");
+		expect(mismatch).toBeInstanceOf(SaleRefusedError);
+		expect(mismatch.outcome).toBe("saleUnavailable");
+		expect(mismatch.message).toBe(SALE_UNAVAILABLE);
+		expect(mismatch.prices).toEqual(["price_seat", "price_meter"]);
 	});
 
 	it("a Price replaced between the sheet and the purchase is refused", async () => {

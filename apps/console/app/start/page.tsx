@@ -10,6 +10,7 @@ import { AuthShell } from "@/components/auth/auth-shell";
 import { isStripeConfigured } from "@/lib/billing/config";
 import { PaidConversionNotAllowedError } from "@/lib/billing/eligibility";
 import { salesProvider } from "@/lib/billing/provider/select";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { getOwner } from "@/lib/auth/owner";
 import { localizeForRequest } from "@/lib/i18n/request-sentences";
 import { startTrialPath } from "@/lib/billing/shown-currency";
@@ -76,7 +77,9 @@ export default async function StartPage({ searchParams }: StartPageProps) {
 	// local grant offered in the console, so the billing page (the fallback below) is where it starts.
 	if (isStripeConfigured() && salesProvider() !== "paddle") {
 		try {
-			checkoutUrl = (await createCheckoutSession("pro", shown ? { shownCurrency: shown } : undefined)).url;
+			// Server-started: this page shows no price of its own, and Stripe's page shows the Prices it charges.
+			const opts = { priceQuote: SERVER_STARTED_SALE, ...(shown ? { shownCurrency: shown } : {}) };
+			checkoutUrl = (await createCheckoutSession("pro", opts)).url;
 		} catch (err) {
 			// Called in-process from a server component, so the class survives — no server-action
 			// boundary sits between this page and the gate to erase it.

@@ -11,7 +11,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { unstable_rethrow } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { z } from "zod";
-import { startProTrial } from "@/app/server/actions/billing";
+import { startProTrial, type TrialPriceChanged } from "@/app/server/actions/billing";
 import { acceptLegalDocuments, declarePayer } from "@/app/server/actions/legal";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import {
@@ -35,6 +35,7 @@ import {
 	PaidConversionNotAllowedError,
 } from "@/lib/billing/eligibility";
 import { isUsStateCode } from "@/lib/billing/tax-ids";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { getServiceDb } from "@/lib/db";
 import { type CloudProvider, organization } from "@/lib/db/schema";
 import { cliViewableProjectIds } from "@/lib/cli/project-access";
@@ -361,8 +362,10 @@ async function declarePayerOrRefuse(
  * reference and shown as one sentence that says the org is saved.
  */
 async function startTrialOrRefuse(orgId: string): Promise<void> {
+	let refused: TrialPriceChanged | null;
 	try {
-		await startProTrial({ orgId });
+		// Server-started: onboarding's plan card shows the trial length, not a price (lib/billing/sale-prices.ts).
+		refused = await startProTrial({ orgId, priceQuote: SERVER_STARTED_SALE });
 	} catch (err) {
 		unstable_rethrow(err);
 		if (err instanceof PaidConversionNotAllowedError) {
@@ -374,6 +377,8 @@ async function startTrialOrRefuse(orgId: string): Promise<void> {
 		// value (the reference), so it is rendered in the request's language here, not at the boundary.
 		throw new ActionRefusal("conflict", await sentenceForRequest("trialFailedWithReference", { ref }));
 	}
+	// Not bound to a shown price, so only a sale that cannot be made now refuses here, in its own words.
+	if (refused) throw new ActionRefusal("conflict", refused.error);
 }
 
 /** A sealed document as the copy module's `AcceptanceDocument` shape, for its required message. */

@@ -184,6 +184,8 @@ export interface DesiredFlatPrice {
 	lookupKey: string;
 	envVar: string;
 	productTag: PriceLine;
+	/** The catalog version the amounts are read from; a holder tagged with another version is replaced. */
+	version: string;
 	usd: number;
 	eur: number;
 	nickname: string;
@@ -195,6 +197,8 @@ export interface DesiredMeterPrice {
 	lookupKey: string;
 	envVar: string;
 	productTag: PriceLine;
+	/** The catalog version the terms are read from (Pro's: the seat and the meter are sold as one version). */
+	version: string;
 	included: number;
 	overageUsd: string;
 	overageEur: string;
@@ -220,6 +224,7 @@ function flatPrice(line: "pro" | "ai_plus" | "ai_max", envVar: string, nickname:
 		lookupKey: SELL_NOW_LOOKUP_KEYS[line],
 		envVar,
 		productTag: line,
+		version: spec.version,
 		usd: spec.usd,
 		eur: spec.eur,
 		nickname: nickname(spec.usd),
@@ -240,6 +245,7 @@ function meterPrice(): DesiredMeterPrice {
 		lookupKey: SELL_NOW_LOOKUP_KEYS.runner_minutes,
 		envVar: "STRIPE_PRICE_METER_PRO",
 		productTag: "runner_minutes",
+		version: spec.version,
 		included: spec.included,
 		overageUsd: spec.overageUsd,
 		overageEur: spec.overageEur,
@@ -974,6 +980,19 @@ function taxBehaviorDrift(p: PriceView): string[] {
 	return out;
 }
 
+/**
+ * The catalog-version drift of a sell-now holder. The console sells a keyed Price only when its version tag
+ * is the version on sale now (lib/billing/sale-price-spec.ts), so a holder tagged with another version
+ * is replaced, even when its amounts are unchanged: a new version that changes only the seat price
+ * re-issues the meter too, which keeps the pair one version, and a terms-only version re-issues every
+ * line. Without this a re-run would find nothing to do while the console kept falling back to env ids.
+ * An untagged holder reads as {@link INITIAL_CATALOG_VERSION}, the version the tag backfill writes.
+ */
+function versionDrift(p: PriceView, version: string): string[] {
+	const tagged = p.metadata[PRICE_CATALOG_VERSION_METADATA_KEY] ?? INITIAL_CATALOG_VERSION;
+	return tagged === version ? [] : [`catalog version ${show(tagged)} → ${show(version)}`];
+}
+
 /** Why an existing flat price differs from the desired one (empty when it matches). */
 function flatPriceDrift(p: PriceView, d: DesiredFlatPrice, productId: string | null): string[] {
 	const out: string[] = [];
@@ -987,6 +1006,7 @@ function flatPriceDrift(p: PriceView, d: DesiredFlatPrice, productId: string | n
 		out.push("recurring → monthly licensed");
 	}
 	out.push(...taxBehaviorDrift(p));
+	out.push(...versionDrift(p, d.version));
 	return out;
 }
 
@@ -1021,6 +1041,7 @@ function meterPriceDrift(
 		out.push(`EUR tiers ${show(p.metadata.alethia_eur_tiers)} → ${eurTierFingerprint(d)}`);
 	}
 	out.push(...taxBehaviorDrift(p));
+	out.push(...versionDrift(p, d.version));
 	return out;
 }
 

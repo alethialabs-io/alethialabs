@@ -310,11 +310,16 @@ function answeringSheet(): string | null {
 	return sheets.claimedBy ?? sheets.mounted[0] ?? null;
 }
 
-/** The server refused the trial because the price changed since the sheet loaded it; `message` is its sentence. */
-class TrialPriceChanged extends Error {
-	constructor(message: string) {
+/**
+ * The server refused the trial before it started: the price changed since the sheet loaded it
+ * (`priceChanged`), or the sale cannot be made now. `message` is the server's sentence.
+ */
+class TrialRefused extends Error {
+	readonly priceChanged: boolean;
+	constructor(message: string, priceChanged: boolean) {
 		super(message);
-		this.name = "TrialPriceChanged";
+		this.name = "TrialRefused";
+		this.priceChanged = priceChanged;
 	}
 }
 
@@ -967,9 +972,9 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 				// CURRENT org, so ambient would burn the account's one trial on the wrong org and then
 				// delete the new org in the catch below.
 				const trial = await startProTrial({ orgId: org.id, priceQuote: proPrice.priceQuote });
-				// The price the trial converts into changed since the sheet loaded it: nothing started. The org
-				// goes, as on any failed trial (below), and the sheet shows the new price for review.
-				if (trial?.priceChanged) throw new TrialPriceChanged(trial.error);
+				// Refused before anything started (the price changed since the sheet loaded it, or the sale cannot
+				// be made now): the org goes, as on any failed trial (below), and the sheet says why.
+				if (trial) throw new TrialRefused(trial.error, "priceChanged" in trial);
 				track("trial_started", { plan: "pro", context: "create_org" });
 			} catch (trialErr) {
 				// Roll back the just-created org — a failed trial must not orphan it.
@@ -983,8 +988,8 @@ function CreateOrgFlow({ close }: { close: () => void }) {
 			dispatch({ type: "trial-started" });
 			notify.done(t("trialStarted"), { subject: "org-setup:trial" });
 		} catch (err) {
-			if (err instanceof TrialPriceChanged) {
-				reloadLivePlanPrices();
+			if (err instanceof TrialRefused) {
+				if (err.priceChanged) reloadLivePlanPrices();
 				sayProblem(err.message);
 			} else {
 				sayProblem(t("trialFailed"));

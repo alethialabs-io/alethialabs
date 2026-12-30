@@ -22,6 +22,7 @@
 //
 // Server-only: it calls Stripe with the account's secret key. Never import it from a client component.
 
+import { type QuoteBinding, SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import {
 	type PaidAiTier,
 	type PaidPlan,
@@ -152,11 +153,27 @@ export interface AiSale {
 	readonly version: string | null;
 }
 
+/**
+ * A purchase refused before anything was charged, with the typed outcome the buyer's sheet acts on:
+ * `priceChanged` (show the new price for review) or `saleUnavailable` (this sale cannot be made now).
+ * `message` is the buyer's sentence key.
+ */
+export abstract class SaleRefusedError extends Error {
+	abstract readonly outcome: "priceChanged" | "saleUnavailable";
+}
+
+/** The sentence a buyer sees when the sale's Prices are not sellable together (the operator is alerted). */
+export const SALE_UNAVAILABLE = sentence("saleUnavailable");
+
 /** Thrown when a sale's Prices would come from two catalog versions; the purchase is refused. */
-export class SaleVersionMismatchError extends Error {
+export class SaleVersionMismatchError extends SaleRefusedError {
+	readonly outcome = "saleUnavailable";
+	/** The two Prices that disagree, for the log; the buyer sees {@link SALE_UNAVAILABLE}. */
+	readonly prices: readonly [string, string];
 	constructor(seat: string, meter: string) {
-		super(`The seat and meter prices of one sale are from different catalog versions (${seat}, ${meter}).`);
+		super(SALE_UNAVAILABLE);
 		this.name = "SaleVersionMismatchError";
+		this.prices = [seat, meter];
 	}
 }
 
@@ -174,7 +191,10 @@ export async function resolvePlanSale(plan: PaidPlan, now: number = Date.now()):
 	const seat = seatLine ? keyed[seatLine] : undefined;
 	const meter = meterLine ? keyed[meterLine] : undefined;
 	if (seat && (meter || !meterLine)) {
-		if (meter && meter.version !== seat.version) throw new SaleVersionMismatchError(seat.id, meter.id);
+		if (meter && meter.version !== seat.version) {
+			alertNotSold(meterLine ?? "runner_minutes", meter.id, [`catalog version ${meter.version} ≠ the seat's ${seat.version}`]);
+			throw new SaleVersionMismatchError(seat.id, meter.id);
+		}
 		return { plan, seat: seat.id, meter: meter?.id, version: seat.version };
 	}
 	if (seat || meter) {
@@ -200,7 +220,8 @@ export function saleQuote(sale: PlanSale | AiSale): string {
 export const PRICE_CHANGED = sentence("priceChanged");
 
 /** Thrown when the quote a buyer was shown is not the sale about to be charged. Nothing was charged. */
-export class PriceChangedError extends Error {
+export class PriceChangedError extends SaleRefusedError {
+	readonly outcome = "priceChanged";
 	readonly code = "price_changed";
 	constructor() {
 		super(PRICE_CHANGED);
@@ -209,13 +230,11 @@ export class PriceChangedError extends Error {
 }
 
 /**
- * Refuses the purchase when `shown` (the quote the buyer's sheet displayed) is not `sale`'s quote. A
- * `null` quote means the sheet showed the catalog's fallback figure, not a Stripe Price, and is refused
- * too: the sheet reloads the live price and the buyer reviews it. `undefined` means no sheet: a
- * server-started sale (onboarding's trial, the hosted Checkout from `/start`, whose page Stripe shows
- * with the Price it charges), which is not bound.
+ * Refuses the purchase unless `shown` is `sale`'s quote. A `null` quote (the catalog's fallback figure was
+ * shown, not a Stripe Price) and a missing one are refused too: the sheet reloads the live price and the
+ * buyer reviews it. Only {@link SERVER_STARTED_SALE} is not bound.
  */
-export function bindQuote(shown: string | null | undefined, sale: PlanSale | AiSale): void {
-	if (shown === undefined) return;
-	if (shown !== saleQuote(sale)) throw new PriceChangedError();
+export function bindQuote(shown: QuoteBinding | undefined, sale: PlanSale | AiSale): void {
+	if (shown === SERVER_STARTED_SALE) return;
+	if (typeof shown !== "string" || shown !== saleQuote(sale)) throw new PriceChangedError();
 }

@@ -40,6 +40,7 @@ vi.mock("@/lib/billing/eligibility", () => ({
 }));
 
 import { startProTrial } from "@/app/server/actions/billing";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { acceptLegalDocuments, declarePayer } from "@/app/server/actions/legal";
 import { finishOnboarding, type FinishOnboardingInput } from "@/app/server/actions/onboarding";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
@@ -242,7 +243,7 @@ describe("finishOnboarding — the Pro trial behind the purchase gate", () => {
 			},
 			{ orgId: "org-1" },
 		);
-		expect(startProTrial).toHaveBeenCalledWith({ orgId: "org-1" });
+		expect(startProTrial).toHaveBeenCalledWith({ orgId: "org-1", priceQuote: SERVER_STARTED_SALE });
 	});
 
 	it("declares a consumer with no attestation, whatever the browser sent", async () => {
