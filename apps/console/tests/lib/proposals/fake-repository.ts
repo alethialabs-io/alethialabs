@@ -124,7 +124,9 @@ export function createFakeRepository(db: FakeProposalDb) {
 		attachProposalToProject: async (_tx: unknown, id: string, projectId: string) => {
 			if (db.race) {
 				db.race = false;
-				throw Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" });
+				// As drizzle throws it: its own error, the driver's on `cause`.
+				const driver = Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" });
+				throw new Error("Failed query: update design_proposals", { cause: driver });
 			}
 			const at = db.proposals.findIndex((p) => p.id === id && p.project_id === null);
 			const current = db.proposals[at];

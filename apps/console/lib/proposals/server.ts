@@ -26,6 +26,7 @@ import { DEFAULT_REGION } from "@/lib/cloud-providers";
 import { isCloudOffered, offeredClouds } from "@/lib/cloud-providers/availability";
 import { assertDesignIdentitiesUsable, CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
 import { type Tx, withActorScope } from "@/lib/db";
+import { pgErrorCode } from "@/lib/db/pg-error";
 import type { DesignProposal } from "@/lib/db/schema";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { getRegionPrices } from "@/lib/pricing/region-prices";
@@ -433,9 +434,9 @@ const LAND_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** The Postgres code of a unique violation. */
 const UNIQUE_VIOLATION = "23505";
 
-/** True when `err` is a unique violation, as postgres-js reports one. */
+/** True when `err`, or anything it wraps (drizzle puts the driver's error on `cause`), is a unique violation. */
 function isUniqueViolation(err: unknown): boolean {
-	return typeof err === "object" && err !== null && "code" in err && err.code === UNIQUE_VIOLATION;
+	return pgErrorCode(err) === UNIQUE_VIOLATION;
 }
 
 /** Whether two sets of scan job ids are the same set. */
