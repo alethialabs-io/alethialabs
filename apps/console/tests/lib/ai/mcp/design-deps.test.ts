@@ -248,10 +248,10 @@ describe("the create shorthand's reads", () => {
 	});
 
 	it("attaches the scans' proposal, and throws when the attach is refused", async () => {
-		const input = { projectId: "p1", jobIds: ["j1"], identityId: "a1", region: "eu-west-1" };
+		const input = { projectId: "p1", jobIds: ["j1"] };
 		vi.mocked(attachScanProposal).mockResolvedValueOnce({ ok: true } as never);
 		await expect(defaultDesignDeps.attachScans(input)).resolves.toBeUndefined();
-		expect(attachScanProposal).toHaveBeenCalledWith({ project_id: "p1", scan_job_ids: ["j1"], identity_id: "a1", region: "eu-west-1" });
+		expect(attachScanProposal).toHaveBeenCalledWith({ project_id: "p1", scan_job_ids: ["j1"] });
 		vi.mocked(attachScanProposal).mockResolvedValueOnce({ ok: false, reason: "stale" } as never);
 		await expect(defaultDesignDeps.attachScans(input)).rejects.toThrow(/stale/);
 	});

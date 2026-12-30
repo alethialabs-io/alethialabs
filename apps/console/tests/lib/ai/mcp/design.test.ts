@@ -357,7 +357,7 @@ describe("create_project", () => {
 			const result = await createDesignHandlers(d).create_project.call({ ...SHORT, from_scans: [JOB] }, CTX);
 			expect(result).toMatchObject({ status: "created", proposal_id: "prop-1", environment_ids: ["env-1"] });
 			expect(attachScans).toHaveBeenCalledTimes(1);
-			expect(attachScans).toHaveBeenCalledWith({ projectId: "p9", jobIds: [JOB], identityId: ACCOUNT, region: "eu-west-1" });
+			expect(attachScans).toHaveBeenCalledWith({ projectId: "p9", jobIds: [JOB] });
 			expect(createdProject).toHaveBeenCalledWith(CTX.actor, "p9", [JOB]);
 		});
 

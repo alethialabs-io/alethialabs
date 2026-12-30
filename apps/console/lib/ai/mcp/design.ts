@@ -114,10 +114,10 @@ export interface DesignDeps {
 		jobIds: readonly string[],
 	): Promise<{ state: "ready"; proposalId: string } | { state: "scanning" } | { state: "failed" } | null>;
 	/**
-	 * Attaches the proposal of scans `jobIds` to project `projectId`, placed on the account. Called once,
-	 * by the call that made the project: never on a replay. Throws when it cannot.
+	 * Attaches the proposal of scans `jobIds` to project `projectId`, placed where the project runs.
+	 * Called once, by the call that made the project: never on a replay. Throws when it cannot.
 	 */
-	attachScans(input: { projectId: string; jobIds: readonly string[]; identityId: string | null; region: string }): Promise<void>;
+	attachScans(input: { projectId: string; jobIds: readonly string[] }): Promise<void>;
 	/**
 	 * A created project as the answer states it: its address, its organization's, its environments,
 	 * and the FIRST proposal of scans `jobIds` attached to it, in whatever state it is now (null
@@ -212,7 +212,7 @@ type CreateRequest =
 	| {
 			ok: true;
 			design: Record<string, unknown>;
-			attach: { jobIds: readonly string[]; identityId: string | null; region: string } | null;
+			attach: { jobIds: readonly string[] } | null;
 	  }
 	| { ok: false; problem: DesignProblem };
 
@@ -336,9 +336,7 @@ async function createRequest(input: CreateProjectArgs, deps: DesignDeps): Promis
 	return {
 		ok: true,
 		design: { ...plan.input },
-		attach: plan.attach
-			? { jobIds: plan.attach.scanJobIds, identityId: plan.attach.identityId, region: plan.attach.region }
-			: null,
+		attach: plan.attach ? { jobIds: plan.attach.scanJobIds } : null,
 	};
 }
 

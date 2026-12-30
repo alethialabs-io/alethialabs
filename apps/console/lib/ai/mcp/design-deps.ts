@@ -107,8 +107,8 @@ export const defaultDesignDeps: DesignDeps = {
 		if (view.state === "ready") return { state: "ready", proposalId: view.proposal_id };
 		return { state: view.state };
 	},
-	attachScans: async ({ projectId, jobIds, identityId, region }) => {
-		const attached = await attachScanProposal({ project_id: projectId, scan_job_ids: [...jobIds], identity_id: identityId, region });
+	attachScans: async ({ projectId, jobIds }) => {
+		const attached = await attachScanProposal({ project_id: projectId, scan_job_ids: [...jobIds] });
 		if (!attached.ok) throw new Error(`attach refused: ${attached.reason}`);
 	},
 	createdProject: (actor, projectId, jobIds) => readCreatedProject(actor, projectId, jobIds),
