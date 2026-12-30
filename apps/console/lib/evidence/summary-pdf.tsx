@@ -6,8 +6,9 @@
 // prints the columns of `summarySheet` (lib/evidence/summary-sheet.ts) and their English words —
 // the same derivation as `summary.csv`, so the PDF, the CSV and the preview cannot disagree.
 //
-// It is a READING copy, not a proof: nothing in it is signed. What an auditor verifies is the bundle's
-// receipts against its public keys; the PDF says so on its last line.
+// It is a READING copy, not a proof: nothing in it is signed. Every page says so in its header
+// (`READING_COPY`, a `fixed` element, so react-pdf repeats it on each page), and the last line says
+// what an auditor verifies instead: the bundle's receipts against its public keys.
 //
 // Wide scopes do not squeeze: the environments are split into blocks of COLUMNS_PER_BLOCK, each block
 // a full table with the check names repeated. Printed with the фактура's renderer and its vendored
@@ -17,6 +18,9 @@
 import { Document, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { FACTURA_FONT_FAMILY, registerFonts } from "@/lib/billing/factura/document";
 import { cellText, ROW_NAMES, SHEET_GROUPS, type SheetColumn, usedRows } from "./summary-sheet";
+
+/** The header of every page: what this document is, and that it is not signed. */
+export const READING_COPY = "Reading copy, not signed. Verify the signed receipts in the proof bundle.";
 
 /** How many environments one table block holds before the next block starts. */
 export const COLUMNS_PER_BLOCK = 6;
@@ -29,7 +33,8 @@ const GROUP_NAMES: Record<(typeof SHEET_GROUPS)[number]["key"], string> = {
 };
 
 const styles = StyleSheet.create({
-	page: { fontFamily: FACTURA_FONT_FAMILY, fontSize: 8.5, padding: 36, lineHeight: 1.35 },
+	page: { fontFamily: FACTURA_FONT_FAMILY, fontSize: 8.5, padding: 36, paddingTop: 52, lineHeight: 1.35 },
+	pageHeader: { position: "absolute", top: 20, left: 36, right: 36, fontSize: 8, fontWeight: 700, color: "#444444" },
 	title: { fontSize: 15, fontWeight: 700, marginBottom: 4 },
 	meta: { marginBottom: 14, color: "#444444" },
 	block: { marginBottom: 16 },
@@ -87,19 +92,23 @@ function SheetBlock({ columns }: { columns: readonly SheetColumn[] }) {
 	);
 }
 
-/**
- * Renders the summary sheet to PDF bytes. `asOfDay` is the day the export is as of (`YYYY-MM-DD`),
- * `generatedAt` when it was prepared; both are printed, and the document's dates are `generatedAt`.
- */
-export async function renderSummaryPdf(input: {
+/** What the PDF summary is made from. */
+export interface SummaryPdfInput {
 	columns: readonly SheetColumn[];
 	scope: keyof typeof SCOPE_WORDS;
+	/** The day the export is as of (`YYYY-MM-DD`). */
 	asOfDay: string;
+	/** When it was prepared: printed, and the document's dates. */
 	generatedAt: Date;
-}): Promise<Uint8Array> {
-	registerFonts();
+}
+
+/**
+ * The PDF summary's document: one landscape page that flows onto as many as the sheet needs, each with
+ * the reading-copy header ({@link READING_COPY}, `fixed`, so it repeats on every page).
+ */
+export function SummaryDocument({ input }: { input: SummaryPdfInput }) {
 	const blocks = columnBlocks(input.columns);
-	const buf = await renderToBuffer(
+	return (
 		<Document
 			title={`Evidence summary as of ${input.asOfDay}`}
 			author="Alethia"
@@ -110,6 +119,9 @@ export async function renderSummaryPdf(input: {
 			language="en"
 		>
 			<Page size="A4" orientation="landscape" style={styles.page}>
+				<Text style={styles.pageHeader} fixed>
+					{READING_COPY}
+				</Text>
 				<Text style={styles.title}>Evidence summary</Text>
 				<Text style={styles.meta}>
 					{`As of ${input.asOfDay} · ${SCOPE_WORDS[input.scope]} · ${input.columns.length} ${input.columns.length === 1 ? "environment" : "environments"} · prepared ${input.generatedAt.toISOString()}`}
@@ -128,7 +140,13 @@ export async function renderSummaryPdf(input: {
 					keys, as the bundle's README.txt describes.
 				</Text>
 			</Page>
-		</Document>,
+		</Document>
 	);
+}
+
+/** Renders the summary sheet to PDF bytes. */
+export async function renderSummaryPdf(input: SummaryPdfInput): Promise<Uint8Array> {
+	registerFonts();
+	const buf = await renderToBuffer(<SummaryDocument input={input} />);
 	return new Uint8Array(buf);
 }
