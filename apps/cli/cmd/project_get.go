@@ -87,7 +87,7 @@ func runProjectGet(cmd *cobra.Command, args []string) error {
 	}
 
 	if open, _ := cmd.Flags().GetBool("open"); open {
-		openProjectInConsole(client, config.ProjectName)
+		openProjectInConsole(client, config.ProjectName, config.Slug)
 	}
 	return nil
 }
@@ -96,10 +96,10 @@ func runProjectGet(cmd *cobra.Command, args []string) error {
 // that will not start, is reported on stderr and is NOT the command's exit status: the project has
 // already been printed, so `alethia project get web --open && …` must not fail a script on the
 // optional half.
-func openProjectInConsole(c orgSlugFetcher, projectName string) {
+func openProjectInConsole(c orgSlugFetcher, projectName, projectSlug string) {
 	// THE PROJECT, not `{origin}/dashboard` — the URL comes from the console's own route tree
 	// (packages/core/routing).
-	url, err := projectLink(c, projectName)
+	url, err := projectLink(c, projectName, projectSlug)
 	if err != nil {
 		printer.Warn(fmt.Sprintf("Could not build the project link: %v", err))
 		return

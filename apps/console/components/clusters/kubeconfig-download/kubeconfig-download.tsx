@@ -58,11 +58,14 @@ export const SLOW_AFTER_MS = 20_000;
 export function KubeconfigDownload({
 	clusterId,
 	projectName,
+	resourceName = null,
 	environment,
 	allowed,
 }: {
 	clusterId: string;
 	projectName: string;
+	/** projects.resource_name; null for a project created before it existed. */
+	resourceName?: string | null;
 	environment: string;
 	allowed: boolean;
 }) {
@@ -123,7 +126,7 @@ export function KubeconfigDownload({
 			try {
 				outcome = await runKubeconfigDownload({
 					clusterId,
-					fileName: kubeconfigFileName(projectName, environment),
+					fileName: kubeconfigFileName(projectName, environment, resourceName),
 					request: requestKubeconfigDownload,
 					poll: pollKubeconfigDownload,
 					save: saveAsFile,

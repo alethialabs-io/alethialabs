@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { getPdp } from "@/lib/authz";
 import { authorizeCli } from "@/lib/authz/guard";
-import { getEntitlements } from "@/lib/authz/entitlements";
+import { accessGuardHttp, grantCreateRefusal } from "@/lib/authz/access-guards";
+import { NOT_MEMBERSHIP_GRANT } from "@/lib/authz/membership-grant";
+import { accessWriteLacksFeature } from "@/lib/authz/access-write";
 import { recordActivity } from "@/lib/authz/activity";
 import {
 	isPermissionKey,
@@ -15,17 +17,18 @@ import {
 } from "@/lib/authz/registry";
 import { parseGrantResource } from "@/lib/authz/fga-tuples";
 import { GRANT_BINDING_MESSAGE, grantBindingViolation } from "@/lib/authz/grant-binding";
+import { applyDenyAccess, type GrantApplyState } from "@/lib/authz/grant-revoke";
 import { resourceIdOf } from "@/lib/authz/grant-scope";
 import { INACTIVE_PRINCIPAL_MESSAGE, lacksActiveMembership } from "@/lib/authz/grants";
 import { rolePermissionKeys } from "@/lib/authz/role-permissions";
-import { getTupleSync } from "@/lib/authz/tuple-sync";
+import { getTupleSync, type ScopedGrant } from "@/lib/authz/tuple-sync";
 import type { Actor } from "@/lib/authz/types";
 import { getServiceDb } from "@/lib/db";
 import { grants, role } from "@/lib/db/schema";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
 import {
-	cliGrantResponse,
+	cliGrantCreateResponse,
 	cliGrantsResponse,
 } from "@/lib/validations/cli-contract";
 import { log } from "@/lib/observability/log";
@@ -85,7 +88,9 @@ function toGrantWire(
 }
 
 /** Lists the active org's access grants, joined to their bound role's name, newest
- * first. Scoped by org_id, gated on `view` of `member` (access administration). */
+ * first. Scoped by org_id, gated on `view` of `member` (access administration). A member's role grant
+ * is not listed: the Members flows change roles, and this API never revokes one
+ * (lib/authz/access-guards.ts). */
 export async function GET(req: Request) {
 	const auth = await authorizeCli(req, "view", { type: "member" });
 	if ("error" in auth) return auth.error;
@@ -105,7 +110,7 @@ export async function GET(req: Request) {
 			})
 			.from(grants)
 			.leftJoin(role, eq(grants.role_id, role.id))
-			.where(eq(grants.org_id, actor.orgId))
+			.where(and(eq(grants.org_id, actor.orgId), NOT_MEMBERSHIP_GRANT))
 			.orderBy(desc(grants.created_at));
 
 		const grantWires = rows.map((r) => ({
@@ -127,8 +132,10 @@ export async function GET(req: Request) {
 }
 
 /** Assigns an access grant (mirrors the assignGrant action) and syncs its PDP
- * tuples. Access management is an Enterprise capability — gated on customRoles.
- * Gated on `manage_members` of `member`. An allow grant to a user whose member row
+ * tuples. Gated on `manage_members` of `member`; an ALLOW grant also needs the `customRoles` plan
+ * feature (402 without it), a deny grant does not but is held to the target rules
+ * (lib/authz/access-guards.ts: 403 above the caller's permissions or against an owner by a
+ * non-owner, 409 when it would leave nobody able to manage members). An allow grant to a user whose member row
  * in the org is not active is refused, and so is a role, team principal or scoped resource that is
  * not this org's (400, with the `GrantBindingReason` as `reason`). */
 async function handlePost(req: Request) {
@@ -136,18 +143,20 @@ async function handlePost(req: Request) {
 	if ("error" in auth) return auth.error;
 	const { actor } = auth;
 
-	if (!getEntitlements(actor).customRoles) {
-		return NextResponse.json(
-			{ error: "Access management requires an Enterprise license." },
-			{ status: 402 },
-		);
-	}
-
 	const parsed = createGrantBody.safeParse(await req.json().catch(() => null));
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
 	}
 	const input = parsed.data;
+
+	// An allow grant widens access and needs the `customRoles` feature; a deny grant only narrows it
+	// and does not (lib/authz/access-write.ts, the rule the assignGrant action applies too).
+	if (accessWriteLacksFeature(actor, { kind: "grant.create", effect: input.effect })) {
+		return NextResponse.json(
+			{ error: "Access management requires an Enterprise license." },
+			{ status: 402 },
+		);
+	}
 
 	const hasRole = Boolean(input.role_id);
 	const hasPerm = Boolean(input.permission_key);
@@ -185,8 +194,21 @@ async function handlePost(req: Request) {
 			{ status: 400 },
 		);
 	}
-	// Privilege ceiling: an allow-grant may not exceed the caller's own effective permissions
-	// (a deny only removes access, so it can't escalate the grantee — skip it).
+	// A deny is held to the target rules (lib/authz/access-guards.ts), the same as assignGrant's.
+	const denyRefused = await grantCreateRefusal(actor, {
+		principalType: input.principal_type,
+		principalId: input.principal_id,
+		effect: input.effect,
+		roleId: input.role_id ?? null,
+		permissionKey: input.permission_key ?? null,
+		resourceType: scope.resourceType,
+		resourceId: resourceIdOf(scope),
+	});
+	if (denyRefused !== null) {
+		const { status, body } = accessGuardHttp(denyRefused);
+		return NextResponse.json(body, { status });
+	}
+	// Privilege ceiling: an allow-grant may not exceed the caller's own effective permissions.
 	if (
 		input.effect === "allow" &&
 		!(await callerCanGrant(actor, input.role_id ?? null, input.permission_key ?? null))
@@ -236,17 +258,25 @@ async function handlePost(req: Request) {
 			roleName = r?.name ?? null;
 		}
 
-		void getTupleSync()
-			.syncScopedGrant({
-				orgId: actor.orgId,
-				principalType: input.principal_type,
-				principalId: input.principal_id,
-				effect: input.effect,
-				...scope,
-				roleId: input.role_id ?? null,
-				permissionKey: input.permission_key ?? null,
-			})
-			.catch((err: unknown) => log.error("[authz] grant tuple sync failed", { err }));
+		const scoped: ScopedGrant = {
+			orgId: actor.orgId,
+			principalType: input.principal_type,
+			principalId: input.principal_id,
+			effect: input.effect,
+			...scope,
+			roleId: input.role_id ?? null,
+			permissionKey: input.permission_key ?? null,
+		};
+		// A deny is awaited and answers `propagating` until it is enforced (lib/authz/grant-revoke.ts),
+		// the same as assignGrant; an allow that fails to sync fails closed and stays best-effort.
+		let state: GrantApplyState = "applied";
+		if (input.effect === "deny") {
+			state = await applyDenyAccess(actor.orgId, scoped);
+		} else {
+			void getTupleSync()
+				.syncScopedGrant(scoped)
+				.catch((err: unknown) => log.error("[authz] grant tuple sync failed", { err }));
+		}
 
 		emitAlertEventSafe(actor.orgId, "authz.grant.assign", {
 			title: `Grant assigned: ${input.effect} ${input.permission_key ?? "role"} on ${resourceType}`,
@@ -259,8 +289,8 @@ async function handlePost(req: Request) {
 		recordActivity(actor, "assign", { type: "grant", id: created.id });
 
 		return cliJson(
-			cliGrantResponse,
-			{ grant: toGrantWire(created, roleName) },
+			cliGrantCreateResponse,
+			{ grant: toGrantWire(created, roleName), state },
 			{ status: 201 },
 		);
 	} catch (err: unknown) {

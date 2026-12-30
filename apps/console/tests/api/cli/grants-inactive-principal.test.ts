@@ -24,6 +24,13 @@ vi.mock("@/lib/authz/tuple-sync", () => ({
 vi.mock("@/lib/authz/activity", () => ({ recordActivity: vi.fn() }));
 vi.mock("@/lib/alerts/emit", () => ({ emitAlertEventSafe: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: () => h.db }));
+// The target rules (lib/authz/access-guards.ts) pass here unless a case says otherwise; each runs
+// against real Postgres in tests/integration/access-narrowing-without-feature.test.ts.
+vi.mock("@/lib/authz/access-guards", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/authz/access-guards")>()),
+	grantCreateRefusal: vi.fn(async () => null),
+	grantRevokeRefusal: vi.fn(async () => null),
+}));
 // The org-binding check asks Postgres (lib/authz/grant-binding.ts); here every grant is bound
 // unless a case says otherwise. The refusals themselves run against real Postgres in
 // tests/integration/grant-org-binding.test.ts.

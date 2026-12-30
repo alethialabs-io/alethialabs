@@ -73,6 +73,11 @@ import { GET as inventoryGet } from "@/app/api/cli/cloud-identities/[id]/invento
 import { POST as deployRunnerPost } from "@/app/api/cli/runners/deploy/route";
 import { POST as registerRunnerPost } from "@/app/api/cli/runners/register/route";
 import { POST as claimPost } from "@/app/api/jobs/claim/route";
+import { RUNNER_CAPABILITIES_HEADER, RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME } from "@/lib/runners/snapshot-capabilities";
+
+// The claiming runner advertises `project-resource-name`: a project created now carries a resource
+// name, and its jobs go only to a runner that can name objects from it.
+const CLAIM_HEADERS = { [RUNNER_CAPABILITIES_HEADER]: RUNNER_CAPABILITY_PROJECT_RESOURCE_NAME };
 import { POST as jobsPost } from "@/app/api/jobs/route";
 import { getActiveScope } from "@/lib/auth/scope";
 import { getInjectedActor, runWithActor } from "@/lib/authz/actor-context";
@@ -428,7 +433,7 @@ describeIfDb("cloud identity binding — design writes, enqueue, runner deploy, 
 		expect(queued[0]).toMatchObject({ cloud_identity_id: minterPersonal, user_id: MINTER });
 
 		const claim = await claimPost(
-			new Request("https://console.local/api/jobs/claim", { method: "POST" }),
+			new Request("https://console.local/api/jobs/claim", { method: "POST", headers: CLAIM_HEADERS }),
 		);
 		expect(claim.status).toBe(200);
 		const body = claimBody.parse(await claim.json());
@@ -549,7 +554,7 @@ describeIfDb("cloud identity binding — design writes, enqueue, runner deploy, 
 		expect(queued).toHaveLength(1);
 		expect(queued[0]).toMatchObject({ cloud_identity_id: minterHome, user_id: MINTER });
 		const claim = await claimPost(
-			new Request("https://console.local/api/jobs/claim", { method: "POST" }),
+			new Request("https://console.local/api/jobs/claim", { method: "POST", headers: CLAIM_HEADERS }),
 		);
 		expect(claim.status).toBe(200);
 		const body = claimBody.parse(await claim.json());

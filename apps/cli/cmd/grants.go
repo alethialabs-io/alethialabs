@@ -20,8 +20,10 @@ var grantsCmd = &cobra.Command{
 	Short:   "Manage access grants",
 	Long: `A grant binds a principal (a user or a team) to a role OR a single permission
 on a resource, as an allow or an explicit deny (deny wins). Omit a resource for an
-org-wide grant. List, add, and remove the active organization's grants. Managing
-access requires an Enterprise license.`,
+org-wide grant. List, add, and remove the active organization's grants. Adding an
+allow grant requires an Enterprise license; removing a grant and adding a deny work on
+any plan, within your own permissions. Members' role grants are not listed: change a
+member's role with the members commands.`,
 }
 
 var grantsListCmd = &cobra.Command{
@@ -102,7 +104,11 @@ var grantsAddCmd = &cobra.Command{
 	Short: "Assign an access grant",
 	Long: `Assign an access grant. Bind a principal to EXACTLY one of a role (--role) or
 a single permission (--permission), with an allow or deny effect. Omit --resource for
-an org-wide grant. Requires an Enterprise license.
+an org-wide grant. An allow grant requires an Enterprise license; a deny works on any plan,
+for permissions you hold yourself. Only an owner can deny an owner, and a deny that would
+leave nobody able to manage members is refused. A built-in role (owner, admin, operator,
+viewer) across the whole organization is a member's role, not a grant: it is refused here;
+change it on the console's Members page.
 
 --principal takes an email (or a team name) as readily as an id, and --role takes a role
 name; both are looked up against the active org. With no --principal on a terminal, the
@@ -162,7 +168,7 @@ func runGrantsAddCmd(cmd *cobra.Command) error {
 	}
 	if (answers.RoleID == "") == (answers.Permission == "") {
 		return refusal(clierr.CodeInvalidUsage,
-			"alethia grants add --principal ada@example.com --role viewer",
+			"alethia grants add --principal ada@example.com --role deployers",
 			"provide exactly one of --role or --permission")
 	}
 	// `--resource` under the `org` kind names a scope that cannot exist. The control plane
@@ -233,7 +239,7 @@ func runGrantsAdd(c apiClient, p *Printer, params api.AddGrantParams, dryRun boo
 			}},
 		}, fmt.Sprintf("Would grant %s %s to %s %s", params.Effect, bound, params.PrincipalType, params.PrincipalID))
 	}
-	grant, err := c.AddGrant(params)
+	grant, state, err := c.AddGrant(params)
 	if err != nil {
 		return err
 	}
@@ -244,8 +250,11 @@ func runGrantsAdd(c apiClient, p *Printer, params api.AddGrantParams, dryRun boo
 	if bound == "" {
 		bound = grant.Role
 	}
-	return printChange(p, MutationResult{ID: grant.ID, Kind: govKindGrant, Action: ResultCreated, Object: grant},
-		fmt.Sprintf("Granted %s %s on %s (%s)", grant.Effect, bound, grantScope(*grant), grant.ID))
+	line := fmt.Sprintf("Granted %s %s on %s (%s)", grant.Effect, bound, grantScope(*grant), grant.ID)
+	if state == api.GrantRevokePropagating {
+		line += ". Enforcing it everywhere has not finished yet; it is retried automatically."
+	}
+	return printChange(p, MutationResult{ID: grant.ID, Kind: govKindGrant, Action: ResultCreated, Object: grant}, line)
 }
 
 // grantsRemoveYes is the --yes opt-in: skip the confirmation prompt (and make the
@@ -298,10 +307,16 @@ func runGrantsRemoveCmd(cmd *cobra.Command, args []string) error {
 	return runGrantsRemove(client, p, ref)
 }
 
-// runGrantsRemove revokes a grant and confirms it.
+// runGrantsRemove revokes a grant and confirms it, saying so when removing its access everywhere
+// has not finished yet.
 func runGrantsRemove(c apiClient, p *Printer, ref orgRef) error {
-	if err := c.RemoveGrant(ref.ID); err != nil {
+	state, err := c.RemoveGrant(ref.ID)
+	if err != nil {
 		return notFoundHint(err, grantPickSpec.ListCmd)
+	}
+	if state == api.GrantRevokePropagating {
+		return printChange(p, removalResult(govKindGrant, ref),
+			"Revoked grant "+ref.ID+". Removing its access everywhere has not finished yet; it is retried automatically.")
 	}
 	return printChange(p, removalResult(govKindGrant, ref), "Revoked grant "+ref.ID)
 }

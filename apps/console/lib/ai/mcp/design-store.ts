@@ -23,6 +23,8 @@ import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import { withActorScope } from "@/lib/db";
 import { auditLog, projects } from "@/lib/db/schema";
 import { DESIGN_WRITE_ACTIONS, designWritesOfEnvironment } from "@/lib/projects/design-revision";
+import { normalizeProjectName } from "@/lib/utils/slugify";
+import type { KeyedCreate } from "./design";
 
 /** The value a design write records for `key`, bound to the caller's organisation and person. */
 export function designKeyHash(actor: Actor, key: string): string {
@@ -93,9 +95,59 @@ export async function findProjectByName(actor: Actor, name: string): Promise<str
 			.select({ id: projects.id })
 			.from(projects)
 			.where(
-				and(eq(projects.org_id, actor.orgId), sql`lower(${projects.project_name}) = lower(${name.trim()})`),
+				and(eq(projects.org_id, actor.orgId), sql`lower(${projects.project_name}) = lower(${normalizeProjectName(name)})`),
 			)
 			.limit(1);
 		return row?.id ?? null;
+	});
+}
+
+/**
+ * `value` as JSON with every object's keys in sorted order, so that two requests that differ only in
+ * the order their members were written hash the same. Arrays keep their order: it is meaningful.
+ */
+function canonicalJson(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+	if (value !== null && typeof value === "object") {
+		const entries = Object.entries(value)
+			.filter(([, member]) => member !== undefined)
+			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+		return `{${entries.map(([key, member]) => `${JSON.stringify(key)}:${canonicalJson(member)}`).join(",")}}`;
+	}
+	return JSON.stringify(value) ?? "null";
+}
+
+/** The SHA-256 hex of a create request, over its canonical JSON. */
+export function designRequestHash(request: unknown): string {
+	return createHash("sha256").update(canonicalJson(request)).digest("hex");
+}
+
+/**
+ * The project the actor's organisation created under `keyHash`: the CREATED row that recorded the
+ * key, its project's name, and the request hash the row recorded (null on a row from before request
+ * hashes were recorded). Null when no create recorded the key, or its project is gone.
+ */
+export async function findKeyedProjectCreate(actor: Actor, keyHash: string): Promise<KeyedCreate | null> {
+	return withActorScope(actor, async (tx) => {
+		const [row] = await tx
+			.select({
+				id: auditLog.id,
+				projectId: projects.id,
+				projectName: projects.project_name,
+				requestHash: sql<string | null>`${auditLog.changes}->>'request_sha256'`,
+			})
+			.from(auditLog)
+			.innerJoin(projects, eq(projects.id, auditLog.project_id))
+			.where(
+				and(
+					eq(projects.org_id, actor.orgId),
+					eq(auditLog.action, "CREATED"),
+					sql`${auditLog.changes}->>'idempotency_key' = ${keyHash}`,
+				),
+			)
+			.orderBy(desc(auditLog.id))
+			.limit(1);
+		if (!row) return null;
+		return { projectId: row.projectId, revision: row.id, projectName: row.projectName, requestHash: row.requestHash };
 	});
 }

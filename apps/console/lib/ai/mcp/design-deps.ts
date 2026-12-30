@@ -6,7 +6,8 @@
 // lib/ai/mcp/design-store.ts, and the change-PR request the CLI's `changes open-pr` route makes.
 
 import "server-only";
-import { getProjectAsFormData, tryCreateProject, updateProjectDesign } from "@/app/server/actions/projects";
+import { getProjectAsFormData, updateProjectDesign } from "@/app/server/actions/projects";
+import { tryCreateProjectForCaller } from "@/lib/projects/create-for-caller";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
 import { z } from "zod";
@@ -20,7 +21,15 @@ import type { DesignDeps } from "./design";
 import { RegionMoveRefusedError } from "@/lib/projects/region-move";
 import { resolveCliProjectAuthorized } from "@/lib/cli/project-access";
 import { addProjectEnvironment, findEnvironmentByName } from "@/lib/environments/add-environment";
-import { designKeyHash, findKeyedDesignWrite, findProjectByName, readEnvironmentDesignRevision } from "./design-store";
+import {
+	designKeyHash,
+	designRequestHash,
+	findKeyedDesignWrite,
+	findKeyedProjectCreate,
+	findProjectByName,
+	readEnvironmentDesignRevision,
+} from "./design-store";
+import { McpToolRefusal } from "./served";
 
 /** The default design dependencies. */
 export const defaultDesignDeps: DesignDeps = {
@@ -28,6 +37,8 @@ export const defaultDesignDeps: DesignDeps = {
 	designRevision: readEnvironmentDesignRevision,
 	findKeyedWrite: findKeyedDesignWrite,
 	findProjectByName,
+	findKeyedCreate: findKeyedProjectCreate,
+	requestHash: designRequestHash,
 	keyHash: designKeyHash,
 	writeDesign: async ({ projectId, environmentId, design, keyHash }) => {
 		// Reached only after `readDesign` authorized the caller for the project.
@@ -64,9 +75,18 @@ export const defaultDesignDeps: DesignDeps = {
 		const actor = await authorize("edit", { type: "project", id: projectId });
 		return requestChangePullRequest(actor, projectId, origin);
 	},
-	createProject: async ({ design, keyHash }) => {
-		const created = await tryCreateProject(design, { idempotencyKey: keyHash });
-		return created.ok ? { ok: true, value: { projectId: created.project.id } } : { ok: false, error: created.error };
+	createProject: async ({ design, keyHash, requestHash }) => {
+		// The key and request digests were derived on the server from the agent's key and arguments
+		// (lib/ai/mcp/design.ts), so they go to the create directly, not through a server action.
+		const created = await tryCreateProjectForCaller(design, () => ({ keySha256: keyHash, requestSha256: requestHash }));
+		if (created.ok) return { ok: true, value: { projectId: created.project.id } };
+		// A concurrent create bound this key to another request first.
+		if (created.code === "key_reused") return { ok: false, error: created.error, keyReused: true };
+		// A refusal about the caller (no permission, a read-only organisation, a connection without
+		// the create scope) is the connection's, answered as `forbidden` like every other tool's
+		// permission refusal, not as a design problem. Its sentence says which fix applies.
+		if (created.code) throw new McpToolRefusal("forbidden", created.error);
+		return { ok: false, error: created.error };
 	},
 	createEnvironment: async (actor, projectId, input) => {
 		// The CLI route's resolver and verb: the project in the caller's organization, by id or name,

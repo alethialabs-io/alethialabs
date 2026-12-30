@@ -179,6 +179,7 @@ export async function GET(req: Request) {
 						// Date and the cursor built from it would silently skip every row in the gap.
 						cursor_key: cursorKey(projectCluster.created_at),
 						project_name: projects.project_name,
+						resource_name: projects.resource_name,
 						// The cluster's own environment and region; a cluster with no environment of its
 						// own reads the project's default one (lib/cli/cluster-placement.ts).
 						environment: projectEnvironments.name,

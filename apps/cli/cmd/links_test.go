@@ -93,9 +93,13 @@ func TestProjectAndOrgLinks(t *testing.T) {
 	}
 	t.Setenv("ALETHIA_WEB_ORIGIN", "https://alethialabs.io")
 	f := &linkFake{}
-	got, err := projectLink(f, "My Shop")
+	got, err := projectLink(f, "My Shop", "")
 	if err != nil || got != "https://alethialabs.io/acme/my-shop" {
 		t.Errorf("projectLink = %q, %v — the name is slugified the way the console's [project] segment resolves", got, err)
+	}
+	// The slug the server sent wins over the name: a suffixed duplicate links to itself.
+	if got, err := projectLink(f, "api", "api-2"); err != nil || got != "https://alethialabs.io/acme/api-2" {
+		t.Errorf("projectLink with a slug = %q, %v — the link must be the server's slug, not the name's", got, err)
 	}
 	if got, err := orgLink(f); err != nil || got != "https://alethialabs.io/acme" {
 		t.Errorf("orgLink = %q, %v", got, err)
@@ -103,7 +107,7 @@ func TestProjectAndOrgLinks(t *testing.T) {
 	// Both carry the refusal rather than linking somewhere plausible.
 	isolatedHome(t)
 	broken := &linkFake{err: errBoom}
-	if _, err := projectLink(broken, "shop"); err == nil {
+	if _, err := projectLink(broken, "shop", ""); err == nil {
 		t.Error("projectLink swallowed an unresolvable org")
 	}
 	if _, err := orgLink(broken); err == nil {

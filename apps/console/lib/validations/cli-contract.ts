@@ -111,6 +111,9 @@ export const clusterWire = createSelectSchema(projectCluster, {
 	})
 	.extend({
 		project_name: z.string(),
+		// projects.resource_name: what the project's cluster objects and kubeconfig context are named
+		// from. Null for a project created before it existed (those keep the name-derived context).
+		resource_name: z.string().nullable(),
 		environment: z.string(),
 		region: z.string(),
 	});
@@ -790,6 +793,11 @@ export const cliClassificationAssignmentsResponse = z.object({
 export const cliGrantsResponse = z.object({ grants: z.array(grantWire) });
 /** POST /api/cli/grants result. */
 export const cliGrantResponse = z.object({ grant: grantWire });
+/**
+ * POST /api/cli/grants result: the created grant, and `state` — `propagating` while a new DENY's
+ * tuples are still being written (it is not yet enforced everywhere), `applied` otherwise.
+ */
+export const cliGrantCreateResponse = cliGrantResponse.extend({ state: z.enum(["applied", "propagating"]) });
 /** GET /api/cli/sso result. */
 export const cliSsoProvidersResponse = z.object({
 	sso_providers: z.array(ssoProviderWire),
@@ -1372,8 +1380,17 @@ export const cliAgentsResponse = z.object({ agents: z.array(agentWire) });
 /** GET /api/cli/agents/:id result. */
 export const cliAgentResponse = z.object({ agent: agentWire });
 
-/** DELETE member/team/channel/alert/role/grant result. */
+/** DELETE member/team/channel/alert result. */
 export const cliOkResponse = z.object({ ok: z.literal(true) });
+/**
+ * DELETE /api/cli/grants/:id and DELETE /api/cli/roles/:id result: `{ ok: true }`, plus whether the
+ * access removed is gone everywhere (`revoked`) or its removal is still being retried (`propagating`,
+ * lib/authz/grant-revoke.ts).
+ */
+export const cliAccessRemovalResponse = z.object({
+	ok: z.literal(true),
+	state: z.enum(["revoked", "propagating"]),
+});
 
 /**
  * POST /api/cli/projects/:id/addons/bump (#6549): the GitOps add-on bump pull request, or why none

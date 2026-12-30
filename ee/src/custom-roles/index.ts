@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-Alethia-Commercial
 
 // The custom roles capability port (`CustomRolesPort` in @alethia/enterprise-api): the engine that
-// creates, rewrites and deletes an organization's custom roles.
+// creates and rewrites an organization's custom roles. Deleting one, and a rewrite that only removes
+// permissions, narrow access and are core's (apps/console/lib/authz/custom-role-store.ts), so they
+// work whatever the organization's plan.
 //
 // What this module does NOT hold, on purpose: evaluating a role. The permission registry, the
 // built-in roles, the policy decision point and the `role` / `role_permission` tables are core's,
@@ -140,17 +142,6 @@ export function customRolesPort(deps: CustomRolesPortDeps): CustomRolesPort {
       await deps.db.execute(sql`delete from role_permission where role_id = ${input.roleId}`);
       await insertPermissions(deps.db, input.roleId, keys);
       return { ok: true, value: { id: input.roleId, name: input.name, description, permissionKeys: keys } };
-    },
-
-    delete: async (input): Promise<PortResult<{ name: string | null }>> => {
-      const denied = await customRolesRefusal(deps, input.organizationId);
-      if (denied) return refused(denied);
-      // Grants of the role and its permission rows cascade (FK). Only this organization's roles
-      // that are not built in are deleted; for any other id this deletes nothing.
-      const rows = await deps.db.execute(
-        sql`delete from role where id = ${input.roleId} and organization_id = ${input.organizationId} and is_builtin = false returning name`,
-      );
-      return { ok: true, value: { name: stringColumn(rows[0], "name") } };
     },
   };
 }

@@ -100,9 +100,9 @@ const EXEMPT: Readonly<Record<string, { kind: ExemptionKind; reason: string }>> 
 		kind: "create",
 		reason: "the cluster shape of a project the CLI is creating",
 	},
-	"app/server/actions/projects.ts#createProject": {
+	"lib/projects/create.ts#createProjectFromRequest": {
 		kind: "create",
-		reason: "the first design of a new project",
+		reason: "the first design of a new project (every create surface: console, assistant, MCP, CLI)",
 	},
 	"lib/seed/builders.ts#seedComponents": {
 		kind: "seed",
@@ -155,7 +155,7 @@ describe("component-table write paths", () => {
 	it("is not blind: it sees the writers the design paths are known to reach", () => {
 		const writers = new Set(census.sites.map((s) => s.unit));
 		const unseen = [
-			"app/server/actions/projects.ts#writeComponents",
+			"lib/projects/write-components.ts#writeComponents",
 			"app/server/actions/projects.ts#clearComponents",
 			"lib/cli/project-components.ts#updateProjectComponent",
 			"lib/cli/project-components.ts#deleteProjectComponent",

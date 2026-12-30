@@ -48,7 +48,7 @@ import { globalHref, projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
 import type { DuplicateCategory } from "@/lib/rpc/procedures/projects";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
-import { canSlugify } from "@/lib/utils/slugify";
+import { refineProjectName } from "@/lib/validations/project-name-rule";
 import { PROJECT_NAME_MAX_LENGTH } from "@/lib/validations/project-form.schema";
 import { Button } from "@repo/ui/button";
 import {
@@ -87,7 +87,7 @@ import { cn } from "@repo/ui/utils";
  * The form's shape. SHAPE ONLY — nothing here asks whether the org already holds the name.
  *
  * The three `projectName` rules are the schema's three, written the way `updateProjectName` and the
- * Configure screen already write them: the predicate is `canSlugify` itself and the bound is
+ * Configure screen already write them: the predicate is `hasLetterOrDigit` itself and the bound is
  * `PROJECT_NAME_MAX_LENGTH` interpolated, so widening the rule in
  * `lib/validations/project-form.schema.ts` moves this with it rather than leaving a second opinion
  * behind. `createProject` re-asks all three server-side (#4738); these answer without a round trip.
@@ -102,10 +102,11 @@ const duplicateFormSchema = (t: DuplicateT) =>
 	z.object({
 		projectName: z
 			.string()
+			.normalize("NFC")
 			.trim()
 			.min(1, t("errors.nameRequired"))
 			.max(PROJECT_NAME_MAX_LENGTH, t("errors.nameTooLong", { max: PROJECT_NAME_MAX_LENGTH }))
-			.refine((v) => canSlugify(v), t("errors.nameNeedsAlnum")),
+			.superRefine(refineProjectName({ invisible: t("errors.nameInvisible"), noAddress: t("errors.nameNeedsAlnum") })),
 		cloudIdentityId: z.string().min(1, t("errors.selectAccount")),
 		region: z.string().min(1, t("errors.selectRegion")),
 	});

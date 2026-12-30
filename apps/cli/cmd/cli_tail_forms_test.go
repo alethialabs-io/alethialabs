@@ -423,13 +423,25 @@ func TestTailForms_OpenProjectResolvesAReferenceWithoutAsking(t *testing.T) {
 		{"My Shop", "My Shop"},
 		{"p2", "My Shop"},
 	} {
-		got, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, tc.ref)
+		got, _, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, tc.ref)
 		if err != nil {
 			t.Fatalf("openProjectName(%q): %v", tc.ref, err)
 		}
 		if got != tc.want {
 			t.Errorf("openProjectName(%q) = %q, want %q", tc.ref, got, tc.want)
 		}
+	}
+}
+
+// TestTailForms_OpenProjectReturnsTheServersSlug pins that the link is built from the slug the
+// server sent with the project, not from its name.
+func TestTailForms_OpenProjectReturnsTheServersSlug(t *testing.T) {
+	tailFormsTTY(t)
+	authFormNoForm(t)
+	configs := []types.ConfigurationSummary{{ID: "p9", ProjectName: "Плащания", Slug: "plashtaniya"}}
+	name, slug, err := openProjectName(&fakeClient{configs: configs}, "плащания")
+	if err != nil || name != "Плащания" || slug != "plashtaniya" {
+		t.Errorf("openProjectName = %q, %q, %v; want the name and the server's slug", name, slug, err)
 	}
 }
 
@@ -442,7 +454,7 @@ func TestTailForms_OpenProjectPicksWhenTheReferenceMisses(t *testing.T) {
 	tailFormsTTY(t)
 	scripts := authFormAnswer(t, tailFormsDown(1))
 
-	got, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, "botique")
+	got, _, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, "botique")
 	if err != nil {
 		t.Fatalf("openProjectName: %v", err)
 	}
@@ -462,7 +474,7 @@ func TestTailForms_OpenProjectPicksWhenTheReferenceMisses(t *testing.T) {
 func TestTailForms_OpenProjectHeadlessNamesTheRealProjects(t *testing.T) {
 	tailFormsHeadless(t)
 	authFormNoForm(t)
-	_, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, "botique")
+	_, _, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, "botique")
 	if err == nil {
 		t.Fatal("a reference this org does not have must not build a link")
 	}
@@ -478,7 +490,7 @@ func TestTailForms_OpenProjectRefusesRatherThanShowingAnEmptyPicker(t *testing.T
 	tailFormsTTY(t)
 	authFormNoForm(t)
 	configs := []types.ConfigurationSummary{{ID: "p3", ProjectName: ""}}
-	if _, err := openProjectName(&fakeClient{configs: configs}, "anything"); err == nil {
+	if _, _, err := openProjectName(&fakeClient{configs: configs}, "anything"); err == nil {
 		t.Fatal("an org with no named project must be refused, not asked")
 	}
 }
@@ -488,7 +500,7 @@ func TestTailForms_OpenProjectRefusesRatherThanShowingAnEmptyPicker(t *testing.T
 func TestTailForms_OpenProjectRefusesANamelessMatch(t *testing.T) {
 	tailFormsTTY(t)
 	authFormNoForm(t)
-	_, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, "p3")
+	_, _, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, "p3")
 	if err == nil || !strings.Contains(err.Error(), "no name") {
 		t.Fatalf("want a refusal naming the missing project name, got %v", err)
 	}
@@ -499,7 +511,7 @@ func TestTailForms_OpenProjectRefusesANamelessMatch(t *testing.T) {
 func TestTailForms_OpenProjectSurfacesAListFailure(t *testing.T) {
 	tailFormsTTY(t)
 	authFormNoForm(t)
-	_, err := openProjectName(&fakeClient{err: errBoom}, "boutique")
+	_, _, err := openProjectName(&fakeClient{err: errBoom}, "boutique")
 	if err == nil || !strings.Contains(err.Error(), "resolve --project") {
 		t.Fatalf("want the fetch failure named, got %v", err)
 	}
@@ -512,7 +524,7 @@ func TestTailForms_OpenProjectPropagatesADismissal(t *testing.T) {
 	runHuhForm = func(...*huh.Group) error { return errBoom }
 	t.Cleanup(func() { runHuhForm = prev })
 
-	if _, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, "botique"); err == nil {
+	if _, _, err := openProjectName(&fakeClient{configs: tailFormsConfigs()}, "botique"); err == nil {
 		t.Fatal("a dismissed picker must not read as an answer")
 	}
 }

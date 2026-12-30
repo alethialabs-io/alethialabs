@@ -37,6 +37,13 @@ type environmentNameCase struct {
 	WantProblem    string `json:"wantProblem"`
 }
 
+type projectNameCase struct {
+	ID             string `json:"id"`
+	In             string `json:"in"`
+	WantNormalized string `json:"wantNormalized"`
+	WantProblem    string `json:"wantProblem"`
+}
+
 type nameCases struct {
 	// Doc is the generator's own "DO NOT EDIT" banner. Decoded rather than ignored, because
 	// DisallowUnknownFields below is what makes an undecoded section fail loudly.
@@ -46,6 +53,8 @@ type nameCases struct {
 		Slug            []slugCase            `json:"slug"`
 		Namespace       []namespaceCase       `json:"namespace"`
 		EnvironmentName []environmentNameCase `json:"environmentName"`
+		ProjectSlug     []slugCase            `json:"projectSlug"`
+		ProjectName     []projectNameCase     `json:"projectName"`
 	} `json:"cases"`
 }
 
@@ -87,6 +96,8 @@ func TestTableIsNotVacuous(t *testing.T) {
 		"slug":            len(doc.Cases.Slug),
 		"namespace":       len(doc.Cases.Namespace),
 		"environmentName": len(doc.Cases.EnvironmentName),
+		"projectSlug":     len(doc.Cases.ProjectSlug),
+		"projectName":     len(doc.Cases.ProjectName),
 	}
 	names := make([]string, 0, len(sizes))
 	for name := range sizes {
@@ -137,6 +148,32 @@ func TestEnvironmentNameMatchesTheTable(t *testing.T) {
 			}
 			if got := EnvironmentNameProblem(c.In); got != c.WantProblem {
 				t.Errorf("EnvironmentNameProblem(%q) = %q, TypeScript says %q", c.In, got, c.WantProblem)
+			}
+		})
+	}
+}
+
+// TestProjectSlugMatchesTheTable drives ProjectSlugOrEmpty, the NEW project address, over every
+// generated case.
+func TestProjectSlugMatchesTheTable(t *testing.T) {
+	for _, c := range loadCases(t).Cases.ProjectSlug {
+		t.Run(c.ID, func(t *testing.T) {
+			if got := ProjectSlugOrEmpty(c.In, c.Max); got != c.Want {
+				t.Errorf("ProjectSlugOrEmpty(%q, %d) = %q, TypeScript says %q", c.In, c.Max, got, c.Want)
+			}
+		})
+	}
+}
+
+// TestProjectNameMatchesTheTable drives both halves of the project name rule.
+func TestProjectNameMatchesTheTable(t *testing.T) {
+	for _, c := range loadCases(t).Cases.ProjectName {
+		t.Run(c.ID, func(t *testing.T) {
+			if got := NormalizeProjectName(c.In); got != c.WantNormalized {
+				t.Errorf("NormalizeProjectName(%q) = %q, TypeScript says %q", c.In, got, c.WantNormalized)
+			}
+			if got := ProjectNameProblem(c.In); got != c.WantProblem {
+				t.Errorf("ProjectNameProblem(%q) = %q, TypeScript says %q", c.In, got, c.WantProblem)
 			}
 		})
 	}

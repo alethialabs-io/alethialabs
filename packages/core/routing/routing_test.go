@@ -102,7 +102,10 @@ func TestProjectLinkIsNotTheDashboard(t *testing.T) {
 	}
 }
 
-func TestProjectSlug(t *testing.T) {
+// TestProjectLinkSlugFallsBackToTheName pins the fallback for a console that sends no slug: the name
+// is slugified exactly as it always was, so the released CLI's links for existing projects keep their
+// shape.
+func TestProjectLinkSlugFallsBackToTheName(t *testing.T) {
 	cases := map[string]string{
 		"boutique":       "boutique",
 		"Boutique":       "boutique",
@@ -112,14 +115,30 @@ func TestProjectSlug(t *testing.T) {
 		"  spaced  out ": "spaced-out",
 	}
 	for name, want := range cases {
-		if got := ProjectSlug(name); got != want {
-			t.Errorf("ProjectSlug(%q) = %q, want %q", name, got, want)
+		if got := ProjectLinkSlug("", name); got != want {
+			t.Errorf("ProjectLinkSlug(\"\", %q) = %q, want %q", name, got, want)
 		}
 	}
 	// A name that slugs away entirely still yields a link rather than `/acme/` — the fallback is
 	// the slugifier's own, and it 404s honestly instead of resolving to the org page.
-	if got := ProjectSlug("!!!"); got == "" {
-		t.Error("ProjectSlug returned an empty segment, which would link to the org page")
+	if got := ProjectLinkSlug("", "!!!"); got == "" {
+		t.Error("ProjectLinkSlug returned an empty segment, which would link to the org page")
+	}
+}
+
+// TestProjectLinkSlugUsesTheServersSlug pins that a slug the server sent is the link, whatever the
+// name: a suffixed duplicate, a renamed project and a transliterated name all differ from what the
+// name would give.
+func TestProjectLinkSlugUsesTheServersSlug(t *testing.T) {
+	cases := []struct{ slug, name string }{
+		{"api-2", "api"},
+		{"old-name", "New Name"},
+		{"plashtaniya", "Плащания"},
+	}
+	for _, c := range cases {
+		if got := ProjectLinkSlug(c.slug, c.name); got != c.slug {
+			t.Errorf("ProjectLinkSlug(%q, %q) = %q, want the server's slug", c.slug, c.name, got)
+		}
 	}
 }
 

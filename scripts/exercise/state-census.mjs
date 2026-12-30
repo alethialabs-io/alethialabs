@@ -225,9 +225,9 @@ export const ESCAPES = {
 			"the table entry point itself: it forwards its caller's event, so its callers are the write sites",
 	},
 	component_status: {
-		"apps/console/app/server/actions/projects.ts › writeComponents":
+		"apps/console/lib/projects/write-components.ts › writeComponents":
 			"a design's component rows, built from the form data, whose schemas omit `status` (componentAutoFields, lib/validations/project-form.schema.ts): the column default PENDING, the initial state, is what is inserted",
-		"apps/console/app/server/actions/projects.ts › subRows":
+		"apps/console/lib/projects/write-components.ts › subRows":
 			"a design's component rows, built from the form data, whose schemas omit `status` (componentAutoFields, lib/validations/project-form.schema.ts): the column default PENDING, the initial state, is what is inserted",
 		"apps/console/lib/addons/inspection-persistence.ts › recordAddonHealth":
 			"an ArgoCD health read-back: addonComponentStatus yields only ACTIVE, FAILED or CREATING, the targets of applySucceeded, applyFailed and applyStart, which fire from any state (not gated on the environment: a drift read settling after a teardown, digest #9419)",

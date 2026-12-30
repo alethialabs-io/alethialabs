@@ -112,6 +112,30 @@
         "want": "istanbul"
       },
       {
+        "id": "unchanged-cyrillic-drops-out",
+        "in": "Плащания",
+        "max": 63,
+        "want": ""
+      },
+      {
+        "id": "unchanged-mixed-keeps-latin",
+        "in": "Shop Плащания",
+        "max": 63,
+        "want": "shop"
+      },
+      {
+        "id": "unchanged-sharp-s",
+        "in": "Straße",
+        "max": 63,
+        "want": "stra-e"
+      },
+      {
+        "id": "unchanged-latin-no-decomposition",
+        "in": "Ærø Łódź Đakovo",
+        "max": 63,
+        "want": "r-odz-akovo"
+      },
+      {
         "id": "non-latin-script-drops-out",
         "in": "中文",
         "max": 63,
@@ -277,6 +301,304 @@
         "wantProblem": "Namespace is 64 characters; Kubernetes allows at most 63"
       }
     ],
+    "projectSlug": [
+      {
+        "id": "plain",
+        "in": "Acme Cloud",
+        "max": 63,
+        "want": "acme-cloud"
+      },
+      {
+        "id": "accent-folds-jose-api",
+        "in": "José's API",
+        "max": 63,
+        "want": "joses-api"
+      },
+      {
+        "id": "translit-bulgarian",
+        "in": "Плащания",
+        "max": 63,
+        "want": "plashtaniya"
+      },
+      {
+        "id": "translit-bulgarian-mixed",
+        "in": "Щъркел API 2",
+        "max": 63,
+        "want": "shtarkel-api-2"
+      },
+      {
+        "id": "translit-short-i-not-folded",
+        "in": "Май",
+        "max": 63,
+        "want": "may"
+      },
+      {
+        "id": "translit-russian-yo",
+        "in": "Ёлка",
+        "max": 63,
+        "want": "yolka"
+      },
+      {
+        "id": "translit-ukrainian",
+        "in": "Київ",
+        "max": 63,
+        "want": "kiyiv"
+      },
+      {
+        "id": "translit-serbian",
+        "in": "Љубљана Ђурђевак",
+        "max": 63,
+        "want": "ljubljana-djurdjevak"
+      },
+      {
+        "id": "translit-greek",
+        "in": "Ψηφιακή Πύλη",
+        "max": 63,
+        "want": "psifiaki-pyli"
+      },
+      {
+        "id": "translit-greek-final-sigma",
+        "in": "ΟΔΟΣ",
+        "max": 63,
+        "want": "odos"
+      },
+      {
+        "id": "translit-sharp-s",
+        "in": "Straße",
+        "max": 63,
+        "want": "strasse"
+      },
+      {
+        "id": "translit-latin-no-decomposition",
+        "in": "Ærø Łódź Đakovo Þór",
+        "max": 63,
+        "want": "aero-lodz-dakovo-thor"
+      },
+      {
+        "id": "translit-cap-63",
+        "in": "щщщщщщщщщщщщщщщщщщщщщщщщщщщщщщ",
+        "max": 63,
+        "want": "shtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtshtsht"
+      },
+      {
+        "id": "translit-kazakh",
+        "in": "Қазақстан",
+        "max": 63,
+        "want": "qazaqstan"
+      },
+      {
+        "id": "translit-capital-sharp-s",
+        "in": "ẞtraße",
+        "max": 63,
+        "want": "sstrasse"
+      },
+      {
+        "id": "nfd-short-i",
+        "in": "Май",
+        "max": 63,
+        "want": "may"
+      },
+      {
+        "id": "nfd-yo",
+        "in": "Ёлка",
+        "max": 63,
+        "want": "yolka"
+      },
+      {
+        "id": "nfd-ukrainian",
+        "in": "Київ",
+        "max": 63,
+        "want": "kiyiv"
+      },
+      {
+        "id": "nfkd-ligature",
+        "in": "ﬁle",
+        "max": 63,
+        "want": "file"
+      },
+      {
+        "id": "nfkd-vulgar-fraction",
+        "in": "½",
+        "max": 63,
+        "want": "1-2"
+      },
+      {
+        "id": "zero-width-space",
+        "in": "a​b",
+        "max": 63,
+        "want": "a-b"
+      },
+      {
+        "id": "bidi-override",
+        "in": "‮evil‬",
+        "max": 63,
+        "want": "evil"
+      },
+      {
+        "id": "cjk-has-no-address",
+        "in": "支付",
+        "max": 63,
+        "want": ""
+      },
+      {
+        "id": "georgian-has-no-address",
+        "in": "ქართული",
+        "max": 63,
+        "want": ""
+      }
+    ],
+    "projectName": [
+      {
+        "id": "plain",
+        "in": "Acme Cloud",
+        "wantNormalized": "Acme Cloud",
+        "wantProblem": ""
+      },
+      {
+        "id": "cyrillic",
+        "in": "Плащания",
+        "wantNormalized": "Плащания",
+        "wantProblem": ""
+      },
+      {
+        "id": "greek",
+        "in": "Πύλη",
+        "wantNormalized": "Πύλη",
+        "wantProblem": ""
+      },
+      {
+        "id": "digit-only",
+        "in": "1",
+        "wantNormalized": "1",
+        "wantProblem": ""
+      },
+      {
+        "id": "trimmed",
+        "in": "  api  ",
+        "wantNormalized": "api",
+        "wantProblem": ""
+      },
+      {
+        "id": "nfd-is-stored-nfc",
+        "in": "Май",
+        "wantNormalized": "Май",
+        "wantProblem": ""
+      },
+      {
+        "id": "bom-is-trimmed",
+        "in": "﻿api",
+        "wantNormalized": "api",
+        "wantProblem": ""
+      },
+      {
+        "id": "empty",
+        "in": "",
+        "wantNormalized": "",
+        "wantProblem": "empty"
+      },
+      {
+        "id": "spaces-only",
+        "in": "   ",
+        "wantNormalized": "",
+        "wantProblem": "empty"
+      },
+      {
+        "id": "hangul-filler",
+        "in": "ㅤ",
+        "wantNormalized": "ㅤ",
+        "wantProblem": "invisible"
+      },
+      {
+        "id": "nul",
+        "in": "\u0000a",
+        "wantNormalized": "\u0000a",
+        "wantProblem": "invisible"
+      },
+      {
+        "id": "bidi-override",
+        "in": "a‮b",
+        "wantNormalized": "a‮b",
+        "wantProblem": "invisible"
+      },
+      {
+        "id": "zero-width-space",
+        "in": "ab​",
+        "wantNormalized": "ab​",
+        "wantProblem": "invisible"
+      },
+      {
+        "id": "line-separator",
+        "in": "a b",
+        "wantNormalized": "a b",
+        "wantProblem": "invisible"
+      },
+      {
+        "id": "cjk-only",
+        "in": "支付",
+        "wantNormalized": "支付",
+        "wantProblem": "no-address"
+      },
+      {
+        "id": "arabic-only",
+        "in": "مرحبا",
+        "wantNormalized": "مرحبا",
+        "wantProblem": "no-address"
+      },
+      {
+        "id": "hebrew-only",
+        "in": "שלום",
+        "wantNormalized": "שלום",
+        "wantProblem": "no-address"
+      },
+      {
+        "id": "georgian-only",
+        "in": "ქართული",
+        "wantNormalized": "ქართული",
+        "wantProblem": "no-address"
+      },
+      {
+        "id": "cjk-with-latin",
+        "in": "支付 v2",
+        "wantNormalized": "支付 v2",
+        "wantProblem": ""
+      },
+      {
+        "id": "symbols-only",
+        "in": "@#$%",
+        "wantNormalized": "@#$%",
+        "wantProblem": "no-address"
+      },
+      {
+        "id": "emoji-only",
+        "in": "🚀",
+        "wantNormalized": "🚀",
+        "wantProblem": "no-address"
+      },
+      {
+        "id": "grapheme-joiner",
+        "in": "a͏b",
+        "wantNormalized": "a͏b",
+        "wantProblem": "invisible"
+      },
+      {
+        "id": "variation-selector",
+        "in": "ab️",
+        "wantNormalized": "ab️",
+        "wantProblem": "invisible"
+      },
+      {
+        "id": "combining-marks-only",
+        "in": "́́",
+        "wantNormalized": "́́",
+        "wantProblem": "no-address"
+      },
+      {
+        "id": "tag-character",
+        "in": "a󠁁",
+        "wantNormalized": "a󠁁",
+        "wantProblem": "invisible"
+      }
+    ],
     "environmentName": [
       {
         "id": "already-canonical",
@@ -354,6 +676,18 @@
         "id": "long-but-readable-truncates",
         "in": "staging environment for the european region",
         "wantNormalized": "staging-environment-for-the-european-reg",
+        "wantProblem": ""
+      },
+      {
+        "id": "cyrillic-only-is-refused",
+        "in": "Тест",
+        "wantNormalized": "",
+        "wantProblem": "Environment name must contain at least one letter or number"
+      },
+      {
+        "id": "sharp-s-unchanged",
+        "in": "Straße",
+        "wantNormalized": "stra-e",
         "wantProblem": ""
       }
     ]

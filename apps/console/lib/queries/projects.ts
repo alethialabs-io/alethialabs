@@ -42,8 +42,9 @@ import {
 	keysetSortKey,
 } from "@/lib/queries/keyset";
 import { repoLabel } from "@/lib/repos/repo-label";
+import { projectColumns } from "@/lib/queries/project-columns";
 import { pickFreeSlug, RESERVED_PROJECT_CHILD_SLUGS } from "@/lib/routing";
-import { slugify } from "@/lib/utils/slugify";
+import { legacyDerivedNames, normalizeProjectName, projectSlug } from "@/lib/utils/slugify";
 import {
 	environmentNameProblem,
 	namespaceProblem,
@@ -209,6 +210,12 @@ export interface CreateProjectCoreInput {
 	owner: string;
 	/** The ACTIVE ORG id — rows belong to the org, not the creating user (they diverge under EE). */
 	orgId: string;
+	/**
+	 * The create request's idempotency key and request digests (lib/projects/create.ts), stored on
+	 * the row. A second insert with the same key in the org fails on `projects_org_id_create_key`
+	 * and is thrown as {@link CreateKeyTakenError}.
+	 */
+	createKey?: { keySha256: string; requestSha256: string };
 }
 
 /** The rows the front door always creates, returned so callers can seed components onto the default
@@ -216,7 +223,8 @@ export interface CreateProjectCoreInput {
 export interface CreateProjectCoreResult {
 	project: Project;
 	defaultFabric: { id: string };
-	defaultEnv: { id: string };
+	/** The default environment, with the stage it was created at (a matrix may make it any stage). */
+	defaultEnv: { id: string; stage: string };
 	previewEnv: { id: string };
 }
 
@@ -243,6 +251,14 @@ export interface CreateProjectCoreResult {
  * losing a race. Without it the caller sees drizzle's wrapper, whose message is
  * `Failed query: insert into …`, and the console answers a 500 for a thing the user can fix.
  */
+/** A create whose idempotency key another project in the org already carries (a concurrent twin). */
+export class CreateKeyTakenError extends Error {
+	constructor() {
+		super("Another create with this idempotency key committed first.");
+		this.name = "CreateKeyTakenError";
+	}
+}
+
 export class ProjectNameTakenError extends Error {
 	constructor(readonly project_name: string) {
 		super(
@@ -380,6 +396,25 @@ export async function assertProjectCloudOffered(tx: Db | Tx, projectId: string):
 }
 
 /**
+ * The addresses a new project in an organization may not take, given its `existing` projects: their
+ * slugs, their resource names, the names an older project's objects are derived from
+ * (`legacyDerivedNames`, for a project with no resource name), and the reserved project-child route
+ * segments. A new project's slug is its resource name, so taking none of these keeps its AppProject,
+ * kubeconfig context and cloud object names apart from every other project's.
+ */
+export function takenAddresses(
+	existing: readonly { slug: string | null; project_name: string; resource_name: string | null }[],
+): string[] {
+	const taken: string[] = [...RESERVED_PROJECT_CHILD_SLUGS];
+	for (const r of existing) {
+		if (r.slug) taken.push(r.slug);
+		if (r.resource_name) taken.push(r.resource_name);
+		else taken.push(...legacyDerivedNames(r.project_name));
+	}
+	return taken;
+}
+
+/**
  * The refusal {@link assertProjectCloudOffered} would throw, returned instead: null when the project
  * may be planned and deployed. For the service-role paths that queue a DEPLOY with nobody waiting on
  * the answer, which skip or block the work rather than throw. Any other error is rethrown.
@@ -405,6 +440,9 @@ export async function insertProjectWithDefaultFabric(
 	// This is the one insert path for a project, so it covers the console create, the duplicate
 	// (which creates through the same action) and the CLI route.
 	if (input.cloud_identity_id) await assertIdentityCloudOffered(tx, input.cloud_identity_id);
+	// The name as it is compared and stored: NFC and trimmed, so two encodings of one name are one
+	// name with one address (`normalizeProjectName`).
+	const projectName = normalizeProjectName(input.project_name);
 
 	// One org-scoped read serves both uniqueness questions, and they are answered DIFFERENTLY on
 	// purpose (#3145). The slug is DERIVED, so a collision is de-duplicated silently — that is what
@@ -413,25 +451,23 @@ export async function insertProjectWithDefaultFabric(
 	// rewritten: silently creating "api" when "api" exists gives them two projects they cannot tell
 	// apart from the terminal.
 	const existing = await tx
-		.select({ slug: projects.slug, project_name: projects.project_name })
+		.select({ slug: projects.slug, project_name: projects.project_name, resource_name: projects.resource_name })
 		.from(projects)
 		.where(eq(projects.org_id, input.orgId));
 
 	// Case-insensitive, matching `projects_org_id_project_name_key` (UNIQUE on
 	// (org_id, lower(project_name))). Checking with a different predicate than the index enforces
 	// is how a friendly message gets skipped and a raw 23505 reaches the user instead.
-	const wanted = input.project_name.toLowerCase();
+	const wanted = projectName.toLowerCase();
 	if (existing.some((r) => r.project_name.toLowerCase() === wanted)) {
-		throw new ProjectNameTakenError(input.project_name);
+		throw new ProjectNameTakenError(projectName);
 	}
 
 	// Unique-per-org URL slug, skipping reserved project-child segments (e.g. "settings") so a
-	// project slug can never shadow a project-scoped route.
-	const takenSlugs = [
-		...existing.map((r) => r.slug).filter((s): s is string => Boolean(s)),
-		...RESERVED_PROJECT_CHILD_SLUGS,
-	];
-	const slug = pickFreeSlug(slugify(input.project_name, "project"), takenSlugs);
+	// project slug can never shadow a project-scoped route. The slug is also the new project's
+	// resource name, which its cluster and cloud objects are named from, so it skips every name
+	// another project's objects already have (`takenAddresses`).
+	const slug = pickFreeSlug(projectSlug(projectName), takenAddresses(existing));
 
 	// Both checks above are read-then-write inside the caller's transaction, which at READ
 	// COMMITTED is optimistic: two concurrent creates of "api" both read the same rows and both
@@ -461,7 +497,7 @@ export async function insertProjectWithDefaultFabric(
 		tx
 			.insert(projects)
 			.values({
-				project_name: input.project_name,
+				project_name: projectName,
 				region: input.region,
 				iac_version: input.iac_version,
 				cloud_identity_id: input.cloud_identity_id ?? null,
@@ -469,19 +505,25 @@ export async function insertProjectWithDefaultFabric(
 					input.webhook_ca_consumers,
 				),
 				slug: withSlug,
+				// Cloud and cluster objects are named from the slug, frozen here (see the column).
+				resource_name: withSlug,
+				create_key_sha256: input.createKey?.keySha256 ?? null,
+				create_request_sha256: input.createKey?.requestSha256 ?? null,
 				user_id: input.owner,
 				org_id: input.orgId,
 			})
 			.onConflictDoNothing({ target: [projects.org_id, projects.slug] })
-			.returning();
+			// Never the key digests: the created row goes back to the caller (projectColumns).
+			.returning(projectColumns);
 
 	let inserted: Awaited<ReturnType<typeof insertProject>>;
 	try {
 		inserted = await insertProject(slug);
 	} catch (err) {
 		if (violates(err, "projects_org_id_project_name_key")) {
-			throw new ProjectNameTakenError(input.project_name);
+			throw new ProjectNameTakenError(projectName);
 		}
+		if (violates(err, "projects_org_id_create_key")) throw new CreateKeyTakenError();
 		throw err;
 	}
 
@@ -492,20 +534,16 @@ export async function insertProjectWithDefaultFabric(
 	// exactly what the catch-based version could not say.
 	if (inserted.length === 0) {
 		const now = await tx
-			.select({ slug: projects.slug })
+			.select({ slug: projects.slug, project_name: projects.project_name, resource_name: projects.resource_name })
 			.from(projects)
 			.where(eq(projects.org_id, input.orgId));
 		try {
-			inserted = await insertProject(
-				pickFreeSlug(slugify(input.project_name, "project"), [
-					...now.map((r) => r.slug).filter((s): s is string => Boolean(s)),
-					...RESERVED_PROJECT_CHILD_SLUGS,
-				]),
-			);
+			inserted = await insertProject(pickFreeSlug(projectSlug(projectName), takenAddresses(now)));
 		} catch (err) {
 			if (violates(err, "projects_org_id_project_name_key")) {
-				throw new ProjectNameTakenError(input.project_name);
+				throw new ProjectNameTakenError(projectName);
 			}
+			if (violates(err, "projects_org_id_create_key")) throw new CreateKeyTakenError();
 			throw err;
 		}
 	}
@@ -525,7 +563,7 @@ export async function insertProjectWithDefaultFabric(
 	};
 
 	let defaultFabric: { id: string };
-	let defaultEnv: { id: string };
+	let defaultEnv: { id: string; stage: string };
 	let previewEnv: { id: string };
 
 	if (input.environments && input.environments.length > 0) {
@@ -602,12 +640,13 @@ export async function insertProjectWithDefaultFabric(
 			.returning({
 				id: projectEnvironments.id,
 				name: projectEnvironments.name,
+				stage: projectEnvironments.stage,
 				is_default: projectEnvironments.is_default,
 			});
 
 		const def = envRows.find((e) => e.is_default);
 		if (!def) throw new Error("Failed to create the default environment.");
-		defaultEnv = { id: def.id };
+		defaultEnv = { id: def.id, stage: def.stage };
 		// `previewEnv` is retained for the result contract; fall back to the default if none is named.
 		previewEnv = { id: (envRows.find((e) => e.name === "preview") ?? def).id };
 		defaultFabric = { id: fabricFor(defaults[0]) };
@@ -657,7 +696,7 @@ export async function insertProjectWithDefaultFabric(
 		if (!dEnv || !pEnv)
 			throw new Error("Failed to create project environments");
 		defaultFabric = fabric;
-		defaultEnv = dEnv;
+		defaultEnv = { id: dEnv.id, stage: input.environment_stage };
 		previewEnv = pEnv;
 	}
 
@@ -910,7 +949,7 @@ export async function queryProjectsPage(
 	const [fetched, first] = await Promise.all([
 		tx
 			.select({
-				project: projects,
+				project: projectColumns,
 				cloud_provider: cloudIdentities.provider,
 				env_id: projectEnvironments.id,
 				env_name: projectEnvironments.name,

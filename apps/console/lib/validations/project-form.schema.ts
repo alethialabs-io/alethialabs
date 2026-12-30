@@ -7,7 +7,7 @@ import { webhookCaConsumersSchema } from "@/lib/addons/webhook-ca-consumers";
 import { toRecord } from "@/lib/coerce";
 import { HELM_REGISTRY_HOST_RULES } from "@/lib/connectors/helm-registry-hosts";
 import { getConnectorProviderBySlug } from "@/lib/connectors/registry.generated";
-import { canSlugify } from "@/lib/utils/slugify";
+import { refineProjectName } from "@/lib/validations/project-name-rule";
 import { environmentNameSchema, namespaceSchema } from "@/lib/validations/names";
 import { appsPathSchema } from "@/lib/validations/apps-path";
 import {
@@ -438,8 +438,10 @@ const projectSchema = projectsInsert
 		estimated_monthly_cost: true,
 	})
 	.extend({
-		// Free-text display name (Vercel-style): the URL slug is derived from it via
-		// `slugify` in createProject. We only require it slugifies to something non-empty.
+		// Free-text display name (Vercel-style): the URL slug is derived from it via `projectSlug` in
+		// createProject. The name is normalized to NFC, and must give the project an address: a Latin,
+		// Cyrillic or Greek letter, or a digit (`refineProjectName`). A name in another script alone
+		// (`支付`) is refused rather than given a shared fallback address.
 		//
 		// The cap is PROJECT_NAME_MAX_LENGTH rather than a literal, because this schema and
 		// `updateProjectName` disagreed: create refused anything over 50, rename refused only
@@ -450,9 +452,11 @@ const projectSchema = projectsInsert
 		// slug is capped independently at 63 by `slugify`.
 		project_name: z
 			.string()
+			.normalize("NFC")
+			.trim()
 			.min(1, "Project name is required")
 			.max(PROJECT_NAME_MAX_LENGTH)
-			.refine((v) => canSlugify(v), "Enter at least one letter or number"),
+			.superRefine(refineProjectName()),
 		region: z.string().min(1, "Region is required"),
 		cloud_identity_id: z.string().min(1, "Cloud account is required"),
 		container_platform: z.string().optional(),

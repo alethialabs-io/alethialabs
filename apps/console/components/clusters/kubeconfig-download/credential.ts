@@ -50,7 +50,13 @@ export function readOpenedCredential(plaintext: Uint8Array): OpenedKubeconfig | 
 }
 
 /** `alethia-<project>-<env>.kubeconfig` — the file name, and the same `alethia-<project>-<env>` the CLI
- *  names its context (#5250 §4), each part through THE console slugifier. */
-export function kubeconfigFileName(projectName: string, environment: string): string {
-	return `alethia-${slugify(projectName, "cluster")}-${slugify(environment, "cluster")}.kubeconfig`;
+ *  names its context (#5250 §4). <project> is the project's resource name (its slug, frozen at
+ *  create) when it has one, else the name through THE console slugifier, as before. */
+export function kubeconfigFileName(
+	projectName: string,
+	environment: string,
+	resourceName: string | null = null,
+): string {
+	const project = resourceName || slugify(projectName, "cluster");
+	return `alethia-${project}-${slugify(environment, "cluster")}.kubeconfig`;
 }

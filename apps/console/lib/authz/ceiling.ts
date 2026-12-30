@@ -15,7 +15,9 @@ import {
 	type PermissionKey,
 	PERMISSIONS,
 } from "@/lib/authz/registry";
+import { PostgresRbacPDP } from "@/lib/authz/postgres-rbac-pdp";
 import { rolePermissionKeys } from "@/lib/authz/role-permissions";
+import { ceilingDecision } from "@/lib/authz/scope-ceiling";
 import type { Actor } from "@/lib/authz/types";
 
 const PERMISSION_BY_KEY: ReadonlyMap<PermissionKey, PermissionDef> = new Map(
@@ -60,4 +62,52 @@ export async function actorCanGrant(
 			? [permissionKey]
 			: [];
 	return actorHoldsAllKeys(actor, keys);
+}
+
+/**
+ * {@link actorHoldsAllKeys} measured WITHOUT the grant rows `excludedGrantIds` — the ceiling for a
+ * write that removes them and so gives back what they excluded (revoking a deny grant, deleting or
+ * shrinking a role deny grants use). Asking the live PDP would count the very deny being removed
+ * against its remover: deny always wins, so a member denied a key could never take that deny back
+ * even when everything else they hold grants it.
+ *
+ * A key the live PDP allows is held. Any other key is held only if the stored grants (Postgres, the
+ * authoritative copy, through {@link PostgresRbacPDP.canWithout}) allow it once the excluded rows are
+ * left out. Nothing else is left out, so another deny of the same key still counts, and the actor's
+ * credential scope ceiling (lib/authz/scope-ceiling.ts) holds the stored answer as it holds the live
+ * one.
+ */
+export async function actorHoldsAllKeysWithout(
+	actor: Actor,
+	keys: readonly string[],
+	excludedGrantIds: readonly string[],
+): Promise<boolean> {
+	if (excludedGrantIds.length === 0) return actorHoldsAllKeys(actor, keys);
+	const pdp = getPdp();
+	const stored = new PostgresRbacPDP();
+	for (const key of keys) {
+		if (!isPermissionKey(key)) continue;
+		const def = PERMISSION_BY_KEY.get(key);
+		if (!def) continue;
+		if ((await pdp.can(actor, def.action, { type: def.resource })).allowed) continue;
+		if (!(await ceilingDecision(actor, def.action, { type: def.resource })).allowed) return false;
+		const without = await stored.canWithout(actor, def.action, { type: def.resource }, excludedGrantIds);
+		if (!without.allowed) return false;
+	}
+	return true;
+}
+
+/**
+ * Whether every key in `keys` is inside `actor`'s credential scope ceiling (lib/authz/scope-ceiling.ts)
+ * — the limit an owner's exemption from the deny and restore ceilings still answers to, so a narrowed
+ * owner credential cannot deny or give back a key outside its scopes.
+ */
+export async function keysWithinScopeCeiling(actor: Actor, keys: readonly string[]): Promise<boolean> {
+	for (const key of keys) {
+		if (!isPermissionKey(key)) continue;
+		const def = PERMISSION_BY_KEY.get(key);
+		if (!def) continue;
+		if (!(await ceilingDecision(actor, def.action, { type: def.resource })).allowed) return false;
+	}
+	return true;
 }

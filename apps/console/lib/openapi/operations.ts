@@ -461,11 +461,21 @@ const JOB_AND_PROJECT_OPERATIONS: readonly OpenApiOperation[] = [
 		body: createProjectBody,
 		responses: [
 			ok(cliProjectResponse, "The created project.", 201),
+			ok(
+				cliProjectResponse,
+				"The project an earlier request with the same `Idempotency-Key` and the same body created. Nothing new was created.",
+			),
 			badRequest,
+			forbidden,
 			{
 				status: 409,
 				description:
-					"`cloud_identity_id` is an account on a cloud this deployment does not offer; `code` is `cloud_not_offered`. Nothing was created.",
+					"The name is taken in this organization (`code` is `name_taken`), or `cloud_identity_id` is an account on a cloud this deployment does not offer (`code` is `cloud_not_offered`). Nothing was created.",
+			},
+			{
+				status: 422,
+				description:
+					"The `Idempotency-Key` was already used for a different request; `code` is `idempotency_key_reused`. Nothing was created.",
 			},
 			serverError,
 		],

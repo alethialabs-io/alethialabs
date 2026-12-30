@@ -23,14 +23,14 @@ import { canvasHandoffHref, type CanvasSeed } from "@/lib/projects/canvas-handof
 import type { ConnectedAccount } from "@/lib/projects/connected-account";
 import { projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
-import { slugify } from "@/lib/utils/slugify";
+import { projectSlug } from "@/lib/utils/slugify";
 import { projectSchema } from "@/lib/validations/project-form.schema";
 import { useWizard } from "@/lib/wizard/use-wizard";
 import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
 import { WizardFooter, WizardFormError, WizardRestoredNotice } from "@repo/ui/wizard";
 
-import { buildCreate, type CreatePlan, type ProposalAttach, refusalFields } from "./build-create";
+import { buildCreate, type CreatePlan, FORM_REFUSAL_KEY, type ProposalAttach, refusalFields } from "./build-create";
 import { CloudField } from "./cloud-field";
 import {
 	type CreateProjectOutput,
@@ -364,6 +364,14 @@ export function CreateProjectScreen({
 				const seed = plan.attach ? await attachProposal(res.project.id, plan.attach, plan.seed) : plan.seed;
 				return { ok: true, data: { project: res.project, seed } };
 			}
+			// A refusal about the person (no permission, a read-only org) belongs to no field: it is
+			// shown above the button, and the name is not re-checked for it.
+			if (res.code) {
+				return {
+					ok: false,
+					error: { kind: "validation", message: res.error, fields: { [FORM_REFUSAL_KEY]: [res.error] } },
+				};
+			}
 			const fields = await refusalFields({
 				message: res.error,
 				name,
@@ -495,7 +503,7 @@ export function CreateProjectScreen({
 	const provider = values.provider;
 	const cloudName = PROVIDERS[provider].shortName;
 	const regionDeduced = deduceRegion({ provider, scanRegion: null, projects: existing, timeZone, account: accountRegions });
-	const slug = availability?.slug ?? slugify(values.name, "project");
+	const slug = availability?.slug ?? projectSlug(values.name);
 	const taken =
 		errors.name === undefined && availability?.available === false
 			? t("nameTaken", { name: values.name.trim() })

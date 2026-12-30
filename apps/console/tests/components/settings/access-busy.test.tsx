@@ -155,10 +155,19 @@ describe("Settings · Access before the workspace store has loaded (#5850)", () 
 		await waitFor(() => expect(busyNodes(container)).toEqual([]));
 	});
 
-	it("still shows the upsell to an org the server says is not entitled", () => {
+	it("shows the upsell to an org the server says is not entitled when it holds no grants", async () => {
+		getAccessGrantsPage.mockResolvedValue({ ...PAGE, rows: [], universeEmpty: true });
 		render(tree(false));
 		expect(screen.getByText(UPSELL)).toBeTruthy();
-		expect(getAccessGrantsPage).not.toHaveBeenCalled();
+		await waitFor(() => expect(getAccessGrantsPage).toHaveBeenCalled());
+		expect(screen.getByText(UPSELL)).toBeTruthy();
+	});
+
+	it("lists the grants an org that is not entitled still holds, in place of the upsell", async () => {
+		getAccessGrantsPage.mockResolvedValue(PAGE);
+		render(tree(false));
+		await waitFor(() => expect(screen.getByText("Filters team a")).toBeTruthy());
+		expect(screen.queryByText(UPSELL)).toBeNull();
 	});
 });
 

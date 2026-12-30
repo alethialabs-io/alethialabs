@@ -5,16 +5,20 @@ import { authorizeCli } from "@/lib/authz/guard";
 import { removeCustomRole, rewriteCustomRole } from "@/lib/authz/custom-role-authoring";
 import { NextResponse } from "next/server";
 import { cliJson } from "@/lib/cli/respond";
-import { cliOkResponse, cliRoleResponse } from "@/lib/validations/cli-contract";
+import { cliAccessRemovalResponse, cliRoleResponse } from "@/lib/validations/cli-contract";
 import { updateRoleBody } from "@/lib/validations/cli-request-bodies";
 import { authoringRefusalResponse } from "../authoring-refusal";
 import { withCliIdempotency } from "@/lib/cli/idempotency";
 
 /** Rewrites a custom role's name, description and whole permission-key set, through the same
- * authoring path as the updateRole action (lib/authz/custom-role-authoring.ts): the customRoles
- * entitlement, the editor privilege ceiling, the ee/ custom roles port (not-found for a built-in
- * role or another org's), the tuple resync of every grant on the role, then the alert and Activity
- * records. Gated on `manage_members` of `member`; refusals are answered by
+ * authoring path as the updateRole action (lib/authz/custom-role-authoring.ts). The write is
+ * classified (lib/authz/access-write.ts): a rewrite that only removes permissions is made by core's
+ * store (lib/authz/custom-role-store.ts) on any plan; any other rewrite needs the customRoles
+ * entitlement and goes through the ee/ custom roles port. Both answer not-found for a built-in role
+ * or another org's, apply the editor privilege ceiling to the keys kept, and — for a role deny grants
+ * use — the ceiling on the keys given back and the target rules on the keys added
+ * (lib/authz/access-guards.ts); then the tuple resync of every grant on the role, and the alert and
+ * Activity records. Gated on `manage_members` of `member`; refusals are answered by
  * {@link authoringRefusalResponse}. */
 async function handlePut(
 	req: Request,
@@ -54,10 +58,11 @@ async function handlePut(
 }
 
 /** Deletes a custom role, through the same authoring path as the deleteRole action
- * (lib/authz/custom-role-authoring.ts): the customRoles entitlement, the ee/ custom roles port,
- * then the alert and Activity records. Built-in roles cannot be deleted — the port deletes only
- * this org's roles that are not built in, so any other id is a no-op. Grants on the role
- * cascade-delete (FK). Gated on `manage_members` of `member`; refusals are answered by
+ * (lib/authz/custom-role-authoring.ts), on any plan: core's store (lib/authz/custom-role-store.ts)
+ * deletes only this org's roles that are not built in, so any other id is a no-op. Grants on the
+ * role cascade-delete (FK) and their tuples are removed. When deny grants use the role the caller
+ * must hold every key it holds (403, `restore_exceeds_privilege`). Then the alert and Activity
+ * records. Answers `{ ok, state }`: `propagating` while removing a grant's tuples is being retried. Gated on `manage_members` of `member`; refusals are answered by
  * {@link authoringRefusalResponse}. */
 async function handleDelete(
 	req: Request,
@@ -69,8 +74,8 @@ async function handleDelete(
 	const { id } = await params;
 
 	try {
-		await removeCustomRole(actor, id);
-		return cliJson(cliOkResponse, { ok: true });
+		const { state } = await removeCustomRole(actor, id);
+		return cliJson(cliAccessRemovalResponse, { ok: true, state });
 	} catch (err: unknown) {
 		const refused = authoringRefusalResponse(err);
 		if (refused) return refused;

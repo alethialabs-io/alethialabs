@@ -754,6 +754,24 @@ export interface AuditChanges {
 }
 
 /**
+ * `audit_log.changes` for a project's CREATED row (lib/projects/created-audit.ts), whatever surface
+ * made the project. The two hashes are SHA-256 hex and present only when the caller sent a key.
+ */
+export interface ProjectCreatedAuditChanges extends AuditChanges {
+	project_name: string;
+	/** The stage of the project's first environment. */
+	environment: string;
+	environment_id: string;
+	/** The kind of credential the creator acted with (`CredentialKind`). */
+	credential: string;
+	/** Which credential of that kind: a service token id, an OAuth client id, an assistant thread. */
+	credential_ref?: string;
+	surface: "console" | "assistant" | "mcp" | "cli";
+	idempotency_key?: string;
+	request_sha256?: string;
+}
+
+/**
  * `audit_log.changes` for a re-run (Jobs S11, lib/jobs/related.ts). Written when a person re-plans a
  * project's job from the Jobs page, on the NEW job's row (`component_type` "job", `component_id` the
  * new job), so the old job can say "re-planned as" and the new one "re-run of".
