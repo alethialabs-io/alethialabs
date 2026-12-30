@@ -26,6 +26,7 @@ import { orpc } from "@/lib/rpc/client";
 import { projectSlug } from "@/lib/utils/slugify";
 import { projectSchema } from "@/lib/validations/project-form.schema";
 import { useWizard } from "@/lib/wizard/use-wizard";
+import { Button } from "@repo/ui/button";
 import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
 import { Notice } from "@repo/ui/notice";
@@ -57,6 +58,7 @@ import {
 	defaultAccount,
 	pickAccount,
 } from "./deduce";
+import { freeNameFor, type NameProblem, nameProblem, spellsInLatin } from "./name-line";
 import { RegionSelect } from "./region-select";
 import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
 import { randomUuid } from "@/lib/random-id";
@@ -122,6 +124,22 @@ function projectsChangedKeys() {
 
 /** What the region hint says about where a region came from. */
 type CreateT = ReturnType<typeof useTranslations<"projects.create">>;
+
+/** A name rule's sentence, in the interface language (CP-31, CP-33). */
+function nameProblemText(t: CreateT, problem: NameProblem): string {
+	switch (problem.key) {
+		case "empty":
+			return t("name.empty");
+		case "tooLong":
+			return t("name.tooLong", { count: problem.count });
+		case "invisible":
+			return t("name.invisible");
+		case "noLetter":
+			return t("name.noLetter", { name: problem.name });
+		case "noAddress":
+			return t("name.noAddress");
+	}
+}
 
 /** Why a region was preselected, as the line beside the select says it. */
 function regionReasonText(t: CreateT, reason: RegionReason, cloud: string): string {
@@ -568,7 +586,11 @@ export function CreateProjectScreen({
 		errors.name === undefined && availability?.available === false
 			? t("nameTaken", { name: values.name.trim() })
 			: null;
-	const nameError = errors.name?.message ?? taken;
+	// A rule the name breaks, in this form's words; a refusal the server put on the field keeps its own.
+	const broken = errors.name ? nameProblem(values.name) : null;
+	const ruleError = broken ? nameProblemText(t, broken) : (errors.name?.message ?? null);
+	const nameError = ruleError ?? taken;
+	const freeName = taken === null ? null : freeNameFor(values.name, existingNames);
 	// The taken name is said once, under the field; the button's reason points there rather than
 	// repeating the sentence.
 	const blocker =
@@ -771,22 +793,39 @@ export function CreateProjectScreen({
 						{...form.register("name")}
 					/>
 					{nameError ? (
-						<p
-							id="project_name_error"
-							role={errors.name ? "alert" : "status"}
-							className="mt-2 text-ui-sm text-destructive"
-						>
-							{nameError}
+						<div className="mt-2 flex flex-wrap items-center gap-2">
+							<p
+								id="project_name_error"
+								role={errors.name ? "alert" : "status"}
+								className="text-ui-sm text-destructive"
+							>
+								{nameError}
+							</p>
+							{freeName !== null && ruleError === null ? (
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									onClick={() => form.setValue("name", freeName, { shouldDirty: true, shouldValidate: true })}
+								>
+									{t("name.useFree", { name: freeName })}
+								</Button>
+							) : null}
+						</div>
+					) : null}
+					{ruleError === null ? (
+						<p className="mt-2 font-mono text-ui-sm text-muted-foreground" aria-busy={checking || undefined}>
+							{orgSlug}/<span className="text-foreground">{slug}</span>
+							{checkFailed ? (
+								<span className="ml-2 font-sans text-muted-foreground">· {t("nameCheckFailed")}</span>
+							) : availability?.available === true && !checking ? (
+								<span className="ml-2 font-sans text-muted-foreground">· {t("name.available")}</span>
+							) : null}
 						</p>
 					) : null}
-					<p className="mt-2 font-mono text-ui-xs text-muted-foreground" aria-busy={checking || undefined}>
-						{orgSlug}/<span className="text-foreground">{slug}</span>
-						{checkFailed ? (
-							<span className="ml-2 font-sans text-muted-foreground">
-								· {t("nameCheckFailed")}
-							</span>
-						) : null}
-					</p>
+					{ruleError === null && spellsInLatin(values.name) ? (
+						<p className="mt-1 text-ui-sm text-muted-foreground">{t("name.latinSpelling")}</p>
+					) : null}
 				</FieldRow>
 
 				<WizardFormError message={wizard.formError} />

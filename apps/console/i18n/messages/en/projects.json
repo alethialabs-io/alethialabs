@@ -120,10 +120,10 @@
 				"viewerNamed": "Only owners and admins can connect one: {names}. You can still create the project; it is planned once an account is connected."
 			}
 		},
-		"nameTaken": "A project named \"{name}\" already exists in this organization.",
+		"nameTaken": "A project named “{name}” already exists in this organization.",
 		"chooseAnotherName": "Choose another project name.",
 		"enterName": "Enter a name",
-		"nameCheckFailed": "could not check whether this name is free",
+		"nameCheckFailed": "Couldn't check whether it is free. Create still checks.",
 		"draftNote": "Creates a draft. Nothing is provisioned until you deploy from Architecture.",
 		"submit": "Create project",
 		"regionReason": {
@@ -205,6 +205,16 @@
 		"timeout": {
 			"body": "Create didn't answer, so it isn't known yet whether {name} was made. Trying again is safe: it can't make a second one.",
 			"retry": "Try again"
+		},
+		"name": {
+			"empty": "Enter a project name.",
+			"tooLong": "Use 100 characters or fewer. This one is {count}.",
+			"invisible": "Remove the invisible or control characters from the name.",
+			"noLetter": "Use at least one letter or number. “{name}” has none.",
+			"noAddress": "Add at least one Latin, Cyrillic or Greek letter or a digit so the project gets an address.",
+			"useFree": "Use {name}",
+			"available": "Available",
+			"latinSpelling": "The address uses the Latin spelling."
 		}
 	},
 	"addons": {
