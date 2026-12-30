@@ -58,6 +58,7 @@ import { RegionSelect } from "./region-select";
 import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
 import { CreateReadOnlyNotice } from "./create-blocked";
 import { TIME_ZONE_COOKIE } from "./time-zone";
+import type { ScanAllowance } from "@/lib/scanner/scan-limits";
 import { SourceField } from "./source-field";
 import { defaultSource, templateChoices } from "./source-options";
 import {
@@ -244,6 +245,8 @@ export interface CreateProjectScreenProps {
 	serverTimeZone?: string;
 	/** Set while the organization is read-only: the notice above the form, and nothing can be submitted. */
 	readOnlyOrg?: string | null;
+	/** The Hobby scans left today, read before the form paints; `null` when they are not counted. */
+	scanAllowance?: ScanAllowance | null;
 }
 
 /**
@@ -274,6 +277,7 @@ export function CreateProjectScreen({
 	initialSource,
 	serverTimeZone = "",
 	readOnlyOrg = null,
+	scanAllowance = null,
 }: CreateProjectScreenProps) {
 	const t = useTranslations("projects.create");
 	const tBlocked = useTranslations("projects.create.blocked");
@@ -637,6 +641,8 @@ export function CreateProjectScreen({
 								onCreateWithoutScan={onCreateWithoutScan}
 								providerAvailability={providerAvailability}
 								pending={pending}
+								scanAllowance={scanAllowance}
+								onUseTemplate={() => form.setValue("source", "standard", { shouldDirty: true, shouldValidate: true })}
 							/>
 						</FieldRow>
 					) : null}

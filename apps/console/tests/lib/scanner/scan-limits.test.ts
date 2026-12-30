@@ -38,8 +38,14 @@ vi.mock("@/lib/git/runtime-token", () => ({ githubReadTokenForOrg }));
 
 const { raisePlatformAbuseAlert } = await import("@/lib/abuse/platform-alert");
 const { UsageLimitError } = await import("@/lib/billing/usage-guard");
-const { assertRepositorySizeAllowed, assertScanQuotaAllowed, repositorySizeMb, RepositoryTooLargeError, utcDayStart } =
-	await import("@/lib/scanner/scan-limits");
+const {
+	assertRepositorySizeAllowed,
+	assertScanQuotaAllowed,
+	readScanAllowance,
+	repositorySizeMb,
+	RepositoryTooLargeError,
+	utcDayStart,
+} = await import("@/lib/scanner/scan-limits");
 
 beforeEach(() => {
 	state.plan = "community";
@@ -82,6 +88,25 @@ describe("assertScanQuotaAllowed", () => {
 
 	it("counts from 00:00 UTC", () => {
 		expect(utcDayStart(new Date("2026-11-29T23:59:00+05:00")).toISOString()).toBe("2026-11-29T00:00:00.000Z");
+	});
+});
+
+describe("readScanAllowance", () => {
+	it("says how many scans a Hobby org has left today, never fewer than none", async () => {
+		vi.stubEnv("ALETHIA_SCANS_PER_ORG_DAILY", "3");
+		state.used = 1;
+		await expect(readScanAllowance("org-1")).resolves.toEqual({ left: 2, cap: 3 });
+		state.used = 5;
+		await expect(readScanAllowance("org-1")).resolves.toEqual({ left: 0, cap: 3 });
+	});
+
+	it("says nothing for a paid org, or when the count cannot be read", async () => {
+		state.plan = "pro";
+		await expect(readScanAllowance("org-1")).resolves.toBeNull();
+		state.plan = "community";
+		state.throws = true;
+		await expect(readScanAllowance("org-1")).resolves.toBeNull();
+		expect(raisePlatformAbuseAlert).not.toHaveBeenCalled();
 	});
 });
 
