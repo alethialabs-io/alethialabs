@@ -475,7 +475,7 @@
 			},
 			"flows/projects.spec.ts": {
 				"Projects — the create front door (/~/new) › opens on the tiles, with none of the retired hero or manual form": "passed",
-				"Projects — the create front door (/~/new) › Import Git Repository offers GitHub, GitLab and Bitbucket linking": "passed",
+				"Projects — the create front door (/~/new) › the Repository tile lists through the GitHub app, or takes a URL": "passed",
 				"Projects — the create front door (/~/new) › the tiles and template choices are named by their titles": "passed",
 				"Projects — the create front door (/~/new) › the front door has no serious a11y violations": "passed",
 				"Projects — start from scratch → Configure › the Blank starting point asks for no cloud": "passed",

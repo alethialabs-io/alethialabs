@@ -84,36 +84,25 @@ test.describe("Projects — the create front door (/~/new)", () => {
 		await expect(owner.page.getByRole("button", { name: /create empty project/i })).toHaveCount(0);
 	});
 
-	test("Import Git Repository offers GitHub, GitLab and Bitbucket linking", async ({ owner }) => {
+	test("the Repository tile lists through the GitHub app, or takes a URL", async ({ owner }) => {
 		await owner.page.goto(`/${owner.orgSlug}/~/new`);
 		await owner.page
 			.locator("label")
 			.filter({ has: owner.page.getByRole("radio", { name: "Repository", exact: true }) })
 			.click({ timeout: 45_000 });
-		// The QA personas sign up with an emailed code and link no git account, so the panel renders
-		// its unlinked branch. These are PRESENCE assertions and nothing clicks them: GitHub's starts the
-		// org's Alethia GitHub App install and the other two call `authClient.linkSocial`, and each
-		// navigates the browser to GitHub or the provider's OAuth consent screen — off-origin,
-		// unauthenticated, and the end of the run.
+		// The QA personas' orgs have no Alethia GitHub App installation, so the inline list renders its
+		// install state: repositories are listed only through the app (GIT-G3, D7), and a URL can be
+		// entered instead. GitLab and Bitbucket appear as tabs once the person has linked them. These
+		// are PRESENCE assertions and nothing clicks the install: it navigates off-origin to GitHub.
 		//
-		// The explicit timeouts are not decoration: `RepositorySelector` may still be reading the
-		// linked providers when the option is picked, and a slow leg would otherwise read as "the
-		// console stopped offering git import".
-		await expect(owner.page.getByText(/no git accounts linked/i)).toBeVisible({
+		// The explicit timeouts cover the repository read still running when the tile is picked.
+		await expect(owner.page.getByText("Install the GitHub app to list your repositories")).toBeVisible({
 			timeout: 30_000,
 		});
-		// GitHub's repositories come from the org's Alethia GitHub App (GIT-G3, D7), so its button
-		// installs the app rather than linking an account; the persona's org has no installation.
 		await expect(owner.page.getByRole("button", { name: "Install the GitHub app" })).toBeVisible({
 			timeout: 30_000,
 		});
-		// "Connect", not "Link" (#6816): the selector and the connectors board start the same OAuth
-		// link and share one verb (the selector's is `connectors.repositorySelector.connectProvider`).
-		for (const provider of ["GitLab", "Bitbucket"]) {
-			await expect(
-				owner.page.getByRole("button", { name: `Connect ${provider}` }),
-			).toBeVisible({ timeout: 30_000 });
-		}
+		await expect(owner.page.getByRole("button", { name: "Enter a URL" })).toBeVisible({ timeout: 30_000 });
 	});
 
 	test("the tiles and template choices are named by their titles", async ({ owner }) => {
