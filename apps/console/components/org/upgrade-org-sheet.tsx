@@ -75,7 +75,7 @@ import { track } from "@/lib/analytics/track";
 import { legalUrl } from "@/lib/legal";
 import { globalHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
-import { useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
+import { reloadLivePlanPrices, useLivePlanPrice } from "@/lib/billing/use-live-plan-price";
 import { sheetCurrency, showsConsumerPrice } from "@/lib/billing/sheet-currency";
 import {
 	billingIntentErrorMessage,
@@ -208,6 +208,9 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 		label: proPrice.label,
 		consumerLabel: showsConsumerPrice(buyer, displayCurrency) ? proPrice.consumerLabel : null,
 	};
+	// The quote of the price this sheet shows, read when the purchase starts (not a dependency of it:
+	// a reloaded price must be reviewed, not bought by the same effect).
+	const shownPriceQuote = useEffectEvent(() => proPrice.priceQuote);
 	const gate = salesGateView(sales);
 	const closedCopy = gate === "closed" ? salesClosedCopy(undefined, locale) : null;
 
@@ -276,9 +279,13 @@ export function UpgradeOrgSheet({ open, onOpenChange, orgSlug }: UpgradeOrgSheet
 				...(billingAddress ? { billingAddress } : {}),
 				// A consumer's immediate-start request and acknowledgement, given on the address step.
 				...(immediateStart ? { immediateStart } : {}),
+				// What the buyer was shown: the server charges exactly this, or refuses (`priceChanged`).
+				priceQuote: shownPriceQuote(),
 			});
 			if (!active) return;
 			if ("error" in intent) {
+				// The price changed since the sheet loaded it: show the new one for review, charge nothing.
+				if ("priceChanged" in intent) reloadLivePlanPrices();
 				setError(intent.error);
 				return;
 			}

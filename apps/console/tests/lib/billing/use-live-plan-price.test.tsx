@@ -59,12 +59,14 @@ const planPrices: LivePlanPriceMap = {
 		currency: "usd",
 		interval: "month",
 		label: "ignored — the hook re-derives the label",
+		priceQuote: null,
 	},
 	pro: {
 		amounts: { usd: money(2500, "usd"), eur: money(2200, "eur") },
 		currency: "usd",
 		interval: "month",
 		label: "ignored — the hook re-derives the label",
+		priceQuote: null,
 	},
 	enterprise: {
 		// No key at all, which is how `LivePriceAmounts` says "custom / Let's talk" — the old
@@ -73,6 +75,7 @@ const planPrices: LivePlanPriceMap = {
 		currency: "usd",
 		interval: "month",
 		label: "ignored — the hook re-derives the label",
+		priceQuote: null,
 	},
 };
 
@@ -82,12 +85,14 @@ const aiPrices: LiveAiPriceMap = {
 		currency: "usd",
 		interval: "month",
 		label: "ignored — the hook re-derives the label",
+		priceQuote: null,
 	},
 	ai_plus: {
 		amounts: { usd: money(2500, "usd"), eur: money(2200, "eur") },
 		currency: "usd",
 		interval: "month",
 		label: "ignored — the hook re-derives the label",
+		priceQuote: null,
 	},
 	// 88, not the catalog's 90. `aiPlanMeta("ai_max")` is 100/90, so a fixture that matched it
 	// would satisfy the EUR assertion below whether or not the hook ever read Stripe's EUR amount
@@ -100,6 +105,7 @@ const aiPrices: LiveAiPriceMap = {
 		currency: "usd",
 		interval: "month",
 		label: "ignored — the hook re-derives the label",
+		priceQuote: null,
 	},
 };
 

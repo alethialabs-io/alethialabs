@@ -34,6 +34,7 @@ const h = vi.hoisted(() => {
 		createAiSubscriptionIntent: vi.fn(),
 		getAiUsageSummary: vi.fn(),
 		salesOpen: vi.fn<() => Promise<{ open: boolean; currency?: "usd" | "eur"; currencyLocked?: boolean }>>(),
+		liveAiPrices: vi.fn<() => Promise<unknown>>(),
 		capacity: capacity(),
 	};
 });
@@ -48,7 +49,7 @@ vi.mock(import("@repo/legal/launch"), async (importOriginal) => {
 	return { ...real, paidLaunchState: () => ({ ...real.paidLaunchState(), paid: launch.paid }) };
 });
 vi.mock("@/lib/rpc/client", () => ({
-	rpcClient: { billing: { salesOpen: () => h.salesOpen() } },
+	rpcClient: { billing: { salesOpen: () => h.salesOpen(), liveAiPrices: () => h.liveAiPrices() } },
 }));
 
 vi.mock("@/app/server/actions/billing", () => ({
@@ -151,6 +152,9 @@ beforeEach(() => {
 	h.getAiUsageSummary.mockResolvedValue({ tier: "ai_free", paidTiersEnabled: true });
 	h.salesOpen.mockReset();
 	h.salesOpen.mockResolvedValue({ open: true });
+	// The live AI prices are unread by default: the cards show the catalog and the purchase sends no quote.
+	h.liveAiPrices.mockReset();
+	h.liveAiPrices.mockRejectedValue(new Error("unread"));
 	launch.paid = { status: "closed", lapsedAnnouncement: null };
 });
 
@@ -166,7 +170,7 @@ describe("UpgradeAiSheet — the subscription intent", () => {
 
 		await chooseAndDeclare();
 		await waitFor(() =>
-			expect(h.createAiSubscriptionIntent).toHaveBeenLastCalledWith("ai_plus", { billingAddress: ADDRESS }),
+			expect(h.createAiSubscriptionIntent).toHaveBeenLastCalledWith("ai_plus", { billingAddress: ADDRESS, priceQuote: null }),
 		);
 		expect(await screen.findByText("pay with cs_eur")).toBeTruthy();
 		expect(screen.queryByRole("button", { name: /EUR|USD/ })).toBeNull();
@@ -231,6 +235,41 @@ describe("UpgradeAiSheet — the subscription intent", () => {
 	});
 });
 
+describe("UpgradeAiSheet — what is shown is what is charged", () => {
+	const live = (minor: number, priceQuote: string) => ({
+		ai_free: { amounts: {}, currency: "usd", interval: "month", label: "Free", priceQuote: null },
+		ai_plus: { amounts: { usd: { minor, currency: "usd" } }, currency: "usd", interval: "month", label: "", priceQuote },
+		ai_max: { amounts: {}, currency: "usd", interval: "month", label: "", priceQuote: null },
+	});
+
+	it("shows the live price and sends its quote with the purchase", async () => {
+		h.salesOpen.mockResolvedValue({ open: true, currency: "usd", currencyLocked: false });
+		h.liveAiPrices.mockResolvedValue(live(2500, "price_plus_live"));
+		h.createAiSubscriptionIntent.mockResolvedValueOnce({ clientSecret: "cs_live", currency: "usd", quote: null });
+		render(<UpgradeAiSheet open onOpenChange={() => {}} />);
+		expect(await screen.findByText("$25")).toBeTruthy();
+		await chooseAndDeclare();
+		await waitFor(() =>
+			expect(h.createAiSubscriptionIntent).toHaveBeenLastCalledWith("ai_plus", {
+				billingAddress: ADDRESS,
+				priceQuote: "price_plus_live",
+			}),
+		);
+	});
+
+	it("a changed price is refused with the server's sentence, nothing to pay, and the prices are read again", async () => {
+		h.liveAiPrices.mockResolvedValue(live(2000, "price_plus_old"));
+		const sentence = "The price changed since this page loaded. Nothing was charged. Review the new price, then try again.";
+		h.createAiSubscriptionIntent.mockResolvedValueOnce({ error: sentence, priceChanged: true });
+		render(<UpgradeAiSheet open onOpenChange={() => {}} />);
+		await waitFor(() => expect(h.liveAiPrices).toHaveBeenCalledTimes(1));
+		await chooseAndDeclare();
+		expect(await screen.findByText(sentence)).toBeTruthy();
+		expect(screen.queryByText(/pay with/)).toBeNull();
+		await waitFor(() => expect(h.liveAiPrices).toHaveBeenCalledTimes(2));
+	});
+});
+
 describe("UpgradeAiSheet — a consumer's immediate-start consent", () => {
 	it("asks a consumer on the address step, carries the consent to the intent, and labels the order", async () => {
 		h.capacity = "consumer";
@@ -245,6 +284,7 @@ describe("UpgradeAiSheet — a consumer's immediate-start consent", () => {
 		await waitFor(() =>
 			expect(h.createAiSubscriptionIntent).toHaveBeenCalledWith("ai_plus", {
 				billingAddress: ADDRESS,
+				priceQuote: null,
 				immediateStart: { startNow: true, proportionalChargeAcknowledged: true },
 			}),
 		);

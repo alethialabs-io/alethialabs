@@ -24,6 +24,7 @@ vi.mock("@/lib/billing/config", () => ({
 	aiPriceIdForTier: (tier: string) => (tier === "ai_plus" ? "price_ai_plus" : "price_ai_max"),
 	// priceIdForPlan is imported by pricing.ts (org plans) but unused by these tests.
 	priceIdForPlan: (plan: string) => `price_${plan}`,
+	meterPriceIdForPlan: () => undefined,
 }));
 
 import { getAiPlanPrice, getAllAiPrices } from "@/lib/billing/pricing";
@@ -92,7 +93,16 @@ describe("getAiPlanPrice — live Stripe amount (post-cutover)", () => {
 		// the `/ 100` that used to sit here (undone by a `* 100` in the hook) is gone.
 		expect(plus.amounts.usd).toEqual({ minor: 2500, currency: "usd" });
 		expect(plus.amounts.eur).toEqual({ minor: 2300, currency: "eur" });
+		expect(plus.priceQuote).toBe("price_ai_plus");
 		expect(plus.label).toBe("$25 / mo");
+	});
+
+	it("withholds the quote when a currency's amount is the catalog's rather than the Price's", async () => {
+		retrieve.mockResolvedValue({ unit_amount: 2500, currency: "usd", recurring: { interval: "month" } });
+		const plus = await getAiPlanPrice("ai_plus");
+		expect(plus.amounts.usd).toEqual({ minor: 2500, currency: "usd" });
+		expect(plus.amounts.eur?.currency).toBe("eur");
+		expect(plus.priceQuote).toBeNull();
 	});
 
 	it("falls back to the catalog when the Stripe lookup throws (never throws itself)", async () => {

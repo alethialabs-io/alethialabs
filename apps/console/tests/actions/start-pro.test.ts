@@ -82,6 +82,18 @@ vi.mock("@/app/server/actions/billing", () => ({
 	getProOffer: vi.fn(async () => ({ kind: "none" })),
 	startProTrial: vi.fn(async () => undefined),
 }));
+// The sale on now, as Stripe states it: a quote, and a price that is NOT the catalog's, so a figure
+// read from the catalog instead would show.
+vi.mock("@/lib/billing/pricing", () => ({
+	getPlanPrice: vi.fn(async () => ({
+		amounts: { usd: { minor: 2500, currency: "usd" }, eur: { minor: 2300, currency: "eur" } },
+		currency: "usd",
+		interval: "month",
+		label: "$25 / seat / mo",
+		priceQuote: "price_pro_now+price_meter_now",
+	})),
+}));
+vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: vi.fn(async () => true) }));
 vi.mock("@/app/server/actions/workspace", () => ({ setActiveOrganization: vi.fn(async () => undefined) }));
 vi.mock("@/app/server/actions/legal", () => ({
 	declarePayer: vi.fn(async () => ({ capacity: "organization", billingCountry: "DE" })),
@@ -97,6 +109,10 @@ vi.mock("@/lib/i18n/request-sentences", () => ({
 }));
 
 import { createCheckoutSession, startProTrial } from "@/app/server/actions/billing";
+import { PriceChangedError, SaleVersionMismatchError } from "@/lib/billing/sale-prices";
+import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
+import { alertOperator } from "@/lib/billing/operator-alert";
+import { getPlanPrice } from "@/lib/billing/pricing";
 import { declarePayer } from "@/app/server/actions/legal";
 import { declareStartProPayer, readStartPro, startProFor } from "@/app/server/actions/start-pro";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
@@ -104,6 +120,8 @@ import { displaySaleCurrency } from "@/lib/billing/currency";
 import { directCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
 
 const ORG_A = "00000000-0000-4000-8000-00000000000a";
+/** The quote of the sale the mocked `getPlanPrice` reads, as the modal sends it back. */
+const QUOTE = "price_pro_now+price_meter_now";
 const ORG_B = "00000000-0000-4000-8000-00000000000b";
 
 /** A billing row with a declared payer. */
@@ -139,6 +157,13 @@ describe("readStartPro", () => {
 		expect(displaySaleCurrency).toHaveBeenCalledWith(expect.objectContaining({ billingCountry: "DE" }), "DE");
 	});
 
+	it("shows the sale on now and carries its quote, so the purchase charges what was shown", async () => {
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		vi.mocked(displaySaleCurrency).mockResolvedValueOnce("eur");
+		const [row] = (await readStartPro()).orgs;
+		expect(row).toMatchObject({ currency: "eur", priceCents: 2300, priceQuote: QUOTE });
+	});
+
 	it("shows an EU consumer the price with VAT, and everyone else without", async () => {
 		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
 		h.billing = billingRow("consumer", "IT");
@@ -172,21 +197,21 @@ describe("readStartPro", () => {
 describe("startProFor", () => {
 	it("refuses an organization the person is not a member of", async () => {
 		vi.mocked(setActiveOrganization).mockRejectedValueOnce(new NotOrgMemberError());
-		const result = await startProFor({ orgId: ORG_B, via: "checkout" });
+		const result = await startProFor({ orgId: ORG_B, via: "checkout", priceQuote: QUOTE });
 		expect(result).toMatchObject({ ok: false, error: { kind: "not-found" } });
 		expect(createCheckoutSession).not.toHaveBeenCalled();
 	});
 
 	it("buys nothing when the page is on another organization than the one chosen", async () => {
 		h.actorOrg = ORG_B;
-		const result = await startProFor({ orgId: ORG_A, via: "checkout" });
+		const result = await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE });
 		expect(result).toMatchObject({ ok: false, error: { kind: "conflict" } });
 		expect(createCheckoutSession).not.toHaveBeenCalled();
 		expect(startProTrial).not.toHaveBeenCalled();
 	});
 
 	it("opens checkout", async () => {
-		expect(await startProFor({ orgId: ORG_A, via: "checkout" })).toEqual({
+		expect(await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE })).toEqual({
 			ok: true,
 			data: { kind: "checkout", url: "https://checkout.stripe.test/s" },
 		});
@@ -198,13 +223,13 @@ describe("startProFor", () => {
 		["market_closed", { kind: "refused", reason: "market_closed" }],
 	] as const)("maps the gate's %s", async (reason, expected) => {
 		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new PaidConversionNotAllowedError(reason, "No."));
-		const result = await startProFor({ orgId: ORG_A, via: "checkout" });
+		const result = await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE });
 		expect(result).toMatchObject({ ok: true, data: expected });
 	});
 
 	it("asks for the billing address when the order needs it", async () => {
 		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new PaidOrderRefusedError("Add your address."));
-		expect(await startProFor({ orgId: ORG_A, via: "checkout" })).toMatchObject({
+		expect(await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE })).toMatchObject({
 			ok: true,
 			data: { kind: "needs-address", message: "Add your address." },
 		});
@@ -212,16 +237,75 @@ describe("startProFor", () => {
 
 	it("returns the card-checkout refusal's sentence rather than a failure to retry", async () => {
 		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new DirectCardCheckoutRefusedError("card_checkout_disabled"));
-		const result = await startProFor({ orgId: ORG_A, via: "checkout" });
+		const result = await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE });
 		expect(result).toMatchObject({ ok: false, error: { kind: "conflict" } });
 		expect(result.ok ? null : "message" in result.error ? result.error.message : null).toEqual(expect.any(String));
+	});
+
+	it("sends the shown quote to the purchase, and /start's server-started marker as it is", async () => {
+		await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE });
+		expect(createCheckoutSession).toHaveBeenCalledWith("pro", expect.objectContaining({ priceQuote: QUOTE }));
+		await startProFor({ orgId: ORG_A, via: "trial", priceQuote: QUOTE });
+		expect(startProTrial).toHaveBeenCalledWith({ orgId: ORG_A, priceQuote: QUOTE });
+		await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: SERVER_STARTED_SALE });
+		expect(createCheckoutSession).toHaveBeenLastCalledWith(
+			"pro",
+			expect.objectContaining({ priceQuote: SERVER_STARTED_SALE }),
+		);
+	});
+
+	it("refuses a call with no quote before anything is bought", async () => {
+		// What a browser that left the field out sends; the type requires it, the wire cannot.
+		const noQuote: Parameters<typeof startProFor>[0] = JSON.parse(JSON.stringify({ orgId: ORG_A, via: "checkout" }));
+		const result = await startProFor(noQuote);
+		expect(result.ok).toBe(false);
+		expect(createCheckoutSession).not.toHaveBeenCalled();
+	});
+
+	it("answers a changed price with the price on sale now, buying nothing", async () => {
+		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new PriceChangedError());
+		expect(await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: "price_pro_old" })).toMatchObject({
+			ok: true,
+			data: { kind: "price-changed", message: expect.any(String), price: { priceCents: 2500, priceQuote: QUOTE } },
+		});
+	});
+
+	it("answers a trial refused on its price the same way, and a sale that cannot be made as unavailable", async () => {
+		vi.mocked(startProTrial).mockResolvedValueOnce({ error: "The price changed.", priceChanged: true });
+		expect(await startProFor({ orgId: ORG_A, via: "trial", priceQuote: "price_pro_old" })).toMatchObject({
+			ok: true,
+			data: { kind: "price-changed", message: "The price changed.", price: { priceQuote: QUOTE } },
+		});
+		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new SaleVersionMismatchError("price_seat", "price_meter"));
+		expect(await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: QUOTE })).toMatchObject({
+			ok: true,
+			data: { kind: "unavailable", message: expect.any(String) },
+		});
+	});
+
+	it("answers unavailable, and tells the operator, when the price on sale now has no quote either", async () => {
+		// Stripe states no price the modal can show (a lookup that failed, or a Price lacking a currency
+		// option): offering the same figure again as a "new" one would refuse forever.
+		vi.mocked(getPlanPrice).mockResolvedValueOnce({
+			amounts: { usd: { minor: 2000, currency: "usd" } },
+			currency: "usd",
+			interval: "month",
+			label: "$20 / seat / mo",
+			priceQuote: null,
+		});
+		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new PriceChangedError());
+		expect(await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: null })).toMatchObject({
+			ok: true,
+			data: { kind: "unavailable", message: expect.any(String) },
+		});
+		expect(alertOperator).toHaveBeenCalledWith(expect.objectContaining({ subject: { type: "price", id: "pro" } }));
 	});
 
 	it("returns a purchase refusal's own sentence", async () => {
 		vi.mocked(startProTrial).mockRejectedValueOnce(
 			new PurchaseRefusedError("Your account has already used its free Pro trial."),
 		);
-		expect(await startProFor({ orgId: ORG_A, via: "trial" })).toMatchObject({
+		expect(await startProFor({ orgId: ORG_A, via: "trial", priceQuote: QUOTE })).toMatchObject({
 			ok: false,
 			error: { kind: "conflict", message: "Your account has already used its free Pro trial." },
 		});

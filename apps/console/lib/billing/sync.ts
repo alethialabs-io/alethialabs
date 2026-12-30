@@ -14,7 +14,8 @@ import { aiTierForPriceId, planForPriceId, type PaidAiTier, type PaidPlan } from
 import { alertOperator } from "@/lib/billing/operator-alert";
 import { isBillingActive } from "@/lib/billing/plan";
 import { reportReplacedLivePlan } from "@/lib/billing/org-plan-row";
-import { PRICE_LINE_METADATA_KEY, type PriceRef, priceLineOf } from "@/lib/billing/price-line";
+import { type KeyedPriceRef, priceLineOfPrice } from "@/lib/billing/price-keys";
+import { PRICE_LINE_METADATA_KEY, type PriceLine } from "@/lib/billing/price-line";
 import {
 	applyAiSubscriptionToBilling,
 	claimPlanWelcome,
@@ -26,35 +27,45 @@ import { billingPlan } from "@/lib/db/schema/enums";
 import type { BillingPlan, BillingStatus } from "@/lib/db/schema/enums";
 import { log } from "@/lib/observability/log";
 
+/** The paid org plan each price line sells; the other lines sell none. */
+const PLAN_OF_LINE: Readonly<Partial<Record<PriceLine, PaidPlan>>> = { pro: "pro" };
+
+/** The standalone AI tier each price line sells; the other lines sell none. */
+const AI_TIER_OF_LINE: Readonly<Partial<Record<PriceLine, PaidAiTier>>> = { ai_plus: "ai_plus", ai_max: "ai_max" };
+
 /**
  * The paid org plan a Price sells, or null.
  *
  * ORDER: an EXACT match against a configured price id (`planForPriceId`, the `STRIPE_PRICE_*` env) decides
- * first, and the Price's own `metadata.alethia_line` (lib/billing/price-line.ts) decides only for a Price
- * the env does not name. The env names the Prices on sale today, each for one plan, so for those ids it is
- * the precise answer: the Enterprise price is Enterprise whatever tag it carries. The tag is what places an
- * EARLIER Price, one `stripe:setup` has since replaced, which the env can no longer name. A tag that
- * disagrees with an env match for the other kind (a Price the env names as an AI tier, tagged `pro`) is not
- * a plan.
+ * first, and the Price's own line decides only for a Price the env does not name: its
+ * `metadata.alethia_line` (lib/billing/price-line.ts), or, on a Price with no tag, its lookup key
+ * (lib/billing/price-keys.ts). The env names the Prices on sale today, each for one plan, so for those ids
+ * it is the precise answer: the Enterprise price is Enterprise whatever tag it carries. The tag or key is
+ * what places an EARLIER Price, one `stripe:setup` has since replaced, which the env can no longer name. A
+ * line that disagrees with an env match for the other kind (a Price the env names as an AI tier, tagged
+ * `pro`) is not a plan.
  */
-export function planForPrice(price: PriceRef): PaidPlan | null {
+export function planForPrice(price: KeyedPriceRef): PaidPlan | null {
 	const configured = planForPriceId(price.id);
 	if (configured) return configured;
-	if (priceLineOf(price) !== "pro") return null;
-	return aiTierForPriceId(price.id) ? null : "pro";
+	const line = priceLineOfPrice(price);
+	const plan = line ? PLAN_OF_LINE[line] : undefined;
+	if (!plan) return null;
+	return aiTierForPriceId(price.id) ? null : plan;
 }
 
 /**
  * The standalone AI tier a Price sells, or null. Resolved in the order `planForPrice` states: an exact env
- * match first, then the tag for a Price the env does not name, and a tag naming an AI tier on a Price the
- * env names as a plan is not AI.
+ * match first, then the Price's tag or key for a Price the env does not name, and a line naming an AI
+ * tier on a Price the env names as a plan is not AI.
  */
-export function aiTierForPrice(price: PriceRef): PaidAiTier | null {
+export function aiTierForPrice(price: KeyedPriceRef): PaidAiTier | null {
 	const configured = aiTierForPriceId(price.id);
 	if (configured) return configured;
-	const line = priceLineOf(price);
-	if (line !== "ai_plus" && line !== "ai_max") return null;
-	return planForPriceId(price.id) ? null : line;
+	const line = priceLineOfPrice(price);
+	const tier = line ? AI_TIER_OF_LINE[line] : undefined;
+	if (!tier) return null;
+	return planForPriceId(price.id) ? null : tier;
 }
 
 /**
@@ -69,7 +80,7 @@ export function aiTierForPrice(price: PriceRef): PaidAiTier | null {
  */
 export function planFromSubscription(
 	sub: Stripe.Subscription,
-	price: PriceRef | undefined,
+	price: KeyedPriceRef | undefined,
 ): BillingPlan | null {
 	const named = sub.metadata?.plan;
 	const validated = billingPlan.enumValues.find((p) => p === named) ?? null;

@@ -56,6 +56,7 @@ function org(slug: string, blocked: StartProOrg["blocked"] = null, extra: Partia
 		currency: "eur",
 		priceCents: 1800,
 		consumerPrice: false,
+		priceQuote: "price_pro_now+price_meter_now",
 		payer: null,
 		...extra,
 	};
@@ -114,7 +115,7 @@ describe("StartProDialog — the choice", () => {
 		expect(screen.getByText(/30 days free, no card/)).toBeInTheDocument();
 
 		await user.click(screen.getByRole("button", { name: "Pay now" }));
-		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout" });
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: "price_pro_now+price_meter_now" });
 	});
 
 	it("Not now closes the modal", async () => {
@@ -136,7 +137,7 @@ describe("StartProDialog — what the purchase answered", () => {
 
 		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
 		expect(await screen.findByRole("alert")).toHaveTextContent("Pro isn't on sale in Germany yet.");
-		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout" });
+		expect(startProFor).toHaveBeenCalledWith({ orgId: "id-acme", via: "checkout", priceQuote: "price_pro_now+price_meter_now" });
 	});
 
 	it("asks for the payer facts when they are missing", async () => {
@@ -198,7 +199,7 @@ describe("StartProDialog — a first-time buyer declares the payer", () => {
 			.mockResolvedValueOnce({ ok: true, data: { kind: "needs-address" } });
 		declareStartProPayer.mockResolvedValue({
 			ok: true,
-			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true } },
+			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true, priceQuote: "price_pro_now+price_meter_now" } },
 		});
 		const user = userEvent.setup();
 		renderIt([org("acme")]);
@@ -214,13 +215,39 @@ describe("StartProDialog — a first-time buyer declares the payer", () => {
 		);
 	});
 
+	it("a changed price is shown for review in place of the old one, and the next try sends its quote", async () => {
+		startProFor.mockResolvedValueOnce({
+			ok: true,
+			data: {
+				kind: "price-changed",
+				message: "The price changed.",
+				price: { currency: "usd", priceCents: 2500, consumerPrice: false, priceQuote: "price_pro_v2+price_meter_v2" },
+			},
+		});
+		startProFor.mockReturnValueOnce(new Promise(() => undefined));
+		const user = userEvent.setup();
+		renderIt([org("acme", null, { currency: "usd", priceCents: 2000 })]);
+
+		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
+		expect(await screen.findByText("The price changed.")).toBeInTheDocument();
+		expect(screen.getByText(/\$25\.00.*per seat a month excl\. VAT/)).toBeInTheDocument();
+		expect(screen.queryByText(/\$20\.00/)).toBeNull();
+
+		await user.click(screen.getByRole("button", { name: "Continue to checkout" }));
+		expect(startProFor).toHaveBeenLastCalledWith({
+			orgId: "id-acme",
+			via: "checkout",
+			priceQuote: "price_pro_v2+price_meter_v2",
+		});
+	});
+
 	it("shows the price the declaration decides: a US view, then a French consumer, reads EUR incl. VAT", async () => {
 		startProFor.mockResolvedValueOnce({ ok: true, data: { kind: "needs-payer", message: "Tell us who is buying." } });
 		// The purchase that follows the declaration is held open, so the price is read before it answers.
 		startProFor.mockReturnValueOnce(new Promise(() => undefined));
 		declareStartProPayer.mockResolvedValue({
 			ok: true,
-			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true } },
+			data: { kind: "declared", price: { currency: "eur", priceCents: 1800, consumerPrice: true, priceQuote: "price_pro_now+price_meter_now" } },
 		});
 		const user = userEvent.setup();
 		renderIt([org("acme", null, { currency: "usd", priceCents: 2000 })]);

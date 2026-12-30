@@ -21,6 +21,7 @@ vi.mock("@/lib/billing/config", () => ({
 	aiPaidTiersEnabled: () => false,
 	aiPriceIdForTier: (tier: string) => `price_${tier}`,
 	priceIdForPlan: (plan: string) => `price_${plan}`,
+	meterPriceIdForPlan: () => undefined,
 }));
 
 import { getAllPlanPrices, getPlanPrice } from "@/lib/billing/pricing";
@@ -52,7 +53,20 @@ describe("getAllPlanPrices", () => {
 		expect(retrieve).not.toHaveBeenCalledWith("price_community", expect.anything());
 		expect(map.pro.amounts.usd).toEqual({ minor: 2500, currency: "usd" });
 		expect(map.pro.amounts.eur).toEqual({ minor: 2300, currency: "eur" });
+		// The quote of the sale the figure was read from, sent back with the purchase (sale-prices.ts).
+		expect(map.pro.priceQuote).toBe("price_pro");
+		expect(map.community.priceQuote).toBeNull();
 		expect(map.pro.currency).toBe("usd");
+	});
+
+	it("withholds the quote when any amount shown is the catalog's: Stripe would not charge that figure", async () => {
+		isStripeConfigured.mockReturnValue(true);
+		// A Price with no EUR option: the EUR figure can only come from the catalog.
+		retrieve.mockResolvedValue({ unit_amount: 2500, currency: "usd", recurring: { interval: "month" } });
+		const pro = await getPlanPrice("pro");
+		expect(pro.amounts.usd).toEqual({ minor: 2500, currency: "usd" });
+		expect(pro.amounts.eur?.currency).toBe("eur");
+		expect(pro.priceQuote).toBeNull();
 	});
 
 	it("falls back to the catalog when Stripe has no unit amount, an unsupported currency, or throws", async () => {

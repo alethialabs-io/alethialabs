@@ -95,7 +95,14 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 	// where the state above still holds the render's value (null for a first-time buyer).
 	const factsNow = useRef<AddressFacts | null>(chosen?.payer ?? null);
 	const [price, setPrice] = useState<StartProPrice | null>(
-		chosen ? { currency: chosen.currency, priceCents: chosen.priceCents, consumerPrice: chosen.consumerPrice } : null,
+		chosen
+			? {
+					currency: chosen.currency,
+					priceCents: chosen.priceCents,
+					consumerPrice: chosen.consumerPrice,
+					priceQuote: chosen.priceQuote,
+				}
+			: null,
 	);
 	const [via, setVia] = useState<Via>(view.trialDays !== null ? "trial" : "checkout");
 	const canContinue = chosen !== null && chosen.blocked === null;
@@ -140,6 +147,14 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 					action: refusalActionFor(outcome.reason, org.slug, tPayer("requestEarlyAccess")),
 				});
 				return;
+			case "price-changed":
+				// Nothing was bought: the price on sale now replaces the one shown, for the person to review.
+				setPrice(outcome.price);
+				setRefusal({ message: outcome.message, action: null });
+				return;
+			case "unavailable":
+				setRefusal({ message: outcome.message, action: null });
+				return;
 		}
 	}
 
@@ -155,6 +170,8 @@ export function StartProDialog({ view, orgSlug, shownCurrency }: StartProDialogP
 			const result = await startProFor({
 				orgId: chosen.id,
 				via: how,
+				// The quote of the price on screen: the server charges exactly it, or answers `price-changed`.
+				priceQuote: price?.priceQuote ?? null,
 				...(address ? { billingAddress: address } : {}),
 				...(immediateStart ? { immediateStart } : {}),
 				...(shownCurrency ? { shownCurrency } : {}),
