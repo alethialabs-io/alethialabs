@@ -224,6 +224,9 @@ emit() { printf '%s=%s\n' "$1" "$(val "${2:-$1}")"; }
   # https://eu.i.posthog.com/i/v1/logs; headers carry `Authorization=Bearer <phc_ project key>`.
   emit OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
   emit OTEL_EXPORTER_OTLP_LOGS_HEADERS
+  # OpenAI's apps-directory domain-verification token, served at /.well-known/openai-apps-challenge.
+  # Unset ⇒ emitted empty ⇒ that path is a 404 (lib/ai/agent-discovery/responses.ts). Published, not secret.
+  emit OPENAI_APPS_CHALLENGE_TOKEN
   # --- Operability suite (the ~19-PR program). Every one is OFF unless its value is set in the
   # vault: unset ⇒ emitted empty ⇒ the code's gate treats it as disabled (like the AI keys /
   # analytics above). Without these lines the vault vars could never reach the box's .env, so
