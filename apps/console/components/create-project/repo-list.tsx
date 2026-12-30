@@ -358,7 +358,7 @@ export function RepoList({
 				{found && found.rows.length > 0 ? (
 					<div className="border-t border-border">
 						<FoundTable rows={found.rows} pricing={found.pricing} />
-						<p className="border-t border-border px-3 py-2 text-ui-xs text-muted-foreground">{t("found.note")}</p>
+						<p className="border-t border-border px-3 py-2 text-ui-sm text-muted-foreground">{t("found.note")}</p>
 					</div>
 				) : null}
 				</div>
