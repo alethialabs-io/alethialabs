@@ -20,6 +20,7 @@
 //   v1.template.<templateId>.<provider>
 //   v1.byo.<chart|iac>
 //   v1.proposal.<proposalId>
+//   v1.attach.<region>.<identityId|none>.<scanJobId>[~<scanJobId>…]
 // To keep a seed anywhere else (a store, tab storage), keep this text: it carries the version.
 //
 // A template seed names an OFFERED cloud that a cluster can be provisioned on. `offered` defaults to
@@ -48,6 +49,11 @@ const MAX_PROPOSAL_ID_LENGTH = 64;
 
 /** A proposal id: letters, digits, `-` and `_`, starting with a letter or a digit. A UUID fits. */
 const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+/** A cloud region id as a seed holds it: `eu-west-1`, `fsn1`, `westeurope`. */
+const REGION_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** The most scans one attach seed carries: the create screen's own limit on added repositories. */
+const MAX_ATTACH_SCANS = 10;
 
 /** Every template id. `satisfies` fails the build when the template list and this one differ. */
 const TEMPLATE_IDS = { standard: true, ai: true, custom: true } satisfies Record<TemplateId, true>;
@@ -80,6 +86,12 @@ export const canvasSeedSchema = z.discriminatedUnion("kind", [
 			(value) => typeof value === "string" && isCloudProviderSlug(value),
 		),
 	}),
+	z.strictObject({
+		kind: z.literal("attach"),
+		scanJobIds: z.array(z.uuid()).min(1).max(MAX_ATTACH_SCANS),
+		identityId: z.uuid().nullable(),
+		region: z.string().regex(REGION_ID),
+	}),
 	z.strictObject({ kind: z.literal("blank") }),
 	z.strictObject({ kind: z.literal("byo"), attach: z.enum(["chart", "iac"]) }),
 ]);
@@ -93,6 +105,16 @@ export type CanvasSeed =
 			readonly kind: "template";
 			readonly templateId: TemplateId;
 			readonly provider: CloudProviderSlug;
+	  }
+	/**
+	 * The project was made but its scans' proposal could not be attached: the board offers to attach
+	 * it again (idempotent), with the account and region the create screen chose.
+	 */
+	| {
+			readonly kind: "attach";
+			readonly scanJobIds: readonly string[];
+			readonly identityId: string | null;
+			readonly region: string;
 	  }
 	/** An empty board. */
 	| { readonly kind: "blank" }
@@ -139,6 +161,8 @@ function seedValues(seed: CanvasSeed): readonly string[] {
 			return [seed.proposalId];
 		case "template":
 			return [seed.templateId, seed.provider];
+		case "attach":
+			return [seed.region, seed.identityId ?? "none", seed.scanJobIds.join("~")];
 		case "blank":
 			return [];
 		case "byo":
@@ -148,6 +172,11 @@ function seedValues(seed: CanvasSeed): readonly string[] {
 
 /** The object the URL form's kind and values describe, or `null` when the count is wrong. */
 function seedCandidate(kind: string, values: readonly string[]): unknown {
+	if (kind === "attach") {
+		const [region, identity, scans, ...extra] = values;
+		if (region === undefined || identity === undefined || scans === undefined || extra.length > 0) return null;
+		return { kind, region, identityId: identity === "none" ? null : identity, scanJobIds: scans.split("~") };
+	}
 	const [first, second, ...rest] = values;
 	if (rest.length > 0) return null;
 	if (kind === "blank") return first === undefined ? { kind } : null;

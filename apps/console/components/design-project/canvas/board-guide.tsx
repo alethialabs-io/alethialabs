@@ -38,6 +38,7 @@ import {
 	type SeedParam,
 } from "./empty/seed";
 import { SeedNotice } from "./empty/seed-notice";
+import { type Landing, LandNotice } from "./proposal/land-notice";
 import { ProposalNotice } from "./proposal/proposal-notice";
 import { useProjectProposal } from "./proposal/use-project-proposal";
 
@@ -85,6 +86,8 @@ interface BoardGuideProps {
 	 * Absent (or not mounted yet), the sentence places itself.
 	 */
 	noticeRegion?: HTMLElement | null;
+	/** The project's name, for the notice a project just created lands with; null when not known. */
+	projectName?: string | null;
 }
 
 /**
@@ -116,6 +119,7 @@ export function BoardGuide({
 	onAttachChart,
 	onAttachIac,
 	noticeRegion,
+	projectName = null,
 }: BoardGuideProps) {
 	const board = useBoard();
 	const env = useEnvironmentStatus();
@@ -131,6 +135,8 @@ export function BoardGuide({
 	const appliedSeedKeys = useStore(board.document, (s) => s.appliedSeedKeys);
 	// The template picked on the guide in this session. A seeded one is read from the draft instead.
 	const [picked, setPicked] = useState<AppliedTemplate | null>(null);
+	// How a project the create screen just made landed here, said once at the top until dismissed.
+	const [landing, setLanding] = useState<Landing | null>(null);
 
 	const empty = boardIsEmpty(designNodes, others);
 	const showGuide = empty && !governed && proposal?.state !== "scanning";
@@ -190,6 +196,13 @@ export function BoardGuide({
 		// A proposal is not applied to the draft: it is read from the server and drawn beside the
 		// design (GIT-A3), so the seed has done its job once the board is open. Nothing is recorded.
 		if (seed.kind === "proposal") {
+			setLanding({ kind: "ok" });
+			removeSeedParam();
+			return;
+		}
+		// The project was made without its proposal: nothing is applied; the notice offers the attach.
+		if (seed.kind === "attach") {
+			setLanding({ kind: "partial", scanJobIds: seed.scanJobIds, identityId: seed.identityId, region: seed.region });
 			removeSeedParam();
 			return;
 		}
@@ -272,8 +285,14 @@ export function BoardGuide({
 		}
 	}
 
+	const landNotice =
+		landing !== null && projectName !== null ? (
+			<LandNotice projectId={projectId} projectName={projectName} landing={landing} onDismiss={() => setLanding(null)} />
+		) : null;
+
 	return (
 		<>
+			{landNotice !== null && (noticeRegion ? createPortal(landNotice, noticeRegion) : landNotice)}
 			{noticeRegion ? createPortal(<ProposalNotice projectId={projectId} />, noticeRegion) : <ProposalNotice projectId={projectId} />}
 			{sentence !== null &&
 				(noticeRegion ? (

@@ -19,7 +19,7 @@ import { type CloudProviderSlug, PROVIDERS, REGION_LABELS } from "@/lib/cloud-pr
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
 import { errorDigest } from "@/lib/errors";
-import { canvasHandoffHref, type CanvasSeed } from "@/lib/projects/canvas-handoff";
+import { canvasHandoffHref, type CanvasSeed, canvasSeedSchema } from "@/lib/projects/canvas-handoff";
 import type { ConnectedAccount } from "@/lib/projects/connected-account";
 import { projectHref } from "@/lib/routing";
 import { orpc } from "@/lib/rpc/client";
@@ -212,6 +212,20 @@ export function scansSentence(
 	return repos.length === 1 ? t("import.scanned") : t("import.allScanned", { count: repos.length });
 }
 
+/**
+ * The seed for a project made without its proposal: the board then says so and offers to attach it
+ * again with the same scans, account and region. `fallback` when those do not fit a seed (no region).
+ */
+function attachAgain(attach: ProposalAttach, fallback: CanvasSeed): CanvasSeed {
+	const seed: CanvasSeed = {
+		kind: "attach",
+		scanJobIds: [...attach.scanJobIds],
+		identityId: attach.identityId,
+		region: attach.region,
+	};
+	return canvasSeedSchema.safeParse(seed).success ? seed : fallback;
+}
+
 /** The scans a `?scan=` link hands the screen, as rows whose repository is not known yet. */
 function reposFromLink(jobIds: readonly string[]): ImportedRepo[] {
 	return [...new Set(jobIds)].map((scanJobId) => ({ repoUrl: "", ref: "", scanJobId }));
@@ -350,9 +364,9 @@ export function CreateProjectScreen({
 				identity_id: attach.identityId,
 				region: attach.region,
 			});
-			return res.ok && res.data.ok ? { kind: "proposal", proposalId: res.data.proposal_id } : fallback;
+			return res.ok && res.data.ok ? { kind: "proposal", proposalId: res.data.proposal_id } : attachAgain(attach, fallback);
 		} catch {
-			return fallback;
+			return attachAgain(attach, fallback);
 		}
 	};
 

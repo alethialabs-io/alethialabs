@@ -136,6 +136,14 @@
 			"iac": "Attaching an IaC module is not enabled on this instance, so nothing was opened. Pick another starting point below."
 		}
 	},
+	"land": {
+		"created": "Created {name}.",
+		"ok": "Created {name}. The scan proposed {count, plural, one {# component} other {# components}}, drawn dashed{links, plural, =0 {} one {, and links its repository to the project} other {, and links its # repositories to the project}}. Accept or edit each one, then plan.",
+		"review": "Review {count, plural, one {# change} other {# changes}}",
+		"partial": "Created {name}, but the scan's proposal could not be attached, so the board is empty. The scan itself is fine. Attaching again is safe.",
+		"partialAgain": "The proposal still could not be attached to {name}. The scan itself is fine; try again in a moment, or design the board yourself.",
+		"attach": "Attach the proposal"
+	},
 	"proposalNotice": {
 		"ifAllAccepted": "{amount} if all accepted",
 		"scanningBadge": "Scanning",

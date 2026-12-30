@@ -365,7 +365,7 @@ describe("CreateProjectScreen — an import", () => {
 		expect(push).toHaveBeenCalledWith(`/acme/shop-api/architecture?seed=v1.proposal.${PROPOSAL}`);
 	});
 
-	it("still lands on the new project's canvas when the attach fails, without a proposal seed", async () => {
+	it("still lands on the new project's canvas when the attach fails, with the seed that offers to attach again", async () => {
 		tryCreateProject.mockResolvedValue({ ok: true, project: { id: "p1", slug: "shop-api" } });
 		attachScanProposal.mockResolvedValue({ ok: true, data: { ok: false, reason: "not_found" } });
 		const user = userEvent.setup();
@@ -373,7 +373,9 @@ describe("CreateProjectScreen — an import", () => {
 		await createButton();
 		await importShopApi(user);
 		await user.click(screen.getByRole("button", { name: "Create project" }));
-		await waitFor(() => expect(push).toHaveBeenCalledWith("/acme/shop-api/architecture?seed=v1.blank"));
+		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
+		const [input] = tryCreateProject.mock.calls[0] ?? [];
+		expect(push).toHaveBeenCalledWith(`/acme/shop-api/architecture?seed=v1.attach.${input.project.region}.${HZ}.${JOB}`);
 	});
 
 	it("blocks Create on a failed scan, naming it, until it is scanned again", async () => {

@@ -26,6 +26,7 @@ import {
 	stagedDecisionSentence,
 	undecidedMonthly,
 } from "@/components/design-project/canvas/proposal/proposal-model";
+import { landCounts } from "@/components/design-project/canvas/proposal/land-notice";
 import { proposalCardNodes } from "@/components/design-project/canvas/proposal/use-project-proposal";
 import { buildDefaultFormValues } from "@/components/design-project/source-project";
 import { boardFor } from "@/lib/canvas/store/board";
@@ -209,5 +210,15 @@ describe("accepting into the draft", () => {
 		expect(applyToDraft(REPO, null, writer())).toBe(true);
 		expect(draftHolds(REPO, nodes())).toBe(true);
 		expect(applyToDraft(REPO, null, writer())).toBe(false);
+	});
+});
+
+describe("landCounts", () => {
+	it("counts the drawn components apart from the repository link, and all undecided changes together", () => {
+		expect(landCounts(changeset([DB, CACHE, REPO]))).toEqual({ components: 2, links: 1, changes: 3 });
+	});
+
+	it("leaves out what is already decided", () => {
+		expect(landCounts(changeset([{ ...DB, decision: "accepted" }, CACHE]))).toEqual({ components: 1, links: 0, changes: 1 });
 	});
 });
