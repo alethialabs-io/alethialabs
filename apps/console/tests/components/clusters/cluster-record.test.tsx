@@ -159,7 +159,7 @@ describe("ClusterRecordView", () => {
 		expect(d.getByText("80 GB")).toBeInTheDocument();
 		expect(d.getByText("Acme — AWS Production")).toBeInTheDocument();
 		expect(d.getByText("482913005711")).toBeInTheDocument();
-		expect(d.getByText("$612/mo")).toBeInTheDocument();
+		expect(d.getByText("$612.00/mo")).toBeInTheDocument();
 		expect(d.getByText("Never")).toBeInTheDocument();
 		expect(d.getByText("Not checked yet")).toBeInTheDocument();
 	});
