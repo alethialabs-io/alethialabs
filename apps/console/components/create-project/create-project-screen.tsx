@@ -63,6 +63,8 @@ import {
 import { type CreateSummary, createSummary } from "./create-summary";
 import { freeNameFor, type NameProblem, nameProblem, spellsInLatin } from "./name-line";
 import { RegionSelect } from "./region-select";
+import { AgentPanel, AgentToggle, useAgentDisclosure } from "./agent-panel";
+import { agentGap, toAgentRequest } from "./agent-request";
 import { RepoList, repoLabel, rowLabel, rowRepoUrl } from "./repo-list";
 import { randomUuid } from "@/lib/random-id";
 import { CreateReadOnlyNotice } from "./create-blocked";
@@ -442,6 +444,16 @@ export function CreateProjectScreen({
 		pricedAccounts.map((a) => ({ identityId: a.identityId, region: values.region })),
 	);
 	const chosenAccount = pricedAccounts.find((a) => a.identityId === values.identityId);
+	// "Do this from your agent": the same create, from what the form holds now.
+	const agent = useAgentDisclosure();
+	const agentRequest = agent.open
+		? toAgentRequest(values, {
+				account: accounts.find((a) => a.identityId === values.identityId)?.name ?? null,
+				repos: (values.source === "import" ? values.repos : [])
+					.map((r) => rowLabel(r, "", scans.get(r.scanJobId)))
+					.filter((label) => label !== ""),
+			})
+		: null;
 	const estimatePlacement = chosenAccount
 		? `${PROVIDERS[values.provider].shortName} · ${chosenAccount.name} · ${values.region}`
 		: null;
@@ -935,13 +947,19 @@ export function CreateProjectScreen({
 						) : null}
 						{blocker === null ? <p className="text-ui-sm text-muted-foreground">{t("draftNote")}</p> : null}
 					</div>
-					<WizardFooter
-						back={null}
-						primary={{ kind: "submit", label: t("submit"), onPress: () => void wizard.submit() }}
-						pending={pending}
-						disabledReason={blocker ?? undefined}
-					/>
+					<div className="flex flex-wrap items-center gap-2">
+						<AgentToggle open={agent.open} panelId={agent.panelId} onToggle={agent.toggle} />
+						<WizardFooter
+							back={null}
+							primary={{ kind: "submit", label: t("submit"), onPress: () => void wizard.submit() }}
+							pending={pending}
+							disabledReason={blocker ?? undefined}
+						/>
+					</div>
 				</div>
+				{agent.open ? (
+					<AgentPanel panelId={agent.panelId} request={agentRequest} gap={agentGap(values)} />
+				) : null}
 			</form>
 			{cloudConnect.dialog}
 		</FormProvider>
