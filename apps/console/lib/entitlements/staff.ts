@@ -365,12 +365,14 @@ function isLedgerSwitchKey(key: string): key is LedgerSwitchKey {
  * the organization's next request here. Written out per routed feature (a `Record` over
  * `LedgerSwitchKey`), so routing another feature does not compile until its caches are named:
  *   teams     no cache: `canOrgCreateTeams` and the pages resolve per request;
- *   alerting  the alert delivery gate keeps a 60-second answer per organization (lib/alerts/plan-gate.ts).
+ *   alerting  the alert delivery gate keeps a 60-second answer per organization (lib/alerts/plan-gate.ts);
+ *   byoRunners no cache: the job claim reads the ledger in SQL on every claim (programmables.sql).
  * Other console processes see the change within those windows. Entitlements themselves are resolved
  * fresh on every request (lib/auth/scope.ts), and no other reader caches them.
  */
 const CACHE_FLUSH: Record<LedgerSwitchKey, (orgId: string) => Promise<void>> = {
 	teams: async () => {},
+	byoRunners: async () => {},
 	alerting: async (orgId) => (await import("@/lib/alerts/plan-gate")).forgetPlanGate(orgId),
 };
 

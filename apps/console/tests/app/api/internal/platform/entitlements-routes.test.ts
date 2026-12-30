@@ -107,7 +107,6 @@ describe("POST /api/internal/platform/entitlements/switch-off", () => {
 			{ ...VALID, featureKey: "requireSecondFactor" },
 			{ ...VALID, featureKey: "auditStream" },
 			{ ...VALID, featureKey: "organizations" },
-			{ ...VALID, featureKey: "byoRunners" },
 			{ ...VALID, featureKey: "managedPools" },
 			{ ...VALID, featureKey: "runner.includedMinutes" },
 			{ ...VALID, incident: "billing" },
