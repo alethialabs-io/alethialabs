@@ -100,6 +100,8 @@ type envelopeError struct {
 	Operation         *Op      `json:"operation"`
 	// Blockers is what still blocks a refused delete or release (code delete_blocked); null otherwise.
 	Blockers []api.DeleteBlocker `json:"blockers"`
+	// Created is what the command made before it failed (code console_too_old); null otherwise.
+	Created *Created `json:"created"`
 }
 
 // optional returns nil for an empty string and a pointer to it otherwise.
@@ -123,6 +125,7 @@ func WriteJSON(w io.Writer, e *Error) error {
 		RequestID: optional(e.RequestID),
 		Operation: e.Operation,
 		Blockers:  e.Blockers,
+		Created:   e.Created,
 	}
 	if e.RetryAfter > 0 {
 		seconds := e.RetryAfter.Seconds()

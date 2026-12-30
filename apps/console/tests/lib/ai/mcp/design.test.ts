@@ -327,6 +327,27 @@ describe("create_project", () => {
 		const SHORT = { name: "billing", cloud_account: ACCOUNT, region: "eu-west-1", idempotency_key: "create-key-2" };
 		const created = () => vi.fn<DesignDeps["createProject"]>(async () => ({ ok: true, value: { projectId: "p9" } }));
 
+		it("refuses scans to a connection limited to some projects, before reading them, and lets it use a template", async () => {
+			const limited: HandlerContext = { ...CTX, actor: { ...CTX.actor, ceiling: { scopes: [], projectIds: ["p1"] } } };
+			const d = deps({
+				cloudAccountProvider: vi.fn(async () => "aws" as const),
+				scansProposal: vi.fn(async () => ({ state: "ready" as const, proposalId: "prop-1" })),
+				createProject: created(),
+			});
+			const scans = await createDesignHandlers(d).create_project.call(
+				{ ...SHORT, from_scans: ["33333333-3333-4333-8333-333333333333"] },
+				limited,
+			);
+			expect(scans).toMatchObject({
+				errors: [{ path: "/from_scans", code: "scans_need_unlimited_credential", message: "A credential limited to some projects cannot use scans, which belong to no project." }],
+			});
+			expect(d.scansProposal).not.toHaveBeenCalled();
+			expect(d.createProject).not.toHaveBeenCalled();
+			expect(await createDesignHandlers(d).create_project.call({ ...SHORT, template: "standard", idempotency_key: "create-key-9" }, limited)).toMatchObject({
+				status: "created",
+			});
+		});
+
 		it("builds a template's design on the account's cloud, as the create page does", async () => {
 			const createProject = created();
 			const d = deps({ createProject, cloudAccountProvider: vi.fn(async () => "aws" as const) });
@@ -431,7 +452,7 @@ describe("create_project", () => {
 		it("refuses a region no cloud has when no account is named, and answers a project with no address with no url", async () => {
 			const d = deps();
 			expect(await createDesignHandlers(d).create_project.call({ name: "billing", region: "nowhere-1", idempotency_key: "create-key-3" }, CTX)).toMatchObject({
-				errors: [{ path: "/region", code: "region_unknown", fix: "Pass a region of the cloud you will connect." }],
+				errors: [{ path: "/region", code: "region_unknown", fix: "Use a region of the cloud you will connect." }],
 			});
 			const e = deps({
 				createProject: created(),

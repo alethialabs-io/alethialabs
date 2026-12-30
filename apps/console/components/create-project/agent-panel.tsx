@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // "Do this from your agent" (create-project SPEC §3, decision D4): one closed disclosure beside Create
-// that shows the same create as the sentence to give an agent and the MCP call it becomes, built from
-// what the form holds now (`toAgentRequest`). Closed by default, so the page reads as a form first.
+// that shows the same create as the sentence to give an agent, the MCP call it becomes and the
+// `alethia project create` line, built from what the form holds now (`toAgentRequest`). Closed by default, so the page reads as a form first.
 
 import { Button } from "@repo/ui/button";
 import { CopyButton } from "@repo/ui/copy-button";
@@ -47,7 +47,7 @@ function Block({ label, text }: { label: string; text: string }) {
 	);
 }
 
-/** The open disclosure: the sentence and the MCP call, or why there is nothing to say yet. */
+/** The open disclosure: the sentence, the MCP call and the terminal line, or why there is nothing to say yet. */
 export function AgentPanel({
 	panelId,
 	request,
@@ -65,7 +65,7 @@ export function AgentPanel({
 				<span>{request ? t("intro") : t(`gap.${gap ?? "draft"}`)}</span>
 				{request ? (
 					<CopyButton
-						text={`${request.sentence}\n\n${mcpCallText(request.mcp)}`}
+						text={`${request.sentence}\n\n${mcpCallText(request.mcp)}\n\n${request.cli}`}
 						label={t("copyAll")}
 					/>
 				) : null}
@@ -74,7 +74,7 @@ export function AgentPanel({
 				<>
 					<Block label={t("ask")} text={request.sentence} />
 					<Block label={t("call")} text={mcpCallText(request.mcp)} />
-					<p className="border-t border-border px-3 py-2 text-ui-xs text-muted-foreground">{t("noTerminal")}</p>
+					<Block label={t("terminal")} text={request.cli} />
 				</>
 			) : null}
 		</div>

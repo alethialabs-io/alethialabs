@@ -21,8 +21,10 @@
 //   `export async function GET|POST|PUT|PATCH|DELETE` is read as the text from that line to the next
 //   such export, with comments stripped (so a helper's name in a comment does not count — see
 //   `stripComments` for the case where that stripping errs toward a false green). A mutating
-//   handler exported as `export const POST = withCliIdempotency(handlePost);` (lib/cli/idempotency.ts)
-//   is read the same way from its `async function handlePost` line. Any other export form for a
+//   handler exported as `export const POST = withCliIdempotency(handlePost);` (lib/cli/idempotency.ts),
+//   or as `withCliIdempotency(handlePost, undefined, <canonical body function>)` (the default store
+//   and a named function the key binds the body through), is read the same way from its
+//   `async function handlePost` line. Any other export form for a
 //   handler (`export const GET =`, `export { x as GET }`, a wrapper around anything but its own
 //   `handle<Method>` declaration) is red, because this reader cannot see into it.
 // - THE RULE: a handler that calls `authorizeCli(<request>, "<a>", { type: "project" })` (or
@@ -135,7 +137,7 @@ function wrappedName(method: string): string {
 
 /** The methods `source` exports as `withCliIdempotency(handle<Method>)`. */
 function wrappedMethods(source: string): Set<string> {
-	const re = new RegExp(`^export const (${METHODS}) = withCliIdempotency\\((\\w+)\\);`, "gm");
+	const re = new RegExp(`^export const (${METHODS}) = withCliIdempotency\\((\\w+)(?:, undefined, \\w+)?\\);`, "gm");
 	return new Set([...source.matchAll(re)].filter((m) => m[2] === wrappedName(m[1] ?? "")).map((m) => m[1] ?? ""));
 }
 
