@@ -41,6 +41,12 @@ flag to reach for.
 Every command that changes something prints one sentence, or one result under `-o json`, and takes
 `--dry-run`; a failure exits with the code of its class. Both are described once, under
 [What a command prints and how it fails](/reference/cli/organizations#what-a-command-prints-and-how-it-fails).
+`alethia grants add`, `alethia grants remove`, `alethia roles update` and `alethia roles delete` also
+print `state` under `-o json`. `applied` or `revoked` means the change is enforced everywhere.
+`propagating` means it is saved and enforcement is still being retried, so do not treat it as done.
+The command still exits `0` on `propagating`, because the change was accepted and completes
+asynchronously. A script that must wait for enforcement reads `state`, not the exit code. The
+sentence printed without `-o json` says the same thing.
 A plan that does not include roles or grants is refused with exit code `10`, in the control plane's
 own sentence, and the hint names `alethia billing`.
 

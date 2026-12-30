@@ -77,7 +77,7 @@ vi.mock("@/lib/reconcile/state-locks", () => ({
 	releaseCancelledStateLocks: vi.fn(async () => ({ jobs: 0, released: 0 })),
 }));
 vi.mock("@/lib/authz/tuple-repair", () => ({
-	drainTupleRepairs: vi.fn(async () => ({ repaired: 0, failed: 0, alerted: 0 })),
+	drainTupleRepairs: vi.fn(async () => ({ repaired: 0, failed: 0, parked: 0, alerted: 0 })),
 }));
 // Off unless an operator switches it on (ALETHIA_TUPLE_ORPHAN_SWEEP), so it is not in the fan-out.
 vi.mock("@/lib/authz/orphan-tuple-sweep", () => ({
