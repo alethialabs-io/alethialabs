@@ -237,8 +237,9 @@ export const RETENTION_REGISTRY: readonly RetentionEntry[] = [
 	{
 		id: "described-proposals",
 		subject:
-			"Proposals made from a description (\"Describe it\") that were never attached to a project — the " +
-			"components asked for, with the words of the description each was quoted from",
+			"Proposals made from a description (\"Describe it\") or from repository scans that were never " +
+			"attached to a project — the components asked for, with the words of the description each was " +
+			"quoted from, or the evidence lines of the scanned repositories",
 		table: "design_proposals",
 		windowDays: RETENTION_DEFAULT_DAYS.describedProposals,
 		mechanism: "reconcile-task",
@@ -246,7 +247,7 @@ export const RETENTION_REGISTRY: readonly RetentionEntry[] = [
 		evidence:
 			"Enforced by the described-proposal-sweep task (sweepUnattachedDescribedProposals in " +
 			"lib/proposals/describe-sweep.ts), run hourly by the reconcile loop in bounded batches: an " +
-			"unattached proposal of origin agent is deleted once it is 23 hours old, so none is older than " +
+			"unattached proposal of origin agent or scan is deleted once it is 23 hours old, so none is older than " +
 			"24 hours while the loop runs. A new Fill in by the same person replaces their previous " +
 			"unattached one in the same transaction. The description itself is never stored. Erased on " +
 			"account deletion (lib/privacy/erasure-plan.ts). An attached proposal is the project's record " +

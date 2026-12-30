@@ -14,10 +14,15 @@
 //     while the loop runs, none is ever older than {@link DESCRIBED_PROPOSAL_RETENTION_HOURS} hours;
 //   · account erasure deletes the unattached ones (lib/privacy/erasure-plan.ts).
 //
-// An ATTACHED one is the project's record, like a scan's proposal, and is never touched here.
+// The same window covers a SCAN's unattached proposal (origin `scan`): the create screen makes it from
+// the person's repository scans before the project exists, and Create attaches it within the hour.
+// One that Create never attached — the screen was left, or a lost attach race made a second row —
+// has nothing to read it, and goes on the same schedule.
+//
+// An ATTACHED one is the project's record and is never touched here.
 //
 // Service role, global, no actor: it acts on every org's rows by design and touches nothing but
-// unattached rows of origin `agent` past the window. Bounded per pass; idempotent across instances.
+// unattached rows of origin `agent` or `scan` past the window. Bounded per pass; idempotent across instances.
 
 import { sql } from "drizzle-orm";
 import type { Db } from "@/lib/db";
@@ -49,7 +54,7 @@ const SWEEP_BATCH_LIMIT = 5000;
 export type DescribedProposalSweepResult = { deleted: number };
 
 /**
- * Deletes a bounded batch of unattached described proposals made more than the window less one sweep
+ * Deletes a bounded batch of unattached described or scan proposals made more than the window less one sweep
  * interval ago, so none outlives the window between two passes. Returns how many went.
  */
 export async function sweepUnattachedDescribedProposals(db: Db): Promise<DescribedProposalSweepResult> {
@@ -58,7 +63,7 @@ export async function sweepUnattachedDescribedProposals(db: Db): Promise<Describ
 		delete from design_proposals
 		where id in (
 			select id from design_proposals
-			where origin = 'agent'
+			where origin in ('agent', 'scan')
 				and project_id is null
 				and created_at < now() - make_interval(mins => ${minutes})
 			limit ${SWEEP_BATCH_LIMIT}

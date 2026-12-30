@@ -181,7 +181,13 @@ describeIfDb("described proposals against Postgres: attach, replace, sweep, eras
 			.update(designProposals)
 			.set({ created_at: sql`now() - interval '1 hour'` })
 			.where(eq(designProposals.id, young.proposalId));
+		// A scan's proposal Create never attached goes on the same schedule; an attached one stays.
+		const [oldScan] = await db
+			.insert(designProposals)
+			.values({ org_id: ORG, origin: "scan", status: "scanning", created_by: TEAMMATE, created_at: sql`now() - interval '25 hours'` })
+			.returning({ id: designProposals.id });
 		await sweepUnattachedDescribedProposals(db);
+		expect(await reread(oldScan.id)).toBeUndefined();
 		expect(await reread(old.proposalId)).toBeUndefined();
 		expect(await reread(young.proposalId)).toBeDefined();
 		expect(await reread(attachedOld.proposalId)).toBeDefined();
