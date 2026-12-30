@@ -26,6 +26,8 @@ const BASE: CreateProjectOutput = {
 	region: "eu-west-1",
 	repos: [],
 	attemptId: KEY,
+	description: "",
+	proposalId: "",
 };
 const WORDS = { account: "prod-aws", repos: [] };
 const schema = EXTERNAL_TOOLS.create_project.inputSchema;
@@ -66,6 +68,7 @@ describe("toAgentRequest", () => {
 		["a template without an account", { ...BASE, identityId: "" }, "account"],
 		["an import with no repositories", { ...BASE, source: "import" as const }, "repository"],
 		["a chart to bring", { ...BASE, source: "byo-helm" as const }, "attach"],
+		["a described project, even once filled in", { ...BASE, source: "describe" as const, description: "a queue", proposalId: KEY }, "describe"],
 	])("says nothing for %s, and names what is missing", (_what, values, gap) => {
 		expect(toAgentRequest(values, WORDS)).toBeNull();
 		expect(agentGap(values)).toBe(gap);

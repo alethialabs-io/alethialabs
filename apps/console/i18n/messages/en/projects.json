@@ -48,6 +48,7 @@
 				"region": "Pick a region, and this shows the same create for your agent.",
 				"draft": "This shows the same create for your agent once the form has loaded.",
 				"attach": "A Helm chart or an OpenTofu module is attached on Architecture after the project is made, so there is no create to hand to an agent here.",
+				"describe": "A described project is made from the proposal Fill in stored on this page, so there is no create to hand to an agent here.",
 				"account": "Pick a cloud account for the template, and this shows the same create for your agent.",
 				"repository": "Import a repository, and this shows the same create for your agent."
 			},
