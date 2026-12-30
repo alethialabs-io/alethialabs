@@ -6,10 +6,14 @@
 // the Stripe client.
 
 /**
- * The marker of a sale started by the server with no price shown by a sheet: onboarding's trial (its card
- * shows the trial length, not a price) and the hosted Checkout from `/start` (Stripe's page shows the
- * Prices it charges). A Symbol cannot cross the server-action boundary, so no browser can send it: every
+ * The marker of a sale started by the server with no price shown by a sheet: the hosted Checkout `/start`
+ * opens straight away (`startProFor`; the page shows no price, and Stripe's page shows the Prices it
+ * charges). A Symbol cannot cross the server-action boundary, so no browser can send it: every
  * client-callable purchase is bound.
+ *
+ * A third route is unbound without this marker: a trial on a Paddle-routed organization
+ * (`startProTrial`'s `rail === "paddle"` branch) is a local grant with no provider Price, so it returns
+ * before any quote is read, whatever quote it was sent.
  */
 export const SERVER_STARTED_SALE: unique symbol = Symbol("server-started sale");
 

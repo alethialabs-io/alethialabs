@@ -38,7 +38,8 @@ import { PurchaseRefusedError, VatNumberRefusedError } from "@/lib/billing/purch
 import { planQuotas } from "@/lib/billing/plan";
 import { getPlanPrice, type LivePlanPrice } from "@/lib/billing/pricing";
 import { getOrgBilling, getOrgPlanStanding } from "@/lib/billing/queries";
-import { PriceChangedError, SaleRefusedError } from "@/lib/billing/sale-prices";
+import { alertOperator } from "@/lib/billing/operator-alert";
+import { PriceChangedError, SALE_UNAVAILABLE, SaleRefusedError } from "@/lib/billing/sale-prices";
 import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
 import { getServiceDb } from "@/lib/db";
 import { member, organization, user } from "@/lib/db/schema";
@@ -320,9 +321,7 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 			const refused = await startProTrial({ orgId: input.orgId, priceQuote: input.priceQuote });
 			if (refused) {
 				// Already in the request's language (billing.ts `saleRefusal`).
-				if ("priceChanged" in refused) {
-					return { kind: "price-changed", message: refused.error, price: await priceFor(input.orgId) };
-				}
+				if ("priceChanged" in refused) return priceChanged(input.orgId, refused.error);
 				return { kind: "unavailable", message: refused.error };
 			}
 			const [row] = await getServiceDb()
@@ -344,7 +343,7 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 		// In-process, so the classes survive: no action boundary sits between here and the gate.
 		if (err instanceof SaleRefusedError) {
 			const message = await localizeForRequest(err.message);
-			if (err instanceof PriceChangedError) return { kind: "price-changed", message, price: await priceFor(input.orgId) };
+			if (err instanceof PriceChangedError) return priceChanged(input.orgId, message);
 			return { kind: "unavailable", message };
 		}
 		if (err instanceof PaidConversionNotAllowedError) {
@@ -368,6 +367,25 @@ async function runStartPro(input: z.output<typeof startProInput>): Promise<Start
 		log.warn("start_pro.failed", { orgId: input.orgId, via: input.via, error: String(err) });
 		throw err;
 	}
+}
+
+/**
+ * The answer to a purchase refused on its price: the price on sale now, for the person to review and
+ * buy at. When that price carries no quote either (Stripe unread, or a figure only the catalog states),
+ * no purchase from the modal can succeed, so it is `unavailable` and the operator is told, rather than
+ * the same figure offered again as a new one.
+ */
+async function priceChanged(orgId: string, message: string): Promise<StartProOutcome> {
+	const price = await priceFor(orgId);
+	if (price.priceQuote !== null) return { kind: "price-changed", message, price };
+	await alertOperator({
+		title: "Pro cannot be priced for sale",
+		subject: { type: "price", id: "pro" },
+		summary:
+			"The Start Pro modal has no Stripe-stated price to show for Pro (the price lookup failed, or the Price lacks a currency option), so purchases from it are refused. Re-run stripe:setup or check the Stripe Price.",
+		once: `start-pro-unpriced:${new Date().toISOString().slice(0, 10)}`,
+	});
+	return { kind: "unavailable", message: await localizeForRequest(SALE_UNAVAILABLE) };
 }
 
 /** What {@link declareStartProPayer} hands back: declared, or why not, where the modal shows it. */

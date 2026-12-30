@@ -1997,8 +1997,8 @@ export async function startProTrial(opts: {
 	/**
 	 * The quote of the Pro price the sheet showed for after the trial (`LivePlanPrice.priceQuote`). The trial
 	 * is refused with `priceChanged` when it is not the sale the trial converts into; a missing or `null`
-	 * quote is refused. Onboarding, whose plan card shows the trial length and no price, passes
-	 * `SERVER_STARTED_SALE` from the server.
+	 * quote is refused. The create-org sheet and the Start Pro modal send the quote of the price they show.
+	 * A Paddle-routed organization's trial is a local grant and reads no quote.
 	 */
 	priceQuote: QuoteBinding;
 }): Promise<TrialPriceChanged | null> {

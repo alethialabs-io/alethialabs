@@ -28,7 +28,7 @@ import {
 import { aiPaidTiersEnabled, isStripeConfigured } from "@/lib/billing/config";
 import { providerById, salesProvider } from "@/lib/billing/provider/select";
 import type { LivePriceList } from "@/lib/billing/provider/types";
-import { resolveAiSale, resolvePlanSale, saleQuote } from "@/lib/billing/sale-prices";
+import { type AiSale, type PlanSale, resolveAiSale, resolvePlanSale, saleQuote } from "@/lib/billing/sale-prices";
 import { getStripe } from "@/lib/billing/stripe";
 
 /**
@@ -100,15 +100,26 @@ function liveAmounts(
 	price: Stripe.Price,
 	base: SupportedCurrency,
 	fallback: PriceByCurrency | undefined,
-): LivePriceAmounts {
+): { amounts: LivePriceAmounts; fromCatalog: boolean } {
 	const amounts: { -readonly [C in SupportedCurrency]?: Money } = {};
+	let fromCatalog = false;
 	for (const code of SUPPORTED_CURRENCIES) {
 		const minor =
 			code === base ? price.unit_amount : price.currency_options?.[code]?.unit_amount;
 		const resolved = typeof minor === "number" ? minor : fallback?.[code];
+		if (typeof minor !== "number" && resolved != null) fromCatalog = true;
 		if (resolved != null) amounts[code] = money(resolved, code);
 	}
-	return amounts;
+	return { amounts, fromCatalog };
+}
+
+/**
+ * The quote to show beside `live`'s amounts: the sale's, only when EVERY amount shown was read from the
+ * Price itself. One figure taken from the catalog (a Price with no option in that currency) is a figure
+ * Stripe does not charge, so it carries no quote and a purchase sent with it is refused.
+ */
+function quoteFor(live: { fromCatalog: boolean }, sale: PlanSale | AiSale): string | null {
+	return live.fromCatalog ? null : saleQuote(sale);
 }
 
 /** The catalog entry rendered as a LivePlanPrice (Stripe unconfigured / lookup failed). */
@@ -141,15 +152,16 @@ export const getPlanPrice = cache(async (plan: CatalogPlanId): Promise<LivePlanP
 		const baseCurrency = asSupportedCurrency(price.currency);
 		if (!baseCurrency) return fallbackPrice(plan);
 		const meta = planMeta(plan);
+		const live = liveAmounts(price, baseCurrency, meta.priceMonthly);
 		const label = meta.perSeat
 			? formatSeatPrice(price.unit_amount, baseCurrency, price.recurring?.interval)
 			: `${formatPriceLabel(price.unit_amount, baseCurrency)} / ${shortInterval(price.recurring?.interval)}`;
 		return {
-			amounts: liveAmounts(price, baseCurrency, meta.priceMonthly),
+			amounts: live.amounts,
 			currency: baseCurrency,
 			interval: price.recurring?.interval ?? "month",
 			label,
-			priceQuote: saleQuote(sale),
+			priceQuote: quoteFor(live, sale),
 		};
 	} catch {
 		return fallbackPrice(plan);
@@ -270,12 +282,13 @@ export const getAiPlanPrice = cache(async (tier: AiPlanId): Promise<LiveAiPrice>
 		const baseCurrency = asSupportedCurrency(price.currency);
 		if (!baseCurrency) return aiFallbackPrice(tier);
 		const meta = aiPlanMeta(tier);
+		const live = liveAmounts(price, baseCurrency, meta.priceMonthly);
 		return {
-			amounts: liveAmounts(price, baseCurrency, meta.priceMonthly),
+			amounts: live.amounts,
 			currency: baseCurrency,
 			interval: price.recurring?.interval ?? "month",
 			label: `${formatPriceLabel(price.unit_amount, baseCurrency)} / ${shortInterval(price.recurring?.interval)}`,
-			priceQuote: saleQuote(sale),
+			priceQuote: quoteFor(live, sale),
 		};
 	} catch {
 		return aiFallbackPrice(tier);

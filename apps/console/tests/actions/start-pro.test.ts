@@ -93,6 +93,7 @@ vi.mock("@/lib/billing/pricing", () => ({
 		priceQuote: "price_pro_now+price_meter_now",
 	})),
 }));
+vi.mock("@/lib/billing/operator-alert", () => ({ alertOperator: vi.fn(async () => true) }));
 vi.mock("@/app/server/actions/workspace", () => ({ setActiveOrganization: vi.fn(async () => undefined) }));
 vi.mock("@/app/server/actions/legal", () => ({
 	declarePayer: vi.fn(async () => ({ capacity: "organization", billingCountry: "DE" })),
@@ -110,6 +111,8 @@ vi.mock("@/lib/i18n/request-sentences", () => ({
 import { createCheckoutSession, startProTrial } from "@/app/server/actions/billing";
 import { PriceChangedError, SaleVersionMismatchError } from "@/lib/billing/sale-prices";
 import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
+import { alertOperator } from "@/lib/billing/operator-alert";
+import { getPlanPrice } from "@/lib/billing/pricing";
 import { declarePayer } from "@/app/server/actions/legal";
 import { declareStartProPayer, readStartPro, startProFor } from "@/app/server/actions/start-pro";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
@@ -278,6 +281,24 @@ describe("startProFor", () => {
 			ok: true,
 			data: { kind: "unavailable", message: expect.any(String) },
 		});
+	});
+
+	it("answers unavailable, and tells the operator, when the price on sale now has no quote either", async () => {
+		// Stripe states no price the modal can show (a lookup that failed, or a Price lacking a currency
+		// option): offering the same figure again as a "new" one would refuse forever.
+		vi.mocked(getPlanPrice).mockResolvedValueOnce({
+			amounts: { usd: { minor: 2000, currency: "usd" } },
+			currency: "usd",
+			interval: "month",
+			label: "$20 / seat / mo",
+			priceQuote: null,
+		});
+		vi.mocked(createCheckoutSession).mockRejectedValueOnce(new PriceChangedError());
+		expect(await startProFor({ orgId: ORG_A, via: "checkout", priceQuote: null })).toMatchObject({
+			ok: true,
+			data: { kind: "unavailable", message: expect.any(String) },
+		});
+		expect(alertOperator).toHaveBeenCalledWith(expect.objectContaining({ subject: { type: "price", id: "pro" } }));
 	});
 
 	it("returns a purchase refusal's own sentence", async () => {

@@ -97,6 +97,14 @@ describe("getAiPlanPrice — live Stripe amount (post-cutover)", () => {
 		expect(plus.label).toBe("$25 / mo");
 	});
 
+	it("withholds the quote when a currency's amount is the catalog's rather than the Price's", async () => {
+		retrieve.mockResolvedValue({ unit_amount: 2500, currency: "usd", recurring: { interval: "month" } });
+		const plus = await getAiPlanPrice("ai_plus");
+		expect(plus.amounts.usd).toEqual({ minor: 2500, currency: "usd" });
+		expect(plus.amounts.eur?.currency).toBe("eur");
+		expect(plus.priceQuote).toBeNull();
+	});
+
 	it("falls back to the catalog when the Stripe lookup throws (never throws itself)", async () => {
 		retrieve.mockRejectedValue(new Error("stripe down"));
 		const max = await getAiPlanPrice("ai_max");
