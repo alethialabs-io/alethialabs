@@ -15,8 +15,9 @@
 //      grant that reaches an owner, and lifting the team's denies is a restore for all of its members;
 //   3. in ONE transaction: the team's grant rows, then the team (its `team_member` rows cascade). Each
 //      deleted grant row queues its tuple repair in the same transaction (lib/authz/tuple-repair.ts);
-//   4. after the commit, each grant's tuples are removed through the reconcile, and the members' team
-//      tuples are dropped. The answer says whether the removal finished (`revoked`) or is still being
+//   4. after the commit, each grant's tuples are removed through the reconcile — every ALLOW first,
+//      then the DENIES, so no moment exists where a deny is gone and an allow it excluded still
+//      resolves — and the members' team tuples are dropped. The answer says whether the removal finished (`revoked`) or is still being
 //      retried (`propagating`).
 
 import { and, eq } from "drizzle-orm";
@@ -73,7 +74,10 @@ export async function deleteTeamAndGrants(actor: Actor, teamId: string): Promise
 	});
 
 	let state: RevokeState = "revoked";
-	for (const row of removed.rows) {
+	// Allows before denies (see the header). The rows went in one statement, so their order is the
+	// tuple removal's alone.
+	const ordered = [...removed.rows].sort((a, b) => Number(a.effect === "deny") - Number(b.effect === "deny"));
+	for (const row of ordered) {
 		const grant = scopedGrantOfRow(row);
 		if (grant === null) continue;
 		if ((await removeGrantAccess(actor.orgId, grant)) === "propagating") state = "propagating";

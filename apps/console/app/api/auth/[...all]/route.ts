@@ -141,6 +141,31 @@ const RETIRED_ORG_ACTIONS: ReadonlyMap<string, string> = new Map([
 	["remove-team", "Teams are deleted from the console's team settings or with `alethia teams delete`, not this endpoint."],
 ]);
 
+/**
+ * True when an invitation request names teams (`teamId`, a string or a list). Accepting such an
+ * invitation puts the person on those teams with no roster rule asked, so it would be a second way
+ * onto a team around `teamRosterRefusal`. The console and the CLI never send it; a person joins a team
+ * after they join the organization, through the roster write path.
+ */
+function invitationNamesTeams(body: unknown): boolean {
+	if (typeof body !== "object" || body === null || !("teamId" in body)) return false;
+	const teams = body.teamId;
+	if (typeof teams === "string") return teams.length > 0;
+	return Array.isArray(teams) && teams.length > 0;
+}
+
+/** The answer an invitation that names teams gets. */
+function invitationTeamsRefused(): Response {
+	return Response.json(
+		{
+			code: "INVITATION_TEAMS_UNSUPPORTED",
+			message:
+				"An invitation can't put someone on a team. Add them to the team from the console's team settings or with `alethia teams members` once they have joined.",
+		},
+		{ status: 400 },
+	);
+}
+
 /** The answer a retired organization action gets: gone, and where the write lives now. */
 function retiredOrgAction(action: string, message: string): Response {
 	return Response.json({ code: "ENDPOINT_RETIRED", message, action }, { status: 410 });
@@ -175,6 +200,13 @@ export async function POST(req: Request): Promise<Response> {
 	const retired = orgAction(new URL(req.url).pathname);
 	const retiredMessage = retired === null ? undefined : RETIRED_ORG_ACTIONS.get(retired);
 	if (retired !== null && retiredMessage !== undefined) return retiredOrgAction(retired, retiredMessage);
+	if (retired === "invite-member") {
+		const body: unknown = await req
+			.clone()
+			.json()
+			.catch(() => null);
+		if (invitationNamesTeams(body)) return invitationTeamsRefused();
+	}
 	const retiredSso = guardedSsoAction(new URL(req.url).pathname);
 	if (retiredSso !== null && RETIRED_SSO_ACTIONS.has(retiredSso)) return retiredSsoAction(retiredSso);
 

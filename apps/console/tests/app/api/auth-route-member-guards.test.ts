@@ -393,3 +393,22 @@ describe("the plugin's team-roster and team-delete endpoints are retired (#8316)
 		},
 	);
 });
+
+describe("an invitation may not name teams", () => {
+	it.each([["one team", "team-1"], ["a list", ["team-1", "team-2"]]])(
+		"refuses invite-member with %s before better-auth runs, even for an active owner",
+		async (_label, teamId) => {
+			h.byTable.set(member, [{ id: "m-1", status: "active" }]);
+			const res = await POST(orgPost("invite-member", { organizationId: "org-1", email: "x@example.test", role: "viewer", teamId }));
+			expect(res.status).toBe(400);
+			expect(await res.json()).toMatchObject({ code: "INVITATION_TEAMS_UNSUPPORTED" });
+			expect(h.post).not.toHaveBeenCalled();
+		},
+	);
+
+	it("lets an invitation without teams through", async () => {
+		h.byTable.set(member, [{ id: "m-1", status: "active" }]);
+		await POST(orgPost("invite-member", { organizationId: "org-1", email: "x@example.test", role: "viewer" }));
+		expect(h.post).toHaveBeenCalledTimes(1);
+	});
+});
