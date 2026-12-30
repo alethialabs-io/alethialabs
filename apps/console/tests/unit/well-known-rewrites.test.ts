@@ -107,4 +107,16 @@ describe("every other well-known path", () => {
 			expect(rewrites.findIndex((r) => r.source === rule.source)).toBeLessThan(at);
 		}
 	});
+
+	it("routes the public receipt-key document before the fallback", async () => {
+		const rewrites = await beforeFileRewrites();
+		const keys = rewrites.findIndex(
+			(rule) =>
+				rule.source === "/.well-known/alethia-receipt-keys.json" &&
+				rule.destination === "/api/elench/receipt-keys",
+		);
+		const fallback = rewrites.findIndex((rule) => rule.source === "/.well-known/:path*");
+		expect(keys).toBeGreaterThanOrEqual(0);
+		expect(keys).toBeLessThan(fallback);
+	});
 });
