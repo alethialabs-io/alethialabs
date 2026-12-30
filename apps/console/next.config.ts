@@ -7,6 +7,7 @@ import { withPostHogConfig } from "@posthog/nextjs-config";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { authAliasRedirects } from "./lib/auth/auth-routes";
+import { publicShortPathRedirects } from "./lib/public-short-paths";
 
 // Cross-origin dev/proxy origins to allow (the public tunnel — Cloudflare quick tunnel /
 // ngrok — that `dev:stack`, or the sandbox box's tunnel, front the app with). Without this, Next blocks
@@ -221,8 +222,10 @@ const nextConfig: NextConfig = withNextIntl({
 	// A redirect, not a rewrite, so the address bar and any bookmark settle on the canonical page —
 	// and it runs before the proxy and the filesystem, so the `/{org}` wildcard never reads one of
 	// these as an org slug and sends a signed-out visitor to `/login?next=%2Fsign-up`.
+	// The short public addresses (`/evidence`, `/self-host`, `/changelog`, `/compare`): temporary
+	// redirects to the pages they name, never on the install host (lib/public-short-paths.ts).
 	async redirects() {
-		return authAliasRedirects();
+		return [...authAliasRedirects(), ...publicShortPathRedirects()];
 	},
 	async rewrites() {
 		// get.alethialabs.io: the CLI install script at the root (`curl -fsSL https://get.alethialabs.io | sh`),

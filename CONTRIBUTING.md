@@ -1,6 +1,6 @@
-# Contributing to Alethia Labs
+# Contributing to Alethia
 
-Thanks for your interest in contributing! Alethia Labs is an **open-core** project:
+Thanks for your interest in contributing! Alethia is an **open-core** project:
 the core is open source under `AGPL-3.0-only`, and a small set of enterprise
 features under [`ee/`](ee/) is commercially licensed. This guide explains how to
 contribute and the one legal step we require.
@@ -43,6 +43,48 @@ AGPL-only contribution would block us from shipping the commercial edition.
    automated with release-please.
 5. Open a pull request. Until the CLA activation gate is complete, external PRs
    remain reviewable but cannot merge. After activation, sign the CLA when prompted.
+
+## Building and testing
+
+### Prerequisites
+
+- Node.js 22+ (see `.nvmrc`)
+- pnpm 9+
+- Go 1.27+
+- Docker + Compose v2 (for the self-host bundle: Postgres + S3-compatible storage)
+
+### Build and test locally
+
+Building, type-checking, linting and unit tests all run on your machine:
+
+```bash
+pnpm build                       # every package and app (Turborepo)
+pnpm -F console test             # console unit tests
+pnpm -F console test:e2e         # console end-to-end tests (Playwright)
+cd apps/cli && go test ./...     # Go tests
+cd apps/cli && go run .          # the alethia CLI from source
+```
+
+To run the whole platform yourself, use the self-host bundle (`deploy/`, and the
+[self-hosting guide](apps/docs/content/docs/self-host/)).
+
+### The maintainer's sandbox
+
+The maintainers do not run the app on a laptop. Each branch gets its own environment on a
+shared sandbox box, reachable over HTTPS:
+
+```bash
+pnpm env:up      # this branch gets a database, storage, an auth store, and a URL
+pnpm env:push    # after editing — sync the working tree
+pnpm env:logs    # tail the console (sign-in codes are printed here)
+pnpm env:status  # every environment, who holds it, capacity
+```
+
+`pnpm env:up` prints the URL. Full detail, including how to sign in, is in
+[`.claude/skills/dev/SKILL.md`](.claude/skills/dev/SKILL.md). The box itself is maintainer
+infrastructure and lives in a private repository; without it, these commands say so and exit.
+In the maintainer's checkout the local dev servers are deliberately blocked; see
+[`CLAUDE.md`](CLAUDE.md).
 
 ## Branching & release flow
 
