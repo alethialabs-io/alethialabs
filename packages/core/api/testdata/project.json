@@ -12,5 +12,12 @@
 		"estimated_monthly_cost": 0,
 		"created_at": "2026-01-01T00:00:00.000Z",
 		"updated_at": "2026-01-01T00:00:00.000Z"
+	},
+	"shorthand": {
+		"template": "string",
+		"from_scans": [
+			"string"
+		],
+		"proposal_id": "string"
 	}
 }

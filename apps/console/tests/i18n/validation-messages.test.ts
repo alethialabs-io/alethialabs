@@ -45,6 +45,7 @@ const API_ONLY = new Set([
 	"send at least one setting",
 	// POST /api/cli/projects only: `alethia project create --template / --from-scan`.
 	"A template or scans make one production environment: send stage production",
+	"Start from a template or from scans, not both",
 ]);
 
 /** The literal strings the schemas pass to a check, or as a `message:` or `error:`. */

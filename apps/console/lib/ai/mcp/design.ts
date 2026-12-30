@@ -27,8 +27,7 @@ import type { Actor } from "@/lib/authz/types";
 import type { CloudProviderSlug } from "@/lib/cloud-providers";
 import { projectHref } from "@/lib/routing";
 import { log } from "@/lib/observability/log";
-import { planShorthandCreate, scanSet, type ShorthandProblem } from "@/lib/projects/create-shorthand";
-import { normalizeProjectName } from "@/lib/utils/slugify";
+import { planShorthandCreate, scanSet, shorthandOfMcpArgs, shorthandRequestShape, type ShorthandProblem } from "@/lib/projects/create-shorthand";
 import type { AddEnvironmentInput, AddEnvironmentOutcome, EnvironmentWire } from "@/lib/environments/add-environment";
 import type { ChangeOrigin, OpenedVia } from "@/lib/git/change-pr/change-pr";
 import type { ChangePullRequestRequest } from "@/lib/git/change-pr/request";
@@ -227,6 +226,7 @@ const MCP_FIX: Partial<Record<ShorthandProblem["code"], string>> = {
 	scan_not_found: "Pass the job ids scan_repo returned for scans you started, or of repositories the organization's GitHub App reads.",
 	scan_running: "Call wait_for_job for each scan, then create again.",
 	scan_failed: "Scan the repositories again with scan_repo, or create without from_scans.",
+	scans_need_unlimited_credential: "Connect without a project list to use from_scans, or create without from_scans and propose from the scans on Architecture.",
 	template_with_scans: "Leave out template or from_scans.",
 };
 
@@ -243,13 +243,13 @@ function isShorthand(input: CreateProjectArgs): boolean {
  */
 export function createRequestShape(input: CreateProjectArgs): unknown {
 	if (input.design !== undefined && !isShorthand(input)) return { name: input.name.trim(), design: input.design };
-	return {
-		name: normalizeProjectName(input.name),
-		cloud_account: input.cloud_account?.toLowerCase() ?? null,
-		region: input.region ?? null,
-		template: input.template ?? null,
-		from_scans: input.from_scans ? scanSet(input.from_scans) : null,
-	};
+	return shorthandRequestShape({
+		name: input.name,
+		cloudAccount: input.cloud_account,
+		region: input.region,
+		template: input.template,
+		fromScans: input.from_scans,
+	});
 }
 
 /**
@@ -258,9 +258,8 @@ export function createRequestShape(input: CreateProjectArgs): unknown {
  * (`buildCreate`): a template on the account's cloud, an empty project with the scans' proposal to
  * attach, or an empty project.
  */
-async function createRequest(input: CreateProjectArgs, deps: DesignDeps): Promise<CreateRequest> {
-	const { design, cloud_account: account, region, template } = input;
-	const scans = input.from_scans ? scanSet(input.from_scans) : undefined;
+async function createRequest(input: CreateProjectArgs, deps: DesignDeps, limitedToProjects: boolean): Promise<CreateRequest> {
+	const { design, region } = input;
 	if (design !== undefined) {
 		if (isShorthand(input)) {
 			return argumentProblem(
@@ -275,10 +274,7 @@ async function createRequest(input: CreateProjectArgs, deps: DesignDeps): Promis
 	if (region === undefined) {
 		return argumentProblem("/region", "region_required", "Name the region of the project's environment.", "Pass region, for example eu-central-1.");
 	}
-	const planned = await planShorthandCreate(
-		{ name: input.name, cloudAccount: account, region, template, fromScans: scans },
-		deps,
-	);
+	const planned = await planShorthandCreate(shorthandOfMcpArgs({ ...input, region }, limitedToProjects), deps);
 	if (!planned.ok) {
 		const { field, code, message, fix } = planned.problem;
 		return argumentProblem(`/${field}`, code, message, MCP_FIX[code] ?? fix);
@@ -374,7 +370,7 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 				if (sameRequest) return answer(keyed.projectId, keyed.revision);
 				return invalid([keyReused]);
 			}
-			const request = await createRequest(input, deps);
+			const request = await createRequest(input, deps, (ctx.actor.ceiling?.projectIds ?? null) !== null);
 			if (!request.ok) return invalid([request.problem]);
 			const existing = await deps.findProjectByName(ctx.actor, input.name);
 			if (existing !== null) {

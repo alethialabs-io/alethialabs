@@ -20,7 +20,7 @@ import { cliProjectNodeShapeRequest } from "@/lib/validations/cli-contract";
 import { environmentNameSchema, namespaceSchema } from "@/lib/validations/names";
 import { environmentMatrixSchema } from "@/lib/validations/project-form.schema";
 import { projectNameSchema } from "@/lib/validations/project-name";
-import { CREATE_TEMPLATES } from "@/lib/projects/create-templates";
+import { CREATE_STARTS } from "@/lib/projects/create-templates";
 
 /**
  * The request-body validators of the `/api/cli` routes.
@@ -67,7 +67,7 @@ export const createProjectBody = z
 		...cliProjectNodeShapeRequest.shape,
 		// The Create project page's shorthand (lib/projects/create-shorthand.ts): a template, or the
 		// proposal of finished scans. Each makes the page's project: one production environment.
-		template: z.enum(CREATE_TEMPLATES).optional(),
+		template: z.enum(CREATE_STARTS).optional(),
 		from_scans: z.array(z.string().min(1)).min(1).max(10).optional(),
 	})
 	.superRefine((body, ctx) => {
@@ -91,6 +91,13 @@ export const createProjectBody = z
 					code: "custom",
 					path: [field],
 					message: "A template or scans make one production environment: send stage production",
+				});
+			}
+			if (body.template !== undefined && body.from_scans !== undefined) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["template"],
+					message: "Start from a template or from scans, not both",
 				});
 			}
 		}

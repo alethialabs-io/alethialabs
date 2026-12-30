@@ -17,12 +17,12 @@ const PROJECT_ID = "22222222-2222-4222-8222-222222222222";
 
 vi.mock("@/lib/authz/guard", async (importOriginal) => ({
 	userIdIsTheCaller: (await importOriginal<typeof import("@/lib/authz/guard")>()).userIdIsTheCaller,
-	authorizeCli: vi.fn(async () => ({ actor: { userId: "user-1", orgId: "org-1" }, credential: "session" })),
+	authorizeCli: vi.fn(async () => caller.current),
 }));
 vi.mock("@/lib/db", () => ({
 	getServiceDb: () => ({
 		select: () => ({
-			from: () => ({ where: () => ({ limit: async () => [{ id: IDENTITY, provider: "aws" }] }) }),
+			from: () => ({ where: () => ({ limit: async () => spies.identityRows() }) }),
 		}),
 	}),
 	withScope: async (_scope: unknown, fn: (tx: unknown) => unknown) => fn({}),
@@ -50,6 +50,22 @@ const spies = vi.hoisted(() => ({
 	provider: vi.fn(),
 	proposal: vi.fn(),
 	attach: vi.fn(),
+	created: vi.fn(),
+	identityRows: vi.fn(),
+}));
+
+/** A device login, the person themself. */
+const SESSION = { actor: { userId: "user-1", orgId: "org-1" }, credential: "session" };
+/** A service token limited to one project. */
+const LIMITED_TOKEN = {
+	actor: { userId: "user-1", orgId: "org-1", ceiling: { scopes: ["design:write"], projectIds: [PROJECT_ID] } },
+	credential: "service_token",
+	serviceTokenId: "tok-1",
+};
+const caller = vi.hoisted(() => ({ current: {} as unknown }));
+
+vi.mock("@/lib/ai/mcp/design-store", () => ({
+	readCreatedProject: (...args: unknown[]) => spies.created(...args),
 }));
 
 vi.mock("@/lib/projects/create", async (importOriginal) => ({
@@ -80,6 +96,9 @@ function post(body: Record<string, unknown>, key?: string) {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	caller.current = SESSION;
+	spies.identityRows.mockReturnValue([{ id: IDENTITY, provider: "aws" }]);
+	spies.created.mockResolvedValue({ slug: "shop", orgSlug: "acme", environmentIds: ["env-1"], proposalId: "p-1" });
 	spies.create.mockResolvedValue(outcome("created"));
 	spies.replay.mockResolvedValue(null);
 	spies.provider.mockResolvedValue("aws");
@@ -132,5 +151,78 @@ describe("POST /api/cli/projects — the shorthand", () => {
 		expect(spies.proposal).not.toHaveBeenCalled();
 		expect(spies.create).not.toHaveBeenCalled();
 		expect(spies.attach).not.toHaveBeenCalled();
+	});
+
+	it("says what it honoured: the template, the scans as a set, and the attached proposal", async () => {
+		const template = await post({ template: "ai" });
+		expect(await template.json()).toMatchObject({ shorthand: { template: "ai", from_scans: null, proposal_id: null } });
+		const scans = await post({ from_scans: [SCAN.toUpperCase()] });
+		expect(await scans.json()).toMatchObject({ shorthand: { template: null, from_scans: [SCAN], proposal_id: "p-1" } });
+		const plain = await post({ stage: "development" });
+		expect(await plain.json()).not.toHaveProperty("shorthand");
+	});
+
+	it("answers proposal_id null when the attach failed, and keeps the project", async () => {
+		spies.attach.mockRejectedValue(new Error("attach refused: not_ready"));
+		spies.created.mockResolvedValue({ slug: "shop", orgSlug: "acme", environmentIds: ["env-1"], proposalId: null });
+		const res = await post({ from_scans: [SCAN] });
+		expect(res.status).toBe(201);
+		expect(await res.json()).toMatchObject({ project: { id: PROJECT_ID }, shorthand: { proposal_id: null } });
+	});
+
+	it("makes the page's blank project for --template blank: neither a template nor scans", async () => {
+		const res = await post({ template: "blank" });
+		expect(res.status).toBe(201);
+		const [, request] = spies.create.mock.calls[0] ?? [];
+		expect(request).toMatchObject({ surface: "cli", design: { project: { region: "ca-central-1" } } });
+		expect(await res.json()).toMatchObject({ shorthand: { template: "blank", from_scans: null } });
+	});
+
+	it("refuses a template and scans together", async () => {
+		expect((await post({ template: "blank", from_scans: [SCAN] })).status).toBe(400);
+		expect(spies.create).not.toHaveBeenCalled();
+	});
+
+	it("refuses scans to a service token limited to projects before creating, in MCP's words", async () => {
+		caller.current = LIMITED_TOKEN;
+		const res = await post({ from_scans: [SCAN] });
+		expect(res.status).toBe(400);
+		expect(await res.json()).toMatchObject({
+			code: "scans_need_unlimited_credential",
+			field: "from_scans",
+			error: "A credential limited to some projects cannot use scans, which belong to no project.",
+		});
+		expect(spies.proposal).not.toHaveBeenCalled();
+		expect(spies.create).not.toHaveBeenCalled();
+	});
+
+	it("lets the same limited token create from a template", async () => {
+		caller.current = LIMITED_TOKEN;
+		expect((await post({ template: "standard" })).status).toBe(201);
+	});
+
+	it("answers a keyed repeat even when the cloud account has since gone", async () => {
+		spies.replay.mockResolvedValue(outcome("replayed"));
+		spies.identityRows.mockReturnValue([]);
+		const res = await post({ template: "standard" }, "key-12345678");
+		expect(res.status).toBe(200);
+	});
+
+	it("still refuses an unknown cloud account on a first create", async () => {
+		spies.identityRows.mockReturnValue([]);
+		const res = await post({ template: "standard" }, "key-12345678");
+		expect(res.status).toBe(400);
+		expect(spies.create).not.toHaveBeenCalled();
+	});
+
+	it("binds a key to the request as MCP does: the scans in another order are the same request", async () => {
+		const other = "44444444-4444-4444-8444-444444444444";
+		await post({ from_scans: [SCAN, other] }, "key-12345678");
+		await post({ from_scans: [other.toUpperCase(), SCAN] }, "key-12345678");
+		const [first, second] = spies.replay.mock.calls.map((call) => call[1]);
+		expect(first).toBeDefined();
+		expect(second).toEqual(first);
+		await post({ from_scans: [SCAN] }, "key-12345678");
+		expect(spies.replay.mock.calls[2]?.[1]).not.toEqual(first);
 	});
 });
