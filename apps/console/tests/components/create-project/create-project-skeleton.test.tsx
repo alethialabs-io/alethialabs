@@ -28,7 +28,7 @@ describe("CreateProjectFormSkeleton", () => {
 	it("labels the same rows the form has", () => {
 		render(<CreateProjectFormSkeleton />);
 		const root = screen.getByTestId("create-project-form-skeleton");
-		for (const label of ["Start from", "Cloud", "Region", "Project name"]) {
+		for (const label of ["Start from", "Cloud account", "Region", "Project name"]) {
 			expect(within(root).getByText(label)).toBeInTheDocument();
 		}
 		expect(root).toHaveAttribute("aria-busy", "true");

@@ -72,14 +72,14 @@ export function SourceField({ templates }: { templates: { cluster: TemplateSourc
 									aria-label={t(`tiles.${option.value}.title`)}
 									aria-describedby={`start-${option.value}-description`}
 								/>
-								<Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+								<Icon aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />
 								<span className="min-w-0">
-									<span className="block text-ui-sm font-medium text-foreground">
+									<span className="block text-ui-md leading-6 font-medium text-foreground">
 										{t(`tiles.${option.value}.title`)}
 									</span>
 									<span
 										id={`start-${option.value}-description`}
-										className="mt-0.5 block text-ui-xs text-muted-foreground"
+										className="block text-ui-sm text-muted-foreground"
 									>
 										{t(`tiles.${option.value}.description`)}
 									</span>
@@ -124,8 +124,8 @@ function TemplateChoice({
 	return (
 		<label
 			className={cn(
-				"cursor-pointer border border-border bg-card px-3 py-1.5 text-ui-sm text-foreground transition-colors hover:border-ring has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-				checked && "border-foreground font-medium",
+				"inline-flex h-8 cursor-pointer items-center whitespace-nowrap border border-border bg-card px-3 text-ui-md text-muted-foreground transition-colors hover:border-ring has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+				checked && "border-foreground font-medium text-foreground",
 			)}
 		>
 			<input

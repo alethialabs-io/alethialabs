@@ -51,6 +51,7 @@ import {
 	deduceName,
 	deduceProvider,
 	deduceRegion,
+	defaultAccount,
 	pickAccount,
 } from "./deduce";
 import { RegionSelect } from "./region-select";
@@ -439,7 +440,7 @@ export function CreateProjectScreen({
 		if (owner) {
 			if (owner.provider !== form.getValues("provider")) form.setValue("provider", owner.provider);
 		} else {
-			const next = pickAccount(form.getValues("provider"), accounts) || accounts.find((a) => a.usable)?.identityId || "";
+			const next = pickAccount(form.getValues("provider"), accounts) || defaultAccount(accounts)?.identityId || "";
 			if (next !== identityId) form.setValue("identityId", next);
 			const nextOwner = accounts.find((a) => a.identityId === next);
 			if (nextOwner && nextOwner.provider !== form.getValues("provider")) form.setValue("provider", nextOwner.provider);
@@ -708,9 +709,9 @@ export function CreateProjectScreen({
 				<WizardFormError message={wizard.formError} />
 
 				<div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
-					<div className="min-w-0 flex-1 space-y-0.5">
+					<div className="min-w-70 flex-1 space-y-1">
 						{scansLine ? (
-							<p role="status" className="text-ui-sm text-foreground">
+							<p role="status" className="text-ui-md text-foreground">
 								{scansLine}
 							</p>
 						) : null}
@@ -718,11 +719,11 @@ export function CreateProjectScreen({
 						    say it too, but a reason that only appears on hover is one most people never
 						    see. */}
 						{blocker && !pending ? (
-							<p data-slot="create-blocked" className="text-ui-sm text-foreground">
+							<p data-slot="create-blocked" className="text-ui-md text-foreground">
 								{blocker}
 							</p>
 						) : null}
-						<p className="text-ui-xs text-muted-foreground">
+						<p className="text-ui-sm text-muted-foreground">
 							{t("draftNote")}
 						</p>
 					</div>

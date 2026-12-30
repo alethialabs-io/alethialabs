@@ -66,12 +66,12 @@ export function CreateProjectFormSkeleton() {
 				<div className={SOURCE_GRID_CLASS} aria-hidden="true">
 					{START_TILES.map((option) => (
 						<div key={option.value} data-slot="source-option-skeleton" className={SOURCE_OPTION_CLASS}>
-							<Skeleton className="mt-0.5 size-4 shrink-0" />
+							<Skeleton className="mt-1 size-4 shrink-0" />
 							<div className="min-w-0">
-								<Skeleton className="block text-ui-sm">
+								<Skeleton className="block text-ui-md leading-6">
 									<span className="invisible">{t(`tiles.${option.value}.title`)}</span>
 								</Skeleton>
-								<Skeleton className="mt-0.5 block text-ui-xs">
+								<Skeleton className="block text-ui-sm">
 									<span className="invisible">{t(`tiles.${option.value}.description`)}</span>
 								</Skeleton>
 							</div>

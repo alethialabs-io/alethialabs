@@ -78,7 +78,7 @@
 		},
 		"fields": {
 			"startFrom": "Започнете от",
-			"cloud": "Облак",
+			"cloud": "Облачен акаунт",
 			"region": "Регион",
 			"projectName": "Име на проекта",
 			"estimate": "Прогноза",

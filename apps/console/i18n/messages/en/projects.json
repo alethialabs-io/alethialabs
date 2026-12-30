@@ -78,7 +78,7 @@
 		},
 		"fields": {
 			"startFrom": "Start from",
-			"cloud": "Cloud",
+			"cloud": "Cloud account",
 			"region": "Region",
 			"projectName": "Project name",
 			"estimate": "Estimate",

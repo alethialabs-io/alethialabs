@@ -76,9 +76,23 @@ export function cloudAccounts(
 	return accounts;
 }
 
-/** The first usable account on `provider`, or `""` when there is none. */
+/**
+ * The account the form starts on among those `accept` allows: the first verified one (`connected`),
+ * else the first usable one. An account missing permissions (`degraded`) can be picked by hand but
+ * is chosen by default only when no verified account is there.
+ */
+export function defaultAccount(
+	accounts: readonly AccountOption[],
+	accept: (account: AccountOption) => boolean = () => true,
+): AccountOption | null {
+	return (
+		accounts.find((a) => a.status === "connected" && accept(a)) ?? accounts.find((a) => a.usable && accept(a)) ?? null
+	);
+}
+
+/** The default account on `provider` ({@link defaultAccount}), or `""` when there is none. */
 export function pickAccount(provider: CloudProviderSlug, accounts: readonly AccountOption[]): string {
-	return accounts.find((a) => a.provider === provider && a.usable)?.identityId ?? "";
+	return defaultAccount(accounts, (a) => a.provider === provider)?.identityId ?? "";
 }
 
 /** The value seen most often in `values`, the earliest on a tie; `null` for an empty list. */
@@ -101,8 +115,8 @@ function mostCommon<T>(values: readonly T[]): T | null {
 export type ProviderReason = "scan" | "account" | "projects" | "default";
 
 /**
- * The cloud to start on: the scan's, else the cloud of the first usable account, else the cloud
- * most of the org's projects run on, else the first offered cloud.
+ * The cloud to start on: the scan's, else the cloud of the default account ({@link defaultAccount}),
+ * else the cloud most of the org's projects run on, else the first offered cloud.
  */
 export function deduceProvider(args: {
 	readonly offered: readonly CloudProviderSlug[];
@@ -114,7 +128,7 @@ export function deduceProvider(args: {
 	if (scanProvider !== null && offered.includes(scanProvider)) {
 		return { provider: scanProvider, reason: "scan" };
 	}
-	const account = accounts.find((a) => a.usable && offered.includes(a.provider));
+	const account = defaultAccount(accounts, (a) => offered.includes(a.provider));
 	if (account) return { provider: account.provider, reason: "account" };
 	const used = mostCommon(
 		projects
