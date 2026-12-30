@@ -430,7 +430,8 @@ func TestContract_FleetPool(t *testing.T) {
 
 func TestContract_Project(t *testing.T) {
 	var resp struct {
-		Project Project `json:"project"`
+		Project   Project          `json:"project"`
+		Shorthand *CreateShorthand `json:"shorthand"`
 	}
 	strictDecode(t, "project.json", &resp)
 	assertNoExtraStructKeys(t, "project.json", resp)

@@ -65,6 +65,7 @@ const (
 	placementNamespace = types.PlacementModeNamespace
 	placementDedicated = types.PlacementModeDedicated
 	stageDevelopment   = types.EnvironmentStageDevelopment
+	stageProduction    = types.EnvironmentStageProduction
 )
 
 // placementModes is every placement rung, as plain strings, in schema order.
