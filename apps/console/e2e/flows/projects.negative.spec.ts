@@ -145,15 +145,14 @@ test.describe("Projects — the member is refused a create", () => {
 		const denied = `e2e-rbac-member-${stamp}`;
 		const allowed = `e2e-rbac-owner-${stamp}`;
 
+		// The route asks before the form paints (lib/projects/create-gate.ts): a viewer is told who can
+		// create one, and is never handed a form to fill in for a refusal.
 		await member.page.goto(`/${member.orgSlug}/~/new?scratch=blank`);
-		const memberName = member.page.getByLabel(/project name/i);
-		await expect(memberName).toBeVisible({ timeout: 60_000 });
-		await memberName.fill(denied);
-		await member.page.getByRole("button", { name: /create project/i }).click();
-		// A generous window: passing this by being slow would be indistinguishable from passing by
-		// being refused, so wait long enough that a successful create would certainly have landed.
-		await member.page.waitForTimeout(8_000);
-		await expect(member.page).toHaveURL(/\/~\/new/);
+		await expect(member.page.getByText(/^You can't create projects (in |here)/)).toBeVisible({ timeout: 60_000 });
+		await expect(member.page.getByText(/Your role can open projects but not create them\./)).toBeVisible();
+		await expect(member.page.getByLabel(/project name/i)).toHaveCount(0);
+		await expect(member.page.getByRole("button", { name: /create project/i })).toHaveCount(0);
+		await expect(member.page.getByRole("link", { name: "Back to projects" })).toBeVisible();
 
 		await team.page.goto(`/${team.orgSlug}/~/new?scratch=blank`);
 		const ownerName = team.page.getByLabel(/project name/i);

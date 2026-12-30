@@ -292,7 +292,7 @@ describeIfDb("an org without customRoles can still narrow access (revoke, deny, 
 		const roleId = await seedCustomRole(ORG, ["org:view", "project:deploy"]);
 		expect(
 			await runWithActor(actorFor(OWNER), () => updateRole({ id: roleId, name: "Deployers", permissionKeys: ["org:view"] })),
-		).toEqual({ ok: true, data: { id: roleId } });
+		).toEqual({ ok: true, data: { id: roleId, state: "revoked" } });
 		expect(await permKeysOf(roleId)).toEqual(["org:view"]);
 		expect(
 			await runWithActor(actorFor(OWNER), () =>
@@ -463,7 +463,7 @@ describeIfDb("an org without customRoles can still narrow access (revoke, deny, 
 		}
 		expect(
 			await runWithActor(actorFor(BOSS), () => updateRole({ id: roleId, name: "Deployers", permissionKeys: ["project:view"] })),
-		).toEqual({ ok: true, data: { id: roleId } });
+		).toEqual({ ok: true, data: { id: roleId, state: "revoked" } });
 		expect(await runWithActor(actorFor(BOSS), () => deleteRole({ id: roleId }))).toEqual({
 			ok: true,
 			data: { id: roleId, state: "revoked" },

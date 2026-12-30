@@ -195,7 +195,7 @@ describe("setMemberSuspended", () => {
 		});
 	});
 
-	it("suspends: the status, every grant revoked and mirrored, the pending invitations cancelled", async () => {
+	it("suspends: the status, every allow grant revoked and mirrored, the pending invitations cancelled", async () => {
 		answer(
 			[{ id: "member-1", role: "member", status: "active" }],
 			[], // status update

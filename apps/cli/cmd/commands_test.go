@@ -278,6 +278,17 @@ func TestRunTeamsDelete(t *testing.T) {
 	}
 }
 
+func TestRunTeamsDelete_Propagating(t *testing.T) {
+	var buf bytes.Buffer
+	f := &fakeClient{grantRevokeState: api.GrantRevokePropagating}
+	if err := runTeamsDelete(f, testPrinter(&buf, "table"), "o1", orgRef{ID: "t9"}); err != nil {
+		t.Fatalf("runTeamsDelete: %v", err)
+	}
+	if !strings.Contains(buf.String(), "has not finished yet") {
+		t.Errorf("a propagating delete must say so, got %q", buf.String())
+	}
+}
+
 // --- channels ---
 
 func TestRunChannelsList(t *testing.T) {

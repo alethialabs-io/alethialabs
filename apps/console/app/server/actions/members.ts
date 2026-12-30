@@ -12,7 +12,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
-import { ensureMemberGrant, revokeMemberGrant } from "@/lib/authz/grants";
+import { ensureMemberGrant, suspendMemberGrants } from "@/lib/authz/grants";
 import { authorize } from "@/lib/authz/guard";
 import { toPdpRole } from "@/lib/authz/org-access-control";
 import type { BillingPlan } from "@/lib/db/schema/enums";
@@ -104,7 +104,7 @@ async function suspendOrReactivate(memberId: string, suspended: boolean): Promis
 		.where(and(eq(member.id, memberId), eq(member.organizationId, actor.orgId)));
 
 	if (suspended) {
-		await revokeMemberGrant(m.orgId, m.userId);
+		await suspendMemberGrants(m.orgId, m.userId);
 		// The member's pending invitations into this org are cancelled with them (#5472): an
 		// admin who invited a second account they control should not see that account get in after
 		// the suspension. `beforeAcceptInvitation` refuses such an invitation at acceptance anyway;

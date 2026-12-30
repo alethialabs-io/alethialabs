@@ -183,6 +183,9 @@ allow:
   - mutation: revokeMemberGrant
     surface: apps/console/lib/authz/member-lifecycle.ts
     reason: not a control a person clicks. The identity-provider member lifecycle (EDN-S4) is reached only by the enterprise SCIM projection and the group-mapping reconcile, acting for an organization whose identity provider deprovisioned or regrouped the person, after the module decided the org holds the capability. It keeps the refusals of the person-facing path it mirrors (an owner is never suspended or removed), and every revoke mirrors through TupleSync
+  - mutation: suspendMemberGrants
+    surface: apps/console/lib/authz/member-lifecycle.ts
+    reason: not a control a person clicks. It is the suspension step of the identity-provider member lifecycle above (`setMemberSuspended`, reached only by the enterprise SCIM projection and the group-mapping reconcile, which never suspend an owner). It deletes only the suspended member's allow grants in that org and keeps their deny grants, so a later reactivation does not lift a deny; the tuples mirror through TupleSync
   - mutation: cancelPendingInvitationsFrom
     surface: apps/console/lib/authz/member-lifecycle.ts
     reason: not a control a person clicks. The identity-provider member lifecycle (EDN-S4) is reached only by the enterprise SCIM projection and the group-mapping reconcile, acting for an organization whose identity provider deprovisioned or regrouped the person, after the module decided the org holds the capability. It keeps the refusals of the person-facing path it mirrors (an owner is never suspended or removed), and every revoke mirrors through TupleSync
@@ -206,6 +209,12 @@ allow:
   - mutation: removeCustomRolePermissions
     surface: apps/console/lib/authz/custom-role-authoring.ts
     reason: not a control of its own. It is the save step of a role rewrite that only removes permissions — the Roles page's Edit sheet Save and `alethia roles update` — after the `member:manage_members` check and the editor's privilege ceiling. It deletes only `role_permission` rows of the org's non-built-in role that the rewrite left out, which the enterprise port's rewrite already did as part of replacing the whole key set
+  - mutation: removeGrantAccess
+    surface: apps/console/lib/authz/team-delete.ts
+    reason: not a control of its own. It is the tuple-removal step of the team delete the Teams page's "Delete team" (`teams.delete`, confirmed) and `alethia teams delete` (a typed confirmation) reach, after the `member:manage_members` check, the caller's role and the grant rules. It removes only the authorization tuples of the team's grants, whose rows the confirmed delete already removed in the same transaction as the team, so that the delete answers whether that access is gone everywhere
+  - mutation: removeRoleKeysAccess
+    surface: apps/console/lib/authz/custom-role-authoring.ts
+    reason: not a control of its own. It is the tuple-removal step of a role rewrite that took permissions away — the Roles page's Edit sheet Save and `alethia roles update` — after the `member:manage_members` check, the editor's ceiling and the `role_permission` delete. It removes only the authorization tuples of the keys that delete already took out of the role, for the org's grants that assign it, so that the save answers whether that access is gone everywhere
 
 controls:
   # ── organisation & project ─────────────────────────────────────────────────────────────────
@@ -816,7 +825,7 @@ controls:
   - id: teams.delete
     route: /[org]/~/settings/teams
     surface: apps/console/components/settings/teams/teams-list.tsx
-    mutation: authClient.organization.removeTeam
+    mutation: deleteTeam
     reach: [{ menu: "Manage team" }]
     control: { role: menuitem, name: "Delete team" }
     confirm: alert-dialog

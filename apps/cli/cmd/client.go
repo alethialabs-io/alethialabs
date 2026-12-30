@@ -19,7 +19,7 @@ type apiClient interface {
 	RemoveMember(orgID, memberID string) error
 	ListTeams(orgID string) ([]api.Team, error)
 	CreateTeam(orgID, name string) (*api.Team, error)
-	DeleteTeam(orgID, teamID string) error
+	DeleteTeam(orgID, teamID string) (string, error)
 	ListTeamMembers(orgID, teamID string) ([]api.TeamMember, error)
 	AddTeamMember(orgID, teamID, userID string) (*api.TeamMember, bool, error)
 	RemoveTeamMember(orgID, teamID, userID string) error
@@ -48,7 +48,7 @@ type apiClient interface {
 	ListActivity(limit int) ([]api.ActivityEntry, error)
 	ListRoles() ([]api.Role, error)
 	CreateRole(name string, permissionKeys []string) (*api.Role, error)
-	UpdateRole(roleID, name, description string, permissionKeys []string) (*api.Role, error)
+	UpdateRole(roleID, name, description string, permissionKeys []string) (*api.Role, string, error)
 	DeleteRole(roleID string) (string, error)
 	ListClassificationDimensions() ([]api.ClassificationDimension, error)
 	GetResourceClassifications(kind, id string) ([]api.ClassificationAssignment, error)

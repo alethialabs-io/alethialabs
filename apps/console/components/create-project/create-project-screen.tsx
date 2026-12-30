@@ -60,6 +60,9 @@ import {
 import { RegionSelect } from "./region-select";
 import { RepoList, rowLabel, rowRepoUrl } from "./repo-list";
 import { randomUuid } from "@/lib/random-id";
+import { CreateReadOnlyNotice } from "./create-blocked";
+import { TIME_ZONE_COOKIE } from "./time-zone";
+import type { ScanAllowance } from "@/lib/scanner/scan-limits";
 import { SourceField } from "./source-field";
 import { defaultSource, templateChoices } from "./source-options";
 import {
@@ -273,6 +276,12 @@ export interface CreateProjectScreenProps {
 	providerAvailability: GitProviderAvailability;
 	/** The starting point a link asked for (`?scratch=`), or `null`. */
 	initialSource: CreateSource | null;
+	/** The viewer's time zone as the server read it from {@link TIME_ZONE_COOKIE}; `""` before it is known. */
+	serverTimeZone?: string;
+	/** Set while the organization is read-only: the notice above the form, and nothing can be submitted. */
+	readOnlyOrg?: string | null;
+	/** The Hobby scans left today, read before the form paints; `null` when they are not counted. */
+	scanAllowance?: ScanAllowance | null;
 }
 
 /**
@@ -301,8 +310,12 @@ export function CreateProjectScreen({
 	byoIacEnabled,
 	providerAvailability,
 	initialSource,
+	serverTimeZone = "",
+	readOnlyOrg = null,
+	scanAllowance = null,
 }: CreateProjectScreenProps) {
 	const t = useTranslations("projects.create");
+	const tBlocked = useTranslations("projects.create.blocked");
 	const router = useRouter();
 	const searchParams = useSearchParams();
 	const queryClient = useQueryClient();
@@ -323,7 +336,14 @@ export function CreateProjectScreen({
 	const [dismissed, setDismissed] = useState(false);
 	const recent = dismissed ? null : parseRecentCreate(recentRaw, openedAt);
 	const accounts = withConnected(cloudAccounts(integrations, offered), connected, (cloud) => t("accountName", { cloud }));
-	const timeZone = useBrowserTimeZone();
+	const browserZone = useBrowserTimeZone();
+	// The server's reading first: it is the one the first paint was deduced from, so nothing moves.
+	const timeZone = serverTimeZone || browserZone;
+	// Kept for the next visit, so the server can deduce the region before the form paints (CP-18).
+	useEffect(() => {
+		if (browserZone === "" || browserZone === serverTimeZone) return;
+		document.cookie = `${TIME_ZONE_COOKIE}=${encodeURIComponent(browserZone)}; path=/; max-age=31536000; samesite=lax`;
+	}, [browserZone, serverTimeZone]);
 	// Prefetched by the route, so the default below is known at first paint and never moves.
 	const linkedGit = useLinkedGitProviders();
 
@@ -571,7 +591,9 @@ export function CreateProjectScreen({
 	const nameError = errors.name?.message ?? taken;
 	// The taken name is said once, under the field; the button's reason points there rather than
 	// repeating the sentence.
+	const readOnly = readOnlyOrg !== null;
 	const blocker =
+		(readOnlyOrg !== null ? tBlocked("readOnlyFoot", { org: readOnlyOrg }) : null) ??
 		(source === "import" ? importBlocker(t, repos, scans) : null) ??
 		(taken === null ? null : t("chooseAnotherName"));
 	const scansLine = source === "import" ? scansSentence(t, repos, scans) : null;
@@ -664,6 +686,7 @@ export function CreateProjectScreen({
 					if (!pending && blocker === null) void wizard.submit();
 				}}
 			>
+				{readOnlyOrg !== null ? <CreateReadOnlyNotice orgSlug={orgSlug} orgName={readOnlyOrg} /> : null}
 				{wizard.restored ? <WizardRestoredNotice onStartOver={wizard.discard} /> : null}
 				{recent && !wizard.restored ? (
 					<Notice
@@ -682,112 +705,117 @@ export function CreateProjectScreen({
 					</Notice>
 				) : null}
 
-				<FieldRow label={t("fields.startFrom")}>
-					<SourceField templates={templateChoices({ byoHelmEnabled, byoIacEnabled })} />
-				</FieldRow>
-
-				{source === "import" ? (
-					<FieldRow label={t("fields.repository")}>
-						<RepoList
-							repos={repos}
-							scans={scans}
-							merged={proposal?.state === "ready" ? proposal.changeset : null}
-							onAdd={onAddRepository}
-							onRemove={onRemoveRepository}
-							onRescanned={onRescanned}
-							onRetryRead={retryScanRead}
-							onCreateWithoutScan={onCreateWithoutScan}
-							providerAvailability={providerAvailability}
-							pending={pending}
-						/>
+				{/* While the organization is read-only the fields stay readable and cannot be changed. */}
+				<div className="space-y-6" inert={readOnly || undefined}>
+					<FieldRow label={t("fields.startFrom")}>
+						<SourceField templates={templateChoices({ byoHelmEnabled, byoIacEnabled })} />
 					</FieldRow>
-				) : null}
 
-				{needsCloud ? (
-					<FieldRow label={t("fields.cloud")}>
-						<CloudField
-							offered={offered}
-							accounts={accounts}
-							identityId={values.identityId}
-							onAccount={onAccount}
-							connectFor={connectFor}
-							canManage={canManage}
-							managers={managers}
-							orgSlug={orgSlug}
-							error={errors.identityId?.message ?? null}
-							prices={source === "import" ? prices : undefined}
-						/>
-					</FieldRow>
-				) : null}
-
-				{needsCloud ? (
-					<FieldRow label={t("fields.region")}>
-						{values.identityId === "" ? (
-							// No account, no cloud: the region is chosen with the account, from its cloud's own list.
-							<p className="pt-2 text-ui-sm text-muted-foreground">{t("regionWithAccount")}</p>
-						) : (
-						<div className="flex flex-wrap items-center gap-3">
-							<RegionSelect
-								provider={provider}
-								value={values.region}
-								onChange={(region) => form.setValue("region", region, { shouldDirty: true })}
-								unavailable={accountRegions?.unavailable}
+					{source === "import" ? (
+						<FieldRow label={t("fields.repository")}>
+							<RepoList
+								repos={repos}
+								scans={scans}
+								merged={proposal?.state === "ready" ? proposal.changeset : null}
+								onAdd={onAddRepository}
+								onRemove={onRemoveRepository}
+								onRescanned={onRescanned}
+								onRetryRead={retryScanRead}
+								onCreateWithoutScan={onCreateWithoutScan}
+								providerAvailability={providerAvailability}
+								pending={pending}
+								scanAllowance={scanAllowance}
+								onUseTemplate={() => form.setValue("source", "standard", { shouldDirty: true, shouldValidate: true })}
 							/>
-							{values.region === regionDeduced.region ? (
-								<span className="text-ui-xs text-muted-foreground">
-									{regionReasonText(t, regionDeduced.reason, cloudName)}
-								</span>
+						</FieldRow>
+					) : null}
+
+					{needsCloud ? (
+						<FieldRow label={t("fields.cloud")}>
+							<CloudField
+								offered={offered}
+								accounts={accounts}
+								identityId={values.identityId}
+								onAccount={onAccount}
+								connectFor={connectFor}
+								canManage={canManage}
+								managers={managers}
+								orgSlug={orgSlug}
+								error={errors.identityId?.message ?? null}
+								prices={source === "import" ? prices : undefined}
+							/>
+						</FieldRow>
+					) : null}
+
+					{needsCloud ? (
+						<FieldRow label={t("fields.region")}>
+							{values.identityId === "" ? (
+								// No account, no cloud: the region is chosen with the account, from its cloud's own list.
+								<p className="pt-2 text-ui-sm text-muted-foreground">{t("regionWithAccount")}</p>
+							) : (
+							<div className="flex flex-wrap items-center gap-3">
+								<RegionSelect
+									provider={provider}
+									value={values.region}
+									onChange={(region) => form.setValue("region", region, { shouldDirty: true })}
+									unavailable={accountRegions?.unavailable}
+								/>
+								{values.region === regionDeduced.region ? (
+									<span className="text-ui-xs text-muted-foreground">
+										{regionReasonText(t, regionDeduced.reason, cloudName)}
+									</span>
+								) : null}
+							</div>
+							)}
+							{errors.region?.message ? (
+								<p role="alert" className="mt-2 text-ui-sm text-destructive">
+									{errors.region.message}
+								</p>
 							) : null}
-						</div>
-						)}
-						{errors.region?.message ? (
-							<p role="alert" className="mt-2 text-ui-sm text-destructive">
-								{errors.region.message}
+						</FieldRow>
+					) : null}
+
+					<FieldRow label={t("fields.projectName")} htmlFor="project_name">
+						<Input
+							id="project_name"
+							aria-label={t("fields.projectName")}
+							autoComplete="off"
+							placeholder="my-project"
+							aria-invalid={nameError !== null}
+							aria-describedby={nameError ? "project_name_error" : undefined}
+							className="max-w-md"
+							{...form.register("name")}
+						/>
+						{nameError ? (
+							<p
+								id="project_name_error"
+								role={errors.name ? "alert" : "status"}
+								className="mt-2 text-ui-sm text-destructive"
+							>
+								{nameError}
 							</p>
 						) : null}
-					</FieldRow>
-				) : null}
-
-				{source === "import" && needsCloud ? (
-					<FieldRow label={t("fields.estimate")}>
-						<EstimateLine
-							proposalReady={proposal?.state === "ready"}
-							scansRunning={!allScanned}
-							price={values.identityId ? prices.get(values.identityId) : undefined}
-							placement={estimatePlacement}
-						/>
-					</FieldRow>
-				) : null}
-
-				<FieldRow label={t("fields.projectName")} htmlFor="project_name">
-					<Input
-						id="project_name"
-						aria-label={t("fields.projectName")}
-						autoComplete="off"
-						placeholder="my-project"
-						aria-invalid={nameError !== null}
-						aria-describedby={nameError ? "project_name_error" : undefined}
-						className="max-w-md"
-						{...form.register("name")}
-					/>
-					{nameError ? (
-						<p
-							id="project_name_error"
-							role={errors.name ? "alert" : "status"}
-							className="mt-2 text-ui-sm text-destructive"
-						>
-							{nameError}
+						<p className="mt-2 font-mono text-ui-xs text-muted-foreground" aria-busy={checking || undefined}>
+							{orgSlug}/<span className="text-foreground">{slug}</span>
+							{checkFailed ? (
+								<span className="ml-2 font-sans text-muted-foreground">
+									· {t("nameCheckFailed")}
+								</span>
+							) : null}
 						</p>
+					</FieldRow>
+
+					{source === "import" && needsCloud ? (
+						<FieldRow label={t("fields.estimate")}>
+							<EstimateLine
+								proposalReady={proposal?.state === "ready"}
+								scansRunning={!allScanned}
+								price={values.identityId ? prices.get(values.identityId) : undefined}
+								placement={estimatePlacement}
+							/>
+						</FieldRow>
 					) : null}
-					<p className="mt-2 font-mono text-ui-xs text-muted-foreground" aria-busy={checking || undefined}>
-						{orgSlug}/<span className="text-foreground">{slug}</span>
-						{checkFailed ? (
-							<span className="ml-2 font-sans text-muted-foreground">
-								· {t("nameCheckFailed")}
-							</span>
-						) : null}
-					</p>
-				</FieldRow>
+				</div>
 
 				<WizardFormError message={wizard.formError} />
 				{timedOut && !pending ? (

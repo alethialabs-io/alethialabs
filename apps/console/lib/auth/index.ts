@@ -269,7 +269,7 @@ export const mcpResourceUrl: string | null = mcpResourceFromBaseUrl(cfg.baseURL)
 /**
  * Better Auth endpoints the console does not serve over HTTP (see `disabledPaths` below).
  *
- * Three groups. The consent update and delete endpoints, because an agent's consent changes only
+ * Four groups. The consent update and delete endpoints, because an agent's consent changes only
  * through the console (see the comment on `disabledPaths`). And the OAuth provider's
  * session-authenticated client-management endpoints, because MCP clients register themselves — by
  * Client ID Metadata Document (the cimd() plugin below) or by Dynamic Client Registration
@@ -281,6 +281,12 @@ export const mcpResourceUrl: string | null = mcpResourceFromBaseUrl(cfg.baseURL)
  * And the email-code routes other than sending and using a sign-in code. Accounts have no password,
  * the address is changed through the console, and no form calls them, so serving them would only
  * add ways to email a code that the email step's limits (lib/auth/email-step-guard.ts) do not see.
+ *
+ * And the organization plugin's team writes that have their own write path: a team's roster
+ * (lib/authz/team-membership.ts) and deleting a team (lib/authz/team-delete.ts), which applies the
+ * access rules to the grants the team carries and revokes them with it. The auth route answers these
+ * with a 410 before the handler runs (app/api/auth/[...all]/route.ts); disabling them here also
+ * closes them to every other caller of the handler. Server code does not call them through `auth.api`.
  */
 const DISABLED_AUTH_PATHS = [
 	"/oauth2/update-consent",
@@ -298,6 +304,9 @@ const DISABLED_AUTH_PATHS = [
 	"/email-otp/reset-password",
 	"/email-otp/request-email-change",
 	"/email-otp/change-email",
+	"/organization/add-team-member",
+	"/organization/remove-team-member",
+	"/organization/remove-team",
 ];
 
 // OAuth 2.1 authorization server for the MCP endpoint (B7): lets remote MCP clients (Claude /

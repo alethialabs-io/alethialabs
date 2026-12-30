@@ -59,13 +59,14 @@ vi.mock("@/lib/authz/custom-role-store", () => ({
 	deleteCustomRole: vi.fn(),
 	readCustomRole: vi.fn(),
 	removeCustomRolePermissions: vi.fn(),
+	removeRoleKeysAccess: vi.fn(async () => "revoked"),
 }));
 
 import { PUT } from "@/app/api/cli/roles/[id]/route";
 import { emitAlertEventSafe } from "@/lib/alerts/emit";
 import { recordActivity } from "@/lib/authz/activity";
 import { actorHoldsAllKeys } from "@/lib/authz/ceiling";
-import { readCustomRole, removeCustomRolePermissions } from "@/lib/authz/custom-role-store";
+import { readCustomRole, removeCustomRolePermissions, removeRoleKeysAccess } from "@/lib/authz/custom-role-store";
 
 /** The custom role every case rewrites (a uuid: the wire contract checks it). */
 const R1 = "00000000-0000-4000-8000-0000000000c1";
@@ -131,11 +132,12 @@ beforeEach(() => {
 	h.actor.current = { userId: "user-1", orgId: "org-1", entitlements: { customRoles: true } };
 	vi.mocked(actorHoldsAllKeys).mockResolvedValue(true);
 	vi.mocked(readCustomRole).mockResolvedValue(STORED);
+	vi.mocked(removeRoleKeysAccess).mockResolvedValue("revoked");
 	acceptingPort();
 });
 
 describe("PUT /api/cli/roles/:id", () => {
-	it("rewrites the role through the port, resyncs its grants and records it", async () => {
+	it("rewrites the role through the port, removes the access of the key it lost, and records it", async () => {
 		const calls = acceptingPort();
 		const res = await updateRole(R1, {
 			name: "Release managers",
@@ -151,6 +153,7 @@ describe("PUT /api/cli/roles/:id", () => {
 				is_builtin: false,
 				permission_keys: ["project:deploy", "project:read"],
 			},
+			state: "revoked",
 		});
 		expect(calls).toHaveLength(1);
 		expect(calls[0]?.input).toEqual({
@@ -160,7 +163,9 @@ describe("PUT /api/cli/roles/:id", () => {
 			description: "Ship to prod",
 			permissionKeys: ["project:deploy", "project:read"],
 		});
-		expect(h.resyncRole).toHaveBeenCalledWith(R1, expect.any(Array));
+		// It lost org:view: those tuples are removed, awaited; the grants' reconcile writes the new key.
+		expect(removeRoleKeysAccess).toHaveBeenCalledWith("org-1", R1, ["org:view"]);
+		expect(h.resyncRole).not.toHaveBeenCalled();
 		expect(emitAlertEventSafe).toHaveBeenCalledWith(
 			"org-1",
 			"authz.role.edit",
@@ -232,14 +237,34 @@ describe("PUT /api/cli/roles/:id", () => {
 			expect(res.status).toBe(200);
 			expect(await res.json()).toEqual({
 				role: { id: R1, name: "Deployers", description: "Ship", is_builtin: false, permission_keys: ["org:view"] },
+				state: "revoked",
 			});
 			expect(removeCustomRolePermissions).toHaveBeenCalledWith("org-1", R1, ["org:view"]);
 			expect(calls).toHaveLength(0);
-			expect(h.resyncRole).toHaveBeenCalledWith(R1, expect.any(Array));
+			expect(removeRoleKeysAccess).toHaveBeenCalledWith("org-1", R1, ["project:deploy"]);
+			expect(h.resyncRole).not.toHaveBeenCalled();
 			expect(recordActivity).toHaveBeenCalledWith(h.actor.current, "edit", { type: "role", id: R1 });
 
 			h.port.current = null;
 			expect((await updateRole(R1, { name: "Deployers", description: "Ship", permission_keys: [] })).status).toBe(200);
+		});
+
+		it("answers propagating while removing the lost keys' access has not finished", async () => {
+			vi.mocked(removeRoleKeysAccess).mockResolvedValue("propagating");
+			const res = await updateRole(R1, { name: "Deployers", description: "Ship", permission_keys: ["org:view"] });
+			expect(res.status).toBe(200);
+			expect(await res.json()).toMatchObject({ state: "propagating" });
+		});
+
+		it("adding keys only re-syncs in the background and removes nothing", async () => {
+			const res = await updateRole(R1, {
+				name: "Deployers",
+				description: "Ship",
+				permission_keys: ["org:view", "project:deploy", "project:read"],
+			});
+			expect(res.status).toBe(200);
+			expect(removeRoleKeysAccess).toHaveBeenCalledWith("org-1", R1, []);
+			expect(h.resyncRole).toHaveBeenCalledWith(R1);
 		});
 
 		it("still holds the editor to the ceiling on the keys the role keeps", async () => {

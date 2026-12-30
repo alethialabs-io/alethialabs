@@ -2,11 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
+import { cookies } from "next/headers";
 import { Suspense } from "react";
+import { CreateForbidden } from "@/components/create-project/create-blocked";
 import { CreateProjectScreen } from "@/components/create-project/create-project-screen";
+import { TIME_ZONE_COOKIE, timeZoneFrom } from "@/components/create-project/time-zone";
 import { CreateProjectFormSkeleton } from "@/components/create-project/create-project-skeletons";
 import { type CreateSource, isCreateSource } from "@/components/create-project/create-project.wizard";
 import { isScanJobId } from "@/components/create-project/scan-job-id";
+import { currentActor } from "@/lib/authz/guard";
+import { readCreateGate } from "@/lib/projects/create-gate";
+import { readScanAllowance } from "@/lib/scanner/scan-limits";
 import { isByoIacEnabled } from "@/lib/addons/byo-iac-flag";
 import { isByoHelmEnabled } from "@/lib/addons/byo-flag";
 import { offeredClouds } from "@/lib/cloud-providers/availability";
@@ -63,12 +69,29 @@ export default async function NewProjectPage({
 }) {
 	const { org } = await params;
 	const sp = await searchParams;
+	// Asked before the form paints: a viewer who cannot create sees why, and never a form.
+	const gate = await readCreateGate();
+	if (gate.kind === "forbidden") {
+		return (
+			<div className="pb-20">
+				<CreateForbidden orgSlug={org} orgName={gate.orgName} creators={gate.creators} />
+			</div>
+		);
+	}
 	const scanJobIds = linkedScans(sp.scan);
 	const flags = { byoHelmEnabled: isByoHelmEnabled(), byoIacEnabled: isByoIacEnabled() };
+	const timeZone = timeZoneFrom((await cookies()).get(TIME_ZONE_COOKIE)?.value);
 	return (
 		<div className="pb-20">
 			<Suspense fallback={<CreateProjectFormSkeleton />}>
-				<FormStep org={org} scanJobIds={scanJobIds} initialSource={requestedSource(sp)} {...flags} />
+				<FormStep
+					org={org}
+					scanJobIds={scanJobIds}
+					initialSource={requestedSource(sp)}
+					timeZone={timeZone}
+					readOnlyOrg={gate.kind === "read_only" ? gate.orgName : null}
+					{...flags}
+				/>
 			</Suspense>
 		</div>
 	);
@@ -111,16 +134,22 @@ async function FormStep({
 	org,
 	scanJobIds,
 	initialSource,
+	timeZone,
+	readOnlyOrg,
 	byoHelmEnabled,
 	byoIacEnabled,
 }: {
 	org: string;
 	scanJobIds: readonly string[];
 	initialSource: CreateSource | null;
+	timeZone: string;
+	readOnlyOrg: string | null;
 	byoHelmEnabled: boolean;
 	byoIacEnabled: boolean;
 }) {
 	const queryClient = getQueryClient();
+	// The scans left today, shown before anyone picks a repository (CP-23).
+	const allowance = currentActor().then((actor) => readScanAllowance(actor.orgId));
 	const [setup] = await Promise.all([
 		getCloudConnectSetup(),
 		...scanJobIds.map((jobId) =>
@@ -146,6 +175,9 @@ async function FormStep({
 				byoIacEnabled={byoIacEnabled}
 				providerAvailability={gitProviderAvailability(computePlatformConfigured())}
 				initialSource={initialSource}
+				serverTimeZone={timeZone}
+				readOnlyOrg={readOnlyOrg}
+				scanAllowance={await allowance}
 			/>
 		</HydrationBoundary>
 	);

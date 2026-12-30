@@ -6,9 +6,7 @@ import { useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
-import type { Repository } from "@/app/server/actions/git/types";
 import { startRepoScan } from "@/app/server/actions/scanner";
-import { RepositorySelector } from "@/components/repository-selector";
 import type { ActionResult, FieldErrors } from "@/lib/actions/result";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { GitProviderAvailability } from "@/lib/connectors/git-providers";
@@ -16,8 +14,10 @@ import type { ProposalChangeset } from "@/lib/proposals/contract";
 import { orpc } from "@/lib/rpc/client";
 import { Button } from "@repo/ui/button";
 import { StatusBadge } from "@repo/ui/status-badge";
+import type { ScanAllowance } from "@/lib/scanner/scan-limits";
 
 import type { ImportedRepo } from "./create-project.wizard";
+import { RepoPicker } from "./repo-picker";
 import { type RepoScan, useLinkedGitProviders } from "./use-create-project-reads";
 
 /** `owner/repo` from a repository URL, or the URL itself when it does not parse. */
@@ -134,6 +134,10 @@ interface RepoListProps {
 	providerAvailability: GitProviderAvailability;
 	/** True while a create is in flight: nothing here can be pressed. */
 	pending: boolean;
+	/** The Hobby scans left today, as the page read them; `null` when they are not counted. */
+	scanAllowance: ScanAllowance | null;
+	/** Switches the start to a template (offered when no scans are left). */
+	onUseTemplate: () => void;
 }
 
 /**
@@ -158,11 +162,17 @@ export function RepoList({
 	onCreateWithoutScan,
 	providerAvailability,
 	pending,
+	scanAllowance,
+	onUseTemplate,
 }: RepoListProps) {
 	const t = useTranslations("projects.create.repos");
 	const linked = useLinkedGitProviders();
 	const [picked, setPicked] = useState<string | undefined>(undefined);
 	const [refusal, setRefusal] = useState<string | null>(null);
+	// Scans started from this page since it read the allowance: the count goes down as they start.
+	const [started, setStarted] = useState(0);
+	const allowance =
+		scanAllowance === null ? null : { ...scanAllowance, left: Math.max(0, scanAllowance.left - started) };
 
 	const refusalTarget = {
 		target: {
@@ -180,6 +190,7 @@ export function RepoList({
 		onEntitlement: (_feature, message) => setRefusal(message),
 		onSuccess: ({ jobId }, variables) => {
 			setPicked(undefined);
+			setStarted((n) => n + 1);
 			onAdd({ repoUrl: variables.repoUrl, ref: variables.ref ?? "", scanJobId: jobId });
 		},
 	});
@@ -192,7 +203,10 @@ export function RepoList({
 		invalidates: scanChangedKeys(),
 		form: refusalTarget,
 		onEntitlement: (_feature, message) => setRefusal(message),
-		onSuccess: ({ jobId }, { repo }) => onRescanned(repo.scanJobId, jobId, { repoUrl: repo.repoUrl, ref: repo.ref }),
+		onSuccess: ({ jobId }, { repo }) => {
+			setStarted((n) => n + 1);
+			onRescanned(repo.scanJobId, jobId, { repoUrl: repo.repoUrl, ref: repo.ref });
+		},
 	});
 
 	/** Adds a repository and starts its scan; refused here when it is already in the list. */
@@ -207,14 +221,9 @@ export function RepoList({
 			);
 			return;
 		}
+		setPicked(url);
 		add.mutate({ repoUrl: url, ...(ref ? { ref } : {}) });
 	};
-
-	/** A repository was picked from the list: added on its default branch. */
-	const onRepositorySelect = (repository: Repository) => addRepository(repository.url, repository.default_branch || "");
-
-	/** A repository URL was typed and added: scanned on its default branch, which the runner resolves. */
-	const onManualAdd = (url: string) => addRepository(url, "");
 
 	const everyFailed =
 		repos.length > 0 &&
@@ -225,13 +234,13 @@ export function RepoList({
 	const components = merged?.changes.filter((c) => c.op !== "DELETE") ?? [];
 
 	return (
-		<div className="border border-border bg-card" data-testid="repo-list">
-			<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-				<span className="vx-eyebrow text-muted-foreground">{t("heading")}</span>
-				<span className="text-ui-xs text-muted-foreground">{t("subheading")}</span>
-			</div>
-
+		<div className="space-y-3" data-testid="repo-list">
 			{repos.length > 0 ? (
+				<div className="border border-border bg-card">
+				<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+					<span className="vx-eyebrow text-muted-foreground">{t("heading")}</span>
+					<span className="text-ui-xs text-muted-foreground">{t("subheading")}</span>
+				</div>
 				<ul aria-label={t("heading")} className="border-t border-border">
 					{repos.map((repo) => {
 						const scan: RepoScan = scans.get(repo.scanJobId) ?? { status: "SCANNING", jobStatus: null };
@@ -292,10 +301,11 @@ export function RepoList({
 						);
 					})}
 				</ul>
+				</div>
 			) : null}
 
 			{components.length > 0 ? (
-				<div className="space-y-2 border-t border-border px-3 py-2.5">
+				<div className="space-y-2 border border-border bg-card px-3 py-2.5">
 					<p className="text-ui-xs text-muted-foreground">
 						{t("oneDesign", { count: repos.length })}
 					</p>
@@ -309,16 +319,15 @@ export function RepoList({
 				</div>
 			) : null}
 
-			<div className="space-y-2 border-t border-border px-3 py-2.5">
-				<RepositorySelector
-					value={picked}
-					onChange={(value) => setPicked(value || undefined)}
-					onRepositorySelect={onRepositorySelect}
-					onManualAdd={onManualAdd}
-					label=""
-					placeholder={repos.length === 0 ? t("selectToImport") : t("addAnother")}
+			<div className="space-y-2">
+				<RepoPicker
 					providerAvailability={providerAvailability}
 					linkedProviders={linked.data}
+					onImport={addRepository}
+					onManualAdd={(url) => addRepository(url, "")}
+					allowance={allowance}
+					onUseTemplate={onUseTemplate}
+					busy={pending || add.isPending}
 				/>
 				{add.isPending ? (
 					<p role="status" className="flex items-center gap-2 text-ui-xs text-muted-foreground">
@@ -329,13 +338,7 @@ export function RepoList({
 					<p role="alert" className="text-ui-sm text-foreground">
 						{refusal}
 					</p>
-				) : (
-					<p className="text-ui-xs text-muted-foreground">
-						{repos.length === 0
-							? t("pickHint")
-							: t("scanCost")}
-					</p>
-				)}
+				) : null}
 				{everyFailed ? (
 					<Button type="button" variant="outline" size="sm" onClick={onCreateWithoutScan} disabled={pending}>
 						{t("createWithoutScans")}

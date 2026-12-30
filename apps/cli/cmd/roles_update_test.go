@@ -102,6 +102,18 @@ func TestRunRolesUpdate_SendsTheWholeRole(t *testing.T) {
 	}
 }
 
+func TestRunRolesUpdate_Propagating(t *testing.T) {
+	var buf bytes.Buffer
+	f := &fakeClient{grantRevokeState: api.GrantRevokePropagating}
+	change := roleUpdate{Name: "release", PermissionKeys: []string{"project:deploy"}}
+	if err := runRolesUpdate(f, testPrinter(&buf, "table"), updateTestRoles()[1], change, false); err != nil {
+		t.Fatalf("runRolesUpdate: %v", err)
+	}
+	if !strings.Contains(buf.String(), "has not finished everywhere yet") {
+		t.Errorf("expected the propagating sentence: %q", buf.String())
+	}
+}
+
 func TestRunRolesUpdate_DryRunSendsNothing(t *testing.T) {
 	var buf bytes.Buffer
 	f := &fakeClient{}

@@ -478,6 +478,7 @@ describe("fetchRepositoriesByProvider", () => {
 		const r = await fetchRepositoriesByProvider("github");
 		expect(r).toEqual({
 			repositories: [],
+			notConfigured: true,
 			error: "This instance has no GitHub app yet, so it cannot list GitHub repositories. An instance admin creates it from the GitHub connector.",
 		});
 		expect(getValidProviderToken).not.toHaveBeenCalled();
