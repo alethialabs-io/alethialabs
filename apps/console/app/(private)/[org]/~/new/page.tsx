@@ -17,6 +17,7 @@ import { computePlatformConfigured, getCloudConnectSetup } from "@/lib/connector
 import { gitProviderAvailability } from "@/lib/connectors/git-providers";
 import { getQueryClient } from "@/lib/query/client";
 import { serverOrpc } from "@/lib/rpc/server";
+import { listOrgMembers } from "@/lib/rpc/procedures/members";
 import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
@@ -88,6 +89,20 @@ function linkedScans(scan: string | string[] | undefined): string[] {
 }
 
 /**
+ * Who may connect a cloud account, by name: the organization's active owners and admins. Read only
+ * for a viewer who may not, so the account field can say who to ask instead of only "you can't". A
+ * member can already read the member list, so this shows nothing they could not see.
+ */
+async function connectorManagers(canManage: boolean): Promise<string[]> {
+	if (canManage) return [];
+	const members = await listOrgMembers();
+	return members
+		.filter((m) => m.status === "active" && (m.role === "owner" || m.role === "admin"))
+		.map((m) => m.name ?? m.username ?? "")
+		.filter((name) => name !== "");
+}
+
+/**
  * The form's data: the cloud-connect setup and the offered clouds, the viewer's git accounts, the
  * org's projects (the name and region defaults read them), and for an import each linked scan's
  * STATUS — the cheap read each row draws from and then follows on the `jobs` topic.
@@ -119,6 +134,7 @@ async function FormStep({
 		queryClient.prefetchQuery(serverOrpc().projects.linkedGitProviders.queryOptions()),
 		queryClient.prefetchQuery(serverOrpc().workspace.projects.queryOptions()),
 	]);
+	const managers = await connectorManagers(setup.canManage);
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>
 			<CreateProjectScreen
@@ -126,6 +142,7 @@ async function FormStep({
 				offered={offeredClouds().filter(isCloudProviderSlug)}
 				integrations={setup.integrations}
 				canManage={setup.canManage}
+				managers={managers}
 				awsSetup={setup.awsSetup ?? null}
 				gcpSetup={setup.gcpSetup ?? null}
 				azureSetup={setup.azureSetup ?? null}
