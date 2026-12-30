@@ -852,9 +852,9 @@ export function CreateProjectScreen({
 				) : null}
 
 				<div className="flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5">
-					<div className="min-w-0 flex-1 space-y-0.5">
+					<div className="min-w-70 flex-1 space-y-1">
 						{scansLine ? (
-							<p role="status" className="text-ui-sm text-foreground">
+							<p role="status" className="text-ui-md text-foreground">
 								{scansLine}
 							</p>
 						) : null}
@@ -862,16 +862,16 @@ export function CreateProjectScreen({
 						    say it too, but a reason that only appears on hover is one most people never
 						    see. */}
 						{blocker && !pending ? (
-							<p data-slot="create-blocked" className="text-ui-sm text-foreground">
+							<p data-slot="create-blocked" className="text-ui-md text-foreground">
 								{blocker}
 							</p>
 						) : null}
 						{blocker === null && summary !== null ? (
-							<p data-slot="create-summary" className="text-ui-sm text-foreground">
+							<p data-slot="create-summary" className="text-ui-md text-foreground">
 								{summaryText(t, summary)}
 							</p>
 						) : null}
-						{blocker === null ? <p className="text-ui-xs text-muted-foreground">{t("draftNote")}</p> : null}
+						{blocker === null ? <p className="text-ui-sm text-muted-foreground">{t("draftNote")}</p> : null}
 					</div>
 					<WizardFooter
 						back={null}
