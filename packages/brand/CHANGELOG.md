@@ -1,5 +1,11 @@
 # @repo/brand
 
+## 0.8.1
+
+### Patch Changes
+
+- @repo/legal@0.14.1
+
 ## 0.8.0
 
 ### Minor Changes
