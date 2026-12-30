@@ -1,70 +1,80 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// /checkout/return — where a card payment lands after a full-page 3-D Secure redirect. It asks Stripe
-// what the PaymentIntent says (never trusting `redirect_status`) and offers the way back to the page
-// the purchase started on, on this origin only.
+// `/checkout/return` only forwards since the first-run redraw (2026-12-29): to Settings › Billing of
+// the organization the purchase was made on, when the person is a member of it, with Stripe's three
+// PaymentIntent parameters and the same-origin page the purchase started on.
 
-import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({
-	search: "",
-	retrievePaymentIntent: vi.fn(),
-}));
+const { memberRows } = vi.hoisted(() => ({ memberRows: { value: [] as { id: string }[] } }));
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(h.search) }));
-vi.mock("@/lib/billing/stripe-client", () => ({
-	getStripePromise: async () => ({ retrievePaymentIntent: h.retrievePaymentIntent }),
-}));
+vi.mock("@/lib/auth/owner", () => ({ getViewer: vi.fn(async () => ({ id: "u1", email: "a@b.test" })) }));
+vi.mock("@/lib/db", () => {
+	/** A select chain that answers the membership lookup with `memberRows`. */
+	const chain = {
+		select: () => chain,
+		from: () => chain,
+		innerJoin: () => chain,
+		where: () => chain,
+		limit: async () => memberRows.value,
+	};
+	return { getServiceDb: () => chain };
+});
+vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 
 import CheckoutReturnPage from "@/app/(private)/checkout/return/page";
 
+/** Visits the page with `params`; returns the redirect target it threw. */
+async function visit(params: Record<string, string>): Promise<string> {
+	try {
+		await CheckoutReturnPage({ searchParams: Promise.resolve(params) });
+		throw new Error("rendered instead of redirecting");
+	} catch (e) {
+		const digest = typeof e === "object" && e !== null && "digest" in e && typeof e.digest === "string" ? e.digest : "";
+		if (!digest.startsWith("NEXT_REDIRECT;")) throw e;
+		return digest.split(";")[2] ?? "";
+	}
+}
+
+const STRIPE = {
+	payment_intent: "pi_1",
+	payment_intent_client_secret: "pi_1_secret_x",
+	redirect_status: "succeeded",
+};
+
 beforeEach(() => {
-	h.retrievePaymentIntent.mockReset();
+	memberRows.value = [];
 });
 
 describe("/checkout/return", () => {
-	it("a payment Stripe reports succeeded is confirmed, with the way back to where it started", async () => {
-		h.search = "next=%2Facme%2F~%2Fusage&payment_intent=pi_1&payment_intent_client_secret=pi_1_secret&redirect_status=succeeded";
-		h.retrievePaymentIntent.mockResolvedValue({ paymentIntent: { status: "succeeded" } });
-		render(<CheckoutReturnPage />);
-
-		expect(await screen.findByText(/Payment confirmed/)).toBeInTheDocument();
-		expect(h.retrievePaymentIntent).toHaveBeenCalledWith("pi_1_secret");
-		expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/acme/~/usage");
+	it("forwards to the billing page of the organization the purchase was made on, with the way back", async () => {
+		memberRows.value = [{ id: "org-b" }];
+		const to = new URL(await visit({ ...STRIPE, next: "/orgb/~/usage?sheet=ai" }), "https://app.test");
+		expect(to.pathname).toBe("/orgb/~/settings/billing");
+		expect(to.searchParams.get("payment_intent_client_secret")).toBe("pi_1_secret_x");
+		expect(to.searchParams.get("back")).toBe("/orgb/~/usage?sheet=ai");
 	});
 
-	it("believes the PaymentIntent, not the redirect: a `succeeded` redirect over an unpaid intent is a failure", async () => {
-		h.search = "next=%2F&payment_intent=pi_1&payment_intent_client_secret=pi_1_secret&redirect_status=succeeded";
-		h.retrievePaymentIntent.mockResolvedValue({ paymentIntent: { status: "requires_payment_method" } });
-		render(<CheckoutReturnPage />);
-
-		expect(await screen.findByText(/you have not been charged/)).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Go back" })).toHaveAttribute("href", "/");
+	it("falls back to the active organization's billing when the person is not a member of the named one", async () => {
+		const to = new URL(await visit({ ...STRIPE, next: "/someone-else/~/usage" }), "https://app.test");
+		expect(to.pathname).toBe("/dashboard/settings/billing");
 	});
 
-	it("a payment still settling says so", async () => {
-		h.search = "next=%2F&payment_intent_client_secret=pi_1_secret";
-		h.retrievePaymentIntent.mockResolvedValue({ paymentIntent: { status: "processing" } });
-		render(<CheckoutReturnPage />);
-
-		expect(await screen.findByText(/still confirming the payment/)).toBeInTheDocument();
+	it("never carries an off-origin `next`", async () => {
+		const to = await visit({ ...STRIPE, next: "https://evil.example/" });
+		expect(to).toBe(
+			"/dashboard/settings/billing?payment_intent=pi_1&payment_intent_client_secret=pi_1_secret_x&redirect_status=succeeded",
+		);
 	});
 
-	it("never links off-origin, whatever `next` says", async () => {
-		h.search = "next=https%3A%2F%2Fevil.test&payment_intent_client_secret=pi_1_secret";
-		h.retrievePaymentIntent.mockResolvedValue({ paymentIntent: { status: "succeeded" } });
-		render(<CheckoutReturnPage />);
-
-		expect(await screen.findByRole("link", { name: "Continue" })).toHaveAttribute("href", "/");
+	it("adds no way back when the purchase started on the billing page itself", async () => {
+		memberRows.value = [{ id: "org-b" }];
+		const to = new URL(await visit({ ...STRIPE, next: "/orgb/~/settings/billing" }), "https://app.test");
+		expect(to.searchParams.has("back")).toBe(false);
 	});
 
-	it("with nothing to look up, says nothing was charged rather than guess", async () => {
-		h.search = "redirect_status=succeeded";
-		render(<CheckoutReturnPage />);
-
-		expect(await screen.findByText(/you have not been charged/)).toBeInTheDocument();
-		expect(h.retrievePaymentIntent).not.toHaveBeenCalled();
+	it("forwards a bare visit to billing", async () => {
+		expect(await visit({})).toBe("/dashboard/settings/billing");
 	});
 });

@@ -6,11 +6,12 @@
 // for the person who wants it. That covers both an `alethia <verb>` line and an `ALETHIA_*` setting
 // name, which is a command for whoever runs the instance.
 //
-// Only the CLI hand-off is allowed: the `cli` namespace is the page `alethia login` opens, and it
-// has to quote the command that brought the person there. Any other match is a sentence to rewrite,
-// not a row to add here.
+// No namespace is exempt. The CLI hand-off (the `cli` namespace) used to be (#10304): it quoted the
+// command that brought the person there. The 2026-12-29 first-run design reverses that, by kit rule
+// 5: the hand-off says "your terminal", and one docs link carries the command. Any match is a
+// sentence to rewrite, not a row to add here.
 //
-// It reads three places. The message catalogues, where only the `cli` namespace may match. The
+// It reads three places. The message catalogues, where nothing may match. The
 // source under `components/`, where a command hard-coded into a page is the same defect; there each
 // file that still shows one is a row in COMPONENT_EXCEPTIONS with its reason and its exact count, so
 // a NEW one fails, and a removed one fails until its row goes too. And the source under `lib/`, kept
@@ -43,8 +44,6 @@ function flatten(tree: Tree, prefix = ""): Map<string, string> {
 /** A CLI command (`alethia login`) or an instance setting name (`ALETHIA_TOKEN`). */
 const CLI_TEXT = /\balethia [a-z]|\bALETHIA_[A-Z]/;
 
-/** The namespaces that may quote a command: the CLI sign-in hand-off. */
-const ALLOWED_NAMESPACES: ReadonlySet<string> = new Set(["cli"]);
 
 /** The command form alone, for `lib/` (see the header: an `ALETHIA_*` name there is configuration). */
 const CLI_COMMAND = /\balethia [a-z]/;
@@ -154,9 +153,9 @@ describe("console messages carry no CLI command text", () => {
 	});
 
 	for (const locale of LOCALES) {
-		it(`${locale}: no message outside the CLI hand-off names a command`, () => {
+		it(`${locale}: no message names a command`, () => {
 			const found = [...flatten(MESSAGES[locale])]
-				.filter(([key, message]) => !ALLOWED_NAMESPACES.has(key.split(".")[0] ?? "") && CLI_TEXT.test(message))
+				.filter(([, message]) => CLI_TEXT.test(message))
 				.map(([key]) => key);
 			expect(found).toEqual([]);
 		});
