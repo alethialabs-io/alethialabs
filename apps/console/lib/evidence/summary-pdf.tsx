@@ -125,7 +125,7 @@ export async function renderSummaryPdf(input: {
 				</Text>
 				<Text style={styles.note}>
 					This summary is for reading. To verify it, check the signed receipts in the proof bundle against its public
-					keys: alethia verify receipt &lt;file&gt;.
+					keys, as the bundle's README.txt describes.
 				</Text>
 			</Page>
 		</Document>,

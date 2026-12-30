@@ -82,8 +82,8 @@ describe("the Export window's format step", () => {
 	it("prepares the format chosen, and shows the bundle's files only for the bundle", async () => {
 		renderDialog();
 		await act(async () => {});
-		fireEvent.click(screen.getByRole("radio", { name: /PDF summary/ }));
-		expect(screen.getByRole("radio", { name: /PDF summary/ })).toHaveAttribute("aria-checked", "true");
+		fireEvent.click(screen.getByRole("radio", { name: /^PDF summary/ }));
+		expect(screen.getByRole("radio", { name: /^PDF summary/ })).toHaveAttribute("aria-checked", "true");
 		expect(screen.queryByText("In the bundle")).toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "Prepare export" }));
 		expect(action.mutate).toHaveBeenCalledWith(expect.objectContaining({ format: "pdf", scope: "prod" }));
@@ -92,9 +92,9 @@ describe("the Export window's format step", () => {
 	it("moves the format with the arrow keys, as a radio group does", async () => {
 		renderDialog();
 		await act(async () => {});
-		const bundle = screen.getByRole("radio", { name: /Proof bundle/ });
+		const bundle = screen.getByRole("radio", { name: /^Proof bundle/ });
 		fireEvent.keyDown(bundle, { key: "ArrowUp" });
-		expect(screen.getByRole("radio", { name: /CSV of every check/ })).toHaveAttribute("aria-checked", "true");
+		expect(screen.getByRole("radio", { name: /^CSV of every check/ })).toHaveAttribute("aria-checked", "true");
 	});
 
 	it("says what a ready CSV holds: its rows, size and the day it is as of", async () => {
