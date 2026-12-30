@@ -72,7 +72,7 @@ describe("scopedGrantOfRepair", () => {
 		});
 	});
 
-	it("an allow row that scopes to nothing has no tuples, so it stands for no grant", () => {
-		expect(scopedGrantOfRepair(repair({ resource_type: "project", resource_id: null }))).toBeNull();
+	it("an allow row that scopes to nothing (the org kind with a resource id) stands for no grant", () => {
+		expect(scopedGrantOfRepair(repair({ resource_type: "org", resource_id: PROJECT }))).toBeNull();
 	});
 });
