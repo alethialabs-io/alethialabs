@@ -12,6 +12,7 @@
 
 import type { CloudAccountStatus, ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { DEFAULT_REGION, REGION_LABELS, type CloudProviderSlug } from "@/lib/cloud-providers";
+import { creatableRegions } from "@/lib/projects/region-problem";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import { pickFreeProjectName } from "@/lib/validations/project-form.schema";
 
@@ -212,7 +213,13 @@ export function deduceRegion(args: {
 }): { region: string; reason: RegionReason } {
 	const { provider, scanRegion, projects, timeZone, account } = args;
 	const known = REGION_LABELS[provider] ?? {};
-	const blocked = new Set(account?.unavailable ?? []);
+	// A region the account cannot use, or one the cloud's project template cannot plan
+	// (lib/projects/region-problem.ts), is never the start.
+	const creatable = creatableRegions(provider);
+	const blocked = new Set([
+		...(account?.unavailable ?? []),
+		...Object.keys(known).filter((r) => creatable !== null && !creatable.includes(r)),
+	]);
 	const usable = (r: string | null | undefined): r is string => !!r && Object.hasOwn(known, r) && !blocked.has(r);
 	if (usable(scanRegion)) return { region: scanRegion, reason: "scan" };
 	if (usable(account?.homeRegion)) return { region: account.homeRegion, reason: "account" };

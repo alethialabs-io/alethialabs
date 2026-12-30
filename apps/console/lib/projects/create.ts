@@ -47,7 +47,7 @@ import {
 } from "@/lib/queries/projects";
 import { recordProjectCreated, type ProjectCreateSurface } from "@/lib/projects/created-audit";
 import { ProjectNameInvalidError, projectNameProblem } from "@/lib/projects/name-problem";
-import { regionProblemOn } from "@/lib/projects/region-problem";
+import { regionProblem } from "@/lib/projects/region-problem";
 import { writeComponents } from "@/lib/projects/write-components";
 import { projectColumns } from "@/lib/queries/project-columns";
 import { normalizeProjectName } from "@/lib/utils/slugify";
@@ -203,9 +203,10 @@ export async function createProjectFromRequest(
 					personalAuthorId: personalIdentityAuthor(actor),
 				});
 			}
-			// The region must be one the catalog lists for the account's cloud (any cloud without an
-			// account): a typed refusal now, not a failed plan later (lib/projects/region-problem.ts).
-			const regionRefusal = regionProblemOn(
+			// The region must be one the account's cloud can plan a project in (a known region of some
+			// cloud without an account): a typed refusal now, not a failed plan later
+			// (lib/projects/region-problem.ts).
+			const regionRefusal = regionProblem(
 				request.project.region,
 				await identityProvider(tx, request.project.cloud_identity_id ?? null),
 			);

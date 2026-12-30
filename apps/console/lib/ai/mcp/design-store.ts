@@ -173,6 +173,9 @@ export async function findKeyedProjectCreate(actor: Actor, keyHash: string): Pro
 			.where(
 				and(
 					eq(projects.org_id, actor.orgId),
+					// The key digest already names the person; the filter says it in the query too, so a
+					// replay can only ever hand back the caller's own create.
+					eq(auditLog.user_id, actor.userId),
 					eq(auditLog.action, "CREATED"),
 					sql`${auditLog.changes}->>'idempotency_key' = ${keyHash}`,
 				),

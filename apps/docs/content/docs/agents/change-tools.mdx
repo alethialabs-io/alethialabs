@@ -32,9 +32,9 @@ scans you started, or scans of repositories the organization's GitHub App reads.
 limited to some projects cannot use scans, because a scan belongs to no project.
 
 Repeating a `create_project` call with the same `idempotency_key` returns what the first call made
-and does nothing else: nothing is checked, scanned or attached again. `proposal_id` is then the
-proposal the first call attached, in whatever state it is now, and stays null if that first attach
-failed.
+and does nothing else: nothing is checked, scanned or attached again. `proposal_id` is then the first
+proposal of those scans attached to the project, in whatever state it is now. It is null until a
+proposal of those scans is attached.
 
 `patch` is a list of JSON Patch operations (`add`, `remove`, `replace`), all or none. Pass the
 design's `revision` as `base_revision`. If the design changed since, the tool answers `conflict`:
