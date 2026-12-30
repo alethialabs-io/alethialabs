@@ -459,18 +459,23 @@ describe("deciding in a batch, setting aside, and who may write", () => {
 describe("attaching from the create flow, finishing on read, and pricing", () => {
 	const PROJECT = "00000000-0000-4000-8000-00000000e002";
 
+	/** A project `who` has just made, running on `identityId` in `region`. */
+	const made = (identityId: string | null, region: string, over: { user_id?: string; created_at?: Date } = {}) => ({
+		cloud_identity_id: identityId,
+		region,
+		user_id: who.userId,
+		created_at: new Date(),
+		...over,
+	});
+
 	it("attaches a proposal whose scan is still running, and a read of the project finishes it, once", async () => {
 		getVerifiedCloudIdentities.mockResolvedValue([account("aws"), account("hetzner")]);
 		db.value.jobs = [job(JOB_API, API, "PROCESSING", false)];
-		db.value.projects = { [PROJECT]: { cloud_identity_id: account("hetzner").id, region: "fsn1" } };
+		db.value.projects = { [PROJECT]: made(account("hetzner").id, "fsn1") };
 		const server = await freshServer();
-		const attached = await server.attachScanProposal({
-			project_id: PROJECT,
-			scan_job_ids: [JOB_API],
-			identity_id: account("hetzner").id,
-			region: "fsn1",
-		});
+		const attached = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] });
 		if (!attached.ok) throw new Error(attached.reason);
+		expect(attached.placement).toBe("placed");
 		expect(spies.authorizeRead).toHaveBeenCalledWith("edit", { type: "project", id: PROJECT });
 		expect(await server.readProjectProposal(PROJECT)).toMatchObject({ state: "scanning", proposal_id: attached.proposal_id });
 		expect(inferStack).not.toHaveBeenCalled();
@@ -484,42 +489,110 @@ describe("attaching from the create flow, finishing on read, and pricing", () =>
 		expect(db.value.locks).toContain(`proposal-row:${attached.proposal_id}`);
 	});
 
-	it("places a proposal that is already ready where the person chose", async () => {
+	it("places a proposal that is already ready where the project runs", async () => {
 		getVerifiedCloudIdentities.mockResolvedValue([account("aws"), account("gcp")]);
 		db.value.jobs = [job(JOB_API, API)];
+		db.value.projects = { [PROJECT]: made(account("gcp").id, "europe-west3") };
 		const server = await freshServer();
 		const read = await server.proposeFromScans([JOB_API]);
 		if (read?.state !== "ready") throw new Error("expected ready");
 		expect(read.changeset.placement?.provider).toBe("aws");
-		const attached = await server.attachScanProposal({
-			project_id: PROJECT,
-			scan_job_ids: [JOB_API],
-			identity_id: account("gcp").id,
-			region: "europe-west3",
-		});
-		expect(attached).toEqual({ ok: true, proposal_id: read.proposal_id });
+		const attached = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] });
+		expect(attached).toEqual({ ok: true, proposal_id: read.proposal_id, placement: "placed" });
 		const view = await server.readProjectProposal(PROJECT);
 		if (view?.state !== "ready") throw new Error("expected ready");
 		expect(view.changeset.placement).toEqual({ identity_id: account("gcp").id, provider: "gcp", region: "europe-west3" });
 		expect(inferStack).toHaveBeenCalledTimes(1);
 	});
 
+	it("says a proposal was not placed when the project's account is not one the reader can use", async () => {
+		getVerifiedCloudIdentities.mockResolvedValue([account("aws")]);
+		db.value.jobs = [job(JOB_API, API)];
+		db.value.projects = { [PROJECT]: made(account("gcp").id, "europe-west3") };
+		const server = await freshServer();
+		const attached = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] });
+		if (!attached.ok) throw new Error(attached.reason);
+		expect(attached.placement).toBe("not_placed");
+	});
+
 	it("attaches a proposal once: a second project gets a fresh one, never the first's", async () => {
 		db.value.jobs = [job(JOB_API, API)];
-		const server = await freshServer();
-		const first = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API], identity_id: null, region: "eu-central-1" });
 		const other = "00000000-0000-4000-8000-00000000e003";
-		const second = await server.attachScanProposal({ project_id: other, scan_job_ids: [JOB_API], identity_id: null, region: "eu-central-1" });
+		db.value.projects = { [PROJECT]: made(null, "eu-central-1"), [other]: made(null, "eu-central-1") };
+		const server = await freshServer();
+		const first = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] });
+		const second = await server.attachScanProposal({ project_id: other, scan_job_ids: [JOB_API] });
 		if (!first.ok || !second.ok) throw new Error("expected both attached");
 		expect(second.proposal_id).not.toBe(first.proposal_id);
 		expect(db.value.proposals.map((p) => p.project_id)).toEqual([PROJECT, other]);
 	});
 
-	it("refuses to attach scans the reader cannot see", async () => {
+	it("attaching again is idempotent: the same proposal, nothing inserted, nothing inferred again", async () => {
+		db.value.jobs = [job(JOB_API, API)];
+		db.value.projects = { [PROJECT]: made(null, "eu-central-1") };
 		const server = await freshServer();
-		expect(
-			await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API], identity_id: null, region: "eu-central-1" }),
-		).toEqual({ ok: false, reason: "not_found" });
+		const first = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] });
+		if (!first.ok) throw new Error(first.reason);
+		const inferred = inferStack.mock.calls.length;
+		const again = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] });
+		expect(again).toEqual({ ok: true, proposal_id: first.proposal_id, placement: "placed" });
+		expect(db.value.proposals).toHaveLength(1);
+		expect(inferStack.mock.calls.length).toBe(inferred);
+		expect(await server.readProjectLanding(PROJECT)).toEqual({
+			state: "attached",
+			proposal_id: first.proposal_id,
+			scan_job_ids: [JOB_API],
+		});
+	});
+
+	it("answers a lost race on the one-open-proposal index as the proposal the project then holds", async () => {
+		db.value.jobs = [job(JOB_API, API)];
+		db.value.projects = { [PROJECT]: made(null, "eu-central-1") };
+		const server = await freshServer();
+		const winner = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] });
+		if (!winner.ok) throw new Error(winner.reason);
+		// The second attach read the project before the first committed: it meets the index instead.
+		db.value.race = true;
+		const loser = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] });
+		expect(loser).toEqual({ ok: true, proposal_id: winner.proposal_id, placement: "placed" });
+	});
+
+	it.each([
+		["another person's project", { user_id: "00000000-0000-4000-8000-0000000000ff" }],
+		["a project made days ago", { created_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000) }],
+	])("refuses to attach to %s, and says nothing about a create there", async (_name, over) => {
+		db.value.jobs = [job(JOB_API, API)];
+		db.value.projects = { [PROJECT]: made(null, "eu-central-1", over) };
+		const server = await freshServer();
+		expect(await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] })).toEqual({
+			ok: false,
+			reason: "not_new",
+		});
+		expect(db.value.proposals).toHaveLength(0);
+		expect(await server.readProjectLanding(PROJECT)).toEqual({ state: "not_new" });
+	});
+
+	it("refuses to attach other scans to a project that already carries a proposal", async () => {
+		const JOB_OTHER = "00000000-0000-4000-8000-0000000000f9";
+		db.value.jobs = [job(JOB_API, API), job(JOB_OTHER, API)];
+		db.value.projects = { [PROJECT]: made(null, "eu-central-1") };
+		const server = await freshServer();
+		const first = await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] });
+		if (!first.ok) throw new Error(first.reason);
+		expect(await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_OTHER] })).toEqual({
+			ok: false,
+			reason: "not_new",
+		});
+		expect(db.value.proposals).toHaveLength(1);
+	});
+
+	it("refuses to attach scans the reader cannot see", async () => {
+		db.value.projects = { [PROJECT]: made(null, "eu-central-1") };
+		const server = await freshServer();
+		expect(await server.attachScanProposal({ project_id: PROJECT, scan_job_ids: [JOB_API] })).toEqual({
+			ok: false,
+			reason: "not_found",
+		});
 		expect(db.value.proposals).toHaveLength(0);
 	});
 

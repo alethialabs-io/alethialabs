@@ -357,16 +357,12 @@ describe("CreateProjectScreen — an import", () => {
 		// Nothing the scan found is inlined: an empty project on the chosen account.
 		expect(input.project.cloud_identity_id).toBe(HZ);
 		expect(input.cluster.instance_types).toEqual([]);
-		expect(attachScanProposal).toHaveBeenCalledWith({
-			project_id: "p1",
-			scan_job_ids: [JOB],
-			identity_id: HZ,
-			region: input.project.region,
-		});
+		// The server places it where the project says it runs: the screen sends identifiers only.
+		expect(attachScanProposal).toHaveBeenCalledWith({ project_id: "p1", scan_job_ids: [JOB] });
 		expect(push).toHaveBeenCalledWith(`/acme/shop-api/architecture?seed=v1.proposal.${PROPOSAL}`);
 	});
 
-	it("still lands on the new project's canvas when the attach fails, without a proposal seed", async () => {
+	it("still lands on the new project's canvas when the attach fails, with the seed that offers to attach again", async () => {
 		tryCreateProject.mockResolvedValue({ ok: true, project: { id: "p1", slug: "shop-api" } });
 		attachScanProposal.mockResolvedValue({ ok: true, data: { ok: false, reason: "not_found" } });
 		const user = userEvent.setup();
@@ -374,7 +370,7 @@ describe("CreateProjectScreen — an import", () => {
 		await createButton();
 		await importShopApi(user);
 		await user.click(screen.getByRole("button", { name: "Create project" }));
-		await waitFor(() => expect(push).toHaveBeenCalledWith("/acme/shop-api/architecture?seed=v1.blank"));
+		await waitFor(() => expect(push).toHaveBeenCalledWith(`/acme/shop-api/architecture?seed=v1.attach.${JOB}`));
 	});
 
 	it("blocks Create on a failed scan, naming it, until it is scanned again", async () => {
@@ -434,7 +430,7 @@ describe("CreateProjectScreen — an import", () => {
 		await user.click(createNow());
 		await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
 		expect(tryCreateProject.mock.calls[0]?.[0].project.cloud_identity_id).toBeNull();
-		expect(attachScanProposal.mock.calls[0]?.[0]).toMatchObject({ identity_id: null });
+		expect(attachScanProposal.mock.calls[0]?.[0]).toEqual({ project_id: "p1", scan_job_ids: [JOB] });
 	});
 
 	it("prices the proposal on the account once every scan has finished, and says the estimate", async () => {

@@ -154,6 +154,32 @@ export async function loadProjectPlacement(
 }
 
 /**
+ * What decides whether a project still lands as a create's: who made it and when, and where it runs.
+ * Null when the reader cannot see it.
+ */
+export async function loadProjectLanding(
+	tx: Tx,
+	projectId: string,
+): Promise<{ user_id: string; created_at: Date; cloud_identity_id: string | null; region: string } | null> {
+	const [row] = await tx
+		.select({
+			user_id: projects.user_id,
+			created_at: projects.created_at,
+			cloud_identity_id: projects.cloud_identity_id,
+			region: projects.region,
+		})
+		.from(projects)
+		.where(eq(projects.id, projectId))
+		.limit(1);
+	return row ?? null;
+}
+
+/** Every proposal ever attached to `projectId`, closed ones included. */
+export async function findProjectProposals(tx: Tx, projectId: string): Promise<DesignProposal[]> {
+	return tx.select().from(designProposals).where(eq(designProposals.project_id, projectId));
+}
+
+/**
  * The environment of `projectId` that staged decisions go to: `environmentId` when it is one of the
  * project's, the project's default when it is null. Null when there is no such environment.
  */
