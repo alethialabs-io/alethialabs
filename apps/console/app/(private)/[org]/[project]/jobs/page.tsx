@@ -3,7 +3,7 @@
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { notFound } from "next/navigation";
-import { prefetchJobPane, prefetchJobsList, selectedJobOf } from "@/components/jobs/jobs-prefetch";
+import { prefetchJobsRoute } from "@/components/jobs/jobs-prefetch";
 import { resolveProjectOr404 } from "@/lib/projects/resolve-project-or-404";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
@@ -22,7 +22,7 @@ export async function generateMetadata() {
  *
  * Prefetches EXACTLY the key `JobsClient` reads on first paint — the first keyset page of `jobs.page`
  * for the URL's filters (the date range among them) and this project (#6121, #7483) — through the
- * same `prefetchJobsList` as `~/jobs/(list)/page.tsx`. It used
+ * same `prefetchJobsRoute` as `~/jobs/(list)/page.tsx`, the default view's pane included. It used
  * to prefetch the unfiltered `qk.jobs` list while the client read the page key, so the first paint
  * showed "No results." while a second request ran (F022). `loading.tsx` covers the prefetch window.
  */
@@ -40,16 +40,13 @@ export default async function ProjectJobsRoute({
 	const queryClient = getQueryClient();
 	// The project is the list's scope: it reaches the read as its own field, never as a filter.
 	const reader = paramReader(await searchParams);
-	// The selected job's pane too (`?job=`), so a shared link paints the job beside the list.
-	const selected = selectedJobOf(reader);
-	await Promise.all([
-		prefetchJobsList(queryClient, reader, projectId),
-		selected ? prefetchJobPane(queryClient, selected, reader.get("tab")) : null,
-	]);
+	// The pane too: the link's job (`?job=`), so a shared link paints the job beside the list, or with
+	// none the default view's job, the top of "Needs attention" (components/jobs/workspace/auto-open.ts).
+	const defaultJobId = await prefetchJobsRoute(queryClient, reader, projectId);
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient)}>
-			<JobsClient projectId={projectId} />
+			<JobsClient projectId={projectId} defaultJobId={defaultJobId} />
 		</HydrationBoundary>
 	);
 }
