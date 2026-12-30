@@ -3,8 +3,7 @@
 
 // The OpenFGA dual-write writer. Postgres is the source of truth; this mirrors grant
 // / hierarchy / team changes into the FGA store, and backfill() reconciles the whole
-// store from Postgres at boot — writing every row's tuples and deleting every grant tuple no row
-// produces (`orphanGrantTuples`). Uses ONLY core's pure helpers (core.fga.*) + core.db
+// store from Postgres at boot. Uses ONLY core's pure helpers (core.fga.*) + core.db
 // (raw SQL) — no core runtime import. Standup-verified (needs a running OpenFGA).
 
 import { OpenFgaClient } from "@openfga/sdk";
@@ -207,11 +206,10 @@ export async function isActiveTeamOrgMember(
  * `expandGrant({resourceType:"project", resourceId:P}, ["project:create"])` is `[]` while this
  * returns `project:P`. That combination is writable today.
  *
- * ⚠ The consequence is real and PRE-EXISTING: `clearGrantTuples` will clear the subject's tuples
- * on `project:P` and then write nothing back. Narrowing that would mean taking the keys here and
- * skipping on an empty expansion — which trades this wipe for stale tuples when a role's bundle
- * becomes entirely org-level, so it is a design question rather than a typo, and it is recorded
- * rather than decided. See the note on `clearGrantTuples`.
+ * The consequence, now that a sync reconciles rather than clears: the subject's tuples on
+ * `project:P` are made equal to what its rows there expand to, and this row adds nothing to that, so
+ * the tuples its OTHER rows on `project:P` need are kept and nothing else is. See the note on
+ * `FgaTupleSync.reconcileSubjectObject`.
  *
  * It used to be `resourceId ? \`${resourceType}:${resourceId}\` : \`org:${orgId}\`` — the two
  * columns read independently of the expander. For an `('org', <resource-uuid>)` row that produced
@@ -278,24 +276,53 @@ export function staleTuples(stale: readonly FgaTuple[], keep: readonly FgaTuple[
 /**
  * Whether `t` is a GRANT tuple — one a grant row expands to — rather than a hierarchy edge
  * (`parent`, `hierarchyTuple`) or a team membership (`member`, `teamMemberTuple`), which have their
- * own sources and are never swept as orphans.
+ * own sources and are never touched by a grant reconcile.
  */
 export function isGrantTuple(t: FgaTuple): boolean {
 	return t.relation !== "parent" && t.relation !== "member";
 }
 
-/**
- * The grant tuples in the store that no grant row produces: `existing` grant tuples absent from
- * `expected` (what `planBackfillGrants` writes). These are what a revoke whose tuple removal failed
- * leaves behind once its row is gone, and `backfill` deletes them. Deduplicated.
- */
-export function orphanGrantTuples(existing: readonly FgaTuple[], expected: readonly FgaTuple[]): FgaTuple[] {
-	return staleTuples(existing.filter(isGrantTuple), expected);
+/** Whether `t` is an explicit-deny tuple (`expandGrant`'s `deny_` relation infix). */
+export function isDenyTuple(t: FgaTuple): boolean {
+	return t.relation.includes("_deny_");
+}
+
+/** The steps of one subject×object reconcile, in the order {@link planSubjectObjectReconcile} says. */
+export interface SubjectObjectReconcile {
+	writeDenies: FgaTuple[];
+	deleteAllows: FgaTuple[];
+	writeAllows: FgaTuple[];
+	deleteDenies: FgaTuple[];
 }
 
 /**
- * The rows of one subject whose tuples live on `object` — the set a coarse per-subject×object clear
- * takes with it, and so the set to write back after one (`FgaTupleSync.rewriteSubjectObject`).
+ * What to change so a subject's tuples on one object are exactly `needed` (what its remaining rows
+ * expand to), given `existing` (what the store holds there): only the difference, never a clear.
+ *
+ * The four steps run in this order, each one failing the whole reconcile if the store refuses it,
+ * so no prefix of them leaves the subject with MORE access than both the old and the new state:
+ * missing denies are written first and stale denies deleted last, and stale allows go before missing
+ * allows arrive. An allow the remaining rows still need is never deleted, so there is no window in
+ * which a member's other grants — their role grant among them — are absent. Hierarchy and team
+ * membership tuples are not grant tuples and are left alone.
+ */
+export function planSubjectObjectReconcile(
+	existing: readonly FgaTuple[],
+	needed: readonly FgaTuple[],
+): SubjectObjectReconcile {
+	const toDelete = staleTuples(existing.filter(isGrantTuple), needed);
+	const toWrite = staleTuples(needed, existing);
+	return {
+		writeDenies: toWrite.filter(isDenyTuple),
+		deleteAllows: toDelete.filter((t) => !isDenyTuple(t)),
+		writeAllows: toWrite.filter((t) => !isDenyTuple(t)),
+		deleteDenies: toDelete.filter(isDenyTuple),
+	};
+}
+
+/**
+ * The rows of one subject whose tuples live on `object` — the rows a subject×object reconcile
+ * (`FgaTupleSync.reconcileSubjectObject`) keeps the store's tuples equal to.
  */
 export function rowsOnObject(
 	rows: readonly ReconciledGrantRow[],
@@ -444,49 +471,29 @@ export class FgaTupleSync implements TupleSync {
 	) {}
 
 	/**
-	 * The idempotent "replace this grant's tuples" delete: clear whatever the subject already has
-	 * on the object this grant writes to. A no-op when the grant expands to nothing.
+	 * Makes the tuples the subject of `grant` holds on the object `grant` writes to equal to what the
+	 * subject's grant rows on that object expand to now (Postgres is read after the caller's row
+	 * write), plus `extra` — the tuples the caller computed for its own row. Only the difference is
+	 * written and deleted, in the order {@link planSubjectObjectReconcile} gives, and every step
+	 * THROWS when the store refuses it, so a revoke is never reported done while its access remains
+	 * (core's lib/authz/grant-revoke.ts answers `propagating` and retries).
 	 *
-	 * ⚠ THIS IS COARSE, AND IT HAS ALWAYS BEEN. `existingFor` reads EVERY tuple the subject has on
-	 * that object and deletes all of them — not only the ones this grant contributed, which the
-	 * store cannot attribute anyway. For an org-wide grant that means clearing the subject's whole
-	 * org-object capability set. Pre-existing behaviour for every `resource_id IS NULL` row; noted
-	 * because the #4584 ruling extends WHICH rows land on the org object (below), and it fails
-	 * closed and is re-asserted from Postgres by `backfill` at the next boot.
+	 * This replaced a coarse clear of every tuple the subject had on the object followed by a write
+	 * back of the remaining rows: between the two, and for good if the write back failed, the
+	 * subject held none of their other grants on that object — and an allow could come back before
+	 * its deny. "Every tuple the subject has there" is read through `readAllTuples`, whose bound is
+	 * `MAX_READ_PAGES` and whose behaviour AT the bound is to throw, not to return a short list.
 	 *
-	 * ⚠ AND "EVERY" IS A CLAIM WITH A BOUND BEHIND IT, which is the only reason it may be written
-	 * here at all. An earlier version of this sentence asserted the totality while `existingFor`
-	 * issued ONE unpaginated `client.read()` — one page of however many tuples existed — so a
-	 * revoke on a dense org object was silently PARTIAL and a surviving `*_deny_*` tuple could
-	 * keep a subject denied a permission no row denied any more. `existingFor` now walks
-	 * `readAllTuples`, whose bound is `MAX_READ_PAGES` and whose behaviour AT the bound is to
-	 * throw, not to return a short list. A coarse delete is a decision; a short one is a leak.
-	 *
-	 * ⚠ AND THE TWO EFFECTS NOW BEHAVE DIFFERENTLY FOR A ROW THAT SCOPES TO NOTHING (#4584):
-	 *
-	 *   allow — `grantScopeFromRow` returns null, so no caller reaches this and nothing is
-	 *     cleared — including the tuples such a row wrote under the PRE-#4584 reading: those sit
-	 *     on `org:<orgId>`, indistinguishable from a legitimate org-wide grant's, and deleting
-	 *     them blind would revoke real access.
-	 *   deny — the ruling is that it excludes ORG-WIDE, so its tuples genuinely DO live on
-	 *     `org:<orgId>` and this clears them — together with everything else the subject has
-	 *     there, per the coarseness above.
-	 *
-	 * Which is one more reason the audit says NEVER remediate one of these by revoking. Whether
-	 * any exist, and whether removing them takes access from anyone, is what the #4583 audit
-	 * answers per row (docs/ops/grants-scope-contradictions.sql).
+	 * A row that scopes to nothing (#4584) has no object and no rows here: `grantScopeFromRow`
+	 * returns null for it, so its tuples — under the pre-#4584 reading indistinguishable from a
+	 * legitimate org-wide grant's — are not computed as needed, but they are not reached either
+	 * unless another row of the same subject writes to that object. See the #4583 audit
+	 * (docs/ops/grants-scope-contradictions.sql).
 	 */
-	private async clearGrantTuples(subject: string, grant: GrantScope): Promise<void> {
-		await this.deleteTuplesOrThrow(await this.existingFor(subject, grantObject(grant)));
-	}
-
-	/**
-	 * Writes back the tuples of every grant row the subject of `grant` still holds on the object
-	 * `grant` writes to — the tuples {@link clearGrantTuples} took with it. Without this, revoking (or
-	 * re-syncing) one org-wide grant left the subject's OTHER org-wide grants, their membership role
-	 * among them, without tuples until the next boot's `backfill`.
-	 */
-	private async rewriteSubjectObject(grant: GrantScope): Promise<void> {
+	private async reconcileSubjectObject(grant: GrantScope, extra: readonly FgaTuple[] = []): Promise<void> {
+		const subject = grantSubject(grant);
+		const object = grantObject(grant);
+		const existing = await this.existingFor(subject, object);
 		const rows = await this.core.db.execute<ReconciledGrantRow>(sql`
 			select g.org_id, g.principal_type, g.principal_id, g.effect, g.role_id, g.permission_key,
 			       g.resource_type, g.resource_id, ${BINDING_REASON} as binding_reason
@@ -495,11 +502,15 @@ export class FgaTupleSync implements TupleSync {
 			  and g.principal_id = ${grant.principalId}
 		`);
 		const { write } = await planBackfillGrants(
-			rowsOnObject(rows, grantObject(grant), this.core.fga),
+			rowsOnObject(rows, object, this.core.fga),
 			(g) => this.keysFor(g),
 			this.core.fga,
 		);
-		await this.writeTuples(write);
+		const plan = planSubjectObjectReconcile(existing, [...write, ...extra]);
+		await this.writeTuplesOrThrow(plan.writeDenies);
+		await this.deleteTuplesOrThrow(plan.deleteAllows);
+		await this.writeTuplesOrThrow(plan.writeAllows);
+		await this.deleteTuplesOrThrow(plan.deleteDenies);
 	}
 
 	/** The permission keys a stored row grants or denies: its one key, or its role's bundle. */
@@ -524,6 +535,16 @@ export class FgaTupleSync implements TupleSync {
 			await Promise.allSettled(
 				batch.map((t) => this.client.write({ deletes: [t] })),
 			);
+		}
+	}
+
+	/**
+	 * {@link writeTuples} for tuples known to be ABSENT (a reconcile's difference): a failed write is a
+	 * deny that does not exclude or an allow that does not confer, so it throws.
+	 */
+	private async writeTuplesOrThrow(tuples: FgaTuple[]): Promise<void> {
+		for (const batch of chunk(tuples, BATCH)) {
+			await this.client.write({ writes: batch });
 		}
 	}
 
@@ -619,14 +640,11 @@ export class FgaTupleSync implements TupleSync {
 			this.core.fga.expandGrant,
 		);
 		if (tuples === null) return;
-		await this.clearGrantTuples(grantSubject(grant), grant);
-		await this.writeTuples(tuples);
-		await this.rewriteSubjectObject(grant);
+		await this.reconcileSubjectObject(grant, tuples);
 	}
 
 	async removeScopedGrant(grant: ScopedGrant): Promise<void> {
-		await this.clearGrantTuples(grantSubject(grant), grant);
-		await this.rewriteSubjectObject(grant);
+		await this.reconcileSubjectObject(grant);
 	}
 
 	async syncHierarchyEdge(edge: HierarchyEdge): Promise<void> {
@@ -664,25 +682,13 @@ export class FgaTupleSync implements TupleSync {
 		// confers nothing is null and has no tuples to clear or write — #4582, applying the #4584
 		// ruling through `targetForEffect`), never re-derived from the columns here.
 		for (const scope of planRoleResync(grants, this.core.fga)) {
-			await this.clearGrantTuples(grantSubject(scope), scope);
-			await this.writeTuples(this.core.fga.expandGrant(scope, keys));
-			await this.rewriteSubjectObject(scope);
+			await this.reconcileSubjectObject(scope, this.core.fga.expandGrant(scope, keys));
 		}
 	}
 
 	async backfill(): Promise<void> {
 		// 1. Write (or refresh) the authorization model.
 		await this.client.writeAuthorizationModel(this.core.fga.buildModel());
-
-		// The store's tuples, read BEFORE the rows: every writer inserts its row first, so a tuple read
-		// here whose row the read below does not find is one whose row is gone — an orphan. A store
-		// larger than `readAllTuples`' bound throws there; the sweep is then skipped, not the backfill.
-		let existing: FgaTuple[] | null = null;
-		try {
-			existing = await readAllTuples(this.client, {});
-		} catch (err: unknown) {
-			console.error("[authz] backfill: could not read the store, orphan sweep skipped", err);
-		}
 
 		// 2. Grants → permission tuples (expand each grant's role), and the stale tuples of rows
 		// that may not have any (`planBackfillGrants`).
@@ -692,7 +698,6 @@ export class FgaTupleSync implements TupleSync {
 			from grants g
 		`);
 		const { write: tuples, stale } = await planBackfillGrants(grants, (g) => this.keysFor(g), this.core.fga);
-		const orphans = existing === null ? [] : orphanGrantTuples(existing, tuples);
 
 		// 3. Hierarchy edges → parent tuples.
 		const edges = await this.core.db.execute<{
@@ -712,7 +717,7 @@ export class FgaTupleSync implements TupleSync {
 			);
 		}
 
-		await this.deleteTuples(staleTuples([...stale, ...orphans], tuples));
+		await this.deleteTuples(stale);
 		await this.writeTuples(tuples);
 	}
 }

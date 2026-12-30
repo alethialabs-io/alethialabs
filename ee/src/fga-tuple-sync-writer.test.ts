@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: LicenseRef-Alethia-Commercial
 
 // The OpenFGA writer itself (`FgaTupleSync`), against an in-memory tuple store and a scripted
-// database: what a revoke leaves in the store, and what the boot backfill deletes. The planners it
-// calls are tested on their own in fga-tuple-sync.test.ts; here the question is the writer's
-// sequence — clear, write back, sweep — with the REAL core expanders, and no core runtime (the
+// database: what a revoke leaves in the store, in what order the store is changed, and what the boot
+// backfill leaves alone. The planners it calls are tested on their own in fga-tuple-sync.test.ts;
+// here the question is the writer's sequence with the REAL core expanders, and no core runtime (the
 // database is a queue of row sets, one per `execute` in call order).
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { expandGrant, type FgaTuple, type GrantScope, grantScopeFromRow, hierarchyTuple } from "@/lib/authz/fga-tuples";
 import type { ScopedGrant } from "@/lib/authz/tuple-sync";
 import { FgaTupleSync, type ReconciledGrantRow } from "./fga-tuple-sync";
@@ -20,13 +20,15 @@ const USER = "33333333-3333-4333-8333-333333333333";
 const keyOf = (t: FgaTuple): string => `${t.user}|${t.relation}|${t.object}`;
 
 /** An in-memory OpenFGA: Read filters by user and object; Write applies deletes then writes. */
-function fakeStore(initial: FgaTuple[], opts: { failDeletes?: boolean; failRead?: boolean } = {}) {
+function fakeStore(initial: FgaTuple[], opts: { failDeletes?: boolean; failWrites?: boolean } = {}) {
 	const tuples = new Map(initial.map((t) => [keyOf(t), t]));
+	/** Every change the store accepted, in order: `+key` written, `-key` deleted. */
+	const log: string[] = [];
 	return {
 		tuples,
+		log,
 		client: {
 			async read(filter: { user?: string; object?: string }) {
-				if (opts.failRead) throw new Error("read refused");
 				const matching = [...tuples.values()].filter(
 					(t) => (!filter.user || t.user === filter.user) && (!filter.object || t.object === filter.object),
 				);
@@ -34,8 +36,15 @@ function fakeStore(initial: FgaTuple[], opts: { failDeletes?: boolean; failRead?
 			},
 			async write(body: { writes?: FgaTuple[]; deletes?: FgaTuple[] }) {
 				if (body.deletes?.length && opts.failDeletes) throw new Error("delete refused");
-				for (const t of body.deletes ?? []) tuples.delete(keyOf(t));
-				for (const t of body.writes ?? []) tuples.set(keyOf(t), t);
+				if (body.writes?.length && opts.failWrites) throw new Error("write refused");
+				for (const t of body.deletes ?? []) {
+					tuples.delete(keyOf(t));
+					log.push(`-${keyOf(t)}`);
+				}
+				for (const t of body.writes ?? []) {
+					tuples.set(keyOf(t), t);
+					log.push(`+${keyOf(t)}`);
+				}
 				return {};
 			},
 			async writeAuthorizationModel() {
@@ -126,6 +135,30 @@ describe("removeScopedGrant", () => {
 		const store = fakeStore(tuplesOf(revoked), { failDeletes: true });
 		await expect(writer(store, [[]]).removeScopedGrant(grantOf(revoked))).rejects.toThrow(/refused/);
 	});
+
+	it("never deletes a tuple the remaining rows still need: only the revoked grant's own go", async () => {
+		const kept = row({ permission_key: "project:view" });
+		const store = fakeStore([...tuplesOf(revoked), ...tuplesOf(kept), ...tuplesOf(keptDeny)]);
+		await writer(store, [[kept, keptDeny]]).removeScopedGrant(grantOf(revoked));
+		expect(store.log).toEqual(tuplesOf(revoked).map((t) => `-${keyOf(t)}`));
+		for (const t of [...tuplesOf(kept), ...tuplesOf(keptDeny)]) expect(store.tuples.has(keyOf(t))).toBe(true);
+	});
+
+	it("writes a missing deny before any missing allow, and throws when the store refuses it", async () => {
+		const allow = row({ permission_key: "project:view" });
+		const deny = row({ effect: "deny", permission_key: "project:view" });
+		const store = fakeStore([]);
+		await writer(store, [[allow, deny]]).removeScopedGrant(grantOf(revoked));
+		const firstAllow = store.log.findIndex((e) => tuplesOf(allow).some((t) => e === `+${keyOf(t)}`));
+		const lastDeny = Math.max(...tuplesOf(deny).map((t) => store.log.indexOf(`+${keyOf(t)}`)));
+		expect(lastDeny).toBeGreaterThanOrEqual(0);
+		expect(firstAllow).toBeGreaterThan(lastDeny);
+
+		const refused = fakeStore([], { failWrites: true });
+		await expect(writer(refused, [[allow, deny]]).removeScopedGrant(grantOf(revoked))).rejects.toThrow(/refused/);
+		// Nothing was written, so no allow arrived without its deny.
+		expect(refused.tuples.size).toBe(0);
+	});
 });
 
 describe("backfill", () => {
@@ -134,28 +167,13 @@ describe("backfill", () => {
 	const edge = { childType: "project", childId: PROJECT, parentType: "org", parentId: ORG };
 	const team: FgaTuple = { user: `user:${USER}`, relation: "member", object: "team:t-1" };
 
-	it("deletes the grant tuples no row produces, and keeps the rows' tuples, the edges and team membership", async () => {
-		const store = fakeStore([...tuplesOf(live), ...tuplesOf(gone), hierarchyTuple(edge), team]);
+	it("writes the rows' tuples and deletes no tuple merely because no row produces it", async () => {
+		const store = fakeStore([...tuplesOf(gone), hierarchyTuple(edge), team]);
 		await writer(store, [[live], []]).backfill();
-		for (const t of tuplesOf(gone)) expect(store.tuples.has(keyOf(t))).toBe(false);
-		for (const t of tuplesOf(live)) expect(store.tuples.has(keyOf(t))).toBe(true);
-		expect(store.tuples.has(keyOf(hierarchyTuple(edge)))).toBe(true);
-		expect(store.tuples.has(keyOf(team))).toBe(true);
-	});
-
-	it("still writes the rows' tuples when the store cannot be read, and sweeps nothing", async () => {
-		const store = fakeStore([...tuplesOf(gone)], { failRead: true });
-		const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-		let errors = 0;
-		try {
-			await writer(store, [[live], []]).backfill();
-			errors = logged.mock.calls.length;
-		} finally {
-			logged.mockRestore();
-		}
 		for (const t of tuplesOf(live)) expect(store.tuples.has(keyOf(t))).toBe(true);
 		for (const t of tuplesOf(gone)) expect(store.tuples.has(keyOf(t))).toBe(true);
-		expect(errors).toBe(1);
+		expect(store.tuples.has(keyOf(hierarchyTuple(edge)))).toBe(true);
+		expect(store.tuples.has(keyOf(team))).toBe(true);
 	});
 });
 
