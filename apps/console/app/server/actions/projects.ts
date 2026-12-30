@@ -333,7 +333,7 @@ type ProjectRefusal = { ok: false; error: string };
  * longer than {@link CONSOLE_KEY_MAX}. A form shows these above its button,
  * never on a field.
  */
-export type CreateRefusalCode = CreateCallerRefusalCode | "key_reused" | "key_invalid";
+export type CreateRefusalCode = CreateCallerRefusalCode | "key_reused" | "key_invalid" | "attempt_changed";
 
 /** {@link tryCreateProject}'s result: the created project, or a refusal to render. */
 export type CreateProjectResult =
@@ -707,7 +707,18 @@ export async function tryCreateProject(
 	data: CreateProjectInput,
 	opts?: CreateProjectOptions,
 ): Promise<CreateProjectResult> {
-	return tryCreateProjectForCaller(data, consoleKeyFor(data, opts));
+	const result = await tryCreateProjectForCaller(data, consoleKeyFor(data, opts));
+	// The same key, sent before with a different request. From the create screen, whose key is the
+	// draft's attempt id, that is an attempt resent with other values after the first may already have
+	// made the project.
+	if (!result.ok && result.code === "key_reused" && opts?.idempotencyKey !== undefined) {
+		return {
+			ok: false,
+			code: "attempt_changed",
+			error: "An earlier Create with other values may already have made this project. Check All projects before creating again.",
+		};
+	}
+	return result;
 }
 
 /**

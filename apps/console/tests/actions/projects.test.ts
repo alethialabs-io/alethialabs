@@ -370,6 +370,9 @@ function valueRowsFor(
 	return rows as Record<string, unknown>[];
 }
 
+/** A create screen attempt id. */
+const ATTEMPT = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(authorize).mockResolvedValue({
@@ -905,6 +908,32 @@ describe("tryCreateProject", () => {
 			ok: false,
 			code: "forbidden",
 		});
+	});
+
+	// The retry after a lost answer: the attempt already made a project, so the same project comes
+	// back and nothing is written.
+	it("answers a repeated attempt with the project it made, writing nothing", async () => {
+		const made = { id: "p-made", org_id: "org-1", slug: "my-app" };
+		const { valuesSpy } = setupDb({
+			// The project that carries this attempt's key (lib/projects/create.ts reads it first).
+			select: new Map<unknown, RowsResolver>([
+				[projects, [{ project: made, requestSha256: createRequestHash(baseInput), envId: "env-1", stage: "production" }]],
+			]),
+		});
+		const res = await tryCreateProject(baseInput as never, { idempotencyKey: ATTEMPT });
+		expect(res).toEqual({ ok: true, project: made });
+		expect(valuesSpy.mock.calls.some((c) => c[0] === projects || c[0] === auditLog)).toBe(false);
+	});
+
+	it("refuses the same attempt with different values, writing nothing", async () => {
+		const { valuesSpy } = setupDb({
+			select: new Map<unknown, RowsResolver>([
+				[projects, [{ project: { id: "p-made" }, requestSha256: "c".repeat(64), envId: "env-1", stage: "production" }]],
+			]),
+		});
+		const res = await tryCreateProject(baseInput as never, { idempotencyKey: ATTEMPT });
+		expect(res).toMatchObject({ ok: false, code: "attempt_changed" });
+		expect(valuesSpy.mock.calls.some((c) => c[0] === projects)).toBe(false);
 	});
 
 	// An unexpected failure is a DEFECT, not advice. Turning it into `{ ok: false, error }` would
