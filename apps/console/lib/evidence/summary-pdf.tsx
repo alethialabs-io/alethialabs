@@ -136,8 +136,9 @@ export function SummaryDocument({ input }: { input: SummaryPdfInput }) {
 					n/a: a check that does not apply to that cloud.
 				</Text>
 				<Text style={styles.note}>
-					This summary is for reading. To verify it, check the signed receipts in the proof bundle against its public
-					keys, as the bundle's README.txt describes.
+					{
+						"This summary is for reading. To verify it, check the signed receipts in the proof bundle against its public keys, as the bundle's README.txt describes."
+					}
 				</Text>
 			</Page>
 		</Document>
