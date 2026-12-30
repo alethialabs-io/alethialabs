@@ -301,8 +301,8 @@
 		"summary": {
 			"blank": "Creates <mono>{name}</mono>, an empty Architecture with one environment, <mono>production</mono>.",
 			"onAccount": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>, on {account} in {region}.",
-			"scanning": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>, on {account} in {region}. The scan’s proposal lands on Architecture when it finishes.",
-			"withProposal": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>, on {account} in {region}, with {count, plural, one {the scan’s proposed component} other {the scan’s # proposed components}} to review.",
+			"scanning": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>, on {account} in {region}. The scan's proposal lands on Architecture when it finishes.",
+			"withProposal": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>, on {account} in {region}, with {count, plural, one {the scan's proposed component} other {the scan's # proposed components}} to review.",
 			"noAccount": "Creates <mono>{name}</mono> with one environment, <mono>production</mono>. Its cloud, region and prices are set when an account is connected."
 		}
 	},
