@@ -326,3 +326,22 @@ func TestPlatformKeysOnly_PassesErrors(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A directory opens but cannot be read as a file: a usage error, not a crash.
+func TestReadReceiptFile_Directory(t *testing.T) {
+	_, err := readReceiptFile(t.TempDir())
+	if err == nil || clierr.From(err).Exit != clierr.ExitUsage {
+		t.Fatalf("err = %v, want a usage error", err)
+	}
+}
+
+// A verdict that cannot be written is reported, in both renderings.
+func TestRunVerifyReceiptFile_WriteError(t *testing.T) {
+	sr, pub := signedFixture(t, sampleReport())
+	for _, f := range []string{ui.FormatJSON, ui.FormatTable} {
+		err := runVerifyReceiptFile(failingWriter{}, f, "r.json", sr, publishedKeys(pub), "k", verifyOpts{})
+		if err == nil {
+			t.Errorf("%s: want the write error", f)
+		}
+	}
+}
