@@ -49,6 +49,22 @@ describe("a cloud's NAT, database and cache lines come from its own rates", () =
 		}
 	});
 
+	it("a rate the catalog lacks is a line without a cost, not a zero", () => {
+		const { gcp } = original;
+		if (gcp.cache.model !== "memory") throw new Error("Memorystore is priced by size");
+		CATALOG.service_rates.gcp = {
+			...gcp,
+			nat: { model: "not_estimated", label: "Cloud NAT", source: gcp.nat.source, as_of: gcp.nat.as_of },
+			cache: { ...gcp.cache, tiers: gcp.cache.tiers.slice(0, 1) },
+		};
+		expect(natCostItem("gcp", NETWORK, null)).toEqual({
+			label: "NAT Gateway",
+			cost: null,
+			detail: "Cloud NAT · not estimated",
+		});
+		expect(cacheCostItem("gcp", { memory_gb: 50 }, null).cost).toBeNull();
+	});
+
 	it("AWS's live price table moves AWS's lines only", () => {
 		const live: RegionPrices = {
 			eksControlPlane: 9,
@@ -95,6 +111,7 @@ describe("sizing the templates honour", () => {
 		expect(databaseCostItem("azure", { instance_class: "GP_Standard_D2s_v3" }, null).cost).toBeNull();
 		expect(cacheCostItem("aws", { engine: "valkey" }, null).cost).toBeNull();
 		expect(cacheCostItem("gcp", { engine: "valkey" }, null).cost).toBeNull();
+		expect(cacheCostItem("aws", { node_type: "cache.m7g.large" }, null).cost).toBeNull();
 		expect(cacheCostItem("azure", { multi_az: true }, null).cost).toBeNull();
 	});
 
