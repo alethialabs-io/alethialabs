@@ -858,8 +858,7 @@ describe("tryCreateProject", () => {
 		await expect(tryCreateProject(baseInput as never)).rejects.toBeInstanceOf(ForbiddenError);
 	});
 
-	it("records an agent's credential, the surface and its key on the CREATED row", async () => {
-		vi.mocked(authorize).mockResolvedValue({ userId: "user-1", orgId: "org-1", credential: "agent_oauth" } as never);
+	it("records the creator's credential, the surface and a sent key on the CREATED row", async () => {
 		const { valuesSpy } = setupDb({
 			select: new Map([[projects, []]]),
 			insert: new Map<unknown, RowsResolver>([
