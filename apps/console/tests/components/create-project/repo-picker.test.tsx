@@ -134,6 +134,14 @@ describe("RepoPicker — why it is empty", () => {
 		expect(screen.getByRole("button", { name: "Install the GitHub app" })).toBeInTheDocument();
 	});
 
+	it("says this console has no GitHub app, and offers the URL instead of a Retry that cannot work", async () => {
+		fetchRepositoriesByProvider.mockResolvedValue({ repositories: [], notConfigured: true, error: "no app" });
+		renderPicker();
+		expect(await screen.findByText("This instance has no GitHub app yet")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Enter a URL" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+	});
+
 	it("says whose approval it waits for", async () => {
 		fetchRepositoriesByProvider.mockResolvedValue({ repositories: [], githubApp: { kind: "pending_owner", accountLogin: "acme", manageUrl: null } });
 		renderPicker();

@@ -214,6 +214,10 @@
 				"noScans": "No scans left today on Hobby. The next one is free at 00:00 UTC; until then, start from a template or a blank project.",
 				"noScansTip": "No scans left today",
 				"useTemplate": "Use a template",
+				"notConfigured": {
+					"title": "This instance has no GitHub app yet",
+					"description": "So it cannot list GitHub repositories. An instance admin creates the app from the GitHub connector; until then, enter a repository's URL."
+				},
 				"noApp": {
 					"title": "Install the GitHub app to list your repositories",
 					"description": "Alethia reads repositories only through its app, and only the ones you pick. This list fills in when the install finishes.",

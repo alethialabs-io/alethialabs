@@ -30,10 +30,11 @@ const PROVIDERS: readonly PickerProvider[] = ["github", "gitlab", "bitbucket"];
 const SCROLL_AFTER = 8;
 
 /**
- * The providers the picker offers: GitHub when this instance offers GitHub sign-in or the org already
- * has a live installation of its app (`linked` then holds "github"; repositories come from that
- * installation, never a person's link, so an instance without GitHub sign-in still lists them), and
- * GitLab or Bitbucket when the instance offers them and the person linked them.
+ * The providers the picker offers: GitHub when this instance offers GitHub sign-in or `linked` holds
+ * "github" — which it does for a live installation of the org's app, and also for a person's own
+ * linked GitHub login. Repositories always come from the app's installation, never a person's link;
+ * when there is none the list says why (not installed, or no app on this console) and offers the
+ * URL. GitLab or Bitbucket when the instance offers them and the person linked them.
  */
 export function pickerProviders(
 	availability: GitProviderAvailability,
@@ -120,6 +121,23 @@ export function RepoPicker({
 
 	const result = listing.data;
 	const app = provider === "github" ? result?.githubApp : undefined;
+
+	// Installation rows can outlive the App's credentials on this console: no list can come, so this
+	// says what is missing and who fixes it, and offers the URL instead of a Retry that cannot work.
+	if (provider === "github" && result?.notConfigured) {
+		return (
+			<div className="space-y-2">
+				<EmptyState
+					className="border border-border"
+					icon={<CircleAlert aria-hidden="true" />}
+					title={t("notConfigured.title")}
+					description={t("notConfigured.description")}
+					action={enterUrl}
+				/>
+				{manualForm}
+			</div>
+		);
+	}
 
 	if (provider === null || app?.kind === "not_installed") {
 		return (
