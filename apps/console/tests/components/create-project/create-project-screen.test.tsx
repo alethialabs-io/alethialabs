@@ -577,6 +577,8 @@ describe("CreateProjectScreen — an import", () => {
 		await createButton();
 		await importShopApi(user);
 		startRepoScan.mockResolvedValueOnce({ ok: true, data: { jobId: JOB_WEB } });
+		// The list closes to the added row; "Add another repository" opens it again.
+		await user.click(screen.getByRole("button", { name: "Add another repository" }));
 		await user.click(screen.getByRole("button", { name: "Pick shop-web" }));
 		await waitFor(() => expect(screen.getByText("acme/shop-web")).toBeInTheDocument());
 		first.unmount();
