@@ -11,6 +11,7 @@ import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/define-action";
 import { ActionRefusal, type ActionResult } from "@/lib/actions/result";
+import { accessGuardRefusal, teamRosterRefusal } from "@/lib/authz/access-guards";
 import { authorize, currentActor } from "@/lib/authz/guard";
 import {
 	addTeamMembership,
@@ -115,8 +116,9 @@ function throwRosterRefusal(refusal: TeamRosterRefusal): never {
 
 /**
  * Puts an organization member on a team in the active org: the PDP's `member:manage_members` first,
- * then the checks and the write `addTeamMembership` makes for the CLI too. Adding someone already on
- * the team succeeds and changes nothing.
+ * the target rules for a team carrying deny grants (`teamRosterRefusal`), then the checks and the
+ * write `addTeamMembership` makes for the CLI too. Adding someone already on the team succeeds and
+ * changes nothing.
  */
 export async function addTeamMember(
 	raw: z.input<typeof rosterChangeInput>,
@@ -125,6 +127,8 @@ export async function addTeamMember(
 		input: rosterChangeInput,
 		run: async ({ input }) => {
 			const actor = await authorize("manage_members", { type: "member" });
+			const refused = await teamRosterRefusal(actor, "add", input.teamId, input.userId);
+			if (refused !== null) throw accessGuardRefusal(refused);
 			const outcome = await addTeamMembership({
 				actorUserId: actor.userId,
 				orgId: actor.orgId,
@@ -138,9 +142,9 @@ export async function addTeamMember(
 }
 
 /**
- * Takes a member off a team in the active org: the PDP's `member:manage_members` first, then the
- * checks and the write `removeTeamMembership` makes for the CLI too. Their organization membership
- * and role are untouched.
+ * Takes a member off a team in the active org: the PDP's `member:manage_members` first, the restore
+ * rule for a team carrying deny grants (`teamRosterRefusal`), then the checks and the write
+ * `removeTeamMembership` makes for the CLI too. Their organization membership and role are untouched.
  */
 export async function removeTeamMember(
 	raw: z.input<typeof rosterChangeInput>,
@@ -149,6 +153,8 @@ export async function removeTeamMember(
 		input: rosterChangeInput,
 		run: async ({ input }) => {
 			const actor = await authorize("manage_members", { type: "member" });
+			const refused = await teamRosterRefusal(actor, "remove", input.teamId, input.userId);
+			if (refused !== null) throw accessGuardRefusal(refused);
 			const outcome = await removeTeamMembership({
 				actorUserId: actor.userId,
 				orgId: actor.orgId,

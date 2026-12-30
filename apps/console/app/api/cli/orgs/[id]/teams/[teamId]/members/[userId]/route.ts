@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { NextResponse } from "next/server";
-import { authorizeCli, ensureCliOrgAccess } from "@/lib/authz/guard";
+import { accessGuardHttp, teamRosterRefusal } from "@/lib/authz/access-guards";
+import { authorizeCli, authorizeCliOrg } from "@/lib/authz/guard";
 import { removeTeamMembership } from "@/lib/authz/team-membership";
 import { cliJson } from "@/lib/cli/respond";
 import { cliOkResponse } from "@/lib/validations/cli-contract";
@@ -13,8 +14,10 @@ import { withCliIdempotency } from "@/lib/cli/idempotency";
  * Takes user `userId` off team `teamId`, through the write path the console's manage-team dialog
  * uses (`removeTeamMembership`): behind this route's PDP check (`member:manage_members`), the
  * caller's membership role must hold the organization plugin's `member:delete` (owners and admins),
- * the team must be the org's (404 otherwise), and the person must be on it (400 otherwise). Their
- * organization membership is untouched.
+ * the team must be the org's (404 otherwise), and the person must be on it (400 otherwise). Taking
+ * someone off a team that carries deny grants gives back what those excluded, so it is held to the
+ * restore rule (403, `restore_exceeds_privilege`; `teamRosterRefusal`). Their organization
+ * membership is untouched.
  */
 async function handleDelete(
 	req: Request,
@@ -25,10 +28,15 @@ async function handleDelete(
 	const { actor, credential } = auth;
 	const { id, teamId, userId } = await params;
 
-	const denied = await ensureCliOrgAccess(actor, credential, id, "manage_members", {
+	const access = await authorizeCliOrg(actor, credential, id, "manage_members", {
 		type: "member",
 	});
-	if (denied) return denied;
+	if ("error" in access) return access.error;
+	const refused = await teamRosterRefusal(access.actor, "remove", teamId, userId);
+	if (refused !== null) {
+		const { status, body } = accessGuardHttp(refused);
+		return NextResponse.json(body, { status });
+	}
 
 	try {
 		const outcome = await removeTeamMembership({

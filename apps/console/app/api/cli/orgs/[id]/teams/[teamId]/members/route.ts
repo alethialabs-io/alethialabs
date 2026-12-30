@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { NextResponse } from "next/server";
-import { authorizeCli, ensureCliOrgAccess } from "@/lib/authz/guard";
+import { accessGuardHttp, teamRosterRefusal } from "@/lib/authz/access-guards";
+import { authorizeCli, authorizeCliOrg, ensureCliOrgAccess } from "@/lib/authz/guard";
 import { addTeamMembership, listTeamMembership, type TeamRosterEntry } from "@/lib/authz/team-membership";
 import { cliJson } from "@/lib/cli/respond";
 import { cliTeamMemberResponse, cliTeamMembersResponse } from "@/lib/validations/cli-contract";
@@ -56,14 +57,19 @@ async function handlePost(
 	const { actor, credential } = auth;
 	const { id, teamId } = await params;
 
-	const denied = await ensureCliOrgAccess(actor, credential, id, "manage_members", {
+	const access = await authorizeCliOrg(actor, credential, id, "manage_members", {
 		type: "member",
 	});
-	if (denied) return denied;
+	if ("error" in access) return access.error;
 
 	const parsed = addTeamMemberBody.safeParse(await req.json().catch(() => null));
 	if (!parsed.success) {
 		return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+	}
+	const refused = await teamRosterRefusal(access.actor, "add", teamId, parsed.data.user_id);
+	if (refused !== null) {
+		const { status, body } = accessGuardHttp(refused);
+		return NextResponse.json(body, { status });
 	}
 
 	try {

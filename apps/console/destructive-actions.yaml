@@ -183,6 +183,9 @@ allow:
   - mutation: revokeMemberGrant
     surface: apps/console/lib/authz/member-lifecycle.ts
     reason: not a control a person clicks. The identity-provider member lifecycle (EDN-S4) is reached only by the enterprise SCIM projection and the group-mapping reconcile, acting for an organization whose identity provider deprovisioned or regrouped the person, after the module decided the org holds the capability. It keeps the refusals of the person-facing path it mirrors (an owner is never suspended or removed), and every revoke mirrors through TupleSync
+  - mutation: suspendMemberGrants
+    surface: apps/console/lib/authz/member-lifecycle.ts
+    reason: not a control a person clicks. It is the suspension step of the identity-provider member lifecycle above (`setMemberSuspended`, reached only by the enterprise SCIM projection and the group-mapping reconcile, which never suspend an owner). It deletes only the suspended member's allow grants in that org and keeps their deny grants, so a later reactivation does not lift a deny; the tuples mirror through TupleSync
   - mutation: cancelPendingInvitationsFrom
     surface: apps/console/lib/authz/member-lifecycle.ts
     reason: not a control a person clicks. The identity-provider member lifecycle (EDN-S4) is reached only by the enterprise SCIM projection and the group-mapping reconcile, acting for an organization whose identity provider deprovisioned or regrouped the person, after the module decided the org holds the capability. It keeps the refusals of the person-facing path it mirrors (an owner is never suspended or removed), and every revoke mirrors through TupleSync

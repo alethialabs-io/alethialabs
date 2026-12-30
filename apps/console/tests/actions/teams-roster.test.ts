@@ -6,7 +6,9 @@
 // (`lib/authz/team-membership.ts`). What is held here is the action's half: the request's shape is
 // checked first, the PDP's `member:manage_members` is asked before the write path is called, the write
 // path gets the CALLER and the ACTIVE org (never an org from the request), and each refusal comes back
-// as the action contract's error kind with the write path's sentence.
+// as the action contract's error kind with the write path's sentence. The target rules for a team
+// carrying deny grants (`teamRosterRefusal`) are asked about the same actor before the write path, and
+// their refusal is the conflict the grant actions answer with.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ForbiddenError } from "@/lib/authz/types";
@@ -18,10 +20,18 @@ const h = vi.hoisted(() => ({
 	authorize: vi.fn(),
 	add: vi.fn(),
 	remove: vi.fn(),
+	rosterRefusal: vi.fn(),
 }));
 
 vi.mock("@/lib/authz/guard", () => ({ authorize: h.authorize, currentActor: vi.fn() }));
 vi.mock("@/lib/db", () => ({ getServiceDb: vi.fn() }));
+vi.mock("@/lib/authz/access-guards", async () => {
+	const { ActionRefusal } = await import("@/lib/actions/result");
+	return {
+		teamRosterRefusal: h.rosterRefusal,
+		accessGuardRefusal: (code: string) => new ActionRefusal("conflict", `refused: ${code}`, undefined, code),
+	};
+});
 vi.mock("@/lib/authz/team-membership", () => ({
 	addTeamMembership: h.add,
 	removeTeamMembership: h.remove,
@@ -32,6 +42,7 @@ import { addTeamMember, removeTeamMember } from "@/app/server/actions/teams";
 beforeEach(() => {
 	vi.clearAllMocks();
 	h.authorize.mockResolvedValue({ userId: "caller-1", orgId: "org-active" });
+	h.rosterRefusal.mockResolvedValue(null);
 });
 
 describe("addTeamMember", () => {
@@ -46,6 +57,14 @@ describe("addTeamMember", () => {
 			teamId: TEAM,
 			userId: PERSON,
 		});
+	});
+
+	it("an owner-target refusal on a team carrying a deny is a conflict, and nothing is written", async () => {
+		h.rosterRefusal.mockResolvedValue("owner_target");
+		const out = await addTeamMember({ teamId: TEAM, userId: PERSON });
+		expect(!out.ok && out.error).toMatchObject({ kind: "conflict", code: "owner_target" });
+		expect(h.rosterRefusal).toHaveBeenCalledWith({ userId: "caller-1", orgId: "org-active" }, "add", TEAM, PERSON);
+		expect(h.add).not.toHaveBeenCalled();
 	});
 
 	it("refuses a malformed request before the PDP is asked", async () => {
@@ -89,6 +108,14 @@ describe("removeTeamMember", () => {
 			teamId: TEAM,
 			userId: PERSON,
 		});
+	});
+
+	it("a removal that would lift a team deny beyond the caller is refused, and nothing is written", async () => {
+		h.rosterRefusal.mockResolvedValue("restore_exceeds_privilege");
+		const out = await removeTeamMember({ teamId: TEAM, userId: PERSON });
+		expect(!out.ok && out.error).toMatchObject({ kind: "conflict", code: "restore_exceeds_privilege" });
+		expect(h.rosterRefusal).toHaveBeenCalledWith({ userId: "caller-1", orgId: "org-active" }, "remove", TEAM, PERSON);
+		expect(h.remove).not.toHaveBeenCalled();
 	});
 
 	it("a person not on the team is a conflict with the sentence", async () => {

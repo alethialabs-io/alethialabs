@@ -37,6 +37,14 @@
 //   manager_lockout            No deny may take `member:manage_members` from the actor themselves, and
 //                              none may leave the org with no active owner still able to manage members.
 //
+// A TEAM'S ROSTER is a grant write too when the team carries deny grants (`teamRosterRefusal`, called
+// by the console's roster actions and the CLI's roster routes before lib/authz/team-membership.ts
+// writes): adding a person to such a team denies them what the team's denies exclude, so it is held to
+// `owner_target` and `manager_lockout` as creating that deny on them would be; taking a person off such
+// a team gives back what those denies excluded, so it is a restore, held to
+// `restore_exceeds_privilege` (never for the actor themselves; otherwise the actor's own permissions on
+// what comes back), with the same owner exemption. A team with no deny grant adds no rule here.
+//
 // "Still able to manage members" is read from the grants, not simulated through the PDP: an active
 // owner holds `member:manage_members` through their membership grant, which the grants API can no
 // longer revoke, so an owner keeps it unless an ORG-WIDE deny that includes the key reaches them
@@ -347,4 +355,62 @@ export async function roleWidenRefusal(
 		return "manager_lockout";
 	}
 	return null;
+}
+
+/** The deny grants team `teamId` carries in `orgId`: each one's id, what it excludes, and whether it is org-wide. */
+async function teamDenies(
+	orgId: string,
+	teamId: string,
+): Promise<{ id: string; keys: string[]; orgWide: boolean }[]> {
+	const rows = await getServiceDb()
+		.select({
+			id: grants.id,
+			roleId: grants.role_id,
+			permissionKey: grants.permission_key,
+			resourceType: grants.resource_type,
+		})
+		.from(grants)
+		.where(
+			and(
+				eq(grants.org_id, orgId),
+				eq(grants.principal_type, "team"),
+				eq(grants.principal_id, teamId),
+				eq(grants.effect, "deny"),
+			),
+		);
+	const out: { id: string; keys: string[]; orgWide: boolean }[] = [];
+	for (const r of rows) {
+		out.push({ id: r.id, keys: await grantKeys(r.roleId, r.permissionKey), orgWide: r.resourceType === "org" });
+	}
+	return out;
+}
+
+/**
+ * Why `actor` may not put `userId` on (`add`) or take them off (`remove`) team `teamId` of the actor's
+ * org, or null. Only a team carrying deny grants is ruled on (see the header): an add is held to the
+ * owner target and the manager lockout of the denies it extends to `userId`; a removal gives back what
+ * those denies excluded from `userId`, so it is refused when `userId` is the actor and otherwise held to
+ * the actor's own permissions on those keys, with the owner exemption and its credential scope ceiling.
+ */
+export async function teamRosterRefusal(
+	actor: Actor,
+	change: "add" | "remove",
+	teamId: string,
+	userId: string,
+): Promise<AccessGuardCode | null> {
+	const denies = await teamDenies(actor.orgId, teamId);
+	if (denies.length === 0) return null;
+	if (change === "add") {
+		if (await targetsOwnerAsNonOwner(actor, [userId])) return "owner_target";
+		const deniesManaging = denies.some((d) => d.orgWide && d.keys.includes(MANAGE_MEMBERS_KEY));
+		if (deniesManaging && (await locksOutManagers(actor, [userId]))) return "manager_lockout";
+		return null;
+	}
+	const keys = [...new Set(denies.flatMap((d) => d.keys))];
+	if (keys.length === 0) return null;
+	if (await ownerActingForThemselves(actor)) {
+		return (await keysWithinScopeCeiling(actor, keys)) ? null : "restore_exceeds_privilege";
+	}
+	if (userId === actor.userId) return "restore_exceeds_privilege";
+	return (await actorHoldsAllKeysWithout(actor, keys, [])) ? null : "restore_exceeds_privilege";
 }

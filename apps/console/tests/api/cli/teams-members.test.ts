@@ -11,7 +11,10 @@
 //   · the write path receives the CALLER's user id, the org from the PATH, and the person from the
 //     body (add) or the path (remove) — never one in place of another;
 //   · each refusal kind becomes its HTTP status with the write path's sentence, and an add answers
-//     201 when it added and 200 when the person was already on the team.
+//     201 when it added and 200 when the person was already on the team;
+//   · the target rules for a team carrying deny grants (`teamRosterRefusal`, exercised against real
+//     Postgres in tests/integration/member-team-deny-flows.test.ts) are asked about the actor scoped to
+//     the PATH org, and a refusal returns its status and reason before the write path is called.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +24,8 @@ const PERSON = "11111111-1111-4111-8111-111111111111";
 const h = vi.hoisted(() => ({
 	authorizeCli: vi.fn(),
 	ensureCliOrgAccess: vi.fn(),
+	authorizeCliOrg: vi.fn(),
+	rosterRefusal: vi.fn(),
 	list: vi.fn(),
 	add: vi.fn(),
 	remove: vi.fn(),
@@ -30,6 +35,11 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/authz/guard", () => ({
 	authorizeCli: h.authorizeCli,
 	ensureCliOrgAccess: h.ensureCliOrgAccess,
+	authorizeCliOrg: h.authorizeCliOrg,
+}));
+vi.mock("@/lib/authz/access-guards", () => ({
+	teamRosterRefusal: h.rosterRefusal,
+	accessGuardHttp: (code: string) => ({ status: code === "manager_lockout" ? 409 : 403, body: { error: `refused: ${code}`, reason: code } }),
 }));
 vi.mock("@/lib/authz/team-membership", () => ({
 	listTeamMembership: h.list,
@@ -83,6 +93,8 @@ beforeEach(() => {
 		credential: "session",
 	});
 	h.ensureCliOrgAccess.mockResolvedValue(null);
+	h.authorizeCliOrg.mockResolvedValue({ actor: { userId: "caller-1", orgId: "org-1", credential: "cli_session" } });
+	h.rosterRefusal.mockResolvedValue(null);
 });
 
 describe("GET …/teams/:teamId/members", () => {
@@ -135,8 +147,26 @@ describe("POST …/teams/:teamId/members", () => {
 	});
 
 	it("returns the org-access refusal and never writes", async () => {
-		h.ensureCliOrgAccess.mockResolvedValue(new Response(null, { status: 403 }));
+		h.authorizeCliOrg.mockResolvedValue({ error: new Response(null, { status: 403 }) });
 		expect((await add()).status).toBe(403);
+		expect(h.add).not.toHaveBeenCalled();
+		expect(h.rosterRefusal).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["owner_target", 403],
+		["manager_lockout", 409],
+	] as const)("a team deny's %s refusal is a %i with its reason, before the write path", async (code, status) => {
+		h.rosterRefusal.mockResolvedValue(code);
+		const res = await add();
+		expect(res.status).toBe(status);
+		expect(await res.json()).toEqual({ error: `refused: ${code}`, reason: code });
+		expect(h.rosterRefusal).toHaveBeenCalledWith(
+			{ userId: "caller-1", orgId: "org-1", credential: "cli_session" },
+			"add",
+			TEAM,
+			PERSON,
+		);
 		expect(h.add).not.toHaveBeenCalled();
 	});
 
@@ -180,6 +210,20 @@ describe("DELETE …/teams/:teamId/members/:userId", () => {
 	it("a PDP refusal returns before the write path", async () => {
 		h.authorizeCli.mockResolvedValue({ error: new Response(null, { status: 403 }) });
 		expect((await remove()).status).toBe(403);
+		expect(h.remove).not.toHaveBeenCalled();
+	});
+
+	it("a removal that would lift a team deny beyond the caller is a 403 with its reason, before the write path", async () => {
+		h.rosterRefusal.mockResolvedValue("restore_exceeds_privilege");
+		const res = await remove();
+		expect(res.status).toBe(403);
+		expect(await res.json()).toEqual({ error: "refused: restore_exceeds_privilege", reason: "restore_exceeds_privilege" });
+		expect(h.rosterRefusal).toHaveBeenCalledWith(
+			{ userId: "caller-1", orgId: "org-1", credential: "cli_session" },
+			"remove",
+			TEAM,
+			PERSON,
+		);
 		expect(h.remove).not.toHaveBeenCalled();
 	});
 });
