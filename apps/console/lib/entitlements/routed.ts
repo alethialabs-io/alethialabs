@@ -8,21 +8,22 @@
 // composition keeps the same list (ee/src/entitlements/compose.ts `LEDGER_SWITCH_KEYS`) and its test
 // fails when the two differ.
 //
-//   teams        `canOrgCreateTeams` and the teams pages;
-//   alerting     the alert actions, the CLI alert and channel routes, the alerts page, the overview, and
-//                the delivery gate (lib/alerts/plan-gate.ts);
-//   byoRunners   the runners page;
-//   managedPools no reader outside the resolved entitlements.
+//   teams     `canOrgCreateTeams` and the teams pages;
+//   alerting  the alert actions, the CLI alert and channel routes, the alerts page, the overview, and
+//             the delivery gate (lib/alerts/plan-gate.ts).
 //
-// NOT routed: `organizations` (inviting is decided from the billing row by `canOrgInvite`, and the
-// member list compares the plan's name), every limit (the job queue's priority and concurrency are
-// decided in SQL from the plan, and the runner-minute meter must agree with the Stripe meter's free
-// tier), the AI tier's features, and every PROTECTED feature, by rule.
+// NOT routed (a switch that does not switch is worse than none): `byoRunners` (the job claim admits a
+// bring-your-own runner in SQL from the plan, so a switch-off would hide the runners page while the
+// runners kept taking jobs), `managedPools` (nothing reads it), `organizations` (inviting is decided
+// from the billing row by `canOrgInvite`, and the member list compares the plan's name), every limit
+// (the job queue's priority and concurrency are decided in SQL from the plan, and the runner-minute
+// meter must agree with the Stripe meter's free tier), the AI tier's features, and every PROTECTED
+// feature, by rule.
 
 import type { PlanSwitchKey, ProtectedFeatureKey } from "@repo/plan-catalog";
 
 /** The switches a grant may change. */
-export const LEDGER_SWITCH_KEYS = ["teams", "alerting", "byoRunners", "managedPools"] as const satisfies readonly Exclude<
+export const LEDGER_SWITCH_KEYS = ["teams", "alerting"] as const satisfies readonly Exclude<
 	PlanSwitchKey,
 	ProtectedFeatureKey
 >[];

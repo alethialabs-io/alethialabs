@@ -107,6 +107,8 @@ describe("POST /api/internal/platform/entitlements/switch-off", () => {
 			{ ...VALID, featureKey: "requireSecondFactor" },
 			{ ...VALID, featureKey: "auditStream" },
 			{ ...VALID, featureKey: "organizations" },
+			{ ...VALID, featureKey: "byoRunners" },
+			{ ...VALID, featureKey: "managedPools" },
 			{ ...VALID, featureKey: "runner.includedMinutes" },
 			{ ...VALID, incident: "billing" },
 			{ ...VALID, reason: "   " },
@@ -155,6 +157,7 @@ describe("POST /api/internal/platform/entitlements/[grantId]/revoke", () => {
 			["not_found", 404],
 			["already_revoked", 409],
 			["notice_required", 400],
+			["not_staff_grant", 409],
 		] as const) {
 			h.revokeLedgerGrant.mockResolvedValueOnce({ ok: false, reason });
 			const res = await read(await revoke(request(path, { reason: "Abuse stopped" }), params(GRANT)));

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Platform-internal: end an entitlements-ledger grant early (a staff switch-off included, which brings
-// the feature back). Gate and authority: ../../shared.ts. The rules are lib/entitlements/staff.ts.
+// Platform-internal: end a STAFF entitlements-ledger grant early (a switch-off included, which brings
+// the feature back). A contract or experiment grant is refused (409 `not_staff_grant`). Gate and authority: ../../shared.ts. The rules are lib/entitlements/staff.ts.
 
 import { NextResponse } from "next/server";
 import { revokeGrantInput, revokeLedgerGrant } from "@/lib/entitlements/staff";
@@ -11,7 +11,7 @@ import { fresh, ledgerStaffCaller } from "../../shared";
 export const dynamic = "force-dynamic";
 
 /** Refusal reason → HTTP status. */
-const REFUSAL_STATUS = { not_found: 404, already_revoked: 409, notice_required: 400 } as const;
+const REFUSAL_STATUS = { not_found: 404, already_revoked: 409, notice_required: 400, not_staff_grant: 409 } as const;
 
 /**
  * Body: `{ reason, ownerNotice? }` (`ownerNotice` is required when the grant is a switch-off: the

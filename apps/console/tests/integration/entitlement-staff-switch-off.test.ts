@@ -3,19 +3,21 @@
 
 // Integration (real Postgres): the staff incident switch-off (lib/entitlements/staff.ts).
 //
-//   1. A switch-off writes the grant and its operator-log rows (attempt, result) together, then emails
-//      the owners with the owner notice (never staff's internal reason) and logs how many it reached.
-//   2. It is refused for an organization that does not exist, a feature already off, and an end that
-//      is not in the future; a refusal writes nothing.
+//   1. A switch-off writes a committed attempt row, the grant and a result row, then emails the owners
+//      with the owner notice (never staff's internal reason) and logs how many it reached.
+//   2. A refused attempt (an organization that does not exist, a feature already off, an end that is
+//      not in the future) writes no grant and no email, but IS on the operator log: attempt, then a
+//      result with `refused: <reason>`.
 //   3. A mail failure does not undo it: the grant stands and the operator log says nobody was reached.
 //   4. Revoking a switch-off needs an owner notice, ends the grant once, is logged, and emails the
-//      owners; revoking another grant tells nobody.
+//      owners; revoking a staff enable tells nobody; a contract or experiment grant is not staff's to
+//      revoke, and the refusal is logged.
 
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, type Mock, vi } from "vitest";
 import { getServiceDb } from "@/lib/db";
-import { entitlementGrant, organization, platformAudit } from "@/lib/db/schema";
+import { entitlementGrant, type EntitlementGrantInsert, organization, platformAudit } from "@/lib/db/schema";
 import { readLiveGrants } from "@/lib/entitlements/ledger";
 import { ENTITLEMENT_AUDIT_ACTIONS, type OwnerMailer, revokeLedgerGrant, switchOffFeature } from "@/lib/entitlements/staff";
 import { describeIfDb } from "./db";
@@ -31,13 +33,33 @@ function mailer(sent: number): Mock<OwnerMailer> {
 	return vi.fn<OwnerMailer>(async () => sent);
 }
 
-/** The operator-log rows for `ORG` with `action`, oldest first. */
-async function auditRows(action: string) {
+/** The operator-log rows with `action` for `orgId` (default `ORG`), oldest first. */
+async function auditRows(action: string, orgId: string = ORG) {
 	return getServiceDb()
 		.select()
 		.from(platformAudit)
-		.where(and(eq(platformAudit.targetOrgId, ORG), eq(platformAudit.action, action)))
+		.where(and(eq(platformAudit.targetOrgId, orgId), eq(platformAudit.action, action)))
 		.orderBy(platformAudit.id);
+}
+
+/** Records a grant for `ORG` directly, with `over` applied, and answers its id. */
+async function seedGrant(over: Partial<EntitlementGrantInsert>): Promise<string> {
+	const [row] = await getServiceDb()
+		.insert(entitlementGrant)
+		.values({
+			organizationId: ORG,
+			featureKey: "teams",
+			effect: "enable",
+			source: "staff",
+			catalogLine: "community",
+			catalogVersion: "1",
+			validFrom: NOW,
+			reason: "Goodwill while the customer migrates",
+			createdBy: STAFF,
+			...over,
+		})
+		.returning({ id: entitlementGrant.id });
+	return row.id;
 }
 
 describeIfDb("staff incident switch-off", () => {
@@ -48,7 +70,7 @@ describeIfDb("staff incident switch-off", () => {
 		await getServiceDb().delete(organization).where(eq(organization.id, ORG));
 	});
 
-	it("records the switch-off with its operator-log rows, then tells the owners in their own words", async () => {
+	it("records the attempt, the switch-off and its result, then tells the owners in their own words", async () => {
 		const send = mailer(2);
 		const result = await switchOffFeature(
 			{ organizationId: ORG, featureKey: "teams", incident: "abuse", reason: REASON, ownerNotice: NOTICE },
@@ -94,21 +116,33 @@ describeIfDb("staff incident switch-off", () => {
 		expect((await readLiveGrants(ORG, NOW)).map((g) => g.id)).toEqual([result.grant.id]);
 	});
 
-	it("refuses a second switch-off of the same feature, an unknown organization and a past end, writing nothing", async () => {
-		const before = (await auditRows(ENTITLEMENT_AUDIT_ACTIONS.switchOff)).length;
+	it("puts every refused attempt on the operator log, and writes no grant and no email for it", async () => {
 		const send = mailer(1);
 		const input = { organizationId: ORG, featureKey: "teams" as const, incident: "security" as const, reason: REASON, ownerNotice: NOTICE };
+		const before = (await auditRows(ENTITLEMENT_AUDIT_ACTIONS.switchOff)).length;
+
 		expect(await switchOffFeature(input, STAFF, NOW, send)).toEqual({ ok: false, reason: "already_off" });
-		expect(await switchOffFeature({ ...input, organizationId: randomUUID() }, STAFF, NOW, send)).toEqual({
-			ok: false,
-			reason: "org_not_found",
-		});
-		expect(await switchOffFeature({ ...input, featureKey: "byoRunners", until: "2027-01-01T00:00:00.000Z" }, STAFF, NOW, send)).toEqual({
+		expect(await switchOffFeature({ ...input, featureKey: "alerting", until: "2027-01-01T00:00:00.000Z" }, STAFF, NOW, send)).toEqual({
 			ok: false,
 			reason: "until_not_future",
 		});
+		const after = await auditRows(ENTITLEMENT_AUDIT_ACTIONS.switchOff);
+		expect(after.slice(before).map((r) => [r.phase, r.outcome, r.detail ?? null])).toEqual([
+			["attempt", null, null],
+			["result", "error", "refused: already_off"],
+			["attempt", null, null],
+			["result", "error", "refused: until_not_future"],
+		]);
+
+		const nowhere = randomUUID();
+		expect(await switchOffFeature({ ...input, organizationId: nowhere }, STAFF, NOW, send)).toEqual({ ok: false, reason: "org_not_found" });
+		expect((await auditRows(ENTITLEMENT_AUDIT_ACTIONS.switchOff, nowhere)).map((r) => [r.phase, r.outcome, r.detail ?? null])).toEqual([
+			["attempt", null, null],
+			["result", "error", "refused: org_not_found"],
+		]);
+
 		expect(send).not.toHaveBeenCalled();
-		expect(await auditRows(ENTITLEMENT_AUDIT_ACTIONS.switchOff)).toHaveLength(before);
+		expect((await readLiveGrants(ORG, NOW)).map((g) => g.featureKey)).toEqual(["teams"]);
 	});
 
 	it("stands when the owner email fails, and the operator log says nobody was reached", async () => {
@@ -116,7 +150,7 @@ describeIfDb("staff incident switch-off", () => {
 			throw new Error("mail provider down");
 		});
 		const result = await switchOffFeature(
-			{ organizationId: ORG, featureKey: "managedPools", incident: "security", reason: REASON, ownerNotice: NOTICE, until: "2027-02-01T00:00:00.000Z" },
+			{ organizationId: ORG, featureKey: "alerting", incident: "security", reason: REASON, ownerNotice: NOTICE, until: "2027-02-01T00:00:00.000Z" },
 			STAFF,
 			NOW,
 			send,
@@ -134,52 +168,49 @@ describeIfDb("staff incident switch-off", () => {
 			.from(entitlementGrant)
 			.where(and(eq(entitlementGrant.organizationId, ORG), eq(entitlementGrant.featureKey, "teams")));
 		const send = mailer(1);
-		expect(await revokeLedgerGrant({ grantId: off.id, reason: "Abuse stopped; customer rotated their channels" }, STAFF, NOW, send)).toEqual({
-			ok: false,
-			reason: "notice_required",
-		});
-		const back = await revokeLedgerGrant(
-			{ grantId: off.id, reason: "Abuse stopped; customer rotated their channels", ownerNotice: "Thank you for rotating your channels." },
-			STAFF,
-			NOW,
-			send,
-		);
+		const reason = "Abuse stopped; customer rotated their channels";
+		expect(await revokeLedgerGrant({ grantId: off.id, reason }, STAFF, NOW, send)).toEqual({ ok: false, reason: "notice_required" });
+		const back = await revokeLedgerGrant({ grantId: off.id, reason, ownerNotice: "Thank you for rotating your channels." }, STAFF, NOW, send);
 		if (!back.ok) throw new Error(`refused: ${back.reason}`);
 		expect(back.ownersEmailed).toBe(1);
-		expect(back.grant).toMatchObject({ revokedBy: STAFF, revokedReason: "Abuse stopped; customer rotated their channels" });
+		expect(back.grant).toMatchObject({ revokedBy: STAFF, revokedReason: reason });
 		expect(JSON.stringify(send.mock.calls[0][1])).toContain("Thank you for rotating your channels.");
 		expect(await revokeLedgerGrant({ grantId: off.id, reason: "a second time, by mistake" }, STAFF, NOW, send)).toEqual({
 			ok: false,
 			reason: "already_revoked",
 		});
 		const revokes = await auditRows(ENTITLEMENT_AUDIT_ACTIONS.revoke);
-		expect(revokes.map((r) => [r.phase, r.outcome])).toEqual([
-			["attempt", null],
-			["result", "ok"],
+		expect(revokes.map((r) => [r.phase, r.outcome, r.detail ?? null])).toEqual([
+			["attempt", null, null],
+			["result", "error", "refused: notice_required"],
+			["attempt", null, null],
+			["result", "ok", null],
+			["attempt", null, null],
+			["result", "error", "refused: already_revoked"],
 		]);
-		expect((await readLiveGrants(ORG, NOW)).map((g) => g.featureKey)).toEqual(["managedPools"]);
+		expect((await readLiveGrants(ORG, NOW)).map((g) => g.featureKey)).toEqual(["alerting"]);
 	});
 
-	it("revokes a grant that is not a switch-off without telling anyone", async () => {
-		const [enable] = await getServiceDb()
-			.insert(entitlementGrant)
-			.values({
-				organizationId: ORG,
-				featureKey: "byoRunners",
-				effect: "enable",
-				source: "contract",
-				catalogLine: "community",
-				catalogVersion: "1",
-				validFrom: NOW,
-				reason: "Order form 2027-003 includes bring-your-own runners",
-				createdBy: STAFF,
-			})
-			.returning({ id: entitlementGrant.id });
+	it("revokes a staff enable without telling anyone, and refuses a contract or experiment grant", async () => {
 		const send = mailer(3);
-		const result = await revokeLedgerGrant({ grantId: enable.id, reason: "Order form superseded by 2027-004" }, STAFF, NOW, send);
-		if (!result.ok) throw new Error(`refused: ${result.reason}`);
-		expect(result.ownersEmailed).toBeNull();
+		const goodwill = await seedGrant({});
+		const done = await revokeLedgerGrant({ grantId: goodwill, reason: "Migration finished; goodwill ends" }, STAFF, NOW, send);
+		if (!done.ok) throw new Error(`refused: ${done.reason}`);
+		expect(done.ownersEmailed).toBeNull();
+
+		const contract = await seedGrant({ source: "contract", reason: "Order form 2027-003 includes teams" });
+		const experiment = await seedGrant({ source: "experiment", sourceRef: "teams-on-hobby:on", featureKey: "alerting", reason: "Experiment" });
+		for (const grantId of [contract, experiment]) {
+			expect(await revokeLedgerGrant({ grantId, reason: "staff should not take this away" }, STAFF, NOW, send)).toEqual({
+				ok: false,
+				reason: "not_staff_grant",
+			});
+		}
 		expect(send).not.toHaveBeenCalled();
+		const live = (await readLiveGrants(ORG, NOW)).map((g) => g.id);
+		expect(live).toContain(contract);
+		expect(live).toContain(experiment);
+
 		expect(await revokeLedgerGrant({ grantId: randomUUID(), reason: "no such grant here" }, STAFF, NOW, send)).toEqual({
 			ok: false,
 			reason: "not_found",
