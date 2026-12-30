@@ -3,6 +3,7 @@
 	"icon": "GraduationCap",
 	"pages": [
 		"index",
+		"create-a-project",
 		"online-boutique",
 		"start-from-a-template"
 	]
