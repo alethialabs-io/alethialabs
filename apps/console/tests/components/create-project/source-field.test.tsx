@@ -15,7 +15,7 @@ import { defaultSource, templateChoices, tileOf } from "@/components/create-proj
 /** The field inside a form opened on `source`, with the form's current `source` printed beside it. */
 function Harness({ source, flags }: { source: CreateSource; flags: { byoHelmEnabled: boolean; byoIacEnabled: boolean } }) {
 	const form = useForm<CreateProjectValues>({
-		defaultValues: { source, name: "x", provider: "aws", identityId: "", region: "", repos: [] },
+		defaultValues: { source, name: "x", provider: "aws", identityId: "", region: "", repos: [], description: "", proposalId: "" },
 	});
 	return (
 		<FormProvider {...form}>
@@ -37,7 +37,7 @@ describe("SourceField", () => {
 	it("draws the tiles in order and checks the one the source belongs to", () => {
 		render(<Harness source="import" flags={NO_FLAGS} />);
 		const tiles = screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"));
-		expect(tiles).toEqual(["Repository", "Template", "Blank"]);
+		expect(tiles).toEqual(["Repository", "Describe it", "Template", "Blank"]);
 		expect(screen.getByRole("radio", { name: "Repository" })).toBeChecked();
 		// No template choices outside the Template tile.
 		expect(screen.queryByRole("radio", { name: "Standard" })).toBeNull();
@@ -68,12 +68,18 @@ describe("SourceField", () => {
 		expect(screen.getByTestId("source")).toHaveTextContent("custom");
 		await user.click(screen.getByRole("radio", { name: "Repository" }));
 		expect(screen.getByTestId("source")).toHaveTextContent("import");
+		await user.click(screen.getByRole("radio", { name: "Describe it" }));
+		expect(screen.getByTestId("source")).toHaveTextContent("describe");
+		expect(screen.queryByRole("radio", { name: "Standard" })).toBeNull();
+		await user.click(screen.getByRole("radio", { name: "Template" }));
+		expect(screen.getByTestId("source")).toHaveTextContent("custom");
 	});
 });
 
 describe("tileOf", () => {
 	it("maps every starting point to its tile", () => {
 		expect(tileOf("import")).toBe("repo");
+		expect(tileOf("describe")).toBe("describe");
 		expect(tileOf("blank")).toBe("blank");
 		for (const s of ["standard", "ai", "custom", "byo-helm", "byo-iac"] as const) expect(tileOf(s)).toBe("template");
 	});

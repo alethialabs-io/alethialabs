@@ -4,13 +4,13 @@
 // The create screen's starting points, as data: what the radio group and its skeleton both draw.
 // Not a client module, so the route's server-rendered skeleton can read it.
 
-import { GitBranch, Layers, Square } from "lucide-react";
+import { GitBranch, Layers, Sparkles, Square } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import type { CreateSource } from "./create-project.wizard";
 
 /** The four ways to start, as the tiles show them. A template is one tile with its own choices. */
-export type StartTile = "repo" | "template" | "blank";
+export type StartTile = "repo" | "describe" | "template" | "blank";
 
 /** One tile, as the screen lists it. Its title and description are `projects.create.tiles.<value>`. */
 export interface TileOption {
@@ -21,16 +21,18 @@ export interface TileOption {
 /** The tiles, in order. */
 export const START_TILES: readonly TileOption[] = [
 	{ value: "repo", icon: GitBranch },
+	{ value: "describe", icon: Sparkles },
 	{ value: "template", icon: Layers },
 	{ value: "blank", icon: Square },
 ];
 
 /** The starting points that are a template, in the order their choices are listed. */
-export type TemplateSource = Exclude<CreateSource, "import" | "blank">;
+export type TemplateSource = Exclude<CreateSource, "import" | "describe" | "blank">;
 
 /** The tile a starting point belongs to. */
 export function tileOf(source: CreateSource): StartTile {
 	if (source === "import") return "repo";
+	if (source === "describe") return "describe";
 	if (source === "blank") return "blank";
 	return "template";
 }

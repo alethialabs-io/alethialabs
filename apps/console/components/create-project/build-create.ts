@@ -24,12 +24,21 @@ import { buildCreateInput, buildEmptyCreateInput } from "./templates";
 export const PRODUCTION_ONLY: EnvironmentSpec[] = DEFAULT_ENVIRONMENT_MATRIX.filter((env) => env.is_default);
 
 /**
- * The proposal to attach to an import's project once it exists: the scans it is made from, in
- * whatever state they are in. It is placed where the project itself runs (no account: unpriced).
+ * The proposal to attach to the project once it exists. An import's is named by the scans it is made
+ * from, in whatever state they are in, and is placed where the project itself runs (no account:
+ * unpriced). A description's is the proposal Fill in stored, placed where the person chose.
  */
-export interface ProposalAttach {
-	readonly scanJobIds: readonly string[];
-}
+export type ProposalAttach =
+	| {
+			readonly kind: "scans";
+			readonly scanJobIds: readonly string[];
+	  }
+	| {
+			readonly kind: "proposal";
+			readonly proposalId: string;
+			readonly identityId: string | null;
+			readonly region: string;
+	  };
 
 /**
  * What the create sends, and the seed the canvas opens with. For an import `seed` is what the canvas
@@ -62,6 +71,7 @@ function emptyInput(values: CreateProjectOutput): CreateProjectInput {
  *     the scans' proposal to attach (GIT-A2). Nothing a scan found is inlined into the project: the
  *     proposal is drawn on the board as changes to accept, so a scan still running can never yield
  *     an empty project that looks finished.
+ *   - a description: the same, with the proposal Fill in stored to attach by its id.
  *   - a template: the cluster preset on the chosen cloud when an account was chosen, an empty project
  *     when not; the template seed sizes the cluster on the canvas either way, and a missing account
  *     is the canvas review's to report.
@@ -76,7 +86,16 @@ export function buildCreate(values: CreateProjectOutput): CreatePlan {
 			return {
 				input: { ...empty, project: { ...empty.project, cloud_identity_id: identityId } },
 				seed: { kind: "blank" },
-				attach: { scanJobIds: values.repos.map((r) => r.scanJobId) },
+				attach: { kind: "scans", scanJobIds: values.repos.map((r) => r.scanJobId) },
+			};
+		}
+		case "describe": {
+			const empty = emptyInput(values);
+			const identityId = values.identityId || null;
+			return {
+				input: { ...empty, project: { ...empty.project, cloud_identity_id: identityId } },
+				seed: { kind: "blank" },
+				attach: { kind: "proposal", proposalId: values.proposalId, identityId, region: values.region },
 			};
 		}
 		case "standard":

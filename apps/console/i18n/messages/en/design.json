@@ -441,6 +441,7 @@
 	"proposalChange": {
 		"found": "Found in the scan",
 		"notFound": "Not found in the scanned files",
+		"fromDescription": "From the description",
 		"sure": {
 			"none": "No file was cited for it.",
 			"unverified": "None of its reasons were found in the files the scan read.",

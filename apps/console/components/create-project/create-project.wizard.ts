@@ -9,8 +9,8 @@
 // their field, and nothing submitted silently.
 //
 // WHAT THE DRAFT KEEPS: the starting point, the name, the cloud account with its cloud and region,
-// and the repositories the person added — each with its branch and the scan it started (GIT-A2), so
-// a reload re-reads each row's own scan and nothing is scanned twice. The account is kept by id: a
+// a description with the proposal Fill in made from it, and the repositories the person added —
+// each with its branch and the scan it started (GIT-A2), so a reload re-reads each row's own scan and nothing is scanned twice. The account is kept by id: a
 // reload, or the round trip through a git-app install, never swaps the account the person picked for
 // another; an account that is gone or can no longer be chosen is re-picked. Never anything secret —
 // the screen holds no secret, and an account id is not one. A link may still hand
@@ -18,12 +18,14 @@
 
 import { z } from "zod";
 import { CLOUD_PROVIDER_SLUGS } from "@/lib/cloud-providers/provider-slug";
+import { DESCRIBE_EMPTY, DESCRIBE_MAX_CHARS } from "@/lib/scanner/describe-contract";
 import { projectSchema } from "@/lib/validations/project-form.schema";
 import { defineWizard } from "@/lib/wizard/define";
 
 /** Every starting point, in the order the screen lists them. */
 export const CREATE_SOURCES = [
 	"import",
+	"describe",
 	"standard",
 	"ai",
 	"blank",
@@ -45,7 +47,13 @@ export function isCreateSource(value: string): value is CreateSource {
 
 /** Whether a starting point creates a cluster on a cloud, so the cloud and region are asked. */
 export function sourceNeedsCloud(source: CreateSource): boolean {
-	return source === "import" || source === "standard" || source === "ai" || source === "custom";
+	return (
+		source === "import" ||
+		source === "describe" ||
+		source === "standard" ||
+		source === "ai" ||
+		source === "custom"
+	);
 }
 
 /** The query param a scan travels in; it is the step's external return param. */
@@ -53,6 +61,9 @@ export const SCAN_PARAM = "scan";
 
 /** What an import without a repository says. */
 export const IMPORT_NEEDS_REPOSITORY = "Add a repository, or pick another starting point.";
+
+/** What a Describe start that has not been filled in says. */
+export const DESCRIBE_NEEDS_FILL = "Fill in from your description, or pick another way to start.";
 
 /**
  * One repository the person added to an import: its URL (`""` when only its scan is known, from a
@@ -79,6 +90,9 @@ export const createProjectSchema = z
 		// Minted once per draft and kept in it, so a retry or a second press sends the same attempt and
 		// the server answers with the project the first one made (sent as `idempotencyKey`, CreateProjectOptions).
 		attemptId: z.string(),
+		// Describe it: the text the person wrote, and the proposal Fill in made from it ("" until then).
+		description: z.string().max(DESCRIBE_MAX_CHARS),
+		proposalId: z.string(),
 	})
 	.superRefine((values, ctx) => {
 		if (sourceNeedsCloud(values.source) && values.region === "") {
@@ -88,6 +102,12 @@ export const createProjectSchema = z
 		// attached unpriced, and the board asks for an account where it is needed.
 		if (values.source === "import" && values.repos.length === 0) {
 			ctx.addIssue({ code: "custom", path: ["repos"], message: IMPORT_NEEDS_REPOSITORY });
+		}
+		// A description is complete once it has been filled in: the proposal is what Create attaches.
+		if (values.source === "describe" && values.description.trim() === "") {
+			ctx.addIssue({ code: "custom", path: ["description"], message: DESCRIBE_EMPTY });
+		} else if (values.source === "describe" && values.proposalId === "") {
+			ctx.addIssue({ code: "custom", path: ["description"], message: DESCRIBE_NEEDS_FILL });
 		}
 	});
 
@@ -108,7 +128,7 @@ export const createProjectWizard = defineWizard<CreateProjectValues, CreateProje
 		{
 			id: "project",
 			label: "Project",
-			fields: ["source", "name", "provider", "identityId", "region", "repos", "attemptId"],
+			fields: ["source", "name", "provider", "identityId", "region", "repos", "attemptId", "description", "proposalId"],
 			schema: createProjectSchema,
 			gate: { kind: "external", returnParams: [SCAN_PARAM] },
 		},
@@ -127,6 +147,10 @@ export const createProjectWizard = defineWizard<CreateProjectValues, CreateProje
 			repos: z.array(importedRepoSchema).optional(),
 			// Kept, so a reload after a lost answer retries the SAME attempt rather than a new one.
 			attemptId: z.string().optional(),
+			// Optional, so a draft written before Describe it existed still restores. The text is kept so
+			// nothing typed is lost; the proposal id, so a reload does not pay for Fill in again.
+			description: z.string().max(DESCRIBE_MAX_CHARS).optional(),
+			proposalId: z.string().optional(),
 		}),
 	},
 });
