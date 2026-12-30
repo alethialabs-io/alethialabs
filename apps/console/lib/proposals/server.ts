@@ -144,7 +144,9 @@ async function pricesFor(placement: ProposalPlacement | null) {
 	if (placement?.provider !== "aws") return null;
 	// AWS publishes a region's EC2 offer as one file of several hundred MB, so a cold read can take
 	// minutes. Past PRICES_WAIT_MS the proposal is priced on the built-in rates (basis "fallback")
-	// instead of leaving the page waiting; the read carries on and fills the cache for the next ask.
+	// instead of leaving the page waiting; the one shared read per region (getRegionPrices) carries
+	// on and fills the cache for the next ask. A changeset priced at the cut-off is STORED with the
+	// "fallback" basis and keeps it — it is never shown as live — until it is placed or priced again.
 	const live = getRegionPrices(placement.region).catch(() => null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const waited = new Promise<null>((resolve) => {
