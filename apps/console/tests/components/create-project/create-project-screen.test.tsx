@@ -128,7 +128,7 @@ function cloud(slug: string, name: string, accounts: ConnectorWithConnection["ac
 	};
 }
 
-/** The connectors list: Hetzner connected, AWS not, and DigitalOcean connected but not offered. */
+/** The connectors list: Hetzner connected, the other offered clouds not, and DigitalOcean connected but not offered. */
 const INTEGRATIONS = [
 	cloud("aws", "Amazon Web Services"),
 	cloud("gcp", "Google Cloud"),
@@ -148,6 +148,8 @@ function renderScreen(
 		nameTaken?: boolean;
 		/** What each account's region read answers; an account not named here reports nothing. */
 		regions?: Record<string, { homeRegion: string | null; unavailable: string[] }>;
+		/** Whether the viewer may connect accounts (default: yes). */
+		canManage?: boolean;
 	} = {},
 ) {
 	const client =
@@ -169,7 +171,8 @@ function renderScreen(
 				orgSlug="acme"
 				offered={["aws", "gcp", "azure", "alibaba", "hetzner"]}
 				integrations={(options.integrations ?? INTEGRATIONS) as unknown as ConnectorWithConnection[]}
-				canManage
+				canManage={options.canManage ?? true}
+				managers={options.canManage === false ? ["Dana Okoye", "Rafael Costa"] : []}
 				awsSetup={null}
 				gcpSetup={null}
 				azureSetup={null}
@@ -224,40 +227,101 @@ describe("CreateProjectScreen — what it works out", () => {
 	it("selects the connected account without a click and fills in the name", async () => {
 		renderScreen();
 		await createButton();
-		expect(screen.getByRole("radio", { name: /Hetzner/ })).toBeChecked();
-		expect(screen.getByText("hz-main")).toBeInTheDocument();
+		expect(screen.getByRole("radio", { name: /hz-main/ })).toBeChecked();
 		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("my-first-project");
 		expect(screen.getByRole("radio", { name: /Standard/ })).toBeChecked();
 	});
 
-	it("shows the five offered clouds and says why a connected DigitalOcean account is not one of them", async () => {
+	it("lists only connected accounts: no cloud without one, nothing for a cloud this release does not offer", async () => {
 		renderScreen();
 		await createButton();
-		const clouds = screen.getAllByRole("radio").filter((radio) => radio.getAttribute("name") === "provider");
-		expect(clouds.map((radio) => radio.getAttribute("value"))).toEqual(["aws", "gcp", "azure", "alibaba", "hetzner"]);
-		expect(screen.getByText(/DigitalOcean: Not available for new projects/)).toBeInTheDocument();
+		const accounts = screen.getAllByRole("radio").filter((radio) => radio.getAttribute("name") === "cloud-account");
+		expect(accounts.map((radio) => radio.getAttribute("value"))).toEqual([HZ]);
+		expect(screen.queryByText(/DigitalOcean/)).toBeNull();
+		expect(screen.queryByText(/Not connected/)).toBeNull();
 	});
 
 	it("asks nothing about a cloud for a blank project", async () => {
 		renderScreen({ initialSource: "blank" });
 		await createButton();
-		expect(screen.queryAllByRole("radio").filter((radio) => radio.getAttribute("name") === "provider")).toEqual([]);
+		expect(screen.queryAllByRole("radio").filter((radio) => radio.getAttribute("name") === "cloud-account")).toEqual([]);
 	});
 });
 
 describe("CreateProjectScreen — connecting in place", () => {
-	it("selects an account connected from the screen, on its cloud", async () => {
+	it("with no account, offers Connect per cloud and selects the account the modal hands back", async () => {
 		const user = userEvent.setup();
-		renderScreen();
+		renderScreen({ integrations: INTEGRATIONS.filter((i) => i.slug !== "hetzner") });
 		await createButton();
-		await user.click(screen.getByRole("radio", { name: /AWS/ }));
+		expect(screen.getByText("No cloud account connected yet")).toBeInTheDocument();
+		expect(screen.getByText(/Chosen with the account/)).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Connect AWS" }));
 		expect(connect.openConnect).toHaveBeenCalledTimes(1);
 		act(() => {
 			connect.onConnected?.({ identityId: NEW_AWS, provider: "aws" } as ConnectedAccount);
 		});
-		await waitFor(() => expect(screen.getByText("AWS account")).toBeInTheDocument());
-		expect(screen.getByRole("radio", { name: /AWS/ })).toBeChecked();
+		await waitFor(() => expect(screen.getByRole("radio", { name: /AWS account/ })).toBeChecked());
+		expect(screen.queryByText("No cloud account connected yet")).toBeNull();
+	});
+
+	it("tells a viewer who may not connect which people can, and keeps Create available", async () => {
+		renderScreen({ integrations: INTEGRATIONS.filter((i) => i.slug !== "hetzner"), canManage: false });
+		const create = await createButton();
+		expect(screen.getByText(/Only owners and admins can connect one: Dana Okoye or Rafael Costa\./)).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /^Connect / })).toBeNull();
+		expect(create).toBeEnabled();
+	});
+});
+
+describe("CreateProjectScreen — account health", () => {
+	const SANDBOX = "44444444-4444-4444-8444-444444444444";
+	const BROKEN = "55555555-5555-4555-8555-555555555555";
+	const CHECKING = "66666666-6666-4666-8666-666666666666";
+	const MIXED = [
+		cloud("aws", "Amazon Web Services", [
+			{ identityId: NEW_AWS, name: "Acme — AWS Production", label: "482913005711", status: "connected" },
+			{
+				identityId: SANDBOX,
+				name: "Acme — AWS Sandbox",
+				status: "degraded",
+				missingPermissions: ["iam:CreateServiceLinkedRole", "eks:CreateAccessEntry"],
+			},
+		]),
+		cloud("azure", "Microsoft Azure", [{ identityId: BROKEN, name: "Acme — Azure", status: "failed", lastError: "The federated credential was refused." }]),
+		cloud("gcp", "Google Cloud", [{ identityId: CHECKING, name: "Acme — GCP Data", status: "testing" }]),
+	];
+
+	it("lets a degraded account be chosen and says what is missing; a failing or checking one cannot be", async () => {
+		const user = userEvent.setup();
+		renderScreen({ integrations: MIXED });
+		await createButton();
+		const sandbox = screen.getByRole("radio", { name: /AWS Sandbox/ });
+		expect(sandbox).toBeEnabled();
+		expect(sandbox).toHaveAccessibleDescription(
+			/2 permissions missing: iam:CreateServiceLinkedRole, eks:CreateAccessEntry\. You can create and plan; deploy needs them\./,
+		);
+		expect(screen.getByRole("radio", { name: /Acme — Azure/ })).toBeDisabled();
+		expect(screen.getByRole("radio", { name: /Acme — Azure/ })).toHaveAccessibleDescription(/The federated credential was refused\./);
+		expect(screen.getByRole("radio", { name: /GCP Data/ })).toBeDisabled();
+		expect(screen.getByText("Checking the account. This takes about 30 seconds.")).toBeInTheDocument();
+		expect(screen.getByText("Missing permissions")).toBeInTheDocument();
+		expect(screen.getByText("Failing")).toBeInTheDocument();
+		expect(screen.getByText("Checking")).toBeInTheDocument();
+		expect(screen.getAllByRole("link", { name: /Grant them|Fix in Connectors/ }).map((a) => a.getAttribute("href"))).toEqual([
+			"/acme/~/connectors",
+			"/acme/~/connectors",
+		]);
+
+		await user.click(sandbox);
+		expect(sandbox).toBeChecked();
+	});
+
+	it("never starts on an account that cannot be chosen", async () => {
+		renderScreen({ integrations: [MIXED[1], MIXED[2]] });
+		await createButton();
+		for (const radio of screen.getAllByRole("radio").filter((r) => r.getAttribute("name") === "cloud-account")) {
+			expect(radio).not.toBeChecked();
+		}
 	});
 });
 
@@ -385,7 +449,8 @@ describe("CreateProjectScreen — an import", () => {
 		renderScreen();
 		await createButton();
 		await importShopApi(user);
-		expect(screen.getAllByText(/\$64/)).toHaveLength(2);
+		// Said once, in the estimate: the account rows carry the account's health, not a price.
+		expect(screen.getAllByText(/\$64/)).toHaveLength(1);
 		expect(screen.getByText(/built-in prices/)).toBeInTheDocument();
 		expect(screen.getByText("Scanned. Review each proposed component on Architecture before you deploy.")).toBeInTheDocument();
 	});
@@ -527,22 +592,29 @@ describe("CreateProjectScreen — creating", () => {
 });
 
 describe("CreateProjectScreen — a reload", () => {
-	it("keeps the starting point, the name and the cloud", async () => {
+	it("keeps the starting point, the name and the chosen account", async () => {
+		const GCP = "77777777-7777-4777-8777-777777777777";
+		const integrations = INTEGRATIONS.map((i) =>
+			i.slug === "gcp" ? cloud("gcp", "Google Cloud", [{ identityId: GCP, name: "gcp-main", status: "connected" }]) : i,
+		);
 		const user = userEvent.setup();
-		const first = renderScreen();
+		const first = renderScreen({ integrations });
 		await createButton();
 		await user.click(screen.getByRole("radio", { name: /AI workloads/ }));
-		await user.click(screen.getByRole("radio", { name: /GCP/ }));
+		// The first account (gcp-main) is the default; the person picks the second.
+		expect(screen.getByRole("radio", { name: /gcp-main/ })).toBeChecked();
+		await user.click(screen.getByRole("radio", { name: /hz-main/ }));
 		const field = screen.getByRole("textbox", { name: "Project name" });
 		await user.clear(field);
 		await user.type(field, "rag-api");
 		first.unmount();
 
-		renderScreen();
+		renderScreen({ integrations });
 		await createButton();
 		expect(screen.getByText(/Restored your draft/)).toBeInTheDocument();
 		expect(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("rag-api");
 		expect(screen.getByRole("radio", { name: /AI workloads/ })).toBeChecked();
-		expect(screen.getByRole("radio", { name: /GCP/ })).toBeChecked();
+		// The account itself is kept, not re-picked as the first one.
+		expect(screen.getByRole("radio", { name: /hz-main/ })).toBeChecked();
 	});
 });

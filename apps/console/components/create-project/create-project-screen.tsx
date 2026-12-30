@@ -139,6 +139,11 @@ function withConnected(
 			name: accountName(PROVIDERS[connected.provider].shortName),
 			label: null,
 			usable: true,
+			// Verified by the connect modal before it hands the account back.
+			status: "connected",
+			missingPermissions: [],
+			testedAt: null,
+			lastError: null,
 		},
 	];
 }
@@ -219,6 +224,8 @@ export interface CreateProjectScreenProps {
 	integrations: ConnectorWithConnection[];
 	/** Whether the viewer may connect a cloud account. */
 	canManage: boolean;
+	/** The people who may connect one (the org's owners and admins), named to a viewer who may not. */
+	managers: readonly string[];
 	awsSetup: { identityId: string } | null;
 	gcpSetup: { identityId: string } | null;
 	azureSetup: { identityId: string } | null;
@@ -248,6 +255,7 @@ export function CreateProjectScreen({
 	offered,
 	integrations,
 	canManage,
+	managers,
 	awsSetup,
 	gcpSetup,
 	azureSetup,
@@ -270,8 +278,7 @@ export function CreateProjectScreen({
 	}));
 	const existingNames = existing.map((p) => p.project_name);
 	const [connected, setConnected] = useState<ConnectedAccount | null>(null);
-	const listed = cloudAccounts(integrations, offered);
-	const accounts = withConnected(listed.accounts, connected, (cloud) => t("accountName", { cloud }));
+	const accounts = withConnected(cloudAccounts(integrations, offered), connected, (cloud) => t("accountName", { cloud }));
 	const timeZone = useBrowserTimeZone();
 
 	// The defaults, worked out once for the form's first values; a restored draft replaces them.
@@ -414,17 +421,23 @@ export function CreateProjectScreen({
 		},
 	});
 
-	// After a restore (or a connect), the account must belong to the chosen cloud and the region
-	// must be one of its regions: re-pick both from the cloud when they do not.
+	// After a restore (or a connect), the chosen account must still be one that can be chosen, and the
+	// cloud follows it: a restored account keeps its cloud, one that is gone or no longer usable is
+	// re-picked, and the region must be one of the cloud's regions.
 	const accountsKey = accounts.map((a) => `${a.identityId}:${a.usable}`).join(",");
 	useEffect(() => {
 		if (!wizard.ready) return;
-		const provider = form.getValues("provider");
 		const identityId = form.getValues("identityId");
-		const owner = accounts.find((a) => a.identityId === identityId);
-		if (identityId === "" ? pickAccount(provider, accounts) !== "" : owner?.provider !== provider) {
-			form.setValue("identityId", pickAccount(provider, accounts));
+		const owner = accounts.find((a) => a.identityId === identityId && a.usable);
+		if (owner) {
+			if (owner.provider !== form.getValues("provider")) form.setValue("provider", owner.provider);
+		} else {
+			const next = pickAccount(form.getValues("provider"), accounts) || accounts.find((a) => a.usable)?.identityId || "";
+			if (next !== identityId) form.setValue("identityId", next);
+			const nextOwner = accounts.find((a) => a.identityId === next);
+			if (nextOwner && nextOwner.provider !== form.getValues("provider")) form.setValue("provider", nextOwner.provider);
 		}
+		const provider = form.getValues("provider");
 		if (!Object.hasOwn(REGION_LABELS[provider] ?? {}, form.getValues("region"))) {
 			form.setValue("region", deduceRegion({ provider, scanRegion: null, projects: existing, timeZone }).region);
 		}
@@ -495,11 +508,19 @@ export function CreateProjectScreen({
 		(taken === null ? null : t("chooseAnotherName"));
 	const scansLine = source === "import" ? scansSentence(t, repos, scans) : null;
 
-	/** The person picked a cloud: its first usable account, and its region. */
-	const onProvider = (next: CloudProviderSlug) => {
-		form.setValue("provider", next, { shouldDirty: true });
-		form.setValue("identityId", pickAccount(next, accounts));
-		form.setValue("region", deduceRegion({ provider: next, scanRegion: null, projects: existing, timeZone }).region);
+	/**
+	 * The person picked an account. The cloud is the account's, so the region is re-deduced when the
+	 * cloud changes; on the same cloud the region stays where it was. Only a usable account can be
+	 * picked: the field disables the others.
+	 */
+	const onAccount = (identityId: string) => {
+		const account = accounts.find((a) => a.identityId === identityId && a.usable);
+		if (!account) return;
+		form.setValue("identityId", identityId, { shouldDirty: true });
+		if (account.provider !== form.getValues("provider")) {
+			form.setValue("provider", account.provider, { shouldDirty: true });
+			form.setValue("region", deduceRegion({ provider: account.provider, scanRegion: null, projects: existing, timeZone }).region);
+		}
 		form.clearErrors(["identityId", "region"]);
 	};
 
@@ -595,13 +616,12 @@ export function CreateProjectScreen({
 						<CloudField
 							offered={offered}
 							accounts={accounts}
-							unoffered={listed.unoffered}
-							provider={provider}
 							identityId={values.identityId}
-							onProvider={onProvider}
-							onAccount={(id) => form.setValue("identityId", id, { shouldDirty: true })}
+							onAccount={onAccount}
 							connectFor={connectFor}
 							canManage={canManage}
+							managers={managers}
+							orgSlug={orgSlug}
 							error={errors.identityId?.message ?? null}
 							prices={source === "import" ? prices : undefined}
 						/>
@@ -610,6 +630,10 @@ export function CreateProjectScreen({
 
 				{needsCloud ? (
 					<FieldRow label={t("fields.region")}>
+						{values.identityId === "" ? (
+							// No account, no cloud: the region is chosen with the account, from its cloud's own list.
+							<p className="pt-2 text-ui-sm text-muted-foreground">{t("regionWithAccount")}</p>
+						) : (
 						<div className="flex flex-wrap items-center gap-3">
 							<RegionSelect
 								provider={provider}
@@ -623,6 +647,7 @@ export function CreateProjectScreen({
 								</span>
 							) : null}
 						</div>
+						)}
 						{errors.region?.message ? (
 							<p role="alert" className="mt-2 text-ui-sm text-destructive">
 								{errors.region.message}

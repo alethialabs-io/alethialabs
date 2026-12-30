@@ -10,7 +10,7 @@
 // Pure functions over plain data: no React, no query, no clock. The screen reads the data (the
 // connectors list, the org's projects, the scan, the browser's time zone) and passes it in.
 
-import type { ConnectorWithConnection } from "@/app/server/actions/connectors";
+import type { CloudAccountStatus, ConnectorWithConnection } from "@/app/server/actions/connectors";
 import { DEFAULT_REGION, REGION_LABELS, type CloudProviderSlug } from "@/lib/cloud-providers";
 import { isCloudProviderSlug } from "@/lib/cloud-providers/provider-slug";
 import { pickFreeProjectName } from "@/lib/validations/project-form.schema";
@@ -22,14 +22,19 @@ export interface AccountOption {
 	readonly name: string;
 	/** Account id, project or subscription, when the connector reports one. */
 	readonly label: string | null;
-	/** True when the account verified and can take a new project (connected or degraded). */
+	/**
+	 * True when the account can take a new project: verified (`connected`) or verified with
+	 * provisioning permissions missing (`degraded`, which can create and plan but not deploy). An
+	 * account still being checked (`testing`) or failing (`failed`) is listed and never chosen.
+	 */
 	readonly usable: boolean;
-}
-
-/** A connected cloud this deployment does not offer for new projects. */
-export interface UnofferedCloud {
-	readonly slug: string;
-	readonly name: string;
+	readonly status: CloudAccountStatus;
+	/** The provisioning permissions the last check found missing (what makes it `degraded`). */
+	readonly missingPermissions: readonly string[];
+	/** When the account was last checked (ISO 8601), whether that passed or failed. */
+	readonly testedAt: string | null;
+	/** Why the last check failed (a `failed` account), as the Connectors page shows it. */
+	readonly lastError: string | null;
 }
 
 /** What the org's existing projects say, for the deductions that read them. */
@@ -40,23 +45,20 @@ export interface ExistingProject {
 }
 
 /**
- * The accounts on the offered clouds, in the connectors list's order, and the connected clouds
- * that are not offered (shown with the reason, never as a choice).
+ * The org's CONNECTED accounts on the offered clouds, in the connectors list's order: every account
+ * a credential was submitted for, whatever its health, and nothing for a cloud with no account.
+ * A connected cloud this release does not offer for new projects is left out: nothing can be done
+ * with it on this screen.
  */
 export function cloudAccounts(
-	integrations: readonly Pick<ConnectorWithConnection, "slug" | "name" | "category" | "connected" | "accounts">[],
+	integrations: readonly Pick<ConnectorWithConnection, "slug" | "category" | "accounts">[],
 	offered: readonly CloudProviderSlug[],
-): { accounts: AccountOption[]; unoffered: UnofferedCloud[] } {
+): AccountOption[] {
 	const accounts: AccountOption[] = [];
-	const unoffered: UnofferedCloud[] = [];
 	for (const integration of integrations) {
 		if (integration.category !== "cloud") continue;
 		const slug = integration.slug;
-		const isOffered = isCloudProviderSlug(slug) && offered.includes(slug);
-		if (!isOffered) {
-			if (integration.connected) unoffered.push({ slug, name: integration.name });
-			continue;
-		}
+		if (!isCloudProviderSlug(slug) || !offered.includes(slug)) continue;
 		for (const account of integration.accounts ?? []) {
 			accounts.push({
 				identityId: account.identityId,
@@ -64,10 +66,14 @@ export function cloudAccounts(
 				name: account.name,
 				label: account.label ?? null,
 				usable: account.status === "connected" || account.status === "degraded",
+				status: account.status,
+				missingPermissions: account.missingPermissions ?? [],
+				testedAt: account.testedAt ?? null,
+				lastError: account.lastError ?? null,
 			});
 		}
 	}
-	return { accounts, unoffered };
+	return accounts;
 }
 
 /** The first usable account on `provider`, or `""` when there is none. */
