@@ -31,6 +31,7 @@ import {
 import { buildServerCard, SERVER_CARD_MEDIA_TYPE, SERVER_CARD_SCHEMA } from "@/lib/ai/agent-discovery/server-card";
 import { AGENT_SCOPES, listExternalTools } from "@/lib/ai/mcp/surface";
 import { withHiddenClouds } from "@/lib/cloud-providers/availability";
+import { withHiddenConnectors } from "@/lib/connectors/listing";
 
 const ORIGINS = { origin: "https://console.example.com", mcpUrl: "https://console.example.com/api/mcp" };
 
@@ -62,6 +63,17 @@ describe("/llms.txt", () => {
 		await withHiddenClouds(["civo"], () => {
 			expect(offeredCloudNames()).toContain("Civo");
 			expect(renderRootLlmsTxt(ORIGINS)).toContain("Civo");
+		});
+	});
+
+	it("leaves out a parked cloud, which a newcomer cannot connect, unless the operator lists it again", async () => {
+		// Alibaba Cloud is offered (an organization already on it keeps working) but parked: its
+		// connector is unlisted, so neither document promises it to an agent arriving now.
+		expect(offeredCloudNames()).toEqual(["Amazon Web Services", "Google Cloud Platform", "Microsoft Azure", "Hetzner Cloud"]);
+		expect(renderRootLlmsTxt(ORIGINS)).not.toContain("Alibaba");
+		expect(renderAgentsMd(ORIGINS)).not.toContain("Alibaba");
+		await withHiddenConnectors(["alibaba"], () => {
+			expect(renderRootLlmsTxt(ORIGINS)).toContain("Alibaba Cloud");
 		});
 	});
 

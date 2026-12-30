@@ -16,12 +16,14 @@
 export const DOCS_BASE_PATH = '/docs';
 
 /**
- * The one-line summary under the title. The clouds it names are the ones the catalog offers
- * (`availability: available` in packages/core/catalog/catalog.json);
- * apps/console/tests/lib/ai/agent-discovery/llms-facts.test.ts fails when they drift.
+ * The one-line summary under the title. The clouds it names are the ones a newcomer can connect: the
+ * catalog offers them (`availability: available` in packages/core/catalog/catalog.json) and their
+ * connector is listed (`listed` in packages/core/categories/catalog.json), so a parked cloud such as
+ * Alibaba Cloud is not named. apps/console/tests/lib/ai/agent-discovery/llms-facts.test.ts fails
+ * when they drift.
  */
 export const SUMMARY =
-  'Alethia is a multi-cloud Kubernetes control plane: design infrastructure on a canvas or in alethia.yaml, review a verified plan, and apply it to AWS, GCP, Azure, Alibaba Cloud or Hetzner through a runner. These docs cover the console, the alethia CLI, the runner and self-hosting.';
+  'Alethia is a multi-cloud Kubernetes control plane: design infrastructure on a canvas or in alethia.yaml, review a verified plan, and apply it to AWS, GCP, Azure or Hetzner through a runner. These docs cover the console, the alethia CLI, the runner and self-hosting.';
 
 /** One page in the index. */
 export interface IndexEntry {
