@@ -913,7 +913,7 @@ export function CreateProjectScreen({
 							</p>
 						) : null}
 						{blocker === null && summary !== null ? (
-							<p data-slot="create-summary" className="text-ui-sm text-foreground">
+							<p data-slot="create-summary" className="text-ui-md text-foreground">
 								{summaryText(t, summary)}
 							</p>
 						) : null}
