@@ -204,8 +204,9 @@ func cmd(id string, ref contract.UnitRef, a contract.Action) contract.Command {
 	return contract.Command{ID: id, Unit: ref, Action: a, Requester: requester, ApprovalID: approval, JobID: "job-" + id}
 }
 
-// wantCode fails unless err carries code.
-func wantCode(t T, what string, err error, code contract.Code) *contract.Error {
+// wantCode fails unless err carries code, and returns the refusal by value (so a caller that only
+// asserts the code is not holding an unchecked error).
+func wantCode(t T, what string, err error, code contract.Code) contract.Error {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("%s: want a %s refusal, got success", what, code)
@@ -220,7 +221,7 @@ func wantCode(t T, what string, err error, code contract.Code) *contract.Error {
 	if e.Message == "" {
 		t.Fatalf("%s: a refusal must carry a sentence", what)
 	}
-	return e
+	return *e
 }
 
 // noCanary fails if v, as JSON, contains the Secret canary.
