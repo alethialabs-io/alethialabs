@@ -15,7 +15,8 @@
  * values). Chart coordinates live here and are swappable without touching the pipeline.
  *
  * Coverage: Postgres→CloudNativePG, Redis→Valkey, queue→RabbitMQ, registry→Harbor,
- * secret→Vault, topic→NATS. `nosql` is the ONE kind Hetzner still refuses — see unsupported-kinds.ts.
+ * secret→Vault, topic→NATS, nosql→ScyllaDB (Alternator). Hetzner refuses no kind; see
+ * unsupported-kinds.ts, whose map is empty for it.
  *
  * WHAT "CARRYING A KIND" MEANS HERE, because it is the thing most easily misread: each node
  * becomes one SERVER release, not one server-side object. A `queue` node is a RabbitMQ release,
