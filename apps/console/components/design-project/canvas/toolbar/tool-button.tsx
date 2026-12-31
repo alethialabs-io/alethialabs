@@ -56,8 +56,8 @@ export function ariaKeyShortcut(chord: ShortcutChord, isMac: boolean): string {
 
 /**
  * The classes of a tool that leaves the toolbar when its region is narrow. It needs an ancestor
- * marked `@container`; every tool hidden this way is also a row of the toolbar's own menu and of
- * the command palette, so nothing becomes unreachable.
+ * marked `@container`; every tool hidden this way is also a key or a row of the toolbar's own
+ * menu, so nothing becomes unreachable.
  */
 export const SECONDARY_TOOL = "hidden @[46rem]:inline-flex";
 

@@ -14,8 +14,8 @@
 // menu, an Add button and a ⋯ menu top-right, zoom with undo and redo bottom-left, a source-repos
 // card on top of those, the minimap and a provenance card sharing the bottom-right — and a person
 // had to learn the corners before they could learn the product. Now a tool is here, or it is a row
-// of the ⋯ menu at the end of this row, or it is in the command palette; nothing else is drawn
-// over the board but the zoom controls (bottom-left) and the changes bar (bottom-centre).
+// of the ⋯ menu at the end of this row; nothing else is drawn over the board but the zoom controls
+// (bottom-left) and the changes bar (bottom-centre).
 //
 // Every tool has an icon, an accessible name, a tooltip that names its key (read from the shortcut
 // registry, so it cannot name a key the board does not bind), a pressed state when it is a toggle,
@@ -24,9 +24,9 @@
 //
 // On a narrow board (the inspector or the review view is open on a laptop) the row gets shorter
 // rather than wrap or run under the panel beside it: first it drops four tools — Connect, Tidy,
-// Fit and the shortcut sheet — and then the environment chip. Each of the four is also a key, a
-// row of the ⋯ menu or a row of the command palette, and the environment's settings are a row of
-// the ⋯ menu.
+// Fit and the shortcut sheet — and then the environment chip. Each of the four is also a key or a
+// row of the ⋯ menu (Connect: its key, and the card's own menu), and the environment's settings
+// are a row of the ⋯ menu.
 
 import { useTranslations } from "next-intl";
 import {
@@ -40,7 +40,6 @@ import {
 	Play,
 	Plus,
 	Redo2,
-	Search,
 	Undo2,
 } from "lucide-react";
 import type { KeyboardEvent } from "react";
@@ -69,7 +68,6 @@ import {
 	SHORTCUT_CANVAS_ADD,
 	SHORTCUT_CANVAS_FIT,
 	SHORTCUT_CANVAS_HAND,
-	SHORTCUT_CANVAS_PALETTE,
 	SHORTCUT_CANVAS_REDO,
 	SHORTCUT_CANVAS_SELECT,
 	SHORTCUT_CANVAS_SHORTCUTS,
@@ -90,9 +88,6 @@ export interface CanvasToolbarProps {
 	/** Whether the add picker is open, and how to open it. */
 	addOpen: boolean;
 	onAdd: () => void;
-	/** Whether the command palette is open, and how to open it. */
-	paletteOpen: boolean;
-	onOpenPalette: () => void;
 	/** Whether the shortcut sheet is open, and how to open it. */
 	shortcutsOpen: boolean;
 	onShowShortcuts: () => void;
@@ -216,8 +211,6 @@ export function CanvasToolbar({
 	governed,
 	addOpen,
 	onAdd,
-	paletteOpen,
-	onOpenPalette,
 	shortcutsOpen,
 	onShowShortcuts,
 	onUndo,
@@ -366,14 +359,6 @@ export function CanvasToolbar({
 
 			<ToolSeparator />
 
-			<ToolButton
-				label={t("palette")}
-				shortcutId={SHORTCUT_CANVAS_PALETTE}
-				expanded={paletteOpen}
-				onClick={onOpenPalette}
-			>
-				<Search className="h-3.5 w-3.5" />
-			</ToolButton>
 			<ToolButton
 				secondary
 				label={t("shortcuts")}

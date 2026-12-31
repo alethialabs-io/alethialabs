@@ -187,7 +187,7 @@ export interface CanvasContextMenuProps {
  *
  * Right-click did nothing on this board, and the board is where right-drag PANS, so the gesture
  * read as broken rather than absent. Every entry here already existed somewhere else (the ⋯ menu,
- * the inspector's danger zone, the ⌘K palette); what it did not have was a way to act on the card
+ * the inspector's danger zone); what it did not have was a way to act on the card
  * under the pointer without opening its card first.
  *
  * There is deliberately no Paste. The canvas has no clipboard model, and a disabled-forever Paste

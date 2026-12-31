@@ -18,7 +18,7 @@ One environment is one Kubernetes cluster inside one network. The board stands f
 neither is a card.
 
 ```text
-     [ environment | Select Hand | Add Connect | Undo Redo | Tidy Fit | Run Sources | ⌘K ? ⋯ ]
+     [ environment | Select Hand | Add Connect | Undo Redo | Tidy Fit | Run Sources | ? ⋯ ]
 
    ┌────────────────────────────────────────────────────────┐ ┌──────────────────┐
    │                       the cards                        │ │  the inspector   │
@@ -29,7 +29,7 @@ neither is a card.
 
 | Area | What it does |
 | --- | --- |
-| **Toolbar**, top centre | Starts with the environment's name: select it to size the cluster and the network. Then the select and hand tools, **Add**, **Connect**, **Undo**, **Redo**, **Tidy layout**, **Fit view**, the **Run** menu (plan, audit, detect drift, probe the cluster), **Sources**, the command palette, the shortcut list and the **⋯** menu. A disabled tool's tooltip says why. On a narrow window some tools move into the **⋯** menu and the command palette. |
+| **Toolbar**, top centre | Starts with the environment's name: select it to size the cluster and the network. Then the select and hand tools, **Add**, **Connect**, **Undo**, **Redo**, **Tidy layout**, **Fit view**, the **Run** menu (plan, audit, detect drift, probe the cluster), **Sources**, the shortcut list and the **⋯** menu. A disabled tool's tooltip says why. On a narrow window some tools leave the toolbar; each one is still a key or a row of the **⋯** menu. |
 | **Inspector**, right | Opens when you select a card. See [Use the inspector](/guides/design-project/node-inspector). |
 | **Changes bar**, bottom centre | Shows **Pending changes** with a count, **Not deployed yet**, **Saved, not deployed**, **Up to date**, **Deploying** or **Deploy failed**. Offers **Review plan**, and with changes pending also **Discard** and **Save**. A button counts any design problems. |
 | **Review view**, right | Replaces the inspector when you select **Review plan**. |
@@ -49,8 +49,8 @@ it from the address.
 
 ## Add a resource
 
-1. Select **Add** in the toolbar, or press **A**. You can also press **⌘K** and type a service name,
-   such as `postgres`, `redis` or `s3`.
+1. Select **Add** in the toolbar, or press **A**. Type to filter the list by a service name, such as
+   `postgres`, `redis` or `s3`.
 2. Pick the resource. For a database or a cache, pick the engine.
 
 The card appears on the board and the inspector opens on it. The picker lists only what your
@@ -102,7 +102,6 @@ On Windows and Linux, read **Ctrl** for **⌘**.
 | **⌘Z** / **⇧⌘Z** | Undo / redo. |
 | **⌘D** | Duplicates the selection. |
 | **⌘S** | Opens the review view. |
-| **⌘K** | Opens the command palette. |
 | **⌘I** | Asks the AI assistant. |
 | **Esc** | Closes the inspector. |
 | **?** | Lists every key. |

@@ -143,7 +143,8 @@ describe("BoardPreview — the server render is the board (B1)", () => {
 		expect(html).toContain('data-slot="board-preview"');
 		expect(html).toContain("Nothing designed yet");
 		expect(html).toContain('data-slot="empty"');
-		expect(html).toContain('aria-label="Command palette"');
+		expect(html).toContain('aria-label="Keyboard shortcuts"');
+		expect(html).not.toContain('aria-label="Command palette"');
 		expect(html).not.toContain('data-slot="skeleton"');
 	});
 
@@ -204,7 +205,8 @@ describe("DesignProjectWorkbench — what the page sends while the board loads",
 		);
 		expect(html).toContain('data-slot="board-preview"');
 		expect(html).toContain("Nothing designed yet");
-		expect(html).toContain('aria-label="Command palette"');
+		expect(html).toContain('aria-label="Keyboard shortcuts"');
+		expect(html).not.toContain('aria-label="Command palette"');
 		expect(html).not.toContain('data-slot="skeleton"');
 		expect(html).not.toContain("live-board");
 	});

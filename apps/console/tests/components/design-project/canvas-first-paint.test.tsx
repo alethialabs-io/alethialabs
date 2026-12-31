@@ -140,9 +140,6 @@ vi.mock("@/components/design-project/canvas/cards/activity-status-line", () => (
 vi.mock("@/components/design-project/canvas/canvas-more-menu", () => ({ CanvasMoreMenu: () => null }));
 vi.mock("@/components/design-project/canvas/cost-chip", () => ({ CostChip: () => null }));
 vi.mock("@/components/design-project/canvas/run-menu", () => ({ RunMenu: () => null }));
-vi.mock("@/components/design-project/canvas/canvas-command-palette", () => ({
-	CanvasCommandPalette: () => null,
-}));
 vi.mock("@/components/design-project/canvas/canvas-controls", () => ({ CanvasControls: () => null }));
 vi.mock("@/components/design-project/canvas/node-palette", () => ({
 	NodePalette: ({ open }: { open: boolean }) => (open ? <div data-testid="node-palette" /> : null),

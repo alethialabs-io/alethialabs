@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The add picker and the command palette list what `addCatalogue` says, and nothing else (#6832).
+// The add picker lists what `addCatalogue` says, and nothing else (#6832).
 //
-// They used to build their own lists and disagreed: the picker had add-ons and roadmap rows, the
-// palette had the bring-your-own sources, and a kind the project's cloud cannot back was simply
-// absent from both. So two things are asserted. The two surfaces offer the SAME design kinds, for
-// every cloud the catalog knows. And a row this board cannot take is still listed, disabled, with
-// the reason in the row — for a cloud that cannot back the kind, and for an environment a
-// bring-your-own IaC module governs.
+// It and the board's old command palette used to build their own lists and disagreed; the palette
+// is gone, and the picker is the one way to add. So two things are asserted. The picker offers
+// every design kind of the catalogue, for every cloud the catalog knows. And a row this board cannot
+// take is still listed, disabled, with the reason in the row — for a cloud that cannot back the
+// kind, and for an environment a bring-your-own IaC module governs.
 
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -33,7 +32,6 @@ vi.mock("@/lib/cloud-providers/unsupported-kinds", async (importOriginal) => {
 	};
 });
 
-import { CanvasCommandPalette } from "@/components/design-project/canvas/canvas-command-palette";
 import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
 import { NodePalette } from "@/components/design-project/canvas/node-palette";
 import { EN_MESSAGES } from "@/i18n/messages";
@@ -91,36 +89,18 @@ beforeEach(() => {
 	board.reset();
 });
 
-describe("the add picker and the command palette read one catalogue", () => {
-	it.each(CLOUDS)("offer the same design kinds on %s", (provider) => {
+describe("the add picker offers the catalogue", () => {
+	it.each(CLOUDS)("offers every design kind of the catalogue on %s", (provider) => {
 		seedProject(provider);
 		const kinds = catalogueKinds(addCatalogue(provider, { byoHelm: false, byoIac: false }, false));
 		expect(kinds.length).toBeGreaterThan(0);
 
 		// The picker: one enabled row per kind.
-		const picker = render(<NodePalette open onOpenChange={vi.fn()} identities={[]} />);
+		render(<NodePalette open onOpenChange={vi.fn()} identities={[]} />);
 		const pickerOffered = kinds.filter(
 			(kind) => option(NODE_REGISTRY[kind].label).getAttribute("aria-disabled") !== "true",
 		);
-		picker.unmount();
-
-		// The palette: one "Add <kind>" row per kind, and no other "Add" row.
-		render(
-			<CanvasCommandPalette
-				open
-				onOpenChange={vi.fn()}
-				onFitView={vi.fn()}
-				onAskAi={vi.fn()}
-				onArrange={vi.fn()}
-			/>,
-		);
-		const paletteOffered = screen
-			.getAllByText(/^Add /)
-			.map((el) => el.textContent ?? "")
-			.sort();
-
 		expect(pickerOffered).toEqual(kinds);
-		expect(paletteOffered).toEqual(kinds.map((kind) => `Add ${NODE_REGISTRY[kind].label}`).sort());
 	});
 });
 

@@ -19,8 +19,6 @@
 
 import { registerShortcuts, type ShortcutBinding } from "@/lib/shortcuts/registry";
 
-/** Open or close the board's command palette. Outranks the shell's palette while the board is mounted. */
-export const SHORTCUT_CANVAS_PALETTE = "canvas.palette";
 /** Open the add picker. */
 export const SHORTCUT_CANVAS_ADD = "canvas.add";
 /** The select tool: a drag on the board draws a selection. */
@@ -52,16 +50,6 @@ export const SHORTCUT_CANVAS_SHORTCUTS = "canvas.shortcuts";
 
 /** The rows this file registers, in the order the shortcut sheet lists them. */
 export const CANVAS_KEYS: readonly ShortcutBinding[] = [
-	{
-		id: SHORTCUT_CANVAS_PALETTE,
-		chord: { key: "k", mod: true, shift: false },
-		scope: "canvas",
-		label: "Command palette",
-		// The palette's search field has the focus while it is open, inside its own dialog, and the
-		// same chord closes it again.
-		allowInInput: true,
-		allowInDialog: true,
-	},
 	{
 		id: SHORTCUT_CANVAS_ADD,
 		chord: { key: "a", shift: false },
