@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/alethialabs-io/alethialabs/apps/cli/internal/version"
@@ -91,6 +92,14 @@ func deviceUserAgent() string {
 	return fmt.Sprintf("%s/%s (%s; %s)", deviceClientName, v, runtime.GOOS, runtime.GOARCH)
 }
 
+// deviceRegistration is the control plane's answer to a registered login request: how long the
+// person has to approve it, and how often a poll may ask. Both are zero when the control plane
+// predates the answer, and the caller then uses its own defaults.
+type deviceRegistration struct {
+	ExpiresIn int `json:"expires_in"`
+	Interval  int `json:"interval"`
+}
+
 // registerDeviceRequest tells the control plane about this login BEFORE the browser opens.
 //
 // Two things did not exist until it did. The user_code was minted here, printed here and
@@ -104,10 +113,11 @@ func deviceUserAgent() string {
 // in to a control plane that predates this route. What is lost when it fails is the detail
 // on the consent screen, not the ability to sign in — so the failure is reported and the
 // flow continues.
-func registerDeviceRequest(startURL, deviceCode, userCode string) error {
+func registerDeviceRequest(startURL, deviceCode, userCode string) (deviceRegistration, error) {
 	var errMsg struct {
 		Error string `json:"error"`
 	}
+	var registered deviceRegistration
 	resp, err := req.C().SetTimeout(loginStartTimeout).R().
 		SetHeader("User-Agent", deviceUserAgent()).
 		SetBody(map[string]string{
@@ -116,15 +126,16 @@ func registerDeviceRequest(startURL, deviceCode, userCode string) error {
 			"client_name":    deviceClientName,
 			"client_version": version.Version,
 		}).
+		SetSuccessResult(&registered).
 		SetErrorResult(&errMsg).
 		Post(startURL)
 	if err != nil {
-		return fmt.Errorf("could not reach the control plane: %w", err)
+		return deviceRegistration{}, fmt.Errorf("could not reach the control plane: %w", err)
 	}
 	if resp.IsErrorState() {
-		return fmt.Errorf("control plane returned %d: %s", resp.StatusCode, errMsg.Error)
+		return deviceRegistration{}, fmt.Errorf("control plane returned %d: %s", resp.StatusCode, errMsg.Error)
 	}
-	return nil
+	return registered, nil
 }
 
 // resolveLogin handles the "not authenticated" branch of getAuthTokenInternal:
@@ -270,8 +281,27 @@ func (m model) View() string {
 // approved, the control plane returns a terminal status, or loginPollTimeout elapses. The
 // client timeout is per-request; the deadline below is the overall budget.
 func exchangeDeviceCode(deviceCode, exchangeURL string) (*types.ExchangeResponse, error) {
-	client := req.C().SetTimeout(loginRequestTimeout) // Per-request timeout
-	deadline := time.Now().Add(loginPollTimeout)
+	response, pending, err := pollExchange(deviceCode, exchangeURL, loginPollTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if pending {
+		return nil, loginAgain(fmt.Sprintf(
+			"timed out after %s waiting for the login to be approved in the browser", loginPollTimeout))
+	}
+	return response, nil
+}
+
+// pollExchange asks the exchange endpoint, every loginPollInterval, whether the browser half of
+// the sign-in was approved, for at most budget. It returns the control plane's answer once one is
+// approved, an error for every terminal status, and pending=true when budget ran out with the
+// request still waiting for a person — which is not a failure, because the request stays
+// approvable until the control plane's own deadline and `alethia login --poll` picks it up again.
+func pollExchange(deviceCode, exchangeURL string, budget time.Duration) (*types.ExchangeResponse, bool, error) {
+	// Per-request timeout, never longer than the whole budget: a poll that promised an agent's
+	// shell an answer within budget must not spend longer than that on one request.
+	client := req.C().SetTimeout(min(loginRequestTimeout, budget))
+	deadline := time.Now().Add(budget)
 	for {
 		var result types.ExchangeResponse
 		var errMsg struct {
@@ -285,12 +315,12 @@ func exchangeDeviceCode(deviceCode, exchangeURL string) (*types.ExchangeResponse
 			Post(exchangeURL)
 
 		if err != nil {
-			return nil, clierr.Wrap(clierr.CodeNetworkUnreachable,
+			return nil, false, clierr.Wrap(clierr.CodeNetworkUnreachable,
 				fmt.Errorf("failed to connect to server: %w", err))
 		}
 
 		if resp.IsSuccessState() {
-			return &result, nil
+			return &result, false, nil
 		}
 
 		// Terminal, and the ONLY arm that reports a decision a person made. The refusal
@@ -305,7 +335,7 @@ func exchangeDeviceCode(deviceCode, exchangeURL string) (*types.ExchangeResponse
 			if detail == "" {
 				detail = "The sign-in was refused in the browser."
 			}
-			return nil, clierr.New(clierr.CodeForbidden, fmt.Sprintf(
+			return nil, false, clierr.New(clierr.CodeForbidden, fmt.Sprintf(
 				"%s Nothing was shared and no token was issued (%s)",
 				detail, deviceAccessDenied))
 		}
@@ -313,7 +343,7 @@ func exchangeDeviceCode(deviceCode, exchangeURL string) (*types.ExchangeResponse
 		if resp.StatusCode == http.StatusGone {
 			// Terminal: the device code expired or was already redeemed. Retrying can
 			// never succeed, so say what happened instead of spinning.
-			return nil, loginAgain(fmt.Sprintf(
+			return nil, false, loginAgain(fmt.Sprintf(
 				"this login code has expired or was already used — run `alethia login` again (HTTP 410): %s",
 				errMsg.Error))
 		}
@@ -327,14 +357,13 @@ func exchangeDeviceCode(deviceCode, exchangeURL string) (*types.ExchangeResponse
 		} else if resp.StatusCode != http.StatusNotFound {
 			failure := fmt.Sprintf("authentication failed (HTTP %d): %s", resp.StatusCode, errMsg.Error)
 			if resp.StatusCode >= http.StatusInternalServerError {
-				return nil, clierr.New(clierr.CodeServiceUnavailable, failure)
+				return nil, false, clierr.New(clierr.CodeServiceUnavailable, failure)
 			}
-			return nil, loginAgain(failure)
+			return nil, false, loginAgain(failure)
 		}
 
 		if time.Until(deadline) <= wait {
-			return nil, loginAgain(fmt.Sprintf(
-				"timed out after %s waiting for the login to be approved in the browser", loginPollTimeout))
+			return nil, true, nil
 		}
 		time.Sleep(wait)
 	}
@@ -406,6 +435,11 @@ type signedIn struct {
 //
 // Everything it prints goes to stderr: the URL and the code are instructions to the person, not the
 // command's result.
+//
+// For an agent the wait is bounded by loginPollWindow, not loginPollTimeout: a coding agent's shell
+// call must come back with something it can act on, and ten minutes of silence is not that. When the
+// window passes with the request still waiting, the request is kept on this machine and the agent is
+// told to show the person the link and run `alethia login --poll` (exit 9).
 func signIn() (signedIn, error) {
 	origin := WebOrigin()
 	prefs := loadPreferences()
@@ -413,58 +447,47 @@ func signIn() (signedIn, error) {
 		printer.Note(fmt.Sprintf("No account yet? Create one at %s/auth/signin", origin))
 	}
 
-	deviceCode := uuid.New().String()
-	// RFC 8628 user_code: the browser shows the code it is about to approve and the user
-	// compares it against this line. The alphabet is URL-safe, so it needs no escaping.
-	userCode := newUserCode()
-	loginURL := fmt.Sprintf("%s/cli/login?device_code=%s&user_code=%s", origin, deviceCode, userCode)
-	exchangeURL := fmt.Sprintf("%s/api/auth/cli/exchange", origin)
-	startURL := fmt.Sprintf("%s/api/auth/cli/start", origin)
-
-	// Register BEFORE the URL is printed, so the consent screen the user is about to open
-	// already has something to name. Best-effort: a control plane that predates this route
-	// answers 404 and the login still works, it just shows less.
-	//
-	// The failure is REPORTED rather than swallowed. Silently degrading would leave the
-	// user comparing a code and reading a requester line with no way to know that neither
-	// was checked against anything.
-	if err := registerDeviceRequest(startURL, deviceCode, userCode); err != nil {
-		printer.Warn(fmt.Sprintf(
-			"could not register this login with the control plane (%v). "+
-				"The browser will show fewer details about this request.", err))
-	}
-
+	request := startLoginRequest(origin)
 	notice := printer.Err
 	fmt.Fprintln(notice, ui.CyanStyle.Render("Please open the following URL in your browser to log in:"))
-	fmt.Fprintln(notice, loginURL)
+	fmt.Fprintln(notice, request.VerificationURI)
 	fmt.Fprintln(notice)
 	fmt.Fprintln(notice, ui.TextStyle.Render("Approve the login only if the browser shows this code:"))
-	fmt.Fprintln(notice, ui.CyanStyle.Render(userCode))
+	fmt.Fprintln(notice, ui.CyanStyle.Render(request.UserCode))
+	openLoginPage(request.VerificationURI)
 
-	if !loginNoBrowser {
-		if err := openBrowser(loginURL); err != nil {
-			printer.Note("Could not open a browser automatically. Open the URL above yourself.")
-		}
+	var response *types.ExchangeResponse
+	var err error
+	if printer.Mode.Agent {
+		response, err = awaitApprovalWithin(request, origin)
+	} else {
+		response, err = awaitApproval(request.DeviceCode, deviceExchangeURL(origin))
 	}
-
-	response, err := awaitApproval(deviceCode, exchangeURL)
 	if err != nil {
 		return signedIn{}, err
 	}
+	session, err := storeSignIn(response, origin)
+	if err != nil {
+		return signedIn{}, err
+	}
+	if !prefs.HideLoginWarning {
+		prefs.HideLoginWarning = true
+		savePreferences(prefs)
+	}
+	return session, nil
+}
+
+// storeSignIn keeps the credential an approved sign-in returned, says where it went, and returns
+// the session. A sign-in that was approved and returned no credential is refused.
+func storeSignIn(response *types.ExchangeResponse, origin string) (signedIn, error) {
 	if response.AccessToken == "" {
 		return signedIn{}, loginAgain("the control plane approved the sign-in but returned no credential")
 	}
-
 	write, err := storeCredential(storedCredential{ExchangeResponse: *response, KeepInFile: loginInsecureStorage})
 	if err != nil {
 		return signedIn{}, err
 	}
 	reportCredentialWrite(write, "", true)
-
-	if !prefs.HideLoginWarning {
-		prefs.HideLoginWarning = true
-		savePreferences(prefs)
-	}
 	return signedIn{
 		sessionInfo: sessionInfo{
 			User:     response.UserEmail,
@@ -477,6 +500,42 @@ func signIn() (signedIn, error) {
 	}, nil
 }
 
+// deviceExchangeURL is where origin's control plane redeems an approved device code.
+func deviceExchangeURL(origin string) string {
+	return strings.TrimRight(origin, "/") + "/api/auth/cli/exchange"
+}
+
+// openLoginPage opens the sign-in page in the system browser unless --no-browser was passed. A
+// browser that cannot be opened is a note, not a failure: the link is printed either way.
+func openLoginPage(link string) {
+	if loginNoBrowser {
+		return
+	}
+	if err := openBrowser(link); err != nil {
+		printer.Note("Could not open a browser automatically. Open the URL above yourself.")
+	}
+}
+
+// awaitApprovalWithin is the agent's wait: the request is kept on this machine first, so whatever
+// happens to this call `alethia login --poll` can finish it, and then origin's exchange is asked for
+// at most loginPollWindow.
+func awaitApprovalWithin(request loginRequest, origin string) (*types.ExchangeResponse, error) {
+	if err := saveLoginRequest(request); err != nil {
+		return nil, err
+	}
+	printer.Progress("Waiting for the sign-in to be approved in the browser")
+	response, pending, err := pollExchange(request.DeviceCode, deviceExchangeURL(origin), loginPollWindow)
+	if err != nil {
+		forgetLoginRequest()
+		return nil, err
+	}
+	if pending {
+		return nil, errLoginPending(request)
+	}
+	forgetLoginRequest()
+	return response, nil
+}
+
 // errLoginInterrupted is a sign-in the person stopped before the browser half was approved.
 var errLoginInterrupted = clierr.New(clierr.CodeInterrupted, "the sign-in was cancelled before it was approved")
 
@@ -486,7 +545,7 @@ var errLoginInterrupted = clierr.New(clierr.CodeInterrupted, "the sign-in was ca
 // stdin gets one plain progress line instead: there is nobody to animate for, and the spinner's
 // program would try to read keys from a terminal that is not there.
 func awaitApproval(deviceCode, exchangeURL string) (*types.ExchangeResponse, error) {
-	if printer.Mode.Agent || printer.Mode.NoInput {
+	if printer.Mode.NoInput {
 		printer.Progress("Waiting for the sign-in to be approved in the browser")
 		return exchangeDeviceCode(deviceCode, exchangeURL)
 	}
@@ -515,6 +574,291 @@ func awaitApproval(deviceCode, exchangeURL string) (*types.ExchangeResponse, err
 	return nil, errLoginInterrupted
 }
 
+// --- A sign-in that returns at once (agents) ---
+//
+// A coding agent runs `alethia login` in a shell call that its harness kills after a minute or two,
+// and it sees what the call printed only when the call ends. A login that waits for the browser
+// therefore hands the person the link too late, or never. So an agent's sign-in is RFC 8628 split in
+// two calls: `--no-wait` registers the request and returns the link, the code and the device code at
+// once; `--poll` waits at most loginPollWindow for a person to approve it, and exits 9 while nobody
+// has. The pending request is kept in an owner-only file on this machine, so `--poll` needs no value
+// copied out of the first call and the device code never has to go on a command line.
+
+// loginPollWindow is the longest one `alethia login --poll` (or an agent's `alethia login`) waits
+// for the approval. Under two minutes, so it returns inside a coding agent's shell-call limit.
+var loginPollWindow = 90 * time.Second
+
+// loginRequestDefaultTTL is how long a registered request stays approvable when the control plane
+// does not say: the console's PENDING_DEVICE_CODE_TTL_MS (apps/console/lib/auth/cli-device-code.ts).
+const loginRequestDefaultTTL = 10 * time.Minute
+
+// loginRequestStatusPending is the status of a sign-in that waits for a person.
+const loginRequestStatusPending = "pending"
+
+// loginPollCommand is the command that finishes a pending sign-in.
+const loginPollCommand = "alethia login --poll"
+
+// loginPollLast is --poll's value when it is given none: finish the sign-in this machine started
+// last. A device code is a UUID, so it can never be mistaken for this word.
+const loginPollLast = "last"
+
+// loginRequest is a sign-in that waits for a person: the page to open, the code that page must
+// show, and the device code that redeems it once approved. It is `--no-wait`'s result, and what
+// this machine keeps until the sign-in finishes. The field names are RFC 8628 §3.2's.
+type loginRequest struct {
+	// Status is "pending".
+	Status string `json:"status"`
+	// VerificationURI is the page the person opens to approve the sign-in.
+	VerificationURI string `json:"verification_uri"`
+	// UserCode is the code the page must show; approve only when it matches.
+	UserCode string `json:"user_code"`
+	// DeviceCode redeems the approved sign-in, once, before ExpiresAt.
+	DeviceCode string `json:"device_code"`
+	// ExpiresIn is how many seconds the request stays approvable, counted from when it was made.
+	ExpiresIn int `json:"expires_in"`
+	// ExpiresAt is the moment it stops being approvable, in RFC 3339.
+	ExpiresAt string `json:"expires_at"`
+	// Interval is the fewest seconds between two polls.
+	Interval int `json:"interval"`
+	// Origin is the control plane the request was made at.
+	Origin string `json:"origin"`
+	// Next is the command that finishes the sign-in.
+	Next string `json:"next"`
+}
+
+// loginRequestColumns are the csv columns of a loginRequest.
+var loginRequestColumns = []string{"status", "verification_uri", "user_code", "expires_at", "next"}
+
+// Table returns the request as one csv row. The device code has no column: a csv lands in files
+// and spreadsheets, and the person needs only the link and the code.
+func (r loginRequest) Table() ui.TableSpec {
+	return ui.TableSpec{
+		Columns: loginRequestColumns,
+		Rows:    [][]string{{r.Status, r.VerificationURI, r.UserCode, r.ExpiresAt, r.Next}},
+	}
+}
+
+// startLoginRequest mints a device code and a user code, registers them with origin's control
+// plane, and returns the request. Registration is best-effort, as it is for every sign-in: a control
+// plane that predates it still signs the person in, and the failure is reported on stderr.
+func startLoginRequest(origin string) loginRequest {
+	deviceCode := uuid.New().String()
+	// RFC 8628 user_code: the browser shows the code it is about to approve and the user
+	// compares it against this line. The alphabet is URL-safe, so it needs no escaping.
+	userCode := newUserCode()
+	base := strings.TrimRight(origin, "/")
+
+	// Register BEFORE the URL is printed, so the consent screen the user is about to open
+	// already has something to name. Best-effort: a control plane that predates this route
+	// answers 404 and the login still works, it just shows less.
+	//
+	// The failure is REPORTED rather than swallowed. Silently degrading would leave the
+	// user comparing a code and reading a requester line with no way to know that neither
+	// was checked against anything.
+	registered, err := registerDeviceRequest(base+"/api/auth/cli/start", deviceCode, userCode)
+	if err != nil {
+		printer.Warn(fmt.Sprintf(
+			"could not register this login with the control plane (%v). "+
+				"The browser will show fewer details about this request.", err))
+	}
+	ttl := loginRequestDefaultTTL
+	if registered.ExpiresIn > 0 {
+		ttl = time.Duration(registered.ExpiresIn) * time.Second
+	}
+	interval := int(loginPollInterval / time.Second)
+	if registered.Interval > 0 {
+		interval = registered.Interval
+	}
+	return loginRequest{
+		Status:          loginRequestStatusPending,
+		VerificationURI: fmt.Sprintf("%s/cli/login?device_code=%s&user_code=%s", base, deviceCode, userCode),
+		UserCode:        userCode,
+		DeviceCode:      deviceCode,
+		ExpiresIn:       int(ttl / time.Second),
+		ExpiresAt:       time.Now().Add(ttl).UTC().Format(time.RFC3339),
+		Interval:        interval,
+		Origin:          normalizeOrigin(origin),
+		Next:            loginPollCommand,
+	}
+}
+
+// loginRequestPath is the file a pending sign-in is kept in, beside the credentials file.
+func loginRequestPath() (string, error) {
+	path, err := getCredentialsPath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(path), "login-request.json"), nil
+}
+
+// saveLoginRequest keeps request on this machine, for the owner alone, so `alethia login --poll`
+// can finish it. The device code redeems the sign-in once it is approved, so the file is written
+// like the credentials file: owner-only, beside it, and replaced whole.
+func saveLoginRequest(request loginRequest) error {
+	path, err := loginRequestPath()
+	if err == nil {
+		err = writeLoginRequestFile(path, request)
+	}
+	if err != nil {
+		return fmt.Errorf("the sign-in could not be kept on this machine: %w", err)
+	}
+	return nil
+}
+
+// writeLoginRequestFile writes request to path as an owner-only (0600) file in an owner-only
+// directory, beside the destination first and then renamed into place, so a reader never sees half
+// of it.
+func writeLoginRequestFile(path string, request loginRequest) error {
+	dir := filepath.Dir(path)
+	if err := ensureConfigDir(dir); err != nil {
+		return err
+	}
+	// Every field is a string or an int, so encoding cannot fail.
+	data, _ := json.Marshal(request)
+	tmp, err := os.CreateTemp(dir, ".login-request-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Chmod(credentialsFileMode)
+	_, writeErr := tmp.Write(data)
+	if closeErr := tmp.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr == nil {
+		writeErr = os.Rename(tmpPath, path)
+	}
+	if writeErr != nil {
+		_ = os.Remove(tmpPath)
+	}
+	return writeErr
+}
+
+// loadLoginRequest returns the sign-in this machine keeps, and false when there is none or the file
+// cannot be read as one.
+func loadLoginRequest() (loginRequest, bool) {
+	path, err := loginRequestPath()
+	if err != nil {
+		return loginRequest{}, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return loginRequest{}, false
+	}
+	var request loginRequest
+	if json.Unmarshal(data, &request) != nil || request.DeviceCode == "" {
+		return loginRequest{}, false
+	}
+	return request, true
+}
+
+// forgetLoginRequest removes the kept sign-in. Best-effort: the request it held can no longer be
+// redeemed by then, approved, refused or expired.
+func forgetLoginRequest() {
+	if path, err := loginRequestPath(); err == nil {
+		_ = os.Remove(path)
+	}
+}
+
+// expired reports whether the request is past the moment it stops being approvable. A request
+// whose deadline cannot be read is treated as expired.
+func (r loginRequest) expired(now time.Time) bool {
+	at, err := time.Parse(time.RFC3339, r.ExpiresAt)
+	return err != nil || !now.Before(at)
+}
+
+// errLoginPending is a sign-in still waiting for a person. Exit 9, the code that always means "a
+// person has to confirm or approve something"; repeating `alethia login --poll` is the next step.
+func errLoginPending(request loginRequest) *clierr.Error {
+	message := "the sign-in is waiting for a person to approve it in the browser"
+	if request.VerificationURI != "" {
+		message = fmt.Sprintf("the sign-in is waiting for a person to open %s and approve code %s (it expires at %s)",
+			request.VerificationURI, request.UserCode, request.ExpiresAt)
+	}
+	e := clierr.New(clierr.CodeApprovalRequired, message)
+	e.Hint = loginPollCommand
+	e.Retryable = true
+	return e
+}
+
+// errNoLoginRequest is `--poll` with nothing to finish on this machine.
+var errNoLoginRequest = refusal(clierr.CodeNotFound, "alethia login --no-wait",
+	"no sign-in is waiting on this machine: start one first")
+
+// runLoginStart is `alethia login --no-wait`: it registers a sign-in, opens the page unless
+// --no-browser, keeps the request on this machine and returns it without waiting.
+func runLoginStart() (loginRequest, error) {
+	request := startLoginRequest(WebOrigin())
+	if err := saveLoginRequest(request); err != nil {
+		return loginRequest{}, err
+	}
+	openLoginPage(request.VerificationURI)
+	return request, nil
+}
+
+// runLoginPoll is `alethia login --poll`: it finishes the sign-in this machine keeps, or the one
+// deviceCode names, waiting at most loginPollWindow for a person to approve it.
+func runLoginPoll(deviceCode string) (MutationResult, error) {
+	if _, source := suppliedToken(); source != "" {
+		return MutationResult{}, errLoginWithSuppliedToken(source)
+	}
+	origin := WebOrigin()
+	request, kept := loadLoginRequest()
+	// forget removes the kept request once nothing can redeem it — and only when it is the one
+	// being finished: a device code passed for another request leaves this machine's alone.
+	forget := forgetLoginRequest
+	switch {
+	case deviceCode != "" && (!kept || request.DeviceCode != deviceCode):
+		forget = func() {}
+		if _, err := uuid.Parse(deviceCode); err != nil {
+			return MutationResult{}, refusal(clierr.CodeInvalidFlag, "",
+				"invalid --poll %q: a device code is the device_code `alethia login --no-wait` printed", deviceCode)
+		}
+		// A code this machine did not keep: its page and its deadline are unknown here, and the
+		// control plane alone says whether it is still pending.
+		request = loginRequest{DeviceCode: deviceCode, Origin: normalizeOrigin(origin)}
+	case !kept:
+		return MutationResult{}, errNoLoginRequest
+	case request.Origin != normalizeOrigin(origin):
+		return MutationResult{}, refusal(clierr.CodeConflict, "alethia login --no-wait",
+			"the sign-in waiting on this machine was started at %s, and the CLI now points at %s", request.Origin, normalizeOrigin(origin))
+	case request.expired(time.Now()):
+		forget()
+		return MutationResult{}, loginAgain("the sign-in waiting on this machine expired before it was approved: start a new one")
+	}
+
+	response, pending, err := pollExchange(request.DeviceCode, deviceExchangeURL(origin), loginPollWindow)
+	if err != nil {
+		// Refused, expired, already used: nothing can redeem it any more.
+		forget()
+		return MutationResult{}, err
+	}
+	if pending {
+		return MutationResult{}, errLoginPending(request)
+	}
+	forget()
+	session, err := storeSignIn(response, origin)
+	if err != nil {
+		return MutationResult{}, err
+	}
+	prefs := loadPreferences()
+	if !prefs.HideLoginWarning {
+		prefs.HideLoginWarning = true
+		savePreferences(prefs)
+	}
+	return sessionResult(ResultCreated, session.sessionInfo), nil
+}
+
+// printLoginRequest writes a pending sign-in for a person: the page, the code, and the command that
+// finishes it.
+func printLoginRequest(w io.Writer, r loginRequest) {
+	fmt.Fprintln(w, ui.CyanStyle.Render("Open this page to sign in:"))
+	fmt.Fprintln(w, r.VerificationURI)
+	fmt.Fprintln(w, ui.TextStyle.Render("Approve it only if the page shows this code:"))
+	fmt.Fprintln(w, ui.CyanStyle.Render(r.UserCode))
+	fmt.Fprintln(w, ui.MutedStyle.Render(fmt.Sprintf("Then run %s. The request expires at %s.", r.Next, r.ExpiresAt)))
+}
+
 // --- Cobra Command ---
 
 var (
@@ -526,6 +870,11 @@ var (
 	// loginInsecureStorage keeps the credential in the owner-only file even where a system keychain
 	// is available.
 	loginInsecureStorage bool
+	// loginNoWait starts the sign-in and returns without waiting for the browser.
+	loginNoWait bool
+	// loginPoll finishes a pending sign-in: loginPollLast for the one kept on this machine, or a
+	// device code.
+	loginPoll string
 )
 
 // sessionKind is the kind a sign-in and a sign-out name in their result.
@@ -556,9 +905,12 @@ func errLoginWithSuppliedToken(source credentialSource) *clierr.Error {
 
 // runLogin is the body of `alethia login`: it keeps a session that is already there unless asked to
 // replace it, and otherwise signs in. It returns the result and prints nothing on stdout.
-func runLogin() (MutationResult, error) {
+//
+// With --no-wait, and always for an agent, the sign-in is started and NOT waited for: the request
+// comes back instead of the session, and `alethia login --poll` finishes it.
+func runLogin() (MutationResult, *loginRequest, error) {
 	if _, source := suppliedToken(); source != "" {
-		return MutationResult{}, errLoginWithSuppliedToken(source)
+		return MutationResult{}, nil, errLoginWithSuppliedToken(source)
 	}
 
 	if !forceLogin {
@@ -567,7 +919,7 @@ func runLogin() (MutationResult, error) {
 			printer.Note(fmt.Sprintf("You are already logged in as: %s", cred.UserEmail))
 			again, err := askLoginAgain(cred.UserEmail)
 			if err != nil {
-				return MutationResult{}, err
+				return MutationResult{}, nil, err
 			}
 			if !again {
 				if !promptsEnabled() {
@@ -577,16 +929,24 @@ func runLogin() (MutationResult, error) {
 				if source == credentialFromFile {
 					info.Path, _ = getCredentialsPath()
 				}
-				return sessionResult(ResultUnchanged, info), nil
+				return sessionResult(ResultUnchanged, info), nil, nil
 			}
 		}
 	}
 
+	if loginNoWait || printer.Mode.Agent {
+		request, err := runLoginStart()
+		if err != nil {
+			return MutationResult{}, nil, err
+		}
+		return MutationResult{}, &request, nil
+	}
+
 	session, err := signIn()
 	if err != nil {
-		return MutationResult{}, err
+		return MutationResult{}, nil, err
 	}
-	return sessionResult(ResultCreated, session.sessionInfo), nil
+	return sessionResult(ResultCreated, session.sessionInfo), nil, nil
 }
 
 // `alethia login` asks ONE question, and only when there is something to decide.
@@ -610,6 +970,15 @@ Needs no input: it prints a URL and a code, opens the browser, and waits for you
 approve the code there. The URL, the code and every notice go to stderr; the result
 goes to stdout, as a sentence or as json under --output json.
 
+A coding agent's shell must never sit waiting on a browser, so a sign-in can be split
+in two calls. --no-wait starts it and returns at once with the page to open, the code
+that page must show and the device code (json: verification_uri, user_code,
+device_code, expires_in). --poll then waits at most 90 seconds for a person to approve
+it: it exits 0 signed in, or 9 while the sign-in is still waiting, and can simply be
+run again until the request expires (10 minutes). The request is kept in an owner-only
+file on this machine, so --poll needs no value; --poll <device_code> names one. In
+agent mode login always behaves as --no-wait.
+
 The credential is stored in the operating system's credential store (Keychain on
 macOS, the Secret Service on Linux, Credential Manager on Windows). Where there is
 none — a container, a CI runner, a Linux host with no desktop session — it is stored
@@ -621,7 +990,14 @@ In a pipeline do not log in: set ALETHIA_TOKEN to a token from 'alethia token cr
 While ALETHIA_TOKEN or --token is set, login refuses, because every command would
 keep using that token. Use 'alethia init' for the guided first-run setup, and
 'alethia auth status' to see which credential is in use.`,
+	Args: loginArgs,
 	Run: func(cmd *cobra.Command, args []string) {
+		polling := cmd.Flags().Changed(loginFlagPoll)
+		if polling && loginNoWait {
+			fail(refusal(clierr.CodeInvalidUsage, "",
+				"--no-wait starts a sign-in and --poll finishes one: pass one or the other"))
+			return
+		}
 		// Persist a control-plane URL passed for this login (self-host/dev). Its confirmation is a
 		// notice, so it goes to stderr with the rest of them.
 		if loginWebOrigin != "" {
@@ -631,15 +1007,57 @@ keep using that token. Use 'alethia init' for the guided first-run setup, and
 			}
 		}
 
-		result, err := runLogin()
+		if polling {
+			result, err := runLoginPoll(loginPollTarget(args))
+			if err != nil {
+				fail(err)
+				return
+			}
+			firstRunEmit(result, func(w io.Writer) { printSession(w, result) })
+			return
+		}
+
+		result, request, err := runLogin()
 		if err != nil {
 			fail(err)
+			return
+		}
+		if request != nil {
+			firstRunEmit(*request, func(w io.Writer) { printLoginRequest(w, *request) })
 			return
 		}
 		if err := printer.Result(result, func(w io.Writer) { printSession(w, result) }); err != nil {
 			fail(err)
 		}
 	},
+}
+
+// loginFlagPoll is the flag that finishes a pending sign-in.
+const loginFlagPoll = "poll"
+
+// loginArgs admits one positional and only one: the device code of `--poll <device_code>`. --poll
+// takes an optional value, so the flag parser reads `--poll X` as a bare --poll followed by X.
+func loginArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	if len(args) == 1 && cmd.Flags().Changed(loginFlagPoll) && loginPoll == loginPollLast {
+		return nil
+	}
+	return refusal(clierr.CodeInvalidUsage, "alethia login --help",
+		"login takes no arguments (a device code goes after --poll)")
+}
+
+// loginPollTarget is the device code --poll was given, or empty for the sign-in kept on this
+// machine.
+func loginPollTarget(args []string) string {
+	if loginPoll != loginPollLast {
+		return strings.TrimSpace(loginPoll)
+	}
+	if len(args) == 1 {
+		return strings.TrimSpace(args[0])
+	}
+	return ""
 }
 
 // printSession writes the one sentence a person reads for a sign-in result.
@@ -683,4 +1101,10 @@ func init() {
 	loginCmd.Flags().BoolVar(&loginNoBrowser, "no-browser", false, "Print the sign-in URL without opening a browser")
 	loginCmd.Flags().BoolVar(&loginInsecureStorage, "insecure-storage", false,
 		"Store the credential in an owner-only file instead of the system keychain")
+	loginCmd.Flags().BoolVar(&loginNoWait, "no-wait", false,
+		"Start the sign-in and return at once with the page, the code and the device code (finish it with --poll)")
+	loginCmd.Flags().StringVar(&loginPoll, loginFlagPoll, "",
+		"Finish a sign-in started with --no-wait, waiting at most 90 seconds (exits 9 while it still waits). "+
+			"Alone: the one started on this machine; or name its `device_code`")
+	loginCmd.Flags().Lookup(loginFlagPoll).NoOptDefVal = loginPollLast
 }

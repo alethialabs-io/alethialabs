@@ -22,6 +22,7 @@ func agentSetupReset(t *testing.T) {
 	reset := func() {
 		agentSetupClientIDs, agentSetupProject, agentSetupReadOnly = nil, "", false
 		agentSetupDir, agentSetupNoAgentMD = "", false
+		agentSetupFeatures = nil
 	}
 	reset()
 	t.Cleanup(reset)
@@ -31,14 +32,18 @@ func TestAgentSetupMCPURL(t *testing.T) {
 	cases := map[string]struct {
 		origin, project string
 		readOnly        bool
+		features        []string
 	}{
 		"https://cp.example.internal/api/mcp":                      {origin: "https://cp.example.internal/"},
 		"https://cp.example.internal/api/mcp?readonly":             {origin: "https://cp.example.internal", readOnly: true},
 		"https://cp.example.internal/api/mcp?project=p1":           {origin: "https://cp.example.internal", project: "p1"},
 		"https://cp.example.internal/api/mcp?readonly&project=a+b": {origin: "https://cp.example.internal", project: "a b", readOnly: true},
+		"https://cp.example.internal/api/mcp?readonly&project=p1&features=docs,jobs": {
+			origin: "https://cp.example.internal", project: "p1", readOnly: true, features: []string{"docs", "jobs"},
+		},
 	}
 	for want, c := range cases {
-		if got := agentSetupMCPURL(c.origin, c.project, c.readOnly); got != want {
+		if got := agentSetupMCPURL(c.origin, c.project, c.readOnly, c.features); got != want {
 			t.Errorf("agentSetupMCPURL(%+v) = %q, want %q", c, got, want)
 		}
 	}
@@ -293,7 +298,7 @@ func TestAgentSetup_TheCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
 		t.Fatalf("%v: %s", err, stdout)
 	}
-	if got.Action != "updated" || !strings.HasSuffix(got.Object.MCPURL, "/api/mcp?readonly&project=p1") || len(got.Object.Files) != 2 {
+	if got.Action != "updated" || !strings.HasSuffix(got.Object.MCPURL, "/api/mcp?readonly&project=p1&features="+strings.Join(agentSetupDefaultFeatures(), ",")) || len(got.Object.Files) != 2 {
 		t.Errorf("result: %+v", got)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, ".cursor", "mcp.json"))
