@@ -112,7 +112,8 @@ export function CloudField({
 		return (
 			<div className="space-y-3">
 				<EmptyState
-					className="items-start border border-border bg-card p-5 text-left"
+					// Centred in its box, the buttons under the text, as the approved design draws it.
+					className="border border-border bg-card p-5"
 					title={t("none.title")}
 					description={
 						canManage
@@ -123,7 +124,7 @@ export function CloudField({
 					}
 					action={
 						canManage && connectable.length > 0 ? (
-							<div className="flex flex-wrap gap-2">
+							<div className="flex flex-wrap justify-center gap-2">
 								{connectable.map(({ cloud, open }) => (
 									<Button key={cloud} type="button" variant="outline" size="sm" onClick={open}>
 										<ProviderIcon provider={cloud} size={14} decorative />
