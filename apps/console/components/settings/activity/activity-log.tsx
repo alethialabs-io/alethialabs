@@ -52,6 +52,7 @@ import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useActivityFilters } from "@/lib/stores/use-settings-filters";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 import { Button } from "@repo/ui/button";
+import { DateRangePanel } from "@repo/ui/date-range-filter";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { EmptyState } from "@repo/ui/empty";
 import { GroupedFilterDialog } from "@repo/ui/grouped-filter-dialog";
@@ -444,6 +445,7 @@ export function ActivityLog({
 							label: t("customRange"),
 							active: rangeChoice.kind === "window",
 							onApply: (r) => applyRange(r, null),
+							panel: DateRangePanel,
 							labels: { back: t("rangePresets") },
 						}}
 					/>

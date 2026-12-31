@@ -7,11 +7,11 @@
 // on the left, and on the right two typed-entry groups (relative + fixed) backed by chips
 // and a free-text Input. All resolution goes through lib/filters/range (pure + tested). With
 // `custom`, the preset list ends in "Custom range…", which turns the same popover into the precise
-// picker (`DateRangePanel`), so the page needs no second range control beside it.
+// picker the caller passes (`DateRangePanel`), so the page needs no second range control beside it.
 // Generic and reusable — it takes a `value`/`label`/`onChange`, nothing usage-specific.
 
 import { Check, ChevronDown, ChevronLeft } from "lucide-react";
-import { useState } from "react";
+import { type ComponentType, useState } from "react";
 import {
   type DateRange,
   parseRangeInput,
@@ -20,7 +20,7 @@ import {
   type RangePreset,
 } from "./range";
 import { Badge } from "./badge";
-import { type DateRangeLabels, DateRangePanel } from "./date-range-filter";
+import type { DateRangeLabels, DateRangePanelProps } from "./date-range-filter";
 import { Button } from "./button";
 import { Input } from "./input";
 import { Label } from "./label";
@@ -57,11 +57,17 @@ interface QuickRangeFilterProps {
    * (`DateRangePanel`) inside the same popover — so a page needs ONE range control, not a quick
    * range beside a calendar button that set the same thing (2026-12-31 Activity design, Δ1).
    * `active` marks it as the current choice (an explicit window); `onApply` receives the window.
+   *
+   * `panel` is the picker to open — pass `DateRangePanel` from `@repo/ui/date-range-filter`. It is
+   * the caller's import, not this module's, so a page whose quick range has no custom entry does not
+   * carry the calendar, the time-zone list and date-fns-tz in its first load (the job detail page
+   * went over its R10 bundle ceiling when this module imported it).
    */
   custom?: {
     label: string;
     active: boolean;
     onApply: (range: DateRange) => void;
+    panel: ComponentType<DateRangePanelProps>;
     /** The precise picker's words and the "back to the presets" button's name. */
     labels?: Partial<DateRangeLabels> & { back?: string };
   };
@@ -218,7 +224,7 @@ export function QuickRangeFilter({
                 {custom.labels?.back ?? custom.label}
               </button>
             </div>
-            <DateRangePanel
+            <custom.panel
               value={value}
               labels={custom.labels}
               onApply={(range) => {

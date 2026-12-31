@@ -4,6 +4,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { DateRangePanel } from "../src/date-range-filter";
 import { QuickRangeFilter } from "../src/quick-range-filter";
 import { formatInZone, localTimeZone, presetRange } from "../src/range";
 
@@ -110,7 +111,7 @@ describe("QuickRangeFilter", () => {
 					label={active ? "1 Jun – 10 Jun" : "Last 7 days"}
 					value={presetRange("7d")}
 					onChange={onChange}
-					custom={{ label: "Custom range…", active, onApply, labels: { back: "Presets", start: "From" } }}
+					custom={{ label: "Custom range…", active, onApply, panel: DateRangePanel, labels: { back: "Presets", start: "From" } }}
 				/>,
 			);
 			await user.click(screen.getByRole("button", { name: active ? /1 Jun/ : /last 7 days/i }));
