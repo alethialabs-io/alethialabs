@@ -1,0 +1,100 @@
+{
+	"$comment": "Read by scripts/beta-checks/event-catalogue.mjs. Every row is checked in both directions and counts are exact, so this file can only fall: a row the tree no longer needs fails as stale. `reason` is a decision that the shape is right; `lifts` is debt and names the issue that removes it. `events` names what a site the census cannot read writes, so the catalogue still has to list it.",
+	"unreadable": [
+		{
+			"file": "apps/console/app/api/cli/runners/[id]/rotate-token/route.ts",
+			"count": 1,
+			"events": ["runner.rotate"],
+			"reason": "The action is RUNNER_TOKEN_ROTATE_ACTIVITY, imported from lib/runners/rotate-token.ts so the console and the CLI record the same name; the census reads only same-file constants."
+		},
+		{
+			"file": "apps/console/app/server/actions/runners.ts",
+			"count": 1,
+			"events": ["runner.rotate"],
+			"reason": "The same imported RUNNER_TOKEN_ROTATE_ACTIVITY as the CLI route."
+		},
+		{
+			"file": "apps/console/app/server/actions/sso-enforcement.ts",
+			"count": 1,
+			"events": ["org.sso_enforcement_on", "org.sso_enforcement_off"],
+			"reason": "One write picks the action from SSO_ENFORCEMENT_ACTIONS by the direction of the switch."
+		},
+		{
+			"file": "apps/console/lib/audit-stream/destinations.ts",
+			"count": 1,
+			"events": ["audit_stream.paused", "audit_stream.resumed"],
+			"reason": "One write picks paused or resumed from the new state."
+		},
+		{
+			"file": "apps/console/lib/authz/member-lifecycle.ts",
+			"count": 1,
+			"events": ["member.suspend", "member.reactivate"],
+			"reason": "One write picks suspend or reactivate from the new state."
+		},
+		{
+			"file": "apps/console/lib/sso/provider-writes.ts",
+			"count": 1,
+			"events": ["sso_provider.create", "sso_provider.edit", "sso_provider.destroy"],
+			"reason": "The action comes from the per-operation alert table beside it, so the alert and the row cannot disagree."
+		},
+		{
+			"file": "ee/src/group-mapping/index.ts",
+			"count": 1,
+			"events": [],
+			"reason": "A forwarder: it hands the group-mapping module core's recordActivity. Its callers are scanned as sites."
+		}
+	],
+	"writers": [
+		{
+			"file": "apps/console/lib/deletion/release.ts",
+			"count": 1,
+			"events": ["project.release"],
+			"reason": "Written in the same transaction as the release, with its handover details, so the row and the release commit together."
+		},
+		{
+			"file": "apps/console/lib/deletion/runner-release.ts",
+			"count": 1,
+			"events": ["runner.release"],
+			"reason": "Written in the same transaction as the runner release."
+		},
+		{
+			"file": "apps/console/lib/deletion/organization-purge.ts",
+			"count": 1,
+			"events": ["org.purge"],
+			"reason": "The purge's tombstone row, written in the purge transaction as the system actor."
+		},
+		{
+			"file": "apps/console/lib/seed/activity.ts",
+			"count": 1,
+			"events": ["org.create", "project.create", "project.edit", "environment.deploy", "org.update_exception_policy"],
+			"reason": "The demo seed backdates rows with their own timestamps, which the writer does not take."
+		},
+		{
+			"file": "ee/src/audit-stream/store.ts",
+			"count": 1,
+			"events": ["audit_stream.state_changed", "audit_stream.gap"],
+			"reason": "ee/ cannot import the console's writer; the stream's own events are raw SQL on the stream's connection, as the system actor."
+		}
+	],
+	"not_emitted": [
+		{ "event": "approval.requested", "lifts": "#10688" },
+		{ "event": "approval.approved", "lifts": "#10688" },
+		{ "event": "approval.denied", "lifts": "#10688" },
+		{ "event": "approval.expired", "lifts": "#10688" },
+		{ "event": "plan.queued", "lifts": "#10688" },
+		{ "event": "plan.succeeded", "lifts": "#10688" },
+		{ "event": "plan.failed", "lifts": "#10688" },
+		{ "event": "deploy.requested", "lifts": "#10688" },
+		{ "event": "deploy.succeeded", "lifts": "#10688" },
+		{ "event": "deploy.failed", "lifts": "#10688" },
+		{ "event": "drift.checked", "lifts": "#10688" },
+		{ "event": "drift.found", "lifts": "#10688" },
+		{ "event": "environment.created", "lifts": "#10688" },
+		{ "event": "environment.destroy_requested", "lifts": "#10688" },
+		{ "event": "environment.destroyed", "lifts": "#10688" },
+		{ "event": "promotion.approved", "lifts": "#10688" },
+		{ "event": "promotion.rejected", "lifts": "#10688" },
+		{ "event": "design.changed", "lifts": "#10694" },
+		{ "event": "staff.access_used", "lifts": "#10689" }
+	]
+}

@@ -46,6 +46,7 @@
 				"$TURBO_ROOT$/apps/docs/content/docs/get-started/index.mdx",
 				"$TURBO_ROOT$/apps/docs/content/docs/reference/limits.mdx",
 				"$TURBO_ROOT$/docs/beta/parked-clouds.json",
+				"$TURBO_ROOT$/scripts/beta-checks/event-catalogue.mjs",
 				"$TURBO_ROOT$/apps/docs/content/docs/agents/tools.mdx",
 				"$TURBO_ROOT$/apps/docs/content/docs/agents/read-tools.mdx",
 				"$TURBO_ROOT$/apps/docs/content/docs/agents/change-tools.mdx",
