@@ -57,6 +57,8 @@ func commandRegistry() *cmdmeta.Registry {
 		metaSignInPolicy,
 		// The instance license (#8937).
 		metaLicense,
+		// The deployments family (beta seams, #10663): its subcommand files add their own entries.
+		metaDeploy(),
 	)
 }
 

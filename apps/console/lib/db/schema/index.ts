@@ -80,3 +80,8 @@ export * from "./cli-idempotency";
 export * from "./inspector";
 export * from "./connector-pairings";
 export * from "./verify-exceptions";
+// The beta golden path's schema modules (#10663): empty until their schema lanes add tables.
+export * from "./deployments";
+export * from "./upgrades";
+export * from "./backups";
+export * from "./previews";

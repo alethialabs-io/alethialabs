@@ -417,7 +417,7 @@ is approved against a destroy plan, from `preview --destroy`, and tears down exa
 destroy takes the destroy plan you name with `--latest-plan` or `--plan-job-id`. With neither, it
 makes one when the approval is needed, waits for it, and prints what it would delete. A destroy
 plan that fails or is cancelled stops the command with exit `13`, and nothing is destroyed.
-`deploy --latest-plan` never takes a destroy plan.
+`project deploy --latest-plan` never takes a destroy plan.
 
 When the control plane answers that the job needs an approval, the command asks for one and prints
 the console page where a person approves it, with the first eight characters of the plan's digest:

@@ -1,0 +1,127 @@
+{
+  "name": "get_sign_in_policy",
+  "title": "Read the sign-in policy",
+  "description": "Read the organization's sign-in policy: whether members must prove a second factor, whether only a passkey or security key counts, whether identity-provider MFA is required, the absolute and idle session lifetimes in minutes (null is the default), whether the plan includes the second-factor settings (Pro and up) and the lifetimes (Enterprise), and whether the caller may change it (an owner). To a caller who may manage members, would_step_up counts the active members (owners included) that requiring a second factor would step up — no second factor at all, or only an authenticator app when only passkeys count — and names the first 50 with that reason; it is null for anyone else. Before asking for a change that turns passkeys-only on or off, pass that value as proposed_phishing_resistant_only so would_step_up counts who the change itself would step up.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "proposed_phishing_resistant_only": {
+        "description": "Count would_step_up as if only a passkey or security key counted (true) or as if an authenticator app counted too (false), instead of under the current policy. The policy itself is answered as it stands.",
+        "type": "boolean"
+      }
+    }
+  },
+  "annotations": {
+    "title": "Read the sign-in policy",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "require_second_factor": {
+        "type": "boolean"
+      },
+      "second_factor_phishing_resistant_only": {
+        "type": "boolean"
+      },
+      "require_idp_mfa_claim": {
+        "type": "boolean"
+      },
+      "session_max_age_minutes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "session_idle_minutes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "second_factor_entitled": {
+        "type": "boolean"
+      },
+      "session_policy_entitled": {
+        "type": "boolean"
+      },
+      "can_edit": {
+        "type": "boolean"
+      },
+      "would_step_up": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "no_second_factor",
+                        "not_phishing_resistant"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "reason"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "count",
+              "members"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "require_second_factor",
+      "second_factor_phishing_resistant_only",
+      "require_idp_mfa_claim",
+      "session_max_age_minutes",
+      "session_idle_minutes",
+      "second_factor_entitled",
+      "session_policy_entitled",
+      "can_edit",
+      "would_step_up"
+    ]
+  }
+}

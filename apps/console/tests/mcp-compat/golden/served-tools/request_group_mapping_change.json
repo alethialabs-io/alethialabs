@@ -1,0 +1,298 @@
+{
+  "name": "request_group_mapping_change",
+  "title": "Request a group-mapping change",
+  "description": "Ask a person to approve one change to the organization's IdP group mappings: the group source and claim, a claim group, a role mapping, a team link, a mapping's deletion, or a reconcile. Nothing changes until a person approves it in the console; give them approve_url. A team link removes people from the team, so call preview_team_link first and pass its would_remove ids as confirm_removals. A source change can empty linked teams, so call preview_group_source_switch first; the approver sees the same preview.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "change": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "set_source"
+              },
+              "group_source": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "scim",
+                  "sso_claim"
+                ],
+                "description": "Where group membership comes from."
+              },
+              "group_claim": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The OIDC claim or SAML attribute that carries the groups, such as groups."
+              }
+            },
+            "required": [
+              "action",
+              "group_source",
+              "group_claim"
+            ],
+            "description": "Set the group source and claim. Every active member is then reconciled."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "create_claim_group"
+              },
+              "sso_provider_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The SSO provider's id, from get_group_mapping_settings."
+              },
+              "claim_value": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "The group's value exactly as the identity provider sends it."
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "A name for people; never matched."
+              }
+            },
+            "required": [
+              "action",
+              "sso_provider_id",
+              "claim_value",
+              "label"
+            ],
+            "description": "Add a claim group."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "rename_claim_group"
+              },
+              "claim_group_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The claim group's id."
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "action",
+              "claim_group_id",
+              "label"
+            ],
+            "description": "Rename a claim group. Its value never changes."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "delete_claim_group"
+              },
+              "claim_group_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The claim group's id."
+              }
+            },
+            "required": [
+              "action",
+              "claim_group_id"
+            ],
+            "description": "Delete a claim group, after deleting and undoing every mapping that reads it."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "add_role_mapping"
+              },
+              "claim_group_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "A claim group's id, from list_claim_groups. Give this or scim_group_id."
+              },
+              "scim_group_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "A SCIM group's id, from list_group_mapping_scim_groups. Give this or claim_group_id."
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "admin",
+                  "member"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "role"
+            ],
+            "description": "Give the group's members a member role (admin or member, never owner)."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "link_team"
+              },
+              "team_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The team's id."
+              },
+              "claim_group_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "A claim group's id, from list_claim_groups. Give this or scim_group_id."
+              },
+              "scim_group_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "A SCIM group's id, from list_group_mapping_scim_groups. Give this or claim_group_id."
+              },
+              "confirm_removals": {
+                "maxItems": 10000,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "description": "The user ids preview_team_link listed in would_remove. The link is refused if they changed."
+              }
+            },
+            "required": [
+              "action",
+              "team_id",
+              "confirm_removals"
+            ],
+            "description": "Link a team to a group, so the team follows the group. Call preview_team_link first."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "delete_mapping"
+              },
+              "mapping_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The mapping's id, from list_group_mappings."
+              }
+            },
+            "required": [
+              "action",
+              "mapping_id"
+            ],
+            "description": "Delete a mapping and undo what it gave."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "reconcile"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "description": "Re-apply every mapping to every active member now."
+          }
+        ]
+      },
+      "reason": {
+        "description": "A short note for the approver. It is shown to them as untrusted text.",
+        "type": "string",
+        "maxLength": 500
+      },
+      "idempotency_key": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 128,
+        "description": "A key you choose for this request. Repeating the call with the same key returns the first request instead of making another."
+      }
+    },
+    "required": [
+      "change",
+      "idempotency_key"
+    ]
+  },
+  "annotations": {
+    "title": "Request a group-mapping change",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "approval_id": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "expired",
+          "superseded",
+          "consumed"
+        ]
+      },
+      "approve_url": {
+        "type": "string",
+        "description": "Give this link to the user. Only a person can approve."
+      },
+      "digest_prefix": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 8,
+        "description": "First 8 characters of the change's digest. The approval page shows the same value."
+      },
+      "summary": {
+        "type": "string",
+        "description": "The change the person is asked to approve, in one sentence."
+      },
+      "expires_at": {
+        "type": "string",
+        "description": "ISO 8601. An expired request counts as rejected."
+      }
+    },
+    "required": [
+      "approval_id",
+      "status",
+      "approve_url",
+      "digest_prefix",
+      "summary",
+      "expires_at"
+    ]
+  }
+}

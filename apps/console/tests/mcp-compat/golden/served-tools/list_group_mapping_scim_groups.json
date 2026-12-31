@@ -1,0 +1,44 @@
+{
+  "name": "list_group_mapping_scim_groups",
+  "title": "List SCIM groups for mappings",
+  "description": "List the groups the identity provider pushed over SCIM for the organization. A mapping reads one of these while the group source is scim.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "List SCIM groups for mappings",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "scim_groups": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "display_name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "display_name"
+          ]
+        }
+      }
+    },
+    "required": [
+      "scim_groups"
+    ]
+  }
+}

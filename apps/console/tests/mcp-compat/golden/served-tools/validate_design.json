@@ -1,0 +1,74 @@
+{
+  "name": "validate_design",
+  "title": "Validate a design",
+  "description": "Check a design document without saving it. Problems come back as data, each with a path and, where known, a fix. Call it before create_project or apply_design_patch.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "design": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "description": "Any JSON value."
+        }
+      }
+    },
+    "required": [
+      "design"
+    ]
+  },
+  "annotations": {
+    "title": "Validate a design",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "valid": {
+        "type": "boolean"
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "JSON Pointer to the offending value in the design."
+            },
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "fix": {
+              "description": "A concrete correction, when one is known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "path",
+            "code",
+            "message",
+            "fix"
+          ]
+        }
+      }
+    },
+    "required": [
+      "valid",
+      "errors"
+    ]
+  }
+}
