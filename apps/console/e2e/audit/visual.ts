@@ -219,18 +219,35 @@ export type R11Outcome =
 	| { kind: "verdict"; pass: boolean; evidence: ShotResult[] }
 	| { kind: "not-measured"; reason: string; evidence: ShotResult[] };
 
+/** What a shot of a STATE of a page, rather than the page as it loads, adds to {@link measureRouteVisual}. */
+export interface VisualState {
+	/** The file stem, in place of the route's: the state's own baselines (`bell-open-light-1280.png`). */
+	stem: string;
+	/** Puts the loaded page into the state (opens a popover, …) and waits until it has settled. */
+	prepare(page: Page): Promise<void>;
+	/** Regions of the state that change between runs and that the common masks do not reach. */
+	masks?(page: Page): Locator[];
+}
+
 /**
  * Shoot `url` four ways and compare each shot with its committed baseline. Leaves the page on the
  * route, in light, at 1280 wide.
  *
  * @param runStrings  every value this run generated that a page may print (slugs, ids)
+ * @param state       a state of the page to shoot instead of the page as it loads (bell.spec.ts)
  */
-export async function measureRouteVisual(page: Page, route: string, url: string, runStrings: readonly string[]): Promise<R11Outcome> {
+export async function measureRouteVisual(
+	page: Page,
+	route: string,
+	url: string,
+	runStrings: readonly string[],
+	state?: VisualState,
+): Promise<R11Outcome> {
 	const shots: ShotResult[] = [];
 	if (process.platform !== "linux") {
 		return { kind: "not-measured", reason: `baselines are Linux CI renders and this run is on ${process.platform}`, evidence: shots };
 	}
-	const stem = visualStem(route);
+	const stem = state?.stem ?? visualStem(route);
 	mkdirSync(CANDIDATE_DIR, { recursive: true });
 	for (const theme of LAB_THEMES) {
 		await applyTheme(page, theme);
@@ -238,11 +255,12 @@ export async function measureRouteVisual(page: Page, route: string, url: string,
 			await page.setViewportSize({ width, height: AUDIT_VIEWPORT_HEIGHT });
 			await page.goto(url, { waitUntil: "domcontentloaded" });
 			await settleLab(page);
+			if (state) await state.prepare(page);
 			await normalizeRunText(page);
 			const actual = await page.screenshot({
 				animations: "disabled",
 				caret: "hide",
-				mask: masksFor(page, runStrings),
+				mask: [...masksFor(page, runStrings), ...(state?.masks?.(page) ?? [])],
 			});
 			const file = `${stem}-${theme}-${width}.png`;
 			const baseline = path.join(BASELINE_DIR, file);

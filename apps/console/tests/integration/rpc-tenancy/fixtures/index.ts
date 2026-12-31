@@ -23,6 +23,7 @@ export * as evidence from "./evidence";
 export * as gifts from "./gifts";
 export * as jobs from "./jobs";
 export * as members from "./members";
+export * as notifications from "./notifications";
 export * as overview from "./overview";
 export * as projects from "./projects";
 export * as proposals from "./proposals";

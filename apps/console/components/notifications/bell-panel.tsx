@@ -23,9 +23,8 @@ import { AlertRow, CaseRow, DecidedRow, JobRow, WaitingRow } from "./bell-rows";
 /** What the panel does when a row is opened or Mark all read is pressed. */
 interface BellHandlers {
 	onMarkAllRead: () => void;
-	onReadJob: (jobId: string) => void;
-	onReadCase: (caseId: string) => void;
-	onReadApproval: (key: string) => void;
+	/** A row was opened: it reads as read for the rest of this visit. */
+	onOpen: (readKey: string) => void;
 }
 
 /** The panel's props: the decided model, where links go, and the handlers. */
@@ -187,7 +186,7 @@ export function BellPanel({ model, org, viewerId, handlers }: BellPanelProps) {
 							tw("waitingHeading"),
 							<>
 								{model.waiting.map((n) => (
-									<WaitingRow key={n.key} n={n} org={org} onRead={handlers.onReadApproval} />
+									<WaitingRow key={n.key} n={n} org={org} onRead={handlers.onOpen} />
 								))}
 								{model.waitingMore && (
 									<Link href={approvalsPath(org)} className={moreLink}>
@@ -201,11 +200,11 @@ export function BellPanel({ model, org, viewerId, handlers }: BellPanelProps) {
 							t("groupRecent"),
 							model.recent.map((item) =>
 								item.kind === "job" ? (
-									<JobRow key={item.key} n={item.job} org={org} onRead={handlers.onReadJob} />
+									<JobRow key={item.key} n={item.job} org={org} onRead={handlers.onOpen} />
 								) : item.kind === "support" ? (
-									<CaseRow key={item.key} n={item.support} org={org} onRead={handlers.onReadCase} />
+									<CaseRow key={item.key} n={item.support} org={org} onRead={handlers.onOpen} />
 								) : (
-									<DecidedRow key={item.key} n={item.approval} org={org} onRead={handlers.onReadApproval} />
+									<DecidedRow key={item.key} n={item.approval} org={org} onRead={handlers.onOpen} />
 								),
 							),
 						)}

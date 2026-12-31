@@ -14,6 +14,7 @@ import { useAlertNotifications } from "@/hooks/use-alert-notifications";
 import { useSupportNotifications } from "@/hooks/use-support-notifications";
 import { useApprovalNotifications } from "@/hooks/use-approval-notifications";
 import { useViewer } from "@/components/providers/viewer-provider";
+import { useNotificationsMark } from "@/hooks/use-notifications-mark";
 import { buildBell } from "@/components/notifications/bell-model";
 import { BellPanel } from "@/components/notifications/bell-panel";
 
@@ -23,27 +24,22 @@ import { BellPanel } from "@/components/notifications/bell-panel";
  * (`useAlertNotifications`) and approvals (`useApprovalNotifications`) — into the bell's model
  * (`components/notifications/bell-model.ts`) and renders it with `BellPanel`, the 2026-12-31 redraw.
  * The dot on the bell is lit by anything unread or any open alert (an open alert keeps it lit until
- * it is resolved on Alerts; Mark all read leaves it). Read state is this browser's
- * (`use-notifications-store`), as the sign-off kept it for beta.
+ * it is resolved on Alerts; Mark all read leaves it). Read state is the person's server read mark
+ * (`useNotificationsMark`): Mark all read moves it for every device; opening a row clears that row for
+ * the rest of this visit only.
  */
 export function NotificationsPopover() {
 	const { org } = useParams<{ org: string }>();
 	const t = useTranslations("shell.notifications");
-	const jobs = useJobNotifications();
-	const support = useSupportNotifications();
+	const mark = useNotificationsMark();
+	const jobs = useJobNotifications(mark.isUnread);
+	const support = useSupportNotifications(mark.isUnread);
 	const alerts = useAlertNotifications();
-	const approvals = useApprovalNotifications();
+	const approvals = useApprovalNotifications(mark.isUnread);
 	const viewerId = useViewer().viewer?.id ?? null;
 
 	const model = buildBell({ jobs, support, alerts, approvals });
 	const { unreadCount, openAlerts } = model;
-
-	/** Marks every job, support and approval notification read (the header action). */
-	function markAllRead(): void {
-		jobs.markAllRead();
-		support.markAllRead();
-		approvals.markAllRead();
-	}
 
 	// While the bell is open the toast stack beside it is hidden and its timers wait (SPEC §5.4): the
 	// bell holds the durable copy of what the toasts said. Unmounting open must not leave it hidden.
@@ -81,10 +77,8 @@ export function NotificationsPopover() {
 					org={org}
 					viewerId={viewerId}
 					handlers={{
-						onMarkAllRead: markAllRead,
-						onReadJob: jobs.markAsRead,
-						onReadCase: support.markAsRead,
-						onReadApproval: approvals.markAsRead,
+						onMarkAllRead: mark.markAllRead,
+						onOpen: mark.markOpened,
 					}}
 				/>
 			</PopoverContent>

@@ -68,7 +68,11 @@ function RowFrame({ href, tier, title, sub, when, unread, read, onOpen, kind }: 
 				</span>
 				<span className="mt-0.5 flex gap-2 text-ui-xs text-text-tertiary">
 					<span className="min-w-0 flex-1 truncate">{sub}</span>
-					{when ? <span className="shrink-0 whitespace-nowrap">{when}</span> : null}
+					{when ? (
+						<span data-bell-time className="shrink-0 whitespace-nowrap">
+							{when}
+						</span>
+					) : null}
 				</span>
 			</span>
 			{/* Always laid out, so every row's text ends at the same edge; shown only when unread. */}
@@ -110,7 +114,7 @@ export function WaitingRow({
 }: {
 	n: ApprovalNotification;
 	org: string;
-	onRead: (key: string) => void;
+	onRead: (readKey: string) => void;
 }) {
 	const rel = useRelativeTime();
 	const t = useTranslations("shell.notifications.approval");
@@ -145,7 +149,7 @@ export function DecidedRow({
 }: {
 	n: ApprovalNotification;
 	org: string;
-	onRead: (key: string) => void;
+	onRead: (readKey: string) => void;
 }) {
 	const rel = useRelativeTime();
 	const t = useTranslations("shell.notifications.approval");
@@ -188,7 +192,7 @@ export function JobRow({
 }: {
 	n: JobNotification;
 	org: string;
-	onRead: (jobId: string) => void;
+	onRead: (readKey: string) => void;
 }) {
 	const rel = useRelativeTime();
 	const t = useTranslations("shell.notifications");
@@ -205,7 +209,7 @@ export function JobRow({
 			when={rel(n.createdAt)}
 			unread={attention}
 			read={!attention}
-			onOpen={() => onRead(n.jobId)}
+			onOpen={() => onRead(n.readKey)}
 		/>
 	);
 }
@@ -218,7 +222,7 @@ export function CaseRow({
 }: {
 	n: SupportNotification;
 	org: string;
-	onRead: (caseId: string) => void;
+	onRead: (readKey: string) => void;
 }) {
 	const rel = useRelativeTime();
 	const ts = useTranslations("support.labels");
@@ -237,7 +241,7 @@ export function CaseRow({
 			when={rel(n.lastMessageAt)}
 			unread={!n.read}
 			read={n.read}
-			onOpen={() => onRead(n.caseId)}
+			onOpen={() => onRead(n.readKey)}
 		/>
 	);
 }

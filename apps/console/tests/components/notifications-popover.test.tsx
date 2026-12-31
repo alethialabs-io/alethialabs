@@ -2,34 +2,58 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ORPCError } from "@orpc/client";
-import { render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NotificationsPopover } from "@/components/shell/notifications-popover";
 import { jobWantsAttention } from "@/hooks/use-job-notifications";
 import type { ApprovalNotification } from "@/hooks/use-approval-notifications";
-import { useNotificationsStore } from "@/lib/stores/use-notifications-store";
+import { resetOpenedThisVisit } from "@/hooks/use-notifications-mark";
 import { makeJob } from "../fixtures/jobs";
 
-const { useRecentJobsQuery, useSupportNotifications, useAlertNotifications, useApprovalNotifications } = vi.hoisted(
-	() => ({
+const { useRecentJobsQuery, useSupportNotifications, useAlertNotifications, useApprovalNotifications, MARK, markAllNotificationsRead } =
+	vi.hoisted(() => ({
 		useRecentJobsQuery: vi.fn(),
 		useSupportNotifications: vi.fn(),
 		useAlertNotifications: vi.fn(),
 		useApprovalNotifications: vi.fn(),
-	}),
-);
+		/** What `notifications.mark` answers: the person's server read mark (null: first visit). */
+		MARK: { answer: { seenAt: null as string | null } as { seenAt: string | null } | "pending" },
+		markAllNotificationsRead: vi.fn(),
+	}));
+// The server read mark (lib/notifications/read-mark.ts), through the read router.
+vi.mock("@/lib/rpc/client", async () => {
+	const { fakeOrpc } = await import("@/tests/helpers/fake-orpc");
+	return {
+		orpc: fakeOrpc({
+			"notifications.mark": () => (MARK.answer === "pending" ? new Promise(() => {}) : Promise.resolve(MARK.answer)),
+		}).orpc,
+	};
+});
+// Mark all read's server action: moves the mark to now.
+vi.mock("@/app/server/actions/notifications", () => ({
+	markAllNotificationsRead: (input: unknown) => markAllNotificationsRead(input),
+}));
 vi.mock("@/lib/query/use-jobs-query", () => ({
 	useRecentJobsQuery: () => useRecentJobsQuery(),
 }));
 // The popover composes support notifications too; default it to an empty feed so these
 // job-focused tests stay isolated (support wiring is covered in its own hook test).
 vi.mock("@/hooks/use-support-notifications", () => ({
-	useSupportNotifications: () => useSupportNotifications(),
+	useSupportNotifications: (isUnread: unknown) => useSupportNotifications(isUnread),
 }));
 // The approvals half is its own hook over `approvals.bell`; it defaults to an empty, answered feed.
+// The mock still applies the bell's read state on top of the fixture's `read`, the way the real hook
+// does, so opening a row and the server mark are exercised for approvals too.
 vi.mock("@/hooks/use-approval-notifications", () => ({
-	useApprovalNotifications: () => useApprovalNotifications(),
+	useApprovalNotifications: (isUnread: (key: string, at: string) => boolean) => {
+		const out: { notifications: ApprovalNotification[] } = useApprovalNotifications();
+		return {
+			...out,
+			notifications: out.notifications.map((n) => ({ ...n, read: n.read || !isUnread(n.key, n.news_at) })),
+		};
+	},
 }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ org: "acme" }) }));
 // The open alerts (the in-app destination); empty by default, exercised in "open alerts" below.
@@ -46,8 +70,6 @@ vi.mock("@/components/providers/viewer-provider", () => ({
 const EMPTY_SUPPORT = {
 	notifications: [],
 	unreadCount: 0,
-	markAsRead: vi.fn(),
-	markAllRead: vi.fn(),
 	feed: { status: "ready", retry: vi.fn() },
 };
 
@@ -55,10 +77,18 @@ const EMPTY_APPROVALS = {
 	notifications: [],
 	waitingMore: false,
 	unreadCount: 0,
-	markAsRead: vi.fn(),
-	markAllRead: vi.fn(),
 	feed: { status: "ready", retry: vi.fn() },
 };
+
+/** The bell under a fresh query cache, as the shell mounts it. */
+function renderBell() {
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	return render(
+		<QueryClientProvider client={client}>
+			<NotificationsPopover />
+		</QueryClientProvider>,
+	);
+}
 
 /** An approval bell entry: a plan approval waiting on the viewer unless `over` says otherwise. */
 function approvalEntry(over: Partial<ApprovalNotification> = {}): ApprovalNotification {
@@ -75,14 +105,21 @@ function approvalEntry(over: Partial<ApprovalNotification> = {}): ApprovalNotifi
 		person_name: "Jonas Weber",
 		credential_name: null,
 		at: new Date(Date.now() + 20 * 60_000).toISOString(),
+		news_at: new Date(Date.now() - 5 * 60_000).toISOString(),
 		read: false,
 		...over,
 	};
 }
 
 beforeEach(() => {
-	localStorage.clear();
-	useNotificationsStore.setState({ readJobIds: [], supportAcks: [], approvalAcks: [] });
+	resetOpenedThisVisit();
+	MARK.answer = { seenAt: null };
+	markAllNotificationsRead.mockReset();
+	// The server moves the mark, so the read router answers the new one from then on.
+	markAllNotificationsRead.mockImplementation(async () => {
+		MARK.answer = { seenAt: new Date().toISOString() };
+		return { ok: true, data: MARK.answer };
+	});
 	useRecentJobsQuery.mockReset();
 	useSupportNotifications.mockReset();
 	useSupportNotifications.mockReturnValue(EMPTY_SUPPORT);
@@ -105,7 +142,7 @@ const ALERT = {
 
 /** Opens the bell. */
 async function open(): Promise<void> {
-	render(<NotificationsPopover />);
+	renderBell();
 	await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
 }
 
@@ -137,7 +174,7 @@ describe("NotificationsPopover — Proposed: three headed groups, one mark per r
 	it("an alert row says its severity in words and where, writes project / environment, and drops the count", async () => {
 		useRecentJobsQuery.mockReturnValue({ data: [] });
 		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 1 });
-		render(<NotificationsPopover />);
+		renderBell();
 		await userEvent.click(screen.getByRole("button", { name: "Notifications, 1 open alert" }));
 		const link = screen.getByRole("link", { name: /Deploy failed/ });
 		expect(link).toHaveAttribute("href", expect.stringContaining("alerts?alert=a1"));
@@ -238,23 +275,54 @@ describe("NotificationsPopover — after Mark all read", () => {
 		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 1 });
 		await open();
 		const job = () => document.querySelector('[data-row="job"]');
-		expect(job()).toHaveAttribute("data-unread", "true");
+		await waitFor(() => expect(job()).toHaveAttribute("data-unread", "true"));
 		await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
-		expect(job()).not.toHaveAttribute("data-unread");
+		await waitFor(() => expect(job()).not.toHaveAttribute("data-unread"));
 		expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
 		expect(screen.getByRole("region", { name: "Open alerts" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Notifications, 1 open alert" })).toBeInTheDocument();
 	});
 
-	it("Mark all read is a plain button, not a submit, and clears the approvals too", async () => {
-		const markAllRead = vi.fn();
+	it("Mark all read is a plain button, not a submit, and moves the server mark once, with no input", async () => {
 		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "CANCELLED" })] });
-		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, notifications: [approvalEntry()], unreadCount: 1, markAllRead });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, notifications: [approvalEntry()], unreadCount: 1 });
 		await open();
 		const button = screen.getByRole("button", { name: "Mark all read" });
 		expect(button).toHaveAttribute("type", "button");
 		await userEvent.click(button);
-		expect(markAllRead).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(markAllNotificationsRead).toHaveBeenCalledTimes(1));
+		expect(markAllNotificationsRead).toHaveBeenCalledWith({});
+	});
+});
+
+describe("NotificationsPopover — the server read mark", () => {
+	it("a job that finished before the mark is read; one after it is unread", async () => {
+		const at = (min: number) => new Date(Date.now() + min * 60_000);
+		MARK.answer = { seenAt: at(-30).toISOString() };
+		useRecentJobsQuery.mockReturnValue({
+			data: [
+				makeJob({ id: "j1", job_type: "PLAN", status: "FAILED", completed_at: at(-10) }),
+				makeJob({ id: "j2", status: "FAILED", completed_at: at(-60) }),
+			],
+		});
+		await open();
+		await waitFor(() => expect(screen.getByRole("link", { name: /Plan failed/ })).toHaveAttribute("data-unread", "true"));
+		expect(screen.getByRole("link", { name: /Deploy failed/ })).not.toHaveAttribute("data-unread");
+		expect(screen.getByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
+	});
+
+	it("first visit (no mark yet): everything that asks for attention is unread", async () => {
+		MARK.answer = { seenAt: null };
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED", completed_at: new Date(Date.now() - 400 * 86_400_000) })] });
+		renderBell();
+		expect(await screen.findByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
+	});
+
+	it("while the mark has not answered, nothing flashes unread", () => {
+		MARK.answer = "pending";
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED" })] });
+		renderBell();
+		expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
 	});
 });
 
@@ -329,29 +397,32 @@ describe("NotificationsPopover — your jobs only, finished only", () => {
 		useRecentJobsQuery.mockReturnValue({
 			data: [makeJob({ id: "j1", status: "SUCCESS" }), makeJob({ id: "j2", job_type: "PLAN", status: "SUCCESS" })],
 		});
-		render(<NotificationsPopover />);
+		renderBell();
 		await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
 		expect(screen.getAllByRole("link", { name: /complete/ })).toHaveLength(2);
 		expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
 	});
 
-	it("links org-scoped and marks the job read on click", async () => {
-		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "SUCCESS" })] });
+	it("links org-scoped, and opening the row clears its dot for the rest of the visit", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED" })] });
 		await open();
-		const link = screen.getByRole("link", { name: /Deploy/i });
+		const link = screen.getByRole("link", { name: /Deploy failed/i });
 		expect(link).toHaveAttribute("href", "/acme/~/jobs/j1");
+		await waitFor(() => expect(link).toHaveAttribute("data-unread", "true"));
 		await userEvent.click(link);
-		expect(useNotificationsStore.getState().readJobIds).toContain("j1");
+		expect(link).not.toHaveAttribute("data-unread");
+		// Opening one row is not Mark all read: the server mark does not move.
+		expect(markAllNotificationsRead).not.toHaveBeenCalled();
 	});
 
 	// S-13: the unread dot is drawn, so the count rides in the bell's accessible name.
-	it("names the bell with its unread count, and plainly when there is none", () => {
+	it("names the bell with its unread count, and plainly when there is none", async () => {
 		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED" }), makeJob({ id: "j2", status: "SUCCESS" })] });
-		const { unmount } = render(<NotificationsPopover />);
-		expect(screen.getByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
+		const { unmount } = renderBell();
+		expect(await screen.findByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
 		unmount();
 		useRecentJobsQuery.mockReturnValue({ data: [] });
-		render(<NotificationsPopover />);
+		renderBell();
 		expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
 	});
 });
@@ -385,7 +456,7 @@ describe("NotificationsPopover — loading, failed, refused", () => {
 	it("a failed approvals feed is named under Waiting on you; two failed Recent feeds say several did", async () => {
 		useRecentJobsQuery.mockReturnValue({ data: [] });
 		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, feed: { status: "error", retry: vi.fn() } });
-		const { unmount } = render(<NotificationsPopover />);
+		const { unmount } = renderBell();
 		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
 		expect(within(screen.getByRole("region", { name: "Waiting on you" })).getByRole("alert")).toHaveTextContent("Your approvals didn't load.");
 		unmount();
@@ -443,17 +514,16 @@ describe("NotificationsPopover — approvals", () => {
 	}
 
 	it("names a waiting request by what it asks, with no 'Approval waiting:' prefix (Δ2)", async () => {
-		const markAsRead = vi.fn();
-		await openWith([approvalEntry()], { markAsRead });
+		await openWith([approvalEntry()]);
 		const group = screen.getByRole("region", { name: "Waiting on you" });
 		const link = within(group).getByRole("link", { name: /^Destroy shop \/ staging/ });
 		expect(link).not.toHaveTextContent("Approval waiting");
 		expect(link).toHaveAttribute("href", "/acme/~/approvals?selected=a1");
 		expect(link).toHaveTextContent(/Requested by Jonas Weber · expires in/);
 		expect(markOf(link)).toBe("pending");
-		expect(link).toHaveAttribute("data-unread", "true");
+		await waitFor(() => expect(link).toHaveAttribute("data-unread", "true"));
 		await userEvent.click(link);
-		expect(markAsRead).toHaveBeenCalledWith("waiting:a1");
+		expect(link).not.toHaveAttribute("data-unread");
 	});
 
 	it("a read waiting request keeps its row without the dot", async () => {
