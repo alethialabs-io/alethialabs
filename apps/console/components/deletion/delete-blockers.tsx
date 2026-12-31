@@ -170,11 +170,99 @@ function BlockerList({
 	);
 }
 
+/**
+ * The short list (settings General Δ10, 2026-12-31): one heading per project, and one line per blocker
+ * with its name, its status and a single way to where it is resolved. Destroy and Release live on the
+ * environment's own page, behind their own confirmations, so this list offers neither and does not
+ * repeat the rule the dialog's description already states.
+ */
+function CompactBlockerList({ view }: { view: DeleteBlockersView }) {
+	const t = useTranslations("overview.deletion");
+	const orgSlug = useActiveOrgSlug();
+	const groups = new Map<string, DeleteBlocker[]>();
+	for (const b of view.blockers) {
+		const key = b.kind === "environment" ? b.projectName : t("groupRunners");
+		groups.set(key, [...(groups.get(key) ?? []), b]);
+	}
+	return (
+		<div className="grid gap-3">
+			{[...groups.entries()].map(([title, items]) => (
+				<section key={title} className="grid gap-1.5">
+					<SectionHeading level={4} title={title} />
+					<ul className="rounded-md border border-border">
+						{items.map((b) => {
+							const badge = b.kind === "environment" ? envLifecycleBadge(b.status) : null;
+							return (
+								<li
+									key={b.kind === "environment" ? b.environmentId : b.runnerId}
+									data-list-item
+									className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 last:border-b-0"
+								>
+									<div className="flex min-w-0 items-center gap-2">
+										<span className="min-w-0 wrap-anywhere font-mono text-ui-md text-foreground">
+											{b.kind === "environment" ? b.environmentName : b.runnerName}
+										</span>
+										{badge && b.kind === "environment" ? (
+											<StatusBadge status={b.status} tier={badge.tier} label={badge.label} />
+										) : null}
+									</div>
+									{b.kind === "environment" && b.projectSlug ? (
+										<Button
+											size="xs"
+											variant="outline"
+											nativeButton={false}
+											render={<Link href={envHref(orgSlug, b.projectSlug, b.environmentId)} />}
+										>
+											{t("openEnvironment")}
+										</Button>
+									) : b.kind === "runner" ? (
+										<Button
+											size="xs"
+											variant="outline"
+											nativeButton={false}
+											render={<Link href={globalHref(orgSlug, "runners")} />}
+										>
+											{t("openRunners")}
+										</Button>
+									) : null}
+								</li>
+							);
+						})}
+					</ul>
+				</section>
+			))}
+		</div>
+	);
+}
+
 /** What the release dialog releases for blocker `b`. */
 function releaseTarget(b: DeleteBlocker): ReleaseTarget {
 	return b.kind === "environment"
 		? { kind: "environment", projectId: b.projectId, environmentId: b.environmentId, ref: b.ref }
 		: { kind: "runner", runnerId: b.runnerId, ref: b.runnerName };
+}
+
+/** What {@link useDeleteBlockers} answers. */
+export interface DeleteBlockersState {
+	/** What the dialog renders between its description and its confirmation; null when nothing is to be said. */
+	gate: ReactNode;
+	/** True while the confirmation must stay off: loading, a failed read, or anything listed. */
+	blocked: boolean;
+	/** True once the list has loaded and holds at least one blocker. */
+	listed: boolean;
+	/** Environments in the loaded list (0 while loading). */
+	environments: number;
+	/** Deployed runners in the loaded list (0 while loading). */
+	runners: number;
+}
+
+/** How a dialog shows its blockers. */
+export interface DeleteBlockersOptions {
+	/**
+	 * The short list (settings General Δ10): name, status and one link per blocker, and nothing said
+	 * when nothing blocks. The caller's description then carries the count and the rule.
+	 */
+	compact?: boolean;
 }
 
 /**
@@ -186,7 +274,8 @@ export function useDeleteBlockers(
 	target: DeleteBlockersTarget,
 	open: boolean,
 	noun: string,
-): { gate: ReactNode; blocked: boolean } {
+	options: DeleteBlockersOptions = {},
+): DeleteBlockersState {
 	const t = useTranslations("overview.deletion");
 	const blockers = useQuery({
 		...orpc.deletion.blockers.queryOptions({ input: target }),
@@ -198,6 +287,9 @@ export function useDeleteBlockers(
 	if (blockers.isPending) {
 		return {
 			blocked: true,
+			listed: false,
+			environments: 0,
+			runners: 0,
 			gate: (
 				<div className="grid gap-2" aria-busy="true">
 					<Skeleton className="h-4 w-40" />
@@ -209,6 +301,9 @@ export function useDeleteBlockers(
 	if (blockers.isError) {
 		return {
 			blocked: true,
+			listed: false,
+			environments: 0,
+			runners: 0,
 			gate: <p className="text-ui-sm text-destructive">{t("checkFailed", { noun })}</p>,
 		};
 	}
@@ -216,15 +311,31 @@ export function useDeleteBlockers(
 	if (view.blockers.length === 0) {
 		return {
 			blocked: false,
-			gate: (
+			listed: false,
+			environments: 0,
+			runners: 0,
+			gate: options.compact ? null : (
 				<p className="text-ui-sm text-muted-foreground">
 					{t("nothingBlocks", { noun })}
 				</p>
 			),
 		};
 	}
+	const environments = view.blockers.filter((b) => b.kind === "environment").length;
+	if (options.compact) {
+		return {
+			blocked: true,
+			listed: true,
+			environments,
+			runners: view.blockers.length - environments,
+			gate: <CompactBlockerList view={view} />,
+		};
+	}
 	return {
 		blocked: true,
+		listed: true,
+		environments,
+		runners: view.blockers.length - environments,
 		gate: (
 			<>
 				<BlockerList

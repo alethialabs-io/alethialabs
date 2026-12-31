@@ -581,7 +581,8 @@ test.describe("RBAC — General settings", () => {
 		});
 		await owner.page.getByRole("button", { name: /^Delete organization$/ }).click();
 		const dialog = owner.page.getByRole("alertdialog");
-		await expect(dialog.getByText("Delete this organization?")).toBeVisible();
+		// Titled with the organization's name (settings General freeze, Δ10).
+		await expect(dialog.getByText(/^Delete .+\?$/).first()).toBeVisible();
 		// Abort — never confirm; deleting the persona org would break every sibling spec.
 		await dialog.getByRole("button", { name: /cancel/i }).click();
 		await expect(dialog).toBeHidden();

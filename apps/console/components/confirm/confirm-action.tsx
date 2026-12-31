@@ -33,8 +33,10 @@ import {
 	AlertDialogTitle,
 } from "@repo/ui/alert-dialog";
 import { Button } from "@repo/ui/button";
+import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Form, FormControl, FormField, FormItem, FormLabel } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
+import { cn } from "@repo/ui/utils";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useTranslations } from "next-intl";
@@ -152,6 +154,26 @@ interface ConfirmActionBase {
 	/** True while something in `gate` still blocks the confirmation. */
 	blocked?: boolean;
 	/**
+	 * Why the confirmation cannot be given yet, in one line, when `gate` lists what blocks it. While
+	 * `blocked` and set, a typed confirmation drops its field and its consequences, which could never
+	 * be used in this state, and the primary button carries this as its disabled reason. The field
+	 * comes back once nothing blocks. Leave it unset while the gate is still loading.
+	 */
+	blockedReason?: string;
+	/**
+	 * What the question is about, between the title and the description: a before-and-after pair, the
+	 * value being changed. Plain content, not a live region.
+	 */
+	detail?: ReactNode;
+	/**
+	 * The primary button's look on a yes/no question. `destructive` (the default) for what removes or
+	 * revokes; `default` for a change the person asked for that has one consequence worth a pause, such
+	 * as a new address that old links will not follow.
+	 */
+	confirmVariant?: "destructive" | "default";
+	/** A wider dialog, for a gate whose rows carry a name, a status and an action on one line. */
+	wide?: boolean;
+	/**
 	 * Where focus goes on close, when it is not what opened the dialog (a dialog opened from a row
 	 * that the action removes). Default: the opener, or its menu's button.
 	 */
@@ -193,6 +215,10 @@ export function ConfirmAction<V = never>({
 	gateLabel,
 	notice,
 	blocked = false,
+	blockedReason,
+	detail,
+	confirmVariant = "destructive",
+	wide = false,
 	returnFocusTo,
 	mutation,
 	variables,
@@ -271,13 +297,17 @@ export function ConfirmAction<V = never>({
 			    lets such a token break, which also lowers its min-content width, so the column holds;
 			    `overflow-x-hidden` makes sideways scrolling impossible rather than merely unlikely. */}
 			<AlertDialogContent
-				className="max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto wrap-anywhere"
+				className={cn(
+					"max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto wrap-anywhere",
+					wide && "data-[size=default]:sm:max-w-2xl",
+				)}
 				// A yes/no question opens on Cancel; a typed one on its field (the first input).
 				initialFocus={severity.level === "confirm" ? cancelRef : true}
 				finalFocus={() => returnFocusTo?.current ?? focusReturnTarget(origin.current)}
 			>
 				<AlertDialogHeader>
 					<AlertDialogTitle>{title}</AlertDialogTitle>
+					{detail}
 					<AlertDialogDescription>{description}</AlertDialogDescription>
 				</AlertDialogHeader>
 				{/* The gate scrolls on its own, so a long blocker list (an org with dozens of live
@@ -295,7 +325,16 @@ export function ConfirmAction<V = never>({
 					</div>
 				) : null}
 				{notice}
-				{severity.level !== "confirm" ? (
+				{severity.level !== "confirm" && blocked && blockedReason ? (
+					// Blocked, with the list above saying why: no field that could never be used, and no
+					// consequences of a delete that cannot happen yet. The button says why it is off.
+					<AlertDialogFooter>
+						<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
+						<DisabledReason reason={blockedReason}>
+							<Button variant="destructive">{confirmLabel}</Button>
+						</DisabledReason>
+					</AlertDialogFooter>
+				) : severity.level !== "confirm" ? (
 					<TypedConfirmation
 						subject={severity.subject}
 						consequences={severity.level === "destroy" ? severity.consequences : []}
@@ -310,7 +349,7 @@ export function ConfirmAction<V = never>({
 						<AlertDialogCancel ref={cancelRef} disabled={pending}>
 							{cancelLabel ?? t("cancel")}
 						</AlertDialogCancel>
-						<Button variant="destructive" disabled={blocked} pending={pending} onClick={confirm}>
+						<Button variant={confirmVariant} disabled={blocked} pending={pending} onClick={confirm}>
 							{pending ? working : confirmLabel}
 						</Button>
 					</AlertDialogFooter>

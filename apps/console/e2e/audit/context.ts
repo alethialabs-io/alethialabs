@@ -141,6 +141,15 @@ export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 			author_id: ctx.owner.userId,
 			body: "Opened by the console UI audit so the case detail route has a page to render.",
 		})}`;
+	// Settings · General shows the org's description; a sign-up org has none, so its visual baseline
+	// would be the empty placeholder rather than the page as people use it (settings General freeze,
+	// 2026-12-31). The description lives in the org's metadata JSON (lib/org/settings.ts); merged so
+	// whatever else sign-up wrote there stays.
+	await sql`
+		update organization
+		set metadata = (coalesce(nullif(metadata, ''), '{}')::jsonb
+			|| jsonb_build_object('description', ${"Payments, storefront and data platform."}::text))::text
+		where id = ${ctx.owner.orgId}`;
 	const approval = await seedApprovalRequest(ctx.owner, { projectId: project.projectId, envId: project.envId });
 	const accessChange = await seedAccessChangeRequest(ctx.owner);
 	ctx.projectSlug = project.slug;

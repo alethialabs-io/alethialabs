@@ -7,6 +7,10 @@
 // layout, so this pins the two things that decide the geometry: the same sections, rows, hints,
 // notes and danger rows in the same order and the same column grid as the form, and a placeholder
 // at each real control's own height.
+//
+// Settings General freeze (2026-12-31, Δ1): one column, four profile rows, and the feet empty until
+// something changes. The skeleton is compared against the OWNER's page with the exception limit
+// theirs to change, which is the layout most first loads resolve to.
 
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -19,10 +23,19 @@ vi.mock("@/app/server/actions/org-settings", () => ({
 	saveOrgGeneral: vi.fn(),
 	deleteOrganization: vi.fn(),
 }));
-vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io" }));
+vi.mock("@/lib/org-url", () => ({ orgHost: () => "alethialabs.io", orgUrl: (slug: string) => `alethialabs.io/${slug}` }));
 
 import { OrgGeneralSkeleton } from "@/components/settings/general/org-general-skeleton";
-import { ACME, renderOrgGeneral } from "../../support/general-settings";
+import { orpc } from "@/lib/rpc/client";
+import { ACME, EXCEPTION_POLICY, mountOrgGeneral, seededClient } from "../../support/general-settings";
+
+/** The owner's page, with the exception limit theirs to change. */
+function renderOwnerPage() {
+	const client = seededClient();
+	client.setQueryData(orpc.settings.org.queryKey(), { scope: "organization", settings: ACME });
+	client.setQueryData(orpc.evidence.exceptionPolicy.queryKey(), { ...EXCEPTION_POLICY, canManage: true });
+	return mountOrgGeneral(client);
+}
 
 /** Text with its whitespace runs collapsed, the way it reads on screen. */
 function words(el: Element | null | undefined): string {
@@ -76,18 +89,18 @@ describe("OrgGeneralSkeleton — the form's layout while the read is pending", (
 		const skeleton = render(<OrgGeneralSkeleton />);
 		const skeletonOutline = outline(skeleton.container, ACME.name);
 		skeleton.unmount();
-		const form = renderOrgGeneral();
+		const form = renderOwnerPage();
 		const formOutline = outline(form.container, ACME.name);
 
 		expect(skeletonOutline).toEqual(formOutline);
-		// The comparison is about something: two sections, five field rows, three danger rows
-		// (Transfer, Leave and Delete — Leave added in #7204), and the profile panel in the column
-		// grid over a full-width Danger zone (the Defaults panel that sat beside it was removed in #7147).
-		const inColumns = (wrapper: string | null) => wrapper?.includes("lg:grid-cols-2") ?? false;
-		expect(formOutline.map((s) => [s.heading, inColumns(s.wrapper), s.rows.length, s.dangerRows.length])).toEqual([
-			["Organization profile", true, 5, 0],
-			["Verification exceptions", false, 1, 0],
-			["Danger zone", false, 0, 3],
+		// The comparison is about something: three sections in ONE column (no two-column grid, Δ1),
+		// four profile rows (no Primary address, Δ6), the limit's row, and three danger rows (Transfer,
+		// Leave and Delete), with every foot empty while nothing has changed (Δ2).
+		const inColumns = (wrapper: string | null) => wrapper?.includes("grid-cols-2") ?? false;
+		expect(formOutline.map((s) => [s.heading, inColumns(s.wrapper), s.rows.length, s.dangerRows.length, s.saveNote])).toEqual([
+			["Organization profile", false, 4, 0, ""],
+			["Verification exceptions", false, 1, 0, ""],
+			["Danger zone", false, 0, 3, ""],
 		]);
 	});
 
@@ -97,22 +110,22 @@ describe("OrgGeneralSkeleton — the form's layout while the read is pending", (
 		const control = (label: string, selector: string) =>
 			sRows.get(label)?.lastElementChild?.querySelector(`[data-slot="skeleton"]${selector}`) ?? null;
 
-		// The logo's 56px avatar; the 38px inputs; the textarea's 64px floor.
+		// The logo's 56px avatar; the 38px inputs; the textarea's 76px floor.
 		expect(control("Logo", ".size-14")).not.toBeNull();
 		expect(control("Organization name", ".h-\\[38px\\]")).not.toBeNull();
 		expect(control("Organization URL", ".h-\\[38px\\]")).not.toBeNull();
-		expect(control("Description", ".h-16")).not.toBeNull();
+		expect(control("Description", ".h-\\[76px\\]")).not.toBeNull();
 		skeleton.unmount();
 
 		// …and those ARE the form's controls' heights, so a resized control fails here rather than on
 		// the release gate.
-		const fRows = fieldRows(renderOrgGeneral().container);
+		const fRows = fieldRows(renderOwnerPage().container);
 		const formControl = (label: string, selector: string) =>
 			fRows.get(label)?.lastElementChild?.querySelector(selector) ?? null;
 		expect(formControl("Logo", "div[style*='height: 56px']")).not.toBeNull();
 		expect(formControl("Organization name", "input.h-\\[38px\\]")).not.toBeNull();
 		expect(formControl("Organization URL", "div.h-\\[38px\\]")).not.toBeNull();
-		expect(formControl("Description", "textarea.min-h-16")).not.toBeNull();
+		expect(formControl("Description", "textarea.min-h-\\[76px\\]")).not.toBeNull();
 	});
 
 	it("is one hidden region the page can tell from the form", () => {
