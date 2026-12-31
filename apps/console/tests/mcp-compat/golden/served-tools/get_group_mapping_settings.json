@@ -1,0 +1,74 @@
+{
+  "name": "get_group_mapping_settings",
+  "title": "Read group-mapping settings",
+  "description": "Read where the organization's group membership comes from (none, scim or sso_claim), the claim read when it is sso_claim, whether its plan includes group mapping, whether the caller may change it, and the SSO providers claim groups belong to.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "Read group-mapping settings",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "entitled": {
+        "type": "boolean"
+      },
+      "can_manage": {
+        "type": "boolean"
+      },
+      "group_source": {
+        "type": "string",
+        "enum": [
+          "none",
+          "scim",
+          "sso_claim"
+        ]
+      },
+      "group_claim": {
+        "type": "string"
+      },
+      "providers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "provider_id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "oidc",
+                "saml",
+                "unknown"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "provider_id",
+            "type"
+          ]
+        }
+      }
+    },
+    "required": [
+      "entitled",
+      "can_manage",
+      "group_source",
+      "group_claim",
+      "providers"
+    ]
+  }
+}

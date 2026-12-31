@@ -1,0 +1,126 @@
+{
+  "name": "get_sso_policy",
+  "title": "Read the SSO policy",
+  "description": "Read whether the organization requires members to sign in through its identity provider (enforced), whether its plan includes enforced SSO (read_only without it), whether the caller may change it (an owner, on an entitled organization), and the providers and domains that are verified. Owners always keep their email-code entry. To a caller who may manage members, would_lock_out counts the members turning it on would lock out (active, not owners: outside the verified domains, or never signed in through a provider) and names the first 50; it is null for anyone else.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "Read the SSO policy",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "entitled": {
+        "type": "boolean"
+      },
+      "enforced": {
+        "type": "boolean"
+      },
+      "read_only": {
+        "type": "boolean"
+      },
+      "can_manage": {
+        "type": "boolean"
+      },
+      "owner_email_code_bypass": {
+        "type": "boolean",
+        "const": true
+      },
+      "verified_providers": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "verified_domains": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "would_lock_out": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "by_reason": {
+                "type": "object",
+                "properties": {
+                  "outside_verified_domains": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "no_sso_identity": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "outside_verified_domains",
+                  "no_sso_identity"
+                ]
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "outside_verified_domains",
+                        "no_sso_identity"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "reason"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "count",
+              "by_reason",
+              "members"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "entitled",
+      "enforced",
+      "read_only",
+      "can_manage",
+      "owner_email_code_bypass",
+      "verified_providers",
+      "verified_domains",
+      "would_lock_out"
+    ]
+  }
+}

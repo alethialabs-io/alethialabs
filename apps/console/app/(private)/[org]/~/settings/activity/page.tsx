@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { ActivityLog } from "@/components/settings/activity/activity-log";
 import { ActivityNoAccess } from "@/components/settings/activity/activity-no-access";
+import { ActivityReaderNotice } from "@/components/settings/activity/activity-reader-notice";
 import { prefetchActivityFeed } from "@/components/settings/activity/activity-prefetch";
 import { AuditStreamSection } from "@/components/settings/audit-stream/audit-stream-section";
 import { prefetchAuditStream } from "@/components/settings/audit-stream/audit-stream-prefetch";
@@ -35,6 +37,13 @@ export async function generateMetadata() {
  * Above the feed sits the Streaming section (EDN-E8-UI, #8655): the organization's audit-log
  * streaming destinations. Its bootstrap and — for a viewer who may manage them — its destination
  * list are prefetched with the feed, so it too paints with its rows.
+ *
+ * A READER sees the log and one sentence (2026-12-31 design, Δ4). A viewer who can neither export
+ * (`activity:export_activity`) nor manage streaming (the bootstrap's `canManage`, `member:
+ * manage_members`) is shown neither the Streaming section nor an Export button she cannot use, but
+ * `ActivityReaderNotice`, naming who can. On a plan without export there is nobody to name and
+ * nothing to ask for, so she sees the log alone. A bootstrap that did not answer (`canManage` null)
+ * keeps the section, which says for itself that it failed.
  */
 export default async function ActivityPage({
 	params,
@@ -47,21 +56,30 @@ export default async function ActivityPage({
 	if (!canView) return <ActivityNoAccess />;
 
 	const queryClient = getQueryClient();
-	const [{ defaultWindow, forbidden }] = await Promise.all([
+	const [{ defaultWindow, forbidden }, { canManage }] = await Promise.all([
 		prefetchActivityFeed(queryClient, paramReader(await searchParams)),
 		prefetchAuditStream(queryClient),
 	]);
 	if (forbidden) return <ActivityNoAccess />;
 	const { org } = await params;
 	const t = await getTranslations("settings.page");
+	const reader = !canExport && canManage === false;
+	/** What sits above the Events: the Streaming section, or for a reader the notice (if any). */
+	let above: ReactNode = <AuditStreamSection orgSlug={org} />;
+	if (reader) above = exportEntitled ? <ActivityReaderNotice /> : null;
 
 	return (
 		<HydrationBoundary
 			state={dehydrate(queryClient, { shouldDehydrateQuery: settledReadOf("activity", "members", "auditStream") })}
 		>
-			<AuditStreamSection orgSlug={org} />
+			{above}
 			<SectionHeading title={t("events")} className="mb-3" />
-			<ActivityLog exportPermitted={canExport} exportEntitled={exportEntitled} defaultWindow={defaultWindow} />
+			<ActivityLog
+				exportPermitted={canExport}
+				exportEntitled={exportEntitled}
+				reader={reader}
+				defaultWindow={defaultWindow}
+			/>
 		</HydrationBoundary>
 	);
 }

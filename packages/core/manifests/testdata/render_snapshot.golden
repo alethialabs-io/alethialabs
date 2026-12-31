@@ -1,0 +1,1943 @@
+=== provider aws
+--- skipped
+binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions could not be resolved — env omitted
+secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
+keyless binding reports→database/keyless-db: no aws_region output for the RDS auth-token proxy — binding omitted (fail-closed)
+unbuilt: repo-sourced service not built yet (resolved_image empty)
+nightly: workload type "cronjob" has no manifest template yet
+migrate: workload type "job" has no manifest template yet
+--- keyless
+[
+  {
+    "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "live",
+    "reason": "no aws_region output for the RDS auth-token proxy"
+  }
+]
+--- file api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+    spec:
+      serviceAccountName: app-ksa
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: api
+          image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
+          ports:
+            - containerPort: 9000
+          env:
+            - name: "LOG_LEVEL"
+              value: "info"
+            - name: "DB_HOST"
+              value: "orders.cluster.rds.amazonaws.com"
+            - name: "DB_PORT"
+              value: "5432"
+            - name: "CACHE_PORT"
+              value: "6379"
+            - name: "DB_USER"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: username
+            - name: "DB_PASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: password
+            - name: "STRIPE_KEY"
+              valueFrom:
+                secretKeyRef:
+                  name: api-secret-stripe-key
+                  key: value
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  selector:
+    app.kubernetes.io/name: api
+  ports:
+    - port: 80
+      targetPort: 9000
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+  annotations:
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-1:556074788436:certificate/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+    alb.ingress.kubernetes.io/listen-ports: "[{\"HTTP\":80},{\"HTTPS\":443}]"
+    alb.ingress.kubernetes.io/scheme: "internet-facing"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/target-type: "ip"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: "api.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+
+--- file bad-name.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bad-name
+    spec:
+      serviceAccountName: app-ksa
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: bad-name
+          image: "ghcr.io/acme/b:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+spec:
+  selector:
+    app.kubernetes.io/name: bad-name
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+  annotations:
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-1:556074788436:certificate/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+    alb.ingress.kubernetes.io/listen-ports: "[{\"HTTP\":80},{\"HTTPS\":443}]"
+    alb.ingress.kubernetes.io/scheme: "internet-facing"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/target-type: "ip"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: "bad-name.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bad-name
+                port:
+                  number: 80
+
+--- file reports.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reports
+    spec:
+      serviceAccountName: app-ksa
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: reports
+          image: "ghcr.io/acme/reports:2"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  selector:
+    app.kubernetes.io/name: reports
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+  annotations:
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-1:556074788436:certificate/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+    alb.ingress.kubernetes.io/listen-ports: "[{\"HTTP\":80},{\"HTTPS\":443}]"
+    alb.ingress.kubernetes.io/scheme: "internet-facing"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/target-type: "ip"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: "reports.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: reports
+                port:
+                  number: 80
+
+--- file worker.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+    spec:
+      serviceAccountName: app-ksa
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: worker
+          image: "ghcr.io/acme/worker:1.2.3"
+          ports:
+            - containerPort: 8080
+          env:
+            - name: "DATABASE_HOST"
+              value: "prod-db.internal:5432"
+            - name: "DATABASE_PORT"
+              value: "5432"
+            - name: "DATABASE_USER"
+              valueFrom:
+                secretKeyRef:
+                  name: worker-database-primary
+                  key: username
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  selector:
+    app.kubernetes.io/name: worker
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+  annotations:
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-1:556074788436:certificate/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+    alb.ingress.kubernetes.io/listen-ports: "[{\"HTTP\":80},{\"HTTPS\":443}]"
+    alb.ingress.kubernetes.io/scheme: "internet-facing"
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/target-type: "ip"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: "worker.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: worker
+                port:
+                  number: 80
+
+=== provider azure
+--- skipped
+secret binding (env STRIPE_KEY) for api→secret/stripe-key: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
+secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
+binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
+binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
+keyless binding reports→database/keyless-db: no azure_db_client_id output for the keyless app federated identity — binding omitted (fail-closed)
+unbuilt: repo-sourced service not built yet (resolved_image empty)
+nightly: workload type "cronjob" has no manifest template yet
+migrate: workload type "job" has no manifest template yet
+--- keyless
+[
+  {
+    "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "live",
+    "reason": "no azure_db_client_id output for the keyless app federated identity"
+  }
+]
+--- file api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+    spec:
+      containers:
+        - name: api
+          image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
+          ports:
+            - containerPort: 9000
+          env:
+            - name: "LOG_LEVEL"
+              value: "info"
+            - name: "DB_HOST"
+              value: "db.postgres.database.azure.com"
+            - name: "DB_PORT"
+              value: "5432"
+            - name: "CACHE_HOST"
+              value: "cache.redis.cache.windows.net"
+            - name: "CACHE_PORT"
+              value: "6379"
+            - name: "DB_USER"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: username
+            - name: "DB_PASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: password
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  selector:
+    app.kubernetes.io/name: api
+  ports:
+    - port: 80
+      targetPort: 9000
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  rules:
+    - host: "api.az.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+
+--- file bad-name.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bad-name
+    spec:
+      containers:
+        - name: bad-name
+          image: "ghcr.io/acme/b:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+spec:
+  selector:
+    app.kubernetes.io/name: bad-name
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+spec:
+  rules:
+    - host: "bad-name.az.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bad-name
+                port:
+                  number: 80
+
+--- file reports.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reports
+    spec:
+      containers:
+        - name: reports
+          image: "ghcr.io/acme/reports:2"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  selector:
+    app.kubernetes.io/name: reports
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  rules:
+    - host: "reports.az.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: reports
+                port:
+                  number: 80
+
+--- file worker.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+    spec:
+      containers:
+        - name: worker
+          image: "ghcr.io/acme/worker:1.2.3"
+          ports:
+            - containerPort: 8080
+          env:
+            - name: "DATABASE_PORT"
+              value: "5432"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  selector:
+    app.kubernetes.io/name: worker
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  rules:
+    - host: "worker.az.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: worker
+                port:
+                  number: 80
+
+=== provider azure-no-runner
+--- skipped
+binding facet "endpoint" (env DB_HOST) for api→database/orders-db could not be resolved — env omitted
+binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions could not be resolved — env omitted
+secret binding (env STRIPE_KEY) for api→secret/stripe-key: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
+secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
+binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
+binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
+keyless binding reports→database/keyless-db: no azure_db_fqdn output for keyless Entra auth — binding omitted (fail-closed)
+unbuilt: repo-sourced service not built yet (resolved_image empty)
+nightly: workload type "cronjob" has no manifest template yet
+migrate: workload type "job" has no manifest template yet
+--- keyless
+[
+  {
+    "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "live",
+    "reason": "no azure_db_fqdn output for keyless Entra auth"
+  }
+]
+--- file api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+    spec:
+      containers:
+        - name: api
+          image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
+          ports:
+            - containerPort: 9000
+          env:
+            - name: "LOG_LEVEL"
+              value: "info"
+            - name: "DB_PORT"
+              value: "5432"
+            - name: "CACHE_PORT"
+              value: "6379"
+            - name: "DB_USER"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: username
+            - name: "DB_PASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: password
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  selector:
+    app.kubernetes.io/name: api
+  ports:
+    - port: 80
+      targetPort: 9000
+      protocol: TCP
+
+--- file bad-name.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bad-name
+    spec:
+      containers:
+        - name: bad-name
+          image: "ghcr.io/acme/b:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+spec:
+  selector:
+    app.kubernetes.io/name: bad-name
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+
+--- file reports.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reports
+    spec:
+      containers:
+        - name: reports
+          image: "ghcr.io/acme/reports:2"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  selector:
+    app.kubernetes.io/name: reports
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+
+--- file worker.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+    spec:
+      containers:
+        - name: worker
+          image: "ghcr.io/acme/worker:1.2.3"
+          ports:
+            - containerPort: 8080
+          env:
+            - name: "DATABASE_PORT"
+              value: "5432"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  selector:
+    app.kubernetes.io/name: worker
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+
+=== provider gcp
+--- skipped
+secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
+binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
+binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
+keyless binding reports→database/keyless-db: keyless DB auth requires namespace "default" (the Workload-Identity subject), got "apps" — binding omitted (fail-closed)
+unbuilt: repo-sourced service not built yet (resolved_image empty)
+nightly: workload type "cronjob" has no manifest template yet
+migrate: workload type "job" has no manifest template yet
+--- keyless
+[
+  {
+    "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "live",
+    "reason": "keyless DB auth requires namespace \"default\" (the Workload-Identity subject), got \"apps\""
+  }
+]
+--- file api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+    spec:
+      containers:
+        - name: api
+          image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
+          ports:
+            - containerPort: 9000
+          env:
+            - name: "LOG_LEVEL"
+              value: "info"
+            - name: "DB_HOST"
+              value: "10.20.0.3"
+            - name: "DB_PORT"
+              value: "5432"
+            - name: "CACHE_HOST"
+              value: "10.20.0.4"
+            - name: "CACHE_PORT"
+              value: "6379"
+            - name: "DB_USER"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: username
+            - name: "DB_PASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: password
+            - name: "STRIPE_KEY"
+              valueFrom:
+                secretKeyRef:
+                  name: api-secret-stripe-key
+                  key: value
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  selector:
+    app.kubernetes.io/name: api
+  ports:
+    - port: 80
+      targetPort: 9000
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  rules:
+    - host: "api.gcp.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+
+--- file bad-name.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bad-name
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bad-name
+    spec:
+      containers:
+        - name: bad-name
+          image: "ghcr.io/acme/b:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bad-name
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: bad-name
+spec:
+  selector:
+    app.kubernetes.io/name: bad-name
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bad-name
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: bad-name
+spec:
+  rules:
+    - host: "bad-name.gcp.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bad-name
+                port:
+                  number: 80
+
+--- file reports.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reports
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reports
+    spec:
+      containers:
+        - name: reports
+          image: "ghcr.io/acme/reports:2"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reports
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  selector:
+    app.kubernetes.io/name: reports
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: reports
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  rules:
+    - host: "reports.gcp.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: reports
+                port:
+                  number: 80
+
+--- file worker.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+    spec:
+      containers:
+        - name: worker
+          image: "ghcr.io/acme/worker:1.2.3"
+          ports:
+            - containerPort: 8080
+          env:
+            - name: "DATABASE_PORT"
+              value: "5432"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  selector:
+    app.kubernetes.io/name: worker
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: worker
+  namespace: apps
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  rules:
+    - host: "worker.gcp.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: worker
+                port:
+                  number: 80
+
+=== provider hetzner
+--- skipped
+binding facet "endpoint" (env DB_HOST) for api→database/orders-db could not be resolved — env omitted
+binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions could not be resolved — env omitted
+secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
+binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
+binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
+keyless binding reports→database/keyless-db: Unavailable on Hetzner. Postgres runs in-cluster via CloudNativePG — there is no managed instance and no cloud identity plane to mint database tokens against. This database keeps a generated password. — binding omitted (fail-closed)
+unbuilt: repo-sourced service not built yet (resolved_image empty)
+nightly: workload type "cronjob" has no manifest template yet
+migrate: workload type "job" has no manifest template yet
+--- keyless
+[
+  {
+    "service": "reports",
+    "target_kind": "database",
+    "target_name": "keyless-db",
+    "engine": "postgres",
+    "status": "failed_closed",
+    "cell_state": "excluded",
+    "reason": "Unavailable on Hetzner. Postgres runs in-cluster via CloudNativePG — there is no managed instance and no cloud identity plane to mint database tokens against. This database keeps a generated password."
+  }
+]
+--- file api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+    spec:
+      containers:
+        - name: api
+          image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
+          ports:
+            - containerPort: 9000
+          env:
+            - name: "LOG_LEVEL"
+              value: "info"
+            - name: "DB_PORT"
+              value: "5432"
+            - name: "CACHE_PORT"
+              value: "6379"
+            - name: "DB_USER"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: username
+            - name: "DB_PASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: password
+            - name: "STRIPE_KEY"
+              valueFrom:
+                secretKeyRef:
+                  name: api-secret-stripe-key
+                  key: value
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  selector:
+    app.kubernetes.io/name: api
+  ports:
+    - port: 80
+      targetPort: 9000
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  rules:
+    - host: "api.hz.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80
+
+--- file bad-name.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bad-name
+    spec:
+      containers:
+        - name: bad-name
+          image: "ghcr.io/acme/b:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+spec:
+  selector:
+    app.kubernetes.io/name: bad-name
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+spec:
+  rules:
+    - host: "bad-name.hz.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bad-name
+                port:
+                  number: 80
+
+--- file reports.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reports
+    spec:
+      containers:
+        - name: reports
+          image: "ghcr.io/acme/reports:2"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  selector:
+    app.kubernetes.io/name: reports
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  rules:
+    - host: "reports.hz.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: reports
+                port:
+                  number: 80
+
+--- file worker.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+    spec:
+      containers:
+        - name: worker
+          image: "ghcr.io/acme/worker:1.2.3"
+          ports:
+            - containerPort: 8080
+          env:
+            - name: "DATABASE_PORT"
+              value: "5432"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  selector:
+    app.kubernetes.io/name: worker
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  rules:
+    - host: "worker.hz.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: worker
+                port:
+                  number: 80
+
+=== provider none
+--- skipped
+binding facet "endpoint" (env DB_HOST) for api→database/orders-db could not be resolved — env omitted
+binding facet "endpoint" (env CACHE_HOST) for api→cache/sessions could not be resolved — env omitted
+secret binding (env STRIPE_KEY) for api→secret/stripe-key: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
+secret binding (env NATIVE) for api→secret/native-secret: the project secret has no readable pluggable store (native/excluded provider) — env omitted (fail-closed)
+binding facet "endpoint" (env DATABASE_HOST) for worker→database/primary could not be resolved — env omitted
+binding credential facet "username" (env DATABASE_USER) for worker→database/primary: BYO-IaC module exports no usable credential secret — env omitted (fail-closed)
+binding facet "endpoint" (env PGHOST) for reports→database/keyless-db could not be resolved — env omitted
+unbuilt: repo-sourced service not built yet (resolved_image empty)
+nightly: workload type "cronjob" has no manifest template yet
+migrate: workload type "job" has no manifest template yet
+--- keyless
+null
+--- file api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+    spec:
+      containers:
+        - name: api
+          image: "123.dkr.ecr.us-east-1.amazonaws.com/api@sha256:abc123"
+          ports:
+            - containerPort: 9000
+          env:
+            - name: "LOG_LEVEL"
+              value: "info"
+            - name: "DB_PORT"
+              value: "5432"
+            - name: "CACHE_PORT"
+              value: "6379"
+            - name: "DB_USER"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: username
+            - name: "DB_PASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: api-database-orders-db
+                  key: password
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: api
+spec:
+  selector:
+    app.kubernetes.io/name: api
+  ports:
+    - port: 80
+      targetPort: 9000
+      protocol: TCP
+
+--- file bad-name.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bad-name
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bad-name
+    spec:
+      containers:
+        - name: bad-name
+          image: "ghcr.io/acme/b:1"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bad-name
+  namespace: default
+  labels:
+    app.kubernetes.io/name: bad-name
+spec:
+  selector:
+    app.kubernetes.io/name: bad-name
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+
+--- file reports.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: reports
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: reports
+    spec:
+      containers:
+        - name: reports
+          image: "ghcr.io/acme/reports:2"
+          ports:
+            - containerPort: 8080
+          env:
+            - name: "PGUSER"
+              valueFrom:
+                secretKeyRef:
+                  name: reports-database-keyless-db
+                  key: username
+            - name: "PGPASSWORD"
+              valueFrom:
+                secretKeyRef:
+                  name: reports-database-keyless-db
+                  key: password
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reports
+  namespace: default
+  labels:
+    app.kubernetes.io/name: reports
+spec:
+  selector:
+    app.kubernetes.io/name: reports
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+
+--- file worker.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/managed-by: alethia
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+    spec:
+      containers:
+        - name: worker
+          image: "ghcr.io/acme/worker:1.2.3"
+          ports:
+            - containerPort: 8080
+          env:
+            - name: "DATABASE_PORT"
+              value: "5432"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker
+  namespace: default
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  selector:
+    app.kubernetes.io/name: worker
+  ports:
+    - port: 80
+      targetPort: 8080
+      protocol: TCP
+

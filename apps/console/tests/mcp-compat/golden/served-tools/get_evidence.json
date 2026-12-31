@@ -1,0 +1,126 @@
+{
+  "name": "get_evidence",
+  "title": "Read a job's evidence",
+  "description": "Read the signed evidence receipt of a PLAN or DEPLOY job and check its signature on the server, as `alethia verify receipt` does. ok is true only when the signature verifies against a key your organization or Alethia vouches for. trust self means the receipt is intact but nobody vouches for its key, which is also what a forged receipt looks like: do not present it as proof. A job without a receipt answers has_receipt false.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A PLAN or DEPLOY job id, as list_resources returns it."
+      }
+    },
+    "required": [
+      "job_id"
+    ]
+  },
+  "annotations": {
+    "title": "Read a job's evidence",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "job_id": {
+        "type": "string"
+      },
+      "job_type": {
+        "type": "string"
+      },
+      "has_receipt": {
+        "type": "boolean"
+      },
+      "verdict": {
+        "description": "The verify verdict the receipt seals: pass, warn or fail. Null without a receipt.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "plan_sha256": {
+        "description": "The plan digest the receipt signs. Null without a receipt.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "signature": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "algorithm": {
+                "type": "string"
+              },
+              "key_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified": {
+                "type": "boolean",
+                "description": "The signature matches the receipt under some key; trust says whose."
+              },
+              "trust": {
+                "type": "string",
+                "description": "org (your organization's recorded key), platform (the Alethia platform key), self (intact, but no vouched key) or none (unsigned, or altered after signing)."
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "algorithm",
+              "key_id",
+              "verified",
+              "trust",
+              "reason"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Null without a receipt."
+      },
+      "ok": {
+        "type": "boolean",
+        "description": "True only when the signature verified against a vouched key."
+      },
+      "receipt": {
+        "anyOf": [
+          {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "description": "Any JSON value."
+            }
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The signed receipt as the runner stored it, with its report."
+      }
+    },
+    "required": [
+      "job_id",
+      "job_type",
+      "has_receipt",
+      "verdict",
+      "plan_sha256",
+      "signature",
+      "ok",
+      "receipt"
+    ]
+  }
+}

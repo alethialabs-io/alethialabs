@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // E2E: the Settings → Activity feed for a BRAND-NEW org. Asserts the page-level wiring on a fresh
-// authed org: the reusable filter bar renders, CSV export is gated on a fresh (Hobby) plan, and
+// authed org: the reusable filter bar renders, CSV export is not drawn on a fresh (Hobby) plan, and
 // selecting a server-side filter drives a refetch — narrowing to denials, which an org created
 // seconds ago has none of, lands on the empty state.
 //
@@ -31,22 +31,25 @@ import { untilFilterBarHydrated } from "./helpers/hydration";
 /** The feed's search box: the visible, accessible one, never a hidden streamed copy. */
 function searchBox(page: Page) {
 	// `FilterSearch` (packages/ui/src/filter-search.tsx) names the input by its placeholder.
-	return page.getByRole("textbox", { name: "Search actor, action or resource…", exact: true });
+	return page.getByRole("textbox", { name: "Search events…", exact: true });
 }
 
 test.describe("Activity page (a brand-new org)", () => {
-	test("renders the filter bar and gates export on a fresh plan", async ({
+	test("renders the filter bar and draws no export on a fresh plan", async ({
 		authedPage: page,
 		orgSlug,
 	}) => {
 		await page.goto(`/${orgSlug}/~/settings/activity`);
 
-		// The reusable filter bar the user liked.
+		// The reusable filter bar the user liked: one range control, and "Event type".
 		await expect(searchBox(page)).toBeVisible();
-		await expect(page.getByRole("button", { name: /^events$/i })).toBeVisible();
+		await untilFilterBarHydrated(page, /^event type$/i);
+		await expect(page.getByRole("button", { name: /^Last 7 days$/i })).toHaveCount(1);
+		await expect(page.getByRole("button", { name: "Date range", exact: true })).toHaveCount(0);
 
-		// CSV export is Enterprise-only; a fresh Hobby org sees it disabled.
-		await expect(page.getByRole("button", { name: /export csv/i })).toBeDisabled();
+		// CSV export is Enterprise-only; on a fresh Hobby org it is not drawn at all (2026-12-31
+		// design, Δ5: the Streaming card is the page's one upsell and names export).
+		await expect(page.getByRole("button", { name: /export csv/i })).toHaveCount(0);
 	});
 
 	// The #5777 race, made deterministic: put a server-shaped copy of the search box in a hidden
@@ -63,8 +66,8 @@ test.describe("Activity page (a brand-new org)", () => {
 			segment.hidden = true;
 			segment.id = "S:5785";
 			const copy = document.createElement("input");
-			copy.setAttribute("aria-label", "Search actor, action or resource…");
-			copy.placeholder = "Search actor, action or resource…";
+			copy.setAttribute("aria-label", "Search events…");
+			copy.placeholder = "Search events…";
 			segment.appendChild(copy);
 			document.body.appendChild(segment);
 		});
@@ -79,25 +82,20 @@ test.describe("Activity page (a brand-new org)", () => {
 	}) => {
 		await page.goto(`/${orgSlug}/~/settings/activity`);
 		await expect(searchBox(page)).toBeVisible();
-		// VISIBLE IS NOT INTERACTIVE (e2e/helpers/hydration.ts): the click below opens a sheet, and a
+		// VISIBLE IS NOT INTERACTIVE (e2e/helpers/hydration.ts): the click below opens a dialog, and a
 		// click on the server's markup before the bar hydrates is dropped. Since #6114 the shell paints
 		// from the layout's seed and does more before the page's boundary hydrates, so the window this
 		// test used to win by timing is one it lost on all four attempts in #6193's gate. Wait until the bar is live.
-		await untilFilterBarHydrated(page, /^events$/i);
+		await untilFilterBarHydrated(page, /^event type$/i);
 
-		// Open the event-type sheet and keep only denials — a fresh org has none.
-		await page.getByRole("button", { name: /^events$/i }).click();
-		const sheet = page.getByRole("dialog");
-
-		// EXPAND "Result" FIRST. `GroupedFilterSheet`'s groups open with `useState(count > 0)`
-		// (packages/ui/src/grouped-filter-sheet.tsx), so on a pristine filter every group is shut
-		// and its options are inside a `CollapsibleContent` that is not rendered at all. The old
-		// test clicked "Denied" straight after opening the sheet and had been recorded `failed`
-		// for it — red on the test, not on the product.
-		await expect(sheet.getByText("Result", { exact: true })).toBeVisible();
-		await sheet.getByText("Result", { exact: true }).click();
-		await sheet.getByText("Denied", { exact: true }).click();
-		await page.keyboard.press("Escape");
+		// Open the event-type dialog and keep only denials — a fresh org has none. Every option is
+		// visible at once (no collapsed groups), and the pick is a draft until the primary button
+		// applies it, which says what it will show.
+		await page.getByRole("button", { name: /^event type$/i }).click();
+		const dialog = page.getByRole("dialog", { name: "Filter by event type" });
+		await dialog.getByRole("button", { name: /^Denied\b/ }).click();
+		await dialog.getByRole("button", { name: "Show 1 event type", exact: true }).click();
+		await expect(dialog).toHaveCount(0);
 
 		// The token reached the URL (the store's own contract) AND the feed refetched to nothing.
 		// Both, because either alone is satisfiable without the other: a filter that never leaves

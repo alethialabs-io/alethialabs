@@ -1,0 +1,60 @@
+{
+  "name": "list_claim_values_seen",
+  "title": "List group-claim values seen",
+  "description": "List the group-claim values the organization's SSO providers have sent in sign-ins, newest first, at most 200, each with whether a claim group already reads it. Use one as claim_value when asking for a create_claim_group change. Values only: never who sent them. Needs the caller to be allowed to manage members.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "List group-claim values seen",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "claim_values": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "sso_provider_id": {
+              "type": "string"
+            },
+            "provider_id": {
+              "type": "string"
+            },
+            "claim_value": {
+              "type": "string"
+            },
+            "first_seen_at": {
+              "type": "string"
+            },
+            "last_seen_at": {
+              "type": "string"
+            },
+            "mapped": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "sso_provider_id",
+            "provider_id",
+            "claim_value",
+            "first_seen_at",
+            "last_seen_at",
+            "mapped"
+          ]
+        }
+      }
+    },
+    "required": [
+      "claim_values"
+    ]
+  }
+}

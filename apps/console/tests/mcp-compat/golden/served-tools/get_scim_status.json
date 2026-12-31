@@ -1,0 +1,45 @@
+{
+  "name": "get_scim_status",
+  "title": "Read the SCIM status",
+  "description": "Read whether the organization's plan includes SCIM provisioning, whether this instance serves it, whether the caller may manage it, and the SCIM base URL (Okta's connector base URL, Entra's Tenant URL) and OAuth token URL an identity provider is configured with.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "Read the SCIM status",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "entitled": {
+        "type": "boolean"
+      },
+      "available": {
+        "type": "boolean"
+      },
+      "can_manage": {
+        "type": "boolean"
+      },
+      "base_url": {
+        "type": "string"
+      },
+      "token_url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "entitled",
+      "available",
+      "can_manage",
+      "base_url",
+      "token_url"
+    ]
+  }
+}

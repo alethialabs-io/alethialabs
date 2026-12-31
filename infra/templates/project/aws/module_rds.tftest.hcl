@@ -361,6 +361,7 @@ run "the_root_default_call_keeps_every_deployed_setting" {
       deletion_protection                   = true
       skip_final_snapshot                   = false
       final_snapshot_identifier             = "rds-ue1-production-alethia-nl-final-${random_id.final_snapshot.hex}"
+      copy_tags_to_snapshot                 = true
       rds_monitoring_interval               = 10
       enhanced_monitoring_role_enabled      = true
       performance_insights_enabled          = true

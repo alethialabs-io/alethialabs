@@ -22,6 +22,7 @@ import { readAgentPolicy, readApprovalTarget } from "./context";
 import { DECISION_REASON_MAX, resolveApproveBlock } from "./decidable";
 import { enterpriseAgentPolicy } from "./enterprise-policy";
 import { readPlanCounts } from "./full-review";
+import { approvalKind } from "./kinds";
 import { approvalVerb } from "./policy";
 import { ApprovalError } from "./refusal";
 import { DECIDER_SESSION_MAX_AGE_MS } from "./session-age";
@@ -146,15 +147,11 @@ export async function decideApproval(
 			});
 			if (kind) throw new ApprovalError("full_review_required", FULL_REVIEW_MESSAGE[kind]);
 		}
-		if (approval.operation === "destroy") {
-			if (!target || input.confirmEnvironmentName?.trim() !== target.name) {
-				throw new ApprovalError("confirmation_mismatch", "Type the environment's name to approve its destroy.");
-			}
-		}
-		if (approval.operation === "delete_project") {
-			if (!target || input.confirmEnvironmentName?.trim() !== target.name) {
-				throw new ApprovalError("confirmation_mismatch", "Type the project's name to approve deleting it.");
-			}
+		// A destroy or a project delete is approved only by typing its target's name; each approval kind
+		// says whether it needs that (./kinds/<kind>.ts).
+		const confirmation = approvalKind(approval.operation)?.decisionConfirmation;
+		if (confirmation && (!target || input.confirmEnvironmentName?.trim() !== target.name)) {
+			throw new ApprovalError("confirmation_mismatch", confirmation.mismatchMessage);
 		}
 	}
 

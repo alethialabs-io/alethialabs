@@ -14,6 +14,7 @@ import { APPLY_APPROVAL_EVENTS, APPLY_APPROVAL_LIVE } from "@/lib/state-machines
 import { bindingStaleReason, type Executor, staleMessage } from "./binding";
 import { readAgentPolicy, readEnvironment } from "./context";
 import { enterpriseAgentPolicy } from "./enterprise-policy";
+import { approvalKind } from "./kinds";
 import { planDigestOf } from "./plan-binding";
 import { applyRequirement, policyRefusalMessage } from "./policy";
 import { raiseApprovalWaiting, resolveApprovalWaiting } from "@/lib/alerts/approval-alerts";
@@ -95,19 +96,9 @@ export async function requestApproval(
 	}
 
 	// The plan's kind is part of what is approved: a destroy tears down exactly a destroy plan, and a
-	// deploy never applies one (the runner checks the same, apps/runner/internal/agent/plan_binding.go).
-	if (input.operation === "destroy" && !plan.destroy_plan) {
-		throw new ApprovalError(
-			"plan_not_approvable",
-			`Plan ${plan.id} is not a destroy plan. A destroy is approved against a destroy plan of the environment: queue one, wait for it to succeed, then request the approval for it.`,
-		);
-	}
-	if (input.operation === "deploy" && plan.destroy_plan) {
-		throw new ApprovalError(
-			"plan_not_approvable",
-			`Plan ${plan.id} is a destroy plan, and a deploy never applies a teardown. Plan the environment, then request the approval for that plan.`,
-		);
-	}
+	// deploy never applies one. Each approval kind says which plans it takes (./kinds/<kind>.ts).
+	const planRefusal = approvalKind(input.operation)?.planRefusal?.(plan) ?? null;
+	if (planRefusal) throw new ApprovalError("plan_not_approvable", planRefusal);
 	if (plan.status !== "SUCCESS") {
 		throw new ApprovalError("plan_not_approvable", `Plan ${plan.id} has not succeeded (status ${plan.status}).`);
 	}

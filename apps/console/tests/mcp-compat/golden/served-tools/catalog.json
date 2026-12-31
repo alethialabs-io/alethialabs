@@ -1,0 +1,113 @@
+{
+  "name": "catalog",
+  "title": "Browse the service catalog",
+  "description": "What can be built. Without `provider`: every service kind, its name on each cloud, and how it is deployed there. With `provider`: also that cloud's valid regions, instance types, versions and engines.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "provider": {
+        "description": "A cloud slug as it appears in the service list, for example hetzner.",
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "annotations": {
+    "title": "Browse the service catalog",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "services": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "classification": {
+              "type": "string"
+            },
+            "service_names": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deployment": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unsupported_on": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "label",
+            "classification",
+            "service_names",
+            "deployment",
+            "unsupported_on"
+          ]
+        }
+      },
+      "options": {
+        "anyOf": [
+          {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "description": "Any JSON value."
+            }
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The chosen cloud's valid values; null without one."
+      }
+    },
+    "required": [
+      "services",
+      "options"
+    ]
+  }
+}

@@ -159,6 +159,6 @@ describe("the page opens with its one toolbar row (R6 E-28, polish-wave §3)", (
 		// The row starts with the search box: it is the first control of its row.
 		const search = document.querySelector('[data-slot="filter-search"]');
 		expect(search?.parentElement?.firstElementChild).toBe(search);
-		expect(screen.getByPlaceholderText("Search actor, action or resource…")).toBeInTheDocument();
+		expect(screen.getByPlaceholderText("Search events…")).toBeInTheDocument();
 	});
 });

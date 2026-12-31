@@ -56,6 +56,10 @@ locals {
     deletion_protection       = local.deletion_protection
     skip_final_snapshot       = var.rds_skip_final_snapshot
     final_snapshot_identifier = local.final_snapshot_identifier
+    # The cluster's tags (the provider's default_tags included) are copied onto its snapshots, the
+    # final one too, so a kept snapshot still says which project and environment it came from: cost
+    # allocation, and the tag-scoped e2e sweep (scripts/e2e/aws-cleanup.sh), both find it by them.
+    copy_tags_to_snapshot = true
 
     rds_monitoring_interval               = var.rds_monitoring_interval
     enhanced_monitoring_role_enabled      = var.rds_monitoring_role_enabled
@@ -110,6 +114,7 @@ module "aurora_serverless_v2" {
   deletion_protection       = local.cluster.deletion_protection
   skip_final_snapshot       = local.cluster.skip_final_snapshot
   final_snapshot_identifier = local.cluster.final_snapshot_identifier
+  copy_tags_to_snapshot     = local.cluster.copy_tags_to_snapshot
 
   enabled_cloudwatch_logs_exports = var.rds_logs_exports
 

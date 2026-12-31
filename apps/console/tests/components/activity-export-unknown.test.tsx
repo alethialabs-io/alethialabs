@@ -5,8 +5,10 @@
 //
 // `useEntitlement("activityExport")` is `null` on every first paint. It used to read as `false`, so
 // an Enterprise org was first shown a DISABLED Export button titled "requires the Enterprise plan".
-// The button is now absent while the entitlement is unknown, enabled once it is known to be held,
-// and disabled with the upgrade reason only once it is known not to be. Real hook, real store.
+// The button is now absent while the entitlement is unknown and enabled once it is known to be held.
+// Known NOT to be held, it is not drawn at all (2026-12-31 design, Δ5): the Streaming card above is
+// the page's one upsell and names export. A reader (Δ4) is not shown it either; a role without the
+// permission otherwise sees it disabled with the reason. Real hook, real store.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -50,12 +52,12 @@ import { COMMUNITY_ENTITLEMENTS } from "@/lib/billing/plan";
 import { useActivityFilters } from "@/lib/stores/use-settings-filters";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 
-/** The org-scoped feed, with the export permission granted by the page. */
-function renderFeed(): void {
+/** The org-scoped feed, with the export permission granted by the page unless told otherwise. */
+function renderFeed(props: { exportPermitted?: boolean; exportEntitled?: boolean; reader?: boolean } = {}): void {
 	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	render(
 		<QueryClientProvider client={qc}>
-			<ActivityLog exportPermitted />
+			<ActivityLog exportPermitted {...props} />
 		</QueryClientProvider>,
 	);
 }
@@ -95,10 +97,23 @@ describe("Activity export before the workspace store has loaded (#5864)", () => 
 		expect(button?.hasAttribute("disabled")).toBe(false);
 	});
 
-	it("disables Export with the upgrade reason once the store says the org is not entitled", async () => {
+	it("draws no Export once the store says the org is not entitled (Δ5: one upsell per screen)", async () => {
 		renderFeed();
 		await waitFor(() => expect(getActivityLog).toHaveBeenCalled());
 		loadWorkspace(false);
+		expect(exportButton()).toBeNull();
+		expect(screen.queryByText(/requires the Enterprise plan/i)).toBeNull();
+	});
+
+	it("draws no Export for a reader, even on a plan that has it (Δ4)", async () => {
+		renderFeed({ exportPermitted: false, exportEntitled: true, reader: true });
+		await waitFor(() => expect(getActivityLog).toHaveBeenCalled());
+		expect(exportButton()).toBeNull();
+	});
+
+	it("disables Export with the role reason for anyone else without the permission", async () => {
+		renderFeed({ exportPermitted: false, exportEntitled: true });
+		await waitFor(() => expect(getActivityLog).toHaveBeenCalled());
 		const button = exportButton();
 		expect(button?.hasAttribute("disabled")).toBe(true);
 		// The reason is the button's DESCRIPTION (DisabledReason, R6 E-09), not a `title` nobody can
@@ -108,6 +123,6 @@ describe("Activity export before the workspace store has loaded (#5864)", () => 
 			.split(" ")
 			.map((id) => document.getElementById(id)?.textContent ?? "")
 			.join(" ");
-		expect(reason).toMatch(/requires the Enterprise plan/i);
+		expect(reason).toMatch(/does not include exporting/i);
 	});
 });

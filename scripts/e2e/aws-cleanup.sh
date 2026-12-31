@@ -21,7 +21,7 @@
 # anyone else looking. Everything now sweeps and verifies:
 #
 #   instances · ELBv2 + target groups · EKS · NAT + EIPs · EBS · RDS clusters + instances ·
-#   ElastiCache replication groups · DynamoDB · S3 · ECR · Secrets Manager · SQS · SNS · KMS ·
+#   RDS cluster snapshots (the final snapshot a teardown takes) · ElastiCache replication groups · DynamoDB · S3 · ECR · Secrets Manager · SQS · SNS · KMS ·
 #   network (ENI/SG/subnet/RT/IGW/VPC) · Route 53
 #
 # Adding a component to infra/templates/project/aws means adding it here too; that is not automated.
@@ -914,6 +914,40 @@ sweep_data_services() {
 		sleep 15
 		waited=$((waited + 15))
 	done
+	sweep_rds_final_snapshots
+}
+
+# ── 8b. The FINAL snapshot a teardown leaves. The aws template takes one on every Aurora delete
+#    unless rds_skip_final_snapshot is set (#10638), and `tofu destroy` — not this script — is what
+#    deletes the cluster on a normal run, so the `--skip-final-snapshot` above never gets a say. The
+#    snapshot outlives the run, bills for storage, and nothing else reclaims it.
+#
+#    Two scoped ways to find one, both bound to THIS run:
+#      · the project-id tag, which the template copies onto snapshots (copy_tags_to_snapshot);
+#      · the identifier, for a snapshot taken before that copy existed (untagged): the template
+#        names it `<cluster id>-final-<hex>`, and the cluster id embeds `-<ENV>-`, which is unique
+#        per run attempt. Both halves must match — `-<ENV>-` AND `-final-` — so a snapshot of any
+#        other run, or a manual snapshot, is never touched.
+#    Automated (system) snapshots are not listed: they go with their cluster. ──
+rds_final_snapshot_ids() {
+	assert_scope
+	local id
+	tagged_arns rds:cluster-snapshot | while read -r a; do arn_id "$a"; done
+	# shellcheck disable=SC2016 # backticks are JMESPath
+	for id in $(probe_run rds-cluster-snapshots aws rds describe-db-cluster-snapshots --snapshot-type manual \
+		--query 'DBClusterSnapshots[].DBClusterSnapshotIdentifier' --output text | tr '\t' '\n'); do
+		case "$id" in
+		*"-${ENV}-"*-final-*) printf '%s\n' "$id" ;;
+		esac
+	done
+}
+sweep_rds_final_snapshots() {
+	assert_scope
+	local id
+	while IFS= read -r id; do
+		[ -n "$id" ] || continue
+		retry_delete "rds cluster snapshot ${id}" aws rds delete-db-cluster-snapshot --db-cluster-snapshot-identifier "$id"
+	done < <(rds_final_snapshot_ids | sort -u)
 }
 
 # ── 9. Everything else the max-config fixture builds that nothing swept and nothing verified:
@@ -1121,6 +1155,14 @@ alive_rds_instances() {
 			--query 'DBInstances[?DBInstanceStatus!=`deleting`].DBInstanceIdentifier' --output text || true
 	done | tr '\t' '\n' | grep -v '^$' || true
 }
+alive_rds_snapshots() {
+	local id
+	for id in $(rds_final_snapshot_ids | sort -u); do
+		# shellcheck disable=SC2016
+		probe_confirm_re rds-cluster-snapshot 'DBClusterSnapshotNotFound' aws rds describe-db-cluster-snapshots --db-cluster-snapshot-identifier "$id" \
+			--query 'DBClusterSnapshots[?Status!=`deleting`].DBClusterSnapshotIdentifier' --output text || true
+	done | tr '\t' '\n' | grep -v '^$' || true
+}
 alive_elasticache() {
 	local id
 	for id in $(tagged_arns elasticache:replicationgroup | while read -r a; do arn_id "$a"; done); do
@@ -1320,6 +1362,8 @@ verify_swept() {
 	# leave, and until this change nothing here was looked at even once.
 	x="$(alive_rds_clusters)"; [ -n "$x" ] && leaks="${leaks}rds-cluster: $(join "$x")\n"
 	x="$(alive_rds_instances)"; [ -n "$x" ] && leaks="${leaks}rds-instance: $(join "$x")\n"
+	# A teardown's final snapshot (#10638): storage-billed, and outlives everything else here.
+	x="$(alive_rds_snapshots)"; [ -n "$x" ] && leaks="${leaks}rds-cluster-snapshot: $(join "$x")\n"
 	x="$(alive_elasticache)"; [ -n "$x" ] && leaks="${leaks}elasticache-replication-group: $(join "$x")\n"
 	x="$(alive_ddb_tables)"; [ -n "$x" ] && leaks="${leaks}dynamodb-table: $(join "$x")\n"
 	x="$(alive_s3_buckets)"; [ -n "$x" ] && leaks="${leaks}s3-bucket: $(join "$x")\n"
@@ -2358,6 +2402,53 @@ if [ "$SELF_TEST" = "1" ]; then
 	st_alive_case "a THROTTLE on the RDS confirm is UNVERIFIABLE, not 'gone'" \
 		"arn:aws:rds:us-east-1:0:cluster:alethia-e2e" \
 		"An error occurred (ThrottlingException): Rate exceeded" yes
+	st_aws_restore
+
+	# ── #10638: A TEARDOWN'S FINAL SNAPSHOT IS SWEPT, AND ONLY THIS RUN'S. ────────────────────────
+	#
+	# The aws template now takes a final snapshot on every Aurora delete, so each e2e teardown that
+	# built a database left one behind, untagged (copy_tags_to_snapshot was off), and verify_swept
+	# never asked about snapshots at all: the run said "no billable resources remain" over it. The
+	# discovery reads the tag (snapshots taken since the template copies tags) and the identifier
+	# (snapshots taken before). Both directions are asserted: this run's tagged and untagged final
+	# snapshots are found; another run's final snapshot and this run's manual, non-final snapshot
+	# are not — the second would be someone's deliberate copy.
+	ST_SNAP_ENV="$ENV"
+	aws() {
+		case "$1 ${2:-}" in
+		"resourcegroupstaggingapi get-resources")
+			case "$*" in
+			*rds:cluster-snapshot*) printf '%s\n' "arn:aws:rds:us-east-1:0:cluster-snapshot:rds-ue1-${ST_SNAP_ENV}-alethia-nl-final-0a0a0a0a" ;;
+			esac
+			return 0 ;;
+		"rds describe-db-cluster-snapshots")
+			printf '%s\t%s\t%s\t%s\n' \
+				"rds-ue1-${ST_SNAP_ENV}-alethia-nl-final-f4561042" \
+				"rds-ue1-99999999-9-alethia-nl-final-1b1b1b1b" \
+				"rds-ue1-${ST_SNAP_ENV}-alethia-nl-before-upgrade" \
+				"rds-ue1-${ST_SNAP_ENV}9-alethia-nl-final-2c2c2c2c"
+			return 0 ;;
+		esac
+		return 0
+	}
+	probe_reset
+	st_snaps="$(rds_final_snapshot_ids | sort -u | tr '\n' ' ')"
+	st_want="rds-ue1-${ST_SNAP_ENV}-alethia-nl-final-0a0a0a0a rds-ue1-${ST_SNAP_ENV}-alethia-nl-final-f4561042 "
+	if [ "$st_snaps" = "$st_want" ]; then
+		echo "  ✓ final snapshots: this run's tagged and untagged ones are found, nothing else"
+	else
+		echo "  ✗ final snapshots — expected '${st_want}', got '${st_snaps}'" >&2
+		st_fails=$((st_fails + 1))
+	fi
+	# …and one that is still there is a LEAK in verify_swept, not a pass.
+	probe_reset
+	st_snaps="$(alive_rds_snapshots | sort -u | tr '\n' ' ')"
+	if [ -n "$st_snaps" ]; then
+		echo "  ✓ a surviving final snapshot is reported alive"
+	else
+		echo "  ✗ a surviving final snapshot was not reported alive" >&2
+		st_fails=$((st_fails + 1))
+	fi
 	st_aws_restore
 
 	# ── #5096: THE PREFLIGHT SEES A CLI-CREATED STACK, AND STILL SEES EVERY OLD ONE. ─────────────

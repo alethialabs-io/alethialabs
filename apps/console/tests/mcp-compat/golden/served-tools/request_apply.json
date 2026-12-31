@@ -1,0 +1,80 @@
+{
+  "name": "request_apply",
+  "title": "Request an apply",
+  "description": "Apply a succeeded plan, which needs a person's approval. The first call queues nothing: it returns status pending, a link the user must open and an 8-character digest to compare. Show both, then call wait_for_job with the approval_id. Once it reports approved, call request_apply again with the same plan_job_id: that call starts the apply and returns status consumed with the job_id. No tool approves.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "plan_job_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The succeeded plan job to request approval for."
+      },
+      "reason": {
+        "description": "A short note for the approver. It is shown to them as untrusted text.",
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "required": [
+      "plan_job_id"
+    ]
+  },
+  "annotations": {
+    "title": "Request an apply",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": true
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "approval_id": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "expired",
+          "superseded",
+          "consumed"
+        ]
+      },
+      "approve_url": {
+        "type": "string",
+        "description": "Give this link to the user. Only a person can approve."
+      },
+      "digest_prefix": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 8,
+        "description": "First 8 characters of the plan digest. The approval page shows the same value."
+      },
+      "expires_at": {
+        "type": "string",
+        "description": "ISO 8601. An expired request counts as rejected."
+      },
+      "job_id": {
+        "description": "The job this approval started. Null until a person has approved and you called this tool again.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "approval_id",
+      "status",
+      "approve_url",
+      "digest_prefix",
+      "expires_at",
+      "job_id"
+    ]
+  }
+}
