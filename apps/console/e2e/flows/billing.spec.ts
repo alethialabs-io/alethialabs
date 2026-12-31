@@ -646,9 +646,13 @@ test.describe("Billing — destructive controls ask first", () => {
 
 		// Nothing moved. A RELOAD is what makes this a measurement rather than a re-read of the
 		// same client state: `getBillingSummary` goes back to Stripe, and a subscription that had
-		// been cancelled would come back as "Canceling" with a "Cancels <date>" label.
+		// been cancelled would come back as "Canceling" with an "Ends <date>" period row (billing Δ3;
+		// it read "Cancels <date>" before). The team persona is trialing, so a renewing trial reads
+		// "Free until <date>".
 		await team.page.reload();
-		await expect(team.page.getByText(/^Renews /)).toBeVisible({ timeout: 30_000 });
+		const period = team.page.getByTestId("billing-period-row");
+		await expect(period).toContainText(/^Free until/, { timeout: 30_000 });
+		await expect(period).not.toContainText(/^Ends/);
 		await expect(team.page.getByRole("button", { name: "Cancel plan" })).toBeVisible();
 	});
 

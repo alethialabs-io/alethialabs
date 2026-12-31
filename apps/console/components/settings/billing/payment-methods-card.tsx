@@ -341,12 +341,8 @@ export function PaymentMethodsCard({ trialEndsAt = null }: { trialEndsAt?: strin
 									/>
 								),
 							})}
-							action={
-								<Button size="sm" variant="outline" onClick={openAddCard} pending={addIntent.isPending}>
-									<Plus size={14} />
-									{t("add")}
-								</Button>
-							}
+							// No second Add button: the section's own "Add payment method" is the one way in,
+							// so the page never carries two controls with one name.
 						/>
 					) : cards.length === 0 ? (
 						<p className="px-[22px] py-6 text-ui-sm text-text-tertiary">

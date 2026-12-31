@@ -279,7 +279,12 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 	const sales = useQuery(
 		orpc.billing.salesOpen.queryOptions({ enabled: asksSales, staleTime: Infinity, retry: 1 }),
 	);
-	const salesAnswer: SalesAnswer = sales.data
+	// The read streams from the route (#7756), so it has usually resolved by the hydrating render while
+	// the server drew it pending: it stays pending until hydrated, or the foot is React #418.
+	const salesAwaiting = useAwaitingBrowserAnswer(sales);
+	const salesAnswer: SalesAnswer = salesAwaiting
+		? "pending"
+		: sales.data
 		? sales.data.open
 			? "open"
 			: "closed"
