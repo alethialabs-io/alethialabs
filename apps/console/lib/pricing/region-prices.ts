@@ -4,6 +4,12 @@
 // AWS on-demand list prices for one region, fetched from the public AWS pricing API and cached for
 // 24h in memory, with a static fallback when the fetch fails.
 //
+// The EC2 offer is one JSON file of several hundred MB per region, parsed in-process, so a cold read
+// is bounded four ways: one read per region at a time (every caller during it shares it), at most
+// MAX_REGION_READS regions read at once, a hard FETCH_TIMEOUT_MS on each download, and a
+// FAILURE_BACKOFF_MS after a failed read during which the region answers the fallback without
+// fetching. A fallback answer says so (`source: "fallback"`), so nothing prices it as live.
+//
 // This lives in lib/, NOT in app/server/actions/pricing.ts, because inside a `"use server"` file
 // every export is a public POST-addressable Server Action and this one takes no session: anyone
 // could make the console download the AWS EC2/RDS/ElastiCache/EKS offer files — hundreds of
@@ -26,10 +32,28 @@ export type RegionPrices = {
 	cache: Record<string, number>;
 	region: string;
 	fetchedAt: string;
+	/** `fallback`: the built-in rates, not a read of AWS's prices. Absent means a live read. */
+	source?: "live" | "fallback";
 };
 
 const CACHE_TTL = 24 * 60 * 60 * 1000;
 const priceCache = new Map<string, { data: RegionPrices; fetchedAt: number }>();
+/** The read in flight for each region; removed when it settles. */
+const inFlight = new Map<string, Promise<RegionPrices>>();
+/** When each region's last read failed, for {@link FAILURE_BACKOFF_MS}. */
+const failedAt = new Map<string, number>();
+/** The most regions read from AWS at once: each read holds a multi-hundred-MB parse in memory. */
+const MAX_REGION_READS = 2;
+/** How long one offer download may take, body included, before it is aborted. */
+const FETCH_TIMEOUT_MS = 120_000;
+/** How long a region whose read failed answers the fallback before it is read again. */
+const FAILURE_BACKOFF_MS = 10 * 60 * 1000;
+/**
+ * The most failed regions remembered. Only a well-formed region id reaches a read, but any such id
+ * is accepted, so the map is capped: past it the oldest failure is forgotten, which only means that
+ * region may be read once more sooner.
+ */
+const MAX_FAILED_REGIONS = 64;
 
 const EC2_INSTANCE_TYPES = [
 	"t3.medium", "t3.large", "t3.xlarge",
@@ -50,7 +74,8 @@ const AWS_REGION_RE = /^[a-z]{2}-[a-z]+-\d+$/;
 async function fetchAwsPricingJson(service: string, region: string): Promise<AwsPricingResponse> {
 	if (!AWS_REGION_RE.test(region)) throw new Error(`Invalid AWS region: ${region}`);
 	const url = `https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/${service}/current/${region}/index.json`;
-	const res = await fetch(url, { next: { revalidate: 86400 } });
+	// No Next data cache: it does not keep a body this large. The signal bounds the body read too.
+	const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
 	if (!res.ok) throw new Error(`Failed to fetch ${service} pricing`);
 	return res.json();
 }
@@ -69,13 +94,31 @@ function getOnDemandPrice(data: AwsPricingResponse, sku: string): number | null 
 	return isNaN(usd) ? null : usd;
 }
 
-/** AWS on-demand prices for `region`: 24h-cached in memory, the static fallback on a failed fetch. */
+/**
+ * AWS on-demand prices for `region`: 24h-cached in memory, the static fallback on a failed fetch,
+ * while a failed region backs off, and while {@link MAX_REGION_READS} other regions are being read.
+ * Concurrent callers for one region share one read.
+ */
 export async function getRegionPrices(region: string): Promise<RegionPrices> {
 	const cached = priceCache.get(region);
 	if (cached && Date.now() - cached.fetchedAt < CACHE_TTL) {
 		return cached.data;
 	}
+	const running = inFlight.get(region);
+	if (running) return running;
+	const failed = failedAt.get(region);
+	if (failed !== undefined && Date.now() - failed < FAILURE_BACKOFF_MS) return getFallbackPrices(region);
+	// A malformed region id is refused before anything is remembered about it.
+	if (!AWS_REGION_RE.test(region)) return getFallbackPrices(region);
+	if (inFlight.size >= MAX_REGION_READS) return getFallbackPrices(region);
 
+	const read = readRegionPrices(region).finally(() => inFlight.delete(region));
+	inFlight.set(region, read);
+	return read;
+}
+
+/** One read of `region`'s four offer files into a price table; the fallback, recorded as a failure, when it fails. */
+async function readRegionPrices(region: string): Promise<RegionPrices> {
 	try {
 		const [ec2Data, rdsData, cacheData, eksData] = await Promise.all([
 			fetchAwsPricingJson("AmazonEC2", region),
@@ -159,13 +202,27 @@ export async function getRegionPrices(region: string): Promise<RegionPrices> {
 			cache: cachePrices,
 			region,
 			fetchedAt: new Date().toISOString(),
+			source: "live",
 		};
 
 		priceCache.set(region, { data: result, fetchedAt: Date.now() });
+		failedAt.delete(region);
 		return result;
 	} catch (err) {
 		log.error("Failed to fetch pricing", { region, err });
+		recordFailure(region);
 		return getFallbackPrices(region);
+	}
+}
+
+/** Remembers `region`'s failed read, forgetting the oldest one past {@link MAX_FAILED_REGIONS}. */
+function recordFailure(region: string): void {
+	failedAt.delete(region);
+	failedAt.set(region, Date.now());
+	while (failedAt.size > MAX_FAILED_REGIONS) {
+		const oldest = failedAt.keys().next();
+		if (oldest.done) break;
+		failedAt.delete(oldest.value);
 	}
 }
 
@@ -192,5 +249,6 @@ function getFallbackPrices(region: string): RegionPrices {
 				: {},
 		region,
 		fetchedAt: new Date().toISOString(),
+		source: "fallback",
 	};
 }

@@ -8,7 +8,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Database } from "lucide-react";
+import type { FoundPricing, FoundRow } from "@/components/create-project/found-table";
 import type { RepoScan } from "@/components/create-project/use-create-project-reads";
+
+/** What the list is handed for its table: rows and where their prices come from, or nothing yet. */
+type RepoListFound = { rows: FoundRow[]; pricing: FoundPricing } | null;
 
 vi.mock("@/app/server/actions/scanner", () => ({ startRepoScan: vi.fn() }));
 vi.mock("@/components/create-project/repo-picker", () => ({ RepoPicker: () => null }));
@@ -22,14 +27,14 @@ const JOB = "00000000-0000-4000-8000-0000000000aa";
 const NOW = Date.parse("2026-12-30T10:05:00Z");
 
 /** Renders one imported repository whose scan is `scan`. */
-function renderRow(scan: RepoScan) {
+function renderRow(scan: RepoScan, found: RepoListFound = null) {
 	const client = new QueryClient();
 	render(
 		<QueryClientProvider client={client}>
 			<RepoList
 				repos={[{ repoUrl: "https://github.com/acme/checkout", ref: "main", scanJobId: JOB }]}
 				scans={new Map([[JOB, scan]])}
-				found={null}
+				found={found}
 				onAdd={vi.fn()}
 				onRemove={vi.fn()}
 				onRescanned={vi.fn()}
@@ -100,6 +105,22 @@ describe("a finished scan", () => {
 		renderRow({ status: "SCANNED", seconds: 38, found: 2 });
 		expect(screen.getByText("Scanned in 38s.")).toBeInTheDocument();
 		expect(screen.getByText("Scanned")).toBeInTheDocument();
+	});
+});
+
+describe("RepoList card", () => {
+	it("counts one repository's proposed components on its row, from the table it shows", () => {
+		const row = { key: "db", icon: Database, kind: "Database", name: "checkout-db", shape: "Postgres 16", foundIn: null, quoted: false, reasons: "", monthly: null };
+		renderRow({ status: "SCANNED", seconds: 38, found: 2 }, { rows: [row, { ...row, key: "cache", name: "carts" }], pricing: { state: "unpriced" } });
+		expect(screen.getByText("Scanned in 38s. 2 components proposed.")).toBeInTheDocument();
+	});
+
+	it("closes the list to the added rows, with Add another repository and the table's note", () => {
+		const row = { key: "db", icon: Database, kind: "Database", name: "checkout-db", shape: "Postgres 16", foundIn: null, quoted: false, reasons: "", monthly: null };
+		renderRow({ status: "SCANNED", seconds: 38, found: 2 }, { rows: [row], pricing: { state: "unpriced" } });
+		expect(screen.getByRole("button", { name: "Add another repository" })).toBeInTheDocument();
+		expect(screen.getByText(/You accept or edit it on Architecture/)).toBeInTheDocument();
+		expect(screen.queryByText("One project, designed from all of them.")).not.toBeInTheDocument();
 	});
 });
 

@@ -30,7 +30,7 @@ export function useLinkedGitProviders() {
  */
 export type RepoScan =
 	| { status: "SCANNING"; jobStatus: string | null; repoUrl?: string; ref?: string; startedAt?: string }
-	| { status: "SCANNED"; seconds?: number; found?: number; services?: string[] }
+	| { status: "SCANNED"; repoUrl?: string; ref?: string; seconds?: number; found?: number; services?: string[] }
 	| { status: "FAILED"; jobStatus: string; repoUrl?: string; ref?: string; reason?: string }
 	| { status: "NOT_FOUND" }
 	| { status: "ERROR" };
@@ -52,7 +52,14 @@ type PendingAnswer = {
 };
 
 /** A finished scan's answer: how long it took, what it found and a monorepo's services. */
-type ScannedAnswer = { status: "SCANNED"; seconds?: number | null; found?: number; services?: string[] };
+type ScannedAnswer = {
+	status: "SCANNED";
+	repoUrl?: string | null;
+	ref?: string | null;
+	seconds?: number | null;
+	found?: number;
+	services?: string[];
+};
 
 /** One status answer as a {@link RepoScan}; a field the answer leaves out stays out. */
 function repoScanOf(answer: { status: "NOT_FOUND" } | PendingAnswer | ScannedAnswer): RepoScan {
@@ -60,6 +67,8 @@ function repoScanOf(answer: { status: "NOT_FOUND" } | PendingAnswer | ScannedAns
 	if (answer.status === "SCANNED") {
 		return {
 			status: "SCANNED",
+			...(answer.repoUrl ? { repoUrl: answer.repoUrl } : {}),
+			...(answer.ref ? { ref: answer.ref } : {}),
 			...(typeof answer.seconds === "number" ? { seconds: answer.seconds } : {}),
 			...(typeof answer.found === "number" ? { found: answer.found } : {}),
 			...(answer.services && answer.services.length > 0 ? { services: answer.services } : {}),
