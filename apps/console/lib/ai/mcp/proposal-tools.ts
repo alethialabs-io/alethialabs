@@ -159,7 +159,7 @@ export const PROPOSAL_TOOLS = {
 	},
 
 	place_proposal: {
-		title: "Place a proposal on a cloud account",
+		title: "Set a proposal's cloud account",
 		description:
 			"Price a proposal on another of the user's verified cloud accounts and a region. Decisions carry over. It does not scan again and calls no model. A stale revision is refused: read the proposal again.",
 		kind: "write",

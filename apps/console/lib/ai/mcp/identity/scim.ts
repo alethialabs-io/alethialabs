@@ -82,7 +82,7 @@ const scimChangeInput = z.discriminatedUnion("action", [
 /** The declared tools of this feature, in listing order. */
 export const SCIM_TOOLS = {
 	get_scim_status: {
-		title: "Get the SCIM status",
+		title: "Read the SCIM status",
 		description:
 			"Read whether the organization's plan includes SCIM provisioning, whether this instance serves it, whether the caller may manage it, and the SCIM base URL (Okta's connector base URL, Entra's Tenant URL) and OAuth token URL an identity provider is configured with.",
 		kind: "read",

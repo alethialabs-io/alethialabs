@@ -115,7 +115,7 @@ const auditStreamChangeInput = z.discriminatedUnion("action", [
 /** The declared tools of this feature, in listing order. */
 export const AUDIT_STREAM_TOOLS = {
 	get_audit_stream_status: {
-		title: "Get the audit-stream status",
+		title: "Read the audit-stream status",
 		description:
 			"Read whether the organization's plan includes audit-log streaming, whether the caller may change destinations, the destination limit, whether this instance allows private addresses, and the egress addresses deliveries leave from. egress.published is false until a fixed set is published; a self-managed instance never publishes one.",
 		kind: "read",

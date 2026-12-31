@@ -35,7 +35,7 @@ import { createReadHandlers } from "./reads";
 import { toolErrorAnswer } from "./tool-error";
 import { type HandledTool, McpToolRefusal } from "./served";
 import { ACCESS_GROUP } from "./identity/contract";
-import { listExternalTools, selectExternalTools, type SurfaceQuery } from "./surface";
+import { advertisedTitles, listExternalTools, selectExternalTools, type SurfaceQuery } from "./surface";
 
 /** `a`, `a and b`, `a, b and c`: the names a sentence lists, in the order given. */
 function namesInProse(names: readonly string[]): string {
@@ -197,7 +197,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 		server.registerTool(
 			toolName,
 			{
-				title: tool.title,
+				...advertisedTitles(tool),
 				description: tool.description,
 				// Validated by the contract's zod schemas as before; advertised without recursive
 				// `$defs`, which the Gemini API refuses (portable-schema.ts).
@@ -207,7 +207,6 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 					await recordRefusal(actor, { tool: toolName, reason: INVALID_ARGUMENTS, latencyMs: 0 }, refusalLog);
 				}),
 				outputSchema: advertisedResultSchema(tool.outputSchema),
-				annotations: tool.annotations,
 			},
 			async (args: unknown) => {
 				const started = Date.now();
