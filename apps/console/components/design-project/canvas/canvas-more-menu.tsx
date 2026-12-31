@@ -44,7 +44,7 @@ import { useHasDrawnNodes } from "./use-has-drawn-nodes";
  * a tool.
  *
  * It is the last item of the board's top-centre toolbar (#6832). The tools themselves — select and
- * hand, add, connect, undo and redo, tidy and fit, run, the command palette, the shortcut sheet —
+ * hand, add, connect, undo and redo, tidy and fit, run, the sources, the shortcut sheet —
  * are buttons there; this menu holds the rest in three labelled groups: the environment (what it
  * costs, its settings, its activity), the view (connections, tidy actions) and the layer switches.
  * Tidy, fit and the shortcut sheet are rows here as well as tools, because a narrow toolbar hides

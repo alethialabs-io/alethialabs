@@ -10,12 +10,18 @@ export interface RadioCardOption {
 	value: string;
 	label: string;
 	description?: string;
+	/** Why this card cannot be chosen; set, the card is disabled and shows this in place of its description. */
+	unavailable?: string;
 }
 
 /**
  * A keyboard-navigable radio-card selector for mutually-exclusive choices. Each card shows a
  * title + description; the selected card gets a filled radio dot and a highlighted border.
  * Roving tabindex + arrow keys move (and select) between cards. Controlled via `value`/`onChange`.
+ *
+ * A card with `unavailable` set cannot be chosen: clicking it does nothing and the arrow keys step
+ * over it. If the stored value IS such a card, it still reads as selected, so the person sees what
+ * the design holds next to the reason it cannot stay.
  */
 export function RadioCardGroup({
 	value,
@@ -41,9 +47,14 @@ export function RadioCardGroup({
 		if (!forward && !back) return;
 		e.preventDefault();
 		const delta = forward ? 1 : -1;
-		const next = (index + delta + options.length) % options.length;
-		onChange(options[next].value);
-		refs.current[next]?.focus();
+		// The next card that can be chosen, wrapping; none other than this one leaves focus where it is.
+		for (let step = 1; step < options.length; step++) {
+			const next = (index + delta * step + options.length * step) % options.length;
+			if (options[next].unavailable) continue;
+			onChange(options[next].value);
+			refs.current[next]?.focus();
+			return;
+		}
 	};
 
 	// The two-up grid answers to the width of the box it sits in, not the window's. It used to be
@@ -59,6 +70,7 @@ export function RadioCardGroup({
 			>
 				{options.map((opt, i) => {
 					const selected = opt.value === value;
+					const unavailable = Boolean(opt.unavailable);
 					return (
 						<button
 							key={opt.value}
@@ -68,14 +80,19 @@ export function RadioCardGroup({
 							type="button"
 							role="radio"
 							aria-checked={selected}
+							aria-disabled={unavailable || undefined}
 							tabIndex={selected || (!value && i === 0) ? 0 : -1}
-							onClick={() => onChange(opt.value)}
+							onClick={() => {
+								if (!unavailable) onChange(opt.value);
+							}}
 							onKeyDown={(e) => onKeyDown(e, i)}
 							className={cn(
 								"flex items-start gap-3 rounded-none border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
 								selected
 									? "border-foreground/40 bg-muted/40 ring-1 ring-foreground/20"
-									: "border-border hover:bg-muted/30",
+									: "border-border",
+								!selected && !unavailable && "hover:bg-muted/30",
+								unavailable && "cursor-not-allowed",
 							)}
 						>
 							<span
@@ -87,12 +104,17 @@ export function RadioCardGroup({
 								{selected && <span className="h-2 w-2 rounded-full bg-foreground" />}
 							</span>
 							<span className="min-w-0 flex-1">
-								<span className="block text-sm font-medium text-foreground">
+								<span
+									className={cn(
+										"block text-sm font-medium",
+										unavailable ? "text-muted-foreground" : "text-foreground",
+									)}
+								>
 									{opt.label}
 								</span>
-								{opt.description && (
+								{(opt.unavailable ?? opt.description) && (
 									<span className="mt-0.5 block text-xs text-muted-foreground">
-										{opt.description}
+										{opt.unavailable ?? opt.description}
 									</span>
 								)}
 							</span>

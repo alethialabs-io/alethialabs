@@ -15,6 +15,7 @@ import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { CloudNotOfferedError } from "@/lib/cloud-providers/availability";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
+import { DataServiceLimitRefusedError } from "@/lib/cloud-providers/data-service-limits-store";
 import { type CreateKey, CreateKeyInvalidError, CreateKeyReusedError, createProjectFromRequest } from "@/lib/projects/create";
 import { createRefusalFor } from "@/lib/projects/create-refusals";
 import { surfaceOf } from "@/lib/projects/created-audit";
@@ -108,6 +109,10 @@ export async function tryCreateProjectForCaller(
 		// A cloud account the caller may not use. The message names where in the design, never
 		// whether the id exists.
 		if (err instanceof CloudIdentityRefusedError) {
+			return { ok: false, error: err.message };
+		}
+		// A second database or cache on a cloud that builds only the first; the sentence names it.
+		if (err instanceof DataServiceLimitRefusedError) {
 			return { ok: false, error: err.message };
 		}
 		// The account is on a cloud this deployment does not offer (#6811, #6964). The sentence names

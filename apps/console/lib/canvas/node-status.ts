@@ -20,6 +20,7 @@ import type {
 	CanvasNode,
 	NodeKind,
 } from "@/components/design-project/canvas/graph/types";
+import { boardDataServiceLimitIssues } from "@/lib/cloud-providers/data-service-limits";
 import { coreIdentity, isDesignNode } from "@/lib/canvas/store/derive";
 import { useAnyNode, useDesignNodes } from "@/lib/canvas/store/use-board";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
@@ -238,6 +239,13 @@ function computeIssues(nodes: CanvasNode[]): Record<string, string> {
 			}
 			if (nodeId && !issues[nodeId]) issues[nodeId] = issue.message;
 		}
+	}
+	// One database and one cache per environment on the clouds whose template builds only the first
+	// (lib/cloud-providers/data-service-limits.ts). Marked on the extra node itself, the moment it is
+	// added, rather than refused at deploy; the save refuses the same design. Each node carries the
+	// cloud it lands on (`provider`, from its own placement or the project's).
+	for (const { node, message } of boardDataServiceLimitIssues(nodes)) {
+		if (!issues[node.id]) issues[node.id] = message;
 	}
 	// W3 fail-closed binding gate, client mirror of buildConfigSnapshot's: a service binding to a
 	// resource not on the canvas is un-deployable. It's a CROSS-node check the per-config zod schema

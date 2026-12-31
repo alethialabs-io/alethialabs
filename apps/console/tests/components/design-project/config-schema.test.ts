@@ -634,3 +634,25 @@ describe("cluster capacity type (#5315)", () => {
 		expect(field?.get?.({ capacity_type: "on_demand", provider_config: { gke_spot: true } })).toBe("on_demand");
 	});
 });
+
+// The serverless capacity range is read by the AWS and Alibaba templates only. On Azure and GCP it
+// was shown and read by nothing; it is now withdrawn there with the reason, still visible, so the
+// cells in infra/config-carriage-exclusions.yaml keep matching a real offer.
+describe("database capacity range", () => {
+	const fields = getKindConfig("database")?.sections.flatMap((s) => s.fields) ?? [];
+	const reason = (key: string, provider: CloudProviderSlug) => {
+		const f = fields.find((x) => x.key === key);
+		const ctx: FieldCtx = { provider, config: {}, caps: NO_CAPABILITIES };
+		return f?.unavailableWhen?.({}, ctx) ?? null;
+	};
+
+	it.each(["min_capacity", "max_capacity"])("withdraws %s on Azure and GCP with the reason", (key) => {
+		expect(reason(key, "azure")).toMatch(/Flexible Server run on a compute size you choose/);
+		expect(reason(key, "gcp")).toMatch(/Cloud SQL runs on a machine type you choose/);
+	});
+
+	it.each(["min_capacity", "max_capacity"])("offers %s on AWS and Alibaba, whose templates read it", (key) => {
+		expect(reason(key, "aws")).toBeNull();
+		expect(reason(key, "alibaba")).toBeNull();
+	});
+});

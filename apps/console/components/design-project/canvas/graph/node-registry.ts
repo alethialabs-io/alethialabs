@@ -217,8 +217,8 @@ function dbEngineLabel(config: {
 }
 
 /**
- * Single source of truth for node kinds. The palette, command palette, React Flow
- * nodeTypes, and the graph⇄form mappers all derive from this table.
+ * Single source of truth for node kinds. The add picker, React Flow nodeTypes, and the
+ * graph⇄form mappers all derive from this table.
  */
 export const NODE_REGISTRY: NodeRegistry = {
 	project: {

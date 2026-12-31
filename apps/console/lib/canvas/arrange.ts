@@ -16,7 +16,8 @@ export type FitView = (opts?: { padding?: number; duration?: number }) => unknow
  * fits the view so the tidied board is framed. A manual drag afterwards overrides until the next
  * arrange.
  *
- * One function, three callers: the canvas's ⋯ menu, the pane context menu and the ⌘K palette.
+ * One function, three callers: the toolbar's Tidy tool (and its key), the canvas's ⋯ menu and the
+ * pane context menu.
  * It used to live inside the controls bar, which was the only place you could ask for it.
  */
 export async function arrangeBoard(

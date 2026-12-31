@@ -10,6 +10,7 @@ import { getConnectorProviderBySlug } from "@/lib/connectors/registry.generated"
 import { refineProjectName } from "@/lib/validations/project-name-rule";
 import { environmentNameSchema, namespaceSchema } from "@/lib/validations/names";
 import { appsPathSchema } from "@/lib/validations/apps-path";
+import { serviceWorkloadTypeUnavailableReason } from "@/lib/validations/service-workload-types";
 import {
 	duplicatePlacementNamespace,
 	effectivePlacementNamespace,
@@ -796,9 +797,17 @@ const serviceItemSchema = servicesInsert
 	})
 	.extend({
 		name: nodeNameSchema("Service"),
+		// Every value of the enum still PARSES, so a design that holds a job, cronjob or statefulset
+		// is read and shown; it is refused here, with the reason, because only a Deployment renders
+		// (lib/validations/service-workload-types.ts). A refinement on the field, not the object, so
+		// the issue lands on the service's Type and the schema keeps its shape.
 		type: z
 			.enum(["deployment", "job", "cronjob", "statefulset"])
-			.default("deployment"),
+			.default("deployment")
+			.superRefine((type, ctx) => {
+				const reason = serviceWorkloadTypeUnavailableReason(type);
+				if (reason) ctx.addIssue({ code: z.ZodIssueCode.custom, message: reason });
+			}),
 		// bindings live in the service_bindings child table (JSONB column dropped, #1426), so this is a
 		// form-only field: the user designs the edges on the canvas and the save path normalizes them
 		// into service_bindings. Optional, defaults to [] so pre-W3 services (and fixtures) still parse.

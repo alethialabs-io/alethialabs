@@ -7,6 +7,7 @@ import { authorize } from "@/lib/authz/guard";
 import { asRecord } from "@/lib/records";
 import { assertDesignStoresNoNewCredentials } from "@/lib/cloud-providers/credential-knob-store";
 import { assertDesignIdentitiesUsable } from "@/lib/cloud-providers/design-identities";
+import { assertDataServiceLimits } from "@/lib/cloud-providers/data-service-limits-store";
 import { withoutCredentials } from "@/lib/cloud-providers/credential-knobs";
 import { withActorScope } from "@/lib/db";
 import { guardComponentWrite } from "@/lib/management-mode/gate";
@@ -59,6 +60,8 @@ export async function stageChanges(
 			personalAuthorId: personalIdentityAuthor(actor),
 			existing: { projectId, environmentId },
 		});
+		// The apply refuses a database or cache its cloud would not build; so does staging.
+		await assertDataServiceLimits(tx, data, projectId);
 		await clearBoardStaging(tx, { projectId, environmentId }, rows);
 		if (rows.length)
 			await tx.insert(projectChanges).values(

@@ -73,15 +73,17 @@ describe("the board's shortcut sheet", () => {
 
 	it("keeps the rows the board's browser test finds by name, and promises no project save", () => {
 		const labels = buildShortcuts(true).map((r) => r.label);
-		for (const label of ["Command palette", "Add component", "Duplicate selection", "Undo / Redo"]) {
+		for (const label of ["Add component", "Duplicate selection", "Undo / Redo"]) {
 			expect(labels).toContain(label);
 		}
 		expect(labels).not.toContain("Save project");
+		// The board's own search-and-actions palette is gone; ⌘K is the shell's global palette.
+		expect(labels).not.toContain("Command palette");
 	});
 
 	it("uses the platform's modifier glyphs", () => {
-		expect(row("Command palette")?.keys).toBe("⌘K");
-		expect(row("Command palette", false)?.keys).toBe("Ctrl+K");
+		expect(row("Undo / Redo")?.keys).toBe("⌘Z / ⇧⌘Z");
+		expect(row("Undo / Redo", false)?.keys).toBe("Ctrl+Z / Ctrl+Shift+Z");
 		expect(row("Fit view")?.keys).toBe("⇧1");
 	});
 
@@ -125,10 +127,10 @@ describe("the board's key table", () => {
 		expect(unregistered.map((binding) => binding.id)).toEqual([]);
 	});
 
-	it("lets nothing but the palette and the review chord fire while typing in a field", () => {
+	it("lets nothing but the review chord fire while typing in a field", () => {
 		const inFields = CANVAS_KEYS.filter((binding) => binding.allowInInput === true).map(
 			(binding) => binding.label,
 		);
-		expect(inFields).toEqual(["Command palette", "Review plan"]);
+		expect(inFields).toEqual(["Review plan"]);
 	});
 });

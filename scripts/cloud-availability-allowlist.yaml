@@ -102,6 +102,10 @@ entries:
     rule: cloud-list
     lists: 1
     reason: "capability: the clouds connected by a scoped API token; what may be connected is refused by assertCloudOffered"
+  - file: apps/console/lib/cloud-providers/data-service-limits.ts
+    rule: cloud-list
+    lists: 1
+    reason: "capability: clouds whose templates build only the first database and cache; refuses, never offers; held to the Go copy and to the templates' [0] reads by data_service_limits_test.go"
   - file: apps/console/lib/cloud-providers/connections.ts
     rule: cloud-list
     lists: 1
@@ -110,6 +114,10 @@ entries:
     rule: cloud-list
     lists: 2
     reason: "capability (spec §2 row 19): clouds with a server-side health probe, and token clouds whose probe needs a held token"
+  - file: packages/core/cloud/validate.go
+    rule: cloud-list
+    lists: 1
+    reason: "capability: clouds whose templates build only Databases[0] and Caches[0]; ValidateConfig refuses a second one; data_service_limits_test.go holds it to the templates and to the TS mirror"
   - file: apps/console/lib/cloud-providers/inventory/index.ts
     rule: cloud-list
     lists: 1

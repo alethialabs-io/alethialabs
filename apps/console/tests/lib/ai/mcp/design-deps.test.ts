@@ -48,6 +48,7 @@ import { resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 import { requestChangePullRequest } from "@/lib/git/change-pr/request";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
+import { DataServiceLimitRefusedError } from "@/lib/cloud-providers/data-service-limits-store";
 import { guardComponentWrite } from "@/lib/management-mode/gate";
 import { GitManagedWriteRefusedError } from "@/lib/management-mode/refusal";
 import { getVerifiedCloudIdentities } from "@/app/server/actions/aws/identities";
@@ -99,6 +100,9 @@ describe("defaultDesignDeps", () => {
 		expect(await defaultDesignDeps.writeDesign(input)).toMatchObject({ ok: false });
 		vi.mocked(updateProjectDesign).mockRejectedValueOnce(Object.create(CloudIdentityRefusedError.prototype, { message: { value: "no" } }));
 		expect(await defaultDesignDeps.writeDesign(input)).toEqual({ ok: false, error: "no" });
+		const limit = new DataServiceLimitRefusedError('cache "rate"', "AWS supports one cache per environment today.");
+		vi.mocked(updateProjectDesign).mockRejectedValueOnce(limit);
+		expect(await defaultDesignDeps.writeDesign(input)).toEqual({ ok: false, error: limit.message });
 		vi.mocked(updateProjectDesign).mockRejectedValueOnce(new Error("db down"));
 		await expect(defaultDesignDeps.writeDesign(input)).rejects.toThrow("db down");
 	});

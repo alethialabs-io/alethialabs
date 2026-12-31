@@ -886,12 +886,12 @@
     },
     {
       "id": "new-project",
-      "title": "New project",
+      "title": "Create project",
       "route": "/[org]/~/new",
       "covers": [],
       "section": "org",
       "plan": "free",
-      "stage": "audited",
+      "stage": "tutorial-done",
       "web": {
         "list_standard": "n/a",
         "filter_stores": [],
@@ -900,8 +900,14 @@
         "loading": "ok",
         "empty": "n/a",
         "error": "ok",
-        "overlays": [],
-        "notes": []
+        "overlays": [
+          "cloud connect (Dialog, opened from a Connect button; it comes back to the form)",
+          "Do this from your agent (disclosure: the request, the MCP call and the CLI line for this form)"
+        ],
+        "notes": [
+          "Three starts and a blank one: Repository (scan, the found table, the proposal attached on Create), Describe it (Fill in, one question, Filled in with Why, Undo), Template (Standard, AI workloads (CPU), Cluster only) and Blank.",
+          "Visual baselines: /[org]/~/new light and dark at 1280 and 768, the no-account state with Template selected (#10597)."
+        ]
       },
       "cli": [
         "init",
@@ -912,24 +918,86 @@
         "remote": [
           "create_project",
           "scan_repo",
+          "wait_for_job",
           "compare_providers"
         ],
         "local": [
           "project_create"
         ]
       },
-      "parity_gaps": [],
-      "design": null,
+      "parity_gaps": [
+        {
+          "gap": "Describe it has no CLI flag or MCP tool of its own.",
+          "status": "closed",
+          "note": "An agent is its own describer: it composes the components and passes them as create_project's `design` argument; the CLI takes the same as an alethia.yaml (`alethia project create --file`). The page's Do this from your agent panel says a described create has no agent counterpart. Template and scan starts are `--template`/`--from-scan` and create_project's `template`/`from_scans` (#10517, #10520)."
+        }
+      ],
+      "design": "management/design/create-project-2026-12-29 (founder approved 2026-12-29; the key shots are in shots/key/)",
       "issues": [],
-      "prs": [],
-      "measurements": null,
-      "tutorial": null,
+      "prs": [
+        10468,
+        10499,
+        10503,
+        10504,
+        10505,
+        10506,
+        10507,
+        10515,
+        10516,
+        10517,
+        10519,
+        10520,
+        10522,
+        10526,
+        10527,
+        10530,
+        10597,
+        10596
+      ],
+      "measurements": "Release gate (qa, audit, audit-interaction) green on #10527's head 115e14d4b (run 52875612980) and on #10597's head 736da2820 (run 52894512446, the page's visual baselines R11). Loading, error and empty states pass the audit leg's route-state rules.",
+      "tutorial": "apps/docs/content/docs/tutorials/create-a-project.mdx (/docs/tutorials/create-a-project, #10596)",
       "log": [
         {
           "date": "2026-12-26",
           "event": "audited",
           "stage": "audited",
           "note": "Seeded from the 2026-12-26 audit."
+        },
+        {
+          "date": "2026-12-29",
+          "event": "designing",
+          "stage": "designing",
+          "note": "Mockups of every state (cloud, scan, describe, agent, 768) in management/design/create-project-2026-12-29."
+        },
+        {
+          "date": "2026-12-29",
+          "event": "design-approved",
+          "stage": "design-approved",
+          "note": "Founder approved the mockup: build it."
+        },
+        {
+          "date": "2026-12-29",
+          "event": "building",
+          "stage": "building",
+          "note": "Built in lanes: start tiles, page load, repositories, scan rows, name rules, footer and retry, found table, Describe it, the agent panel, and the CLI and MCP shorthands."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "measured-ci",
+          "stage": "measuring",
+          "note": "Every PR gated on qa, audit and audit-interaction. The last gaps against the mockup closed in #10597: labels stack at 768, Google Cloud in the design's order, the no-account block centred. The four baselines were read against key shots 04 and 15. The shell's gutter offset stays (founder's call)."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "frozen",
+          "stage": "frozen",
+          "note": "Frozen with #10597 live on production: the page does not change without a log line that reopens it."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "tutorial-done",
+          "stage": "tutorial-done",
+          "note": "Tutorial: Create a project three ways (#10596), covering the template, scan and description starts and the same creates from the CLI and over MCP."
         }
       ]
     },

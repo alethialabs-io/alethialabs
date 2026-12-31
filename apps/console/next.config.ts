@@ -310,6 +310,8 @@ const nextConfig: NextConfig = withNextIntl({
 			{ source: "/.well-known/ai-catalog.json", destination: "/api/agent-discovery/ai-catalog" },
 			// OpenAI's domain verification: the token from OPENAI_APPS_CHALLENGE_TOKEN, else a 404.
 			{ source: "/.well-known/openai-apps-challenge", destination: "/api/agent-discovery/openai-apps-challenge" },
+			// How to report a vulnerability (RFC 9116). The hosted service only; a 404 when self-hosted.
+			{ source: "/.well-known/security.txt", destination: "/api/agent-discovery/security.txt" },
 			// The public receipt-signing keys `alethia verify receipt --file` reads.
 			{ source: "/.well-known/alethia-receipt-keys.json", destination: "/api/elench/receipt-keys" },
 		];
