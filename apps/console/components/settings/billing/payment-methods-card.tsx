@@ -329,6 +329,25 @@ export function PaymentMethodsCard({ trialEndsAt = null }: { trialEndsAt?: strin
 							<Skeleton className="h-10 w-full" />
 							<Skeleton className="h-10 w-full" />
 						</div>
+					) : cards.length === 0 && trialEndsAt !== null ? (
+						<EmptyState
+							icon={<CreditCard />}
+							title={t("trialEmptyTitle")}
+							description={t.rich("trialEmptyBody", {
+								date: () => (
+									<ClockText
+										sizer="30 Sept 2026"
+										text={() => formatDate(trialEndsAt, "date", undefined, dateLocale)}
+									/>
+								),
+							})}
+							action={
+								<Button size="sm" variant="outline" onClick={openAddCard} pending={addIntent.isPending}>
+									<Plus size={14} />
+									{t("add")}
+								</Button>
+							}
+						/>
 					) : cards.length === 0 ? (
 						<p className="px-[22px] py-6 text-ui-sm text-text-tertiary">
 							{t("empty")}
