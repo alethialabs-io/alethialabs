@@ -86,18 +86,39 @@ export async function resolveOwner(orgSlug: string): Promise<Owner> {
  * one support case, one waiting approval (with the plan it approves) and one waiting access change.
  * Nothing else — every extra row is a page that can no longer answer T5.
  *
- * The project's cluster row is put under management by stamping its environment's
- * `last_deployed_at` (`managedClusterPredicate`), so the cluster record has a cluster to show. The
- * stamp feeds no background loop: the drift and probe schedulers and the reaper select environments
- * by a successful deploy JOB, and none is written (the same reasoning as `seed-filters.ts`).
+ * The cluster record (`/[org]/~/clusters/[cluster]`) needs a cluster under management
+ * (`managedClusterPredicate`: its environment has a `last_deployed_at`). It gets one on a SECOND
+ * environment that carries no job. Stamping the default environment instead was measured to change
+ * the jobs pages (release gate run 52861525666, R11): that environment holds the seeded successful
+ * DEPLOY job, and the probe scheduler (`lib/probes/dispatch.ts`) enqueues a PROBE_CLUSTER for any
+ * environment with both. With no DEPLOY job behind it, the second environment is selected by none of
+ * the probe scheduler, the drift scheduler or the reaper, so nothing runs against it.
  */
 export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 	const project = await seedProject(ctx.owner, { name: `Audit ${Date.now()}` });
 	const job = await seedJob(ctx.owner, { projectId: project.projectId, envId: project.envId });
 	const sql = db();
-	await sql`update project_environments set last_deployed_at = now() where id = ${project.envId}`;
+	const [clusterEnv] = await sql<{ id: string }[]>`
+		insert into project_environments ${sql({
+			project_id: project.projectId,
+			user_id: ctx.owner.userId,
+			org_id: ctx.owner.orgId,
+			name: "staging",
+			stage: "staging",
+			status: "DRAFT",
+			is_default: false,
+			region: "eu-central-1",
+			last_deployed_at: new Date(),
+		})}
+		returning id`;
 	const [cluster] = await sql<{ id: string }[]>`
-		select id from project_cluster where environment_id = ${project.envId} limit 1`;
+		insert into project_cluster ${sql({
+			project_id: project.projectId,
+			environment_id: clusterEnv.id,
+			region: "eu-central-1",
+			status: "PENDING",
+		})}
+		returning id`;
 	const [supportCase] = await sql<{ id: string }[]>`
 		insert into support_cases ${sql({
 			user_id: ctx.owner.userId,
