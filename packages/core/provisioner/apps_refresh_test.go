@@ -5,16 +5,24 @@ package provisioner
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/alethialabs-io/alethialabs/packages/core/argocd"
 )
 
 // TestRequestAppsRefresh pins the refresh command and that a failure is a warning, not an error.
 func TestRequestAppsRefresh(t *testing.T) {
 	prev := executeCommand
 	t.Cleanup(func() { executeCommand = prev })
+	var kubectlCalls [][]string
+	t.Cleanup(argocd.SetKubectlForTest(func(_ context.Context, args ...string) (string, error) {
+		kubectlCalls = append(kubectlCalls, args)
+		return "", nil
+	}))
 
 	var got []string
 	executeCommand = func(cmd, _ string, _ []string, _, _ io.Writer) error {
@@ -33,6 +41,17 @@ func TestRequestAppsRefresh(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "re-read the apps repo") || errb.Len() != 0 {
 		t.Errorf("success path: stdout=%q stderr=%q", out.String(), errb.String())
+	}
+
+	// The per-service ApplicationSet and Applications are refreshed too (#10677).
+	joined := ""
+	for _, c := range kubectlCalls {
+		joined += strings.Join(c, " ") + "\n"
+	}
+	for _, want := range []string{"applicationsets.argoproj.io apps-services", "argocd.argoproj.io/application-set-refresh=true", "-l alethia.io/apps-unit"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("owned-tree refresh lacks %q; kubectl calls:\n%s", want, joined)
+		}
 	}
 
 	executeCommand = func(string, string, []string, io.Writer, io.Writer) error { return errors.New("boom") }
