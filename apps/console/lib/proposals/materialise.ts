@@ -189,8 +189,9 @@ export function materialiseChangeset(input: MaterialiseInput): ProposalChangeset
 		const key = proposalChangeKey(row.component_type, name);
 		const need = origins.get(key);
 		const repoUrl = need ? repoOfNeed.get(need) : undefined;
+		// A described need's `repoUrl` is "": its evidence is the description's words, not a file.
 		const why =
-			need && repoUrl
+			need && repoUrl !== undefined
 				? needEvidence(need, repoUrl, input.evidence)
 				: row.component_type === "service"
 					? serviceEvidence(row.payload, input.evidence)

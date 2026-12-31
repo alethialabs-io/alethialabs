@@ -100,6 +100,20 @@ export interface ErasureRule {
 	 * "the identifier was left in place" is the failure mode this register exists to make visible.
 	 */
 	readonly keyRetainedBecause?: string;
+	/**
+	 * For an `erase` rule: only the subject's rows where this column IS NULL go. For a table whose rows
+	 * are the subject's own only until something else takes them over — a proposal is the person's
+	 * until it is attached to a project, and then it is the project's record. The column must be
+	 * nullable (checked against the schema in erasure-register-schema.test.ts), and the rule must say
+	 * why in {@link narrowedBecause}.
+	 */
+	readonly onlyWhereNull?: string;
+	/**
+	 * Required exactly when {@link onlyWhereNull} is set: why the rows it leaves are not the subject's
+	 * to erase, and what happens to them instead. A narrowed erase that does not say what it leaves
+	 * behind is how a deletion quietly takes too little.
+	 */
+	readonly narrowedBecause?: string;
 }
 
 /**
@@ -133,6 +147,22 @@ export const ERASURE_RULES: readonly ErasureRule[] = [
 			"Unsent Elench messages are the subject's own words, and may hold pasted secrets. Keyed by " +
 			"user_id, not by org: the subject has a row per org they wrote in, and the erasure runs on " +
 			"the service role, which RLS does not filter, so every one of them goes (ADR 0001 §9).",
+	},
+	{
+		table: "design_proposals",
+		subjectColumn: "created_by",
+		disposition: "erase",
+		onlyWhereNull: "project_id",
+		reason:
+			"Every proposal the subject made that is not attached to a project goes, whatever its origin: " +
+			"one made from their description (\"Describe it\"), which holds the components they asked " +
+			"for quoted in their own words, and a scan proposal made before Create. Nothing else reads " +
+			"an unattached proposal — only its author may. Unattached described proposals are also " +
+			"swept within 24 hours (lib/proposals/describe-sweep.ts).",
+		narrowedBecause:
+			"An ATTACHED proposal is the project's record: the project's other members review and decide " +
+			"its changes on the board. It is kept, and the second design_proposals rule below unlinks " +
+			"the subject from it (created_by set to the nil uuid) instead of deleting it.",
 	},
 	{
 		table: "oauth_access_token",
@@ -198,6 +228,19 @@ export const ERASURE_RULES: readonly ErasureRule[] = [
 	},
 
 	// ── pseudonymize ─────────────────────────────────────────────────────────────────────────────
+	{
+		// The table's SECOND rule. The erase above runs first (every erase before every pseudonymize,
+		// in register order), so what is left of the subject's rows here are the attached ones.
+		table: "design_proposals",
+		subjectColumn: "created_by",
+		disposition: "pseudonymize",
+		reason:
+			"A proposal attached to a project is the project's record, which its other members review " +
+			"and decide on, so it is kept and its author unlinked. created_by is NOT NULL and carries no " +
+			"foreign key, so the nil uuid is the unlink — a value no account can hold. Its unattached " +
+			"rows were erased by the rule above.",
+		pseudonymize: [{ column: "created_by", with: "nil_uuid" }],
+	},
 	{
 		table: "support_messages",
 		subjectColumn: "author_id",

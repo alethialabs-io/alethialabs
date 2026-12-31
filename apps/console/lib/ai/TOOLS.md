@@ -54,6 +54,14 @@ schema, answering structured content and the same JSON as text. Their handlers l
 
 The in-app read tools are no longer listed under their in-app names.
 
+**How a refusal is answered.** `isError: true`, with `{ error, message }`: a stable snake_case code and
+a sentence (`lib/ai/mcp/tool-error.ts`). A refusal that knows more adds `retry_at` (ISO 8601, or null
+when waiting is not known to help) and `next_step`, one sentence for the agent. When the AI allowance
+refuses a `scan_repo`, the code is `ai_session_budget_exhausted`, `ai_weekly_budget_exhausted`,
+`ai_credits_exhausted`, `ai_paused` or `ai_not_enabled` (`lib/ai/mcp/budget-refusal.ts`), and nothing
+was queued or charged. `compare_providers` answers why a scan has no comparison: `scan_not_ready` (the
+only one that clears by waiting), `scan_failed`, `cloud_account_required` or `not_found`.
+
 **How an apply or a destroy runs.** The first `request_apply` (or `request_destroy`) records a pending
 approval bound to the plan, its digest, the environment and the calling OAuth client, and returns the
 console link. A person approves it in the console. When the agent calls the same tool again for the
@@ -130,13 +138,13 @@ secret crosses in either direction; enrolling a second factor is console-only.
 | `get_usage` | read | read | usage | T/F/T/F | `get_org_usage`, `get_ai_usage`, `get_billing_summary` |
 | `search_docs` | read | read | docs | T/F/T/F | `search_docs` |
 | `validate_design` | read | read | design | T/F/T/F | — |
-| `apply_design_patch` | design | write | design | F/F/T/F | — |
+| `apply_design_patch` | design | write | design | F/T/T/F | — |
 | `create_project` | design | write | design | F/F/T/F | — |
 | `create_environment` | design | write | design | F/F/T/F | — |
-| `open_change_pull_request` | design | write | design | F/F/T/T | — |
+| `open_change_pull_request` | design | write | design | F/T/T/T | — |
 | `read_proposal` | read | read | design | T/F/T/F | — |
-| `decide_proposal_change` | design | write | design | F/F/F/F | — |
-| `place_proposal` | design | write | design | F/F/F/F | — |
+| `decide_proposal_change` | design | write | design | F/T/F/F | — |
+| `place_proposal` | design | write | design | F/T/F/F | — |
 | `scan_repo` | plan | write | scan | F/F/T/T | — |
 | `plan` | plan | write | operations | F/F/T/T | — |
 | `request_apply` | apply | write | operations | F/T/T/T | — |

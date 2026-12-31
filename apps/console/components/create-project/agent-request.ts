@@ -40,7 +40,7 @@ export interface AgentRequestWords {
 }
 
 /** Why the form cannot say a create to an agent yet: what the panel tells the person instead. */
-export type AgentGap = "name" | "region" | "draft" | "attach" | "account" | "repository";
+export type AgentGap = "name" | "region" | "draft" | "attach" | "describe" | "account" | "repository";
 
 /** What the form still lacks before it can say a create to an agent, or null when it can say one. */
 export function agentGap(values: CreateProjectOutput): AgentGap | null {
@@ -49,6 +49,8 @@ export function agentGap(values: CreateProjectOutput): AgentGap | null {
 	if (values.attemptId === "") return "draft";
 	// The bring-your-own starts attach a chart or module on Architecture: nothing to say to an agent here.
 	if (values.source === "byo-helm" || values.source === "byo-iac") return "attach";
+	// create_project takes no description: the proposal Fill in made is attached by this page only.
+	if (values.source === "describe") return "describe";
 	const template = values.source === "standard" || values.source === "ai" || values.source === "custom";
 	if (template && values.identityId === "") return "account";
 	if (values.source === "import" && values.repos.length === 0) return "repository";

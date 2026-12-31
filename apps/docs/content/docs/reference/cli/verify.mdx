@@ -68,16 +68,23 @@ When the CLI picked the job for you, it names which one on **stderr** before the
 
 ## `alethia verify receipt`
 
-Fetch a job's receipt and verify it.
+Fetch a job's receipt and verify it, or verify a receipt file with no sign-in.
 
 ```bash
 alethia verify receipt --latest
 alethia verify receipt 4f3c2b1a-9d6e-4a3b-8c17-5e2f1a9b7c04 -o json
 alethia verify receipt --latest --key-file alethia-receipts.pub
+alethia verify receipt --file receipt.json
+alethia verify receipt --file receipt.json --key-file alethia-receipts.pub
 ```
+
+With `--file`, the trusted set is the platform keys the control plane publishes at
+`/.well-known/alethia-receipt-keys.json`, fetched without a credential; with `--key` or `--key-file`
+as well, nothing is fetched. See [Verify a receipt yourself](/guides/jobs/verify-a-receipt).
 
 | Flag | Required | Description |
 |------|----------|-------------|
+| `--file` | No | Verify the signed receipt in this file instead of a job's. Needs no sign-in, and takes no job id. |
 | `--key` | No | Verify against this base64 ed25519 public key instead of the trusted set. |
 | `--key-file` | No | Same, read from a file. |
 | `--allow-unsigned` | No | Exit zero when the receipt carries no signature. |
@@ -141,7 +148,7 @@ Exit status is part of the contract, so this can gate a pipeline:
 | Signature verified against a vouched-for or pinned key | `0` |
 | The job carries no receipt, or no job matches the flags | `6` |
 | The job has not finished, so its receipt is not written yet | `7` |
-| `--key` or `--key-file` cannot be read as a public key, or the job id is given twice | `8` |
+| `--key` or `--key-file` cannot be read as a public key, the job id is given twice, or `--file` is not a signed receipt | `8` |
 | The receipt is unsigned (`algorithm: "none"`) | non-zero, or `0` with `--allow-unsigned` |
 | The signature does not match the receipt | non-zero — **always**, no flag forgives it |
 | The signature is valid but its key is not vouched for | non-zero, or `0` with `--allow-untrusted` |

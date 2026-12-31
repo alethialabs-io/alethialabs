@@ -1,0 +1,88 @@
+---
+title: Verify a receipt yourself
+description: Check the signature of an evidence receipt file with the public CLI and Alethia's published key, without signing in, and know what a passing check does and does not prove.
+---
+
+Check that a receipt from one of your applies was signed by Alethia and was not changed, using only
+the receipt file, the CLI and a public key. You do not need to sign in.
+
+## Before you begin
+
+- Install the CLI. See [Install the CLI](/get-started/install-the-cli).
+- Get the receipt as a file. Use one of these:
+  - In the console, open **Evidence**, open the receipt, and select **Download receipt**.
+  - With the CLI, while signed in: `alethia verify receipt <job-id> -o json > receipt.json`. The
+    command accepts this output as a receipt file.
+
+## Steps
+
+<Steps>
+<Step>
+
+### Check the receipt against the published key
+
+```bash
+alethia verify receipt --file receipt.json
+```
+
+The CLI reads the receipt from the file. It then gets Alethia's public signing keys from
+`https://alethialabs.io/.well-known/alethia-receipt-keys.json`, without a sign-in. A self-hosted
+control plane serves the same document at its own address.
+
+</Step>
+<Step>
+
+### Save the key and check offline from now on
+
+Open `https://alethialabs.io/.well-known/alethia-receipt-keys.json`. Find the entry whose `key_id`
+is the same as the `key_id` in your receipt. Save its `public_key` value in a file:
+
+```bash
+echo '<public_key value>' > alethia-receipt.pub
+alethia verify receipt --file receipt.json --key-file alethia-receipt.pub
+```
+
+With `--key-file` (or `--key`), the CLI makes no network request.
+
+</Step>
+</Steps>
+
+## Check that it worked
+
+The command exits `0` only when the signature is correct for a trusted key. Read the **Signature**
+and **Trust** rows:
+
+| Trust | Meaning |
+| --- | --- |
+| `platform` | The key is in the published document. Alethia's platform signed this receipt. |
+| `pinned` | The key is the one you gave with `--key-file` or `--key`. |
+| `self` | The receipt is intact, but no trusted key signed it. The command exits `1`. |
+| `none` | The receipt was changed after it was signed, or a different key signed it. The command exits `1`. |
+
+A file that is not a receipt exits `8`. Add `-o json` to get the result as JSON.
+
+<Callout type="warn">
+The receipt file and the published key can come from the same site. If someone controlled that
+site, they could change both, and the check would still pass. To protect against that, save the key
+the first time and use `--key-file` for later checks. You can also compare the key with a copy you
+got another way. Do not use the public key that is inside the receipt, or the key file the receipt
+window downloads: that is the receipt's own key, so it shows only that the file was not changed.
+</Callout>
+
+A receipt signed with your organization's own key is not in the published document. Use
+`--key-file` with that key.
+
+## What a passing check proves
+
+- The receipt was not changed after it was signed.
+- The key in the published document (or the key you gave) signed it. With `platform` trust, Alethia
+  asserts that the listed checks ran on the plan with the `plan_sha256` in the receipt, with the
+  verdict shown.
+
+It does not prove compliance with a standard, that the checks cover everything that matters, or that
+your organization approved the change. See [What it does not do](/concepts/elench/receipts#what-it-does-not-do).
+
+## Related
+
+- [Receipts and signing](/concepts/elench/receipts)
+- [Verify commands](/reference/cli/verify)

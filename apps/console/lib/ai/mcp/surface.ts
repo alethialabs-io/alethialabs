@@ -700,13 +700,27 @@ const RECORD_WRITE: ExternalToolAnnotations = {
 };
 
 /**
+ * A keyed write that can replace or remove what one of Alethia's own records holds. The protocol
+ * allows `destructiveHint: false` only for a tool that "performs only additive updates", so this is
+ * destructive although it reaches no cloud.
+ */
+const RECORD_OVERWRITE: ExternalToolAnnotations = {
+	readOnlyHint: false,
+	destructiveHint: true,
+	idempotentHint: true,
+	openWorldHint: false,
+};
+
+/**
  * A record write that also writes outside Alethia, and nothing in the cloud: a commit and a pull
  * request on the project's own design repository. Repeating it with the same staged state answers
- * with the same pull request.
+ * with the same pull request. Destructive, because with a change pull request already open it
+ * replaces the design file on that pull request's branch, and can force-move the branch
+ * (lib/git/change-conflict/branch.ts).
  */
 const OUTWARD_RECORD_WRITE: ExternalToolAnnotations = {
 	readOnlyHint: false,
-	destructiveHint: false,
+	destructiveHint: true,
 	idempotentHint: true,
 	openWorldHint: true,
 };
@@ -992,7 +1006,7 @@ export const EXTERNAL_TOOLS = {
 	compare_providers: {
 		title: "Compare clouds on cost",
 		description:
-			"Estimated monthly cost of a scanned stack on each cloud, cheapest first. Needs a finished scan (scan_repo, then get_resource with kind scan).",
+			"Estimated monthly cost of a scanned stack on each cloud, cheapest first. Needs a finished scan (scan_repo, then wait_for_job) and a connected cloud account.",
 		kind: "read",
 		scope: "read",
 		group: "scan",
@@ -1069,7 +1083,7 @@ export const EXTERNAL_TOOLS = {
 		kind: "write",
 		scope: "design",
 		group: "design",
-		annotations: RECORD_WRITE,
+		annotations: RECORD_OVERWRITE,
 		inputSchema: z.object({
 			project_id: z.string().min(1),
 			environment_id: z

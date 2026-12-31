@@ -456,13 +456,56 @@ export type AttachScanProposalResult =
 	| { ok: false; reason: "not_found" | "not_new" };
 
 /**
- * How a project lands: `attached` with the proposal its scans made, `unattached` (just created by
- * this person, nothing attached yet), or `not_new` (anything else: say nothing about a create).
+ * How a project lands: `attached` with the proposal it was made from — its scans' (`scan_job_ids`
+ * names them) or its description's (`scan_job_ids` empty) — `unattached` (just created by this
+ * person, nothing attached yet), or `not_new` (anything else: say nothing about a create).
  */
 export type ProjectLanding =
 	| { state: "attached"; proposal_id: string; scan_job_ids: string[] }
 	| { state: "unattached" }
 	| { state: "not_new" };
+
+/**
+ * Attaches a described proposal (Describe it, origin `agent`) to a project the caller has just
+ * created, by the proposal's id: only the caller's own, unattached, open proposal of that origin. A
+ * scan proposal is attached by its scans ({@link attachScanProposalSchema}), never by id, so this
+ * cannot reach around the scan path's own checks. It is placed where the project runs, as a scan
+ * proposal is: the project's own account and region, never a place the request names.
+ */
+export const attachDescribedProposalSchema = z.object({
+	project_id: z.uuid(),
+	proposal_id: z.uuid(),
+});
+
+/** See {@link attachDescribedProposalSchema}. */
+export type AttachDescribedProposalInput = z.infer<typeof attachDescribedProposalSchema>;
+
+/**
+ * The described proposal now open on the project; `expired` (it is gone — swept, or replaced by a
+ * newer Fill in — or too old to attach: the person fills in again); `not_found` (it exists but is not
+ * the caller's own unattached described proposal); or `not_new` (the project is not one the caller
+ * has just created, or it already holds another proposal: nothing was attached).
+ */
+export type AttachDescribedProposalResult =
+	| {
+			ok: true;
+			proposal_id: string;
+			/** `not_placed`: the project's cloud account is not one the reader can use, so the proposal stayed where it was made. */
+			placement: "placed" | "not_placed";
+	  }
+	| { ok: false; reason: "expired" | "not_found" | "not_new" };
+
+/**
+ * Whether the caller's described proposal can still be attached, asked by the create screen BEFORE it
+ * makes the project, so an expired one is said in place and nothing is created without it.
+ */
+export const checkDescribedProposalSchema = z.object({ proposal_id: z.uuid() });
+
+/** See {@link checkDescribedProposalSchema}. */
+export type CheckDescribedProposalInput = z.infer<typeof checkDescribedProposalSchema>;
+
+/** `ok`, or `expired`: gone, not the caller's own unattached one, or past the check window. */
+export type CheckDescribedProposalResult = { ok: true } | { ok: false; reason: "expired" };
 
 /**
  * What a proposal would cost on one cloud account and region, asked WITHOUT placing it there: the

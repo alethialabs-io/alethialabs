@@ -7,9 +7,10 @@
 
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { platformSigningKey } from "@/lib/evidence/platform-key";
+import { platformKeyEntries, platformSigningKey } from "@/lib/evidence/platform-key";
 
 const ENV = "ALETHIA_RECEIPT_SIGNING_KEY";
+const RETIRED_ENV = "ALETHIA_RECEIPT_RETIRED_PUBLIC_KEYS";
 
 /** Builds a raw 64-byte ed25519 private key (seed || public), as the env var carries it. */
 function rawPrivateKey(): { raw: Buffer; seed: Buffer; publicKey: Buffer } {
@@ -22,6 +23,7 @@ function rawPrivateKey(): { raw: Buffer; seed: Buffer; publicKey: Buffer } {
 
 afterEach(() => {
 	delete process.env[ENV];
+	delete process.env[RETIRED_ENV];
 });
 
 describe("platformSigningKey", () => {
@@ -67,5 +69,70 @@ describe("platformSigningKey", () => {
 		// tail 32 bytes of something else as a public key.
 		process.env[ENV] = Buffer.alloc(32, 7).toString("base64");
 		expect(platformSigningKey()).toBeNull();
+	});
+
+	// A 64-byte value whose second half is NOT the public key of its first half is not an ed25519
+	// private key — it may be some other secret. None of it is published.
+	it("returns null when the second half is not the seed's public key", () => {
+		const a = rawPrivateKey();
+		const b = rawPrivateKey();
+		process.env[ENV] = Buffer.concat([a.seed, b.publicKey]).toString("base64");
+		expect(platformSigningKey()).toBeNull();
+		process.env[ENV] = Buffer.alloc(64, 9).toString("base64");
+		expect(platformSigningKey()).toBeNull();
+	});
+});
+
+describe("platformKeyEntries", () => {
+	it("lists the current key as active, then the retired ones, deduplicated", () => {
+		const current = rawPrivateKey();
+		const retired = rawPrivateKey();
+		process.env[ENV] = current.raw.toString("base64");
+		// The current key listed as retired too must not appear twice.
+		process.env[RETIRED_ENV] = [
+			retired.publicKey.toString("base64"),
+			current.publicKey.toString("base64"),
+		].join(" , ");
+
+		const entries = platformKeyEntries();
+		expect(entries.map((e) => [e.public_key, e.active])).toEqual([
+			[current.publicKey.toString("base64"), true],
+			[retired.publicKey.toString("base64"), false],
+		]);
+		for (const e of entries) {
+			expect(e).toMatchObject({ source: "platform", provider: null, status: null, algorithm: "ed25519" });
+			expect(e.key_id).toBe(createHash("sha256").update(Buffer.from(e.public_key, "base64")).digest("hex").slice(0, 16));
+		}
+	});
+
+	it("serves retired keys after the signing key is gone, and nothing when neither is set", () => {
+		expect(platformKeyEntries()).toEqual([]);
+		const retired = rawPrivateKey();
+		process.env[RETIRED_ENV] = retired.publicKey.toString("base64");
+		expect(platformKeyEntries()).toHaveLength(1);
+		expect(platformKeyEntries()[0]?.active).toBe(false);
+	});
+
+	// A retired entry that is not a 32-byte base64(std) public key is skipped and never echoed: a
+	// 64-byte PRIVATE key pasted into the wrong variable must not be published.
+	it("skips malformed retired entries, including a private key", () => {
+		const leaked = rawPrivateKey();
+		process.env[RETIRED_ENV] = [
+			leaked.raw.toString("base64"),
+			"not base64!",
+			Buffer.alloc(16, 1).toString("base64"),
+			Buffer.alloc(32, 0xfb).toString("base64url"),
+		].join(",");
+		const emitted = JSON.stringify(platformKeyEntries());
+		expect(platformKeyEntries()).toEqual([]);
+		expect(emitted).not.toContain(leaked.seed.toString("base64"));
+	});
+
+	it("never surfaces the private seed of the current key", () => {
+		const { raw, seed } = rawPrivateKey();
+		process.env[ENV] = raw.toString("base64");
+		const emitted = JSON.stringify(platformKeyEntries());
+		expect(emitted).not.toContain(seed.toString("base64"));
+		expect(emitted).not.toContain(raw.toString("base64"));
 	});
 });
