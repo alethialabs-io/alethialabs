@@ -696,19 +696,28 @@ func loginRequestPath() (string, error) {
 // like the credentials file: owner-only, beside it, and replaced whole.
 func saveLoginRequest(request loginRequest) error {
 	path, err := loginRequestPath()
+	if err == nil {
+		err = writeLoginRequestFile(path, request)
+	}
 	if err != nil {
 		return fmt.Errorf("the sign-in could not be kept on this machine: %w", err)
 	}
-	if err := ensureConfigDir(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("the sign-in could not be kept on this machine: %w", err)
-	}
-	data, err := json.Marshal(request)
-	if err != nil {
+	return nil
+}
+
+// writeLoginRequestFile writes request to path as an owner-only (0600) file in an owner-only
+// directory, beside the destination first and then renamed into place, so a reader never sees half
+// of it.
+func writeLoginRequestFile(path string, request loginRequest) error {
+	dir := filepath.Dir(path)
+	if err := ensureConfigDir(dir); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".login-request-*")
+	// Every field is a string or an int, so encoding cannot fail.
+	data, _ := json.Marshal(request)
+	tmp, err := os.CreateTemp(dir, ".login-request-*")
 	if err != nil {
-		return fmt.Errorf("the sign-in could not be kept on this machine: %w", err)
+		return err
 	}
 	tmpPath := tmp.Name()
 	_ = tmp.Chmod(credentialsFileMode)
@@ -721,9 +730,8 @@ func saveLoginRequest(request loginRequest) error {
 	}
 	if writeErr != nil {
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("the sign-in could not be kept on this machine: %w", writeErr)
 	}
-	return nil
+	return writeErr
 }
 
 // loadLoginRequest returns the sign-in this machine keeps, and false when there is none or the file
@@ -1005,9 +1013,7 @@ keep using that token. Use 'alethia init' for the guided first-run setup, and
 				fail(err)
 				return
 			}
-			if err := printer.Result(result, func(w io.Writer) { printSession(w, result) }); err != nil {
-				fail(err)
-			}
+			firstRunEmit(result, func(w io.Writer) { printSession(w, result) })
 			return
 		}
 
@@ -1017,9 +1023,7 @@ keep using that token. Use 'alethia init' for the guided first-run setup, and
 			return
 		}
 		if request != nil {
-			if err := printer.Result(*request, func(w io.Writer) { printLoginRequest(w, *request) }); err != nil {
-				fail(err)
-			}
+			firstRunEmit(*request, func(w io.Writer) { printLoginRequest(w, *request) })
 			return
 		}
 		if err := printer.Result(result, func(w io.Writer) { printSession(w, result) }); err != nil {

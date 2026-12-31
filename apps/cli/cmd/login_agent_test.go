@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -396,5 +397,210 @@ func TestLoginAgent_DefaultLifetimeIsTheConsoles(t *testing.T) {
 	if !strings.Contains(string(src), "export const PENDING_DEVICE_CODE_TTL_MS = 10 * 60_000;") ||
 		loginRequestDefaultTTL != 10*time.Minute {
 		t.Errorf("loginRequestDefaultTTL (%s) and the console's PENDING_DEVICE_CODE_TTL_MS disagree", loginRequestDefaultTTL)
+	}
+}
+
+// A person who runs --no-wait reads the page, the code and the next step; a csv carries one row
+// without the device code.
+func TestLoginAgent_NoWaitForAPersonAndAsCSV(t *testing.T) {
+	loginAgentEnv(t)
+	stdout, stderr, code := authRun(t, "login", "--no-wait", "--output", "table")
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	kept, _ := loadLoginRequest()
+	for _, want := range []string{kept.VerificationURI, kept.UserCode, loginPollCommand} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("the sentence for a person does not carry %q:\n%s", want, stdout)
+		}
+	}
+	stdout, stderr, code = authRun(t, "login", "--no-wait", "--output", "csv")
+	if code != 0 {
+		t.Fatalf("csv exit %d\n%s", code, stderr)
+	}
+	kept, _ = loadLoginRequest()
+	if !strings.HasPrefix(stdout, strings.Join(loginRequestColumns, ",")) || !strings.Contains(stdout, kept.UserCode) ||
+		strings.Contains(stdout, kept.DeviceCode+",") {
+		t.Errorf("csv = %q", stdout)
+	}
+}
+
+// With no configuration directory the request cannot be kept, so --no-wait refuses instead of
+// handing out a sign-in --poll could never finish; --poll finds nothing.
+func TestLoginAgent_NoPlaceToKeepTheRequest(t *testing.T) {
+	loginAgentEnv(t)
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	_, stderr, code := authRun(t, "login", "--no-wait", "--output", "json")
+	if code == 0 || !strings.Contains(stderr, "could not be kept on this machine") {
+		t.Errorf("exit %d\n%s", code, stderr)
+	}
+	if _, ok := loadLoginRequest(); ok {
+		t.Error("a request was read with no configuration directory")
+	}
+}
+
+// A configuration directory that is a file refuses the write, and leaves no temporary file.
+func TestLoginAgent_AKeptRequestThatCannotBeWritten(t *testing.T) {
+	loginAgentEnv(t)
+	path, err := loginRequestPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The destination is a directory, so the rename fails after the temporary file was written.
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveLoginRequest(loginRequest{DeviceCode: "d"}); err == nil {
+		t.Fatal("a write onto a directory succeeded")
+	}
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".login-request-") {
+			t.Errorf("a temporary file was left behind: %s", e.Name())
+		}
+	}
+	// A directory where the config directory should be.
+	t.Setenv("XDG_CONFIG_HOME", path+"/x")
+	if err := os.WriteFile(path+"/x", []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", path+"/x")
+	if err := saveLoginRequest(loginRequest{DeviceCode: "d"}); err == nil {
+		t.Error("a write under a file succeeded")
+	}
+}
+
+// A kept file that is not a request reads as no request.
+func TestLoginAgent_AGarbledKeptRequestIsNone(t *testing.T) {
+	loginAgentEnv(t)
+	startPending(t)
+	path, _ := loginRequestPath()
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := authRun(t, "login", "--poll", "--output", "json")
+	if code != clierr.ExitNotFound {
+		t.Errorf("exit %d, want %d\n%s", code, clierr.ExitNotFound, stderr)
+	}
+}
+
+// A request kept for another control plane is never sent to this one.
+func TestLoginAgent_PollRefusesAnotherControlPlanesRequest(t *testing.T) {
+	s, _ := loginAgentEnv(t)
+	kept := startPending(t)
+	kept.Origin = "https://elsewhere.example"
+	if err := saveLoginRequest(kept); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := authRun(t, "login", "--poll", "--output", "json")
+	if code != clierr.ExitConflict || !strings.Contains(stderr, "elsewhere.example") {
+		t.Errorf("exit %d\n%s", code, stderr)
+	}
+	if exchanged, _ := s.calls(); len(exchanged) != 0 {
+		t.Errorf("the device code was sent: %v", exchanged)
+	}
+}
+
+// --poll refuses while a token is supplied, as login does.
+func TestLoginAgent_PollRefusesASuppliedToken(t *testing.T) {
+	loginAgentEnv(t)
+	startPending(t)
+	t.Setenv(ServiceTokenEnv, "svc-token")
+	_, stderr, code := authRun(t, "login", "--poll", "--output", "json")
+	if code != clierr.ExitConflict {
+		t.Errorf("exit %d, want %d\n%s", code, clierr.ExitConflict, stderr)
+	}
+}
+
+// An approval that comes back with no credential stores nothing and says so.
+func TestLoginAgent_PollApprovedWithoutACredential(t *testing.T) {
+	s, _ := loginAgentEnv(t)
+	startPending(t)
+	s.mu.Lock()
+	s.token = ""
+	s.mu.Unlock()
+	s.set(http.StatusOK, nil)
+	_, stderr, code := authRun(t, "login", "--poll", "--output", "json")
+	if code != clierr.ExitAuth || !strings.Contains(stderr, "no credential") {
+		t.Errorf("exit %d\n%s", code, stderr)
+	}
+}
+
+// An agent's bounded sign-in finishes when the person approves inside the window, and stops with
+// the refusal when they refuse; either way the kept request is gone.
+func TestLoginAgent_SignInForAnAgentFinishesOrStops(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   map[string]string
+		ok     bool
+	}{
+		"approved": {http.StatusOK, nil, true},
+		"refused":  {http.StatusForbidden, map[string]string{"error": deviceAccessDenied}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := loginAgentEnv(t)
+			s.set(tc.status, tc.body)
+			prev := printer
+			p := *printer
+			p.Mode.Agent, p.Mode.NoInput = true, true
+			printer = &p
+			t.Cleanup(func() { printer = prev })
+			captureStreams(t, func() {
+				_, err := signIn()
+				if (err == nil) != tc.ok {
+					t.Errorf("signIn() = %v, want ok=%v", err, tc.ok)
+				}
+			})
+			if _, kept := loadLoginRequest(); kept {
+				t.Error("a finished sign-in left its request behind")
+			}
+		})
+	}
+}
+
+// A person who polls reads one sentence naming the account.
+func TestLoginAgent_PollForAPerson(t *testing.T) {
+	s, _ := loginAgentEnv(t)
+	startPending(t)
+	s.set(http.StatusOK, nil)
+	stdout, stderr, code := authRun(t, "login", "--poll", "--output", "table")
+	if code != 0 || !strings.Contains(stdout, "Signed in as ada@x.com") {
+		t.Errorf("exit %d, stdout %q\n%s", code, stdout, stderr)
+	}
+}
+
+// A configuration directory nobody may write into: the temporary file cannot be created, so the
+// request is not kept, and an agent's sign-in stops before it polls.
+func TestLoginAgent_AConfigDirectoryThatRefusesWrites(t *testing.T) {
+	s, _ := loginAgentEnv(t)
+	path, err := loginRequestPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if f, err := os.CreateTemp(dir, "probe-*"); err == nil {
+		_ = f.Close()
+		t.Skip("this user can write into a read-only directory (root)")
+	}
+	prev := printer
+	p := *printer
+	p.Mode.Agent, p.Mode.NoInput = true, true
+	printer = &p
+	t.Cleanup(func() { printer = prev })
+	captureStreams(t, func() {
+		if _, err := signIn(); err == nil || !strings.Contains(err.Error(), "could not be kept") {
+			t.Errorf("signIn() = %v", err)
+		}
+	})
+	if exchanged, _ := s.calls(); len(exchanged) != 0 {
+		t.Errorf("a sign-in that could not be kept polled %d time(s)", len(exchanged))
 	}
 }

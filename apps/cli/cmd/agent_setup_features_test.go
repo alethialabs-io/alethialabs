@@ -116,3 +116,18 @@ func TestAgentSetup_TheCommandLeavesAccessOut(t *testing.T) {
 		})
 	}
 }
+
+// An unknown --features value is refused before anything is written.
+func TestAgentSetup_TheCommandRefusesAnUnknownGroup(t *testing.T) {
+	agentSetupReset(t)
+	h := projEnv(t, &projServer{})
+	dir := t.TempDir()
+	code, _, stderr := projExitCode(t, h, "agent", "setup", "--client", "claude-code", "--dir", dir,
+		"--features", "billing", "--no-input", "--output", "json")
+	if code != clierr.ExitUsage || !strings.Contains(stderr, "billing") {
+		t.Errorf("exit %d\n%s", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".mcp.json")); err == nil {
+		t.Error("a refused setup wrote the configuration")
+	}
+}
