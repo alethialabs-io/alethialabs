@@ -99,7 +99,6 @@ vi.mock("@/components/design-project/canvas/cards/activity-status-line", () => (
 	ActivityStatusLine: () => null,
 }));
 vi.mock("@/components/design-project/canvas/canvas-more-menu", () => ({ CanvasMoreMenu: () => null }));
-vi.mock("@/components/design-project/canvas/cost-chip", () => ({ CostChip: () => null }));
 vi.mock("@/components/design-project/canvas/run-menu", () => ({ RunMenu: () => null }));
 vi.mock("@/components/design-project/canvas/canvas-controls", () => ({ CanvasControls: () => null }));
 vi.mock("@/components/design-project/source-repos-card", () => ({ SourceReposCard: () => null }));

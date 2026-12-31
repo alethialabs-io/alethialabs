@@ -127,7 +127,7 @@ export function AddonStatusBadge({
  *   not_evaluable — no window is recorded (the majority of the catalogue today), or the cluster's
  *                   version is unset. Deliberately NOT styled like a pass: a compatibility we
  *                   could not check must never read as one we verified. The dashed hairline is the
- *                   design system's existing "admitted unknown" idiom (see CostChip's "Not priced").
+ *                   design system's existing "admitted unknown" idiom.
  *
  * Advisory only — nothing here disables an add-on. The blocking gate is COMPAT-001 at apply time.
  */
