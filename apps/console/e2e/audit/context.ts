@@ -39,6 +39,8 @@ export interface AuditContext {
 	approvalId?: string;
 	/** A waiting access change request, for `/[org]/~/approvals/changes/[id]`. */
 	accessChangeId?: string;
+	/** A cluster under management, for `/[org]/~/clusters/[cluster]`. */
+	clusterId?: string;
 }
 
 /**
@@ -83,11 +85,42 @@ export async function resolveOwner(orgSlug: string): Promise<Owner> {
  * Writes the MINIMUM the parameterised routes need: one project (with its environment), one job,
  * one support case, one waiting approval (with the plan it approves) and one waiting access change.
  * Nothing else — every extra row is a page that can no longer answer T5.
+ *
+ * The cluster record (`/[org]/~/clusters/[cluster]`) needs a cluster under management
+ * (`managedClusterPredicate`: its environment has a `last_deployed_at`). It gets one on a SECOND
+ * environment that carries no job. Stamping the default environment instead was measured to change
+ * the jobs pages (release gate run 52861525666, R11): that environment holds the seeded successful
+ * DEPLOY job, and the probe scheduler (`lib/probes/dispatch.ts`) enqueues a PROBE_CLUSTER for any
+ * environment with both. With no DEPLOY job behind it, the second environment is selected by none of
+ * the probe scheduler, the drift scheduler or the reaper, so nothing runs against it. It is a row
+ * every environment list shows, so the Evidence page's visual baselines were re-rendered with it
+ * (from release gate run 52870067546).
  */
 export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 	const project = await seedProject(ctx.owner, { name: `Audit ${Date.now()}` });
 	const job = await seedJob(ctx.owner, { projectId: project.projectId, envId: project.envId });
 	const sql = db();
+	const [clusterEnv] = await sql<{ id: string }[]>`
+		insert into project_environments ${sql({
+			project_id: project.projectId,
+			user_id: ctx.owner.userId,
+			org_id: ctx.owner.orgId,
+			name: "staging",
+			stage: "staging",
+			status: "DRAFT",
+			is_default: false,
+			region: "eu-central-1",
+			last_deployed_at: new Date(),
+		})}
+		returning id`;
+	const [cluster] = await sql<{ id: string }[]>`
+		insert into project_cluster ${sql({
+			project_id: project.projectId,
+			environment_id: clusterEnv.id,
+			region: "eu-central-1",
+			status: "PENDING",
+		})}
+		returning id`;
 	const [supportCase] = await sql<{ id: string }[]>`
 		insert into support_cases ${sql({
 			user_id: ctx.owner.userId,
@@ -115,6 +148,7 @@ export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 	ctx.supportCaseId = supportCase.id;
 	ctx.approvalId = approval.id;
 	ctx.accessChangeId = accessChange.id;
+	ctx.clusterId = cluster?.id;
 }
 
 /**
@@ -142,6 +176,7 @@ export function saveContext(ctx: AuditContext): void {
 				supportCaseId: ctx.supportCaseId,
 				approvalId: ctx.approvalId,
 				accessChangeId: ctx.accessChangeId,
+				clusterId: ctx.clusterId,
 			},
 			null,
 			2,
@@ -160,6 +195,7 @@ export function restoreContext(ctx: AuditContext): void {
 	if ("supportCaseId" in saved && typeof saved.supportCaseId === "string") ctx.supportCaseId = saved.supportCaseId;
 	if ("approvalId" in saved && typeof saved.approvalId === "string") ctx.approvalId = saved.approvalId;
 	if ("accessChangeId" in saved && typeof saved.accessChangeId === "string") ctx.accessChangeId = saved.accessChangeId;
+	if ("clusterId" in saved && typeof saved.clusterId === "string") ctx.clusterId = saved.clusterId;
 }
 
 /**
@@ -174,6 +210,7 @@ export function restoreContext(ctx: AuditContext): void {
 function valueFor(param: RouteParam, route: string, ctx: AuditContext): string | null {
 	if (param.name === "org") return ctx.orgSlug;
 	if (param.name === "project") return ctx.projectSlug ?? null;
+	if (param.name === "cluster") return ctx.clusterId ?? null;
 	if (param.catchAll && param.optional) return "";
 	if (param.name === "id") {
 		if (route.startsWith("/[org]/~/jobs/")) return ctx.jobId ?? null;

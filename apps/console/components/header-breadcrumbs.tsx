@@ -57,6 +57,7 @@ const CRUMB_KEYS = {
 	"Ask": "ask",
 	"Overview": "overview",
 	"Job": "job",
+	"Cluster": "cluster",
 	"Case": "case",
 	"Request": "request",
 	"Approvals": "approvals",
@@ -115,6 +116,28 @@ function ReviewCrumbName({ review, fallback }: { review: { id: string; kind: "ap
 	return change?.request.id === review.id ? change.request.feature_label : fallback;
 }
 
+/** The cluster a cluster page's pathname names (`/{org}/~/clusters/<id>`), else null. */
+function clusterOf(pathname: string): string | null {
+	const m = /^\/[^/]+\/~\/clusters\/([^/]+)$/.exec(pathname);
+	return m && UUID.test(m[1]) ? m[1] : null;
+}
+
+/**
+ * The name of the cluster a cluster page is about ("production · payments-api"); `fallback` until the
+ * page's read of it is in the cache, or when it cannot be read. It only WATCHES the cache, for the
+ * reason {@link ReviewCrumbName} gives.
+ */
+function ClusterCrumbName({ clusterId, fallback }: { clusterId: string; fallback: string }) {
+	const queryClient = useQueryClient();
+	const key = useMemo(() => orpc.clusters.detail.queryKey({ input: { clusterId } }), [clusterId]);
+	const subscribe = useCallback(
+		(listener: () => void) => queryClient.getQueryCache().subscribe(notifyManager.batchCalls(listener)),
+		[queryClient],
+	);
+	const cluster = useSyncExternalStore(subscribe, () => queryClient.getQueryData(key), () => undefined);
+	return cluster?.project_cluster.id === clusterId ? `${cluster.environment_stage} · ${cluster.project_name}` : fallback;
+}
+
 /** Narrows a crumb label to one the catalogue translates. */
 function isCrumbLabel(label: string): label is CrumbLabel {
 	return Object.hasOwn(CRUMB_KEYS, label);
@@ -154,6 +177,8 @@ export function HeaderBreadcrumbs() {
 	// A request's full review: its last crumb is the request's title ({@link ReviewCrumbName}), never its
 	// id. The trail itself carries the "Request" fallback.
 	const review = reviewOf(pathname);
+	// A cluster's page: its last crumb is the cluster's name ({@link ClusterCrumbName}), never its id.
+	const clusterId = clusterOf(pathname);
 
 	const crumbs = useMemo(
 		() => buildCrumbs(pathname, jobLabel, caseLabel),
@@ -197,6 +222,8 @@ export function HeaderBreadcrumbs() {
 								<BreadcrumbPage className="truncate max-w-[120px] sm:max-w-[180px] xl:max-w-[320px]">
 									{review && i === crumbs.length - 1 ? (
 										<ReviewCrumbName review={review} fallback={text(crumb.label)} />
+									) : clusterId && i === crumbs.length - 1 ? (
+										<ClusterCrumbName clusterId={clusterId} fallback={text(crumb.label)} />
 									) : (
 										text(crumb.label)
 									)}

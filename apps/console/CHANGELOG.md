@@ -1,5 +1,12 @@
 # console
 
+## 0.2.52
+
+### Patch Changes
+
+- Updated dependencies [c64207e]
+  - @repo/platform@1.0.4
+
 ## 0.2.51
 
 ### Patch Changes

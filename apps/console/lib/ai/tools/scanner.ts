@@ -5,29 +5,24 @@ import { tool } from "ai";
 import { z } from "zod";
 import { queueAudit } from "@/app/server/actions/audit";
 import { scanRepo } from "@/app/server/actions/scanner";
-import { isTerminalWithoutDigest } from "@/lib/proposals/server";
-import { readScanProposal, type ScanProposalResult } from "@/lib/rpc/procedures/projects";
-import { compareProviders } from "@/lib/scanner/compare";
+import { compareScanCosts, isTerminalWithoutDigest, type ScanComparisonResult } from "@/lib/proposals/server";
+import { readScanProposal } from "@/lib/rpc/procedures/projects";
+import { COMPARISON_LEAVES_OUT } from "@/lib/scanner/compare";
 
 /** Why a scan has no provider comparison: a stable reason, and a sentence that says it. */
 interface NoComparison {
-	reason: "scan_not_found" | "scan_not_ready" | "scan_failed" | "cloud_account_required";
+	reason: "scan_not_found" | "scan_not_ready" | "scan_failed";
 	error: string;
 }
 
 /**
  * Why `res` cannot be compared. Only `scan_not_ready` clears by waiting: a scan that ended without a
- * result needs another scan, and a finished one needs a verified cloud account to be placed on.
+ * result needs another scan. A finished one always compares: list prices need no cloud account.
  */
-function noComparison(res: Exclude<ScanProposalResult, { status: "READY" }>): NoComparison {
+function noComparison(res: Exclude<ScanComparisonResult, { status: "READY" }>): NoComparison {
 	switch (res.status) {
 		case "NOT_FOUND":
 			return { reason: "scan_not_found", error: "No scan with that id is visible to you." };
-		case "NEEDS_SETUP":
-			return {
-				reason: "cloud_account_required",
-				error: "The scan has finished, but a price needs a connected cloud account and none is verified yet.",
-			};
 		case "PENDING":
 			return isTerminalWithoutDigest(res.jobStatus)
 				? { reason: "scan_failed", error: "The scan ended without a result, so there is nothing to price." }
@@ -124,17 +119,19 @@ export function scannerTools() {
 
 		compare_providers: tool({
 			description:
-				"Compare the estimated monthly cost of a scanned stack on each cloud this deployment offers (cheapest first). Clouds in not_estimated have a part with no known price: name them and what is missing, and never rank them.",
+				"Compare the estimated monthly cost of a scanned stack on each cloud this deployment offers (cheapest first). Works without a cloud account. The figures are a list-price estimate, not a quote: say so, and what leaves_out names. Clouds in not_estimated have a part with no known price: name them and what is missing, and never rank them.",
 			inputSchema: z.object({ jobId: z.string() }),
 			execute: async ({ jobId }) => {
-				const res = await readScanProposal(jobId);
+				const res = await compareScanCosts([jobId]);
 				if (res.status !== "READY") {
 					const { error, reason } = noComparison(res);
 					return { error, reason };
 				}
-				const { ranked, notEstimated } = await compareProviders(res.proposal.stack);
+				const { ranked, notEstimated } = res.comparison;
 				return {
 					currency: "USD",
+					basis: "list_price_estimate" as const,
+					leaves_out: [...COMPARISON_LEAVES_OUT],
 					costs: ranked.map((c) => ({
 						provider: c.provider,
 						region: c.region,

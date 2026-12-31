@@ -51,6 +51,16 @@ export function clusterItem(over: ClusterOverrides = {}): ClusterListItem {
 		kubeconfig_download_note: null,
 		classification: [],
 		last_job_id: null,
+		facts: {
+			instance_types: [],
+			node_size: null,
+			nodes: { desired: 2, min: 2, max: 5 },
+			node_disk_size_gb: null,
+			monthly_estimate: null,
+			last_deployed_at: null,
+			account: null,
+			drift: null,
+		},
 		...rest,
 		project_cluster: {
 			id: "cluster-1",

@@ -3,7 +3,9 @@
 
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query";
 import { getTranslations } from "next-intl/server";
+import { redirect } from "next/navigation";
 import { prefetchClustersList } from "@/components/clusters/clusters-prefetch";
+import { legacySelectionHref } from "@/components/clusters/clusters-query";
 import { isClustersRead } from "@/components/clusters/clusters-reads";
 import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
@@ -31,11 +33,22 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
  * The boundary carries only the clusters reads: the per-request QueryClient is shared with the
  * `[org]` layout, which hands its own shell reads down itself. A prefetch that fails is not
  * dehydrated; the list then renders its own refusal or error. `loading.tsx` covers the prefetch
- * window.
+ * window. An old link to a cluster's drawer (`?selected=<id>`) redirects to that cluster's page.
  */
-export default async function ClustersRoute({ searchParams }: { searchParams: SearchParams }) {
+export default async function ClustersRoute({
+	params,
+	searchParams,
+}: {
+	params: Promise<{ org: string }>;
+	searchParams: SearchParams;
+}) {
+	const { org } = await params;
+	const reader = paramReader(await searchParams);
+	const legacy = legacySelectionHref(reader, org);
+	if (legacy) redirect(legacy);
+
 	const queryClient = getQueryClient();
-	await prefetchClustersList(queryClient, paramReader(await searchParams));
+	await prefetchClustersList(queryClient, reader);
 
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isClustersRead })}>

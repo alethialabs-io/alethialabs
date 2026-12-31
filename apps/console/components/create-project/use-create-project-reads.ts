@@ -7,6 +7,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { orpc } from "@/lib/rpc/client";
 import type { ProposalChange, ProposalView } from "@/lib/proposals/contract";
+import type { ProviderComparison } from "@/lib/scanner/compare";
 import { isScanJobId } from "./scan-job-id";
 
 // THE CREATE FLOW'S READS (#6131), over the read router's `projects.*` procedures
@@ -135,6 +136,28 @@ export function useScansProposal(jobIds: readonly string[], enabled: boolean): P
 	});
 	if (!enabled || jobIds.length === 0) return undefined;
 	return query.data ?? (settled ? cached : undefined);
+}
+
+/** The scans' list-price comparison, as the Estimate shows it with no account chosen. */
+export type ScansComparison =
+	| { status: "PRICING" }
+	| { status: "ERROR" }
+	| { status: "READY"; comparison: ProviderComparison };
+
+/**
+ * What the scanned stack would cost on each offered cloud, from list prices (`proposals.compare`).
+ * Asked only with no account chosen and the proposal ready (`enabled`): an account has its own price.
+ */
+export function useScansComparison(jobIds: readonly string[], enabled: boolean): ScansComparison {
+	const query = useQuery({
+		...orpc.proposals.compare.queryOptions({ input: { jobIds: [...jobIds].sort() } }),
+		enabled: enabled && jobIds.length > 0,
+		staleTime: Number.POSITIVE_INFINITY,
+		refetchOnWindowFocus: false,
+	});
+	if (query.isError) return { status: "ERROR" };
+	if (!query.data) return { status: "PRICING" };
+	return query.data.status === "READY" ? query.data : { status: "ERROR" };
 }
 
 /** One account's price for the proposal, as the Cloud row and the Estimate show it. */

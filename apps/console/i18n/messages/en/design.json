@@ -384,7 +384,7 @@
 		"aCloudAccount": "A cloud account",
 		"livePrices": "live prices",
 		"builtInPrices": "built-in prices",
-		"unpricedNote": "No cloud account yet, so the changes are not priced. Accepting them still works; Review plan asks for an account.",
+		"unpricedNote": "No cloud account yet, so the changes have no price each. Accepting them still works; Review plan asks for an account.",
 		"priceOn": "Price on {name}",
 		"standing": {
 			"pending": "To decide",

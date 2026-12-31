@@ -34,6 +34,7 @@ import {
 	projects,
 } from "@/lib/db/schema";
 import { type AssignedValue, assignmentsForKind } from "@/lib/queries/classification";
+import type { NodeSize } from "@/types/jsonb.types";
 import { type ClustersPage, queryClustersPage } from "@/lib/queries/clusters";
 import { KEYSET_DEFAULT_LIMIT, keysetPageInput } from "@/lib/queries/keyset";
 import { managedClusterEnvJoin, managedClusterPredicate } from "@/lib/queries/usage-counts";
@@ -102,6 +103,37 @@ export interface ClusterData {
 	project_dns: { domain_name: string | null; enabled: boolean } | null;
 	/** The GitOps apps destination repo (#574); null = direct apply (no apps repo wired). */
 	apps_destination_repo: string | null;
+	/** What the cluster IS, for its record page's Details (clusters design 2026-12-29). */
+	facts: ClusterFacts;
+}
+
+/**
+ * A cluster's own facts, as its record page's Details states them: the node pool as the design holds
+ * it, the cloud account it runs in, its monthly estimate, its last deploy and its latest drift scan.
+ * Every field is null where nothing is recorded, never a guess.
+ */
+export interface ClusterFacts {
+	/** The node pool's concrete provider SKUs; empty when the pool is sized by capability instead. */
+	instance_types: string[];
+	/** The pool's cloud-indifferent capability, used when no SKU is pinned. */
+	node_size: NodeSize | null;
+	/** Desired, minimum and maximum node counts. */
+	nodes: { desired: number | null; min: number | null; max: number | null };
+	/** Worker-node root disk in GB; null = the cloud template's default. */
+	node_disk_size_gb: number | null;
+	/** The cluster's own monthly estimate from the last plan (USD), or null. */
+	monthly_estimate: number | null;
+	/** When the owning environment last deployed successfully (ISO), or null. */
+	last_deployed_at: string | null;
+	/**
+	 * The cloud account the cluster runs in: its name and verified account id. Null when none is
+	 * recorded, AND when the caller may not `view` that cloud identity (`readableCloudAccounts`, the
+	 * check the Connectors page's account reads use) — project view alone does not reveal the account.
+	 * The provider and region stay on the cluster, so a page without the account still says where it runs.
+	 */
+	account: { name: string; account_id: string | null } | null;
+	/** The environment's latest drift scan: when it ran and how many resources it found drifted. */
+	drift: { checked_at: string; drifted: number } | null;
 }
 
 /** What the Clusters page renders per card: the cluster, plus what the card needs to paint at once. */
@@ -171,6 +203,16 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 				environment_tier_stage: projectEnvironments.stage,
 				last_deployed_at: projectEnvironments.last_deployed_at,
 				provider: cloudIdentities.provider,
+				account_identity_id: cloudIdentities.id,
+				account_name: cloudIdentities.name,
+				account_id: cloudIdentities.verified_account_id,
+				instance_types: projectCluster.instance_types,
+				node_size: projectCluster.node_size,
+				node_desired_size: projectCluster.node_desired_size,
+				node_min_size: projectCluster.node_min_size,
+				node_max_size: projectCluster.node_max_size,
+				node_disk_size_gb: projectCluster.node_disk_size_gb,
+				cluster_monthly_cost: projectCluster.estimated_monthly_cost,
 				cluster_id: projectCluster.id,
 				cluster_created_at: projectCluster.created_at,
 				cluster_environment_id: projectCluster.environment_id,
@@ -268,13 +310,19 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 		// org and to the environments this caller's list already holds.
 		const evidence = await readClusterEvidence(actor.orgId, envIds);
 		const now = new Date();
+		// The cloud account's name and id are told only to a caller who may view that cloud account.
+		const readableAccounts = await readableCloudAccounts(
+			actor,
+			baseRows.map((r) => r.account_identity_id),
+		);
 
 		return baseRows.map((r, i) => {
 			const envId = r.cluster_environment_id;
+			const drift = envId ? (evidence.drift.get(envId) ?? null) : null;
 			const observation = observeControlPlane({
 				lastDeployedAt: r.last_deployed_at?.toISOString() ?? null,
 				stage: r.environment_tier_stage,
-				drift: envId ? (evidence.drift.get(envId) ?? null) : null,
+				drift,
 				probe: envId ? (evidence.probes.get(envId) ?? null) : null,
 				now,
 			});
@@ -316,9 +364,37 @@ export async function readClusters(actor: Actor, only?: ClusterSelection): Promi
 				project_dns:
 					r.dns_enabled !== null ? { domain_name: r.dns_domain_name, enabled: r.dns_enabled } : null,
 				apps_destination_repo: r.apps_destination_repo ?? null,
+				facts: {
+					instance_types: r.instance_types ?? [],
+					node_size: r.node_size ?? null,
+					nodes: { desired: r.node_desired_size, min: r.node_min_size, max: r.node_max_size },
+					node_disk_size_gb: r.node_disk_size_gb,
+					monthly_estimate: r.cluster_monthly_cost,
+					last_deployed_at: r.last_deployed_at?.toISOString() ?? null,
+					account:
+						r.account_name !== null && r.account_identity_id !== null && readableAccounts.has(r.account_identity_id)
+							? { name: r.account_name, account_id: r.account_id }
+							: null,
+					drift: drift ? { checked_at: drift.scannedAt, drifted: drift.details.length } : null,
+				},
 			};
 		});
 	});
+}
+
+/**
+ * The cloud identities `actor` may `view`, of `ids` (duplicates and nulls ignored), in ONE batched,
+ * non-recording check (`bulkCheck`). Fail-closed: a failed check reads as none, so the account is
+ * left out rather than shown.
+ */
+async function readableCloudAccounts(actor: Actor, ids: readonly (string | null)[]): Promise<Set<string>> {
+	const unique = [...new Set(ids.filter((id): id is string => typeof id === "string"))];
+	if (unique.length === 0) return new Set();
+	const checks: BulkCheck[] = unique.map((id) => ({ action: "view", resource: { type: "cloud_identity", id } }));
+	const decisions = await getPdp()
+		.bulkCheck(actor, checks)
+		.catch((): Decision[] => []);
+	return new Set(unique.filter((_id, i) => decisions[i]?.allowed === true));
 }
 
 /**
@@ -470,14 +546,14 @@ const clusterDetailInput = z.object({
 });
 
 /**
- * One cluster of the list, by its own id: what a `?selected=` link opens when that cluster's row
- * is not among the pages loaded so far (LST-3 #7485). The SAME composed read as the page
+ * One cluster of the list, by its own id: what the cluster's record page (`/{org}/~/clusters/<id>`)
+ * reads, whichever page of the list its row is on. The SAME composed read as the list
  * ({@link readClusterList}: `project:view`, the org predicate, the PDP's per-project visibility),
  * narrowed IN THE QUERY to that cluster — and to `projectId` when a project route scopes it — so it
  * reads one cluster rather than the org's whole list, and can never open a cluster the page itself
  * would not list. Null — not a refusal — for a cluster the actor cannot see, of another project
- * when `projectId` scopes the read, or that no longer exists: the drawer then opens nothing, as it
- * did for a stale link.
+ * when `projectId` scopes the read, or that no longer exists: the page then 404s, the same answer
+ * for each, so an id reveals nothing.
  */
 async function readClusterDetail(
 	actor: Actor,
@@ -521,7 +597,7 @@ export const clustersRouter = {
 	page: query
 		.input(clustersPageInput)
 		.handler(({ context, input }) => readClustersPage(context.actor, input)),
-	/** One cluster for the drawer a `?selected=` link opens, whether or not its row is loaded. */
+	/** One cluster by id: the record page `/{org}/~/clusters/<id>` reads it, whichever page its row is on. */
 	detail: query
 		.input(clusterDetailInput)
 		.handler(({ context, input }) => readClusterDetail(context.actor, input)),

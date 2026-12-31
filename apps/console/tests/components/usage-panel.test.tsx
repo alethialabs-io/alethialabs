@@ -172,6 +172,18 @@ describe("UsagePanel", () => {
 		expect(await screen.findByText(new RegExp(shown.replace(/[$.~]/g, "\\$&")))).toBeInTheDocument();
 	});
 
+	// Self-hosted minutes are free only on a plan that can run its own runners (`byoRunners`); a
+	// Hobby organization cannot, so its line must not promise them.
+	it.each([
+		[true, "64% of included · self-hosted is free"],
+		[false, "64% of included"],
+	])("with own runners allowed = %s, the runner-minutes line reads %j", async (selfHostedRunners, line) => {
+		reads.summary.mockResolvedValue(summary());
+		renderWithReads(<UsagePanel selfHostedRunners={selfHostedRunners} />);
+		expect(await screen.findByText(line)).toBeInTheDocument();
+		if (!selfHostedRunners) expect(screen.queryByText(/self-hosted/)).toBeNull();
+	});
+
 	it("is the AI card's only home, under the #ai anchor the Billing page links to (#6133)", async () => {
 		reads.summary.mockResolvedValue(summary());
 		renderWithReads(<UsagePanel />);

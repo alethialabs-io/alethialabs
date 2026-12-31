@@ -637,6 +637,8 @@ describe("compare_providers", () => {
 				{ provider: "hetzner", region: "fsn1", monthly: 41.5 },
 				{ provider: "aws", region: undefined, monthly: 120 },
 			],
+			basis: "list_price_estimate",
+			leaves_out: ["data transfer and requests"],
 			not_estimated: [{ provider: "alibaba", region: "ap-southeast-1", missing: ["ApsaraDB for Redis · not estimated"] }],
 		}));
 		expect(await call(deps({ compareProviders }), "compare_providers", { scan_job_id: "scan-1" })).toEqual({
@@ -644,6 +646,8 @@ describe("compare_providers", () => {
 				{ provider: "hetzner", region: "fsn1", monthly: { amount_minor: 4150, currency: "USD" } },
 				{ provider: "aws", region: null, monthly: { amount_minor: 12000, currency: "USD" } },
 			],
+			basis: "list_price_estimate",
+			leaves_out: ["data transfer and requests"],
 			not_estimated: [{ provider: "alibaba", region: "ap-southeast-1", missing: ["ApsaraDB for Redis · not estimated"] }],
 		});
 	});
@@ -651,7 +655,6 @@ describe("compare_providers", () => {
 	it.each([
 		{ reason: "scan_not_ready" as const, code: "scan_not_ready", step: /wait_for_job/ },
 		{ reason: "scan_failed" as const, code: "scan_failed", step: /scan_repo/ },
-		{ reason: "cloud_account_required" as const, code: "cloud_account_required", step: /connect a cloud account/ },
 	])("refuses $reason with its own code, sentence and next step", async ({ reason, code, step }) => {
 		const compareProviders = vi.fn(async () => ({ reason, error: "Why." }));
 		await expect(call(deps({ compareProviders }), "compare_providers", { scan_job_id: "scan-1" })).rejects.toMatchObject({
