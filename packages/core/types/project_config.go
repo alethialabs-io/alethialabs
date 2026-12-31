@@ -730,9 +730,9 @@ type ServiceSecretEnvVar struct {
 // or a different wire type, nested shape, default, gate or availability, fails one of the two.
 
 // DesignContractClouds are the clouds every contract field states its availability on: the
-// provisioning clouds the console can place a project on (CLOUD_PROVIDER_SLUGS).
+// provisionable clouds, in the catalog's order (PROVISIONABLE_CLOUDS in @repo/cloud-catalog).
 var DesignContractClouds = []CloudProvider{
-	CloudProviderAws, CloudProviderAzure, CloudProviderGcp, CloudProviderHetzner, CloudProviderAlibaba,
+	CloudProviderAws, CloudProviderGcp, CloudProviderAzure, CloudProviderAlibaba, CloudProviderHetzner,
 }
 
 // DesignContractField is one field of the contract.

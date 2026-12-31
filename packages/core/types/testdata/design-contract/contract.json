@@ -15,10 +15,10 @@
   ],
   "clouds": [
     "aws",
-    "azure",
     "gcp",
-    "hetzner",
-    "alibaba"
+    "azure",
+    "alibaba",
+    "hetzner"
   ],
   "control_plane_nodes_default": {
     "hetzner": {

@@ -24,19 +24,17 @@
 // routes' first-load bundles, so it pulls in no drizzle, no catalog data and no component code.
 
 import { z } from "zod";
-import type { CloudProviderSlug } from "@/lib/cloud-providers/generated/catalog";
+import { PROVISIONABLE_CLOUDS, type CloudSlug } from "@repo/cloud-catalog";
 
-/** The clouds every contract field states its availability on (the provisioning clouds). */
-export const DESIGN_CONTRACT_CLOUDS = [
-	"aws",
-	"azure",
-	"gcp",
-	"hetzner",
-	"alibaba",
-] as const satisfies readonly CloudProviderSlug[];
+/**
+ * The clouds every contract field states its availability on: the provisionable clouds, from the
+ * catalog. A cloud that becomes provisionable changes the fixture, so the Go half
+ * (`DesignContractClouds`) has to state it too.
+ */
+export const DESIGN_CONTRACT_CLOUDS: readonly CloudSlug[] = PROVISIONABLE_CLOUDS;
 
 /** One contract cloud. */
-export type DesignContractCloud = (typeof DESIGN_CONTRACT_CLOUDS)[number];
+export type DesignContractCloud = CloudSlug;
 
 /** The design kinds the contract adds fields to. */
 export type DesignContractKind = "service" | "cluster";
@@ -174,7 +172,7 @@ const secretEnvSchema = z.strictObject(
 	},
 	{
 		error: (issue) =>
-			issue.code === "unrecognized_keys" && issue.keys.includes("value")
+			issue.code === "unrecognized_keys" && issue.keys.some((key) => key === "value")
 				? SECRET_VALUE_NOT_IN_DESIGN_REASON
 				: undefined,
 	},
