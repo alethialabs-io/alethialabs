@@ -5,6 +5,9 @@
 // service connection; they are authz METADATA, not tenant data, so they are not
 // under the per-tenant RLS. `resource_type`/`action` are text storing the registry
 // keys — lib/authz/registry.ts (registry-as-code) is the single source of truth.
+//
+// Two exceptions carry their own RLS in programmables.sql: the Activity log (org-scoped SELECT, WORM)
+// and the per-person "seen up to here" mark beside it (`activity_last_seen`, user AND org).
 
 import {
 	bigint,
@@ -20,7 +23,9 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { ActivityDetails } from "@/types/jsonb.types";
+import type { EventDetails } from "@/types/jsonb.types";
+import { user } from "./auth";
+import type { ActorKind, EventVia, LastSeenSurface } from "@/lib/events/kinds";
 
 /** The permission registry, seeded from lib/authz/registry.ts. Key = `resource:action`. */
 export const permission = pgTable("permission", {
@@ -138,7 +143,40 @@ export const authzActivityLog = pgTable(
 		// environment release, which records the reason, the resource count, the cloud account and
 		// the handover bundle's digest. NULL on every other row. Nullable with no default, so adding it
 		// does not rewrite this WORM table.
-		details: jsonb().$type<ActivityDetails>(),
+		details: jsonb().$type<EventDetails>(),
+		// ── The event contract (#10665, DECISIONS A-31/A-32, STD-07) ───────────────────────────────────
+		// Every column below is NULLABLE WITH NO DEFAULT, so adding them is a catalog-only change: this
+		// WORM table is not rewritten and no existing row is touched (an UPDATE would be refused by the
+		// WORM trigger anyway, so there is no backfill). A row written before #10665 reads NULL in each;
+		// lib/events/actor.ts `actorOfRow` and lib/events/catalogue.ts `eventIdOf` give such a row its
+		// kind and its event, so old rows stay readable. The writer (lib/events/record.ts) sets them.
+		//
+		// Who acted, and for whom. `actor_id` above stays the ACCOUNTABLE PERSON: the person themself, the
+		// person an agent acts for, the person who minted a token, the PR author when they are a member;
+		// SYSTEM_ACTOR_ID for Alethia and STAFF_ACTOR_ID for staff (checks below).
+		actor_kind: text().$type<ActorKind>(),
+		// The surface it arrived through.
+		via: text().$type<EventVia>(),
+		// The program that acted, as a person reads it: "Claude Code", an OAuth client's name, a service
+		// token's name. NEVER a person's name or login (this table is WORM; erasure could not reach it).
+		client: text(),
+		// Which credential of its kind: a service token's id, an OAuth client id, a conversation id. An id,
+		// never a secret.
+		credential_ref: text(),
+		// One id per request, shared by every row the request leads to (request → approval → job →
+		// outcome), so a reader renders a chain as one row (team views Δ3). The job's traceparent where
+		// there is one.
+		request_id: text(),
+		// Where, and what it is linked to. No foreign keys: a WORM row outlives every one of these, and a
+		// cascading delete would be refused by the WORM trigger.
+		project_id: uuid(),
+		environment_id: uuid(),
+		job_id: uuid(),
+		approval_id: uuid(),
+		// The design component's stable id (A-37), for a resource's history in the service dock.
+		component_id: uuid(),
+		// The catalogued event name (lib/events/catalogue.json), e.g. `deploy.requested`.
+		event: text(),
 	},
 	(t) => [
 		// The audit stream's cursor read (E8): `WHERE org_id = ? AND (xact_id, id) > (?, ?)` ordered by
@@ -182,6 +220,72 @@ export const authzActivityLog = pgTable(
 		// (ascending, matching `ORDER BY ts`) turns the GC's range filter + ordered LIMIT into
 		// an index scan instead of a seq-scan + sort every pass. Mirrors idx_fleet_actions_created_at.
 		index("idx_authz_activity_ts").on(t.ts),
+		// ── The event contract's reads (#10665). Each is PARTIAL on its own column, so no existing query
+		// (which names none of these columns) can be planned onto one, and the existing keyset indexes
+		// above keep serving the reads they serve. Each repeats the Settings › Activity keyset order
+		// exactly (see idx_authz_activity_org_ts_ms_id for why the spelling must match), so a scoped
+		// page is one range scan: the environment timeline, a project's Activity, a resource's history in
+		// the dock, and "what my agents and tokens did" (actor_id = me, kind agent or token).
+		index("idx_authz_activity_org_env_ts_ms_id")
+			.on(t.org_id, t.environment_id, sql`date_trunc('milliseconds', (${t.ts} at time zone 'UTC')) desc`, t.id.desc().nullsFirst())
+			.where(sql`environment_id IS NOT NULL`),
+		index("idx_authz_activity_org_project_ts_ms_id")
+			.on(t.org_id, t.project_id, sql`date_trunc('milliseconds', (${t.ts} at time zone 'UTC')) desc`, t.id.desc().nullsFirst())
+			.where(sql`project_id IS NOT NULL`),
+		index("idx_authz_activity_org_component_ts_ms_id")
+			.on(t.org_id, t.component_id, sql`date_trunc('milliseconds', (${t.ts} at time zone 'UTC')) desc`, t.id.desc().nullsFirst())
+			.where(sql`component_id IS NOT NULL`),
+		index("idx_authz_activity_org_actor_delegated")
+			.on(t.org_id, t.actor_id, sql`date_trunc('milliseconds', (${t.ts} at time zone 'UTC')) desc`, t.id.desc().nullsFirst())
+			.where(sql`actor_kind IN ('agent', 'token')`),
+		// A chain's rows, gathered by request id.
+		index("idx_authz_activity_org_request").on(t.org_id, t.request_id).where(sql`request_id IS NOT NULL`),
+		// The closed sets. NULL passes every check, so existing rows satisfy them without being touched.
+		check("authz_activity_actor_kind", sql`${t.actor_kind} IN ('person', 'agent', 'token', 'git', 'system', 'staff')`),
+		check("authz_activity_via", sql`${t.via} IN ('console', 'cli', 'mcp', 'assistant', 'api', 'git', 'schedule', 'runner')`),
+		// Alethia is always the system actor, and staff always the staff actor, so a feed keyed on either
+		// id and a feed keyed on the kind cannot disagree.
+		check(
+			"authz_activity_actor_kind_id",
+			sql`(${t.actor_kind} IS DISTINCT FROM 'system' OR ${t.actor_id} = '00000000-0000-0000-0000-000000000001') AND (${t.actor_kind} IS DISTINCT FROM 'staff' OR ${t.actor_id} = '00000000-0000-0000-0000-000000000002')`,
+		),
+		check("authz_activity_event_name", sql`${t.event} ~ '^[a-z][a-z0-9_]*([.][a-z][a-z0-9_]*)+$' AND char_length(${t.event}) <= 100`),
+		check(
+			"authz_activity_text_bounds",
+			sql`char_length(${t.client}) <= 200 AND char_length(${t.credential_ref}) <= 200 AND char_length(${t.request_id}) <= 200`,
+		),
+	],
+);
+
+/**
+ * The per-person "seen up to here" mark (DECISIONS A-36, team views Q5): the newest Activity row a person
+ * has seen in an organization, kept on the server so the "New since your last visit" line is the same in
+ * every browser. Moved when the person leaves the page; it only ever moves forward
+ * (lib/events/last-seen.ts).
+ *
+ * `surface` keeps one mark per place that has one: `activity` (Settings › Activity and the team views)
+ * and `notifications` (the bell's read state, #10700, which today lives in localStorage).
+ *
+ * RLS (programmables.sql): USER **AND** ORG, like elench_drafts — a mark is the person's own and nobody
+ * else in the organization reads it. The writer runs on the service role and names both columns.
+ * Removed with the person (`user` FK, cascade); no FK on `org_id`, because a community org's id is the
+ * user's id and has no `organization` row.
+ */
+export const activityLastSeen = pgTable(
+	"activity_last_seen",
+	{
+		org_id: uuid().notNull(),
+		user_id: uuid()
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		surface: text().$type<LastSeenSurface>().notNull(),
+		// The newest `authz_activity_log.id` the person has seen; null for a surface that keeps only a time.
+		last_seen_activity_id: bigint({ mode: "number" }),
+		seen_at: timestamp({ withTimezone: true }).defaultNow().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.org_id, t.user_id, t.surface] }),
+		check("activity_last_seen_surface", sql`${t.surface} IN ('activity', 'notifications')`),
 	],
 );
 
@@ -268,3 +372,5 @@ export type Role = typeof role.$inferSelect;
 export type Grant = typeof grants.$inferSelect;
 export type ResourceHierarchyEdge = typeof resourceHierarchy.$inferSelect;
 export type AuthzTupleRepair = typeof authzTupleRepair.$inferSelect;
+export type AuthzActivityRow = typeof authzActivityLog.$inferSelect;
+export type ActivityLastSeen = typeof activityLastSeen.$inferSelect;
