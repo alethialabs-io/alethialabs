@@ -51,14 +51,15 @@ names differ. An MCP tool is named for the one call it makes. A tool whose name 
 | `alethia proposal show` | `read_proposal` |
 | `alethia proposal accept`, `alethia proposal reject` | `decide_proposal_change` |
 | `alethia proposal place` | `place_proposal` |
-| `alethia plan` | `plan` |
+| `alethia project preview` | `plan` |
 | `alethia apply`, `alethia project deploy` | `request_apply` |
 | `alethia project destroy` | `request_destroy` |
 | `alethia project env release` | `request_release` |
 | `alethia project delete` | `request_project_delete` |
 
-The CLI asks you to confirm an apply or a destroy in your own terminal. The MCP server never runs
-one until you approve it in the console. See
+`alethia plan` has no MCP tool: it compares an `alethia.yaml` file with Alethia's records and shows
+no cost. The MCP server and the CLI signed in as you both wait for your approval in the console
+before a deploy or a destroy runs. See
 [how an apply or a destroy runs](/agents/approval-tools#how-an-apply-or-a-destroy-runs).
 
 ## Not on the server

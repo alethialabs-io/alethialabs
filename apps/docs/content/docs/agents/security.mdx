@@ -49,16 +49,15 @@ service-account tokens.
 The CLI acts with the full permissions of its credential, whoever runs it. What stands between an
 agent in your shell and a change to your infrastructure:
 
-- **A confirmation.** `alethia apply`, `alethia up` and `alethia project destroy` ask first. In agent
-  mode nothing can ask, so they stop with exit `9` unless the command carries `--yes`. Do not let an
-  agent add `--yes` on its own.
+- **Your approval in the console.** Every deploy and destroy that your CLI sign-in starts waits for
+  you to approve its plan, in every environment. For an agent, that approval is the only confirmation
+  an apply needs. A destroy, and an apply under a service-account token, also need `--yes`. Do not
+  let an agent add `--yes` on its own.
 - **Your agent's own approval prompt.** Most agents ask before they run a shell command. Keep
   `alethia apply` and `alethia project destroy` off the list of commands your agent may run without
   asking.
 - **The verification engine.** Every deploy runs [Elench](/concepts/elench)'s checks between the
   plan and the apply, whoever started it. A failing check stops the apply.
-- **Protected environments.** A deploy into an environment with protection rules waits for a person
-  to approve it in the console. See [protection](/reference/cli/protection).
 
 Service-account tokens carry scopes and a project list. A token minted without either holds all five
 scopes (`read`, `design`, `plan`, `apply`, `destroy`) over every project, so it can do everything its
