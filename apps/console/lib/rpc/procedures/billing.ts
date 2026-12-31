@@ -16,7 +16,7 @@ import { INVOICE_DISPLAY_STATUSES, type InvoiceDisplayStatus, paddleInvoiceStatu
 import { paidSalesOpen } from "@/lib/billing/eligibility";
 import { listOrgInvoices } from "@/lib/billing/invoices";
 import { backupRankOf } from "@/lib/billing/payment-methods";
-import { hasPlanSubscription, isManualGrantExpired, PAST_DUE_GRACE_MS } from "@/lib/billing/plan";
+import { hasPlanSubscription, isBillingActive, isManualGrantExpired, PAST_DUE_GRACE_MS } from "@/lib/billing/plan";
 import { getAllAiPrices, getAllPlanPrices, getPlanPrice, type LiveAiPriceMap } from "@/lib/billing/pricing";
 import { providerForOrg } from "@/lib/billing/provider/select";
 import { getOrgBilling } from "@/lib/billing/queries";
@@ -263,9 +263,14 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 		: false;
 
 	const plan = billing?.plan ?? "community";
-	// Default to the DB row, then let a readable live subscription override the fields the
-	// card renders (status / period / cancel flag) — so a stale or half-synced DB row can
-	// never produce a self-contradictory card (e.g. "Canceled" next to "Renews …").
+	// THE STORED ROW DECIDES THE PLAN'S STATE — the same row the shell's plan chip and every
+	// entitlement read (`planStanding`), and the one the provider's webhook keeps. The card used to
+	// take its status from a live Stripe read instead, so a row at `past_due` with a subscription
+	// Stripe still called `active` drew "Pro · Active" with Next charge and no Payment failed notice
+	// while the org switcher said HOBBY: two plans on one screen (page look, 31 Dec). A live Stripe
+	// read now adds only what the row cannot say — the price, its currency, the period end and the
+	// cancel flag — and only while the row AND Stripe both hold the plan live, so a past-due or
+	// canceled row never shows a next charge. When Stripe cannot be read, the row alone answers.
 	let status: BillingStatus = billing?.status ?? "none";
 	let cancelAtPeriodEnd = false;
 	let currentPeriodEnd: string | null =
@@ -282,17 +287,19 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 				billing.stripeSubscriptionId,
 				billing.stripeSubscriptionEventAt,
 			);
-			status = mapStatus(sub.status);
-			cancelAtPeriodEnd = sub.cancel_at_period_end;
+			const stripeStatus = mapStatus(sub.status);
 			const flat = sub.items.data.find(
 				(i) => i.price.recurring?.usage_type !== "metered",
 			);
 			billedCurrency = sub.currency;
-			// Only a LIVE (active/trialing) sub reflects what the org is actually billed. A
-			// canceled/past_due sub has reverted to Hobby, so its old price must NOT leak
+			// Only a LIVE (active/trialing) plan reflects what the org is actually billed. A
+			// canceled/past_due one has reverted to Hobby, so its old price must NOT leak
 			// through (otherwise a canceled org shows "Hobby · $20/mo"). Same gate applies to
-			// the period end — a lapsed sub shows no renewal/cancellation date.
-			const live = status === "active" || status === "trialing";
+			// the period end — a lapsed plan shows no renewal/cancellation date.
+			// Live only when both say so: the row (what the org holds) and Stripe (what it bills).
+			const live = isBillingActive(status) && isBillingActive(stripeStatus);
+			// A scheduled cancellation is Stripe's to say, and means something only on a live plan.
+			cancelAtPeriodEnd = live && sub.cancel_at_period_end;
 			if (live) {
 				// Minor units straight from Stripe — no conversion (#4176 part b). In the currency the
 				// SUBSCRIPTION bills in: a EUR subscription on a USD-based price bills
