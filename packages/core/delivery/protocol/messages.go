@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"regexp"
 	"time"
 
 	"github.com/alethialabs-io/alethialabs/packages/core/delivery/contract"
+	"github.com/alethialabs-io/alethialabs/packages/core/names"
 )
 
 // Version is the protocol version an agent speaks. The major part ("v1") is what Admit compares; a
@@ -265,15 +265,15 @@ func (e Envelope) checkBody() *Refusal {
 	return nil
 }
 
-// engineNameRe is the shape of a stored engine name.
-var engineNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+// engineNameMax caps a stored engine name.
+const engineNameMax = 32
 
 // ValidateEngineInfo refuses an engine description the console could not show honestly: no name,
 // display name or version, a capability stated twice or not at all, or an unsupported capability with
 // no reason.
 func ValidateEngineInfo(info contract.EngineInfo) *Refusal {
-	if !engineNameRe.MatchString(info.Name) {
-		return refuse(RefusedEngine, fmt.Sprintf("engine name %q is not lower-case letters, digits and dashes", info.Name))
+	if info.Name == "" || names.SlugifyOrEmpty(info.Name, engineNameMax) != info.Name {
+		return refuse(RefusedEngine, fmt.Sprintf("engine name %q is not a slug (lower-case letters, digits and dashes, at most %d)", info.Name, engineNameMax))
 	}
 	if info.DisplayName == "" || info.Version == "" {
 		return refuse(RefusedEngine, "the engine must state its display name and version")
