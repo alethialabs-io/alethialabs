@@ -85,6 +85,7 @@ func InspectCluster(
 	// Dedicated placements only, matching the deploy path that renders the bootstrap.
 	if bootstrapReapApplies(vc, providerSlug) {
 		reapStrandedBootstrapHooks(ctx, argocd.UserAppsApplicationName, appNamespace, stdout, stderr)
+		reapStrandedBootstrapHooks(ctx, argocd.SharedAppName, appNamespace, stdout, stderr) // #10677
 	}
 	sec := argocd.ReadSecurityPosture(stdout, stderr)
 	return addonStatus, &sec, gitops

@@ -97,9 +97,12 @@ run "an_unordered_queue_keeps_todays_name_and_stays_standard" {
     error_message = "An unordered queue's name must be byte-identical to today's '<key>_<environment>'. Got ${module.sqs_dev[0].queue_names["orders"]} — every existing SQS queue would be destroyed and recreated."
   }
 
+  # The dead-letter queue carries its queue's name plus `_dlq`, so it is exactly as unique as that
+  # queue. It was `<key>` until #10666; no Alethia-built dead-letter queue existed then (the provider
+  # wrote dlq_enable = false on every entry), so pinning the new literal moved nothing.
   assert {
-    condition     = module.sqs_dev[0].dlq_names["orders"] == "orders"
-    error_message = "An unordered queue's dead-letter queue name must be byte-identical to today's '<key>'. Got ${module.sqs_dev[0].dlq_names["orders"]}."
+    condition     = module.sqs_dev[0].dlq_names["orders"] == "orders_production_dlq"
+    error_message = "An unordered queue's dead-letter queue must be named '<key>_<environment>_dlq'. Got ${module.sqs_dev[0].dlq_names["orders"]}."
   }
 
   assert {
@@ -180,8 +183,8 @@ run "an_ordered_queue_is_fifo_and_carries_the_suffix" {
   }
 
   assert {
-    condition     = module.sqs_dev[0].dlq_names["orders"] == "orders.fifo"
-    error_message = "A FIFO dead-letter queue's name must end in '.fifo' too. Got ${module.sqs_dev[0].dlq_names["orders"]}."
+    condition     = module.sqs_dev[0].dlq_names["orders"] == "orders_production_dlq.fifo"
+    error_message = "A FIFO dead-letter queue is named '<key>_<environment>_dlq.fifo' — the suffix SQS requires comes last. Got ${module.sqs_dev[0].dlq_names["orders"]}."
   }
 
   # The same root-vs-module agreement as the unordered run, on the branch where the two derivations
@@ -189,6 +192,45 @@ run "an_ordered_queue_is_fifo_and_carries_the_suffix" {
   assert {
     condition     = local.sqs_queue_names["orders"] == module.sqs_dev[0].queue_names["orders"] && local.sqs_dlq_names["orders"] == module.sqs_dev[0].dlq_names["orders"]
     error_message = "The root's name derivation (checks_queue.tf) has drifted from the module's on the FIFO branch; the length gate is measuring names the template does not build."
+  }
+}
+
+################################################################################
+# One dead-letter queue per environment
+################################################################################
+
+# Two environments of one project in one account and region must never share a dead-letter queue:
+# a shared one would be owned by two states, and either environment's destroy would delete it. The
+# production name is pinned in the runs above; this run plans the same queue key for `staging` and
+# pins a DIFFERENT literal, and asserts the rule that keeps the two apart — every dead-letter queue
+# name is its own queue's name plus `_dlq`, so it is exactly as unique as the queue it serves.
+run "each_environment_gets_its_own_dead_letter_queue" {
+  command = plan
+
+  variables {
+    environment = "staging"
+    sqs_queues = {
+      orders   = { dlq_enable = true }
+      payments = { fifo_queue = true, content_based_deduplication = true, dlq_enable = true }
+    }
+  }
+
+  assert {
+    condition     = module.sqs_dev[0].dlq_names["orders"] == "orders_staging_dlq"
+    error_message = "The staging dead-letter queue must be 'orders_staging_dlq', distinct from production's 'orders_production_dlq'. Got ${module.sqs_dev[0].dlq_names["orders"]}."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, n in module.sqs_dev[0].dlq_names :
+      n == "${trimsuffix(module.sqs_dev[0].queue_names[k], ".fifo")}_dlq${endswith(module.sqs_dev[0].queue_names[k], ".fifo") ? ".fifo" : ""}"
+    ])
+    error_message = "Every dead-letter queue must be named after its own queue plus '_dlq' (before any '.fifo'): ${jsonencode(module.sqs_dev[0].dlq_names)} vs ${jsonencode(module.sqs_dev[0].queue_names)}."
+  }
+
+  assert {
+    condition     = local.sqs_dlq_names["orders"] == module.sqs_dev[0].dlq_names["orders"] && local.sqs_dlq_names["payments"] == module.sqs_dev[0].dlq_names["payments"]
+    error_message = "The root's dead-letter name derivation (checks_queue.tf) has drifted from the module's."
   }
 }
 
@@ -234,6 +276,29 @@ run "an_ordered_name_one_character_over_blocks_the_plan" {
       # 65 characters.
       "queue-0123456789queue-0123456789queue-0123456789queue-0123456789x" = {
         fifo_queue = true
+      }
+    }
+  }
+
+  expect_failures = [
+    check.sqs_queue_names_within_limit,
+    terraform_data.sqs_naming_guard,
+  ]
+}
+
+# The `_dlq` suffix counts toward the same cap. A 61-character key on an ordered queue names the queue
+# with 77 characters (legal) and its dead-letter queue with 81, so the plan must block on the
+# dead-letter name alone — which only works because checks_queue.tf restates the dead-letter formula.
+run "a_dead_letter_name_one_character_over_blocks_the_plan" {
+  command = plan
+
+  variables {
+    sqs_queues = {
+      # 61 characters.
+      "queue-0123456789queue-0123456789queue-0123456789queue-0123456" = {
+        fifo_queue                  = true
+        content_based_deduplication = true
+        dlq_enable                  = true
       }
     }
   }

@@ -1,0 +1,140 @@
+{
+  "name": "open_change_pull_request",
+  "title": "Open a pull request",
+  "description": "In a git-managed project, propose everything staged in it as a pull request against its design file, or update the change pull request already open. Changes nothing in the cloud and writes no component: a person reviews and merges the pull request, and the sync after the merge records the change. The first call returns status rendering with a job_id. Follow it with wait_for_job, then call this tool again: with nothing staged since, it returns status opened with the pull_request_url. A refusal comes back as status refused with a reason and a message to show the user.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "project_id"
+    ]
+  },
+  "annotations": {
+    "title": "Open a pull request",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": true
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "rendering",
+          "opened",
+          "refused"
+        ]
+      },
+      "job_id": {
+        "description": "The render job. Null when refused.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "branch": {
+        "description": "The branch the pull request is opened from. Null when refused.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "pull_request_url": {
+        "description": "Set once status is opened.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "pull_request_number": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "conflict": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "none",
+              "base_moved",
+              "component_conflict",
+              "target_moved"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Where the opened pull request stands against the design file."
+      },
+      "reason": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "not_found",
+              "not_git_managed",
+              "repository_not_available",
+              "not_synced",
+              "nothing_staged",
+              "unsupported_component",
+              "unknown_environment",
+              "invalid_staged_row",
+              "base_moved",
+              "component_conflict",
+              "target_moved",
+              "render_failed",
+              "github_unavailable"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why it was refused."
+      },
+      "names": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "On a conflict or a moved target: what conflicts or moved."
+      },
+      "message": {
+        "description": "On a refusal: the sentence to show the user, with the next step.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "status",
+      "job_id",
+      "branch",
+      "pull_request_url",
+      "pull_request_number",
+      "conflict",
+      "reason",
+      "names",
+      "message"
+    ]
+  }
+}

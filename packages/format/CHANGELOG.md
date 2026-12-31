@@ -1,5 +1,11 @@
 # @repo/format
 
+## 0.7.0
+
+### Minor Changes
+
+- 1c57163: `formatRecentDate` takes a `day` style for a list grouped by day: `Tue 29 Dec`, or `29 Dec 2025` in another year.
+
 ## 0.6.0
 
 ### Minor Changes

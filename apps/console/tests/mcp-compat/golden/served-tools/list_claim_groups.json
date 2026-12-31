@@ -1,0 +1,66 @@
+{
+  "name": "list_claim_groups",
+  "title": "List claim groups",
+  "description": "List the organization's claim groups: the values its SSO providers send in their group claim that a mapping can read, with how many people the latest sign-ins placed in each.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "List claim groups",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "claim_groups": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "sso_provider_id": {
+              "type": "string"
+            },
+            "provider_id": {
+              "type": "string"
+            },
+            "claim_value": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "observed_members": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "created_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "sso_provider_id",
+            "provider_id",
+            "claim_value",
+            "label",
+            "observed_members",
+            "created_at"
+          ]
+        }
+      }
+    },
+    "required": [
+      "claim_groups"
+    ]
+  }
+}

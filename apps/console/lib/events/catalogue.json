@@ -1,0 +1,1923 @@
+{
+	"events": {
+		"activity.export_activity": {
+			"sentence": "exported the Activity log",
+			"example": "Dana Okoye exported the Activity log",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"activity.view_activity": {
+			"sentence": "was refused reading the Activity log",
+			"example": "Mei Lin was refused reading the Activity log",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"agent_grant.connect_agent": {
+			"sentence": "connected agent {resource}",
+			"example": "Dana Okoye connected agent Claude Code",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"agent_grant.disconnect_agent": {
+			"sentence": "disconnected agent {resource}",
+			"example": "Dana Okoye disconnected agent Claude Code",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"alert.manage_alerts": {
+			"sentence": "updated alert settings",
+			"example": "Dana Okoye updated alert settings",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"alert.respond_alerts": {
+			"sentence": "responded to an alert",
+			"example": "Rafael Costa responded to an alert",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"alert.view_alerts": {
+			"sentence": "was refused reading alerts",
+			"example": "Mei Lin was refused reading alerts",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"approval.approved": {
+			"sentence": "approved {resource}",
+			"example": "Rafael Costa approved deploying production",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"approval.denied": {
+			"sentence": "declined {resource}",
+			"example": "Rafael Costa declined deploying production",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"approval.expired": {
+			"sentence": "let the approval of {resource} expire",
+			"example": "Alethia let the approval of deploying production expire",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"schedule"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"approval.requested": {
+			"sentence": "asked a person to approve {resource}",
+			"example": "Claude Code for Dana Okoye asked a person to approve deploying production",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"cli",
+				"mcp",
+				"assistant",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"audit_stream.created": {
+			"sentence": "created audit-log stream {resource}",
+			"example": "Dana Okoye created audit-log stream Splunk",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"audit_stream.deleted": {
+			"sentence": "deleted audit-log stream {resource}",
+			"example": "Dana Okoye deleted audit-log stream Splunk",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"audit_stream.gap": {
+			"sentence": "recorded a possible gap in audit-log stream {resource}",
+			"example": "Alethia recorded a possible gap in audit-log stream Splunk",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"schedule"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"audit_stream.paused": {
+			"sentence": "paused audit-log stream {resource}",
+			"example": "Dana Okoye paused audit-log stream Splunk",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"audit_stream.resumed": {
+			"sentence": "resumed audit-log stream {resource}",
+			"example": "Dana Okoye resumed audit-log stream Splunk",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"audit_stream.revalidated": {
+			"sentence": "re-checked audit-log stream {resource}",
+			"example": "Dana Okoye re-checked audit-log stream Splunk",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"audit_stream.state_changed": {
+			"sentence": "changed the state of audit-log stream {resource}",
+			"example": "Alethia changed the state of audit-log stream Splunk",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"schedule"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"audit_stream.updated": {
+			"sentence": "updated audit-log stream {resource}",
+			"example": "Dana Okoye updated audit-log stream Splunk",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"billing.add_payment_method": {
+			"sentence": "added a payment method",
+			"example": "Dana Okoye added a payment method",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"billing.manage_billing": {
+			"sentence": "updated billing",
+			"example": "Dana Okoye updated billing",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"cloud_identity.manage_identities": {
+			"sentence": "updated cloud account {resource}",
+			"example": "Dana Okoye updated cloud account aws-prod",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"cloud_identity.test": {
+			"sentence": "checked cloud account {resource}",
+			"example": "Dana Okoye checked cloud account aws-prod",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"cloud_identity.view": {
+			"sentence": "was refused reading cloud account {resource}",
+			"example": "Mei Lin was refused reading cloud account aws-prod",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"cluster.access_admin": {
+			"sentence": "took an admin credential for cluster {resource}",
+			"example": "Rafael Costa took an admin credential for cluster payments-prod",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"cli",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"cluster.access_readonly": {
+			"sentence": "took a read-only credential for cluster {resource}",
+			"example": "Mei Lin took a read-only credential for cluster payments-prod",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"cli",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"connector.bind_github_installation": {
+			"sentence": "connected the GitHub installation {resource}",
+			"example": "Dana Okoye connected the GitHub installation acme",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"connector.create_github_app": {
+			"sentence": "created the GitHub App {resource}",
+			"example": "Dana Okoye created the GitHub App acme-alethia",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"connector.manage_connectors": {
+			"sentence": "updated connector {resource}",
+			"example": "Dana Okoye updated connector GitHub",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"connector.view": {
+			"sentence": "was refused reading connector {resource}",
+			"example": "Mei Lin was refused reading connector GitHub",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"connector_pairing.minted": {
+			"sentence": "started automatic filling on the {resource}",
+			"example": "Dana Okoye started automatic filling on the AWS connect sheet",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"connector_pairing.redeemed": {
+			"sentence": "received cloud IDs from a setup script on the {resource}",
+			"example": "Dana Okoye received cloud IDs from a setup script on the AWS connect sheet",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"deploy.failed": {
+			"sentence": "failed to deploy {environment}",
+			"example": "Alethia failed to deploy production",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"deploy.requested": {
+			"sentence": "asked to deploy {environment}",
+			"example": "Claude Code for Dana Okoye asked to deploy production",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token",
+				"git"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api",
+				"git"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"deploy.succeeded": {
+			"sentence": "shipped {environment}",
+			"example": "Alethia shipped production after Rafael Costa approved it",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"design.changed": {
+			"sentence": "changed the design of {resource}",
+			"example": "Claude Code for Dana Okoye changed orders: backup retention 7 to 14 days",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token",
+				"git"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api",
+				"git"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"drift.checked": {
+			"sentence": "checked drift on {environment}: in sync",
+			"example": "Alethia checked drift on production: in sync",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"system"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"schedule"
+			],
+			"environment": "required",
+			"fold": true
+		},
+		"drift.found": {
+			"sentence": "found drift on {environment}",
+			"example": "Alethia found drift on production",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"system"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"schedule"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"environment.cluster_missing": {
+			"sentence": "found the cluster of {resource} missing",
+			"example": "Alethia found the cluster of payments-api/production missing",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"schedule"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"environment.created": {
+			"sentence": "created environment {environment}",
+			"example": "Claude Code for Dana Okoye created environment staging",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"environment.deploy": {
+			"sentence": "deployed environment {resource}",
+			"example": "Dana Okoye deployed environment payments-api/production",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "required",
+			"fold": false,
+			"replaced_by": "deploy.requested"
+		},
+		"environment.destroy_requested": {
+			"sentence": "asked to destroy environment {environment}",
+			"example": "Dana Okoye asked to destroy environment staging",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"environment.destroyed": {
+			"sentence": "destroyed environment {environment}",
+			"example": "Alethia destroyed environment staging",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"environment.mark_destroyed": {
+			"sentence": "marked {resource} destroyed",
+			"example": "Dana Okoye marked payments-api/production destroyed",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"evidence.exported": {
+			"sentence": "exported evidence",
+			"example": "Dana Okoye exported evidence",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"fleet.create": {
+			"sentence": "created warm pool {resource}",
+			"example": "Dana Okoye created warm pool eu-west",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"fleet.destroy": {
+			"sentence": "deleted warm pool {resource}",
+			"example": "Dana Okoye deleted warm pool eu-west",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"fleet.edit": {
+			"sentence": "updated warm pool {resource}",
+			"example": "Dana Okoye updated warm pool eu-west",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"fleet.view": {
+			"sentence": "was refused reading warm pool {resource}",
+			"example": "Mei Lin was refused reading warm pool eu-west",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"git_bot_credential.removed": {
+			"sentence": "removed the bot credential {resource}",
+			"example": "Dana Okoye removed the bot credential gitlab-bot",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"git_bot_credential.saved": {
+			"sentence": "saved the bot credential {resource}",
+			"example": "Dana Okoye saved the bot credential gitlab-bot",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"grant.assign": {
+			"sentence": "gave access",
+			"example": "Dana Okoye gave access",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"grant.revoke": {
+			"sentence": "took access away",
+			"example": "Dana Okoye took access away",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"idp_claim_group.create": {
+			"sentence": "added SSO group {resource}",
+			"example": "Dana Okoye added SSO group platform-eng",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"idp_claim_group.delete": {
+			"sentence": "deleted SSO group {resource}",
+			"example": "Dana Okoye deleted SSO group platform-eng",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"idp_claim_group.edit": {
+			"sentence": "updated SSO group {resource}",
+			"example": "Dana Okoye updated SSO group platform-eng",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"idp_group_mapping.create": {
+			"sentence": "added a group mapping",
+			"example": "Dana Okoye added a group mapping",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"idp_group_mapping.delete": {
+			"sentence": "deleted a group mapping",
+			"example": "Dana Okoye deleted a group mapping",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"job.create": {
+			"sentence": "started a job",
+			"example": "Dana Okoye started a job",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"job.edit": {
+			"sentence": "changed a job",
+			"example": "Rafael Costa cancelled a job",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"job.view": {
+			"sentence": "was refused reading a job",
+			"example": "Mei Lin was refused reading a job",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false,
+			"denied_only": true
+		},
+		"license.manage": {
+			"sentence": "managed the instance license",
+			"example": "Dana Okoye managed the instance license",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"member.join": {
+			"sentence": "joined the organization",
+			"example": "Mei Lin joined the organization",
+			"actor_kinds": [
+				"person",
+				"system"
+			],
+			"via": [
+				"console",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"member.manage_members": {
+			"sentence": "changed members",
+			"example": "Dana Okoye changed members",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"member.reactivate": {
+			"sentence": "reactivated a member",
+			"example": "Dana Okoye reactivated a member",
+			"actor_kinds": [
+				"person",
+				"system"
+			],
+			"via": [
+				"console",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"member.remove": {
+			"sentence": "removed a member",
+			"example": "Dana Okoye removed a member",
+			"actor_kinds": [
+				"person",
+				"system"
+			],
+			"via": [
+				"console",
+				"cli",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"member.role_change": {
+			"sentence": "changed a member's role",
+			"example": "Dana Okoye changed a member's role",
+			"actor_kinds": [
+				"person",
+				"system"
+			],
+			"via": [
+				"console",
+				"cli",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"member.suspend": {
+			"sentence": "suspended a member",
+			"example": "Dana Okoye suspended a member",
+			"actor_kinds": [
+				"person",
+				"system"
+			],
+			"via": [
+				"console",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"member.view": {
+			"sentence": "was refused reading members",
+			"example": "Mei Lin was refused reading members",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"org.create": {
+			"sentence": "created the organization",
+			"example": "Dana Okoye created the organization",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.create_service_token": {
+			"sentence": "created service token {resource}",
+			"example": "Dana Okoye created service token ci-deploy",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.destroy": {
+			"sentence": "deleted the organization",
+			"example": "Dana Okoye deleted the organization",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.edit": {
+			"sentence": "updated the organization",
+			"example": "Dana Okoye updated the organization",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.manage_agents": {
+			"sentence": "changed the agent policy",
+			"example": "Dana Okoye changed the agent policy",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.manage_billing": {
+			"sentence": "updated billing",
+			"example": "Dana Okoye updated billing",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.manage_exceptions": {
+			"sentence": "changed the verification exception limit",
+			"example": "Dana Okoye changed the verification exception limit",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.manage_tokens": {
+			"sentence": "changed service tokens",
+			"example": "Dana Okoye changed service tokens",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.purge": {
+			"sentence": "purged the organization's data",
+			"example": "Alethia purged the organization's data",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"schedule"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.revoke_service_token": {
+			"sentence": "revoked service token {resource}",
+			"example": "Dana Okoye revoked service token ci-deploy",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.sso_enforcement_off": {
+			"sentence": "stopped enforcing single sign-on",
+			"example": "Dana Okoye stopped enforcing single sign-on",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.sso_enforcement_on": {
+			"sentence": "enforced single sign-on",
+			"example": "Dana Okoye enforced single sign-on",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.update": {
+			"sentence": "updated classification values",
+			"example": "Dana Okoye updated classification values",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"cli",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.update_agent_policy": {
+			"sentence": "changed the agent policy",
+			"example": "Dana Okoye changed the agent policy",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.update_exception_policy": {
+			"sentence": "changed how long a verification exception may last",
+			"example": "Dana Okoye changed how long a verification exception may last",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"org.view": {
+			"sentence": "was refused reading the organization",
+			"example": "Mei Lin was refused reading the organization",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"org_sign_in_policy.edit": {
+			"sentence": "updated the group-mapping settings",
+			"example": "Dana Okoye updated the group-mapping settings",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"plan.failed": {
+			"sentence": "failed to plan {environment}",
+			"example": "Alethia failed to plan production",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"plan.queued": {
+			"sentence": "planned {environment}",
+			"example": "github-actions-deploy (token, minted by Rafael Costa) planned production",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token",
+				"git"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api",
+				"git"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"plan.succeeded": {
+			"sentence": "finished the plan of {environment}",
+			"example": "Alethia finished the plan of production: +$38/mo",
+			"actor_kinds": [
+				"system"
+			],
+			"via": [
+				"runner"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"project.audit": {
+			"sentence": "audited project {resource}",
+			"example": "Claude Code for Dana Okoye audited project payments-api",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"project.create": {
+			"sentence": "created project {resource}",
+			"example": "Claude Code for Dana Okoye created project payments-api",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"project.deploy": {
+			"sentence": "deployed project {resource}",
+			"example": "Dana Okoye deployed project payments-api",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token",
+				"git"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api",
+				"git"
+			],
+			"environment": "optional",
+			"fold": false,
+			"replaced_by": "deploy.requested"
+		},
+		"project.destroy": {
+			"sentence": "deleted project {resource}",
+			"example": "Dana Okoye deleted project payments-api",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"project.download_handover": {
+			"sentence": "downloaded the handover bundle of {resource}",
+			"example": "Dana Okoye downloaded the handover bundle of payments-api",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"project.edit": {
+			"sentence": "updated project {resource}",
+			"example": "Dana Okoye updated project payments-api",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token",
+				"git"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api",
+				"git"
+			],
+			"environment": "optional",
+			"fold": false,
+			"replaced_by": "design.changed"
+		},
+		"project.leave_git_mode": {
+			"sentence": "took project {resource} out of git mode",
+			"example": "Dana Okoye took project payments-api out of git mode",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"project.plan": {
+			"sentence": "planned project {resource}",
+			"example": "Dana Okoye planned project payments-api",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token",
+				"git"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api",
+				"git"
+			],
+			"environment": "optional",
+			"fold": false,
+			"replaced_by": "plan.queued"
+		},
+		"project.release": {
+			"sentence": "released an environment of project {resource}",
+			"example": "Dana Okoye released an environment of project payments-api",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"project.view": {
+			"sentence": "was refused reading project {resource}",
+			"example": "Mei Lin was refused reading project payments-api",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"assistant",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"promotion.approved": {
+			"sentence": "approved the promotion to {environment}",
+			"example": "Rafael Costa approved the promotion to production",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"promotion.rejected": {
+			"sentence": "rejected the promotion to {environment}",
+			"example": "Rafael Costa rejected the promotion to production",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "required",
+			"fold": false
+		},
+		"role.create": {
+			"sentence": "created role {resource}",
+			"example": "Dana Okoye created role deployer",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"role.destroy": {
+			"sentence": "deleted role {resource}",
+			"example": "Dana Okoye deleted role deployer",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"role.edit": {
+			"sentence": "updated role {resource}",
+			"example": "Dana Okoye updated role deployer",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"runner.create": {
+			"sentence": "registered runner {resource}",
+			"example": "Dana Okoye registered runner eu-1",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"runner.deploy": {
+			"sentence": "deployed runner {resource}",
+			"example": "Dana Okoye deployed runner eu-1",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"runner.destroy": {
+			"sentence": "deleted runner {resource}",
+			"example": "Dana Okoye deleted runner eu-1",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"runner.download_handover": {
+			"sentence": "downloaded the handover bundle of runner {resource}",
+			"example": "Dana Okoye downloaded the handover bundle of runner eu-1",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"runner.edit": {
+			"sentence": "updated runner {resource}",
+			"example": "Dana Okoye updated runner eu-1",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"runner.release": {
+			"sentence": "released runner {resource}",
+			"example": "Dana Okoye released runner eu-1",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"runner.rotate": {
+			"sentence": "rotated the token of runner {resource}",
+			"example": "Dana Okoye rotated the token of runner eu-1",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"runner.view": {
+			"sentence": "was refused reading runner {resource}",
+			"example": "Mei Lin was refused reading runner eu-1",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"scim_connection.create": {
+			"sentence": "created SCIM connection {resource}",
+			"example": "Dana Okoye created SCIM connection Okta",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"scim_connection.delete": {
+			"sentence": "deleted SCIM connection {resource}",
+			"example": "Dana Okoye deleted SCIM connection Okta",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"scim_connection.revoke": {
+			"sentence": "revoked SCIM connection {resource}",
+			"example": "Dana Okoye revoked SCIM connection Okta",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"scim_connection.rotate": {
+			"sentence": "rotated the token of SCIM connection {resource}",
+			"example": "Dana Okoye rotated the token of SCIM connection Okta",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"service_token.set_token_auto_approve": {
+			"sentence": "changed where service token {resource} deploys without a person",
+			"example": "Dana Okoye changed where service token ci-deploy deploys without a person",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console",
+				"cli"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"session.sso_owner_bypass": {
+			"sentence": "entered with an email code while single sign-on is enforced",
+			"example": "Dana Okoye entered with an email code while single sign-on is enforced",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"sign_in_policy.edit": {
+			"sentence": "updated the sign-in policy",
+			"example": "Dana Okoye updated the sign-in policy",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"sso_provider.create": {
+			"sentence": "registered SSO provider {resource}",
+			"example": "Dana Okoye registered SSO provider Okta",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"sso_provider.destroy": {
+			"sentence": "removed SSO provider {resource}",
+			"example": "Dana Okoye removed SSO provider Okta",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"sso_provider.edit": {
+			"sentence": "updated SSO provider {resource}",
+			"example": "Dana Okoye updated SSO provider Okta",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"sso_provider.sso_group_claim_missing": {
+			"sentence": "signed in without a group claim through {resource}",
+			"example": "Mei Lin signed in without a group claim through Okta",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"staff.access_used": {
+			"sentence": "Alethia support acted with access {resource} granted",
+			"example": "Alethia support (staff, access granted by Dana Okoye) read the job logs of production",
+			"actor_kinds": [
+				"staff"
+			],
+			"via": [
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"support_case.create": {
+			"sentence": "opened a support case",
+			"example": "Mei Lin opened a support case",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"support_case.manage_support": {
+			"sentence": "triaged a support case",
+			"example": "Dana Okoye triaged a support case",
+			"actor_kinds": [
+				"person"
+			],
+			"via": [
+				"console"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"support_case.reply": {
+			"sentence": "replied to a support case",
+			"example": "Mei Lin replied to a support case",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"support_case.view": {
+			"sentence": "was refused reading a support case",
+			"example": "Mei Lin was refused reading a support case",
+			"actor_kinds": [
+				"person",
+				"agent",
+				"token"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "none",
+			"fold": false,
+			"denied_only": true
+		},
+		"team.delete": {
+			"sentence": "deleted team {resource}",
+			"example": "Dana Okoye deleted team platform",
+			"actor_kinds": [
+				"person",
+				"system"
+			],
+			"via": [
+				"console",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"team.join": {
+			"sentence": "added a member to team {resource}",
+			"example": "Dana Okoye added a member to team platform",
+			"actor_kinds": [
+				"person",
+				"system"
+			],
+			"via": [
+				"console",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"team.leave": {
+			"sentence": "removed a member from team {resource}",
+			"example": "Dana Okoye removed a member from team platform",
+			"actor_kinds": [
+				"person",
+				"system"
+			],
+			"via": [
+				"console",
+				"api"
+			],
+			"environment": "none",
+			"fold": false
+		},
+		"verify_exception.created": {
+			"sentence": "deployed with a verification exception",
+			"example": "Rafael Costa deployed with a verification exception",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"verify_exception.ended": {
+			"sentence": "ended a verification exception",
+			"example": "Rafael Costa ended a verification exception",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"verify_exception.renewal_withdrawn": {
+			"sentence": "withdrew the renewal of a verification exception",
+			"example": "Rafael Costa withdrew the renewal of a verification exception",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		},
+		"verify_exception.renewed": {
+			"sentence": "renewed a verification exception",
+			"example": "Rafael Costa renewed a verification exception",
+			"actor_kinds": [
+				"person",
+				"agent"
+			],
+			"via": [
+				"console",
+				"cli",
+				"mcp",
+				"api"
+			],
+			"environment": "optional",
+			"fold": false
+		}
+	}
+}

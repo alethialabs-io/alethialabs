@@ -22,6 +22,8 @@ var metaAuth = []cmdmeta.Meta{
 			{Cmd: "alethia login --web-origin https://alethia.example.com", Note: "Sign in to a self-hosted control plane and remember its URL."},
 			{Cmd: "alethia login --no-browser", Note: "Print the URL to open on another machine."},
 			{Cmd: "alethia login --force --output json", Note: "Replace the stored session and print the result as json."},
+			{Cmd: "alethia login --no-wait", Note: "Start the sign-in and return at once with the page, the code and the device code (an agent's shell never waits on the browser)."},
+			{Cmd: "alethia login --poll", Note: "Finish the sign-in started on this machine, waiting at most 90 seconds; exits 9 while nobody has approved it."},
 		},
 	},
 	// Removes the stored credential from the keychain and the file, and the kubeconfig credential

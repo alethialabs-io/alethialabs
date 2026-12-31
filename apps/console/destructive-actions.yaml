@@ -1028,7 +1028,8 @@ controls:
     route: /[org]/~/settings/tokens
     surface: apps/console/components/settings/tokens/revoke-token-dialog.tsx
     mutation: revokeConsoleServiceToken
-    control: { role: button, name: "Revoke <name>" }
+    reach: [{ menu: "Actions for audit token" }]
+    control: { role: menuitem, name: "Revoke" }
     confirm: confirm-dialog
     rung: confirm
     confirm_action: "Revoke token"

@@ -1,0 +1,348 @@
+{
+  "name": "request_audit_stream_change",
+  "title": "Request an audit-stream change",
+  "description": "Ask a person to approve a change to the organization's audit-log streaming: create an S3 destination, rename or edit a destination, re-validate, pause, resume or delete one. Nothing changes until a person approves it in the console; give them approve_url. This tool cannot create a webhook, Splunk HEC or Datadog destination, replace a destination's secret, or edit a Splunk HEC destination's settings: those involve a secret that only a person may handle, so ask a person to run `alethia audit-stream create` or `alethia audit-stream update --secret-stdin`, or use the console's audit-stream settings.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "change": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "create_s3_destination"
+              },
+              "name": {
+                "type": "string",
+                "description": "The destination's display name."
+              },
+              "s3": {
+                "type": "object",
+                "properties": {
+                  "bucket": {
+                    "type": "string",
+                    "pattern": "^(?=.{3,63}$)[a-z0-9][a-z0-9.-]*[a-z0-9]$",
+                    "description": "The S3 bucket the events are written to."
+                  },
+                  "region": {
+                    "type": "string",
+                    "pattern": "^(?:us|eu|ap|ca|sa|me|af|il|mx)(?:-gov)?-[a-z]+-\\d{1,2}$",
+                    "description": "The bucket's AWS region, such as eu-central-1."
+                  },
+                  "prefix": {
+                    "description": "A key prefix ending in /, such as alethia/. Optional.",
+                    "type": "string",
+                    "maxLength": 512,
+                    "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9!_.*'()/-]*\\/$"
+                  },
+                  "role_arn": {
+                    "type": "string",
+                    "pattern": "^arn:aws(?:-us-gov)?:iam::\\d{12}:role\\/[\\w+=,.@/-]{1,512}$",
+                    "description": "The IAM role Alethia assumes through its OIDC issuer to write to the bucket. Its trust policy must name this organization's stream."
+                  }
+                },
+                "required": [
+                  "bucket",
+                  "region",
+                  "role_arn"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "action",
+              "name",
+              "s3"
+            ],
+            "additionalProperties": false,
+            "description": "Create an S3 destination. It needs no secret: Alethia assumes the role. Streaming starts when it is created, with no backfill."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "update_destination"
+              },
+              "destination_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The destination's id, from list_audit_stream_destinations."
+              },
+              "name": {
+                "description": "A new display name.",
+                "type": "string"
+              },
+              "config": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "webhook"
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2048
+                      },
+                      "format": {
+                        "type": "string",
+                        "enum": [
+                          "json_array",
+                          "ndjson"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "url",
+                      "format"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "datadog"
+                      },
+                      "site": {
+                        "type": "string",
+                        "enum": [
+                          "datadoghq.com",
+                          "us3.datadoghq.com",
+                          "us5.datadoghq.com",
+                          "datadoghq.eu",
+                          "ap1.datadoghq.com"
+                        ]
+                      },
+                      "service": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:\\-/]+$"
+                      },
+                      "tags": {
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "pattern": "^[A-Za-z][A-Za-z0-9_.:\\-/]*$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "site"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "s3"
+                      },
+                      "bucket": {
+                        "type": "string",
+                        "pattern": "^(?=.{3,63}$)[a-z0-9][a-z0-9.-]*[a-z0-9]$"
+                      },
+                      "region": {
+                        "type": "string",
+                        "pattern": "^(?:us|eu|ap|ca|sa|me|af|il|mx)(?:-gov)?-[a-z]+-\\d{1,2}$"
+                      },
+                      "prefix": {
+                        "type": "string",
+                        "maxLength": 512,
+                        "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.(?:\\/|$))[A-Za-z0-9!_.*'()/-]*\\/$"
+                      },
+                      "role_arn": {
+                        "type": "string",
+                        "pattern": "^arn:aws(?:-us-gov)?:iam::\\d{12}:role\\/[\\w+=,.@/-]{1,512}$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "bucket",
+                      "region",
+                      "role_arn"
+                    ],
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "The destination's new settings, of its own kind. Webhook, Datadog or S3 only."
+              }
+            },
+            "required": [
+              "action",
+              "destination_id"
+            ],
+            "additionalProperties": false,
+            "description": "Rename a destination or change its settings; its stored secret is kept. The edit re-validates it, so a failing or invalid destination is tried again at once."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "revalidate_destination"
+              },
+              "destination_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The destination's id, from list_audit_stream_destinations."
+              }
+            },
+            "required": [
+              "action",
+              "destination_id"
+            ],
+            "additionalProperties": false,
+            "description": "Check a failing or invalid destination's settings again and try it at once, from where it stopped."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "pause_destination"
+              },
+              "destination_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The destination's id, from list_audit_stream_destinations."
+              }
+            },
+            "required": [
+              "action",
+              "destination_id"
+            ],
+            "additionalProperties": false,
+            "description": "Stop sending to a destination. Events written while it is paused are sent when it resumes."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "resume_destination"
+              },
+              "destination_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The destination's id, from list_audit_stream_destinations."
+              }
+            },
+            "required": [
+              "action",
+              "destination_id"
+            ],
+            "additionalProperties": false,
+            "description": "Start sending to a paused destination again, from where it stopped."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "delete_destination"
+              },
+              "destination_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "The destination's id, from list_audit_stream_destinations."
+              }
+            },
+            "required": [
+              "action",
+              "destination_id"
+            ],
+            "additionalProperties": false,
+            "description": "Delete a destination and its stored secret. Nothing more is sent to it."
+          }
+        ]
+      },
+      "reason": {
+        "description": "A short note for the approver. It is shown to them as untrusted text.",
+        "type": "string",
+        "maxLength": 500
+      },
+      "idempotency_key": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 128,
+        "description": "A key you choose for this request. Repeating the call with the same key returns the first request instead of making another."
+      }
+    },
+    "required": [
+      "change",
+      "idempotency_key"
+    ]
+  },
+  "annotations": {
+    "title": "Request an audit-stream change",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "approval_id": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "expired",
+          "superseded",
+          "consumed"
+        ]
+      },
+      "approve_url": {
+        "type": "string",
+        "description": "Give this link to the user. Only a person can approve."
+      },
+      "digest_prefix": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 8,
+        "description": "First 8 characters of the change's digest. The approval page shows the same value."
+      },
+      "summary": {
+        "type": "string",
+        "description": "The change the person is asked to approve, in one sentence."
+      },
+      "expires_at": {
+        "type": "string",
+        "description": "ISO 8601. An expired request counts as rejected."
+      }
+    },
+    "required": [
+      "approval_id",
+      "status",
+      "approve_url",
+      "digest_prefix",
+      "summary",
+      "expires_at"
+    ]
+  }
+}

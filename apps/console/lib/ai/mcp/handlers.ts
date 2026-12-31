@@ -43,6 +43,16 @@ import { destroyPlanFor, findOwnApproval, readOwnOrgApproval, requestOwnApproval
 import { budgetRefusal } from "./budget-refusal";
 import { readJobLogPage, type JobLogPage } from "./job-logs";
 import { DESIGN_TOOL_NAMES } from "./design";
+import { createHandoffHandlers, HANDOFF_TOOL_NAMES } from "./domains/handoff/handlers";
+import { createProjectsHandlers, PROJECTS_TOOL_NAMES } from "./domains/projects/handlers";
+import { createEnvironmentsHandlers, ENVIRONMENTS_TOOL_NAMES } from "./domains/environments/handlers";
+import { createDeploymentsHandlers, DEPLOYMENTS_TOOL_NAMES } from "./domains/deployments/handlers";
+import { createLogsHandlers, LOGS_TOOL_NAMES } from "./domains/logs/handlers";
+import { createMetricsHandlers, METRICS_TOOL_NAMES } from "./domains/metrics/handlers";
+import { createActivityHandlers, ACTIVITY_TOOL_NAMES } from "./domains/activity/handlers";
+import { createUpgradesHandlers, UPGRADES_TOOL_NAMES } from "./domains/upgrades/handlers";
+import { createBackupsHandlers, BACKUPS_TOOL_NAMES } from "./domains/backups/handlers";
+import { createDriftHandlers, DRIFT_TOOL_NAMES } from "./domains/drift/handlers";
 import { ACCESS_TOOL_NAMES } from "./identity";
 import { PROPOSAL_TOOL_NAMES } from "./proposals";
 import { type FeedbackSubmission, sendAgentFeedback } from "./feedback";
@@ -266,10 +276,31 @@ const OPERATION_TOOL_NAMES = [
 export type OperationToolName = (typeof OPERATION_TOOL_NAMES)[number];
 
 /**
+ * The tools the domain modules (lib/ai/mcp/domains/<domain>/handlers.ts) serve, in the order surface.ts
+ * lists their domains. Every domain is already listed (beta seams, #10663), so a domain lane adds a
+ * handler in its own directory and never edits this file; today every list is empty.
+ */
+const DOMAIN_TOOL_NAMES = [
+	...HANDOFF_TOOL_NAMES,
+	...PROJECTS_TOOL_NAMES,
+	...ENVIRONMENTS_TOOL_NAMES,
+	...DEPLOYMENTS_TOOL_NAMES,
+	...LOGS_TOOL_NAMES,
+	...METRICS_TOOL_NAMES,
+	...ACTIVITY_TOOL_NAMES,
+	...UPGRADES_TOOL_NAMES,
+	...BACKUPS_TOOL_NAMES,
+	...DRIFT_TOOL_NAMES,
+] as const satisfies readonly ExternalToolName[];
+
+/** One of {@link DOMAIN_TOOL_NAMES}. */
+type DomainToolName = (typeof DOMAIN_TOOL_NAMES)[number];
+
+/**
  * Every declared tool that has a handler, across the handler modules: the reads
  * (lib/ai/mcp/reads.ts), the design tools (lib/ai/mcp/design.ts), the proposal tools
- * (lib/ai/mcp/proposals.ts), the ones here, and the `access`
- * group (lib/ai/mcp/identity/index.ts). Today that is every declared tool;
+ * (lib/ai/mcp/proposals.ts), the ones here, the `access`
+ * group (lib/ai/mcp/identity/index.ts), and the domain modules ({@link DOMAIN_TOOL_NAMES}). Today that is every declared tool;
  * `tests/lib/ai/mcp/surface.test.ts` fails when a declared tool is missing.
  */
 export const HANDLED_TOOL_NAMES = [
@@ -278,6 +309,7 @@ export const HANDLED_TOOL_NAMES = [
 	...PROPOSAL_TOOL_NAMES,
 	...OPERATION_TOOL_NAMES,
 	...ACCESS_TOOL_NAMES,
+	...DOMAIN_TOOL_NAMES,
 ] as const satisfies readonly ExternalToolName[];
 
 /** One of {@link HANDLED_TOOL_NAMES}. */
@@ -288,9 +320,14 @@ export function isHandledToolName(name: string): name is HandledToolName {
 	return isEnumMember(name, HANDLED_TOOL_NAMES);
 }
 
-/** The operation, job, scan and feedback handlers, over `deps`. */
-export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<OperationToolName, HandledTool> {
+/**
+ * The operation, job, scan and feedback handlers, over `deps`, and the domain modules' handlers. The
+ * server spreads this into the handler of every declared tool, so a domain module's handler is served
+ * from here without an edit to server.ts.
+ */
+export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<OperationToolName | DomainToolName, HandledTool> {
 	return {
+		...createDomainHandlers(),
 		scan_repo: served(EXTERNAL_TOOLS.scan_repo, async (input) => {
 			try {
 				const { jobId } = await deps.queueScan({
@@ -487,5 +524,21 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 			const { status } = await deps.jobStatus(input.job_id);
 			return { job_id: input.job_id, status };
 		}),
+	};
+}
+
+/** The handlers of every domain module, in the order surface.ts lists their domains. */
+function createDomainHandlers(): Record<DomainToolName, HandledTool> {
+	return {
+		...createHandoffHandlers(),
+		...createProjectsHandlers(),
+		...createEnvironmentsHandlers(),
+		...createDeploymentsHandlers(),
+		...createLogsHandlers(),
+		...createMetricsHandlers(),
+		...createActivityHandlers(),
+		...createUpgradesHandlers(),
+		...createBackupsHandlers(),
+		...createDriftHandlers(),
 	};
 }

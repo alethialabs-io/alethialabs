@@ -1,0 +1,113 @@
+{
+  "name": "preview_team_link",
+  "title": "Preview a team link",
+  "description": "Show what linking a team to a group would change: who would be taken off the team and who put on it. Owners are never moved. Changes nothing. Needs the caller to be allowed to manage members, and the group-mapping plan.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "team_id": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+        "description": "The team's id."
+      },
+      "claim_group_id": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+        "description": "A claim group's id, from list_claim_groups. Give this or scim_group_id."
+      },
+      "scim_group_id": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+        "description": "A SCIM group's id, from list_group_mapping_scim_groups. Give this or claim_group_id."
+      }
+    },
+    "required": [
+      "team_id"
+    ]
+  },
+  "annotations": {
+    "title": "Preview a team link",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "team_id": {
+        "type": "string"
+      },
+      "already_linked": {
+        "type": "boolean"
+      },
+      "would_remove": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "email": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "user_id",
+            "name",
+            "email"
+          ]
+        }
+      },
+      "would_add": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "email": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "user_id",
+            "name",
+            "email"
+          ]
+        }
+      },
+      "group_members": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "team_id",
+      "already_linked",
+      "would_remove",
+      "would_add",
+      "group_members"
+    ]
+  }
+}

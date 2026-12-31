@@ -23,8 +23,7 @@ region: fsn1
 s3Url: https://fsn1.your-objectstorage.com
 
 # Virtual-hosted addressing (`<bucket>.fsn1.your-objectstorage.com`) is what Hetzner documents and
-# what the repo's own sweep uses, so path-style is not needed here. Turn it on for a store that
-# requires it — MinIO and Ceph RADOS Gateway typically do.
+# what the repo's own sweep uses, so path-style is not needed here.
 s3ForcePathStyle: false
 
 # OFF, and not by preference. A volume snapshot is taken through the CLOUD's snapshot API; pointing
@@ -38,14 +37,14 @@ snapshotsEnabled: false
 # backup that captures manifests and no data costs a restore.
 deployNodeAgent: true
 
-# REQUIRES CREDENTIALS, which is why this file is incomplete on purpose.
+# THE ONE STORED-KEY EXCEPTION, which is why this file is incomplete on purpose.
 #
-# Set `cloud` in the configure form to an AWS-style credentials file holding the Hetzner Object
-# Storage access key pair:
+# Velero is keyless everywhere else. Hetzner Object Storage has no workload identity, so it takes an
+# S3 key pair: set "Hetzner S3 access key" and "Hetzner S3 secret key" in the configure form. They
+# are stored encrypted, seeded as a Secret in the velero namespace and loaded into velero's pods as
+# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY — never inlined into values, never in git, and never
+# written to a file like this one.
 #
-#     [default]
-#     aws_access_key_id = <HETZNER_S3_ACCESS_KEY>
-#     aws_secret_access_key = <HETZNER_S3_SECRET_KEY>
-#
-# It is stored encrypted at rest and mounted from a runner-seeded Secret's `cloud` key — never
-# inlined into values, and never written to a file like this one.
+# Scope the pair to THIS bucket. Hetzner keys reach every bucket in their project by default; restrict
+# them with a bucket policy or keep the backup bucket in its own project
+# (docs.hetzner.com/storage/object-storage/faq/s3-credentials, "How do I restrict access per key?").

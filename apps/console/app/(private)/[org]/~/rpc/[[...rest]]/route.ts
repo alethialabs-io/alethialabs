@@ -10,11 +10,15 @@ import { type Actor, ForbiddenError } from "@/lib/authz/types";
 import { hasAcceptedCurrentDocuments } from "@/lib/billing/eligibility";
 import { errorDigest } from "@/lib/errors";
 import { router } from "@/lib/rpc/router";
+import { reportUnexpectedReadFailure } from "@/lib/rpc/unexpected-error";
 
 // Reads are per-user and per-tenant; nothing here is cacheable by a shared cache.
 export const dynamic = "force-dynamic";
 
-const handler = new RPCHandler(router);
+// An unexpected failure inside a procedure is logged with its path and a reference id, and the
+// reference is returned to the browser (lib/rpc/unexpected-error.ts). Without this, oRPC answered a
+// bare 500 and the only server-side trace was the access line.
+const handler = new RPCHandler(router, { clientInterceptors: [reportUnexpectedReadFailure] });
 
 /** Narrows a path to the `/…` shape oRPC's `prefix` option requires. */
 function isRootedPath(path: string): path is `/${string}` {

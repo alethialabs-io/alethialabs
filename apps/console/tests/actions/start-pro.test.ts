@@ -148,6 +148,37 @@ describe("readStartPro", () => {
 		expect((await readStartPro()).cardCheckoutRefusal).toEqual(expect.any(String));
 	});
 
+	// The paid launch is held until configuration opens it: with every live key a production vault could
+	// hold — the published e-shop number included — and no DIRECT_SALE_OPENS_ON, the REAL switch refuses,
+	// so the modal offers no way to pay on any of these Sofia days.
+	it.each(["2027-01-01", "2027-01-02", "2027-06-01"])(
+		"offers no way to pay on %s while no first sale day is set (the real switch)",
+		async (day) => {
+			const actual = await vi.importActual<typeof import("@/lib/billing/provider/direct-card")>(
+				"@/lib/billing/provider/direct-card",
+			);
+			const { LEGAL_ENTITY } = await vi.importActual<typeof import("@repo/legal/entity")>("@repo/legal/entity");
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(new Date(`${day}T12:00:00+02:00`));
+			vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_unit");
+			vi.stubEnv("STRIPE_CARD_CHECKOUT", "1");
+			vi.stubEnv("NRA_ESHOP_NUMBER", LEGAL_ENTITY.eShopRegistrationNumber ?? "");
+			vi.stubEnv("STRIPE_TAX_ENABLED", "true");
+			vi.stubEnv("DIRECT_SALE_OPENS_ON", "");
+			try {
+				vi.mocked(directCardCheckoutEnabled).mockImplementationOnce(() => actual.directCardCheckoutEnabled());
+				h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+				const view = await readStartPro();
+				expect(view.cardCheckoutRefusal).toEqual(expect.any(String));
+				expect(view.trialDays).toBeNull();
+				expect(actual.directCardCheckoutStatus()).toEqual({ enabled: false, reason: "sale_day_unset" });
+			} finally {
+				vi.unstubAllEnvs();
+				vi.useRealTimers();
+			}
+		},
+	);
+
 	it("prices in the charge's currency, not a guess from the address or the language", async () => {
 		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
 		h.billing = billingRow("organization", "DE");

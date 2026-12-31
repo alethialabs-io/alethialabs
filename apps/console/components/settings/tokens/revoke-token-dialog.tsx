@@ -27,7 +27,7 @@ export function RevokeTokenDialog({ token, onClose }: { token: ServiceTokenListI
 				if (!open) onClose();
 			}}
 			title={token ? t("revokeTitle", { name: token.name }) : t("revokeTitleFallback")}
-			description={t("revokeDescription")}
+			description={token ? t("revokeDescription", { name: token.name }) : t("revokeDescriptionFallback")}
 			confirmLabel={t("revokeConfirm")}
 			pendingLabel={t("revoking")}
 			severity={{ level: "confirm" }}

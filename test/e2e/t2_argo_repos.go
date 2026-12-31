@@ -353,7 +353,44 @@ func argoAppResourceCount(ctx context.Context, kubeconfigPath, name string) (int
 	if e := json.Unmarshal(out, &app); e != nil {
 		return 0, fmt.Errorf("parse Application %q status: %w", name, e)
 	}
-	return len(app.Status.Resources), nil
+	n := len(app.Status.Resources)
+	if name == argocd.UserAppsApplicationName {
+		// Since #10677 the services Alethia renders are each their own Application (svc-<service>,
+		// apps-shared), generated from the apps repo's alethia/ tree; the root `apps` Application keeps
+		// only the customer's root files. "The apps repo deployed a workload" is therefore the root
+		// plus those Applications, selected by the label the ApplicationSet stamps on them.
+		units, err := argoOwnedUnitsResourceCount(cctx, kubeconfigPath)
+		if err != nil {
+			return 0, err
+		}
+		n += units
+	}
+	return n, nil
+}
+
+// argoOwnedUnitsResourceCount sums the resources managed by every Application generated for the
+// apps repo's Alethia-owned tree.
+func argoOwnedUnitsResourceCount(ctx context.Context, kubeconfigPath string) (int, error) {
+	out, err := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfigPath,
+		"get", "applications.argoproj.io", "-n", "argocd", "-l", argocd.AppsUnitLabel, "-o", "json").Output()
+	if err != nil {
+		return 0, fmt.Errorf("list the per-service Applications for resource count: %w", err)
+	}
+	var list struct {
+		Items []struct {
+			Status struct {
+				Resources []json.RawMessage `json:"resources"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	if e := json.Unmarshal(out, &list); e != nil {
+		return 0, fmt.Errorf("parse the per-service Applications: %w", e)
+	}
+	n := 0
+	for _, it := range list.Items {
+		n += len(it.Status.Resources)
+	}
+	return n, nil
 }
 
 // triggerArgoSync issues a sync operation on an Application over its CR (never the ArgoCD URL),

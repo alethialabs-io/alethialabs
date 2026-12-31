@@ -1,0 +1,41 @@
+{
+  "name": "cancel_job",
+  "title": "Cancel a job",
+  "description": "Cancel a queued or running job. Work the job has already done is not undone. Cancelling a finished or already cancelled job changes nothing.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "job_id"
+    ]
+  },
+  "annotations": {
+    "title": "Cancel a job",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": true
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "job_id": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "job_id",
+      "status"
+    ]
+  }
+}

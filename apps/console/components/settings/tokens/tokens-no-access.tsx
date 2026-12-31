@@ -1,28 +1,37 @@
+"use client";
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// No "use client": the route renders it on the server when the viewer lacks `org:manage_tokens`, and
-// the page renders it when a live read is refused.
+// The service tokens page for a viewer without `org:manage_tokens` (design 2026-12-31, Δ6): who
+// manages tokens, which permission it is, and who holds it by name. The route renders it on the first
+// paint with the holders it read; the page renders it without names when a live read is refused.
 
 import { EmptyState } from "@repo/ui/empty";
-import { ShieldOff } from "lucide-react";
+import { Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
+import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
+import { useHolderPhrase } from "./token-holders";
 
 /**
- * The service tokens page for a viewer without `org:manage_tokens` — its own render, distinct from an
- * empty list and from a failed read. Who holds the permission is the org's roles' answer; the page
- * says which permission it is, never asks who may.
+ * The no-access render — its own state, distinct from an empty list and from a failed read. It names
+ * the permission the code checks and, when the viewer may see members, the people who hold it; it
+ * never asks the viewer to find someone else to ask.
  */
-export function TokensNoAccess() {
+export function TokensNoAccess({ holders = null }: { holders?: PermissionHolders | null }) {
 	const t = useTranslations("settings.tokens");
+	const phrase = useHolderPhrase(holders);
 	return (
 		<EmptyState
-			className="border border-border bg-surface-sunken"
+			className="border border-border"
 			data-state="forbidden"
-			icon={<ShieldOff />}
+			icon={<Lock />}
 			level={2}
 			title={t("noAccessTitle")}
-			description={t("noAccessDescription")}
+			description={
+				phrase
+					? `${t("noAccessDescription")} ${t("noAccessHolders", phrase)}`
+					: t("noAccessDescription")
+			}
 		/>
 	);
 }

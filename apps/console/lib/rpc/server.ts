@@ -8,6 +8,7 @@ import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { cache } from "react";
 import { currentActor } from "@/lib/authz/guard";
 import { router } from "@/lib/rpc/router";
+import { reportUnexpectedReadFailure } from "@/lib/rpc/unexpected-error";
 
 /**
  * The read router called IN-PROCESS from a server component (ADR 0005 D1.4): no HTTP hop, same
@@ -19,6 +20,9 @@ const serverRpc = cache(() =>
 	createTanstackQueryUtils(
 		createRouterClient(router, {
 			context: async () => ({ actor: await currentActor() }),
+			// A prefetch that fails is dropped by the layout without a word; this logs it with the
+			// procedure's path and a reference id, as the route handler does for the browser's reads.
+			interceptors: [reportUnexpectedReadFailure],
 		}),
 	),
 );

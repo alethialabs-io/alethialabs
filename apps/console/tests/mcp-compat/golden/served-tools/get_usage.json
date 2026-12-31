@@ -1,0 +1,294 @@
+{
+  "name": "get_usage",
+  "title": "Read usage and billing",
+  "description": "The organisation's standing: runner minutes used against the plan, AI credit use, or the billing plan and seats.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "runner_minutes",
+          "ai",
+          "billing"
+        ]
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "annotations": {
+    "title": "Read usage and billing",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "runner_minutes",
+          "ai",
+          "billing"
+        ]
+      },
+      "usage": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "plan": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "used_minutes": {
+                "type": "number"
+              },
+              "included_minutes": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "overage_minutes": {
+                "type": "number"
+              },
+              "overage_cost": {
+                "type": "object",
+                "properties": {
+                  "amount_minor": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "currency": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount_minor",
+                  "currency"
+                ]
+              },
+              "running_jobs": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "max_concurrent_jobs": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "period_start": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "period_end": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "plan",
+              "used_minutes",
+              "included_minutes",
+              "overage_minutes",
+              "overage_cost",
+              "running_jobs",
+              "max_concurrent_jobs",
+              "period_start",
+              "period_end"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "tier": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "session_used": {
+                "type": "number"
+              },
+              "session_budget": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "session_reset_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "weekly_used": {
+                "type": "number"
+              },
+              "weekly_budget": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "weekly_reset_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purchased_balance": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "enabled",
+              "tier",
+              "session_used",
+              "session_budget",
+              "session_reset_at",
+              "weekly_used",
+              "weekly_budget",
+              "weekly_reset_at",
+              "purchased_balance"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "hosted": {
+                "type": "boolean"
+              },
+              "has_org": {
+                "type": "boolean"
+              },
+              "plan": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seats": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "member_count": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit_amount": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "amount_minor": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "currency": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "amount_minor",
+                      "currency"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Per seat, per month."
+              },
+              "cancel_at_period_end": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "current_period_end": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "hosted",
+              "has_org",
+              "plan",
+              "status",
+              "state",
+              "seats",
+              "member_count",
+              "unit_amount",
+              "cancel_at_period_end",
+              "current_period_end"
+            ]
+          }
+        ]
+      }
+    },
+    "required": [
+      "kind",
+      "usage"
+    ]
+  }
+}

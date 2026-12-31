@@ -39,6 +39,16 @@ import type { InferredStack } from "@/lib/scanner/schema";
 
 export type { ServiceBindingKind, ServiceBindingFacet };
 
+// Per-domain JSONB shapes (beta seams, #10663): each domain declares its shapes in its own file under
+// types/jsonb/, re-exported here so every import stays "@/types/jsonb.types". A new domain file is
+// the one reason to edit this list.
+export * from "./jsonb/events.types";
+import type { EventDetails } from "./jsonb/events.types";
+export * from "./jsonb/deployments.types";
+export * from "./jsonb/upgrades.types";
+export * from "./jsonb/backups.types";
+export * from "./jsonb/previews.types";
+
 // ── Typed JSONB interfaces ─────────────────────────────────────────
 
 /**
@@ -2719,8 +2729,11 @@ export interface ReleaseActivityDetails {
 	approval_id: string | null;
 }
 
-/** The structured detail an Activity row can carry (`authz_activity_log.details`). One kind today. */
-export type ActivityDetails = ReleaseActivityDetails;
+/**
+ * The structured detail an Activity row can carry (`authz_activity_log.details`): the event contract's
+ * discriminated union (types/jsonb/events.types.ts, #10665), whose first member is the release record.
+ */
+export type ActivityDetails = EventDetails;
 
 /**
  * One PUBLIC ServiceAccount signing key of a cluster, as its `/openid/v1/jwks` serves it (#9423).
