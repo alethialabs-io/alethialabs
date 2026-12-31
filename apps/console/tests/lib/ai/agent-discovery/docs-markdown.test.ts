@@ -73,3 +73,24 @@ describe("docs Markdown for agents", () => {
 		expect(renderLimitTables(table, LIMITS)).toBe(table);
 	});
 });
+
+/** The docs sitemap's entry builder, loaded by path for the same reason as the Markdown module. */
+const sitemapModule: unknown = await import(/* @vite-ignore */ join(DOCS, "lib/sitemap-entries.ts"));
+
+/** The sitemap entries for `urls`, as apps/docs/app/sitemap.ts serves them at /docs/sitemap.xml. */
+function sitemapEntries(urls: readonly string[]): { url: string }[] {
+	const fn =
+		typeof sitemapModule === "object" && sitemapModule !== null ? Reflect.get(sitemapModule, "sitemapEntries") : undefined;
+	if (typeof fn !== "function") throw new Error("apps/docs/lib/sitemap-entries.ts does not export sitemapEntries");
+	return z.array(z.object({ url: z.string() }).strict()).parse(Reflect.apply(fn, undefined, [urls]));
+}
+
+describe("the docs sitemap", () => {
+	it("lists each page at its production URL under /docs, the home page without a trailing slash", () => {
+		expect(sitemapEntries(["/get-started/install-the-cli", "/", "/agents"])).toEqual([
+			{ url: "https://alethialabs.io/docs" },
+			{ url: "https://alethialabs.io/docs/agents" },
+			{ url: "https://alethialabs.io/docs/get-started/install-the-cli" },
+		]);
+	});
+});

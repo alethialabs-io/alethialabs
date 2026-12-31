@@ -12,7 +12,7 @@ const DOCS_URL = 'https://alethialabs.io/docs';
  * absolute production URLs with no trailing slash, sorted. No `lastModified`: the build does not know
  * when a page last changed, and a build date on every page would be wrong.
  *
- * Pure, with no imports, so apps/console/tests/lib/ai/agent-discovery/docs-sitemap.test.ts loads it
+ * Pure, with no imports, so apps/console/tests/lib/ai/agent-discovery/docs-markdown.test.ts loads it
  * by path.
  */
 export function sitemapEntries(pageUrls: readonly string[]): { url: string }[] {
