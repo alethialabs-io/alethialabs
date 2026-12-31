@@ -24,8 +24,8 @@ import { SOURCE_GRID_CLASS, SOURCE_OPTION_CLASS, START_TILES } from "./source-op
 const CLOUD_TILES = 4;
 
 /**
- * One labelled row of the create form: the label in a narrow column beside the field from `sm`,
- * above it on a phone. `htmlFor` makes the label the field's own; a row holding a radio group
+ * One labelled row of the create form: the label in a narrow column beside the field from `lg`,
+ * above it on anything narrower — at 768 the approved design stacks each label over its field. `htmlFor` makes the label the field's own; a row holding a radio group
  * leaves it out, and the group's legend names it instead.
  */
 export function FieldRow({
@@ -38,13 +38,13 @@ export function FieldRow({
 	children: ReactNode;
 }) {
 	return (
-		<div className="grid gap-2 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-6">
+		<div className="grid gap-2 lg:grid-cols-[7rem_minmax(0,1fr)] lg:gap-6">
 			{htmlFor ? (
-				<label htmlFor={htmlFor} className="pt-2 text-ui-sm text-muted-foreground">
+				<label htmlFor={htmlFor} className="text-ui-sm text-muted-foreground lg:pt-2">
 					{label}
 				</label>
 			) : (
-				<span aria-hidden="true" className="pt-2 text-ui-sm text-muted-foreground">
+				<span aria-hidden="true" className="text-ui-sm text-muted-foreground lg:pt-2">
 					{label}
 				</span>
 			)}
