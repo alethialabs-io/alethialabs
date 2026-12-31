@@ -17,14 +17,17 @@
 // Anything else — unset, blank, "true" for the switch, a number with no switch, a switch with no
 // number, both with Stripe Tax off — refuses.
 //
-// AND THE SALE-START DAY MUST HAVE COME. Even with all three set, a live sale is refused before the
-// first sale day, a calendar day in Europe/Sofia: `DIRECT_SALE_OPENS_ON` (YYYY-MM-DD) when the deploy
-// sets it, else `DEFAULT_DIRECT_SALE_OPENS_ON` (2027-01-02). It is the ONE value that says when sales
-// start: moving it is a vault edit and a redeploy, not a code change. A value that is not a real
-// calendar day refuses every live sale rather than falling back to the default, so a typo cannot open
-// the checkout early. So the three keys may sit in the vault ahead of time and the checkout opens at
-// 00:00 Sofia on that day by itself, without anyone touching anything; seller-vat.ts reads this same
-// status, so the registered-seller answers flip at the same instant.
+// AND A FIRST SALE DAY MUST BE SET, AND HAVE COME. Even with all three set, a live sale is refused
+// unless the deploy names the first sale day, a calendar day in Europe/Sofia, in `DIRECT_SALE_OPENS_ON`
+// (YYYY-MM-DD), and that day has come. There is NO default day: the paid launch is held until the
+// maintainer opens it, and no date is announced (ruling of 31 Dec 2026, which removed the fixed
+// default day an earlier ruling had set). Unset or blank refuses every live sale (`sale_day_unset`); a
+// value that is not a real calendar day refuses every live sale too (`sale_day_malformed`), so a typo
+// cannot open the checkout; a real day still ahead refuses until 00:00 Sofia on it (`sale_not_started`).
+// It is the ONE value that says when sales start: opening them is a vault edit and a redeploy, not a
+// code change. So the three keys may sit in the vault ahead of time and nothing opens until the day is
+// also set; once it is, the checkout opens at 00:00 Sofia on that day by itself. seller-vat.ts reads
+// this same status, so the registered-seller answers flip at the same instant.
 //
 // AND THE NUMBER MUST BE THE PUBLISHED ONE. The same number is printed in two places that two different
 // things read: the фактура's чл. 52о block reads this deploy's NRA_ESHOP_NUMBER (`nraEshopNumber`), and
@@ -59,14 +62,11 @@ export const STRIPE_CARD_CHECKOUT_ENV = "STRIPE_CARD_CHECKOUT";
 /** The environment variable holding the NRA e-shop registration number (Наредба Н-18). */
 export const NRA_ESHOP_NUMBER_ENV = "NRA_ESHOP_NUMBER";
 
-/** The environment variable that moves the first sale day (YYYY-MM-DD, a calendar day in Europe/Sofia). */
-export const DIRECT_SALE_OPENS_ON_ENV = "DIRECT_SALE_OPENS_ON";
-
 /**
- * The first Sofia calendar day a LIVE direct sale may happen on when the deploy does not set
- * `DIRECT_SALE_OPENS_ON` (founder ruling: no paid sale in 2026, checkout opens 2 Jan 2027).
+ * The environment variable naming the first sale day (YYYY-MM-DD, a calendar day in Europe/Sofia).
+ * There is no default: unset or blank, no live direct sale is taken.
  */
-export const DEFAULT_DIRECT_SALE_OPENS_ON = "2027-01-02";
+export const DIRECT_SALE_OPENS_ON_ENV = "DIRECT_SALE_OPENS_ON";
 
 /**
  * Why direct card checkout is refused — a closed set, carried as the refusal's `code`.
@@ -76,14 +76,20 @@ export const DEFAULT_DIRECT_SALE_OPENS_ON = "2027-01-02";
  *  - `nra_eshop_number_unpublished` — the switch and a well-formed number are set, but the number is not
  *    the one the imprint publishes (`LEGAL_ENTITY.eShopRegistrationNumber`), or none is published yet.
  *  - `stripe_tax_disabled` — the switch and the number are set but `STRIPE_TAX_ENABLED` is not "true".
- *  - `sale_not_started` — everything above is set, but today's Sofia calendar day is before the first
- *    sale day (`directSaleOpensOn`), or `DIRECT_SALE_OPENS_ON` is set to something that is not a day.
+ *  - `sale_day_unset` — everything above is set, but `DIRECT_SALE_OPENS_ON` is unset or blank: no first
+ *    sale day is configured, so the paid launch is held (there is no default day).
+ *  - `sale_day_malformed` — everything above is set, but `DIRECT_SALE_OPENS_ON` is not a real calendar
+ *    day written YYYY-MM-DD.
+ *  - `sale_not_started` — everything above is set and the first sale day is a real day, but today's
+ *    Sofia calendar day is before it.
  */
 export type DirectCardCheckoutRefusal =
 	| "card_checkout_disabled"
 	| "nra_eshop_number_missing"
 	| "nra_eshop_number_unpublished"
 	| "stripe_tax_disabled"
+	| "sale_day_unset"
+	| "sale_day_malformed"
 	| "sale_not_started";
 
 /** Every refusal reason, for a client's type guard and for tests. */
@@ -92,6 +98,8 @@ export const DIRECT_CARD_CHECKOUT_REFUSALS: readonly DirectCardCheckoutRefusal[]
 	"nra_eshop_number_missing",
 	"nra_eshop_number_unpublished",
 	"stripe_tax_disabled",
+	"sale_day_unset",
+	"sale_day_malformed",
 	"sale_not_started",
 ];
 
@@ -149,14 +157,30 @@ function isCalendarDay(value: string): boolean {
 }
 
 /**
+ * The reading of `DIRECT_SALE_OPENS_ON`: `unset` when it is unset or blank (no live sale — there is no
+ * default day), `malformed` when it is set to anything that is not a real calendar day, else the day,
+ * trimmed.
+ */
+export type DirectSaleOpensOnSetting =
+	| { readonly kind: "unset" }
+	| { readonly kind: "malformed" }
+	| { readonly kind: "day"; readonly day: string };
+
+/** THE one reading of `DIRECT_SALE_OPENS_ON` — see {@link DirectSaleOpensOnSetting}. */
+export function directSaleOpensOnSetting(env: Env = process.env): DirectSaleOpensOnSetting {
+	const value = env[DIRECT_SALE_OPENS_ON_ENV]?.trim() ?? "";
+	if (value === "") return { kind: "unset" };
+	return isCalendarDay(value) ? { kind: "day", day: value } : { kind: "malformed" };
+}
+
+/**
  * THE first Sofia calendar day a LIVE direct sale may happen on, YYYY-MM-DD: `DIRECT_SALE_OPENS_ON`
- * trimmed, or {@link DEFAULT_DIRECT_SALE_OPENS_ON} when it is unset or blank. Null when it is set to
- * anything that is not a real calendar day — the caller then refuses every live sale (fails closed).
+ * trimmed. Null when it is unset, blank or not a real calendar day — the caller then refuses every live
+ * sale (fails closed; there is no default day).
  */
 export function directSaleOpensOn(env: Env = process.env): string | null {
-	const value = env[DIRECT_SALE_OPENS_ON_ENV]?.trim() ?? "";
-	if (value === "") return DEFAULT_DIRECT_SALE_OPENS_ON;
-	return isCalendarDay(value) ? value : null;
+	const setting = directSaleOpensOnSetting(env);
+	return setting.kind === "day" ? setting.day : null;
 }
 
 /** The calendar day of `now` in Europe/Sofia, YYYY-MM-DD. */
@@ -169,15 +193,29 @@ function sofiaCalendarDay(now: Date): string {
 	}).format(now);
 }
 
-/** Whether the first sale day has come on `now`'s Sofia calendar day; false for an unreadable day. */
+/**
+ * Why the first sale day does not allow a live sale on `now`'s Sofia calendar day, or null when it is
+ * set to a real day that has come. Unset (`sale_day_unset`) and malformed (`sale_day_malformed`) both
+ * refuse on every day.
+ */
+function saleDayRefusal(env: Env, now: Date): DirectCardCheckoutRefusal | null {
+	const setting = directSaleOpensOnSetting(env);
+	if (setting.kind === "unset") return "sale_day_unset";
+	if (setting.kind === "malformed") return "sale_day_malformed";
+	return sofiaCalendarDay(now) >= setting.day ? null : "sale_not_started";
+}
+
+/**
+ * Whether a first sale day is set and has come on `now`'s Sofia calendar day; false when it is unset,
+ * blank or unreadable.
+ */
 export function directSaleStarted(env: Env = process.env, now: Date = new Date()): boolean {
-	const opensOn = directSaleOpensOn(env);
-	return opensOn !== null && sofiaCalendarDay(now) >= opensOn;
+	return saleDayRefusal(env, now) === null;
 }
 
 /**
  * Why a LIVE direct sale may not run, or null when the switch, the published number and Stripe Tax are
- * all set and the first sale day has come.
+ * all set and a first sale day is set and has come.
  */
 function configuredRefusal(
 	env: Env,
@@ -189,17 +227,17 @@ function configuredRefusal(
 	if (number === null) return "nra_eshop_number_missing";
 	if (number !== publishedEshopNumber()) return "nra_eshop_number_unpublished";
 	if (!stripeTaxEnabled(env)) return "stripe_tax_disabled";
-	if (!directSaleStarted(env, now)) return "sale_not_started";
-	return null;
+	return saleDayRefusal(env, now);
 }
 
 /**
  * The direct card checkout status for this environment — see the header for the rule: `configured`
- * needs the switch, the NRA e-shop number (equal to the published one), Stripe Tax AND the first sale
- * day to have come; failing that, a Stripe test-mode key is the one waiver (it moves no money, so the
+ * needs the switch, the NRA e-shop number (equal to the published one), Stripe Tax AND a first sale
+ * day that is set and has come (there is no default day); failing that, a Stripe test-mode key is the one waiver (it moves no money, so the
  * date does not bind it); failing that, the FIRST missing piece of the live configuration is the
  * reason. Read from `process.env` and the clock at call time, so a deploy's change takes effect
- * without a rebuild, the checkout opens at Sofia midnight by itself, and a test can flip either.
+ * without a rebuild, a set day opens the checkout at Sofia midnight by itself, and a test can flip
+ * either.
  *
  * @param env the environment; `process.env` in production.
  * @param now the instant asked about; the server clock in production.
@@ -227,7 +265,7 @@ export function directCardCheckoutConfigured(env: Env = process.env, now: Date =
 
 /**
  * Whether direct (Stripe, Alethia-as-seller) card checkout may run on this deployment: the live
- * configuration (switch + NRA e-shop number + Stripe Tax, on or after the first sale day) or a Stripe
+ * configuration (switch + NRA e-shop number + Stripe Tax, on or after a set first sale day) or a Stripe
  * test-mode key. Fails closed.
  */
 export function directCardCheckoutEnabled(env: Env = process.env, now: Date = new Date()): boolean {

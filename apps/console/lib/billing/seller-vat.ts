@@ -10,19 +10,20 @@
 // was something else: whether a SALE is made as a registered supplier — whether an EU business with a
 // VAT number is sold to (reverse charge) or routed to the complimentary Early Access grant, whether an
 // EU VAT number may be recorded on a Stripe customer, and whether Early Access still takes requests.
-// Those answers are only true while a sale can actually be taken, and no paid sale happens in 2026
-// (founder ruling; checkout opens 2027-01-02).
+// Those answers are only true while a sale can actually be taken, and the paid launch is held until
+// it is opened by configuration (ruling of 31 Dec 2026: no sale date is set or announced).
 //
 // So the switch is the conjunction of the two facts that make it true, and nothing typed by hand:
 //   1. the registration is in effect today (Sofia calendar day ≥ `vatRegisteredFrom`), and
 //   2. a LIVE direct sale is configured (`directCardCheckoutConfigured`: STRIPE_CARD_CHECKOUT=1, a
-//      well-formed NRA_ESHOP_NUMBER that equals the published one, STRIPE_TAX_ENABLED=true, and the
-//      first sale day, `DIRECT_SALE_OPENS_ON` or 2027-01-02 in Sofia, has come).
+//      well-formed NRA_ESHOP_NUMBER that equals the published one, STRIPE_TAX_ENABLED=true, and a first
+//      sale day set in `DIRECT_SALE_OPENS_ON` that has come in Sofia — there is no default day, so
+//      while it is unset every answer here stays the unregistered-seller one).
 // The Stripe TEST-mode waiver is deliberately NOT a live configuration, so every sandbox env and the
 // release gate keep behaving as an unregistered seller, exactly as they did while the constant was
 // `false`. The go-live is therefore configuration only: the one status that opens the card checkout
-// also switches these answers, at the same instant (the first sale day's Sofia midnight, or the deploy
-// that completes the keys, whichever is later), never one without the other.
+// also switches these answers, at the same instant (the set first sale day's Sofia midnight, or the
+// deploy that completes the keys and sets the day, whichever is later), never one without the other.
 //
 // `LEGAL_ENTITY.vatRegistered` stays in @repo/legal (`false`) for the package's own readers — the
 // PAID_MARKETS-era launch status (launch.ts) and vat-treatment.ts's fallback for an entity record with

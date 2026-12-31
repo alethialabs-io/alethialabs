@@ -28,13 +28,16 @@ import { STRIPE_TAX_ENABLED_ENV } from "@/lib/billing/stripe-tax-switch";
 const CONSOLE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const REPO = join(CONSOLE, "..", "..");
 
-/** A LIVE direct sale, fully configured, with the published NRA number. */
-const LIVE: Readonly<Record<string, string>> = {
+/** Every key a LIVE direct sale needs, with the published NRA number — but no first sale day. */
+const LIVE_KEYS: Readonly<Record<string, string>> = {
 	STRIPE_SECRET_KEY: "sk_live_example",
 	[STRIPE_CARD_CHECKOUT_ENV]: "1",
 	[NRA_ESHOP_NUMBER_ENV]: "RF0001234",
 	[STRIPE_TAX_ENABLED_ENV]: "true",
 };
+
+/** A LIVE direct sale, fully configured, with a first sale day set to 2027-01-02 (a test day, not a ruling). */
+const LIVE: Readonly<Record<string, string>> = { ...LIVE_KEYS, [DIRECT_SALE_OPENS_ON_ENV]: "2027-01-02" };
 
 /** Noon in Sofia on the given calendar day. */
 function sofiaNoon(day: string): Date {
@@ -63,6 +66,13 @@ describe("sellerVatRegistered", () => {
 		expect(sellerVatRegistered({ ...LIVE, [DIRECT_SALE_OPENS_ON_ENV]: "soon" }, JAN_2)).toBe(false);
 	});
 
+	// The paid launch is held: with no first sale day set, no day of the year makes this true, so
+	// Early Access stays open and EU businesses keep the grant — what it shows today for "not selling".
+	it.each(["2027-01-01", "2027-01-02", "2027-06-01"])("is false on %s with every key but no first sale day", (day) => {
+		expect(sellerVatRegistered(LIVE_KEYS, sofiaNoon(day))).toBe(false);
+		expect(sellerVatRegistered({ ...LIVE_KEYS, [DIRECT_SALE_OPENS_ON_ENV]: "  " }, sofiaNoon(day))).toBe(false);
+	});
+
 	it("is false before the registration took effect, whatever is configured", () => {
 		expect(sellerVatRegistered(LIVE_EARLY, sofiaNoon("2026-11-30"))).toBe(false);
 		// 2026-11-30T22:30Z is already 1 December in Sofia (UTC+2): the Sofia day decides, not UTC's.
@@ -74,7 +84,8 @@ describe("sellerVatRegistered", () => {
 		["the checkout switch", STRIPE_CARD_CHECKOUT_ENV],
 		["the NRA e-shop number", NRA_ESHOP_NUMBER_ENV],
 		["Stripe Tax", STRIPE_TAX_ENABLED_ENV],
-	])("is false without %s — the state between 31 Dec and 2 Jan", (_label, name) => {
+		["the first sale day", DIRECT_SALE_OPENS_ON_ENV],
+	])("is false without %s", (_label, name) => {
 		expect(sellerVatRegistered({ ...LIVE, [name]: undefined }, JAN_2)).toBe(false);
 	});
 
