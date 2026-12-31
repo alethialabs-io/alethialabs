@@ -87,8 +87,13 @@ import { ClockText } from "@/components/settings/usage/clock-text";
 import { SelfManagedUsageNotice } from "./self-managed-usage-notice";
 import { UsageSkeleton } from "./usage-skeleton";
 
-/** Renders the organization's Usage view. See the taxonomy note at the top of this file. */
-export function UsagePanel() {
+/**
+ * Renders the organization's Usage view. See the taxonomy note at the top of this file.
+ * `selfHostedRunners` is whether the plan lets the org run its own runners (the `byoRunners`
+ * entitlement): only then does the runner-minutes line say self-hosted minutes are free, because a
+ * plan without it has no self-hosted minutes to be free. Unknown reads as no.
+ */
+export function UsagePanel({ selfHostedRunners = false }: { selfHostedRunners?: boolean }) {
 	const t = useTranslations("settings.usage");
 	const summary = useQuery(orpc.billing.summary.queryOptions({ retry: retryUnlessRefused }));
 
@@ -107,11 +112,11 @@ export function UsagePanel() {
 		}
 		return <UsageSkeleton />;
 	}
-	return <UsageForSummary summary={summary.data} />;
+	return <UsageForSummary summary={summary.data} selfHostedRunners={selfHostedRunners} />;
 }
 
 /** The page once the plan is known: the two non-metered states, or the report itself. */
-function UsageForSummary({ summary }: { summary: BillingSummary }) {
+function UsageForSummary({ summary, selfHostedRunners }: { summary: BillingSummary; selfHostedRunners: boolean }) {
 	const t = useTranslations("settings.usage");
 	const [createOpen, setCreateOpen] = useState(false);
 
@@ -143,11 +148,11 @@ function UsageForSummary({ summary }: { summary: BillingSummary }) {
 		);
 	}
 
-	return <UsageReportView summary={summary} />;
+	return <UsageReportView summary={summary} selfHostedRunners={selfHostedRunners} />;
 }
 
 /** The org's usage report: plan & limits, usage over time, resources, AI. */
-function UsageReportView({ summary }: { summary: BillingSummary }) {
+function UsageReportView({ summary, selfHostedRunners }: { summary: BillingSummary; selfHostedRunners: boolean }) {
 	const t = useTranslations("settings.usage");
 	const dateLocale = dateLocaleFor(useLocale());
 	const orgSlug = useActiveOrgSlug();
@@ -205,7 +210,7 @@ function UsageReportView({ summary }: { summary: BillingSummary }) {
 				</div>
 			</div>
 
-			<PlanAndLimits summary={summary} usage={usage} />
+			<PlanAndLimits summary={summary} usage={usage} selfHostedRunners={selfHostedRunners} />
 			<UsageOverTimeSection />
 			<ResourcesSection />
 
@@ -244,7 +249,15 @@ interface UsageRead {
  * 1 · Plan & limits — point-in-time gauges vs the plan, this billing period. First because it is
  * the only section an operator can act on right now.
  */
-function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: UsageRead }) {
+function PlanAndLimits({
+	summary,
+	usage,
+	selfHostedRunners,
+}: {
+	summary: BillingSummary;
+	usage: UsageRead;
+	selfHostedRunners: boolean;
+}) {
 	const t = useTranslations("settings.usage");
 	const dateLocale = dateLocaleFor(useLocale());
 	// "Pause at my included minutes": an optimistic flip of the cached report, rolled back if the
@@ -342,7 +355,7 @@ function PlanAndLimits({ summary, usage }: { summary: BillingSummary; usage: Usa
 										})
 									: report.approaching
 										? t("approaching", { pct: pctUsed })
-										: t("ofIncluded", { pct: pctUsed })
+										: t(selfHostedRunners ? "ofIncludedSelfHosted" : "ofIncluded", { pct: pctUsed })
 						}
 					/>
 					<Meter
