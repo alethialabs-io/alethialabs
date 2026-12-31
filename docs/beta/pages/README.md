@@ -509,21 +509,23 @@ Log:
 ### Settings › Agents
 
 - Route: `/[org]/~/settings/agents`
-- Section: settings · Plan: free · Stage: `audited`
+- Section: settings · Plan: free · Stage: `building`
 - Web: list standard n/a; URL state: none; loading ok, empty n/a, error ok
 - Note: The organization's agent policy.
-- CLI: none
+- CLI: `agent policy`
 - MCP (remote): none
 - MCP (local): none
-- Design: none yet · Measurements: not measured · Tutorial: not written
+- Design: management/design/org-settings-2026-12-31/agents (Proposed: one sentence per row, Enterprise rows hidden until their write path, no off banner, shorter turn-off confirm, read-only names who can change it) · Measurements: not measured · Tutorial: not written
 
 Parity gaps:
 
-- [ ] No CLI and no MCP for the agent policy.
+- [x] No CLI and no MCP for the agent policy. (closed)
 
 Log:
 
 - 2026-12-26 · audited — Seeded from the 2026-12-26 audit.
+- 2026-12-31 · design-approved — Founder approved all three points: hide the two Enterprise rows until they can be changed (one line on Pro), drop the 'Agent access is off' banner, add a read-only `alethia agent policy`.
+- 2026-12-31 · building — Built to the Proposed design (Δ1–Δ5) with `alethia agent policy`; the org's name, the edition and who holds Manage agents now come from the server read, so the page hydrates without a mismatch.
 
 <a id="settings-tokens"></a>
 

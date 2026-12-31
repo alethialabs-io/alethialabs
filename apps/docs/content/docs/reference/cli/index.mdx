@@ -128,6 +128,7 @@ alethia
 │   ├── connections                   # the agent apps you connected
 │   │   ├── list
 │   │   └── revoke [connection-id] [-y/--yes]
+│   ├── policy                        # read-only: what agents may do here; changed in the console
 │   └── setup [--client <c>…] [--project <p>] [--read-only]   # MCP config + AGENTS.md for Claude Code, Cursor, Codex, VS Code
 ├── addon                             # alias: addons — marketplace add-ons (-p/--project · -e/--env)
 │   ├── list
@@ -396,6 +397,7 @@ For what a failed command returns, see [errors and exit codes](/reference/cli/er
 | `alethia agent connections revoke` | Disconnect an agent app you connected | Removes |
 | `alethia agent get` | Show an agent identity's persona, mission, and tool scope | Reads only |
 | `alethia agent list` | List the agent identities you can see | Reads only |
+| `alethia agent policy` | Show what agents may do in this organization | Reads only |
 | `alethia agent setup` | Connect Claude Code, Cursor, Codex or VS Code to this control plane | Changes, `--dry-run` |
 | `alethia alerts activity` | List the alert deliveries, newest first | Reads only |
 | `alethia alerts create` | Create an alert rule | Changes, `--dry-run` |

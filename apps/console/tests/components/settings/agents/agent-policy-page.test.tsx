@@ -1,13 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The agent policy page's states (AGT-L2 SPEC §3): can manage (editable), agent access off (the
-// banner, Turn back on, the no-production switch disabled), no `org:manage_agents` (read-only with
-// the inline alert), Community/Pro (Enterprise rows locked), loading, error and a refused read —
-// plus the interactions (each control saves on change, optimistic, rolled back on a refusal; turning
-// access off asks first, turning it on does not) and the accessibility notes (switches named by
-// their title and described by their consequence line; the TTL presets a labelled group with
-// `aria-pressed`).
+// The agent policy page, state by state, as the org-settings design of 2026-12-31 draws it (agents
+// Δ1–Δ5): on, off, Pro, Enterprise, read-only, loading, error and a refused read — plus the
+// interactions (each control saves on change, optimistic, rolled back on a failure that is said under
+// its card; turning access off asks first and says a failure inside the dialog; turning it on does
+// not ask) and the accessibility notes (switches named by their title and described by their one
+// sentence; the TTL presets a labelled group with `aria-pressed`).
 
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -15,27 +14,32 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentPolicySettings } from "@/lib/agents/policy";
-import type { AgentPolicyRead } from "@/lib/rpc/procedures/agents";
+import type { AgentPolicyRead, PermissionHolders } from "@/lib/rpc/procedures/agents";
 
 const h = vi.hoisted(() => {
-	const state: { policy: () => Promise<unknown>; entitled: boolean | null } = {
-		policy: async () => ({}),
-		entitled: false,
-	};
+	const state: { policy: () => Promise<unknown> } = { policy: async () => ({}) };
 	return state;
 });
 const updateAgentPolicy = vi.hoisted(() => vi.fn());
 
+vi.mock("next/navigation", () => ({
+	useParams: () => ({ org: "acme" }),
+	useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+	usePathname: () => "/acme/~/settings/agents",
+	useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/lib/rpc/client", async () => {
 	const { fakeOrpc } = await import("@/tests/helpers/fake-orpc");
 	return { orpc: fakeOrpc({ "agents.policy": () => h.policy() }).orpc };
 });
 vi.mock("@/app/server/actions/agents/policy", () => ({ updateAgentPolicy }));
-vi.mock("@/components/settings/enterprise-gate", () => ({ useEntitlement: () => h.entitled }));
-vi.mock("@/lib/stores/use-workspace-store", () => {
-	const state = { activeOrgId: "org-1", organizations: [{ id: "org-1", name: "acme", slug: "acme" }] };
-	return { useWorkspaceStore: (select: (s: typeof state) => unknown) => select(state) };
-});
+vi.mock("@/components/enterprise/talk-to-sales-sheet", () => ({
+	TalkToSalesButton: ({ children }: { children: ReactNode }) => (
+		<button type="button" data-testid="talk-to-sales">
+			{children}
+		</button>
+	),
+}));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import { AgentPolicyPage, withPolicyPatch } from "@/components/settings/agents/agent-policy-page";
@@ -44,19 +48,30 @@ import { AgentPolicyPage, withPolicyPatch } from "@/components/settings/agents/a
 function settings(extra: Partial<AgentPolicySettings> = {}): AgentPolicySettings {
 	return {
 		agentAccessEnabled: true,
-		agentsMayNotApplyToProduction: false,
+		agentsMayNotApplyToProduction: true,
 		approvalTtlMinutes: 60,
 		requireDifferentApprover: false,
 		allowedOauthClientIds: null,
-		updatedBy: { id: "u-1", name: "Maria Petrova" },
+		updatedBy: { id: "u-1", name: "Dana Okoye" },
 		updatedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
 		...extra,
 	};
 }
 
-/** The read's answer. */
-function policyRead(extra: Partial<AgentPolicySettings> = {}, canManage = true): AgentPolicyRead {
-	return { settings: settings(extra), canManage, ttlPresets: [15, 30, 60, 240, 1440] };
+/** The read's answer: a manager on Enterprise unless told otherwise. */
+function policyRead(
+	extra: Partial<AgentPolicySettings> = {},
+	opts: { canManage?: boolean; entitled?: boolean; managers?: PermissionHolders | null; orgName?: string | null } = {},
+): AgentPolicyRead {
+	const canManage = opts.canManage ?? true;
+	return {
+		settings: settings(extra),
+		canManage,
+		ttlPresets: [15, 30, 60, 240, 1440],
+		orgName: opts.orgName === undefined ? "Acme Cloud" : opts.orgName,
+		entitled: opts.entitled ?? true,
+		managers: opts.managers === undefined ? (canManage ? null : { names: ["Dana Okoye"], more: 0 }) : opts.managers,
+	};
 }
 
 /** Renders the page under a fresh client. */
@@ -71,19 +86,33 @@ function switchNamed(name: string): HTMLElement {
 	return screen.getByRole("switch", { name });
 }
 
+/** The text of the element(s) a control's `aria-describedby` names. */
+function descriptionOf(el: HTMLElement): string {
+	return (el.getAttribute("aria-describedby") ?? "")
+		.split(" ")
+		.map((id) => document.getElementById(id)?.textContent ?? "")
+		.join(" ");
+}
+
+const ACCESS_ON =
+	"Connected agents (Claude Code, Cursor and other MCP apps) and the Alethia assistant act for the person who connected them, within that person's access. Every deploy and destroy waits for a person.";
+const NO_PROD_ON =
+	"Agents can plan production. A request from an agent to deploy or destroy it is refused at once; the CLI and service tokens still ask for approval.";
+const UPSELL = "Enterprise adds two controls: a different person must approve, and only chosen agent apps may connect.";
+
 beforeEach(() => {
 	vi.clearAllMocks();
-	h.entitled = false;
 	h.policy = async () => policyRead();
 });
 
 describe("AgentPolicyPage — the read's states", () => {
-	it("loading: the page-shaped skeleton", () => {
+	it("loading: the page-shaped skeleton, with the toolbar line and both section names", () => {
 		h.policy = () => new Promise(() => {});
 		const { container } = renderPage();
 		expect(container.querySelector('[data-skeleton="agent-policy"]')).not.toBeNull();
-		// No toolbar row on the page, so none in its skeleton either (#7876).
-		expect(container.querySelector('[data-slot="page-toolbar-skeleton"]')).toBeNull();
+		expect(container.querySelector('[data-slot="page-toolbar-skeleton"]')).not.toBeNull();
+		expect(screen.getByText("Agent access")).toBeTruthy();
+		expect(screen.getByText("Approvals")).toBeTruthy();
 	});
 
 	it("error: a region error saying the current settings still apply", async () => {
@@ -105,30 +134,52 @@ describe("AgentPolicyPage — the read's states", () => {
 	});
 });
 
-describe("AgentPolicyPage — can manage agents", () => {
-	it("shows every control editable, with the spec's copy, no page heading and no description line", async () => {
+describe("AgentPolicyPage — Proposed (on, Enterprise, a manager)", () => {
+	it("has the toolbar description, no page heading, and one sentence per row (Δ1)", async () => {
 		renderPage();
-		const access = await screen.findByRole("switch", { name: "Let agents work in acme" });
+		const access = await screen.findByRole("switch", { name: "Let agents work in Acme Cloud" });
 		expect(access.getAttribute("aria-checked")).toBe("true");
-		expect(access.hasAttribute("aria-disabled") && access.getAttribute("aria-disabled") === "true").toBe(false);
+		expect(access.getAttribute("aria-disabled")).not.toBe("true");
 		expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
-		// The maintainer dropped the PageToolbar description (#7876), and with it the toolbar row.
-		expect(screen.queryByText(/^Decide what agents may do/)).toBeNull();
-		expect(document.querySelector('[data-slot="page-toolbar"]')).toBeNull();
-		expect(screen.queryByText("You can't change agent settings")).toBeNull();
-		expect(screen.queryByText("Agent access is off.")).toBeNull();
-		expect(screen.getByText(/^Last changed by Maria Petrova · .+\. Every change is written to the activity log\.$/)).toBeTruthy();
+		expect(screen.getByText("What agents may do in Acme Cloud, and how long an approval request stays open.")).toBeTruthy();
+		expect(descriptionOf(access)).toBe(ACCESS_ON);
+		const noProd = switchNamed("Keep agents off production");
+		expect(noProd.getAttribute("aria-checked")).toBe("true");
+		expect(descriptionOf(noProd)).toBe(NO_PROD_ON);
+		// The old static bodies and "On." lines are gone.
+		expect(screen.queryByText("On.")).toBeNull();
+		expect(screen.queryByText(/When this is on, agents act/)).toBeNull();
+		expect(
+			screen.getByText(
+				"For every request: CLI, agents, the assistant and service tokens. A request must be approved and used within this time. A change applies to new requests.",
+			),
+		).toBeTruthy();
 	});
 
-	it("ties each switch to its consequence line, which rewrites for the current value", async () => {
+	it("draws no Enterprise rows on Enterprise until their write path lands (Δ2)", async () => {
 		renderPage();
-		const access = await screen.findByRole("switch", { name: "Let agents work in acme" });
-		const describedBy = access.getAttribute("aria-describedby") ?? "";
-		const line = describedBy.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
-		expect(line).toContain("On. Agents can read and plan. Every deploy and destroy still waits for a person's approval.");
-		const noProd = switchNamed("Keep agents off production");
-		expect(noProd.getAttribute("aria-checked")).toBe("false");
-		expect(screen.getByText("Agents may ask to deploy or destroy production. A person approves each request.")).toBeTruthy();
+		await screen.findByRole("switch", { name: "Let agents work in Acme Cloud" });
+		expect(screen.queryByRole("switch", { name: "Require a different person to approve" })).toBeNull();
+		expect(screen.queryByText("Allowed agent apps")).toBeNull();
+		expect(screen.queryByText(UPSELL, { exact: false })).toBeNull();
+		expect(screen.getAllByRole("switch")).toHaveLength(2);
+	});
+
+	it("the footer names the last change and links the activity log", async () => {
+		renderPage();
+		await screen.findByRole("switch", { name: "Let agents work in Acme Cloud" });
+		const link = screen.getByRole("link", { name: "activity log" });
+		expect(link.getAttribute("href")).toBe("/acme/~/settings/activity");
+		expect(link.closest("p")?.textContent).toMatch(
+			/^Last changed by Dana Okoye · .+\. Every change is written to the activity log\.$/,
+		);
+	});
+
+	it("an org that never changed a default: only the activity sentence", async () => {
+		h.policy = async () => policyRead({ updatedAt: null, updatedBy: null });
+		renderPage();
+		const link = await screen.findByRole("link", { name: "activity log" });
+		expect(link.closest("p")?.textContent).toBe("Every change is written to the activity log.");
 	});
 
 	it("the TTL presets are a labelled group with aria-pressed on the current one", async () => {
@@ -153,72 +204,111 @@ describe("AgentPolicyPage — can manage agents", () => {
 		resolve({ ok: true, data: settings({ approvalTtlMinutes: 240 }) });
 	});
 
-	it("a refused save rolls the switch back", async () => {
+	it("a refused save rolls the switch back and says why under its card, not in a toast", async () => {
 		let refuse: (v: unknown) => void = () => {};
 		updateAgentPolicy.mockReturnValue(new Promise((r) => (refuse = r)));
 		renderPage();
 		const noProd = await screen.findByRole("switch", { name: "Keep agents off production" });
 		fireEvent.click(noProd);
-		await waitFor(() => expect(updateAgentPolicy).toHaveBeenCalledWith({ agentsMayNotApplyToProduction: true }));
+		await waitFor(() => expect(updateAgentPolicy).toHaveBeenCalledWith({ agentsMayNotApplyToProduction: false }));
 		// Moved at once, before the server answers…
-		expect(switchNamed("Keep agents off production").getAttribute("aria-checked")).toBe("true");
-		refuse({ ok: false, error: { kind: "forbidden", message: "No." } });
-		// …and back when it refuses.
-		await waitFor(() => expect(switchNamed("Keep agents off production").getAttribute("aria-checked")).toBe("false"));
+		expect(switchNamed("Keep agents off production").getAttribute("aria-checked")).toBe("false");
+		refuse({ ok: false, error: { kind: "forbidden", message: "Your role no longer includes Manage agents." } });
+		// …and back when it refuses, with the reason beside the control.
+		await waitFor(() => expect(switchNamed("Keep agents off production").getAttribute("aria-checked")).toBe("true"));
+		const alert = await screen.findByRole("alert");
+		expect(alert.textContent).toContain("Your role no longer includes Manage agents.");
+		// Under the card that holds the switch, inside its section.
+		expect(alert.closest("section")?.textContent).toContain("Keep agents off production");
 	});
 
-	it("turning access off asks first, and saves only on confirm", async () => {
+	it("turning access off asks first with the shorter confirm (Δ4), and saves only on confirm", async () => {
 		updateAgentPolicy.mockResolvedValue({ ok: true, data: settings({ agentAccessEnabled: false }) });
 		renderPage();
-		fireEvent.click(await screen.findByRole("switch", { name: "Let agents work in acme" }));
-		const dialog = await screen.findByRole("alertdialog", { name: "Turn off agent access for acme?" });
-		expect(within(dialog).getByText(/Takes effect immediately for everyone in the organization\./)).toBeTruthy();
+		fireEvent.click(await screen.findByRole("switch", { name: "Let agents work in Acme Cloud" }));
+		const dialog = await screen.findByRole("alertdialog", { name: "Turn off agent access for Acme Cloud?" });
+		expect(
+			within(dialog).getByText(
+				"Connected agents and the Alethia assistant are refused every request, for everyone, at once. Requests waiting for approval can't be used. Connections are kept and work again when you turn access back on.",
+			),
+		).toBeTruthy();
+		expect(within(dialog).queryByRole("textbox")).toBeNull();
 		expect(updateAgentPolicy).not.toHaveBeenCalled();
 		fireEvent.click(within(dialog).getByRole("button", { name: "Turn off agent access" }));
 		await waitFor(() => expect(updateAgentPolicy).toHaveBeenCalledWith({ agentAccessEnabled: false }));
 	});
 
+	it("a failed turn-off is said inside the dialog, which stays open", async () => {
+		updateAgentPolicy.mockResolvedValue({ ok: false, error: { kind: "forbidden", message: "Only someone with Manage agents can do this." } });
+		renderPage();
+		fireEvent.click(await screen.findByRole("switch", { name: "Let agents work in Acme Cloud" }));
+		const dialog = await screen.findByRole("alertdialog", { name: "Turn off agent access for Acme Cloud?" });
+		fireEvent.click(within(dialog).getByRole("button", { name: "Turn off agent access" }));
+		expect((await within(dialog).findByRole("alert")).textContent).toContain("Only someone with Manage agents can do this.");
+		expect(screen.getByRole("alertdialog")).toBeTruthy();
+		await waitFor(() => expect(switchNamed("Let agents work in Acme Cloud").getAttribute("aria-checked")).toBe("true"));
+	});
+
 	it("cancelling the confirmation changes nothing", async () => {
 		renderPage();
-		fireEvent.click(await screen.findByRole("switch", { name: "Let agents work in acme" }));
-		const dialog = await screen.findByRole("alertdialog", { name: "Turn off agent access for acme?" });
+		fireEvent.click(await screen.findByRole("switch", { name: "Let agents work in Acme Cloud" }));
+		const dialog = await screen.findByRole("alertdialog", { name: "Turn off agent access for Acme Cloud?" });
 		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 		await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 		expect(updateAgentPolicy).not.toHaveBeenCalled();
-		expect(switchNamed("Let agents work in acme").getAttribute("aria-checked")).toBe("true");
+		expect(switchNamed("Let agents work in Acme Cloud").getAttribute("aria-checked")).toBe("true");
+	});
+
+	it("a personal scope with no organization row says 'this organization'", async () => {
+		h.policy = async () => policyRead({}, { orgName: null });
+		renderPage();
+		expect(await screen.findByRole("switch", { name: "Let agents work in this organization" })).toBeTruthy();
 	});
 });
 
-describe("AgentPolicyPage — agent access off", () => {
-	it("shows the banner with Turn back on, which saves with no dialog", async () => {
+describe("AgentPolicyPage — agent access off (Δ3)", () => {
+	it("has no banner: the switch is the one control, and turning on asks nothing", async () => {
 		h.policy = async () => policyRead({ agentAccessEnabled: false });
 		updateAgentPolicy.mockResolvedValue({ ok: true, data: settings() });
 		renderPage();
-		const banner = await screen.findByText("Agent access is off.");
-		const region = banner.closest('[role="status"]');
-		expect(region?.textContent).toContain(
-			"Connected agents and the Alethia assistant can't read, plan, deploy or destroy anything in acme.",
+		const access = await screen.findByRole("switch", { name: "Let agents work in Acme Cloud" });
+		expect(access.getAttribute("aria-checked")).toBe("false");
+		expect(descriptionOf(access)).toBe(
+			"Off. Connected agents and the Alethia assistant are refused every request, including reads. The Alethia CLI and service tokens keep working.",
 		);
-		expect(
-			screen.getByText(
-				"Every agent request is refused, including reads. Requests already waiting can't be used. The Alethia CLI and service tokens keep working.",
-			),
-		).toBeTruthy();
-		expect(switchNamed("Keep agents off production").getAttribute("aria-disabled")).toBe("true");
-		fireEvent.click(screen.getByRole("button", { name: "Turn back on" }));
+		expect(screen.queryByText("Agent access is off.")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Turn back on" })).toBeNull();
+		const noProd = switchNamed("Keep agents off production");
+		expect(noProd.getAttribute("aria-checked")).toBe("true");
+		expect(noProd.getAttribute("aria-disabled")).toBe("true");
+		expect(descriptionOf(noProd)).toBe("Turn agent access on to change this.");
+		fireEvent.click(access);
 		expect(screen.queryByRole("alertdialog")).toBeNull();
 		await waitFor(() => expect(updateAgentPolicy).toHaveBeenCalledWith({ agentAccessEnabled: true }));
 	});
 });
 
-describe("AgentPolicyPage — without org:manage_agents", () => {
-	it("is read-only: every control disabled, the inline alert, no Turn back on", async () => {
-		h.policy = async () => policyRead({ agentAccessEnabled: false }, false);
+describe("AgentPolicyPage — Pro (Δ2)", () => {
+	it("one line says what Enterprise adds, with Talk to sales, and no locked rows", async () => {
+		h.policy = async () => policyRead({}, { entitled: false });
 		renderPage();
-		expect(await screen.findByText("You can't change agent settings")).toBeTruthy();
+		await screen.findByRole("switch", { name: "Let agents work in Acme Cloud" });
+		const line = screen.getByText(UPSELL, { exact: false });
+		expect(line.textContent).toBe(`${UPSELL} Talk to sales`);
+		expect(within(line).getByTestId("talk-to-sales").textContent).toBe("Talk to sales");
+		expect(screen.queryByRole("switch", { name: "Require a different person to approve" })).toBeNull();
+		expect(screen.queryByText("Available on Enterprise.")).toBeNull();
+		expect(screen.queryByText(/On Community and Pro/)).toBeNull();
+	});
+});
+
+describe("AgentPolicyPage — without org:manage_agents (Δ5)", () => {
+	it("one sentence names who can change it; every control is disabled; no Turn back on", async () => {
+		h.policy = async () => policyRead({ agentAccessEnabled: false }, { canManage: false });
+		renderPage();
 		expect(
-			screen.getByText(
-				"Changing them needs the Manage agents permission, which your role in acme doesn't include. You can see how acme is set up; ask someone who manages roles if you need it.",
+			await screen.findByText(
+				"You can see these settings but not change them. Changing them needs the Manage agents permission, which Dana Okoye has.",
 			),
 		).toBeTruthy();
 		for (const s of screen.getAllByRole("switch")) expect(s.getAttribute("aria-disabled")).toBe("true");
@@ -226,46 +316,37 @@ describe("AgentPolicyPage — without org:manage_agents", () => {
 			expect(b.hasAttribute("disabled")).toBe(true);
 		}
 		expect(screen.queryByRole("button", { name: "Turn back on" })).toBeNull();
-	});
-});
-
-describe("AgentPolicyPage — the Enterprise rows", () => {
-	it("outside Enterprise: locked with Available on Enterprise", async () => {
-		renderPage();
-		const diff = await screen.findByRole("switch", { name: "Require a different person to approve" });
-		expect(diff.getAttribute("aria-disabled")).toBe("true");
-		expect(
-			screen.getByText("On Community and Pro, the person a request was made for can approve it themselves."),
-		).toBeTruthy();
-		expect(screen.getByText("Any app")).toBeTruthy();
-		expect(screen.getByRole("button", { name: "Limit to chosen apps" }).hasAttribute("disabled")).toBe(true);
+		// A viewer who cannot turn access on is not told to; they are told what the stored value does.
+		expect(descriptionOf(switchNamed("Keep agents off production"))).toBe(NO_PROD_ON);
 	});
 
-	it("on Enterprise: the stored value and its consequence, with the allow-list by app name", async () => {
-		h.entitled = true;
-		h.policy = async () =>
-			policyRead({
-				requireDifferentApprover: true,
-				allowedOauthClientIds: ["https://claude.ai/code/oauth/client.json"],
-			});
-		renderPage();
-		const diff = await screen.findByRole("switch", { name: "Require a different person to approve" });
-		expect(diff.getAttribute("aria-checked")).toBe("true");
+	it("names two holders as a list, and counts the rest", async () => {
+		h.policy = async () => policyRead({}, { canManage: false, managers: { names: ["Dana Okoye", "Rafael Costa"], more: 0 } });
+		const first = renderPage();
 		expect(
-			screen.getByText(
-				"Make sure at least two people have deploy access to each project, or requests there can only be denied.",
+			await screen.findByText(
+				"You can see these settings but not change them. Changing them needs the Manage agents permission, which Dana Okoye and Rafael Costa have.",
 			),
 		).toBeTruthy();
-		expect(within(screen.getByRole("list", { name: "Allowed agent apps" })).getByText("Claude Code")).toBeTruthy();
-		expect(screen.queryByText("Available on Enterprise.")).toBeNull();
+		first.unmount();
+		h.policy = async () =>
+			policyRead({}, { canManage: false, managers: { names: ["Ana", "Ben", "Cleo"], more: 2 } });
+		renderPage();
+		expect(
+			await screen.findByText(
+				"You can see these settings but not change them. Changing them needs the Manage agents permission, which Ana, Ben, Cleo and 2 other people have.",
+			),
+		).toBeTruthy();
 	});
 
-	it("while the entitlement is unknown: neither the consequence nor the upsell", async () => {
-		h.entitled = null;
+	it("a viewer who may not see member names is told it is their role, not given names", async () => {
+		h.policy = async () => policyRead({}, { canManage: false, managers: { names: [], more: 1 } });
 		renderPage();
-		await screen.findByRole("switch", { name: "Require a different person to approve" });
-		expect(screen.queryByText("Available on Enterprise.")).toBeNull();
-		expect(screen.queryByText("You can approve requests made by your own agents and CLI.")).toBeNull();
+		expect(
+			await screen.findByText(
+				"You can see these settings but not change them. Changing them needs the Manage agents permission, which your role in Acme Cloud doesn't include.",
+			),
+		).toBeTruthy();
 	});
 });
 

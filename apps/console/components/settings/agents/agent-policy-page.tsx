@@ -2,94 +2,66 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Settings · Agents (`/{org}/~/settings/agents`, AGT-L2 SPEC §3): the org's switches for agents and
-// approvals — the kill switch, keeping agents off production, how long a request stays open, and the
-// two Enterprise rows.
+// Settings · Agents (`/{org}/~/settings/agents`), built to the org-settings design of 2026-12-31
+// (agents Δ1–Δ5, signed off that day): the kill switch, keeping agents off production and how long a
+// request stays open.
 //
 // ONE READ, `agents.policy`: the stored settings (a missing row is every default), who changed them
-// last, and `canManage` — the PDP's answer to `org:manage_agents`. The page never guesses a
-// permission: without the verb every control is disabled and an inline alert says why. Reading needs
-// `org:view`, so a refusal means the viewer is no longer in the org.
+// last, `canManage` (the PDP's answer to `org:manage_agents`), the org's name, whether the plan has
+// the Enterprise agent controls, and — for a viewer without the verb — who holds it. Everything that
+// decides what is drawn comes from that read, which the route awaits on the server, so the first
+// paint and the hydrating browser draw the same page. The page never guesses a permission: the server
+// action re-checks `org:manage_agents` on every write, and this page only mirrors that answer.
+//
+// EACH ROW SAYS ONE SENTENCE, true for its current value (Δ1): the old static body and its "On."
+// line are one sentence now. With access off the switch is the one control (Δ3): no banner, and
+// Keep agents off production keeps its stored value, disabled, saying how to change it.
 //
 // EACH CONTROL SAVES ON CHANGE through the one `updateAgentPolicy` action, optimistically, and the
-// mutation rolls the cached read back on a refusal. There is no page-level Save: settings that save
-// instantly beside a Save button confuse people about what is applied (spec §3, Interactions). One
-// mutation serves every control and all of them wait while it is in flight, so two optimistic
-// patches can never interleave.
+// mutation rolls the cached read back on a failure. There is no page-level Save. All controls wait
+// while a save is in flight, so two optimistic patches can never interleave. A failed save is said
+// under the card whose control was used; a failed turn-off is said inside its confirmation, which
+// stays open.
 //
 // Turning agent access OFF asks first (`ConfirmAction level="confirm"`, registered in
 // destructive-actions.yaml as `settings.agent-access.turn-off`); turning it on does not.
 //
-// THE ENTERPRISE ROWS. Outside Enterprise they are locked with "Available on Enterprise". On
-// Enterprise they show the stored value, still disabled: their write path arrives with AGT-L14's
-// entitlement (lib/agents/policy.ts), and a switch that moves and then snaps back would be worse
-// than one that says it can't change yet. While the entitlement is unknown (`null`, the first paint)
-// neither the value's consequence nor the upsell is shown.
+// THE ENTERPRISE CONTROLS (Δ2). "Require a different person to approve" and "Allowed agent apps"
+// have no write path yet (AGT-L14), so on Enterprise they are not drawn at all: a switch that cannot
+// move reads as broken. Outside Enterprise one line says what Enterprise adds, with Talk to sales.
 
-import { Notice } from "@repo/ui/notice";
 import { Button } from "@repo/ui/button";
-import { DisabledReason } from "@repo/ui/disabled-reason";
 import { EmptyState } from "@repo/ui/empty";
+import { Notice } from "@repo/ui/notice";
+import { PageToolbar } from "@repo/ui/page-toolbar";
 import { RegionError } from "@repo/ui/region-error";
-import { SectionHeading } from "@repo/ui/section-heading";
 import { Switch } from "@repo/ui/switch";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Bot, Power } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { Bot } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { type ReactNode, useId, useState } from "react";
 import { updateAgentPolicy } from "@/app/server/actions/agents/policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
+import { TalkToSalesButton } from "@/components/enterprise/talk-to-sales-sheet";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
+import { SettingsSection } from "@/components/settings/settings-ui";
 import { AgentPolicySkeleton } from "@/components/settings/agents/agent-policy-skeleton";
-import { useEntitlement } from "@/components/settings/enterprise-gate";
+import { useRelativeTime } from "@/components/time/relative-time";
+import { RegionNotice, useRegionNotice } from "@/lib/actions/region-notice";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
-import { agentAppIdentity } from "@/lib/agents/catalog";
 import type { AgentPolicyPatch } from "@/lib/agents/policy";
 import { orpc } from "@/lib/rpc/client";
-import type { AgentPolicyRead } from "@/lib/rpc/procedures/agents";
+import type { AgentPolicyRead, PermissionHolders } from "@/lib/rpc/procedures/agents";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
-import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
-import { useRelativeTime } from "@/components/time/relative-time";
 
-/** The policy page's translator. */
-type PolicyT = ReturnType<typeof useTranslations<"agent.policy">>;
-
-/**
- * A consequence line: a short lead naming the state ("On.", "Off.", "Available on Enterprise.")
- * and the sentence saying what that state does. The page sets the lead in the primary ink.
- */
-interface Consequence {
-	lead: string;
-	text: string;
-}
-
-/** The request-lifetime presets, in order (spec §3, O5); each one's label is `agent.policy.ttl.<minutes>`. */
+/** The request-lifetime presets, in order; each one's label is `agent.policy.ttl.<minutes>`. */
 const TTL_PRESETS = [15, 30, 60, 240, 1440] as const;
 
-/** The kill switch's consequence line for its current value. */
-function accessConsequence(on: boolean, t: PolicyT): Consequence {
-	return { lead: on ? t("on") : t("off"), text: on ? t("accessOn") : t("accessOff") };
-}
-
-/** The no-production switch's consequence line for its current value. */
-function noProdConsequence(on: boolean, t: PolicyT): Consequence {
-	return { lead: on ? t("on") : t("off"), text: on ? t("noProdOn") : t("noProdOff") };
-}
-
-/** The different-approver consequence line for the edition and the current value. */
-function differentApproverConsequence(entitled: boolean, on: boolean, t: PolicyT): Consequence {
-	if (!entitled) return { lead: t("availableOnEnterpriseLead"), text: t("differentApproverNotEntitled") };
-	return { lead: on ? t("on") : t("off"), text: on ? t("differentApproverOn") : t("differentApproverOff") };
-}
-
-/**
- * The footer's first sentence. `when` is already formatted (`formatRelative`); `name` is null when
- * the last changer has no name on record. Null for an org that never changed a default.
- */
-function lastChangedLine(name: string | null, when: string | null, t: PolicyT): string | null {
-	if (when === null) return null;
-	return name ? t("lastChangedBy", { name, when }) : t("lastChanged", { when });
-}
+/** Which card's control a save came from: its failure is said under that card. */
+type SaveOrigin = "access" | "approvals";
 
 /** Narrows a cached value to the policy read. */
 function isPolicyRead(value: unknown): value is AgentPolicyRead {
@@ -121,71 +93,54 @@ export function withPolicyPatch(current: unknown, patch: AgentPolicyPatch): unkn
 	};
 }
 
-/** A consequence line, tied to its control by `id` (the control's `aria-describedby`). */
-function ConsequenceLine({ id, consequence }: { id: string; consequence: Consequence | null }) {
-	if (!consequence) return null;
-	return (
-		<p id={id} data-slot="consequence" className="col-span-full text-ui-sm text-text-secondary">
-			<span className="font-medium text-text-primary">{consequence.lead}</span> {consequence.text}
-		</p>
-	);
-}
-
-/** The small "Enterprise" label beside an Enterprise row's title. */
-function EnterpriseLabel() {
-	const t = useTranslations("agent.policy");
-	return (
-		<span className="rounded-sm border border-border px-1.5 py-px text-ui-2xs font-medium tracking-wide text-text-secondary uppercase">
-			{t("enterpriseLabel")}
-		</span>
-	);
+/**
+ * The holders of the Manage agents permission as one phrase ("Dana Okoye", "Dana Okoye and Rafael
+ * Costa", or "A, B, C" when more follow — the message adds "and N others"), or null when nobody can
+ * be named: the viewer may not see member names, or nobody holds it.
+ */
+function useHolderPhrase(holders: PermissionHolders | null): { names: string; more: number; total: number } | null {
+	const locale = useFormatLocale();
+	if (!holders || holders.names.length === 0) return null;
+	const names =
+		holders.more === 0
+			? new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(holders.names)
+			: holders.names.join(", ");
+	return { names, more: holders.more, total: holders.names.length + holders.more };
 }
 
 /**
- * One switch row: title and body on the left, the switch on the right, the consequence line under
- * both. The switch's accessible name is the visible title and its description is the consequence.
+ * One switch row (Δ1): the title and the switch, and under the title the one sentence that is true
+ * for the current value. The switch is named by the title and described by the sentence.
  */
 function SwitchRow({
 	title,
-	label,
-	body,
+	sentence,
 	checked,
 	disabled,
-	disabledReason,
-	consequence,
 	onCheckedChange,
 }: {
-	title: ReactNode;
-	/** The switch's accessible name: the visible title as text. */
-	label: string;
-	body: string;
+	title: string;
+	sentence: ReactNode;
 	checked: boolean;
 	disabled: boolean;
-	/** Why the switch is disabled, when the page's read-only alert does not already say it. */
-	disabledReason: string | null;
-	consequence: Consequence | null;
 	onCheckedChange: (next: boolean) => void;
 }) {
-	const consequenceId = useId();
-	const control = (
-		<Switch
-			checked={checked}
-			disabled={disabled}
-			aria-label={label}
-			aria-describedby={consequence ? consequenceId : undefined}
-			onCheckedChange={(next) => onCheckedChange(next)}
-		/>
-	);
+	const sentenceId = useId();
 	return (
-		<div className="grid grid-cols-[1fr_auto] items-start gap-x-6 gap-y-2 px-4 py-4">
-			<div className="min-w-0 space-y-1">
-				<div className="flex flex-wrap items-center gap-2 text-ui-md font-medium text-text-primary">{title}</div>
-				<p className="text-ui-sm text-text-tertiary">{body}</p>
+		<div className="flex items-start justify-between gap-6 p-4">
+			<div className="flex min-w-0 flex-col gap-1">
+				<div className="text-ui-md font-medium text-text-primary">{title}</div>
+				<p id={sentenceId} data-slot="consequence" className="max-w-[72ch] text-ui-sm text-text-tertiary">
+					{sentence}
+				</p>
 			</div>
-			<div className="pt-0.5">
-				{disabledReason ? <DisabledReason reason={disabledReason}>{control}</DisabledReason> : control}
-			</div>
-			<ConsequenceLine id={consequenceId} consequence={consequence} />
+			<Switch
+				checked={checked}
+				disabled={disabled}
+				aria-label={title}
+				aria-describedby={sentenceId}
+				onCheckedChange={(next) => onCheckedChange(next)}
+			/>
 		</div>
 	);
 }
@@ -195,49 +150,77 @@ function SettingsCard({ children }: { children: ReactNode }) {
 	return <div className="divide-y divide-border rounded-sm border border-border bg-surface">{children}</div>;
 }
 
-/** The inverted banner shown while agent access is off, with Turn back on for a manager. */
-function AccessOffBanner({ org, onTurnOn, busy }: { org: string; onTurnOn: (() => void) | null; busy: boolean }) {
-	const t = useTranslations("agent.policy");
+/**
+ * The request-lifetime presets: a segmented row of toggle buttons with `aria-pressed`, acting on
+ * click. Not `@repo/ui/segmented-control`: that one is sized for two or three short codes at 11px and
+ * has no disabled state, and this row carries five labels at the body rung and is disabled read-only.
+ */
+function TtlPresets({
+	label,
+	value,
+	disabled,
+	labelOf,
+	onChange,
+}: {
+	label: string;
+	value: number;
+	disabled: boolean;
+	labelOf: (minutes: (typeof TTL_PRESETS)[number]) => string;
+	onChange: (minutes: number) => void;
+}) {
 	return (
-		<div
-			role="status"
-			data-slot="agent-access-off"
-			className="flex flex-wrap items-center gap-3 rounded-sm bg-ink px-4 py-3 text-ui-md text-ink-foreground"
-		>
-			<Power aria-hidden className="size-4 shrink-0" />
-			<p className="min-w-0 flex-1">
-				<strong className="font-medium">{t("offBannerTitle")}</strong> {t("offBannerBody", { org })}
-			</p>
-			{onTurnOn ? (
-				<Button
-					size="sm"
-					variant="outline"
-					disabled={busy}
-					onClick={onTurnOn}
-					className="border-ink-foreground bg-ink-foreground text-ink hover:bg-ink-foreground hover:text-ink"
-				>
-					{t("turnBackOn")}
-				</Button>
-			) : null}
+		<div role="group" aria-label={label} className="inline-flex w-fit flex-wrap rounded-md border border-border bg-surface-sunken p-0.5">
+			{TTL_PRESETS.map((minutes) => {
+				const pressed = value === minutes;
+				return (
+					<button
+						key={minutes}
+						type="button"
+						aria-pressed={pressed}
+						disabled={disabled}
+						onClick={() => {
+							if (!pressed) onChange(minutes);
+						}}
+						className={cn(
+							"h-7 rounded-sm px-3 text-ui-sm whitespace-nowrap transition-colors duration-[var(--dur-1)] ease-[var(--ease)]",
+							pressed ? "bg-surface font-medium text-text-primary shadow-sm" : "text-text-secondary",
+							!pressed && !disabled && "hover:text-text-primary",
+							disabled && "cursor-not-allowed text-text-disabled",
+						)}
+					>
+						{labelOf(minutes)}
+					</button>
+				);
+			})}
 		</div>
 	);
 }
 
-/** The agent policy page: the read's states, the banner, the three sections and the footer. */
+/** The agent policy page: the read's states, then the toolbar, the two sections and the footer. */
 export function AgentPolicyPage() {
 	const rel = useRelativeTime();
 	const t = useTranslations("agent.policy");
+	const { org: orgSlug } = useParams<{ org: string }>();
 	const options = orpc.agents.policy.queryOptions({ input: undefined, retry: retryUnlessRefused });
 	const read = useQuery(options);
-	const entitled = useEntitlement("agentPolicy");
-	const orgName = useWorkspaceStore((s) => s.organizations.find((o) => o.id === s.activeOrgId)?.name ?? null);
-	const org = orgName ?? t("thisOrganization");
 	const [confirmingOff, setConfirmingOff] = useState(false);
+	const [origin, setOrigin] = useState<SaveOrigin>("access");
+	// A failed save is said under the card whose control was used; a failed turn-off inside its dialog.
+	const pageRegion = useRegionNotice();
+	const offRegion = useRegionNotice();
+	const managers = useHolderPhrase(read.data?.managers ?? null);
 
 	const save = useActionMutation(updateAgentPolicy, {
 		outcome: { on: "screen" },
 		invalidates: [orpc.agents.key()],
 		optimistic: [{ key: options.queryKey, update: (current, patch) => withPolicyPatch(current, patch) }],
+		region: pageRegion,
+	});
+	const turnOff = useActionMutation(updateAgentPolicy, {
+		outcome: { on: "screen" },
+		invalidates: [orpc.agents.key()],
+		optimistic: [{ key: options.queryKey, update: (current, patch) => withPolicyPatch(current, patch) }],
+		region: offRegion,
 	});
 
 	if (readRefusalOf(read.error) === "forbidden") {
@@ -255,168 +238,127 @@ export function AgentPolicyPage() {
 	}
 	if (read.data === undefined) return <AgentPolicySkeleton />;
 
-	const { settings, canManage } = read.data;
-	const busy = save.isPending;
+	const { settings, canManage, entitled } = read.data;
+	const org = read.data.orgName ?? t("thisOrganization");
+	const busy = save.isPending || turnOff.isPending;
 	const locked = !canManage || busy;
 	const on = settings.agentAccessEnabled;
-	const turnOn = () => save.submit({ agentAccessEnabled: true });
+	const noProd = settings.agentsMayNotApplyToProduction;
 
-	// The Enterprise rows: never editable here (see the header), and why depends on the edition.
-	const enterpriseReason = !canManage
-		? null
-		: entitled === true
-			? t("enterpriseNotEditableYet")
-			: entitled === false
-				? t("availableOnEnterprise")
-				: null;
-	const allowed = settings.allowedOauthClientIds;
-	const changed = lastChangedLine(
-		settings.updatedBy?.name ?? null,
-		settings.updatedAt ? rel(settings.updatedAt) : null,
-		t,
+	/** Saves `patch`, saying a failure under the card `from`. */
+	const submit = (from: SaveOrigin, patch: AgentPolicyPatch) => {
+		pageRegion.clear();
+		setOrigin(from);
+		save.submit(patch);
+	};
+
+	const strong = (chunks: ReactNode) => <strong className="font-medium text-text-primary">{chunks}</strong>;
+	const accessSentence = on ? t("accessOn") : t.rich("accessOff", { strong });
+	// With access off a manager is told how to change it; a read-only viewer, who cannot turn access
+	// on, is told what the stored value does instead.
+	const noProdSentence =
+		!on && canManage ? t("noProdDisabledWhileOff") : noProd ? t("noProdOn") : t("noProdOff");
+	const changedBy = settings.updatedBy?.name ?? null;
+	const changedAt = settings.updatedAt ? rel(settings.updatedAt) : null;
+	const activityLink = (chunks: ReactNode) => (
+		<Link
+			href={`/${orgSlug}/~/settings/activity`}
+			className="text-text-secondary underline underline-offset-[3px] hover:text-text-primary"
+		>
+			{chunks}
+		</Link>
 	);
 
 	return (
-		<div className="space-y-6">
-			{on ? null : <AccessOffBanner org={org} onTurnOn={canManage ? turnOn : null} busy={busy} />}
+		<div>
+			<PageToolbar className="mb-6" description={t("description", { org })} />
 
 			{canManage ? null : (
-				// A read-only role on the whole page (SPEC §2 row 23): one notice at the top, not a reason per control.
-				<Notice tone="info">
-					<p className="font-medium">{t("readOnlyTitle")}</p>
-					<p className="text-text-secondary">{t("readOnlyBody", { org })}</p>
+				// Read-only (Δ5): one sentence at the top naming who can change these, not a reason per control.
+				<Notice tone="info" className="mb-5">
+					{managers
+						? t("readOnlyNamed", { names: managers.names, more: managers.more, total: managers.total })
+						: t("readOnlyUnnamed", { org })}
 				</Notice>
 			)}
 
-			<section aria-labelledby="agent-access-heading" className="space-y-3">
-				<SectionHeading
-					title={<span id="agent-access-heading">{t("accessHeading")}</span>}
-					description={t("accessDescription")}
-				/>
+			<SettingsSection title={t("accessHeading")}>
 				<SettingsCard>
 					<SwitchRow
 						title={t("accessTitle", { org })}
-						label={t("accessTitle", { org })}
-						body={t("accessBody")}
+						sentence={accessSentence}
 						checked={on}
 						disabled={locked}
-						disabledReason={null}
-						consequence={accessConsequence(on, t)}
-						onCheckedChange={(next) => (next ? turnOn() : setConfirmingOff(true))}
+						onCheckedChange={(next) => {
+							if (next) submit("access", { agentAccessEnabled: true });
+							else {
+								offRegion.clear();
+								setConfirmingOff(true);
+							}
+						}}
 					/>
 					<SwitchRow
 						title={t("noProdTitle")}
-						label={t("noProdTitle")}
-						body={t("noProdBody")}
-						checked={settings.agentsMayNotApplyToProduction}
+						sentence={noProdSentence}
+						checked={noProd}
 						disabled={locked || !on}
-						disabledReason={canManage && !on ? t("noProdDisabledWhileOff") : null}
-						consequence={noProdConsequence(settings.agentsMayNotApplyToProduction, t)}
-						onCheckedChange={(next) => save.submit({ agentsMayNotApplyToProduction: next })}
+						onCheckedChange={(next) => submit("access", { agentsMayNotApplyToProduction: next })}
 					/>
 				</SettingsCard>
-			</section>
+				{origin === "access" ? <RegionNotice handle={pageRegion} className="mt-3" /> : null}
+			</SettingsSection>
 
-			<section aria-labelledby="approvals-heading" className="space-y-3">
-				<SectionHeading
-					title={<span id="approvals-heading">{t("approvalsHeading")}</span>}
-					description={t("approvalsDescription")}
-				/>
+			<SettingsSection title={t("approvalsHeading")}>
 				<SettingsCard>
-					<div className="space-y-2.5 px-4 py-4">
-						<div className="space-y-1">
-							<div className="text-ui-md font-medium text-text-primary">{t("ttlTitle")}</div>
-							<p className="text-ui-sm text-text-tertiary">
-								{t.rich("ttlBody", {
-									strong: (chunks) => <strong className="font-medium text-text-primary">{chunks}</strong>,
-								})}
-							</p>
-						</div>
-						<div role="group" aria-label={t("ttlGroupLabel")} className="flex flex-wrap gap-1.5">
-							{TTL_PRESETS.map((minutes) => {
-								const pressed = settings.approvalTtlMinutes === minutes;
-								return (
-									<Button
-										key={minutes}
-										type="button"
-										size="sm"
-										variant="outline"
-										aria-pressed={pressed}
-										disabled={locked}
-										onClick={() => {
-											if (!pressed) save.submit({ approvalTtlMinutes: minutes });
-										}}
-										className={cn(pressed && "border-foreground bg-foreground text-background hover:bg-foreground hover:text-background")}
-									>
-										{t(`ttl.${minutes}`)}
-									</Button>
-								);
-							})}
-						</div>
-						<p className="text-ui-sm text-text-tertiary">{t("ttlHint")}</p>
-					</div>
-					<SwitchRow
-						title={
-							<>
-								{t("differentApproverTitle")}
-								<EnterpriseLabel />
-							</>
-						}
-						label={t("differentApproverTitle")}
-						body={t("differentApproverBody")}
-						checked={settings.requireDifferentApprover}
-						disabled
-						disabledReason={enterpriseReason}
-						consequence={
-							entitled === null ? null : differentApproverConsequence(entitled, settings.requireDifferentApprover, t)
-						}
-						onCheckedChange={() => {}}
-					/>
-				</SettingsCard>
-			</section>
-
-			<section aria-labelledby="allowed-apps-heading" className="space-y-3">
-				<SectionHeading
-					title={<span id="allowed-apps-heading">{t("allowedAppsTitle")}</span>}
-					description={t("allowedAppsDescription", { org })}
-					actions={<EnterpriseLabel />}
-				/>
-				<SettingsCard>
-					<div className="flex flex-wrap items-start justify-between gap-3 px-4 py-4">
-						<div className="min-w-0 space-y-1">
-							{allowed === null ? (
-								<>
-									<div className="text-ui-md font-medium text-text-primary">{t("allowedAppsAny")}</div>
-									<p className="text-ui-sm text-text-tertiary">{t("allowedAppsAnyBody")}</p>
-								</>
-							) : (
-								<ul aria-label={t("allowedAppsTitle")} className="space-y-1 text-ui-md text-text-primary">
-									{allowed.map((clientId) => (
-										<li key={clientId}>{agentAppIdentity({ clientId, name: null, icon: null }).name}</li>
-									))}
-								</ul>
-							)}
-						</div>
-						<DisabledReason reason={enterpriseReason}>
-							<Button size="sm" variant="outline" disabled>
-								{t("allowedAppsLimit")}
-							</Button>
-						</DisabledReason>
+					<div className="flex flex-col gap-2.5 p-4">
+						<div className="text-ui-md font-medium text-text-primary">{t("ttlTitle")}</div>
+						<p className="max-w-[72ch] text-ui-sm text-text-tertiary">{t("ttlBody")}</p>
+						<TtlPresets
+							label={t("ttlGroupLabel")}
+							value={settings.approvalTtlMinutes}
+							disabled={locked}
+							labelOf={(minutes) => t(`ttl.${minutes}`)}
+							onChange={(minutes) => submit("approvals", { approvalTtlMinutes: minutes })}
+						/>
 					</div>
 				</SettingsCard>
-			</section>
+				{origin === "approvals" ? <RegionNotice handle={pageRegion} className="mt-3" /> : null}
+			</SettingsSection>
 
-			<p className="text-ui-sm text-text-tertiary">{changed ? `${changed} ${t("activityNote")}` : t("activityNote")}</p>
+			{entitled ? null : (
+				// Δ2: one line for what Enterprise adds, in place of two locked rows and their two upsells.
+				<p data-slot="enterprise-upsell" className="mb-6 text-ui-sm text-text-tertiary">
+					{t("enterpriseAdds")}{" "}
+					<TalkToSalesButton
+						variant="link"
+						className="h-auto p-0 align-baseline text-ui-sm font-normal text-text-secondary underline underline-offset-[3px] hover:text-text-primary"
+					>
+						{t("talkToSales")}
+					</TalkToSalesButton>
+				</p>
+			)}
+
+			<p className="text-ui-sm text-text-tertiary">
+				{changedAt === null
+					? t.rich("activityNote", { link: activityLink })
+					: changedBy
+						? t.rich("lastChangedBy", { name: changedBy, when: changedAt, link: activityLink })
+						: t.rich("lastChanged", { when: changedAt, link: activityLink })}
+			</p>
 
 			<ConfirmAction
 				open={confirmingOff}
-				onOpenChange={setConfirmingOff}
+				onOpenChange={(next) => {
+					if (!next) offRegion.clear();
+					setConfirmingOff(next);
+				}}
 				title={t("turnOffTitle", { org })}
 				description={t("turnOffDescription")}
 				confirmLabel={t("turnOffConfirm")}
 				pendingLabel={t("turnOffPending")}
 				severity={{ level: "confirm" }}
-				mutation={save}
+				notice={<RegionNotice handle={offRegion} />}
+				mutation={turnOff}
 				variables={confirmingOff ? { agentAccessEnabled: false } : null}
 			/>
 		</div>
