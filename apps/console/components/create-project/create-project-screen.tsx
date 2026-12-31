@@ -1235,13 +1235,13 @@ function CloudEstimates({ comparison }: { comparison: ScansComparison }) {
 			<dl aria-label={t("perCloud")} className="grid w-fit grid-cols-2 gap-x-6 gap-y-1 text-ui-sm">
 				{ranked.map((cost) => (
 					<div key={cost.provider} className="contents">
-						<dt className="text-muted-foreground">{PROVIDERS[cost.provider].shortName}</dt>
+						<dt className="text-muted-foreground">{cloudDisplayName(cost.provider)}</dt>
 						<dd className="font-mono text-foreground">{formatMonthlyRate(cost.monthly)}</dd>
 					</div>
 				))}
 				{notEstimated.map((cloud) => (
 					<div key={cloud.provider} className="contents">
-						<dt className="text-muted-foreground">{PROVIDERS[cloud.provider].shortName}</dt>
+						<dt className="text-muted-foreground">{cloudDisplayName(cloud.provider)}</dt>
 						<dd className="text-muted-foreground">{t("notEstimated")}</dd>
 					</div>
 				))}
