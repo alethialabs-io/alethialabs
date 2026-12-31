@@ -20,6 +20,7 @@
 // Seeding reuses `e2e/helpers/seed.ts` and `e2e/helpers/db.ts` (owner-role SQL, RLS bypassed, every
 // row carrying both user_id and org_id) rather than re-implementing either.
 
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -141,6 +142,7 @@ export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 			author_id: ctx.owner.userId,
 			body: "Opened by the console UI audit so the case detail route has a page to render.",
 		})}`;
+	await seedServiceTokens(ctx.owner, { projectId: project.projectId, stagingEnvId: clusterEnv.id });
 	const approval = await seedApprovalRequest(ctx.owner, { projectId: project.projectId, envId: project.envId });
 	const accessChange = await seedAccessChangeRequest(ctx.owner);
 	ctx.projectSlug = project.slug;
@@ -149,6 +151,58 @@ export async function seedRouteFixtures(ctx: AuditContext): Promise<void> {
 	ctx.approvalId = approval.id;
 	ctx.accessChangeId = accessChange.id;
 	ctx.clusterId = cluster?.id;
+}
+
+/**
+ * The Service tokens page's rows, so its R11 baselines draw the real table and its row menu rather
+ * than the first-run empty state. That empty state is still measured: by T5 in `routes.spec.ts`'s
+ * empty-org pass, which runs before this seeding.
+ *
+ * Every value a shot prints is FIXED so two runs render the same pixels: the names, the prefixes,
+ * expiry dates on fixed calendar days, and no `last_used_at` (it would print "Never" either way, and
+ * a moving "5 min ago" is masked anyway). The project name ("Audit <millis>") is masked by the shot's
+ * own rules. Each `token_hash` is of fresh random bytes nobody keeps, so no client can ever present
+ * any of these tokens. The prefixes are display strings only, and the hash is the only thing a
+ * bearer is looked up by. The active tokens are limited to this run's project, and the one that
+ * deploys without approval does so only to its STAGING environment, which carries no job.
+ */
+async function seedServiceTokens(owner: Owner, scope: { projectId: string; stagingEnvId: string }): Promise<void> {
+	const sql = db();
+	const rows: {
+		name: string;
+		prefix: string;
+		scopes: string[];
+		projects: "all" | "run";
+		autoApprove: boolean;
+		expiresAt: Date | null;
+		revoked: boolean;
+	}[] = [
+		{ name: "ci-deploy", prefix: "alethia_sat_3f9a1c07", scopes: ["read", "plan", "apply"], projects: "run", autoApprove: true, expiresAt: new Date("2030-03-28T00:00:00Z"), revoked: false }, // gitleaks:allow — a display prefix, not a credential
+		{ name: "claude-code", prefix: "alethia_sat_b21e44d9", scopes: ["read", "design", "plan"], projects: "all", autoApprove: false, expiresAt: new Date("2030-03-30T00:00:00Z"), revoked: false }, // gitleaks:allow — a display prefix, not a credential
+		{ name: "data-nightly", prefix: "alethia_sat_e8a2f630", scopes: ["read", "plan"], projects: "run", autoApprove: false, expiresAt: new Date("2026-01-20T00:00:00Z"), revoked: false }, // gitleaks:allow — a display prefix, not a credential
+		{ name: "old-jenkins", prefix: "alethia_sat_41f9b3aa", scopes: ["read", "plan", "apply"], projects: "all", autoApprove: false, expiresAt: null, revoked: true }, // gitleaks:allow — a display prefix, not a credential
+	];
+	for (const row of rows) {
+		const [inserted] = await sql<{ id: string }[]>`
+			insert into cli_service_tokens ${sql({
+				organization_id: owner.orgId,
+				name: row.name,
+				token_hash: createHash("sha256").update(randomBytes(32)).digest("hex"),
+				token_prefix: row.prefix,
+				created_by: owner.userId,
+				expires_at: row.expiresAt,
+				revoked_at: row.revoked ? new Date() : null,
+			})}
+			returning id`;
+		// The arrays in their own statement, so each carries an explicit cast.
+		await sql`update cli_service_tokens set scopes = string_to_array(${row.scopes.join(",")}, ',')::agent_scope[] where id = ${inserted.id}`;
+		if (row.projects === "run") {
+			await sql`update cli_service_tokens set project_ids = array[${scope.projectId}::uuid] where id = ${inserted.id}`;
+		}
+		if (row.autoApprove) {
+			await sql`update cli_service_tokens set auto_approve_environment_ids = array[${scope.stagingEnvId}::uuid] where id = ${inserted.id}`;
+		}
+	}
 }
 
 /**

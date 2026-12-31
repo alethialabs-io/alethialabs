@@ -7,8 +7,10 @@
 // the key, one keyset page at a time through `useKeysetList`, `<DataTable keyset>` on desktop and a
 // stacked list on a phone, each followed by its `ListFooter`. No count anywhere (README → "Counts").
 //
-// Every manage flow opens over the list: Create token and Edit in a right-hand sheet, Revoke as a
-// confirmation, and the new token in a dialog that shows it once.
+// The page opens with one line in PageToolbar — each token acts as the person who created it, the one
+// fact the list cannot show (org settings design 2026-12-31). Every manage flow opens over the list as
+// a modal: Create token and Edit (from the row's menu) in a 680px dialog, Revoke as a confirmation,
+// and the new token in a dialog that shows it once.
 //
 // States: loading (the route's skeleton, then the DataTable's placeholder rows), empty (the org has
 // no token: EmptyState + Create token), no match (filters exclude every token: FilterEmpty + Clear
@@ -24,6 +26,7 @@ import { ListFooter } from "@/components/list/list-footer";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useFilterUrlSync } from "@/hooks/use-filter-url-sync";
 import type { ServiceTokenEnvironmentRef, ServiceTokenListItem } from "@/lib/queries/service-tokens";
+import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
 import { useKeysetList } from "@/lib/query/use-keyset-list";
 import { orpc } from "@/lib/rpc/client";
 import { readRefusalOf } from "@/lib/rpc/refusal";
@@ -31,10 +34,11 @@ import { useServiceTokenFilters } from "@/lib/stores/use-service-token-filters";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { FilterEmpty } from "@repo/ui/filter-bar";
+import { PageToolbar } from "@repo/ui/page-toolbar";
 import { cn } from "@repo/ui/utils";
 import { KeyRound, Plus } from "lucide-react";
-import { CreateTokenSheet } from "./create-token-sheet";
-import { EditTokenSheet } from "./edit-token-sheet";
+import { CreateTokenDialog } from "./create-token-dialog";
+import { EditTokenDialog } from "./edit-token-dialog";
 import { RevokeTokenDialog } from "./revoke-token-dialog";
 import { buildTokenColumns, TokenStackedList } from "./token-columns";
 import { SERVICE_TOKEN_GUIDE, TokenCreatedDialog } from "./token-created-dialog";
@@ -42,8 +46,17 @@ import { TokensFilterBar } from "./tokens-filter-bar";
 import { DEFAULT_SERVICE_TOKEN_FILTERS, normalizeServiceTokensQuery } from "./tokens-filters";
 import { TokensNoAccess } from "./tokens-no-access";
 
-/** The service tokens page. `canManageAgents` is the PDP's answer, asked by the route. */
-export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolean }) {
+/**
+ * The service tokens page. `canManageAgents` is the PDP's answer, asked by the route, with who holds
+ * that permission when the viewer does not.
+ */
+export function ServiceTokensPage({
+	canManageAgents,
+	manageAgentsHolders = null,
+}: {
+	canManageAgents: boolean;
+	manageAgentsHolders?: PermissionHolders | null;
+}) {
 	const t = useTranslations("settings.tokens");
 	const filters = useServiceTokenFilters((s) => s.filters);
 	const set = useServiceTokenFilters((s) => s.set);
@@ -83,6 +96,7 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 
 	return (
 		<div className="space-y-6" aria-busy={busy}>
+			{refusal === "forbidden" ? null : <PageToolbar description={t("description")} />}
 			{refusal === "forbidden" ? (
 				<TokensNoAccess />
 			) : firstPageFailed ? (
@@ -94,7 +108,7 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 				/>
 			) : firstRun ? (
 				<EmptyState
-					className="min-h-[40vh]"
+					className="min-h-[40vh] border border-border"
 					data-state="first-run"
 					icon={<KeyRound />}
 					level={2}
@@ -122,7 +136,7 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 					) : (
 						<div className={cn("transition-opacity", list.isPlaceholderData && "opacity-60")}>
 							<div className="hidden md:block">
-								{/* The last column is the row's Edit and Revoke: it scrolls into reach rather than being clipped (#7713). */}
+								{/* The last column is the row's menu: it scrolls into reach rather than being clipped (#7713). */}
 								<DataTable columns={columns} keyset={list} skeletonRows={3} scrollX />
 							</div>
 							<div className="md:hidden">
@@ -138,13 +152,19 @@ export function ServiceTokensPage({ canManageAgents }: { canManageAgents: boolea
 				</>
 			)}
 
-			<CreateTokenSheet
+			<CreateTokenDialog
 				open={creating}
 				onOpenChange={setCreating}
 				canManageAgents={canManageAgents}
+				manageAgentsHolders={manageAgentsHolders}
 				onCreated={(token, autoApprove) => setCreated({ token, autoApprove })}
 			/>
-			<EditTokenSheet token={editing} onOpenChange={(open) => (open ? undefined : setEditing(null))} canManageAgents={canManageAgents} />
+			<EditTokenDialog
+				token={editing}
+				onOpenChange={(open) => (open ? undefined : setEditing(null))}
+				canManageAgents={canManageAgents}
+				manageAgentsHolders={manageAgentsHolders}
+			/>
 			<RevokeTokenDialog token={revoking} onClose={() => setRevoking(null)} />
 			<TokenCreatedDialog
 				token={created?.token ?? null}
