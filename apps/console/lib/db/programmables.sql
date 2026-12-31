@@ -4654,6 +4654,63 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- ── The entitlements ledger: entitlement_grant ────────────────────────────────────────────────────
+-- SERVICE-ROLE ONLY, the plan_gift idiom: RLS on with NO app policy, and every grant revoked from the
+-- app role. A grant can hand an organization a paid feature, and an incident switch-off carries staff's
+-- reason; nothing a customer request runs as may read or write one (lib/db/schema/entitlement-grant.ts).
+--
+-- A grant is fixed once recorded. The service role bypasses RLS, so this trigger is what stands between
+-- it and a rewritten record: the one UPDATE admitted is the one-time revocation (revoked_at, revoked_by
+-- and revoked_reason, from NULL to values, together, every other column unchanged), so a grant cannot be
+-- quietly extended, widened or re-pointed — a longer one is a new grant. A DELETE is admitted only when
+-- the organization itself is gone, which is the ON DELETE CASCADE from `organization` (the RI trigger
+-- runs after the parent row is deleted, so the parent is no longer visible to this check). TRUNCATE is
+-- always refused.
+ALTER TABLE public.entitlement_grant ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.entitlement_grant_guard()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND TG_LEVEL = 'ROW'
+     AND NOT EXISTS (SELECT 1 FROM public.organization WHERE id = OLD.organization_id)
+  THEN
+    RETURN OLD;
+  END IF;
+  IF TG_OP = 'UPDATE'
+     AND OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL
+     AND NEW.revoked_by IS NOT NULL AND NEW.revoked_reason IS NOT NULL
+     AND (NEW.id, NEW.organization_id, NEW.feature_key, NEW.effect, NEW.amount, NEW.source, NEW.source_ref,
+          NEW.incident, NEW.catalog_line, NEW.catalog_version, NEW.valid_from, NEW.valid_until, NEW.reason,
+          NEW.created_by, NEW.created_at)
+         IS NOT DISTINCT FROM
+         (OLD.id, OLD.organization_id, OLD.feature_key, OLD.effect, OLD.amount, OLD.source, OLD.source_ref,
+          OLD.incident, OLD.catalog_line, OLD.catalog_version, OLD.valid_from, OLD.valid_until, OLD.reason,
+          OLD.created_by, OLD.created_at)
+  THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'entitlement_grant is fixed once recorded; only its one-time revocation may be set: % is not permitted', TG_OP
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS entitlement_grant_fixed ON public.entitlement_grant;
+CREATE TRIGGER entitlement_grant_fixed
+  BEFORE UPDATE OR DELETE ON public.entitlement_grant
+  FOR EACH ROW EXECUTE FUNCTION public.entitlement_grant_guard();
+
+DROP TRIGGER IF EXISTS entitlement_grant_no_truncate ON public.entitlement_grant;
+CREATE TRIGGER entitlement_grant_no_truncate
+  BEFORE TRUNCATE ON public.entitlement_grant
+  FOR EACH STATEMENT EXECUTE FUNCTION public.entitlement_grant_guard();
+
+REVOKE TRUNCATE ON public.entitlement_grant FROM PUBLIC;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alethia_app') THEN
+    EXECUTE 'REVOKE ALL ON public.entitlement_grant FROM alethia_app';
+  END IF;
+END $$;
+
 -- ── The board's topics (#6119): `environments` and `addons`. ──────────────────────────────────────
 -- At the END of this file because it reads project_component_tables(), defined above, and reuses
 -- emit_change() / notify_change() from the real-time block near the top.

@@ -13,6 +13,7 @@ import { vi } from "vitest";
 import { orgAc, orgRoles } from "@/lib/authz/org-access-control";
 import { COMMUNITY_ENTITLEMENTS, type OrgPlanStanding, planQuotas } from "@/lib/billing/plan";
 import type { CoreContext } from "@/lib/enterprise";
+import type { LedgerGrant } from "@/lib/entitlements/ledger";
 import { reservedOrgSlugRefusal } from "@/lib/routing";
 import { orgSlugShapeRefusal } from "@repo/org-slug";
 import type { EnterpriseFeature, EnterpriseFeatureContext } from "./feature";
@@ -27,6 +28,8 @@ export interface StubCoreOptions {
   canOrgCreateTeams?: CoreContext["canOrgCreateTeams"];
   /** The billing read the plan ladder asks; by default no organization has a billing record. */
   standing?: (orgId: string) => Promise<OrgPlanStanding>;
+  /** The ledger read the resolver composes from; by default no organization holds a grant. */
+  grants?: (orgId: string) => Promise<readonly LedgerGrant[]>;
 }
 
 /** The CoreContext `register` receives, with every runtime-bound member stubbed. */
@@ -49,6 +52,7 @@ export function stubCore(options: StubCoreOptions = {}): CoreContext {
       community: COMMUNITY_ENTITLEMENTS,
       quotas: planQuotas,
       standing: options.standing ?? (async (): Promise<OrgPlanStanding> => ({ plan: "community", inForce: false })),
+      grants: options.grants ?? (async (): Promise<readonly LedgerGrant[]> => []),
     },
     newOrgSetup: {
       stampMetadata: vi.fn(async () => null),
