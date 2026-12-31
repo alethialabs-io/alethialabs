@@ -34,8 +34,8 @@ vi.mock("@/lib/rpc/client", async () => {
 });
 vi.mock("@/app/server/actions/agents/policy", () => ({ updateAgentPolicy }));
 vi.mock("@/components/enterprise/talk-to-sales-sheet", () => ({
-	TalkToSalesButton: ({ children }: { children: ReactNode }) => (
-		<button type="button" data-testid="talk-to-sales">
+	TalkToSalesButton: ({ children, need }: { children: ReactNode; need?: string }) => (
+		<button type="button" data-testid="talk-to-sales" data-need={need}>
 			{children}
 		</button>
 	),
@@ -204,6 +204,28 @@ describe("AgentPolicyPage — Proposed (on, Enterprise, a manager)", () => {
 		resolve({ ok: true, data: settings({ approvalTtlMinutes: 240 }) });
 	});
 
+	it("a failed preset save says the lifetime it keeps and the one it did not take", async () => {
+		updateAgentPolicy.mockResolvedValue({ ok: false, error: { kind: "forbidden", message: "Your role no longer includes Manage agents." } });
+		renderPage();
+		const group = await screen.findByRole("group", { name: "Request lifetime" });
+		fireEvent.click(within(group).getByRole("button", { name: "4 hours" }));
+		const alert = await screen.findByRole("alert");
+		expect(alert.textContent).toContain("A request still stays open for 1 hour: changing it to 4 hours didn't go through.");
+		expect(alert.closest("section")?.textContent).toContain("How long a request stays open");
+	});
+
+	it("while a save is in flight the chosen preset keeps its ink; the others go to the disabled tier", async () => {
+		updateAgentPolicy.mockReturnValue(new Promise(() => {}));
+		renderPage();
+		const group = await screen.findByRole("group", { name: "Request lifetime" });
+		fireEvent.click(within(group).getByRole("button", { name: "4 hours" }));
+		await waitFor(() => expect(within(group).getByRole("button", { name: "4 hours" }).hasAttribute("disabled")).toBe(true));
+		const chosen = within(group).getByRole("button", { name: "4 hours" });
+		expect(chosen.className).toContain("text-text-primary");
+		expect(chosen.className).not.toContain("text-text-disabled");
+		expect(within(group).getByRole("button", { name: "15 min" }).className).toContain("text-text-disabled");
+	});
+
 	it("a refused save rolls the switch back and says why under its card, not in a toast", async () => {
 		let refuse: (v: unknown) => void = () => {};
 		updateAgentPolicy.mockReturnValue(new Promise((r) => (refuse = r)));
@@ -218,6 +240,8 @@ describe("AgentPolicyPage — Proposed (on, Enterprise, a manager)", () => {
 		await waitFor(() => expect(switchNamed("Keep agents off production").getAttribute("aria-checked")).toBe("true"));
 		const alert = await screen.findByRole("alert");
 		expect(alert.textContent).toContain("Your role no longer includes Manage agents.");
+		// It says first what stays as it was.
+		expect(alert.textContent?.startsWith("Keep agents off production is still on: turning it off didn't go through.")).toBe(true);
 		// Under the card that holds the switch, inside its section.
 		expect(alert.closest("section")?.textContent).toContain("Keep agents off production");
 	});
@@ -246,6 +270,8 @@ describe("AgentPolicyPage — Proposed (on, Enterprise, a manager)", () => {
 		fireEvent.click(within(dialog).getByRole("button", { name: "Turn off agent access" }));
 		expect((await within(dialog).findByRole("alert")).textContent).toContain("Only someone with Manage agents can do this.");
 		expect(screen.getByRole("alertdialog")).toBeTruthy();
+		// One action, one button: the footer's confirm is the retry, so the notice carries none.
+		expect(within(dialog).queryByRole("button", { name: "Retry" })).toBeNull();
 		// The page behind the open dialog is inert (aria-hidden), so the switch is found with `hidden`.
 		await waitFor(() =>
 			expect(screen.getByRole("switch", { name: "Let agents work in Acme Cloud", hidden: true }).getAttribute("aria-checked")).toBe(
@@ -301,6 +327,8 @@ describe("AgentPolicyPage — Pro (Δ2)", () => {
 		const line = screen.getByText(UPSELL, { exact: false });
 		expect(line.textContent).toBe(`${UPSELL} Talk to sales`);
 		expect(within(line).getByTestId("talk-to-sales").textContent).toBe("Talk to sales");
+		// The request opens already saying what is asked about; the person can change it.
+		expect(within(line).getByTestId("talk-to-sales").getAttribute("data-need")).toContain("Enterprise agent controls");
 		expect(screen.queryByRole("switch", { name: "Require a different person to approve" })).toBeNull();
 		expect(screen.queryByText("Available on Enterprise.")).toBeNull();
 		expect(screen.queryByText(/On Community and Pro/)).toBeNull();
@@ -317,9 +345,9 @@ describe("AgentPolicyPage — without org:manage_agents (Δ5)", () => {
 			),
 		).toBeTruthy();
 		for (const s of screen.getAllByRole("switch")) expect(s.getAttribute("aria-disabled")).toBe("true");
-		for (const b of within(screen.getByRole("group", { name: "Request lifetime" })).getAllByRole("button")) {
-			expect(b.hasAttribute("disabled")).toBe(true);
-		}
+		// The request lifetime is its value as text: no buttons to be dead, and the chosen value unmistakable.
+		expect(screen.queryByRole("group", { name: "Request lifetime" })).toBeNull();
+		expect(document.querySelector('[data-slot="ttl-value"]')?.textContent).toBe("1 hour · default");
 		expect(screen.queryByRole("button", { name: "Turn back on" })).toBeNull();
 		// A viewer who cannot turn access on is not told to; they are told what the stored value does.
 		expect(descriptionOf(switchNamed("Keep agents off production"))).toBe(NO_PROD_ON);

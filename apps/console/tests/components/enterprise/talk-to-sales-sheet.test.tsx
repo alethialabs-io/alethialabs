@@ -66,6 +66,14 @@ describe("TalkToSalesSheet", () => {
 		expect(screen.queryByDisplayValue("ana@kestrel.example")).toBeNull();
 	});
 
+	it("b1: a surface that knows what is asked about starts the request with it, editable", async () => {
+		renderWithReads(<TalkToSalesSheet open onOpenChange={() => {}} need="We'd like the Enterprise agent controls." />);
+		const need = await screen.findByLabelText("What do you need?");
+		expect(need).toHaveValue("We'd like the Enterprise agent controls.");
+		fireEvent.change(need, { target: { value: "Something else" } });
+		expect(need).toHaveValue("Something else");
+	});
+
 	it("b1: an empty need and an unchosen size are refused in place, and nothing is sent", async () => {
 		await open();
 		fireEvent.click(screen.getByRole("button", { name: "Send request" }));

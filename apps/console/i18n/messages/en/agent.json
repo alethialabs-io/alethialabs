@@ -170,7 +170,19 @@
 		"lastChangedBy": "Last changed by {name} · {when}. Every change is written to the <link>activity log</link>.",
 		"lastChanged": "Last changed {when}. Every change is written to the <link>activity log</link>.",
 		"activityNote": "Every change is written to the <link>activity log</link>.",
-		"loading": "Loading agent settings"
+		"loading": "Loading agent settings",
+		"failedAccessOn": "Agent access is still off: turning it on didn't go through.",
+		"failedNoProdOn": "Keep agents off production is still off: turning it on didn't go through.",
+		"failedNoProdOff": "Keep agents off production is still on: turning it off didn't go through.",
+		"failedTtl": "A request still stays open for {from}: changing it to {to} didn't go through.",
+		"ttlPlain": {
+			"15": "15 min",
+			"30": "30 min",
+			"60": "1 hour",
+			"240": "4 hours",
+			"1440": "24 hours"
+		},
+		"salesNeed": "We'd like the Enterprise agent controls: requiring a different person to approve an agent's request, and choosing which agent apps may connect."
 	},
 	"suggestions": {
 		"org": {

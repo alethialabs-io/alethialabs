@@ -45,11 +45,11 @@ type ContactSalesForm = z.input<typeof contactSalesInput>;
  * The form's values, prefilled from the account and the organization. The company size is left
  * unchosen: a guessed band would reach the sales queue as if the person had picked it.
  */
-function prefill(view: EnterpriseView | undefined): Partial<ContactSalesForm> {
+function prefill(view: EnterpriseView | undefined, need = ""): Partial<ContactSalesForm> {
 	return {
 		name: view?.requester.name ?? "",
 		company: view?.orgName ?? "",
-		need: "",
+		need,
 	};
 }
 
@@ -123,15 +123,17 @@ function SentState({ titleId, email, orgName, onDone }: { titleId: string; email
 function RequestForm({
 	titleId,
 	view,
+	need,
 	onCancel,
 	onSent,
 }: {
 	titleId: string;
 	view: EnterpriseView;
+	need?: string;
 	onCancel: () => void;
 	onSent: (replyTo: string) => void;
 }) {
-	const form = useForm<ContactSalesForm>({ resolver: zodResolver(contactSalesInput), defaultValues: prefill(view) });
+	const form = useForm<ContactSalesForm>({ resolver: zodResolver(contactSalesInput), defaultValues: prefill(view, need) });
 	const need = useWatch({ control: form.control, name: "need" }) ?? "";
 	const [sendError, setSendError] = useState<SendError>(null);
 	const verified = view.requester.emailVerified;
@@ -266,7 +268,16 @@ function ReplyLine({ children }: { children: ReactNode }) {
 }
 
 /** The Talk to sales sheet: the form (b1), then the sent state (b2). */
-export function TalkToSalesSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function TalkToSalesSheet({
+	open,
+	onOpenChange,
+	need,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	/** The request's starting text, when the surface that opens it knows what is asked about; editable. */
+	need?: string;
+}) {
 	const view = useQuery({ ...orpc.billing.enterprise.queryOptions(), enabled: open });
 	const [sentTo, setSentTo] = useState<string | null>(null);
 	// Every state draws its own visible title under this id, so the dialog is named by what it shows.
@@ -285,7 +296,7 @@ export function TalkToSalesSheet({ open, onOpenChange }: { open: boolean; onOpen
 	if (sentTo !== null) {
 		body = <SentState titleId={titleId} email={sentTo} orgName={view.data?.orgName ?? null} onDone={close} />;
 	} else if (view.data !== undefined) {
-		body = <RequestForm titleId={titleId} view={view.data} onCancel={close} onSent={setSentTo} />;
+		body = <RequestForm titleId={titleId} view={view.data} need={need} onCancel={close} onSent={setSentTo} />;
 	} else if (view.isError) {
 		body = (
 			<>
@@ -329,11 +340,14 @@ export function TalkToSalesButton({
 	variant = "outline",
 	size = "sm",
 	className,
+	need,
 }: {
 	children?: ReactNode;
 	variant?: "default" | "outline" | "ghost" | "link";
 	size?: "sm" | "default";
 	className?: string;
+	/** The request's starting text (the person can change it before sending). */
+	need?: string;
 }) {
 	const [open, setOpen] = useState(false);
 	return (
@@ -342,7 +356,7 @@ export function TalkToSalesButton({
 				{children}
 			</Button>
 			{/* Mounted only once asked for: a button in a panel that never opens it reads nothing. */}
-			{open ? <TalkToSalesSheet open={open} onOpenChange={setOpen} /> : null}
+			{open ? <TalkToSalesSheet open={open} onOpenChange={setOpen} need={need} /> : null}
 		</>
 	);
 }

@@ -61,15 +61,6 @@ export interface AgentPolicyRead {
 	managers: PermissionHolders | null;
 }
 
-/**
- * The people who hold a permission the viewer lacks: up to three names, and how many more. `names` is
- * empty when the viewer may not see member names (then `more` is the whole count) or nobody holds it.
- */
-export interface PermissionHolders {
-	names: string[];
-	more: number;
-}
-
 /** What the service tokens page may show and change, from the PDP. */
 export interface ServiceTokenPermissions {
 	/** The viewer holds `org:manage_tokens`: the page lists, creates and revokes tokens. */

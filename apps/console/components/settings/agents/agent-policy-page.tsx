@@ -30,6 +30,7 @@
 // have no write path yet (AGT-L14), so on Enterprise they are not drawn at all: a switch that cannot
 // move reads as broken. Outside Enterprise one line says what Enterprise adds, with Talk to sales.
 
+import { formatMinutes } from "@repo/format";
 import { Button } from "@repo/ui/button";
 import { EmptyState } from "@repo/ui/empty";
 import { Notice } from "@repo/ui/notice";
@@ -46,19 +47,24 @@ import { type ReactNode, useId, useState } from "react";
 import { updateAgentPolicy } from "@/app/server/actions/agents/policy";
 import { ConfirmAction } from "@/components/confirm/confirm-action";
 import { TalkToSalesButton } from "@/components/enterprise/talk-to-sales-sheet";
-import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { SettingsSection } from "@/components/settings/settings-ui";
+import { useHolderPhrase } from "@/components/settings/tokens/token-holders";
 import { AgentPolicySkeleton } from "@/components/settings/agents/agent-policy-skeleton";
 import { useRelativeTime } from "@/components/time/relative-time";
 import { RegionNotice, useRegionNotice } from "@/lib/actions/region-notice";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { AgentPolicyPatch } from "@/lib/agents/policy";
 import { orpc } from "@/lib/rpc/client";
-import type { AgentPolicyRead, PermissionHolders } from "@/lib/rpc/procedures/agents";
+import type { AgentPolicyRead } from "@/lib/rpc/procedures/agents";
 import { readRefusalOf, retryUnlessRefused } from "@/lib/rpc/refusal";
 
 /** The request-lifetime presets, in order; each one's label is `agent.policy.ttl.<minutes>`. */
 const TTL_PRESETS = [15, 30, 60, 240, 1440] as const;
+
+/** Whether `minutes` is one of the presets, so it has a label in the catalogue. */
+function isPreset(minutes: number): minutes is (typeof TTL_PRESETS)[number] {
+	return TTL_PRESETS.some((preset) => preset === minutes);
+}
 
 /** Which card's control a save came from: its failure is said under that card. */
 type SaveOrigin = "access" | "approvals";
@@ -91,21 +97,6 @@ export function withPolicyPatch(current: unknown, patch: AgentPolicyPatch): unkn
 			approvalTtlMinutes: patch.approvalTtlMinutes ?? s.approvalTtlMinutes,
 		},
 	};
-}
-
-/**
- * The holders of the Manage agents permission as one phrase ("Dana Okoye", "Dana Okoye and Rafael
- * Costa", or "A, B, C" when more follow — the message adds "and N others"), or null when nobody can
- * be named: the viewer may not see member names, or nobody holds it.
- */
-function useHolderPhrase(holders: PermissionHolders | null): { names: string; more: number; total: number } | null {
-	const locale = useFormatLocale();
-	if (!holders || holders.names.length === 0) return null;
-	const names =
-		holders.more === 0
-			? new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(holders.names)
-			: holders.names.join(", ");
-	return { names, more: holders.more, total: holders.names.length + holders.more };
 }
 
 /**
@@ -185,7 +176,9 @@ function TtlPresets({
 							"h-7 rounded-sm px-3 text-ui-sm whitespace-nowrap transition-colors duration-[var(--dur-1)] ease-[var(--ease)]",
 							pressed ? "bg-surface font-medium text-text-primary shadow-sm" : "text-text-secondary",
 							!pressed && !disabled && "hover:text-text-primary",
-							disabled && "cursor-not-allowed text-text-disabled",
+							// Disabled (a save in flight): the chosen value keeps its ink, so it still reads as chosen.
+							disabled && "cursor-not-allowed",
+							disabled && !pressed && "text-text-disabled",
 						)}
 					>
 						{labelOf(minutes)}
@@ -205,6 +198,8 @@ export function AgentPolicyPage() {
 	const read = useQuery(options);
 	const [confirmingOff, setConfirmingOff] = useState(false);
 	const [origin, setOrigin] = useState<SaveOrigin>("access");
+	// What a failed save leaves as it was, said first in the notice: "A request still stays open for 1 hour: …".
+	const [failedContext, setFailedContext] = useState<string | null>(null);
 	// A failed save is said under the card whose control was used; a failed turn-off inside its dialog.
 	const pageRegion = useRegionNotice();
 	const offRegion = useRegionNotice();
@@ -245,10 +240,25 @@ export function AgentPolicyPage() {
 	const on = settings.agentAccessEnabled;
 	const noProd = settings.agentsMayNotApplyToProduction;
 
-	/** Saves `patch`, saying a failure under the card `from`. */
+	/** A preset's plain label ("1 hour"), for a sentence. */
+	const plainTtl = (minutes: number) => (isPreset(minutes) ? t(`ttlPlain.${minutes}`) : formatMinutes(minutes));
+
+	/** What stays as it was if `patch` fails, as the notice's first sentence. */
+	const contextOf = (patch: AgentPolicyPatch): string | null => {
+		if (patch.approvalTtlMinutes !== undefined) {
+			return t("failedTtl", { from: plainTtl(settings.approvalTtlMinutes), to: plainTtl(patch.approvalTtlMinutes) });
+		}
+		if (patch.agentsMayNotApplyToProduction !== undefined) {
+			return patch.agentsMayNotApplyToProduction ? t("failedNoProdOn") : t("failedNoProdOff");
+		}
+		return patch.agentAccessEnabled === true ? t("failedAccessOn") : null;
+	};
+
+	/** Saves `patch`, saying a failure under the card `from`, led by what stays as it was. */
 	const submit = (from: SaveOrigin, patch: AgentPolicyPatch) => {
 		pageRegion.clear();
 		setOrigin(from);
+		setFailedContext(contextOf(patch));
 		save.submit(patch);
 	};
 
@@ -305,7 +315,7 @@ export function AgentPolicyPage() {
 						onCheckedChange={(next) => submit("access", { agentsMayNotApplyToProduction: next })}
 					/>
 				</SettingsCard>
-				{origin === "access" ? <RegionNotice handle={pageRegion} className="mt-3" /> : null}
+				{origin === "access" ? <RegionNotice handle={pageRegion} context={failedContext} className="mt-3" /> : null}
 			</SettingsSection>
 
 			<SettingsSection title={t("approvalsHeading")}>
@@ -313,16 +323,25 @@ export function AgentPolicyPage() {
 					<div className="flex flex-col gap-2.5 p-4">
 						<div className="text-ui-md font-medium text-text-primary">{t("ttlTitle")}</div>
 						<p className="max-w-[72ch] text-ui-sm text-text-tertiary">{t("ttlBody")}</p>
-						<TtlPresets
-							label={t("ttlGroupLabel")}
-							value={settings.approvalTtlMinutes}
-							disabled={locked}
-							labelOf={(minutes) => t(`ttl.${minutes}`)}
-							onChange={(minutes) => submit("approvals", { approvalTtlMinutes: minutes })}
-						/>
+						{canManage ? (
+							<TtlPresets
+								label={t("ttlGroupLabel")}
+								value={settings.approvalTtlMinutes}
+								disabled={locked}
+								labelOf={(minutes) => t(`ttl.${minutes}`)}
+								onChange={(minutes) => submit("approvals", { approvalTtlMinutes: minutes })}
+							/>
+						) : (
+							// Read-only: the value as text, not five disabled buttons whose chosen one is hard to tell.
+							<p data-slot="ttl-value" className="text-ui-md font-medium text-text-primary">
+								{isPreset(settings.approvalTtlMinutes)
+									? t(`ttl.${settings.approvalTtlMinutes}`)
+									: formatMinutes(settings.approvalTtlMinutes)}
+							</p>
+						)}
 					</div>
 				</SettingsCard>
-				{origin === "approvals" ? <RegionNotice handle={pageRegion} className="mt-3" /> : null}
+				{origin === "approvals" ? <RegionNotice handle={pageRegion} context={failedContext} className="mt-3" /> : null}
 			</SettingsSection>
 
 			{entitled ? null : (
@@ -330,6 +349,7 @@ export function AgentPolicyPage() {
 				<p data-slot="enterprise-upsell" className="mb-6 text-ui-sm text-text-tertiary">
 					{t("enterpriseAdds")}{" "}
 					<TalkToSalesButton
+						need={t("salesNeed")}
 						variant="link"
 						className="h-auto p-0 align-baseline text-ui-sm font-normal text-text-secondary underline underline-offset-[3px] hover:text-text-primary"
 					>
@@ -357,7 +377,8 @@ export function AgentPolicyPage() {
 				confirmLabel={t("turnOffConfirm")}
 				pendingLabel={t("turnOffPending")}
 				severity={{ level: "confirm" }}
-				notice={<RegionNotice handle={offRegion} />}
+				// The footer's "Turn off agent access" is the retry: the notice offers no second button for it.
+				notice={<RegionNotice handle={offRegion} retry={false} />}
 				mutation={turnOff}
 				variables={confirmingOff ? { agentAccessEnabled: false } : null}
 			/>
