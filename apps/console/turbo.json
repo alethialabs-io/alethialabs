@@ -55,6 +55,7 @@
 				"$TURBO_ROOT$/packages/legal/src/pages/consumer-rights.tsx",
 				"$TURBO_ROOT$/packages/legal/static/.well-known/security.txt",
 				"$TURBO_ROOT$/apps/runner/internal/agent/testdata/plan-metadata/cases.json",
+				"$TURBO_ROOT$/packages/core/upgrade/readback/testdata/results.json",
 				"$TURBO_ROOT$/demos/proofs/**",
 				"$TURBO_ROOT$/deploy/prod/Caddyfile.tunnel",
 				"$TURBO_ROOT$/deploy/prod/docker-compose.prod.yml",
