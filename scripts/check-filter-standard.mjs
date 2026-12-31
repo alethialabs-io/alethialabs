@@ -98,7 +98,7 @@
 //   F4  the bar is built from the shared primitives.
 //       The sanctioned set is DERIVED from `packages/ui/src/*.tsx` (the modules whose names carry
 //       `filter`/`facet`/`funnel`/`combobox`/`range`), never typed here — `FunnelFilter`,
-//       `GroupedFilterSheet`, `QuickRangeFilter` and `MultiCombobox` are all part of this
+//       `GroupedFilterDialog`, `QuickRangeFilter` and `MultiCombobox` are all part of this
 //       vocabulary and a hand-written list would have missed them, marking the evidence page (the
 //       rubric's own reference implementation, which composes `FunnelFilter`) a FAIL.
 //       FAILS on a surface with no `<FilterBar>` at all, and on `lib/query/README.md`'s two named
@@ -588,7 +588,7 @@ export function deriveSurfaces(sources) {
  *
  * DERIVED for a measured reason: a hand-written {FilterBar, FilterSearch, FacetFilter,
  * FilterChipGroup, FilterBarReset} — RUBRIC.md's own F4 row, quoted verbatim — misses
- * `FunnelFilter`, `GroupedFilterSheet`, `QuickRangeFilter`, `DateRangeFilter` and
+ * `FunnelFilter`, `GroupedFilterDialog`, `QuickRangeFilter`, `DateRangeFilter` and
  * `MultiCombobox`, four of which are in bars on `dev` today and one of which is in the evidence
  * page's bar, which the rubric names as the reference implementation. The rubric's list is an
  * illustration; the package is the vocabulary.

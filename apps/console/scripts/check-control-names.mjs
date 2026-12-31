@@ -113,7 +113,7 @@
 //   AN OVERLAY TITLE THAT ARRIVES FROM ANOTHER FILE — a wrapper whose `<DialogContent>` renders
 //                  `{children}` or a `title` prop its callers fill. Over-reported, like a name
 //                  through a spread: one reviewed `reason:` row each. `@repo/ui`'s own composites
-//                  (`DetailSheet`, `CommandDialog`, `GroupedFilterSheet`) are not subjects at all:
+//                  (`DetailSheet`, `CommandDialog`, `GroupedFilterDialog`) are not subjects at all:
 //                  they render the title from their `title` prop inside `packages/ui`, which is not
 //                  scanned, and a console caller that omits that prop is not seen.
 //   `PopoverContent` — a base-ui popover popup, but `@repo/ui`'s `PopoverTitle` is a plain `<h2>`,

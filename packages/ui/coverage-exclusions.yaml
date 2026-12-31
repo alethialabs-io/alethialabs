@@ -125,14 +125,14 @@ tier_separation:
     reason: The searchable command list inside country-select, facet-filter and phone-input — root, input, list, group, item and the empty branch — and the dialog wrapper, which the command suite opens to assert its search is named after its title (#5824).
 
   - path: src/sheet.tsx
-    suite: [tests/grouped-filter-sheet.test.tsx, tests/sheet.test.tsx]
+    suite: [tests/sheet.test.tsx]
     symbols: [Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger]
-    reason: The grouped-filter sheet suite opens a real sheet, mounting the root, content, header, title and description; the sheet suite opens one from a real trigger, top-level and nested, and asserts its overlay (#5706).
+    reason: The sheet suite opens one from a real trigger, top-level and nested, and asserts its overlay (#5706), and opens one with a header and description and asserts the description names the dialog.
 
   - path: src/collapsible.tsx
-    suite: [tests/grouped-filter-sheet.test.tsx]
+    suite: [tests/collapsible.test.tsx]
     symbols: [Collapsible, CollapsibleContent, CollapsibleTrigger]
-    reason: Each group inside the grouped filter sheet is a real collapsible, expanded and collapsed by that suite.
+    reason: The collapsible suite opens and shuts a real collapsible from its trigger and asserts the content mounts only while open.
 
   - path: src/calendar.tsx
     suite: [tests/date-range-filter.test.tsx]
@@ -145,9 +145,9 @@ tier_separation:
     reason: The multi-combobox option rows render a real avatar, exercising the image and its fallback.
 
   - path: src/badge.tsx
-    suite: [tests/grouped-filter-sheet.test.tsx, tests/quick-range-filter.test.tsx]
+    suite: [tests/grouped-filter-dialog.test.tsx, tests/quick-range-filter.test.tsx]
     symbols: [Badge]
-    reason: Applied-filter markers render a real Badge in the grouped-sheet and quick-range suites. (The facet trigger names its selection in text since #7737 and no longer renders one.)
+    reason: Applied-filter markers render a real Badge in the grouped-dialog and quick-range suites. (The facet trigger names its selection in text since #7737 and no longer renders one.)
 
   - path: src/input.tsx
     suite: [tests/phone-input.test.tsx]
@@ -279,7 +279,7 @@ baseline:
     symbols: [DetailSheet]
     issue: "#2649"
     state: no-test
-    reason: The composed detail sheet is named by no suite in this package, though the sheet primitive under it is mounted by the grouped-filter suite.
+    reason: The composed detail sheet is named by no suite in this package, though the sheet primitive under it is mounted by the sheet suite.
 
   - path: src/dropdown-menu.tsx
     symbols:

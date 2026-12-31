@@ -17,7 +17,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { Dialog, DialogContent, DialogTitle } from "../src/dialog";
-import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "../src/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "../src/sheet";
 import type { ComponentProps } from "react";
 
 type OverlayProps = ComponentProps<typeof SheetContent>["overlayProps"];
@@ -100,5 +100,24 @@ describe("SheetContent overlay", () => {
     await waitFor(() => {
       expect(trigger).toHaveFocus();
     });
+  });
+});
+
+describe("SheetHeader", () => {
+  it("carries the title and a description that describes the sheet", async () => {
+    render(
+      <Sheet>
+        <SheetTrigger>Open sheet</SheetTrigger>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>Details</SheetTitle>
+            <SheetDescription>What this sheet is for.</SheetDescription>
+          </SheetHeader>
+        </SheetContent>
+      </Sheet>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Open sheet" }));
+    const sheet = await screen.findByRole("dialog", { name: "Details" });
+    expect(sheet).toHaveAccessibleDescription("What this sheet is for.");
   });
 });

@@ -11,6 +11,9 @@
 // instants via `formatInZone`, and every edit recomposes the instant with
 // `zonedWallClockToInstant(date, time, tz)` (both in ./range, over `@date-fns/tz`). So
 // changing the timezone keeps the instants and just re-renders the wall-clock. Generic/reusable: `value` / `onChange` only.
+//
+// The panel is exported on its own as `DateRangePanel`, which `QuickRangeFilter` opens from its
+// "Custom range…" entry, so one trigger can carry both the presets and the precise window.
 
 import { format } from "date-fns";
 import { CalendarDays } from "lucide-react";
@@ -97,47 +100,47 @@ function inputCls() {
   return "h-8 min-w-0 flex-1 rounded-sm border border-input bg-transparent px-2 text-[12px] text-text-primary outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50";
 }
 
-export function DateRangeFilter({
+/** Props for {@link DateRangePanel}. */
+export interface DateRangePanelProps {
+  /** The committed range the panel opens on. Mount the panel afresh for each opening. */
+  value: DateRange;
+  /** Called with the picked range (start and end swapped if picked backwards) on Apply. */
+  onApply: (range: DateRange) => void;
+  /** Initial display timezone (IANA); defaults to the browser's. Ignored when `timeZone` is given. */
+  defaultTimeZone?: string;
+  /** The display timezone, when the caller keeps it (so it outlives one opening of the panel). */
+  timeZone?: string;
+  /** Called when the person picks another display timezone. */
+  onTimeZoneChange?: (zone: string) => void;
+  labels?: Partial<DateRangeLabels>;
+}
+
+/**
+ * The precise picker's panel on its own: the range calendar, Start/End date+time inputs, Apply and
+ * the time-zone select. `DateRangeFilter` renders it in its popover, and `QuickRangeFilter` renders
+ * it in place of its preset list when "Custom range…" is chosen, so a page needs only one range
+ * control (2026-12-31 Activity design, Δ1). Its draft is its own state, seeded from `value` at
+ * mount, so an edit abandoned by closing is gone the next time it opens.
+ */
+export function DateRangePanel({
   value,
-  onChange,
+  onApply,
   defaultTimeZone,
-  emptyLabel,
+  timeZone,
+  onTimeZoneChange,
   labels,
-}: DateRangeFilterProps) {
+}: DateRangePanelProps) {
   const words: DateRangeLabels = { ...DEFAULT_LABELS, ...labels };
-  const dateLocale = useDateLocale();
-  const [open, setOpen] = useState(false);
-  const [tz, setTz] = useState(defaultTimeZone ?? localTimeZone());
+  const [ownTz, setOwnTz] = useState(defaultTimeZone ?? localTimeZone());
+  const tz = timeZone ?? ownTz;
+  /** Pick a display zone: the caller's when it keeps one, else this panel's own. */
+  function setTz(zone: string) {
+    setOwnTz(zone);
+    onTimeZoneChange?.(zone);
+  }
   const [from, setFrom] = useState<Date>(value.from);
   const [to, setTo] = useState<Date>(value.to);
-  // THE TRIGGER LABEL IS NOT SERVER-RENDERABLE, so it is not rendered until mount.
-  //
-  // `formatRangeLabel(value, tz)` reads two things the server does not have: the viewer's
-  // timezone (`localTimeZone()` resolves to the SERVER's zone during SSR) and, at every call
-  // site, a `value` whose default end is the wall clock to the minute. Both render into a text
-  // node, so the server's string and the hydrating client's string differ — React #418,
-  // "text content did not match". It is intermittent only because the two halves of a CI run
-  // share a clock and a zone and have to straddle a minute boundary to disagree; against a UTC
-  // server and a real browser it is the common case, not the rare one.
-  //
-  // Gating on mount is the fix rather than `suppressHydrationWarning`, which suppresses the
-  // REPORT and leaves the server's wrong wall-clock on screen. The committed range is unchanged
-  // and the popover is closed during SSR, so nothing else here reaches the server's HTML.
-  // `useHydrated` answers "past hydration?" without a mount effect: false for the server render
-  // and the hydrating one, true for every render after and for a client-only mount.
-  const mounted = useHydrated();
-
   const tzOptions = useMemo(() => timeZoneOptions(), []);
-
-  /** Open or close the popover; opening resets the draft to the committed value, so an edit
-   * abandoned by closing without Apply is not what the next opening shows. */
-  function onOpenChange(next: boolean) {
-    if (next) {
-      setFrom(value.from);
-      setTo(value.to);
-    }
-    setOpen(next);
-  }
 
   // Derived display fields (all in the chosen tz).
   const fromDate = formatInZone(from, tz, "yyyy-MM-dd");
@@ -166,12 +169,118 @@ export function DateRangeFilter({
     let f = from;
     let t = to;
     if (f > t) [f, t] = [t, f];
-    onChange({ from: f, to: t });
-    setOpen(false);
+    onApply({ from: f, to: t });
   }
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        apply();
+      }}
+    >
+      <Calendar
+        mode="range"
+        defaultMonth={calRange.from}
+        selected={calRange}
+        onSelect={onSelectRange}
+        numberOfMonths={1}
+      />
+
+      <div className="flex flex-col gap-3 border-t border-border p-3">
+        <div className="flex flex-col gap-1.5">
+          <Label className="vx-label text-text-tertiary">
+            {words.start}
+          </Label>
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFrom(combine(e.target.value, fromTime))}
+              className={inputCls()}
+            />
+            <input
+              type="time"
+              value={fromTime}
+              onChange={(e) => setFrom(combine(fromDate, e.target.value))}
+              className={inputCls()}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label className="vx-label text-text-tertiary">
+            {words.end}
+          </Label>
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setTo(combine(e.target.value, toTime))}
+              className={inputCls()}
+            />
+            <input
+              type="time"
+              value={toTime}
+              onChange={(e) => setTo(combine(toDate, e.target.value))}
+              className={inputCls()}
+            />
+          </div>
+        </div>
+
+        <Button type="submit" size="sm" className="w-full">
+          {words.apply}
+        </Button>
+
+        <Select value={tz} onValueChange={setTz}>
+          <SelectTrigger size="sm" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="max-h-[280px]">
+            {tzOptions.map((z, i) => (
+              <SelectItem key={z} value={z}>
+                {i === 0 ? words.localZone(z) : z}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    </form>
+  );
+}
+
+/** The precise range picker: a trigger showing the committed range, opening {@link DateRangePanel}. */
+export function DateRangeFilter({
+  value,
+  onChange,
+  defaultTimeZone,
+  emptyLabel,
+  labels,
+}: DateRangeFilterProps) {
+  const words: DateRangeLabels = { ...DEFAULT_LABELS, ...labels };
+  const dateLocale = useDateLocale();
+  const [open, setOpen] = useState(false);
+  // The display zone outlives one opening of the panel, and the trigger's label is read in it.
+  const [tz, setTz] = useState(defaultTimeZone ?? localTimeZone());
+  // THE TRIGGER LABEL IS NOT SERVER-RENDERABLE, so it is not rendered until mount.
+  //
+  // `formatRangeLabel(value, tz)` reads two things the server does not have: the viewer's
+  // timezone (`localTimeZone()` resolves to the SERVER's zone during SSR) and, at every call
+  // site, a `value` whose default end is the wall clock to the minute. Both render into a text
+  // node, so the server's string and the hydrating client's string differ — React #418,
+  // "text content did not match". It is intermittent only because the two halves of a CI run
+  // share a clock and a zone and have to straddle a minute boundary to disagree; against a UTC
+  // server and a real browser it is the common case, not the rare one.
+  //
+  // Gating on mount is the fix rather than `suppressHydrationWarning`, which suppresses the
+  // REPORT and leaves the server's wrong wall-clock on screen. The committed range is unchanged
+  // and the popover is closed during SSR, so nothing else here reaches the server's HTML.
+  // `useHydrated` answers "past hydration?" without a mount effect: false for the server render
+  // and the hydrating one, true for every render after and for a client-only mount.
+  const mounted = useHydrated();
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <Button variant="outline" size="sm" className="gap-1.5">
@@ -192,79 +301,18 @@ export function DateRangeFilter({
         }
       />
       <PopoverContent align="end" className="w-auto p-0">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            apply();
+        {/* Mounted per opening (the popover unmounts its content when closed), so the panel's
+            draft starts from the committed value every time. */}
+        <DateRangePanel
+          value={value}
+          timeZone={tz}
+          onTimeZoneChange={setTz}
+          labels={labels}
+          onApply={(range) => {
+            onChange(range);
+            setOpen(false);
           }}
-        >
-          <Calendar
-            mode="range"
-            defaultMonth={calRange.from}
-            selected={calRange}
-            onSelect={onSelectRange}
-            numberOfMonths={1}
-          />
-
-          <div className="flex flex-col gap-3 border-t border-border p-3">
-            <div className="flex flex-col gap-1.5">
-              <Label className="vx-label text-text-tertiary">
-                {words.start}
-              </Label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => setFrom(combine(e.target.value, fromTime))}
-                  className={inputCls()}
-                />
-                <input
-                  type="time"
-                  value={fromTime}
-                  onChange={(e) => setFrom(combine(fromDate, e.target.value))}
-                  className={inputCls()}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label className="vx-label text-text-tertiary">
-                {words.end}
-              </Label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="date"
-                  value={toDate}
-                  onChange={(e) => setTo(combine(e.target.value, toTime))}
-                  className={inputCls()}
-                />
-                <input
-                  type="time"
-                  value={toTime}
-                  onChange={(e) => setTo(combine(toDate, e.target.value))}
-                  className={inputCls()}
-                />
-              </div>
-            </div>
-
-            <Button type="submit" size="sm" className="w-full">
-              {words.apply}
-            </Button>
-
-            <Select value={tz} onValueChange={setTz}>
-              <SelectTrigger size="sm" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="max-h-[280px]">
-                {tzOptions.map((z, i) => (
-                  <SelectItem key={z} value={z}>
-                    {i === 0 ? words.localZone(z) : z}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </form>
+        />
       </PopoverContent>
     </Popover>
   );
