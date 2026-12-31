@@ -70,7 +70,7 @@ const proposalChange = z.object({
 	component_type: z.string(),
 	decision: z.enum(PROPOSAL_DECISIONS),
 	confidence: z.number().describe("0 to 1: how sure the scan is that the repository needs this."),
-	monthly_cost: z.number().nullable().describe("USD per month on the placement. Null while unplaced."),
+	monthly_cost: z.number().nullable().describe("USD per month on the placement. Null while unplaced (compare_providers estimates each cloud without an account), and for a part with no known price."),
 	cost_basis: z.enum(["live", "fallback"]).nullable(),
 	reasons: z.number().int().nonnegative().describe("How many signals in the repository support the change."),
 	verified_reasons: z.number().int().nonnegative().describe("How many of them were found in the scanned files."),
@@ -104,7 +104,7 @@ export const PROPOSAL_TOOLS = {
 	read_proposal: {
 		title: "Read a repository proposal",
 		description:
-			"Read what a repository scan proposes for a project: each change with its key, evidence counts, monthly cost and decision, and the revision to decide at. Pass project_id for the proposal open on a project, or proposal_id. state is scanning, failed, ready, or none when the project has no open proposal. Never scans and never calls a model.",
+			"Read what a repository scan proposes for a project: each change with its key, evidence counts, monthly cost and decision, and the revision to decide at. Pass project_id for the proposal open on a project, or proposal_id. state is scanning, failed, ready, or none when the project has no open proposal. Costs are null until the proposal is placed on a cloud account; before that, call compare_providers for a list-price estimate on each cloud. Never scans and never calls a model.",
 		kind: "read",
 		scope: "read",
 		group: "design",
