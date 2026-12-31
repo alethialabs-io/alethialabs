@@ -46,8 +46,9 @@ describe("computeCostItems (fallback prices)", () => {
 		// #5266 (FALLBACK_EC2 0.0912/h), × 2.
 		expect(nodes?.cost).toBeCloseTo(0.0912 * 2 * HOURS, 5);
 		const nat = items.find((i) => i.label === "NAT Gateway");
-		expect(nat?.cost).toBeCloseTo(0.048 * HOURS, 5);
-		expect(total).toBeCloseTo(items.reduce((s, i) => s + i.cost, 0), 5);
+		// The gateway plus its public IPv4 address.
+		expect(nat?.cost).toBeCloseTo((0.048 + 0.005) * HOURS, 5);
+		expect(total).toBeCloseTo(items.reduce((s, i) => s + (i.cost ?? 0), 0), 5);
 	});
 
 	it("triples the NAT cost for per-AZ gateways", () => {
@@ -108,8 +109,8 @@ describe("computeCostItems (fallback prices)", () => {
 			null,
 			META,
 		);
-		// FALLBACK_CACHE["cache.t3.medium"] = 0.058 × 2 nodes × 730.
-		expect(items.find((i) => i.label === "Cache: r")?.cost).toBeCloseTo(0.058 * 2 * HOURS, 4);
+		// 0.072/h, twice: the template runs one shard with one replica.
+		expect(items.find((i) => i.label === "Cache: r")?.cost).toBeCloseTo(0.072 * 2 * HOURS, 4);
 	});
 
 	it("adds a zero-cost on-demand line for NoSQL tables", () => {
@@ -130,7 +131,7 @@ describe("computeCostItems (fallback prices)", () => {
 		} as never;
 		const { items } = computeCostItems(input(), prices, META);
 		expect(items.find((i) => i.label === "EKS Control Plane")?.cost).toBeCloseTo(0.2 * HOURS, 4);
-		expect(items.find((i) => i.label === "NAT Gateway")?.cost).toBeCloseTo(0.1 * HOURS, 4);
+		expect(items.find((i) => i.label === "NAT Gateway")?.cost).toBeCloseTo((0.1 + 0.005) * HOURS, 4);
 	});
 
 	it("keeps total equal to the sum of item costs (invariant)", () => {
@@ -145,7 +146,7 @@ describe("computeCostItems (fallback prices)", () => {
 			null,
 			META,
 		);
-		expect(total).toBeCloseTo(items.reduce((s, i) => s + i.cost, 0), 5);
+		expect(total).toBeCloseTo(items.reduce((s, i) => s + (i.cost ?? 0), 0), 5);
 		expect(total).toBeGreaterThan(0);
 	});
 });

@@ -49,6 +49,15 @@ databases and caches. On AWS it uses live on-demand list prices from the public 
 cached for 24 hours; on other clouds, and when that API fails, it uses the prices in Alethia's cloud
 catalog. A month is 730 hours.
 
+The catalog holds each cloud's own price for the size its template deploys, read from the provider's
+price pages for that cloud's default region. Hetzner prices are in euros without VAT and count one
+euro as one dollar. On Hetzner, databases and caches run on the cluster's own servers, so the
+estimate adds only their volumes, and there is no NAT gateway.
+
+Some prices are not known: Alibaba Cloud databases and caches, serverless Valkey, and sizes outside
+the catalog. The estimate then says "not estimated" for that line. The provider comparison does not
+rank a cloud with such a line.
+
 | | List-price estimate | Infracost |
 | --- | --- | --- |
 | When | While you design | After a plan |

@@ -282,6 +282,52 @@ for (const p of data.providers) {
 	}
 }
 
+// NAT, database and cache rates. The estimate once priced all three with AWS's rates on every cloud,
+// so every catalog provider must have its own entry, and every rate must carry its source and the
+// date it was read. A price nobody could read is `not_estimated`, never a zero or a borrowed figure.
+// The Go side checks the same in TestServiceRatesAreSourced; each consumer fails on its own.
+const RATE_MODELS = {
+	nat: ["gateway", "none", "not_estimated"],
+	database: ["capacity", "instance", "volume", "not_estimated"],
+	cache: ["instance", "memory", "volume", "not_estimated"],
+};
+/** Throws unless every value is a finite number above zero. */
+const assertPositive = (where, values) => {
+	for (const v of values) {
+		if (typeof v !== "number" || !(v > 0)) {
+			throw new Error(`catalog.json ${where} must be a positive number, got ${JSON.stringify(v)}`);
+		}
+	}
+};
+for (const p of data.providers) {
+	const rates = catalogCore.service_rates?.[p.slug];
+	if (!rates) throw new Error(`catalog.json service_rates has no entry for provider '${p.slug}'`);
+	if (rates.region !== live.defaultRegion[p.slug]) {
+		throw new Error(`catalog.json service_rates.${p.slug}.region ${JSON.stringify(rates.region)} is not the provider's default region`);
+	}
+	for (const [part, models] of Object.entries(RATE_MODELS)) {
+		const where = `service_rates.${p.slug}.${part}`;
+		const rate = rates[part];
+		if (!rate || !models.includes(rate.model)) {
+			throw new Error(`catalog.json ${where}.model must be one of ${JSON.stringify(models)}, got ${JSON.stringify(rate?.model)}`);
+		}
+		if (!/^https:\/\//.test(rate.source ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(rate.as_of ?? "")) {
+			throw new Error(`catalog.json ${where} needs an https source and an as_of date`);
+		}
+		if (rate.model === "not_estimated" && !rate.note) throw new Error(`catalog.json ${where} needs a note saying why`);
+		if (rate.model === "gateway") assertPositive(where, [rate.hourly_usd + rate.node_hourly_usd, rate.address_hourly_usd]);
+		if (rate.model === "capacity") assertPositive(where, [rate.hourly_usd]);
+		if (rate.model === "volume") assertPositive(where, [rate.gb_month_usd, rate.default_gb, rate.min_gb]);
+		if (rate.model === "memory") assertPositive(where, rate.tiers.flatMap((t) => [t.hourly_usd, t.ha_hourly_usd]));
+		if (rate.model === "instance") {
+			assertPositive(where, [rate.nodes, ...rate.skus.map((s) => s.hourly_usd)]);
+			if (!rate.skus.some((s) => s.sku === rate.default_sku)) {
+				throw new Error(`catalog.json ${where}.default_sku ${JSON.stringify(rate.default_sku)} has no rate`);
+			}
+		}
+	}
+}
+
 // The PROVISIONING slug set - the clouds with per-cloud sizing/pricing catalogs - derived from the
 // live data's own coverage (the `instanceTypes` keys) so it can't drift from it. Still gated through
 // `Extract<CloudProvider, ...>` so an off-enum slug surfaces instead of being invented.
@@ -416,6 +462,81 @@ export interface ControlPlanePricing {
 	tiers: ControlPlaneTier[];
 }
 
+/** What every rate says about itself: what is billed, and the page and date it was read from. */
+interface RateSource {
+	label: string;
+	/** Engines the rate covers; absent covers every engine. */
+	engines?: string[];
+	note?: string;
+	source: string;
+	as_of: string;
+}
+
+/** A NAT gateway: a gateway, an address and a per-node hourly fee. */
+export interface GatewayRate extends RateSource {
+	model: "gateway";
+	/** How many the template creates: always one; one per zone unless single; or one only when single. */
+	count: "one" | "per_zone" | "single_only";
+	hourly_usd: number;
+	address_hourly_usd: number;
+	node_hourly_usd: number;
+	node_fee_max_hourly_usd?: number;
+}
+
+/** A part the template does not create, so the estimate has no line for it. */
+export interface NoRate extends RateSource {
+	model: "none";
+}
+
+/** Billed per capacity unit and hour (Aurora Serverless v2). */
+export interface CapacityRate extends RateSource {
+	model: "capacity";
+	/** The instance class the rate covers; any other class is not estimated. */
+	instance_class: string;
+	hourly_usd: number;
+}
+
+/** Billed per instance SKU and hour, plus provisioned storage. */
+export interface InstanceRate extends RateSource {
+	model: "instance";
+	default_sku: string;
+	/** How many instances the template runs. */
+	nodes: number;
+	/** The rate covers no replica, so a multi-zone request is not estimated. */
+	single_node_only?: boolean;
+	skus: { sku: string; hourly_usd: number }[];
+	storage_gb: number;
+	storage_gb_month_usd: number;
+}
+
+/** Billed per GiB and hour, at a rate that depends on the size and on having a replica. */
+export interface MemoryRate extends RateSource {
+	model: "memory";
+	default_gb: number;
+	tiers: { max_gb: number | null; hourly_usd: number; ha_hourly_usd: number }[];
+}
+
+/** Runs on the cluster's own servers, so only its volume is billed. */
+export interface VolumeRate extends RateSource {
+	model: "volume";
+	default_gb: number;
+	min_gb: number;
+	gb_month_usd: number;
+}
+
+/** A price the provider's public pages do not state. The estimate says so and gives no figure. */
+export interface NotEstimatedRate extends RateSource {
+	model: "not_estimated";
+}
+
+export interface ServiceRates {
+	/** The provider's default region, where the rates were read. */
+	region: string;
+	nat: GatewayRate | NoRate | NotEstimatedRate;
+	database: CapacityRate | InstanceRate | VolumeRate | NotEstimatedRate;
+	cache: InstanceRate | MemoryRate | VolumeRate | NotEstimatedRate;
+}
+
 export interface Catalog {
 	version: number;
 	providers: ProviderMeta[];
@@ -424,6 +545,7 @@ export interface Catalog {
 	database: Record<string, DatabaseProvider>;
 	cache: Record<string, CacheProvider>;
 	control_plane: Record<ProviderSlug, ControlPlanePricing>;
+	service_rates: Record<ProviderSlug, ServiceRates>;
 }
 
 export const CATALOG: Catalog = ${json};

@@ -116,6 +116,81 @@ export interface ControlPlanePricing {
 	tiers: ControlPlaneTier[];
 }
 
+/** What every rate says about itself: what is billed, and the page and date it was read from. */
+interface RateSource {
+	label: string;
+	/** Engines the rate covers; absent covers every engine. */
+	engines?: string[];
+	note?: string;
+	source: string;
+	as_of: string;
+}
+
+/** A NAT gateway: a gateway, an address and a per-node hourly fee. */
+export interface GatewayRate extends RateSource {
+	model: "gateway";
+	/** How many the template creates: always one; one per zone unless single; or one only when single. */
+	count: "one" | "per_zone" | "single_only";
+	hourly_usd: number;
+	address_hourly_usd: number;
+	node_hourly_usd: number;
+	node_fee_max_hourly_usd?: number;
+}
+
+/** A part the template does not create, so the estimate has no line for it. */
+export interface NoRate extends RateSource {
+	model: "none";
+}
+
+/** Billed per capacity unit and hour (Aurora Serverless v2). */
+export interface CapacityRate extends RateSource {
+	model: "capacity";
+	/** The instance class the rate covers; any other class is not estimated. */
+	instance_class: string;
+	hourly_usd: number;
+}
+
+/** Billed per instance SKU and hour, plus provisioned storage. */
+export interface InstanceRate extends RateSource {
+	model: "instance";
+	default_sku: string;
+	/** How many instances the template runs. */
+	nodes: number;
+	/** The rate covers no replica, so a multi-zone request is not estimated. */
+	single_node_only?: boolean;
+	skus: { sku: string; hourly_usd: number }[];
+	storage_gb: number;
+	storage_gb_month_usd: number;
+}
+
+/** Billed per GiB and hour, at a rate that depends on the size and on having a replica. */
+export interface MemoryRate extends RateSource {
+	model: "memory";
+	default_gb: number;
+	tiers: { max_gb: number | null; hourly_usd: number; ha_hourly_usd: number }[];
+}
+
+/** Runs on the cluster's own servers, so only its volume is billed. */
+export interface VolumeRate extends RateSource {
+	model: "volume";
+	default_gb: number;
+	min_gb: number;
+	gb_month_usd: number;
+}
+
+/** A price the provider's public pages do not state. The estimate says so and gives no figure. */
+export interface NotEstimatedRate extends RateSource {
+	model: "not_estimated";
+}
+
+export interface ServiceRates {
+	/** The provider's default region, where the rates were read. */
+	region: string;
+	nat: GatewayRate | NoRate | NotEstimatedRate;
+	database: CapacityRate | InstanceRate | VolumeRate | NotEstimatedRate;
+	cache: InstanceRate | MemoryRate | VolumeRate | NotEstimatedRate;
+}
+
 export interface Catalog {
 	version: number;
 	providers: ProviderMeta[];
@@ -124,6 +199,7 @@ export interface Catalog {
 	database: Record<string, DatabaseProvider>;
 	cache: Record<string, CacheProvider>;
 	control_plane: Record<ProviderSlug, ControlPlanePricing>;
+	service_rates: Record<ProviderSlug, ServiceRates>;
 }
 
 export const CATALOG: Catalog = {
@@ -1241,6 +1317,272 @@ export const CATALOG: Catalog = {
 						"as_of": "2026-10-02"
 					}
 				]
+			}
+		},
+		"service_rates": {
+			"aws": {
+				"region": "eu-west-1",
+				"nat": {
+					"model": "gateway",
+					"label": "NAT Gateway",
+					"count": "per_zone",
+					"hourly_usd": 0.048,
+					"address_hourly_usd": 0.005,
+					"node_hourly_usd": 0,
+					"note": "includes one public IPv4 address at $0.005/h (AmazonVPC offer file); data processing is not included",
+					"source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-west-1/index.json",
+					"as_of": "2026-12-30"
+				},
+				"database": {
+					"model": "capacity",
+					"label": "Aurora Serverless v2",
+					"instance_class": "db.serverless",
+					"hourly_usd": 0.14,
+					"note": "priced at the minimum capacity; storage and I/O are not included",
+					"source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-1/index.json",
+					"as_of": "2026-12-30"
+				},
+				"cache": {
+					"model": "instance",
+					"label": "ElastiCache for Redis",
+					"engines": [
+						"redis"
+					],
+					"default_sku": "cache.t3.medium",
+					"nodes": 2,
+					"skus": [
+						{
+							"sku": "cache.t3.micro",
+							"hourly_usd": 0.018
+						},
+						{
+							"sku": "cache.t3.small",
+							"hourly_usd": 0.036
+						},
+						{
+							"sku": "cache.t3.medium",
+							"hourly_usd": 0.072
+						},
+						{
+							"sku": "cache.r6g.large",
+							"hourly_usd": 0.229
+						},
+						{
+							"sku": "cache.r6g.xlarge",
+							"hourly_usd": 0.458
+						}
+					],
+					"storage_gb": 0,
+					"storage_gb_month_usd": 0,
+					"note": "one shard with one replica, as the template deploys it",
+					"source": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonElastiCache/current/eu-west-1/index.json",
+					"as_of": "2026-12-30"
+				}
+			},
+			"gcp": {
+				"region": "europe-west1",
+				"nat": {
+					"model": "gateway",
+					"label": "Cloud NAT",
+					"count": "one",
+					"hourly_usd": 0,
+					"address_hourly_usd": 0.005,
+					"node_hourly_usd": 0.0014,
+					"node_fee_max_hourly_usd": 0.044,
+					"note": "a fee per node behind the gateway, up to 32 nodes, plus one external IP address; data processing is not included",
+					"source": "https://cloud.google.com/nat/pricing",
+					"as_of": "2026-12-30"
+				},
+				"database": {
+					"model": "instance",
+					"label": "Cloud SQL",
+					"default_sku": "db-f1-micro",
+					"nodes": 1,
+					"skus": [
+						{
+							"sku": "db-f1-micro",
+							"hourly_usd": 0.0105
+						},
+						{
+							"sku": "db-g1-small",
+							"hourly_usd": 0.035
+						}
+					],
+					"storage_gb": 10,
+					"storage_gb_month_usd": 0.17,
+					"source": "https://cloud.google.com/sql/pricing",
+					"as_of": "2026-12-30"
+				},
+				"cache": {
+					"model": "memory",
+					"label": "Memorystore for Redis",
+					"engines": [
+						"redis"
+					],
+					"default_gb": 1,
+					"tiers": [
+						{
+							"max_gb": 4,
+							"hourly_usd": 0.051,
+							"ha_hourly_usd": 0.086
+						},
+						{
+							"max_gb": 10,
+							"hourly_usd": 0.032,
+							"ha_hourly_usd": 0.061
+						},
+						{
+							"max_gb": 35,
+							"hourly_usd": 0.026,
+							"ha_hourly_usd": 0.05
+						},
+						{
+							"max_gb": 100,
+							"hourly_usd": 0.022,
+							"ha_hourly_usd": 0.043
+						},
+						{
+							"max_gb": null,
+							"hourly_usd": 0.017,
+							"ha_hourly_usd": 0.035
+						}
+					],
+					"source": "https://cloud.google.com/memorystore/docs/redis/pricing",
+					"as_of": "2026-12-30"
+				}
+			},
+			"azure": {
+				"region": "westeurope",
+				"nat": {
+					"model": "gateway",
+					"label": "NAT Gateway",
+					"count": "single_only",
+					"hourly_usd": 0.045,
+					"address_hourly_usd": 0.005,
+					"node_hourly_usd": 0,
+					"note": "includes one Standard public IPv4 address; data processing is not included",
+					"source": "https://prices.azure.com/api/retail/prices",
+					"as_of": "2026-12-30"
+				},
+				"database": {
+					"model": "instance",
+					"label": "Azure Database flexible server",
+					"default_sku": "B_Standard_B1ms",
+					"nodes": 1,
+					"skus": [
+						{
+							"sku": "B_Standard_B1ms",
+							"hourly_usd": 0.0199
+						}
+					],
+					"storage_gb": 32,
+					"storage_gb_month_usd": 0.1369,
+					"source": "https://prices.azure.com/api/retail/prices",
+					"as_of": "2026-12-30"
+				},
+				"cache": {
+					"model": "instance",
+					"label": "Azure Managed Redis",
+					"engines": [
+						"redis"
+					],
+					"default_sku": "Balanced_B1",
+					"nodes": 1,
+					"single_node_only": true,
+					"skus": [
+						{
+							"sku": "Balanced_B0",
+							"hourly_usd": 0.019
+						},
+						{
+							"sku": "Balanced_B1",
+							"hourly_usd": 0.038
+						},
+						{
+							"sku": "Balanced_B3",
+							"hourly_usd": 0.077
+						},
+						{
+							"sku": "Balanced_B5",
+							"hourly_usd": 0.186
+						},
+						{
+							"sku": "Balanced_B10",
+							"hourly_usd": 0.375
+						},
+						{
+							"sku": "Balanced_B20",
+							"hourly_usd": 0.749
+						}
+					],
+					"storage_gb": 0,
+					"storage_gb_month_usd": 0,
+					"note": "without high availability, as the template deploys it by default",
+					"source": "https://prices.azure.com/api/retail/prices",
+					"as_of": "2026-12-30"
+				}
+			},
+			"hetzner": {
+				"region": "fsn1",
+				"nat": {
+					"model": "none",
+					"label": "No NAT gateway",
+					"note": "the template creates no NAT gateway; servers use their own public address",
+					"source": "https://www.hetzner.com/cloud/",
+					"as_of": "2026-12-30"
+				},
+				"database": {
+					"model": "volume",
+					"label": "CloudNativePG in the cluster",
+					"default_gb": 10,
+					"min_gb": 10,
+					"gb_month_usd": 0.0572,
+					"note": "runs on the cluster's own servers, so only its volume is billed; EUR excluding VAT, taken at par",
+					"source": "https://www.hetzner.com/cloud/block-storage",
+					"as_of": "2026-12-30"
+				},
+				"cache": {
+					"model": "volume",
+					"label": "Valkey in the cluster",
+					"engines": [
+						"redis",
+						"valkey"
+					],
+					"default_gb": 8,
+					"min_gb": 10,
+					"gb_month_usd": 0.0572,
+					"note": "runs on the cluster's own servers, so only its volume is billed; EUR excluding VAT, taken at par",
+					"source": "https://www.hetzner.com/cloud/block-storage",
+					"as_of": "2026-12-30"
+				}
+			},
+			"alibaba": {
+				"region": "ap-southeast-1",
+				"nat": {
+					"model": "gateway",
+					"label": "Internet NAT gateway",
+					"count": "single_only",
+					"hourly_usd": 0.043,
+					"address_hourly_usd": 0.006,
+					"node_hourly_usd": 0,
+					"note": "the cross-zone rate, plus one elastic IP address at $0.006/h (EIP pay-as-you-go page); traffic (CU) fees are not included",
+					"source": "https://www.alibabacloud.com/help/en/nat-gateway/nat-gateway-billing",
+					"as_of": "2026-12-30"
+				},
+				"database": {
+					"model": "not_estimated",
+					"label": "ApsaraDB RDS for PostgreSQL",
+					"note": "Alibaba Cloud's public pages do not state this SKU's price",
+					"source": "https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-postgresql/billing-1/",
+					"as_of": "2026-12-30"
+				},
+				"cache": {
+					"model": "not_estimated",
+					"label": "ApsaraDB for Redis",
+					"note": "Alibaba Cloud's public pages do not state this SKU's price",
+					"source": "https://www.alibabacloud.com/help/en/redis/product-overview/billable-items",
+					"as_of": "2026-12-30"
+				}
 			}
 		}
 	};
