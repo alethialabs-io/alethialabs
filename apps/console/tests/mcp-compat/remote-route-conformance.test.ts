@@ -25,6 +25,8 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 const MCP_URL = "https://alethialabs.io/api/mcp";
+/** The URL that lists every declared tool: with no `?features=` the default list leaves some out (A-20). */
+const EVERY_TOOL_URL = `${MCP_URL}?features=all`;
 
 vi.mock("@better-auth/mcp", () => ({
 	mcp: vi.fn(() => ({ id: "mcp" })),
@@ -60,6 +62,7 @@ vi.mock("@/app/server/actions/projects", () => ({ planProject: vi.fn(), provisio
 vi.mock("@/app/server/actions/jobs", () => ({ cancelJob: vi.fn() }));
 vi.mock("@/app/server/actions/scanner", () => ({ scanRepo: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobStatus: vi.fn() }));
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 vi.mock("@/lib/ai/mcp/approval-store", () => ({
 	findOwnApproval: vi.fn(),
 	requestOwnApproval: vi.fn(),
@@ -178,7 +181,7 @@ function modernRequest(id: number, method: string, params: Record<string, unknow
 }
 
 /** The JSON-RPC response a 2026-07-28 exchange answered with. */
-async function modernExchange(id: number, method: string, params: Record<string, unknown> = {}, url = MCP_URL) {
+async function modernExchange(id: number, method: string, params: Record<string, unknown> = {}, url = EVERY_TOOL_URL) {
 	const { body, headers } = modernRequest(id, method, params);
 	const res = await postToRoute(body, headers, url);
 	return { status: res.status, rpc: rpcResponse.parse(await res.json()) };
@@ -259,7 +262,7 @@ describe("remote route — the 2025-era revisions are served, stateless", () => 
 	}
 
 	/** One 2025-era POST through the route, its body read as JSON or as the first SSE event. */
-	async function legacyExchange(version: string, body: unknown, url = MCP_URL) {
+	async function legacyExchange(version: string, body: unknown, url = EVERY_TOOL_URL) {
 		const res = await postToRoute(body, legacyHeaders(version), url);
 		return { status: res.status, rpc: rpcResponse.parse(parseSseOrJson(await res.text())) };
 	}
@@ -310,7 +313,7 @@ describe("remote route — the 2025-era revisions are served, stateless", () => 
 
 	it("a 2025-era tools/list under ?readonly lists the 15 tools that survive it", async () => {
 		resolveTo(FULL_ACTOR);
-		const { rpc } = await legacyExchange("2025-06-18", { jsonrpc: "2.0", id: 6, method: "tools/list" }, `${MCP_URL}?readonly`);
+		const { rpc } = await legacyExchange("2025-06-18", { jsonrpc: "2.0", id: 6, method: "tools/list" }, `${EVERY_TOOL_URL}&readonly`);
 		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
 		expect(names.filter(isCoreTool)).toHaveLength(15);
 		expect(names).not.toContain("request_apply");
@@ -352,11 +355,30 @@ describe("remote route — the 2025-era revisions are served, stateless", () => 
 describe("remote route — 2026-07-28, the sequence spec §4.8 names", () => {
 	it("server/discover advertises exactly 2026-07-28, the tools capability and the instructions", async () => {
 		resolveTo(FULL_ACTOR);
-		const { status, rpc } = await modernExchange(1, "server/discover");
+		// The default list's instructions: the URL names no `?features=`.
+		const { status, rpc } = await modernExchange(1, "server/discover", {}, MCP_URL);
 		expect(status).toBe(200);
 		const result = discoverResult.parse(rpc.result);
 		expect(result.supportedVersions).toEqual([MODERN]);
 		expect(result.instructions).toBe(MCP_SERVER_INSTRUCTIONS);
+	});
+
+	it("tools/list with no ?features= lists at most 30 tools, and no access tool, to an organization with no SSO or SCIM (A-20)", async () => {
+		resolveTo(FULL_ACTOR);
+		const { status, rpc } = await modernExchange(2, "tools/list", {}, MCP_URL);
+		expect(status).toBe(200);
+		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
+		expect(names.length).toBeLessThanOrEqual(30);
+		expect(names.filter((name) => !isCoreTool(name))).toEqual([]);
+		expect(names).toContain("scan_repo");
+		expect(names).not.toContain("request_project_delete");
+	});
+
+	it("tools/list advertises every input schema closed, so a client is told unknown keys are refused (SL-D16)", async () => {
+		resolveTo(FULL_ACTOR);
+		const { rpc } = await modernExchange(2, "tools/list");
+		const tools = z.object({ tools: z.array(z.object({ name: z.string(), inputSchema: z.record(z.string(), z.unknown()) }).loose()) }).loose().parse(rpc.result).tools;
+		expect(tools.filter((tool) => tool.inputSchema.additionalProperties !== false).map((tool) => tool.name)).toEqual([]);
 	});
 
 	it("tools/list lists the 28 declared tools, each with an object input schema", async () => {
@@ -376,7 +398,7 @@ describe("remote route — 2026-07-28, the sequence spec §4.8 names", () => {
 
 	it("tools/list under ?readonly lists the 15 tools that survive it", async () => {
 		resolveTo(FULL_ACTOR);
-		const { rpc } = await modernExchange(3, "tools/list", {}, `${MCP_URL}?readonly`);
+		const { rpc } = await modernExchange(3, "tools/list", {}, `${EVERY_TOOL_URL}&readonly`);
 		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
 		expect(names.filter(isCoreTool)).toHaveLength(15);
 		expect(names).not.toContain("request_apply");
@@ -447,7 +469,7 @@ describe("remote route — every listed schema is portable to a strict client (G
 			const { rpc } = await modernExchange(20, "tools/list");
 			return z.object({ tools: z.array(schemasOfTool) }).loose().parse(rpc.result).tools;
 		}
-		const res = await postToRoute({ jsonrpc: "2.0", id: 20, method: "tools/list" }, { "mcp-protocol-version": version });
+		const res = await postToRoute({ jsonrpc: "2.0", id: 20, method: "tools/list" }, { "mcp-protocol-version": version }, EVERY_TOOL_URL);
 		const rpc = rpcResponse.parse(parseSseOrJson(await res.text()));
 		return z.object({ tools: z.array(schemasOfTool) }).loose().parse(rpc.result).tools;
 	}

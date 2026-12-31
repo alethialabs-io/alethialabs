@@ -24,7 +24,7 @@ import {
 	UNREADABLE_TOOL_NAME,
 	unlistedReason,
 } from "@/lib/ai/mcp/call-log";
-import { type AgentScope, listExternalTools, type SurfaceQuery, TOOL_GROUPS } from "@/lib/ai/mcp/surface";
+import { type AgentScope, listExternalTools, selectExternalTools, type SurfaceQuery, TOOL_GROUPS } from "@/lib/ai/mcp/surface";
 import { AGENT_SCOPES } from "@/lib/approvals/types";
 import type { Actor } from "@/lib/authz/types";
 import { log } from "@/lib/observability/log";
@@ -90,6 +90,14 @@ describe("recordUnlistedToolCalls — one row per refused call, by reason", () =
 		const write = aWriteTool();
 		const records = await recordFor([callOf(write.name)], [...AGENT_SCOPES], { ...UNSCOPED, readonly: true });
 		expect(records).toEqual([expect.objectContaining({ tool: write.name, outcome: "refused", errorClass: "read_only_connection" })]);
+	});
+
+	it("records a tool off the default list, called with no ?features=, as feature_not_selected", async () => {
+		const records = await recordFor([callOf("request_project_delete"), callOf("get_sso_policy")], [...AGENT_SCOPES], UNSCOPED);
+		expect(records).toEqual([
+			expect.objectContaining({ tool: "request_project_delete", errorClass: "feature_not_selected" }),
+			expect.objectContaining({ tool: "get_sso_policy", errorClass: "feature_not_selected" }),
+		]);
 	});
 
 	it("records a tool outside the ?features groups as feature_not_selected", async () => {
@@ -177,8 +185,11 @@ describe("the call log's parts", () => {
 	it("agrees with the listing on every declared tool, for every single-scope token", () => {
 		for (const scope of AGENT_SCOPES) {
 			for (const tool of listExternalTools()) {
-				const reason = unlistedReason(tool.name, { query: UNSCOPED, scopes: [scope] });
+				// Every group named, so only the scope decides; the default list is asserted above.
+				const reason = unlistedReason(tool.name, { query: { ...UNSCOPED, features: [...TOOL_GROUPS] }, scopes: [scope] });
 				expect(reason === null, `${tool.name} under ${scope}`).toBe(tool.scope === null || tool.scope === scope);
+				const listed = selectExternalTools({ query: UNSCOPED, scopes: [scope] }).some((t) => t.name === tool.name);
+				expect(unlistedReason(tool.name, { query: UNSCOPED, scopes: [scope] }) === null, `${tool.name} by default under ${scope}`).toBe(listed);
 			}
 		}
 	});

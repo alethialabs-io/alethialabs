@@ -127,6 +127,7 @@ vi.mock("@/app/server/actions/projects", () => ({ planProject: vi.fn(), provisio
 vi.mock("@/app/server/actions/jobs", () => ({ cancelJob: vi.fn() }));
 vi.mock("@/app/server/actions/scanner", () => ({ scanRepo: vi.fn() }));
 vi.mock("@/lib/rpc/procedures/jobs", () => ({ readJobStatus: vi.fn() }));
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 vi.mock("@/lib/ai/mcp/approval-store", () => ({
 	findOwnApproval: vi.fn(),
 	requestOwnApproval: vi.fn(),
@@ -135,7 +136,8 @@ vi.mock("@/lib/ai/mcp/approval-store", () => ({
 }));
 vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 
-import { AGENT_SCOPES, type AgentScope, listExternalTools, type NamedExternalTool, TOOL_GROUPS } from "@/lib/ai/mcp/surface";
+import { unknownArguments } from "@/lib/ai/mcp/portable-schema";
+import { AGENT_SCOPES, type AgentScope, inDefaultList, listExternalTools, type NamedExternalTool, TOOL_GROUPS } from "@/lib/ai/mcp/surface";
 import { MCP_URL, listedTools, outcomeOf, refusalReason, rpc } from "./route-client";
 import { ARGUMENT_SENTINEL, generateValid, isJsonObject, type JsonValue, seededRandom } from "./schema-gen";
 import { REACHED_CODE, reached } from "./stand-ins";
@@ -167,7 +169,10 @@ const SURFACES: readonly Surface[] = [
 /** The listing oracle, from each tool's declared kind, group and scope: null when listed, else why not. */
 function whyUnlisted(tool: NamedExternalTool, scopes: readonly AgentScope[], surface: Surface): string | null {
 	if (surface.readonly && tool.kind === "write") return "read_only_connection";
-	if (surface.features !== null && !surface.features.includes(tool.group)) return "feature_not_selected";
+	// No `?features=`: the default list, which leaves out the on_request tools and, for an organization
+	// with no SSO or SCIM (this one), the access group (A-20).
+	const selected = surface.features === null ? inDefaultList(tool, false) : surface.features.includes(tool.group);
+	if (!selected) return "feature_not_selected";
 	return tool.scope === null || scopes.includes(tool.scope) ? null : "insufficient_scope";
 }
 
@@ -225,14 +230,14 @@ const validArgs = new Map<string, { [key: string]: JsonValue }>();
 
 beforeAll(async () => {
 	const bearer = mint(`openid ${AGENT_SCOPES.join(" ")}`, live(AGENT_SCOPES));
-	const tools = listedTools(await rpc(1, "tools/list", {}, { authorization: `Bearer ${bearer}` }));
+	const tools = listedTools(await rpc(1, "tools/list", {}, { url: `${MCP_URL}?features=all`, authorization: `Bearer ${bearer}` }));
 	if (tools === null) throw new Error("a full-scope token was not answered a tool list");
 	for (const listed of tools) {
 		const tool = DECLARED.find((t) => t.name === listed.name);
 		if (!tool) continue;
 		for (let seed = 1; seed <= 200; seed++) {
 			const args = generateValid(listed.inputSchema, listed.inputSchema, seededRandom(seed));
-			if (isJsonObject(args) && tool.inputSchema.safeParse(args).success) {
+			if (isJsonObject(args) && tool.inputSchema.safeParse(args).success && unknownArguments(tool.inputSchema, args).length === 0) {
 				validArgs.set(tool.name, args);
 				break;
 			}
@@ -396,7 +401,7 @@ describe("refusal matrix — valid tokens: the listing and the call agree", () =
 
 	it("a token pinned to its own granted project is served", async () => {
 		const authorization = `Bearer ${mint(`openid ${AGENT_SCOPES.join(" ")}`, live(AGENT_SCOPES, ["proj-a"]))}`;
-		const list = await rpc(1, "tools/list", {}, { url: `${MCP_URL}?project=proj-a`, authorization });
+		const list = await rpc(1, "tools/list", {}, { url: `${MCP_URL}?project=proj-a&features=all`, authorization });
 		expect(list.status).toBe(200);
 		expect((listedTools(list) ?? []).map((tool) => tool.name)).toEqual(DECLARED.map((tool) => tool.name));
 	});

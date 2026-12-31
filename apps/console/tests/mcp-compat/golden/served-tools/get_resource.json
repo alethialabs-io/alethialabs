@@ -32,7 +32,8 @@
     "required": [
       "kind",
       "id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Read a resource",

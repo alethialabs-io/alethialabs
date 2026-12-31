@@ -165,6 +165,8 @@ export const PROPOSAL_TOOLS = {
 		kind: "write",
 		scope: "design",
 		group: "design",
+		// Off the default MCP list: pricing on another account is rarely the next step (core/tools.ts).
+		listing: "on_request",
 		annotations: PROPOSAL_WRITE,
 		inputSchema: z.object({
 			proposal_id: z.uuid(),

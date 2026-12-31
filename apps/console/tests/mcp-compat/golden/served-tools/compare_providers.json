@@ -13,7 +13,8 @@
     },
     "required": [
       "scan_job_id"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Compare cloud costs",

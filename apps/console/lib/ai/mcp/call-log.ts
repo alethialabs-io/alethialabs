@@ -28,7 +28,7 @@ import { withActorScope } from "@/lib/db";
 import { agentToolCalls } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { listExternalTools, selectExternalTools, type SurfaceQuery } from "./surface";
+import { inDefaultList, listExternalTools, selectExternalTools, type SurfaceQuery } from "./surface";
 
 /** One finished or refused tool call, as `agent_tool_calls` records it: never its arguments or its message. */
 export interface ToolCallRecord {
@@ -180,7 +180,9 @@ export function unlistedReason(
 	if (tool === undefined) return "unknown_tool";
 	const { query, scopes } = selection;
 	if (query.readonly && tool.kind === "write") return "read_only_connection";
-	if (query.features !== null && !query.features.includes(tool.group)) return "feature_not_selected";
+	// With no `?features=`, a tool off the default list (surface.ts `inDefaultList`) was not selected either.
+	const selected = query.features === null ? inDefaultList(tool, query.identityGovernance === true) : query.features.includes(tool.group);
+	if (!selected) return "feature_not_selected";
 	if (tool.scope !== null && !scopes.includes(tool.scope)) return "insufficient_scope";
 	return null;
 }

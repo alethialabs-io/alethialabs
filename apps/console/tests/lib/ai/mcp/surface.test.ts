@@ -31,6 +31,7 @@ vi.mock("@/app/server/actions/clusters");
 vi.mock("@/app/server/actions/connectors");
 vi.mock("@/app/server/actions/jobs");
 vi.mock("@/lib/rpc/procedures/jobs");
+vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 vi.mock("@/lib/pricing/region-prices");
 vi.mock("@/app/server/actions/projects");
 vi.mock("@/app/server/actions/runners");
@@ -63,7 +64,9 @@ import { McpToolRefusal } from "@/lib/ai/mcp/served";
 import { provisionJobStatus } from "@/lib/db/schema/enums";
 import {
 	AGENT_SCOPES,
+	DEFAULT_LIST_LIMIT,
 	EXTERNAL_TOOLS,
+	inDefaultList,
 	LIST_ITEM_SCHEMAS,
 	RESOURCE_SCHEMAS,
 	TOOL_GROUPS,
@@ -105,6 +108,8 @@ const WRITE_TOOLS: ExternalToolName[] = [
 
 /** The query a URL with no scoping parameters parses to. */
 const UNSCOPED: SurfaceQuery = { readonly: false, projectId: null, features: null };
+/** `?features=all`: every group, the tools left off the default list included. */
+const ALL: SurfaceQuery = { ...UNSCOPED, features: [...TOOL_GROUPS] };
 
 /** Parses a query string and returns the query, failing the test if it was refused. */
 function parsed(search: string): SurfaceQuery {
@@ -444,13 +449,13 @@ describe("external tool contract — schemas", () => {
 		expect(badArguments).toEqual([]);
 	});
 
-	it("wait_for_job takes exactly one of job_id and approval_id, and at most 50 seconds", () => {
+	it("wait_for_job takes exactly one of job_id and approval_id, and at most 110 seconds (A-22)", () => {
 		const input = EXTERNAL_TOOLS.wait_for_job.inputSchema;
 		expect(input.safeParse({ job_id: "j1" }).success).toBe(true);
-		expect(input.safeParse({ approval_id: "a1", timeout_s: 50 }).success).toBe(true);
+		expect(input.safeParse({ approval_id: "a1", timeout_s: 110 }).success).toBe(true);
 		expect(input.safeParse({}).success).toBe(false);
 		expect(input.safeParse({ job_id: "j1", approval_id: "a1" }).success).toBe(false);
-		expect(input.safeParse({ job_id: "j1", timeout_s: 51 }).success).toBe(false);
+		expect(input.safeParse({ job_id: "j1", timeout_s: 111 }).success).toBe(false);
 	});
 
 	it("an approval request returns its status, an 8-character digest prefix, and a job only once consumed", () => {
@@ -756,6 +761,15 @@ describe("external tool contract — URL scoping", () => {
 		});
 	});
 
+	it("reads ?features=all as every group", () => {
+		expect(parsed("features=all").features).toEqual([...TOOL_GROUPS]);
+		expect(parsed("features=jobs,all").features).toEqual([...TOOL_GROUPS]);
+	});
+
+	it("leaves identity governance to the route: the URL cannot ask for the access tools by default", () => {
+		expect(parsed("identityGovernance=true").identityGovernance).toBeUndefined();
+	});
+
 	it("refuses an unknown or empty feature list and an empty project", () => {
 		expect(refusal("features=design,nope")).toContain("features must be");
 		expect(refusal("features=")).toContain("features must be");
@@ -763,13 +777,31 @@ describe("external tool contract — URL scoping", () => {
 		expect(refusal("project=%20")).toBe("project must name a project id.");
 	});
 
-	it("lists all 28 core tools to a token with every scope", () => {
-		expect(selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(28);
+	it("lists all 28 core tools to a token with every scope under ?features=all", () => {
+		expect(selectExternalTools({ query: ALL, scopes: AGENT_SCOPES }).filter(isCore)).toHaveLength(28);
 	});
 
-	it("lists 15 core tools under readonly, none of them a write", () => {
+	it("lists 22 core tools by default, and no more than 30 in all to an organization with no SSO or SCIM (A-20)", () => {
+		const listed = selectExternalTools({ query: UNSCOPED, scopes: AGENT_SCOPES });
+		expect(listed.filter(isCore)).toHaveLength(22);
+		expect(listed.length).toBeLessThanOrEqual(DEFAULT_LIST_LIMIT);
+		expect(listed.filter((tool) => !isCore(tool))).toEqual([]);
+	});
+
+	it("keeps the default list at 30 or fewer whatever the other domains declare", () => {
+		// Every tool any domain adds is counted here: a new default tool past the limit fails this.
+		const defaults = listExternalTools().filter((tool) => inDefaultList(tool, false));
+		expect(defaults.length).toBeLessThanOrEqual(DEFAULT_LIST_LIMIT);
+	});
+
+	it("adds the access group to the default list only for an organization that uses SSO or SCIM", () => {
+		const governed = selectExternalTools({ query: { ...UNSCOPED, identityGovernance: true }, scopes: AGENT_SCOPES });
+		expect(governed.filter((tool) => !isCore(tool)).length).toBeGreaterThan(0);
+	});
+
+	it("lists 15 core tools under readonly with ?features=all, none of them a write", () => {
 		const listed = selectExternalTools({
-			query: { ...UNSCOPED, readonly: true },
+			query: { ...ALL, readonly: true },
 			scopes: AGENT_SCOPES,
 		});
 		expect(listed.filter(isCore)).toHaveLength(15);
@@ -778,10 +810,13 @@ describe("external tool contract — URL scoping", () => {
 		expect(names(listed)).toContain("send_feedback");
 	});
 
-	it("lists a read-scoped token the same 15 tools without readonly", () => {
+	it("lists a read-scoped token the same tools without readonly as readonly lists", () => {
 		const readScope: AgentScope[] = ["read"];
 		expect(names(selectExternalTools({ query: UNSCOPED, scopes: readScope }))).toEqual(
 			names(selectExternalTools({ query: { ...UNSCOPED, readonly: true }, scopes: AGENT_SCOPES })),
+		);
+		expect(names(selectExternalTools({ query: ALL, scopes: readScope }))).toEqual(
+			names(selectExternalTools({ query: { ...ALL, readonly: true }, scopes: AGENT_SCOPES })),
 		);
 	});
 
@@ -1029,8 +1064,11 @@ describe("the descriptions a model decides from", () => {
 		}
 	});
 
-	it("does not promise a stage wait_for_job never reports", () => {
-		expect(EXTERNAL_TOOLS.wait_for_job.outputSchema.shape.stage.description).toContain("always null");
+	it("reports a stage that is never empty (A-22)", () => {
+		const stage = EXTERNAL_TOOLS.wait_for_job.outputSchema.shape.stage;
+		expect(stage.safeParse(null).success).toBe(false);
+		expect(stage.safeParse("").success).toBe(false);
+		expect(stage.description).toContain("never empty");
 	});
 
 	it("tells a model how to reach items past a truncated list: the next page's cursor", () => {

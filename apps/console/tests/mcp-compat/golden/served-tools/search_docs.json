@@ -20,7 +20,8 @@
     },
     "required": [
       "query"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Search the documentation",

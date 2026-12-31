@@ -48,7 +48,8 @@
             ]
           }
         },
-        "description": "The settings to change. Only the settings named change; name at least one."
+        "description": "The settings to change. Only the settings named change; name at least one.",
+        "additionalProperties": false
       },
       "reason": {
         "description": "A short note for the approver. It is shown to them as untrusted text.",
@@ -65,7 +66,8 @@
     "required": [
       "change",
       "idempotency_key"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Request a sign-in policy change",

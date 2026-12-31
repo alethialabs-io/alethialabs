@@ -9,6 +9,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, DEFAULT_MAX_REQUEST_BODY_SIZE, readRequestBody } from "@modelcontextprotocol/server";
 import { type McpActorRefusal, resolveMcpActor } from "@/lib/ai/mcp/actor";
 import { recordUnlistedToolCalls } from "@/lib/ai/mcp/call-log";
+import { governsIdentity } from "@/lib/ai/mcp/domains/core/identity-governance";
 import { buildMcpServer } from "@/lib/ai/mcp/server";
 import { parseSurfaceQuery } from "@/lib/ai/mcp/surface";
 import { AGENT_SCOPES } from "@/lib/approvals/types";
@@ -32,11 +33,14 @@ export const runtime = "nodejs";
  * person's grants under that ceiling with no new authority. The grant is read on every request, so
  * disconnecting it answers the next request 401 although the JWT itself would still verify.
  *
- * The server (lib/ai/mcp/server.ts) lists the 23 declared external tools, including the writes:
- * `apply_design_patch`, `create_project`, `open_change_pull_request`, `decide_proposal_change`,
- * `place_proposal`, `scan_repo`, `plan`,
- * `request_apply`, `request_destroy` and `cancel_job`. An apply or a destroy is queued only after a person approved it in the console, and
- * only for the plan that was approved (lib/ai/mcp/handlers.ts).
+ * The server (lib/ai/mcp/server.ts) declares 48 external tools: 28 core and 20 access
+ * (lib/ai/mcp/surface.ts). A connection is listed the ones its scopes, `?readonly` and `?features=`
+ * allow; with no `?features=`, the default list leaves out six rarely needed core tools and, for an
+ * organization with no SSO and no SCIM, the access tools, so it stays at 30 or fewer (A-20). The writes
+ * include `apply_design_patch`, `create_project`, `open_change_pull_request`, `decide_proposal_change`,
+ * `scan_repo`, `plan`, `request_apply`, `request_destroy` and `cancel_job`. An apply or a destroy is
+ * queued only after a person approved it in the console, and only for the plan that was approved
+ * (lib/ai/mcp/handlers.ts).
  *
  * BOTH PROTOCOL GENERATIONS ARE SERVED (#7982). 2026-07-28 (the per-request `_meta` envelope) is
  * served by the SDK's modern path. The 2025-era revisions 2025-11-25, 2025-06-18 and 2025-03-26 are
@@ -237,18 +241,20 @@ const withActorFromToken: Parameters<typeof requireMcpAuth>[1] = async (req, acc
 	}
 
 	const appOrigin = appOriginOf(resource);
+	// The access tools are in the default list only where there is identity governance to read.
+	const query = { ...surface.query, identityGovernance: await governsIdentity(actor.orgId) };
 	const messages = await jsonRpcMessagesOf(req);
 	// A call to a tool this connection is not listed is answered "not found" by the SDK before the
 	// server's code runs, so the activity log records it here (lib/ai/mcp/call-log.ts).
 	await recordUnlistedToolCalls({
 		actor,
-		query: surface.query,
+		query,
 		messages,
 	});
 	// One server per request: what it lists depends on this request's token and URL.
 	// The 2025 revisions are served stateless; a 2024 revision gets the modern-only refusal.
 	const legacy = refusesLegacyRevision(req, messages) ? "reject" : "stateless";
-	const handler = createMcpHandler(() => buildMcpServer({ actor, query: surface.query, appOrigin }), { legacy });
+	const handler = createMcpHandler(() => buildMcpServer({ actor, query, appOrigin }), { legacy });
 	// Bind the token-derived actor for the whole request so currentActor()/
 	// requireOwner() inside the tools resolve to it instead of a (absent) session.
 	return runWithActor(actor, () => handler.fetch(req));

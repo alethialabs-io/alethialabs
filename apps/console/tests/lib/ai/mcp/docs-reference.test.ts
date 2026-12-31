@@ -25,7 +25,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ACCESS_GROUP } from "@/lib/ai/mcp/identity/contract";
-import { AGENT_SCOPES, listExternalTools, selectExternalTools } from "@/lib/ai/mcp/surface";
+import { AGENT_SCOPES, listExternalTools, selectExternalTools, TOOL_GROUPS } from "@/lib/ai/mcp/surface";
 
 const DOCS_ROOT = join(__dirname, "../../../../../docs/content/docs");
 const REFERENCE = join(DOCS_ROOT, "agents/tools.mdx");
@@ -90,7 +90,8 @@ describe("the MCP tool reference (agents/tools.mdx and its tool pages) — #9419
 	it("states the counts the contract gives", () => {
 		const access = declared.filter((tool) => tool.group === ACCESS_GROUP);
 		const readonly = selectExternalTools({
-			query: { readonly: true, projectId: null, features: null },
+			// Every group, so the count is of every declared tool, as the page states it.
+			query: { readonly: true, projectId: null, features: [...TOOL_GROUPS] },
 			scopes: AGENT_SCOPES,
 		});
 		const reads = declared.filter((tool) => tool.kind === "read");

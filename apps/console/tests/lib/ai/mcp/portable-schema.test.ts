@@ -8,6 +8,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
+	advertisedInputSchema,
+	closeObjects,
+	unknownArguments,
+	unknownKeyMessage,
 	advertisedResultSchema,
 	advertisedSchema,
 	openObjects,
@@ -411,6 +415,54 @@ describe("advertisedResultSchema", () => {
 		expect(openObjects(schema)).toEqual({
 			type: "object",
 			properties: { a: { type: "object" }, b: { type: "object", additionalProperties: { type: "string" } } },
+		});
+	});
+});
+
+describe("an argument schema refuses an unknown key (SL-D16)", () => {
+	const schema = z.object({ job_id: z.string(), filter: z.object({ kind: z.string() }).optional() });
+
+	it("names each unknown key, where it stands and the keys allowed there", () => {
+		const found = unknownArguments(schema, { job_id: "j", jobid: "j", filter: { kind: "x", knd: "y" } });
+		expect(found.map(unknownKeyMessage)).toEqual([
+			'Unknown key "jobid". Allowed keys: job_id, filter.',
+			'Unknown key "knd" in filter. Allowed keys: kind.',
+		]);
+	});
+
+	it("finds nothing in arguments that name only declared keys", () => {
+		expect(unknownArguments(schema, { job_id: "j", filter: { kind: "x" } })).toEqual([]);
+	});
+
+	it("repeats a caller's key back at a bounded length", () => {
+		const [found] = unknownArguments(schema, { job_id: "j", ["k".repeat(500)]: 1 });
+		if (!found) throw new Error("the long key must be found");
+		expect(unknownKeyMessage(found).length).toBeLessThan(200);
+	});
+
+	it("leaves an open object open: a record's keys are its own", () => {
+		const record = z.object({ labels: z.record(z.string(), z.string()) });
+		expect(unknownArguments(record, { labels: { anything: "goes" } })).toEqual([]);
+	});
+
+	it("advertises the input closed and refuses an unknown key when validated", async () => {
+		const advertised = advertisedInputSchema(schema);
+		const document = advertised["~standard"].jsonSchema.input({ target: "draft-2020-12" });
+		expect(document).toMatchObject({ additionalProperties: false });
+		const verdict = await advertised["~standard"].validate({ job_id: "j", extra: 1 });
+		expect(verdict).toMatchObject({ issues: [expect.objectContaining({ message: expect.stringContaining("Allowed keys: job_id, filter") })] });
+		expect(await advertised["~standard"].validate({ job_id: "j" })).toMatchObject({ value: { job_id: "j" } });
+	});
+
+	it("closes only object schemas that name their properties and say nothing else", () => {
+		expect(closeObjects({ type: "object", properties: { a: { type: "object", properties: { b: {} } } } })).toEqual({
+			type: "object",
+			properties: { a: { type: "object", properties: { b: {} }, additionalProperties: false } },
+			additionalProperties: false,
+		});
+		expect(closeObjects({ type: "object", additionalProperties: { type: "string" } })).toEqual({
+			type: "object",
+			additionalProperties: { type: "string" },
 		});
 	});
 });

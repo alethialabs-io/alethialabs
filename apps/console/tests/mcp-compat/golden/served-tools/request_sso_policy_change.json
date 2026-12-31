@@ -17,7 +17,8 @@
         "required": [
           "enforced"
         ],
-        "description": "The enforced single sign-on switch. Owners always keep their email-code entry; that cannot be changed."
+        "description": "The enforced single sign-on switch. Owners always keep their email-code entry; that cannot be changed.",
+        "additionalProperties": false
       },
       "reason": {
         "description": "A short note for the approver. It is shown to them as untrusted text.",
@@ -34,7 +35,8 @@
     "required": [
       "change",
       "idempotency_key"
-    ]
+    ],
+    "additionalProperties": false
   },
   "annotations": {
     "title": "Request an SSO policy change",
