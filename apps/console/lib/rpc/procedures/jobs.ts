@@ -25,6 +25,7 @@ import {
 	LOG_WINDOW_MAX_LINES,
 	readJobLogWindow,
 } from "@/lib/jobs/log-reads";
+import { staffSwitchedOff } from "@/lib/entitlements/ledger";
 import { jobVisibleTo } from "@/lib/jobs/visibility";
 import { mayReadScanJob } from "@/lib/proposals/scan-access";
 import { type JobsFilterQuery, queryJobsAttention, queryJobsPage } from "@/lib/queries/jobs";
@@ -305,6 +306,7 @@ export async function readJobDetail(jobId: string) {
 	// Asked of the row as stored: the target a permission names can sit in the snapshot.
 	const can = await readJobControls(actor, found.row.job);
 	const runner = await readJobRunner(found.row.job.runner_id ?? null, found.row.runner_name ?? null);
+	const heldByIncident = await readHeldByIncident(found.row.job);
 	return {
 		...redactJobRow(found.row.job),
 		project_name: found.row.project_name ?? null,
@@ -315,7 +317,34 @@ export async function readJobDetail(jobId: string) {
 		runner,
 		approval: found.approval,
 		can,
+		held_by_incident: heldByIncident,
 	};
+}
+
+/**
+ * Whether a QUEUED job waits because staff paused the organization's own runners during an incident
+ * (a live staff switch-off of `byoRunners`): a job only those runners can run (it requires one, or it
+ * is assigned to one). The claim holds exactly these (programmables.sql, lapsed_claim_verdict), so the
+ * page can say why instead of showing a silent queue. A job the managed pool can run is not held.
+ */
+async function readHeldByIncident(job: {
+	status: string;
+	org_id: string | null;
+	requires_self_runner: boolean;
+	assigned_runner_id: string | null;
+}): Promise<boolean> {
+	if (job.status !== "QUEUED" || !job.org_id) return false;
+	let onlyOwnRunners = job.requires_self_runner;
+	if (!onlyOwnRunners && job.assigned_runner_id) {
+		const [assigned] = await getServiceDb()
+			.select({ operator: runners.operator })
+			.from(runners)
+			.where(eq(runners.id, job.assigned_runner_id))
+			.limit(1);
+		onlyOwnRunners = assigned?.operator === "self";
+	}
+	if (!onlyOwnRunners) return false;
+	return staffSwitchedOff(job.org_id, "byoRunners");
 }
 
 /**

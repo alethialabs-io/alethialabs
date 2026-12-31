@@ -39,12 +39,13 @@ import type { EntitlementSwitches } from "./versions";
  * `resolveEntitlements` through the enterprise seam):
  *   - teams     `canOrgCreateTeams` and the teams pages;
  *   - alerting  the alert actions, the CLI alert and channel routes, the alerts page, the overview,
- *               and the delivery gate (lib/alerts/plan-gate.ts).
+ *               and the delivery gate (lib/alerts/plan-gate.ts);
+ *   - byoRunners the runners page, and the job claim, which reads the same grants in SQL
+ *               (programmables.sql, org_byo_switched_off / org_byo_granted in lapsed_claim_verdict):
+ *               a staff switch-off stops the org's own runners claiming new jobs, and an enable keeps
+ *               a lapsed org's own runners past the wind-down.
  *
  * NOT routed, with the reason (a switch that does not switch is worse than none):
- *   - `byoRunners`: the job claim admits a bring-your-own runner in SQL from the plan and its lapse
- *     (programmables.sql, the claim and `lapse_wind_down`), so a switch-off would hide the runners
- *     page while the organization's runners kept taking jobs;
  *   - `managedPools`: nothing reads it at all (the warm pools are operator infrastructure), so a
  *     grant on it would claim to change something it cannot;
  *   - `organizations`: inviting a member is decided from the billing row (`canOrgInvite`) and the
@@ -52,7 +53,7 @@ import type { EntitlementSwitches } from "./versions";
  *     the screens and not the invitation, and a switch-off would hide the screens and still admit one;
  *   - the protected switches (`PROTECTED_FEATURE_KEYS`): never, by rule.
  */
-export const LEDGER_SWITCH_KEYS = ["teams", "alerting"] as const satisfies readonly Exclude<
+export const LEDGER_SWITCH_KEYS = ["teams", "alerting", "byoRunners"] as const satisfies readonly Exclude<
   keyof EntitlementSwitches,
   ProtectedFeatureKey
 >[];
@@ -151,6 +152,7 @@ export function composeEntitlements(
   }
 
   const teams = composeSwitch(baseline.teams, byKey.get("teams") ?? [], ignore);
+  const byoRunners = composeSwitch(baseline.byoRunners, byKey.get("byoRunners") ?? [], ignore);
   const alerting = composeSwitch(baseline.alerting, byKey.get("alerting") ?? [], ignore);
 
   return {
@@ -158,10 +160,12 @@ export function composeEntitlements(
       ...baseline,
       teams: teams.value,
       alerting: alerting.value,
+      byoRunners: byoRunners.value,
     },
     sources: {
       teams: teams.source,
       alerting: alerting.source,
+      byoRunners: byoRunners.source,
     },
     ignored,
   };

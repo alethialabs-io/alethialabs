@@ -375,5 +375,10 @@
 			"slotsOne": "Each runner takes <strong>{slots}</strong> job at once.",
 			"slotsMany": "Each runner takes <strong>{slots}</strong> jobs at once (up to {concurrent} concurrent jobs)."
 		}
+	},
+	"incident": {
+		"title": "Paused by Alethia during a security incident",
+		"description": "Your organization's own runners are paused while Alethia handles a security or abuse incident. Deploys and teardowns on them wait until the pause is lifted; anything already deployed keeps running in your cloud account. Contact support with questions.",
+		"contactSupport": "Contact support"
 	}
 }

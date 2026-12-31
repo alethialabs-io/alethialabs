@@ -338,7 +338,10 @@
 		},
 		"findTotal": "{total, plural, one {# съвпадение} other {# съвпадения}}",
 		"typicalOf": "{elapsed} от около {typical}",
-		"typicalOver": "{elapsed} · по-дълго от обичайните {typical}"
+		"typicalOver": "{elapsed} · по-дълго от обичайните {typical}",
+		"heldByIncidentTitle": "Спряно от Alethia по време на инцидент",
+		"heldByIncidentDescription": "Alethia спря собствените runners на организацията Ви по време на инцидент със сигурността или злоупотреба. Този job може да се изпълни само от тях, затова остава в опашката и започва, когато спирането бъде отменено. Всичко вече разгърнато продължава да работи във Вашия облачен акаунт.",
+		"contactSupport": "Свържете се с поддръжката"
 	},
 	"failureSummary": {
 		"tryRegions": "Региони, които този акаунт може да използва вместо това: {regions}.",
