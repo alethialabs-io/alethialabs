@@ -52,7 +52,7 @@ describe("markSeenInputSchema", () => {
 
 describe("markSeen", () => {
 	it("writes the person's own row and keeps the greater id on conflict", async () => {
-		await expect(markSeen("org-1", "user-1", { surface: "activity", lastSeenActivityId: 42 })).resolves.toEqual({
+		await expect(markSeen({ orgId: "org-1", userId: "user-1" }, { surface: "activity", lastSeenActivityId: 42 })).resolves.toEqual({
 			lastSeenActivityId: 42,
 			seenAt: new Date(0),
 		});
@@ -64,7 +64,7 @@ describe("markSeen", () => {
 	});
 
 	it("writes nothing for an input it refuses", async () => {
-		await expect(markSeen("org-1", "user-1", { surface: "activity", lastSeenActivityId: "42; drop" })).rejects.toThrow();
+		await expect(markSeen({ orgId: "org-1", userId: "user-1" }, { surface: "activity", lastSeenActivityId: "42; drop" })).rejects.toThrow();
 		expect(h.values).not.toHaveBeenCalled();
 	});
 });

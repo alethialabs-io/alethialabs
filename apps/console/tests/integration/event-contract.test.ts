@@ -133,18 +133,18 @@ describeIfDb("the event contract: actor columns, closed sets, WORM, last-seen", 
 	});
 
 	it("the last-seen mark only moves forward", async () => {
-		expect(await readLastSeen(ANA, ANA, "activity")).toBeNull();
-		expect((await markSeen(ANA, ANA, { surface: "activity", lastSeenActivityId: 50 })).lastSeenActivityId).toBe(50);
-		expect((await markSeen(ANA, ANA, { surface: "activity", lastSeenActivityId: 20 })).lastSeenActivityId).toBe(50);
-		expect((await markSeen(ANA, ANA, { surface: "activity", lastSeenActivityId: null })).lastSeenActivityId).toBe(50);
-		expect((await markSeen(ANA, ANA, { surface: "activity", lastSeenActivityId: 70 })).lastSeenActivityId).toBe(70);
+		expect(await readLastSeen({ orgId: ANA, userId: ANA }, "activity")).toBeNull();
+		expect((await markSeen({ orgId: ANA, userId: ANA }, { surface: "activity", lastSeenActivityId: 50 })).lastSeenActivityId).toBe(50);
+		expect((await markSeen({ orgId: ANA, userId: ANA }, { surface: "activity", lastSeenActivityId: 20 })).lastSeenActivityId).toBe(50);
+		expect((await markSeen({ orgId: ANA, userId: ANA }, { surface: "activity", lastSeenActivityId: null })).lastSeenActivityId).toBe(50);
+		expect((await markSeen({ orgId: ANA, userId: ANA }, { surface: "activity", lastSeenActivityId: 70 })).lastSeenActivityId).toBe(70);
 		// Another surface is another mark.
-		expect(await readLastSeen(ANA, ANA, "notifications")).toBeNull();
+		expect(await readLastSeen({ orgId: ANA, userId: ANA }, "notifications")).toBeNull();
 	});
 
 	it.skipIf(!APP_ROLE_DISTINCT)("under the app role a person sees and writes only their own mark", async () => {
-		await markSeen(BEN, BEN, { surface: "activity", lastSeenActivityId: 9 });
-		await markSeen(ANA, ANA, { surface: "activity", lastSeenActivityId: 80 });
+		await markSeen({ orgId: BEN, userId: BEN }, { surface: "activity", lastSeenActivityId: 9 });
+		await markSeen({ orgId: ANA, userId: ANA }, { surface: "activity", lastSeenActivityId: 80 });
 		// Ana's scope reads her row and not Ben's.
 		const seen = await withOwnerScope(ANA, (tx) =>
 			tx.select({ user: activityLastSeen.user_id }).from(activityLastSeen).where(inArray(activityLastSeen.user_id, [ANA, BEN])),

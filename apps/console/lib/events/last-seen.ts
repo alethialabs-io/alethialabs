@@ -10,14 +10,16 @@
 // line back above rows the person has since seen in another tab, so the write keeps the greater id.
 //
 // Runs on the service role and names both the person and the org in every statement; the table's own
-// RLS (programmables.sql, user AND org) is the second wall. A caller passes the actor's own ids, never
-// ids taken from a request.
+// RLS (programmables.sql, user AND org) is the second wall. Both functions take the caller's resolved
+// SCOPE, not two ids, so the person and org a mark belongs to always come from the session and never
+// from a request body.
 
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getServiceDb } from "@/lib/db";
 import { activityLastSeen } from "@/lib/db/schema";
 import { LAST_SEEN_SURFACES, type LastSeenSurface } from "@/lib/events/kinds";
+import type { ResolvedScope } from "@/lib/authz/types";
 
 /** A person's mark on one surface. */
 export interface LastSeenMark {
@@ -34,8 +36,9 @@ export const markSeenInputSchema = z.object({
 /** The input {@link markSeen} takes from a client. */
 export type MarkSeenInput = z.infer<typeof markSeenInputSchema>;
 
-/** The person's mark on `surface` in `orgId`, or null when they have never left that page. */
-export async function readLastSeen(orgId: string, userId: string, surface: LastSeenSurface): Promise<LastSeenMark | null> {
+/** The person's mark on `surface` in their scope's org, or null when they have never left that page. */
+export async function readLastSeen(scope: ResolvedScope, surface: LastSeenSurface): Promise<LastSeenMark | null> {
+	const { orgId, userId } = scope;
 	const [row] = await getServiceDb()
 		.select({ lastSeenActivityId: activityLastSeen.last_seen_activity_id, seenAt: activityLastSeen.seen_at })
 		.from(activityLastSeen)
@@ -49,7 +52,8 @@ export async function readLastSeen(orgId: string, userId: string, surface: LastS
  * than the stored one keeps the stored id (and still records the visit time). `input` is parsed here, so
  * a caller may pass a client's body as it came.
  */
-export async function markSeen(orgId: string, userId: string, input: unknown): Promise<LastSeenMark> {
+export async function markSeen(scope: ResolvedScope, input: unknown): Promise<LastSeenMark> {
+	const { orgId, userId } = scope;
 	const { surface, lastSeenActivityId } = markSeenInputSchema.parse(input);
 	const [row] = await getServiceDb()
 		.insert(activityLastSeen)
