@@ -62,7 +62,9 @@ default for it.
   replacement, first takes a final snapshot named `<cluster identifier>-final-<suffix>`. The suffix
   is a `random_id` drawn once per cluster (it is in state and shown in the plan), so a cluster
   re-created under the same identifier gets a new name and its teardown is not refused over the
-  first one's snapshot. The snapshot is kept, and billed for storage, until someone deletes it.
+  first one's snapshot. The snapshot is kept, and billed for storage, until someone deletes it. The
+  cluster's tags, the provider's default tags included, are copied onto every snapshot of it, the
+  final one too, so a kept snapshot can be attributed and found by its project and environment.
 - `rds_deletion_protection` (default null: on when `environment` is `production`, off otherwise).
   Both are in-place changes on an existing cluster. A protected cluster blocks an environment
   teardown: turn protection off with a reviewed apply (`rds_deletion_protection = false`) first. The
@@ -73,7 +75,7 @@ default for it.
   length, so the length must be known when the plan is made. An entry may be null; that plans only
   in a refresh-only plan, which is the one case where the root passes it.
 - Upstream defaults kept: egress open to all IPv4 and IPv6, backups `07:00-09:00` UTC, maintenance
-  Wednesday `03:00-04:00` UTC, changes applied immediately, tags not copied to snapshots, not
+  Wednesday `03:00-04:00` UTC, changes applied immediately, not
   publicly accessible, no rule for traffic inside the security group.
 
 Tags: `rds_tags` on the cluster and everything the upstream module creates (it adds `Name`), and
