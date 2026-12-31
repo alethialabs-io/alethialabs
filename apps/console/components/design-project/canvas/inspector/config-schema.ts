@@ -230,6 +230,24 @@ export interface OptionAdvisory {
 	note: string;
 }
 
+/**
+ * Why a database's serverless capacity range cannot be set on `provider`, or null where a template
+ * reads it. The range is Aurora Serverless v2's (AWS, `rds_scaling_config`) and Alibaba's serverless
+ * RDS; Azure Flexible Server and Cloud SQL run on a compute size the instance class picks, so no
+ * template there reads a minimum or a maximum. The sentences are the recorded ceilings in
+ * infra/config-carriage-exclusions.yaml.
+ */
+export function dbCapacityUnavailableReason(
+	provider: CloudProviderSlug | null,
+	bound: "minimum" | "maximum",
+): string | null {
+	if (provider === "azure")
+		return `Azure Database for PostgreSQL and MySQL Flexible Server run on a compute size you choose, not on a capacity range that scales itself — there is no ${bound} to set. Pick a larger instance class instead.`;
+	if (provider === "gcp")
+		return `Cloud SQL runs on a machine type you choose, not on a capacity range that scales itself — there is no ${bound} to set. Pick a larger instance class instead.`;
+	return null;
+}
+
 export interface FieldOption {
 	value: string;
 	label: string;
@@ -1193,6 +1211,11 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						// Serverless capacity units (ACU/vCPU) are meaningless for the in-cluster
 						// CloudNativePG path — Hetzner sizes via the In-cluster sizing section.
 						visibleWhen: (_c, { provider }) => provider !== "hetzner",
+						// Withdrawn (not hidden) on Azure and GCP: no template reads it there. The range is
+						// Aurora Serverless v2's (AWS); Flexible Server and Cloud SQL run on a fixed compute
+						// size. `unavailableWhen`, never `visibleWhen`, for the reason
+						// infra/config-carriage-exclusions.yaml records beside these two cells.
+						unavailableWhen: (_c, { provider }) => dbCapacityUnavailableReason(provider, "minimum"),
 						unit: ({ provider }) => (provider ? DB_CAPACITY[provider].unit : ""),
 						min: ({ provider }) => (provider ? DB_CAPACITY[provider].min : 0),
 						max: ({ provider }) => (provider ? DB_CAPACITY[provider].max : 0),
@@ -1205,6 +1228,7 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						float: true,
 						requiresProvider: true,
 						visibleWhen: (_c, { provider }) => provider !== "hetzner",
+						unavailableWhen: (_c, { provider }) => dbCapacityUnavailableReason(provider, "maximum"),
 						unit: ({ provider }) => (provider ? DB_CAPACITY[provider].unit : ""),
 						min: ({ provider }) => (provider ? DB_CAPACITY[provider].min : 0),
 						max: ({ provider }) => (provider ? DB_CAPACITY[provider].max : 0),

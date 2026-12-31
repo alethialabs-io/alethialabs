@@ -224,9 +224,9 @@ exclusions:
   # Alibaba is deliberately NOT here: `alicloud_db_instance` does expose a serverless configuration,
   # so that cell is debt rather than a ceiling.
   #
-  # ⚠️ These four also say the canvas shows an inert control on two clouds. The matching product fix
-  # is to withdraw the offer with `unavailableWhen` — never `visibleWhen`, which would drop the cloud
-  # from `offeredOn` and leave the exclusion matching nothing.
+  # The canvas withdraws both fields on these two clouds with `unavailableWhen` and these reasons
+  # (`dbCapacityUnavailableReason`, config-schema.ts) — never `visibleWhen`, which would drop the
+  # cloud from `offeredOn` and leave the exclusion matching nothing.
   - field: databases.min_capacity
     cloud: azure
     reason: Azure Database for PostgreSQL and MySQL Flexible Server run on a compute size you choose, not on a capacity range that scales itself — there is no minimum to set. Pick a larger instance class instead.
