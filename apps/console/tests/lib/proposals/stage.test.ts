@@ -47,6 +47,11 @@ vi.mock("@/lib/proposals/repository", async () => {
 });
 // The board's own cloud-account check, with its real refusal: it is called as the board calls it,
 // and refuses an account the decider may not use (its database reads are its own tests' business).
+// The data-service limit reads cloud identities; its own tests cover it (data-service-limits-store.test.ts).
+vi.mock("@/lib/cloud-providers/data-service-limits-store", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/cloud-providers/data-service-limits-store")>()),
+	assertDataServiceLimits: async () => undefined,
+}));
 vi.mock("@/lib/cloud-providers/design-identities", async (actual) => {
 	const real = await actual<typeof import("@/lib/cloud-providers/design-identities")>();
 	return {

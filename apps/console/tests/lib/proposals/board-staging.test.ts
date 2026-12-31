@@ -64,6 +64,11 @@ vi.mock("@/app/server/actions/projects", () => ({
 	updateProjectDesign: async () => undefined,
 }));
 vi.mock("@/lib/cloud-providers/credential-knob-store", () => ({ assertDesignStoresNoNewCredentials: async () => undefined }));
+// The data-service limit reads cloud identities; its own tests cover it (data-service-limits-store.test.ts).
+vi.mock("@/lib/cloud-providers/data-service-limits-store", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/cloud-providers/data-service-limits-store")>()),
+	assertDataServiceLimits: async () => undefined,
+}));
 vi.mock("@/lib/cloud-providers/design-identities", () => ({ assertDesignIdentitiesUsable: async () => undefined }));
 vi.mock("@/lib/management-mode/gate", () => ({ guardComponentWrite: async () => undefined }));
 vi.mock("@/lib/scanner/infer", () => ({ inferStack: vi.fn() }));
