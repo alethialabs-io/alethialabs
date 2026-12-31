@@ -50,13 +50,13 @@ func TestGenerateAppManifests_ReadOnlyProviderEmptyRepo(t *testing.T) {
 			name:        "github: the scaffold is pushed as before",
 			provider:    git.ProviderGitHub,
 			wantCommits: 2,
-			wantFiles:   []string{"web.yaml", "api.yaml"},
+			wantFiles:   []string{"alethia/services/web/web.yaml", "alethia/services/api/api.yaml"},
 		},
 		{
 			name:        "no provider named (older console): the scaffold is pushed as before",
 			provider:    "",
 			wantCommits: 2,
-			wantFiles:   []string{"web.yaml", "api.yaml"},
+			wantFiles:   []string{"alethia/services/web/web.yaml", "alethia/services/api/api.yaml"},
 		},
 	}
 

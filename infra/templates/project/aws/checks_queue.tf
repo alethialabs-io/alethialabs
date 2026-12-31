@@ -14,7 +14,7 @@ locals {
     for k, q in var.sqs_queues : k => "${k}_${var.environment}${try(q.fifo_queue, false) ? ".fifo" : ""}"
   }
   sqs_dlq_names = {
-    for k, q in var.sqs_queues : k => "${k}${try(q.fifo_queue, false) ? ".fifo" : ""}"
+    for k, q in var.sqs_queues : k => "${k}_${var.environment}_dlq${try(q.fifo_queue, false) ? ".fifo" : ""}"
     if try(q.dlq_enable, false)
   }
 
@@ -31,7 +31,7 @@ locals {
 check "sqs_queue_names_within_limit" {
   assert {
     condition     = !var.provision_sqs || length(local.sqs_overlong_names) == 0
-    error_message = "SQS caps a queue name at 80 characters including the '.fifo' suffix; over-long: ${join(", ", local.sqs_overlong_names)}. terraform_data.sqs_naming_guard blocks apply."
+    error_message = "SQS caps a queue name at 80 characters including the '.fifo' suffix and a dead-letter queue's '_dlq'; over-long: ${join(", ", local.sqs_overlong_names)}. terraform_data.sqs_naming_guard blocks apply."
   }
 }
 
@@ -43,7 +43,7 @@ resource "terraform_data" "sqs_naming_guard" {
   lifecycle {
     precondition {
       condition     = !var.provision_sqs || length(local.sqs_overlong_names) == 0
-      error_message = "SQS rejects a queue name longer than 80 characters, and the '.fifo' suffix that ordered delivery adds counts toward it. Shorten the queue name or the environment: ${join(", ", local.sqs_overlong_names)}."
+      error_message = "SQS rejects a queue name longer than 80 characters, and the '.fifo' suffix that ordered delivery adds and the '_dlq' a dead-letter queue adds count toward it. Shorten the queue name or the environment: ${join(", ", local.sqs_overlong_names)}."
     }
   }
 }

@@ -42,8 +42,8 @@ variable "sqs_queues" {
     - `sns_topic_name`: a key of `sns_topics`. When set, the queue is subscribed to that topic and
       receives a queue policy that lets that topic, and no other, deliver to it.
     - `dlq_enable`: create a dead-letter queue for this queue. Default false. The dead-letter queue
-      is named `<key>` (with `.fifo` for a FIFO queue) and does not carry the environment, so two
-      environments in one account and region cannot both enable it for the same key.
+      is named `<key>_<environment>_dlq` (with `.fifo` for a FIFO queue): its queue's name plus
+      `_dlq`, so each environment gets its own.
     - `dlq_max_receive_count`: receives before a message moves to the dead-letter queue. Default 10.
     - `dlq_delay_seconds`, `dlq_max_message_size`, `dlq_message_retention_seconds`,
       `dlq_receive_wait_time_seconds`: the same settings as above for the dead-letter queue. Left to
