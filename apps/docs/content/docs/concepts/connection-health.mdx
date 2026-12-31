@@ -12,7 +12,6 @@ in each connected account. Both run in the console, not on a runner: a runner on
 flowchart LR
   C[Console] -- health probe, every 10 min --> Cloud[Your cloud account]
   C -- inventory sweep, every hour --> Cloud
-  F[Event forwarder, optional] -- change events --> C
 `} />
 
 ### Connection health
@@ -41,7 +40,7 @@ uses it for context.
 | --- | --- |
 | On connect | A first sync fills the inventory. |
 | Every hour | A sweep lists the resources again, adds new ones, marks missing ones as removed, and fills accounts that were never synced. It is on by default and needs no external scheduler. |
-| On a change event (optional) | A forwarder that you deploy in your cloud sends each change within seconds: EventBridge and Lambda on AWS, Cloud Asset Inventory, Pub/Sub and a Cloud Function on GCP, Event Grid and a Function App on Azure. It sends only `{ kind, native_id, region, deleted }`, never a credential. |
+| On a change event | Not available yet. Alethia does not take change events from your cloud, so a change appears at the next hourly sweep. |
 
 ### How the inventory is stored
 

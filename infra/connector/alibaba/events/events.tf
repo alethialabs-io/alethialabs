@@ -4,24 +4,17 @@
 # Alethia near-real-time asset-inventory event forwarder (Alibaba Cloud). ActionTrail publishes VPC /
 # VSwitch create+delete API events to the EventBridge default bus; a rule routes them to a Function
 # Compute forwarder that normalizes each change to Alethia's NormalizedCloudEvent contract and POSTs it
-# to the console ingester (/api/cloud-events/alibaba). Opt-in companion to the RAM connector (main.tf);
+# to the console ingester (/api/cloud-events/alibaba). Opt-in companion to the RAM connector (../main.tf);
 # only normalized {kind, native_id, region, deleted} events leave the account — never credentials.
 #
-# NOTE: deploy/verify in a real Alibaba account (ActionTrail + EventBridge + Function Compute must be
-# enabled). The console ingester + the normalized contract are live; this is the in-account forwarder
-# half. `tofu apply` this file alongside main.tf (same `region` provider).
+# NOT SUPPORTED YET. The console endpoint this posts to answers 410 Gone until the forwarder can
+# authenticate as one connection (see README.md beside this file). Do not apply this module.
 
-# The archive provider that zips the forwarder is declared (bounded) in main.tf: a module may have
-# only one `required_providers` block.
+# Its own module, apart from the connector module in the parent directory, so applying the connector
+# never asks for anything this file needs. Providers and region are declared in versions.tf.
 variable "ingestion_url" {
   type        = string
   description = "Base URL of the Alethia console, e.g. https://app.alethialabs.io"
-}
-
-variable "ingestion_secret" {
-  type        = string
-  sensitive   = true
-  description = "Shared bearer secret the forwarder presents (matches the console's ALETHIA_CRON_SECRET)."
 }
 
 data "alicloud_account" "current" {}
@@ -72,7 +65,6 @@ resource "alicloud_fc_function" "forwarder" {
 
   environment_variables = {
     INGESTION_URL      = var.ingestion_url
-    INGESTION_SECRET   = var.ingestion_secret
     ALIBABA_ACCOUNT_ID = data.alicloud_account.current.id
   }
 }
