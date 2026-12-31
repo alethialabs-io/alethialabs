@@ -211,11 +211,12 @@ export function envDestroyHref(
 }
 
 /**
- * `/{org}/~/clusters?selected={id}` — the clusters list with one cluster's drawer open. The drawer
- * reads the cluster by id (`clusters.detail`), so the link opens it whichever page its row is on.
+ * `/{org}/~/clusters/{id}` — one cluster's record, its own page (clusters design 2026-12-29). The
+ * page reads the cluster by id (`clusters.detail`), so the link opens it whichever page of the list
+ * its row is on. An old `?selected={id}` link to the list redirects here.
  */
 export function clusterHref(orgSlug: string, clusterId: string): string {
-	return `${globalHref(orgSlug, "clusters")}?selected=${encodeURIComponent(clusterId)}`;
+	return `${globalHref(orgSlug, "clusters")}/${encodeURIComponent(clusterId)}`;
 }
 
 /**

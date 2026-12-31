@@ -263,7 +263,7 @@ describe("JobOutcome — a deploy", () => {
 
 		expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Deployed");
 		expect(screen.queryByText("Job completed successfully.")).not.toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Open the cluster" })).toHaveAttribute("href", "/acme/~/clusters?selected=cluster-1");
+		expect(screen.getByRole("link", { name: "Open the cluster" })).toHaveAttribute("href", "/acme/~/clusters/cluster-1");
 		expect(screen.getByRole("link", { name: "See the Evidence receipt" })).toHaveAttribute(
 			"href",
 			"/acme/~/evidence?env=env-1&open=receipt",

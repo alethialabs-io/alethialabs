@@ -7,6 +7,8 @@
 // ROUTES read a link into the same shape to prefetch the page the client will ask for.
 
 import { type ParamReader, filterStateFromUrl } from "@/lib/query/filter-url-codec";
+import { selectionFromUrl } from "@/lib/query/view-url-params";
+import { clusterHref } from "@/lib/routing";
 import type { ClustersListQuery } from "@/lib/rpc/procedures/clusters";
 
 /** Active filter selections for the clusters list (a type alias, not an interface, so it
@@ -69,4 +71,18 @@ export function normalizeClustersQuery(
 export function clustersQueryFromUrl(params: ParamReader, projectId?: string): ClustersListQuery {
 	const filters = filterStateFromUrl(params, DEFAULT_CLUSTER_FILTERS);
 	return normalizeClustersQuery(filters, filters.search, projectId);
+}
+
+/** The shape of a cluster id: the only `?selected=` value a redirect is built for. */
+const CLUSTER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Where an old link to a cluster's drawer (`…/clusters?selected=<id>`) now goes: that cluster's own
+ * page, or null when the link names no cluster. A cluster's record used to open in a drawer over the
+ * list; it is a page since the clusters design of 2026-12-29, and links already sent (alerts, emails,
+ * bookmarks) must still land on it. Both clusters routes redirect through this.
+ */
+export function legacySelectionHref(params: ParamReader, orgSlug: string): string | null {
+	const selected = selectionFromUrl(params);
+	return selected !== null && CLUSTER_ID.test(selected) ? clusterHref(orgSlug, selected) : null;
 }

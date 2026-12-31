@@ -150,7 +150,7 @@ describe("AI tool-scope denylist — the import graph", () => {
 	});
 
 	it("the walker finds the console download from the cluster record (#5285)", () => {
-		const { hits } = walk(["components/clusters/cluster-detail.tsx"]);
+		const { hits } = walk(["components/clusters/cluster-record.tsx"]);
 		expect(
 			hits.some((chain) => chain.at(-1)?.startsWith("components/clusters/kubeconfig-download/")),
 		).toBe(true);

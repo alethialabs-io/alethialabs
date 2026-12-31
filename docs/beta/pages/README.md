@@ -51,7 +51,7 @@ Log:
 
 ### Clusters
 
-- Route: `/[org]/~/clusters`; also `/[org]/[project]/clusters`
+- Route: `/[org]/~/clusters`; also `/[org]/~/clusters/[cluster]`, `/[org]/[project]/clusters`
 - Section: org · Plan: free · Stage: `designing`
 - Web: list standard compliant (`useClustersFilters`); URL state: filters in the URL through createFilterStore; loading ok, empty needs-work, error ok
 - Overlays: confirm dialog (mark as destroyed)

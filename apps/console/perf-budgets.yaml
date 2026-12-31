@@ -520,6 +520,8 @@ route_classes:
     class: detail
   - route: /[org]/~/clusters
     class: list
+  - route: /[org]/~/clusters/[cluster]
+    class: detail
   - route: /[org]/~/connectors
     class: list
   - route: /[org]/~/evidence
