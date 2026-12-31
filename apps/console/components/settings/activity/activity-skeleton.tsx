@@ -8,21 +8,23 @@ import { ListToolbarSkeleton } from "@repo/ui/list-toolbar";
 import { Skeleton } from "@repo/ui/skeleton";
 
 /**
- * One month heading and its rows (an avatar, a line, a relative time) — the feed's body while it has
+ * One day heading and its rows (an avatar, a line, a clock time) — the feed's body while it has
  * no rows to show. `ActivityLog` draws this under its filter bar on a first load, and
  * {@link ActivityFeedSkeleton} draws it under the toolbar and bar it stands in for.
  */
 export function ActivityRowsSkeleton({ rows = 8 }: { rows?: number }) {
 	return (
-		<div aria-hidden className="flex flex-col gap-1">
-			<Skeleton className="mb-1 h-4 w-28" />
-			{Array.from({ length: rows }, (_, i) => (
-				<div key={i} className="flex items-center gap-2 py-1">
-					<Skeleton className="size-6 shrink-0 rounded-full" />
-					<Skeleton className="h-4 flex-1" />
-					<Skeleton className="h-3 w-24 shrink-0" />
-				</div>
-			))}
+		<div aria-hidden className="flex flex-col">
+			<Skeleton className="mb-2 h-4 w-28" />
+			<div className="border-t border-border">
+				{Array.from({ length: rows }, (_, i) => (
+					<div key={i} className="flex items-center gap-2 border-b border-border py-2">
+						<Skeleton className="size-6 shrink-0 rounded-full" />
+						<Skeleton className={i % 2 === 0 ? "h-4 w-1/3" : "h-4 w-5/12"} />
+						<Skeleton className="ml-auto h-3 w-10 shrink-0" />
+					</div>
+				))}
+			</div>
 		</div>
 	);
 }
@@ -30,9 +32,8 @@ export function ActivityRowsSkeleton({ rows = 8 }: { rows?: number }) {
 /**
  * The loading form of the Activity feed (#6129, RUBRIC B2), in the order and the boxes
  * `ActivityLog` renders: the one toolbar row (`ListToolbarSkeleton`) — the search box, one control per
- * facet (`facets`: Member, Project, Events on the org feed; Member and Events on a project's), the
- * quick-range and calendar controls and, on the org feed, Export (`exportSlot`) on the right — then
- * the rows.
+ * facet (`facets`: Member, Project, Event type on the org feed; Member and Event type on a project's),
+ * the one range control and, on the org feed, Export (`exportSlot`) on the right — then the rows.
  */
 export function ActivityFeedSkeleton({
 	facets,
@@ -45,8 +46,9 @@ export function ActivityFeedSkeleton({
 }) {
 	return (
 		<SkeletonRoot>
-			{/* The quick range is one more control than `dateRange` draws, so it counts as a facet. */}
-			<ListToolbarSkeleton facets={facets + 1} dateRange actions={exportSlot ? 1 : 0} />
+			{/* The range control is a facet-sized trigger, so it counts as one more facet (the calendar
+			    button beside it is gone, 2026-12-31 design Δ1). */}
+			<ListToolbarSkeleton facets={facets + 1} actions={exportSlot ? 1 : 0} />
 			<ActivityRowsSkeleton rows={rows} />
 		</SkeletonRoot>
 	);

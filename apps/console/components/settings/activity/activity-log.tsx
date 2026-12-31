@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Settings · Activity — a Vercel-style natural-language feed of the org's Activity events
-// (every recorded action + denials), fronted by reusable filters: time-range (quick + calendar),
-// User, Project, and an event-type sheet. Viewing is available on every plan; CSV export is
+// (every recorded action + denials), fronted by reusable filters: ONE time-range control (presets,
+// typed ranges, and "Custom range…" for the calendar — 2026-12-31 design Δ1), Member, Project, and
+// an event-type dialog (Δ2). Viewing is available on every plan; CSV export is
 // Enterprise-gated, and time windows older than the plan's retention prompt an upgrade.
 // Filtering + pagination are server-side, on the console's one keyset contract (`useKeysetList` +
 // `ListFooter`, LST-10 #7492): every filter change restarts at page one, and the footer's sentinel
@@ -16,6 +17,8 @@
 
 import { Boxes, Download, ListFilter, ScrollText, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useDateLocale } from "@repo/ui/date-locale";
+import { useHydrated } from "@repo/ui/use-hydrated";
 import { StaleRefreshNotice } from "@/components/list/stale-refresh-notice";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -49,15 +52,16 @@ import { countActiveFilters } from "@/lib/stores/create-filter-store";
 import { useActivityFilters } from "@/lib/stores/use-settings-filters";
 import { useWorkspaceStore } from "@/lib/stores/use-workspace-store";
 import { Button } from "@repo/ui/button";
-import { DateRangeFilter } from "@repo/ui/date-range-filter";
 import { DisabledReason } from "@repo/ui/disabled-reason";
 import { EmptyState } from "@repo/ui/empty";
-import { GroupedFilterSheet } from "@repo/ui/grouped-filter-sheet";
+import { GroupedFilterDialog } from "@repo/ui/grouped-filter-dialog";
 import { ListToolbar } from "@repo/ui/list-toolbar";
 import { QuickRangeFilter } from "@repo/ui/quick-range-filter";
 import {
 	type DateRange,
 	DEFAULT_PRESET,
+	formatRangeLabel,
+	localTimeZone,
 	presetRange,
 	RANGE_PRESETS,
 } from "@repo/ui/range";
@@ -89,7 +93,7 @@ function facetCounts(options: FacetCount[] | undefined): Map<string, number> {
 	return new Map((options ?? []).map((o) => [o.value, o.count]));
 }
 
-/** The count behind one Events-sheet token: `type:<resource_type>` or `result:<allow|deny>`. */
+/** The count behind one event-type token: `type:<resource_type>` or `result:<allow|deny>`. */
 function eventTokenCount(
 	token: string,
 	types: Map<string, number>,
@@ -113,16 +117,23 @@ const DEFAULT_RANGE_LABEL =
  * #6129: `defaultWindow` is the default time window the ROUTE resolved, and under which it
  * prefetched the first page — so the feed asks for exactly that key and paints with rows (B1).
  * `exportEntitled` is the plan's answer as the route resolved it, so the Export button is decided
- * at first paint rather than after the workspace store loads. */
+ * at first paint rather than after the workspace store loads.
+ *
+ * Export is DRAWN only where it can be used or asked for (2026-12-31 design): not on a plan without
+ * it (Δ5 — the Streaming card above is the page's one upsell and names export), and not for a
+ * `reader` (Δ4 — a viewer who can neither export nor manage streaming, whom the page tells instead
+ * who can). Anyone else without the permission still sees it disabled with the reason (R6 E-09). */
 export function ActivityLog({
 	projectId,
 	exportPermitted = false,
 	exportEntitled: exportEntitledAtRender,
+	reader = false,
 	defaultWindow,
 }: {
 	projectId?: string;
 	exportPermitted?: boolean;
 	exportEntitled?: boolean;
+	reader?: boolean;
 	defaultWindow?: ActivityWindow;
 } = {}) {
 	const t = useTranslations("settings.activity");
@@ -190,9 +201,18 @@ export function ActivityLog({
 		() => activityRange(filters, defaultRange),
 		[filters, defaultRange],
 	);
-	// One choice, one label: the default preset's name, a picked preset's name, or "Custom range"
-	// for an explicit window, never a relative name over fixed bounds (#6740).
-	const rangeLabel = rangeFilterLabel(parseRangeFilter(filters.range), DEFAULT_RANGE_LABEL);
+	// One choice, one label: the default preset's name, a picked preset's name, or for an explicit
+	// window the window itself ("24 Dec, 09:00 – 31 Dec, 14:05"), never a relative name over fixed
+	// bounds (#6740). The window's words read the browser's zone, so until hydration they are the
+	// server-safe "Custom range" (#418): the calendar button that used to print the dates is gone
+	// (Δ1), so the one control now says them.
+	const hydrated = useHydrated();
+	const dateLocale = useDateLocale();
+	const rangeChoice = parseRangeFilter(filters.range);
+	const rangeLabel =
+		rangeChoice.kind === "window" && hydrated
+			? formatRangeLabel(range, localTimeZone(), undefined, dateLocale)
+			: rangeFilterLabel(rangeChoice, DEFAULT_RANGE_LABEL);
 
 	// The shell's ONE upgrade sheet (R6 F-31): this feed used to mount a second UpgradeOrgSheet.
 	const { openUpgrade } = useUpgradeSheet();
@@ -342,6 +362,13 @@ export function ActivityLog({
 	// one runs), a plan refusal opens the upgrade sheet, a permission refusal is one toast with the
 	// server's sentence, and an unexpected failure never shows server text. It changes no data the
 	// page shows, so it invalidates nothing.
+	/** The event-type dialog's primary button: what applying the draft will show. */
+	const eventApplyLabel = useCallback(
+		(draft: readonly string[]) =>
+			draft.length === 0 ? t("showAllEvents") : t("showEventTypes", { count: draft.length }),
+		[t],
+	);
+
 	const exportCsv = useActionMutation(getActivityExportCsv, {
 		outcome: { on: "screen" },
 		invalidates: [],
@@ -363,13 +390,15 @@ export function ActivityLog({
 	if (readRefusalOf(activity.query.error) === "forbidden") return <ActivityNoAccess />;
 
 	return (
-		<div aria-busy={busy}>
+		// `data-hydrated` is the e2e suites' "this bar is live" signal (e2e/helpers/hydration.ts):
+		// present only once hydration is over, when every control here has its handlers.
+		<div aria-busy={busy} data-slot="activity-log" data-hydrated={hydrated ? "" : undefined}>
 			{/* The page opens with its one toolbar row, not a heading that repeats the breadcrumb
 			    (R6 E-28) and no description line (polish-wave spec §3). No count: the feed is
 			    keyset-paged, so a figure could only be the rows LOADED so far, which reads as a total
-			    (#7481). Export dumps the WHOLE org log, so it only belongs on the org-scoped feed; when
-			    the plan or the role does not allow it, it is disabled WITH the reason (R6 E-09), which
-			    a disabled button's `title` never showed anyone. */}
+			    (#7481). Export dumps the WHOLE org log, so it only belongs on the org-scoped feed. It is
+			    not drawn on a plan without it (Δ5) or for a reader (Δ4); a role without it otherwise
+			    sees it disabled WITH the reason (R6 E-09), which a disabled `title` never showed. */}
 			<ListToolbar
 				search={{
 					value: filters.search,
@@ -405,34 +434,44 @@ export function ActivityLog({
 							]),
 				]}
 				dateRange={
-					<>
-						<QuickRangeFilter label={rangeLabel} value={range} onChange={(r, l) => applyRange(r, l)} />
-						<DateRangeFilter value={range} onChange={(r) => applyRange(r, null)} />
-					</>
+					// ONE range control (Δ1): the presets, the typed relative and fixed ranges, and
+					// "Custom range…", which turns the same popover into the calendar.
+					<QuickRangeFilter
+						label={rangeLabel}
+						value={range}
+						onChange={(r, l) => applyRange(r, l)}
+						custom={{
+							label: t("customRange"),
+							active: rangeChoice.kind === "window",
+							onApply: (r) => applyRange(r, null),
+							labels: { back: t("rangePresets") },
+						}}
+					/>
 				}
 				extra={
-					<GroupedFilterSheet
-						label={t("events")}
+					// "Event type", not the "Events" heading above it again (Δ2), in a dialog whose
+					// selection applies on its primary button.
+					<GroupedFilterDialog
+						label={t("eventType")}
 						icon={ListFilter}
 						groups={eventGroups}
 						value={filters.eventTokens}
 						onChange={(next) => set("eventTokens", next)}
 						title={t("eventsTitle")}
 						description={t("eventsDescription")}
+						applyLabel={eventApplyLabel}
+						words={{
+							cancel: t("cancel"),
+							clear: t("clear"),
+							selectAll: t("selectAll"),
+							deselectAll: t("deselectAll"),
+						}}
 					/>
 				}
 				reset={{ count: activeFilters, onReset: reset }}
 				actions={
-					!projectId && exportEntitled !== null ? (
-						<DisabledReason
-							reason={
-								exportEntitled === false
-									? t("exportNeedsEnterprise")
-									: !exportPermitted
-										? t("exportNeedsRole")
-										: null
-							}
-						>
+					!projectId && exportEntitled === true && !reader ? (
+						<DisabledReason reason={exportPermitted ? null : t("exportNeedsRole")}>
 							<Button
 								variant="outline"
 								size="sm"
@@ -490,6 +529,7 @@ export function ActivityLog({
 							/>
 						}
 						footer={<ListFooter list={activity} />}
+						readAt={activity.query.dataUpdatedAt || undefined}
 					/>
 				</div>
 			)}

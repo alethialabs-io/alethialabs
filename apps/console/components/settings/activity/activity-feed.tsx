@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The natural-language Activity feed. Rows arrive newest-first (already filtered + paginated
-// server-side); this groups them by month and renders each as an actor avatar + a humanized
-// line — the actor and the action target are bold, the connective is plain. No card chrome:
-// a dense, hairline-divided list (grayscale, mono meta). Paging is not this component's: the
+// server-side); this groups them by DAY ("Today · Thu 31 Dec", 2026-12-31 design Δ3) and renders
+// each as an actor avatar + a humanized line + its clock time — the actor and the action target are
+// bold, the connective is plain. No card chrome: a dense, hairline-divided list (grayscale, mono meta). Paging is not this component's: the
 // caller passes the shared `ListFooter` (sentinel + "Load more" + the failed-page retry) as
 // `footer`, so the feed pages exactly as every other keyset list does (LST-10, #7492).
 
@@ -16,37 +16,13 @@ import { type ReactNode, useMemo } from "react";
 import type { ActivityRow } from "@/app/server/actions/activity";
 import { useHydrated } from "@repo/ui/use-hydrated";
 import { userInitials } from "@/lib/user-display";
-import { type DateLocale, formatDate } from "@repo/format";
+import { formatDate } from "@repo/format";
 import { EmptyState } from "@repo/ui/empty";
 import { SectionHeading } from "@repo/ui/section-heading";
 import { StatusBadge } from "@repo/ui/status-badge";
 import { cn } from "@repo/ui/utils";
+import { groupByDay } from "./activity-days";
 import { type ActivityContext, describeEvent } from "./humanize-event";
-import { useRelativeTime } from "@/components/time/relative-time";
-
-/**
- * Group rows into month buckets, preserving the incoming (newest-first) order. `timeZone` is "UTC"
- * until hydration is over: the route prefetches the first page, so these rows are SERVER-rendered,
- * and a month named in the server's zone and again in the browser's is text React refuses to
- * hydrate (#418). The browser's own zone takes over a commit later.
- */
-function byMonth(
-	rows: ActivityRow[],
-	timeZone: string | undefined,
-	locale: DateLocale,
-): { month: string; rows: ActivityRow[] }[] {
-	const out: { month: string; rows: ActivityRow[] }[] = [];
-	for (const row of rows) {
-		const month = formatDate(row.ts, "month", timeZone, locale);
-		const last = out[out.length - 1];
-		if (last && last.month === month) last.rows.push(row);
-		else out.push({ month, rows: [row] });
-	}
-	return out;
-}
-
-/** The widest relative time a row prints, so its slot has that width before the clock is read. */
-const RELATIVE_SIZER = "about 11 months ago";
 
 /**
  * The month-grouped feed. With no rows it renders `empty` — the caller knows WHY there are none (a
@@ -68,14 +44,29 @@ export function ActivityFeed({
 	 * or, when a later page failed, its retry line with the loaded rows kept (R6 E-26).
 	 */
 	footer?: ReactNode;
+	/**
+	 * When the rows were read (epoch ms) — "today" until hydration, because the server and the
+	 * hydrating browser both have it and agree on it, where each reading its own clock could straddle
+	 * midnight and name a different day (#418). The browser's clock takes over a commit later.
+	 */
+	readAt?: number;
 }) {
-	const rel = useRelativeTime();
 	const t = useTranslations("settings.activity");
 	const dateLocale = dateLocaleFor(useLocale());
 	const hydrated = useHydrated();
+	// The days are read in UTC until hydration is over: the route prefetches the first page, so these
+	// rows are SERVER-rendered, and a day named in the server's zone and again in the browser's is
+	// text React refuses to hydrate (#418). The browser's own zone takes over a commit later.
+	const timeZone = hydrated ? undefined : "UTC";
 	const groups = useMemo(
-		() => byMonth(rows, hydrated ? undefined : "UTC", dateLocale),
-		[rows, hydrated, dateLocale],
+		() =>
+			groupByDay(rows, {
+				now: hydrated || !readAt ? new Date() : new Date(readAt),
+				timeZone,
+				locale: dateLocale,
+				words: { today: t("today"), yesterday: t("yesterday") },
+			}),
+		[rows, hydrated, readAt, timeZone, dateLocale, t],
 	);
 
 	if (rows.length === 0) {
@@ -93,20 +84,22 @@ export function ActivityFeed({
 	return (
 		<div className="flex flex-col gap-4">
 			{groups.map((g) => (
-				<section key={g.month}>
-					{/* The month bucket IS a heading — it names the group of rows under it, and the
-					    tag is what lands in the accessibility tree whatever the type scale says. It
-					    sat one rung under the feed's own `Activity` heading before and still does;
-					    what changes is that the rung's size now comes from one place instead of
-					    from this file. */}
-					<SectionHeading className="mb-1" level={3} title={g.month} />
-					<ul>
+				<section key={`${g.key}:${g.rows[0]?.id}`} aria-label={g.label}>
+					{/* The day bucket IS a heading — it names the group of rows under it, and the tag
+					    is what lands in the accessibility tree whatever the type scale says. It sits
+					    one rung under the page's "Events" heading; its size comes from one place. */}
+					<SectionHeading className="mb-2" level={3} title={g.label} />
+					<ul className="border-t border-border">
 						{g.rows.map((row) => {
 							const e = describeEvent(row, ctx);
 							return (
 								// The list-item marker (#7673, components/data-table.tsx): the feed is
 								// sized by its rendered events, not by a count it no longer shows.
-								<li key={row.id} data-list-item="" className="flex items-center gap-2 py-1">
+								<li
+									key={row.id}
+									data-list-item=""
+									className="flex items-center gap-2 border-b border-border py-2"
+								>
 									{row.actorImage ? (
 										// eslint-disable-next-line @next/next/no-img-element
 										<img
@@ -163,20 +156,17 @@ export function ActivityFeed({
 											<span className="text-ui-sm whitespace-normal break-words text-text-tertiary">{e.record}</span>
 										)}
 									</div>
-									{/* "3 hours ago" reads the clock, and the title the browser's zone: both
-									    wait for hydration (#418), in a slot that already has the text's
-									    width, so the row does not reflow when they land. */}
+									{/* The clock time ("11:02"): the day is said once, in the heading over
+									    it. Read in UTC until hydration and in the browser's zone after
+									    (#418); the text keeps its five characters either way, so the row
+									    does not reflow. The full date and time is the `title`, which reads
+									    the browser's zone and so waits for hydration. */}
 									<time
 										dateTime={row.ts}
 										title={hydrated ? formatDate(row.ts, "datetime", undefined, dateLocale) : undefined}
-										className="inline-grid shrink-0 whitespace-nowrap font-mono text-ui-xs text-text-tertiary"
+										className="shrink-0 whitespace-nowrap font-mono text-ui-xs text-text-tertiary"
 									>
-										<span aria-hidden className="invisible col-start-1 row-start-1">
-											{RELATIVE_SIZER}
-										</span>
-										<span className="col-start-1 row-start-1 text-right">
-											{hydrated ? rel(row.ts) : null}
-										</span>
+										{formatDate(row.ts, "clock", timeZone, dateLocale)}
 									</time>
 								</li>
 							);
