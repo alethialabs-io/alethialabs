@@ -2,13 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The Export window (`open=export`, S10, MODALS.md), as the approved mockup draws it: what to include
-// (this environment, every production one, every one you can see — each with how many it holds), the
-// date it is "as of", a preview of the summary sheet (checks by environment, read as they stood that
-// day by `evidence.asOf`), and the bundle's files as one tree. One primary action. Preparing is
-// synchronous and bounded on the server; when it is ready the body is replaced by one file card and
-// Download. Never-verified environments are listed in the bundle with nothing to prove, so the sheet
-// leaves them out.
+// The Export window (`open=export`, S10, MODALS.md), as the approved mockups draw it: the format first
+// (the proof bundle, the PDF summary, or the CSV of every check — beta addition ruled 2026-12-29), then
+// what to include (this environment, every production one, every one you can see — each with how many
+// it holds), the date it is "as of", a preview of the summary sheet (checks by environment, read as
+// they stood that day by `evidence.asOf`), and, for the bundle, its files as one tree. One primary
+// action. Preparing is synchronous and bounded on the server; when it is ready the body is replaced by
+// one file card for the chosen format and Download. Never-verified environments are listed in the
+// bundle with nothing to prove, so the sheet leaves them out.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatBytes, formatRecentDate } from "@repo/format";
@@ -17,9 +18,9 @@ import { Input } from "@repo/ui/input";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { useQuery } from "@tanstack/react-query";
-import { FileArchive } from "lucide-react";
+import { FileArchive, FileSpreadsheet, FileText } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { type KeyboardEvent, useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { prepareEvidenceExportAction } from "@/app/server/actions/evidence-export";
@@ -30,6 +31,7 @@ import { dayIn, endOfDayIn, isDay } from "@/lib/evidence/as-of";
 import { summarySheet } from "@/lib/evidence/summary-sheet";
 import type { EvidenceListRow } from "@/lib/queries/evidence-posture";
 import { globalHref } from "@/lib/routing";
+import { EXPORT_FORMATS, type ExportFormat } from "@/lib/storage/evidence-export";
 import { orpc } from "@/lib/rpc/client";
 import type { ExportScope } from "../evidence-url";
 import { EvidenceDialog, EvidenceDialogBody, EvidenceDialogFooter, EvidenceDialogHeader } from "./evidence-dialog";
@@ -38,7 +40,77 @@ import { SummarySheetPreview } from "./summary-sheet-preview";
 import { WindowError } from "./window-states";
 
 /** The bundle's files, as one tree (lib/evidence/export-bundle.ts writes exactly these). */
-const FILES = ["receipts", "keys", "exceptions", "drift", "environments", "summary", "readme", "sums"] as const;
+const FILES = ["receipts", "keys", "exceptions", "drift", "environments", "summary", "summaryPdf", "checks", "readme", "sums"] as const;
+
+/** The icon of each format's file card. */
+const FORMAT_ICON = { bundle: FileArchive, pdf: FileText, csv: FileSpreadsheet } as const;
+
+/** One choice of a radio group. */
+interface Choice<V extends string> {
+	value: V;
+	title: string;
+	body: string;
+	mono?: boolean;
+}
+
+/**
+ * A labelled group of radio choices, each a title over a line of detail. Arrow keys move the choice,
+ * as a radio group's do; only the chosen one is in the tab order.
+ */
+function ChoiceGroup<V extends string>({
+	label,
+	name,
+	choices,
+	value,
+	onChange,
+}: {
+	label: string;
+	/** Tells this group's choices apart from another group's in the DOM (`data-choice`). */
+	name: string;
+	choices: readonly Choice<V>[];
+	value: V;
+	onChange: (value: V) => void;
+}) {
+	const labelId = useId();
+	const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+		const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+		if (!step) return;
+		e.preventDefault();
+		const i = choices.findIndex((c) => c.value === value);
+		const next = choices[(i + step + choices.length) % choices.length];
+		if (next) {
+			onChange(next.value);
+			e.currentTarget.querySelector<HTMLButtonElement>(`[data-choice="${name}:${next.value}"]`)?.focus();
+		}
+	};
+	return (
+		<div role="radiogroup" aria-labelledby={labelId} onKeyDown={onKeyDown}>
+			<p id={labelId} className={cn(FIELD_LABEL, "mb-1")}>
+				{label}
+			</p>
+			{choices.map((c) => (
+				<button
+					key={c.value}
+					type="button"
+					role="radio"
+					data-choice={`${name}:${c.value}`}
+					aria-checked={value === c.value}
+					tabIndex={value === c.value ? 0 : -1}
+					onClick={() => onChange(c.value)}
+					className="flex w-full items-start gap-2.5 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
+				>
+					<span aria-hidden className="mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border border-border-strong">
+						{value === c.value ? <span className="block size-1.5 rounded-full bg-text-primary" /> : null}
+					</span>
+					<span className="min-w-0">
+						<span className={cn("block text-ui-md text-text-primary", c.mono && "font-mono")}>{c.title}</span>
+						<span className="mt-0.5 block text-ui-sm text-text-secondary">{c.body}</span>
+					</span>
+				</button>
+			))}
+		</div>
+	);
+}
 
 /** The Export window, over the selected environment. */
 export function ExportDialog({
@@ -63,17 +135,17 @@ export function ExportDialog({
 	const t = useTranslations("evidence.exportWindow");
 	const locale = useFormatLocale();
 	const zone = useDisplayZone();
-	const groupId = useId();
 	const dateId = useId();
 	const dateHelpId = useId();
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const today = dayIn(now, zone);
-	const form = useForm<{ day: string }>({
-		resolver: zodResolver(z.object({ day: z.string().refine(isDay, t("dayRequired")) })),
-		defaultValues: { day: asOf ?? today },
+	const form = useForm<{ day: string; format: ExportFormat }>({
+		resolver: zodResolver(z.object({ day: z.string().refine(isDay, t("dayRequired")), format: z.enum(EXPORT_FORMATS) })),
+		defaultValues: { day: asOf ?? today, format: "bundle" },
 		mode: "onChange",
 	});
 	const day = useWatch({ control: form.control, name: "day" });
+	const format = useWatch({ control: form.control, name: "format" });
 	const end = isDay(day) ? endOfDayIn(day, zone) : null;
 	// What was in force at the end of the day: every environment the reader can see (the radios' counts
 	// and the sheet are both cut from this one read).
@@ -83,7 +155,7 @@ export function ExportDialog({
 		placeholderData: (prev) => prev,
 	});
 	const prepare = useActionMutation(prepareEvidenceExportAction, {
-		// Preparing a bundle changes nothing any list shows; the result is this window's ready state.
+		// Preparing an export changes nothing any list shows; the result is this window's ready state.
 		invalidates: [],
 		outcome: { on: "screen" },
 		onRefusal: (error) => setRefusal(error.message),
@@ -92,17 +164,25 @@ export function ExportDialog({
 	const env = `${row.projectName} / ${row.environmentName}`;
 
 	if (ready) {
+		const Icon = FORMAT_ICON[ready.format];
+		const asOfLabel = formatRecentDate(ready.asOfDay, "date", undefined, zone, locale);
+		const counts =
+			ready.format === "bundle"
+				? t("readyCounts", { environments: ready.environments, receipts: ready.receipts })
+				: ready.format === "csv"
+					? t("readyRows", { environments: ready.environments, rows: ready.rows })
+					: t("readyEnvironments", { environments: ready.environments });
 		return (
 			<EvidenceDialog size="lg" onClose={onClose}>
 				<EvidenceDialogHeader title={t("readyTitle")} scope={t("subtitle")} />
 				<EvidenceDialogBody>
 					<div className="flex items-start gap-4 rounded-md border border-border px-4 py-4">
-						<FileArchive className="mt-0.5 size-5 shrink-0 text-text-secondary" aria-hidden />
+						<Icon className="mt-0.5 size-5 shrink-0 text-text-secondary" aria-hidden />
 						<div className="min-w-0">
 							<p className="truncate font-mono text-ui-md text-text-primary">{ready.fileName}</p>
+							<p className="mt-1 text-ui-sm text-text-secondary">{t(`readyBody.${ready.format}`)}</p>
 							<p className="mt-1 text-ui-sm text-text-secondary">
-								{t("readyCounts", { environments: ready.environments, receipts: ready.receipts })} ·{" "}
-								{formatBytes(ready.sizeBytes)}
+								{counts} · {formatBytes(ready.sizeBytes)} · {t("readyAsOf", { when: asOfLabel })}
 							</p>
 							<p className="mt-1 text-ui-sm text-text-secondary">
 								{t("readyExpires", { when: formatRecentDate(ready.expiresAt, "datetime", undefined, zone, locale) })}
@@ -134,7 +214,8 @@ export function ExportDialog({
 		inScope.flatMap((r) => r.exceptions),
 	);
 	const whenLabel = formatRecentDate(end ?? day, "date", undefined, zone, locale);
-	const options: { value: ExportScope; title: string; body: string; mono: boolean }[] = [
+	const formats: Choice<ExportFormat>[] = EXPORT_FORMATS.map((f) => ({ value: f, title: t(`format.${f}.title`), body: t(`format.${f}.body`) }));
+	const options: Choice<ExportScope>[] = [
 		{ value: "env", title: env, body: t("scope.env.body"), mono: true },
 		{
 			value: "prod",
@@ -154,52 +235,27 @@ export function ExportDialog({
 		<EvidenceDialog size="xl" onClose={onClose}>
 			<EvidenceDialogHeader title={t("title")} scope={t("subtitle")} />
 			<EvidenceDialogBody className="space-y-6">
-				<div
-					role="radiogroup"
-					aria-labelledby={groupId}
-					onKeyDown={(e) => {
-						// Arrow keys move the choice, as a radio group's do.
-						const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-						if (!step) return;
-						e.preventDefault();
-						const i = options.findIndex((o) => o.value === scope);
-						const next = options[(i + step + options.length) % options.length];
-						if (next) {
-							onScope(next.value);
-							e.currentTarget.querySelector<HTMLButtonElement>(`[data-scope="${next.value}"]`)?.focus();
-						}
+				<ChoiceGroup
+					label={t("formatLabel")}
+					name="format"
+					choices={formats}
+					value={format}
+					onChange={(f) => {
+						setRefusal(null);
+						form.setValue("format", f);
 					}}
-				>
-					<p id={groupId} className={cn(FIELD_LABEL, "mb-1")}>
-						{t("includeLabel")}
-					</p>
-					{options.map((o) => (
-						<button
-							key={o.value}
-							type="button"
-							role="radio"
-							data-scope={o.value}
-							aria-checked={scope === o.value}
-							tabIndex={scope === o.value ? 0 : -1}
-							onClick={() => {
-								setRefusal(null);
-								onScope(o.value);
-							}}
-							className="flex w-full items-start gap-2.5 py-1.5 text-left focus-visible:outline-2 focus-visible:outline-ring"
-						>
-							<span
-								aria-hidden
-								className="mt-0.5 flex size-3.5 shrink-0 items-center justify-center rounded-full border border-border-strong"
-							>
-								{scope === o.value ? <span className="block size-1.5 rounded-full bg-text-primary" /> : null}
-							</span>
-							<span className="min-w-0">
-								<span className={cn("block text-ui-md text-text-primary", o.mono && "font-mono")}>{o.title}</span>
-								<span className="mt-0.5 block text-ui-sm text-text-secondary">{o.body}</span>
-							</span>
-						</button>
-					))}
-				</div>
+				/>
+
+				<ChoiceGroup
+					label={t("includeLabel")}
+					name="scope"
+					choices={options}
+					value={scope}
+					onChange={(next) => {
+						setRefusal(null);
+						onScope(next);
+					}}
+				/>
 
 				<div className="space-y-1.5">
 					<label htmlFor={dateId} className={FIELD_LABEL}>
@@ -232,20 +288,22 @@ export function ExportDialog({
 					)}
 				</div>
 
-				<div className="space-y-1.5">
-					<p className={FIELD_LABEL}>{t("filesLabel")}</p>
-					<dl className="rounded-md border border-border bg-surface">
-						{FILES.map((f, i) => (
-							<div
-								key={f}
-								className={cn("grid gap-1 px-3 py-1.5 text-ui-sm sm:grid-cols-[200px_minmax(0,1fr)] sm:gap-3", i > 0 && "border-t border-border")}
-							>
-								<dt className="font-mono text-text-primary">{t(`file.${f}.name`)}</dt>
-								<dd className="leading-relaxed text-text-secondary">{t(`file.${f}.body`)}</dd>
-							</div>
-						))}
-					</dl>
-				</div>
+				{format === "bundle" ? (
+					<div className="space-y-1.5">
+						<p className={FIELD_LABEL}>{t("filesLabel")}</p>
+						<dl className="rounded-md border border-border bg-surface">
+							{FILES.map((f, i) => (
+								<div
+									key={f}
+									className={cn("grid gap-1 px-3 py-1.5 text-ui-sm sm:grid-cols-[200px_minmax(0,1fr)] sm:gap-3", i > 0 && "border-t border-border")}
+								>
+									<dt className="font-mono text-text-primary">{t(`file.${f}.name`)}</dt>
+									<dd className="leading-relaxed text-text-secondary">{t(`file.${f}.body`)}</dd>
+								</div>
+							))}
+						</dl>
+					</div>
+				) : null}
 
 				{refusal ? (
 					<p role="alert" className="text-ui-md text-destructive">
@@ -265,7 +323,9 @@ export function ExportDialog({
 						setRefusal(null);
 						const asOfInput = { day, at: end.toISOString() };
 						prepare.mutate(
-							scope === "env" ? { scope, environmentId: row.environmentId, asOf: asOfInput } : { scope, asOf: asOfInput },
+							scope === "env"
+								? { format, scope, environmentId: row.environmentId, asOf: asOfInput }
+								: { format, scope, asOf: asOfInput },
 						);
 					}}
 				>

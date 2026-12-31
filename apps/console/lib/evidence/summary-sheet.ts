@@ -5,11 +5,13 @@
 // environment, as they stood on the export's date. One column per environment that has an apply in
 // force; one row per plain-language check before apply, the proof (a signed receipt), and the two
 // checks after apply (drift, image scan). The Export window previews it and the bundle carries it as
-// `summary.csv`, both from this one derivation, so the preview and the file cannot disagree.
+// `summary.csv` and `summary.pdf`, both from this one derivation, so the preview and the files cannot
+// disagree. `checksCsv` is the long form an auditor filters: one line per control of each apply in
+// force, then its proof and its two checks after apply (`checks.csv`, or the CSV export on its own).
 //
 // Pure and client-safe: it reads the rows of an "as of" read (`evidence.asOf`).
 
-import type { EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
+import type { EvidenceApplied, EvidenceEnvRow, EvidenceWaiver } from "@/lib/queries/evidence";
 import type { VerifyStatus } from "@/types/jsonb.types";
 import { CHECK_KEYS, type CheckKey, checkKey } from "./check-names";
 
@@ -44,6 +46,15 @@ export interface SheetColumn {
 const STATUS_RANK: Record<VerifyStatus, number> = { fail: 3, not_evaluable: 2, warn: 1, pass: 0 };
 
 /**
+ * The controls (upper-cased ids) an apply went through on an exception: named in its receipt AND in
+ * the console's record for that same deploy — never one alone (see `checkCell`).
+ */
+function exceptedControls(applied: EvidenceApplied, recorded: readonly EvidenceWaiver[]): Set<string> {
+	const onRecord = new Set(recorded.filter((w) => w.jobId === applied.jobId).flatMap((w) => w.controls.map((c) => c.toUpperCase())));
+	return new Set((applied.receipt.receipt.exception?.controls ?? []).map((c) => c.toUpperCase()).filter((c) => onRecord.has(c)));
+}
+
+/**
  * A check's cell from the apply's report. A failing control reads as excepted only when the
  * exception is both sealed into the receipt and recorded by the console for that same deploy
  * (`recorded`, from `jobs.verify_override`): the receipt alone is what the runner wrote, and the
@@ -53,8 +64,7 @@ function checkCell(row: EvidenceEnvRow, key: CheckKey, recorded: readonly Eviden
 	const applied = row.applied;
 	if (!applied) return { kind: "na" };
 	const body = applied.receipt.receipt;
-	const onRecord = new Set(recorded.filter((w) => w.jobId === applied.jobId).flatMap((w) => w.controls.map((c) => c.toUpperCase())));
-	const excepted = new Set((body.exception?.controls ?? []).map((c) => c.toUpperCase()).filter((c) => onRecord.has(c)));
+	const excepted = exceptedControls(applied, recorded);
 	const controls = body.report.controls.filter((c) => checkKey(c.id) === key);
 	if (controls.length === 0) return { kind: "na" };
 	if (controls.some((c) => c.status === "fail" && excepted.has(c.id.toUpperCase()))) return { kind: "excepted" };
@@ -107,8 +117,8 @@ export function usedRows(columns: readonly SheetColumn[], rows: readonly SheetRo
 	return rows.filter((k) => columns.some((c) => c.cells[k].kind !== "na"));
 }
 
-/** The English words of a cell, for the bundle's CSV. */
-function cellText(cell: SheetCell): string {
+/** The English words of a cell, for the bundle's CSV and PDF. */
+export function cellText(cell: SheetCell): string {
 	switch (cell.kind) {
 		case "changed":
 			return `${cell.count} changed`;
@@ -123,8 +133,8 @@ function cellText(cell: SheetCell): string {
 	}
 }
 
-/** English row names, for the bundle's CSV. */
-const ROW_NAMES: Record<SheetRowKey, string> = {
+/** English row names, for the bundle's CSV and PDF. */
+export const ROW_NAMES: Record<SheetRowKey, string> = {
 	keyless: "Keyless credentials",
 	fed: "Federation bound to a subject",
 	lp: "Least privilege",
@@ -154,4 +164,48 @@ export function summarySheetCsv(columns: readonly SheetColumn[], asOf: string): 
 		for (const k of usedRows(columns, group.rows)) lines.push([ROW_NAMES[k], ...columns.map((c) => cellText(c.cells[k]))]);
 	}
 	return `${lines.map((l) => l.map(csvField).join(",")).join("\n")}\n`;
+}
+
+/** The columns of `checksCsv`, in order. */
+const CHECKS_CSV_HEADER = [
+	"Project",
+	"Environment",
+	"Stage",
+	"Apply job",
+	"Applied at",
+	"Plan SHA-256",
+	"Check",
+	"Control",
+	"Result",
+] as const;
+
+/**
+ * Every check of every apply in force on the export's date, one line each (`checks.csv`): the
+ * environment, the apply (its job, when it finished, the SHA-256 of the plan it ran), the check in
+ * plain words, the catalog control it is, and what it said — `excepted` for a failing control the
+ * apply went through on a recorded exception (the rule `checkCell` states). Each apply then gets its
+ * proof line (signed or not) and its two checks after apply (drift and image scan), whose control is
+ * empty because they are not catalog controls. Environments with nothing applied have no lines.
+ * Ordered as the sheet is: by project, then environment.
+ */
+export function checksCsv(rows: readonly EvidenceEnvRow[], recorded: readonly EvidenceWaiver[] = []): { csv: string; rows: number } {
+	const lines: string[][] = [[...CHECKS_CSV_HEADER]];
+	const sorted = [...rows].sort(
+		(a, b) => a.projectName.localeCompare(b.projectName) || a.environmentName.localeCompare(b.environmentName),
+	);
+	for (const row of sorted) {
+		const column = sheetColumn(row, recorded);
+		const applied = row.applied;
+		if (!column || !applied) continue;
+		const body = applied.receipt.receipt;
+		const excepted = exceptedControls(applied, recorded);
+		const lead = [row.projectName, row.environmentName, row.stage, applied.jobId, applied.appliedAt, body.plan_sha256];
+		for (const control of body.report.controls) {
+			const key = checkKey(control.id);
+			const result = control.status === "fail" && excepted.has(control.id.toUpperCase()) ? "excepted" : control.status === "not_evaluable" ? "gap" : control.status;
+			lines.push([...lead, key ? ROW_NAMES[key] : control.title, control.id, result]);
+		}
+		for (const k of ["signed", "drift", "vulns"] as const) lines.push([...lead, ROW_NAMES[k], "", cellText(column.cells[k])]);
+	}
+	return { csv: `${lines.map((l) => l.map(csvField).join(",")).join("\n")}\n`, rows: lines.length - 1 };
 }
