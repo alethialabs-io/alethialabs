@@ -122,8 +122,25 @@ const rpcResponse = z.object({
 	result: z.record(z.string(), z.unknown()).optional(),
 	error: rpcError.optional(),
 });
-const listedTool = z.object({ name: z.string(), inputSchema: z.object({ type: z.literal("object") }).loose() }).loose();
+const listedTool = z
+	.object({
+		name: z.string(),
+		title: z.string(),
+		annotations: z.object({ title: z.string() }).loose(),
+		inputSchema: z.object({ type: z.literal("object") }).loose(),
+	})
+	.loose();
 const toolsListResult = z.object({ tools: z.array(listedTool) }).loose();
+/** The name and both titles of each listed tool, as the wire carries them. */
+function wireTitles(result: unknown): { name: string; title: string; annotated: string }[] {
+	return toolsListResult
+		.parse(result)
+		.tools.map((tool) => ({ name: tool.name, title: tool.title, annotated: tool.annotations.title }));
+}
+
+/** What `wireTitles` must read: the contract's one title in both places. */
+const CONTRACT_TITLES = listExternalTools().map(({ name, title }) => ({ name, title, annotated: title }));
+
 const callResult = z
 	.object({ isError: z.boolean().optional(), structuredContent: z.record(z.string(), z.unknown()).optional() })
 	.loose();
@@ -264,6 +281,7 @@ describe("remote route — the 2025-era revisions are served, stateless", () => 
 		const names = toolsListResult.parse(list.rpc.result).tools.map((tool) => tool.name);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
 		expect(names.filter(isCoreTool)).toHaveLength(28);
+		expect(wireTitles(list.rpc.result)).toEqual(CONTRACT_TITLES);
 
 		const read = await legacyExchange(version, {
 			jsonrpc: "2.0",
@@ -348,6 +366,12 @@ describe("remote route — 2026-07-28, the sequence spec §4.8 names", () => {
 		const names = toolsListResult.parse(rpc.result).tools.map((tool) => tool.name);
 		expect(names).toEqual(Object.keys(EXTERNAL_TOOLS));
 		expect(names.filter(isCoreTool)).toHaveLength(28);
+	});
+
+	it("tools/list sends every tool's title at the top level and in its annotations", async () => {
+		resolveTo(FULL_ACTOR);
+		const { rpc } = await modernExchange(2, "tools/list");
+		expect(wireTitles(rpc.result)).toEqual(CONTRACT_TITLES);
 	});
 
 	it("tools/list under ?readonly lists the 15 tools that survive it", async () => {

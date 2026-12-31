@@ -119,47 +119,51 @@ annotations, the scope a token must carry, and its `?features=` group. The table
 by `renderToolTable()` in that file; `tests/lib/ai/mcp/surface.test.ts` fails if this copy differs,
 so change the contract and paste the new rendering rather than editing rows here.
 
-The table holds the 26 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
+The table holds the 28 core tools. The `access` group (identity governance, EDN-P0 #8649) is left
 out: its tools are declared by the feature modules under `lib/ai/mcp/identity/`, each documented on
 its feature's CLI reference page, and `lib/ai/mcp/identity/contract.ts` states the rule they follow —
 a read needs `read`; a write needs `apply` and only records a change request a person approves; no
 secret crosses in either direction; enrolling a second factor is console-only.
 
 <!-- external-tools:start -->
-| Tool | Scope | Kind | Group | Hints (read-only/destructive/idempotent/open-world) | In-app tools it stands for |
-|---|---|---|---|---|---|
-| `list_resources` | read | read | resources | T/F/T/F | `list_projects`, `list_jobs`, `list_runners`, `list_clusters`, `list_connectors`, `list_cloud_identities` |
-| `get_resource` | read | read | resources | T/F/T/F | `get_project`, `get_job`, `get_drift_posture`, `get_cached_resources`, `get_scan_result` |
-| `get_plan_result` | read | read | operations | T/F/T/F | `get_plan_result` |
-| `get_evidence` | read | read | operations | T/F/T/F | — |
-| `catalog` | read | read | catalog | T/F/T/F | `list_services`, `list_service_options` |
-| `cidr_for_hosts` | read | read | catalog | T/F/T/F | `cidr_for_hosts` |
-| `compare_providers` | read | read | scan | T/F/T/F | `compare_providers` |
-| `get_usage` | read | read | usage | T/F/T/F | `get_org_usage`, `get_ai_usage`, `get_billing_summary` |
-| `search_docs` | read | read | docs | T/F/T/F | `search_docs` |
-| `validate_design` | read | read | design | T/F/T/F | — |
-| `apply_design_patch` | design | write | design | F/T/T/F | — |
-| `create_project` | design | write | design | F/F/T/F | — |
-| `create_environment` | design | write | design | F/F/T/F | — |
-| `open_change_pull_request` | design | write | design | F/T/T/T | — |
-| `read_proposal` | read | read | design | T/F/T/F | — |
-| `decide_proposal_change` | design | write | design | F/T/F/F | — |
-| `place_proposal` | design | write | design | F/T/F/F | — |
-| `scan_repo` | plan | write | scan | F/F/T/T | — |
-| `plan` | plan | write | operations | F/F/T/T | — |
-| `request_apply` | apply | write | operations | F/T/T/T | — |
-| `request_destroy` | destroy | write | operations | F/T/T/T | — |
-| `list_delete_blockers` | read | read | operations | T/F/T/F | — |
-| `request_release` | destroy | write | operations | F/T/T/T | — |
-| `request_project_delete` | destroy | write | operations | F/T/T/T | — |
-| `wait_for_job` | read | read | jobs | T/F/T/F | — |
-| `get_job_logs` | read | read | jobs | T/F/T/F | — |
-| `cancel_job` | plan | write | jobs | F/T/T/T | — |
-| `send_feedback` | — | meta | feedback | F/F/F/F | — |
+| Tool | Title | Scope | Kind | Group | Hints (read-only/destructive/idempotent/open-world) | In-app tools it stands for |
+|---|---|---|---|---|---|---|
+| `list_resources` | List resources | read | read | resources | T/F/T/F | `list_projects`, `list_jobs`, `list_runners`, `list_clusters`, `list_connectors`, `list_cloud_identities` |
+| `get_resource` | Read a resource | read | read | resources | T/F/T/F | `get_project`, `get_job`, `get_drift_posture`, `get_cached_resources`, `get_scan_result` |
+| `get_plan_result` | Read a plan result | read | read | operations | T/F/T/F | `get_plan_result` |
+| `get_evidence` | Read a job's evidence | read | read | operations | T/F/T/F | — |
+| `catalog` | Browse the service catalog | read | read | catalog | T/F/T/F | `list_services`, `list_service_options` |
+| `cidr_for_hosts` | Size a network | read | read | catalog | T/F/T/F | `cidr_for_hosts` |
+| `compare_providers` | Compare cloud costs | read | read | scan | T/F/T/F | `compare_providers` |
+| `get_usage` | Read usage and billing | read | read | usage | T/F/T/F | `get_org_usage`, `get_ai_usage`, `get_billing_summary` |
+| `search_docs` | Search the documentation | read | read | docs | T/F/T/F | `search_docs` |
+| `validate_design` | Validate a design | read | read | design | T/F/T/F | — |
+| `apply_design_patch` | Change a design | design | write | design | F/T/T/F | — |
+| `create_project` | Create a project | design | write | design | F/F/T/F | — |
+| `create_environment` | Add an environment | design | write | design | F/F/T/F | — |
+| `open_change_pull_request` | Open a pull request | design | write | design | F/T/T/T | — |
+| `read_proposal` | Read a repository proposal | read | read | design | T/F/T/F | — |
+| `decide_proposal_change` | Accept or reject proposed changes | design | write | design | F/T/F/F | — |
+| `place_proposal` | Set a proposal's cloud account | design | write | design | F/T/F/F | — |
+| `scan_repo` | Scan a repository | plan | write | scan | F/F/T/T | — |
+| `plan` | Start a plan | plan | write | operations | F/F/T/T | — |
+| `request_apply` | Request an apply | apply | write | operations | F/T/T/T | — |
+| `request_destroy` | Request a destroy | destroy | write | operations | F/T/T/T | — |
+| `list_delete_blockers` | List what blocks a delete | read | read | operations | T/F/T/F | — |
+| `request_release` | Request an environment release | destroy | write | operations | F/T/T/T | — |
+| `request_project_delete` | Request a project deletion | destroy | write | operations | F/T/T/T | — |
+| `wait_for_job` | Wait for job or approval | read | read | jobs | T/F/T/F | — |
+| `get_job_logs` | Read job logs | read | read | jobs | T/F/T/F | — |
+| `cancel_job` | Cancel a job | plan | write | jobs | F/T/T/T | — |
+| `send_feedback` | Send feedback | — | meta | feedback | F/F/F/F | — |
 <!-- external-tools:end -->
 
-**Kind.** `read` tools change nothing. `write` tools are the eleven that `?readonly` removes. `meta`
-is feedback: it needs no scope and stays under `?readonly`, which leaves 14 tools.
+**Title.** What a client shows a person. The server sends it as the tool's `title` and as
+`annotations.title`, both from the contract's one `title` (`advertisedTitles`). Each is unique, at most 40
+characters, in plain words; a `request_` tool's title starts with "Request", because it only asks.
+
+**Kind.** `read` tools change nothing. `write` tools are the thirteen that `?readonly` removes. `meta`
+is feedback: it needs no scope and stays under `?readonly`, which leaves 15 tools.
 
 **Scope.** `read`, `design`, `plan`, `apply`, `destroy`. A scope is a ceiling on what the caller's own
 grants allow, never a grant. `apply` and `destroy` unlock only the request for an approval:

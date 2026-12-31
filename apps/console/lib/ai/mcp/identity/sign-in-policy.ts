@@ -111,7 +111,7 @@ function signInPolicyMcpOf(b: Parameters<typeof signInPolicyWireOf>[0]): z.input
 /** The declared tools of this feature, in listing order. */
 export const SIGN_IN_POLICY_TOOLS = {
 	get_sign_in_policy: {
-		title: "Get the sign-in policy",
+		title: "Read the sign-in policy",
 		description:
 			"Read the organization's sign-in policy: whether members must prove a second factor, whether only a passkey or security key counts, whether identity-provider MFA is required, the absolute and idle session lifetimes in minutes (null is the default), whether the plan includes the second-factor settings (Pro and up) and the lifetimes (Enterprise), and whether the caller may change it (an owner). To a caller who may manage members, would_step_up counts the active members (owners included) that requiring a second factor would step up — no second factor at all, or only an authenticator app when only passkeys count — and names the first 50 with that reason; it is null for anyone else. Before asking for a change that turns passkeys-only on or off, pass that value as proposed_phishing_resistant_only so would_step_up counts who the change itself would step up.",
 		kind: "read",
