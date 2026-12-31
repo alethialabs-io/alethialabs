@@ -1,0 +1,44 @@
+{
+  "name": "get_group_claim_missing",
+  "title": "Count sign-ins missing groups",
+  "description": "Count the sign-ins through the organization's SSO providers in the last seven days that carried no groups claim, and say when the latest was. Such a sign-in gives the person no mapped group, so mappings take away what they gave. Microsoft Entra leaves the claim out past 150 groups (SAML) or 200 (OIDC). Never says who.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "Count sign-ins missing groups",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "last_at": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "days": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "count",
+      "last_at",
+      "days"
+    ]
+  }
+}

@@ -1,0 +1,332 @@
+{
+  "name": "decide_proposal_change",
+  "title": "Accept or reject proposed changes",
+  "description": "Accept, edit or reject changes of a proposal at the revision you read, all of them or none. Accepted and edited changes are staged in the project (environment_id, or its default); nothing is applied. In a git-managed project, call open_change_pull_request next; otherwise a plan and request_apply put them in the cloud, with a person's approval. A stale revision is refused: read the proposal again.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "proposal_id": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991,
+        "description": "The revision read_proposal returned."
+      },
+      "decisions": {
+        "minItems": 1,
+        "maxItems": 200,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "minLength": 1
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "accepted",
+                "edited",
+                "rejected"
+              ]
+            },
+            "payload": {
+              "description": "Required for edited: the settings to stage instead of the proposed ones.",
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "description": "Any JSON value."
+              }
+            }
+          },
+          "required": [
+            "key",
+            "decision"
+          ]
+        },
+        "description": "One or more decisions, each on a different change."
+      },
+      "environment_id": {
+        "description": "The environment to stage in. Default: the project's own.",
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "required": [
+      "proposal_id",
+      "revision",
+      "decisions"
+    ]
+  },
+  "annotations": {
+    "title": "Accept or reject proposed changes",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "decided",
+          "placed",
+          "refused"
+        ]
+      },
+      "proposal_id": {
+        "type": "string"
+      },
+      "revision": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "The new revision. Null when refused."
+      },
+      "reason": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "not_found",
+              "not_ready",
+              "stale_revision",
+              "unknown_change",
+              "invalid_payload",
+              "base_moved",
+              "unusable_identity",
+              "unknown_environment",
+              "not_placed"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Why it was refused. Nothing was changed."
+      },
+      "key": {
+        "description": "On unknown_change or invalid_payload: the change it is about.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "message": {
+        "description": "On a refusal: the sentence to show the user, with the next step.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "environment_id": {
+        "description": "The environment the accepted changes were staged in.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "staged": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The keys this call staged."
+      },
+      "unstaged": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The keys this call took back out of the staged changes."
+      },
+      "placement": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "identity_id": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "identity_id",
+              "provider",
+              "region"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "description": "Names the change in a decision: component_type, or component_type:name."
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "CREATE",
+                "UPDATE",
+                "DELETE"
+              ]
+            },
+            "component_type": {
+              "type": "string"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "accepted",
+                "edited",
+                "rejected"
+              ]
+            },
+            "confidence": {
+              "type": "number",
+              "description": "0 to 1: how sure the scan is that the repository needs this."
+            },
+            "monthly_cost": {
+              "description": "USD per month on the placement. Null while unplaced (compare_providers estimates each cloud without an account), and for a part with no known price.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "cost_basis": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "live",
+                    "fallback"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reasons": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "How many signals in the repository support the change."
+            },
+            "verified_reasons": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "How many of them were found in the scanned files."
+            },
+            "payload": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {},
+              "description": "The component's proposed configuration."
+            },
+            "decided_by": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "user_id": {
+                      "type": "string"
+                    },
+                    "credential": {
+                      "type": "string",
+                      "description": "session (the board), cli_session or service_token (the CLI), agent_oauth or agent_in_app (an agent)."
+                    },
+                    "client_id": {
+                      "description": "The agent's OAuth client, when an agent decided.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "on_behalf_of_agent": {
+                      "type": "boolean"
+                    },
+                    "decided_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "user_id",
+                    "credential",
+                    "client_id",
+                    "on_behalf_of_agent",
+                    "decided_at"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "key",
+            "op",
+            "component_type",
+            "decision",
+            "confidence",
+            "monthly_cost",
+            "cost_basis",
+            "reasons",
+            "verified_reasons",
+            "payload",
+            "decided_by"
+          ]
+        }
+      }
+    },
+    "required": [
+      "status",
+      "proposal_id",
+      "revision",
+      "reason",
+      "key",
+      "message",
+      "environment_id",
+      "staged",
+      "unstaged",
+      "placement",
+      "changes"
+    ]
+  }
+}

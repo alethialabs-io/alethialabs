@@ -1,0 +1,230 @@
+{
+  "name": "list_audit_stream_destinations",
+  "title": "List audit-stream destinations",
+  "description": "List the organization's audit-log streaming destinations, oldest first: each one's kind and settings, whether it is enabled, its state (active, failing or invalid), its consecutive failures, its last error and its last attempt and success. No destination's secret is ever returned; credential_stored says only whether one is stored. Needs a caller who may manage members, because a URL can carry a token.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "List audit-stream destinations",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "destinations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "webhook",
+                "splunk_hec",
+                "datadog",
+                "s3"
+              ]
+            },
+            "config": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "webhook"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "type": "string",
+                      "enum": [
+                        "json_array",
+                        "ndjson"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "url",
+                    "format"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "splunk_hec"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "index": {
+                      "type": "string"
+                    },
+                    "sourcetype": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "url"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "datadog"
+                    },
+                    "site": {
+                      "type": "string"
+                    },
+                    "service": {
+                      "type": "string"
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "site"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "s3"
+                    },
+                    "bucket": {
+                      "type": "string"
+                    },
+                    "region": {
+                      "type": "string"
+                    },
+                    "prefix": {
+                      "type": "string"
+                    },
+                    "role_arn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "bucket",
+                    "region",
+                    "role_arn"
+                  ]
+                }
+              ]
+            },
+            "credential_stored": {
+              "type": "boolean"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "active",
+                "failing",
+                "invalid"
+              ]
+            },
+            "consecutive_failures": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "last_error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "starts_at": {
+              "type": "string"
+            },
+            "last_attempt_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "last_success_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "next_attempt_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state_changed_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "created_at": {
+              "type": "string"
+            },
+            "updated_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "kind",
+            "config",
+            "credential_stored",
+            "enabled",
+            "state",
+            "consecutive_failures",
+            "last_error",
+            "starts_at",
+            "last_attempt_at",
+            "last_success_at",
+            "next_attempt_at",
+            "state_changed_at",
+            "created_at",
+            "updated_at"
+          ]
+        }
+      }
+    },
+    "required": [
+      "destinations"
+    ]
+  }
+}

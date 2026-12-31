@@ -1,0 +1,53 @@
+{
+  "name": "plan",
+  "title": "Start a plan",
+  "description": "Queue a plan of what the design would create or change in one environment of a project. Changes nothing in the cloud. Follow with wait_for_job, then get_plan_result, then request_apply. With destroy true it plans tearing the environment down instead; a destroy is approved against that plan, so follow it with wait_for_job, then get_plan_result, then request_destroy.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "environment_id": {
+        "type": "string",
+        "minLength": 1
+      },
+      "destroy": {
+        "description": "Plan a teardown of the environment instead of an apply. Nothing is destroyed. Default false.",
+        "type": "boolean"
+      },
+      "idempotency_key": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 128,
+        "description": "A key you choose for this action. Repeating the call with the same key returns the first result instead of acting again."
+      }
+    },
+    "required": [
+      "project_id",
+      "environment_id",
+      "idempotency_key"
+    ]
+  },
+  "annotations": {
+    "title": "Start a plan",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "job_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "job_id"
+    ]
+  }
+}
