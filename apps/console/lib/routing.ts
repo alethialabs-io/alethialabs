@@ -7,6 +7,7 @@
 // `~` segment, which the `[org]` layout maps back to the user's personal scope.
 
 import { AUTH_ALIAS_SEGMENTS } from "@/lib/auth/auth-routes";
+import { DEAD_PATH_SEGMENTS } from "@/lib/dead-paths";
 import { MARKETING_RESERVED_SEGMENTS } from "@/lib/marketing-zone";
 import { PUBLIC_SHORT_PATH_SEGMENTS } from "@/lib/public-short-paths";
 
@@ -28,10 +29,8 @@ const STATIC_RESERVED_SLUGS = [
 	"cli",
 	"invites",
 	"_next",
-	// The news app is served at /news. /blog stays reserved too: Caddy still owns it, as the 308
-	// redirect that keeps old links and feed subscriptions resolving to /news.
+	// The news app is served at /news. Its old address, /blog, is reserved by lib/dead-paths.ts.
 	"news",
-	"blog",
 	"docs",
 	// PostHog reverse-proxy path (next.config.ts rewrites /ingest/* → eu.i.posthog.com). The rewrites
 	// only match a subpath, so reserve the bare segment too — no org can be slugged `ingest`.
@@ -87,6 +86,9 @@ export const RESERVED_SLUGS = new Set([
 	// The short public addresses (`/evidence`, `/compare`, …): redirected by next.config.ts to the
 	// pages they name (lib/public-short-paths.ts), so an org slugged after one could never be reached.
 	...PUBLIC_SHORT_PATH_SEGMENTS,
+	// The addresses proxy.ts answers 404 (`/services`, `/careers`, …), so an org slugged after one
+	// could never be reached (lib/dead-paths.ts).
+	...DEAD_PATH_SEGMENTS,
 	...MARKETING_RESERVED_SEGMENTS,
 ]);
 

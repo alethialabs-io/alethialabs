@@ -15,6 +15,7 @@ import {
 	isCliApiPath,
 	newCliRequestId,
 } from "@/lib/cli/version";
+import { isDeadPath } from "@/lib/dead-paths";
 
 // Routes that require a session. The post-signup onboarding flow (/onboarding) is
 // gated too so unauthenticated hits bounce to /login instead of erroring server-side, and so is
@@ -24,6 +25,9 @@ const PRIVATE_ROUTES = ["/dashboard", "/cli", "/onboarding", "/checkout"];
 // Public auth UI pages — never bounce these (avoids redirect loops on a stale cookie).
 const AUTH_ROUTES = ["/login", "/signup", "/auth"];
 
+/** The route Next builds from `app/not-found.tsx`. It renders with status 404. */
+const NOT_FOUND_ROUTE = "/_not-found";
+
 /**
  * Optimistic route guard: checks for the Better Auth session cookie (no DB hit)
  * and redirects accordingly. Full session validation happens server-side in the
@@ -31,6 +35,9 @@ const AUTH_ROUTES = ["/login", "/signup", "/auth"];
  */
 export async function proxy(request: NextRequest) {
 	const path = request.nextUrl.pathname;
+
+	// An address nothing is ever served at. First, so the answer is the same with or without a session.
+	if (isDeadPath(path)) return notFoundResponse(request);
 
 	// Back-compat: the sign-in page moved from /auth/signin to /login. Redirect old
 	// bookmarks / external links, preserving any query (e.g. ?next, MCP authorize).
@@ -93,6 +100,24 @@ export async function proxy(request: NextRequest) {
 	if (isCliApiPath(path)) return cliHandshake(request, forwarded);
 
 	return NextResponse.next({ request: { headers: forwarded } });
+}
+
+/**
+ * The app's not-found page at the requested address, with status 404 and `noindex`. The path is
+ * published as on every other request that renders app code, so an `x-alethia-path` the client sent
+ * never reaches a reader.
+ */
+function notFoundResponse(request: NextRequest): NextResponse {
+	const url = request.nextUrl.clone();
+	url.pathname = NOT_FOUND_ROUTE;
+	url.search = "";
+	const forwarded = new Headers(request.headers);
+	forwarded.set(ORG_PATH_HEADER, request.nextUrl.pathname);
+	return NextResponse.rewrite(url, {
+		status: 404,
+		headers: { "x-robots-tag": "noindex" },
+		request: { headers: forwarded },
+	});
 }
 
 /** Whether the request is a router prefetch, which must not act on one-time state. */

@@ -371,7 +371,8 @@
 				"Navigation shell — unknown routes (404) › an unknown org-global (~) sub-page 404s": "passed",
 				"Navigation shell — unknown routes (404) › an unknown org slug renders the non-leaky ORG 404, not the root one": "passed",
 				"Navigation shell — unknown routes (404) › the org 404 is FULL PAGE — there is no shell behind an org that did not resolve": "passed",
-				"Navigation shell — unknown routes (404) › the way out of the project 404 is a LINK, and it lands on the org's projects": "passed"
+				"Navigation shell — unknown routes (404) › the way out of the project 404 is a LINK, and it lands on the org's projects": "passed",
+				"Navigation shell — addresses nothing is served at (lib/dead-paths.ts) › a dead address is the root 404 page with status 404, signed out and signed in": "passed"
 			},
 			"flows/navigation-shell.spec.ts": {
 				"Navigation shell — the org sidebar › renders every unconditional row, and none the shell stopped shipping": "passed",

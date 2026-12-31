@@ -140,3 +140,17 @@ test.describe("Navigation shell — unknown routes (404)", () => {
 		await expect(owner.page).not.toHaveURL(/\/login/);
 	});
 });
+
+test.describe("Navigation shell — addresses nothing is served at (lib/dead-paths.ts)", () => {
+	test("a dead address is the root 404 page with status 404, signed out and signed in", async ({ page, owner }) => {
+		// Asserted on the built app because the page comes from Next's own not-found route: the unit
+		// test sees the proxy's rewrite, not what is rendered for it.
+		for (const visitor of [page, owner.page]) {
+			const response = await visitor.goto("/services");
+			expect(response?.status()).toBe(404);
+			expect(response?.headers()["x-robots-tag"]).toBe("noindex");
+			await expect(visitor.getByText(ROOT_REASON, { exact: true })).toBeVisible({ timeout: 20_000 });
+			await expect(visitor).toHaveURL(/\/services$/);
+		}
+	});
+});
