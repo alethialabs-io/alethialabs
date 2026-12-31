@@ -19,7 +19,7 @@
 // pre-tax subtotal it adds VAT to as merchant of record.
 
 import { type Money, money } from "@repo/format";
-import { asSupportedCurrency } from "@repo/plan-catalog";
+import { asSupportedCurrency, planMeta, type SupportedCurrency } from "@repo/plan-catalog";
 import type { LivePlanPrice } from "@/lib/billing/pricing";
 
 /** The fields of a Stripe subscription this module reads (a `Stripe.Subscription` is one). */
@@ -131,4 +131,25 @@ export function listedAmountIn(price: Pick<LivePlanPrice, "amounts" | "currency"
  */
 export function taxExcludedNote(currency: string): string {
 	return currency.toLowerCase() === "eur" ? "excl. VAT" : "excl. tax";
+}
+
+/**
+ * THE per-seat sale price of `plan` in `currency` — the ONE figure the Start Pro modal quotes and the
+ * Billing plan card shows for an organization with no subscription of its own to read (a card-less
+ * trial, a grant). The sale on now (Stripe's price for the sell-now key, read by `getPlanPrice`)
+ * where it quotes this currency, else the catalog version on sale — the figure Stripe's prices are
+ * created from (`planUnitAmountCents`). Null for a plan with no list price (Enterprise).
+ *
+ * A subscribed organization's card shows its subscription's own price instead: that is what Stripe
+ * charges, and the purchase charged exactly the quote this function produced when it was made.
+ */
+export function saleSeatPrice(
+	price: Pick<LivePlanPrice, "amounts">,
+	plan: Parameters<typeof planMeta>[0],
+	currency: SupportedCurrency,
+): Money | null {
+	const live = price.amounts[currency];
+	if (live) return live;
+	const listed = planMeta(plan).priceMonthly?.[currency];
+	return listed == null ? null : money(listed, currency);
 }

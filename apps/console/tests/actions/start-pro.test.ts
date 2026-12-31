@@ -117,6 +117,7 @@ import { declarePayer } from "@/app/server/actions/legal";
 import { declareStartProPayer, readStartPro, startProFor } from "@/app/server/actions/start-pro";
 import { setActiveOrganization } from "@/app/server/actions/workspace";
 import { displaySaleCurrency } from "@/lib/billing/currency";
+import { saleSeatPrice } from "@/lib/billing/subscription-price";
 import { directCardCheckoutEnabled } from "@/lib/billing/provider/direct-card";
 
 const ORG_A = "00000000-0000-4000-8000-00000000000a";
@@ -162,6 +163,27 @@ describe("readStartPro", () => {
 		vi.mocked(displaySaleCurrency).mockResolvedValueOnce("eur");
 		const [row] = (await readStartPro()).orgs;
 		expect(row).toMatchObject({ currency: "eur", priceCents: 2300, priceQuote: QUOTE });
+	});
+
+	// ONE PRICE (page look 31 Dec): the modal and the Billing plan card quote through the same
+	// function, `saleSeatPrice`. Its twin, for the card, is tests/lib/rpc/billing-summary-one-price.test.ts:
+	// both pin the same figures, so a surface that reads another source fails one of the two.
+	it("quotes the card's own sale price: Stripe's where it quotes the currency, else the catalog's", async () => {
+		h.selects = [[{ id: ORG_A, slug: "acme", name: "Acme" }]];
+		vi.mocked(displaySaleCurrency).mockResolvedValueOnce("eur");
+		vi.mocked(getPlanPrice).mockResolvedValueOnce({
+			amounts: { usd: { minor: 2500, currency: "usd" } },
+			currency: "usd",
+			interval: "month",
+			label: "$25 / seat / mo",
+			priceQuote: QUOTE,
+		});
+		const [row] = (await readStartPro()).orgs;
+		// No EUR on the Stripe price: the catalog's €18, never null and never the dollar figure.
+		expect(row?.priceCents).toBe(1800);
+		expect(row?.priceCents).toBe(
+			saleSeatPrice({ amounts: { usd: { minor: 2500, currency: "usd" } } }, "pro", "eur")?.minor,
+		);
 	});
 
 	it("shows an EU consumer the price with VAT, and everyone else without", async () => {

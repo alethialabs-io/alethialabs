@@ -333,6 +333,20 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 				</div>
 			)}
 			{enterpriseView && layout?.alert ? <EnterpriseAlert standing={enterpriseView.standing} /> : null}
+			{/* Payment failed sits at the TOP of the page, above the plan (mockup 15-past-due): it is the
+			    one thing on the page that needs doing, and the card below says the same in its own row. */}
+			{summary.state === "past_due" && (
+				<PastDueNotice
+					planName={meta.name}
+					// A Paddle org's card lives in Paddle's customer portal, not in the in-page card list.
+					portal={summary.provider === "paddle"}
+					graceEndsAt={summary.pastDueGraceEndsAt}
+					canUpdate={
+						summary.canManageBilling && (summary.provider === "paddle" || summary.canManage)
+					}
+				/>
+			)}
+
 			{/* current plan */}
 			<SettingsSection title={t("currentPlan")}>
 				{enterpriseView && layout?.planCard === "enterprise" ? (
@@ -426,6 +440,19 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 							<SeatsValue count={seatCount} billed={summary.seats} holders={summary.seatHolders} />
 						</PlanFactRow>
 					) : null}
+					{kind === "paid" && summary.state === "past_due" && summary.failedCharge ? (
+						// The charge row stays while a payment is past due (mockup 15): what failed, when, and
+						// when Stripe tries again — in place of the next charge, which is not scheduled.
+						<PlanFactRow label={t("nextChargeLabel")} testId="billing-failed-charge-row">
+							{t(summary.failedCharge.retryOn ? "failedChargeValue" : "failedChargeNoRetry", {
+								amount: formatMoney(summary.failedCharge.amount, dateLocale),
+								date: formatDate(summary.failedCharge.failedOn, "date", "UTC", dateLocale),
+								retry: summary.failedCharge.retryOn
+									? formatDate(summary.failedCharge.retryOn, "date", "UTC", dateLocale)
+									: "",
+							})}
+						</PlanFactRow>
+					) : null}
 					{kind === "paid" && period.kind !== "none" ? (
 						<PlanFactRow label={t(PERIOD_LABEL[period.kind])} testId="billing-period-row">
 							{t(PERIOD_VALUE[period.kind], {
@@ -454,21 +481,14 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 				)}
 			</SettingsSection>
 
-			{summary.state === "past_due" && (
-				<PastDueNotice
-					planName={meta.name}
-					// A Paddle org's card lives in Paddle's customer portal, not in the in-page card list.
-					portal={summary.provider === "paddle"}
-					graceEndsAt={summary.pastDueGraceEndsAt}
-					canUpdate={
-						summary.canManageBilling && (summary.provider === "paddle" || summary.canManage)
-					}
-				/>
-			)}
-
 			{/* The Enterprise card (sales, pilot, scheduled, contract, restore) is an action — Talk to sales,
 			    the order form — so it is shown to the person who can take it, never to a read-only member. */}
-			{summary.canManageBilling && enterpriseView && layout ? <EnterpriseSection layout={layout} view={enterpriseView} /> : null}
+			{/* Not the generic Enterprise upsell ("sales" on Hobby, "sales_pro" on Pro): the approved mockups
+			    (05 Hobby, 15 past due, the Pro card) draw none — Talk to sales lives on the SSO, SCIM and audit
+			    upsells. A pilot, a scheduled or running contract, or a restore still draws its section. */}
+			{summary.canManageBilling && enterpriseView && layout && layout.section !== "sales" && layout.section !== "sales_pro" ? (
+				<EnterpriseSection layout={layout} view={enterpriseView} />
+			) : null}
 
 			{summary.canManageBilling ? (
 				<>
@@ -743,7 +763,7 @@ function PastDueNotice({
 		// A condition of the subscription: it holds until the payment goes through, so it is not dismissible.
 		<div className="mb-[18px]" data-testid="billing-past-due">
 			<Notice
-				tone="condition"
+				tone="problem"
 				action={
 					canUpdate && portal
 						? { label: t("update"), onSelect: () => openPortal.mutate({}), pending: openPortal.isPending }

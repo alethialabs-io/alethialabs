@@ -53,7 +53,9 @@
 		"thisOrganization": "организацията",
 		"seatsNamed": "{count}: {names}. Наблюдателите са безплатни.",
 		"seatsMore": "още {count}",
-		"seatsBilled": "{count, plural, one {Абонаментът таксува # място, докато не бъде обновен.} other {Абонаментът таксува # места, докато не бъде обновен.}}"
+		"seatsBilled": "{count, plural, one {Абонаментът таксува # място, докато не бъде обновен.} other {Абонаментът таксува # места, докато не бъде обновен.}}",
+		"failedChargeValue": "{amount} не минаха на {date}. Stripe ще опита отново на {retry}.",
+		"failedChargeNoRetry": "{amount} не минаха на {date}."
 	},
 	"changeToPaid": {
 		"title": "Преминете към платен план",

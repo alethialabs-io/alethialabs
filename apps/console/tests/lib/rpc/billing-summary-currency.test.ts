@@ -147,7 +147,7 @@ describe("billing.summary's unit amount is the subscription's own currency", () 
 		state.row = row("stripe");
 		retrieve.mockResolvedValue(stripeSubscription("eur"));
 		expect((await getBillingSummary()).unitAmount).toEqual(money(1500, "eur"));
-		expect(retrieve).toHaveBeenCalledWith("sub_1", { expand: ["items.data.price.currency_options"] });
+		expect(retrieve).toHaveBeenCalledWith("sub_1", { expand: ["items.data.price.currency_options", "latest_invoice"] });
 	});
 
 	it("Stripe, USD: the price's own $20", async () => {

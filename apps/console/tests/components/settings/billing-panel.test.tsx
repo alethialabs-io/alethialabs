@@ -91,6 +91,7 @@ const summary = (over: Partial<BillingSummary> = {}): BillingSummary => ({
 	subscribed: true,
 	canRedeem: true,
 	seatHolders: { names: [], total: 0 },
+	failedCharge: null,
 	...over,
 });
 
@@ -444,6 +445,41 @@ describe("BillingPanel", () => {
 		const link = within(notice).getByRole("link", { name: /update the payment method/i });
 		expect(link).toHaveAttribute("href", "#payment-methods");
 		expect(document.getElementById("payment-methods")).not.toBeNull();
+	});
+
+	// Page look 31 Dec (r3), mockup 15: the notice sits at the TOP of the page, above the plan card, in
+	// the problem tier (red); the card keeps its charge row, saying what failed and when Stripe retries.
+	it("past due: Payment failed is above the plan card, and the card says which charge failed", async () => {
+		reads.summary.mockResolvedValue(
+			summary({
+				status: "past_due",
+				state: "past_due",
+				seats: 2,
+				failedCharge: {
+					amount: money(3600, "eur"),
+					failedOn: "2028-04-01T10:00:00.000Z",
+					retryOn: "2028-04-04T10:00:00.000Z",
+				},
+			}),
+		);
+		renderWithReads(<BillingPanel />);
+		const notice = await screen.findByTestId("billing-past-due");
+		const card = screen.getByTestId("billing-plan-card");
+		// DOCUMENT_POSITION_FOLLOWING: the card comes after the notice.
+		expect(notice.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(within(card).getByText("Past due")).toBeInTheDocument();
+		const row = within(card).getByTestId("billing-failed-charge-row");
+		expect(within(row).getByText("Next charge")).toBeInTheDocument();
+		expect(within(row).getByText("€36.00 failed on 1 Apr 2028. Stripe tries again on 4 Apr 2028.")).toBeInTheDocument();
+		expect(within(card).queryByTestId("billing-period-row")).toBeNull();
+	});
+
+	// Mockups 05 (Hobby) and 15 (Pro, past due) draw no Enterprise upsell on Billing.
+	it("Hobby and Pro show no generic Enterprise upsell section", async () => {
+		reads.summary.mockResolvedValue(summary());
+		renderWithReads(<BillingPanel />);
+		await screen.findByTestId("billing-plan-card");
+		expect(screen.queryByText(/SSO, custom roles and a contract/)).toBeNull();
 	});
 
 	it("a past-due notice tells a viewer without the billing permission who can fix it", async () => {

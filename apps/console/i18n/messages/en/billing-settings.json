@@ -53,7 +53,9 @@
 		"thisOrganization": "this organization",
 		"seatsNamed": "{count}: {names}. Viewers are free.",
 		"seatsMore": "{count} more",
-		"seatsBilled": "{count, plural, one {The subscription bills # seat until it is updated.} other {The subscription bills # seats until it is updated.}}"
+		"seatsBilled": "{count, plural, one {The subscription bills # seat until it is updated.} other {The subscription bills # seats until it is updated.}}",
+		"failedChargeValue": "{amount} failed on {date}. Stripe tries again on {retry}.",
+		"failedChargeNoRetry": "{amount} failed on {date}."
 	},
 	"changeToPaid": {
 		"title": "Change to a paid plan",

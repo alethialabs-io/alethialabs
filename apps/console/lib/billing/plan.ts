@@ -170,6 +170,24 @@ export function isManualGrantExpired(
 }
 
 /**
+ * THE PLAN THIS ORGANIZATION IS ON, AS A PERSON WOULD NAME IT — the one answer the plan card on
+ * Billing and the org switcher's chip both show (page look 31 Dec: during past due the card said
+ * "Pro · Past due" while the chip said HOBBY; the approved mockup keeps both on Pro).
+ *
+ * The record's plan while it is held — `active`, `trialing`, or `past_due` (a payment failed; the
+ * plan is still the one being paid for, and the card adds "Past due") — else Hobby (`community`): no
+ * record, a canceled or never-completed subscription, or an off-provider grant past its end.
+ *
+ * NAMING ONLY. What the organization may DO is {@link planStanding} — the entitlement answer, which
+ * grants nothing during a Stripe past due — and this function changes none of it.
+ */
+export function namedPlan(row: StandingFields | null, now: Date = new Date()): BillingPlan {
+	if (!row || isManualGrantExpired(row, now)) return "community";
+	const status = entitlementStatus(row, now);
+	return isBillingActive(status) || status === "past_due" ? row.plan : "community";
+}
+
+/**
  * The allowances a billing record's plan meters against: the plan's while its subscription is live,
  * the community baseline's otherwise. The same in-force rule the ee/ ladder applies to the switches.
  */

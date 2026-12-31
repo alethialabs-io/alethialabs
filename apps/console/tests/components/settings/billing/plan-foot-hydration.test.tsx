@@ -90,6 +90,7 @@ const PRO: BillingSummary = {
 	subscribed: true,
 	canRedeem: true,
 	seatHolders: { names: ["Dana Okoye", "Rafael Costa"], total: 2 },
+	failedCharge: null,
 };
 
 /** The Enterprise read with no standing of its own: the page's own plan card. */

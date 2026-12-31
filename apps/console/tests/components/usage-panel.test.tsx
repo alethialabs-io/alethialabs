@@ -58,6 +58,7 @@ const summary = (over: Partial<BillingSummary> = {}): BillingSummary => ({
 	subscribed: true,
 	canRedeem: true,
 	seatHolders: { names: [], total: 0 },
+	failedCharge: null,
 	...over,
 });
 

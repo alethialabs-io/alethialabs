@@ -3954,6 +3954,9 @@ describe("getPlanHistory", () => {
 		orgBilling.mockResolvedValue({
 			plan: "pro",
 			status: "active",
+			// A live SUBSCRIPTION: without one, a period end in the past is an expired grant (Hobby).
+			stripeSubscriptionId: "sub_1",
+			paddleSubscriptionId: null,
 			currentPeriodEnd: new Date("2026-07-01T00:00:00.000Z"),
 		} as never);
 
@@ -3963,6 +3966,26 @@ describe("getPlanHistory", () => {
 		expect(r[0].title).toMatch(/plan/i);
 		expect(r[1].title).toBe("Organization created");
 		expect(r[1].current).toBe(false);
+	});
+
+	// Page looks 31 Dec: the Pro entry vanished during past due, and a backdated period start listed
+	// "On the Pro plan" before "Organization created".
+	it("keeps the plan entry during past due, and never dates it before the organization existed", async () => {
+		db.queue.push([{ name: "Acme", createdAt: new Date("2026-12-31T00:00:00.000Z") }]);
+		orgBilling.mockResolvedValue({
+			plan: "pro",
+			status: "past_due",
+			stripeSubscriptionId: "sub_1",
+			paddleSubscriptionId: null,
+			currentPeriodStart: new Date("2026-12-13T00:00:00.000Z"),
+			currentPeriodEnd: null,
+		} as never);
+
+		const r = await getPlanHistory();
+		expect(r).toHaveLength(2);
+		const plan = r.find((e) => /plan/i.test(e.title) && e.title !== "Organization created");
+		expect(plan?.when).toBe("2026-12-31T00:00:00.000Z");
+		expect(r[0]).toBe(plan); // the plan entry is where the org stands now
 	});
 
 	it("marks the 'created' entry current when there's no live paid plan", async () => {

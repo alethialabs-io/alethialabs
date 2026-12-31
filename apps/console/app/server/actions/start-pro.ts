@@ -41,6 +41,7 @@ import { getOrgBilling, getOrgPlanStanding } from "@/lib/billing/queries";
 import { alertOperator } from "@/lib/billing/operator-alert";
 import { PriceChangedError, SALE_UNAVAILABLE, SaleRefusedError } from "@/lib/billing/sale-prices";
 import { SERVER_STARTED_SALE } from "@/lib/billing/server-started-sale";
+import { saleSeatPrice } from "@/lib/billing/subscription-price";
 import { getServiceDb } from "@/lib/db";
 import { member, organization, user } from "@/lib/db/schema";
 import { localizeForRequest } from "@/lib/i18n/request-sentences";
@@ -204,7 +205,8 @@ async function priceFor(orgId: string): Promise<StartProPrice> {
  * catalog's figure: the amount the quote sent back with the purchase charges.
  */
 function proPriceCents(live: LivePlanPrice, currency: SupportedCurrency): number {
-	return live.amounts[currency]?.minor ?? planUnitAmountCents("pro", currency);
+	// The same function the Billing plan card reads (`saleSeatPrice`), so the two never quote two prices.
+	return saleSeatPrice(live, "pro", currency)?.minor ?? planUnitAmountCents("pro", currency);
 }
 
 /** Whether declared payer facts are an EU consumer's: the one buyer shown a price with VAT. */

@@ -3,7 +3,8 @@
 
 import "server-only";
 
-import type { Money } from "@repo/format";
+import { type Money, money } from "@repo/format";
+import type Stripe from "stripe";
 import { planMeta, type SupportedCurrency } from "@repo/plan-catalog";
 import { and, count, desc, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
@@ -11,12 +12,12 @@ import { ActionRefusal } from "@/lib/actions/result";
 import { authorizeQuiet, authorizeRead, currentActor } from "@/lib/authz/guard";
 import { storedRolesFor, toPdpRole } from "@/lib/authz/org-access-control";
 import { deploymentMode, isBillingConfigured, isStripeConfigured } from "@/lib/billing/config";
-import { CurrencyLockUnreadableError, lockedCurrency, orgSaleCurrency } from "@/lib/billing/currency";
+import { CurrencyLockUnreadableError, displaySaleCurrency, lockedCurrency, orgSaleCurrency } from "@/lib/billing/currency";
 import { INVOICE_DISPLAY_STATUSES, type InvoiceDisplayStatus, paddleInvoiceStatus } from "@/lib/billing/invoice-status";
 import { paidSalesOpen } from "@/lib/billing/eligibility";
 import { listOrgInvoices } from "@/lib/billing/invoices";
 import { backupRankOf } from "@/lib/billing/payment-methods";
-import { hasPlanSubscription, isBillingActive, isManualGrantExpired, PAST_DUE_GRACE_MS } from "@/lib/billing/plan";
+import { hasPlanSubscription, isBillingActive, isManualGrantExpired, namedPlan, PAST_DUE_GRACE_MS } from "@/lib/billing/plan";
 import { getAllAiPrices, getAllPlanPrices, getPlanPrice, type LiveAiPriceMap } from "@/lib/billing/pricing";
 import { providerForOrg } from "@/lib/billing/provider/select";
 import { getOrgBilling } from "@/lib/billing/queries";
@@ -24,6 +25,7 @@ import { getStripe } from "@/lib/billing/stripe";
 import { readSubscription } from "@/lib/billing/subscription-cache";
 import {
 	listedAmountIn,
+	saleSeatPrice,
 	type PaddlePlanTransactionView,
 	paddleSubscriptionUnitAmount,
 	stripeSubscriptionUnitAmount,
@@ -194,6 +196,38 @@ export interface BillingSummary {
 	 * many such members there are in all. Empty outside an organization.
 	 */
 	seatHolders: { names: string[]; total: number };
+	/**
+	 * While a payment is past due: the charge that failed — its amount, the day it failed, and the day
+	 * the provider tries again (null when no retry is scheduled) — for the plan card's charge row
+	 * ("€36 failed on 1 Apr 2028. Stripe tries again on 4 Apr."). Read from the Stripe subscription's
+	 * latest invoice; null when it is not past due, or nothing readable says what failed.
+	 */
+	failedCharge: FailedCharge | null;
+}
+
+/** The charge a past-due subscription failed to collect (see {@link BillingSummary.failedCharge}). */
+export interface FailedCharge {
+	amount: Money;
+	/** ISO instant the invoice was finalised and first attempted. */
+	failedOn: string;
+	/** ISO instant of the provider's next attempt, or null when none is scheduled. */
+	retryOn: string | null;
+}
+
+/**
+ * The failed charge on a past-due Stripe subscription, from its latest invoice (expanded by
+ * `readSubscription`): an `open` invoice with an amount due is the one that failed. Null otherwise.
+ */
+export function failedChargeOf(sub: Pick<Stripe.Subscription, "latest_invoice">): FailedCharge | null {
+	const invoice = sub.latest_invoice;
+	if (invoice === null || typeof invoice === "string") return null;
+	if (invoice.status !== "open" || invoice.amount_due <= 0) return null;
+	const finalized = invoice.status_transitions?.finalized_at ?? invoice.created;
+	return {
+		amount: money(invoice.amount_due, invoice.currency),
+		failedOn: new Date(finalized * 1000).toISOString(),
+		retryOn: invoice.next_payment_attempt ? new Date(invoice.next_payment_attempt * 1000).toISOString() : null,
+	};
 }
 
 /** How many seat holders the plan card names before it says "and N more". */
@@ -262,7 +296,9 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 				.catch(() => false)
 		: false;
 
-	const plan = billing?.plan ?? "community";
+	// The plan as a person names it — the same function the org switcher's chip reads (`namedPlan`),
+	// so the card and the chip can never name two plans: Pro stays Pro while a payment is past due.
+	const plan = namedPlan(billing);
 	// THE STORED ROW DECIDES THE PLAN'S STATE — the same row the shell's plan chip and every
 	// entitlement read (`planStanding`), and the one the provider's webhook keeps. The card used to
 	// take its status from a live Stripe read instead, so a row at `past_due` with a subscription
@@ -281,6 +317,7 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 	// The currency the org's subscription bills in, once known — the fallback below looks the amount
 	// up in THIS currency, never in the price list's base one.
 	let billedCurrency: string | null = null;
+	let failedCharge: FailedCharge | null = null;
 	if (billing?.stripeSubscriptionId && isStripeConfigured()) {
 		try {
 			const sub = await readSubscription(
@@ -288,6 +325,7 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 				billing.stripeSubscriptionEventAt,
 			);
 			const stripeStatus = mapStatus(sub.status);
+			if (status === "past_due") failedCharge = failedChargeOf(sub);
 			const flat = sub.items.data.find(
 				(i) => i.price.recurring?.usage_type !== "metered",
 			);
@@ -349,7 +387,18 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 						billing.seats ?? Math.max(1, memberCount),
 					)
 				: undefined;
-		unitAmount = paddleUnit !== undefined ? paddleUnit : listedAmountIn(price, billedCurrency);
+		if (paddleUnit !== undefined) {
+			unitAmount = paddleUnit;
+		} else if (billedCurrency !== null) {
+			unitAmount = listedAmountIn(price, billedCurrency);
+		} else {
+			// No subscription to read a currency from (a card-less trial, a grant): the currency the org
+			// is SOLD in and the sale price — `displaySaleCurrency` and `saleSeatPrice`, the same two the
+			// Start Pro modal quotes from — so the card never shows $20 where the modal said €18. A
+			// display answer: a currency that cannot be decided here falls back to the list's base.
+			const currency = await displaySaleCurrency(billing, billing?.billingCountry).catch(() => null);
+			unitAmount = currency ? saleSeatPrice(price, effectivePlan, currency) : listedAmountIn(price, null);
+		}
 	}
 
 	return {
@@ -371,6 +420,7 @@ export async function getBillingSummary(): Promise<BillingSummary> {
 		subscribed: billing ? hasPlanSubscription(billing) : false,
 		canRedeem: hasOrg ? await readCanRedeem(actor.orgId, actor.userId) : false,
 		seatHolders: hasOrg ? await readSeatHolders(actor.orgId) : { names: [], total: 0 },
+		failedCharge,
 	};
 }
 
@@ -702,25 +752,31 @@ export async function getPlanHistory(): Promise<PlanHistoryEntry[]> {
 		},
 		...giftHistoryEntries(credits, billingFact, now, words),
 	];
-	const isLive =
-		billing && (billing.status === "active" || billing.status === "trialing");
+	// The plan as the card and the chip name it (`namedPlan`): a past-due Pro keeps its "On the Pro
+	// plan" entry, as it keeps its name (page look 31 Dec: the entry vanished during past due).
+	const held = namedPlan(billing, now);
 	// A plan held by a gift is the gift's row; "On the Pro plan" would say it twice.
-	if (isLive && billing.plan !== "community" && !giftHoldsPlan(credits, billingFact, now)) {
-		const meta = planMeta(billing.plan);
+	if (billing && held !== "community" && !giftHoldsPlan(credits, billingFact, now)) {
+		const meta = planMeta(held);
 		// Dated when the current period STARTED, never at its end: a history lists what happened, and
-		// the period end is in the future (it read "21 Jan 2027 · On the Pro plan" on 31 Dec 2026).
+		// the period end is in the future (it read "21 Jan 2027 · On the Pro plan" on 31 Dec 2026). Never
+		// before the organization existed either: nothing can be held before it was created (page look
+		// r3 listed "On the Pro plan, 13 Dec" under "Organization created, 31 Dec").
 		const start = billing.currentPeriodStart ?? billing.welcomedAt ?? now;
-		const since = (start.getTime() > now.getTime() ? now : start).toISOString();
+		const clamped = Math.max(org.createdAt.getTime(), Math.min(start.getTime(), now.getTime()));
+		const since = new Date(clamped).toISOString();
 		entries.push({
 			when: since,
 			title: words.text("onPlan", { plan: meta.name }),
 			detail: meta.tagline,
 		});
 	}
-	// Newest first, and the newest is where the org stands now.
+	// Newest first, and the newest is where the org stands now. On the same instant the entry added
+	// later wins (the plan entry clamped to the creation instant is newer than the creation).
 	return entries
-		.sort((a, b) => Date.parse(b.when) - Date.parse(a.when))
-		.map((e, i) => ({ ...e, current: i === 0 }));
+		.map((e, order) => ({ e, order }))
+		.sort((a, b) => Date.parse(b.e.when) - Date.parse(a.e.when) || b.order - a.order)
+		.map(({ e }, i) => ({ ...e, current: i === 0 }));
 }
 
 // ── Live AI prices ────────────────────────────────────────────────────────────────────────────────

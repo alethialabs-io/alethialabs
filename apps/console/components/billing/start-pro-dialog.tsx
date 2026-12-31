@@ -531,7 +531,10 @@ function KnownOrgStartPro({
 					<DialogTitle>{t("title")}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>
 				</DialogHeader>
-				<DialogBody className="flex flex-col gap-4">
+				{/* Not DialogBody: its own px-6 py-5 inset the cards 24px inside the description and the buttons
+				    and doubled the gaps (page look r3). The content's p-6 and gap-4 already frame them, as in
+				    Change to a paid plan. */}
+				<div className="flex flex-col gap-3">
 					{notices}
 					{blockedReason ? (
 						<Notice tone="condition" raised>
@@ -563,7 +566,7 @@ function KnownOrgStartPro({
 								]}
 							/>
 						))}
-				</DialogBody>
+				</div>
 				{step === "choose" ? (
 					<DialogFooter>
 						<Button variant="outline" onClick={onClose} disabled={busy}>

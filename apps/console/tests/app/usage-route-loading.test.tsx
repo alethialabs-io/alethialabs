@@ -56,6 +56,7 @@ const selfManagedSummary: BillingSummary = {
 	subscribed: true,
 	canRedeem: true,
 	seatHolders: { names: [], total: 0 },
+	failedCharge: null,
 };
 
 /** Every bordered card the render draws. */
