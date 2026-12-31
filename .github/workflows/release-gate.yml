@@ -741,7 +741,7 @@ jobs:
             audit: [
               ["behaviour", "e2e/audit/behaviour.spec.ts"],
               ["routes", "e2e/audit/routes.spec.ts"],
-              ["permissions-selftest-public", "e2e/audit/permissions.spec.ts e2e/audit/predicate-selftest.spec.ts e2e/audit/public.spec.ts"],
+              ["permissions-selftest-public", "e2e/audit/permissions.spec.ts e2e/audit/predicate-selftest.spec.ts e2e/audit/public.spec.ts e2e/audit/shell-reads.spec.ts"],
               ["vitals-1", "e2e/audit/vitals.spec.ts --shard=1/2"],
               ["vitals-2", "e2e/audit/vitals.spec.ts --shard=2/2"],
             ],
