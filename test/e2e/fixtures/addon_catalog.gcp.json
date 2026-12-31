@@ -548,6 +548,14 @@
 		"namespace": "velero",
 		"values": {
 			"upgradeCRDs": false,
+			"credentials": {
+				"useSecret": false
+			},
+			"serviceAccount": {
+				"server": {
+					"name": "velero-server"
+				}
+			},
 			"initContainers": [
 				{
 					"name": "velero-plugin",
