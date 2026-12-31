@@ -92,239 +92,329 @@ beforeEach(() => {
 	useApprovalNotifications.mockReturnValue(EMPTY_APPROVALS);
 });
 
-describe("NotificationsPopover — open alerts", () => {
-	const ALERT = {
-		id: "a1",
-		signal: "system.deploy.failed",
-		title: "Deploy failed",
-		severity: "critical",
-		events: 3,
-		lastAt: new Date().toISOString(),
-		projectName: "shop",
-		environmentName: "production",
-	};
+const ALERT = {
+	id: "a1",
+	signal: "system.deploy.failed",
+	title: "Deploy failed",
+	severity: "critical" as const,
+	events: 3,
+	lastAt: new Date().toISOString(),
+	projectName: "shop",
+	environmentName: "production",
+};
 
-	it("lists open alerts first, linked to the alert, and names the bell with the open count", async () => {
-		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "SUCCESS" })] });
+/** Opens the bell. */
+async function open(): Promise<void> {
+	render(<NotificationsPopover />);
+	await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+}
+
+/** The tier class of a row's one status mark. */
+function markOf(row: HTMLElement): string | undefined {
+	const mark = row.querySelector(".vx-status");
+	return [...(mark?.classList ?? [])].find((c) => c.startsWith("vx-status--"))?.replace("vx-status--", "");
+}
+
+/** The group regions, in the order they are drawn. */
+function groupOrder(): string[] {
+	return [...document.querySelectorAll("section[data-group]")].map((s) => s.getAttribute("data-group") ?? "");
+}
+
+describe("NotificationsPopover — Proposed: three headed groups, one mark per row (Δ1–Δ4, Δ8)", () => {
+	it("draws Open alerts, Waiting on you and Recent in that order, with no count line under the title", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED" })] });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 1 });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, notifications: [approvalEntry()], unreadCount: 1 });
+		await open();
+		expect(groupOrder()).toEqual(["alerts", "waiting", "recent"]);
+		expect(screen.getByRole("region", { name: "Open alerts" })).toBeInTheDocument();
+		expect(screen.getByRole("region", { name: "Waiting on you" })).toBeInTheDocument();
+		expect(screen.getByRole("region", { name: "Recent" })).toBeInTheDocument();
+		expect(screen.queryByText(/open alert ·|\d+ unread$/)).not.toBeInTheDocument();
+		expect(screen.queryByText("All caught up")).not.toBeInTheDocument();
+	});
+
+	it("an alert row says its severity in words and where, writes project / environment, and drops the count", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
 		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 1 });
 		render(<NotificationsPopover />);
-		const bell = screen.getByRole("button", { name: "Notifications, 1 open alert" });
-		await userEvent.click(bell);
-
-		// The successful job is listed but asks nothing of anyone, so only the alert is counted.
-		expect(screen.getByText("1 open alert")).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Notifications, 1 open alert" }));
 		const link = screen.getByRole("link", { name: /Deploy failed/ });
 		expect(link).toHaveAttribute("href", expect.stringContaining("alerts?alert=a1"));
-		expect(link).toHaveTextContent("shop · production · 3 times");
-		expect(link).toHaveTextContent("Critical");
+		expect(link).toHaveTextContent("Critical · shop / production");
+		expect(link).not.toHaveTextContent("3 times");
+		expect(markOf(link)).toBe("failed");
+		// An open alert is not "unread": no dot on its row.
+		expect(link).not.toHaveAttribute("data-unread");
 	});
 
-	it("points to the Alerts page for the open alerts the bell does not list", async () => {
+	it("a warning alert takes caution's mark", async () => {
 		useRecentJobsQuery.mockReturnValue({ data: [] });
-		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 4 });
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-		expect(screen.getByRole("link", { name: "3 more open alerts on the Alerts page" })).toBeInTheDocument();
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [{ ...ALERT, severity: "warning" }], openCount: 1 });
+		await open();
+		const link = screen.getByRole("link", { name: /Deploy failed/ });
+		expect(link).toHaveTextContent("Warning · shop / production");
+		expect(markOf(link)).toBe("caution");
 	});
 
-	it("a member who cannot view alerts sees no refusal sentence about them", async () => {
+	it("a failed job is marked once, on the left, and carries the unread dot; a success is drawn read", async () => {
+		useRecentJobsQuery.mockReturnValue({
+			data: [
+				makeJob({ id: "j1", job_type: "PLAN", status: "FAILED" }),
+				makeJob({ id: "j2", status: "SUCCESS" }),
+				makeJob({ id: "j3", status: "CANCELLED" }),
+			],
+		});
+		await open();
+		const failed = screen.getByRole("link", { name: /Plan failed/ });
+		expect(markOf(failed)).toBe("failed");
+		expect(failed).toHaveAttribute("data-unread", "true");
+		expect(failed).toHaveTextContent("web / production");
+		const ok = screen.getByRole("link", { name: /Deploy complete/ });
+		expect(markOf(ok)).toBe("active");
+		expect(ok).not.toHaveAttribute("data-unread");
+		expect(markOf(screen.getByRole("link", { name: /Deploy cancelled/ }))).toBe("disabled");
+	});
+
+	it("a case awaiting your reply takes caution's mark and says so", async () => {
 		useRecentJobsQuery.mockReturnValue({ data: [] });
-		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, feed: { status: "forbidden", retry: vi.fn() } });
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-		expect(screen.getByText("You're all caught up")).toBeInTheDocument();
+		useSupportNotifications.mockReturnValue({
+			...EMPTY_SUPPORT,
+			unreadCount: 1,
+			notifications: [
+				{
+					caseId: "c42",
+					caseNumber: 42,
+					subject: "Plan stuck in Queued",
+					status: "pending_customer",
+					lastAuthorType: "staff",
+					lastMessageAt: new Date().toISOString(),
+					read: false,
+				},
+			],
+		});
+		await open();
+		const link = screen.getByRole("link", { name: /Plan stuck in Queued/ });
+		expect(link).toHaveAttribute("href", "/acme/~/support/cases/c42");
+		expect(link).toHaveTextContent("CASE-000042");
+		expect(link).toHaveTextContent("Awaiting your reply");
+		expect(markOf(link)).toBe("caution");
+		expect(link).toHaveAttribute("data-unread", "true");
 	});
 });
 
-describe("NotificationsPopover", () => {
-	it("leaves a teammate's job out of the bell (SPEC §5.5)", async () => {
+describe("NotificationsPopover — the footer (Δ6)", () => {
+	it("links Your jobs to Jobs filtered to jobs you started, and Your cases to My cases", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "SUCCESS" })] });
+		await open();
+		const nav = screen.getByRole("navigation", { name: "Your jobs and cases" });
+		expect(within(nav).getByRole("link", { name: "Your jobs" })).toHaveAttribute("href", "/acme/~/jobs?authors=user-1");
+		expect(within(nav).getByRole("link", { name: "Your cases" })).toHaveAttribute("href", "/acme/~/support/my-cases");
+	});
+
+	it("offers no link to a page whose read was refused", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: undefined, isError: true, error: new ORPCError("FORBIDDEN", { defined: true }) });
+		await open();
+		const nav = screen.getByRole("navigation", { name: "Your jobs and cases" });
+		expect(within(nav).queryByRole("link", { name: "Your jobs" })).not.toBeInTheDocument();
+		expect(within(nav).getByRole("link", { name: "Your cases" })).toBeInTheDocument();
+	});
+});
+
+describe("NotificationsPopover — more than the bell lists", () => {
+	it("points to the Alerts page for the open alerts the bell does not list, and to Approvals for the rest waiting", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 4 });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, notifications: [approvalEntry()], unreadCount: 1, waitingMore: true });
+		await open();
+		expect(within(screen.getByRole("region", { name: "Open alerts" })).getByRole("link", { name: "3 more open alerts on the Alerts page" })).toHaveAttribute("href", "/acme/~/alerts");
+		expect(within(screen.getByRole("region", { name: "Waiting on you" })).getByRole("link", { name: "See everything waiting in Approvals" })).toHaveAttribute("href", "/acme/~/approvals");
+	});
+});
+
+describe("NotificationsPopover — after Mark all read", () => {
+	it("clears the unread rows and the button, while an open alert keeps the bell's dot on", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED" })] });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 1 });
+		await open();
+		const job = () => document.querySelector('[data-row="job"]');
+		expect(job()).toHaveAttribute("data-unread", "true");
+		await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+		expect(job()).not.toHaveAttribute("data-unread");
+		expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
+		expect(screen.getByRole("region", { name: "Open alerts" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Notifications, 1 open alert" })).toBeInTheDocument();
+	});
+
+	it("Mark all read is a plain button, not a submit, and clears the approvals too", async () => {
+		const markAllRead = vi.fn();
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "CANCELLED" })] });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, notifications: [approvalEntry()], unreadCount: 1, markAllRead });
+		await open();
+		const button = screen.getByRole("button", { name: "Mark all read" });
+		expect(button).toHaveAttribute("type", "button");
+		await userEvent.click(button);
+		expect(markAllRead).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("NotificationsPopover — nothing new (Δ7)", () => {
+	it("says it once: the header shows only the title, the body says Nothing new", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
+		await open();
+		expect(screen.getByText("Nothing new")).toBeInTheDocument();
+		expect(screen.getByText("Open alerts, approvals waiting on you, and your own jobs and support cases show up here.")).toBeInTheDocument();
+		expect(screen.queryByText(/caught up/i)).not.toBeInTheDocument();
+		expect(groupOrder()).toEqual([]);
+		// The footer still offers the two pages.
+		expect(screen.getByRole("link", { name: "Your jobs" })).toBeInTheDocument();
+	});
+
+	it("a running job is not listed: the bell lists jobs once they finish (SPEC §5.5)", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "PROCESSING" })] });
+		await open();
+		expect(screen.queryByRole("link", { name: /Deploy/ })).not.toBeInTheDocument();
+		expect(screen.getByText("Nothing new")).toBeInTheDocument();
+	});
+
+	it("a member who cannot view alerts sees no group and no sentence about them", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, feed: { status: "forbidden", retry: vi.fn() } });
+		await open();
+		expect(screen.queryByRole("region", { name: "Open alerts" })).not.toBeInTheDocument();
+		expect(screen.getByText("Nothing new")).toBeInTheDocument();
+	});
+});
+
+describe("NotificationsPopover — a viewer with only her own case", () => {
+	it("shows Recent alone: no alerts group, nothing waiting", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, feed: { status: "forbidden", retry: vi.fn() } });
+		useSupportNotifications.mockReturnValue({
+			...EMPTY_SUPPORT,
+			unreadCount: 1,
+			notifications: [
+				{
+					caseId: "c44",
+					caseNumber: 44,
+					subject: "Where do I see who approved a deploy?",
+					status: "pending_customer",
+					lastAuthorType: "staff",
+					lastMessageAt: new Date().toISOString(),
+					read: false,
+				},
+			],
+		});
+		await open();
+		expect(groupOrder()).toEqual(["recent"]);
+	});
+});
+
+describe("NotificationsPopover — your jobs only, finished only", () => {
+	it("leaves a teammate's job and internal job types out of the bell (SPEC §5.5)", async () => {
 		useRecentJobsQuery.mockReturnValue({
 			data: [
 				makeJob({ id: "j1", job_type: "DEPLOY", status: "SUCCESS" }),
 				makeJob({ id: "j2", job_type: "DESTROY", status: "FAILED", user_id: "user-2" }),
+				makeJob({ id: "j3", job_type: "DETECT_DRIFT", status: "SUCCESS" }),
 			],
 		});
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+		await open();
 		expect(screen.getByText("Deploy complete")).toBeInTheDocument();
 		expect(screen.queryByText("Destroy failed")).not.toBeInTheDocument();
+		expect(screen.queryByText(/Connection Test|drift/i)).not.toBeInTheDocument();
 	});
 
-	it("renders a row per notifiable job and filters internal types", async () => {
+	it("lists your successful jobs without counting them", async () => {
 		useRecentJobsQuery.mockReturnValue({
-			data: [
-				makeJob({ id: "j1", job_type: "DEPLOY", status: "SUCCESS" }),
-				makeJob({ id: "j2", job_type: "DETECT_DRIFT", status: "SUCCESS" }),
-			],
+			data: [makeJob({ id: "j1", status: "SUCCESS" }), makeJob({ id: "j2", job_type: "PLAN", status: "SUCCESS" })],
 		});
 		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-
-		expect(screen.getByText("Deploy complete")).toBeInTheDocument();
-		expect(screen.queryByText(/Connection Test/i)).not.toBeInTheDocument();
-	});
-
-	it("shows an unread count for unacknowledged terminal jobs", async () => {
-		useRecentJobsQuery.mockReturnValue({
-			data: [makeJob({ id: "j1", status: "FAILED" })],
-		});
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-		expect(screen.getByText("1 unread")).toBeInTheDocument();
-	});
-
-	it("leaves a running job out of the bell: it lists jobs once they finish (SPEC §5.5)", async () => {
-		useRecentJobsQuery.mockReturnValue({
-			data: [makeJob({ id: "j1", status: "PROCESSING" })],
-		});
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-		expect(screen.queryByRole("link", { name: /Deploy/ })).not.toBeInTheDocument();
-		expect(screen.getByText("All caught up")).toBeInTheDocument();
-	});
-
-	// The badge rule (SPEC §5.5): a job you started that went fine is the durable record of its toast,
-	// so it is LISTED, but it asks nothing of you — no count, no dot. A badge that read 3 for three
-	// things that went fine would teach people to ignore it.
-	it("lists your successful jobs without counting them or marking them unread", async () => {
-		useRecentJobsQuery.mockReturnValue({
-			data: [
-				makeJob({ id: "j1", status: "SUCCESS" }),
-				makeJob({ id: "j2", job_type: "PLAN", status: "SUCCESS" }),
-				makeJob({ id: "j3", job_type: "DESTROY", status: "SUCCESS" }),
-			],
-		});
-		render(<NotificationsPopover />);
-		const bell = screen.getByRole("button", { name: "Notifications" });
-		await userEvent.click(bell);
-		expect(screen.getAllByRole("link", { name: /complete/ })).toHaveLength(3);
-		expect(screen.getByText("All caught up")).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
+		expect(screen.getAllByRole("link", { name: /complete/ })).toHaveLength(2);
 		expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
 	});
 
 	it("links org-scoped and marks the job read on click", async () => {
-		useRecentJobsQuery.mockReturnValue({
-			data: [makeJob({ id: "j1", status: "SUCCESS" })],
-		});
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "SUCCESS" })] });
+		await open();
 		const link = screen.getByRole("link", { name: /Deploy/i });
 		expect(link).toHaveAttribute("href", "/acme/~/jobs/j1");
-
 		await userEvent.click(link);
 		expect(useNotificationsStore.getState().readJobIds).toContain("j1");
 	});
 
-	it("clears the unread count when Mark all read is pressed", async () => {
-		useRecentJobsQuery.mockReturnValue({
-			data: [makeJob({ id: "j1", status: "FAILED" })],
-		});
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-		await userEvent.click(screen.getByText("Mark all read"));
-		expect(screen.getByText("All caught up")).toBeInTheDocument();
-	});
-
 	// S-13: the unread dot is drawn, so the count rides in the bell's accessible name.
 	it("names the bell with its unread count, and plainly when there is none", () => {
-		useRecentJobsQuery.mockReturnValue({
-			data: [
-				makeJob({ id: "j1", status: "FAILED" }),
-				makeJob({ id: "j2", status: "SUCCESS" }),
-			],
-		});
+		useRecentJobsQuery.mockReturnValue({ data: [makeJob({ id: "j1", status: "FAILED" }), makeJob({ id: "j2", status: "SUCCESS" })] });
 		const { unmount } = render(<NotificationsPopover />);
-		// The failure counts; the success beside it does not.
 		expect(screen.getByRole("button", { name: "Notifications, 1 unread" })).toBeInTheDocument();
 		unmount();
 		useRecentJobsQuery.mockReturnValue({ data: [] });
 		render(<NotificationsPopover />);
 		expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
 	});
-
-	it("Mark all read is a plain button, not a submit", async () => {
-		useRecentJobsQuery.mockReturnValue({
-			data: [makeJob({ id: "j1", status: "CANCELLED" })],
-		});
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-		expect(screen.getByRole("button", { name: "Mark all read" })).toHaveAttribute("type", "button");
-	});
-
-	it("renders the empty state when there are no notifiable jobs", async () => {
-		useRecentJobsQuery.mockReturnValue({ data: [] });
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-		expect(screen.getByText("You're all caught up")).toBeInTheDocument();
-	});
 });
 
-// Pending, empty, error and forbidden are four different renders (#6114). The bell used to read
-// `data ?? []`, so a job feed that FAILED or was REFUSED said "You're all caught up!" — a claim about
-// the viewer's jobs that nothing had checked.
-describe("NotificationsPopover — the four read states", () => {
-	/** Opens the bell. */
-	async function open(): Promise<void> {
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-	}
+// Pending, empty, error and forbidden are four different renders (#6114): a failed or refused read is
+// never "Nothing new".
+describe("NotificationsPopover — loading, failed, refused", () => {
+	it("an unanswered feed renders the skeleton and no footer, never the empty state", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: undefined, isError: false });
+		await open();
+		expect(screen.getByRole("status", { name: "Loading notifications" })).toBeInTheDocument();
+		expect(screen.queryByText("Nothing new")).not.toBeInTheDocument();
+		expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+	});
 
-	it("a failed job feed renders an error with a retry, never the empty state", async () => {
+	it("a failed job feed is reported under Recent with a retry, while the alerts and requests that loaded stay listed", async () => {
 		const refetch = vi.fn(async () => undefined);
 		useRecentJobsQuery.mockReturnValue({ data: undefined, isError: true, error: new Error("boom"), refetch });
+		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, alerts: [ALERT], openCount: 1 });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, notifications: [approvalEntry()], unreadCount: 1 });
 		await open();
-		expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load notifications");
-		expect(screen.getByRole("alert")).toHaveTextContent("Your job activity didn't load.");
-		expect(screen.queryByText(/all caught up/i)).not.toBeInTheDocument();
+		expect(groupOrder()).toEqual(["alerts", "waiting", "recent"]);
+		const alert = within(screen.getByRole("region", { name: "Recent" })).getByRole("alert");
+		expect(alert).toHaveTextContent("Couldn't load notifications");
+		expect(alert).toHaveTextContent("Your job activity didn't load.");
+		expect(screen.queryByText("Nothing new")).not.toBeInTheDocument();
 		await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 		expect(refetch).toHaveBeenCalledTimes(1);
 	});
 
-	it("a REFUSED job feed says so, offers no retry, and still shows the support rows' empty answer", async () => {
-		useRecentJobsQuery.mockReturnValue({
-			data: undefined,
-			isError: true,
-			error: new ORPCError("FORBIDDEN", { defined: true }),
-		});
+	it("a failed approvals feed is named under Waiting on you; two failed Recent feeds say several did", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: [] });
+		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, feed: { status: "error", retry: vi.fn() } });
+		const { unmount } = render(<NotificationsPopover />);
+		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+		expect(within(screen.getByRole("region", { name: "Waiting on you" })).getByRole("alert")).toHaveTextContent("Your approvals didn't load.");
+		unmount();
+		useApprovalNotifications.mockReturnValue(EMPTY_APPROVALS);
+		useRecentJobsQuery.mockReturnValue({ data: undefined, isError: true, error: new Error("boom"), refetch: vi.fn() });
+		useSupportNotifications.mockReturnValue({ ...EMPTY_SUPPORT, feed: { status: "error", retry: vi.fn() } });
+		await open();
+		expect(screen.getByRole("alert")).toHaveTextContent("Some of your notifications didn't load.");
+	});
+
+	it("a REFUSED job feed says so under Recent, offers no retry, and the rest still answers Nothing new", async () => {
+		useRecentJobsQuery.mockReturnValue({ data: undefined, isError: true, error: new ORPCError("FORBIDDEN", { defined: true }) });
 		await open();
 		expect(screen.getByText(/your role can't view jobs/i)).toHaveAttribute("data-state", "forbidden");
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
-		// Support answered with nothing, so that half IS caught up.
-		expect(screen.getByText("You're all caught up")).toBeInTheDocument();
+		expect(screen.getByText("Nothing new")).toBeInTheDocument();
 	});
 
 	it("every feed refused: no empty state claims anything", async () => {
 		const refused = new ORPCError("FORBIDDEN", { defined: true });
 		useRecentJobsQuery.mockReturnValue({ data: undefined, isError: true, error: refused });
 		useSupportNotifications.mockReturnValue({ ...EMPTY_SUPPORT, feed: { status: "forbidden", retry: vi.fn() } });
-		// A role refused jobs and support is refused alerts too; the alerts half drops out silently.
 		useAlertNotifications.mockReturnValue({ ...NO_ALERTS, feed: { status: "forbidden", retry: vi.fn() } });
 		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, feed: { status: "forbidden", retry: vi.fn() } });
 		await open();
-		expect(screen.queryByText("You're all caught up")).not.toBeInTheDocument();
+		expect(screen.queryByText("Nothing new")).not.toBeInTheDocument();
 		expect(screen.getAllByText(/aren't shown|isn't shown/)).toHaveLength(3);
-	});
-
-	it("a failed approvals feed names approvals, and two failed feeds say several did", async () => {
-		useRecentJobsQuery.mockReturnValue({ data: [] });
-		useApprovalNotifications.mockReturnValue({ ...EMPTY_APPROVALS, feed: { status: "error", retry: vi.fn() } });
-		const { unmount } = render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
-		expect(screen.getByRole("alert")).toHaveTextContent("Your approvals didn't load.");
-		unmount();
-		useSupportNotifications.mockReturnValue({ ...EMPTY_SUPPORT, feed: { status: "error", retry: vi.fn() } });
-		await open();
-		expect(screen.getByRole("alert")).toHaveTextContent("Some of your notifications didn't load.");
-	});
-
-	it("an unanswered feed renders the pending skeleton, not the empty state", async () => {
-		useRecentJobsQuery.mockReturnValue({ data: undefined, isError: false });
-		await open();
-		expect(screen.getByRole("status", { name: "Loading notifications" })).toBeInTheDocument();
-		expect(screen.getByText("Loading…")).toBeInTheDocument();
-		expect(screen.queryByText(/all caught up/i)).not.toBeInTheDocument();
+		expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
 	});
 
 	it("a failed refetch that still holds rows shows the rows, not an error", async () => {
@@ -339,8 +429,6 @@ describe("NotificationsPopover — the four read states", () => {
 	});
 });
 
-// Feedback-system SPEC §5.5: the bell carries approvals waiting on you and the decisions others made
-// on your requests, each opening the approvals inbox with the request selected.
 describe("NotificationsPopover — approvals", () => {
 	/** Opens the bell with these approval entries. */
 	async function openWith(entries: ApprovalNotification[], over: Partial<typeof EMPTY_APPROVALS> = {}) {
@@ -351,32 +439,36 @@ describe("NotificationsPopover — approvals", () => {
 			unreadCount: entries.filter((e) => !e.read).length,
 			...over,
 		});
-		render(<NotificationsPopover />);
-		await userEvent.click(screen.getByRole("button", { name: /^Notifications/ }));
+		await open();
 	}
 
-	it("lists a request waiting on you under its own heading, linking to the inbox with it selected", async () => {
+	it("names a waiting request by what it asks, with no 'Approval waiting:' prefix (Δ2)", async () => {
 		const markAsRead = vi.fn();
 		await openWith([approvalEntry()], { markAsRead });
 		const group = screen.getByRole("region", { name: "Waiting on you" });
-		const link = within(group).getByRole("link", { name: /Approval waiting: destroy shop · staging/ });
+		const link = within(group).getByRole("link", { name: /^Destroy shop \/ staging/ });
+		expect(link).not.toHaveTextContent("Approval waiting");
 		expect(link).toHaveAttribute("href", "/acme/~/approvals?selected=a1");
 		expect(link).toHaveTextContent(/Requested by Jonas Weber · expires in/);
+		expect(markOf(link)).toBe("pending");
+		expect(link).toHaveAttribute("data-unread", "true");
 		await userEvent.click(link);
 		expect(markAsRead).toHaveBeenCalledWith("waiting:a1");
+	});
+
+	it("a read waiting request keeps its row without the dot", async () => {
+		await openWith([approvalEntry({ read: true })]);
+		expect(screen.getByRole("link", { name: /^Destroy shop \/ staging/ })).not.toHaveAttribute("data-unread");
 	});
 
 	it("an access change waiting on you opens with ?change=, under its own summary", async () => {
 		await openWith([
 			approvalEntry({ kind: "access", id: "c1", key: "waiting:c1", operation: null, summary: "Turn enforced single sign-on on." }),
 		]);
-		expect(screen.getByRole("link", { name: /Approval waiting: Turn enforced single sign-on on\./ })).toHaveAttribute(
-			"href",
-			"/acme/~/approvals?change=c1",
-		);
+		expect(screen.getByRole("link", { name: /^Turn enforced single sign-on on\./ })).toHaveAttribute("href", "/acme/~/approvals?change=c1");
 	});
 
-	it("a decision on your request opens on Decided and says who decided", async () => {
+	it("a decision on your request sits in Recent, opens on Decided and says who decided", async () => {
 		await openWith([
 			approvalEntry({
 				key: "decided:a2",
@@ -390,25 +482,10 @@ describe("NotificationsPopover — approvals", () => {
 			}),
 		]);
 		expect(screen.queryByRole("region", { name: "Waiting on you" })).not.toBeInTheDocument();
-		const link = screen.getByRole("link", { name: /Denied: deploy shop · prod/ });
+		const link = within(screen.getByRole("region", { name: "Recent" })).getByRole("link", { name: /Denied: deploy shop \/ prod/ });
 		expect(link).toHaveAttribute("href", "/acme/~/approvals?view=decided&selected=a2");
 		expect(link).toHaveTextContent(/By Mira Petrova/);
-	});
-
-	it("counts unread approvals in the bell's name and offers the inbox when more wait", async () => {
-		await openWith([approvalEntry()], { waitingMore: true });
-		expect(screen.getByText("1 unread")).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "See everything waiting in Approvals" })).toHaveAttribute(
-			"href",
-			"/acme/~/approvals",
-		);
-	});
-
-	it("Mark all read clears the approvals too", async () => {
-		const markAllRead = vi.fn();
-		await openWith([approvalEntry()], { markAllRead });
-		await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
-		expect(markAllRead).toHaveBeenCalledTimes(1);
+		expect(markOf(link)).toBe("failed");
 	});
 });
 
