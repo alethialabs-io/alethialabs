@@ -208,7 +208,7 @@
 		"deleteDescription": "The organization, its projects, members and access grants are removed. Nothing runs in your cloud for it, so nothing there changes. This can't be undone.",
 		"deleteBlocked": "{count, plural, one {# environment still runs} other {# environments still run}} in your cloud. Open each one to destroy it or stop managing it. Deleting the organization never touches cloud resources.",
 		"deleteBlockedReason": "{count, plural, one {# environment still runs} other {# environments still run}} in your cloud",
-		"deleteBlockedRunners": "{count, plural, one {# runner Alethia deployed still runs} other {# runners Alethia deployed still run}} in your cloud. Open Runners to release or destroy {count, plural, one {it} other {them}}. Deleting the organization never touches cloud resources.",
+		"deleteBlockedRunners": "{count, plural, one {# runner Alethia deployed still runs} other {# runners Alethia deployed still run}} in your cloud. Open Runners to release or destroy each one. Deleting the organization never touches cloud resources.",
 		"deleteBlockedRunnersReason": "{count, plural, one {# runner Alethia deployed still runs} other {# runners Alethia deployed still run}} in your cloud",
 		"urlConfirm": {
 			"title": "Change the organization's URL?",

@@ -242,7 +242,7 @@ describe("F015 — a save is one save, however many clicks", () => {
 				}),
 		);
 		const user = userEvent.setup();
-		renderOrgGeneral();
+		const { container } = renderOrgGeneral();
 		await user.type(screen.getByRole("textbox", { name: "Description" }), "x");
 		const [first] = saveButtons();
 		await user.click(first);
@@ -250,12 +250,12 @@ describe("F015 — a save is one save, however many clicks", () => {
 		await user.click(first);
 
 		await waitFor(() => expect(saveOrgGeneral).toHaveBeenCalledTimes(1));
-		for (const button of saveButtons()) {
-			expect(button).toBeDisabled();
-			expect(button).toHaveTextContent("Saving…");
-		}
+		// The button keeps its name and is disabled while the save runs; "Saving…" is said beside it (Δ2).
+		for (const button of saveButtons()) expect(button).toBeDisabled();
+		const status = container.querySelector('[data-slot="inline-status"]');
+		expect(status).toHaveTextContent("Saving…");
 		await act(async () => finish({ ok: true, data: { name: "Acme", slug: "acme" } }));
-		await waitFor(() => expect(saveButtons()[0]).not.toHaveTextContent("Saving…"));
+		await waitFor(() => expect(status).not.toHaveTextContent("Saving…"));
 		expect(saveOrgGeneral).toHaveBeenCalledTimes(1);
 	});
 });
