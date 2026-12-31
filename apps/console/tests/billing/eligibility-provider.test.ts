@@ -352,6 +352,33 @@ describe("the provider defaults to BILLING_PROVIDER", () => {
 	});
 });
 
+// The paid launch is held until configuration opens it: there is no default first sale day, so with every
+// live key set and DIRECT_SALE_OPENS_ON unset, no day of the year opens Pro — on the day an earlier
+// default would have opened it, the day before, or months later. The clock is the real reading here.
+describe("paidSalesOpen with no first sale day set", () => {
+	afterEach(() => vi.useRealTimers());
+
+	it.each(["2027-01-01", "2027-01-02", "2027-06-01"])("is closed on %s (Sofia) with every live key", async (day) => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		for (const time of ["00:00:00", "12:00:00", "23:59:59"]) {
+			vi.setSystemTime(new Date(`${day}T${time}+02:00`));
+			setEnv({ ...STRIPE_DIRECT_LIVE, DIRECT_SALE_OPENS_ON: "", BILLING_PROVIDER: "stripe" });
+			expect(directCardCheckoutStatus()).toEqual({ enabled: false, reason: "sale_day_unset" });
+			expect(paidSalesOpen()).toBe(false);
+			expect(await verdict({ ...BG_CONSUMER, provider: "stripe" })).toBe("market_closed");
+		}
+	});
+
+	it("still opens on the Stripe TEST-mode waiver, so test environments exercise checkout", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date("2027-01-02T12:00:00+02:00"));
+		setEnv({ STRIPE_SECRET_KEY: "sk_test_example", BILLING_PROVIDER: "stripe", DIRECT_SALE_OPENS_ON: "" });
+		expect(stripeTestModeSaleOpen()).toBe(true);
+		expect(paidSalesOpen()).toBe(true);
+		expect(await verdict({ ...BG_CONSUMER, provider: "stripe" })).toBe("allowed");
+	});
+});
+
 describe("paidSalesOpen agrees with the provider's market", () => {
 	it.each<[string, Readonly<Record<string, string | undefined>>, boolean]>([
 		["no provider, nothing set", {}, false],
@@ -360,6 +387,9 @@ describe("paidSalesOpen agrees with the provider's market", () => {
 		["paddle live", { ...PADDLE_LIVE, BILLING_PROVIDER: "paddle" }, false],
 		["stripe, live key, not configured", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_live_x" }, false],
 		["stripe, direct sale configured", { ...STRIPE_DIRECT_LIVE, BILLING_PROVIDER: "stripe" }, true],
+		["stripe, every live key but no first sale day", { ...STRIPE_DIRECT_LIVE, DIRECT_SALE_OPENS_ON: undefined, BILLING_PROVIDER: "stripe" }, false],
+		["stripe, every live key, blank first sale day", { ...STRIPE_DIRECT_LIVE, DIRECT_SALE_OPENS_ON: "", BILLING_PROVIDER: "stripe" }, false],
+		["stripe, test key, no flag, no first sale day", { ...STRIPE_DIRECT_LIVE, STRIPE_SECRET_KEY: "sk_test_x", DIRECT_SALE_OPENS_ON: undefined, BILLING_PROVIDER: "stripe" }, true],
 		["stripe, test key + flag", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_test_x", [TEST_MODE_MARKET_FLAG]: "1" }, true],
 		["stripe, test key, no flag", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "sk_test_x" }, true],
 		["stripe, restricted test key", { BILLING_PROVIDER: "stripe", STRIPE_SECRET_KEY: "rk_test_x" }, true],
