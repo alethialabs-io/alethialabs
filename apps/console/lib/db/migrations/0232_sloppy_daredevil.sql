@@ -1,0 +1,36 @@
+CREATE TABLE "entitlement_grant" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"organization_id" uuid NOT NULL,
+	"feature_key" text NOT NULL,
+	"effect" text NOT NULL,
+	"amount" integer,
+	"source" text NOT NULL,
+	"source_ref" text,
+	"incident" text,
+	"catalog_line" text NOT NULL,
+	"catalog_version" text NOT NULL,
+	"valid_from" timestamp with time zone DEFAULT now() NOT NULL,
+	"valid_until" timestamp with time zone,
+	"reason" text NOT NULL,
+	"created_by" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"revoked_at" timestamp with time zone,
+	"revoked_by" text,
+	"revoked_reason" text,
+	CONSTRAINT "entitlement_grant_effect_known" CHECK (effect IN ('enable', 'disable', 'raise_limit')),
+	CONSTRAINT "entitlement_grant_source_known" CHECK (source IN ('staff', 'contract', 'experiment')),
+	CONSTRAINT "entitlement_grant_not_protected" CHECK (feature_key NOT IN ('agentPolicy', 'enforcedSso', 'sessionPolicy', 'requireSecondFactor', 'sso', 'scim', 'groupMapping', 'customRoles', 'auditStream', 'activityExport', 'advancedAlerting')),
+	CONSTRAINT "entitlement_grant_feature_named" CHECK (length(btrim("entitlement_grant"."feature_key")) > 0),
+	CONSTRAINT "entitlement_grant_amount_only_on_raise" CHECK ("entitlement_grant"."amount" IS NULL OR ("entitlement_grant"."effect" = 'raise_limit' AND "entitlement_grant"."amount" >= 0)),
+	CONSTRAINT "entitlement_grant_experiment_adds" CHECK ("entitlement_grant"."source" <> 'experiment' OR "entitlement_grant"."effect" IN ('enable', 'raise_limit')),
+	CONSTRAINT "entitlement_grant_disable_is_staff_incident" CHECK ((effect = 'disable') = (incident IS NOT NULL) AND (effect <> 'disable' OR source = 'staff') AND (incident IS NULL OR incident IN ('abuse', 'security'))),
+	CONSTRAINT "entitlement_grant_reason_given" CHECK (length(btrim("entitlement_grant"."reason")) > 0),
+	CONSTRAINT "entitlement_grant_actor_named" CHECK (length(btrim("entitlement_grant"."created_by")) > 0),
+	CONSTRAINT "entitlement_grant_catalog_named" CHECK (length(btrim("entitlement_grant"."catalog_line")) > 0 AND length(btrim("entitlement_grant"."catalog_version")) > 0),
+	CONSTRAINT "entitlement_grant_window_forward" CHECK ("entitlement_grant"."valid_until" IS NULL OR "entitlement_grant"."valid_until" > "entitlement_grant"."valid_from"),
+	CONSTRAINT "entitlement_grant_revocation_whole" CHECK (("entitlement_grant"."revoked_at" IS NULL) = ("entitlement_grant"."revoked_by" IS NULL) AND ("entitlement_grant"."revoked_at" IS NULL) = ("entitlement_grant"."revoked_reason" IS NULL)),
+	CONSTRAINT "entitlement_grant_revocation_reasoned" CHECK ("entitlement_grant"."revoked_reason" IS NULL OR length(btrim("entitlement_grant"."revoked_reason")) > 0)
+);
+--> statement-breakpoint
+ALTER TABLE "entitlement_grant" ADD CONSTRAINT "entitlement_grant_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "idx_entitlement_grant_org_live" ON "entitlement_grant" USING btree ("organization_id") WHERE "entitlement_grant"."revoked_at" IS NULL;
