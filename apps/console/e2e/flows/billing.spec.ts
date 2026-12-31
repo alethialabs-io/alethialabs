@@ -777,7 +777,10 @@ test.describe("Billing settings — Hobby → Pro upgrade (owner)", () => {
 		await expect(startPro).toBeVisible();
 		await startPro.click();
 		await expect(owner.page).toHaveURL(/[?&]start=pro/);
-		await expect(owner.page.getByRole("dialog", { name: "Start Pro" })).toBeVisible({ timeout: 30_000 });
+		const dialog = owner.page.getByRole("dialog", { name: "Start Pro" });
+		await expect(dialog).toBeVisible({ timeout: 30_000 });
+		// On Billing the organization is known (mockup 06): no chooser listing the person's organizations.
+		await expect(dialog.getByText("Which organization")).toHaveCount(0);
 		await expect(owner.page.getByRole("button", { name: "Cancel plan" })).toHaveCount(0);
 	});
 

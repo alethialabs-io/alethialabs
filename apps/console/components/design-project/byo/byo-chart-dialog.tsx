@@ -47,7 +47,7 @@ import {
 	WizardStepHeading,
 } from "@repo/ui/wizard";
 import { RepositorySelector } from "@/components/repository-selector";
-import { RadioCardGroup } from "@/components/design-project/canvas/inspector/radio-card-group";
+import { RadioCardGroup } from "@/components/forms/radio-card-group";
 import { useConnectedProviders } from "@/components/design-project/connectors-context";
 import { nodeOfKind } from "@/components/design-project/canvas/graph/types";
 import { attachByoChartAction } from "@/app/server/actions/byo-charts";

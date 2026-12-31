@@ -88,12 +88,18 @@ export default async function BillingPage({
 		}
 	}
 	// Start Pro (Δ2) opens the plan hand-off's own modal (first-run design 2026-12-29), here, over
-	// this page: `?start=pro`. Read on the server so it opens with its organizations and prices; a
-	// failed read opens nothing. Only for a billing admin on Hobby — the one card that offers it.
-	const startPro =
-		search.start === "pro" && summary?.canManageBilling && summary.plan === "community"
-			? await readStartPro().catch(() => null)
-			: null;
+	// this page: `?start=pro`. Read on the server so it opens with its prices; a failed read opens
+	// nothing. Only for a billing admin on Hobby — the one card that offers it — and only while Pro is
+	// on sale here (`billing.salesOpen`, the same answer the card's foot follows): while the paid launch
+	// is held, a typed or old `?start=pro` link opens nothing rather than a purchase that would refuse.
+	const startProAsked = search.start === "pro" && summary?.canManageBilling === true && summary.plan === "community";
+	const salesOpen = startProAsked
+		? await queryClient
+				.fetchQuery(rpc.billing.salesOpen.queryOptions())
+				.then((answer) => answer.open)
+				.catch(() => false)
+		: false;
+	const startPro = startProAsked && salesOpen ? await readStartPro().catch(() => null) : null;
 
 	const showWithdrawal = Boolean(summary?.hosted && summary.hasOrg && summary.canManageBilling);
 
@@ -111,6 +117,8 @@ export default async function BillingPage({
 					orgSlug={org}
 					shownCurrency={search.currency?.trim() || null}
 					closeHref={`/${org}/~/settings/billing`}
+					// The organization is the page's: no chooser, and Pay now prices today's paid seats.
+					knownOrg={{ seats: summary?.seatHolders.total ?? 1 }}
 				/>
 			) : null}
 		</StreamedHydrationBoundary>

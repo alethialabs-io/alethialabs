@@ -8,14 +8,23 @@
 // address when checkout needs it; then it opens Stripe Checkout. While the account still holds its
 // card-less trial, the modal offers both: the trial, and paying now.
 //
+// ON BILLING THE ORGANIZATION IS KNOWN (`knownOrg`, billing mockup 06, 31 Dec): the person opened it
+// from one organization's Billing page, so there is nothing to choose. The modal is the mockup's: 560px,
+// the price with its runner-minute rate, then two choice cards — the card-less trial, naming the
+// organization it starts on, and Pay now with the seats and the monthly figure — and one primary
+// button that says what the chosen card does. The page look of 31 Dec found the hand-off's modal reused
+// as is there: an organization chooser listing four orgs on one org's page, native blue radios, and
+// three buttons. The chooser stays where the hand-off genuinely has no organization (Overview).
+//
 // THE CHOSEN ORGANIZATION IS THE PAGE'S. Picking another one moves to that organization's Overview
 // with the modal still open, so every purchase action this modal calls runs on the organization the
 // address names (URL-wins, #4133) and cannot land on another one. `startProFor` checks it again.
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { formatMoney, money } from "@repo/format";
+import { formatRunnerMinuteRate } from "@repo/plan-catalog";
 import { BG_STANDARD_VAT_RATE_PERCENT, consumerGrossPrice } from "@repo/legal/commerce";
 import { Button } from "@repo/ui/button";
 import {
@@ -38,6 +47,7 @@ import {
 	startProFor,
 } from "@/app/server/actions/start-pro";
 import { immediateStartAskFor } from "@/components/billing/immediate-start-consent";
+import { RadioCardGroup } from "@/components/forms/radio-card-group";
 import {
 	BillingAddressForm,
 	type DeclaredBillingAddress,
@@ -62,6 +72,12 @@ export interface StartProDialogProps {
 	 * organization's Overview when omitted (the hand-off from `/start`); the Billing page passes itself.
 	 */
 	closeHref?: string;
+	/**
+	 * Set where the page already names the organization (Billing): no chooser, the organization named
+	 * in the trial's sentence, and the mockup's two choice cards. `seats` is the organization's paid
+	 * seats today (its active members who are not viewers), for Pay now's monthly figure.
+	 */
+	knownOrg?: { seats: number };
 }
 
 /** Where the modal is: the choice and the price, the payer facts, or the billing address. */
@@ -84,7 +100,7 @@ interface AddressFacts {
 }
 
 /** The "Start Pro" modal. Not now (or Escape) closes it and leaves the organization as it was. */
-export function StartProDialog({ view, orgSlug, shownCurrency, closeHref }: StartProDialogProps) {
+export function StartProDialog({ view, orgSlug, shownCurrency, closeHref, knownOrg }: StartProDialogProps) {
 	const router = useRouter();
 	const t = useTranslations("checkout.startPro");
 	const tPayer = useTranslations("checkout.payer");
@@ -255,6 +271,78 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref }: Star
 		: null;
 	const trialLabel = t("startTrial", { days: view.trialDays ?? 30 });
 
+	if (knownOrg && chosen) {
+		return (
+			<KnownOrgStartPro
+				view={view}
+				org={chosen}
+				seats={knownOrg.seats}
+				price={price}
+				step={step}
+				via={via}
+				busy={busy}
+				canPay={canPay}
+				onVia={setVia}
+				onStart={(how) => void start(how)}
+				onClose={close}
+				notices={
+					<>
+						{refusal ? (
+							<Notice tone="problem" raised>
+								{refusal.message}
+								{refusal.action ? (
+									<>
+										{" "}
+										<a href={refusal.action.href} className="underline underline-offset-4">
+											{refusal.action.label}
+										</a>
+									</>
+								) : null}
+							</Notice>
+						) : null}
+						{!canPay && step === "choose" && view.trialDays === null ? (
+							<Notice tone="condition" raised>
+								{view.cardCheckoutRefusal}
+							</Notice>
+						) : null}
+						{failed ? (
+							<Notice tone="problem" raised>
+								{via === "trial" ? t("trialFailed") : t("checkoutFailed")}
+							</Notice>
+						) : null}
+					</>
+				}
+				stepBody={
+					step === "payer" ? (
+						<PayerDeclarationForm
+							busy={busy}
+							refusal={null}
+							vatRefusal={vatRefusal}
+							submitLabel={via === "trial" ? t("startDaysFree", { days: view.trialDays ?? 30 }) : t("continue")}
+							onEdit={() => {
+								setRefusal(null);
+								setVatRefusal(null);
+							}}
+							onBack={() => setStep("choose")}
+							onDeclare={(next) => void declare(next)}
+						/>
+					) : step === "address" && facts ? (
+						<BillingAddressForm
+							country={facts.country}
+							capacity={facts.capacity}
+							state={facts.state}
+							busy={busy}
+							submitLabel={t("continue")}
+							immediateStart={immediateStartAskFor(facts.capacity, facts.country, "periodic")}
+							onBack={() => setStep("choose")}
+							onSubmit={(address, consent) => void start(via, address, consent)}
+						/>
+					) : null
+				}
+			/>
+		);
+	}
+
 	return (
 		<Dialog open onOpenChange={(open) => (open ? undefined : close())}>
 			<DialogContent className="sm:max-w-md">
@@ -350,6 +438,140 @@ export function StartProDialog({ view, orgSlug, shownCurrency, closeHref }: Star
 								{t("continue")}
 							</Button>
 						) : null}
+					</DialogFooter>
+				) : null}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+/** Props of {@link KnownOrgStartPro}: the parent's state, read and set, and the parts it renders. */
+interface KnownOrgStartProProps {
+	view: StartProView;
+	org: StartProOrg;
+	seats: number;
+	price: StartProPrice | null;
+	step: Step;
+	via: Via;
+	busy: boolean;
+	canPay: boolean;
+	onVia: (via: Via) => void;
+	onStart: (via: Via) => void;
+	onClose: () => void;
+	/** The refusal, card-checkout and failure notices, as the parent decides them. */
+	notices: ReactNode;
+	/** The payer or address step, when the purchase asked for one; null on the choice. */
+	stepBody: ReactNode;
+}
+
+/**
+ * Start Pro where the organization is known (billing mockup 06): the price with the runner-minute rate,
+ * then "30 days free, no card" and "Pay now" as choice cards, and one primary button for the chosen
+ * one. An account that has used its trial sees the pay sentence alone; a deployment that cannot take a
+ * card shows Pay now disabled, with the reason above it.
+ */
+function KnownOrgStartPro({
+	view,
+	org,
+	seats,
+	price,
+	step,
+	via,
+	busy,
+	canPay,
+	onVia,
+	onStart,
+	onClose,
+	notices,
+	stepBody,
+}: KnownOrgStartProProps) {
+	const t = useTranslations("checkout.startPro");
+	const formatLocale = useFormatLocale();
+	const lang = formatLocale === "bg-BG" ? "bg" : "en";
+	const shown = price ?? {
+		currency: org.currency,
+		priceCents: org.priceCents,
+		consumerPrice: org.consumerPrice,
+		priceQuote: org.priceQuote,
+	};
+	const count = Math.max(1, seats);
+	/** A per-month figure as the payer is shown it: with VAT for an EU consumer, without it otherwise. */
+	const shownMoney = (minor: number) =>
+		formatMoney(
+			shown.consumerPrice ? consumerGrossPrice(money(minor, shown.currency)).minor : minor,
+			shown.currency,
+			formatLocale,
+		);
+	const minutes = {
+		minutes: view.includedMinutes,
+		rate: formatRunnerMinuteRate(shown.currency, lang),
+	};
+	const description = shown.consumerPrice
+		? t("knownPriceInclVat", { price: shownMoney(shown.priceCents), vat: BG_STANDARD_VAT_RATE_PERCENT, ...minutes })
+		: t("knownPrice", { price: shownMoney(shown.priceCents), ...minutes });
+	const payDetail = shown.consumerPrice
+		? t("payDetailInclVat", { seats: count, amount: shownMoney(shown.priceCents * count), vat: BG_STANDARD_VAT_RATE_PERCENT })
+		: t("payDetail", { seats: count, amount: shownMoney(shown.priceCents * count) });
+	const trial = view.trialDays;
+	const blockedReason =
+		org.blocked?.kind === "plan"
+			? t("onPlanAlready", { plan: org.blocked.plan })
+			: org.blocked?.kind === "not-owner"
+				? org.blocked.owner
+					? t("ownerOnlyNamed", { owner: org.blocked.owner })
+					: t("ownerOnly")
+				: null;
+	const chosen: Via = trial === null || !canPay ? (trial === null ? "checkout" : "trial") : via;
+	const canGo = org.blocked === null && (chosen === "trial" || canPay);
+
+	return (
+		<Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+			<DialogContent className="sm:max-w-[560px]">
+				<DialogHeader>
+					<DialogTitle>{t("title")}</DialogTitle>
+					<DialogDescription>{description}</DialogDescription>
+				</DialogHeader>
+				<DialogBody className="flex flex-col gap-4">
+					{notices}
+					{blockedReason ? (
+						<Notice tone="condition" raised>
+							{blockedReason}
+						</Notice>
+					) : null}
+					{stepBody ??
+						(trial === null ? (
+							<p className="text-ui-sm text-text-secondary">{payDetail}</p>
+						) : (
+							<RadioCardGroup
+								ariaLabel={t("howLegend", { org: org.name })}
+								value={chosen}
+								disabled={busy}
+								onChange={(next) => onVia(next === "checkout" ? "checkout" : "trial")}
+								options={[
+									{
+										value: "trial",
+										label: t("trialNoCard", { days: trial }),
+										description: t("trialDetail", { org: org.name, days: trial }),
+									},
+									{
+										value: "checkout",
+										label: t("payNow"),
+										description: payDetail,
+										// The card says why it cannot be chosen; no separate notice repeats it.
+										unavailable: canPay ? undefined : (view.cardCheckoutRefusal ?? undefined),
+									},
+								]}
+							/>
+						))}
+				</DialogBody>
+				{step === "choose" ? (
+					<DialogFooter>
+						<Button variant="outline" onClick={onClose} disabled={busy}>
+							{t("notNow")}
+						</Button>
+						<Button onClick={() => onStart(chosen)} pending={busy} disabled={!canGo || busy}>
+							{chosen === "trial" ? t("startDaysFree", { days: trial ?? 30 }) : t("continue")}
+						</Button>
 					</DialogFooter>
 				) : null}
 			</DialogContent>
