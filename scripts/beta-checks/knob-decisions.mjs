@@ -79,9 +79,13 @@ export const DECISIONS = [
 	},
 
 	// ── Extension points ────────────────────────────────────────────────────────────────────────
-	...["aws", "azure", "gcp"].map((cloud) => ({
+	...[
+		["aws", "custom_iac_vars"],
+		["azure", "custom_iac_vars"],
+		["gcp", "custom_iac_vars"],
+	].map(([cloud, knob]) => ({
 		cloud,
-		knob: "custom_iac_vars",
+		knob,
 		kind: "extension",
 		reason: "Values for .tf files a user adds next to the template; the template itself reads nothing from it by design.",
 	})),
