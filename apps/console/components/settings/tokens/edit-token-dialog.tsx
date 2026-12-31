@@ -2,10 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// "Edit <token>" (AGT-L2 design §4, state "Edit environments"): the one thing about a token that can
-// change after it is minted is the list of environments it deploys to without a person. Its name,
-// scopes and projects are shown read-only, because no write exists for them — "To change what it
-// can do, create a new token." The token itself does not change, so pipelines using it keep working.
+// "Edit <token>" (AGT-L2 design §4, state "Edit environments"; org settings design 2026-12-31, Δ1 and
+// Δ3): the one thing about a token that can change after it is minted is the list of environments it
+// deploys to without a person. A 680px modal, never a side sheet. It opens with what does not change:
+// the prefix, who created it and when (a token acts as its creator), when it expires, what it can do
+// ("To change this, create a new token.") and its projects — no write exists for those. The token
+// itself does not change, so pipelines using it keep working.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
@@ -16,14 +18,25 @@ import { updateServiceTokenAutoApprove } from "@/app/server/actions/agents/servi
 import { FormRootError } from "@/components/forms/form-root-error";
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import type { ServiceTokenListItem } from "@/lib/queries/service-tokens";
+import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
+import { useFormatLocale } from "@/components/i18n/primitive-words";
 import { Button } from "@repo/ui/button";
-import { DetailSheet } from "@repo/ui/detail-sheet";
-import { StatusBadge } from "@repo/ui/status-badge";
+import { formatDate } from "@repo/format";
+import {
+	Dialog,
+	DialogBody,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@repo/ui/dialog";
 import { CircleAlert } from "lucide-react";
 import { AutoApprovePicker } from "./auto-approve-picker";
 import { TokenNotice } from "./token-parts";
 import { autoApprovableIds, SERVICE_TOKEN_READS, useTokenEnvironments } from "./token-reads";
-import { scopeWords, TOKEN_STATUS } from "./token-vocab";
+import { useExpiresText } from "./token-columns";
+import { scopeWords } from "./token-vocab";
 
 /** The edit form's schema: the environment list alone. */
 const editTokenFormSchema = z.object({ autoApprove: z.array(z.string()) });
@@ -31,47 +44,54 @@ const editTokenFormSchema = z.object({ autoApprove: z.array(z.string()) });
 /** The edit form's values. */
 type EditTokenForm = z.infer<typeof editTokenFormSchema>;
 
-/** The edit sheet's inputs. */
-export interface EditTokenSheetProps {
-	/** The token being edited; null while the sheet is closed. */
+/** The edit dialog's inputs. */
+export interface EditTokenDialogProps {
+	/** The token being edited; null while the dialog is closed. */
 	token: ServiceTokenListItem | null;
 	onOpenChange: (open: boolean) => void;
-	/** The viewer holds `org:manage_agents`: the picker is editable and the sheet can save. */
+	/** The viewer holds `org:manage_agents`: the picker is editable and the dialog can save. */
 	canManageAgents: boolean;
+	/** Who holds `org:manage_agents`, when the viewer does not: the picker's notice names them. */
+	manageAgentsHolders?: PermissionHolders | null;
 }
 
 /**
- * The "Edit <token>" sheet. It keeps showing the last token while it slides closed, and starts a
+ * The "Edit <token>" dialog. It keeps showing the last token while it fades closed, and starts a
  * fresh form for each token opened (the body is keyed on the token's id), so one token's unsaved
  * choices never carry over to the next.
  */
-export function EditTokenSheet({ token, onOpenChange, canManageAgents }: EditTokenSheetProps) {
+export function EditTokenDialog({ token, onOpenChange, canManageAgents, manageAgentsHolders = null }: EditTokenDialogProps) {
 	const [shown, setShown] = useState(token);
 	if (token !== null && token !== shown) setShown(token);
 	return (
-		<EditTokenSheetBody
+		<EditTokenDialogBody
 			key={shown?.id ?? "none"}
 			token={shown}
 			open={token !== null}
 			onOpenChange={onOpenChange}
 			canManageAgents={canManageAgents}
+			manageAgentsHolders={manageAgentsHolders}
 		/>
 	);
 }
 
-/** The sheet itself, for one token. */
-function EditTokenSheetBody({
+/** The dialog itself, for one token. */
+function EditTokenDialogBody({
 	token,
 	open,
 	onOpenChange,
 	canManageAgents,
+	manageAgentsHolders,
 }: {
 	token: ServiceTokenListItem | null;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	canManageAgents: boolean;
+	manageAgentsHolders: PermissionHolders | null;
 }) {
 	const t = useTranslations("settings.tokens");
+	const locale = useFormatLocale();
+	const expires = useExpiresText();
 	const [refusal, setRefusal] = useState<string | null>(null);
 	const form = useForm<EditTokenForm>({
 		resolver: zodResolver(editTokenFormSchema),
@@ -94,7 +114,7 @@ function EditTokenSheetBody({
 		save.submit({ tokenId: token.id, environmentIds: values.autoApprove.filter((id) => offered.has(id)) });
 	});
 
-	/** Closes the sheet, unless a save is in flight. */
+	/** Closes the dialog, unless a save is in flight. */
 	const handleOpenChange = (next: boolean) => {
 		if (!next && save.isPending) return;
 		onOpenChange(next);
@@ -102,22 +122,62 @@ function EditTokenSheetBody({
 
 	const canDeploy = token?.scopes.includes("apply") ?? false;
 	const canSave = canManageAgents && canDeploy;
-	const status = token ? TOKEN_STATUS[token.status] : null;
+	const created = token ? formatDate(token.createdAt, "date", "UTC", locale) : "";
+	const creator = token?.createdBy?.name ?? null;
 
 	return (
-		<DetailSheet
-			open={open}
-			onOpenChange={handleOpenChange}
-			className="w-full sm:max-w-[640px]"
-			title={token ? t("editSheet.title", { name: token.name }) : t("editSheet.titleFallback")}
-			description={t("editSheet.description")}
-			badge={
-				token && status ? (
-					<StatusBadge status={token.status} tier={status.tier} label={t(`status.${token.status}`)} />
-				) : undefined
-			}
-			footer={
-				<div className="flex w-full flex-col gap-3">
+		<Dialog open={open} onOpenChange={handleOpenChange}>
+			<DialogContent size="lg">
+				<DialogHeader>
+					<DialogTitle>{token ? t("editSheet.title", { name: token.name }) : t("editSheet.titleFallback")}</DialogTitle>
+					<DialogDescription>{t("editSheet.description")}</DialogDescription>
+				</DialogHeader>
+				<DialogBody>
+					{token ? (
+						<form id="edit-service-token" noValidate onSubmit={(e) => void submit(e)} className="grid gap-6">
+							<dl
+								data-slot="token-facts"
+								className="grid gap-x-6 gap-y-1.5 rounded-sm border border-border bg-surface-sunken px-4 py-3 text-ui-sm sm:grid-cols-[120px_1fr]"
+							>
+								<dt className="text-text-tertiary">{t("editSheet.token")}</dt>
+								<dd className="font-mono text-text-primary">{token.tokenPrefix}…</dd>
+								<dt className="text-text-tertiary">{t("editSheet.created")}</dt>
+								<dd className="text-text-primary">
+									{creator ? t("editSheet.createdBy", { date: created, name: creator }) : created}
+								</dd>
+								<dt className="text-text-tertiary">{t("editSheet.expires")}</dt>
+								<dd className="text-text-primary">{expires(token)}</dd>
+								<dt className="text-text-tertiary">{t("editSheet.whatItCanDo")}</dt>
+								<dd className="text-text-primary">
+									{t("editSheet.canChangeHint", {
+										scopes: scopeWords(token.scopes, (scope) => t(`scopes.${scope}.label`)),
+									})}
+								</dd>
+								<dt className="text-text-tertiary">{t("editSheet.projects")}</dt>
+								<dd className="text-text-primary">
+									{token.projects === null ? t("allProjects") : token.projects.map((p) => p.name).join(", ") || "—"}
+								</dd>
+							</dl>
+							<Controller
+								control={form.control}
+								name="autoApprove"
+								render={({ field }) => (
+									<AutoApprovePicker
+										choices={choices}
+										value={field.value}
+										onChange={field.onChange}
+										canDeploy={canDeploy}
+										canManageAgents={canManageAgents}
+										holders={manageAgentsHolders}
+										keeps={token.autoApproveEnvironments}
+										editing
+									/>
+								)}
+							/>
+						</form>
+					) : null}
+				</DialogBody>
+				<DialogFooter className="flex-col gap-3 sm:flex-col group-data-[framed]/dialog:items-stretch">
 					{refusal ? (
 						<div role="alert">
 							<TokenNotice icon={<CircleAlert />} title={t("editSheet.nothingChanged")}>
@@ -129,51 +189,21 @@ function EditTokenSheetBody({
 					<div className="flex justify-end gap-2">
 						{canSave ? (
 							<>
-								<Button type="button" variant="ghost" size="sm" disabled={save.isPending} onClick={() => handleOpenChange(false)}>
+								<Button type="button" variant="outline" disabled={save.isPending} onClick={() => handleOpenChange(false)}>
 									{t("editSheet.cancel")}
 								</Button>
-								<Button type="submit" form="edit-service-token" size="sm" pending={save.isPending}>
+								<Button type="submit" form="edit-service-token" pending={save.isPending}>
 									{save.isPending ? t("editSheet.saving") : t("editSheet.save")}
 								</Button>
 							</>
 						) : (
-							<Button type="button" variant="outline" size="sm" onClick={() => handleOpenChange(false)}>
+							<Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
 								{t("editSheet.done")}
 							</Button>
 						)}
 					</div>
-				</div>
-			}
-		>
-			{token ? (
-				<form id="edit-service-token" noValidate onSubmit={(e) => void submit(e)} className="grid gap-6">
-					<dl className="grid gap-3 text-ui-md sm:grid-cols-[140px_1fr]">
-						<dt className="text-text-tertiary">{t("editSheet.token")}</dt>
-						<dd className="font-mono text-text-primary">{token.tokenPrefix}…</dd>
-						<dt className="text-text-tertiary">{t("editSheet.whatItCanDo")}</dt>
-						<dd className="text-text-primary">{scopeWords(token.scopes, (scope) => t(`scopes.${scope}.label`))}</dd>
-						<dt className="text-text-tertiary">{t("editSheet.projects")}</dt>
-						<dd className="text-text-primary">
-							{token.projects === null ? t("allProjects") : token.projects.map((p) => p.name).join(", ") || "—"}
-						</dd>
-					</dl>
-					<p className="-mt-3 text-ui-sm text-text-tertiary">{t("editSheet.changeHint")}</p>
-					<Controller
-						control={form.control}
-						name="autoApprove"
-						render={({ field }) => (
-							<AutoApprovePicker
-								choices={choices}
-								value={field.value}
-								onChange={field.onChange}
-								canDeploy={canDeploy}
-								canManageAgents={canManageAgents}
-								editing
-							/>
-						)}
-					/>
-				</form>
-			) : null}
-		</DetailSheet>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }

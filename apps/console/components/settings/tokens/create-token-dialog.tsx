@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // "Create a service token" (AGT-L2 design §4): name, expiry, what it can do, its projects, and the
-// environments it may deploy to without a person. A sheet over the list, as every manage flow in the
-// console is. The token's plaintext exists once, in the action's answer, and is handed straight to
-// the created dialog; nothing here keeps it.
+// environments it may deploy to without a person. A 680px modal over the list (org settings design
+// 2026-12-31, Δ1: the console's manage flows are modals, never side sheets), its body scrolling under
+// a fixed header and footer. The token's plaintext exists once, in the action's answer, and is handed
+// straight to the created dialog; nothing here keeps it.
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useId, useMemo, useState } from "react";
@@ -18,9 +19,18 @@ import { settingsControl, settingsControlSize, SettingsSelect } from "@/componen
 import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { AGENT_SCOPES } from "@/lib/approvals/scopes";
 import type { ServiceTokenEnvironmentRef } from "@/lib/queries/service-tokens";
+import type { PermissionHolders } from "@/lib/rpc/procedures/agents";
 import { Button } from "@repo/ui/button";
 import { Checkbox } from "@repo/ui/checkbox";
-import { DetailSheet } from "@repo/ui/detail-sheet";
+import {
+	Dialog,
+	DialogBody,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@repo/ui/dialog";
 import { Skeleton } from "@repo/ui/skeleton";
 import { cn } from "@repo/ui/utils";
 import { CircleAlert } from "lucide-react";
@@ -75,18 +85,26 @@ function namedEnvironments(choices: PickerChoices, ids: readonly string[]): Serv
 	);
 }
 
-/** The create sheet's inputs. */
-export interface CreateTokenSheetProps {
+/** The create dialog's inputs. */
+export interface CreateTokenDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	/** The viewer holds `org:manage_agents`: the picker is editable. */
 	canManageAgents: boolean;
+	/** Who holds `org:manage_agents`, when the viewer does not: the picker's notice names them. */
+	manageAgentsHolders?: PermissionHolders | null;
 	/** Called once, after it is created, with the new token and its auto-approve environments named. */
 	onCreated: (token: CreatedServiceToken, autoApprove: ServiceTokenEnvironmentRef[]) => void;
 }
 
-/** The "Create a service token" sheet. */
-export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreated }: CreateTokenSheetProps) {
+/** The "Create a service token" dialog. */
+export function CreateTokenDialog({
+	open,
+	onOpenChange,
+	canManageAgents,
+	manageAgentsHolders = null,
+	onCreated,
+}: CreateTokenDialogProps) {
 	const t = useTranslations("settings.tokens");
 	const ids = { name: useId(), nameHint: useId(), nameError: useId(), scope: useId(), scopesError: useId(), projectsError: useId() };
 	const [refusal, setRefusal] = useState<string | null>(null);
@@ -126,7 +144,7 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 		});
 	});
 
-	/** Closes the sheet, unless a create is in flight; a closed sheet forgets what was typed. */
+	/** Closes the dialog, unless a create is in flight; a closed dialog forgets what was typed. */
 	const handleOpenChange = (next: boolean) => {
 		if (!next && create.isPending) return;
 		if (!next) {
@@ -140,14 +158,209 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 	const nameError = errors.name?.message;
 
 	return (
-		<DetailSheet
-			open={open}
-			onOpenChange={handleOpenChange}
-			className="w-full sm:max-w-[640px]"
-			title={t("create.title")}
-			description={t("create.description")}
-			footer={
-				<div className="flex w-full flex-col gap-3">
+		<Dialog open={open} onOpenChange={handleOpenChange}>
+			<DialogContent size="lg">
+				<DialogHeader>
+					<DialogTitle>{t("create.title")}</DialogTitle>
+					<DialogDescription>{t("create.description")}</DialogDescription>
+				</DialogHeader>
+				<DialogBody>
+					<form id="create-service-token" noValidate onSubmit={(e) => void submit(e)} className="grid gap-6">
+						<div className="grid gap-1.5">
+							<label htmlFor={ids.name} className="text-ui-sm font-medium text-text-primary">
+								{t("create.name")}
+							</label>
+							<input
+								id={ids.name}
+								className={cn(settingsControl, settingsControlSize)}
+								placeholder={t("create.namePlaceholder")}
+								autoComplete="off"
+								aria-invalid={nameError ? true : undefined}
+								aria-describedby={nameError ? `${ids.nameHint} ${ids.nameError}` : ids.nameHint}
+								disabled={create.isPending}
+								{...form.register("name")}
+							/>
+							<p id={ids.nameHint} className="text-ui-sm text-text-tertiary">
+								{t("create.nameHint")}
+							</p>
+							{nameError ? (
+								<p id={ids.nameError} role="alert" className="text-ui-sm text-destructive">
+									{nameError}
+								</p>
+							) : null}
+						</div>
+
+						<div className="grid gap-1.5">
+							<span className="text-ui-sm font-medium text-text-primary" aria-hidden>
+								{t("create.expires")}
+							</span>
+							<Controller
+								control={form.control}
+								name="expires"
+								render={({ field }) => (
+									<SettingsSelect
+										aria-label={t("create.expires")}
+										value={field.value}
+										onChange={(v) => {
+											const choice = EXPIRY_CHOICES.find((c) => c.value === v);
+											if (choice) field.onChange(choice.value);
+										}}
+										options={EXPIRY_CHOICES.map((c) => ({ value: c.value, label: t(`expiry.${c.labelKey}`) }))}
+									/>
+								)}
+							/>
+						</div>
+
+						<Controller
+							control={form.control}
+							name="scopes"
+							render={({ field }) => (
+								<fieldset className="grid gap-2" aria-describedby={errors.scopes ? ids.scopesError : undefined}>
+									<legend className="mb-1 text-ui-sm font-medium text-text-primary">{t("create.whatItCanDo")}</legend>
+									<ul className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+										{AGENT_SCOPES.map((scope) => {
+											const labelId = `${ids.scope}-${scope}`;
+											return (
+												<li key={scope}>
+													<label className="flex cursor-pointer items-start gap-2.5">
+														<Checkbox
+															className="mt-0.5"
+															checked={field.value.includes(scope)}
+															aria-labelledby={labelId}
+															aria-describedby={`${labelId}-why`}
+															onCheckedChange={(next) => {
+																const on = next === true;
+																field.onChange(on ? [...field.value.filter((s) => s !== scope), scope] : field.value.filter((s) => s !== scope));
+																// A token that cannot ask to deploy has no environments to deploy to.
+																if (scope === "apply" && !on) form.setValue("autoApprove", []);
+															}}
+														/>
+														<span className="min-w-0">
+															<span id={labelId} className="block text-ui-md font-medium text-text-primary">
+																{t(`scopes.${scope}.label`)}
+															</span>
+															<span id={`${labelId}-why`} className="block text-ui-sm text-text-tertiary">
+																{t(`scopes.${scope}.description`)}
+															</span>
+														</span>
+													</label>
+												</li>
+											);
+										})}
+									</ul>
+									{errors.scopes?.message ? (
+										<p id={ids.scopesError} role="alert" className="text-ui-sm text-destructive">
+											{errors.scopes.message}
+										</p>
+									) : null}
+								</fieldset>
+							)}
+						/>
+
+						<fieldset className="grid gap-2" aria-describedby={errors.projectIds ? ids.projectsError : undefined}>
+							<legend className="mb-1 text-ui-sm font-medium text-text-primary">{t("create.projects")}</legend>
+							<div className="grid gap-2.5">
+								<label className="flex cursor-pointer items-start gap-2.5">
+									<input
+										type="radio"
+										value="all"
+										className="mt-1 size-3.5 accent-[var(--ink)]"
+										{...form.register("projectMode")}
+									/>
+									<span>
+										<span className="block text-ui-md font-medium text-text-primary">{t("allProjects")}</span>
+										<span className="block text-ui-sm text-text-tertiary">{t("create.allProjectsHint")}</span>
+									</span>
+								</label>
+								<div>
+									<label className="flex cursor-pointer items-start gap-2.5">
+										<input
+											type="radio"
+											value="some"
+											className="mt-1 size-3.5 accent-[var(--ink)]"
+											{...form.register("projectMode")}
+										/>
+										<span className="block text-ui-md font-medium text-text-primary">{t("create.onlyThese")}</span>
+									</label>
+									{projectMode === "some" ? (
+										<Controller
+											control={form.control}
+											name="projectIds"
+											render={({ field }) =>
+												projects === null ? (
+													<div className="mt-2 flex gap-2 pl-6" aria-busy="true" aria-label={t("create.loadingProjects")}>
+														<Skeleton className="h-6 w-20" />
+														<Skeleton className="h-6 w-24" />
+													</div>
+												) : projects.length === 0 ? (
+													<p className="mt-2 pl-6 text-ui-sm text-text-tertiary">{t("create.noProjects")}</p>
+												) : (
+													<ul className="mt-2 flex flex-wrap gap-2 pl-6" aria-label={t("create.projectsLabel")}>
+														{projects.map((project) => {
+															const checked = field.value.includes(project.id);
+															return (
+																<li key={project.id}>
+																	<label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-border-strong px-2 text-ui-sm text-text-primary">
+																		<input
+																			type="checkbox"
+																			className="size-3.5 accent-[var(--ink)]"
+																			checked={checked}
+																			onChange={(e) => {
+																				const next = e.target.checked
+																					? [...field.value.filter((id) => id !== project.id), project.id]
+																					: field.value.filter((id) => id !== project.id);
+																				field.onChange(next);
+																				// Unticking a project removes its environments from the selection.
+																				if (!e.target.checked && choices.state === "ready") {
+																					const gone = new Set(
+																						choices.projects
+																							.find((p) => p.projectId === project.id)
+																							?.environments.map((env) => env.id) ?? [],
+																					);
+																					form.setValue(
+																						"autoApprove",
+																						form.getValues("autoApprove").filter((id) => !gone.has(id)),
+																					);
+																				}
+																			}}
+																		/>
+																		{project.name}
+																	</label>
+																</li>
+															);
+														})}
+													</ul>
+												)
+											}
+										/>
+									) : null}
+								</div>
+							</div>
+							{errors.projectIds?.message ? (
+								<p id={ids.projectsError} role="alert" className="text-ui-sm text-destructive">
+									{errors.projectIds.message}
+								</p>
+							) : null}
+						</fieldset>
+
+						<Controller
+							control={form.control}
+							name="autoApprove"
+							render={({ field }) => (
+								<AutoApprovePicker
+									choices={choices}
+									value={field.value}
+									onChange={field.onChange}
+									canDeploy={canDeploy}
+									canManageAgents={canManageAgents}
+									holders={manageAgentsHolders}
+									noProjectChosen={projectMode === "some" && projectIds.length === 0}
+								/>
+							)}
+						/>
+					</form>
+				</DialogBody>
+				<DialogFooter className="flex-col gap-3 sm:flex-col group-data-[framed]/dialog:items-stretch">
 					{refusal ? (
 						<div role="alert">
 							<TokenNotice icon={<CircleAlert />} title={t("create.notCreated")}>
@@ -157,209 +370,15 @@ export function CreateTokenSheet({ open, onOpenChange, canManageAgents, onCreate
 					) : null}
 					<FormRootError form={form} />
 					<div className="flex justify-end gap-2">
-						<Button type="button" variant="ghost" size="sm" disabled={create.isPending} onClick={() => handleOpenChange(false)}>
+						<Button type="button" variant="outline" disabled={create.isPending} onClick={() => handleOpenChange(false)}>
 							{t("create.cancel")}
 						</Button>
-						<Button type="submit" form="create-service-token" size="sm" pending={create.isPending}>
+						<Button type="submit" form="create-service-token" pending={create.isPending}>
 							{create.isPending ? t("create.creating") : t("createButton")}
 						</Button>
 					</div>
-				</div>
-			}
-		>
-			<form id="create-service-token" noValidate onSubmit={(e) => void submit(e)} className="grid gap-6">
-				<div className="grid gap-1.5">
-					<label htmlFor={ids.name} className="text-ui-sm font-medium text-text-primary">
-						{t("create.name")}
-					</label>
-					<input
-						id={ids.name}
-						className={cn(settingsControl, settingsControlSize)}
-						placeholder={t("create.namePlaceholder")}
-						autoComplete="off"
-						aria-invalid={nameError ? true : undefined}
-						aria-describedby={nameError ? `${ids.nameHint} ${ids.nameError}` : ids.nameHint}
-						disabled={create.isPending}
-						{...form.register("name")}
-					/>
-					<p id={ids.nameHint} className="text-ui-sm text-text-tertiary">
-						{t("create.nameHint")}
-					</p>
-					{nameError ? (
-						<p id={ids.nameError} role="alert" className="text-ui-sm text-destructive">
-							{nameError}
-						</p>
-					) : null}
-				</div>
-
-				<div className="grid gap-1.5">
-					<span className="text-ui-sm font-medium text-text-primary" aria-hidden>
-						{t("create.expires")}
-					</span>
-					<Controller
-						control={form.control}
-						name="expires"
-						render={({ field }) => (
-							<SettingsSelect
-								aria-label={t("create.expires")}
-								value={field.value}
-								onChange={(v) => {
-									const choice = EXPIRY_CHOICES.find((c) => c.value === v);
-									if (choice) field.onChange(choice.value);
-								}}
-								options={EXPIRY_CHOICES.map((c) => ({ value: c.value, label: t(`expiry.${c.labelKey}`) }))}
-							/>
-						)}
-					/>
-				</div>
-
-				<Controller
-					control={form.control}
-					name="scopes"
-					render={({ field }) => (
-						<fieldset className="grid gap-2" aria-describedby={errors.scopes ? ids.scopesError : undefined}>
-							<legend className="mb-1 text-ui-sm font-medium text-text-primary">{t("create.whatItCanDo")}</legend>
-							<ul className="overflow-hidden rounded-sm border border-border">
-								{AGENT_SCOPES.map((scope) => {
-									const labelId = `${ids.scope}-${scope}`;
-									return (
-										<li key={scope} className="border-b border-border last:border-b-0">
-											<label className="flex cursor-pointer items-start gap-2.5 px-3 py-2.5">
-												<Checkbox
-													className="mt-0.5"
-													checked={field.value.includes(scope)}
-													aria-labelledby={labelId}
-													aria-describedby={`${labelId}-why`}
-													onCheckedChange={(next) => {
-														const on = next === true;
-														field.onChange(on ? [...field.value.filter((s) => s !== scope), scope] : field.value.filter((s) => s !== scope));
-														// A token that cannot ask to deploy has no environments to deploy to.
-														if (scope === "apply" && !on) form.setValue("autoApprove", []);
-													}}
-												/>
-												<span className="min-w-0">
-													<span id={labelId} className="block text-ui-md font-medium text-text-primary">
-														{t(`scopes.${scope}.label`)}
-													</span>
-													<span id={`${labelId}-why`} className="block text-ui-sm text-text-tertiary">
-														{t(`scopes.${scope}.description`)}
-													</span>
-												</span>
-											</label>
-										</li>
-									);
-								})}
-							</ul>
-							{errors.scopes?.message ? (
-								<p id={ids.scopesError} role="alert" className="text-ui-sm text-destructive">
-									{errors.scopes.message}
-								</p>
-							) : null}
-						</fieldset>
-					)}
-				/>
-
-				<fieldset className="grid gap-2" aria-describedby={errors.projectIds ? ids.projectsError : undefined}>
-					<legend className="mb-1 text-ui-sm font-medium text-text-primary">{t("create.projects")}</legend>
-					<div className="overflow-hidden rounded-sm border border-border">
-						<label className="flex cursor-pointer items-start gap-2.5 border-b border-border px-3 py-2.5">
-							<input
-								type="radio"
-								value="all"
-								className="mt-1 size-3.5 accent-[var(--ink)]"
-								{...form.register("projectMode")}
-							/>
-							<span>
-								<span className="block text-ui-md font-medium text-text-primary">{t("allProjects")}</span>
-								<span className="block text-ui-sm text-text-tertiary">{t("create.allProjectsHint")}</span>
-							</span>
-						</label>
-						<div className="px-3 py-2.5">
-							<label className="flex cursor-pointer items-start gap-2.5">
-								<input
-									type="radio"
-									value="some"
-									className="mt-1 size-3.5 accent-[var(--ink)]"
-									{...form.register("projectMode")}
-								/>
-								<span className="block text-ui-md font-medium text-text-primary">{t("create.onlyThese")}</span>
-							</label>
-							{projectMode === "some" ? (
-								<Controller
-									control={form.control}
-									name="projectIds"
-									render={({ field }) =>
-										projects === null ? (
-											<div className="mt-2 flex gap-2 pl-6" aria-busy="true" aria-label={t("create.loadingProjects")}>
-												<Skeleton className="h-6 w-20" />
-												<Skeleton className="h-6 w-24" />
-											</div>
-										) : projects.length === 0 ? (
-											<p className="mt-2 pl-6 text-ui-sm text-text-tertiary">{t("create.noProjects")}</p>
-										) : (
-											<ul className="mt-2 flex flex-wrap gap-2 pl-6" aria-label={t("create.projectsLabel")}>
-												{projects.map((project) => {
-													const checked = field.value.includes(project.id);
-													return (
-														<li key={project.id}>
-															<label className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-border-strong px-2 text-ui-sm text-text-primary">
-																<input
-																	type="checkbox"
-																	className="size-3.5 accent-[var(--ink)]"
-																	checked={checked}
-																	onChange={(e) => {
-																		const next = e.target.checked
-																			? [...field.value.filter((id) => id !== project.id), project.id]
-																			: field.value.filter((id) => id !== project.id);
-																		field.onChange(next);
-																		// Unticking a project removes its environments from the selection.
-																		if (!e.target.checked && choices.state === "ready") {
-																			const gone = new Set(
-																				choices.projects
-																					.find((p) => p.projectId === project.id)
-																					?.environments.map((env) => env.id) ?? [],
-																			);
-																			form.setValue(
-																				"autoApprove",
-																				form.getValues("autoApprove").filter((id) => !gone.has(id)),
-																			);
-																		}
-																	}}
-																/>
-																{project.name}
-															</label>
-														</li>
-													);
-												})}
-											</ul>
-										)
-									}
-								/>
-							) : null}
-						</div>
-					</div>
-					{errors.projectIds?.message ? (
-						<p id={ids.projectsError} role="alert" className="text-ui-sm text-destructive">
-							{errors.projectIds.message}
-						</p>
-					) : null}
-				</fieldset>
-
-				<Controller
-					control={form.control}
-					name="autoApprove"
-					render={({ field }) => (
-						<AutoApprovePicker
-							choices={choices}
-							value={field.value}
-							onChange={field.onChange}
-							canDeploy={canDeploy}
-							canManageAgents={canManageAgents}
-							noProjectChosen={projectMode === "some" && projectIds.length === 0}
-						/>
-					)}
-				/>
-			</form>
-		</DetailSheet>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }

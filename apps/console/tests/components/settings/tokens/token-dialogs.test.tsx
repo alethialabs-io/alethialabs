@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The token sheets (AGT-L2 design §4): Create (with the picker, its "No Deploy permission" and
-// "No org:manage_agents" states, validation, and what is actually sent), the shown-once token, and
-// Edit environments (read-only facts, save, and the read-only sheet without the permission). The
-// sheets are modal dialogs named by their titles.
+// The token dialogs (AGT-L2 design §4; org settings design 2026-12-31, Δ1, Δ3, Δ5): Create (with the
+// picker, its "No Deploy permission" and "No org:manage_agents" states, validation, and what is
+// actually sent), the shown-once token, and Edit environments (the facts that do not change, save, and
+// the read-only dialog without the permission). Both manage flows are 680px framed modal dialogs named
+// by their titles, never side sheets.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -25,8 +26,8 @@ vi.mock("@/lib/rpc/client", async () => {
 	return { orpc: fakeOrpc({ "agents.tokenEnvironments": async () => kit.ENVIRONMENTS }).orpc };
 });
 
-import { CreateTokenSheet } from "@/components/settings/tokens/create-token-sheet";
-import { EditTokenSheet } from "@/components/settings/tokens/edit-token-sheet";
+import { CreateTokenDialog } from "@/components/settings/tokens/create-token-dialog";
+import { EditTokenDialog } from "@/components/settings/tokens/edit-token-dialog";
 import { TokenCreatedDialog } from "@/components/settings/tokens/token-created-dialog";
 
 const WEB = ENVIRONMENTS[1];
@@ -37,9 +38,22 @@ function withClient(ui: React.ReactNode) {
 	return <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>;
 }
 
-/** The create sheet, open. */
-function renderCreate(canManageAgents = true, onCreated = vi.fn()) {
-	render(withClient(<CreateTokenSheet open onOpenChange={vi.fn()} canManageAgents={canManageAgents} onCreated={onCreated} />));
+/** Who holds `org:manage_agents`, as the route reads it for a viewer without it. */
+const DANA = { names: ["Dana Okoye"], more: 0 };
+
+/** The create dialog, open. */
+function renderCreate(canManageAgents = true, onCreated = vi.fn(), holders: { names: string[]; more: number } | null = null) {
+	render(
+		withClient(
+			<CreateTokenDialog
+				open
+				onOpenChange={vi.fn()}
+				canManageAgents={canManageAgents}
+				manageAgentsHolders={holders}
+				onCreated={onCreated}
+			/>,
+		),
+	);
 	return { onCreated, sheet: screen.getByRole("dialog", { name: "Create a service token" }) };
 }
 
@@ -50,7 +64,10 @@ beforeEach(() => {
 describe("Create a service token", () => {
 	it("is a modal dialog named by its title, starting as a read/plan/deploy token on every project", async () => {
 		const { sheet } = renderCreate();
-		expect(sheet).toHaveTextContent("You'll see the token once, right after you create it.");
+		expect(sheet).toHaveTextContent("The token is shown once, right after you create it.");
+		// A framed 680px modal: header, a body that scrolls on its own, a footer bar.
+		expect(sheet).toHaveAttribute("data-framed");
+		expect(sheet.querySelector('[data-slot="dialog-body"]')).not.toBeNull();
 		expect(within(sheet).getByRole("checkbox", { name: "Read" })).toHaveAttribute("aria-checked", "true");
 		expect(within(sheet).getByRole("checkbox", { name: "Deploy" })).toHaveAttribute("aria-checked", "true");
 		expect(within(sheet).getByRole("checkbox", { name: "Destroy" })).toHaveAttribute("aria-checked", "false");
@@ -81,15 +98,22 @@ describe("Create a service token", () => {
 		expect(staging).toHaveAttribute("aria-checked", "false");
 	});
 
-	it("No org:manage_agents: the picker is read-only and the token is created without environments", async () => {
+	it("No org:manage_agents: one notice naming who holds it, one line, no dead table; created without environments", async () => {
 		actions.createConsoleServiceToken.mockResolvedValue({
 			ok: true,
 			data: { id: "t1", name: "nightly", tokenPrefix: "alethia_sat_x", token: "alethia_sat_secret", scopes: [], projectIds: null, autoApproveEnvironmentIds: [], expiresAt: null },
 		});
 		const user = userEvent.setup();
-		const { sheet } = renderCreate(false);
-		expect(within(sheet).getByText("You can't choose these environments")).toBeInTheDocument();
-		expect(await within(sheet).findByRole("checkbox", { name: "staging web" })).toHaveAttribute("aria-disabled", "true");
+		const { sheet } = renderCreate(false, vi.fn(), DANA);
+		expect(
+			within(sheet).getByText(
+				"Choosing environments that deploy without approval needs the Manage agents permission, which Dana Okoye has.",
+			),
+		).toBeInTheDocument();
+		expect(within(sheet).getByText("Every deploy this token asks for waits for a person.")).toBeInTheDocument();
+		// The table of checkboxes nobody could tick is not drawn, nor its explanation.
+		expect(within(sheet).queryByRole("checkbox", { name: "staging web" })).toBeNull();
+		expect(within(sheet).queryByText(/Use it for a pipeline/)).toBeNull();
 		await user.type(within(sheet).getByRole("textbox", { name: "Name" }), "nightly");
 		await user.click(screen.getByRole("button", { name: "Create token" }));
 		await waitFor(() => expect(actions.createConsoleServiceToken).toHaveBeenCalledOnce());
@@ -180,7 +204,7 @@ describe("Copy your new token (shown once)", () => {
 		const onClose = vi.fn();
 		render(<TokenCreatedDialog token={created} autoApprove={CI_DEPLOY.autoApproveEnvironments} onClose={onClose} />);
 		const dialog = screen.getByRole("dialog", { name: "Copy your new token" });
-		expect(dialog).toHaveTextContent("This is the only time it's shown. Alethia stores a fingerprint, never the token.");
+		expect(dialog).toHaveTextContent("This is the only time it's shown. Alethia keeps a fingerprint, never the token.");
 		expect(within(dialog).getByLabelText("Service token ci-deploy")).toHaveTextContent(created.token);
 		expect(within(dialog).getByRole("button", { name: "Copy to clipboard" })).toBeInTheDocument();
 		expect(dialog).toHaveTextContent("Store it as a secret in your pipeline. How a service token is used");
@@ -202,14 +226,28 @@ describe("Copy your new token (shown once)", () => {
 });
 
 describe("Edit environments", () => {
-	it("shows what cannot change read-only, and saves the new environment list", async () => {
+	it("opens with what does not change — prefix, creator, expiry, scopes — and saves the new environment list", async () => {
 		actions.updateServiceTokenAutoApprove.mockResolvedValue({ ok: true, data: { tokenId: CI_DEPLOY.id, environmentIds: [] } });
 		const onOpenChange = vi.fn();
-		render(withClient(<EditTokenSheet token={CI_DEPLOY} onOpenChange={onOpenChange} canManageAgents />));
+		render(
+			withClient(
+				<EditTokenDialog
+					token={{ ...CI_DEPLOY, expiresAt: "2027-03-28T09:00:00.000Z" }}
+					onOpenChange={onOpenChange}
+					canManageAgents
+				/>,
+			),
+		);
 		const sheet = screen.getByRole("dialog", { name: "Edit ci-deploy" });
+		expect(sheet).toHaveAttribute("data-framed");
 		expect(sheet).toHaveTextContent("The token itself doesn't change. Pipelines using it keep working.");
-		expect(sheet).toHaveTextContent("Read, Plan, Deploy");
-		expect(sheet).toHaveTextContent("To change what it can do, create a new token.");
+		const facts = sheet.querySelector('[data-slot="token-facts"]');
+		if (!(facts instanceof HTMLElement)) throw new Error("the facts block is missing");
+		expect(facts).toHaveTextContent("alethia_sat_3f9aK2xQ…");
+		expect(facts).toHaveTextContent("Created1 Nov 2026 by Dana Petrova");
+		expect(facts).toHaveTextContent("Expires28 Mar 2027");
+		expect(facts).toHaveTextContent("Read, Plan, Deploy. To change this, create a new token.");
+		expect(facts).toHaveTextContent("Projectsweb");
 		// Only the token's own project is offered, with its current choice ticked.
 		const staging = await within(sheet).findByRole("checkbox", { name: "staging web" });
 		expect(staging).toHaveAttribute("aria-checked", "true");
@@ -223,18 +261,29 @@ describe("Edit environments", () => {
 		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 	});
 
-	it("without org:manage_agents, is read-only with only Done", async () => {
-		render(withClient(<EditTokenSheet token={CI_DEPLOY} onOpenChange={vi.fn()} canManageAgents={false} />));
+	it("without org:manage_agents, says who can change it and what the token deploys to now, with only Done", async () => {
+		render(
+			withClient(
+				<EditTokenDialog
+					token={CI_DEPLOY}
+					onOpenChange={vi.fn()}
+					canManageAgents={false}
+					manageAgentsHolders={{ names: ["Dana Okoye", "Rafael Costa"], more: 0 }}
+				/>,
+			),
+		);
 		const sheet = screen.getByRole("dialog", { name: "Edit ci-deploy" });
-		expect(within(sheet).getByText("You can't choose these environments")).toBeInTheDocument();
-		expect(await within(sheet).findByRole("checkbox", { name: "staging web" })).toHaveAttribute("aria-disabled", "true");
+		expect(sheet).toHaveTextContent("which Dana Okoye and Rafael Costa have.");
+		// The current choice stays visible as a sentence — the viewer is never told every deploy waits when it does not.
+		expect(sheet).toHaveTextContent("Deploys to web / staging go ahead without approval.");
+		expect(within(sheet).queryByRole("checkbox")).toBeNull();
 		expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 		expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
 	});
 
 	it("closes on Escape", async () => {
 		const onOpenChange = vi.fn();
-		render(withClient(<EditTokenSheet token={CI_DEPLOY} onOpenChange={onOpenChange} canManageAgents />));
+		render(withClient(<EditTokenDialog token={CI_DEPLOY} onOpenChange={onOpenChange} canManageAgents />));
 		await screen.findByRole("checkbox", { name: "staging web" });
 		await userEvent.setup().keyboard("{Escape}");
 		await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
