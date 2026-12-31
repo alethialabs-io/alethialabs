@@ -279,7 +279,8 @@ describe("external tool contract — the declared tools", () => {
 		const additive = coreTools()
 			.filter((tool) => tool.kind !== "read" && !tool.annotations.destructiveHint)
 			.map((tool) => tool.name);
-		expect(additive).toEqual(["create_project", "create_environment", "scan_repo", "plan", "send_feedback"]);
+		// `list_more_tools` is a read-only meta tool (readOnlyHint), not a write.
+		expect(additive).toEqual(["list_more_tools", "create_project", "create_environment", "scan_repo", "plan", "send_feedback"]);
 	});
 
 	it("requires an idempotency key on every write that creates something", () => {
@@ -852,7 +853,7 @@ describe("external tool contract — URL scoping", () => {
 		expect(planOnly).not.toContain("create_project");
 
 		const noScopes = names(selectExternalTools({ query: UNSCOPED, scopes: [] }));
-		expect(noScopes).toEqual(["send_feedback"]);
+		expect(noScopes).toEqual(["list_more_tools", "send_feedback"]);
 
 		// An access change request needs the apply scope, so a read-and-plan token is offered none.
 		const access: readonly string[] = ACCESS_TOOL_NAMES;
@@ -865,7 +866,7 @@ describe("external tool contract — URL scoping", () => {
 			query: { ...UNSCOPED, features: ["jobs", "docs"] },
 			scopes: AGENT_SCOPES,
 		});
-		expect(names(listed)).toEqual(["search_docs", "wait_for_job", "get_job_logs", "cancel_job"]);
+		expect(names(listed)).toEqual(["search_docs", "list_more_tools", "wait_for_job", "get_job_logs", "cancel_job"]);
 	});
 });
 
