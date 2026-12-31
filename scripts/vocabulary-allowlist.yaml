@@ -337,6 +337,10 @@ entries:
     count: 1
     reason: "invite your team: the people to invite, not tenancy"
   - file: apps/console/i18n/messages/en/settings.json
+    phrase: "Apply"
+    count: 1
+    reason: "the Activity range picker's commit button (@repo/ui DateRangePanel's own English, translated for the bg screen), not an infrastructure apply"
+  - file: apps/console/i18n/messages/en/settings.json
     phrase: "infrastructure"
     count: 1
     reason: "an activity category spanning projects, environments and clusters: the estate, not the record's name"

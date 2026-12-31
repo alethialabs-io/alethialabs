@@ -81,8 +81,8 @@ describe("DateRangeFilter", () => {
 		await user.click(screen.getByRole("button", { name: /–|—/ }));
 
 		// The popover content is portaled to document.body, not the render container.
-		expect(document.querySelectorAll('input[type="date"]')).toHaveLength(2);
-		expect(document.querySelectorAll('input[type="time"]')).toHaveLength(2);
+		expect(document.querySelectorAll('input[data-field="day"]')).toHaveLength(2);
+		expect(document.querySelectorAll('input[data-field="time"]')).toHaveLength(2);
 		// react-day-picker renders a grid of day buttons.
 		expect(screen.getByRole("grid")).toBeInTheDocument();
 	});
@@ -92,7 +92,7 @@ describe("DateRangeFilter", () => {
 		const { onChange } = renderFilter();
 		await user.click(screen.getByRole("button", { name: /–|—/ }));
 
-		const dates = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
+		const dates = document.querySelectorAll<HTMLInputElement>('input[data-field="day"]');
 		fireEvent.change(dates[0], { target: { value: "2026-06-01" } });
 		fireEvent.change(dates[1], { target: { value: "2026-06-10" } });
 		await user.click(screen.getByRole("button", { name: /apply/i }));
@@ -103,6 +103,53 @@ describe("DateRangeFilter", () => {
 		expect(formatInZone(range.from, TZ, "yyyy-MM-dd")).toBe("2026-06-01");
 		expect(formatInZone(range.to, TZ, "yyyy-MM-dd")).toBe("2026-06-10");
 		expect(range.from.getTime()).toBeLessThan(range.to.getTime());
+	});
+
+	it("writes days as \"24 Dec 2026\" and times on a 24-hour clock, never the browser's own shape", async () => {
+		const user = userEvent.setup();
+		const value = {
+			from: new Date("2026-12-24T13:23:00.000Z"),
+			to: new Date("2026-12-31T09:05:00.000Z"),
+		};
+		render(<DateRangeFilter value={value} onChange={vi.fn()} defaultTimeZone="UTC" />);
+		await user.click(screen.getByRole("button", { name: /–|—/ }));
+
+		expect(screen.getByRole("textbox", { name: "Start: Date" })).toHaveValue("24 Dec 2026");
+		expect(screen.getByRole("textbox", { name: "Start: Time" })).toHaveValue("13:23");
+		expect(screen.getByRole("textbox", { name: "End: Date" })).toHaveValue("31 Dec 2026");
+		expect(screen.getByRole("textbox", { name: "End: Time" })).toHaveValue("09:05");
+		expect(document.querySelector('input[type="date"], input[type="time"]')).toBeNull();
+	});
+
+	it("reads a typed day and time, and holds Apply back on text that does not read", async () => {
+		const user = userEvent.setup();
+		const value = {
+			from: new Date("2026-12-24T13:23:00.000Z"),
+			to: new Date("2026-12-31T09:05:00.000Z"),
+		};
+		const onChange = vi.fn();
+		render(<DateRangeFilter value={value} onChange={onChange} defaultTimeZone="UTC" />);
+		await user.click(screen.getByRole("button", { name: /–|—/ }));
+
+		const startDay = screen.getByRole("textbox", { name: "Start: Date" });
+		fireEvent.change(startDay, { target: { value: "next tuesday" } });
+		expect(startDay).toHaveAttribute("aria-invalid", "true");
+		expect(screen.getByRole("button", { name: /apply/i })).toBeDisabled();
+
+		fireEvent.change(startDay, { target: { value: "20/12/2026" } });
+		fireEvent.blur(startDay);
+		// Written back in the canonical shape once it reads.
+		expect(startDay).toHaveValue("20 Dec 2026");
+		const startTime = screen.getByRole("textbox", { name: "Start: Time" });
+		fireEvent.change(startTime, { target: { value: "25:00" } });
+		expect(screen.getByRole("button", { name: /apply/i })).toBeDisabled();
+		fireEvent.change(startTime, { target: { value: "0730" } });
+		fireEvent.blur(startTime);
+		expect(startTime).toHaveValue("07:30");
+
+		await user.click(screen.getByRole("button", { name: /apply/i }));
+		expect(onChange).toHaveBeenCalledTimes(1);
+		expect(onChange.mock.calls[0][0].from.toISOString()).toBe("2026-12-20T07:30:00.000Z");
 	});
 
 	// The draft is reset when the popover OPENS (#6146 moved that from an effect into the open
@@ -117,16 +164,16 @@ describe("DateRangeFilter", () => {
 		render(<DateRangeFilter value={value} onChange={onChange} defaultTimeZone="UTC" />);
 
 		await user.click(screen.getByRole("button", { name: /–|—/ }));
-		const draft = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
+		const draft = document.querySelectorAll<HTMLInputElement>('input[data-field="day"]');
 		fireEvent.change(draft[0], { target: { value: "2026-06-01" } });
 		expect(draft[0].value).toBe("2026-06-01");
 
 		await user.keyboard("{Escape}");
 		await user.click(screen.getByRole("button", { name: /–|—/ }));
 
-		const reopened = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
-		expect(reopened[0].value).toBe("2026-05-04");
-		expect(reopened[1].value).toBe("2026-05-11");
+		const reopened = document.querySelectorAll<HTMLInputElement>('input[data-field="day"]');
+		expect(reopened[0].value).toBe("4 May 2026");
+		expect(reopened[1].value).toBe("11 May 2026");
 		expect(onChange).not.toHaveBeenCalled();
 	});
 
@@ -322,8 +369,8 @@ describe("DateRangeFilter custom range across DST", () => {
 			/>,
 		);
 		await user.click(screen.getByRole("button", { name: /–|—/ }));
-		const dates = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
-		const times = document.querySelectorAll<HTMLInputElement>('input[type="time"]');
+		const dates = document.querySelectorAll<HTMLInputElement>('input[data-field="day"]');
+		const times = document.querySelectorAll<HTMLInputElement>('input[data-field="time"]');
 		fireEvent.change(dates[0], { target: { value: "2026-03-08" } });
 		fireEvent.change(times[0], { target: { value: "00:00" } });
 		fireEvent.change(dates[1], { target: { value: "2026-03-08" } });

@@ -683,6 +683,7 @@
 			"loadFailedTitle": "Couldn't load audit-log streaming",
 			"loadFailedDescription": "Couldn't read this organization's streaming settings.",
 			"upsell": "Audit-log streaming requires an Enterprise plan.",
+			"upsellWithExport": "Streaming and CSV export come with Enterprise.",
 			"add": "Add destination",
 			"destLoadFailedTitle": "Couldn't load the destinations",
 			"destLoadFailedDescription": "Couldn't read where this organization's activity log is streamed.",
@@ -694,7 +695,7 @@
 			"editions": "Editions",
 			"upsellTitle": "Send the activity log to your SIEM or an S3 bucket",
 			"upsellDescription": "Webhook, Splunk HEC, Datadog Logs or Amazon S3. Every event is delivered at least once, with a stable id. {upsell}",
-			"seeEnterprise": "See Enterprise",
+			"talkToSales": "Talk to sales",
 			"noDestinations": "No destinations",
 			"noDestinationsDescription": "Add up to {max}. Streaming starts when you save; events written before that are not sent. If a destination is down, events are kept and sent when it recovers."
 		},

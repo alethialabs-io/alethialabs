@@ -1,0 +1,172 @@
+{
+  "name": "create_project",
+  "title": "Create a project",
+  "description": "Create a project, as the console's Create project page does: from a design document, or from the shorthand — a cloud account and region, with a template or the proposal of finished scans, or neither for a blank project. No cloud effect: nothing is provisioned until a plan is approved. A problem you can fix is returned in errors. Repeating a call with the same idempotency_key returns what the first call made and does nothing else.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "design": {
+        "description": "A whole design document, as validate_design checks it. Leave it out to use the shorthand below; never both.",
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "description": "Any JSON value."
+        }
+      },
+      "cloud_account": {
+        "description": "The cloud account's id, as list_resources({kind: \"cloud_identity\"}) returns it. A template needs one; a blank project or one from scans may be created without it.",
+        "type": "string",
+        "minLength": 1
+      },
+      "region": {
+        "description": "The region of the project's one environment, production, as the cloud account's cloud names it (any cloud's without an account). Required with the shorthand; an unknown region is refused with the valid ones.",
+        "type": "string",
+        "minLength": 1
+      },
+      "template": {
+        "description": "Start from a template, shaped for the cloud account's cloud. Not with from_scans.",
+        "type": "string",
+        "enum": [
+          "standard",
+          "ai",
+          "custom"
+        ]
+      },
+      "from_scans": {
+        "description": "Job ids of finished scans (scan_repo, then wait_for_job): scans you started, or of repositories the organization's GitHub App reads. Their one proposal is attached to the project, to review on Architecture. A connection limited to some projects cannot use scans, which belong to no project.",
+        "minItems": 1,
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "idempotency_key": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 128,
+        "description": "A key you choose for this action. Repeating the call with the same key returns the first result instead of acting again."
+      }
+    },
+    "required": [
+      "name",
+      "idempotency_key"
+    ]
+  },
+  "annotations": {
+    "title": "Create a project",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "created",
+          "invalid"
+        ]
+      },
+      "project_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "revision": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "slug": {
+        "description": "The project's address in its organization.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "url": {
+        "description": "The project's page in the console.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "environment_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "The project's environments: production alone for the shorthand."
+      },
+      "proposal_id": {
+        "description": "The first proposal of exactly these scans attached to the project, in whatever state it is now; null without from_scans, and null until a proposal of those scans is attached (a failed attach keeps the project).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "JSON Pointer to the offending value in the design."
+            },
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "fix": {
+              "description": "A concrete correction, when one is known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "path",
+            "code",
+            "message",
+            "fix"
+          ]
+        }
+      }
+    },
+    "required": [
+      "status",
+      "project_id",
+      "revision",
+      "slug",
+      "url",
+      "environment_ids",
+      "proposal_id",
+      "errors"
+    ]
+  }
+}

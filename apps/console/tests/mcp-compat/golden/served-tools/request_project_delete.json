@@ -1,0 +1,94 @@
+{
+  "name": "request_project_delete",
+  "title": "Request a project deletion",
+  "description": "Delete a project record, its environments and their settings. It destroys nothing in the cloud and cannot be undone, so it is refused (delete_blocked) while anything in the project still runs; list_delete_blockers says what, and request_destroy or request_release resolves each. Use it only when the user asked for it. It needs a person's approval. The first call deletes nothing: it returns status pending, a link the user must open and an 8-character digest to compare. Show both, then call wait_for_job with the approval_id. Once it reports approved, call request_project_delete again with the same project: that call deletes it and returns status consumed with deleted true. No tool approves.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The project to delete."
+      },
+      "confirm": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The project's reference, typed out: org/project (the project's name alone in a workspace with no org)."
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500,
+        "description": "Why it is deleted. Shown to the approver as untrusted text."
+      }
+    },
+    "required": [
+      "project_id",
+      "confirm",
+      "reason"
+    ]
+  },
+  "annotations": {
+    "title": "Request a project deletion",
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": true,
+    "openWorldHint": true
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "approval_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "expired",
+          "superseded",
+          "consumed"
+        ]
+      },
+      "approve_url": {
+        "description": "Give this link to the user. Only a person can approve.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "digest_prefix": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 8,
+        "description": "First 8 characters of the request's digest. The approval page shows the same value."
+      },
+      "expires_at": {
+        "description": "ISO 8601. An expired request counts as rejected.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "deleted": {
+        "type": "boolean",
+        "description": "True once the project is deleted. It cannot be undone."
+      }
+    },
+    "required": [
+      "approval_id",
+      "status",
+      "approve_url",
+      "digest_prefix",
+      "expires_at",
+      "deleted"
+    ]
+  }
+}

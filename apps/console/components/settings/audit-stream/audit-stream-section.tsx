@@ -29,6 +29,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RadioTower } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
+import { TalkToSalesButton } from "@/components/enterprise/talk-to-sales-sheet";
 import { useUpgradeSheet } from "@/components/org/upgrade-sheet-provider";
 import type { AuditStreamDestinationView } from "@/lib/audit-stream/destinations";
 import { orpc } from "@/lib/rpc/client";
@@ -148,7 +149,7 @@ function ManagedSection({ bootstrap, destinations, failed, onRetry, updatedAt, o
 	} else if (destinations === undefined) {
 		body = <AuditStreamSkeleton heading={false} />;
 	} else if (rows.length === 0) {
-		body = <NoDestinations bootstrap={bootstrap} onUpgrade={openUpgrade} />;
+		body = <NoDestinations bootstrap={bootstrap} />;
 	} else {
 		body = (
 			<>
@@ -204,8 +205,14 @@ function ManagedSection({ bootstrap, destinations, failed, onRetry, updatedAt, o
 	);
 }
 
-/** The three empty states: community build, not entitled, and entitled with nothing added yet. */
-function NoDestinations({ bootstrap, onUpgrade }: { bootstrap: AuditStreamBootstrap; onUpgrade: () => void }) {
+/**
+ * The three empty states: community build, not entitled, and entitled with nothing added yet.
+ *
+ * Not entitled, this card is the Activity page's ONE upsell (2026-12-31 design, Δ5): it names CSV
+ * export too, and the Export button below is not drawn, so the page does not ask twice. Enterprise is
+ * sold, not bought in-app, so its one button opens Talk to sales, as SCIM's and SSO's cards do.
+ */
+function NoDestinations({ bootstrap }: { bootstrap: AuditStreamBootstrap }) {
 	const t = useTranslations("access.audit.section");
 	const howItWorks = (
 		<a href={AUDIT_STREAMING_DOCS} target="_blank" rel="noreferrer" className="text-ui-sm underline underline-offset-2 hover:text-text-primary">
@@ -233,12 +240,10 @@ function NoDestinations({ bootstrap, onUpgrade }: { bootstrap: AuditStreamBootst
 				className="bg-surface-sunken"
 				icon={<RadioTower />}
 				title={t("upsellTitle")}
-				description={t("upsellDescription", { upsell: t("upsell") })}
+				description={t("upsellDescription", { upsell: t("upsellWithExport") })}
 				action={
 					<div className="flex flex-wrap items-center justify-center gap-3">
-						<Button size="sm" variant="outline" onClick={onUpgrade}>
-							{t("seeEnterprise")}
-						</Button>
+						<TalkToSalesButton variant="default">{t("talkToSales")}</TalkToSalesButton>
 						{howItWorks}
 					</div>
 				}

@@ -455,18 +455,6 @@ func renderKeylessHelmRefreshers(vc *types.ProjectConfig, irsaRoleArn, runnerIma
 	return res
 }
 
-// credentialSecretOutputKey maps a binding kind to the tofu output holding the resource's
-// provisioned master-credentials secret name. AWS-first; "" → no provisioned credential secret for
-// that kind, so RenderExternalSecret reports the facet unsatisfiable (never silently dropped).
-func credentialSecretOutputKey(kind string) string {
-	switch kind {
-	case "database":
-		return "rds_master_credentials_secret_name"
-	default:
-		return ""
-	}
-}
-
 // credentialRemoteOutputKey returns the tofu output NAME holding a target's master-credentials
 // secret (the ExternalSecret RemoteKey source). A BYO-IaC target (Address != "") uses the customer
 // module's declared output (manifests.ByoCredentialOutputKey — "" when the module exported none, so
@@ -477,7 +465,7 @@ func credentialRemoteOutputKey(t types.ServiceBindingTarget) string {
 	if t.Address != "" {
 		return manifests.ByoCredentialOutputKey(t)
 	}
-	return credentialSecretOutputKey(string(t.Kind))
+	return manifests.CredentialSecretOutputKey(string(t.Kind))
 }
 
 // secretStoreRefs maps each project secret NAME → the ESO store it is read through (its name + the

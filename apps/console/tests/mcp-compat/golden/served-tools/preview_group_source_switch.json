@@ -1,0 +1,292 @@
+{
+  "name": "preview_group_source_switch",
+  "title": "Preview a group source switch",
+  "description": "Show what switching the organization's group source (none, scim or sso_claim) would change at once, for every member: per linked team how many people would be taken off and put on and whether only owners would be left, per role mapping how many people it reaches, and the totals. Owners are never moved. Changes nothing. Call it before asking for a set_source change, and say what it found. Needs the caller to be allowed to manage members, and the group-mapping plan.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "group_source": {
+        "type": "string",
+        "enum": [
+          "none",
+          "scim",
+          "sso_claim"
+        ],
+        "description": "The source a change would switch to."
+      }
+    },
+    "required": [
+      "group_source"
+    ]
+  },
+  "annotations": {
+    "title": "Preview a group source switch",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string",
+        "enum": [
+          "none",
+          "scim",
+          "sso_claim"
+        ]
+      },
+      "to": {
+        "type": "string",
+        "enum": [
+          "none",
+          "scim",
+          "sso_claim"
+        ]
+      },
+      "stopping": {
+        "type": "object",
+        "properties": {
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mapping_id": {
+                  "type": "string"
+                },
+                "team_id": {
+                  "type": "string"
+                },
+                "team_name": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source_kind": {
+                  "type": "string",
+                  "enum": [
+                    "claim",
+                    "scim"
+                  ]
+                },
+                "would_remove": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "would_add": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "emptied": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "mapping_id",
+                "team_id",
+                "team_name",
+                "group",
+                "source_kind",
+                "would_remove",
+                "would_add",
+                "emptied"
+              ]
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mapping_id": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "admin",
+                    "member"
+                  ]
+                },
+                "group": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source_kind": {
+                  "type": "string",
+                  "enum": [
+                    "claim",
+                    "scim"
+                  ]
+                },
+                "people": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "mapping_id",
+                "role",
+                "group",
+                "source_kind",
+                "people"
+              ]
+            }
+          }
+        },
+        "required": [
+          "teams",
+          "roles"
+        ]
+      },
+      "starting": {
+        "type": "object",
+        "properties": {
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mapping_id": {
+                  "type": "string"
+                },
+                "team_id": {
+                  "type": "string"
+                },
+                "team_name": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source_kind": {
+                  "type": "string",
+                  "enum": [
+                    "claim",
+                    "scim"
+                  ]
+                },
+                "would_remove": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "would_add": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "emptied": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "mapping_id",
+                "team_id",
+                "team_name",
+                "group",
+                "source_kind",
+                "would_remove",
+                "would_add",
+                "emptied"
+              ]
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mapping_id": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "admin",
+                    "member"
+                  ]
+                },
+                "group": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source_kind": {
+                  "type": "string",
+                  "enum": [
+                    "claim",
+                    "scim"
+                  ]
+                },
+                "people": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "mapping_id",
+                "role",
+                "group",
+                "source_kind",
+                "people"
+              ]
+            }
+          }
+        },
+        "required": [
+          "teams",
+          "roles"
+        ]
+      },
+      "people_taken_off": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "teams_losing_people": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "roles_restored": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "roles_set": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "from",
+      "to",
+      "stopping",
+      "starting",
+      "people_taken_off",
+      "teams_losing_people",
+      "roles_restored",
+      "roles_set"
+    ]
+  }
+}

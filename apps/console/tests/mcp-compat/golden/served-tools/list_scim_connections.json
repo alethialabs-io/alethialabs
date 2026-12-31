@@ -1,0 +1,142 @@
+{
+  "name": "list_scim_connections",
+  "title": "List SCIM connections",
+  "description": "List the organization's SCIM connections that are not decommissioned, each with its credentials' metadata: id, status, whether it is live, scopes, expiry and last use. A connection's id is also its OAuth client id. No credential's token is ever returned.",
+  "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+  },
+  "annotations": {
+    "title": "List SCIM connections",
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "outputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "connections": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "connection_id": {
+              "type": "string"
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "auth_mode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "bearer",
+                    "oauth"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "type": "string"
+            },
+            "created_at": {
+              "type": "string"
+            },
+            "created_by_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "provisioned_members": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "decommissioned_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "credentials": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "credential_id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "live": {
+                    "type": "boolean"
+                  },
+                  "scopes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "expires_at": {
+                    "type": "string"
+                  },
+                  "created_at": {
+                    "type": "string"
+                  },
+                  "last_used_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "revoked_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "credential_id",
+                  "status",
+                  "live",
+                  "scopes",
+                  "expires_at",
+                  "created_at",
+                  "last_used_at",
+                  "revoked_at"
+                ]
+              }
+            }
+          },
+          "required": [
+            "connection_id",
+            "name",
+            "auth_mode",
+            "status",
+            "created_at",
+            "created_by_name",
+            "provisioned_members",
+            "decommissioned_at",
+            "credentials"
+          ]
+        }
+      }
+    },
+    "required": [
+      "connections"
+    ]
+  }
+}

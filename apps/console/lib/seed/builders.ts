@@ -20,6 +20,7 @@ import {
 	member,
 	organization,
 	organizationBilling,
+	profiles,
 	projectAddons,
 	projectCaches,
 	projectCluster,
@@ -162,6 +163,17 @@ export async function seedOrgAndPeople(ctx: SeedCtx): Promise<void> {
 		.insert(member)
 		.values({ id: id("member:owner"), organizationId: orgId, userId: ownerId, role: "owner", status: "active" })
 		.onConflictDoNothing();
+	// Every seeded person needs a `profiles` row, not only a `user` row. In the product the better-auth
+	// user hook writes it (`upsertProfile`, lib/auth); this seed inserts people directly, so the hook
+	// never fires. Without it, anything keyed to the profile fails its foreign key — creating a service
+	// token from the console as the demo owner hit `cli_service_tokens_created_by_profiles_id_fk`.
+	// The owner's name is read from their user row, so a caller seeding someone other than the demo
+	// owner (scripts/seed-cli-demo-token.mts) records that person's own name.
+	const [ownerUser] = await db.select({ name: user.name }).from(user).where(eq(user.id, ownerId)).limit(1);
+	await db
+		.insert(profiles)
+		.values({ id: ownerId, email: ctx.ownerEmail, full_name: ownerUser?.name ?? null })
+		.onConflictDoNothing();
 
 	// Additional members (each needs a user row).
 	for (const m of DEMO.members) {
@@ -174,6 +186,7 @@ export async function seedOrgAndPeople(ctx: SeedCtx): Promise<void> {
 			.insert(member)
 			.values({ id: id(`member:${m.email}`), organizationId: orgId, userId: uid, role: m.role, status: "active" })
 			.onConflictDoNothing();
+		await db.insert(profiles).values({ id: uid, email: m.email, full_name: m.name }).onConflictDoNothing();
 	}
 
 	// Teams.

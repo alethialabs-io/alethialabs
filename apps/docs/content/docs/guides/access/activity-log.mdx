@@ -16,13 +16,15 @@ every change in the organization.
 
 1. Open **Settings → Activity** for the organization, or a project's **Settings → Activity** for one
    project.
-2. Pick a time range: **Last 7 days**, **Last 30 days**, or a **Custom range**.
-3. Narrow it with the search (**Search actor, action or resource…**), **Member**, **Project** and
-   **Events**.
+2. Pick a time range from the range menu: **Last 7 days**, **Last 30 days**, a typed range such as
+   `10d`, or **Custom range…** for exact dates and times.
+3. Narrow it with the search (**Search events…**), **Member**, **Project** and **Event type**. In
+   **Event type**, select the types, then select **Show**.
 4. Select **Load more** to read further back.
 
-Each entry is one sentence: who did what, to which resource, and when. Refused attempts are marked.
-A person who left the organization shows as **Former member**.
+Entries are grouped by day, newest first. Each entry is one sentence: who did what, to which resource,
+and at what time. Refused attempts are marked. A person who left the organization shows as **Former
+member**.
 
 ## What is recorded
 
@@ -37,8 +39,9 @@ read is recorded.
 
 ## Export the log
 
-Select **Export CSV**, for a SIEM, a spreadsheet or an archive. On other plans, the button says that
-export needs Enterprise, and the server refuses an export too.
+Select **Export CSV**, for a SIEM, a spreadsheet or an archive. Exporting needs the Enterprise plan
+and a role that can export, such as owner, admin or operator. On other plans the button is not shown, and the
+server refuses an export too. A viewer sees the log and the names of the people who can export it.
 
 ## Check that it worked
 
