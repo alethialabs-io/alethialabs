@@ -17,7 +17,7 @@ import { SectionHeading } from "@repo/ui/section-heading";
 import { Skeleton } from "@repo/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { envLifecycleBadge } from "@/components/environments/environment-status";
 import type { DeleteBlocker, EnvironmentBlocker, RunnerBlocker } from "@/lib/deletion/blockers";
 import { blockerFacts, blockerReason } from "@/lib/deletion/describe";
@@ -176,6 +176,25 @@ function BlockerList({
  * environment's own page, behind their own confirmations, so this list offers neither and does not
  * repeat the rule the dialog's description already states.
  */
+/**
+ * One project's rows in the short list: a small label above a bordered list, as the approved dialog
+ * draws it. A label rather than a `SectionHeading`, whose one size (15px) is the page's section rung
+ * and outweighed the dialog's own title; the list is named by the label for a screen reader.
+ */
+function BlockerGroup({ title, children }: { title: string; children: ReactNode }) {
+	const labelId = useId();
+	return (
+		<section aria-labelledby={labelId} className="grid gap-1.5">
+			<p id={labelId} className="m-0 text-ui-sm font-semibold text-text-secondary">
+				{title}
+			</p>
+			<ul aria-labelledby={labelId} className="m-0 list-none rounded-md border border-border p-0">
+				{children}
+			</ul>
+		</section>
+	);
+}
+
 function CompactBlockerList({ view }: { view: DeleteBlockersView }) {
 	const t = useTranslations("overview.deletion");
 	const orgSlug = useActiveOrgSlug();
@@ -187,9 +206,7 @@ function CompactBlockerList({ view }: { view: DeleteBlockersView }) {
 	return (
 		<div className="grid gap-3">
 			{[...groups.entries()].map(([title, items]) => (
-				<section key={title} className="grid gap-1.5">
-					<SectionHeading level={4} title={title} />
-					<ul className="rounded-md border border-border">
+				<BlockerGroup key={title} title={title}>
 						{items.map((b) => {
 							const badge = b.kind === "environment" ? envLifecycleBadge(b.status) : null;
 							return (
@@ -228,8 +245,7 @@ function CompactBlockerList({ view }: { view: DeleteBlockersView }) {
 								</li>
 							);
 						})}
-					</ul>
-				</section>
+				</BlockerGroup>
 			))}
 		</div>
 	);
