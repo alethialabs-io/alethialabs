@@ -214,8 +214,9 @@ describe("buildMcpServer — what is listed", () => {
 	it("registers a served tool with the contract's title, annotations and output schema", () => {
 		build(["read", "apply"]);
 		const apply = tool("request_apply");
-		expect(apply.config.title).toBe("Request approval to apply");
+		expect(apply.config.title).toBe("Request an apply");
 		expect(apply.config.annotations).toEqual({
+			title: "Request an apply",
 			readOnlyHint: false,
 			destructiveHint: true,
 			idempotentHint: true,

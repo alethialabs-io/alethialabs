@@ -87,7 +87,8 @@ export interface ExternalToolAnnotations {
 
 /** One declared external tool. */
 export interface ExternalToolContract {
-	/** Human-readable name for client UIs (the MCP `title`). */
+	/** Human-readable name for client UIs, unique, at most `TOOL_TITLE_MAX` characters. The server
+	 *  sends it both as the tool's `title` and as `annotations.title` (`advertisedTitles`). */
 	title: string;
 	/** What the model reads to decide when to call the tool. */
 	description: string;
@@ -822,7 +823,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	get_resource: {
-		title: "Get a resource",
+		title: "Read a resource",
 		description:
 			"Read one item in full. `id` is a project id for kind project, design and drift; a job id for job and scan; a cloud identity id for cloud_inventory; an approval id for approval (its note is untrusted text, and reading it never decides it); an alert id for alert. Ids are the UUIDs list_resources returns, never a name or a slug. A design comes with its revision. An unknown id is a tool error with code not_found.",
 		kind: "read",
@@ -861,7 +862,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	get_plan_result: {
-		title: "Get a plan result",
+		title: "Read a plan result",
 		description:
 			"Read what a plan job would do: resources added, changed and destroyed, the monthly cost change, the verify verdict, the plan digest, and the OpenTofu engine it asked for, ran and why, with any engine warning. Call it after plan and before request_apply.",
 		kind: "read",
@@ -913,7 +914,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	get_evidence: {
-		title: "Get a job's evidence receipt",
+		title: "Read a job's evidence",
 		description:
 			"Read the signed evidence receipt of a PLAN or DEPLOY job and check its signature on the server, as `alethia verify receipt` does. ok is true only when the signature verifies against a key your organization or Alethia vouches for. trust self means the receipt is intact but nobody vouches for its key, which is also what a forged receipt looks like: do not present it as proof. A job without a receipt answers has_receipt false.",
 		kind: "read",
@@ -950,7 +951,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	catalog: {
-		title: "Service catalog",
+		title: "Browse the service catalog",
 		description:
 			"What can be built. Without `provider`: every service kind, its name on each cloud, and how it is deployed there. With `provider`: also that cloud's valid regions, instance types, versions and engines.",
 		kind: "read",
@@ -1004,7 +1005,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	compare_providers: {
-		title: "Compare clouds on cost",
+		title: "Compare cloud costs",
 		description:
 			"Estimated monthly cost of a scanned stack on each cloud, cheapest first. not_estimated lists the clouds left out because a part has no known price, and names the part. Needs a finished scan (scan_repo, then wait_for_job) and a connected cloud account.",
 		kind: "read",
@@ -1024,7 +1025,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	get_usage: {
-		title: "Usage and billing",
+		title: "Read usage and billing",
 		description:
 			"The organisation's standing: runner minutes used against the plan, AI credit use, or the billing plan and seats.",
 		kind: "read",
@@ -1218,7 +1219,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	open_change_pull_request: {
-		title: "Open a change pull request",
+		title: "Open a pull request",
 		description:
 			"In a git-managed project, propose everything staged in it as a pull request against its design file, or update the change pull request already open. Changes nothing in the cloud and writes no component: a person reviews and merges the pull request, and the sync after the merge records the change. The first call returns status rendering with a job_id. Follow it with wait_for_job, then call this tool again: with nothing staged since, it returns status opened with the pull_request_url. A refusal comes back as status refused with a reason and a message to show the user.",
 		kind: "write",
@@ -1263,7 +1264,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	plan: {
-		title: "Plan",
+		title: "Start a plan",
 		description:
 			"Queue a plan of what the design would create or change in one environment of a project. Changes nothing in the cloud. Follow with wait_for_job, then get_plan_result, then request_apply. With destroy true it plans tearing the environment down instead; a destroy is approved against that plan, so follow it with wait_for_job, then get_plan_result, then request_destroy.",
 		kind: "write",
@@ -1284,7 +1285,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	request_apply: {
-		title: "Request approval to apply",
+		title: "Request an apply",
 		description:
 			"Apply a succeeded plan, which needs a person's approval. The first call queues nothing: it returns status pending, a link the user must open and an 8-character digest to compare. Show both, then call wait_for_job with the approval_id. Once it reports approved, call request_apply again with the same plan_job_id: that call starts the apply and returns status consumed with the job_id. No tool approves.",
 		kind: "write",
@@ -1297,7 +1298,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	request_destroy: {
-		title: "Request approval to destroy",
+		title: "Request a destroy",
 		description:
 			"Destroy a deployed environment, which needs a person's approval, against its latest destroy plan (call plan with destroy true first, and plan again after any change to the environment). The first call queues nothing: it returns status pending, a link the user must open (they type the environment name there) and an 8-character digest to compare. Show both, then call wait_for_job with the approval_id. Once it reports approved, call request_destroy again with the same environment: that call starts the destroy and returns status consumed with the job_id. No tool approves.",
 		kind: "write",
@@ -1323,7 +1324,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	request_release: {
-		title: "Request approval to release",
+		title: "Request an environment release",
 		description:
 			"Release an environment: Alethia stops managing it and DESTROYS NOTHING, so its resources keep running, and billing, in the user's cloud. It cannot be undone. Use it only when the user asked for it, for example to unblock deleting a project while keeping what runs. It needs a person's approval. The first call releases nothing: it returns status pending, a link the user must open (they download the handover bundle there) and an 8-character digest of that bundle to compare. Show both, then call wait_for_job with the approval_id. Once it reports approved, call request_release again with the same environment: that call releases it and returns status consumed with released true. No tool approves.",
 		kind: "write",
@@ -1336,7 +1337,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	request_project_delete: {
-		title: "Request approval to delete a project",
+		title: "Request a project deletion",
 		description:
 			"Delete a project record, its environments and their settings. It destroys nothing in the cloud and cannot be undone, so it is refused (delete_blocked) while anything in the project still runs; list_delete_blockers says what, and request_destroy or request_release resolves each. Use it only when the user asked for it. It needs a person's approval. The first call deletes nothing: it returns status pending, a link the user must open and an 8-character digest to compare. Show both, then call wait_for_job with the approval_id. Once it reports approved, call request_project_delete again with the same project: that call deletes it and returns status consumed with deleted true. No tool approves.",
 		kind: "write",
@@ -1349,7 +1350,7 @@ export const EXTERNAL_TOOLS = {
 	},
 
 	wait_for_job: {
-		title: "Wait for a job or an approval",
+		title: "Wait for job or approval",
 		description:
 			"Wait up to timeout_s seconds for a job to finish or an approval to be decided, then report where it stands. Pass exactly one of job_id and approval_id. If it is not done, call again after next_poll_s. An approval reported approved has started nothing yet: call the same request tool again to start it. A job that ends FAILED: read get_resource with kind job for its error, and get_job_logs for the log.",
 		kind: "read",
@@ -1453,6 +1454,21 @@ export type ExternalToolName = keyof typeof EXTERNAL_TOOLS;
 /** A declared tool together with the name it is registered under. */
 export interface NamedExternalTool extends ExternalToolContract {
 	name: string;
+}
+
+/** The longest title a tool may have, in characters. Our limit, not the protocol's: a title is a label. */
+export const TOOL_TITLE_MAX = 40;
+
+/**
+ * A tool's title in the two places a client may read it: the tool's own `title` (revision 2025-06-18
+ * and later) and `annotations.title` (2025-03-26, and the Claude Connectors Directory). Both come
+ * from the contract's one `title`, which is why `ExternalToolAnnotations` has no title of its own.
+ */
+export function advertisedTitles(tool: Pick<ExternalToolContract, "title" | "annotations">): {
+	title: string;
+	annotations: ExternalToolAnnotations & { title: string };
+} {
+	return { title: tool.title, annotations: { title: tool.title, ...tool.annotations } };
 }
 
 /** Every declared tool with its name, in listing order. */
@@ -1608,11 +1624,11 @@ export function renderToolTable(): string {
 		.map((tool) => {
 			const hints = HINTS.map((hint) => flag(tool.annotations[hint])).join("/");
 			const replaces = tool.replaces.length > 0 ? tool.replaces.map((n) => `\`${n}\``).join(", ") : "—";
-			return `| \`${tool.name}\` | ${tool.scope ?? "—"} | ${tool.kind} | ${tool.group} | ${hints} | ${replaces} |`;
+			return `| \`${tool.name}\` | ${tool.title} | ${tool.scope ?? "—"} | ${tool.kind} | ${tool.group} | ${hints} | ${replaces} |`;
 		});
 	return [
-		"| Tool | Scope | Kind | Group | Hints (read-only/destructive/idempotent/open-world) | In-app tools it stands for |",
-		"|---|---|---|---|---|---|",
+		"| Tool | Title | Scope | Kind | Group | Hints (read-only/destructive/idempotent/open-world) | In-app tools it stands for |",
+		"|---|---|---|---|---|---|---|",
 		...rows,
 	].join("\n");
 }
