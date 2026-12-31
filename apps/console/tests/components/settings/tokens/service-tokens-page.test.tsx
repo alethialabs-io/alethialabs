@@ -280,12 +280,19 @@ describe("the row actions stay reachable (#7713)", () => {
 		expect(within(last).getByRole("button", { name: "Actions for ci-deploy" })).toBeInTheDocument();
 	});
 
-	it("the unbounded name lists wrap rather than widening the table", () => {
+	it("every cell is one line: the table scrolls sideways rather than wrapping a name or a list word by word", () => {
 		page.current = answered([CI_DEPLOY]);
 		renderPage();
 		const table = screen.getByRole("table");
-		expect(within(table).getByText("web / staging").closest("ul")).toHaveClass("whitespace-normal");
-		expect(within(table).getByText("Read, Plan, Deploy")).toHaveClass("whitespace-normal");
+		expect(within(table).getByText("Read, Plan, Deploy")).toHaveClass("whitespace-nowrap");
+		expect(within(table).getByText("ci-deploy")).toHaveClass("truncate");
+		// The whole stored prefix, never cut by an ellipsis: its 8 random characters tell two tokens apart.
+		expect(within(table).getByText("alethia_sat_3f9aK2xQ…")).toHaveClass("whitespace-nowrap");
+		// An environment may break only after its slash, never inside a name.
+		const env = within(table).getByText("web /");
+		expect(env).toHaveClass("whitespace-nowrap");
+		expect(env.nextElementSibling).toHaveTextContent("staging");
+		expect(env.nextElementSibling).toHaveClass("whitespace-nowrap");
 	});
 
 	it("with every sheet and dialog closed, no overlay is mounted over the page, and Revoke opens its confirmation", async () => {
