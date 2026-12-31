@@ -7,7 +7,8 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { useRelativeTime } from "@/components/time/relative-time";
-import { PROVIDERS, type CloudProviderSlug } from "@/lib/cloud-providers";
+import type { CloudProviderSlug } from "@/lib/cloud-providers";
+import { byCloudDisplayOrder, cloudDisplayName } from "@/lib/cloud-providers/display-name";
 import { Button } from "@repo/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@repo/ui/dropdown-menu";
 import { EmptyState } from "@repo/ui/empty";
@@ -89,7 +90,8 @@ export function CloudField({
 }: CloudFieldProps) {
 	const t = useTranslations("projects.create.cloud");
 	const relative = useRelativeTime();
-	const connectable = offered.flatMap((cloud) => {
+	// The approved design lists the clouds in one order (AWS, Azure, Google Cloud, Hetzner).
+	const connectable = [...offered].sort(byCloudDisplayOrder).flatMap((cloud) => {
 		const open = connectFor(cloud);
 		return open ? [{ cloud, open }] : [];
 	});
@@ -110,7 +112,8 @@ export function CloudField({
 		return (
 			<div className="space-y-3">
 				<EmptyState
-					className="items-start border border-border bg-card p-5 text-left"
+					// Centred in its box, the buttons under the text, as the approved design draws it.
+					className="border border-border bg-card p-5"
 					title={t("none.title")}
 					description={
 						canManage
@@ -121,11 +124,11 @@ export function CloudField({
 					}
 					action={
 						canManage && connectable.length > 0 ? (
-							<div className="flex flex-wrap gap-2">
+							<div className="flex flex-wrap justify-center gap-2">
 								{connectable.map(({ cloud, open }) => (
 									<Button key={cloud} type="button" variant="outline" size="sm" onClick={open}>
 										<ProviderIcon provider={cloud} size={14} decorative />
-										{t("connect", { cloud: PROVIDERS[cloud].shortName })}
+										{t("connect", { cloud: cloudDisplayName(cloud) })}
 									</Button>
 								))}
 							</div>
@@ -272,7 +275,7 @@ export function CloudField({
 									{connectable.map(({ cloud, open }) => (
 										<DropdownMenuItem key={cloud} onSelect={open}>
 											<ProviderIcon provider={cloud} size={14} decorative />
-											{PROVIDERS[cloud].shortName}
+											{cloudDisplayName(cloud)}
 										</DropdownMenuItem>
 									))}
 								</DropdownMenuContent>
