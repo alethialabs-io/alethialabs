@@ -123,17 +123,17 @@ function SentState({ titleId, email, orgName, onDone }: { titleId: string; email
 function RequestForm({
 	titleId,
 	view,
-	need,
+	startingNeed,
 	onCancel,
 	onSent,
 }: {
 	titleId: string;
 	view: EnterpriseView;
-	need?: string;
+	startingNeed?: string;
 	onCancel: () => void;
 	onSent: (replyTo: string) => void;
 }) {
-	const form = useForm<ContactSalesForm>({ resolver: zodResolver(contactSalesInput), defaultValues: prefill(view, need) });
+	const form = useForm<ContactSalesForm>({ resolver: zodResolver(contactSalesInput), defaultValues: prefill(view, startingNeed) });
 	const need = useWatch({ control: form.control, name: "need" }) ?? "";
 	const [sendError, setSendError] = useState<SendError>(null);
 	const verified = view.requester.emailVerified;
@@ -296,7 +296,7 @@ export function TalkToSalesSheet({
 	if (sentTo !== null) {
 		body = <SentState titleId={titleId} email={sentTo} orgName={view.data?.orgName ?? null} onDone={close} />;
 	} else if (view.data !== undefined) {
-		body = <RequestForm titleId={titleId} view={view.data} need={need} onCancel={close} onSent={setSentTo} />;
+		body = <RequestForm titleId={titleId} view={view.data} startingNeed={need} onCancel={close} onSent={setSentTo} />;
 	} else if (view.isError) {
 		body = (
 			<>
