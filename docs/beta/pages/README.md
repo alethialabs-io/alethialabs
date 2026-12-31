@@ -287,7 +287,7 @@ Log:
 ### Create project
 
 - Route: `/[org]/~/new`
-- Section: org · Plan: free · Stage: `frozen`
+- Section: org · Plan: free · Stage: `tutorial-done`
 - Web: list standard n/a; URL state: wizard step; loading ok, empty n/a, error ok
 - Overlays: cloud connect (Dialog, opened from a Connect button; it comes back to the form), Do this from your agent (disclosure: the request, the MCP call and the CLI line for this form)
 - Note: Three starts and a blank one: Repository (scan, the found table, the proposal attached on Create), Describe it (Fill in, one question, Filled in with Why, Undo), Template (Standard, AI workloads (CPU), Cluster only) and Blank.
@@ -295,7 +295,7 @@ Log:
 - CLI: `init`, `project create`, `up`
 - MCP (remote): `create_project`, `scan_repo`, `wait_for_job`, `compare_providers`
 - MCP (local): `project_create`
-- Design: management/design/create-project-2026-12-29 (founder approved 2026-12-29; the key shots are in shots/key/) · Measurements: Release gate (qa, audit, audit-interaction) green on #10527's head 115e14d4b (run 52875612980) and on #10597's head 736da2820 (run 52894512446, the page's visual baselines R11). Loading, error and empty states pass the audit leg's route-state rules. · Tutorial: not written
+- Design: management/design/create-project-2026-12-29 (founder approved 2026-12-29; the key shots are in shots/key/) · Measurements: Release gate (qa, audit, audit-interaction) green on #10527's head 115e14d4b (run 52875612980) and on #10597's head 736da2820 (run 52894512446, the page's visual baselines R11). Loading, error and empty states pass the audit leg's route-state rules. · Tutorial: apps/docs/content/docs/tutorials/create-a-project.mdx (/docs/tutorials/create-a-project, #10596)
 - Issues: none · PRs: #10468, #10499, #10503, #10504, #10505, #10506, #10507, #10515, #10516, #10517, #10519, #10520, #10522, #10526, #10527, #10530, #10597, #10596
 
 Parity gaps:
@@ -309,7 +309,8 @@ Log:
 - 2026-12-29 · design-approved — Founder approved the mockup: build it.
 - 2026-12-29 · building — Built in lanes: start tiles, page load, repositories, scan rows, name rules, footer and retry, found table, Describe it, the agent panel, and the CLI and MCP shorthands.
 - 2026-12-31 · measured-ci — Every PR gated on qa, audit and audit-interaction. The last gaps against the mockup closed in #10597: labels stack at 768, Google Cloud in the design's order, the no-account block centred. The four baselines were read against key shots 04 and 15. The shell's gutter offset stays (founder's call).
-- 2026-12-31 · frozen — Frozen with #10597 live on production. The tutorial is #10596 (Create a project three ways); it is recorded here when it lands.
+- 2026-12-31 · frozen — Frozen with #10597 live on production: the page does not change without a log line that reopens it.
+- 2026-12-31 · tutorial-done — Tutorial: Create a project three ways (#10596), covering the template, scan and description starts and the same creates from the CLI and over MCP.
 
 <a id="architecture"></a>
 

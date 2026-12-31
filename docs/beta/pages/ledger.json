@@ -891,7 +891,7 @@
       "covers": [],
       "section": "org",
       "plan": "free",
-      "stage": "frozen",
+      "stage": "tutorial-done",
       "web": {
         "list_standard": "n/a",
         "filter_stores": [],
@@ -955,7 +955,7 @@
         10596
       ],
       "measurements": "Release gate (qa, audit, audit-interaction) green on #10527's head 115e14d4b (run 52875612980) and on #10597's head 736da2820 (run 52894512446, the page's visual baselines R11). Loading, error and empty states pass the audit leg's route-state rules.",
-      "tutorial": null,
+      "tutorial": "apps/docs/content/docs/tutorials/create-a-project.mdx (/docs/tutorials/create-a-project, #10596)",
       "log": [
         {
           "date": "2026-12-26",
@@ -991,7 +991,13 @@
           "date": "2026-12-31",
           "event": "frozen",
           "stage": "frozen",
-          "note": "Frozen with #10597 live on production. The tutorial is #10596 (Create a project three ways); it is recorded here when it lands."
+          "note": "Frozen with #10597 live on production: the page does not change without a log line that reopens it."
+        },
+        {
+          "date": "2026-12-31",
+          "event": "tutorial-done",
+          "stage": "tutorial-done",
+          "note": "Tutorial: Create a project three ways (#10596), covering the template, scan and description starts and the same creates from the CLI and over MCP."
         }
       ]
     },
