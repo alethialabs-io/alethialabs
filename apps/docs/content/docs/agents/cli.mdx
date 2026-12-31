@@ -1,6 +1,6 @@
 ---
 title: The CLI for agents
-description: How the alethia CLI behaves when an agent runs it — agent mode, JSON output and errors, exit codes, credentials, and the confirmation that apply and destroy need.
+description: How the alethia CLI behaves when an agent runs it — agent mode, signing in without waiting on the browser, JSON output and errors, exit codes, credentials, and who confirms an apply or a destroy.
 ---
 
 The `alethia` CLI is how an agent acts on Alethia. This page lists what changes when a program, not a
@@ -51,60 +51,85 @@ A command that failed after it made something names it in `created`, with its `k
 
 ## Exit codes
 
-`alethia plan` and `alethia apply` give `2` and `3` their own meanings; see
-[plan and apply](/reference/cli/plan-and-apply#exit-codes). Every other code means the same thing for
-every command:
+Every code means the same thing for every command, except `2` and `3`, which belong to
+[plan and apply](/reference/cli/plan-and-apply#exit-codes). The
+[exit code table](/reference/cli/errors#exit-codes) lists them all. The ones an agent acts on:
 
-| Code | Meaning | Retry |
+| Code | Meaning | What to do |
 | --- | --- | --- |
-| `0` | Success | — |
-| `1` | A failure the CLI could not classify | No |
-| `4` | Not signed in, or the credential has expired | After `alethia login` |
-| `5` | Signed in, and not permitted | No |
-| `6` | The thing named does not exist | No |
-| `7` | Conflict or failed precondition | After the state changes |
-| `8` | Usage or validation error | After fixing the input |
-| `9` | A confirmation or a value is needed, and nothing can ask for it | With `--yes` or the missing flag |
-| `10` | Rate limit, quota or plan limit | After the wait the error names |
-| `11` | The control plane could not be reached or could not answer | Yes, with backoff |
-| `12` | The wait deadline passed; the operation is still running | Resume with the operation id |
-| `13` | The remote operation finished, and it failed | No |
-| `14` | This CLI is too old for the control plane | After `alethia update` |
-| `130` | Interrupted | — |
+| `4` | Not signed in, or the credential expired | [Sign in](#sign-in) |
+| `8` | Usage or validation error | Fix the input the message names |
+| `9` | A person has to confirm or approve something | Ask the person; never work around it |
+| `12` | The wait ended; the operation still runs | Resume with the operation id |
 
-## Apply and destroy need a confirmation
+## Sign in
 
-`alethia apply`, `alethia up` and `alethia project destroy` ask before they change infrastructure. In
-agent mode nothing can ask, so they stop with exit `9` and the code `confirmation_required`. They go
-ahead only when the command carries `--yes`.
+A coding agent's shell call ends after a minute or two, and the agent sees the output only when the
+call ends. So in agent mode `alethia login` never waits on the browser. Sign in with two calls:
 
-Do not add `--yes` yourself. Run `alethia plan`, show the person what it would change, and add
-`--yes` only when the person tells you to.
+1. Run `alethia login --no-wait`. It returns at once, with the page to open and the code that page
+   must show:
 
-A deploy into a protected environment can also wait for a person to approve it in the console. Then
-`apply` prints the page where the job is approved and waits. See
+   ```json
+   {
+     "status": "pending",
+     "verification_uri": "https://alethialabs.io/cli/login?device_code=6f1c…&user_code=BCDF-GHJK",
+     "user_code": "BCDF-GHJK",
+     "device_code": "6f1c…",
+     "expires_in": 600,
+     "expires_at": "2027-01-02T10:10:00Z",
+     "interval": 2,
+     "origin": "https://alethialabs.io",
+     "next": "alethia login --poll"
+   }
+   ```
+
+2. Give the person the `verification_uri` and the `user_code`. They approve only if the page shows
+   the same code.
+3. Run `alethia login --poll`. It waits at most 90 seconds. It exits `0` with the session once the
+   person approves, or `9` with the code `approval_required` while nobody has. Run it again until it
+   exits `0`.
+
+The request expires after 10 minutes and can be redeemed once. The CLI keeps it in an owner-only
+file next to the credentials, so `--poll` needs no value. `alethia login --poll` followed by the
+`device_code` finishes a request this machine did not keep. A refused request exits `5`; an expired
+one exits `4`, and you start again with `--no-wait`. When the CLI is already signed in, `--no-wait`
+returns the session with `"action": "unchanged"`; add `--force` to sign in again.
+
+## Who confirms an apply or a destroy
+
+Every deploy and every destroy that a CLI sign-in starts waits for a person to approve its reviewed
+plan in the console, in every environment. The CLI prints the approval page and the plan digest the
+page shows. No CLI command and no token approves.
+
+- **`alethia apply` and `alethia up`.** In agent mode with a CLI sign-in, the approval in the console
+  is the only confirmation: the command needs no `--yes`. It writes the project's records, asks for
+  each deploy's approval, and exits `9` with the approval pages. Records are never a cloud change,
+  and apply never removes one.
+- **With a service-account token**, `apply` and `up` still stop with exit `9` and the code
+  `confirmation_required` unless the command carries `--yes`. An owner can let a token deploy to
+  non-production environments without an approval, so the console might ask nobody.
+- **`alethia project destroy`** stops with exit `9` unless the command carries `--yes`, and then waits
+  for the approval too.
+
+Before you ask for an approval, run `alethia project preview --project boutique --wait` and show the person what the
+deploy would change and what it would cost. `alethia plan` shows neither: it compares `alethia.yaml`
+with the records in Alethia. Add `--yes` only when the person tells you to. See
 [plan and apply](/reference/cli/plan-and-apply).
 
 ## Credentials
 
-The CLI uses one of two credentials. Both act as the person who created them. A CLI sign-in works in
-your active organization, which `alethia org switch` changes. A service-account token works only in
-the organization it was created for.
+Both credentials act as the person who created them.
 
 | Credential | How you get it | Where it lives |
 | --- | --- | --- |
-| CLI sign-in | `alethia login` opens the browser; `--no-browser` prints the URL instead | The system keychain, or a file with `--insecure-storage` |
+| CLI sign-in | `alethia login --no-wait`, then `alethia login --poll` | The system keychain, or a file with `--insecure-storage` |
 | Service-account token | `alethia token create --name <purpose>` prints it once | Wherever you put it. The CLI reads it from `ALETHIA_TOKEN` or `--token` and never stores it |
 
-An agent in your shell uses your CLI sign-in. `alethia login` refuses while `ALETHIA_TOKEN` is set.
-
-A service-account token carries scopes and a project list. A token minted without either holds all
-five scopes (`read`, `design`, `plan`, `apply`, `destroy`) over every project, so it can do everything
-you can do in its organization. `alethia token create` mints that token. To give a token less, mint
-it through the API with `scopes` and `project_ids`. A request outside its limit is refused with
-`insufficient_scope`. Give a token an expiry with
-`--expires-in-days`, and revoke it with `alethia token revoke <id>` when the work is done.
-See [authentication](/reference/cli/authentication).
+An agent in your shell uses your CLI sign-in, in your active organization. `alethia login` refuses
+while `ALETHIA_TOKEN` is set. A token works only in its own organization, within its scopes and
+projects; give it an expiry and revoke it with `alethia token revoke` when the work is done. See
+[authentication](/reference/cli/authentication).
 
 ## Related
 
