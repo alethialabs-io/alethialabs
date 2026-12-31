@@ -104,9 +104,33 @@ resource "google_container_cluster" "cluster" {
     workload_pool = "${var.project_id}.svc.id.goog"
   }
 
-  # Release channel for automated upgrades
+  # Release channel for automated upgrades. Every channel upgrades the control plane on its own,
+  # minors included; the maintenance policy below decides when, and keeps minors for Alethia.
   release_channel {
     channel = "REGULAR"
+  }
+
+  # The root builds this (gke_maintenance.tf). The window bounds automatic maintenance; the
+  # exclusion, when set, blocks minor upgrades until the running minor's end of support, so patch and
+  # node upgrades still arrive in the window and min_master_version stays the running minor.
+  maintenance_policy {
+    recurring_window {
+      start_time = var.maintenance_policy.window.start_time
+      end_time   = var.maintenance_policy.window.end_time
+      recurrence = var.maintenance_policy.window.recurrence
+    }
+
+    dynamic "maintenance_exclusion" {
+      for_each = var.maintenance_policy.minor_exclusion == null ? [] : [var.maintenance_policy.minor_exclusion]
+      content {
+        exclusion_name = maintenance_exclusion.value.name
+        start_time     = maintenance_exclusion.value.start_time
+        exclusion_options {
+          scope             = maintenance_exclusion.value.scope
+          end_time_behavior = maintenance_exclusion.value.end
+        }
+      }
+    }
   }
 
   # Namespace-placement tenant isolation (#1012 — cloud parity with the AWS Fabric fix).

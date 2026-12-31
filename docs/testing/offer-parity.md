@@ -136,8 +136,8 @@ generated half of [`PROGRAMME.md`](../../PROGRAMME.md).
 |---|---|---|:---:|---|
 | `database:postgres` | alibaba | `alicloud_db_instance` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. |
 | `database:mysql` | alibaba | `alicloud_db_instance` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. |
-| `database:postgres` | aws | `cloudposse/rds-cluster/aws` | ? | the backing type is inside an external module — not visible in template text; the real-apply harness resolves it. |
-| `database:mysql` | aws | `cloudposse/rds-cluster/aws` | ? | the backing type is inside an external module — not visible in template text; the real-apply harness resolves it. |
+| `database:postgres` | aws | — | ? | 4 data-bearing declarations on this axis (`aws_rds_reserved_instance`, `aws_rds_cluster`, `aws_rds_cluster_instance`, `aws_rds_cluster_activity_stream`) and none names a variant — which one backs this offer is not decidable from template text. |
+| `database:mysql` | aws | — | ? | 4 data-bearing declarations on this axis (`aws_rds_reserved_instance`, `aws_rds_cluster`, `aws_rds_cluster_instance`, `aws_rds_cluster_activity_stream`) and none names a variant — which one backs this offer is not decidable from template text. |
 | `database:postgres` | azure | `azurerm_postgresql_flexible_server` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. Switching to `mysql` crosses backing resources — a delete + create, not an in-place change. |
 | `database:mysql` | azure | `azurerm_mysql_flexible_server` | 🟡 | replace/delete of this resource is a data-loss hazard the day-2 gate catches. Switching to `postgres` crosses backing resources — a delete + create, not an in-place change. |
 | `database:postgres` | civo | — | ? | no data-bearing declaration found in the template — only a real plan can show one. |

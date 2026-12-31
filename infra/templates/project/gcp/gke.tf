@@ -32,6 +32,8 @@ module "gke" {
   cluster_version  = var.gke_cluster_version
   enable_autopilot = var.gke_enable_autopilot
 
+  maintenance_policy = local.gke_maintenance_policy
+
   network_name          = try(module.vpc_network[0].network_name, null) != null ? module.vpc_network[0].network_name : one(data.google_compute_network.existing[*].name)
   subnet_name           = try(module.vpc_network[0].private_subnet_name, null) != null ? module.vpc_network[0].private_subnet_name : one(data.google_compute_subnetwork.existing[*].name)
   pod_ip_range_name     = try(module.vpc_network[0].pod_ip_range_name, null) != null ? module.vpc_network[0].pod_ip_range_name : local.existing_pods_range_name

@@ -349,7 +349,7 @@ export const PROJECTS: ProjectSpec[] = [
 ];
 
 /** The check catalog the demo's reports name: the real one (packages/core/verify/types.go `CatalogVersion`). */
-export const CATALOG_VERSION = "elench-controls-0.6.0";
+export const CATALOG_VERSION = "elench-controls-0.6.1";
 
 /**
  * The catalog's controls per cloud, by their real ids and titles (packages/core/verify/README.md), so

@@ -53,8 +53,11 @@ describe("compat engine", () => {
 	it("fails an unsupported K8s minor on a cloud, passes a supported one", () => {
 		const fail = evaluate({ providers: ["hetzner"], k8sVersion: "1.34" });
 		expect(control(fail, "COMPAT-K8S-CLOUD-HETZNER").status).toBe("fail");
-		const pass = evaluate({ providers: ["aws"], k8sVersion: "1.34" });
+		const pass = evaluate({ providers: ["aws"], k8sVersion: "1.35" });
 		expect(control(pass, "COMPAT-K8S-CLOUD-AWS").status).toBe("pass");
+		// 1.34 is past EKS standard support, so the matrix no longer offers it on aws.
+		const extended = evaluate({ providers: ["aws"], k8sVersion: "1.34" });
+		expect(control(extended, "COMPAT-K8S-CLOUD-AWS").status).toBe("fail");
 	});
 
 	it("threads the override machinery (unwaived)", () => {

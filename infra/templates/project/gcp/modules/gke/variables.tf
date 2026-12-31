@@ -195,3 +195,20 @@ variable "secrets_kms_key_id" {
   default     = ""
   description = "Cloud KMS crypto key id for application-layer Secrets encryption. Empty disables it."
 }
+
+variable "maintenance_policy" {
+  type = object({
+    window = object({
+      start_time = string
+      end_time   = string
+      recurrence = string
+    })
+    minor_exclusion = optional(object({
+      name       = string
+      start_time = string
+      scope      = string
+      end        = string
+    }))
+  })
+  description = "The cluster's maintenance policy, built at the root (gke_maintenance.tf): a recurring window, and optionally an exclusion with an until-end-of-support end."
+}

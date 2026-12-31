@@ -13,6 +13,9 @@ module "aks" {
   cluster_name    = local.aks_name
   cluster_version = var.aks_cluster_version
 
+  # Patches and node images flow inside the window; a minor changes only with aks_cluster_version.
+  upgrade_policy = local.aks_upgrade_policy
+
   cluster_identity_id = local.azure_secrets_encryption ? one(azurerm_user_assigned_identity.aks[*].id) : ""
   secrets_kms_key_id  = local.azure_secrets_encryption ? one(azurerm_key_vault_key.aks_secrets[*].id) : ""
 
@@ -162,5 +165,16 @@ resource "azurerm_monitor_diagnostic_setting" "aks_control_plane" {
 
   enabled_log {
     category = "kube-audit-admin"
+  }
+}
+
+locals {
+  # What the cluster renders for automatic upgrades. AKS leaves the cluster channel at none and the
+  # node OS channel at NodeImage when unset, and picks the time itself with no window; both channels
+  # and both windows are stated here instead.
+  aks_upgrade_policy = {
+    automatic_upgrade_channel = var.aks_automatic_upgrade_channel == "none" ? null : var.aks_automatic_upgrade_channel
+    node_os_upgrade_channel   = var.aks_node_os_upgrade_channel
+    window                    = var.aks_maintenance_window
   }
 }

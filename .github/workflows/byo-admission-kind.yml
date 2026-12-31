@@ -7,9 +7,9 @@
 # creates for a new BYO chart. A CEL expression that errors at runtime there refuses every Service,
 # Secret and Ingress write in that namespace, the platform's own included. The unit tests cannot
 # catch that: no CEL evaluator is in packages/core's module graph, so they pin the expressions' text,
-# not their behaviour. This workflow applies the rendered policies to a kind cluster at the OLDEST
-# Kubernetes minor the platform supports (1.33, packages/core/compat/matrix.json) and checks them
-# with kubectl. See packages/core/argocd/byo_admission_kind_test.go for what it proves.
+# not their behaviour. This workflow applies the rendered policies to a kind cluster at Kubernetes
+# 1.33, the pinned Pod Security version and one minor older than the oldest the platform now offers
+# (1.34 on GKE, packages/core/compat/matrix.json), and checks them with kubectl. See packages/core/argocd/byo_admission_kind_test.go for what it proves.
 #
 # NOT a required check, on purpose: it needs a docker-in-runner kind boot, and an image-pull hiccup
 # must not wedge the merge queue. It is still RED on failure, and it runs on every PR that touches

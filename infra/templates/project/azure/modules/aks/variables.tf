@@ -228,3 +228,17 @@ variable "log_analytics_workspace_id" {
   default     = ""
   description = "Log Analytics workspace id for the Container Insights add-on (oms_agent). Read only when log_analytics_enabled is true."
 }
+
+variable "upgrade_policy" {
+  type = object({
+    automatic_upgrade_channel = optional(string)
+    node_os_upgrade_channel   = string
+    window = object({
+      day_of_week = string
+      start_time  = string
+      duration    = number
+      utc_offset  = string
+    })
+  })
+  description = "Automatic upgrades, built at the root (aks.tf): the cluster channel (null for none), the node OS channel, and the weekly window both run in."
+}

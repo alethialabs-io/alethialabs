@@ -103,8 +103,10 @@ resource "google_sql_database_instance" "this" {
   # API rejects it: Invalid value at 'body.database_version'. (Cloud SQL had never provisioned.)
   # The version's own separator is normalized to the enum's underscore grain — see
   # local.engine_version_token.
-  database_version    = "${local.engine_map[var.engine]}_${local.engine_version_token}"
-  deletion_protection = var.environment == "production" ? true : false
+  database_version = "${local.engine_map[var.engine]}_${local.engine_version_token}"
+  # Terraform-side protection: on for production unless the caller decided. A teardown turns it off
+  # with a reviewed apply first (the runner refuses a destroy while it is on).
+  deletion_protection = var.deletion_protection != null ? var.deletion_protection : var.environment == "production"
 
   settings {
     # Pin the edition explicitly. Left unset, the Cloud SQL API now defaults new instances to
@@ -129,6 +131,17 @@ resource "google_sql_database_instance" "this" {
           name  = authorized_networks.value.name
           value = authorized_networks.value.value
         }
+      }
+    }
+
+    # A final backup when the instance is deleted, kept final_backup_retention_days days (Cloud SQL
+    # keeps it 30 days by default once enabled; 0 turns it off). Without it, deleting the instance
+    # leaves only the automated backups, which Cloud SQL then removes on a rolling basis.
+    dynamic "final_backup_config" {
+      for_each = var.final_backup_retention_days > 0 ? [1] : []
+      content {
+        enabled        = true
+        retention_days = var.final_backup_retention_days
       }
     }
 

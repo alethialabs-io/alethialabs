@@ -1,6 +1,27 @@
 # SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 # SPDX-License-Identifier: AGPL-3.0-only
 
+# The final snapshot's name: the cluster identifier, "-final-", and a suffix drawn once for each
+# cluster this module creates. Deterministic for the life of a cluster (it is in state, and the plan
+# shows it), and different for a cluster re-created under the same identifier, whose teardown would
+# otherwise be refused by RDS because the first teardown's snapshot already holds the name.
+resource "random_id" "final_snapshot" {
+  byte_length = 4
+
+  keepers = {
+    cluster = local.deployed_cluster_identifier
+  }
+}
+
+locals {
+  final_snapshot_identifier = "${local.deployed_cluster_identifier}-final-${random_id.final_snapshot.hex}"
+
+  # On for production-stage environments unless the caller decided (variables.tf). A protected
+  # cluster cannot be deleted: a teardown turns protection off first with a reviewed apply, and the
+  # runner refuses to plan or run a destroy while it is still on, rather than fail half-way.
+  deletion_protection = var.rds_deletion_protection != null ? var.rds_deletion_protection : var.environment == "production"
+}
+
 # Every setting the cluster module receives, in one place. A test cannot read a resource inside a
 # module call, so module_rds.tftest.hcl pins this object instead: several of these values (the
 # name, engine, family, admin user, database name, port, subnets and the cluster key) cannot change
@@ -31,9 +52,10 @@ locals {
     admin_user                          = var.rds_default_username
     iam_database_authentication_enabled = var.rds_iam_auth_enabled
 
-    retention_period    = var.rds_backup_retention_period
-    deletion_protection = var.rds_deletion_protection
-    skip_final_snapshot = var.rds_skip_final_snapshot
+    retention_period          = var.rds_backup_retention_period
+    deletion_protection       = local.deletion_protection
+    skip_final_snapshot       = var.rds_skip_final_snapshot
+    final_snapshot_identifier = local.final_snapshot_identifier
 
     rds_monitoring_interval               = var.rds_monitoring_interval
     enhanced_monitoring_role_enabled      = var.rds_monitoring_role_enabled
@@ -49,8 +71,9 @@ locals {
 # therefore part of the state layout, and the version is exact for that reason: a different version
 # has to be checked with a plan against a real state before it is used.
 module "aurora_serverless_v2" {
-  source  = "cloudposse/rds-cluster/aws"
-  version = "2.6.0"
+  # cloudposse/rds-cluster/aws v2.6.0, copied with one added input (final_snapshot_identifier); see
+  # rds-cluster/README.md. The call's label is unchanged, so every address below it is unchanged.
+  source = "./rds-cluster"
 
   name = local.cluster.name
   tags = var.rds_tags
@@ -83,9 +106,10 @@ module "aurora_serverless_v2" {
   admin_password                      = random_password.dbpass.result
   iam_database_authentication_enabled = local.cluster.iam_database_authentication_enabled
 
-  retention_period    = local.cluster.retention_period
-  deletion_protection = local.cluster.deletion_protection
-  skip_final_snapshot = local.cluster.skip_final_snapshot
+  retention_period          = local.cluster.retention_period
+  deletion_protection       = local.cluster.deletion_protection
+  skip_final_snapshot       = local.cluster.skip_final_snapshot
+  final_snapshot_identifier = local.cluster.final_snapshot_identifier
 
   enabled_cloudwatch_logs_exports = var.rds_logs_exports
 
