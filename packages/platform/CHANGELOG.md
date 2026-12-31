@@ -1,5 +1,11 @@
 # @repo/platform
 
+## 1.0.4
+
+### Patch Changes
+
+- c64207e: `PlatformAuditInput` can name the entitlements-ledger feature, incident kind and grant an operator act was on (`featureKey`, `incident`, `grantId`), for the console's staff incident switch-off and grant revocation.
+
 ## 1.0.3
 
 ### Patch Changes
