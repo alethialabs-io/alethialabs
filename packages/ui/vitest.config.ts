@@ -56,7 +56,7 @@ export default defineConfig({
 				// mounts the filter under DateLocaleProvider in Bulgarian and in en-GB.
 				"src/date-locale.tsx",
 				"src/facet-filter.tsx",
-				"src/grouped-filter-sheet.tsx",
+				"src/grouped-filter-dialog.tsx",
 				"src/country-select.tsx",
 				"src/phone-input.tsx",
 				"src/view-toggle.tsx",

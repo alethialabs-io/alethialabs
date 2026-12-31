@@ -11,7 +11,7 @@
 import type { ActivityRow } from "@/app/server/actions/activity";
 import { isSystemActor, SYSTEM_ACTOR_LABEL } from "@/lib/authz/system-actor";
 import { displayName } from "@/lib/user-display";
-import type { GroupedFilterGroup } from "@repo/ui/grouped-filter-sheet";
+import type { GroupedFilterGroup } from "@repo/ui/grouped-filter-dialog";
 import { OWNER_BYPASS_RESOURCE } from "@/lib/validations/sso-enforcement";
 import type { ActivityDetails } from "@/types/jsonb.types";
 
@@ -335,7 +335,7 @@ export function describeEvent(row: ActivityRow, ctx: ActivityContext): Described
 
 // ── Event-type taxonomy (filter) ────────────────────────────────────────────────
 
-/** The `settings.activity` group and type keys the Events sheet is built from, in display order. */
+/** The `settings.activity` group and type keys the Event type dialog is built from, in display order. */
 type GroupKey = "infrastructure" | "cloud" | "people" | "access" | "billing" | "alerts" | "activity" | "signIn";
 type TypeKey =
 	| "project"
@@ -397,10 +397,10 @@ const CATEGORIES: { key: GroupKey; types: [string, TypeKey][] }[] = [
 	{ key: "signIn", types: [[OWNER_BYPASS_RESOURCE, "ownerBypass"]] },
 ];
 
-/** The `settings.activity` translator the Events sheet's labels come from. */
+/** The `settings.activity` translator the Event type dialog's labels come from. */
 export type ActivityT = (key: `groups.${GroupKey | "result"}` | `types.${TypeKey}` | `result.${"allow" | "deny"}`) => string;
 
-/** The Events sheet's groups (resource-type categories, then the decision), named in the interface language. */
+/** The Event type dialog's groups (resource-type categories, then the decision), named in the interface language. */
 export function eventGroups(t: ActivityT): GroupedFilterGroup[] {
 	return [
 		...CATEGORIES.map((c) => ({

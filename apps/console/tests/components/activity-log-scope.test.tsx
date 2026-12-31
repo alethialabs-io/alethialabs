@@ -88,7 +88,7 @@ describe("ActivityLog — project scope", () => {
 		expect(getActivityLog.mock.calls[0][0]).not.toHaveProperty("resourceIds");
 
 		// Redundant controls are gone, and so is the old "Activity in <project>." caption.
-		expect(await screen.findByPlaceholderText("Search actor, action or resource…")).toBeInTheDocument();
+		expect(await screen.findByPlaceholderText("Search events…")).toBeInTheDocument();
 		expect(screen.queryByText("Project")).toBeNull();
 		expect(screen.queryByRole("button", { name: /export csv/i })).toBeNull();
 		expect(screen.queryByText(/activity in/i)).toBeNull();

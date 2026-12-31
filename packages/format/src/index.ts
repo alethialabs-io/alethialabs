@@ -269,15 +269,24 @@ function yearIn(d: Date, timeZone: string | undefined): string {
 	return new Intl.DateTimeFormat("en-GB", { year: "numeric", ...(timeZone ? { timeZone } : {}) }).format(d);
 }
 
-/** `formatRecentDate`'s two shapes, without the year. */
-const RECENT_OPTS: Record<"date" | "datetime", Intl.DateTimeFormatOptions> = {
+/** `formatRecentDate`'s shapes. */
+type RecentStyle = "date" | "datetime" | "day";
+
+/** `formatRecentDate`'s shapes, without the year. */
+const RECENT_OPTS: Record<RecentStyle, Intl.DateTimeFormatOptions> = {
 	date: { day: "numeric", month: "short" },
 	datetime: { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+	// A day heading over a list grouped by day (the Activity log, 2026-12-31 design Δ3): the weekday
+	// is what a reader scanning back through a week reads first.
+	day: { weekday: "short", day: "numeric", month: "short" },
 };
 
+/** The full-date shape each recent style falls back to in another year. */
+const OTHER_YEAR: Record<RecentStyle, DateStyle> = { date: "date", datetime: "datetime", day: "date" };
+
 /**
- * A date the way a list prints it — `21 Dec`, `21 Dec, 13:58` — with the year only when it is not
- * this year (`3 Nov 2025`). The approved mockups print every date this way; `formatDate` always
+ * A date the way a list prints it — `21 Dec`, `21 Dec, 13:58`, or a day heading `Mon 21 Dec` — with
+ * the year only when it is not this year (`3 Nov 2025`; a day heading then drops its weekday). The approved mockups print every date this way; `formatDate` always
  * carries the year (`28 Dec 2026, 21:55`), which is right for a receipt or an invoice and noise in
  * a table of this month's rows (2026-12-29 fidelity audit, EVI-10 / ALR-10).
  *
@@ -286,21 +295,21 @@ const RECENT_OPTS: Record<"date" | "datetime", Intl.DateTimeFormatOptions> = {
  * a date and its year are read in the same zone.
  *
  * @param value an ISO string, epoch millis, or a Date.
- * @param style `date` (`21 Dec`) or `datetime` (`21 Dec, 13:58`).
+ * @param style `date` (`21 Dec`), `datetime` (`21 Dec, 13:58`) or `day` (`Mon 21 Dec`).
  * @param now the instant whose year is "this year"; defaults to the real clock.
  * @param timeZone an IANA zone to pin the output to; omit for the runtime's own.
  * @param locale the language to render in; defaults to `en-GB`.
  */
 export function formatRecentDate(
 	value: string | number | Date | null | undefined,
-	style: "date" | "datetime" = "date",
+	style: RecentStyle = "date",
 	now?: Date,
 	timeZone?: string,
 	locale: DateLocale = LOCALE,
 ): string {
 	const d = toDate(value);
 	if (!d) return "—";
-	if (yearIn(d, timeZone) !== yearIn(now ?? new Date(), timeZone)) return formatDate(d, style, timeZone, locale);
+	if (yearIn(d, timeZone) !== yearIn(now ?? new Date(), timeZone)) return formatDate(d, OTHER_YEAR[style], timeZone, locale);
 	return new Intl.DateTimeFormat(locale, { ...RECENT_OPTS[style], ...(timeZone ? { timeZone } : {}) }).format(d);
 }
 
