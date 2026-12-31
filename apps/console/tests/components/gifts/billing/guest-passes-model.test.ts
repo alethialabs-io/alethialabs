@@ -4,12 +4,19 @@
 // @vitest-environment node
 
 // The guest-pass section's rows (components/gifts/billing/guest-passes-model.ts) and the plan card's
-// gift state (gift-plan.tsx `giftPlanState`): the list is the count, so its rows must be exactly the
-// month's passes plus one per pass still to give.
+// gift state (gift-plan.tsx `giftPlanState`). Since billing Δ10 the rows are only the passes given;
+// the passes left are one line of text.
 
 import { describe, expect, it } from "vitest";
 import { giftPlanState } from "@/components/gifts/billing/gift-plan";
-import { nextMonthStart, PASSES, passRows, refusalSentence } from "@/components/gifts/billing/guest-passes-model";
+import {
+	givenPassRows,
+	linkWorksUntil,
+	nextMonthStart,
+	PASSES,
+	passesLeftLine,
+	refusalSentence,
+} from "@/components/gifts/billing/guest-passes-model";
 import type { GuestPassAllowance, SenderPassView } from "@/lib/gifts/guest-passes";
 import type { OrgCreditView } from "@/lib/gifts/read";
 
@@ -33,30 +40,44 @@ function allowance(issued: number, over: Partial<GuestPassAllowance> = {}): Gues
 	return { eligible: true, plan: "pro", month: MONTH, allowance: 3, issued, remaining: 3 - issued, ...over };
 }
 
-describe("passRows", () => {
-	it("is the month's passes, then one row per pass still to give", () => {
-		const rows = passRows(
-			allowance(2),
-			[pass("b", { state: "redeemed", createdAt: "2026-11-26T00:00:00.000Z", redeemedAt: "2026-11-26T00:00:00.000Z" }), pass("a")],
-			false,
+describe("givenPassRows (billing Δ10: only the passes given)", () => {
+	it("is the month's given passes, oldest first, each with one detail", () => {
+		const rows = givenPassRows(allowance(2), [
+			pass("b", { state: "redeemed", createdAt: "2026-11-26T00:00:00.000Z", redeemedAt: "2026-11-26T00:00:00.000Z" }),
+			pass("a"),
+		]);
+		expect(rows.map((r) => r.kind)).toEqual(["sent", "redeemed"]);
+		expect(rows[0]).toMatchObject({ given: "24 Nov 2026", detail: "The link works until 24 Dec 2026" });
+		// Redeemed: Pro for the pass's 14 days from the day it was redeemed.
+		expect(rows[1]).toMatchObject({ given: "26 Nov 2026", detail: "Pro until 10 Dec 2026" });
+	});
+
+	it("leaves out cancelled passes and last month's, and draws no rows for passes still to give", () => {
+		expect(givenPassRows(allowance(0), [pass("x", { state: "revoked" }), pass("y", { allowanceMonth: "2026-10" })])).toEqual([]);
+	});
+
+	it("says when an expired link expired", () => {
+		const [row] = givenPassRows(allowance(1), [pass("e", { state: "expired" })]);
+		expect(row).toMatchObject({ kind: "expired", detail: "The link expired on 24 Dec 2026" });
+	});
+});
+
+describe("passesLeftLine", () => {
+	it("says how many are left, of how many, and when new ones come", () => {
+		expect(passesLeftLine(allowance(2), false)).toBe(
+			"1 of 3 passes left this month. New passes on 1 Dec 2026. Each gives someone new 14 days of Pro.",
 		);
-		expect(rows.map((r) => r.kind)).toEqual(["sent", "redeemed", "unused"]);
-		expect(rows.map((r) => r.n)).toEqual([1, 2, 3]);
-		expect(rows[0]?.detail).toBe("sent 24 Nov 2026 · works until 24 Dec 2026");
+		expect(passesLeftLine(allowance(0, { plan: "enterprise", allowance: 10, remaining: 10 }), false)).toMatch(/^10 of 10 passes left/);
 	});
 
-	it("leaves out cancelled passes and last month's", () => {
-		const rows = passRows(allowance(0), [pass("x", { state: "revoked" }), pass("y", { allowanceMonth: "2026-10" })], false);
-		expect(rows.map((r) => r.kind)).toEqual(["unused", "unused", "unused"]);
+	it("says the passes are paused while a payment is due", () => {
+		expect(passesLeftLine(allowance(1, { eligible: false, allowance: 0, remaining: 0 }), true)).toBe(PASSES.paused);
 	});
+});
 
-	it("draws the plan's rows while a payment is due", () => {
-		const rows = passRows(allowance(1, { eligible: false, allowance: 0, remaining: 0 }), [pass("a")], true);
-		expect(rows).toHaveLength(3);
-	});
-
-	it("shows Enterprise's ten", () => {
-		expect(passRows(allowance(0, { plan: "enterprise", allowance: 10, remaining: 10 }), [], false)).toHaveLength(10);
+describe("linkWorksUntil", () => {
+	it("is 30 days on, the server's link lifetime", () => {
+		expect(linkWorksUntil(new Date("2028-04-03T12:00:00.000Z"))).toBe("3 May 2028");
 	});
 });
 
@@ -72,12 +93,9 @@ describe("copy", () => {
 		}
 	});
 
-	it("names the pass a row's Cancel cancels, starting with the word on the button (#8076)", () => {
-		// The destructive-action audit finds this button as "Cancel pass <n>"; a bare "Cancel" also
-		// matched the billing page's "Cancel plan". Starting with the visible word keeps label-in-name.
-		expect(PASSES.cancelRowLabel(2)).toBe("Cancel pass 2");
-		expect(PASSES.cancelRowLabel(2).startsWith(PASSES.cancel)).toBe(true);
-		expect(PASSES.cancelRowLabel(2)).not.toMatch(/Cancel plan/i);
+	it("names the row menu's item so it cannot be read as the plan's Cancel plan (#8076)", () => {
+		expect(PASSES.cancel).toBe("Cancel pass");
+		expect(PASSES.rowMenu("24 Nov 2026")).toBe("Actions for the pass given 24 Nov 2026");
 	});
 });
 
