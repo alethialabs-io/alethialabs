@@ -7,19 +7,14 @@
 # companion to the WIF connector; only normalized {kind, native_id, region, deleted} events leave the
 # project — never credentials.
 #
-# NOTE: deploy/verify in a real GCP project (the Cloud Asset API + Cloud Functions API must be enabled).
-# The console ingester + the normalized contract are live; this is the in-project forwarder half.
+# NOT SUPPORTED YET. The console endpoint this posts to answers 410 Gone until the forwarder can
+# authenticate as one connection (see README.md beside this file). Do not apply this module.
 
-# project_id / pool_id / provider_id / service_account_name are declared in main.tf (same module).
-# The archive provider that zips the forwarder is declared (bounded) in main.tf: a module may have
-# only one `required_providers` block.
+# Its own module, apart from the connector module in the parent directory, so applying the connector
+# never asks for anything this file needs. Providers and project_id are declared in versions.tf.
 variable "ingestion_url" {
   type        = string
   description = "Base URL of the Alethia console, e.g. https://app.alethialabs.io"
-}
-variable "ingestion_secret" {
-  type      = string
-  sensitive = true
 }
 
 resource "google_pubsub_topic" "asset_changes" {
@@ -99,9 +94,8 @@ resource "google_cloudfunctions2_function" "forwarder" {
     available_memory = "256M"
     timeout_seconds  = 30
     environment_variables = {
-      INGESTION_URL    = var.ingestion_url
-      INGESTION_SECRET = var.ingestion_secret
-      GCP_PROJECT_ID   = var.project_id
+      INGESTION_URL  = var.ingestion_url
+      GCP_PROJECT_ID = var.project_id
     }
   }
   event_trigger {

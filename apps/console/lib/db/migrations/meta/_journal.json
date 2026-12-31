@@ -1625,6 +1625,13 @@
       "when": 1798657997635,
       "tag": "0231_smiling_multiple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1798667327029,
+      "tag": "0232_sloppy_daredevil",
+      "breakpoints": true
     }
   ]
 }

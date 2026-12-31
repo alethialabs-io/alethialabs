@@ -101,8 +101,8 @@ function costItems(form: ProjectFormData, provider: CloudProviderSlug, prices: R
 			capacityType: form.cluster.capacity_type ?? null,
 			nodeDesiredSize: form.cluster.node_desired_size ?? 2,
 			singleNatGateway: form.network.single_nat_gateway ?? true,
-			databases: form.databases.map((d) => ({ name: d.name, min_capacity: d.min_capacity, max_capacity: d.max_capacity })),
-			caches: form.caches.map((c) => ({ name: c.name, node_type: c.node_type, num_cache_nodes: c.num_cache_nodes })),
+			databases: form.databases,
+			caches: form.caches,
 			cloudfrontWaf: false,
 			applicationWaf: false,
 			nosqlCount: form.nosql_tables.length,
@@ -117,7 +117,8 @@ function costItems(form: ProjectFormData, provider: CloudProviderSlug, prices: R
  * The monthly cost of one change, read from the estimate's line items. The cluster is its nodes and
  * control plane, the network its NAT gateway, a database or cache its own line, a secret its share of
  * the secrets line and a NoSQL table nothing (on-demand). A kind the estimate does not price
- * (queues, topics, services, repositories, DNS) is null, not zero: nothing measured it.
+ * (queues, topics, services, repositories, DNS) is null, not zero: nothing measured it. So is a
+ * kind it does price when this cloud's rate is not known (a line with a null cost).
  */
 function changeCost(
 	componentType: string,
@@ -126,7 +127,8 @@ function changeCost(
 	secrets: { label: string; count: number },
 	basis: ProposalCost["basis"],
 ): ProposalCost | null {
-	const sum = (pick: (i: CostItem) => boolean) => items.filter(pick).reduce((s, i) => s + i.cost, 0);
+	const sum = (pick: (i: CostItem) => boolean) =>
+		items.filter(pick).reduce<number | null>((s, i) => (s === null || i.cost === null ? null : s + i.cost), 0);
 	let monthly: number | null;
 	switch (componentType) {
 		case "cluster":
@@ -143,7 +145,7 @@ function changeCost(
 			break;
 		case "secret": {
 			const line = items.find((i) => i.label === secrets.label);
-			monthly = line && secrets.count > 0 ? line.cost / secrets.count : 0;
+			monthly = line?.cost && secrets.count > 0 ? line.cost / secrets.count : 0;
 			break;
 		}
 		case "nosql":

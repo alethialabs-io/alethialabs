@@ -34,6 +34,9 @@ type Catalog struct {
 	Cache     map[string]CacheProvider    `json:"cache"`
 	// ControlPlane prices each cloud's managed control plane, one entry per catalog provider (#5371).
 	ControlPlane map[string]ControlPlanePricing `json:"control_plane"`
+	// ServiceRates prices what each cloud's template deploys for a NAT gateway, a database and a
+	// cache, one entry per catalog provider.
+	ServiceRates map[string]ServiceRates `json:"service_rates"`
 	// Live is the console's "live" block. Go reads one thing from it: which clouds can be connected
 	// and whether each is offered. Every other key of that block is TypeScript-only and is not parsed.
 	Live Live `json:"live"`
@@ -224,6 +227,86 @@ type ControlPlanePricing struct {
 	DefaultTier       string             `json:"default_tier"`
 	SelfHostedServers int                `json:"self_hosted_servers"`
 	Tiers             []ControlPlaneTier `json:"tiers"`
+}
+
+// ServiceRates is what one cloud charges for the three managed parts the console's estimate prices
+// besides the cluster. Region is the provider's default region, where the rates were read. Like
+// ControlPlanePricing it is read by the estimate only: nothing here decides what is provisioned.
+type ServiceRates struct {
+	Region   string      `json:"region"`
+	NAT      ServiceRate `json:"nat"`
+	Database ServiceRate `json:"database"`
+	Cache    ServiceRate `json:"cache"`
+}
+
+// The models a ServiceRate can have. Each one names which of the rate's fields apply.
+const (
+	// RateGateway is a NAT gateway: a gateway, an address and a per-node hourly fee.
+	RateGateway = "gateway"
+	// RateNone is a part the template does not create, so it has no line.
+	RateNone = "none"
+	// RateCapacity is billed per capacity unit and hour (Aurora Serverless v2).
+	RateCapacity = "capacity"
+	// RateInstance is billed per instance SKU and hour, plus provisioned storage.
+	RateInstance = "instance"
+	// RateMemory is billed per GiB and hour, at a rate that depends on the size.
+	RateMemory = "memory"
+	// RateVolume runs on the cluster's own servers, so only its volume is billed.
+	RateVolume = "volume"
+	// RateNotEstimated is a part whose price could not be read from the provider's public pages.
+	// The estimate says so and gives no figure.
+	RateNotEstimated = "not_estimated"
+)
+
+// ServiceRate is one rate with the page it was read from and the date it was read. Model decides
+// which fields are set; gen-catalog.mjs emits one TypeScript type per model.
+type ServiceRate struct {
+	Model string `json:"model"`
+	Label string `json:"label"`
+	// Engines the rate covers; empty covers every engine.
+	Engines []string `json:"engines,omitempty"`
+
+	// gateway
+	Count               string  `json:"count,omitempty"`
+	AddressHourlyUSD    float64 `json:"address_hourly_usd,omitempty"`
+	NodeHourlyUSD       float64 `json:"node_hourly_usd,omitempty"`
+	NodeFeeMaxHourlyUSD float64 `json:"node_fee_max_hourly_usd,omitempty"`
+	// gateway, capacity
+	HourlyUSD float64 `json:"hourly_usd,omitempty"`
+	// capacity: the instance class the rate covers.
+	InstanceClass string `json:"instance_class,omitempty"`
+
+	// instance
+	DefaultSKU        string    `json:"default_sku,omitempty"`
+	SKUs              []SKURate `json:"skus,omitempty"`
+	Nodes             int       `json:"nodes,omitempty"`
+	SingleNodeOnly    bool      `json:"single_node_only,omitempty"`
+	StorageGB         float64   `json:"storage_gb,omitempty"`
+	StorageGBMonthUSD float64   `json:"storage_gb_month_usd,omitempty"`
+
+	// memory, volume
+	DefaultGB  float64      `json:"default_gb,omitempty"`
+	Tiers      []MemoryTier `json:"tiers,omitempty"`
+	MinGB      float64      `json:"min_gb,omitempty"`
+	GBMonthUSD float64      `json:"gb_month_usd,omitempty"`
+
+	Note   string `json:"note,omitempty"`
+	Source string `json:"source"`
+	AsOf   string `json:"as_of"`
+}
+
+// SKURate is the hourly rate of one instance SKU.
+type SKURate struct {
+	SKU       string  `json:"sku"`
+	HourlyUSD float64 `json:"hourly_usd"`
+}
+
+// MemoryTier is the rate per GiB and hour up to MaxGB (nil: no upper bound), without and with a
+// replica.
+type MemoryTier struct {
+	MaxGB       *float64 `json:"max_gb"`
+	HourlyUSD   float64  `json:"hourly_usd"`
+	HAHourlyUSD float64  `json:"ha_hourly_usd"`
 }
 
 // ControlPlaneTier is one control-plane tier with its hourly fee, the page it was read from and

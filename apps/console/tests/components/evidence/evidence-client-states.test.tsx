@@ -29,6 +29,7 @@ vi.mock("next/navigation", () => ({
 	useSearchParams: () => new URLSearchParams(nav.search),
 }));
 vi.mock("@/app/server/actions/canvas-writes", () => ({ detectDriftAction: vi.fn(), planEnvironmentAction: vi.fn() }));
+vi.mock("@/app/server/actions/evidence-export", () => ({ prepareEvidenceExportAction: vi.fn() }));
 vi.mock("@/app/server/actions/evidence-exceptions", () => ({
 	endExceptionAction: vi.fn(),
 	deployWithExceptionAction: vi.fn(),

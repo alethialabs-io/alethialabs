@@ -60,6 +60,7 @@ import type { Entitlements, Pdp, ResolvedScope } from "@/lib/authz/types";
 import { reportUnknownCatalogVersion, reportUnknownPlan } from "@/lib/billing/catalog-version-alert";
 import { COMMUNITY_ENTITLEMENTS, planQuotas } from "@/lib/billing/plan";
 import { getOrgPlanStanding } from "@/lib/billing/queries";
+import { readLiveGrants } from "@/lib/entitlements/ledger";
 import { getOpenFgaConfig, isOpenFgaEnabled } from "@/lib/config/openfga";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secrets";
 import { getServiceDb } from "@/lib/db";
@@ -255,6 +256,8 @@ export interface CoreContext {
     unknownPlan?: typeof reportUnknownPlan;
     /** An org's plan and whether it is in force, from its billing record (the hosted path). */
     standing: typeof getOrgPlanStanding;
+    /** The entitlements-ledger grants in force for an org now (lib/entitlements/ledger.ts). */
+    grants: typeof readLiveGrants;
   };
   fga: {
     buildModel: typeof buildAuthorizationModel;
@@ -536,6 +539,7 @@ function loadEnterprise(): void {
         unknownVersion: reportUnknownCatalogVersion,
         unknownPlan: reportUnknownPlan,
         standing: getOrgPlanStanding,
+        grants: readLiveGrants,
       },
       fga: {
         buildModel: buildAuthorizationModel,

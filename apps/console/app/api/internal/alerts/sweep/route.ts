@@ -15,7 +15,8 @@
 // Terraform anywhere in the monorepo POSTs this path (checked infra/**, deploy/**, .github/**, and
 // apps/{cli,runner,admin}). An earlier version of this comment claimed a platform cron hit it "on a
 // minute cadence ... the EventBridge→Lambda shape used by the fleet scaler"; that was never true —
-// the only EventBridge→Lambda shape in the repo POSTs /api/cloud-events/<provider>, and the fleet
+// the only EventBridge→Lambda shape in the repo is the unsupported event forwarder under
+// infra/connector/aws/events/, which never POSTed here, and the fleet
 // scaler is itself an in-process loop. If you ever wire a real cron, say so here.
 //
 // Guarded by the shared bearer secret (ALETHIA_CRON_SECRET); fails closed (503) when unset, so it can

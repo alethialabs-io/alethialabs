@@ -45,6 +45,9 @@ function bundle() {
 				driftChecksCapped: false,
 			},
 		],
+		summaryCsv: "As of 2026-12-26,payments-api / prod\n",
+		summaryPdf: new TextEncoder().encode("%PDF-1.4 stand-in"),
+		checksCsv: "Project,Environment\n",
 		exceptions: [],
 		keys: [{ keyId: "k1", publicKey: "cHVi", algorithm: "ed25519", source: "org", createdAt: "2026-11-01T00:00:00.000Z", verifiedAt: null, active: true }],
 	});
@@ -83,5 +86,14 @@ describe("evidence export bundle", () => {
 			expect(named.get(name)).toBe(createHash("sha256").update(data).digest("hex"));
 		}
 		expect(named.size).toBe(files.size - 1);
+	});
+
+	it("carries the PDF summary and the CSV of every check, and the README names both", () => {
+		const files = entries(bundle().zip);
+		expect(new TextDecoder().decode(files.get("summary.pdf"))).toBe("%PDF-1.4 stand-in");
+		expect(new TextDecoder().decode(files.get("checks.csv"))).toBe("Project,Environment\n");
+		const readme = new TextDecoder().decode(files.get("README.txt"));
+		expect(readme).toContain("summary.pdf");
+		expect(readme).toContain("checks.csv");
 	});
 });

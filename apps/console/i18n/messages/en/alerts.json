@@ -819,6 +819,10 @@
 			"alertingPaused": "the plan includes alerting again"
 		},
 		"whatChanged": "What changed",
+		"driftSince": "Changed outside Alethia since {at}, {ago}.",
+		"driftNoAuthor": {
+			"hetzner": "Hetzner records no author for these changes."
+		},
 		"driftDeleted": "deleted outside Alethia",
 		"driftAttrs": "{names} changed",
 		"driftChanged": "changed outside Alethia",

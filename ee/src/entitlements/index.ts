@@ -15,6 +15,8 @@
 import type { Entitlements } from "@/lib/authz/types";
 import type { OrgPlanStanding, PlanQuotas } from "@/lib/billing/plan";
 import type { BillingPlan } from "@/lib/db/schema/enums";
+import type { LedgerGrant } from "@/lib/entitlements/ledger";
+import { type ComposedEntitlements, composeEntitlements } from "./compose";
 import { entitlementSwitches, planSwitches, type ResolvedPlanSwitches, UnknownPlanError } from "./versions";
 
 /**
@@ -37,9 +39,14 @@ export interface PlanLadderInputs {
   unknownPlan?: (plan: string) => void;
 }
 
-/** The ladder inputs plus the billing read the per-organization resolution needs. */
+/** The ladder inputs plus the two reads the per-organization resolution needs. */
 export interface PlanResolutionInputs extends PlanLadderInputs {
   standing: (orgId: string) => Promise<OrgPlanStanding>;
+  /**
+   * The ledger grants in force for the organization now (core's `readLiveGrants`). Required, not
+   * optional: a resolver wired without it would silently ignore a staff switch-off.
+   */
+  grants: (orgId: string) => Promise<readonly LedgerGrant[]>;
 }
 
 /**
@@ -75,15 +82,29 @@ export function planEntitlements(
 }
 
 /**
- * An organization's entitlements from its billing record: its plan's grant while that plan is in
- * force (a live subscription on a grant that has not lapsed, as core's standing states it), the
- * community baseline otherwise — including an organization with no billing record. A failed
- * billing read rejects; it is never read as a grant.
+ * An organization's entitlements: its plan's grant while that plan is in force (a live subscription
+ * on a grant that has not lapsed, as core's standing states it), the community baseline otherwise —
+ * including an organization with no billing record — composed with the ledger grants in force for it
+ * (./compose). With no grant in force the answer is exactly the baseline.
+ *
+ * Fails closed: a failed billing read or a failed ledger read rejects the whole resolution. It is never
+ * read as a grant, and the ledger is never skipped, because a skipped switch-off is a feature left on.
  */
 export async function resolveOrgEntitlements(
   orgId: string,
   inputs: PlanResolutionInputs,
+  now: Date = new Date(),
 ): Promise<Entitlements> {
-  const standing = await inputs.standing(orgId);
-  return standing.inForce ? planEntitlements(standing.plan, inputs) : inputs.community;
+  return (await resolveOrgComposition(orgId, inputs, now)).entitlements;
+}
+
+/** {@link resolveOrgEntitlements} with where each ledger-routed switch's value came from. */
+export async function resolveOrgComposition(
+  orgId: string,
+  inputs: PlanResolutionInputs,
+  now: Date = new Date(),
+): Promise<ComposedEntitlements> {
+  const [standing, grants] = await Promise.all([inputs.standing(orgId), inputs.grants(orgId)]);
+  const baseline = standing.inForce ? planEntitlements(standing.plan, inputs) : inputs.community;
+  return composeEntitlements(baseline, grants, now);
 }
