@@ -341,6 +341,38 @@ func serviceNamesOf(config *types.ProjectConfig) []string {
 	return out
 }
 
+// validateServices runs the cloud-agnostic service rules: names that stay distinct once rendered,
+// and a workload type that has a manifest template.
+func validateServices(config *types.ProjectConfig) error {
+	if err := validateServiceNames(config); err != nil {
+		return err
+	}
+	return validateServiceTypes(config)
+}
+
+// RenderedServiceWorkloadTypes are the workload types manifests.FromServices has a template for.
+// Every other value of the enum is skipped at render time ("has no manifest template yet"), so a
+// service holding one deploys nothing while the deploy reports success. The console mirrors this
+// list (apps/console/lib/validations/service-workload-types.ts) and TestRenderedServiceWorkloadTypesMirror
+// holds the two together.
+var RenderedServiceWorkloadTypes = []types.ServiceWorkloadType{types.ServiceWorkloadTypeDeployment}
+
+// validateServiceTypes refuses a service whose workload type renders nothing (job, cronjob and
+// statefulset today). An empty type is a deployment: the column defaults to it and FromServices
+// renders "" as one.
+func validateServiceTypes(config *types.ProjectConfig) error {
+	for _, s := range config.Services {
+		if s.Type == "" || slices.Contains(RenderedServiceWorkloadTypes, s.Type) {
+			continue
+		}
+		return configError(
+			fmt.Sprintf("service %q's type", s.Name), s.Type,
+			"Alethia renders only Deployment workloads today, so this service would not run; "+
+				"change its type to deployment")
+	}
+	return nil
+}
+
 // SingleInstanceDataClouds are the clouds whose project template builds ONE database and ONE cache
 // per environment: each ProviderTfvars reads `config.Databases[0]` and `config.Caches[0]` and
 // nothing after them, so a second one is left out without a word while the deploy reports success.

@@ -9,6 +9,7 @@
 
 import { z } from "zod";
 import { serviceBindingSchema } from "@/lib/validations/project-form.schema";
+import { serviceWorkloadTypeUnavailableReason } from "@/lib/validations/service-workload-types";
 import type { NodeSize } from "@/types/jsonb.types";
 import {
 	CACHE_NODE_TYPES,
@@ -234,6 +235,13 @@ export interface FieldOption {
 	label: string;
 	description?: string;
 	advisory?: OptionAdvisory;
+	/**
+	 * Why this option cannot be chosen, or absent when it can. A real GATE, unlike `advisory`: the
+	 * option renders disabled with this sentence in place of its description. A stored value that is
+	 * unavailable still shows as selected, so the reader sees what the design holds and the way out.
+	 * Read by `radio-card` fields.
+	 */
+	unavailable?: string;
 }
 
 export type FieldType =
@@ -510,18 +518,32 @@ export const CONFIG_SCHEMA: ConfigSchemaMap = {
 						key: "type",
 						type: "radio-card",
 						label: "Type",
+						// Job, CronJob and StatefulSet stay listed so a design holding one shows it, but
+						// only a Deployment renders today (lib/validations/service-workload-types.ts),
+						// so they cannot be chosen and say why. The design validator refuses them too.
 						options: [
 							{
 								value: "deployment",
 								label: "Deployment",
 								description: "Long-running, load-balanced.",
 							},
-							{ value: "job", label: "Job", description: "Runs once to completion." },
-							{ value: "cronjob", label: "CronJob", description: "Runs on a schedule." },
+							{
+								value: "job",
+								label: "Job",
+								description: "Runs once to completion.",
+								unavailable: serviceWorkloadTypeUnavailableReason("job") ?? undefined,
+							},
+							{
+								value: "cronjob",
+								label: "CronJob",
+								description: "Runs on a schedule.",
+								unavailable: serviceWorkloadTypeUnavailableReason("cronjob") ?? undefined,
+							},
 							{
 								value: "statefulset",
 								label: "StatefulSet",
 								description: "Stable identity and storage.",
+								unavailable: serviceWorkloadTypeUnavailableReason("statefulset") ?? undefined,
 							},
 						],
 					},
