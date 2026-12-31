@@ -31,7 +31,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/classification/classification-control", () => ({ ClassificationControl: () => null }));
 vi.mock("@/components/clusters/kubeconfig-download/kubeconfig-download", () => ({ KubeconfigDownload: () => null }));
 
-import { ClusterDetailSheet } from "@/components/clusters/cluster-detail";
+import { ClusterRecordView } from "@/components/clusters/cluster-record";
 import { clusterPosture } from "@/components/clusters/cluster-posture";
 import { EN_MESSAGES } from "@/i18n/messages";
 
@@ -43,7 +43,7 @@ function openRecord(cluster: ClusterListItem) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
 	return render(
 		<QueryClientProvider client={client}>
-			<ClusterDetailSheet cluster={cluster} posture={clusterPosture(cluster)} orgSlug="acme" onClose={vi.fn()} />
+			<ClusterRecordView cluster={cluster} posture={clusterPosture(cluster)} orgSlug="acme" />
 		</QueryClientProvider>,
 	);
 }
