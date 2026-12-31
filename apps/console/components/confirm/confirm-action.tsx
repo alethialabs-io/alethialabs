@@ -33,11 +33,10 @@ import {
 	AlertDialogTitle,
 } from "@repo/ui/alert-dialog";
 import { Button } from "@repo/ui/button";
-import { DisabledReason } from "@repo/ui/disabled-reason";
 import { Form, FormControl, FormField, FormItem, FormLabel } from "@repo/ui/form";
 import { Input } from "@repo/ui/input";
 import { cn } from "@repo/ui/utils";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useTranslations } from "next-intl";
 import { z } from "zod";
@@ -156,8 +155,9 @@ interface ConfirmActionBase {
 	/**
 	 * Why the confirmation cannot be given yet, in one line, when `gate` lists what blocks it. While
 	 * `blocked` and set, a typed confirmation drops its field and its consequences, which could never
-	 * be used in this state, and the primary button carries this as its disabled reason. The field
-	 * comes back once nothing blocks. Leave it unset while the gate is still loading.
+	 * be used in this state, and the reason is written beside the disabled primary button (visible
+	 * text, which the button's description points at; never a hover-only tooltip). The field comes
+	 * back once nothing blocks. Leave it unset while the gate is still loading.
 	 */
 	blockedReason?: string;
 	/**
@@ -171,7 +171,11 @@ interface ConfirmActionBase {
 	 * as a new address that old links will not follow.
 	 */
 	confirmVariant?: "destructive" | "default";
-	/** A wider dialog, for a gate whose rows carry a name, a status and an action on one line. */
+	/**
+	 * A wider dialog, for a gate whose rows carry a name, a status and an action on one line. It is
+	 * also sectioned: the title in a band of its own above a divider, the description and the gate in
+	 * the body, and the actions below a second divider, so a long list reads as the dialog's body.
+	 */
 	wide?: boolean;
 	/**
 	 * Where focus goes on close, when it is not what opened the dialog (a dialog opened from a row
@@ -234,6 +238,7 @@ export function ConfirmAction<V = never>({
 		if (open) origin.current = captureOrigin();
 	}, [open]);
 	const working = pendingLabel ?? t("working");
+	const blockedReasonId = useId();
 	const [running, setRunning] = useState(false);
 	const pending = mutation ? mutation.isPending : running;
 	// Set on the click itself, because `pending` only changes on the next render. Cleared when the
@@ -281,6 +286,38 @@ export function ConfirmAction<V = never>({
 			});
 	};
 
+	// What sits between the title and the actions: the gate, a notice and the typed confirmation.
+	const body = (
+		<>
+			{/* The gate scrolls on its own, so a long blocker list (an org with dozens of live
+			    environments) never pushes Cancel and the confirmation below the viewport. It is a
+			    focusable, named region so a keyboard can scroll it too. */}
+			{gate ? (
+				<div
+					aria-live="polite"
+					role="region"
+					aria-label={gateLabel ?? t("gate")}
+					tabIndex={0}
+					className="max-h-[40dvh] overflow-y-auto"
+				>
+					{gate}
+				</div>
+			) : null}
+			{notice}
+			{severity.level !== "confirm" && blocked && blockedReason ? null : severity.level !== "confirm" ? (
+				<TypedConfirmation
+					subject={severity.subject}
+					consequences={severity.level === "destroy" ? severity.consequences : []}
+					confirmLabel={confirmLabel}
+					pendingLabel={working}
+					pending={pending}
+					blocked={blocked}
+					onConfirm={confirm}
+				/>
+			) : null}
+		</>
+	);
+
 	return (
 		<AlertDialog
 			open={open}
@@ -299,53 +336,47 @@ export function ConfirmAction<V = never>({
 			<AlertDialogContent
 				className={cn(
 					"max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto wrap-anywhere",
-					wide && "data-[size=default]:sm:max-w-2xl",
+					wide && "gap-0 p-0 data-[size=default]:sm:max-w-2xl",
 				)}
 				// A yes/no question opens on Cancel; a typed one on its field (the first input).
 				initialFocus={severity.level === "confirm" ? cancelRef : true}
 				finalFocus={() => returnFocusTo?.current ?? focusReturnTarget(origin.current)}
 			>
-				<AlertDialogHeader>
-					<AlertDialogTitle>{title}</AlertDialogTitle>
-					{detail}
-					<AlertDialogDescription>{description}</AlertDialogDescription>
-				</AlertDialogHeader>
-				{/* The gate scrolls on its own, so a long blocker list (an org with dozens of live
-				    environments) never pushes Cancel and the confirmation below the viewport. It is a
-				    focusable, named region so a keyboard can scroll it too. */}
-				{gate ? (
-					<div
-						aria-live="polite"
-						role="region"
-						aria-label={gateLabel ?? t("gate")}
-						tabIndex={0}
-						className="max-h-[40dvh] overflow-y-auto"
-					>
-						{gate}
+				{wide ? (
+					<AlertDialogHeader className="border-b border-border px-6 py-4">
+						<AlertDialogTitle>{title}</AlertDialogTitle>
+						{detail}
+					</AlertDialogHeader>
+				) : (
+					<AlertDialogHeader>
+						<AlertDialogTitle>{title}</AlertDialogTitle>
+						{detail}
+						<AlertDialogDescription>{description}</AlertDialogDescription>
+					</AlertDialogHeader>
+				)}
+				{wide ? (
+					<div className="grid min-w-0 gap-4 px-6 py-4">
+						<AlertDialogDescription>{description}</AlertDialogDescription>
+						{body}
 					</div>
-				) : null}
-				{notice}
+				) : (
+					body
+				)}
 				{severity.level !== "confirm" && blocked && blockedReason ? (
 					// Blocked, with the list above saying why: no field that could never be used, and no
-					// consequences of a delete that cannot happen yet. The button says why it is off.
-					<AlertDialogFooter>
+					// consequences of a delete that cannot happen yet. Why the button is off is written
+					// beside it, and the button's description points at that text.
+					<AlertDialogFooter className={cn("sm:items-center", wide && "border-t border-border px-6 py-4")}>
+						<p id={blockedReasonId} className="order-last m-0 text-ui-sm text-text-secondary sm:order-none sm:mr-auto">
+							{blockedReason}
+						</p>
 						<AlertDialogCancel disabled={pending}>{t("cancel")}</AlertDialogCancel>
-						<DisabledReason reason={blockedReason}>
-							<Button variant="destructive">{confirmLabel}</Button>
-						</DisabledReason>
+						<Button variant="destructive" disabled aria-describedby={blockedReasonId}>
+							{confirmLabel}
+						</Button>
 					</AlertDialogFooter>
-				) : severity.level !== "confirm" ? (
-					<TypedConfirmation
-						subject={severity.subject}
-						consequences={severity.level === "destroy" ? severity.consequences : []}
-						confirmLabel={confirmLabel}
-						pendingLabel={working}
-						pending={pending}
-						blocked={blocked}
-						onConfirm={confirm}
-					/>
-				) : (
-					<AlertDialogFooter>
+				) : severity.level === "confirm" ? (
+					<AlertDialogFooter className={cn(wide && "border-t border-border px-6 py-4")}>
 						<AlertDialogCancel ref={cancelRef} disabled={pending}>
 							{cancelLabel ?? t("cancel")}
 						</AlertDialogCancel>
@@ -353,7 +384,7 @@ export function ConfirmAction<V = never>({
 							{pending ? working : confirmLabel}
 						</Button>
 					</AlertDialogFooter>
-				)}
+				) : null}
 			</AlertDialogContent>
 		</AlertDialog>
 	);

@@ -43,7 +43,7 @@ export function OrgGeneralSkeleton() {
 						<SettingsField label={t("rows.logo.label")} hint={t("rows.logo.hint")}>
 							{/* `OrgLogoUpload`: the 56px avatar beside its Upload button. */}
 							<div className="flex items-center gap-4">
-								<Skeleton className="size-14 shrink-0 rounded-lg" />
+								<Skeleton className="size-14 shrink-0 rounded-full" />
 								<Skeleton className="h-8 w-28" />
 							</div>
 						</SettingsField>

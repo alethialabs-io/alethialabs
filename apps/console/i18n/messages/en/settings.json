@@ -170,7 +170,7 @@
 		"unsavedNote": "You have unsaved changes",
 		"danger": {
 			"transferTitle": "Transfer ownership",
-			"transferDescription": "Move this organization to another owner. They take over billing and the Owner role.",
+			"transferDescription": "Making another member the owner is not available yet.",
 			"leaveTitle": "Leave organization",
 			"leaveDescription": "You lose access to <name></name> until someone invites you again.",
 			"deleteTitle": "Delete organization",
@@ -191,7 +191,6 @@
 		"save": "Save changes",
 		"formLabel": "Organization settings",
 		"descriptionPlaceholder": "What does this organization manage?",
-		"transferSoon": "Ownership transfer is coming soon",
 		"transfer": "Transfer",
 		"leaveLabel": "Leave organization",
 		"leaving": "Leaving…",
@@ -222,7 +221,7 @@
 			"profileOnly": "<b>You can see the profile but not change it.</b> Only the owner can change the profile."
 		},
 		"noDescription": "None",
-		"deleteDescription": "The organization, its projects, members and access grants are removed. Nothing runs in your cloud for it, so nothing there changes. This can't be undone.",
+		"deleteDescription": "This can't be undone.",
 		"deleteBlocked": "{count, plural, one {# environment still runs} other {# environments still run}} in your cloud. Open each one to destroy it or stop managing it. Deleting the organization never touches cloud resources.",
 		"deleteBlockedReason": "{count, plural, one {# environment still runs} other {# environments still run}} in your cloud",
 		"deleteBlockedRunners": "{count, plural, one {# runner Alethia deployed still runs} other {# runners Alethia deployed still run}} in your cloud. Open Runners to release or destroy each one. Deleting the organization never touches cloud resources.",
@@ -234,7 +233,8 @@
 			"body": "Links and bookmarks to the old URL stop working. Nothing redirects from it.",
 			"confirm": "Change URL",
 			"pending": "Changing…"
-		}
+		},
+		"urlChangedToast": "The organization's URL is now {url}."
 	},
 	"license": {
 		"today": "today",

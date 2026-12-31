@@ -140,7 +140,9 @@ function formValues(s: OrgSettings): OrgGeneralInput {
 function FieldError({ id, message }: { id: string; message: string | undefined }) {
   if (!message) return null;
   return (
-    <p id={id} role="alert" className="text-ui-xs text-destructive">
+    // The error marker beside the error's ink, as the inline status and the limit's field show it.
+    <p id={id} role="alert" className="flex items-center gap-1.5 text-ui-xs font-medium text-destructive">
+      <span aria-hidden="true" className="size-2 shrink-0 bg-[var(--signal-critical)]" />
       {message}
     </p>
   );
@@ -234,7 +236,7 @@ function ProfileReadOnly({ settings }: { settings: OrgSettings }) {
       <SettingsPanel>
         <div className="py-1">
           <SettingsField label={t("rows.logo.label")}>
-            <OrgAvatar name={settings.name} logo={settings.logo} size={56} />
+            <OrgAvatar name={settings.name} logo={settings.logo} size={56} className="rounded-full" />
           </SettingsField>
           <SettingsField label={t("rows.name.label")}>
             <ReadOnlyValue className="[overflow-wrap:anywhere]">{settings.name}</ReadOnlyValue>
@@ -310,7 +312,9 @@ function ProfileForm({ settings }: { settings: OrgSettings }) {
     // before the navigation does. The new address is a new tenant cache, filled by its own server
     // render, so nothing is invalidated.
     invalidates: [],
-    outcome: { on: "screen" },
+    // The page reloads at the new address, so nothing on screen would say the change landed (page
+    // look 2026-12-31): one short toast, which outlives the navigation, names the new address.
+    outcome: { on: "elsewhere", say: (saved) => t("urlChangedToast", { url: orgUrl(saved.slug) }) },
     // A URL another organization holds comes back under the field; anything else stays in the dialog.
     form: { instance: form, fields: FORM_FIELDS },
     region: urlRegion,
@@ -384,11 +388,12 @@ function ProfileForm({ settings }: { settings: OrgSettings }) {
                   render={({ field }) => (
                     <div
                       className={cn(
-                        "flex h-[38px] items-center overflow-hidden rounded-sm border bg-surface-sunken",
+                        // The fixed prefix sits on the sunken surface; the editable slug on the input fill.
+                        "flex h-[38px] items-center overflow-hidden rounded-sm border bg-input-fill",
                         errors.slug ? "border-destructive" : "border-border-strong",
                       )}
                     >
-                      <span className="flex h-full items-center whitespace-nowrap border-r border-border-strong px-3 font-mono text-ui-sm text-text-tertiary">
+                      <span className="flex h-full items-center whitespace-nowrap border-r border-border-strong bg-surface-sunken px-3 font-mono text-ui-sm text-text-tertiary">
                         {orgHost()}/
                       </span>
                       <SettingsInput
@@ -518,6 +523,9 @@ function DangerZone({
         : role !== null && members.data && isSoleActiveOwner(role, members.data)
           ? t("leaveSoleOwner")
           : null;
+  const leaveChecking = orgId !== null && callerIsOwner && members.isPending;
+  // The Transfer row's sentence, which the disabled button points at.
+  const transferWhyId = useId();
   // Where to land is decided from the orgs the switcher lists, before the membership is gone.
   const leaveTarget = orgId === null ? "/dashboard" : leaveDestination(organizations, orgId);
 
@@ -575,21 +583,29 @@ function DangerZone({
           {isOwner ? (
             <SettingsDangerRow
               title={t("danger.transferTitle")}
-              description={t("danger.transferDescription")}
+              description={<span id={transferWhyId}>{t("danger.transferDescription")}</span>}
             >
               {/* Not built yet. It used to be a live button whose click only toasted "coming soon",
-                  which reads as a control that works (#4996); disabled, it says why through
-                  DisabledReason — a disabled button's own `title` is never shown. */}
-              <DisabledReason reason={t("transferSoon")}>
-                <Button variant="outline" size="sm">
-                  {t("transfer")}
-                </Button>
-              </DisabledReason>
+                  which reads as a control that works (#4996). The row's own visible sentence says it
+                  is not available; the disabled button points at that sentence. Never a hover-only
+                  tooltip: a disabled button takes no focus and a touch screen has no hover. */}
+              <Button variant="outline" size="sm" disabled aria-describedby={transferWhyId}>
+                {t("transfer")}
+              </Button>
             </SettingsDangerRow>
           ) : null}
           <SettingsDangerRow
             title={t("danger.leaveTitle")}
-            description={t.rich("danger.leaveDescription", { name: () => orgName })}
+            description={
+              <>
+                {t.rich("danger.leaveDescription", { name: () => orgName })}
+                {/* Why Leave is off is written on the row too, not only in the button's tooltip
+                    (a touch screen has no hover). Not while the member list is still loading. */}
+                {leaveRefusal && !leaveChecking ? (
+                  <span className="mt-1 block text-text-secondary">{leaveRefusal}</span>
+                ) : null}
+              </>
+            }
           >
             {leaveRefusal ? (
               <DisabledReason reason={leaveRefusal}>

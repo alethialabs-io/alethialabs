@@ -299,6 +299,8 @@ describe("F040 — a save refreshes every place that shows the org", () => {
 		const dialog = await screen.findByRole("alertdialog", { name: "Change the organization's URL?" });
 		await user.click(within(dialog).getByRole("button", { name: "Change URL" }));
 		await waitFor(() => expect(replace).toHaveBeenCalledWith("/acme-corp/~/settings/general"));
+		// The page reloads at the new address, so a toast that outlives the navigation names it.
+		expect(toastSuccess).toHaveBeenCalledWith("The organization's URL is now alethialabs.io/acme-corp.");
 		expect(client.getQueryState(orpc.settings.org.queryKey())?.isInvalidated).toBe(false);
 		expect(client.getQueryState(orpc.workspace.context.queryKey())?.isInvalidated).toBe(false);
 	});
@@ -400,16 +402,17 @@ describe("delete organization", () => {
 		expect(deleteOrganization).not.toHaveBeenCalled();
 	});
 
-	it("with nothing running, says what goes and that nothing in the cloud changes (Δ10)", async () => {
+	it("with nothing running, says what goes and that nothing in the cloud changes, once each (Δ10)", async () => {
 		const user = userEvent.setup();
 		renderOrgGeneral();
 		await user.click(screen.getByRole("button", { name: "Delete organization" }));
 		const dialog = await screen.findByRole("alertdialog");
 
-		expect(dialog).toHaveTextContent(
-			"The organization, its projects, members and access grants are removed. Nothing runs in your cloud for it, so nothing there changes. This can't be undone.",
-		);
+		// The consequences list says what goes; the description adds only what the list does not.
+		expect(dialog).toHaveTextContent("This can't be undone.");
+		expect(dialog).toHaveTextContent("The organization, its projects, its members and its access grants are removed.");
 		expect(dialog).toHaveTextContent("Nothing is destroyed in your cloud accounts.");
+		expect(dialog).not.toHaveTextContent("Nothing runs in your cloud for it");
 		expect(deleteOrganization).not.toHaveBeenCalled();
 	});
 
@@ -435,6 +438,9 @@ describe("delete organization", () => {
 		const confirm = within(dialog).getByRole("button", { name: "Delete organization" });
 		expect(confirm).toBeDisabled();
 		expect(confirm).toHaveAccessibleDescription("6 environments still run in your cloud");
+		// The reason is visible text beside the button, not a tooltip a disabled button can never open.
+		expect(within(dialog).getByText("6 environments still run in your cloud")).toBeVisible();
+		expect(confirm.closest('[data-slot="disabled-reason"]')).toBeNull();
 	});
 
 	it("names one environment in the singular", async () => {
@@ -708,9 +714,16 @@ describe("the exception limit (#10095 S4; Δ2, Δ7)", () => {
 		mountOrgGeneral(clientAs("owner", true));
 		const form = screen.getByRole("form", { name: "Verification exceptions" });
 		await user.click(within(form).getByRole("button", { name: "Custom" }));
-		await user.type(screen.getByRole("spinbutton", { name: "Longest an exception may last, in hours" }), "3000");
-		await user.click(within(form).getByRole("button", { name: "Save changes" }));
+		const hours = screen.getByRole("spinbutton", { name: "Longest an exception may last, in hours" });
+		await user.type(hours, "3000");
+		// Said as it is typed, on the field, and Save stays off until the value is in range.
 		expect(await screen.findByText("Choose a whole number of hours from 1 to 2160.")).toBeInTheDocument();
+		expect(hours).toHaveAttribute("aria-invalid", "true");
+		expect(within(form).getByRole("button", { name: "Save changes" })).toBeDisabled();
+		await user.clear(hours);
+		await user.type(hours, "48");
+		await waitFor(() => expect(within(form).getByRole("button", { name: "Save changes" })).toBeEnabled());
+		expect(screen.queryByText("Choose a whole number of hours from 1 to 2160.")).toBeNull();
 		expect(setExceptionPolicyAction).not.toHaveBeenCalled();
 	});
 });

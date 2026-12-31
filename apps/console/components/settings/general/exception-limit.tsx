@@ -127,6 +127,9 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 	const form = useForm<LimitValues>({
 		resolver: zodResolver(limitSchema(t("hoursRange", { min: EXCEPTION_CAP_RANGE.min, max: EXCEPTION_CAP_RANGE.max }))),
 		defaultValues: valuesOf(policy.capHours),
+		// A custom value out of range is said as it is typed, and Save stays off until it is in range
+		// (page look 2026-12-31: 9999 hours left Save enabled, with the range in plain text).
+		mode: "onChange",
 	});
 	// An explicit-save card says "Saved" beside its button until the next edit (feedback SPEC row 1),
 	// and a refusal in the same place (row 5); it raises no toast.
@@ -155,7 +158,10 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 		return () => sub.unsubscribe();
 	}, [form, clearStatus]);
 	const [choice, customHours] = useWatch({ control: form.control, name: ["choice", "customHours"] });
-	const customError = form.formState.errors.customHours?.message;
+	// Read on every render, so the form state's proxy keeps it current; said only while Custom is the
+	// choice (a preset is always valid, whatever the hidden field last held).
+	const customHoursError = form.formState.errors.customHours?.message;
+	const customError = choice === "custom" ? customHoursError : undefined;
 	// Said only when it matters: a lower limit bounds the next grant or renewal, never one already made.
 	const chosen = hoursOf({ choice, customHours });
 	const note = chosen !== null && chosen < policy.capHours ? t("loweredNote") : null;
@@ -206,7 +212,10 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 							</div>
 						) : null}
 						{customError ? (
-							<p id={errorId} className="mt-1.5 text-ui-sm text-destructive">
+							// The error's ink and the error marker the inline status uses, so it reads as an
+							// error and not as a hint.
+							<p id={errorId} className="mt-1.5 flex items-center gap-1.5 text-ui-sm font-medium text-destructive">
+								<span aria-hidden="true" className="size-2 shrink-0 bg-[var(--signal-critical)]" />
 								{customError}
 							</p>
 						) : null}
@@ -217,7 +226,12 @@ function ExceptionLimitForm({ policy }: { policy: ExceptionPolicyRead }) {
 				{/* Pending follows the request itself, so an unexpected failure (said by the action's own
 				    message) never leaves "Saving…" behind. */}
 				<InlineStatus state={status.state} message={status.message} />
-				<Button type="submit" size="sm" pending={save.isPending} disabled={!form.formState.isDirty}>
+				<Button
+					type="submit"
+					size="sm"
+					pending={save.isPending}
+					disabled={!form.formState.isDirty || customError !== undefined}
+				>
 					{t("save")}
 				</Button>
 			</SettingsCardFoot>

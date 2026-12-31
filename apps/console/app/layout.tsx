@@ -7,7 +7,7 @@ import { PublicEnvScript } from "next-runtime-env";
 import { consoleFontVariables } from "@repo/brand/console-fonts";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
-import { ThemeProvider } from "next-themes";
+import { ThemeProvider } from "@/components/providers/theme-provider";
 import { Providers } from "./providers";
 import "./globals.css";
 
