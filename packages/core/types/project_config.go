@@ -724,7 +724,7 @@ type ServiceSecretEnvVar struct {
 //
 // DesignContractFields is the Go half of the wave-1 design contract; the TypeScript half is
 // DESIGN_CONTRACT_FIELDS in apps/console/lib/validations/design-contract.ts. Both write the same
-// fixture, packages/core/types/testdata/design-contract/contract.json: TestDesignContractFixture
+// fixture, apps/console/tests/fixtures/design-contract/contract.json: TestDesignContractFixture
 // generates it from this table plus the struct fields tagged `contract:"design"`, and the console's
 // design-contract test generates it from the TS table plus the zod schema. A field on one side only,
 // or a different wire type, nested shape, default, gate or availability, fails one of the two.

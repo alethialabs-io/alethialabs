@@ -30,7 +30,7 @@ import {
 import { clusterSchema, serviceItemSchema } from "@/lib/validations/project-form.schema";
 import { NO_CAPABILITIES, contractFieldGate } from "@/components/design-project/canvas/inspector/config-schema";
 
-const FIXTURE = resolve(__dirname, "../../../../packages/core/types/testdata/design-contract/contract.json");
+const FIXTURE = resolve(__dirname, "../fixtures/design-contract/contract.json");
 
 /** A JSON Schema node, as far as a contract shape reads it. */
 interface JsonSchemaNode {

@@ -16,7 +16,7 @@
 //   - its per-cloud availability: a cloud that cannot honour it states why, in the sentence the
 //     console shows. A cloud absent from `unavailable` honours it.
 //
-// Both halves render the same fixture, packages/core/types/testdata/design-contract/contract.json
+// Both halves render the same fixture, apps/console/tests/fixtures/design-contract/contract.json
 // (Go: TestDesignContractFixture; TS: tests/validations/design-contract.test.ts). A field on one side
 // only, or a different shape, default, gate or availability, fails one of them.
 //

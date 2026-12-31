@@ -17,9 +17,11 @@ import (
 // updateDesignContract rewrites the shared fixture from the Go half. The console's
 // tests/validations/design-contract.test.ts reads the same file and builds it from the TS half, so
 // a regenerated fixture that the TS side does not also produce fails there.
-var updateDesignContract = flag.Bool("update-design-contract", false, "rewrite testdata/design-contract/contract.json")
+var updateDesignContract = flag.Bool("update-design-contract", false, "rewrite apps/console/tests/fixtures/design-contract/contract.json")
 
-const designContractFixture = "testdata/design-contract/contract.json"
+// designContractFixture lives in the console's tree, not in testdata/: the console test that reads it
+// is cached by turbo on apps/console's own files, so a fixture there needs no cross-tree cache input.
+const designContractFixture = "../../../apps/console/tests/fixtures/design-contract/contract.json"
 
 // contractShape is a field's JSON shape: its wire type, and for an object its properties, for an
 // array its items. The TS side derives the same from the zod schema's JSON Schema.
