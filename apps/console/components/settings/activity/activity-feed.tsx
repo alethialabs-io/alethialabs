@@ -34,6 +34,7 @@ export function ActivityFeed({
 	ctx,
 	empty,
 	footer,
+	readAt,
 }: {
 	rows: ActivityRow[];
 	ctx: ActivityContext;
