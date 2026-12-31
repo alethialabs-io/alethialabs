@@ -114,7 +114,7 @@ const groupMappingChangeInput = z.discriminatedUnion("action", [
 /** The declared tools of this feature, in listing order. */
 export const GROUP_MAPPING_TOOLS = {
 	get_group_mapping_settings: {
-		title: "Get group-mapping settings",
+		title: "Read group-mapping settings",
 		description:
 			"Read where the organization's group membership comes from (none, scim or sso_claim), the claim read when it is sso_claim, whether its plan includes group mapping, whether the caller may change it, and the SSO providers claim groups belong to.",
 		kind: "read",
@@ -161,7 +161,7 @@ export const GROUP_MAPPING_TOOLS = {
 		replaces: [],
 	},
 	preview_team_link: {
-		title: "Preview linking a team to a group",
+		title: "Preview a team link",
 		description:
 			"Show what linking a team to a group would change: who would be taken off the team and who put on it. Owners are never moved. Changes nothing. Needs the caller to be allowed to manage members, and the group-mapping plan.",
 		kind: "read",
@@ -173,7 +173,7 @@ export const GROUP_MAPPING_TOOLS = {
 		replaces: [],
 	},
 	preview_group_source_switch: {
-		title: "Preview switching the group source",
+		title: "Preview a group source switch",
 		description:
 			"Show what switching the organization's group source (none, scim or sso_claim) would change at once, for every member: per linked team how many people would be taken off and put on and whether only owners would be left, per role mapping how many people it reaches, and the totals. Owners are never moved. Changes nothing. Call it before asking for a set_source change, and say what it found. Needs the caller to be allowed to manage members, and the group-mapping plan.",
 		kind: "read",
@@ -185,7 +185,7 @@ export const GROUP_MAPPING_TOOLS = {
 		replaces: [],
 	},
 	get_group_claim_missing: {
-		title: "Count sign-ins without a groups claim",
+		title: "Count sign-ins missing groups",
 		description:
 			"Count the sign-ins through the organization's SSO providers in the last seven days that carried no groups claim, and say when the latest was. Such a sign-in gives the person no mapped group, so mappings take away what they gave. Microsoft Entra leaves the claim out past 150 groups (SAML) or 200 (OIDC). Never says who.",
 		kind: "read",

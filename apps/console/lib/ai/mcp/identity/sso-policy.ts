@@ -86,7 +86,7 @@ function ssoPolicyMcpOf(
 /** The declared tools of this feature, in listing order. */
 export const SSO_POLICY_TOOLS = {
 	get_sso_policy: {
-		title: "Get the enforced SSO policy",
+		title: "Read the SSO policy",
 		description:
 			"Read whether the organization requires members to sign in through its identity provider (enforced), whether its plan includes enforced SSO (read_only without it), whether the caller may change it (an owner, on an entitled organization), and the providers and domains that are verified. Owners always keep their email-code entry. To a caller who may manage members, would_lock_out counts the members turning it on would lock out (active, not owners: outside the verified domains, or never signed in through a provider) and names the first 50; it is null for anyone else.",
 		kind: "read",
@@ -98,7 +98,7 @@ export const SSO_POLICY_TOOLS = {
 		replaces: [],
 	},
 	request_sso_policy_change: {
-		title: "Request an enforced SSO change",
+		title: "Request an SSO policy change",
 		description:
 			"Ask a person to approve turning enforced single sign-on on or off. Nothing changes until an owner approves it in the console; give them approve_url. Turning it on needs a provider with a verified domain (get_sso_policy shows verified_providers, and would_lock_out the members it would lock out), and from then on members who did not sign in through the identity provider are stepped up at their next request and their CLI logins are refused until they sign in through it.",
 		kind: "write",
