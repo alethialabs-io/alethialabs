@@ -416,14 +416,14 @@ describe("BillingPanel", () => {
 	});
 
 	// 2026-12-01: a Paddle Pro billed €15.00 net showed "$20.00/mo · $20.00/seat". The card renders
-	// the summary's Money as given — its currency, with the net-of-tax note. Δ4 (founder question 1,
-	// recommended option): the EU consumer's VAT-inclusive price is the pricing page's and checkout's,
-	// not this org's own card.
-	it("a EUR subscription's card reads in euros, net of VAT, with no consumer price line", async () => {
+	// the summary's Money as given — its currency, with the net-of-tax note. The design's Δ4 would drop
+	// the consumer line here, but the Terms promise it next to each price
+	// (terms.consumer-vat-inclusive-price), so it stays until the Terms say otherwise.
+	it("a EUR subscription's card reads in euros, net of VAT, with the EU consumer price beside it", async () => {
 		reads.summary.mockResolvedValue(summary({ provider: "paddle", seats: 1, unitAmount: money(1500, "eur") }));
 		const { container } = renderWithReads(<BillingPanel />);
 		expect(await screen.findByText("1 seat × €15.00 · excl. VAT")).toBeInTheDocument();
-		expect(screen.queryByText(/incl\. 20% VAT for EU consumers/)).toBeNull();
+		expect(screen.getByText("€18.00 incl. 20% VAT for EU consumers")).toBeInTheDocument();
 		expect(container.textContent).not.toMatch(/\$20\.00/);
 	});
 

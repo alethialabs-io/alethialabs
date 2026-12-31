@@ -69,6 +69,7 @@ import { useActionMutation } from "@/lib/actions/use-action-mutation";
 import { globalHref } from "@/lib/routing";
 import { planQuotas } from "@/lib/billing/plan";
 import { taxExcludedNote } from "@/lib/billing/subscription-price";
+import { consumerPriceLabel } from "@repo/legal/commerce";
 import { useAwaitingBrowserAnswer } from "@/lib/query/use-awaiting-browser-answer";
 import { orpc } from "@/lib/rpc/client";
 import type { BillingSummary } from "@/lib/rpc/procedures/billing";
@@ -380,19 +381,25 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 									)}
 								</div>
 								{/* Every plan figure is net: VAT or sales tax is added at checkout (the pricing
-								    ruling). One caption: how the figure is made, and that it is net (Δ3). The
-								    VAT-inclusive EU consumer price is the pricing page's and checkout's, where a
-								    consumer decides — not this org's own card (Δ4, founder question 1). */}
+								    ruling). One caption: how the figure is made, and that it is net (Δ3). */}
 								{charges && unit !== null && monthly !== null ? (
-									<div className="font-mono text-ui-2xs text-text-tertiary">
-										{meta.perSeat
-											? t("seatsTimesUnit", {
-													count: seatCount,
-													price: formatMoney(unit, dateLocale),
-													tax: taxExcludedNote(monthly.currency),
-												})
-											: taxExcludedNote(monthly.currency)}
-									</div>
+									<>
+										<div className="font-mono text-ui-2xs text-text-tertiary">
+											{meta.perSeat
+												? t("seatsTimesUnit", {
+														count: seatCount,
+														price: formatMoney(unit, dateLocale),
+														tax: taxExcludedNote(monthly.currency),
+													})
+												: taxExcludedNote(monthly.currency)}
+										</div>
+										{/* The VAT-inclusive price an EU consumer pays. The Terms promise it next to
+										    each price (docs/legal/legal-set.json, terms.consumer-vat-inclusive-price),
+										    so the design's Δ4 (drop it here) waits on a Terms decision. */}
+										<div className="font-mono text-ui-2xs text-text-tertiary">
+											{consumerPriceLabel(monthly)}
+										</div>
+									</>
 								) : null}
 								{gift?.creditMonths ? (
 									<div className="font-mono text-ui-2xs text-text-tertiary">{GIFT_CARD.creditNote(gift.creditMonths)}</div>
