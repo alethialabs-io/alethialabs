@@ -67,6 +67,7 @@ import {
 	LIST_ITEM_SCHEMAS,
 	RESOURCE_SCHEMAS,
 	TOOL_GROUPS,
+	TOOL_TITLE_MAX,
 	USAGE_SCHEMAS,
 	listExternalTools,
 	parseSurfaceQuery,
@@ -415,9 +416,23 @@ describe("external tool contract — schemas", () => {
 		);
 	});
 
-	it("every tool has a title and a description, and names its arguments in snake_case", () => {
+	it("gives every tool a title of its own that fits a directory listing", () => {
+		const titles = listExternalTools().map((tool) => tool.title);
+		expect(titles.filter((title) => title.trim().length === 0)).toEqual([]);
+		expect(titles.filter((title) => title.length > TOOL_TITLE_MAX)).toEqual([]);
+		const folded = titles.map((title) => title.toLowerCase());
+		expect(titles.filter((_, i) => folded.indexOf(folded[i]) !== i)).toEqual([]);
+	});
+
+	it("titles a request tool as a request, and no other tool as one", () => {
+		const misread = listExternalTools()
+			.filter((tool) => tool.name.startsWith("request_") !== tool.title.startsWith("Request "))
+			.map((tool) => tool.name);
+		expect(misread).toEqual([]);
+	});
+
+	it("every tool has a description, and names its arguments in snake_case", () => {
 		const tools = listExternalTools();
-		expect(tools.filter((tool) => tool.title.length === 0).map((tool) => tool.name)).toEqual([]);
 		expect(
 			tools.filter((tool) => tool.description.length <= 20).map((tool) => tool.name),
 		).toEqual([]);
