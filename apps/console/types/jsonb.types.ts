@@ -22,6 +22,7 @@
 
 import type {
 	AlertSeverity,
+	BillingPlan,
 	CloudProvider,
 	EnvironmentStage,
 	ProjectStatus,
@@ -2776,3 +2777,19 @@ export type ConnectorPairingValues =
 	| { cloud: "azure"; subscriptionId: string; tenantId: string; clientId: string; resourceGroup?: string }
 	| { cloud: "gcp"; projectId: string; projectNumber: string }
 	| { cloud: "alibaba"; roleArn: string };
+
+/**
+ * One arm of an entitlement experiment (`entitlement_experiment.arms`). `weight` is a positive integer
+ * share; `treated` says whether the arm receives the experiment's treatment (a control arm does not).
+ */
+export interface EntitlementExperimentArm {
+	name: string;
+	weight: number;
+	treated: boolean;
+}
+
+/** Who an entitlement experiment may assign (`entitlement_experiment.eligibility`). */
+export interface EntitlementExperimentEligibility {
+	/** The plans an organization must be on (its billing row's plan; Hobby when it has none). */
+	plans: BillingPlan[];
+}
