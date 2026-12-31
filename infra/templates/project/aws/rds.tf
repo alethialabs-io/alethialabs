@@ -47,6 +47,8 @@ module "rds_maindb" {
   rds_extra_credentials       = var.rds_extra_credentials
   rds_logs_exports            = var.rds_logs_exports
   rds_backup_retention_period = var.rds_backup_retention_period
+  rds_deletion_protection     = var.rds_deletion_protection
+  rds_skip_final_snapshot     = var.rds_skip_final_snapshot
 
   rds_tags = local.aws_default_tags
 }

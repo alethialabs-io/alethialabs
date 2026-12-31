@@ -9,7 +9,7 @@ locals {
   # Kubernetes major/minor parsed from eks_cluster_version ("1.35" -> 1 / 35). -1 when unparseable, so a
   # missing/garbage version fails the COMPAT-001 guard closed rather than passing vacuously. The window
   # literals below are the AWS supported minors from the compat matrix
-  # (packages/core/compat/matrix.json -> k8s_cloud.aws = 1.33-1.35). These are the SSOT mirror at the
+  # (packages/core/compat/matrix.json -> k8s_cloud.aws = 1.35). These are the SSOT mirror at the
   # IaC layer: keep them in lockstep with matrix.json (the Go/TS drift guards
   # packages/core/compat/couplings_drift_test.go + apps/console check:compat keep the code side honest).
   eks_k8s_major = can(tonumber(split(".", var.eks_cluster_version)[0])) ? tonumber(split(".", var.eks_cluster_version)[0]) : -1

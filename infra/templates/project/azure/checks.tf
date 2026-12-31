@@ -32,7 +32,7 @@ locals {
   # Kubernetes major/minor parsed from aks_cluster_version ("1.35" -> 1 / 35). -1 when unparseable, so a
   # missing/garbage version fails the COMPAT-001 guard closed rather than passing vacuously. The window
   # literals below are the Azure supported minors from the compat matrix
-  # (packages/core/compat/matrix.json -> k8s_cloud.azure = 1.33-1.35). Keep them in lockstep with
+  # (packages/core/compat/matrix.json -> k8s_cloud.azure = 1.35). Keep them in lockstep with
   # matrix.json (the Go/TS drift guards couplings_drift_test.go + apps/console check:compat keep code honest).
   aks_k8s_major = can(tonumber(split(".", var.aks_cluster_version)[0])) ? tonumber(split(".", var.aks_cluster_version)[0]) : -1
   aks_k8s_minor = can(tonumber(split(".", var.aks_cluster_version)[1])) ? tonumber(split(".", var.aks_cluster_version)[1]) : -1

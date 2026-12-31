@@ -233,9 +233,7 @@
 			"default_instance": "t3.large",
 			"default_k8s_version": "1.35",
 			"k8s_versions": [
-				"1.35",
-				"1.34",
-				"1.33"
+				"1.35"
 			],
 			"autoscaler_key": "enable_karpenter",
 			"instances": [
@@ -318,8 +316,7 @@
 			"default_k8s_version": "1.35",
 			"k8s_versions": [
 				"1.35",
-				"1.34",
-				"1.33"
+				"1.34"
 			],
 			"autoscaler_key": "enable_autopilot",
 			"instances": [
@@ -401,9 +398,7 @@
 			"default_instance": "Standard_D2s_v5",
 			"default_k8s_version": "1.35",
 			"k8s_versions": [
-				"1.35",
-				"1.34",
-				"1.33"
+				"1.35"
 			],
 			"autoscaler_key": "enable_cluster_autoscaler",
 			"instances": [
@@ -591,9 +586,7 @@
 			"default_instance": "ecs.g6.large",
 			"default_k8s_version": "1.35",
 			"k8s_versions": [
-				"1.35",
-				"1.34",
-				"1.33"
+				"1.35"
 			],
 			"autoscaler_key": "enable_cluster_autoscaler",
 			"instances": [
@@ -2574,27 +2567,20 @@
 		},
 		"k8sVersions": {
 			"aws": [
-				"1.35",
-				"1.34",
-				"1.33"
+				"1.35"
 			],
 			"gcp": [
 				"1.35",
-				"1.34",
-				"1.33"
+				"1.34"
 			],
 			"azure": [
-				"1.35",
-				"1.34",
-				"1.33"
+				"1.35"
 			],
 			"hetzner": [
 				"1.35"
 			],
 			"alibaba": [
-				"1.35",
-				"1.34",
-				"1.33"
+				"1.35"
 			]
 		},
 		"autoscaler": {

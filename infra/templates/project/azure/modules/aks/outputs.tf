@@ -106,3 +106,13 @@ output "node_labels_argument" {
   description = "The node_labels argument the default and positional pools render: null when node_labels is empty, so they plan exactly as before (#5535)."
   value       = local.node_labels_argument
 }
+
+output "upgrade_settings" {
+  description = "The automatic-upgrade settings the cluster is planned with: both channels and both maintenance windows (read by the root's tofu test)."
+  value = {
+    automatic_upgrade_channel       = azurerm_kubernetes_cluster.this.automatic_upgrade_channel
+    node_os_upgrade_channel         = azurerm_kubernetes_cluster.this.node_os_upgrade_channel
+    maintenance_window_auto_upgrade = azurerm_kubernetes_cluster.this.maintenance_window_auto_upgrade
+    maintenance_window_node_os      = azurerm_kubernetes_cluster.this.maintenance_window_node_os
+  }
+}

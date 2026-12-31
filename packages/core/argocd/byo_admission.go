@@ -104,7 +104,8 @@ const (
 )
 
 // byoPodSecurityVersion pins the PSA policy version to the oldest Kubernetes minor the platform
-// supports (packages/core/compat/matrix.json: aws, gcp, azure and alibaba 1.33-1.35; hetzner 1.35),
+// supported when it was set (packages/core/compat/matrix.json then offered 1.33-1.35; today aws, azure,
+// alibaba and hetzner offer 1.35 and gcp 1.34-1.35, so the pin sits below the floor, which is harmless),
 // rather than "latest". With "latest", a cluster upgrade can change what is refused without anyone
 // deploying anything. A pinned version newer than an older cluster's API server (a local kind
 // cluster, say) is evaluated as that server's latest, so the pin is never itself a failure.
@@ -773,7 +774,7 @@ func byoAdmissionNewerLive(raw string, ours int) (string, error) {
 // ByoAdmissionPolicyAvailability says whether the cluster serves ValidatingAdmissionPolicy at
 // admissionregistration.k8s.io/v1 — GA in Kubernetes 1.30 — and, when it does not, why. Asked of
 // the API server's discovery document rather than inferred from a version number: every minor the
-// platform provisions (1.33-1.35) serves it, but a local kind cluster or an attached cluster may be
+// platform provisions (1.34-1.35) serves it, but a local kind cluster or an attached cluster may be
 // older, and a version string says nothing about a disabled API. The caller skips the policy on
 // such a cluster with the reason, and still reports violations, rather than failing the deploy.
 func ByoAdmissionPolicyAvailability() (bool, string) {

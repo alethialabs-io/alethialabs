@@ -165,6 +165,13 @@ run "role_names_policies_addon_and_access_entries" {
     ]
   }
 
+  # Upgrade policy. Left out, the EKS API creates the cluster on EXTENDED support, which bills the
+  # extended rate once the version leaves standard support. The module states STANDARD by default.
+  assert {
+    condition     = local.upgrade_policy == { support_type = "STANDARD" }
+    error_message = "The cluster must be created with upgrade_policy.support_type = STANDARD unless the caller chose EXTENDED; an unset policy is EXTENDED at the EKS API."
+  }
+
   # Names.
   assert {
     condition = alltrue([
@@ -760,4 +767,26 @@ run "role_prefixes_over_38_are_refused" {
   }
 
   expect_failures = [var.allow_long_names]
+}
+
+# The root refuses a support type EKS does not have, before anything reaches the cluster module.
+run "an_unknown_eks_support_type_is_refused" {
+  command = plan
+
+  variables {
+    eks_support_type = "LTS"
+  }
+
+  expect_failures = [var.eks_support_type]
+}
+
+# The root's default is the standard-support policy, so a template run directly never opts into
+# extended support either.
+run "the_root_default_eks_support_type_is_standard" {
+  command = plan
+
+  assert {
+    condition     = var.eks_support_type == "STANDARD"
+    error_message = "The root default for eks_support_type must be STANDARD."
+  }
 }

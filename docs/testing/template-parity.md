@@ -30,14 +30,17 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `admin_kubeconfig_cert_lifetime` | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | baseline |  (#2004) |
 | `aks_admin_group_object_ids` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `aks_authorized_ip_ranges` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `aks_automatic_upgrade_channel` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | uniform | Azure spelling of 'patches automatically, minors only through Alethia' (automatic_upgrade_channel). GKE's is gke_block_minor_upgrades; EKS never upgrades a minor by itself. |
 | `aks_cluster_version` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `aks_disk_size_gb` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `aks_enable_creator_admin` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `aks_instance_types` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `aks_log_retention_days` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `aks_maintenance_window` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | uniform | Azure spelling of a cluster maintenance window (maintenance_window_auto_upgrade / _node_os). GKE's is gke_maintenance_window; ACK and Hetzner have no template knob. |
 | `aks_node_desired_size` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `aks_node_max_size` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `aks_node_min_size` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `aks_node_os_upgrade_channel` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | uniform | Azure-only. AKS updates node OS images on a channel of its own; GKE and EKS roll node images with the node pool version, and Talos on Hetzner with the Talos release. |
 | `aks_os_disk_type` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `aks_secrets_encryption_enabled` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | uniform | Azure spelling of the same capability — a Key Vault key bound via key_management_service. |
 | `aks_spot_enabled` | 🚫 | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
@@ -99,10 +102,12 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `cloud_sql_backup_retention_days` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_sql_database_flags` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_sql_default_username` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
+| `cloud_sql_deletion_protection` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | uniform | GCP spelling of database deletion protection (google_sql_database_instance.deletion_protection). AWS's is rds_deletion_protection; Azure flexible servers have no such argument. |
 | `cloud_sql_disk_size` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_sql_edition` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_sql_engine` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_sql_engine_version` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
+| `cloud_sql_final_backup_retention_days` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | uniform | GCP spelling of a final backup on delete (settings.final_backup_config). AWS's is rds_skip_final_snapshot; Azure flexible servers offer no final backup. |
 | `cloud_sql_high_availability` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_sql_iam_auth` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `cloud_sql_port` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
@@ -182,6 +187,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `eks_ng_desired_size` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `eks_ng_max_size` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `eks_ng_min_size` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `eks_support_type` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | uniform | AWS-only. EKS bills extended support per cluster hour once a version leaves standard support, and upgrade_policy.support_type chooses the tier. GKE, AKS and ACK do not sell a support tier per cluster. |
 | `eks_volume_iops` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `eks_volume_type` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `enable_karpenter` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
@@ -194,6 +200,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `firestore_database_type` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `firestore_location_id` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `firestore_point_in_time_recovery` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
+| `gke_block_minor_upgrades` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | uniform | GCP-only shape: GKE upgrades minors automatically on a release channel, and a NO_MINOR_UPGRADES exclusion holds them. AKS reaches the same outcome through aks_automatic_upgrade_channel = patch; EKS never upgrades a minor by itself. |
 | `gke_cluster_version` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `gke_disk_size_gb` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `gke_disk_type` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
@@ -201,6 +208,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `gke_enable_private_endpoint` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `gke_enable_private_nodes` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `gke_instance_types` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
+| `gke_maintenance_window` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | uniform | GCP spelling of a cluster maintenance window (maintenance_policy.recurring_window). AKS's is aks_maintenance_window; ACK and Hetzner have no template knob. |
 | `gke_master_authorized_cidr_blocks` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `gke_node_desired_size` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
 | `gke_node_max_size` | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | 🚫 | baseline |  (#2004) |
@@ -277,6 +285,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `rds_cluster_parameters` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `rds_config` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `rds_default_username` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
+| `rds_deletion_protection` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | uniform | AWS spelling of database deletion protection (aws_rds_cluster.deletion_protection). GCP's is cloud_sql_deletion_protection; Azure flexible servers have no such argument. |
 | `rds_engine` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `rds_engine_version` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `rds_extra_credentials` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
@@ -288,6 +297,7 @@ view from the canvas, so a capability that is only a template variable is invisi
 | `rds_scaling_config` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `rds_serverless_max_capacity` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | uniform | Serverless capacity range. Expressible on alibaba (serverless_config) and aws (rds_scaling_config, different name); azure and gcp provision fixed-size compute — see the ceiling in config-carriage-exclusions.yaml. |
 | `rds_serverless_min_capacity` | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 | uniform | Serverless capacity range. Expressible on alibaba (serverless_config) and aws (rds_scaling_config, different name); azure and gcp provision fixed-size compute — see the ceiling in config-carriage-exclusions.yaml. |
+| `rds_skip_final_snapshot` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | uniform | AWS spelling of a final backup on delete (skip_final_snapshot plus a per-cluster snapshot name). GCP's is cloud_sql_final_backup_retention_days; Azure flexible servers delete their backups with the server and offer no final backup. |
 | `redis_allowed_cidr_blocks` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `redis_allowed_security_group_ids` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |
 | `redis_automatic_failover_enabled` | 🚫 | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | baseline |  (#2004) |

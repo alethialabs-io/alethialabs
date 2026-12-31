@@ -324,14 +324,25 @@ run "a_minor_with_no_offered_patch_blocks_the_plan" {
 }
 
 # The same guard, INSIDE the compat window — the case that isolates the resolver from the compat
-# gate. 1.33 is supported by matrix.json, so compat passes; the mock offers no 1.33.x, so only
-# ack_version_resolvable trips. If this run ever starts passing, the resolver has stopped resolving
-# and every alibaba apply is one Alibaba patch-retirement away from `no ros component exists`.
+# gate. 1.35 is supported by matrix.json, so compat passes; this run's catalogue offers no 1.35.x
+# (the region retired that patch line), so only ack_version_resolvable trips. If this run ever
+# starts passing, the resolver has stopped resolving and every alibaba apply is one Alibaba
+# patch-retirement away from `no ros component exists`.
 run "a_supported_minor_the_region_does_not_offer_blocks_the_plan" {
   command = plan
 
   variables {
-    ack_cluster_version = "1.33"
+    ack_cluster_version = "1.35"
+  }
+
+  override_data {
+    target = data.alicloud_cs_kubernetes_version.available
+    values = {
+      metadata = [
+        { version = "1.36.2-aliyun.1", runtime = [], support_policy = "" },
+        { version = "1.34.10-aliyun.1", runtime = [], support_policy = "" },
+      ]
+    }
   }
 
   expect_failures = [

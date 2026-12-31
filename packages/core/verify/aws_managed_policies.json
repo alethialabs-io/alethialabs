@@ -1,6 +1,6 @@
 {
   "_comment": "AWS-managed IAM policies the project templates (and the terraform-aws-modules they call) attach, vendored for LEASTPRIV-001. Each document is iam:GetPolicyVersion of the policy's DEFAULT version as of the snapshot date. Refresh with packages/core/verify/scripts/refresh-aws-managed-policies.sh and bump CatalogVersion in types.go: a different document can change a verdict.",
-  "snapshot": "2026-12-21",
+  "snapshot": "2026-12-31",
   "partition": "aws",
   "policies": {
     "AmazonEC2ContainerRegistryPullOnly": {
@@ -466,7 +466,7 @@
       }
     },
     "AmazonEKSLoadBalancingPolicy": {
-      "version_id": "v10",
+      "version_id": "v11",
       "document": {
         "Version": "2012-10-17",
         "Statement": [
@@ -685,7 +685,8 @@
               "ec2:GetCoipPoolUsage",
               "ec2:GetSecurityGroupsForVpc",
               "ec2:DescribeVpcPeeringConnections",
-              "ec2:DescribeIpamPools"
+              "ec2:DescribeIpamPools",
+              "ec2:ValidateSecurityGroupQuotasForInterface"
             ],
             "Resource": "*"
           },
@@ -1214,6 +1215,39 @@
                 "ec2:ResourceTag/ebs.csi.aws.com/cluster": "true"
               }
             }
+          }
+        ]
+      }
+    },
+    "service-role/AmazonRDSEnhancedMonitoringRole": {
+      "version_id": "v2",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "EnableCreationAndManagementOfRDSCloudwatchLogGroups",
+            "Effect": "Allow",
+            "Action": [
+              "logs:CreateLogGroup",
+              "logs:PutRetentionPolicy",
+              "logs:DescribeLogStreams"
+            ],
+            "Resource": [
+              "arn:aws:logs:*:*:log-group:RDS*"
+            ]
+          },
+          {
+            "Sid": "EnableCreationAndManagementOfRDSCloudwatchLogStreams",
+            "Effect": "Allow",
+            "Action": [
+              "logs:CreateLogStream",
+              "logs:PutLogEvents",
+              "logs:DescribeLogStreams",
+              "logs:GetLogEvents"
+            ],
+            "Resource": [
+              "arn:aws:logs:*:*:log-group:RDS*:log-stream:*"
+            ]
           }
         ]
       }

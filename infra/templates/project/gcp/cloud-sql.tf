@@ -22,6 +22,9 @@ module "cloud_sql" {
   backup_enabled        = var.cloud_sql_backup_enabled
   backup_retention_days = var.cloud_sql_backup_retention_days
 
+  deletion_protection         = var.cloud_sql_deletion_protection
+  final_backup_retention_days = var.cloud_sql_final_backup_retention_days
+
   iam_auth = var.cloud_sql_iam_auth
   port     = var.cloud_sql_port
 

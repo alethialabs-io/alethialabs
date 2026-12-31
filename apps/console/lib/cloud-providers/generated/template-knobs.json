@@ -16,15 +16,15 @@
 			"dead": 1
 		},
 		"aws": {
-			"declared": 171,
-			"reachable": 134,
-			"settable": 63,
+			"declared": 174,
+			"reachable": 137,
+			"settable": 66,
 			"dead": 0
 		},
 		"azure": {
-			"declared": 101,
-			"reachable": 74,
-			"settable": 33,
+			"declared": 104,
+			"reachable": 77,
+			"settable": 36,
 			"dead": 1
 		},
 		"civo": {
@@ -34,9 +34,9 @@
 			"dead": 1
 		},
 		"gcp": {
-			"declared": 110,
-			"reachable": 90,
-			"settable": 38,
+			"declared": 114,
+			"reachable": 94,
+			"settable": 42,
 			"dead": 0
 		},
 		"hetzner": {
@@ -2436,6 +2436,27 @@
 		{
 			"cloud": "aws",
 			"component": "cluster",
+			"name": "eks_support_type",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "EKS upgrade policy: STANDARD or EXTENDED. Left unset, the EKS API puts a new cluster on EXTENDED, which bills the extended-support rate once the version leaves standard support. STANDARD keeps the standard rate; EKS then upgrades the control plane when standard support ends. EKS refuses STANDARD for a cluster whose version is already in extended support: upgrade it to a standard-support version first, or set EXTENDED for it.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/aws/variables.tf",
+			"readBy": [
+				"aws",
+				"aws/modules/eks"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": "STANDARD"
+		},
+		{
+			"cloud": "aws",
+			"component": "cluster",
 			"name": "eks_volume_iops",
 			"kind": "number",
 			"typeExpr": "number",
@@ -2837,7 +2858,8 @@
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
-				"aws/modules/rds"
+				"aws/modules/rds",
+				"aws/modules/rds/rds-cluster"
 			],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -2898,6 +2920,27 @@
 		{
 			"cloud": "aws",
 			"component": "database",
+			"name": "rds_deletion_protection",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Whether the database refuses deletion. Null (the default) turns it on when environment is production and off otherwise. To tear down a protected database, set it false and apply first; a destroy is refused while it is on.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/aws/variables.tf",
+			"readBy": [
+				"aws",
+				"aws/modules/rds"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": null
+		},
+		{
+			"cloud": "aws",
+			"component": "database",
 			"name": "rds_extra_credentials",
 			"kind": "object",
 			"typeExpr": "object({\n    username = string\n    password = optional(string)\n    database = string\n  })",
@@ -2952,7 +2995,8 @@
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
-				"aws/modules/rds"
+				"aws/modules/rds",
+				"aws/modules/rds/rds-cluster"
 			],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -2973,7 +3017,8 @@
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
-				"aws/modules/rds"
+				"aws/modules/rds",
+				"aws/modules/rds/rds-cluster"
 			],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -2996,7 +3041,8 @@
 			"declaredIn": "infra/templates/project/aws/variables.tf",
 			"readBy": [
 				"aws",
-				"aws/modules/rds"
+				"aws/modules/rds",
+				"aws/modules/rds/rds-cluster"
 			],
 			"reportedByOutput": false,
 			"ceiling": false,
@@ -3007,6 +3053,27 @@
 				"min_capacity": 0.5,
 				"max_capacity": 2
 			}
+		},
+		{
+			"cloud": "aws",
+			"component": "database",
+			"name": "rds_skip_final_snapshot",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Whether deleting the database skips its final snapshot. False by default: a destroy or a replacement keeps a final snapshot, named after the cluster with a per-cluster suffix, until someone deletes it.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/aws/variables.tf",
+			"readBy": [
+				"aws",
+				"aws/modules/rds"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": false
 		},
 		{
 			"cloud": "aws",
@@ -5338,6 +5405,26 @@
 		{
 			"cloud": "azure",
 			"component": "cluster",
+			"name": "aks_automatic_upgrade_channel",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "AKS cluster auto-upgrade channel: `patch` (the default) moves the cluster to each new patch of its minor inside aks_maintenance_window; `none` turns automatic upgrades off. AKS leaves this at none when unset. The minor-moving channels (stable, rapid) are not offered: a minor upgrade happens only when aks_cluster_version changes.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/azure/variables.tf",
+			"readBy": [
+				"azure"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": "patch"
+		},
+		{
+			"cloud": "azure",
+			"component": "cluster",
 			"name": "aks_cluster_version",
 			"kind": "string",
 			"typeExpr": "string",
@@ -5444,6 +5531,31 @@
 		{
 			"cloud": "azure",
 			"component": "cluster",
+			"name": "aks_maintenance_window",
+			"kind": "object",
+			"typeExpr": "object({\n    day_of_week = string\n    start_time  = string\n    duration    = number\n    utc_offset  = string\n  })",
+			"required": false,
+			"description": "The weekly window in which AKS applies the automatic cluster patch upgrades and node OS upgrades above: a day, a start time HH:mm, a duration in hours (4 to 24, AKS's bounds) and a UTC offset. AKS treats planned maintenance as best effort.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/azure/variables.tf",
+			"readBy": [
+				"azure"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": {
+				"day_of_week": "Sunday",
+				"start_time": "01:00",
+				"duration": 6,
+				"utc_offset": "+00:00"
+			}
+		},
+		{
+			"cloud": "azure",
+			"component": "cluster",
 			"name": "aks_node_desired_size",
 			"kind": "number",
 			"typeExpr": "number",
@@ -5503,6 +5615,26 @@
 			"ownedByProvider": false,
 			"typed": true,
 			"default": 1
+		},
+		{
+			"cloud": "azure",
+			"component": "cluster",
+			"name": "aks_node_os_upgrade_channel",
+			"kind": "string",
+			"typeExpr": "string",
+			"required": false,
+			"description": "AKS node OS upgrade channel: NodeImage (the default: a new node image weekly, inside aks_maintenance_window), SecurityPatch, Unmanaged or None.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/azure/variables.tf",
+			"readBy": [
+				"azure"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": "NodeImage"
 		},
 		{
 			"cloud": "azure",
@@ -7974,6 +8106,26 @@
 		{
 			"cloud": "gcp",
 			"component": "cluster",
+			"name": "gke_block_minor_upgrades",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Whether the cluster carries a \"no minor upgrades\" maintenance exclusion that lasts until its minor's end of support. Every GKE release channel upgrades the control plane on its own; with the exclusion, patch and node upgrades still arrive inside the maintenance window, and a minor upgrade happens only when Alethia changes gke_cluster_version, so the recorded version stays the running one. At end of support GKE upgrades regardless.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
+			"readBy": [
+				"gcp"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": true
+		},
+		{
+			"cloud": "gcp",
+			"component": "cluster",
 			"name": "gke_cluster_version",
 			"kind": "string",
 			"typeExpr": "string",
@@ -8119,6 +8271,30 @@
 			"default": [
 				"e2-standard-2"
 			]
+		},
+		{
+			"cloud": "gcp",
+			"component": "cluster",
+			"name": "gke_maintenance_window",
+			"kind": "object",
+			"typeExpr": "object({\n    start_time = string\n    end_time   = string\n    recurrence = string\n  })",
+			"required": false,
+			"description": "When GKE may run automatic maintenance (patch upgrades, node upgrades, repairs that can wait): a recurring window, start and end as RFC 3339 UTC timestamps whose date is the first occurrence, and an RFC 5545 RRULE in UTC. Without one, GKE picks the time. GKE requires each window to last at least 4 hours and at least 48 hours of availability in a rolling 92 days.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
+			"readBy": [
+				"gcp"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": {
+				"start_time": "2026-01-03T01:00:00Z",
+				"end_time": "2026-01-03T07:00:00Z",
+				"recurrence": "FREQ=WEEKLY;BYDAY=SA,SU"
+			}
 		},
 		{
 			"cloud": "gcp",
@@ -8521,6 +8697,27 @@
 		{
 			"cloud": "gcp",
 			"component": "database",
+			"name": "cloud_sql_deletion_protection",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Whether the Cloud SQL instance refuses deletion. Null (the default) turns it on when environment is production and off otherwise. To tear down a protected instance, set it false and apply first; a destroy is refused while it is on.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
+			"readBy": [
+				"gcp",
+				"gcp/modules/cloud-sql"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": null
+		},
+		{
+			"cloud": "gcp",
+			"component": "database",
 			"name": "cloud_sql_disk_size",
 			"kind": "number",
 			"typeExpr": "number",
@@ -8601,6 +8798,27 @@
 			"ownedByProvider": false,
 			"typed": true,
 			"default": "16"
+		},
+		{
+			"cloud": "gcp",
+			"component": "database",
+			"name": "cloud_sql_final_backup_retention_days",
+			"kind": "number",
+			"typeExpr": "number",
+			"required": false,
+			"description": "Days Cloud SQL keeps the final backup it takes when the instance is deleted, from 1 to 365; 0 takes none. The backup costs storage until it expires.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
+			"readBy": [
+				"gcp",
+				"gcp/modules/cloud-sql"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": 30
 		},
 		{
 			"cloud": "gcp",
