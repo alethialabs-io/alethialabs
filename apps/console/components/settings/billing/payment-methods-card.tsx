@@ -14,9 +14,13 @@
 // `[]` and rendered as "No saved cards", which told a paying customer they had none.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, CreditCard, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { formatDate } from "@repo/format";
+import { EmptyState } from "@repo/ui/empty";
+import { ClockText } from "@/components/settings/usage/clock-text";
+import { dateLocaleFor } from "@/i18n/locales";
 import {
 	makeDefaultCard,
 	recordCardSaved,
@@ -127,9 +131,23 @@ function RowAction({
 	);
 }
 
-/** The Payment methods section: the saved cards, their row actions, and the add-card dialog. */
-export function PaymentMethodsCard() {
+/**
+ * A backup card's label (org-settings design 2026-12-31, billing Δ11): the rank only when there is
+ * more than one backup — "Backup 1" implies a "Backup 2", so a single backup reads "Backup".
+ * `rank` is zero-based, as `backupRank` is.
+ */
+export function backupLabelArgs(rank: number, backupCount: number): { key: "backup"; rank: number } | { key: "backupSingle" } {
+	return backupCount > 1 ? { key: "backup", rank: rank + 1 } : { key: "backupSingle" };
+}
+
+/**
+ * The Payment methods section: the saved cards, their row actions, and the add-card dialog.
+ * `trialEndsAt` is the trial's end while the subscription is trialing: an org with no card then
+ * reads "No card yet" and the date it needs one by (Δ5), instead of the plain empty line.
+ */
+export function PaymentMethodsCard({ trialEndsAt = null }: { trialEndsAt?: string | null } = {}) {
 	const t = useTranslations("billingSettings.paymentMethods");
+	const dateLocale = dateLocaleFor(useLocale());
 	const queryClient = useQueryClient();
 	const read = useQuery(orpc.billing.paymentMethods.queryOptions({ retry: retryUnlessRefused }));
 	// A streamed read is shown only past hydration, and a streamed server error is asked once more
@@ -319,6 +337,7 @@ export function PaymentMethodsCard() {
 						cards.map((card) => {
 							const rank = card.backupRank;
 							const isBackup = rank !== null;
+							const backupLabel = rank === null ? null : backupLabelArgs(rank, backupCount);
 							return (
 								<div
 									key={card.id}
@@ -343,12 +362,12 @@ export function PaymentMethodsCard() {
 												{t("default")}
 											</Badge>
 										)}
-										{isBackup && (
+										{backupLabel && (
 											<Badge
 												variant="outline"
 												className="border-border-strong px-2 py-[2px] font-mono text-ui-3xs uppercase tracking-[0.1em] text-text-secondary"
 											>
-												{t("backup", { rank: rank + 1 })}
+												{backupLabel.key === "backup" ? t("backup", { rank: backupLabel.rank }) : t("backupSingle")}
 											</Badge>
 										)}
 									</div>
@@ -416,7 +435,8 @@ export function PaymentMethodsCard() {
 					setAddOpen(next);
 				}}
 			>
-				<DialogContent>
+				{/* Δ5: wide enough for Stripe's own Payment Element; the form inside is Stripe's, never ours. */}
+				<DialogContent className="sm:max-w-[680px]">
 					<DialogHeader>
 						<DialogTitle>{t("dialogTitle")}</DialogTitle>
 						<DialogDescription>{t("dialogDescription")}</DialogDescription>

@@ -35,6 +35,7 @@ vi.mock("@/components/billing/stripe-elements", () => ({
 vi.mock("@/components/billing/payment-form", () => ({ PaymentForm: () => null }));
 
 import {
+	backupLabelArgs,
 	PaymentMethodsCard,
 	readSetupReturn,
 } from "@/components/settings/billing/payment-methods-card";
@@ -163,5 +164,30 @@ describe("PaymentMethodsCard — remove", () => {
 			expect(toast.error).toHaveBeenCalledWith("This card pays the current invoice."),
 		);
 		expect(screen.getByRole("button", { name: "Remove card" })).toBeInTheDocument();
+	});
+});
+
+// Org-settings design 2026-12-31, billing Δ5 and Δ11.
+describe("PaymentMethodsCard — labels and the trial", () => {
+	it("a single backup reads Backup; the rank shows only once there are two or more", async () => {
+		reads.paymentMethods.mockResolvedValue([card({ id: "pm_d", isDefault: true }), card({ id: "pm_b", backupRank: 0 })]);
+		renderWithReads(<PaymentMethodsCard />);
+		expect(await screen.findByText("Backup")).toBeInTheDocument();
+		expect(screen.queryByText("Backup 1")).toBeNull();
+		expect(backupLabelArgs(0, 1)).toEqual({ key: "backupSingle" });
+		expect(backupLabelArgs(1, 2)).toEqual({ key: "backup", rank: 2 });
+	});
+
+	it("a trial with no card says the date a card is needed by", async () => {
+		renderWithReads(<PaymentMethodsCard trialEndsAt="2027-02-01T00:00:00.000Z" />);
+		expect(await screen.findByText("No card yet")).toBeInTheDocument();
+		expect(screen.getByText(/to keep Pro\./)).toBeInTheDocument();
+		expect(screen.queryByText(/No saved cards/)).toBeNull();
+	});
+
+	it("an org that is not trialing keeps the plain empty line", async () => {
+		renderWithReads(<PaymentMethodsCard />);
+		expect(await screen.findByText(/No saved cards/)).toBeInTheDocument();
+		expect(screen.queryByText("No card yet")).toBeNull();
 	});
 });
