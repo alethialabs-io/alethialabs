@@ -1,0 +1,169 @@
+---
+title: "Quickstart: no cloud account"
+description: Scan a public repository, see the infrastructure it needs, and compare its estimated monthly cost on each cloud. You need no cloud account, and it takes about five minutes.
+---
+
+In this quickstart you scan a repository, read what it needs to run, and compare the estimated
+monthly cost on each cloud. You do it in the console first, then again from a coding agent. It takes
+about five minutes. You need no cloud account, and nothing is created in any cloud.
+
+## Before you begin
+
+- A web browser and an email address.
+- A repository to scan. This page uses a public sample,
+  [`dockersamples/example-voting-app`](https://github.com/dockersamples/example-voting-app). Any
+  public repository with a Dockerfile, a compose file, a Helm chart or Kubernetes manifests works.
+- For the second part, a coding agent that supports remote MCP servers, such as Claude Code, Cursor
+  or Codex.
+
+## In the console
+
+<Steps>
+
+### Sign up
+
+1. Open [alethialabs.io/signup](https://alethialabs.io/signup), and continue with your email or with
+   one of the providers on the page. With email, enter the 6-digit code on **Enter your code**.
+2. Under **Name your organization**, keep the suggested name or type another one.
+3. Read the terms, tick the box to accept them, and select **Continue**.
+
+Your organization starts on the free Hobby plan, and the form asks for no payment details. The **New
+project** page opens.
+
+### Scan the repository
+
+1. Under **Start from**, select **Repository**.
+2. Select **Enter a URL**. You do not need the GitHub app to scan a public repository.
+3. Paste `https://github.com/dockersamples/example-voting-app`, and select **Import**.
+
+The repository appears in a list with the badge **Scanning**, usually for under a minute. A runner
+clones the repository and reads its files. It never runs the code. When the scan finishes, the badge
+changes to **Scanned**.
+
+### Read what was found
+
+Under the repository, a table lists the components that the scan proposes:
+
+| Column | What it says |
+| --- | --- |
+| **Component** | The name of the component. |
+| **Shape** | Its size and settings, not yet tied to one cloud. |
+| **Found in** | The file that shows the need, and the line where it is known. **default · not in the code** marks a part that Alethia adds. The column is hidden on a narrow screen. |
+
+The sample's compose file names Redis and Postgres, so look for a cache and a database. An AI model
+draws up this list from the files, so check it against what you know about the repository.
+
+### Compare the clouds
+
+Find the **Estimate** row lower on the page. With no cloud account selected, it lists each cloud with
+a monthly figure, cheapest first. For example, this is how the row looks for an app that needs one
+database. The figures come from a test in Alethia's own code, and yours differ:
+
+```text
+Hetzner    $58.00/mo
+GCP        $186.00/mo
+Azure      $195.00/mo
+AWS        $296.00/mo
+```
+
+The figures are an estimate from list prices in each cloud's default region, not a quote. They leave
+out data transfer, usage-based services, taxes and discounts. If a cloud has a part with no known
+price, the row names that cloud with **Not estimated** and does not rank it. For how the figures are
+made, see [Cost estimation](/concepts/cost-estimation).
+
+Only a scan gives this comparison. A project that you start with **Describe it** shows no price until
+you connect a cloud account.
+
+</Steps>
+
+You can stop here, or select **Create project** to keep the proposal as a draft. A draft creates
+nothing in a cloud.
+
+## From a coding agent
+
+<Steps>
+
+### Connect the server
+
+Add this remote MCP server to your agent:
+
+```text
+https://alethialabs.io/api/mcp
+```
+
+For the exact steps, open the page for your client: [Claude Code](/agents/claude-code),
+[Claude](/agents/claude), [Cursor](/agents/cursor), [VS Code](/agents/vs-code) or
+[Codex](/agents/codex).
+
+When the client signs in, your browser opens Alethia and asks what the agent may do. Keep **See your projects** and **Run
+plans**, which covers repository scans. You can untick the rest. Then allow the connection.
+
+### Ask for the scan
+
+Give your agent this request:
+
+```text
+Use Alethia to scan https://github.com/dockersamples/example-voting-app.
+Tell me what it needs to run, then compare the monthly cost on each cloud.
+```
+
+The agent calls `scan_repo`, waits with `wait_for_job`, reads the result with `get_resource`, then
+calls `compare_providers`. Your agent can ask you before each call.
+
+### Read the comparison
+
+`compare_providers` answers in this shape. The figures are the same test example, shortened:
+
+```json
+{
+  "costs": [
+    { "provider": "hetzner", "region": "fsn1", "monthly": { "amount_minor": 5800, "currency": "USD" } },
+    { "provider": "aws", "region": "eu-west-1", "monthly": { "amount_minor": 29600, "currency": "USD" } }
+  ],
+  "basis": "list_price_estimate",
+  "leaves_out": [
+    "data transfer and requests",
+    "queues, topics, object storage and NoSQL usage",
+    "taxes, discounts and free tiers"
+  ],
+  "not_estimated": []
+}
+```
+
+`amount_minor` is in cents. `not_estimated` names each cloud left out of the ranking, and the part
+that has no known price.
+
+</Steps>
+
+## If the scan is refused
+
+A scan costs 30 AI credits. The free allowance covers 4 scans in a 5-hour session and 17 in a week,
+if nothing else uses it. The [assistant](/guides/assistant) draws on the same allowance.
+
+When the allowance is used up, no scan starts. The console shows one of these messages under the
+repository list:
+
+- For the session: "You're out of included AI usage for this session. It frees up as usage rolls out
+  of the 5-hour window."
+- For the week: "You're out of included AI usage for this week. Upgrade your AI plan or wait for the
+  weekly reset."
+
+An agent gets the same message, with the code `ai_session_budget_exhausted` or
+`ai_weekly_budget_exhausted` and the time to try again in `retry_at`. For the other ceilings on
+scans, see [Limits](/reference/limits).
+
+## Clean up
+
+There is nothing to remove from a cloud. If you created a project, open its **Settings**, then select
+**Delete** under **Danger zone**.
+
+## Next steps
+
+Planning and applying need a cloud account. A plan shows what an apply would create, and an
+apply creates it in your account. An agent cannot apply over MCP until a person approves.
+
+- [Connect a cloud account](/guides/connectors), such as [AWS](/guides/connectors/aws),
+  [Azure](/guides/connectors/azure) or [Hetzner](/guides/connectors/hetzner).
+- Deploy a first cluster with the quickstart for [AWS](/get-started/quickstart-aws),
+  [Azure](/get-started/quickstart-azure) or [Hetzner](/get-started/quickstart-hetzner).
+- Read what an agent can and cannot do in [Alethia for agents](/agents).
