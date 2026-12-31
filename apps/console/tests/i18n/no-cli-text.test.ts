@@ -104,7 +104,7 @@ const LIB_EXCEPTIONS: Readonly<Record<string, { lines: number; reason: string }>
 	"openapi/document.ts": { lines: 2, reason: "The API reference, for developers: how a device-login token is obtained." },
 	"openapi/operations.ts": { lines: 1, reason: "The API reference: which CLI command reads this operation." },
 	"ai/agent-discovery/documents.ts": { lines: 1, reason: "Instructions published for coding agents, which run the CLI." },
-	"ai/mcp/surface.ts": { lines: 2, reason: "MCP tool descriptions, read by an agent: the CLI command each tool matches." },
+	"ai/mcp/domains/core/tools.ts": { lines: 2, reason: "MCP tool descriptions, read by an agent: the CLI command each tool matches." },
 	"ai/mcp/identity/audit-stream.ts": { lines: 1, reason: "An MCP tool description: the CLI command it matches." },
 	"ai/mcp/identity/scim.ts": { lines: 1, reason: "An MCP tool description: the CLI command it matches." },
 	"git/pr-loop/summary.ts": {
