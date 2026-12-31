@@ -46,7 +46,6 @@ import { useShortcut } from "@/lib/shortcuts/use-shortcut";
 import { useElenchStore } from "@/lib/stores/use-elench-store";
 import { designSaveSchema } from "@/lib/validations/project-form.schema";
 import type { DestroyOptions } from "./cards/destroy-tree-view";
-import { CanvasCommandPalette } from "./canvas-command-palette";
 import { useHasDrawnNodes } from "./use-has-drawn-nodes";
 import {
 	CanvasContextMenu,
@@ -76,7 +75,6 @@ import {
 	SHORTCUT_CANVAS_DUPLICATE,
 	SHORTCUT_CANVAS_FIT,
 	SHORTCUT_CANVAS_HAND,
-	SHORTCUT_CANVAS_PALETTE,
 	SHORTCUT_CANVAS_REDO,
 	SHORTCUT_CANVAS_SELECT,
 	SHORTCUT_CANVAS_SHORTCUTS,
@@ -181,7 +179,6 @@ function CanvasInner({
 	// Where the add picker's node lands when the picker was opened at a point (the pane's context
 	// menu); null for the toolbar's Add and the `A` key, which add in the middle of the view.
 	const [addAt, setAddAt] = useState<ScreenPoint | null>(null);
-	const [cmdOpen, setCmdOpen] = useState(false);
 	// The element under the toolbar where the empty state draws its one sentence about a seed.
 	const [noticeRegion, setNoticeRegion] = useState<HTMLDivElement | null>(null);
 	// Traversal mode (Excalidraw/Miro): the sticky hand tool (the toolbar's Select / Hand pair, `V`
@@ -455,12 +452,11 @@ function CanvasInner({
 	// firing inside a dialog or a menu, so no handler below asks either question — the two listeners
 	// this replaced asked them by hand, and asked them AFTER handling ⌘S and ⌘D.
 	//
-	// ⌘K is the board's while the board is mounted: a `canvas` row outranks the shell's `global` row
-	// for the same chord, which is what the capture-phase listener that used to sit here was for.
+	// ⌘K is not the board's: the board's own search-and-actions palette was removed (every row repeated
+	// the toolbar, the More menu or the Add picker), so the chord reaches the shell's global palette.
 	//
 	// A key that has nothing to act on is not enabled, so pressing it is left entirely to the
 	// browser: Backspace with nothing selected is not swallowed.
-	useShortcut(SHORTCUT_CANVAS_PALETTE, () => setCmdOpen((open) => !open));
 	// No component-add while an IaC source governs the env (replace mode).
 	useShortcut(SHORTCUT_CANVAS_ADD, () => openAdd(), { enabled: !iacGoverned });
 	useShortcut(SHORTCUT_CANVAS_SELECT, () => board.view.getState().setHandTool(false));
@@ -572,8 +568,6 @@ function CanvasInner({
 						governed={iacGoverned}
 						addOpen={paletteOpen}
 						onAdd={() => openAdd()}
-						paletteOpen={cmdOpen}
-						onOpenPalette={() => setCmdOpen(true)}
 						shortcutsOpen={shortcutsOpen}
 						onShowShortcuts={() => setShortcutsOpen(true)}
 						onUndo={undo}
@@ -633,25 +627,6 @@ function CanvasInner({
 				onAttachIac={byoIacEnabled ? () => setIacDialogOpen(true) : undefined}
 				governed={iacGoverned}
 				dropPosition={() => placeNew(addAt)}
-			/>
-			<CanvasCommandPalette
-				open={cmdOpen}
-				onOpenChange={setCmdOpen}
-				onFitView={fitBoard}
-				fitViewDisabled={!hasDrawnNodes}
-				onAskAi={openAssistantExclusive}
-				onArrange={tidyBoard}
-				onEnvSettings={iacGoverned ? undefined : () => openCard({ kind: "env-settings" })}
-				onActivity={environmentId ? () => openCard({ kind: "activity" }) : undefined}
-				onShowShortcuts={() => setShortcutsOpen(true)}
-				dropPosition={() => placeNew(null)}
-				onAttachChart={byoHelmEnabled ? () => setByoDialogOpen(true) : undefined}
-				onAttachIac={
-					byoIacEnabled && !iacGoverned
-						? () => setIacDialogOpen(true)
-						: undefined
-				}
-				disableComponentAdd={iacGoverned}
 			/>
 			{byoHelmEnabled && (
 				<ByoChartDialog

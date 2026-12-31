@@ -29,6 +29,7 @@ import { type DiffRow, diffConfig } from "@/lib/config-diff";
 import { updateProjectDesign } from "@/app/server/actions/projects";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
 import { CloudIdentityRefusedError } from "@/lib/cloud-providers/design-identities";
+import { DataServiceLimitRefusedError } from "@/lib/cloud-providers/data-service-limits-store";
 import { getProjectAsFormData } from "@/app/server/actions/projects";
 import { runWithActor } from "@/lib/authz/actor-context";
 import { authorizeCli } from "@/lib/authz/guard";
@@ -131,6 +132,11 @@ async function handlePost(
 		// A credential in a component's provider_config (#5565) is the caller's input, not a server
 		// fault: a 400 with the refusal, which names the component and key and never the value.
 		if (err instanceof CredentialKnobRefusedError) {
+			return NextResponse.json({ error: err.message }, { status: 400 });
+		}
+		// A second database or cache on a cloud whose template builds only the first: the caller's
+		// design, refused before anything was written.
+		if (err instanceof DataServiceLimitRefusedError) {
 			return NextResponse.json({ error: err.message }, { status: 400 });
 		}
 		// A cloud identity this credential may not use: a 404 like the component routes answer for

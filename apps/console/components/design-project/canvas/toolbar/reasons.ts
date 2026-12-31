@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Why a board tool cannot be used right now (#6832). One sentence per reason, written once (in the
-// `design.reasons` catalogue), so the toolbar, the add picker, the context menu, the controls bar
-// and the command palette cannot give two answers to the same question.
+// `design.reasons` catalogue), so the toolbar, the add picker, the context menu and the controls
+// bar cannot give two answers to the same question.
 
 import { useTranslations } from "next-intl";
 

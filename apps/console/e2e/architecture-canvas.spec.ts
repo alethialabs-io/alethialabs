@@ -606,21 +606,14 @@ test.describe("Architecture canvas", () => {
 		await expect(card(page, "Bucket uploads")).toHaveAttribute("aria-label", "Bucket uploads");
 	});
 
-	test("⌘K → Add Bucket puts a card on the board and leaves no modal behind", async ({
-		page,
-	}) => {
+	test("⌘K on the board opens the console's palette, not a board one of its own", async ({ page }) => {
+		// The board's "Search services and actions" palette was removed: every row repeated the
+		// toolbar, the More menu or the Add picker. The chord now reaches the shell's palette.
 		await page.keyboard.press("ControlOrMeta+k");
-		const search = page.getByPlaceholder(/search services and actions/i);
-		await expect(search).toBeVisible();
-		await search.fill("Bucket");
-		await page.getByRole("option", { name: /add bucket/i }).first().click();
-
-		// Same two-part contract as the Add palette (#4589): the command menu CLOSES, and its overlay
-		// goes with it. A step change that merely hides the search box is what left six tests in this
-		// file clicking through a live modal.
-		await expect(search).toBeHidden();
+		await expect(page.getByRole("dialog")).toBeVisible();
+		await expect(page.getByPlaceholder(/search services and actions/i)).toHaveCount(0);
+		await page.keyboard.press("Escape");
 		await expect(page.locator("[data-slot=dialog-overlay]")).toHaveCount(0);
-		await expect(card(page, /^Bucket/)).toHaveCount(1);
 	});
 
 	test("⌘Z undoes an add and ⌘⇧Z puts it back", async ({ page }) => {
@@ -777,7 +770,6 @@ test.describe("Architecture canvas", () => {
 		await page.keyboard.press("?");
 		const sheet = page.getByRole("dialog");
 		await expect(sheet.getByRole("heading", { name: "Keyboard shortcuts" })).toBeVisible();
-		await expect(sheet.getByText("Command palette")).toBeVisible();
 		await expect(sheet.getByText("Add component")).toBeVisible();
 		await expect(sheet.getByText("Duplicate selection")).toBeVisible();
 		await expect(sheet.getByText("Undo / Redo")).toBeVisible();

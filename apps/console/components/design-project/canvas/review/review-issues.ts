@@ -19,6 +19,7 @@ import { configName } from "@/components/design-project/canvas/graph/node-config
 import { NODE_REGISTRY } from "@/components/design-project/canvas/graph/node-registry";
 import type { CanvasNode, NodeKind } from "@/components/design-project/canvas/graph/types";
 import { OUT_OF_BAND } from "@/lib/canvas/store/derive";
+import { boardDataServiceLimitIssues } from "@/lib/cloud-providers/data-service-limits";
 import { projectFormSchema } from "@/lib/validations/project-form.schema";
 import { fieldLabel } from "./changeset-status";
 
@@ -179,6 +180,19 @@ export function reviewIssues(nodes: CanvasNode[]): ReviewIssue[] {
 	}
 
 	if (!result.success) issues.push(...schemaIssues(nodes, result.error.issues));
+
+	// A second database or cache on a cloud whose template builds only the first: the save refuses
+	// it, and the schema cannot see the cloud (lib/cloud-providers/data-service-limits.ts).
+	for (const { node, message } of boardDataServiceLimitIssues(nodes)) {
+		issues.push({
+			key: `data-limit-${node.id}`,
+			nodeId: node.id,
+			subject: subjectOf(node),
+			field: null,
+			fieldPath: null,
+			message,
+		});
+	}
 
 	// A binding to a resource that is not on the board cannot deploy, and the schema cannot see it:
 	// it checks one card at a time.

@@ -16,9 +16,14 @@ import type { DestroyEnvironmentControl } from "./destroy-tree-view";
 /**
  * Rail geometry: the inspector's width and the gap between it and the board. ONE width, for every
  * subject — selecting a different thing never changes how much of the board is visible.
+ *
+ * The rail is a dock, like the AI dock: the same 392px width, and a hairline gap rather than a
+ * floating card's margin. The AI dock sits flush against the main column behind a border and has no
+ * gap token to share, so this one is stated here — 2px, the founder's 2–3px — and it drives both
+ * the rail's width and its left padding, so the two cannot disagree.
  */
 export const RAIL_W = 392;
-export const RAIL_GAP = 12;
+export const RAIL_GAP = 2;
 
 /** What the rail knows about its host. */
 export type RailContext = InspectorContext;
@@ -168,7 +173,7 @@ export function WorkspaceRail({
 			data-testid="workspace-rail"
 			data-open={open ? "true" : "false"}
 		>
-			<div className="h-full pl-3" style={{ width: RAIL_W + RAIL_GAP }}>
+			<div className="h-full" style={{ width: RAIL_W + RAIL_GAP, paddingLeft: RAIL_GAP }}>
 				<aside
 					ref={region}
 					aria-label="Inspector"

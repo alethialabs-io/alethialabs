@@ -95,6 +95,23 @@ describe("reviewIssues", () => {
 		expect(reviewIssues(design()).filter((issue) => issue.key.startsWith("binding-"))).toEqual([]);
 	});
 
+	it("marks the second database on a cloud that builds only the first, and only that one", () => {
+		board.document.getState().addNode("database");
+		board.document.getState().addNode("database");
+		const onCloud = (provider: "aws" | "hetzner") =>
+			design().map((n) => (n.data.kind === "project" ? { ...n, data: { ...n.data, provider } } : n));
+		const [first, second] = design().filter((n) => n.data.kind === "database");
+
+		const limited = reviewIssues(onCloud("aws")).filter((issue) => issue.key.startsWith("data-limit-"));
+		expect(limited).toHaveLength(1);
+		expect(limited[0]).toMatchObject({ nodeId: second.id, field: null });
+		expect(limited[0].message).toContain("AWS supports one database per environment today");
+		expect(limited.some((issue) => issue.nodeId === first.id)).toBe(false);
+
+		// Hetzner builds each database, so nothing is refused there.
+		expect(reviewIssues(onCloud("hetzner")).filter((issue) => issue.key.startsWith("data-limit-"))).toEqual([]);
+	});
+
 	it("gives every issue a key that is unique in the list", () => {
 		board.document.getState().addNode("database");
 		const keys = reviewIssues(design()).map((issue) => issue.key);

@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// What can be added to a board (#6764): ONE function, read by every surface that offers an add —
-// the add picker, the command palette, the pane's context menu — so no two of them can list
-// different things. Before it there were two catalogues: the Add palette grouped by service type
+// What can be added to a board (#6764): ONE function, read by the add picker — which the toolbar's
+// Add, the `A` key and the pane's context menu all open — so nothing can list different things. Before it there were two catalogues: the Add palette grouped by service type
 // and showed add-ons and roadmap rows, the command palette grouped by core and periphery and
 // showed neither, and bring-your-own charts and IaC were rows in the second only.
 //

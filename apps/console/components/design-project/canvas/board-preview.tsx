@@ -16,7 +16,6 @@ import {
 	Play,
 	Plus,
 	Redo2,
-	Search,
 	Undo2,
 	ZoomIn,
 	ZoomOut,
@@ -316,7 +315,6 @@ function StaticBoard({ data, overlay }: { data: BoardPreviewData; overlay: boole
 					</Button>
 					<PreviewControl label={t("sources")} icon={<GitBranch className="h-3.5 w-3.5" />} />
 					<PreviewDivider />
-					<PreviewControl label={t("palette")} icon={<Search className="h-3.5 w-3.5" />} />
 					<PreviewControl label={t("shortcuts")} icon={<Keyboard className="h-3.5 w-3.5" />} />
 					<PreviewControl label={t("more")} icon={<MoreHorizontal className="h-3.5 w-3.5" />} />
 				</div>

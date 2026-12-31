@@ -31,6 +31,11 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/projects/created-audit", () => ({ recordProjectCreated: vi.fn() }));
 vi.mock("@/lib/projects/write-components", () => ({ writeComponents: vi.fn() }));
 vi.mock("@/lib/cli/create-cluster-shape", () => ({ insertCreateTimeClusters: vi.fn() }));
+// The data-service limit reads cloud identities; its own tests cover it (data-service-limits-store.test.ts).
+vi.mock("@/lib/cloud-providers/data-service-limits-store", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/cloud-providers/data-service-limits-store")>()),
+	assertDataServiceLimits: async () => undefined,
+}));
 vi.mock("@/lib/cloud-providers/design-identities", () => ({ assertDesignIdentitiesUsable: vi.fn() }));
 vi.mock("@/lib/queries/projects", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/queries/projects")>()),

@@ -134,7 +134,6 @@
 		"fit": "Fit view",
 		"run": "Run",
 		"sources": "Sources",
-		"palette": "Command palette",
 		"shortcuts": "Keyboard shortcuts",
 		"more": "More",
 		"zoomOut": "Zoom out",
@@ -205,35 +204,6 @@
 		"fit": "Fit view",
 		"layers": "Layers",
 		"shortcuts": "Keyboard shortcuts"
-	},
-	"commandPalette": {
-		"addKind": "Add {kind}",
-		"byoChart": "Bring your own Helm chart",
-		"byoIac": "Bring your own IaC",
-		"askAi": "Ask AI",
-		"save": "Save project",
-		"environmentSettings": "Environment settings",
-		"activity": "Activity",
-		"fit": "Fit view",
-		"tidy": "Tidy layout",
-		"repair": "Repair overlaps",
-		"hideConnections": "Hide connections",
-		"showConnections": "Show connections",
-		"undo": "Undo",
-		"redo": "Redo",
-		"shortcuts": "Keyboard shortcuts",
-		"switchToForm": "Switch to form",
-		"showLayer": "Show {kind} cards",
-		"hideLayer": "Hide {kind} cards",
-		"search": "Search services and actions…",
-		"empty": "No results.",
-		"groups": {
-			"sources": "Sources",
-			"add": "Add",
-			"jumpTo": "Jump to",
-			"actions": "Actions",
-			"layers": "Layers"
-		}
 	},
 	"flow": {
 		"a11y": {
