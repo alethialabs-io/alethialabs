@@ -309,7 +309,7 @@ func runGrantsRemoveCmd(cmd *cobra.Command, args []string) error {
 	}
 	announceResolvedChoice(ref.Summary, "Revoking")
 	ok, err := confirmChange(grantsRemoveYes, "alethia grants remove "+shellQuote(ref.ID),
-		"Revoke this grant?", "The principal loses this access. This cannot be undone.")
+		"Revoke this grant?", "Revoking an allow takes this access away; revoking a deny gives it back where another grant allows it. This cannot be undone.")
 	if err != nil || !ok {
 		return err
 	}

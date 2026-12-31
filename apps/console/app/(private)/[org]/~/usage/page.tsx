@@ -8,6 +8,8 @@ import { getQueryClient } from "@/lib/query/client";
 import { paramReader } from "@/lib/query/filter-url-codec";
 import { rangeFromUrl } from "@/lib/query/view-url-params";
 import { serverOrpc } from "@/lib/rpc/server";
+import { getEntitlements } from "@/lib/authz/entitlements";
+import { currentActor } from "@/lib/authz/guard";
 import { getTranslations } from "next-intl/server";
 import { pageMetadata } from "@/lib/seo/page-metadata";
 
@@ -57,9 +59,13 @@ export default async function UsagePage({
 		]);
 	}
 
+	// Whether the plan lets the org run its own runners decides whether the runner-minutes line may
+	// say self-hosted minutes are free; a Hobby org cannot run its own.
+	const selfHostedRunners = summary?.hasOrg ? getEntitlements(await currentActor()).byoRunners : false;
+
 	return (
 		<HydrationBoundary state={dehydrate(queryClient, { shouldDehydrateQuery: isUsageRead })}>
-			<UsagePanel />
+			<UsagePanel selfHostedRunners={selfHostedRunners} />
 		</HydrationBoundary>
 	);
 }
