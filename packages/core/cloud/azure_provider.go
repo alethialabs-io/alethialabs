@@ -34,6 +34,9 @@ func (p *azureProvider) ValidateConfig(config *types.ProjectConfig) error {
 	if err := validateServiceNames(config); err != nil {
 		return err
 	}
+	if err := validateSingleDataServices(config, "azure"); err != nil {
+		return err
+	}
 	if err := validateByoDBReservedSecretNames(config); err != nil {
 		return err
 	}

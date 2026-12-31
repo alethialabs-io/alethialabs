@@ -41,6 +41,9 @@ func (p *alibabaProvider) ValidateConfig(config *types.ProjectConfig) error {
 	if err := validateServiceNames(config); err != nil {
 		return err
 	}
+	if err := validateSingleDataServices(config, "alibaba"); err != nil {
+		return err
+	}
 	if err := validateNodeSizing(config); err != nil {
 		return err
 	}

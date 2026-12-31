@@ -44,6 +44,7 @@ import { POST } from "@/app/api/cli/projects/[id]/design/route";
 import { updateProjectDesign } from "@/app/server/actions/projects";
 import { stageChanges } from "@/app/server/actions/staged-changes";
 import { CredentialKnobRefusedError } from "@/lib/cloud-providers/credential-knobs";
+import { DataServiceLimitRefusedError } from "@/lib/cloud-providers/data-service-limits-store";
 import { authorizeCli } from "@/lib/authz/guard";
 import { resolveCliProject, resolveCliWriteEnvironment } from "@/lib/cli/resolve-project";
 
@@ -92,5 +93,26 @@ describe("POST /api/cli/projects/:id/design — a credential refusal", () => {
 	it("an unexpected error is still a 500", async () => {
 		vi.mocked(updateProjectDesign).mockRejectedValue(new Error("connection reset"));
 		expect((await post()).status).toBe(500);
+	});
+});
+
+// A second database or cache on a cloud whose template builds only the first is the caller's design,
+// refused before anything is written: a 400 with the sentence, in both modes.
+describe("POST /api/cli/projects/:id/design — one database per environment", () => {
+	const LIMIT = new DataServiceLimitRefusedError(
+		'database "billing"',
+		"AWS supports one database per environment today, so this database would not be built. Keep one database in this environment.",
+	);
+
+	it("is a 400 with the sentence when applied", async () => {
+		vi.mocked(updateProjectDesign).mockRejectedValue(LIMIT);
+		const res = await post();
+		expect(res.status).toBe(400);
+		expect((await res.json()).error).toBe(LIMIT.message);
+	});
+
+	it("is a 400 when staged", async () => {
+		vi.mocked(stageChanges).mockRejectedValue(LIMIT);
+		expect((await post("?stage")).status).toBe(400);
 	});
 });

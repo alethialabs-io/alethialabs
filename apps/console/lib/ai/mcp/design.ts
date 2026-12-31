@@ -33,6 +33,7 @@ import type { ChangeOrigin, OpenedVia } from "@/lib/git/change-pr/change-pr";
 import type { ChangePullRequestRequest } from "@/lib/git/change-pr/request";
 import { addEnvironmentBody } from "@/lib/validations/cli-request-bodies";
 import { designSaveSchema } from "@/lib/validations/project-form.schema";
+import { designDataServiceLimitIssues } from "@/lib/cloud-providers/data-service-limits";
 import { applyJsonPatch, formatPointer } from "./json-patch";
 import { type HandledTool, McpToolRefusal, served } from "./served";
 import { EXTERNAL_TOOLS, type ExternalToolName } from "./surface";
@@ -287,7 +288,18 @@ export function createDesignHandlers(deps: DesignDeps): Record<DesignToolName, H
 	return {
 		validate_design: served(EXTERNAL_TOOLS.validate_design, async ({ design }) => {
 			const result = validateDesign(design);
-			return result.ok ? { valid: true, errors: [] } : { valid: false, errors: result.errors };
+			// The one-database, one-cache limit depends on the cloud each account is on, which the
+			// schema cannot see; the save refuses the same designs (lib/cloud-providers/data-service-limits.ts).
+			const limits = (await designDataServiceLimitIssues(design, (id) => deps.cloudAccountProvider(id))).map(
+				(issue): DesignProblem => ({
+					path: formatPointer(issue.path.map(String)),
+					code: "unsupported_on_cloud",
+					message: issue.message,
+					fix: `Remove this ${issue.kind}, or keep it in another environment.`,
+				}),
+			);
+			const errors = [...(result.ok ? [] : result.errors), ...limits];
+			return { valid: errors.length === 0, errors };
 		}),
 
 		apply_design_patch: served(EXTERNAL_TOOLS.apply_design_patch, async (input, ctx) => {

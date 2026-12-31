@@ -21,6 +21,10 @@ import {
 	assertDesignIdentitiesUsable,
 	CloudIdentityRefusedError,
 } from "@/lib/cloud-providers/design-identities";
+import {
+	assertDataServiceLimits,
+	DataServiceLimitRefusedError,
+} from "@/lib/cloud-providers/data-service-limits-store";
 import { deriveDuplicateName } from "@/lib/validations/project-form.schema";
 import { signedJob } from "@/lib/db/signed-job";
 import { DELETE_BLOCKED_CODE, deleteBlockedMessage } from "@/lib/deletion/blockers";
@@ -765,6 +769,9 @@ export async function updateProjectDesign(
 			personalAuthorId: personalIdentityAuthor(actor),
 			existing: { projectId, environmentId },
 		});
+		// A second database or cache on a cloud whose template builds only the first is refused here,
+		// not dropped at deploy (lib/cloud-providers/data-service-limits.ts).
+		await assertDataServiceLimits(tx, data, projectId);
 		// Before any other write, so a refused move leaves nothing half-saved.
 		const regionMove = await applyRegionMove(tx, {
 			projectId,
@@ -3556,7 +3563,11 @@ export async function tryDuplicateProjectForProvider(
 		}
 		// The target account is on a cloud this deployment does not offer (#6811, #6964), or is one
 		// the caller may not use. Neither is about the name, so neither is shown beside it.
-		if (err instanceof CloudNotOfferedError || err instanceof CloudIdentityRefusedError) {
+		if (
+			err instanceof CloudNotOfferedError ||
+			err instanceof CloudIdentityRefusedError ||
+			err instanceof DataServiceLimitRefusedError
+		) {
 			return { ok: false, error: err.message, field: "form" };
 		}
 		// The source project still holds a credential in a component's provider_config from before

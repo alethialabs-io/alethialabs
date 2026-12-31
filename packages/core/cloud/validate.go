@@ -340,3 +340,49 @@ func serviceNamesOf(config *types.ProjectConfig) []string {
 	}
 	return out
 }
+
+// SingleInstanceDataClouds are the clouds whose project template builds ONE database and ONE cache
+// per environment: each ProviderTfvars reads `config.Databases[0]` and `config.Caches[0]` and
+// nothing after them, so a second one is left out without a word while the deploy reports success.
+// Hetzner is not here: it runs each database and cache as its own in-cluster release.
+//
+// The console refuses the same designs before they are saved
+// (apps/console/lib/cloud-providers/data-service-limits.ts); TestSingleInstanceDataCloudsMirror
+// holds the two lists together.
+var SingleInstanceDataClouds = []string{"aws", "azure", "gcp", "alibaba"}
+
+// cloudDisplayName is how a refusal names a cloud.
+var cloudDisplayName = map[string]string{
+	"aws":     "AWS",
+	"azure":   "Azure",
+	"gcp":     "Google Cloud",
+	"alibaba": "Alibaba Cloud",
+}
+
+// validateSingleDataServices refuses a second database or a second cache on a cloud whose template
+// builds only the first (see SingleInstanceDataClouds).
+func validateSingleDataServices(config *types.ProjectConfig, cloud string) error {
+	if !slices.Contains(SingleInstanceDataClouds, cloud) {
+		return nil
+	}
+	name := cloudDisplayName[cloud]
+	if len(config.Databases) > 1 {
+		names := make([]string, 0, len(config.Databases))
+		for _, d := range config.Databases {
+			names = append(names, d.Name)
+		}
+		return configError("databases", strings.Join(names, ", "), fmt.Sprintf(
+			"%s supports one database per environment today, and every database after the first "+
+				"would not be built; keep one database in this environment", name))
+	}
+	if len(config.Caches) > 1 {
+		names := make([]string, 0, len(config.Caches))
+		for _, c := range config.Caches {
+			names = append(names, c.Name)
+		}
+		return configError("caches", strings.Join(names, ", "), fmt.Sprintf(
+			"%s supports one cache per environment today, and every cache after the first "+
+				"would not be built; keep one cache in this environment", name))
+	}
+	return nil
+}
