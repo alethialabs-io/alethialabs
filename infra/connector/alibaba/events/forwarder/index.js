@@ -60,7 +60,6 @@ exports.handler = async (event, context, callback) => {
 					method: "POST",
 					headers: {
 						"content-type": "application/json",
-						authorization: `Bearer ${process.env.INGESTION_SECRET}`,
 					},
 					body: JSON.stringify({ account_id: String(accountId), events }),
 				},

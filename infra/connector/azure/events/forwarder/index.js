@@ -53,7 +53,6 @@ module.exports = async function (context, event) {
 		method: "POST",
 		headers: {
 			"content-type": "application/json",
-			authorization: `Bearer ${process.env.INGESTION_SECRET}`,
 		},
 		body: JSON.stringify({
 			account_id: process.env.AZURE_SUBSCRIPTION_ID,
