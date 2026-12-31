@@ -4,7 +4,7 @@
 // This file holds the binding half of the renderer: how a service's bindings resolve into env vars,
 // secret references and keyless decisions, and which tofu output holds each facet. Split out of
 // generate.go by the beta seams change (#10663) so the bindings lane owns it alone; nothing here
-// changed in the move.
+// changed in the move except that CredentialSecretOutputKey came over from provisioner/manifests_gen.go.
 
 package manifests
 
@@ -21,6 +21,20 @@ import (
 type SecretStoreRef struct {
 	StoreName     string
 	ValueProperty string
+}
+
+// CredentialSecretOutputKey maps a binding kind to the tofu output holding the resource's
+// provisioned master-credentials secret name. AWS-first; "" → no provisioned credential secret for
+// that kind, so RenderExternalSecret reports the facet unsatisfiable (never silently dropped).
+// Moved here from provisioner/manifests_gen.go (where it was credentialSecretOutputKey) by the beta
+// seams change (#10663), so the bindings lane owns every binding output key in one file.
+func CredentialSecretOutputKey(kind string) string {
+	switch kind {
+	case "database":
+		return "rds_master_credentials_secret_name"
+	default:
+		return ""
+	}
 }
 
 // endpointOutputKey maps a (provider, backing-kind) to the tofu output holding that resource's
