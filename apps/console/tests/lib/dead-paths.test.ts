@@ -54,7 +54,7 @@ describe("a dead address", () => {
 
 	it("is a path the proxy runs for", () => {
 		const matcher = new RegExp(`^${config.matcher[0]}$`);
-		for (const word of DEAD_PATH_SEGMENTS) expect(matcher.test(`/${word}`), word).toBe(true);
+		expect(DEAD_PATH_SEGMENTS.filter((word) => !matcher.test(`/${word}`))).toEqual([]);
 	});
 
 	it("publishes its own path over one the client sent", async () => {
@@ -86,10 +86,8 @@ describe("every other address is unchanged", () => {
 
 describe("the list", () => {
 	it("is refused as an organization slug, in any letter case", () => {
-		for (const word of DEAD_PATH_SEGMENTS) {
-			expect(RESERVED_SLUGS.has(word), word).toBe(true);
-			expect(reservedOrgSlugRefusal(word.toUpperCase()), word).not.toBeNull();
-		}
+		expect(DEAD_PATH_SEGMENTS.filter((word) => !RESERVED_SLUGS.has(word))).toEqual([]);
+		expect(DEAD_PATH_SEGMENTS.filter((word) => reservedOrgSlugRefusal(word.toUpperCase()) === null)).toEqual([]);
 	});
 
 	it("holds no address that something serves", () => {
