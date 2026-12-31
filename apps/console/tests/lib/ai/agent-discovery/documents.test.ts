@@ -60,6 +60,26 @@ describe("/llms.txt", () => {
 		expect(text).toContain("https://console.example.com/AGENTS.md");
 	});
 
+	it("says what Alethia is: subscription software with a free plan and an open-source core", () => {
+		const text = renderRootLlmsTxt(ORIGINS);
+		expect(text).toContain("Let your coding agent build your cloud. You approve every apply.");
+		expect(text).toContain("Only a person can apply. Each apply leaves a signed receipt.");
+		expect(text).toContain("software product made by Alethia Labs");
+		expect(text).toContain("sold by subscription, with a free plan");
+		expect(text).toContain("open source under AGPL-3.0");
+		expect(text).toContain("https://alethialabs.io/signup");
+		expect(text).toContain("https://github.com/alethialabs-io/alethialabs");
+		expect(text).not.toMatch(/control plane|consult|agency/i);
+	});
+
+	it("does not name Google Cloud, which public copy leaves to the product's own output", () => {
+		expect(offeredCloudNames()).toContain("Google Cloud Platform");
+		for (const text of [renderRootLlmsTxt(ORIGINS), renderAgentsMd(ORIGINS)]) {
+			expect(text).toContain("Amazon Web Services, Microsoft Azure and Hetzner Cloud");
+			expect(text).not.toContain("Google Cloud");
+		}
+	});
+
 	it("counts the declared tools and the writes among them", () => {
 		const tools = listExternalTools();
 		const writes = tools.filter((tool) => tool.kind === "write").length;

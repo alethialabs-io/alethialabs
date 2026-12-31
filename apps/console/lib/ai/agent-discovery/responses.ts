@@ -6,6 +6,8 @@
 
 import "server-only";
 import { mcpResourceUrl } from "@/lib/auth";
+import { deploymentMode } from "@/lib/billing/config";
+import { SECURITY_TXT } from "@/lib/security-txt";
 import { AI_CATALOG_MEDIA_TYPE, buildAiCatalog } from "./ai-catalog";
 import type { DiscoveryOrigins } from "./documents";
 import { buildServerCard, SERVER_CARD_MEDIA_TYPE } from "./server-card";
@@ -78,6 +80,16 @@ export function aiCatalogResponse(request: Request): Response {
 		JSON.stringify(buildAiCatalog(mcpResourceUrl), null, 2),
 		wantsCatalogType ? AI_CATALOG_MEDIA_TYPE : "application/json",
 	);
+}
+
+/**
+ * `/.well-known/security.txt` (RFC 9116), as plain text. Only the hosted service serves it: the
+ * file's `Canonical` and `Contact` are alethialabs.io's, and a self-hosted deployment's reports go
+ * to its own operator, so there the path is a 404.
+ */
+export function securityTxtResponse(): Response {
+	if (deploymentMode() !== "hosted") return publicNotFound();
+	return publicText(SECURITY_TXT, "text/plain; charset=utf-8");
 }
 
 /** What a domain-verification token may contain: one line of URL-safe characters. */

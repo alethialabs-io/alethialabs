@@ -185,6 +185,16 @@ for (const file of collectFiles(consoleApp, (candidate) => /\/(?:page|route)\.(?
 	if (!route.includes("[org]")) routePatterns.push(routeRegex(route));
 }
 
+// A public document the console serves through a rewrite (`/llms.txt`, `/.well-known/security.txt`) is
+// a route at its `source`. Read from next.config.ts: only a literal source (no `:param`), and only when
+// its `/api/…` destination is a route file on disk, so a rewrite to nothing does not count as a route.
+const consoleConfig = readFileSync(join(REPO_ROOT, "apps/console/next.config.ts"), "utf8");
+for (const [, source, destination] of consoleConfig.matchAll(
+	/\{ source: "(\/[^":]*)", destination: "(\/api\/[^":]*)" \}/g,
+)) {
+	if (existsSync(join(consoleApp, destination, "route.ts"))) routePatterns.push(routeRegex(source));
+}
+
 const docsContent = join(REPO_ROOT, "apps/docs/content/docs");
 for (const file of collectFiles(docsContent, (candidate) => extname(candidate) === ".mdx")) {
 	const rel = relative(docsContent, file).split(sep).join("/").replace(/\.mdx$/, "");

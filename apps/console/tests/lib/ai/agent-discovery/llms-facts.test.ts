@@ -15,6 +15,8 @@
 // What is checked, against the tool contract (lib/ai/mcp/surface.ts) and the catalog's availability:
 //
 //   1. each text names every cloud a newcomer can connect, and no cloud the catalog hides or parks.
+//      The two product summaries (docs llms.txt, the registry listing) leave out Google Cloud, which
+//      public product copy does not name (founder ruling); the docs pages, which document it, name it.
 //      "Can connect" is offered by the catalog (`availability`) AND listed for a new connection
 //      (`listed` in packages/core/categories/catalog.json). A parked cloud (docs/beta/parked-clouds.json,
 //      Alibaba Cloud since 2026-12-26) stays offered for the organizations already on it, so
@@ -73,12 +75,18 @@ function namesCloud(text: string, slug: (typeof CONNECTABLE_CLOUDS)[number]): bo
 	return names(text, PROVIDERS[slug].name) || names(text, PROVIDERS[slug].shortName);
 }
 
-/** The clouds a text gets wrong: connectable and missing, or hidden or parked and named. */
-function cloudDrift(text: string): string[] {
+/** Connectable clouds that product copy, unlike the docs pages, must not name. */
+const UNNAMED_IN_PUBLIC_COPY: ReadonlySet<string> = new Set(["gcp"]);
+
+/** The texts that are product copy rather than documentation. */
+const PUBLIC_COPY: ReadonlySet<string> = new Set(["docs llms.txt summary", "server.json description"]);
+
+/** The clouds a text gets wrong: due and missing, or named when hidden, parked or left out of public copy. */
+function cloudDrift(label: string, text: string): string[] {
 	return CONNECTABLE_CLOUDS.flatMap((slug) => {
-		const promised = connectable(slug);
+		const promised = connectable(slug) && !(PUBLIC_COPY.has(label) && UNNAMED_IN_PUBLIC_COPY.has(slug));
 		if (promised && !namesCloud(text, slug)) return [`missing offered cloud ${slug}`];
-		if (!promised && namesCloud(text, slug)) return [`names hidden or parked cloud ${slug}`];
+		if (!promised && namesCloud(text, slug)) return [`names cloud ${slug}, which it must not`];
 		return [];
 	});
 }
@@ -98,9 +106,9 @@ describe("agent-facing text outside the console matches the code", () => {
 		expect(PARKED.filter((slug) => !Object.hasOwn(UNLISTED_CONNECTORS, slug))).toEqual([]);
 	});
 
-	it.each(Object.entries(TEXTS))("%s names exactly the offered clouds", (_label, text) => {
+	it.each(Object.entries(TEXTS))("%s names exactly the clouds it should", (label, text) => {
 		expect(text.length).toBeGreaterThan(0);
-		expect(cloudDrift(text)).toEqual([]);
+		expect(cloudDrift(label, text)).toEqual([]);
 	});
 
 	it("does not call the MCP tools read-only while the server declares write tools", () => {
