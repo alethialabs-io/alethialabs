@@ -22,5 +22,6 @@ create module.vpc_network[0].google_service_networking_connection.private_vpc
 create terraform_data.brownfield_subnet_guard
 create terraform_data.compat_k8s_guard
 create terraform_data.gcp_naming_guard
+create terraform_data.gke_minor_exclusion_start[0]
 create terraform_data.gke_node_shape_guard
 create terraform_data.gke_secrets_encryption_api_guard[0]

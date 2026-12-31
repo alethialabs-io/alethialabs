@@ -34,9 +34,9 @@
 			"dead": 1
 		},
 		"gcp": {
-			"declared": 110,
-			"reachable": 90,
-			"settable": 38,
+			"declared": 112,
+			"reachable": 92,
+			"settable": 40,
 			"dead": 0
 		},
 		"hetzner": {
@@ -7995,6 +7995,26 @@
 		{
 			"cloud": "gcp",
 			"component": "cluster",
+			"name": "gke_block_minor_upgrades",
+			"kind": "bool",
+			"typeExpr": "bool",
+			"required": false,
+			"description": "Whether the cluster carries a \"no minor upgrades\" maintenance exclusion that lasts until its minor's end of support. Every GKE release channel upgrades the control plane on its own; with the exclusion, patch and node upgrades still arrive inside the maintenance window, and a minor upgrade happens only when Alethia changes gke_cluster_version, so the recorded version stays the running one. At end of support GKE upgrades regardless.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
+			"readBy": [
+				"gcp"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": true
+		},
+		{
+			"cloud": "gcp",
+			"component": "cluster",
 			"name": "gke_cluster_version",
 			"kind": "string",
 			"typeExpr": "string",
@@ -8140,6 +8160,30 @@
 			"default": [
 				"e2-standard-2"
 			]
+		},
+		{
+			"cloud": "gcp",
+			"component": "cluster",
+			"name": "gke_maintenance_window",
+			"kind": "object",
+			"typeExpr": "object({\n    start_time = string\n    end_time   = string\n    recurrence = string\n  })",
+			"required": false,
+			"description": "When GKE may run automatic maintenance (patch upgrades, node upgrades, repairs that can wait): a recurring window, start and end as RFC 3339 UTC timestamps whose date is the first occurrence, and an RFC 5545 RRULE in UTC. Without one, GKE picks the time. GKE requires each window to last at least 4 hours and at least 48 hours of availability in a rolling 92 days.",
+			"sensitive": false,
+			"declaredIn": "infra/templates/project/gcp/variables.tf",
+			"readBy": [
+				"gcp"
+			],
+			"reportedByOutput": false,
+			"ceiling": false,
+			"reachable": true,
+			"ownedByProvider": false,
+			"typed": false,
+			"default": {
+				"start_time": "2026-01-03T01:00:00Z",
+				"end_time": "2026-01-03T07:00:00Z",
+				"recurrence": "FREQ=WEEKLY;BYDAY=SA,SU"
+			}
 		},
 		{
 			"cloud": "gcp",

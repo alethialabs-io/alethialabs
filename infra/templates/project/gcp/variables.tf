@@ -139,6 +139,42 @@ variable "gke_cluster_version" {
   description = "Desired Kubernetes master version (must be a minor GKE still serves)"
 }
 
+variable "gke_maintenance_window" {
+  type = object({
+    start_time = string
+    end_time   = string
+    recurrence = string
+  })
+  # 2026-01-03 is a Saturday. Only the times of day and the length matter after the first date:
+  # 01:00-07:00 UTC every Saturday and Sunday, 12 hours a week.
+  default = {
+    start_time = "2026-01-03T01:00:00Z"
+    end_time   = "2026-01-03T07:00:00Z"
+    recurrence = "FREQ=WEEKLY;BYDAY=SA,SU"
+  }
+  description = "When GKE may run automatic maintenance (patch upgrades, node upgrades, repairs that can wait): a recurring window, start and end as RFC 3339 UTC timestamps whose date is the first occurrence, and an RFC 5545 RRULE in UTC. Without one, GKE picks the time. GKE requires each window to last at least 4 hours and at least 48 hours of availability in a rolling 92 days."
+
+  validation {
+    condition = (
+      can(timecmp(var.gke_maintenance_window.start_time, var.gke_maintenance_window.end_time)) &&
+      can(timecmp(timeadd(var.gke_maintenance_window.start_time, "4h"), var.gke_maintenance_window.end_time)) &&
+      timecmp(timeadd(var.gke_maintenance_window.start_time, "4h"), var.gke_maintenance_window.end_time) <= 0
+    )
+    error_message = "gke_maintenance_window: start_time and end_time must be RFC 3339 timestamps, and the window must last at least 4 hours (GKE's minimum)."
+  }
+
+  validation {
+    condition     = startswith(var.gke_maintenance_window.recurrence, "FREQ=")
+    error_message = "gke_maintenance_window.recurrence must be an RFC 5545 RRULE such as FREQ=WEEKLY;BYDAY=SA,SU."
+  }
+}
+
+variable "gke_block_minor_upgrades" {
+  type        = bool
+  default     = true
+  description = "Whether the cluster carries a \"no minor upgrades\" maintenance exclusion that lasts until its minor's end of support. Every GKE release channel upgrades the control plane on its own; with the exclusion, patch and node upgrades still arrive inside the maintenance window, and a minor upgrade happens only when Alethia changes gke_cluster_version, so the recorded version stays the running one. At end of support GKE upgrades regardless."
+}
+
 variable "gke_instance_types" {
   # Equal to the catalog default (packages/core/catalog/catalog.json compute.gcp.default_instance)
   # by rule: TestTemplateNodeDefaultsEqualTheCatalog fails when they differ (#5266).
