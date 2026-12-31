@@ -155,6 +155,23 @@ describe("Settings · Access without the customRoles feature", () => {
 		await waitFor(() => expect(h.revokeGrant).toHaveBeenCalledWith({ id: "g1" }));
 	});
 
+	// Revoking an allow takes access away; revoking a deny can give it back. Each confirmation says
+	// its own effect, and the deny's never claims the person loses anything (lib/authz/evaluate.ts:
+	// an explicit deny always wins, so removing one restores whatever an allow still grants).
+	it.each([
+		["allow", "Ada Lovelace loses this access immediately.", /gets this access back/],
+		["deny", "Ada Lovelace gets this access back immediately, if another grant gives it.", /loses this access/],
+	] as const)("the revoke confirmation for a %s grant says what revoking it does", async (effect, says, never) => {
+		const user = userEvent.setup();
+		h.page.mockResolvedValue({ ...PAGE, rows: PAGE.rows.map((r) => ({ ...r, effect })) });
+		render(tree(true));
+		await user.click(await screen.findByRole("button", { name: "Manage grant for Ada Lovelace" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Revoke access" }));
+		const dialog = await screen.findByRole("alertdialog");
+		expect(dialog).toHaveTextContent(says);
+		expect(dialog.textContent).not.toMatch(never);
+	});
+
 	it("still disables Revoke, saying why, for a viewer who may not manage members", async () => {
 		const user = userEvent.setup();
 		render(tree(false));

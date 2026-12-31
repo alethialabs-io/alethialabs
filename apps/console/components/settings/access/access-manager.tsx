@@ -163,13 +163,18 @@ export function AccessManager({
   const [deleting, setDeleting] = useState<AccessGrantListRow | null>(null);
   // What the revoke confirmation is RENDERING, which outlives `deleting` by one close.
   const t = useTranslations("access.grants");
-  const [revokingCopy, setRevokingCopy] = useState(() => ({ what: t("thisGrant"), who: t("thisMember") }));
+  const [revokingCopy, setRevokingCopy] = useState(() => ({
+    what: t("thisGrant"),
+    who: t("thisMember"),
+    deny: false,
+  }));
   /** Opens the revoke confirmation for `g`, naming the grant and who holds it. */
   const askRevoke = useCallback(
     (g: AccessGrantListRow) => {
       setRevokingCopy({
         what: g.roleName ? roleDisplayName(g.roleName) : (g.permissionKey ?? t("thisGrant")),
         who: g.principalLabel,
+        deny: g.effect === "deny",
       });
       setDeleting(g);
     },
@@ -560,14 +565,15 @@ export function AccessManager({
       )}
 
       {/* The console's one confirmation (R6 E-21): it names whose access goes and stays open
-          while the revoke runs. */}
+          while the revoke runs. Revoking an allow takes access away; revoking a deny can give it
+          back, so each says its own effect. */}
       <ConfirmAction
         open={deleting !== null}
         onOpenChange={(o) => {
           if (!o) setDeleting(null);
         }}
         title={t("revokeTitle", { what: revokingCopy.what, who: revokingCopy.who })}
-        description={t("revokeDescription", { who: revokingCopy.who })}
+        description={t(revokingCopy.deny ? "revokeDenyDescription" : "revokeDescription", { who: revokingCopy.who })}
         confirmLabel={t("revokeAccess")}
         pendingLabel={t("revoking")}
         severity={{ level: "confirm" }}
