@@ -20,7 +20,7 @@ import { RESTORE_KIND } from "./restore";
 import { RESTORE_SWITCH_KIND } from "./restore_switch";
 import { RESTORE_DRILL_KIND } from "./restore_drill";
 
-export type { ApprovalKind, ApprovalPlanFacts } from "./kind";
+export type { ApprovalKind } from "./kind";
 
 /** Every registered kind: the approval operations first, then the kinds their lanes have yet to fill. */
 export const APPROVAL_KINDS: readonly ApprovalKind[] = [

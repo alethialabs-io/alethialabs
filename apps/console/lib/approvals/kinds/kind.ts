@@ -10,7 +10,7 @@
 // Import-free at runtime, so a kind module can be read anywhere the approvals code is.
 
 /** The facts of the reviewed plan job a kind checks before an approval is recorded against it. */
-export interface ApprovalPlanFacts {
+interface ApprovalPlanFacts {
 	id: string;
 	destroy_plan: boolean;
 }
