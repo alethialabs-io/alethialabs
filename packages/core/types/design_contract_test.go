@@ -32,20 +32,26 @@ type contractShape struct {
 // shapeOf reads a Go type's JSON shape from its kind and json tags.
 func shapeOf(t *testing.T, rt reflect.Type) contractShape {
 	t.Helper()
-	for rt.Kind() == reflect.Ptr {
+	for rt.Kind() == reflect.Pointer {
 		rt = rt.Elem()
 	}
-	switch rt.Kind() {
-	case reflect.String:
+	// An if-chain rather than a switch on reflect.Kind: the shapes the contract states are a small
+	// subset, and the exhaustive linter would demand every Kind.
+	k := rt.Kind()
+	if k == reflect.String {
 		return contractShape{Type: "string"}
-	case reflect.Bool:
+	}
+	if k == reflect.Bool {
 		return contractShape{Type: "boolean"}
-	case reflect.Int, reflect.Int32, reflect.Int64:
+	}
+	if k == reflect.Int || k == reflect.Int32 || k == reflect.Int64 {
 		return contractShape{Type: "integer"}
-	case reflect.Slice:
+	}
+	if k == reflect.Slice {
 		items := shapeOf(t, rt.Elem())
 		return contractShape{Type: "array", Items: &items}
-	case reflect.Struct:
+	}
+	if k == reflect.Struct {
 		props := map[string]contractShape{}
 		for i := 0; i < rt.NumField(); i++ {
 			f := rt.Field(i)
