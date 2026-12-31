@@ -1,0 +1,266 @@
+{
+  "binding_targets": [
+    {
+      "facets": [
+        "endpoint"
+      ],
+      "kind": "bucket",
+      "offered": false,
+      "owner": 10683,
+      "unavailable": {
+        "alibaba": "Binding a bucket is built for AWS, Azure and Hetzner, not for Alibaba Cloud yet.",
+        "gcp": "Binding a bucket is built for AWS, Azure and Hetzner, not for GCP yet."
+      }
+    }
+  ],
+  "clouds": [
+    "aws",
+    "azure",
+    "gcp",
+    "hetzner",
+    "alibaba"
+  ],
+  "control_plane_nodes_default": {
+    "hetzner": {
+      "development": 1,
+      "production": 3,
+      "staging": 1
+    }
+  },
+  "fields": [
+    {
+      "default": [],
+      "key": "ports",
+      "kind": "service",
+      "label": "Ports",
+      "offered": true,
+      "owner": 10681,
+      "shape": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "container_port": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "protocol": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "unavailable": {}
+    },
+    {
+      "default": null,
+      "key": "schedule",
+      "kind": "service",
+      "label": "Schedule",
+      "offered": false,
+      "owner": 10681,
+      "shape": {
+        "type": "string"
+      },
+      "unavailable": {}
+    },
+    {
+      "default": 6,
+      "key": "retries",
+      "kind": "service",
+      "label": "Retries",
+      "offered": false,
+      "owner": 10681,
+      "shape": {
+        "type": "integer"
+      },
+      "unavailable": {}
+    },
+    {
+      "default": null,
+      "key": "readiness_probe",
+      "kind": "service",
+      "label": "Ready when",
+      "offered": false,
+      "owner": 10681,
+      "shape": {
+        "type": "object",
+        "properties": {
+          "failure_threshold": {
+            "type": "integer"
+          },
+          "initial_delay_seconds": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "period_seconds": {
+            "type": "integer"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          }
+        }
+      },
+      "unavailable": {}
+    },
+    {
+      "default": null,
+      "key": "liveness_probe",
+      "kind": "service",
+      "label": "Restart when",
+      "offered": false,
+      "owner": 10681,
+      "shape": {
+        "type": "object",
+        "properties": {
+          "failure_threshold": {
+            "type": "integer"
+          },
+          "initial_delay_seconds": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "period_seconds": {
+            "type": "integer"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          }
+        }
+      },
+      "unavailable": {}
+    },
+    {
+      "default": {
+        "max_unavailable": 1
+      },
+      "key": "disruption_budget",
+      "kind": "service",
+      "label": "Disruption budget",
+      "offered": false,
+      "owner": 10681,
+      "shape": {
+        "type": "object",
+        "properties": {
+          "max_unavailable": {
+            "type": "integer"
+          }
+        }
+      },
+      "unavailable": {}
+    },
+    {
+      "default": null,
+      "key": "autoscale",
+      "kind": "service",
+      "label": "Autoscaling",
+      "offered": false,
+      "owner": 10681,
+      "shape": {
+        "type": "object",
+        "properties": {
+          "cpu_target_percent": {
+            "type": "integer"
+          },
+          "max_replicas": {
+            "type": "integer"
+          },
+          "min_replicas": {
+            "type": "integer"
+          }
+        }
+      },
+      "unavailable": {}
+    },
+    {
+      "default": false,
+      "key": "public",
+      "kind": "service",
+      "label": "Reachable from the internet",
+      "offered": false,
+      "owner": 10685,
+      "shape": {
+        "type": "boolean"
+      },
+      "unavailable": {
+        "alibaba": "Public hostnames are built for AWS, Azure and Hetzner. On this cloud a service stays private.",
+        "gcp": "Public hostnames are built for AWS, Azure and Hetzner. On this cloud a service stays private."
+      }
+    },
+    {
+      "default": null,
+      "key": "hostname",
+      "kind": "service",
+      "label": "Hostname",
+      "offered": false,
+      "owner": 10685,
+      "shape": {
+        "type": "string"
+      },
+      "unavailable": {
+        "alibaba": "Public hostnames are built for AWS, Azure and Hetzner. On this cloud a service stays private.",
+        "gcp": "Public hostnames are built for AWS, Azure and Hetzner. On this cloud a service stays private."
+      }
+    },
+    {
+      "default": [],
+      "key": "secret_env",
+      "kind": "service",
+      "label": "Secret environment variables",
+      "offered": false,
+      "owner": 10684,
+      "shape": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "unavailable": {
+        "alibaba": "Secret environment variables need a secret store Alethia writes to. That is built for AWS Secrets Manager, Azure Key Vault and Vault on Hetzner, not for this cloud yet.",
+        "gcp": "Secret environment variables need a secret store Alethia writes to. That is built for AWS Secrets Manager, Azure Key Vault and Vault on Hetzner, not for this cloud yet."
+      }
+    },
+    {
+      "default": null,
+      "key": "control_plane_nodes",
+      "kind": "cluster",
+      "label": "Control-plane nodes",
+      "offered": false,
+      "owner": 10725,
+      "shape": {
+        "type": "integer"
+      },
+      "unavailable": {
+        "alibaba": "ACK runs the Kubernetes control plane for you. There is no node count to choose.",
+        "aws": "EKS runs the Kubernetes control plane for you across three availability zones. There is no node count to choose.",
+        "azure": "AKS runs the Kubernetes control plane for you. Its availability is set by the AKS tier, not by a node count.",
+        "gcp": "GKE runs the Kubernetes control plane for you. A regional cluster replicates it; there is no node count to choose."
+      }
+    }
+  ],
+  "messages": {
+    "control_plane_quorum": "Choose 1 or 3 control-plane nodes. etcd needs a majority of nodes to agree, so 2 nodes survive no failure that 1 node does not — and add a second node that can fail.",
+    "disruption_budget_zero": "Allow at least 1 pod to be unavailable. A budget of 0 blocks every node drain, so a cluster upgrade would never finish.",
+    "hostname_requires_public": "A hostname applies only to a public service. Make the service public, or clear the hostname."
+  }
+}
