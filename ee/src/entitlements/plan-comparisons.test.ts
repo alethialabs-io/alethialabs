@@ -301,7 +301,7 @@ const INVENTORY: Readonly<Record<string, readonly Decision[]>> = {
   "apps/console/lib/rpc/procedures/audit-stream.ts": [edition('editionState().kind === "community"')],
   "apps/console/lib/rpc/procedures/billing.ts": [
     paid('effectivePlan !== "community"', "same"),
-    paid('billing.plan !== "community"', "same"),
+    paid('held !== "community"', "same"),
   ],
   "apps/console/lib/rpc/procedures/members.ts": [feature('opts.plan === "community"', "organizations", "inverse")],
   "apps/console/lib/scanner/scan-limits.ts": [
