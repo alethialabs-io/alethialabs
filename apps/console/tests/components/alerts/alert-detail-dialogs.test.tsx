@@ -111,6 +111,18 @@ const DRIFT: AlertDetail = {
 	},
 };
 
+/** The same alert on a Hetzner environment: one firewall changed. */
+const HETZNER_DRIFT: AlertDetail = {
+	...DRIFT,
+	fix: {
+		kind: "drift",
+		projectId: "p1",
+		environmentId: "0d6360cb-6c34-56ef-bc32-9e3992e6b0a6",
+		scannedAt: "2026-12-26T09:00:00.000Z",
+		details: [{ address: "hcloud_firewall.edge", type: "hcloud_firewall", kind: "modified", attributes: ["rules"] }],
+	},
+};
+
 const DELIVERY: DeliveryDetail = {
 	id: "22222222-2222-4222-8222-222222222222",
 	eventKey: "system.deploy.failed",
@@ -163,12 +175,21 @@ describe("alert and delivery dialogs", () => {
 		expect(screen.getByText("aws_security_group.web")).toBeInTheDocument();
 		expect(screen.getByText("ingress changed")).toBeInTheDocument();
 		expect(screen.getByText("deleted outside Alethia")).toBeInTheDocument();
+		// Since when it has stood, from the alert's first scan; AWS names no author until the runner reads CloudTrail.
+		expect(screen.getByText(/^Changed outside Alethia since .+\.$/)).toBeInTheDocument();
+		expect(screen.queryByText(/records no author/)).not.toBeInTheDocument();
 		await userEvent.click(screen.getByRole("button", { name: "Plan to reconcile" }));
 		expect(planEnvironmentAction).toHaveBeenCalledWith({
 			projectId: "p1",
 			environmentId: "0d6360cb-6c34-56ef-bc32-9e3992e6b0a6",
 		});
 		expect(h.push).toHaveBeenCalledWith(expect.stringContaining("99999999-9999-4999-8999-999999999999"));
+	});
+
+	it("a drift on Hetzner says Hetzner records no author, rather than guessing", async () => {
+		h.handlers["alerts.alert"] = async () => HETZNER_DRIFT;
+		renderAt(`alert=${DRIFT.alert.id}`);
+		expect(await screen.findByText(/Changed outside Alethia since .+\. Hetzner records no author for these changes\.$/)).toBeInTheDocument();
 	});
 
 	it("a job alert opens its job from the fix box", async () => {

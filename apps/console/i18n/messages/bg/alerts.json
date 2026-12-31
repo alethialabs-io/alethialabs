@@ -819,6 +819,10 @@
 			"alertingPaused": "планът отново включва известяване"
 		},
 		"whatChanged": "Какво се промени",
+		"driftSince": "Променено извън Alethia от {at}, {ago}.",
+		"driftNoAuthor": {
+			"hetzner": "Hetzner не записва автор на тези промени."
+		},
 		"driftDeleted": "изтрит извън Alethia",
 		"driftAttrs": "променени: {names}",
 		"driftChanged": "променен извън Alethia",
