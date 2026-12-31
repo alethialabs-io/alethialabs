@@ -13,6 +13,9 @@
 // owner's seeded job, support case and approval, not over "Nothing new". The person has never marked
 // the bell read in that org, so every row that asks for attention reads unread: the first-visit state.
 //
+// AT 768 THE DRAWER IS OPEN. Below 1024 px the sidebar is the menu drawer, where the bell lives; the
+// design's 768 shots have it open, and so do these.
+//
 // WHAT IS MASKED BEYOND THE COMMON SET. A row's time ("12 min ago" is already masked by shape; "2 h
 // ago" too) and a waiting request's "expires in …", which no common shape covers and which moves
 // with the clock.
@@ -50,7 +53,18 @@ function panel(page: Page) {
 const BELL_OPEN: VisualState = {
 	stem: "bell-open",
 	async prepare(page) {
-		await waitForShell(page);
+		// Below 1024 px the sidebar is the menu drawer, and the bell is in it: the design's 768 shots
+		// have the drawer open, so this opens it first.
+		const drawer = page.getByRole("button", { name: /^Open navigation/ });
+		await expect(drawer.or(page.getByRole("complementary").getByRole("link", { name: "Overview", exact: true })).first()).toBeVisible({
+			timeout: 20_000,
+		});
+		if (await drawer.isVisible()) {
+			await drawer.click();
+			await expect(page.getByRole("dialog").getByRole("link", { name: "Overview", exact: true })).toBeVisible();
+		} else {
+			await waitForShell(page);
+		}
 		await page.getByRole("button", { name: /^Notifications/ }).click();
 		await expect(panel(page)).toBeVisible();
 		await expect(panel(page).locator('[data-state="pending"]')).toHaveCount(0, { timeout: 15_000 });
