@@ -74,7 +74,7 @@ export const NOTICE = {
 	readOnlyItems: [
 		"Members other than the owner can view everything but can't change anything.",
 		"Alert policies and other Pro settings are kept, view-only, and come back when you restore Pro.",
-		"Your own runners still plan and tear down. New deploys on them follow Hobby's limits.",
+		"Your own runners still plan and tear down, unless Alethia pauses them during a security incident. New deploys on them follow Hobby's limits.",
 	],
 	dismiss: "Dismiss",
 	readOnlyTitle: "Read-only on Hobby",
@@ -82,6 +82,8 @@ export const NOTICE = {
 	// The owner's per-page strips (#8089, prototype e-ro-runners, e-ro-owner, e-ro-members).
 	// What the claim path allows (programmables.sql, lapsed_claim_verdict, #8143): teardown and plans
 	// always; new deploys at Hobby's limits for the wind-down window, then paused on the org's own runners.
+	// The one exception, a staff incident switch-off of bring-your-own runners, holds teardown too; these
+	// strips are on the runners page, which shows the incident notice instead while one is in force.
 	readOnlyRunners: "Your runners still plan and tear down. New deploys are paused until you restore Pro.",
 	readOnlyRunnersWindDown: (date: string) =>
 		`Your runners still plan and tear down, and take new deploys within Hobby's limits until ${date}. After that, new deploys are paused until you restore Pro.`,

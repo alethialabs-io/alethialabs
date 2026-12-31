@@ -338,7 +338,10 @@
 		},
 		"findTotal": "{total, plural, one {# match} other {# matches}}",
 		"typicalOf": "{elapsed} of about {typical}",
-		"typicalOver": "{elapsed} · longer than the usual {typical}"
+		"typicalOver": "{elapsed} · longer than the usual {typical}",
+		"heldByIncidentTitle": "Paused by Alethia during an incident",
+		"heldByIncidentDescription": "Alethia paused your organization's own runners during a security or abuse incident. This job only they can run stays queued and starts when the pause is lifted. Anything already deployed keeps running in your cloud account.",
+		"contactSupport": "Contact support"
 	},
 	"failureSummary": {
 		"tryRegions": "Regions this account can use instead: {regions}.",

@@ -93,6 +93,14 @@ describe("a job that has written nothing says what its status means", () => {
 		expect(screen.getByRole("link", { name: "View runners" })).toHaveAttribute("href", "/acme/~/runners");
 	});
 
+	it("queued and held by an incident switch-off: says so at once and where to ask, never a silent wait", () => {
+		renderLog({ status: "QUEUED", heldByIncident: true });
+		expect(screen.getByText("Paused by Alethia during an incident")).toBeInTheDocument();
+		expect(screen.getByText(/starts when the pause is lifted/)).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Contact support" })).toHaveAttribute("href", "/acme/~/support");
+		expect(screen.queryByText("Waiting for a runner")).toBeNull();
+	});
+
 	it("claimed: a runner has it — never 'waiting for a runner'", () => {
 		renderLog({ status: "CLAIMED" });
 		expect(screen.getByText("A runner has claimed this job")).toBeInTheDocument();

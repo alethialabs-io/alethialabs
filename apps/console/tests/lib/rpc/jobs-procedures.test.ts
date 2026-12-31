@@ -29,6 +29,11 @@ vi.mock("@/lib/authz", () => ({
 	}),
 }));
 vi.mock("@/lib/db", () => ({ withScope: vi.fn(), getServiceDb: vi.fn() }));
+const ledger = vi.hoisted(() => ({ switchedOff: false }));
+vi.mock("@/lib/entitlements/ledger", () => ({
+	readLiveGrants: vi.fn(async () => []),
+	staffSwitchedOff: vi.fn(async () => ledger.switchedOff),
+}));
 vi.mock("@/lib/jobs/visibility", async () => {
 	const { sql } = await import("drizzle-orm");
 	const visible = sql.raw("job_visible_to_reader");
@@ -296,7 +301,22 @@ describe("readJobDetail — the job as its page reads it", () => {
 			runner: null,
 			approval: null,
 			can: { cancel: true, rerun: true, deploy: false, plan: false },
+			held_by_incident: false,
 		});
+	});
+
+	it("says a queued job only the org's own runners can run is held by a staff incident switch-off", async () => {
+		const queued = { id: "job-1", job_type: "DEPLOY", status: "QUEUED", project_id: "p-1", environment_id: "e-1", config_snapshot: {}, org_id: "org-1", assigned_runner_id: null };
+		ledger.switchedOff = true;
+		mockDb([[{ job: { ...queued, requires_self_runner: true }, ...ROW }]]);
+		expect((await readJobDetail("job-1"))?.held_by_incident).toBe(true);
+		// The managed pool can run it: not held, whatever the ledger says.
+		mockDb([[{ job: { ...queued, requires_self_runner: false }, ...ROW }]]);
+		expect((await readJobDetail("job-1"))?.held_by_incident).toBe(false);
+		// No switch-off: an ordinary wait.
+		ledger.switchedOff = false;
+		mockDb([[{ job: { ...queued, requires_self_runner: true }, ...ROW }]]);
+		expect((await readJobDetail("job-1"))?.held_by_incident).toBe(false);
 	});
 
 	it("is null for a job the reader cannot see, and asks the PDP nothing about it", async () => {

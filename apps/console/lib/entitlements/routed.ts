@@ -10,11 +10,13 @@
 //
 //   teams     `canOrgCreateTeams` and the teams pages;
 //   alerting  the alert actions, the CLI alert and channel routes, the alerts page, the overview, and
-//             the delivery gate (lib/alerts/plan-gate.ts).
+//             the delivery gate (lib/alerts/plan-gate.ts);
+//   byoRunners the runners page, and the job claim, which reads the same grants in SQL
+//             (programmables.sql, org_byo_switched_off / org_byo_granted in lapsed_claim_verdict): a
+//             staff switch-off stops the org's own runners claiming new jobs, and an enable keeps a
+//             lapsed org's own runners past the wind-down.
 //
-// NOT routed (a switch that does not switch is worse than none): `byoRunners` (the job claim admits a
-// bring-your-own runner in SQL from the plan, so a switch-off would hide the runners page while the
-// runners kept taking jobs), `managedPools` (nothing reads it), `organizations` (inviting is decided
+// NOT routed (a switch that does not switch is worse than none): `managedPools` (nothing reads it), `organizations` (inviting is decided
 // from the billing row by `canOrgInvite`, and the member list compares the plan's name), every limit
 // (the job queue's priority and concurrency are decided in SQL from the plan, and the runner-minute
 // meter must agree with the Stripe meter's free tier), the AI tier's features, and every PROTECTED
@@ -23,7 +25,7 @@
 import type { PlanSwitchKey, ProtectedFeatureKey } from "@repo/plan-catalog";
 
 /** The switches a grant may change. */
-export const LEDGER_SWITCH_KEYS = ["teams", "alerting"] as const satisfies readonly Exclude<
+export const LEDGER_SWITCH_KEYS = ["teams", "alerting", "byoRunners"] as const satisfies readonly Exclude<
 	PlanSwitchKey,
 	ProtectedFeatureKey
 >[];
