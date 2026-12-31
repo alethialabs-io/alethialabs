@@ -257,38 +257,34 @@ test.describe("Activity — org feed (owner)", () => {
 		await owner.page.goto(activityPath(owner.orgSlug));
 		await expect(owner.page).not.toHaveURL(/\/login/);
 		await expect(
-			owner.page.getByRole("textbox", { name: "Search actor, action or resource…", exact: true }),
+			owner.page.getByRole("textbox", { name: "Search events…", exact: true }),
 		).toBeVisible({ timeout: 30_000 });
 	});
 
 	test("the reusable filter bar renders all facets", async ({ owner }) => {
 		await owner.page.goto(activityPath(owner.orgSlug));
 		await expect(
-			owner.page.getByRole("textbox", { name: "Search actor, action or resource…", exact: true }),
+			owner.page.getByRole("textbox", { name: "Search events…", exact: true }),
 		).toBeVisible({ timeout: 30_000 });
 		await expect(owner.page.getByRole("button", { name: /^member$/i })).toBeVisible();
 		await expect(owner.page.getByRole("button", { name: /^project$/i })).toBeVisible();
-		await expect(owner.page.getByRole("button", { name: /^events$/i })).toBeVisible();
+		await expect(owner.page.getByRole("button", { name: /^event type$/i })).toBeVisible();
 	});
 
-	test("the Events sheet's groups EXPAND to their options", async ({ owner }) => {
+	test("the Event type dialog shows every group's options at once", async ({ owner }) => {
 		await owner.page.goto(activityPath(owner.orgSlug));
-		await untilFilterBarHydrated(owner.page, /^events$/i);
-		await owner.page.getByRole("button", { name: /^events$/i }).click();
-		const sheet = owner.page.getByRole("dialog");
-		await expect(sheet.getByText("Result", { exact: true })).toBeVisible({
+		await untilFilterBarHydrated(owner.page, /^event type$/i);
+		await owner.page.getByRole("button", { name: /^event type$/i }).click();
+		const dialog = owner.page.getByRole("dialog", { name: "Filter by event type" });
+		await expect(dialog.getByText("Result", { exact: true })).toBeVisible({
 			timeout: 15_000,
 		});
 
-		// EVERY GROUP STARTS COLLAPSED, and the old test did not know it. `GroupedFilterSheet`'s
-		// `Group` opens with `useState(count > 0)` (packages/ui/src/grouped-filter-sheet.tsx), so
-		// on a pristine filter every group is shut and "Allowed"/"Denied" are in a
-		// `CollapsibleContent` that is not rendered. The old assertion asked for them straight
-		// after opening the sheet and had been recorded `failed` for it — a test red on the test,
-		// not on the product.
-		await sheet.getByText("Result", { exact: true }).click();
-		await expect(sheet.getByText("Denied", { exact: true })).toBeVisible();
-		await expect(sheet.getByText("Allowed", { exact: true })).toBeVisible();
+		// No group is collapsed (2026-12-31 design, Δ2: a 680 dialog, not a sheet of collapsibles),
+		// so the options are there without a click on their group.
+		await expect(dialog.getByRole("button", { name: /^Denied\b/ })).toBeVisible();
+		await expect(dialog.getByRole("button", { name: /^Allowed\b/ })).toBeVisible();
+		await expect(dialog.getByRole("button", { name: /^Projects\b/ })).toBeVisible();
 	});
 
 	test("the quick-range filter is present on the feed", async ({ owner }) => {
@@ -335,14 +331,14 @@ test.describe("Activity — the five filter keys round-trip through the URL (own
 		await owner.page.goto(`${activityPath(owner.orgSlug)}?${params}`);
 
 		await expect(
-			owner.page.getByRole("textbox", { name: "Search actor, action or resource…", exact: true }),
+			owner.page.getByRole("textbox", { name: "Search events…", exact: true }),
 		).toHaveValue("grant", { timeout: 30_000 });
 		// Each of these names exists ONLY once the URL has been decoded into the store:
 		//   • Member and Project are `FacetFilter`s, which read `Name` alone until something is
 		//     selected, then name the selection (`Name: A`, #7737) beside a sibling `Clear <Name>`.
 		//     The project's label is the seeded name, so it is pinned exactly; the member's label is
 		//     the server's, so that one asserts the selected form.
-		//   • Events is a `GroupedFilterSheet`, whose trigger still carries a count badge.
+		//   • Event type is a `GroupedFilterDialog`, whose trigger still carries a count badge.
 		await expect(
 			owner.page.getByRole("button", { name: `Project: ${projectName}`, exact: true }),
 		).toBeVisible();
@@ -350,7 +346,7 @@ test.describe("Activity — the five filter keys round-trip through the URL (own
 		for (const facet of ["Member", "Project"]) {
 			await expect(owner.page.getByRole("button", { name: `Clear ${facet}`, exact: true })).toBeVisible();
 		}
-		await expect(owner.page.getByRole("button", { name: /^events 1$/i })).toBeVisible();
+		await expect(owner.page.getByRole("button", { name: /^event type 1$/i })).toBeVisible();
 	});
 
 	test("an old from/to link still opens its window, rewritten as one `range`", async ({ owner }) => {
@@ -367,11 +363,13 @@ test.describe("Activity — the five filter keys round-trip through the URL (own
 		await owner.page.goto(`${activityPath(owner.orgSlug)}?${params}`);
 
 		// The audit log keeps an old link's window (activity-filters.ts → `activityFiltersFromUrl`).
-		// Those bounds were frozen when the link was made, so the trigger says "Custom range" and
-		// never the old relative label. Its arrival also proves the mount effects have run.
-		await expect(
-			owner.page.getByRole("button", { name: /^Custom range$/i }),
-		).toBeVisible({ timeout: 30_000 });
+		// Those bounds were frozen when the link was made, so the one range control names the window
+		// itself ("29 Dec, 14:05 – 31 Dec, 14:05" — the calendar button that used to print it is gone,
+		// 2026-12-31 design Δ1) and never the old relative label. Its arrival also proves the mount
+		// effects have run. The dash, not the dates: the dates would test the CI box's timezone.
+		const rangeTrigger = owner.page.locator("button[data-range-trigger]");
+		await expect(rangeTrigger).toHaveText(/ – /, { timeout: 30_000 });
+		await expect(rangeTrigger).not.toHaveText(/Last 2 days/);
 
 		// The window SURVIVED as one `range` interval, and the retired params are gone. Asserted on
 		// the URL rather than on a formatted date, which would test the CI box's timezone.
@@ -381,7 +379,7 @@ test.describe("Activity — the five filter keys round-trip through the URL (own
 
 	test("typing a search writes `search` to the URL", async ({ owner }) => {
 		await owner.page.goto(activityPath(owner.orgSlug));
-		const search = owner.page.getByRole("textbox", { name: "Search actor, action or resource…", exact: true });
+		const search = owner.page.getByRole("textbox", { name: "Search events…", exact: true });
 		await expect(search).toBeVisible({ timeout: 30_000 });
 		await search.fill("connector");
 		// `toHaveURL` polls, which is what absorbs the 300ms debounce without a sleep.
@@ -390,11 +388,13 @@ test.describe("Activity — the five filter keys round-trip through the URL (own
 
 	test("picking an event writes `eventTokens` to the URL", async ({ owner }) => {
 		await owner.page.goto(activityPath(owner.orgSlug));
-		await untilFilterBarHydrated(owner.page, /^events$/i);
-		await owner.page.getByRole("button", { name: /^events$/i }).click();
-		const sheet = owner.page.getByRole("dialog");
-		await sheet.getByText("Result", { exact: true }).click();
-		await sheet.getByText("Denied", { exact: true }).click();
+		await untilFilterBarHydrated(owner.page, /^event type$/i);
+		await owner.page.getByRole("button", { name: /^event type$/i }).click();
+		const dialog = owner.page.getByRole("dialog", { name: "Filter by event type" });
+		await dialog.getByRole("button", { name: /^Denied\b/ }).click();
+		// The selection is a draft until the primary button applies it (Δ2): nothing is written yet.
+		await expect(owner.page).not.toHaveURL(/[?&]eventTokens=/);
+		await dialog.getByRole("button", { name: "Show 1 event type", exact: true }).click();
 
 		// `result%3Adeny` — the codec joins an array with commas and `URLSearchParams` escapes
 		// the colon. Asserting the ENCODED token is the point: it is the shape a pasted link has
@@ -429,7 +429,7 @@ test.describe("Activity — the five filter keys round-trip through the URL (own
 		await owner.page.getByRole("button", { name: "yesterday", exact: true }).click();
 
 		// A typed chip is a fixed window, not a preset, so it travels as an explicit interval and
-		// the trigger names it "Custom range" (#6740).
+		// the trigger names the window (#6740).
 		await expect(owner.page).toHaveURL(/[?&]range=\d{4}-\d{2}-\d{2}T[^&]*%2F\d{4}-\d{2}-\d{2}T/, {
 			timeout: 15_000,
 		});

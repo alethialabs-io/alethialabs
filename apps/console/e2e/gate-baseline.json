@@ -40,7 +40,7 @@
 				"Account settings dialog › confirming opens ONE erasure request, or none when no privacy contact is set, and the account survives it": "passed"
 			},
 			"activity.spec.ts": {
-				"Activity page (a brand-new org) › renders the filter bar and gates export on a fresh plan": "passed",
+				"Activity page (a brand-new org) › renders the filter bar and draws no export on a fresh plan": "passed",
 				"Activity page (a brand-new org) › narrowing to denials drives a server refetch to the empty state": "passed"
 			},
 			"billing.spec.ts": {
@@ -117,9 +117,8 @@
 				"QA harness smoke › persona session is not bounced to /login": "passed"
 			},
 			"flows/agent-usage-activity.negative.spec.ts": {
-				"Activity — CSV export gating › Hobby org sees the Export CSV control disabled": "passed",
-				"Activity — CSV export gating › Hobby Export CSV carries the Enterprise-upgrade hint": "passed",
-				"Activity — CSV export gating › Pro (non-Enterprise) org also sees Export CSV disabled": "passed",
+				"Activity — CSV export gating › a Hobby org is not shown Export CSV": "passed",
+				"Activity — CSV export gating › a Pro (non-Enterprise) org is not shown Export CSV either": "passed",
 				"Activity — retention window gating (Hobby) › picking a range older than 7-day retention opens the upgrade sheet, not the range": "passed",
 				"Activity — empty state (owner) › an unmatched search narrows the feed to its empty state": "passed",
 				"Activity — project scope drops org-only affordances (owner) › the pinned feed hides Export CSV and the Project facet": "passed",
@@ -140,7 +139,7 @@
 				"Usage — Pro trial (team) › Pro usage exposes the spend-control hard-cap toggle": "passed",
 				"Activity — org feed (owner) › authed persona reaches activity (not bounced to /login)": "passed",
 				"Activity — org feed (owner) › the reusable filter bar renders all facets": "passed",
-				"Activity — org feed (owner) › the Events sheet's groups EXPAND to their options": "passed",
+				"Activity — org feed (owner) › the Event type dialog shows every group's options at once": "passed",
 				"Activity — org feed (owner) › the quick-range filter is present on the feed": "passed",
 				"Activity — the five filter keys round-trip through the URL (owner) › a pasted link hydrates search and the three facet selections": "passed",
 				"Activity — the five filter keys round-trip through the URL (owner) › an old from/to link still opens its window, rewritten as one `range`": "passed",

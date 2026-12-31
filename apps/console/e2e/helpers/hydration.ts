@@ -4,8 +4,8 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * Resolve once a filter bar that carries `@repo/ui/date-range-filter` has HYDRATED, so the next
- * click lands on a live control rather than on server HTML that nothing is listening to.
+ * Resolve once the Activity log's filter bar has HYDRATED, so the next click lands on a live control
+ * rather than on server HTML that nothing is listening to.
  *
  * VISIBLE IS NOT INTERACTIVE (#5786). A streamed page paints its server HTML before React has
  * hydrated it, and `load` does not wait for hydration either. Playwright's actionability checks —
@@ -18,27 +18,26 @@ import { expect, type Page } from "@playwright/test";
  * before #5786 only because the consent provider forced every streamed boundary to be rendered
  * on the client, and client-rendered HTML is live the moment it appears.
  *
- * The signal: the date-range trigger renders the placeholder "Date range" on the server and the
- * formatted window only after mount (`date-range-filter.tsx` gates its label on a mount effect,
- * #418). A mount effect runs after the hydration commit, so once the placeholder is gone every
- * control committed with it — the quick-range trigger beside it included — has its handlers.
+ * The signal: the feed's root (`components/settings/activity/activity-log.tsx`) carries
+ * `data-hydrated` only after hydration (`useHydrated`, false for the server render and the hydrating
+ * one), so once it is there every control committed with it has its handlers. It used to be the
+ * calendar trigger's "Date range" placeholder going away at mount; the 2026-12-31 design folded the
+ * calendar into the one range control (Δ1), and with it gone that wait would have passed at once.
  *
  * #5849 measured the window again and found a second cause beside the first: on Activity the
- * "Last 7 days" trigger sits between the `flex-1` search box and the date-range trigger, and the
- * date-range label growing from "Date range" to the formatted window at mount slid it 136 px left,
- * so a click aimed at the painted trigger landed on the bar. The date-range trigger now holds its
- * width from the first paint. #5849 also made the shell evaluate less before it could hydrate, and
- * the Activity window test clicked the moment the trigger was visible — until #6114 had the shell
- * render the layout's seeded data on first paint, which moved hydration later again: the denial
- * test lost its click on every attempt and now waits here. Do not rely on "visible" for a click on
- * a streamed page; this wait is the honest signal for "this bar is live".
+ * "Last 7 days" trigger sat between the `flex-1` search box and the calendar trigger, whose label
+ * grew at mount and slid it 136 px left. That trigger is gone; the range control's own label is a
+ * preset name on the server and in the browser alike. #6114 had the shell render the layout's
+ * seeded data on first paint, which moved hydration later again: the denial test lost its click on
+ * every attempt and now waits here. Do not rely on "visible" for a click on a streamed page; this
+ * wait is the honest signal for "this bar is live".
  *
  * `anchor` is a control in the same bar that the server already renders; waiting for it first is
- * what keeps "no placeholder" from passing on a page that has not painted the bar at all.
+ * what keeps the hydration wait from running on a page that has not painted the bar at all.
  */
 export async function untilFilterBarHydrated(page: Page, anchor: RegExp): Promise<void> {
 	await expect(page.getByRole("button", { name: anchor })).toBeVisible({ timeout: 30_000 });
-	await expect(page.getByRole("button", { name: "Date range", exact: true })).toHaveCount(0, {
+	await expect(page.locator('[data-slot="activity-log"][data-hydrated]')).toHaveCount(1, {
 		timeout: 30_000,
 	});
 }
