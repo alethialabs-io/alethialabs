@@ -52,7 +52,8 @@
 		"renewsValue": "{date}",
 		"thisOrganization": "организацията",
 		"seatsNamed": "{count}: {names}. Наблюдателите са безплатни.",
-		"seatsMore": "още {count}"
+		"seatsMore": "още {count}",
+		"seatsBilled": "{count, plural, one {Абонаментът таксува # място, докато не бъде обновен.} other {Абонаментът таксува # места, докато не бъде обновен.}}"
 	},
 	"changeToPaid": {
 		"title": "Преминете към платен план",

@@ -283,6 +283,9 @@ describe("BillingPanel", () => {
 		const card = await screen.findByTestId("billing-plan-card");
 		expect(await within(card).findByText("Pro isn't on sale yet.")).toBeInTheDocument();
 		expect(within(card).queryByRole("button")).toBeNull();
+		// The paid launch is held with no date (31 Dec): no Start Pro link, and no day named anywhere.
+		expect(within(card).queryByRole("link", { name: "Start Pro" })).toBeNull();
+		expect(screen.queryByText(/2 Jan|available from/)).toBeNull();
 	});
 
 	// Δ1: granted Enterprise (no contract, no subscription) says what it has and offers the paid plans.
@@ -389,6 +392,23 @@ describe("BillingPanel", () => {
 		expect(
 			within(card2).getByText("7: Dana Okoye, Rafael Costa, Mia Chen and 4 more. Viewers are free."),
 		).toBeInTheDocument();
+	});
+
+	// Page look 31 Dec: "3: Dana Okoye and Rafael Costa" — the count was the subscription's billed
+	// quantity, the names the two holders. The count now comes from the holders' own set, and a
+	// billed quantity Stripe has not caught up with is said separately.
+	it("the Seats count is the holders' own; a different billed quantity is said, not mixed in", async () => {
+		reads.summary.mockResolvedValue(
+			summary({ seats: 3, seatHolders: { names: ["Dana Okoye", "Rafael Costa"], total: 2 } }),
+		);
+		renderWithReads(<BillingPanel />);
+		const card = await screen.findByTestId("billing-plan-card");
+		expect(
+			within(card).getByText(
+				"2: Dana Okoye and Rafael Costa. Viewers are free. The subscription bills 3 seats until it is updated.",
+			),
+		).toBeInTheDocument();
+		expect(within(card).queryByText(/^3: /)).toBeNull();
 	});
 
 	it("a plan with no subscription behind it offers no Cancel plan (the seeded demo org)", async () => {

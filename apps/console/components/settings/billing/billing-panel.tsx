@@ -423,7 +423,7 @@ function BillingView({ summary }: { summary: BillingSummary }) {
 							label={t("seatsLabel")}
 							link={{ href: globalHref(orgSlug, "settings/members"), label: t("membersLink") }}
 						>
-							<SeatsValue count={seatCount} holders={summary.seatHolders} />
+							<SeatsValue count={seatCount} billed={summary.seats} holders={summary.seatHolders} />
 						</PlanFactRow>
 					) : null}
 					{kind === "paid" && period.kind !== "none" ? (
@@ -563,11 +563,24 @@ const PERIOD_VALUE = {
 const SEAT_NAMES_SHOWN = 3;
 
 /**
- * The Seats row's value (Δ3): "2: Dana Okoye and Rafael Costa. Viewers are free." — the paid seats and
- * who holds them, at most {@link SEAT_NAMES_SHOWN} names and then "and N more". Without names (the
- * read had none) it says the count alone, as it always did.
+ * The Seats row's value (Δ3): "2: Dana Okoye and Rafael Costa. Viewers are free." The count and the
+ * names come from ONE set — the active members who are not viewers, the same set `countBillableSeats`
+ * bills — so the number always matches the names, with at most {@link SEAT_NAMES_SHOWN} names and then
+ * "and N more". The page look of 31 Dec read "3: Dana Okoye and Rafael Costa": the number was the
+ * subscription's billed quantity and the names the holders. When the subscription still bills a
+ * different number (a seat change Stripe has not taken yet), the row says that number separately
+ * instead of letting the two disagree silently. Without names (the read had none) it says the count
+ * alone, as it always did.
  */
-function SeatsValue({ count, holders }: { count: number; holders: BillingSummary["seatHolders"] }) {
+function SeatsValue({
+	count,
+	billed,
+	holders,
+}: {
+	count: number;
+	billed: number | null;
+	holders: BillingSummary["seatHolders"];
+}) {
 	const t = useTranslations("billingSettings.panel");
 	const locale = useLocale();
 	if (holders.names.length === 0) return <>{t("seatsValue", { count })}</>;
@@ -575,7 +588,8 @@ function SeatsValue({ count, holders }: { count: number; holders: BillingSummary
 	const more = holders.total - shown.length;
 	const items = more > 0 ? [...shown, t("seatsMore", { count: more })] : shown;
 	const names = new Intl.ListFormat(dateLocaleFor(locale), { style: "long", type: "conjunction" }).format(items);
-	return <>{t("seatsNamed", { count, names })}</>;
+	const named = t("seatsNamed", { count: holders.total, names });
+	return <>{billed !== null && billed !== holders.total ? `${named} ${t("seatsBilled", { count: billed })}` : named}</>;
 }
 
 /**

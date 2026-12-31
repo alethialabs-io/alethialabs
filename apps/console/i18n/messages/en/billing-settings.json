@@ -52,7 +52,8 @@
 		"renewsValue": "{date}",
 		"thisOrganization": "this organization",
 		"seatsNamed": "{count}: {names}. Viewers are free.",
-		"seatsMore": "{count} more"
+		"seatsMore": "{count} more",
+		"seatsBilled": "{count, plural, one {The subscription bills # seat until it is updated.} other {The subscription bills # seats until it is updated.}}"
 	},
 	"changeToPaid": {
 		"title": "Change to a paid plan",
