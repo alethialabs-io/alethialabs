@@ -17,11 +17,13 @@
 //   · a valid token's listing is exactly the tools its scopes and the URL allow (oracle: each tool's
 //     declared kind, group and scope, read from the contract);
 //   · the listing and the call agree: a listed tool, called with valid arguments, reaches its handler;
-//     a tool NOT listed is refused when called anyway, by name, and reaches nothing;
+//     with no `?features=`, so does a tool the default list leaves out, called by name (the list is
+//     what is listed, not what is callable); a tool outside the groups a `?features=` names is refused
+//     by the server (`feature_not_selected`); a tool the scopes or `?readonly` take away is refused by
+//     name and reaches nothing;
 //   · every call is recorded once in agent_tool_calls by the REAL recorder (lib/ai/mcp/call-log.ts,
-//     #9453): a reached one as `refused` with the handler's code, an unlisted one as `refused` with
-//     why it was not listed (read_only_connection, feature_not_selected, insufficient_scope) — and
-//     no row carries an argument;
+//     #9453): a reached one as `refused` with the handler's code, a refused one with why
+//     (read_only_connection, feature_not_selected, insufficient_scope) — and no row carries an argument;
 //   · refusals are recorded under a per-credential budget: past it, ONE `refusals_capped` row.
 //
 // WHAT IS REAL. The route, the actor resolution (lib/ai/mcp/actor.ts) over stood-in grant, membership
@@ -166,19 +168,39 @@ const SURFACES: readonly Surface[] = [
 	{ label: "readonly+features=operations,access", query: "?readonly&features=operations,access", readonly: true, features: ["operations", "access"] },
 ];
 
-/** The listing oracle, from each tool's declared kind, group and scope: null when listed, else why not. */
-function whyUnlisted(tool: NamedExternalTool, scopes: readonly AgentScope[], surface: Surface): string | null {
+/**
+ * Why the server does not register `tool` at all, from its declared kind and scope: a write on a
+ * `?readonly` connection, or a scope the token lacks. Null when it is registered. The SDK answers a call
+ * to an unregistered tool "not found", and the route records why.
+ */
+function whyUnregistered(tool: NamedExternalTool, scopes: readonly AgentScope[], surface: Surface): string | null {
 	if (surface.readonly && tool.kind === "write") return "read_only_connection";
-	// No `?features=`: the default list, which leaves out the on_request tools and, for an organization
-	// with no SSO or SCIM (this one), the access group (A-20).
-	const selected = surface.features === null ? inDefaultList(tool, false) : surface.features.includes(tool.group);
-	if (!selected) return "feature_not_selected";
 	return tool.scope === null || scopes.includes(tool.scope) ? null : "insufficient_scope";
+}
+
+/** Whether `tool` is in the groups the URL selects: with no `?features=`, the default list (A-20). */
+function inSelection(tool: NamedExternalTool, surface: Surface): boolean {
+	// The default list leaves out the on_request tools and, for an organization with no SSO or SCIM (this
+	// one), the access group.
+	return surface.features === null ? inDefaultList(tool, false) : surface.features.includes(tool.group);
 }
 
 /** Whether `tool` is listed to `scopes` under `surface`. */
 function shouldList(tool: NamedExternalTool, scopes: readonly AgentScope[], surface: Surface): boolean {
-	return whyUnlisted(tool, scopes, surface) === null;
+	return whyUnregistered(tool, scopes, surface) === null && inSelection(tool, surface);
+}
+
+/**
+ * What a call to `tool` meets: `served` reaches its handler; `outside_features` is refused by the server
+ * (`feature_not_selected`) because the URL named groups that leave it out; otherwise the reason it is not
+ * registered. The default list governs the LISTING only: with no `?features=`, a registered tool off it
+ * is served by name.
+ */
+function callFate(tool: NamedExternalTool, scopes: readonly AgentScope[], surface: Surface): string {
+	const unregistered = whyUnregistered(tool, scopes, surface);
+	if (unregistered !== null) return unregistered;
+	if (surface.features !== null && !surface.features.includes(tool.group)) return "outside_features";
+	return "served";
 }
 
 /** The columns an agent_tool_calls row may carry (lib/ai/mcp/call-log.ts). None is an argument. */
@@ -379,13 +401,21 @@ describe("refusal matrix — valid tokens: the listing and the call agree", () =
 				);
 				const reachedNow = reached.slice(before);
 				const recordsNow = state.records.slice(recordsBefore);
-				const unlisted = whyUnlisted(tool, set.scopes, surface);
-				if (listed.includes(tool.name)) {
-					expect(outcome.kind, `${tool.name} listed, not reached: ${refusalReason(outcome)}`).toBe("tool_error");
+				const fate = callFate(tool, set.scopes, surface);
+				if (listed.includes(tool.name)) expect(fate, `${tool.name} listed but not callable`).toBe("served");
+				if (fate === "served") {
+					// Listed, or off the default list and called by name: either way it reaches its handler.
+					expect(outcome.kind, `${tool.name} callable, not reached: ${refusalReason(outcome)}`).toBe("tool_error");
 					expect(refusalReason(outcome), `${tool.name}`).toContain(REACHED_CODE);
 					expect(reachedNow.map((call) => call.tool), `${tool.name}`).toEqual([tool.name]);
 					// The stand-in refuses once reached, so the real recorder writes a refusal with its code.
 					expectOneRefusedRow(recordsNow, tool.name, REACHED_CODE);
+				} else if (fate === "outside_features") {
+					// Outside the groups the URL named: refused by the server with what a person changes.
+					expect(outcome.kind, `${tool.name} outside ?features=, not refused`).toBe("tool_error");
+					expect(refusalReason(outcome), `${tool.name}`).toContain("feature_not_selected");
+					expect(reachedNow, `${tool.name} outside ?features=, reached`).toEqual([]);
+					expectOneRefusedRow(recordsNow, tool.name, "feature_not_selected");
 				} else {
 					// Not listed, called anyway: refused with a reason (by name, when the server has any tool),
 					// before anything runs, and recorded once with why it was not listed.
@@ -393,7 +423,7 @@ describe("refusal matrix — valid tokens: the listing and the call agree", () =
 					expect(refusalReason(outcome).length, `${tool.name} refused without a reason`).toBeGreaterThan(0);
 					if (expected.length > 0) expect(refusalReason(outcome), `${tool.name}`).toContain(tool.name);
 					expect(reachedNow, `${tool.name} unlisted, reached`).toEqual([]);
-					expectOneRefusedRow(recordsNow, tool.name, unlisted ?? "listing oracle disagrees");
+					expectOneRefusedRow(recordsNow, tool.name, fate);
 				}
 			}
 		},
@@ -437,12 +467,12 @@ describe("refusal matrix — the refusal record is bounded", () => {
 });
 
 describe("refusal matrix — a selection with no tool", () => {
-	// FINDING (filed through scripts/exercise/file-findings.mjs; see the PR): a token and URL that select
-	// no tool (a design-only token under ?features=resources) are answered tools/list with an error
-	// (HTTP 404, method not found), because a server with no tool registered has no tools/list handler.
-	// MCP clients treat that as a broken server rather than an empty one. Expected to fail until the
-	// route lists [] for an empty selection.
-	it.fails("lists an empty tool list, 200", async () => {
+	// Once a finding: a token and URL that select no tool (a design-only token under ?features=resources)
+	// were answered tools/list with an error, because a server with no tool registered had no tools/list
+	// handler, and MCP clients treat that as a broken server. The server now registers the tools outside
+	// the named groups (to refuse them with what a person changes) and lists only the selection, so an
+	// empty selection is an empty list.
+	it("lists an empty tool list, 200", async () => {
 		const authorization = `Bearer ${mint("openid design", live(["design"]))}`;
 		const list = await rpc(1, "tools/list", {}, { url: `${MCP_URL}?features=resources`, authorization });
 		expect(list.status).toBe(200);

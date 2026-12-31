@@ -33,10 +33,12 @@ export const runtime = "nodejs";
  * person's grants under that ceiling with no new authority. The grant is read on every request, so
  * disconnecting it answers the next request 401 although the JWT itself would still verify.
  *
- * The server (lib/ai/mcp/server.ts) declares 48 external tools: 28 core and 20 access
+ * The server (lib/ai/mcp/server.ts) declares 49 external tools: 29 core and 20 access
  * (lib/ai/mcp/surface.ts). A connection is listed the ones its scopes, `?readonly` and `?features=`
  * allow; with no `?features=`, the default list leaves out six rarely needed core tools and, for an
- * organization with no SSO and no SCIM, the access tools, so it stays at 30 or fewer (A-20). The writes
+ * organization with no SSO and no SCIM, the access tools, so it stays at 30 or fewer (A-20). That list
+ * is only what `tools/list` answers: with no `?features=`, every tool the scopes allow is still served
+ * by name, and `list_more_tools` names the ones left out. The writes
  * include `apply_design_patch`, `create_project`, `open_change_pull_request`, `decide_proposal_change`,
  * `scan_repo`, `plan`, `request_apply`, `request_destroy` and `cancel_job`. An apply or a destroy is
  * queued only after a person approved it in the console, and only for the plan that was approved

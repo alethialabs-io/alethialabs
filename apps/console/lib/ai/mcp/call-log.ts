@@ -9,8 +9,8 @@
 //   · the tool's advertised input schema (server.ts, portable-schema.ts) — a call whose arguments the
 //     schema refuses, which the SDK answers before the callback runs (`refused`, `invalid_arguments`);
 //   · the route (app/api/mcp/route.ts, through `recordUnlistedToolCalls` below) — a call to a tool
-//     this connection is not listed, which the SDK answers "not found" before any of our code runs
-//     (`refused`, with the reason the tool is not listed).
+//     this connection's server does not register, which the SDK answers "not found" before any of our
+//     code runs (`refused`, with the reason). A tool merely off the list is registered and served.
 //
 // WHAT A ROW NEVER HOLDS: an argument, a result or a message. A refused call's row holds the tool name
 // as it was asked for (bounded to the characters a tool name may have), the reason code and who asked.
@@ -28,7 +28,7 @@ import { withActorScope } from "@/lib/db";
 import { agentToolCalls } from "@/lib/db/schema";
 import { log } from "@/lib/observability/log";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { inDefaultList, listExternalTools, selectExternalTools, type SurfaceQuery } from "./surface";
+import { listExternalTools, registeredExternalTools, type SurfaceQuery } from "./surface";
 
 /** One finished or refused tool call, as `agent_tool_calls` records it: never its arguments or its message. */
 export interface ToolCallRecord {
@@ -39,7 +39,16 @@ export interface ToolCallRecord {
 	errorClass: string | null;
 	approvalId: string | null;
 	approvalStatus: string | null;
+	/**
+	 * True when the tool was served by name though the connection's list leaves it out (surface.ts
+	 * `callableExternalTools`). The row is an ordinary call; the marker goes to the structured log as
+	 * {@link OFF_LIST_LOG_FIELD}, so off-list use can be counted without a new column.
+	 */
+	offList?: boolean;
 }
+
+/** The structured-log field that marks a served call to a tool off the connection's list. */
+export const OFF_LIST_LOG_FIELD = "mcp_off_list";
 
 /** Where a call is recorded; {@link recordToolCall} unless a test stands it in. */
 export type ToolCallRecorder = (actor: Actor, call: ToolCallRecord) => Promise<void>;
@@ -65,8 +74,8 @@ export const REFUSALS_CAPPED = "refusals_capped";
 /** The reason recorded for a call whose arguments the tool's input schema refused. */
 export const INVALID_ARGUMENTS = "invalid_arguments";
 
-/** Why a tool was not listed to the connection that called it. */
-export type UnlistedReason = "unknown_tool" | "read_only_connection" | "feature_not_selected" | "insufficient_scope";
+/** Why a tool is not registered for the connection that called it. */
+export type UnlistedReason = "unknown_tool" | "read_only_connection" | "insufficient_scope";
 
 /**
  * How many unlisted calls one request body is read for. A JSON-RPC batch can carry thousands of calls
@@ -109,6 +118,14 @@ export async function recordToolCall(actor: Actor, call: ToolCallRecord): Promis
 		);
 	} catch (err) {
 		log.error("[mcp] could not record a tool call", { err });
+	}
+	if (call.offList === true) {
+		log.info("[mcp] a tool off the connection's list was called by name", {
+			[OFF_LIST_LOG_FIELD]: true,
+			tool: call.tool,
+			outcome: call.outcome,
+			org_id: actor.orgId,
+		});
 	}
 }
 
@@ -168,8 +185,8 @@ export function recordedToolName(name: unknown): string {
 }
 
 /**
- * Why `name` is not listed to a connection with `query` and `scopes`, or null when it is listed. The
- * checks follow `selectExternalTools`, the URL's narrowing first: a write on a `?readonly` connection
+ * Why `name` is not registered for a connection with `query` and `scopes`, or null when it is. The
+ * checks follow `registeredExternalTools`, the URL's narrowing first: a write on a `?readonly` connection
  * is refused for that, whatever its scope.
  */
 export function unlistedReason(
@@ -180,10 +197,10 @@ export function unlistedReason(
 	if (tool === undefined) return "unknown_tool";
 	const { query, scopes } = selection;
 	if (query.readonly && tool.kind === "write") return "read_only_connection";
-	// With no `?features=`, a tool off the default list (surface.ts `inDefaultList`) was not selected either.
-	const selected = query.features === null ? inDefaultList(tool, query.identityGovernance === true) : query.features.includes(tool.group);
-	if (!selected) return "feature_not_selected";
 	if (tool.scope !== null && !scopes.includes(tool.scope)) return "insufficient_scope";
+	// A tool off the default list is served by name; one outside the URL's named groups is registered and
+	// refused by the server itself (`feature_not_selected`, with what a person changes), so neither is
+	// unregistered.
 	return null;
 }
 
@@ -200,10 +217,11 @@ export function toolCallNamesIn(messages: readonly unknown[]): unknown[] {
 }
 
 /**
- * Records every `tools/call` among `messages` that names a tool this connection is not listed. The
- * SDK answers such a call "not found" before any of the server's code runs, so this is the only place
- * it can be seen. The listing is `selectExternalTools` over the same query and scopes the server is
- * built from (server.ts `buildMcpServer`), so the two agree on what is listed.
+ * Records every `tools/call` among `messages` that names a tool this connection's server does not
+ * register. The SDK answers such a call "not found" before any of the server's code runs, so this is the
+ * only place it can be seen. The set is `registeredExternalTools` over the same query and scopes the
+ * server is built from (server.ts `buildMcpServer`), so the two agree; a call the server registers is
+ * recorded by the server, served or refused.
  */
 export async function recordUnlistedToolCalls(
 	input: { actor: Actor; query: SurfaceQuery; messages: readonly unknown[] },
@@ -212,11 +230,11 @@ export async function recordUnlistedToolCalls(
 	const names = toolCallNamesIn(input.messages).slice(0, UNLISTED_CALLS_READ_PER_REQUEST);
 	if (names.length === 0) return;
 	const selection = { query: input.query, scopes: connectionScopes(input.actor) };
-	const listed = new Set(selectExternalTools(selection).map((tool) => tool.name));
+	const registered = new Set(registeredExternalTools(selection).map((tool) => tool.name));
 	for (const requested of names) {
 		const tool = recordedToolName(requested);
-		if (listed.has(tool)) continue;
-		// Not listed, so `unlistedReason` names why; `unknown_tool` stands for an unreadable name.
+		if (registered.has(tool)) continue;
+		// Not registered, so `unlistedReason` names why; `unknown_tool` stands for an unreadable name.
 		const reason = (tool === UNREADABLE_TOOL_NAME ? null : unlistedReason(tool, selection)) ?? "unknown_tool";
 		// Spent: every further refusal in this window would be dropped too, so stop asking.
 		if (!(await recordRefusal(input.actor, { tool, reason, latencyMs: 0 }, deps))) return;

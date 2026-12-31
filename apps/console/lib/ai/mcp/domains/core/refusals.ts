@@ -81,6 +81,11 @@ export const REFUSALS = {
 			"Tell the user to disconnect this MCP server in their client, connect it again and grant the scope the message names; console_url lists their agent connections.",
 		page: "connectors",
 	},
+	feature_not_selected: {
+		nextStep:
+			"This connection's URL names its tool groups, and only a person can change it. Do the task with the tools you are listed, or tell the user to add the group the message names to ?features= in the connector URL (or use ?features=all) and reconnect; console_url lists their agent connections.",
+		page: "connectors",
+	},
 	unexpected: {
 		nextStep: "Try again once. If it fails again, tell the user and call send_feedback with what you called.",
 	},

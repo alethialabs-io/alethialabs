@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alethia Labs <legal@alethialabs.io>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The core domain's declared MCP tools: the 28 core tools and the 20 tools of the access group, in the
+// The core domain's declared MCP tools: the 29 core tools and the 20 tools of the access group, in the
 // order they are listed to a client. Moved out of lib/ai/mcp/surface.ts unchanged by the beta seams change (#10663);
 // surface.ts spreads CORE_TOOLS first into EXTERNAL_TOOLS, then every other domain's tools. The two
 // tool unions that `list_resources` and `get_resource` answer with are read from the composed kinds
@@ -212,15 +212,18 @@ const projectDeleteRequestOutput = z.object({
 	deleted: z.boolean().describe("True once the project is deleted. It cannot be undone."),
 });
 
-// ── the 28 core tools, then the access group ──────────────────────────────────────────────────────
+// ── the 29 core tools, then the access group ──────────────────────────────────────────────────────
 
 /**
  * The external tool surface, in the order it is listed to a client.
  *
- * Of the 28 core tools, fifteen survive `?readonly` (the fourteen reads and `send_feedback`); thirteen
- * are writes. The `access` group follows them, declared by its feature modules.
+ * Of the 29 core tools, sixteen survive `?readonly` (the fourteen reads, `send_feedback` and
+ * `list_more_tools`); thirteen are writes. The `access` group follows them, declared by its feature
+ * modules.
  *
- * THE DEFAULT LIST (A-20). A connection that names no `?features=` is listed the 22 core tools a cold
+ * THE DEFAULT LIST (A-20) IS WHAT IS LISTED, NOT WHAT IS CALLABLE. A connection that names no
+ * `?features=` can call every declared tool its scopes allow, as before the list was shortened; a tool
+ * off the list is found with `list_more_tools`. The list is the 23 core tools a cold
  * agent needs to go from a repository to a running app and back down. Six are `on_request`, listed when
  * the URL names their group (or `?features=all`): `get_evidence` (verifying a receipt is an auditor's
  * task), `cidr_for_hosts` (a design names its network; sizing one by hand is rare), `place_proposal`
@@ -528,6 +531,29 @@ export const CORE_TOOLS = {
 			),
 		}),
 		replaces: ["search_docs"],
+	},
+
+	list_more_tools: {
+		title: "List more tools",
+		description:
+			"The tools this connection can call that its tool list leaves out, each with one line on what it does. Call any of them by name, as listed here; no reconnect is needed.",
+		kind: "meta",
+		scope: null,
+		group: "docs",
+		annotations: READ_ONLY,
+		inputSchema: z.object({}),
+		outputSchema: z.object({
+			tools: z.array(
+				z.object({
+					name: z.string(),
+					title: z.string(),
+					description: z.string().describe("The first sentence of the tool's description."),
+					group: z.string().describe("The `?features=` group the tool belongs to."),
+				}),
+			),
+			note: nullableString.describe("Set when the connection named its groups: only a person can change them."),
+		}),
+		replaces: [],
 	},
 
 	validate_design: {

@@ -28,7 +28,7 @@ vi.mock("@/lib/ai/mcp/approval-store", () => ({
 vi.mock("@/lib/ai/mcp/job-logs", () => ({ readJobLogPage: vi.fn() }));
 vi.mock("@/lib/ai/mcp/domains/core/facts", () => ({ readJobProgress: vi.fn(), readCloudAccountState: vi.fn() }));
 
-import { boundedLogPage, createHandlers, type HandlerDeps, LOG_PAGE_BYTES } from "@/lib/ai/mcp/handlers";
+import { boundedLogPage, createHandlers, type HandlerDeps, LOG_PAGE_BYTES, MORE_TOOLS_NAMED_NOTE } from "@/lib/ai/mcp/handlers";
 import type { JobProgress } from "@/lib/ai/mcp/domains/core/facts";
 import { type HandlerContext, McpToolRefusal } from "@/lib/ai/mcp/served";
 import type { ApprovalView } from "@/lib/approvals/read";
@@ -656,6 +656,25 @@ describe("scan_repo", () => {
 			createHandlers(deps({ queueScan })).scan_repo.call({ repo: "https://github.com/acme/api", idempotency_key: "k" }, CTX),
 		).rejects.toThrow();
 		expect(queueScan).not.toHaveBeenCalled();
+	});
+});
+
+describe("list_more_tools", () => {
+	const UNLISTED = [{ name: "get_evidence", title: "Read a job's evidence", description: "Reads a receipt.", group: "operations" }];
+
+	it("returns the tools the server says this connection can call and is not listed, and no note", async () => {
+		const result = await createHandlers(deps()).list_more_tools.call({}, { ...CTX, connection: { unlisted: UNLISTED, featuresNamed: false } });
+		expect(result).toEqual({ tools: UNLISTED, note: null });
+	});
+
+	it("says a person changes the groups on a connection whose URL named them", async () => {
+		const result = await createHandlers(deps()).list_more_tools.call({}, { ...CTX, connection: { unlisted: [], featuresNamed: true } });
+		expect(result).toEqual({ tools: [], note: MORE_TOOLS_NAMED_NOTE });
+	});
+
+	it("answers an empty list outside a served connection, and refuses an argument it does not take", async () => {
+		expect(await createHandlers(deps()).list_more_tools.call({}, CTX)).toEqual({ tools: [], note: null });
+		await expect(createHandlers(deps()).list_more_tools.call({ group: "access" }, CTX)).rejects.toMatchObject({ code: "invalid_input" });
 	});
 });
 

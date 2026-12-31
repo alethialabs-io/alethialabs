@@ -152,9 +152,9 @@ export interface ToolContractCandidate {
  * core tools, then the 20 tools of the access group), then each other domain's, in the fixed order
  * below.
  *
- * Of the 28 core tools, fifteen survive `?readonly` (the fourteen reads and `send_feedback`); thirteen
- * are writes. Twenty-two are listed by default; the other six are `on_request` (core/tools.ts says
- * which and why).
+ * Of the 29 core tools, sixteen survive `?readonly` (the fourteen reads, `send_feedback` and
+ * `list_more_tools`); thirteen are writes. Twenty-three are listed by default; the other six are
+ * `on_request` (core/tools.ts says which and why). Listed or not, each is callable by name.
  */
 export const EXTERNAL_TOOLS = {
 	...CORE_TOOLS,
@@ -333,9 +333,10 @@ export function inDefaultList(tool: Pick<ExternalToolContract, "group" | "listin
  * did not name), minus tools whose scope the token does not carry. A `meta` tool needs no scope.
  * Listing order is declaration order.
  *
- * This decides what is LISTED. A handler still checks the scope on every call. The SDK answers a call
- * to a tool that is not listed "not found", and the server instructions name the `?features=` that
- * lists the `on_request` tools.
+ * This decides what is LISTED, nothing more. What a connection may CALL is
+ * {@link callableExternalTools}: with no `?features=` it is every declared tool the scopes allow
+ * (`?readonly` aside), listed or not, exactly as before the default list was shortened. A handler still
+ * checks the scope on every call.
  */
 export function selectExternalTools(selection: {
 	query: SurfaceQuery;
@@ -348,6 +349,32 @@ export function selectExternalTools(selection: {
 			(query.features === null ? inDefaultList(tool, query.identityGovernance === true) : query.features.includes(tool.group)) &&
 			(tool.scope === null || scopes.includes(tool.scope)),
 	);
+}
+
+/**
+ * The tools a connection's server registers: every declared tool except writes under `?readonly` and
+ * tools whose scope the token does not carry, whatever the URL's groups. A call to one outside
+ * {@link callableExternalTools} is answered with the `feature_not_selected` refusal, which tells the
+ * agent what a person changes; a tool not registered at all is answered "not found" by the SDK.
+ */
+export function registeredExternalTools(selection: {
+	query: SurfaceQuery;
+	scopes: readonly AgentScope[];
+}): NamedExternalTool[] {
+	return selectExternalTools({ query: { ...selection.query, features: [...TOOL_GROUPS] }, scopes: selection.scopes });
+}
+
+/**
+ * The tools a connection may call. With no `?features=`, every registered tool: the default list
+ * shortens what is LISTED, never what is callable, so a connector installed before the list was
+ * shortened (a cached list, saved instructions) keeps working. With `?features=`, only the named groups:
+ * that narrowing is the operator's own.
+ */
+export function callableExternalTools(selection: {
+	query: SurfaceQuery;
+	scopes: readonly AgentScope[];
+}): NamedExternalTool[] {
+	return selection.query.features === null ? registeredExternalTools(selection) : selectExternalTools(selection);
 }
 
 // ── the reference table in TOOLS.md ───────────────────────────────────────────────────────────────

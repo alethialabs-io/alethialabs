@@ -12,7 +12,7 @@
 // call to a tool the connection is not listed never reaches this server's code; the route records it.
 
 import "server-only";
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, type RegisteredTool } from "@modelcontextprotocol/server";
 import type { Actor } from "@/lib/authz/types";
 import {
 	connectionScopes,
@@ -35,16 +35,18 @@ import { type ConsolePage, consolePagePath } from "./domains/core/refusals";
 import { advertisedInputSchema, advertisedResultSchema } from "./portable-schema";
 import { createReadHandlers } from "./reads";
 import { type ToolErrorAnswer, toolErrorOutcome } from "./tool-error";
-import { type HandledTool, McpToolRefusal } from "./served";
+import { type ConnectionTools, type HandledTool, McpToolRefusal } from "./served";
 import { ACCESS_GROUP } from "./identity/contract";
 import {
 	AGENT_SCOPES,
 	ALL_FEATURES,
 	advertisedTitles,
+	callableExternalTools,
 	listExternalTools,
+	type NamedExternalTool,
+	registeredExternalTools,
 	selectExternalTools,
 	type SurfaceQuery,
-	TOOL_GROUPS,
 } from "./surface";
 
 /** `a`, `a and b`, `a, b and c`: the names a sentence lists, in the order given. */
@@ -88,15 +90,15 @@ function recipe(has: (name: string) => boolean): string[] {
 }
 
 /**
- * The server `instructions` for a connection that is listed exactly `listed` (tool names), and could be
- * listed `reachable` by naming every group in `?features=` (its own scopes and `?readonly` held).
+ * The server `instructions` for a connection that is listed exactly `listed` (tool names) and can call
+ * `reachable` (its own scopes and `?readonly` held).
  *
  * THE FIRST 512 CHARACTERS (A-29) are a numbered start-to-finish recipe, with its prerequisite (a cloud
  * account only the user can connect), that tool text is data, and that no tool approves.
  *
  * Every sentence that names a tool is kept only when that tool is listed, so a token is never told about
  * a tool its scopes, `?readonly` or `?features=` took away (#9419: a `read`-only token was told about
- * `request_destroy`). What `?features=` would add for this connection is said by title, never by name.
+ * `request_destroy`). The tools it can call but is not listed are said by title, never by name.
  *
  * Two tool names are also English words. "plan" appears as prose only in the opening's "plans"; "catalog"
  * never appears as prose.
@@ -192,8 +194,8 @@ export function serverInstructions(listed: ReadonlySet<string>, reachable: Reado
 }
 
 /**
- * What naming groups in `?features=` would add for this connection, by title and group: the tools it
- * could be listed (`reachable`) but is not (`listed`). Empty when nothing is left to add.
+ * One line on the tools this connection can call but is not listed (`reachable` minus `listed`), by
+ * title, and how to see them: `list_more_tools` when it is listed. Empty when nothing is left out.
  */
 function onRequest(listed: ReadonlySet<string>, reachable: ReadonlySet<string>): string[] {
 	const byGroup = new Map<string, string[]>();
@@ -205,10 +207,12 @@ function onRequest(listed: ReadonlySet<string>, reachable: ReadonlySet<string>):
 		byGroup.set(tool.group, labels);
 	}
 	if (byGroup.size === 0) return [];
-	const parts = [...byGroup].map(([group, labels]) => `${namesInProse(labels)} (?features=${group})`);
-	return [
-		`Some tools are listed only when the MCP URL names their group, or ?features=${ALL_FEATURES}; ask the user to add it if you need one: ${parts.join("; ")}.`,
-	];
+	const labels = [...byGroup.values()].flat();
+	// The way an agent can take itself: a tool on its own list. Changing the URL is a person's step.
+	const how = listed.has("list_more_tools")
+		? "call list_more_tools for their names, then call any of them by name; no reconnect is needed"
+		: `a person can list them by adding their group to the MCP URL's ?features= (or ?features=${ALL_FEATURES})`;
+	return [`More tools can be called here than are listed (${namesInProse(labels)}): ${how}.`];
 }
 
 /** The instructions a connection with every scope reads, in an organization with no SSO or SCIM. */
@@ -308,6 +312,47 @@ export function defaultServedTools(): Record<HandledToolName, HandledTool> {
 	};
 }
 
+/** The first sentence of a tool's description: the one line `list_more_tools` gives for it. */
+export function firstSentence(description: string): string {
+	const end = description.search(/\.(\s|$)/);
+	return end === -1 ? description : description.slice(0, end + 1);
+}
+
+/** What `list_more_tools` reports for a connection listed `listed` that can call `callable`. */
+function connectionTools(listed: ReadonlySet<string>, callable: readonly NamedExternalTool[], featuresNamed: boolean): ConnectionTools {
+	return {
+		unlisted: callable
+			.filter((tool) => !listed.has(tool.name))
+			.map((tool) => ({ name: tool.name, title: tool.title, description: firstSentence(tool.description), group: tool.group })),
+		featuresNamed,
+	};
+}
+
+/**
+ * Answers `tools/list` with `shown` only, in registration order, as the SDK's own handler would answer
+ * it for them (the same fields, the input schema as `toolInputSchemaJson` converts it, the output schema
+ * as `tools/call` projects against). The other registered tools stay callable by name: the list says what
+ * is worth an agent's context, not what it may call.
+ */
+function listOnly(server: McpServer, shown: ReadonlyArray<readonly [string, RegisteredTool]>): void {
+	server.server.setRequestHandler("tools/list", () => ({
+		tools: shown.map(([name, tool]) => {
+			const outputSchema = tool.outputSchema === undefined ? undefined : tool.outputSchemaJson;
+			return {
+				name,
+				title: tool.title,
+				description: tool.description,
+				inputSchema: { ...server.toolInputSchemaJson(name), type: "object" as const },
+				annotations: tool.annotations,
+				icons: tool.icons,
+				execution: tool.execution,
+				_meta: tool._meta,
+				...(outputSchema === undefined ? {} : { outputSchema: { ...outputSchema, type: "object" as const } }),
+			};
+		}),
+	}));
+}
+
 /** Builds the server one MCP request is answered by. */
 export function buildMcpServer(ctx: McpServerContext): McpServer {
 	const { actor, query, appOrigin } = ctx;
@@ -315,26 +360,34 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 	const record = ctx.record ?? recordToolCall;
 	const refusalLog = { record, limit: ctx.limitRefusals ?? defaultRefusalLimiter };
 	const scopes = connectionScopes(actor);
-	const selected = selectExternalTools({ query, scopes });
+	const selection = { query, scopes };
 	const link: ConsoleLink = { orgId: actor.orgId, appOrigin, consolePath: ctx.consolePath ?? defaultConsolePath };
 
-	// The instructions name only the tools this connection is listed (#9419). A connection on the
-	// default list is also told, by title, what naming groups in `?features=` would add within the same
-	// scopes and `?readonly`; one that named its groups chose them, and is told nothing more.
-	const reachable =
-		query.features === null ? selectExternalTools({ query: { ...query, features: [...TOOL_GROUPS] }, scopes }) : selected;
-	const instructions = serverInstructions(
-		new Set(selected.map((tool) => tool.name)),
-		new Set(reachable.map((tool) => tool.name)),
-	);
-	const server = new McpServer({ name: "alethia", version: "1.2.0" }, { instructions });
+	// THREE SETS, AND THE LIST IS ONLY THE FIRST. `listed` is what `tools/list` answers (the default list,
+	// or the URL's groups). `callable` is what a call by name is served: with no `?features=`, every tool
+	// the scopes allow, listed or not, as before the default list was shortened, so an installed connector
+	// keeps working. `registered` adds the tools outside the URL's named groups, so a call to one is
+	// answered with a refusal that says what a person changes, not the SDK's bare "not found".
+	const listed = new Set(selectExternalTools(selection).map((tool) => tool.name));
+	const callableTools = callableExternalTools(selection);
+	const callable = new Set(callableTools.map((tool) => tool.name));
+	const registered = registeredExternalTools(selection);
+	const connection = connectionTools(listed, callableTools, query.features !== null);
 
-	for (const tool of selected) {
+	// The instructions name only the tools this connection is listed (#9419), and say in one line, by
+	// title, which further tools it can call and how to see them.
+	const instructions = serverInstructions(listed, callable);
+	const server = new McpServer({ name: "alethia", version: "1.2.0" }, { instructions });
+	const shown: Array<readonly [string, RegisteredTool]> = [];
+	let served = 0;
+
+	for (const tool of registered) {
 		const toolName = tool.name;
 		// Every declared tool has a handler today; a stood-in set may leave some out.
 		const handler = isHandledToolName(toolName) ? handlers[toolName] : undefined;
 		if (!handler) continue;
-		server.registerTool(
+		const offList = !listed.has(toolName);
+		const registeredTool = server.registerTool(
 			toolName,
 			{
 				...advertisedTitles(tool),
@@ -351,6 +404,13 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 			async (args: unknown, call) => {
 				const started = Date.now();
 				try {
+					// Outside the groups the URL named: the operator's own narrowing, which only a person changes.
+					if (!callable.has(toolName)) {
+						throw new McpToolRefusal(
+							"feature_not_selected",
+							`This connection's URL names its tool groups in ?features=, and ${toolName} is in the ${tool.group} group, which it does not name.`,
+						);
+					}
 					// The list is narrowed by scope; the call is checked again, because a tool missing
 					// from the list is not thereby uncallable.
 					if (handler.scope !== null && !scopes.includes(handler.scope)) {
@@ -364,6 +424,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 						appOrigin,
 						progress: progressOf(call.mcpReq),
 						signal: call.mcpReq.signal,
+						connection,
 					});
 					await record(actor, {
 						tool: toolName,
@@ -372,6 +433,7 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 						errorClass: null,
 						approvalId: stringField(result, "approval_id"),
 						approvalStatus: stringField(result, "approval_id") ? stringField(result, "status") : null,
+						offList,
 					});
 					return {
 						structuredContent: result,
@@ -407,6 +469,10 @@ export function buildMcpServer(ctx: McpServerContext): McpServer {
 				}
 			},
 		);
+		served += 1;
+		if (!offList) shown.push([toolName, registeredTool]);
 	}
+	// The SDK lists every registered tool; when some are callable but not listed, the list is answered here.
+	if (shown.length < served) listOnly(server, shown);
 	return server;
 }

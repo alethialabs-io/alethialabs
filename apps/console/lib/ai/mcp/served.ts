@@ -24,6 +24,27 @@ export interface HandlerContext {
 	progress?: (message: string) => Promise<void>;
 	/** Aborted when the client cancels the call; a long wait stops early. */
 	signal?: AbortSignal;
+	/**
+	 * The tools this connection can call that its tool list leaves out, and whether the URL named its
+	 * groups (server.ts). Read by `list_more_tools`; absent outside a served connection.
+	 */
+	connection?: ConnectionTools;
+}
+
+/** A tool a connection can call though its list leaves it out. */
+export interface UnlistedTool {
+	name: string;
+	title: string;
+	description: string;
+	group: string;
+}
+
+/** What `list_more_tools` reports about one connection. */
+export interface ConnectionTools {
+	/** Callable here, not listed: in declaration order. */
+	unlisted: readonly UnlistedTool[];
+	/** True when the URL named its `?features=` groups, so a tool outside them needs a person. */
+	featuresNamed: boolean;
 }
 
 /** What a caller can do about a refusal, where the tool knows. */

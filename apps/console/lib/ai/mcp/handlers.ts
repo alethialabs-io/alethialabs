@@ -294,7 +294,14 @@ async function namedPlanRefusal(deps: HandlerDeps, ctx: HandlerContext, projectI
 	return err;
 }
 
-/** The declared tools this module serves: the operations, the job tools, the scan and feedback. */
+/**
+ * What `list_more_tools` says on a connection whose URL named its `?features=` groups: the tools outside
+ * them are not callable here, and an agent cannot change its own server URL.
+ */
+export const MORE_TOOLS_NAMED_NOTE =
+	"This connection's URL names its tool groups in ?features=. A tool outside them needs a person to add its group to the connector URL (or use ?features=all) and reconnect.";
+
+/** The declared tools this module serves: the operations, the job tools, the scan, feedback and tool discovery. */
 const OPERATION_TOOL_NAMES = [
 	"scan_repo",
 	"plan",
@@ -306,6 +313,7 @@ const OPERATION_TOOL_NAMES = [
 	"get_job_logs",
 	"cancel_job",
 	"send_feedback",
+	"list_more_tools",
 ] as const satisfies readonly ExternalToolName[];
 
 /** One of {@link OPERATION_TOOL_NAMES}. */
@@ -375,6 +383,15 @@ export function createHandlers(deps: HandlerDeps = defaultHandlerDeps): Record<O
 				if (err instanceof AiBudgetError) throw budgetRefusal(err);
 				throw err;
 			}
+		}),
+
+		// Reads only what the server computed for this connection: the tools it can call and is not listed.
+		list_more_tools: served(EXTERNAL_TOOLS.list_more_tools, async (_input, ctx) => {
+			const connection = ctx.connection ?? { unlisted: [], featuresNamed: false };
+			return {
+				tools: [...connection.unlisted],
+				note: connection.featuresNamed ? MORE_TOOLS_NAMED_NOTE : null,
+			};
 		}),
 
 		send_feedback: served(EXTERNAL_TOOLS.send_feedback, async (input, ctx) => ({

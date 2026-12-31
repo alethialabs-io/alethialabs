@@ -1,16 +1,20 @@
 ---
 title: MCP tool reference
-description: Every tool the Alethia MCP server offers — 48 tools that read, change designs, scan and decide proposals, plan, request approvals, follow jobs and govern access — and the CLI command each one matches.
+description: Every tool the Alethia MCP server offers — 49 tools that read, change designs, scan and decide proposals, plan, request approvals, follow jobs and govern access — and the CLI command each one matches.
 ---
 
 {/* Source of truth: EXTERNAL_TOOLS (apps/console/lib/ai/mcp/surface.ts) and HANDLED_TOOL_NAMES
     (lib/ai/mcp/handlers.ts). The counts here and the rows of the four tool pages are checked by
     apps/console/tests/lib/ai/mcp/docs-reference.test.ts. */}
 
-The MCP server at `<console origin>/api/mcp` offers 48 tools: the 28 [read](/agents/read-tools),
+The MCP server at `<console origin>/api/mcp` offers 49 tools: the 29 [read](/agents/read-tools),
 [change](/agents/change-tools) and [approval](/agents/approval-tools) tools, for projects, designs and
-jobs, and 20 [access tools](/agents/access-tools). Of these, 30 change nothing, and a client connected
-with `?readonly` sees only those: the 29 reads and `send_feedback`.
+jobs, and 20 [access tools](/agents/access-tools). Of these, 31 change nothing, and a client connected
+with `?readonly` sees only those: the 29 reads, `send_feedback` and `list_more_tools`.
+
+A client connected with the plain URL is listed at most 30 tools, so the list stays short. It can still
+call every tool its scopes allow by name. `list_more_tools` names the ones the list leaves out. A URL
+with `?features=` lists and serves only the groups it names, and `?features=all` lists every tool.
 
 Every tool:
 

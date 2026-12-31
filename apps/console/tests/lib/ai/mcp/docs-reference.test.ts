@@ -100,7 +100,7 @@ describe("the MCP tool reference (agents/tools.mdx and its tool pages) — #9419
 		expect(statedCount(page, /the (\d+) \[read\]/)).toBe(declared.length - access.length);
 		expect(statedCount(page, /and (\d+) \[access tools\]/)).toBe(access.length);
 		expect(statedCount(page, /Of these, (\d+) change nothing/)).toBe(readonly.length);
-		expect(statedCount(page, /the (\d+) reads and `send_feedback`/)).toBe(reads.length);
+		expect(statedCount(page, /the (\d+) reads, `send_feedback` and `list_more_tools`/)).toBe(reads.length);
 		expect(statedCount(page, /^description: .*? (\d+) tools /m)).toBe(declared.length);
 		expect(statedCount(accessPage, /^description: The (\d+) tools /m)).toBe(access.length);
 	});
